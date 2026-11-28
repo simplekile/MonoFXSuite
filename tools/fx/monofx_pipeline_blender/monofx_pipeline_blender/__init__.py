@@ -147,6 +147,7 @@ from . import anim_camera
 from . import scene_version
 from . import department
 from . import rig_publish
+from . import crowd_usd_ops
 from . import publish_check_ops
 from monofx_pipeline_common.version_description_presets import DEPARTMENT_ENUM_ITEMS
 from . import keymaps
@@ -3679,6 +3680,25 @@ class MONOFX_PT_rig(Panel):
         rig_publish.draw_rig_publish(self.layout, context)
 
 
+class MONOFX_PT_fx(Panel):
+    bl_label = "FX"
+    bl_idname = "MONOFX_PT_fx"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "MonoFX"
+    # A sub-panel of Scene, like Model / Rig / Anim (see MONOFX_PT_model).
+    bl_parent_id = "MONOFX_PT_scene"
+    bl_order = 3
+    bl_description = "Crowd USD publish"
+
+    @classmethod
+    def poll(cls, context: Context) -> bool:
+        return department.shows(context, "FX")
+
+    def draw(self, context: Context) -> None:
+        crowd_usd_ops.draw_crowd_publish(self.layout, context)
+
+
 classes = (
     preferences.MonoFXPipelinePreferences,
     *publish_check_ops.CLASSES,
@@ -3739,8 +3759,10 @@ classes = (
     *anim_usd_cache_ops.ANIM_USD_OPERATOR_CLASSES,
     *anim_ops.ANIM_OPERATOR_CLASSES,
     *rig_publish.CLASSES,
+    *crowd_usd_ops.CLASSES,
     MONOFX_PT_model,
     MONOFX_PT_rig,
+    MONOFX_PT_fx,
     anim_ui.MONOFX_PT_sine_amp_ramp,
     MONOFX_PT_anim,
     *rig_linking.RIG_OPERATOR_CLASSES,

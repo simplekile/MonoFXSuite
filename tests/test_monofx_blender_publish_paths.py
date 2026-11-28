@@ -232,6 +232,9 @@ def test_department_from_scene_path():
     assert _pp.department_from_scene(
         _p(r"01_assets\_characters\char_Ata\06_anim\blender\work\char_Ata_anim_v001.blend")
     ) == "ANIM"
+    assert _pp.department_from_scene(
+        _p(r"02_shots\sh011\02_fx\crowd\blender\work\sh011_crowd_v003.blend")
+    ) == "FX"
     assert _pp.department_from_scene(Path(r"C:\temp\untitled.blend")) is None
     assert _pp.department_from_scene(None) is None
 

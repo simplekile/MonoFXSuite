@@ -290,6 +290,11 @@
   before working on the grooming tool, its adapter, its HDA build or the `grooming-check` skill, and add
   new grooming notes there, not here.
 
+## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
+
+- FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in
+  `docs/architecture/crowd_usd_publish.md`.
+
 ## Mono Anim Loader 2.2 (Houdini, `tools/fx/anim_loader/` + `apps/houdini/anim_loader_adapter.py`)
 
 - Spec and decisions: `docs/plans/anim_loader_v2_2.md` (spikes S1/S2 in its section 6); plan
