@@ -1452,6 +1452,13 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   the right-click menu, UI 1.25 again after the disc fix.
   Merged into the lead branch (75f9ca1; pytest 1511 passed, 3 skipped). Next: an independent check of B1'-B5'
   (053, Sonnet, t97); also on its list: at UI 1.5 the panel's minimum width is ~570 px, it cannot dock at 400 px.
+- **Independent check t97 (053, Sonnet, on 386be3c; `docs/plans/grooming_v0_2b_t97_check.md`): 0 blockers, 10
+  should fix, 8 nits.** pytest 1511 passed; `accept_v02b.py` 42 pass, t6 known, s2 flipbooks, s6 as recorded (all
+  50 counts equal t93's), t3 failed on time only (back_05 0.350 s): traced to CPU load (quiet 0.146-0.167 s x6, 32 busy
+  processes 0.416-0.508 s); the 0.30 s limit stays. Full GUI acceptance stopped by a cursor move after 26/26 passing;
+  not rerun. B5''s two loosenings judged justified (Shift+= binding; disc ratio measured 30 px at UI 1.25).
+  Lead's call: one fix round B6' (Opus) on should-fix 1-10 and nits 1, 2, 6, 7, 8; nits 3 (Esc in Display Options),
+  4 (no root fade on a carried mesh), 5 (+ lowers a tilt's peak) go to the User look as questions, unchanged until then.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
