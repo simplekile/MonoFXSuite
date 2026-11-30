@@ -1334,6 +1334,23 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   not installed outside Houdini); with Inter the whole rows may need more and a thin band could be cut again.
   The user's try at User look covers a group selected at several panel widths. `grab_offscreen.py`'s OVERFLOW
   compares a widget with the window, not with its scroll viewport: use the test's `minimumSizeHint` rule.
+- **User look, first try (the user, 2026-11-30; GUI Houdini on fa7a854, Helen from the first step, t89).**
+  The user's words, translated and grouped; nothing decided or built yet:
+  - R + drag and E + drag do not rotate / scale with a real keyboard. (t81 tested them only with posted Qt
+    events and noted "real key holds and Houdini's own hotkey dispatch" as not tested.) A defect.
+  - The lock being edited is not highlighted; a picked handle is not highlighted.
+  - No hover in the viewport for a lock or a handle: highlight, and a tooltip where possible.
+  - A handle's hit area is smaller than its picture (`PICK_PX` 14).
+  - The display sometimes flickers between the highlighted and the full view.
+  - Selection model asked for: while editing, a click does not pick another lock; Esc goes back to select;
+    several locks are picked (Shift / drag box) and Enter edits them together; several handles can be picked
+    and moved together.
+  - Ctrl+Z: "undo the selection, and the edit of any lock" (the user's words; reading to confirm).
+  - The Tool bar buttons carry too many words.
+  - No way to tilt a handle (asked; what "tilt" moves is to confirm).
+  These change B3 (viewer state) and B4 (panel): a design round through `dcc-panel-design` (the selection
+  model, hover and highlight, the handle's size and hit area, a shorter Tool bar, tilt if it is in) before a
+  build. PR #64 stays open, not merged, until the user decides.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
