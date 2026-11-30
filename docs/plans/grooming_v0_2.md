@@ -1387,6 +1387,30 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     after S4 and goes to the user if the deform loses part of it.
   - Build after the spikes, by files (t90 section 7): B1' model / logic / points_keys, B2' network / adapter /
     acceptance, B3' viewer state, B4' panel, B5' GUI checks with real input.
+- **Spikes S1-S4 run (047, t91 `report_head.md` / `report.md`, head 8c3f152, 2026-11-30) and the user's
+  answers the same day.** They change the redesign above as follows:
+  - **Edit points becomes the grooming node's own state** (the user): registered for `mono::grooming::0.1`,
+    entered with `enterCurrentNodeState()`, `onEnter` with the node. A nodeless state cannot bind a handle (S2).
+    In it, Houdini's xform handle drags without a cook, 0.7 ms a move, one undo step a drag ("Transform Handle
+    Change"): write once at Changed inside that step, ignore the empty begin / end each M press sends, set the
+    pivot after the picks settle and check it (the root moved 0.47 cm with the pivot at the root).
+  - **T / R / E as Houdini's** (the user): sticky handle modes, not keys held during a drag. Keys (S1): a real R
+    reaches the filter twice per keystroke (on, then off) and `onKeyEvent` swallowed it without arming. Letter keys
+    go through `onKeyTransitEvent`; the filter keeps only Esc; auto-repeats are ignored; D is not consumed (it
+    opens Display Options) unless it gets a meaning.
+  - Flicker (S1): F1 and F2 confirmed, F3 refuted. The state calls `set_focus` / `set_strands` itself in the same
+    call as its pick: the panel's 400 ms poll alone was 3.1 s behind a click.
+  - Discs (S3): radius in pixels (about 15.5 for 24 px at UI scale 1, 19.5 at 1.25; it does not change with zoom),
+    drawn over the hair (X-ray SimpleDrawable or Drawable2D; a depth-tested GeometryDrawable is hidden by it);
+    hover costs 0.68 ms at most with 61 locks, no work needed. The far view is not solved yet: the build checks it.
+  - **Tilt is applied after `strand_smooth`** (the user): a turn of each strand's offset about the spine.
+    Applied before it, the back lock gave 40.9 of 50.6 deg at rest (S4); the "within 5 deg" check stays. The shot
+    deform keeps it (every sh020 / sh025 frame within 0.32 deg of rest), no change there.
+  - **Tilt between handles is monotone** (the user), not Catmull-Rom (12 % overshoot, reversed lobes): 45 stays
+    45. The moves keep their Catmull-Rom.
+  - Not tested by the spikes, to test in the build: tilted strands going into the scalp, the disc radius at UI
+    scale 1, on-top discs in a far view, undo of a multi-handle drag, real-key R + drag in the product (the fix ran
+    in a wrapper around the 8c3f152 state).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
