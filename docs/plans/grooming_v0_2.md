@@ -1428,7 +1428,9 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   10/25/45/60/75/105/135, sh025 5/20/25/30/40/50: within 0.07 deg of rest, roots 0.0 cm (t9). r1 passes, s6 as at
   t86. **t6 fails, open:** a 90 deg tilt of hair_base_07 (a 4.06 cm cap whose spine is 0.68 cm over the skin) puts
   10,618 more strand points under the scalp, 1.38 cm deep at most: the turn stands the cap on edge, nothing keeps
-  a tilted strand off the skin. The fringe and back locks gain none. Goes to the user.
+  a tilted strand off the skin. The fringe and back locks gain none. **The user (2026-12-01): the artist's own
+  call**, as with a handle dragged into the head: the angle is kept, nothing pushes strands out. t6 becomes a known
+  limit: it reports the count and depth (hair_base_07 at 90 deg: 10,618 points, 1.38 cm) instead of failing.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
