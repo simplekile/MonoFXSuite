@@ -1487,3 +1487,27 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `onMouseDoubleClickEvent`. Esc: the filter and the state's transit both may see one press: `_esc_once` (0.15 s).
   - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
     Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.
+- v0.2b Edit points redesign, B4' panel (2026-12-01; sandbox `tests/t95_b4_panel/`, `report.md` there; pytest
+  `tests/test_grooming_spine_panel.py`). It replaces the B4 notes above where they differ (mode cells, key chips,
+  R / E / Shift held for one drag):
+  - ONE WRITER while Edit points is on (`spine.state_owns_view`: the panel's tool is Edit points, or the state's
+    `current_tool()` says so after Enter over the viewport): `controller._sync_viewport`, `set_xray` and the poll's
+    viewport-selection read return at once, so the panel writes no focus, strands, X-ray or Houdini selection. The
+    panel's X goes to the state (`set_xray_on`, also before `enter_points`); the X-ray level chosen meanwhile is set
+    when the tool ends (`_view_back`: one `_sync_viewport` and the level, when the panel or the state ends it).
+    `test_the_panel_writes_no_focus_strands_or_xray_while_edit_points_is_on` fails if the guard in `_sync_viewport`
+    goes.
+  - The selection follows the picks parm (`adapter.picks`, read in `poll_spine` -> `_follow_picks`, compared by its
+    JSON, never written back): empty picks = nothing selected (Houdini's rule). A tree click still picks
+    (`spine_follow` -> `set_locks`, one undo step). An adapter without `picks` keeps following the record's
+    `lock_ids` (`_follow_state_locks`).
+  - Tool bar: icon cells (`ui_spine._Cell.show_as`); the cell that is on names itself from NARROW_PX; keys only in
+    tooltips. Strip: who (with the picked handles: "2 locks, handle 3 of hair_base_15"), Redraw (`toggle_redraw`:
+    `set_mode("redraw")`, off = `set_mode(<record's mode>)`; `held` is only "redraw"), Handles (icon, number, minus /
+    plus, auto), Tilt (icon + field in degrees, `set_tilt_deg` -> `adapter.set_tilt` for every picked handle, one undo
+    step; the same value writes nothing; "mixed" placeholder; disabled until a handle is picked), Reset shape.
+    No Move / Rotate / Scale cells: Houdini's handle owns T / R / E (the HUD shows the mode).
+  - Enter in the panel (`enter_key`): Edit points on, then Select -> Edit (`set_step`); never off. Esc in the panel
+    goes through the state's `escape` (Edit -> Select -> off); the radial menu still toggles (`toggle_tool`).
+  - Properties: a Tilt detail under Shape (`spine.tilt_detail`: "handle 3 12°, handle 4 30°"; several locks
+    "2 tilted: ...").

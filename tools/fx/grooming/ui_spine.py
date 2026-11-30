@@ -23,12 +23,23 @@ the fixes of its review (`review_b.md` there; where the two differ the review wi
     tool is on; a drawn lock's Drawn shape section (Width, Thickness, Tip taper) ending in Delete lock (review 12);
     the tree's trash, Del and the right-click menu delete a drawn lock too.
 Departures from the mockup are listed in the t82 report (sandbox `tests/t82_spine_panel/report.md`).
+
+B4' (2026-12-01), Edit points redesign, mockup A of t90 (the user's pick 2026-11-30, `sandbox/.../tests/
+t90_edit_points_design/index.html`); it replaces the points above where they differ:
+  - the Tool bar is icons: no "Tool" label, no key chips (the user found the tool buttons too wordy); the cell that is
+    on names itself from NARROW_PX, every key is in the tooltips (and the viewport's HUD);
+  - Edit points' strip: who (wide, or no lock), the Redraw toggle (the next drag redraws; named while on and wide),
+    Handles (an icon, the number, minus / plus, "auto"), Tilt (an icon and a field in degrees for the picked handles,
+    "mixed" when they differ, disabled until a handle is picked), Reset shape. No Move / Rotate / Scale switch:
+    Houdini's handle owns T / R / E;
+  - Properties: a Tilt detail under Shape ("handle 3 12°").
+Checked in `sandbox/.../tests/t95_b4_panel/` (grabs 400 / 760 / 1100 x 1 / 1.5, contrast).
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QShortcut
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -59,11 +70,13 @@ LUCIDE.update({
     "route": '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/>'
              '<circle cx="18" cy="5" r="3"/>',
     "minus": '<path d="M5 12h14"/>',
+    "handles": '<circle cx="5" cy="19" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="5" r="2"/>'
+               '<path d="M6.5 17.5l4-4"/><path d="M13.5 10.5l4-4"/>',
+    "tilt": '<ellipse cx="12" cy="12" rx="10" ry="4"/><path d="M12 2v20"/><path d="m16 6-4-4-4 4"/>',
     "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
 })
 
 STRIP_BG = "#151a28"      # the tinted strip (Paint's Scalp strip has the same)
-KEY_BG = "#2a2a32"        # a key chip inside a cell
 OFF_TEXT = TEXT_META      # the dimmed Paint cell (on BUTTON_DISABLED: 5.23:1, pairs_t78)
 
 
@@ -83,7 +96,6 @@ def sheet(z) -> str:
     QToolButton[cell="true"]:checked {{ background: {K.CHECKED}; border-color: {_ui().ACCENT_LINE}; color: {TEXT_PRIMARY}; }}
     QToolButton[cell="true"]:checked:hover {{ background: {K.CHECKED_HOVER}; border-color: {ACCENT}; }}
     QToolButton[cell="true"][dim="true"] {{ background: {K.BUTTON_DISABLED}; color: {OFF_TEXT}; border-color: {LINE}; }}
-    QToolButton[held="true"] {{ border-color: {ACCENT}; }}
     QToolButton[cell="true"][iconcell="true"] {{ padding: {p(4)}px {p(6)}px; }}
     QToolButton#HandlesAuto {{ padding: {p(3)}px {p(7)}px; font-size: {p(14)}px; }}
     QLabel#HandlesValue {{ background: {_ui().BG_RAISED}; border: {b}px solid #2e2e36; border-radius: {p(6)}px;
@@ -91,57 +103,38 @@ def sheet(z) -> str:
     QLabel#HandlesValue[own="true"] {{ color: {TEXT_PRIMARY}; font-weight: 600; }}
     QToolButton#DeleteLock {{ color: {TEXT_ERROR}; }}
     QLineEdit[strip="true"] {{ padding: {p(2)}px {p(5)}px; font-size: {p(15)}px; }}
+    QLineEdit#TiltField:disabled {{ background: {K.BUTTON_DISABLED}; color: {TEXT_META}; }}
     """
 
 
 class _Cell(QToolButton):
-    """A segment of the Tool bar or the drag switch: icon and words, and a key chip at its right ("Esc", "R") drawn in
-    the button's right padding."""
+    """A segment of the Tool bar, or the strip's Redraw toggle: an icon, and its words only while it is on and the
+    panel is wide (keys are in the tooltip, never in a chip: the user found the bar too wordy)."""
 
     def __init__(self, ui) -> None:
         super().__init__()
         self._ui = ui
-        self.key = ""
         self.setProperty("toggle", True)
         self.setProperty("cell", True)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
 
-    def _chip_w(self) -> int:
-        if not self.key:
-            return 0
+    def show_as(self, icon: str, label: str, on: bool, named: bool, color: str) -> None:
+        """Icon only, or icon and words (`named`); the icon cell's narrower padding."""
         z = self._ui.z
-        return QFontMetrics(z.font("small")).horizontalAdvance(self.key) + z.px(10)
-
-    def set_key(self, key: str) -> None:
-        if key == self.key:
-            return
-        self.key = key
-        z = self._ui.z
-        extra = self._chip_w()
-        self.setStyleSheet(f"QToolButton {{ padding-right: {z.px(9) + extra + (z.px(5) if extra else 0)}px; }}"
-                           if extra else "")
-        self.updateGeometry()
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)
-        if not self.key:
-            return
-        z = self._ui.z
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        font = z.font("small")
-        p.setFont(font)
-        w = self._chip_w()
-        h = QFontMetrics(font).height() + z.px(2)
-        r = QRect(self.width() - z.px(8) - w, (self.height() - h) // 2, w, h)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(KEY_BG))
-        p.drawRoundedRect(r, z.px(4), z.px(4))
-        p.setPen(QColor(TEXT_LABEL))
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.key)
-        p.end()
+        self.setChecked(bool(on))
+        self.setText(f" {label}" if named else "")
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if named else
+                                Qt.ToolButtonStyle.ToolButtonIconOnly)
+        if bool(self.property("iconcell")) != (not named):
+            self.setProperty("iconcell", not named)
+            self.style().unpolish(self)
+            self.style().polish(self)
+        self.setIcon(K._crisp_icon(icon, z.px(14), color))
+        self.setIconSize(QSize(z.px(14), z.px(14)))
+        self.setAccessibleName(label)
+        self.setMinimumWidth(max(24, z.px(28)))
 
 
 def _seg(cells: list[QToolButton]) -> QWidget:
@@ -235,16 +228,12 @@ class _Flow(QWidget):
 # The Tool bar
 # ---------------------------------------------------------------------------
 def build_tool_bar(ui) -> QWidget:
-    U = _ui()
     bar = QWidget()
     bar.setObjectName("ToolBar")
     bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     lay = QHBoxLayout(bar)
     lay.setContentsMargins(14, 5, 10, 5)
     lay.setSpacing(8)
-    label = U._label("Tool", "small", TEXT_PRIMARY)
-    label.setToolTip("One tool at a time has the viewport")
-    lay.addWidget(label)
     ui._tool_cells = {}
     cells = []
     for t in S.TOOLS:
@@ -307,7 +296,6 @@ def step_size(z) -> tuple[int, int]:
 
 
 def build_tool_strip(ui) -> QWidget:
-    U = _ui()
     z = ui.z
     strip = QWidget()
     strip.setObjectName("ToolStrip")
@@ -316,27 +304,20 @@ def build_tool_strip(ui) -> QWidget:
     outer.setContentsMargins(14, 5, 10, 5)
     outer.setSpacing(0)
 
-    # Edit points
+    # Edit points (mockup A of t90): who, Redraw, Handles, Tilt, Reset shape
     ui._strip_who = _small("", TEXT_PRIMARY)
     ui._strip_who.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-    ui._mode_cells = {}
-    cells = []
-    for m in S.MODES:
-        label, icon, key = S.MODE_WORDS[m]
-        c = _Cell(ui)
-        c.setToolTip(f"{label}: " + ("drag a handle" if not key else f"hold {key} for one drag, or click to keep it"))
-        c.setAccessibleName(label)
-        c.clicked.connect(lambda _on=False, m=m: ui._fire("set_drag_mode", m))
-        ui._mode_cells[m] = c
-        cells.append(c)
-    ui._mode_seg = _seg(cells)
-    ui._mode_seg.setToolTip("What a drag does: Move a handle; Rotate (R) or Scale (E) the lock about its root;"
-                            " Redraw (Shift) the whole curve from the root")
+    redraw = _Cell(ui)
+    redraw.setToolTip(S.REDRAW_TIP)
+    redraw.clicked.connect(lambda _on=False: ui._fire("toggle_redraw"))
+    ui._redraw_cell = redraw
+    ui._handles_icon = _icon_label(ui, "handles", S.HANDLES_TIP)
     ui._handles_value = QLabel("")
     ui._handles_value.setObjectName("HandlesValue")
     ui._handles_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
     ui._handles_value.setToolTip(S.HANDLES_TIP)
-    ui._handles_minus = _step_button(ui, "minus", "Fewer handles: one fewer on each selected lock (−)", "step_handles", -1)
+    ui._handles_minus = _step_button(ui, "minus", "Fewer handles: one fewer on each selected lock (−)",
+                                     "step_handles", -1)
     ui._handles_plus = _step_button(ui, "plus", "More handles: one more on each selected lock (+)", "step_handles", 1)
     auto = QToolButton()
     auto.setText("auto")
@@ -344,14 +325,27 @@ def build_tool_strip(ui) -> QWidget:
     auto.setCursor(Qt.CursorShape.PointingHandCursor)
     auto.clicked.connect(lambda: ui._fire("handles_auto"))
     ui._handles_auto = auto
-    ui._handles_box = _row(_small("Handles"), ui._handles_value, ui._handles_minus, ui._handles_plus, auto)
+    ui._handles_box = _row(ui._handles_icon, ui._handles_value, ui._handles_minus, ui._handles_plus, auto)
+    ui._handles_box.setToolTip(S.HANDLES_TIP)
+    ui._tilt_icon = _icon_label(ui, "tilt", S.TILT_TIP)
+    tilt = QLineEdit()
+    tilt.setProperty("strip", True)
+    tilt.setObjectName("TiltField")
+    tilt.setAlignment(Qt.AlignmentFlag.AlignRight)
+    tilt.setAccessibleName("Tilt, degrees")
+    tilt.editingFinished.connect(lambda f=tilt: _tilt_typed(ui, f))
+    pal = tilt.palette()
+    pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(TEXT_META))   # "mixed" / "-": TEXT_META, 5.45:1
+    tilt.setPalette(pal)
+    ui._tilt_field = tilt
+    ui._tilt_box = _row(ui._tilt_icon, tilt, spacing=4)
     reset = QToolButton()
     reset.setCursor(Qt.CursorShape.PointingHandCursor)
     reset.clicked.connect(lambda: ui._fire("reset_shape"))
     ui._icon(reset, "rotate-ccw", TEXT_LABEL, 14)
     ui._strip_reset = reset
-    ui._points_flow = _Flow([(ui._strip_who, False), (ui._mode_seg, False), (ui._handles_box, False), (reset, True)],
-                            z.px(10))
+    ui._points_flow = _Flow([(ui._strip_who, False), (redraw, False), (ui._handles_box, False), (ui._tilt_box, False),
+                             (reset, True)], z.px(10))
 
     # Draw lock: what the next lock gets
     ui._next_label = _small("Next lock", TEXT_PRIMARY)
@@ -380,6 +374,26 @@ def build_tool_strip(ui) -> QWidget:
     return strip
 
 
+def _icon_label(ui, icon: str, tip: str) -> QLabel:
+    """A small icon in the strip that names a group (Handles, Tilt) without words; its tooltip says what it is."""
+    label = QLabel()
+    label.setPixmap(_lucide_pixmap(icon, ui.z.px(14), TEXT_LABEL))
+    label.setToolTip(tip)
+    label.setAccessibleName(tip.split(":")[0].split(" of ")[0])
+    return label
+
+
+def _tilt_typed(ui, field: QLineEdit) -> None:
+    cells, strip = ui._tool_state
+    tilt = (strip or {}).get("tilt") or {}
+    text = field.text().strip()
+    if not text or text == tilt.get("text", ""):
+        return
+    ui._fire("set_tilt_deg", text)
+    _cells, strip = ui._tool_state          # what is stored now ("20°"; the old value when refused)
+    field.setText(((strip or {}).get("tilt") or {}).get("text", ""))
+
+
 def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
     cells, strip = ui._tool_state
     if strip and strip.get(key) is not None and field.text().strip() == f"{strip[key]:g}":
@@ -394,18 +408,13 @@ def show_tools(ui, cells: list[dict], strip: dict) -> None:
     z = ui.z
     for c in cells:
         b = ui._tool_cells[c["id"]]
-        b.setText(f" {c['short'] if narrow else c['label']}")
-        b.setChecked(bool(c["on"]))
-        b.setToolTip(c["tip"])
-        b.setAccessibleName(c["label"])
         color = ACCENT if c["on"] else (OFF_TEXT if c["dim"] else TEXT_LABEL)
-        b.setIcon(K._crisp_icon(c["icon"], z.px(14), color))
-        b.setIconSize(QSize(z.px(14), z.px(14)))
+        b.show_as(c["icon"], c["label"], c["on"], bool(c["on"]) and not narrow, color)
+        b.setToolTip(c["tip"])
         if bool(b.property("dim")) != bool(c["dim"]):
             b.setProperty("dim", bool(c["dim"]))
             b.style().unpolish(b)
             b.style().polish(b)
-        b.set_key("" if narrow else c.get("key", ""))
     tool = strip.get("tool")
     ui._tool_strip.setVisible(tool in (S.TOOL_POINTS, S.TOOL_DRAW))
     ui._points_flow.setVisible(tool == S.TOOL_POINTS)
@@ -432,25 +441,20 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
     ui._strip_who.setToolTip(who)
     # narrow: who is said by the rows and Properties, unless there is no lock (review 1)
     ui._strip_who.setVisible(not narrow or not ids)
-    held = strip.get("held", "")
-    for m, c in ui._mode_cells.items():
-        label, icon, key = S.MODE_WORDS[m]
-        on = strip.get("mode") == m
-        c.setChecked(on)
-        c.setText("" if narrow else f" {label}")
-        c.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if narrow else
-                             Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        if bool(c.property("iconcell")) != narrow:
-            c.setProperty("iconcell", narrow)
-            c.style().unpolish(c)
-            c.style().polish(c)
-        c.setIcon(K._crisp_icon(icon, z.px(14), ACCENT if (on or held == m) else TEXT_LABEL))
-        c.setIconSize(QSize(z.px(14), z.px(14)))
-        if bool(c.property("held")) != (held == m):
-            c.setProperty("held", held == m)
-            c.style().unpolish(c)
-            c.style().polish(c)
-        c.set_key("" if narrow else key)
+    on = strip.get("held", "") == "redraw"
+    ui._redraw_cell.show_as("route", "Redraw", on, on and not narrow, ACCENT if on else TEXT_LABEL)
+    ui._redraw_cell.setToolTip(strip.get("redraw_tip", S.REDRAW_TIP))
+    ui._redraw_cell.setVisible(bool(ids))
+    tilt = strip.get("tilt") or {}
+    field = ui._tilt_field
+    ui._tilt_box.setVisible(bool(ids))
+    field.setEnabled(bool(tilt.get("n")))
+    field.setFixedWidth(z.px(60))
+    if not field.hasFocus():
+        field.setText(tilt.get("text", ""))
+    field.setPlaceholderText("mixed" if tilt.get("mixed") else "–")
+    field.setToolTip(tilt.get("tip", S.TILT_TIP))
+    ui._tilt_box.setToolTip(tilt.get("tip", S.TILT_TIP))
     h = strip.get("handles") or {}
     ui._handles_box.setVisible(bool(ids))
     ui._handles_value.setText(h.get("text", ""))
@@ -496,7 +500,7 @@ def relayout(ui) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Keys: Enter, minus / plus (a text field keeps its own)
+# Keys: Enter (Edit points on, then edit the picks), minus / plus (a text field keeps its own)
 # ---------------------------------------------------------------------------
 def install_keys(ui) -> None:
     def typing() -> bool:
@@ -510,7 +514,7 @@ def install_keys(ui) -> None:
     for seq in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
         sc = QShortcut(QKeySequence(seq), ui)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        sc.activated.connect(lambda: None if typing() else ui._fire("toggle_tool", S.TOOL_POINTS))
+        sc.activated.connect(lambda: None if typing() else ui._fire("enter_key"))
     for seq, step in (("-", -1), ("+", 1), ("=", 1)):
         sc = QShortcut(QKeySequence(seq), ui)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)

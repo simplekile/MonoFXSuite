@@ -68,7 +68,12 @@
     {"label": "t82 (t78 B) TEXT_ERROR Delete lock on a filled button", "fg": "#fca5a5", "bg": "#25252c", "kind": "text"},
     {"label": "t82 (t78 B) warn text (In shots: at rest) on BG_APP", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
     {"label": "t82 (t78 B) B after review: warn icon on selected + hover", "fg": "#f5b14c", "bg": "#2c395b", "kind": "ui"},
-    {"label": "t82 TEXT_LABEL key chip (Esc, R, E, Shift) on KEY_BG", "fg": "#a3a3ae", "bg": "#2a2a32", "kind": "text"},
-    {"label": "t82 ACCENT held-mode border on the tool strip", "fg": "#5b8cff", "bg": "#151a28", "kind": "ui"}
+    {"label": "t95 (B4', t90 A) TEXT_LABEL Handles / Tilt icons on the tool strip", "fg": "#a3a3ae", "bg": "#151a28", "kind": "ui"},
+    {"label": "t95 ACCENT Redraw icon on its checked cell (CHECKED)", "fg": "#5b8cff", "bg": "#1f2a45", "kind": "ui"},
+    {"label": "t95 TEXT_PRIMARY Redraw words on its checked cell (CHECKED)", "fg": "#ededf0", "bg": "#1f2a45", "kind": "text"},
+    {"label": "t95 ACCENT tool cell icon on CHECKED_HOVER", "fg": "#5b8cff", "bg": "#22305a", "kind": "ui"},
+    {"label": "t95 TEXT_PRIMARY tilt value in its field (BG_RAISED)", "fg": "#ededf0", "bg": "#18181d", "kind": "text"},
+    {"label": "t95 TEXT_META tilt placeholder (mixed) in its field (BG_RAISED)", "fg": "#8e8e98", "bg": "#18181d", "kind": "text"},
+    {"label": "t95 TEXT_META disabled tilt field (BUTTON_DISABLED)", "fg": "#8e8e98", "bg": "#1c1c21", "kind": "ui"}
   ]
 }

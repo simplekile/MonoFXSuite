@@ -1,14 +1,24 @@
 """
-MONO Grooming panel, lock shapes (v0.2b, task B4): the controller's part. Mixed into `controller.GroomController`
-before `layers.LayersMixin`. Qt-free and hou-free: what the Tool bar and its strip show for a selection, their
-texts, the handle count over several locks, and the commands, each one adapter call (one undo step) inside `_run`.
+MONO Grooming panel, lock shapes (v0.2b, tasks B4 and B4'): the controller's part. Mixed into
+`controller.GroomController` before `layers.LayersMixin`. Qt-free and hou-free: what the Tool bar and its strip show
+for a selection, their texts, the handle count over several locks, and the commands, each one adapter call (one undo
+step) inside `_run`.
 
-The tools (mockup B of t78, the user's pick 2026-11-20; `ui_spine.py` has the layout and the review's fixes):
-Select / Edit points / Draw lock / Paint, one at a time. Edit points and Draw lock are the viewer state of B3
-(`apps/houdini/grooming_points_state.py`; its pure part `tools/fx/grooming/points_keys.py`), Paint is v0.2a's
-brush (`layers.LayersMixin.paint_on`). Both modules are imported lazily: without them (outside Houdini, or before
-B3 lands) the panel keeps the tool as its own view state and the strip's Reset, Handles and the drawn lock's values
-still work through the adapter alone.
+The tools: Select / Edit points / Draw lock / Paint, one at a time. Edit points and Draw lock are the node's own
+viewer state (B3', `apps/houdini/grooming_points_state.py`; its pure part `tools/fx/grooming/points_keys.py`), Paint
+is v0.2a's brush (`layers.LayersMixin.paint_on`). Both modules are imported lazily: without them (outside Houdini)
+the panel keeps the tool as its own view state and the strip's Reset, Handles and the drawn lock's values still work
+through the adapter alone.
+
+Edit points, mockup A of t90 (the user's pick 2026-11-30): Houdini's own xform handle owns move / rotate / scale
+(T / R / E), so the strip has no drag-mode switch; it has the Redraw toggle (the next drag redraws, `set_mode
+("redraw")`, the record's `held`), Handles, a Tilt field in degrees for the picked handles (`adapter.set_tilt`) and
+Reset shape. ONE WRITER while Edit points is on (t90 F1-F3, the user's flicker between the highlight and the whole
+groom): the
+state writes focus, strands and X-ray, the panel writes none of them (`state_owns_view`, checked by
+`controller._sync_viewport`, `set_xray`, `poll`) and follows the picks the state holds on the node (`adapter.picks`,
+the hidden parm `edit_picks`): its poll only reads them. A row clicked in the tree still picks (`set_locks`, one undo
+step "Pick locks"), as a click on hair does.
 
 Words (plan "Design gate"): `edited` on a row = the lock's SHAPE was edited (a moved drawn lock too); `drawn` = a
 lock drawn on bare skin; both neutral grey words (review 13). A lock with its own settings keeps its grey dot; its
@@ -29,20 +39,20 @@ TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT = "select", "points", "draw", "p
 TOOLS = (TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT)
 MODES = ("move", "rotate", "scale", "redraw")
 
-# (wide label, narrow label, icon, tooltip)
-TOOL_WORDS: dict[str, tuple[str, str, str, str]] = {
-    TOOL_SELECT: ("Select", "Select", "pointer", "Select: pick locks in the viewport; ends the tool that is on (Esc)"),
-    TOOL_POINTS: ("Edit points", "Points", "spline", "Edit points: the selected locks' control points in the viewport"
-                  " (Enter)"),
-    TOOL_DRAW: ("Draw lock", "Draw", "pencil", "Draw lock: a new lock on bare skin; it takes its skin at once"),
-    TOOL_PAINT: ("Paint", "Paint", "brush", "Paint: the selected paint layer's mask in the viewport"),
+# (label, icon, tooltip): the cells are icons, the one on names itself from NARROW_PX; keys live in the tooltips
+TOOL_WORDS: dict[str, tuple[str, str, str]] = {
+    TOOL_SELECT: ("Select", "pointer", "Select (Esc): pick locks in the viewport; Esc ends the tool that is on"),
+    TOOL_POINTS: ("Edit points", "spline", "Edit points (Enter): pick locks in the viewport (Shift adds, Ctrl"
+                  " removes), Enter edits their handles with Houdini's handle (T move, R rotate, E scale), the ring"
+                  " tilts; Esc steps back"),
+    TOOL_DRAW: ("Draw lock", "pencil", "Draw lock: drag from the skin; the new lock takes its skin at once (Esc ends)"),
+    TOOL_PAINT: ("Paint", "brush", "Paint: the selected paint layer's mask in the viewport (Esc ends)"),
 }
-MODE_WORDS: dict[str, tuple[str, str, str]] = {   # (label, icon, key held for one drag)
-    "move": ("Move", "move", ""),
-    "rotate": ("Rotate", "rotate-cw", "R"),
-    "scale": ("Scale", "scale", "E"),
-    "redraw": ("Redraw", "route", "Shift"),
-}
+REDRAW_TIP = ("Redraw: the next drag on a handle draws the lock's curve again from there (one drag; again turns it"
+              " off)")
+TILT_TIP = ("Tilt of the picked handles, degrees: the lock's cross-section turns about its spine there (the ring"
+            " in the viewport does the same); one undo step")
+TILT_NONE_TIP = "Tilt: pick a handle in the viewport first (Edit points, then Enter)"
 SELECT_A_LOCK = "Select a lock"
 HANDLES_TIP = (f"Handles: how many control points a lock shows. auto = one every {config.HANDLE_SPACING_CM:g} cm,"
                f" {config.HANDLES_MIN} to {config.HANDLES_MAX}. Minus / plus removes or adds one handle on each"
@@ -53,8 +63,9 @@ NOT_INSTALLED = ("the control points' viewer state is not installed in this Houd
                  " lock's values still work from the panel")
 
 SHORTCUTS: tuple[tuple[str, str], ...] = (
-    ("Enter", "Edit points on the selected locks (again: Select)"),
-    ("R / E / Shift + drag", "In Edit points: rotate, scale about the root, redraw (hold for one drag)"),
+    ("Enter", "Edit points on the selected locks; again: edit the picked locks' handles"),
+    ("T / R / E", "In Edit points: Houdini's handle moves, rotates, scales the picked handles; the ring tilts"),
+    ("Esc in Edit points", "Edit, then Select, then off"),
     ("− / +", "In Edit points: fewer / more handles on each selected lock"),
     ("Del", "Delete the selected drawn lock (its skin goes back to its neighbours)"),
     ("C in the viewport", "Radial menu: Edit points, Draw lock, Paint, Erase, Display, Isolate"),
@@ -120,14 +131,85 @@ def shapes_text(locks: list[model.Lock]) -> str:
     return "; ".join(parts) if parts else "measured spines"
 
 
-def who_text(locks: list[model.Lock]) -> str:
-    """The strip's first words: what Edit points acts on."""
+def handle_name(k: int) -> str:
+    """A handle as the viewport's tooltip says it: "root", "handle 3" (counted from 1, the root being 1)."""
+    return "root" if int(k) == 0 else f"handle {int(k) + 1}"
+
+
+def who_text(locks: list[model.Lock], handles: list[tuple[int, int]] = ()) -> str:
+    """The strip's first words: what Edit points acts on, then the picked handles ("2 locks, handle 3 of
+    hair_base_15", "hair_base_15, root", "2 locks, 3 handles")."""
     if not locks:
         return SELECT_A_LOCK
     edited = sum(lk.edited for lk in locks)
     if len(locks) == 1:
-        return locks[0].name + (", edited" if edited else "")
-    return f"{len(locks)} locks" + (f", {edited} edited" if edited else "")
+        head = locks[0].name + (", edited" if edited else "")
+    else:
+        head = f"{len(locks)} locks" + (f", {edited} edited" if edited else "")
+    handles = list(handles)
+    if len(handles) == 1:
+        lid, k = handles[0]
+        name = next((lk.name for lk in locks if lk.id == lid), "")
+        return f"{head}, {handle_name(k)}" + (f" of {name}" if len(locks) > 1 and name else "")
+    if handles:
+        return f"{head}, {len(handles)} handles"
+    return head
+
+
+def deg_text(degrees: float) -> str:
+    """A tilt as the field shows it: "12°", "-7.5°", "0°" (one decimal)."""
+    d = round(float(degrees), 1)
+    return f"{(d if d else 0.0):g}°"
+
+
+def parse_degrees(text: Any) -> float | None:
+    """A tilt typed in the field ("12", "12°", "-7,5 deg") in degrees; None when it is not a finite number."""
+    s = str(text if text is not None else "").strip().lower()
+    for cut in ("°", "degrees", "degree", "deg"):
+        s = s.replace(cut, "")
+    try:
+        v = float(s.strip().replace(",", "."))
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def lock_tilt_degrees(lock: model.Lock, count: int) -> list[float]:
+    """The lock's tilt at each of its `count` handles, degrees (zeros when it has none)."""
+    if count <= 0:
+        return []
+    return [math.degrees(float(t)) for t in logic.lock_tilts(lock.tilt, int(count))]
+
+
+def tilt_detail(lock: model.Lock, count: int) -> str:
+    """Properties' Tilt of one lock: the tilted handles ("handle 3 12°, handle 4 30°"), "" when none is tilted."""
+    if not logic.tilted(lock.tilt):
+        return ""
+    degs = lock_tilt_degrees(lock, count)
+    return ", ".join(f"{handle_name(k)} {deg_text(d)}" for k, d in enumerate(degs) if abs(round(d, 1)) > 0)
+
+
+def tilts_detail(locks: list[model.Lock]) -> str:
+    """Properties' Tilt of several locks: "2 tilted: hair_bang_02, hair_bang_04", "" when none is."""
+    names = [lk.name for lk in locks if logic.tilted(lk.tilt)]
+    return f"{len(names)} tilted: {_names(names)}" if names else ""
+
+
+def picked_tilt(data: model.GroomData, handles: list[tuple[int, int]], counts: dict[int, int]) -> dict:
+    """What the strip's Tilt field shows for the picked handles: {"n", "text" ("12°", "" when they differ), "mixed",
+    "deg" (their value, None when mixed)}."""
+    degs = []
+    for lid, k in handles:
+        lk = data.lock(lid)
+        n = counts.get(lid, 0)
+        if lk is None or not 0 <= k < n:
+            continue
+        degs.append(round(lock_tilt_degrees(lk, n)[k], 1))
+    if not degs:
+        return {"n": 0, "text": "", "mixed": False, "deg": None}
+    mixed = max(degs) - min(degs) > 0.05
+    return {"n": len(degs), "text": "" if mixed else deg_text(degs[0]), "mixed": mixed,
+            "deg": None if mixed else degs[0]}
 
 
 def clean_value(key: str, value: Any) -> float | None:
@@ -170,7 +252,8 @@ class SpineMixin:
     node, selection, _run, refresh, data, lock_ids_of, _drawn, _infos, unit_cm, paint_layer_id, paint_needs)."""
 
     tool: str = TOOL_SELECT       # Edit points / Draw lock as the panel knows it (Paint: `paint_layer_id`)
-    drag_mode: str = "move"
+    redraw: bool = False          # the Redraw toggle: the next drag redraws (the record's `held` "redraw")
+    _picks_seen: str | None = None   # the picks parm last followed (its JSON)
     _tool_dirty = False
     _rows_dirty = False          # the tree's "editing" marks wait for the next poll (spine_follow)
     _spine_known: tuple | None = None   # drawn lock ids last shown (a new one while drawing becomes the selection)
@@ -270,6 +353,59 @@ class SpineMixin:
         return TOOL_PAINT if getattr(self, "paint_layer_id", None) is not None else self.tool
 
     # ------------------------------------------------------------------
+    # One writer while Edit points is on (t90 F1-F3)
+    # ------------------------------------------------------------------
+    def state_owns_view(self) -> bool:
+        """True while the viewer state's Edit points is on (entered from the panel, or by Enter in the viewport):
+        then the state alone writes focus, strands and X-ray, and the panel only follows its picks. Without the
+        state (outside Houdini, an older suite) the panel keeps writing the view itself."""
+        mod = self.points_state()
+        if mod is None or self.node is None:
+            return False
+        if self.tool == TOOL_POINTS:
+            return True
+        now = getattr(mod, "current_tool", None)
+        try:
+            return now is not None and now() == TOOL_POINTS
+        except Exception:
+            return False
+
+    def picks_now(self):
+        """The picks the state holds on the node (`adapter.picks`, a `points_keys.Picks`), or None when the adapter
+        has none."""
+        read = getattr(self.adapter, "picks", None)
+        if read is None or self.node is None:
+            return None
+        try:
+            return read(self.node)
+        except Exception:
+            return None
+
+    def _picked_handles(self, ids: list[int]) -> list[tuple[int, int]]:
+        picks = self.picks_now()
+        if picks is None:
+            return []
+        try:
+            return [(int(lk), int(k)) for lk, k in picks.handle_list() if int(lk) in ids]
+        except Exception:
+            return []
+
+    def _view_back(self) -> None:
+        """Edit points ended: the panel writes the view again (its selection, its X-ray level), once."""
+        if self.node is None or not self.node_alive():
+            return
+        try:
+            self._sync_viewport(quiet=True)
+        except Exception:
+            pass
+        level = getattr(self.view, "xray_level", None)
+        if level is not None:
+            try:
+                self.set_xray(level())
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
     # What the view shows
     # ------------------------------------------------------------------
     def _length_cm(self, lk: model.Lock) -> float:
@@ -340,11 +476,10 @@ class SpineMixin:
                 problem = ""
         cells = []
         for t in TOOLS:
-            wide, short, icon, tip = TOOL_WORDS[t]
+            label, icon, tip = TOOL_WORDS[t]
             dim = t == TOOL_PAINT and bool(problem)
-            cells.append({"id": t, "label": wide, "short": short, "icon": icon, "on": t == now, "dim": dim,
-                          "tip": (f"Paint: {problem[0].lower() + problem[1:]}" if dim else tip),
-                          "key": "Esc" if t == TOOL_SELECT and now != TOOL_SELECT else ""})
+            cells.append({"id": t, "label": label, "icon": icon, "on": t == now, "dim": dim,
+                          "tip": (f"Paint: {problem[0].lower() + problem[1:]}" if dim else tip)})
         return cells
 
     def tool_strip(self, data: model.GroomData | None = None) -> dict:
@@ -366,10 +501,14 @@ class SpineMixin:
         auto_tip = "Handles back to auto: one every 8 cm, 4 to 12"
         if handles.get("mixed"):
             auto_tip += f" ({handles['set']} of the {len(locks)} locks have their own number)"
-        held = getattr(self.__dict__.get("_record"), "held", "") or ""
-        return {"tool": now, "who": who_text(locks), "lock_ids": ids, "mode": self.drag_mode,
-                "held": held if held in MODES else "", "handles": handles,
-                "handles_tip": HANDLES_TIP, "auto_tip": auto_tip,
+        picked = self._picked_handles(ids)
+        tilt = picked_tilt(data, picked, {lk.id: c for lk, c in zip(locks, counts)})
+        tilt["tip"] = TILT_TIP if tilt["n"] else TILT_NONE_TIP
+        if tilt["mixed"]:
+            tilt["tip"] += f" (the {tilt['n']} picked handles differ: a value sets them all)"
+        return {"tool": now, "who": who_text(locks, picked), "lock_ids": ids,
+                "held": "redraw" if self.redraw else "", "redraw_tip": REDRAW_TIP, "tilt": tilt,
+                "handles": handles, "handles_tip": HANDLES_TIP, "auto_tip": auto_tip,
                 "reset": {"ids": edited, "n": n,
                           "tip": ("Reset shape: back to the measured spine (a drawn lock: the curve as drawn)"
                                   + (f" ({n} edited locks)" if n > 1 else "")) if n else
@@ -446,6 +585,9 @@ class SpineMixin:
         shape = shape_text(locks[0], self.handle_count(locks[0])) if len(locks) == 1 else shapes_text(locks)
         at = next((k + 1 for k, d in enumerate(details) if d[0] in ("Group", "Groups")), len(details))
         details.insert(at, ("Shape", shape))
+        tilt = tilt_detail(locks[0], self.handle_count(locks[0])) if len(locks) == 1 else tilts_detail(locks)
+        if tilt:
+            details.insert(at + 1, ("Tilt", tilt))
         drawn = [lk for lk in locks if lk.drawn]
         scalp = self.scalp_info(data)
         if kind == "locks" and len(locks) == 1 and drawn:
@@ -520,14 +662,17 @@ class SpineMixin:
         installed = self.points_state() is not None
         if tool == TOOL_POINTS:
             ids, why = self.edit_targets(data)
+            self.redraw = False
+            self._state_call("set_xray_on", bool(getattr(self, "xray", True)))   # Select's view rule
             self._state_call("enter_points", self.node, ids)
-            self._state_call("set_mode", self.drag_mode)
+            self._picks_seen = None
             if not ids:
-                text = "Edit points: select a lock (a group: its locks)" + (f"; {why}" if why else "")
+                text = ("Edit points: pick locks in the viewport (click their hair, drag a box), then Enter"
+                        + (f"; {why}" if why else ""))
             else:
                 names = [data.lock(i).name for i in ids]
-                text = (f"Edit points on {_names(names)}: drag a handle; R rotate, E scale, Shift redraw; − / +"
-                        " handles; Esc ends") + (f"; {why}" if why else "")
+                text = (f"Edit points on {_names(names)}: pick handles, then T / R / E for Houdini's handle, the"
+                        " ring tilts; Esc steps back") + (f"; {why}" if why else "")
         else:
             self._state_call("enter_draw", self.node)
             self._state_call("set_new_lock", self.new_lock["width_cm"], self.new_lock["thick_cm"],
@@ -542,22 +687,66 @@ class SpineMixin:
         return True
 
     def toggle_tool(self, tool: str) -> bool:
-        """Enter and the radial entries: the tool, or Select when it is already on."""
+        """The radial entries: the tool, or Select when it is already on."""
         return self.set_tool(TOOL_SELECT if self.tool_now() == tool else tool)
 
+    def _state_step(self) -> str:
+        mod = self.points_state()
+        fn = getattr(mod, "current_step", None) if mod is not None else None
+        try:
+            return str(fn()) if fn is not None else ""
+        except Exception:
+            return ""
+
+    def enter_key(self) -> bool:
+        """Enter in the panel, as Enter over the viewport: Edit points on; in its Select step, edit the picks."""
+        if self.tool_now() != TOOL_POINTS:
+            return self.set_tool(TOOL_POINTS)
+        if self.points_state() is None or self._state_step() == "edit":
+            return False
+        self._state_call("set_step", "edit")
+        self._tool_dirty = True
+        return True
+
     def _end_shape_tool(self, quiet: bool = False) -> bool:
-        """Edit points / Draw lock off (the viewer state left); False when neither was on."""
+        """Edit points / Draw lock off (the viewer state left); False when neither was on. The panel writes the view
+        again once Edit points has given it back."""
         if self.tool not in (TOOL_POINTS, TOOL_DRAW):
             return False
+        was = self.tool
         self.tool = TOOL_SELECT
+        self.redraw = False
         if self.node is not None:
             self._state_call("exit_tool")
+        if was == TOOL_POINTS:
+            self._view_back()
         if not quiet:
             self.view.set_message("Select: the viewport picks locks again")
         return True
 
     def tool_off(self) -> bool:
-        """Esc: the shape tool ends first (then Paint, isolate, the selection: `escape`)."""
+        """Esc: the shape tool steps back first (then Paint, isolate, the selection: `escape`). With the state,
+        Edit points goes Edit -> Select -> off as Esc over the viewport does (`escape` of the state)."""
+        if self.tool not in (TOOL_POINTS, TOOL_DRAW):
+            return False
+        mod = self.points_state()
+        if self.tool == TOOL_POINTS and getattr(mod, "escape", None) is not None:
+            self._state_call("escape")
+            now = getattr(mod, "current_tool", None)
+            try:
+                still = now is not None and now() == TOOL_POINTS
+            except Exception:
+                still = False
+            if still:                  # Edit -> Select: the tool stays on
+                self._tool_dirty = True
+                self.show_tools()
+                return True
+            self.tool = TOOL_SELECT
+            self.redraw = False
+            self._view_back()
+            self.view.set_message("Select: the viewport picks locks again")
+            self._show_tool_change()
+            return True
         if self._end_shape_tool():
             self._show_tool_change()
             return True
@@ -649,17 +838,56 @@ class SpineMixin:
                     fn()
                 except Exception:
                     pass
+        self.redraw = False
+        self._picks_seen = None
         self._scalp_cache = None
         self._spine_known = None
 
-    def set_drag_mode(self, mode: str) -> bool:
-        """What a drag does in Edit points (sticky; a held R / E / Shift acts for one drag only)."""
-        if mode not in MODES:
-            raise ValueError(mode)
-        self.drag_mode = mode
-        self._state_call("set_mode", mode)
+    def toggle_redraw(self, on: bool | None = None) -> bool:
+        """The strip's Redraw toggle: the next drag on a handle redraws the lock (`held` "redraw"); again, or after
+        that drag, it is off. Move / rotate / scale are Houdini's handle's own (T / R / E): no switch here."""
+        on = (not self.redraw) if on is None else bool(on)
+        self.redraw = on
+        if on:
+            self._state_call("set_mode", "redraw")
+        else:
+            rec = self.__dict__.get("_record")
+            mode = getattr(rec, "mode", "move")
+            self._state_call("set_mode", mode if mode in MODES and mode != "redraw" else "move")
         self.show_tools()
-        return True
+        return on
+
+    def set_tilt_deg(self, value) -> bool:
+        """The strip's Tilt field: the picked handles to this many degrees, one undo step (`adapter.set_tilt`)."""
+        if self.node is None:
+            return False
+        deg = parse_degrees(value)
+        if deg is None:
+            self.view.set_message("Tilt: a number of degrees", error=True)
+            self.show_tools()
+            return False
+        data = self.data()
+        ids = self.edit_targets(data)[0]
+        picked = self._picked_handles(ids)
+        if not picked:
+            self.view.set_message(TILT_NONE_TIP, error=True)
+            return False
+        self._adapter_counts(ids)
+        counts = {i: self.handle_count(data.lock(i)) for i in ids}
+        now = picked_tilt(data, picked, counts)
+        if not now["mixed"] and now["deg"] is not None and abs(now["deg"] - round(deg, 1)) < 0.05:
+            self.show_tools()
+            return False                     # the value it has: no undo step
+        changes: dict[int, dict[int, float]] = {}
+        for lid, k in picked:
+            changes.setdefault(lid, {})[k] = math.radians(deg)
+        res = self._spine_call("set_tilt", "Tilt handle", changes)
+        if res is None:
+            return False
+        what = (f"{handle_name(picked[0][1])} of {data.lock(picked[0][0]).name}" if len(picked) == 1
+                else f"{len(picked)} handles")
+        self.view.set_message(f"Tilt {deg_text(deg)} on {what} (Ctrl+Z takes it back)")
+        return bool(res.get("locks", True))
 
     def set_new_lock(self, **fields) -> dict:
         """The next drawn lock's width / thickness (cm) and tip taper, from the strip (view state, no undo)."""
@@ -832,6 +1060,7 @@ class SpineMixin:
         mod = self.points_state()
         now = getattr(mod, "current_tool", None) if mod is not None else None
         changed = False
+        was = self.tool
         if now is not None and self.tool in (TOOL_POINTS, TOOL_DRAW):
             try:
                 got = now()
@@ -844,9 +1073,7 @@ class SpineMixin:
             self._tool_dirty = False
             rec = self.__dict__.get("_record")
             if rec is not None:
-                mode = getattr(rec, "mode", None)
-                if mode in MODES:
-                    self.drag_mode = mode
+                self.redraw = getattr(rec, "held", "") == "redraw"
                 for key in ("width_cm", "thick_cm", "taper"):
                     v = clean_value(key, getattr(rec, key, None))
                     if v is not None:
@@ -860,7 +1087,15 @@ class SpineMixin:
                 text = getattr(rec, "message", "")
                 if text:
                     self.view.set_message(str(text))
-                self._follow_state_locks(rec)
+                if self.picks_now() is None:      # an adapter without the picks parm: the record's locks
+                    self._follow_state_locks(rec)
+            changed = True
+        if self.tool != TOOL_POINTS:
+            self.redraw = False
+        if was == TOOL_POINTS and self.tool != TOOL_POINTS:
+            self._picks_seen = None
+            self._view_back()                     # the state gave the view back
+        if self._follow_picks():
             changed = True
         if changed:
             if self.node is not None and self.node_alive():
@@ -868,9 +1103,35 @@ class SpineMixin:
             else:
                 self.show_tools()
 
+    def _follow_picks(self) -> bool:
+        """While the state owns the view, the panel's selection is the state's picked locks (`adapter.picks`): a
+        click on hair, a box, N, an undo of a pick. Read only, never written back. True when the picks changed
+        (the strip's handles and tilt follow too)."""
+        if not self.state_owns_view():
+            self._picks_seen = None
+            return False
+        picks = self.picks_now()
+        if picks is None:
+            return False
+        try:
+            key = picks.to_json()
+        except Exception:
+            return False
+        if key == self._picks_seen:
+            return False
+        self._picks_seen = key
+        data = self.data()
+        ids = [int(i) for i in picks.locks if data.lock(int(i)) is not None]
+        shown, _why = self.edit_targets(data)
+        if sorted(ids) != sorted(shown):
+            self.selection = ("locks", tuple(ids)) if ids else ("none", ())
+            self.view.set_selection(self.selection)
+            self.view.show_properties(self.properties(data))
+        return True
+
     def _follow_state_locks(self, rec: Any) -> None:
-        """A click on hair in Edit points (the state's `lock_ids`): the panel selects those locks too. An empty
-        list (a click on empty space keeps the selection in the state) changes nothing here."""
+        """An adapter without the picks parm: a click on hair in Edit points (the record's `lock_ids`) selects those
+        locks here too; an empty list changes nothing."""
         if self.tool != TOOL_POINTS or getattr(rec, "tool", None) != TOOL_POINTS or self.node is None:
             return
         try:
@@ -931,5 +1192,6 @@ class SpineMixin:
 WARN_COLOR = "#f5b14c"   # STATUS_COLORS[STATUS_PINNED]: Qt-free copy for the In shots detail (test holds it equal)
 
 __all__ = ["SpineMixin", "TOOLS", "MODES", "TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOL_WORDS",
-           "MODE_WORDS", "SHORTCUTS", "handles_summary", "stepped_counts", "shape_text", "shapes_text", "who_text",
-           "clean_value", "no_lock_layers", "points_keys"]
+           "REDRAW_TIP", "TILT_TIP", "SHORTCUTS", "handles_summary", "stepped_counts", "shape_text", "shapes_text",
+           "who_text", "handle_name", "deg_text", "parse_degrees", "lock_tilt_degrees", "tilt_detail", "tilts_detail",
+           "picked_tilt", "clean_value", "no_lock_layers", "points_keys"]
