@@ -264,6 +264,30 @@ UNDO_SPINE: dict[str, str] = {
     "draw": "MONO Grooming: Draw lock",
     "delete": "MONO Grooming: Delete drawn lock",
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
+    "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
 }
+# Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
+# handle the lock's flat cross-section turns about the spine by `Lock.tilt[k]` radians (shown in degrees), the spine
+# unchanged. Between handles the tilt is interpolated MONOTONE (`logic.tilt_at`; Catmull-Rom overshot 12 % with
+# reversed lobes, t91 S4: 45 stays 45), and the network applies it after `strand_smooth` as a turn of each strand's
+# offset about the spine. Tilts all within TILT_STILL (radians; 0.01 deg) are no tilt: stored as [] (the groom as
+# before, byte-equal) and not "edited".
+TILT_STILL = 1.7453292519943295e-4
+# Picks of the Edit points tool (t90 section 3): a change of the picked locks or handles is one undo step, held in
+# one hidden parm of the node (B2' builds it; listed in `_KEY_SKIP_PARMS`, so a pick cooks nothing; JSON from
+# `points_keys.Picks.to_json`). Enter / Esc (Select <-> Edit) are not steps.
+PICKS_PARM = "edit_picks"
+UNDO_PICK: dict[str, str] = {
+    "locks": "MONO Grooming: Pick locks",
+    "handles": "MONO Grooming: Pick handles",
+}
+# A handle is a disc of HANDLE_PX on screen at UI scale 1 (x Houdini's UI scale: 36 at 1.5), whatever the zoom; its
+# picture is its hit area (t90 section 3; the user's "hit area smaller than its picture"). It replaces the
+# octahedron of HANDLE_CM (0.4 cm in the world, 3.5-64 px on screen) and the fixed PICK_PX 14 of the first state.
+# A SimpleDrawable's disc `radius` is not in screen px: radius 15.5 drew 24 px at scale 1, 19.5 drew 30 at 1.25
+# (t91 S3), hence HANDLE_DRAW_RATIO = radius / px.
+HANDLE_PX = 24.0
+HANDLE_CORE_PX = 11.0
+HANDLE_DRAW_RATIO = 15.5 / 24.0
 # a drawn lock's curve through its handles is sampled this many times a segment (the spike's Q4 fit)
 CURVE_SAMPLES = 40

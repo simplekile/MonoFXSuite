@@ -80,14 +80,6 @@ def test_reset_keeps_new_lock_values(rec):
     assert rec.width_cm == 3.0 and rec.mode == "scale"
 
 
-def test_drag_mode_held_key_for_one_drag():
-    assert pk.drag_mode("move") == "move"
-    assert pk.drag_mode("move", held="rotate") == "rotate"
-    assert pk.drag_mode("scale", held="") == "scale"
-    assert pk.drag_mode("rotate", held="scale", shift=True) == "redraw"
-    assert pk.drag_mode("bogus") == "move"
-
-
 def test_handle_keys_and_counts():
     assert pk.handle_step("-") == -1 and pk.handle_step("Minus") == -1
     assert pk.handle_step("+") == 1 and pk.handle_step("Shift+=") == 1 and pk.handle_step("=") == 1
@@ -148,39 +140,6 @@ def test_is_drag_and_nearest():
     assert pk.nearest({3: 20.0}, 14.0) is None
 
 
-def test_hud_rows_as_sketched():
-    edit = pk.hud_template("points")
-    labels = [r.get("label") for r in edit["rows"] if "label" in r]
-    for want in ("Locks", "Drag", "Rotate about root", "Scale about root", "Redraw", "Handles", "Done"):
-        assert want in labels
-    keys = {r.get("label"): r.get("key") for r in edit["rows"]}
-    assert keys["Rotate about root"] == "R, LMB" and keys["Scale about root"] == "E, LMB"
-    assert keys["Redraw"] == "Shift + LMB" and keys["Done"] == "esc"
-    draw = pk.hud_template("draw")
-    labels = [r.get("label") for r in draw["rows"] if "label" in r]
-    for want in ("Draw", "Width", "Thickness", "Tip taper", "Done"):
-        assert want in labels
-    for t in (edit, draw):
-        own = [r["id"] for r in t["rows"] if "id" in r]
-        assert len(own) == len(set(own))
-
-
-def test_hud_values(rec):
-    locks = {1: {"name": "hair_bang_11", "edited": True, "count": 4, "count_set": None},
-             2: {"name": "hair_bang_12", "edited": False, "count": 6, "count_set": None}}
-    pk.update(rec, tool="points", lock_ids=[1, 2])
-    v = pk.hud_values(rec, locks)
-    assert v["locks"] == "2, 1 edited" and v["drag"] == "Move" and v["handles"] == "auto (4 to 6)"
-    pk.update(rec, lock_ids=[1], held="rotate")
-    v = pk.hud_values(rec, locks)
-    assert v["locks"] == "hair_bang_11, edited" and v["drag"] == "Rotate (held)" and v["handles"] == "auto (4)"
-    pk.update(rec, lock_ids=[])
-    assert pk.hud_values(rec, locks)["locks"] == "Select a lock"
-    pk.update(rec, tool="draw", width_cm=2.5)
-    v = pk.hud_values(rec)
-    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_DEFAULT:g}"
-
-
 def test_handles_text():
     assert pk.handles_text([5, 5], [None, None]) == "auto (5)"
     assert pk.handles_text([8, 8], [8, 8]) == "8"
@@ -213,16 +172,6 @@ def test_field_change(rec):
     assert pk.field_change("nothing", 1, rec) == {}
 
 
-def test_status_text(rec):
-    pk.update(rec, tool="points")
-    assert "Select a lock" in pk.status_text(rec, 0)
-    assert "Esc" in pk.status_text(rec, 2)
-    pk.update(rec, tool="draw")
-    assert "Draw lock" in pk.status_text(rec, 0)
-    pk.update(rec, tool="select")
-    assert pk.status_text(rec, 0) == ""
-
-
 def test_no_hou_no_qt():
     import sys
     assert "hou" not in pk.__dict__
@@ -232,14 +181,251 @@ def test_no_hou_no_qt():
     assert sys.modules.get("tools.fx.grooming.points_keys") is pk
 
 
+# ---- the Edit points redesign (mockup A, 2026-11-30): T / R / E are Houdini's, the pick model ----
+
+def test_drag_mode_has_no_held_rotate_scale_key():
+    """R / E are Houdini's sticky handle modes now: the mode is the handle's; only the strip's Redraw is armed for
+    one drag; Shift adds to the picks and no longer redraws."""
+    assert pk.drag_mode("move") == "move" and pk.drag_mode("scale") == "scale"
+    assert pk.drag_mode("move", held="redraw") == "redraw"
+    assert pk.drag_mode("rotate", held="", shift=True) == "rotate"
+    assert pk.drag_mode("bogus") == "move"
+    assert not hasattr(pk, "KEY_HOLD") and "hold_rotate" not in [i for i, _l, _k in pk.menu_items()]
+    assert all(k == "" for _i, _l, k in pk.menu_items(pk.STEP_EDIT) + pk.menu_items(pk.STEP_SELECT))
+
+
+def test_the_key_filter_keeps_only_esc():
+    for key in ("Esc", "escape"):
+        assert pk.filter_takes(key)
+    for key in ("r", "e", "t", "y", "d", "n", "Shift+N", "Enter", "-", "+"):
+        assert not pk.filter_takes(key)
+
+
+def test_key_actions_per_step():
+    S, E = pk.STEP_SELECT, pk.STEP_EDIT
+    assert pk.key_action("Esc", S) == "esc" and pk.key_action("Esc", E) == "esc"
+    assert pk.key_action("Enter", S) == "enter" and pk.key_action("Return", S) == "enter"
+    assert pk.key_action("n", S) == "all" and pk.key_action("Shift+N", E) == "none"
+    assert pk.key_action("-", E) == "less" and pk.key_action("+", E) == "more"
+    assert pk.key_action("-", S) is None                     # handles only while editing
+    for key in ("r", "e", "t", "y", "d"):                    # Houdini's own: handle modes, Display Options
+        assert pk.key_action(key, E) is None and pk.key_action(key, S) is None
+    assert pk.key_action("n", S, auto_repeat=True) is None
+
+
+def test_steps_enter_double_click_and_esc():
+    S, E, OFF = pk.STEP_SELECT, pk.STEP_EDIT, pk.STEP_OFF
+    none, two = pk.Picks(), pk.Picks([3, 5])
+    assert pk.step_event(S, two, "enter") == (E, two)          # Enter edits the picks
+    assert pk.step_event(S, none, "enter") == (S, none)        # nothing picked: stays in Select
+    assert pk.step_event(E, two, "esc") == (S, two)            # Esc: Edit -> Select, picks kept
+    assert pk.step_event(S, two, "esc") == (OFF, two)          # Esc: Select -> the tool ends
+    step, picks = pk.step_event(S, two, "double", hit=8)       # a double-click edits that lock alone
+    assert step == E and picks.locks == [8]
+    assert pk.step_event(E, two, "double", hit=8) == (E, two)  # Edit never picks another lock
+    with pytest.raises(ValueError):
+        pk.step_event(S, two, "jump")
+    pk.update(pk.ToolRecord(), step=E)
+    with pytest.raises(ValueError):
+        pk.update(pk.ToolRecord(), step=OFF)                   # off is the tool's end, never a stored step
+
+
+def test_pick_modifiers_as_houdinis_viewport():
+    assert pk.pick_mode() == pk.PICK_REPLACE
+    assert pk.pick_mode(shift=True) == pk.PICK_ADD
+    assert pk.pick_mode(ctrl=True) == pk.PICK_REMOVE
+    assert pk.pick_mode(shift=True, ctrl=True) == pk.PICK_TOGGLE
+    cur = [1, 2, 3]
+    assert pk.apply_pick(cur, [4, 2], pk.PICK_REPLACE) == [4, 2]
+    assert pk.apply_pick(cur, [4, 2], pk.PICK_ADD) == [1, 2, 3, 4]
+    assert pk.apply_pick(cur, [4, 2], pk.PICK_REMOVE) == [1, 3]
+    assert pk.apply_pick(cur, [4, 2], pk.PICK_TOGGLE) == [1, 3, 4]
+    assert pk.apply_pick(cur, [], pk.PICK_ADD) == cur and pk.apply_pick(cur, [], pk.PICK_REPLACE) == []
+    with pytest.raises(ValueError):
+        pk.apply_pick(cur, [1], "xor")
+
+
+def test_click_lock_select_step():
+    S = pk.STEP_SELECT
+    p = pk.Picks([1, 2])
+    assert pk.click_lock(S, p, 7)[0].locks == [7]
+    assert pk.click_lock(S, p, 7, shift=True)[0].locks == [1, 2, 7]
+    assert pk.click_lock(S, p, 2, ctrl=True)[0].locks == [1]
+    assert pk.click_lock(S, p, 2, shift=True, ctrl=True)[0].locks == [1]
+    assert pk.click_lock(S, p, 7, shift=True, ctrl=True)[0].locks == [1, 2, 7]
+    assert pk.click_lock(S, p, None)[0].locks == []                       # Houdini: a plain click on nothing
+    assert pk.click_lock(S, p, None, shift=True)[0].locks == [1, 2]       # Shift / Ctrl on nothing: unchanged
+    assert pk.click_lock(S, p, None, ctrl=True)[0].locks == [1, 2]
+
+
+def test_click_in_edit_never_picks_another_lock():
+    E = pk.STEP_EDIT
+    p = pk.Picks([1, 2], {1: [0, 2]})
+    for shift, ctrl in ((False, False), (True, False), (False, True), (True, True)):
+        got, msg = pk.click_lock(E, p, 9, shift, ctrl)
+        assert got == p and msg == "Esc picks other locks"
+    got, msg = pk.click_lock(E, p, None)                  # empty space: the handles go, the locks stay
+    assert got == pk.Picks([1, 2]) and msg == ""
+    assert pk.click_lock(E, p, None, shift=True)[0] == p
+
+
+def test_click_and_box_handles():
+    E = pk.STEP_EDIT
+    p = pk.Picks([1, 2], {1: [1]})
+    assert pk.click_handle(p, 2, 3).handles == {2: [3]}
+    assert pk.click_handle(p, 2, 3, shift=True).handles == {1: [1], 2: [3]}
+    assert pk.click_handle(p, 1, 1, ctrl=True).handles == {}
+    assert pk.click_handle(p, 1, 1, shift=True, ctrl=True).handles == {}
+    assert pk.click_handle(p, 9, 0) == p                  # not an edited lock
+    got = pk.box_pick(E, p, [(1, 0), (2, 2), (9, 1)], shift=True)
+    assert got.handles == {1: [0, 1], 2: [2]} and got.locks == [1, 2]
+    assert pk.box_pick(E, p, [(1, 1)], ctrl=True).handles == {}
+    assert pk.box_pick(pk.STEP_SELECT, p, [4, 5]).locks == [4, 5]
+    assert pk.box_pick(pk.STEP_SELECT, p, [4], shift=True, ctrl=True).locks == [1, 2, 4]
+
+
+def test_n_picks_all_and_shift_n_none():
+    p = pk.Picks([1, 2], {1: [1]})
+    assert pk.key_pick(pk.STEP_SELECT, p, "n", shown=[1, 2, 3]).locks == [1, 2, 3]
+    assert pk.key_pick(pk.STEP_SELECT, p, "Shift+N") == pk.Picks()
+    got = pk.key_pick(pk.STEP_EDIT, p, "N", counts={1: 4, 2: 5})
+    assert got.locks == [1, 2] and got.handles == {1: [0, 1, 2, 3], 2: [0, 1, 2, 3, 4]}
+    assert pk.key_pick(pk.STEP_EDIT, p, "shift+n") == pk.Picks([1, 2])
+    assert pk.key_pick(pk.STEP_EDIT, p, "r") is None
+
+
+def test_drag_targets():
+    counts = {1: 5, 2: 9}
+    p = pk.Picks([1, 2], {1: [1, 3], 2: [4]})
+    after, moved = pk.drag_targets(p, 1, 3, counts)           # a picked handle: every picked one moves
+    assert after == p and moved == {1: [1, 3], 2: [4]}
+    after, moved = pk.drag_targets(p, 2, 2, counts)           # an unpicked one: picked alone and moved
+    assert after.handles == {2: [2]} and moved == {2: [2]}
+    after, moved = pk.drag_targets(pk.Picks([1, 2]), 1, 4, counts)   # nothing picked: the same handle of each
+    assert after == pk.Picks([1, 2]) and moved == {1: [4], 2: [8]}
+
+
+def test_box_holds_a_lock_whose_spine_crosses_it():
+    box = (10, 10, 20, 20)
+    assert pk.spine_in_box([(0, 0), (15, 15), (30, 30)], box)        # a point inside
+    assert pk.spine_in_box([(0, 15), (30, 15)], box)                 # crosses it, no point inside
+    assert pk.spine_in_box([(5, 25), (25, 5)], box)                  # diagonal across a corner area
+    assert not pk.spine_in_box([(0, 0), (30, 5)], box)               # passes under it
+    assert not pk.spine_in_box([(0, 25), (25, 30)], box)
+    assert not pk.spine_in_box([(0, 15), None, (30, 15)], box)       # a point behind the camera breaks the line
+    assert pk.spine_in_box([(15, 15)], (20, 20, 10, 10))             # a box dragged up and left
+    assert pk.spine_in_box([(10, 0), (10, 30)], box)                 # along its edge counts
+    assert pk.box_locks({3: [(0, 15), (30, 15)], 1: [(0, 0), (1, 1)], 2: [(12, 12)]}, box) == [2, 3]
+    assert pk.box_handles({(1, 0): (12, 12), (1, 1): (40, 40), (2, 0): None, (0, 4): (20, 20)}, box) == [(0, 4), (1, 0)]
+
+
+def test_pick_record_json():
+    p = pk.Picks([5, 2, 5, True, 1.5, "3"], {2: [3, 1, 1, -1], 5: [], 9: [0]})
+    assert p.locks == [5, 2, 3] and p.handles == {2: [1, 3]}          # ids once, handles only of picked locks
+    text = p.to_json()
+    assert pk.Picks.from_json(text) == p
+    assert pk.Picks([5, 2, 3], {2: [3, 1]}).to_json() == text           # canonical: same picks, same text
+    for bad in ("", None, "not json", "[1, 2]", '{"locks": "x"}', '{"handles": [1]}', "nan"):
+        assert pk.Picks.from_json(bad) == pk.Picks()
+    assert pk.Picks.from_json('{"locks": [4], "handles": {"4": [0, 2], "x": [1]}}') == pk.Picks([4], {4: [0, 2]})
+    assert pk.Picks([1], {1: [0, 7]}).fit({1: 5}) == pk.Picks([1], {1: [0]})
+    assert config.PICKS_PARM and set(config.UNDO_PICK) == {"locks", "handles"}
+    assert all(v.startswith("MONO Grooming: ") for v in config.UNDO_PICK.values())
+
+
+def test_handles_are_screen_discs_whose_picture_is_the_hit_area():
+    assert config.HANDLE_PX == 24
+    assert pk.handle_pick_px(1.0) == 12.0 and pk.handle_pick_px(1.5) == 18.0
+    assert pk.handle_pick_px(0) == 12.0 and pk.handle_pick_px(float("nan")) == 12.0
+    assert pk.handle_draw_radius(1.0) == pytest.approx(15.5)              # t91 S3: radius 15.5 drew 24 px
+    assert pk.handle_draw_radius(1.25) == pytest.approx(19.4, abs=0.2)    # and 19.5 drew 30 px
+    assert pk.snap_tilt_deg(22.0, ctrl=True) == 15.0 and pk.snap_tilt_deg(23.0, ctrl=True) == 30.0
+    assert pk.snap_tilt_deg(22.0) == 22.0
+
+
+def test_hover_tooltips():
+    info = {"id": 4, "name": "hair_base_15", "edited": True, "count": 5, "length_cm": 24.33}
+    tip = pk.lock_tooltip(info)
+    assert tip.splitlines()[0] == "hair_base_15" and "edited, 5 handles, 24.3 cm" in tip and "double-click" in tip
+    assert pk.lock_tooltip(info, pk.STEP_EDIT, editing=[1]) == "hair_base_15\nEsc picks other locks"
+    assert "Click" not in pk.lock_tooltip(info, pk.STEP_EDIT, editing=[4])
+    assert "not edited" in pk.lock_tooltip({"name": "a", "edited": False})
+    assert pk.handle_tooltip("hair_base_15", 2, 5) == "hair_base_15, handle 3 of 5"
+    assert pk.handle_tooltip("hair_base_15", 0, 5) == "hair_base_15, root"
+    assert pk.handle_tooltip("a", 1, 4, tilt_rad=math.radians(30), moved_cm=1.234) == "a, handle 2 of 4\ntilt 30 deg, moved 1.23 cm"
+    for t in (tip, pk.handle_tooltip("a", 1, 4, 0.5, 2.0)):
+        assert "·" not in t
+
+
+def test_hud_rows_per_step():
+    sel, edit = pk.hud_template("points", pk.STEP_SELECT), pk.hud_template("points", pk.STEP_EDIT)
+    keys = {r.get("id"): r.get("key") for r in sel["rows"]}
+    assert keys["enter"] == "enter" and keys["double"] == "double-click" and keys["esc"] == "esc"
+    assert keys["all"] == "N / Shift + N"
+    ekeys = {r.get("id"): r.get("key") for r in edit["rows"]}
+    assert "tilt" in ekeys and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
+    assert pk.hud_template("points") == sel
+    draw = pk.hud_template("draw")
+    labels = [r.get("label") for r in draw["rows"] if "label" in r]
+    for want in ("Draw", "Width", "Thickness", "Tip taper", "Done"):
+        assert want in labels
+    for t in (sel, edit, draw):
+        own = [r["id"] for r in t["rows"] if "id" in r]
+        assert len(own) == len(set(own))
+        assert not any(r.get("key") in ("R, LMB", "E, LMB", "Shift + LMB") for r in t["rows"])
+
+
+def test_hud_values_per_step(rec):
+    locks = {1: {"name": "hair_bang_11", "edited": True, "count": 4, "count_set": None, "tilt": [0, 0.5, 0.5, 0]},
+             2: {"name": "hair_bang_12", "edited": False, "count": 6, "count_set": None}}
+    pk.update(rec, tool="points", lock_ids=[1, 2])
+    assert pk.hud_values(rec, locks) == {"locks": "2, 1 edited"}
+    pk.update(rec, step=pk.STEP_EDIT)
+    v = pk.hud_values(rec, locks, pk.Picks([1, 2], {1: [1, 2]}))
+    assert v["picked"] == "2" and v["tilt"] == "28.6 deg" and v["mode"] == "Move" and v["handles"] == "auto (4 to 6)"
+    v = pk.hud_values(rec, locks, pk.Picks([1, 2], {1: [1], 2: [0]}))
+    assert v["tilt"] == "mixed"
+    pk.update(rec, held="redraw", mode="rotate")
+    v = pk.hud_values(rec, locks, pk.Picks([1, 2]))
+    assert v["picked"] == "none" and v["tilt"] == "" and v["mode"] == "Redraw (next drag)"
+    pk.update(rec, lock_ids=[])
+    assert pk.hud_values(rec, locks)["locks"] == "Select a lock"
+    pk.update(rec, tool="draw", width_cm=2.5)
+    v = pk.hud_values(rec)
+    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_DEFAULT:g}"
+
+
+def test_status_text_per_step(rec):
+    pk.update(rec, tool="points")
+    assert "Pick locks" in pk.status_text(rec, 0)
+    assert "Enter" in pk.status_text(rec, 2) and "Esc ends" in pk.status_text(rec, 2)
+    pk.update(rec, step=pk.STEP_EDIT)
+    assert "Esc picks other locks" in pk.status_text(rec, 2) and "T / R / E" in pk.status_text(rec, 2)
+    pk.update(rec, tool="draw")
+    assert "Draw lock" in pk.status_text(rec, 0)
+    pk.update(rec, tool="select")
+    assert pk.status_text(rec, 0) == ""
+
+
 def test_menu_items_and_fields():
-    items = pk.menu_items()
-    ids = [i for i, _l, _k in items]
-    assert len(ids) == len(set(ids))
-    keys = {i: k for i, _l, k in items}
-    assert keys["hold_rotate"] == "r" and keys["hold_scale"] == "e"
-    for m in pk.MODES:
+    for step in (pk.STEP_SELECT, pk.STEP_EDIT):
+        ids = [i for i, _l, _k in pk.menu_items(step)]
+        assert len(ids) == len(set(ids))
+        for i in ids:
+            assert pk.menu_fields(i), i
+    for m in ("move", "rotate", "scale"):
         assert pk.menu_fields(f"mode_{m}") == {"mode": m}
-    assert pk.menu_fields("hold_rotate") == {"held": "rotate"}
+    assert pk.menu_fields("redraw_next") == {"held": "redraw"}
+    assert pk.menu_fields("pick_all") == {"pick": "all"} and pk.menu_fields("pick_none") == {"pick": "none"}
+    assert pk.menu_fields("edit") == {"step": "enter"} and pk.menu_fields("select") == {"step": "esc"}
     assert pk.menu_fields("handles_more") == {"handles": 1} and pk.menu_fields("handles_less") == {"handles": -1}
-    assert pk.menu_fields("nope") == {} and pk.menu_fields("mode_twist") == {}
+    for gone in ("hold_rotate", "hold_scale", "mode_redraw", "nope", "mode_twist"):
+        assert pk.menu_fields(gone) == {}
+
+
+def test_reset_goes_back_to_select_step(rec):
+    pk.update(rec, tool="points", step=pk.STEP_EDIT, lock_ids=[2])
+    pk.reset(rec)
+    assert rec.step == pk.STEP_SELECT and rec.tool == "select"
+
+
