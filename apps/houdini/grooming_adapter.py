@@ -81,12 +81,14 @@ _KEY_SKIP_PARMS = {config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
-                   "rest_frame", "detect", "split_regions", "publish", "scalp_wired"}
+                   "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
+                   config.PICKS_PARM}   # the Edit points picks: a pick is an undo step and cooks nothing
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
 _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
-                     "auto_key", "auto_cached"}
+                     "auto_key", "auto_cached",
+                     config.ATTR_EDIT_TILT}                 # in the key only when not empty (cook_lock_keys)
 _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
@@ -561,7 +563,18 @@ def edit_cp_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[list[
     out = []
     for lid in lock_ids:
         lk = data.lock(lid) if lid >= 0 else None
-        out.append(logic.flat_handles(lk.spine) if lk is not None and lk.edited else [])
+        out.append(logic.flat_handles(lk.spine) if lk is not None and lk.spine else [])
+    return out
+
+
+def edit_tilt_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[list[float]]:
+    """Pure: per spine prim (lock id or -1) the stored tilts as the flat array `config.ATTR_EDIT_TILT`
+    (`logic.flat_tilts`: radians, one a handle), [] for a lock not tilted (or unknown): what cook_assign writes
+    for the locks of the mesh and cook_drawn_locks for the drawn ones. [] makes the network skip the turn."""
+    out = []
+    for lid in lock_ids:
+        lk = data.lock(lid) if lid >= 0 else None
+        out.append(logic.flat_tilts(lk.tilt) if lk is not None else [])
     return out
 
 
@@ -1531,6 +1544,11 @@ def cook_assign(sop) -> None:
     for prim, values in zip(geo.prims(), edit_cp_values(data, ids)):
         if values:
             prim.setAttribValue(edit, values)
+    # the redesign's tilt (radians a handle; [] = none, the network skips the turn)
+    tilt = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_TILT, hou.attribData.Float, 1)
+    for prim, values in zip(geo.prims(), edit_tilt_values(data, ids)):
+        if values:
+            prim.setAttribValue(tilt, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
     missing = ids.count(-1)
     if missing:
@@ -1541,7 +1559,8 @@ def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
     """(parm, value) OnLoaded puts back. View state always; Shot deform only in the UI: grooming is the
     main mode there, but hython / hbatch / a farm job opening a shot scene to cache output 1 must keep
     the deform it was saved with, else every frame of the cache is the rest groom (t56)."""
-    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0))
+    resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
+              (config.PICKS_PARM, ""))
     return resets + (("shot_deform", 0),) if ui else resets
 
 
@@ -1915,6 +1934,11 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     def column(name, default):
         return list(geo.primIntAttribValues(name)) if geo.findPrimAttrib(name) is not None else [default] * n_prims
 
+    # the tilt (an array a prim) is in a lock's key only when it has one: an untilted lock's key stays what it was
+    # before the attribute existed (no recook of the groom for a new, empty attribute)
+    tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
+    tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
+
     lock_ids, excluded = column(config.ATTR_LOCK_ID, -1), column("excluded", 0)
     disps, pieces = column("disp", -1), column("piece", -1)
     # each spine's points, from one read of the vertices (prim.points() per lock was 16 ms of every cook)
@@ -1976,6 +2000,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         parts.append(f)
         parts.append(cap)
         parts.append(int(drag))
+        if tilts[row]:
+            parts.append((config.ATTR_EDIT_TILT, tilts[row]))
         # the lock's automatic roots read everything above and no layer: their own key (cook_auto_store)
         akey = lock_key(parts)
         akeys.append(akey)
@@ -2651,7 +2677,7 @@ def _handles_now(lk: model.Lock, row: dict | None, unit: float):
     """(handles in the root frame, origin, R) of a lock of the mesh now: its edit, else the measured spine's at its
     count (`logic.handle_count`). `row` is its SPINES_MEASURED row."""
     origin, R = logic.root_frame(row["P"], row["tangent"], row["axis"])
-    if lk.edited:
+    if lk.spine:            # a tilt alone (edited, spine []) has the measured handles
         H = logic._arr(lk.spine)
     else:
         length_cm = float(logic.arc_lengths(row["P"])[-1]) * unit
@@ -2665,7 +2691,9 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
     same in its root frame (a drawn lock: in its drawn spine's root frame), `origin` / `axes` that frame (rows:
     tangent, width axis, thickness axis), `count`, `edited`, `drawn`, `root_moved`, `spine` (the cooked spine after
     the edit, node space), `measured` (the spine before it; a drawn lock: its spine), `length_cm` (the measured
-    length; a drawn lock its own), `default_count` (by length), `count_set` (the artist's number or None)."""
+    length; a drawn lock its own), `default_count` (by length), `count_set` (the artist's number or None), `tilt`
+    (radians, one a handle of `count`: `logic.lock_tilts`, zeros when the lock has none; positive turns the width axis
+    towards the thickness axis about the spine's tangent, root -> tip), `tilted`."""
     import numpy as np
     data = read_data(node)
     unit = _unit(node)
@@ -2702,7 +2730,8 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "origin": tuple(map(float, origin)), "axes": [tuple(map(float, r)) for r in R], "count": int(len(H)),
             "edited": bool(lk.edited), "drawn": bool(lk.drawn), "root_moved": bool(moved),
             "spine": np.asarray(cooked["P"]).tolist(), "measured": np.asarray(base).tolist(),
-            "length_cm": length_cm, "default_count": logic.handle_count(length_cm), "count_set": lk.handles}
+            "length_cm": length_cm, "default_count": logic.handle_count(length_cm), "count_set": lk.handles,
+            "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted)}
     return out
 
 
@@ -2756,6 +2785,8 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
             new[0] = old[0]
         if len(old) == len(new) and float(np.abs(old - new).max()) <= config.SPINE_STILL:
             return False, False
+        if lk.tilt and len(lk.tilt) != len(new):
+            lk.tilt = logic.resample_tilts(lk.tilt, len(new))     # kept by share (redraw, another count)
         lk.curve = [tuple(map(float, p)) for p in new]
         lk.root = lk.curve[0]
         lk.length = float(logic.arc_lengths(new)[-1])
@@ -2777,6 +2808,8 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
     if lk.spine == new or (len(H_now) == len(H) and float(np.abs(H - H_now).max()) <= config.SPINE_STILL):
         return False, False
     lk.spine = new
+    if lk.tilt and len(lk.tilt) != len(new):
+        lk.tilt = logic.resample_tilts(lk.tilt, len(new))         # kept by share (redraw, another count)
     if root_moved:
         data.mark_stale(f"{lk.name}: a root moved")
     return True, root_moved
@@ -2916,13 +2949,15 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
                 continue
             new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
             lk.curve = [tuple(map(float, p)) for p in new]
+            if lk.tilt:
+                lk.tilt = logic.resample_tilts(lk.tilt, K)
         else:
             row = rows.get(lk.id)
             if row is None:
                 continue
             length_cm = float(logic.arc_lengths(row["P"])[-1]) * unit
             K = logic.handle_count(length_cm, count)
-            if lk.edited and K != len(lk.spine):
+            if lk.spine and K != len(lk.spine):
                 new, gap = logic.resample_spine(row["P"], row["tangent"], row["axis"], lk.spine, K, unit)
                 lk.spine = [tuple(map(float, p)) for p in new]
                 gaps[lk.id] = gap
@@ -2930,6 +2965,8 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
                 continue
             else:
                 gaps[lk.id] = 0.0
+            if lk.tilt and len(lk.tilt) != K:
+                lk.tilt = logic.resample_tilts(lk.tilt, K)          # the tilts by share on the new handles
         lk.handles = None if count is None else int(count)
         changed.append(lk.id)
     if changed:
@@ -2941,6 +2978,87 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
             f"{data.lock(i).name} {g:.2f} cm" for i, g in sorted(far.items())) + " (fewer handles cannot hold the edit)"
     res["gap_cm"] = gaps
     return res
+
+
+def set_tilt(node, tilts: dict, add: bool = False) -> dict:
+    """Tilt handles of one or several locks (the Edit points redesign), ONE undo step config.UNDO_SPINE["tilt"].
+    `tilts`: {lock id: {handle k: radians}} on the lock's handles as `lock_handles` gives them (its `count`); `add`
+    turns each by that much instead (a ring drag over several picked handles). At a handle the lock's cross-section
+    turns about the spine (right-handed about the tangent, root -> tip), the spine unchanged; between handles the
+    monotone rule of `logic.tilt_at`; tilts all within config.TILT_STILL are no tilt. Regions and roots are not
+    touched. Raises ValueError (nothing written) for a lock id, a handle or a value that is not valid, KeyError for
+    an unknown lock. Returns {"locks": ids changed, "message"}."""
+    import numbers
+    given: dict[int, dict[int, float]] = {}
+    for key, changes in dict(tilts).items():
+        lid = _lock_id(key)
+        if lid in given:
+            raise ValueError(f"lock {lid} given twice")
+        if not isinstance(changes, dict) or not changes:
+            raise ValueError(f"lock {lid}: tilts as {{handle: radians}}")
+        out: dict[int, float] = {}
+        for k, v in changes.items():
+            if isinstance(k, bool) or not isinstance(k, numbers.Integral):
+                raise ValueError(f"lock {lid}: handle {k!r} is not a whole number")
+            out[int(k)] = float(_finite(v, f"lock {lid}: tilt of handle {k}").reshape(-1)[0]) \
+                if not isinstance(v, bool) else float("nan")
+            if not math.isfinite(out[int(k)]):
+                raise ValueError(f"lock {lid}: tilt of handle {k}: a finite number")
+        given[lid] = out
+    data = read_data(node)
+    unit = _unit(node)
+    rows = None
+    changed: list[int] = []
+    new_tilts: dict[int, list[float]] = {}
+    for lid, changes in given.items():
+        lk = _lock_or_raise(data, lid)
+        if lk.drawn:
+            K = len(lk.curve)
+        else:
+            rows = _measured_rows(node) if rows is None else rows
+            row = rows.get(lk.id)
+            if row is None:
+                raise KeyError(f"lock {lid} has no spine (not detected)")
+            K = len(_handles_now(lk, row, unit)[0])
+        new_tilts[lid] = logic.set_tilts(lk.tilt, K, changes, add=add)     # ValueError for a handle outside 0..K-1
+    for lid, new in new_tilts.items():
+        lk = data.lock(lid)
+        if new != list(lk.tilt):
+            lk.tilt = new
+            changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE["tilt"])
+    names = [data.lock(i).name for i in changed]
+    return {"locks": changed, "message": f"Tilted: {', '.join(names)}" if names else "Tilted: nothing changed"}
+
+
+def picks(node):
+    """The Edit points tool's picks held on the node (`config.PICKS_PARM`), as `points_keys.Picks` (empty when none
+    or unreadable: `Picks.from_json` never raises). Read raw, as groom_data is."""
+    from tools.fx.grooming import points_keys
+    p = node.parm(config.PICKS_PARM)
+    return points_keys.Picks.from_json(p.unexpandedString() if p is not None else "")
+
+
+def set_picks(node, new) -> bool:
+    """Hold the Edit points picks (`points_keys.Picks`, or its JSON) on the node WITH undo: one step,
+    config.UNDO_PICK["locks"] when the picked locks change, else ["handles"] (a pick is a step of Ctrl+Z, as in
+    Houdini). The parm is in no lock's key and read by no inner node, so a pick cooks nothing. The same picks
+    write nothing (no step). Returns True when written."""
+    from tools.fx.grooming import points_keys
+    p = node.parm(config.PICKS_PARM)
+    if p is None:
+        raise KeyError(f"{node.path()} has no {config.PICKS_PARM} parm: an older MONO Grooming build")
+    if not isinstance(new, points_keys.Picks):
+        new = points_keys.Picks.from_json(str(new) if new is not None else "")
+    old = points_keys.Picks.from_json(p.unexpandedString())
+    text = new.to_json()
+    if text == old.to_json():
+        return False
+    label = config.UNDO_PICK["locks" if list(new.locks) != list(old.locks) else "handles"]
+    with hou.undos.group(label):
+        p.set(text)
+    return True
 
 
 def redraw_lock(node, lock_id: int, stroke, tol_cm: float = config.STROKE_TOL_CM) -> dict:
@@ -3231,7 +3349,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
         if p.drawn:
             if any(lk.drawn and lk.name == p.name and lk.curve == p.curve for lk in out.locks):
                 continue
-            lk = replace(p, curve=list(p.curve), overrides=dict(p.overrides), spine=[])
+            lk = replace(p, curve=list(p.curve), overrides=dict(p.overrides), spine=[], tilt=list(p.tilt))
             if lk.id <= out.id_high or out.lock(lk.id) is not None:
                 lk.id = out.next_lock_id()
             if lk.group not in {g.id for g in out.groups}:
@@ -3244,7 +3362,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
             if lk is None:
                 got["not_found"].append(p.name)
                 continue
-            lk.spine, lk.handles = list(p.spine), p.handles
+            lk.spine, lk.handles, lk.tilt = list(p.spine), p.handles, list(p.tilt)
             if p.edited:
                 got["edited"].append(p.name)
     if got["drawn"] or got["edited"]:
@@ -3294,6 +3412,7 @@ def cook_drawn_locks(sop) -> None:
     for name, default in (("piece", 0), (ATTR_DRAWN, 0), (config.ATTR_EDITED, 0)):
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
+    tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     for name, default in (("curveu", 0.0), ("tangentu", (0.0, 0.0, 0.0)), ("lock_axis", (0.0, 0.0, 0.0)),
                           ("lock_minor", (0.0, 0.0, 0.0)), ("lock_width", 0.0), ("lock_thick", 0.0),
                           ("lock_twist", 0.0)):
@@ -3330,6 +3449,9 @@ def cook_drawn_locks(sop) -> None:
             if isinstance(value, (list, tuple)) and attr.size() != len(value):
                 continue
             poly.setAttribValue(attr, value)
+        tilt = logic.flat_tilts(lk.tilt)
+        if tilt and tilt_attr is not None:
+            poly.setAttribValue(tilt_attr, tilt)       # the strands turn after strand_smooth as a mesh lock's do
 
 
 def radial_on() -> bool:
@@ -3358,6 +3480,7 @@ __all__ = [
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
     "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "redraw_lock",
+    "set_tilt", "picks", "set_picks", "edit_tilt_values",
     "draw_lock", "set_drawn", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
 ]

@@ -238,6 +238,9 @@ DRAWN_THICK_RANGE_CM = (0.02, 5.0)
 # lock's cache key like any prim attribute), and 1 on a lock whose spine the edit moved
 ATTR_EDIT_CP = "edit_cp"
 ATTR_EDITED = "edited"
+# the redesign's tilt (B2'): `logic.flat_tilts` as a prim float array beside edit_cp ([] = no tilt: the turn is
+# skipped, and lock_keys leaves an empty one out of the key, so an untilted lock's key is what it was)
+ATTR_EDIT_TILT = "edit_tilt"
 POINTS_STATE = "mono_grooming_control_points"   # the Python viewer state of the handles (B3)
 # The shot deform (v0.2b, B-3 decided 2026-11-22: v0.1's Point Deform gave a strand point the motion of every rest
 # mesh point within 2 cm, whatever lock it belongs to, and folded fringe locks whose piece does not fold). Each lock

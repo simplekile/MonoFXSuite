@@ -511,3 +511,91 @@ def test_deformed_state_key_names_the_deform():
     src = (ROOT / "apps/houdini/grooming_adapter.py").read_text(encoding="utf-8")
     i = src.index("def _deform_key")
     assert "DEFORM_KIND" in src[i:src.index("\ndef ", i + 10)] and ga.DEFORM_KIND
+
+
+# ---- the Edit points redesign (B2'): tilt and picks ----
+
+def test_edit_tilt_values_are_the_stored_tilts_or_empty():
+    data = _data_with_drawn()
+    drawn = data.locks[-1].id
+    data.lock(2).tilt = [0.0, 0.5, 0.0, 0.0]          # a tilt alone (no control point moved)
+    data.lock(drawn).tilt = [0.0, 0.3, 0.0]
+    out = ga.edit_tilt_values(data, [1, 2, drawn, -1, 99])
+    assert out == [[], [0.0, 0.5, 0.0, 0.0], [0.0, 0.3, 0.0], [], []]
+    data.lock(2).tilt = [0.0, config.TILT_STILL * 0.5]      # within TILT_STILL: no tilt, the turn skipped
+    assert ga.edit_tilt_values(data, [2]) == [[]]
+
+
+def test_a_tilt_alone_stores_no_control_point():
+    """Lock.edited is True for a tilt alone (B1): edit_cp and the handles must still come from the measured spine."""
+    data, lk = _mesh_lock()
+    lk.tilt = [0.0, 0.4, 0.0, 0.0, 0.0]
+    assert lk.edited and lk.spine == []
+    assert ga.edit_cp_values(data, [1]) == [[]]
+    row = _row()
+    H = _handles(lk, row)
+    assert len(H) == logic.handle_count(30.0) and np.allclose(H[0], 0.0)
+
+
+def test_store_points_of_another_count_resamples_the_tilt_by_share():
+    data, lk = _mesh_lock()
+    row = _row()
+    H = _handles(lk, row)
+    lk.tilt = [0.0, 0.0, 0.8, 0.0][:len(H)] + [0.0] * (len(H) - 4)
+    tl = list(lk.tilt)
+    H6 = logic.resample_spine(row["P"], row["tangent"], row["axis"], H, 6, 100.0)[0]
+    H6[-1, 0] += 0.01
+    assert ga._store_points(lk, row, H6.tolist(), "frame", 100.0, data) == (True, False)
+    assert len(lk.tilt) == 6 and np.allclose(lk.tilt, logic.resample_tilts(tl, 6))
+    # the same count: the tilt as it was
+    H7 = np.array(lk.spine)
+    H7[-1, 0] += 0.01
+    before = list(lk.tilt)
+    ga._store_points(lk, row, H7.tolist(), "frame", 100.0, data)
+    assert lk.tilt == before
+
+
+def test_spines_from_publish_carries_tilts():
+    published = _data_with_drawn()
+    drawn = published.locks[-1]
+    published.lock(1).tilt = [0.0, 0.2, 0.0, 0.0, 0.0]
+    published.lock(2).tilt = [0.0, 0.0, 0.7, 0.0]          # tilted only
+    drawn.tilt = [0.0, -0.4, 0.0]
+    fresh = GroomData(groups=[Group(id="g", name="G")],
+                      locks=[Lock(id=1, name="g_01", group="g"), Lock(id=2, name="g_02", group="g")])
+    fresh.note_ids()
+    text = published.to_json()
+    out, got = ga.spines_from_publish(fresh, GroomData.from_json(text))
+    assert out.lock(1).tilt == [0.0, 0.2, 0.0, 0.0, 0.0] and out.lock(2).tilt == [0.0, 0.0, 0.7, 0.0]
+    assert "g_02" in got["edited"]
+    d = next(lk for lk in out.locks if lk.drawn)
+    assert d.tilt == [0.0, -0.4, 0.0] and d.tilt is not drawn.tilt
+
+
+def test_set_tilt_refuses_bad_input_before_reading_the_node():
+    for arg in ({True: {1: 0.1}}, {1: {}}, {1: {1.5: 0.1}}, {1: {True: 0.1}}, {1: {1: float("nan")}},
+                {1: {1: float("inf")}}, {1: {1: "x"}}, {1: [0.1]}, {1: {1: True}}):
+        with pytest.raises(ValueError):
+            ga.set_tilt(None, arg)
+
+
+def test_tilt_and_picks_names_reach_the_network_and_the_key_rules():
+    text = (ROOT / "tools/fx/grooming/build_hda.py").read_text(encoding="utf-8")
+    assert 'f[]@%s' % config.ATTR_EDIT_TILT in text and '"%s"' % config.ATTR_EDIT_TILT in text
+    assert "config.PICKS_PARM" in text
+    assert config.PICKS_PARM in ga._KEY_SKIP_PARMS                 # a pick recooks no lock
+    assert config.ATTR_EDIT_TILT in ga._KEY_SKIP_ATTRIBS            # in the key only when not empty
+    assert dict(ga.loaded_resets(True))[config.PICKS_PARM] == ""    # cleared by OnLoaded, in the UI ...
+    assert dict(ga.loaded_resets(False))[config.PICKS_PARM] == ""   # ... and without it
+    for name in ("set_tilt", "picks", "set_picks", "edit_tilt_values"):
+        assert name in ga.__all__ and callable(getattr(ga, name)), name
+
+
+def test_the_strand_turn_runs_after_the_smoothing():
+    """The user's decision (2026-11-30): the tilt turns each strand AFTER strand_smooth (before it the back lock kept
+    40.9 of 50.6 deg, t91 S4): the turn is the last step of the smoothing wrangle, on both ways out of it."""
+    from tools.fx.grooming import build_hda
+    src = build_hda.VEX_STRAND_SMOOTH
+    assert src.count("tilt_strand(") == 3      # defined once, called on the early way out and at the end
+    assert src.rstrip().endswith("v[]@smooth_p = tilt_strand(P, u0, f@fit_blend);")
+    assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT

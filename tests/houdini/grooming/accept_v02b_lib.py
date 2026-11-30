@@ -221,3 +221,167 @@ def drawn_stroke(root, normal, length_cm: float, unit: float, n: int = 16) -> li
     pts = [np.asarray(root) + (nrm * 0.55 * s + _unit(side) * 0.85 * s * s) * length_cm / unit
            for s in np.linspace(0, 1, n)]
     return [list(map(float, p)) for p in pts]
+
+
+# ---------------------------------------------------------------------------
+# tilt (the Edit points redesign, B2'): the measures of t91 S4 (`s4_analyse.py`), written apart from the tool's code.
+# Expected values come from logic.tilt_at (B1's rule), never from the VEX.
+# ---------------------------------------------------------------------------
+
+def arc_param(P: np.ndarray, share: float) -> float:
+    """The parameter (by point index, as `nearest_u`) where polyline P has `share` of its arc length."""
+    L = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    x = float(np.interp(min(max(share, 0.0), 1.0) * L[-1], L, np.arange(len(P))))
+    return x / (len(P) - 1)
+
+
+def _crossing(u: np.ndarray, s: float):
+    """Fractional point index where a strand's spine parameters `u` first cross `s` (None: it does not)."""
+    for i in range(len(u) - 1):
+        a, b = u[i], u[i + 1]
+        if (a - s) * (b - s) <= 0 and a != b:
+            return i + (s - a) / (b - a)
+    return None
+
+
+def _at(P: np.ndarray, x: float):
+    i = min(int(math.floor(x)), len(P) - 2)
+    f = x - i
+    return P[i] * (1 - f) + P[i + 1] * f, _unit(P[i + 1] - P[i])
+
+
+def _signed(a, b, t) -> float:
+    """Signed angle (deg) about t from a to b."""
+    return math.degrees(math.atan2(float(np.dot(np.cross(a, b), t)), float(np.dot(a, b))))
+
+
+def _major(X, t):
+    Y = X - t[None] * (X @ t)[:, None]
+    w, V = np.linalg.eigh(Y.T @ Y / max(len(Y), 1))
+    return V[:, 2]
+
+
+def tilt_crossings(unt_rest: dict, til_rest: dict, row_cm: dict, share: float) -> dict:
+    """{strand id: (crossing index untilted, tilted)}: where each strand's REST points cross the station at `share` of
+    the measured spine's arc length (`row_cm` its P in cm), by the nearest place on the spine."""
+    P = np.asarray(row_cm["P"], dtype=float)
+    s = arc_param(P, share)
+    out = {}
+    for sid in sorted(set(unt_rest) & set(til_rest)):
+        a = _crossing(nearest_u(unt_rest[sid], P), s)
+        b = _crossing(nearest_u(til_rest[sid], P), s)
+        if a is not None and b is not None:
+            out[sid] = (a, b)
+    return out
+
+
+def section_turn(unt: dict, til: dict, xs: dict, tangent=None) -> dict | None:
+    """The turn (deg) of the cross-section from the untilted lock to the tilted one at one station: `xs` from
+    `tilt_crossings` (the same fractional point index is read at a frame: a strand keeps its point count); the
+    tangent given (rest: the measured spine's) or the untilted strands' mean direction there (a frame). `per_id`
+    the median signed angle about the tangent from each strand's offset (untilted, from the section's centre) to
+    the same strand's (tilted), strands over 30 % of the section's largest offset; `pca` the major axes' angle
+    (mod 180)."""
+    pu, pt, du = [], [], []
+    for sid, (xu, xt) in xs.items():
+        if sid in unt and sid in til:
+            a, da = _at(unt[sid], xu)
+            b, _ = _at(til[sid], xt)
+            pu.append(a)
+            pt.append(b)
+            du.append(da)
+    if len(pu) < 8:
+        return None
+    pu, pt, du = np.array(pu), np.array(pt), np.array(du)
+    t = _unit(np.asarray(tangent, dtype=float)) if tangent is not None else _unit(du.mean(0))
+    ou, ot = pu - pu.mean(0), pt - pt.mean(0)
+    ou -= t[None] * (ou @ t)[:, None]
+    ot -= t[None] * (ot @ t)[:, None]
+    r = np.linalg.norm(ou, axis=1)
+    sel = np.nonzero(r > 0.3 * r.max())[0]
+    per = [_signed(ou[i], ot[i], t) for i in sel]
+    pca = (_signed(_major(ou, t), _major(ot, t), t) + 90.0) % 180.0 - 90.0
+    return {"per_id_deg": float(np.median(per)), "per_id_iqr": float(np.percentile(per, 75) - np.percentile(per, 25)),
+            "pca_deg": float(pca), "n": int(len(pu)), "section_cm": float(2 * r.max())}
+
+
+def rest_tangent(row_cm: dict, share: float) -> np.ndarray:
+    """The measured spine's tangent at `share` of its arc length."""
+    _c, t, _a, _m = frames_at(row_cm, np.array([arc_param(np.asarray(row_cm["P"]), share)]))
+    return t[0]
+
+
+def under_skin(points_cm: np.ndarray, scalp_geo, unit: float, outward: float, below_cm: float, near_cm: float):
+    """(signed distance cm to the scalp's surface along its normal there, distance cm) of each point; `outward` +1 or
+    -1 turns the polygons' normal outward. A point is "under the scalp" when signed < -below_cm and its distance under
+    near_cm (far points, past the scalp's edge, are left out: their nearest polygon's side says nothing)."""
+    sd, dd = np.empty(len(points_cm)), np.empty(len(points_cm))
+    for i, x in enumerate(np.asarray(points_cm, dtype=float) / unit):
+        pr, u, v, _ = scalp_geo.nearestPrim(hou.Vector3(*x))
+        q = np.array(pr.positionAtInterior(u, v))
+        n = np.array(pr.normal()) * outward
+        sd[i] = float(np.dot(x - q, n)) * unit
+        dd[i] = float(np.linalg.norm(x - q)) * unit
+    return sd, dd
+
+
+def scalp_outward(scalp_geo) -> float:
+    """+1 when the scalp polygons' normals point away from the head (from the scalp's centre), else -1."""
+    P = np.frombuffer(scalp_geo.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)
+    c = P.mean(0)
+    votes = 0.0
+    prims = scalp_geo.prims()
+    for pr in prims[::max(1, len(prims) // 400)]:
+        votes += float(np.dot(np.array(pr.normal()), np.array(pr.positionAtInterior(0.5, 0.5)) - c))
+    return 1.0 if votes >= 0 else -1.0
+
+
+def strand_values(geo, attr: str) -> dict[int, list[tuple[int, np.ndarray]]]:
+    """{lock id: [(strand id, values of a point float attribute (n,))]}, in the order of `strands`."""
+    from apps.houdini import grooming_masks as gm
+    V = np.frombuffer(geo.pointFloatAttribValuesAsString(attr), np.float32).astype(np.float64)
+    vp, vpt = gm._vertex_tables(geo)
+    order = np.argsort(vp, kind="stable")
+    lock = np.frombuffer(geo.primIntAttribValuesAsString("lock_id"), np.int32)
+    sid = np.frombuffer(geo.primIntAttribValuesAsString("id"), np.int32) if geo.findPrimAttrib("id") \
+        else np.arange(len(lock), dtype=np.int32)
+    s = np.concatenate([[0], np.cumsum(np.bincount(vp, minlength=len(lock)))])
+    vals = V[vpt[order]]
+    out: dict[int, list] = {}
+    for k in range(len(lock)):
+        out.setdefault(int(lock[k]), []).append((int(sid[k]), vals[s[k]:s[k + 1]]))
+    return out
+
+
+SKIN_SIDE_VEX = """// each strand point: its signed distance to the rest scalp along the nearest polygon's normal there (made
+// outward by ch("outward")) and its distance, in scene units (accept_v02b_lib.skin_side)
+int hp; vector huv;
+float d = xyzdist(1, @P, hp, huv);
+vector q = primuv(1, "P", hp, huv);
+vector n = normalize(prim_normal(1, hp, huv)) * chf("outward");
+f@skin_sd = dot(@P - q, n);
+f@skin_d = d;
+"""
+
+
+def skin_side(node, unit: float, outward: float):
+    """{lock id: [(strand id, signed cm, distance cm)]} of output 1 at rest against the rest scalp (IN_SCALP), by a
+    point wrangle outside the HDA (Object Merges: a node outside a locked HDA cannot be wired to one inside it)."""
+    net = node.parent()
+    w = net.node("accept_skin_side")
+    if w is None:
+        m0 = net.createNode("object_merge", "accept_skin_hair")
+        m0.parm("objpath1").set(node.node("GROOM_REST").path())
+        m1 = net.createNode("object_merge", "accept_skin_scalp")
+        m1.parm("objpath1").set(node.node("IN_SCALP").path())
+        w = net.createNode("attribwrangle", "accept_skin_side")
+        w.setInput(0, m0)
+        w.setInput(1, m1)
+        w.parm("class").set(2)
+        w.addSpareParmTuple(hou.FloatParmTemplate("outward", "outward", 1, default_value=(1.0,)))
+        w.parm("snippet").set(SKIN_SIDE_VEX)
+    w.parm("outward").set(float(outward))
+    w.cook(force=True)
+    g = w.geometry()
+    sd, dd = strand_values(g, "skin_sd"), strand_values(g, "skin_d")
+    return {lid: [(sid, v * unit, dict(dd[lid])[sid] * unit) for sid, v in rows_] for lid, rows_ in sd.items()}
