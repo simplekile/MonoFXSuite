@@ -1422,7 +1422,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     frame within 0.07 deg of rest, roots by id 0.0 cm, length ratio 0.997-1.005.
   - The scalp (t6): nothing keeps a tilted strand off the skin. A cap lying on the head (hair_base_07, half width
     2.03 cm, spine 0.68 cm over the skin) turned 90 deg puts its edge 1.38 cm into the head (predicted 1.35): 10,618 more
-    points under the scalp; the fringe and back locks none. Open: the lead / the user decide (keep, limit, or push out).
+    points under the scalp; the fringe and back locks none. The user's decision (2026-12-01): a tilt into the scalp
+    is the artist's call, the angle is kept and nothing pushes strands out; t6 reports it as a KNOWN limit.
   - Adapter: `set_tilt(node, {id: {k: rad}}, add=False)` (one undo step `UNDO_SPINE["tilt"]`, K = the lock's handles
     now), `lock_handles` adds `tilt` (K values, zeros when none) and `tilted`; a tilt alone keeps `spine == []` (every
     `lk.edited` that meant "has control points" is now `lk.spine`: `_handles_now`, `edit_cp_values`,
