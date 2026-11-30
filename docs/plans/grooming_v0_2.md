@@ -1351,6 +1351,15 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   These change B3 (viewer state) and B4 (panel): a design round through `dcc-panel-design` (the selection
   model, hover and highlight, the handle's size and hit area, a shorter Tool bar, tilt if it is in) before a
   build. PR #64 stays open, not merged, until the user decides.
+  **Decided by the user the same day:**
+  - In v0.2b: PR #64 waits for this round (design -> the user's pick -> build -> independent check).
+  - Ctrl+Z undoes the selection too, as Houdini does: a change of the picked locks (and handles) is an undo
+    step, and undo walks back through picks and edits of any lock, not only the one being edited.
+  - Tilt = a local twist: at a handle the lock's flat cross-section turns about the spine (the lock twists
+    there), the spine itself unchanged. A new stored value per handle (B1 model, B2 network, B3 gesture, B4
+    strip), interpolated along the lock like the moves; no tilt = the groom as now (byte-equal).
+  - R / E with a real keyboard is a defect of B3: traced first (Houdini's hotkey dispatch against the state's
+    own bindings), then fixed; checked with real key presses, not posted events.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
