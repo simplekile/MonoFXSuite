@@ -1419,7 +1419,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Rotate / scale leave tilts alone.
   - Config: `UNDO_SPINE["tilt"]`, `UNDO_PICK` (pick locks / handles), `PICKS_PARM` "edit_picks" (name proposed for the
     hidden pick parm), `HANDLE_PX` 24 x the UI scale (hit radius `points_keys.handle_pick_px`: 12 at 1, 18 at 1.5),
-    `HANDLE_CORE_PX` 11, `HANDLE_DRAW_RATIO` 15.5 / 24 (a drawable radius of 15.5 draws 24 px, t91 S3).
+    `HANDLE_CORE_PX` 11, `HANDLE_DRAW_RATIO` (corrected in B5', below: 15.5 x 1.25 / 24).
   - `points_keys`, the pick model: `ToolRecord.step` Select / Edit (Enter edits the picks, a double-click one lock, Esc
     Edit -> Select -> off; Edit never picks another lock, it says "Esc picks other locks"). `Picks(locks, handles)`
     with canonical JSON (`from_json` never raises). Houdini's modifiers (`pick_mode`): none replace, Shift add, Ctrl
@@ -1480,8 +1480,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     disc's core (`_edit_hit`), and `RING_PX` is 2 x the disc.
   - Discs are `GeometryDrawable` SmoothCircle points with `fade_factor` 1.0 (AdvancedDrawable: occluded parts kept):
     drawn over the hair near and far without moving them toward the eye (t91 S3's open problem). Radius
-    `pk.handle_draw_radius(ui scale)` gives 30 px at UI scale 1.25 = HANDLE_PX x scale (GL grab, run3): Houdini does not
-    scale a point's radius by its UI scale itself.
+    `pk.handle_draw_radius()` gives 30 px at UI scale 1.25 = HANDLE_PX x scale (GL grab, run3). Houdini DOES scale a
+    point's radius by its UI scale (B5' below; run3's 30 px held only at 1.25).
   - A press on empty space in Edit returns False (Houdini's handle may take it; `onBeginHandleToState` then drops our
     gesture); a plain click within `GIZMO_PX` of the handle is left alone. Double-click is Houdini's own
     `onMouseDoubleClickEvent`. Esc: the filter and the state's transit both may see one press: `_esc_once` (0.15 s).
@@ -1511,3 +1511,39 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     goes through the state's `escape` (Edit -> Select -> off); the radial menu still toggles (`toggle_tool`).
   - Properties: a Tilt detail under Shape (`spine.tilt_detail`: "handle 3 12°, handle 4 30°"; several locks
     "2 tilted: ...").
+- v0.2b Edit points redesign, B5' GUI checks with REAL input (2026-12-01; sandbox `tests/t96_b5_gui/`, `report.md`
+  there; GUI acceptance `tests/houdini/grooming/accept_v02b_gui.py` + `real_input.py`, rewritten for the node state):
+  - Real input is Win32 `SendInput` from inside the Houdini under test (`real_input.py`): keys go through Houdini's
+    own hotkey paths (posted Qt keys skip them: t90 / t91). It takes the user's mouse and keyboard focus, so it runs
+    only with the user's OK. Guards: a key or press only while Houdini is the foreground window and the window under
+    the cursor is ours (a window over it on the secondary monitor: `raise_top` first, SetWindowPos without
+    activation); the run stops when someone moves the cursor (it did once, safely). `hou.ui.paneTabOfType` /
+    `posToScreen` (network editor: origin bottom left) map points; `__file__` is not defined in a `-foreground`
+    script (Houdini exits silently on that NameError).
+  - Found and fixed: (1) Edit points entered in the viewport (Enter over the node, a double-click) left the panel
+    on Select all session, no strip / Tilt / Redraw: only `set_tool` hooked on the record. `poll_spine` now adopts
+    the state's tool (`_adopt_state_tool`: same node, not over Paint). (2) Shift + = is Houdini's viewport
+    "Turn On Viewport Subdivision" (`h.pane.gview.increase_subd`), run before the state saw "+": the state binds it
+    as its `handles_more` item's hotkey (`pk.MORE_HOTKEY`, context `h.pane.gview.state.sop.<hou.text.encode(STATE)>`,
+    the only binding; letters stay Houdini's). (3) The keypad comes as "PadPlus" / "PadMinus" (`MORE_KEYS` /
+    `LESS_KEYS`). (4) Houdini multiplies a drawable's point radius by its UI scale: radius r draws ~1.24 x r x scale
+    px (t91 S3 at 1.25 15.5 -> 24, t94 1.25 19.4 -> 30, t96 1.5 23.25 -> 43), so `handle_draw_radius` is one radius
+    for every scale (`HANDLE_DRAW_RATIO` = 15.5 x 1.25 / 24): measured 24 px at UI 1, 36 at 1.5 (it drew 43 px over
+    the 36 px hit area at 1.5 and ~19 under 24 at 1). (5) A deleted node: Houdini exits the state after the node is
+    gone, `_on()` was False in `onExit`, `_came_back` never ran and the record stayed on Edit points; `onExit` now
+    asks `_came_back` whenever the record has the tool on.
+  - Measured with real keys (Helen, final run 35 / 35 at UI 1, 15 / 15 at 1 and 1.5): T / R / E switch Houdini's
+    handle (mods tx / rx / sx), both picked handles move / turn / scale together, one "Transform Handle Change" step a
+    drag, 0 cooks during it, Ctrl+Z back to 0.0 cm. Y and M after E left the handle in scale (their meaning in
+    Houdini's xform handle was not looked up). D opens "Display Options" and changes nothing of ours. Enter, Esc (one
+    step a press, over the viewport and the panel), N / Shift + N, - / = / + / keypad, X (no panel write). Hover outline
+    0.03 s, tooltip 0.39-0.43 s. Ctrl on the ring: -60 deg. The Tilt field: Enter, Tab and a click into the viewport
+    each set the value, one step (the click away also drops the picked handles, a "Pick handles" step after it).
+    The undo walk of t90 section 3: every Ctrl+Z one step back (tilt, pick, move, pick ...), the state's picks and the
+    panel's selection follow; Edit stays until no lock is picked. 38 view writes while the tool was on, all the
+    state's, no flicker pair. A drawn lock from Draw lock entered while Edit points was on; Paint without a paint layer
+    refused (Edit points stays); another node selected, File > New and a deleted node end the tool, no traceback.
+  - The ring's dial reads a drag as an angle about the handle's centre on screen: a drag ALONG an edge-on ring (its
+    ellipse) turns it a few degrees only (-7 for a fifth of it): drag round the centre.
+  - At UI scale 1.5 the docked panel cannot go under ~570 px (its minimum; the desk gave 540): "docked at 400" holds
+    at UI 1 only.

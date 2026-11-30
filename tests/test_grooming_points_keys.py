@@ -84,6 +84,7 @@ def test_handle_keys_and_counts():
     assert pk.handle_step("-") == -1 and pk.handle_step("Minus") == -1
     assert pk.handle_step("+") == 1 and pk.handle_step("Shift+=") == 1 and pk.handle_step("=") == 1
     assert pk.handle_step("r") == 0
+    assert pk.handle_step("PadMinus") == -1 and pk.handle_step("PadPlus") == 1        # Houdini 22's keypad (t96)
     assert pk.next_count(4, -1) == config.HANDLES_MIN
     assert pk.next_count(12, 1) == config.HANDLES_MAX
     assert pk.next_count(6, 1) == 7
@@ -328,8 +329,10 @@ def test_handles_are_screen_discs_whose_picture_is_the_hit_area():
     assert config.HANDLE_PX == 24
     assert pk.handle_pick_px(1.0) == 12.0 and pk.handle_pick_px(1.5) == 18.0
     assert pk.handle_pick_px(0) == 12.0 and pk.handle_pick_px(float("nan")) == 12.0
-    assert pk.handle_draw_radius(1.0) == pytest.approx(15.5)              # t91 S3: radius 15.5 drew 24 px
-    assert pk.handle_draw_radius(1.25) == pytest.approx(19.4, abs=0.2)    # and 19.5 drew 30 px
+    # Houdini scales a drawable's radius by its UI scale itself: one radius for every scale (t96: 15.5 at UI 1.25
+    # drew 24 px in t91 S3, 19.4 drew 30 at 1.25 in t94, 23.25 drew 43 at 1.5, i.e. ~1.24 x radius x scale)
+    assert pk.handle_draw_radius(1.0) == pytest.approx(19.375) == pk.handle_draw_radius(1.5)
+    assert pk.handle_draw_radius(1.0) * 1.2387 * 1.5 == pytest.approx(36.0, abs=0.1)
     assert pk.snap_tilt_deg(22.0, ctrl=True) == 15.0 and pk.snap_tilt_deg(23.0, ctrl=True) == 30.0
     assert pk.snap_tilt_deg(22.0) == 22.0
 

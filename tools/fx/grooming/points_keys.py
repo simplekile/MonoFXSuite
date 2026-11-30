@@ -56,8 +56,12 @@ PICK_MODES = (PICK_REPLACE, PICK_ADD, PICK_REMOVE, PICK_TOGGLE)
 FILTER_KEYS = ("esc", "escape")      # the only key the state's application filter takes (t91 S1)
 HOVER_DELAY_S = 0.4         # a tooltip after the mouse rests this long; the white outline at once
 TILT_SNAP_DEG = 15.0        # Ctrl + ring drag: the tilt in steps of this
-LESS_KEYS = ("-", "minus", "_", "kp_subtract", "keypad-")       # one handle fewer on each lock
-MORE_KEYS = ("+", "=", "plus", "equal", "shift+=", "kp_add", "keypad+")   # one handle more
+# one handle fewer / more on each lock; Houdini 22 names the keypad's keys "PadMinus" / "PadPlus" (t96, real keys)
+LESS_KEYS = ("-", "minus", "_", "kp_subtract", "keypad-", "padminus")
+MORE_KEYS = ("+", "=", "plus", "equal", "shift+=", "kp_add", "keypad+", "padplus")
+# Shift + = is Houdini's own "Turn On Viewport Subdivision" (h.pane.gview.increase_subd): it ran before the state
+# saw the key (t96), so the state binds it as the hotkey of its "handles_more" menu item
+MORE_HOTKEY = "Shift+="
 
 HAIR_PICK_PX = 30.0     # a click within this of a lock's spine (screen px) selects that lock
 DRAG_PX = 4.0           # a press that moves less than this before release is a click, not a drag
@@ -588,8 +592,9 @@ def handle_pick_px(ui_scale: float = 1.0) -> float:
 
 
 def handle_draw_radius(ui_scale: float = 1.0) -> float:
-    """The disc drawable's `radius` parm that draws `config.HANDLE_PX` x the UI scale px (t91 S3)."""
-    return config.HANDLE_PX * _scale(ui_scale) * config.HANDLE_DRAW_RATIO
+    """The disc drawable's `radius` parm that draws `config.HANDLE_PX` x the UI scale px. The same at every UI scale:
+    Houdini scales a drawable's radius by its UI scale itself (t96). `ui_scale` is kept for the callers."""
+    return config.HANDLE_PX * config.HANDLE_DRAW_RATIO
 
 
 def snap_tilt_deg(degrees: float, ctrl: bool = False) -> float:

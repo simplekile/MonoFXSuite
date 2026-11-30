@@ -1444,6 +1444,12 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   tooltips); strip: who with the picked handles, Redraw toggle (`held` only "redraw"), Handles, Tilt field in degrees
   (`set_tilt`), Reset; no Move / Rotate / Scale cells (Houdini's handle); Properties' Tilt detail; panel Enter = on then
   Edit, panel Esc = the state's escape. Real keys and the flicker logger with real clicks are B5''s.
+- **B5' run (052, real input, t96 `report.md`; pytest 1507 -> 1511 passed, 3 skipped; GUI acceptance
+  `accept_v02b_gui.py` rewritten: 35 / 35 at UI 1, 15 / 15 at UI 1 and 1.5).** Five defects found with real keys and
+  fixed: the panel did not follow Edit points entered in the viewport; Shift + = (+) ran Houdini's viewport
+  subdivision; keypad + / - not read; discs drawn 1.24 x the UI scale too big (43 px over a 36 px hit area at 1.5);
+  a deleted node left the record on Edit points. Not tested: Y / M's own meaning, a drawn lock in Edit, the HUD,
+  the right-click menu, UI 1.25 again after the disc fix.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
