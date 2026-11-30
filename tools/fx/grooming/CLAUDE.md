@@ -1402,3 +1402,33 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     calibration was garbage (r5); redraw the viewport after a flipbook before reading where a handle is (r4 / r7:
     presses 30 px off); find the GL widget once before any state (the HUD's widget sits at the viewport's centre);
     each step frames its own lock (run alone, a step used the default view: handles off screen, r15).
+- v0.2b Edit points redesign, B2' network and adapter (2026-11-30; sandbox `tests/t93_b2_network/`; acceptance
+  `accept_v02b.py` t1-t9 + `accept_v02b_tilt_shot.py`, pytest `test_grooming_adapter_spines.py`):
+  - Tilt: `cook_assign` writes the prim float array `config.ATTR_EDIT_TILT` ("edit_tilt", `edit_tilt_values` =
+    `logic.flat_tilts`, [] = none) beside `edit_cp`; `cook_drawn_locks` writes it on a drawn lock. `lock_keys` leaves it
+    out of a lock's key while it is empty (`_KEY_SKIP_ATTRIBS`, appended only when not empty), so an untilted lock keeps
+    its key and strands byte for byte (also with groom_data written without B1's `"tilt": []`). `spine_edit` sets
+    `edited` 1 for a tilt alone (the spine itself is not changed), so `mesh_carry` turns the carried mesh by it and the
+    shot deform's `piece_fk` rebuilds it (t91 S4: a translation, the turn kept within 0.07 deg on sh020 / sh025).
+  - The turn is the LAST step of `strand_smooth` (`VEX_STRAND_TILT`, both ways out of it), the user's decision: each
+    point's offset from the spine where the smoothing measured it turns about the spine's `tangentu` (root -> tip,
+    right-handed: width axis towards thickness axis) by tilt(its arc-length share of the spine), faded in from the root
+    by `smooth(0, fit_blend, v)` as fit_to_lock blends the root. `VEX_TILT_FN` is the port of `logic.tilt_at`
+    (monotone Hermite, slopes computed in VEX) with `tilt_shares` / `tilt_share` (primuv's u on an open polyline is
+    uniform BY VERTEX, measured: the share is the mix of the segment ends' arc shares); a VEX function returning an
+    array needs the `function` keyword. t2: VEX = logic within float32 on 15 lists, no value outside its neighbours.
+  - Measured (Helen, rest): a 90 deg tilt at the middle handle turns the cross-section 89.5 deg (hair_bang_11) and 85.9
+    (hair_back_05); the back lock's 4 deg is `hairclump`, which runs after the turn (clump 0: 89.2). Shots: every
+    frame within 0.07 deg of rest, roots by id 0.0 cm, length ratio 0.997-1.005.
+  - The scalp (t6): nothing keeps a tilted strand off the skin. A cap lying on the head (hair_base_07, half width
+    2.03 cm, spine 0.68 cm over the skin) turned 90 deg puts its edge 1.38 cm into the head (predicted 1.35): 10,618 more
+    points under the scalp; the fringe and back locks none. Open: the lead / the user decide (keep, limit, or push out).
+  - Adapter: `set_tilt(node, {id: {k: rad}}, add=False)` (one undo step `UNDO_SPINE["tilt"]`, K = the lock's handles
+    now), `lock_handles` adds `tilt` (K values, zeros when none) and `tilted`; a tilt alone keeps `spine == []` (every
+    `lk.edited` that meant "has control points" is now `lk.spine`: `_handles_now`, `edit_cp_values`,
+    `set_handle_count`); `_store_points` and `set_handle_count` resample the tilt by share on another count (redraw
+    too); rotate / scale leave it; reset clears it (model). `spines_from_publish` / `import_spines` carry it.
+  - Picks: hidden string parm `config.PICKS_PARM` ("edit_picks", `points_keys.Picks` JSON), in `_KEY_SKIP_PARMS` and
+    read by no inner node: a pick cooks nothing (t8: no inner node's cookCount moves). `set_picks(node, picks|json)`
+    writes WITH undo, one step `UNDO_PICK["locks"]` when the picked locks change else `["handles"]`, nothing for the
+    same picks; `picks(node)` reads it raw; OnLoaded clears it (`loaded_resets`).

@@ -96,6 +96,14 @@ DRAWN_SHOT_LEN, DRAWN_SHOT_ROOT_CM = 0.02, 0.1
 OLD_SCENE_CM = 0.003          # a groom v0.1 made and saved, v0.1 against itself (t68, 10 runs: 0.0024 cm)
 OLD_SCENE_HELEN_CM = 0.015    # Helen as v0.1 saved it, "Fit lookup per lock" off: v0.1's own run-to-run (t68)
 MOVE_LOCK, BACK_LOCK, BASE_LOCK = "hair_bang_11", "hair_back_20", "hair_base_20"
+# tilt (the Edit points redesign, B2'): the plan's lines (t90 section 7, the lead's B2' task, 2026-11-30)
+TILT_DEG_LIMIT = 5.0          # a 90 deg tilt turns the measured cross-section within this of tilt_at, at rest and in shots
+TILT_VEX_RAD = 1e-5           # the VEX tilt_at against logic.tilt_at (float32)
+TILT_LOCKS = ("hair_bang_11", "hair_back_05")       # a fringe lock (K 4) and the long back lock (K 12), as t91 S4
+TILT_ONLY_LOCK = "hair_bang_05"                     # tilted with no handle moved (p1 / p3)
+SCALP_LOCKS = ("hair_bang_11", "hair_back_05", "hair_base_07")   # + a cap lying on the head
+UNDER_CM, NEAR_CM = 0.01, 3.0  # a point under the scalp: over 0.01 cm under its surface, within 3 cm of it
+TILT_SHOTS = {"sh020": "10,25,45,60,75,105,135", "sh025": "5,20,25,30,40,50"}   # t91 S4's (s6's) frames
 
 C = lib.Checks(OUT, meta={"suite": SUITE, "scene": SCENE, "base": BASE, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
                           "argv": sys.argv[1:]})
@@ -913,12 +921,16 @@ def _edited_state():
     spot, stroke = _drawn_setup()
     drawn = ga.draw_lock(node, stroke)
     ga.set_handle_count(node, [ID[BASE_LOCK]], 6)
+    # the redesign's tilt (B2'): a lock of the mesh tilted alone (no handle moved) and the drawn lock tilted
+    ga.set_tilt(node, {ID[TILT_ONLY_LOCK]: {1: math.radians(60.0)},
+                       drawn["id"]: {len(ga.read_data(node).lock(drawn["id"]).curve) // 2: math.radians(45.0)}})
     cook_all()
     return drawn["id"]
 
 
 def _fields(d):
-    return {lk.id: (lk.spine, lk.handles, lk.curve, lk.width_cm, lk.thick_cm, lk.taper, lk.source) for lk in d.locks}
+    return {lk.id: (lk.spine, lk.handles, lk.curve, lk.width_cm, lk.thick_cm, lk.taper, lk.source, lk.tilt)
+            for lk in d.locks}
 
 
 def p1_survive():
@@ -1823,10 +1835,505 @@ def e6_roots_stay():
         "back lock and a fringe lock: the same strands, and per strand id the root where the unedited lock had it")
 
 
+# ---------------------------------------------------------------------------
+# t: the tilt and the picks (the Edit points redesign, B2'; t90 sections 6-7, t91 S4)
+# ---------------------------------------------------------------------------
+def _keys():
+    g = node.node("lock_keys").geometry()
+    return dict(zip(g.primIntAttribValues("lock_id"), g.primStringAttribValues("cache_key")))
+
+
+def _row_cm(lid):
+    r = ROW0[lid]
+    return {"P": np.asarray(r["P"]) * U, "tangent": np.asarray(r["tangent"]), "axis": np.asarray(r["axis"])}
+
+
+def _turn(lid, unt, til, share):
+    xs = alib.tilt_crossings(unt, til, _row_cm(lid), share)
+    return alib.section_turn(unt, til, xs, alib.rest_tangent(_row_cm(lid), share))
+
+
+def _byte_equal(a, b, skip=()):
+    """Locks of `a` (but `skip`) whose strands differ from `b` in any byte (by strand id)."""
+    out = []
+    for lid, rows_a in a.items():
+        if lid in skip:
+            continue
+        rb = dict(b.get(lid, []))
+        if len(rb) != len(rows_a) or any(sid not in rb or not np.array_equal(rb[sid], P) for sid, P in rows_a):
+            out.append(NAMES.get(lid, lid))
+    return out
+
+
+def t1_no_tilt():
+    """No tilt = the groom as before (byte-equal), in one process: (a) groom_data written without any "tilt" field
+    (what the build before B1' wrote) gives every lock the key and the strands GroomData.to_json's `"tilt": []` gives
+    (so B1's new field recooks nothing); (b) an all-zero tilt writes nothing; (c) a tilt on one lock changes no other
+    lock's key or strand; (d) that tilt set back to 0 gives the lock its untilted key and strands byte for byte, from
+    the cache (nothing grown). Against the build before v0.2b at rest: r1."""
+    rows, ok = {}, True
+    cook_all()
+    k0, h0 = _keys(), hair()
+    raw = json.loads(node.parm(config.DATA_PARM).unexpandedString())
+    stripped = dict(raw, locks=[{k: v for k, v in lk.items() if k != "tilt"} for lk in raw["locks"]])
+    with hou.undos.disabler():
+        node.parm(config.DATA_PARM).set(json.dumps(stripped))
+    cook_all()
+    ka, ha = _keys(), hair()
+    rows["no_tilt_field"] = {"had_tilt_fields": sum(1 for lk in raw["locks"] if "tilt" in lk),
+                             "keys_changed": sorted(NAMES.get(i, i) for i in k0 if k0[i] != ka.get(i)),
+                             "strands_differ": _byte_equal(h0, ha)}
+    ok = ok and rows["no_tilt_field"]["had_tilt_fields"] > 0 and not rows["no_tilt_field"]["keys_changed"] \
+        and not rows["no_tilt_field"]["strands_differ"]
+    restore()
+    lid = ID[TILT_LOCKS[0]]
+    K = default_k(lid)
+    res, steps, _label = labels_after(lambda: ga.set_tilt(node, {lid: {k: 0.0 for k in range(K)}}))
+    rows["all_zero"] = {"locks": res["locks"], "undo_steps": steps, "message": res["message"]}
+    ok = ok and not res["locks"] and steps == 0
+    ga.set_tilt(node, {lid: {K // 2: math.radians(90.0)}})
+    cook_all()
+    k1, h1 = _keys(), hair()
+    rows["one_lock_tilted"] = {"lock": NAMES[lid],
+                               "keys_changed": sorted(NAMES.get(i, i) for i in k0 if k0[i] != k1.get(i)),
+                               "other_strands_differ": _byte_equal(h0, h1, skip=(lid,)),
+                               "spine_P_same_as_measured": bool(np.array_equal(
+                                   alib.rows(node, ga.NODE_SPINES)[lid]["P"], ROW0[lid]["P"]))}
+    ok = ok and rows["one_lock_tilted"]["keys_changed"] == [NAMES[lid]] \
+        and not rows["one_lock_tilted"]["other_strands_differ"] and rows["one_lock_tilted"]["spine_P_same_as_measured"]
+    ga.set_tilt(node, {lid: {K // 2: 0.0}})
+    CC.take()
+    _s, d, r = cook_all()
+    k2, h2 = _keys(), hair()
+    rows["set_back_to_0"] = {"stored": list(ga.read_data(node).lock(lid).tilt),
+                             "keys_changed": sorted(NAMES.get(i, i) for i in k0 if k0[i] != k2.get(i)),
+                             "strands_differ": _byte_equal(h0, h2), "grown": d + r}
+    ok = ok and rows["set_back_to_0"]["stored"] == [] and not rows["set_back_to_0"]["keys_changed"] \
+        and not rows["set_back_to_0"]["strands_differ"] and not rows["set_back_to_0"]["grown"]
+    add("t1_no_tilt_is_the_groom_as_before", ok, rows, "byte-equal",
+        "groom_data without a tilt field, an all-zero tilt, a tilt on one lock (the others) and that tilt set back to "
+        "0: per lock the cache key and every strand point byte-equal to the untilted groom of the same process; the "
+        "tilted lock's spine (SPINES) is the measured one (a tilt turns the cross-section, not the spine). Against the "
+        "build before v0.2b: r1")
+    restore()
+
+
+TILT_VEX_CASES = [
+    [0.0, 1.5707963], [0.0, 0.0, 1.5707963, 0.0], [0.0, 0.7853982, 0.7853982, 0.0], [0.3, -0.2, 0.5, 0.5, -1.0],
+    [1.0, 1.0, 1.0, 1.0], [0.0, 0.1, 0.4, 0.9, 1.6, 2.5, 2.6, 2.6, 1.0, 0.0, -0.5, -0.5],
+    [-1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0], [0.7], [0.2, 0.2001, 0.2, 0.1999, 0.25],
+]
+
+
+def t2_vex_rule():
+    """The network's VEX (build_hda.VEX_TILT_FN, the code strand_smooth and mesh_carry run) against logic.tilt_at
+    on several tilt lists (one to twelve handles, flat, peaks, sign changes, plateaus, tiny steps, random), 401 shares
+    each; between two handles no VEX value outside their two values; and its arc-length share on every spine of SPINES
+    against the spine's own arc length (numpy)."""
+    from tools.fx.grooming import build_hda
+    rng = np.random.default_rng(93)
+    cases = TILT_VEX_CASES + [list(rng.uniform(-3.2, 3.2, int(n))) for n in rng.integers(2, 13, 6)]
+    us = np.linspace(0.0, 1.0, 401)
+    net = node.parent()
+    geo = net.node("accept_tilt_vex") or net.createNode("attribwrangle", "accept_tilt_vex")
+    geo.parm("class").set(0)
+    lines = [build_hda.VEX_TILT_FN, "float out[];"]
+    for c in cases:
+        lines.append("{ float tl[] = array(%s); for (int i = 0; i < %d; i++) append(out, tilt_at(tl, i / %d.0)); }"
+                     % (", ".join(repr(float(x)) for x in c), len(us), len(us) - 1))
+    lines.append("f[]@vex = out;")
+    geo.parm("snippet").set(chr(10).join(lines))
+    geo.cook(force=True)
+    vex = np.array(geo.geometry().attribValue("vex")).reshape(len(cases), len(us))
+    worst, outside = 0.0, 0
+    for c, v in zip(cases, vex):
+        want = logic.tilt_at(c, us)
+        worst = max(worst, float(np.abs(v - want).max()))
+        K = len(c)
+        if K > 1:
+            k = np.minimum(np.floor(us * (K - 1)).astype(int), K - 2)
+            lo = np.minimum(np.array(c)[k], np.array(c)[k + 1]) - 1e-6
+            hi = np.maximum(np.array(c)[k], np.array(c)[k + 1]) + 1e-6
+            outside += int(((v < lo) | (v > hi)).sum())
+    # the share: tilt_share(tilt_shares(...), u) on SPINES' prims at u = i / 100, against numpy's arc length
+    m = net.node("accept_tilt_spines") or net.createNode("object_merge", "accept_tilt_spines")
+    m.parm("objpath1").set(node.node(ga.NODE_SPINES).path())
+    sh = net.node("accept_tilt_share") or net.createNode("attribwrangle", "accept_tilt_share")
+    sh.setInput(0, m)
+    sh.parm("class").set(1)
+    sh.parm("snippet").set(build_hda.VEX_TILT_FN + chr(10) + "float S[] = tilt_shares(0, @primnum);" + chr(10)
+                           + "float o[];" + chr(10) + "for (int i = 0; i <= 100; i++) append(o, tilt_share(S, i / 100.0));"
+                           + chr(10) + "f[]@share = o;" + chr(10))
+    sh.cook(force=True)
+    sworst = 0.0
+    g = sh.geometry()
+    for pr in g.prims():
+        P = np.array([tuple(p.position()) for p in pr.points()], dtype=float)
+        L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+        x = np.linspace(0, 1, 101) * (len(P) - 1)
+        want = np.interp(x, np.arange(len(P)), L / L[-1])
+        sworst = max(sworst, float(np.abs(np.array(pr.attribValue("share")) - want).max()))
+    ok = worst <= TILT_VEX_RAD and outside == 0 and sworst <= 1e-5
+    add("t2_vex_tilt_matches_logic_tilt_at", ok,
+        {"cases": len(cases), "shares_each": len(us), "worst_rad": float("%.3g" % worst),
+         "values_outside_neighbours": outside, "spines": len(g.prims()), "share_worst": float("%.3g" % sworst)},
+        TILT_VEX_RAD,
+        "VEX tilt_at = logic.tilt_at within float32 (rad); no value between two handles outside theirs; the VEX "
+        "arc-length share of a spine point at parameter u = numpy's within 1e-5")
+
+
+def t3_cross_section():
+    """A 90 deg tilt at the middle handle (k = K // 2: Helen's counts are even) of a fringe lock and of the long back
+    lock: the cross-section measured where the strands cross that handle's share of the spine (t91 S4's per-strand
+    measure) turns by tilt_at there (90) within the limit. Also the cost of the recook (the plan's 0.2 s a lock +
+    0.1 s for an edit), and the back lock with its clump set to 0, to name what takes the rest."""
+    rows, ok = {}, True
+    cook_all()
+    h0 = hair()
+    for name in TILT_LOCKS:
+        lid = ID[name]
+        K = default_k(lid)
+        k = K // 2
+        ga.set_tilt(node, {lid: {k: math.radians(90.0)}})
+        CC.take()
+        s, d, _r = cook_all()
+        h1 = hair()
+        share = k / (K - 1)
+        tl = ga.read_data(node).lock(lid).tilt
+        got = _turn(lid, dict(h0[lid]), dict(h1[lid]), share)
+        exp = math.degrees(float(logic.tilt_at(tl, share)))
+        off = abs(got["per_id_deg"] - exp) if got else float("inf")
+        rows[name] = {"K": K, "k": k, "share": r3(share), "expected_deg": r3(exp),
+                      "measured": {kk: r3(v) for kk, v in got.items()} if got else None, "off_deg": r3(off),
+                      "display_s": r3(s), "recooked": [NAMES[i] for i in d], "limit_s": LOCK_S + PLUS_S}
+        # only this lock may regrow (none when the cache holds this tilt already: t1 grew the same one)
+        ok = ok and off <= TILT_DEG_LIMIT and set(d) <= {lid} and s <= LOCK_S + PLUS_S
+        restore()
+    # what takes the back lock's few degrees: hairclump runs after the turn (clump 0: the turn alone)
+    name = TILT_LOCKS[-1]
+    lid = ID[name]
+    data = ga.read_data(node)
+    data.lock(lid).overrides["clump"] = 0.0
+    ga.write_data(node, data, "accept clump 0")
+    cook_all()
+    u0 = dict(hair()[lid])
+    K = default_k(lid)
+    ga.set_tilt(node, {lid: {K // 2: math.radians(90.0)}})
+    cook_all()
+    got = _turn(lid, u0, dict(hair()[lid]), (K // 2) / (K - 1))
+    rows[name + "_clump_0_reported"] = {kk: r3(v) for kk, v in got.items()} if got else None
+    restore()
+    add("t3_a_90_deg_tilt_turns_the_cross_section", ok, rows, {"deg": TILT_DEG_LIMIT, "s": LOCK_S + PLUS_S},
+        "the median per-strand turn about the measured spine's tangent at the tilted handle's share, from the untilted "
+        "lock's strands to the tilted lock's (same strand ids), against logic.tilt_at; no other lock regrown, "
+        "the display cook within 0.2 s + 0.1 s; reported: the back lock with clump 0")
+
+
+def t4_between_handles():
+    """Between handles no value goes outside its neighbours: two neighbouring handles at 45 deg (Catmull-Rom gave 50.6
+    between them and -1.4 beside, t91 S4) on the fringe lock (K 4: 0, 45, 45, 0) and on the back lock (the two middle
+    handles). Measured at every handle and halfway and a quarter between, from the handle before them to the one after:
+    the turn lies within its two handles' values (+- the measure's limit, t3's); between the two 45s it is 45 within
+    it. The rule itself is exact in the VEX (t2)."""
+    rows, ok = {}, True
+    cook_all()
+    h0 = hair()
+    for name in TILT_LOCKS:
+        lid = ID[name]
+        K = default_k(lid)
+        ks = (1, 2) if K == 4 else (K // 2 - 1, K // 2)
+        ga.set_tilt(node, {lid: {k: math.radians(45.0) for k in ks}})
+        cook_all()
+        h1 = hair()
+        tl = [math.degrees(t) for t in logic.lock_tilts(ga.read_data(node).lock(lid).tilt, K)]
+        lock_rows = []
+        for j in range(max(0, ks[0] - 1), min(K - 1, ks[1] + 1)):
+            for f in (0.0, 0.25, 0.5, 0.75):
+                share = (j + f) / (K - 1)
+                if share <= 0.02:
+                    continue                    # the root: the turn fades in over the root blend
+                got = _turn(lid, dict(h0[lid]), dict(h1[lid]), share)
+                a, b = min(tl[j], tl[j + 1]), max(tl[j], tl[j + 1])
+                m = got["per_id_deg"] if got else float("nan")
+                inside = got is not None and a - TILT_DEG_LIMIT <= m <= b + TILT_DEG_LIMIT
+                flat = abs(tl[j] - 45.0) < 1e-6 and abs(tl[j + 1] - 45.0) < 1e-6
+                good = inside and (not flat or abs(m - 45.0) <= TILT_DEG_LIMIT)
+                ok = ok and good
+                lock_rows.append({"share": r3(share), "neighbours_deg": [r3(tl[j]), r3(tl[j + 1])],
+                                  "expected_deg": r3(math.degrees(float(logic.tilt_at(np.radians(tl), share)))),
+                                  "measured_deg": r3(m), "pass": good})
+        rows[name] = {"K": K, "tilted_45": list(ks), "stations": lock_rows}
+        restore()
+    add("t4_between_handles_no_value_outside_its_neighbours", ok, rows, TILT_DEG_LIMIT,
+        "two neighbouring handles at 45 deg: the measured turn at quarter steps from the handle before to the handle "
+        "after them within [lower, higher neighbour] +- the measure's limit, and 45 +- the limit between the two 45s")
+
+
+def t5_undo():
+    """One set_tilt is one undo step ("MONO Grooming: Tilt handle"), two locks at once too; undo gives the data back
+    with no lock grown again (display and output 1), redo the tilt."""
+    lids = [ID[n] for n in TILT_LOCKS]
+    before = node.parm(config.DATA_PARM).unexpandedString()
+    cook_all()
+    _res, steps, label = labels_after(lambda: ga.set_tilt(node, {i: {1: math.radians(30.0)} for i in lids}))
+    cook_all()
+    after = node.parm(config.DATA_PARM).unexpandedString()
+    CC.take()
+    t = time.perf_counter()
+    hou.undos.performUndo()
+    node.cook()
+    undo_s = time.perf_counter() - t
+    d1 = CC.take()
+    G.rest.cook()
+    r1 = CC.take()
+    back = node.parm(config.DATA_PARM).unexpandedString() == before
+    hou.undos.performRedo()
+    cook_all()
+    again = node.parm(config.DATA_PARM).unexpandedString() == after
+    ok = steps == 1 and label == config.UNDO_SPINE["tilt"] and back and again and not d1 and not r1
+    add("t5_one_tilt_one_undo_step", ok,
+        {"undo_steps": steps, "label": label, "data_back": back, "data_again": again,
+         "undo_and_display_cook_s": r3(undo_s), "regrown_undo": d1 + r1}, 1,
+        "a tilt of two locks in one call: one undo step named %r; undo returns groom_data exactly with no lock grown "
+        "again, redo returns the tilt (undo time reported)" % config.UNDO_SPINE["tilt"])
+    restore()
+
+
+def t6_scalp():
+    """NEW (the lead, 2026-11-30): tilted strands going into the scalp. Per lock, a 90 deg tilt at its middle handle:
+    the strand points more than UNDER_CM under the rest scalp's surface (signed along the nearest polygon's outward
+    normal, points within NEAR_CM of it), before and after. Where the count rises, traced: where along the strands the
+    new points are, how deep, and what the turned cross-section must do there (the spine's height over the skin
+    against the lock's half width at that share: a flat lock lying on the skin, turned on edge, puts one edge into
+    it)."""
+    rows, ok = {}, True
+    out_sign = alib.scalp_outward(node.node("IN_SCALP").geometry())
+    cook_all()
+    s0 = alib.skin_side(node, U, out_sign)
+    spines = alib.rows(node, ga.NODE_SPINES)
+    sg = node.node(ga.NODE_SPINES).geometry()
+    scalp = node.node("IN_SCALP").geometry()
+    for name in SCALP_LOCKS:
+        lid = ID[name]
+        K = default_k(lid)
+        k = K // 2
+        ga.set_tilt(node, {lid: {k: math.radians(90.0)}})
+        cook_all()
+        s1 = alib.skin_side(node, U, out_sign)
+        a = {sid: (sd, dd) for sid, sd, dd in s0[lid]}
+        b = {sid: (sd, dd) for sid, sd, dd in s1[lid]}
+        ids = sorted(set(a) & set(b))
+        under0 = sum(int(((a[i][0] < -UNDER_CM) & (a[i][1] < NEAR_CM)).sum()) for i in ids)
+        under1 = sum(int(((b[i][0] < -UNDER_CM) & (b[i][1] < NEAR_CM)).sum()) for i in ids)
+        new_v, new_depth, n_strands = [], [], 0
+        for i in ids:
+            u0 = (a[i][0] < -UNDER_CM) & (a[i][1] < NEAR_CM)
+            u1 = (b[i][0] < -UNDER_CM) & (b[i][1] < NEAR_CM)
+            new = u1 & ~u0
+            if new.any():
+                n_strands += 1
+                v = np.linspace(0, 1, len(new))
+                new_v.extend(v[new].tolist())
+                new_depth.extend((-b[i][0][new]).tolist())
+        row = {"K": K, "k": k, "strands": len(ids), "points": int(sum(len(a[i][0]) for i in ids)),
+               "under_before": under0, "under_after": under1, "strands_with_new_points": n_strands}
+        if new_v:
+            # the spine at the tilted handle's share: its height over the skin and the lock's half width there
+            P = np.asarray(spines[lid]["P"])
+            j = int(round(alib.arc_param(P, k / (K - 1)) * (len(P) - 1)))
+            c = P[j]
+            pr, uu, vv, _ = scalp.nearestPrim(hou.Vector3(*c))
+            height = float(np.dot(c - np.array(tuple(pr.positionAtInterior(uu, vv))),
+                                  np.array(tuple(pr.normal())) * out_sign)) * U
+            prim = sg.prims()[spines[lid]["prim"]]
+            half = 0.5 * float(prim.points()[j].attribValue("lock_width")) * U
+            row.update({"new_points_along_strand_p5_p50_p95": [r3(q) for q in np.percentile(new_v, [5, 50, 95])],
+                        "new_depth_cm_p50_max": [r3(np.median(new_depth)), r3(max(new_depth))],
+                        "spine_height_over_skin_cm": r3(height), "half_width_cm": r3(half),
+                        "turned_edge_under_skin_cm": r3(half - height)})
+        ok = ok and under1 <= under0
+        rows[name] = row
+        restore()
+    add("t6_tilted_strands_stay_out_of_the_scalp", ok, rows, {"under_cm": UNDER_CM, "near_cm": NEAR_CM},
+        "strand points under the rest scalp (signed distance along the outward normal under -%g cm, within %g cm of "
+        "it) before and after a 90 deg tilt at the middle handle: no more after. Where it rises the row traces it "
+        "(where along the strands, how deep, the spine's height over the skin and the half width at the handle: "
+        "turned_edge_under_skin_cm > 0 means a turned cross-section reaches into the head by about that much)"
+        % (UNDER_CM, NEAR_CM))
+
+
+def t7_rules():
+    """What the adapter does with the tilt (t90 section 6, B1's model): lock_handles returns it; Rotate and Scale keep
+    it; a handle count change resamples it by share (logic.resample_tilts); set_points with another count too; a
+    redraw keeps it by share along the new handles; Reset sets 0 ([]); a tilt alone stores no control point yet the
+    lock is "edited"; bad input raises with nothing written; a drawn lock's tilt turns its strands."""
+    rows, ok = {}, True
+    lid = ID[TILT_LOCKS[1]]
+    K = default_k(lid)
+    ga.set_tilt(node, {lid: {2: 0.4, K - 3: -0.6}})
+    tl = list(ga.read_data(node).lock(lid).tilt)
+    h = ga.lock_handles(node, [lid])[lid]
+    rows["lock_handles"] = {"tilt": [r3(t) for t in h["tilt"]], "tilted": h["tilted"], "edited": h["edited"],
+                            "edit_cp_empty": ga.edit_cp_values(ga.read_data(node), [lid]) == [[]]}
+    ok = ok and bool(np.allclose(h["tilt"], logic.lock_tilts(tl, K))) and h["tilted"] and h["edited"] \
+        and rows["lock_handles"]["edit_cp_empty"] and h["count"] == K
+    ga.rotate_points(node, [lid], (0.0, 1.0, 0.0), 20.0)
+    ga.scale_points(node, [lid], 1.2)
+    rows["rotate_scale_keep"] = list(ga.read_data(node).lock(lid).tilt) == tl
+    ok = ok and rows["rotate_scale_keep"]
+    ga.set_handle_count(node, [lid], 6)
+    t6 = list(ga.read_data(node).lock(lid).tilt)
+    rows["handle_count_6"] = {"len": len(t6), "resampled": bool(np.allclose(t6, logic.resample_tilts(tl, 6)))}
+    ok = ok and len(t6) == 6 and rows["handle_count_6"]["resampled"]
+    H = np.asarray(ga.lock_handles(node, [lid])[lid]["frame"])
+    H8 = logic.resample_spine(ROW0[lid]["P"], ROW0[lid]["tangent"], ROW0[lid]["axis"], H, 8, U)[0]
+    ga.set_points(node, {lid: np.asarray(H8).tolist()}, space="frame")
+    t8 = list(ga.read_data(node).lock(lid).tilt)
+    rows["set_points_8"] = {"len": len(t8), "resampled": bool(np.allclose(t8, logic.resample_tilts(t6, 8)))}
+    ok = ok and len(t8) == 8 and rows["set_points_8"]["resampled"]
+    # a redraw along the lock's own measured spine lowered 0.2 cm: other handles, the tilt by share
+    stroke = (np.asarray(ROW0[lid]["P"]) - np.array([0.0, 0.2 / U, 0.0])).tolist()
+    stroke[0] = [float(c) for c in ROW0[lid]["P"][0]]
+    res = ga.redraw_lock(node, lid, stroke)
+    tr = list(ga.read_data(node).lock(lid).tilt)
+    rows["redraw"] = {"count": res["count"], "len": len(tr),
+                      "by_share": bool(np.allclose(tr, logic.resample_tilts(t8, res["count"])))}
+    ok = ok and len(tr) == res["count"] and rows["redraw"]["by_share"]
+    ga.reset_points(node, [lid])
+    rows["reset"] = list(ga.read_data(node).lock(lid).tilt)
+    ok = ok and rows["reset"] == []
+    before = node.parm(config.DATA_PARM).unexpandedString()
+    taken = []
+    for arg in ({lid: {K: 0.1}}, {lid: {0: float("nan")}}, {lid: {1.5: 0.1}}, {lid: {True: 0.1}}, {lid: {}},
+                {True: {1: 0.1}}, {999999: {1: 0.1}}, {lid: {1: "x"}}, {lid: {1: float("inf")}}):
+        try:
+            ga.set_tilt(node, arg)
+            taken.append(repr(arg))
+        except (ValueError, KeyError, TypeError):
+            pass
+    rows["bad_input_taken"] = taken
+    ok = ok and not taken and node.parm(config.DATA_PARM).unexpandedString() == before
+    # a drawn lock tilted 90 at its middle handle: its strands turn about its spine
+    _spot, stroke = _drawn_setup()
+    did = ga.draw_lock(node, stroke)["id"]
+    cook_all()
+    d0 = dict(hair()[did])
+    row = alib.rows(node, ga.NODE_SPINES)[did]
+    Kd = len(ga.read_data(node).lock(did).curve)
+    ga.set_tilt(node, {did: {Kd // 2: math.radians(90.0)}})
+    cook_all()
+    d1 = dict(hair()[did])
+    rc = {"P": np.asarray(row["P"]) * U, "tangent": np.asarray(row["tangent"]), "axis": np.asarray(row["axis"])}
+    share = (Kd // 2) / (Kd - 1)
+    got = alib.section_turn(d0, d1, alib.tilt_crossings(d0, d1, rc, share), alib.rest_tangent(rc, share))
+    exp = math.degrees(float(logic.tilt_at(ga.read_data(node).lock(did).tilt, share)))
+    rows["drawn_lock_90"] = {"K": Kd, "expected_deg": r3(exp),
+                             "measured": {k: r3(v) for k, v in got.items()} if got else None}
+    ok = ok and got is not None and abs(got["per_id_deg"] - exp) <= TILT_DEG_LIMIT
+    add("t7_tilt_through_the_adapter_s_edits", ok, rows, TILT_DEG_LIMIT,
+        "lock_handles' tilt; rotate / scale keep it; set_handle_count, set_points of another count and redraw_lock "
+        "resample it by share (logic.resample_tilts); reset_points sets []; a tilt alone stores no control point; bad "
+        "input raises with nothing written; a drawn lock tilted 90 deg turns its strands within the limit")
+    restore()
+
+
+def t8_picks():
+    """The Edit points picks (config.PICKS_PARM, points_keys.Picks JSON): a change is ONE undo step named by what
+    changed (UNDO_PICK), the same picks write nothing, undo / redo give the text back, and a pick cooks NOTHING: no
+    inner node's cook count moves when the display and output 1 are cooked after it. OnLoaded clears it."""
+    from tools.fx.grooming import points_keys as pk
+    rows = {}
+    cook_all()
+    inner = list(node.allSubChildren())
+
+    def counts():
+        return {n.name(): n.cookCount() for n in inner}
+    lid = ID[TILT_LOCKS[0]]
+    a = pk.Picks([lid])
+    b = pk.Picks([lid], {lid: [1, 2]})
+    c0 = counts()
+    done, steps, label = labels_after(lambda: ga.set_picks(node, a))
+    node.cook()
+    G.rest.cook()
+    c1 = counts()
+    rows["locks_pick"] = {"written": done, "undo_steps": steps, "label": label,
+                          "inner_nodes_cooked": sorted(k for k in c0 if c1.get(k) != c0[k]),
+                          "read_back": ga.picks(node) == a}
+    done2, steps2, label2 = labels_after(lambda: ga.set_picks(node, b.to_json()))
+    rows["handles_pick"] = {"written": done2, "undo_steps": steps2, "label": label2}
+    same, steps3, _l = labels_after(lambda: ga.set_picks(node, pk.Picks.from_json(b.to_json())))
+    rows["same_picks"] = {"written": same, "undo_steps": steps3}
+    c2 = counts()
+    hou.undos.performUndo()
+    rows["undo"] = ga.picks(node) == a
+    hou.undos.performRedo()
+    rows["redo"] = ga.picks(node) == b
+    node.cook()
+    G.rest.cook()
+    rows["after_undo_redo_inner_nodes_cooked"] = sorted(k for k in c2 if counts().get(k) != c2[k])
+    ga.on_loaded(node)
+    rows["onloaded_clears"] = node.parm(config.PICKS_PARM).unexpandedString() == ""
+    rows["in_key_skip"] = config.PICKS_PARM in ga._KEY_SKIP_PARMS
+    ok = done and steps == 1 and label == config.UNDO_PICK["locks"] and not rows["locks_pick"]["inner_nodes_cooked"] \
+        and rows["locks_pick"]["read_back"] and done2 and steps2 == 1 and label2 == config.UNDO_PICK["handles"] \
+        and not same and steps3 == 0 and rows["undo"] and rows["redo"] \
+        and not rows["after_undo_redo_inner_nodes_cooked"] and rows["onloaded_clears"] and rows["in_key_skip"]
+    add("t8_picks_are_undo_steps_and_cook_nothing", ok, rows, 0,
+        "set_picks: one undo step labelled by what changed, nothing for the same picks, undo / redo; cook counts of "
+        "every node inside the HDA before and after a pick (and after its undo / redo) with the display and output 1 "
+        "cooked: none moves; OnLoaded clears the parm")
+    restore()
+
+
+def t9_shots():
+    """A 90 deg tilt at the middle handle through the shot deform (t91 S4's frames, sh020 / sh025, output 1): at every
+    frame the cross-section's turn at the handle within the limit of its turn at rest (and at rest within it of
+    tilt_at); the roots by strand id against the untilted lock's and the strand length tilted / untilted reported."""
+    shots = [(t, h) for t, h in (("sh020", SH020), ("sh025", SH025)) if h]
+    if not shots:
+        add("t9_tilt_through_the_shot_deform", False, None, "--sh020 / --sh025", note="not run: needs the shot scenes")
+        return
+    rows, ok = {}, True
+    for tag, hip in shots:
+        outf = OUT + "/t9_%s.json" % tag
+        if os.path.isfile(outf):
+            os.remove(outf)
+        hython([HERE + "/accept_v02b_tilt_shot.py", SUITE, hip, outf, TILT_SHOTS[tag], ",".join(TILT_LOCKS), "90"],
+               "t9_%s.log" % tag, timeout=10800)
+        if not os.path.isfile(outf):
+            rows[tag] = {"error": "no file: see t9_%s.log" % tag}
+            ok = False
+            continue
+        with open(outf, encoding="utf-8") as fh:
+            got = json.load(fh)
+        shot = {"errors": got["errors"], "undo_steps": got["undo_steps"]}
+        for name, lk in got["locks"].items():
+            st = lk["stations"]["%.4f" % (lk["k"] / (lk["K"] - 1))]
+            rest = st["rest"]["per_id_deg"] if st["rest"] else None
+            frames = {f: (v["per_id_deg"] if v else None) for f, v in st.items()
+                      if f not in ("rest", "expected_deg", "strands")}
+            worst = max((abs(v - rest) for v in frames.values() if v is not None and rest is not None),
+                        default=float("inf"))
+            good = rest is not None and abs(rest - st["expected_deg"]) <= TILT_DEG_LIMIT and worst <= TILT_DEG_LIMIT \
+                and all(v is not None for v in frames.values())
+            shot[name] = {"expected_deg": st["expected_deg"], "rest_deg": rest, "frames_deg": frames,
+                          "worst_frame_minus_rest_deg": r3(worst), "pass": good,
+                          "roots_max_cm": lk["roots_max_cm"], "length": lk["length_tilted_over_untilted"]}
+            ok = ok and good
+        ok = ok and not got["errors"] and got["undo_steps"] == 1
+        rows[tag] = shot
+    add("t9_tilt_through_the_shot_deform", ok, rows, TILT_DEG_LIMIT,
+        "sh020 frames %s, sh025 frames %s, output 1: hair_bang_11 and hair_back_05 tilted 90 deg at the middle handle; "
+        "the per-strand turn at the handle at each frame within the limit of rest, rest within the limit of tilt_at; "
+        "roots by id and length reported" % (TILT_SHOTS["sh020"], TILT_SHOTS["sh025"]), evidence="t9_*.json")
+
+
 order = [("e1", e1_identity), ("e0", e0_network_rule), ("e2", e2_speed), ("e3", e3_e4_follow), ("e5", e5_mesh_display),
          ("g1", g1_root), ("g2", g2_root_regions), ("u1", u1_undo), ("n", n_drawn), ("u2", u2_steps),
          ("u3", u3_several), ("d1", d1_redraw), ("d2", d2_reset), ("h1", h1_counts), ("h2", h2_resample),
-         ("v1", v1_bad_input), ("v2", v2_names_ids_strokes), ("e6", e6_roots_stay)]
+         ("v1", v1_bad_input), ("v2", v2_names_ids_strokes), ("e6", e6_roots_stay),
+         ("t1", t1_no_tilt), ("t2", t2_vex_rule), ("t3", t3_cross_section), ("t4", t4_between_handles),
+         ("t5", t5_undo), ("t6", t6_scalp), ("t7", t7_rules), ("t8", t8_picks)]
 for tag, fn in order:
     if wanted(tag):
         C.run(tag + "_raised", fn)
@@ -1836,7 +2343,7 @@ for tag, fn in (("p1", p1_survive), ("p2", p2_orphan), ("p3", p3_publish)):
         C.run(tag + "_raised", fn)
         restore()
 for tag, fn in (("r1", r1_m1_base), ("r2", r2_qc), ("q1", q1_qc_edited), ("x1", x1_fullcook), ("s", s_shots),
-                ("s6", s6_deform)):
+                ("s6", s6_deform), ("t9", t9_shots)):
     if wanted(tag):
         C.run(tag + "_raised", fn)
 C.meta["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")

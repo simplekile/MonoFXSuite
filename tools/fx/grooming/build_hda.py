@@ -1445,7 +1445,83 @@ vector c0 = prim(0, "fit_c0", pr), root = prim(0, "fit_root", pr);
 @P = (u <= 0 ? c0 : place(lerp(u0, 1, u), s, t, aw, pz, wm, tm, cm, fl)) + (root - c0) * (1 - smooth(0, ub, u));
 """) % {"gap": PIECE_GAP, "sheet": SHEET_GAP}
 
-VEX_STRAND_SMOOTH = """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
+VEX_TILT_FN = r"""// tilt (v0.2b Edit points redesign, the user 2026-11-30): f[]@edit_tilt on a spine prim, K angles (radians), handle
+// k at share k / (K - 1) of the spine's length; between handles the MONOTONE cubic Hermite of logic.tilt_at
+// (Fritsch-Carlson slopes: interior 0 where the neighbouring deltas differ in sign or one is 0, else 2ab / (a + b);
+// ends delta / 2), so every value between two handles lies between theirs. accept_v02b.py t2 compares it with
+// logic.tilt_at. A turn by a tilt is right-handed about the spine's tangentu (root -> tip): lock_axis -> lock_minor.
+float tilt_slope(float tl[]; int k) {
+    int K = len(tl);
+    if (K < 2) return 0;
+    if (k <= 0) return (tl[1] - tl[0]) * 0.5;
+    if (k >= K - 1) return (tl[K - 1] - tl[K - 2]) * 0.5;
+    float a = tl[k] - tl[k - 1], b = tl[k + 1] - tl[k];
+    return a * b > 0 ? 2 * a * b / (a + b) : 0;
+}
+float tilt_at(float tl[]; float u) {
+    int K = len(tl);
+    if (K == 0) return 0;
+    if (K == 1) return tl[0];
+    float x = clamp(u, 0, 1) * (K - 1);
+    int k = min(int(floor(x)), K - 2);
+    float f = x - k, f2 = f * f, f3 = f2 * f;
+    return (2 * f3 - 3 * f2 + 1) * tl[k] + (f3 - 2 * f2 + f) * tilt_slope(tl, k)
+         + (-2 * f3 + 3 * f2) * tl[k + 1] + (f3 - f2) * tilt_slope(tl, k + 1);
+}
+// arc length share along a spine polyline of each of its points (primuv's u is uniform by vertex: the point at
+// parameter u lies on segment floor(u (n - 1)), so its share is the linear mix of its segment ends' shares)
+function float[] tilt_shares(int geo; int pr) {
+    int pts[] = primpoints(geo, pr);
+    int n = len(pts);
+    float S[]; resize(S, n);
+    if (n == 0) return S;
+    S[0] = 0;
+    vector pp = point(geo, "P", pts[0]);
+    for (int i = 1; i < n; i++) {
+        vector q = point(geo, "P", pts[i]);
+        S[i] = S[i - 1] + distance(q, pp);
+        pp = q;
+    }
+    float L = max(S[n - 1], 1e-12);
+    for (int i = 0; i < n; i++) S[i] /= L;
+    return S;
+}
+float tilt_share(float S[]; float u) {
+    int n = len(S);
+    if (n < 2) return 0;
+    float x = clamp(u, 0, 1) * (n - 1);
+    int j = min(int(floor(x)), n - 2);
+    return lerp(S[j], S[j + 1], x - j);
+}
+"""
+
+# the tilt's turn of a strand, AFTER strand_smooth (the user, 2026-11-30: before it the smoothing blurred the back
+# lock's 50.6 deg peak to 40.9, t91 S4): each point's offset from the spine where strand_smooth measured it (spine
+# input 1, u = lerp(u0, 1, i / (n - 1))) turns about the spine's tangent by tilt(its share of the spine), faded in
+# from the root as fit_to_lock blends the root (smooth(0, fit_blend, i / (n - 1))): the root stays where it was put,
+# the root zone does not swing round the spine. No tilt (an empty edit_tilt): the strand exactly as before
+VEX_STRAND_TILT = r"""
+function vector[] tilt_strand(vector P[]; float u0; float ub) {
+    float tl[] = prim(1, "edit_tilt", 0);
+    if (len(tl) == 0) return P;
+    int n = len(P);
+    if (n < 2) return P;
+    float S[] = tilt_shares(1, 0);
+    vector Q[] = P;
+    for (int i = 1; i < n; i++) {
+        float v = float(i) / (n - 1);
+        float pu = lerp(u0, 1, v);
+        float ang = tilt_at(tl, tilt_share(S, pu)) * smooth(0, ub, v);
+        if (ang == 0) continue;
+        vector c = primuv(1, "P", 0, set(pu, 0, 0));
+        vector t = normalize(primuv(1, "tangentu", 0, set(pu, 0, 0)));
+        Q[i] = c + qrotate(quaternion(ang, t), P[i] - c);
+    }
+    return Q;
+}
+"""
+
+VEX_STRAND_SMOOTH = VEX_TILT_FN + VEX_STRAND_TILT + """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
 // of points bent back over 90 deg). The strand's offset from its lock's spine (smooth already) gets a
 // median of 3, which removes single spikes, then a light blur; the root stays.
 int pts[] = primpoints(0, @primnum);
@@ -1455,7 +1531,7 @@ int n = len(pts), it = chi("../strand_smooth");
 vector P0[]; resize(P0, n);
 for (int i = 0; i < n; i++) P0[i] = point(0, "P", pts[i]);
 for (int i = 1; i < n - 1; i += 2) P0[i] = 0.5 * (P0[i - 1] + P0[i + 1]);
-if (n < 4 || it <= 0) { v[]@smooth_p = P0; return; }
+if (n < 4 || it <= 0) { v[]@smooth_p = tilt_strand(P0, f@fit_u0, f@fit_blend); return; }
 float u0 = f@fit_u0;                                // the strand runs along the spine from u0
 vector O[], S[];
 for (int i = 0; i < n; i++) {
@@ -1496,7 +1572,7 @@ for (int k = 0; k < it * 2; k++) {
 // the new positions as one array on the strand; strand_smooth_apply (a point wrangle) writes them: a
 // setpointattrib per point from this prim wrangle is applied one by one after the threads are done, and
 // was most of this node's time
-v[]@smooth_p = P;
+v[]@smooth_p = tilt_strand(P, u0, f@fit_blend);
 """
 
 VEX_STRAND_SMOOTH_APPLY = """// each point takes its place from its strand's smooth_p (strand_smooth); the root stays
@@ -1678,7 +1754,9 @@ VEX_SPINE_EDIT = r"""// spine edit (v0.2b): the K control points (handles) cook_
 // root goes onto the skin (input 1); a root stored at the origin stays the measured root. The frame (lock_axis,
 // lock_minor) turns with the tangent, so the offsets fit_to_lock reads carry the lock's mesh surface along the
 // same bend. The same rule as logic.edited_spine (checked by accept_v02b.py within 0.001 cm).
-i@edited = 0;
+// A tilted lock (f[]@edit_tilt not empty, the redesign) is edited whatever its handles: its mesh is carried
+// (mesh_carry turns it) and its strands turn after strand_smooth; the spine itself is not changed by a tilt
+i@edited = len(f[]@edit_tilt) > 0;
 float cp[] = f[]@edit_cp;
 int K = len(cp) / 3;
 if (K < 2) return;
@@ -1777,8 +1855,17 @@ a1 = normalize(a1 - t1 * dot(a1, t1));
 vector m0 = cross(t0, a0), m1 = cross(t1, a1);
 vector d = v@P - c0;
 v@P = c1 + t1 * dot(d, t0) + a1 * dot(d, a0) + m1 * dot(d, m0);
+// a tilted lock (edit_tilt): the offset turns about the edited spine's tangent by tilt(the place's share of it), the
+// turn the strands get after strand_smooth, so the mesh display, grooming-check and the shot deform's place along
+// the piece (VEX_PIECE_U reads MESH_CARRIED) see the turned cross-section
+float tl[] = prim(2, "edit_tilt", s1);
+if (len(tl) > 0) {
+    float ang = tilt_at(tl, tilt_share(tilt_shares(2, s1), uv.x));
+    if (ang != 0) v@P = c1 + qrotate(quaternion(ang, t1), v@P - c1);
+}
 i@carried = 1;
 """
+VEX_MESH_CARRY = VEX_TILT_FN + VEX_MESH_CARRY
 
 VEX_MESH_SHOW = """// the mesh display of an edited lock: its mesh on the edited spine (MESH_CARRIED, the same points)
 if (point(1, "carried", @ptnum)) @P = point(1, "P", @ptnum);
@@ -2896,6 +2983,11 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     focus = hou.StringParmTemplate("focus_ids", "Locks in focus (the others see-through)", 1)
     focus.hide(True)
     ptg.append(focus)
+    # the Edit points tool's picks (points_keys.Picks JSON): set WITH undo (a pick is a step of Ctrl+Z), in no lock's
+    # key and read by no inner node (a pick cooks nothing), cleared by OnLoaded
+    picks = hou.StringParmTemplate(config.PICKS_PARM, "Edit points picks", 1)
+    picks.hide(True)
+    ptg.append(picks)
     xray = hou.FloatParmTemplate("xray_opacity", "X-ray opacity per strand of locks out of focus", 1,
                                  default_value=(config.GHOST_ALPHA,), min=0.0, max=1.0)
     xray.hide(True)
