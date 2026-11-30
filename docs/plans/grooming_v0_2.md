@@ -1438,6 +1438,12 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   and tooltip, screen discs over the hair near and far (30 px at UI 1.25), tilt ring (`set_tilt` add), one writer of
   the view. Leftovers of the first state dropped (`HELD_KEYS`, `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`,
   `click_selection`, `HANDLE_CM`, R / E bindings). Real keys, the undo walk by hand and the panel are B4' / B5'.
+- **B4' built (051, panel; pytest 1499 -> 1507 passed, 3 skipped; GUI t95 run1 14 / 14).** One writer while Edit
+  points is on (the panel writes no focus / strands / X-ray / Houdini selection, follows the picks parm, X goes to the
+  state, the view given back once when the tool ends); Tool bar as icons (the cell that is on named from 760 px, keys in
+  tooltips); strip: who with the picked handles, Redraw toggle (`held` only "redraw"), Handles, Tilt field in degrees
+  (`set_tilt`), Reset; no Move / Rotate / Scale cells (Houdini's handle); Properties' Tilt detail; panel Enter = on then
+  Edit, panel Esc = the state's escape. Real keys and the flicker logger with real clicks are B5''s.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

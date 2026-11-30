@@ -96,24 +96,38 @@ class SpineAdapter(LayerAdapter):
         return dict(self.scalp)
 
 
-def _state_module():
+def _state_module(steps: bool = False):
+    """B3''s interface as calls. `steps`: also its Select / Edit steps (escape, set_step, current_step), as the
+    state module of B3' has them."""
     calls = []
-    now = {"tool": "select"}
+    now = {"tool": "select", "step": "select"}
 
     def rec(name):
         def fn(*args):
             calls.append((name, args))
             if name == "enter_points":
                 now["tool"] = "points"
+                now["step"] = "edit" if args[1] else "select"
             elif name == "enter_draw":
                 now["tool"] = "draw"
             elif name == "exit_tool":
                 now["tool"] = "select"
+            elif name == "set_step":
+                now["step"] = args[0]
+            elif name == "escape":
+                if now["tool"] == "points" and now["step"] == "edit":
+                    now["step"] = "select"
+                else:
+                    now["tool"] = "select"
         return fn
 
-    mod = SimpleNamespace(**{n: rec(n) for n in ("enter_points", "enter_draw", "exit_tool", "set_mode", "set_locks",
-                                                 "set_new_lock")})
+    names = ["enter_points", "enter_draw", "exit_tool", "set_mode", "set_locks", "set_new_lock", "set_xray_on"]
+    if steps:
+        names += ["escape", "set_step"]
+    mod = SimpleNamespace(**{n: rec(n) for n in names})
     mod.current_tool = lambda: now["tool"]
+    if steps:
+        mod.current_step = lambda: now["step"]
     mod.calls, mod.now = calls, now
     return mod
 
@@ -262,7 +276,7 @@ def test_edit_points_with_nothing_selected_is_on_and_asks_for_a_lock(env) -> Non
     assert c.set_tool(S.TOOL_POINTS)
     assert ("enter_points", (adapter.node, [])) in adapter.points_state.calls
     assert view.tools[1]["who"] == S.SELECT_A_LOCK and view.tools[1]["lock_ids"] == []
-    assert "select a lock" in view.messages[-1][0]
+    assert "pick locks in the viewport" in view.messages[-1][0]
 
 
 def test_a_group_counts_as_its_locks_and_hidden_ones_get_no_handles(env) -> None:
@@ -303,6 +317,32 @@ def test_enter_toggles_edit_points(env) -> None:
     assert c.toggle_tool(S.TOOL_POINTS) and c.tool == S.TOOL_SELECT
 
 
+def test_enter_turns_edit_points_on_then_edits_the_picks(env) -> None:
+    """The panel's Enter does what Enter over the viewport does (B3'): on, then Select -> Edit; never off."""
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    assert c.enter_key() and c.tool == S.TOOL_POINTS
+    assert adapter.points_state.now["step"] == "select"
+    assert c.enter_key() and adapter.points_state.calls[-1] == ("set_step", ("edit",))
+    assert c.enter_key() is False and c.tool == S.TOOL_POINTS
+
+
+def test_esc_steps_back_through_the_state_then_the_panel_writes_the_view(env, monkeypatch) -> None:
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    focus = []
+    monkeypatch.setattr(adapter, "set_focus", lambda node, ids: focus.append(ids), raising=False)
+    c.select_locks([1])
+    c.set_tool(S.TOOL_POINTS)
+    assert adapter.points_state.now["step"] == "edit"
+    focus.clear()
+    assert c.escape() and c.tool == S.TOOL_POINTS and adapter.points_state.now["step"] == "select"
+    assert focus == []
+    assert c.escape() and c.tool == S.TOOL_SELECT and adapter.points_state.now["tool"] == "select"
+    assert focus == [[1]]                    # the view given back: the panel writes it once
+    assert c.escape() and c.selection[0] == "none"
+
+
 def test_without_the_viewer_state_the_tool_is_the_panels_and_says_so(env) -> None:
     adapter, view, c = env
     del adapter.points_state
@@ -325,11 +365,12 @@ def test_the_state_ending_in_the_viewport_reaches_the_panel(env) -> None:
     c.poll()
     assert c.tool == S.TOOL_SELECT and _on(view) == S.TOOL_SELECT
     c.set_tool(S.TOOL_POINTS)
-    rec = SimpleNamespace(tool="points", mode="rotate", held="scale", width_cm=3.0, thick_cm=0.6, taper=0.5,
+    rec = SimpleNamespace(tool="points", mode="rotate", held="redraw", width_cm=3.0, thick_cm=0.6, taper=0.5,
                           message="Turned: fringe_01")
     hooks["tool"][-1](rec)
     c.poll()
-    assert c.drag_mode == "rotate" and view.tools[1]["held"] == "scale" and c.new_lock["width_cm"] == 3.0
+    assert c.redraw and view.tools[1]["held"] == "redraw" and c.new_lock["width_cm"] == 3.0
+    assert "mode" not in view.tools[1]        # Houdini's handle owns move / rotate / scale: no switch here
     assert view.messages[-1][0] == "Turned: fringe_01"
     c.set_node(adapter.node)                         # another node: the hook goes
     assert c._on_tool_record not in hooks["tool"]
@@ -344,9 +385,9 @@ def test_the_real_record_reaches_the_panel_and_paint_ends_the_shape_tool(env) ->
     keys.reset()
     c.select_locks([1])
     c.set_tool(S.TOOL_POINTS)
-    keys.update(tool="points", mode="scale", held="rotate", message="Moved 2 handles of fringe_01")
+    keys.update(tool="points", mode="scale", held="redraw", message="Moved 2 handles of fringe_01")
     c.poll()
-    assert c.drag_mode == "scale" and view.tools[1]["held"] == "rotate"
+    assert c.redraw and view.tools[1]["held"] == "redraw"
     assert view.messages[-1][0] == "Moved 2 handles of fringe_01"
     keys.update(held="")
     c.poll()
@@ -387,7 +428,7 @@ def _flat(rows):
         yield from _flat(r.get("children", []))
 
 
-def test_drag_mode_and_next_lock_go_to_the_state(env) -> None:
+def test_next_lock_goes_to_the_state(env) -> None:
     adapter, view, c = env
     c.set_tool(S.TOOL_DRAW)
     assert ("set_new_lock", (2.0, 0.6, 0.3)) in adapter.points_state.calls
@@ -396,10 +437,22 @@ def test_drag_mode_and_next_lock_go_to_the_state(env) -> None:
     assert view.tools[1]["width_cm"] == 2.5
     c.set_new_lock(thick_cm="-1")
     assert view.messages[-1][1] and c.new_lock["thick_cm"] == 0.6
-    c.set_drag_mode("scale")
-    assert adapter.points_state.calls[-1] == ("set_mode", ("scale",))
-    with pytest.raises(ValueError):
-        c.set_drag_mode("bend")
+
+
+def test_redraw_is_the_only_held_mode_and_toggles(env) -> None:
+    """Mockup A: no drag-mode switch (Houdini's handle owns T / R / E); the strip's Redraw arms the next drag."""
+    adapter, view, c = env
+    assert not hasattr(c, "set_drag_mode")
+    c.select_locks([1])
+    c.set_tool(S.TOOL_POINTS)
+    assert view.tools[1]["held"] == ""
+    assert c.toggle_redraw() is True
+    assert adapter.points_state.calls[-1] == ("set_mode", ("redraw",)) and view.tools[1]["held"] == "redraw"
+    assert c.toggle_redraw() is False
+    assert adapter.points_state.calls[-1] == ("set_mode", ("move",)) and view.tools[1]["held"] == ""
+    c.toggle_redraw()
+    c.set_tool(S.TOOL_SELECT)
+    assert c.redraw is False                  # the tool ended: nothing stays armed
 
 
 def test_the_handle_count_is_the_adapters_when_it_has_one(env) -> None:
@@ -609,24 +662,28 @@ def _qt(app, width=1100):
 def test_panel_tool_bar_strip_and_narrow_words(app, prefs) -> None:
     adapter, ui, c = _qt(app)
     assert ui._tool_cells["select"].isChecked() and ui._tool_strip.isHidden()
-    assert ui._tool_cells["points"].text().strip() == "Edit points"
+    assert ui._tool_cells["select"].text().strip() == "Select" and ui._tool_cells["points"].text() == ""
     assert ui._tool_cells["paint"].property("dim") is True
     c.select_locks([1, 2])
     ui.set_selection(c.selection)
     ui._tool_cells["points"].click()
     app.processEvents()
     assert c.tool == S.TOOL_POINTS and ui._tool_cells["points"].isChecked() and not ui._tool_strip.isHidden()
-    assert ui._tool_cells["select"].key == "Esc"
+    # icons: only the cell that is on names itself (wide); the keys are in the tooltips, never a chip
+    assert ui._tool_cells["points"].text().strip() == "Edit points" and ui._tool_cells["select"].text() == ""
+    assert "Esc" in ui._tool_cells["select"].toolTip() and "Enter" in ui._tool_cells["points"].toolTip()
+    assert not hasattr(ui._tool_cells["select"], "key") and not hasattr(ui, "_mode_cells")
     assert ui._handles_value.text() == "auto (5 to 6)" and not ui._strip_reset.isHidden()   # an edit keeps its 5
     assert ui._strip_reset.text().strip() == "Reset shape"
-    ui._mode_cells["redraw"].click()
-    assert c.drag_mode == "redraw" and ui._mode_cells["redraw"].isChecked()
+    assert not ui._tilt_field.isEnabled()          # no handle picked
+    ui._redraw_cell.click()
+    assert c.redraw and ui._redraw_cell.isChecked() and ui._redraw_cell.text().strip() == "Redraw"
     ui._handles_plus.click()
     assert ("handles", (1,), 6) in adapter.calls and ("handles", (2,), 7) in adapter.calls
     ui.resize(400, 800)
     app.processEvents()
-    assert ui._tool_cells["points"].text().strip() == "Points" and ui._tool_cells["select"].key == ""
-    assert ui._mode_cells["move"].text() == "" and ui._strip_reset.text() == ""
+    assert all(cell.text() == "" for cell in ui._tool_cells.values())
+    assert ui._redraw_cell.text() == "" and ui._strip_reset.text() == ""
     ui.close()
 
 
@@ -817,3 +874,200 @@ def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
     assert hint.text() == "bold: set here, grey: inherited, last column: levels below"
     assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
     ui.close()
+
+
+# ---------------------------------------------------------------------------
+# B4' (Edit points redesign, mockup A of t90): one writer, the picks, the tilt
+# ---------------------------------------------------------------------------
+class PicksAdapter(SpineAdapter):
+    """SpineAdapter + B2''s picks parm (`picks` / `set_picks`) and `set_tilt`, and recorders for every write of the
+    view: focus, strands, X-ray, Houdini's geometry selection."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        from tools.fx.grooming import points_keys
+        self.pk = points_keys
+        self.picks_text = ""
+        self.view_writes: list[tuple] = []
+        self.tilts: list[tuple] = []
+
+    def picks(self, node):
+        return self.pk.Picks.from_json(self.picks_text)
+
+    def set_picks(self, node, new) -> bool:
+        text = new if isinstance(new, str) else new.to_json()
+        changed = text != self.picks_text
+        self.picks_text = text
+        return changed
+
+    def set_focus(self, node, ids):
+        self.view_writes.append(("focus", None if ids is None else sorted(ids)))
+        self.viewport = []                        # the real one clears Houdini's highlight
+
+    def set_strands(self, node, ids):
+        self.view_writes.append(("strands", ids if ids == "all" else sorted(ids or [])))
+
+    def set_xray_opacity(self, node, alpha):
+        self.view_writes.append(("xray", alpha))
+
+    def select_locks(self, node, ids):
+        self.view_writes.append(("select", list(ids)))
+
+    def set_tilt(self, node, tilts, add=False):
+        from tools.fx.grooming import logic
+        data = self.read_data(node)
+        for lid, ks in tilts.items():
+            lk = data.lock(lid)
+            count = logic.lock_handle_count(lk, self.LENGTHS.get(lid, 10.0))
+            lk.tilt = logic.set_tilts(lk.tilt, count, ks, add=add)
+        self.tilts.append((dict(tilts), add))
+        self._step(("tilt", tuple(sorted(tilts))), data)
+        return {"locks": sorted(tilts), "message": "Tilt: " + ", ".join(data.lock(i).name for i in sorted(tilts))}
+
+
+class _PicksState:
+    """The state as far as the picks go: it writes them on the node, as B3''s `set_locks` / `enter_points` do."""
+
+    def __init__(self, adapter) -> None:
+        self.adapter = adapter
+        self.mod = _state_module(steps=True)
+
+    def install(self):
+        mod = self.mod
+        adapter = self.adapter
+        enter, set_locks = mod.enter_points, mod.set_locks
+
+        def enter_points(node, ids=None, step=None):
+            enter(node, ids)
+            if ids:
+                adapter.set_picks(node, adapter.pk.Picks(ids))
+
+        def set_locks_(ids):
+            set_locks(ids)
+            adapter.set_picks(None, adapter.pk.Picks(ids))
+
+        mod.enter_points, mod.set_locks = enter_points, set_locks_
+        adapter.points_state = mod
+        return mod
+
+
+@pytest.fixture
+def penv():
+    adapter = PicksAdapter()
+    _PicksState(adapter).install()
+    view = RecordingView()
+    view.show_tools = lambda cells, strip: setattr(view, "tools", (cells, strip))
+    view.xray_level = lambda: "Medium"
+    c = ctl.GroomController(adapter, view, adapter.node)
+    return adapter, view, c
+
+
+def test_the_panel_writes_no_focus_strands_or_xray_while_edit_points_is_on(penv) -> None:
+    """ONE writer (t90 F1-F3, the user's flicker between the highlight and the whole groom): while Edit points is on
+    nothing the panel does writes focus, strands, X-ray or Houdini's selection; the state does. Off again, the panel
+    writes the view once."""
+    adapter, view, c = penv
+    c.select_locks([1])
+    assert ("focus", [1]) in adapter.view_writes          # no tool: the panel writes the view
+    c.set_tool(S.TOOL_POINTS)
+    adapter.view_writes.clear()
+    c.select_locks([2, 3])                                # a row clicked: picks, never focus
+    assert adapter.picks(None).locks == [2, 3]
+    c.refresh()
+    c.poll()
+    adapter.picks_text = adapter.pk.Picks([4]).to_json()  # a click on hair in the viewport
+    c.poll()
+    adapter.viewport = [1]                                # Houdini's geometry selection: not read, not written
+    c.poll()
+    c.toggle_xray()
+    c.set_xray("Strong")
+    c.panel_shown()
+    data = adapter.read_data(None)                       # an edit made by the state: groom_data changes
+    data.lock(4).spine = [(0.0, 0.0, 0.0)] * 4
+    adapter.text = data.to_json()
+    c.poll()
+    c.select_group("back")
+    c.poll()
+    assert adapter.view_writes == []
+    assert adapter.points_state.calls.count(("set_xray_on", (False,))) == 1   # X went to the state
+    adapter.points_state.now["tool"] = "select"           # Esc in the viewport ended it
+    c.poll()
+    assert c.tool == S.TOOL_SELECT
+    kinds = [w[0] for w in adapter.view_writes]
+    assert kinds.count("focus") == 1 and "xray" in kinds
+
+
+def test_the_selection_follows_the_picks_parm_only(penv) -> None:
+    """The 400 ms poll only follows the picks the state holds on the node: a pick, a box, N, an undo of a pick."""
+    adapter, view, c = penv
+    c.select_locks([1])
+    c.set_tool(S.TOOL_POINTS)
+    calls = len(adapter.points_state.calls)
+    adapter.picks_text = adapter.pk.Picks([2, 3]).to_json()
+    c.poll()
+    assert c.selection == ("locks", (2, 3)) and view.selection == ("locks", (2, 3))
+    assert view.tools[1]["who"] == "2 locks"
+    assert len(adapter.points_state.calls) == calls        # following writes nothing back
+    adapter.picks_text = adapter.pk.Picks([1], {1: [2]}).to_json()     # Enter, then handle 3 picked
+    c.poll()
+    assert c.selection == ("locks", (1,)) and view.tools[1]["who"] == "fringe_01, edited, handle 3"
+    assert view.tools[1]["tilt"]["n"] == 1 and view.tools[1]["tilt"]["text"] == "0°"
+    adapter.picks_text = ""                                # Shift + N, or an undo back to no pick
+    c.poll()
+    assert c.selection == ("none", ())
+    assert view.tools[1]["who"] == S.SELECT_A_LOCK
+
+
+def test_the_tilt_field_sets_the_picked_handles_in_one_step(penv) -> None:
+    import math
+
+    adapter, view, c = penv
+    c.select_locks([1, 2])
+    c.set_tool(S.TOOL_POINTS)
+    assert c.set_tilt_deg("12") is False and view.messages[-1][1]          # no handle picked yet
+    adapter.picks_text = adapter.pk.Picks([1, 2], {1: [2], 2: [1]}).to_json()
+    c.poll()
+    assert view.tools[1]["who"] == "2 locks, 1 edited, 2 handles"
+    assert c.set_tilt_deg("12°")
+    (changes, add), = adapter.tilts
+    assert not add and changes == {1: {2: math.radians(12)}, 2: {1: math.radians(12)}}
+    assert view.messages[-1][0] == "Tilt 12° on 2 handles (Ctrl+Z takes it back)"
+    assert view.tools[1]["tilt"]["text"] == "12°"
+    assert c.set_tilt_deg("12") is False and len(adapter.tilts) == 1     # the value it has: no step
+    assert c.set_tilt_deg("abc") is False and view.messages[-1][1] and len(adapter.tilts) == 1
+    adapter.picks_text = adapter.pk.Picks([1, 2], {1: [2, 3], 2: [1]}).to_json()
+    c.poll()
+    assert view.tools[1]["tilt"]["mixed"] and view.tools[1]["tilt"]["text"] == ""
+
+
+def test_properties_show_the_tilt_of_the_handles(penv) -> None:
+    import math
+
+    adapter, view, c = penv
+    data = adapter.read_data(None)
+    data.lock(1).tilt = [0.0, 0.0, math.radians(12), math.radians(30), 0.0]
+    adapter.text = data.to_json()
+    c.refresh()
+    c.select_locks([1])
+    details = dict(d[:2] for d in view.props["details"])
+    assert details["Tilt"] == "handle 3 12°, handle 4 30°"
+    c.select_locks([1, 2])
+    details = dict(d[:2] for d in view.props["details"])
+    assert details["Tilt"] == "1 tilted: fringe_01"
+    c.select_locks([2])
+    assert "Tilt" not in dict(d[:2] for d in view.props["details"])
+
+
+def test_tilt_texts_and_degrees() -> None:
+    import math
+
+    assert S.parse_degrees("12") == 12.0 and S.parse_degrees(" -7,5 deg ") == -7.5 and S.parse_degrees("30°") == 30
+    assert S.parse_degrees("nan") is None and S.parse_degrees("inf") is None and S.parse_degrees("") is None
+    assert S.deg_text(12.04) == "12°" and S.deg_text(-0.01) == "0°" and S.deg_text(-7.5) == "-7.5°"
+    assert S.handle_name(0) == "root" and S.handle_name(2) == "handle 3"
+    lk = Lock(id=9, name="x", group="g", tilt=[0.0, math.radians(45)])
+    assert S.lock_tilt_degrees(lk, 2) == pytest.approx([0.0, 45.0])
+    assert S.tilt_detail(lk, 2) == "handle 2 45°" and S.tilt_detail(Lock(id=8, name="y", group="g"), 4) == ""
+    locks = [Lock(id=1, name="a", group="g"), Lock(id=2, name="b", group="g")]
+    assert S.who_text(locks, [(2, 0)]) == "2 locks, root of b"
+    assert S.who_text(locks[:1], [(1, 3)]) == "a, handle 4"

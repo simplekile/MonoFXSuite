@@ -99,7 +99,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Drag rows", "Reorder, or move locks into another group"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
     ("Shift / Ctrl click", "Select several locks"),
-) + spine.SHORTCUTS   # v0.2b: Enter, R / E / Shift, minus / plus, Del, C
+) + spine.SHORTCUTS   # v0.2b: Enter, T / R / E, Esc, minus / plus, Del, C
 
 # Selection kinds: what the properties column edits
 SEL_NONE, SEL_DEFAULTS, SEL_GROUP, SEL_LOCKS, SEL_ORPHAN = "none", "defaults", "group", "locks", "orphan"
@@ -221,6 +221,8 @@ class GroomController(SpineMixin, LayersMixin):
         call = getattr(self.adapter, "set_xray_opacity", None)
         alpha = config.XRAY_LEVELS.get(level)
         if call is None or alpha is None or self.node is None:
+            return False
+        if self.state_owns_view():   # one writer while Edit points is on: the level is set again when it ends
             return False
         return self._run("X-ray", lambda: call(self.node, alpha) or True) is not None
 
@@ -1304,6 +1306,8 @@ class GroomController(SpineMixin, LayersMixin):
         self.xray = not self.xray
         if hasattr(self.view, "set_xray_on"):
             self.view.set_xray_on(self.xray)
+        if self.state_owns_view():   # Edit points writes the view: it applies X-ray to its Select step
+            self._state_call("set_xray_on", self.xray)
         self._sync_viewport()
         if self.selection[0] in (SEL_LOCKS, SEL_GROUP):
             self.view.set_message("X-ray on: the locks you are not editing are see-through bands" if self.xray
@@ -1502,7 +1506,12 @@ class GroomController(SpineMixin, LayersMixin):
         go see-through (adapter.set_focus, by lock id, which also clears Houdini's selection highlight that
         painted the lock over). Only drawn locks take focus: a selection that is hidden or outside the
         isolate would leave nothing solid on screen, every lock see-through, so then nothing is ghosted and
-        the message says why. An adapter without focus selects the locks' prims instead."""
+        the message says why. An adapter without focus selects the locks' prims instead.
+        While Edit points is on the viewer state is the ONE writer of focus, strands and X-ray (t90 F1-F3: two
+        writers made the display flicker between the highlight and the whole groom): nothing is written here then,
+        not even Houdini's geometry selection."""
+        if self.state_owns_view():
+            return
         data = data or self._data or self.data()
         lock_ids = self.lock_ids_of(data, self.selection)
         focus = getattr(self.adapter, "set_focus", None)
@@ -1602,6 +1611,8 @@ class GroomController(SpineMixin, LayersMixin):
                 if recolor:
                     self.view.show_tree(self.tree_rows(data))
                     self.view.set_selection(self.selection)
+        if self.state_owns_view():   # the state's picks are the selection (poll_spine follows them)
+            return
         try:
             ids = sorted(self.adapter.selected_lock_ids(self.node))
         except Exception:
@@ -1695,7 +1706,9 @@ def bind(ui: Any, controller: GroomController) -> None:
     # lock shapes (v0.2b): the Tool bar, its strip, Reset shape, drawn locks
     ui.on("set_tool", controller.set_tool)
     ui.on("toggle_tool", controller.toggle_tool)
-    ui.on("set_drag_mode", controller.set_drag_mode)
+    ui.on("enter_key", controller.enter_key)
+    ui.on("toggle_redraw", controller.toggle_redraw)
+    ui.on("set_tilt_deg", controller.set_tilt_deg)
     ui.on("set_new_lock", controller.set_new_lock)
     ui.on("step_handles", controller.step_handles)
     ui.on("handles_auto", controller.handles_auto)
