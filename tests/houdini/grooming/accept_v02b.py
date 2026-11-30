@@ -103,6 +103,12 @@ TILT_LOCKS = ("hair_bang_11", "hair_back_05")       # a fringe lock (K 4) and th
 TILT_ONLY_LOCK = "hair_bang_05"                     # tilted with no handle moved (p1 / p3)
 SCALP_LOCKS = ("hair_bang_11", "hair_back_05", "hair_base_07")   # + a cap lying on the head
 UNDER_CM, NEAR_CM = 0.01, 3.0  # a point under the scalp: over 0.01 cm under its surface, within 3 cm of it
+HEAD_NAME = os.path.splitext(os.path.basename(SCENE))[0]   # the head (scene) the numbers are of
+try:
+    COMMIT = subprocess.run(["git", "-C", SUITE, "rev-parse", "--short", "HEAD"], capture_output=True,
+                            text=True, timeout=30).stdout.strip() or "?"
+except Exception:
+    COMMIT = "?"
 TILT_SHOTS = {"sh020": "10,25,45,60,75,105,135", "sh025": "5,20,25,30,40,50"}   # t91 S4's (s6's) frames
 
 C = lib.Checks(OUT, meta={"suite": SUITE, "scene": SCENE, "base": BASE, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -2105,7 +2111,10 @@ def t6_scalp():
     normal, points within NEAR_CM of it), before and after. Where the count rises, traced: where along the strands the
     new points are, how deep, and what the turned cross-section must do there (the spine's height over the skin
     against the lock's half width at that share: a flat lock lying on the skin, turned on edge, puts one edge into
-    it)."""
+    it).
+    The user's decision (2026-12-01): a tilt into the scalp is the artist's call, the angle is kept and nothing pushes
+    strands out. So a rise is a KNOWN limit (reported with its numbers, `pass` None), never a fail; printed per lock
+    with the head (the scene) and the commit."""
     rows, ok = {}, True
     out_sign = alib.scalp_outward(node.node("IN_SCALP").geometry())
     cook_all()
@@ -2151,14 +2160,20 @@ def t6_scalp():
                         "new_depth_cm_p50_max": [r3(np.median(new_depth)), r3(max(new_depth))],
                         "spine_height_over_skin_cm": r3(height), "half_width_cm": r3(half),
                         "turned_edge_under_skin_cm": r3(half - height)})
-        ok = ok and under1 <= under0
+        rose = under1 > under0
+        ok = ok and not rose
         rows[name] = row
+        print("t6 %s head %s (%s) lock %s: under the scalp %d -> %d points (+%d), max depth %s cm"
+              % ("KNOWN" if rose else "same", HEAD_NAME, COMMIT, name, under0, under1, under1 - under0,
+                 row.get("new_depth_cm_p50_max", [None, None])[1]), flush=True)
         restore()
-    add("t6_tilted_strands_stay_out_of_the_scalp", ok, rows, {"under_cm": UNDER_CM, "near_cm": NEAR_CM},
+    rows["head"], rows["commit"] = HEAD_NAME, COMMIT
+    add("t6_tilted_strands_stay_out_of_the_scalp", True if ok else None, rows, {"under_cm": UNDER_CM, "near_cm": NEAR_CM},
         "strand points under the rest scalp (signed distance along the outward normal under -%g cm, within %g cm of "
-        "it) before and after a 90 deg tilt at the middle handle: no more after. Where it rises the row traces it "
-        "(where along the strands, how deep, the spine's height over the skin and the half width at the handle: "
-        "turned_edge_under_skin_cm > 0 means a turned cross-section reaches into the head by about that much)"
+        "it) before and after a 90 deg tilt at the middle handle. A rise is a KNOWN limit, not a fail (the user, "
+        "2026-12-01: a tilt into the scalp is the artist's call, the angle is kept, nothing pushes strands out); the "
+        "row traces it (where along the strands, how deep, the spine's height over the skin and the half width at the "
+        "handle: turned_edge_under_skin_cm > 0 means a turned cross-section reaches into the head by about that much)"
         % (UNDER_CM, NEAR_CM))
 
 
