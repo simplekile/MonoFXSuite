@@ -1069,6 +1069,8 @@ class SpineMixin:
             if got in (None, "", TOOL_SELECT, TOOL_PAINT):   # ended, or Paint took the viewport (yield_to_paint)
                 self.tool = TOOL_SELECT
                 changed = True
+        elif now is not None and self.tool == TOOL_SELECT and self._adopt_state_tool(mod):
+            changed = True
         if self._tool_dirty:
             self._tool_dirty = False
             rec = self.__dict__.get("_record")
@@ -1102,6 +1104,37 @@ class SpineMixin:
                 self._show_tool_change()
             else:
                 self.show_tools()
+
+    def _adopt_state_tool(self, mod: Any) -> bool:
+        """Edit points / Draw lock started in the viewport, not from the Tool bar (Enter over the node, a
+        double-click, Houdini's Handles tool): the panel hooks on the state's record and shows the tool, its strip
+        and its picks. t96: with only `set_tool` hooking, the panel stayed on Select (no strip, no Tilt field, no
+        Redraw) for the whole session. Not on another node's tool, nor over Paint."""
+        now = getattr(mod, "current_tool", None)
+        try:
+            got = now() if now is not None else None
+        except Exception:
+            return False
+        if got not in (TOOL_POINTS, TOOL_DRAW) or self.node is None:
+            return False
+        if getattr(self, "paint_layer_id", None) is not None:
+            return False
+        keys = points_keys()
+        rec = getattr(keys, "STATE", None) if keys is not None else None
+        on = str(getattr(rec, "node", "") or "") if rec is not None else ""
+        try:
+            mine = str(self.node.path())
+        except Exception:
+            mine = ""
+        if on and mine and on != mine:
+            return False
+        self._hook_keys()
+        self.tool = got
+        self._picks_seen = None
+        if rec is not None and getattr(rec, "tool", None) == got:     # its message, Redraw, next lock's values
+            self.__dict__["_record"] = rec
+            self._tool_dirty = True
+        return True
 
     def _follow_picks(self) -> bool:
         """While the state owns the view, the panel's selection is the state's picked locks (`adapter.picks`): a

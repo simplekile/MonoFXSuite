@@ -70,9 +70,17 @@ def test_the_filter_takes_esc_only_and_letters_come_from_transit():
     assert "Key_Escape" in f and not re.search(r"Key_(R|E|D|T|Y|N)\b", f)
     _method("PointsTool", "onKeyTransitEvent")
     assert "isAutoRepeat" in _method("PointsTool", "onKeyTransitEvent")
-    for gone in ("HELD_KEYS", "KEY_ROTATE", "KEY_SCALE", "pk.PICK_PX", "click_selection", "HANDLE_CM",
-                 "PluginHotkeyDefinitions", "addDefaultBinding"):
+    for gone in ("HELD_KEYS", "KEY_ROTATE", "KEY_SCALE", "pk.PICK_PX", "click_selection", "HANDLE_CM"):
         assert not re.search(r"\b" + re.escape(gone) + r"\b", SRC), gone
+
+
+def test_the_one_hotkey_is_plus():
+    """Shift + = is Houdini's own viewport subdivision, which ran before the state saw "+" (t96, real keys): it is the
+    hotkey of the state's "handles_more" item, the only binding; never a letter (T / R / E / Y are Houdini's)."""
+    from tools.fx.grooming import points_keys as pk
+    assert SRC.count("addDefaultBinding(") == 1 and "[pk.MORE_HOTKEY]" in SRC
+    assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
+    assert "hotkey=more if item == 'handles_more'" in SRC
 
 
 def test_one_writer_of_the_view_and_no_geometry_selection():
@@ -101,3 +109,12 @@ def test_the_hda_registers_the_state_on_load_and_create():
     assert "register_points_state()" in inspect.getsource(ga.on_loaded)
     assert "register_points_state()" in inspect.getsource(ga.on_created)
     ga.register_points_state()          # no hou here: does nothing, raises nothing
+
+
+def test_a_deleted_node_ends_the_tool():
+    """t96 k1e: Houdini exits the node's state after the node is gone, so `_on()` was False in onExit, `_came_back` was
+    never asked and the record stayed on Edit points. onExit asks it whenever the record has the tool on; `_came_back`
+    ends a tool whose node is gone."""
+    on_exit = _method("PointsTool", "onExit")
+    assert "_came_back" in on_exit and "_on()" not in on_exit and "pk.STATE.tool" in on_exit
+    assert "the node is gone" in _function("_came_back")

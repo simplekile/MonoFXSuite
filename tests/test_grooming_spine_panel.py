@@ -327,6 +327,43 @@ def test_enter_turns_edit_points_on_then_edits_the_picks(env) -> None:
     assert c.enter_key() is False and c.tool == S.TOOL_POINTS
 
 
+def test_edit_points_entered_in_the_viewport_is_followed_by_the_panel(env) -> None:
+    """t96: Enter over the viewport (Houdini enters the node's state by itself) left the panel on Select for the whole
+    session: no strip, no Tilt field, no Redraw. The poll now takes the state's tool, hooks on its record and shows it;
+    the state's Esc then ends it in the panel too."""
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    c.poll()
+    assert c.tool == S.TOOL_SELECT
+    adapter.points_state.now.update(tool="points", step="select")      # not through the panel
+    c.poll()
+    assert c.tool == S.TOOL_POINTS and _on(view) == S.TOOL_POINTS
+    keys = S.points_keys()
+    if keys is not None:
+        hooks = keys.HOOKS["tool"]
+        assert c._on_tool_record in (hooks if isinstance(hooks, list) else [hooks])
+    assert c.state_owns_view()
+    adapter.points_state.now.update(tool="select")                     # Esc twice in the viewport
+    c.poll()
+    assert c.tool == S.TOOL_SELECT and _on(view) == S.TOOL_SELECT
+
+
+def test_the_panel_does_not_take_another_nodes_edit_points(env) -> None:
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    keys = S.points_keys()
+    if keys is None:
+        pytest.skip("no points_keys")
+    before = keys.STATE.node
+    keys.STATE.node = "/obj/other/mono_grooming2"
+    try:
+        adapter.points_state.now.update(tool="points")
+        c.poll()
+        assert c.tool == S.TOOL_SELECT
+    finally:
+        keys.STATE.node = before
+
+
 def test_esc_steps_back_through_the_state_then_the_panel_writes_the_view(env, monkeypatch) -> None:
     adapter, view, c = env
     adapter.points_state = _state_module(steps=True)

@@ -289,10 +289,13 @@ UNDO_PICK: dict[str, str] = {
 # A handle is a disc of HANDLE_PX on screen at UI scale 1 (x Houdini's UI scale: 36 at 1.5), whatever the zoom; its
 # picture is its hit area (t90 section 3; the user's "hit area smaller than its picture"). It replaces the
 # octahedron of HANDLE_CM (0.4 cm in the world, 3.5-64 px on screen) and the fixed PICK_PX 14 of the first state.
-# A SimpleDrawable's disc `radius` is not in screen px: radius 15.5 drew 24 px at scale 1, 19.5 drew 30 at 1.25
-# (t91 S3), hence HANDLE_DRAW_RATIO = radius / px.
+# A drawable's disc `radius` is not in screen px, and Houdini multiplies it by its own UI scale: a radius r draws
+# ~1.24 x r x the UI scale px (t91 S3 at UI 1.25: 15.5 drew 24 px; t94 at 1.25: 19.4 drew 30; t96 at 1.5: 23.25 drew
+# 43). So the radius is the same at every UI scale, HANDLE_DRAW_RATIO = radius / (px at UI scale 1). Read as "15.5
+# draws 24 at scale 1" (S3 ran at 1.25), the discs were drawn 1.24 x the UI scale too big: 43 px over a 36 px hit
+# area at 1.5, 19 px under 24 at 1 (t96).
 HANDLE_PX = 24.0
 HANDLE_CORE_PX = 11.0
-HANDLE_DRAW_RATIO = 15.5 / 24.0
+HANDLE_DRAW_RATIO = 15.5 * 1.25 / 24.0
 # a drawn lock's curve through its handles is sampled this many times a segment (the spike's Q4 fit)
 CURVE_SAMPLES = 40

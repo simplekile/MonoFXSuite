@@ -50,6 +50,7 @@ from tools.fx.grooming import points_view as pv
 STATE = config.POINTS_STATE        # == config.HDA_TYPE: the node's own state
 LABEL = "MONO Grooming: Edit points"
 HANDLE = "picks_xform"             # the dynamic xform handle bound to the state
+HOTKEY_CONTEXT = "h.pane.gview.state.sop." + hou.text.encode(STATE)   # Houdini's own rule (viewerstate.utils)
 LIVE: dict = {"xray_on": True}     # "state": the running state object, "prev": the viewer's state before the tool
 STATS: dict = {"drags": [], "draws": [], "clicks": [], "keys": [], "events": 0, "enters": 0, "exits": 0,
                "came_back": 0, "errors": [], "ended": [], "esc": 0, "picks": [], "handle": [], "tilts": [],
@@ -335,7 +336,7 @@ class PointsTool(object):
         self.d_fill = _geo_drawable(v, G.Point, "disc_fill", style=dot, radius=r * (config.HANDLE_PX - 5.0) /
                                     config.HANDLE_PX, color1=_vec4(DARK, DISC_ALPHA), use_cd=False)
         self.d_core = _geo_drawable(v, G.Point, "disc_core", style=dot,
-                                    radius=config.HANDLE_CORE_PX * s * config.HANDLE_DRAW_RATIO)
+                                    radius=config.HANDLE_CORE_PX * config.HANDLE_DRAW_RATIO)
         self.d_box = _geo_drawable(v, G.Line, "box", color1=_vec4(WHITE), line_width=1.5, use_cd=False)
         self.drawables = [self.d_under, self.d_spine, self.d_hover, self.d_rings, self.d_ring, self.d_fill,
                           self.d_core, self.d_box]
@@ -385,7 +386,9 @@ class PointsTool(object):
         self._close()
         if LIVE.get("state") is self:
             LIVE.pop("state", None)
-        if not self.passive and _on() and not LIVE.get("leaving"):
+        # the record's tool, not `_on()`: a node deleted is gone by the time Houdini exits its state, `_close` has
+        # taken the BeingDeleted callback off, and the record stayed on Edit points (t96 k1e); `_came_back` ends it
+        if not self.passive and pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW) and not LIVE.get("leaving"):
             _defer(_came_back)
 
     def _close(self) -> None:
@@ -1819,8 +1822,17 @@ def template():
                     max_limit=5.0, default_value=defaults["thickness"], help="The next lock's thickness, cm")
     t.bindParameter(hou.parmTemplateType.Float, name="taper", label="Tip taper", min_limit=0.0, max_limit=1.0,
                     default_value=defaults["taper"], help="0 = blunt, 1 = pointed")
-    # the right-click menu: no hotkeys (keys come through onKeyTransitEvent), no handle modes (Houdini's own handle
-    # menu and T / R / E have them)
+    # the right-click menu: no letter hotkeys (keys come through onKeyTransitEvent), no handle modes (Houdini's own
+    # handle menu and T / R / E have them). One exception, "+" (Shift + =): Houdini's viewport binds it to "Turn On
+    # Viewport Subdivision", which ran before the state saw the key (t96, real keys); as the hotkey of the state's
+    # "handles_more" item Houdini runs the item instead (`onMenuAction`), as Paint's F.
+    more = HOTKEY_CONTEXT + ".handles_more"
+    keys = hou.PluginHotkeyDefinitions()
+    keys.addContext(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
+    keys.addCommandCategory(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
+    keys.addCommand(more, "One handle more", "One handle more on each edited lock")
+    keys.addDefaultBinding(HOTKEY_CONTEXT, more, [pk.MORE_HOTKEY])
+    t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
@@ -1828,7 +1840,7 @@ def template():
             if item in seen or item.startswith("mode_"):
                 continue
             seen.add(item)
-            menu.addActionItem(item, text)
+            menu.addActionItem(item, text, hotkey=more if item == "handles_more" else "")
     t.bindMenu(menu)
     return t
 
