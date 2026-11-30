@@ -1411,6 +1411,14 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   - Not tested by the spikes, to test in the build: tilted strands going into the scalp, the disc radius at UI
     scale 1, on-top discs in a far view, undo of a multi-handle drag, real-key R + drag in the product (the fix ran
     in a wrapper around the 8c3f152 state).
+- **B1' built (048, 0b223c4, merged 7d426a4; pytest 1463 passed, 3 skipped).** `Lock.tilt` / `Orphan.tilt`
+  (radians a handle, [] none), `logic.tilt_at` monotone cubic Hermite (Fritsch-Carlson slopes, the formula in
+  `logic.py`'s notes is what B2's VEX matches), `resample_tilts` / `set_tilts` / `flat_tilts`, `config.TILT_STILL`,
+  `UNDO_PICK`, `PICKS_PARM` "edit_picks", `HANDLE_PX` 24; `points_keys` holds the Select / Edit pick model with
+  Houdini's modifiers and Esc as the filter's only key. The manager's call: a plain click on empty space in
+  Select picks nothing (Houdini's rule, which the user chose for the modifiers). Leftovers B3' drops: `HELD_KEYS`,
+  `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`, `click_selection`, the state's `HANDLE_CM` and R / E bindings; B4' moves
+  `held` to "redraw" only. Hand-over: shared notes `t92_b1_model_handover.md`. Nothing ran in Houdini.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
