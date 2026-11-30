@@ -1419,6 +1419,16 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   Select picks nothing (Houdini's rule, which the user chose for the modifiers). Leftovers B3' drops: `HELD_KEYS`,
   `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`, `click_selection`, the state's `HANDLE_CM` and R / E bindings; B4' moves
   `held` to "redraw" only. Hand-over: shared notes `t92_b1_model_handover.md`. Nothing ran in Houdini.
+- **B2' built (049, 8911d07, merged; pytest 1470 passed, 3 skipped; hython, Helen, t93 `accept_all/`, 2308 s).**
+  `edit_tilt` prim array, the turn after `strand_smooth` (faded in over the root blend), `set_tilt`, `lock_handles`
+  `tilt`, hidden parm `edit_picks` (`set_picks` / `picks`, no cook, one undo step, cleared on load). Checks: no tilt
+  byte-equal (t1, also with B1's `"tilt": []`); VEX = `tilt_at` within float32 (t2); 90 deg at the middle handle:
+  hair_bang_11 89.5, hair_back_05 85.9 (the 4 deg are `hairclump` after the turn; 89.2 with clump 0) (t3); between
+  handles inside its neighbours (t4); one undo step (t5); adapter rules (t7); picks (t8); shots sh020 frames
+  10/25/45/60/75/105/135, sh025 5/20/25/30/40/50: within 0.07 deg of rest, roots 0.0 cm (t9). r1 passes, s6 as at
+  t86. **t6 fails, open:** a 90 deg tilt of hair_base_07 (a 4.06 cm cap whose spine is 0.68 cm over the skin) puts
+  10,618 more strand points under the scalp, 1.38 cm deep at most: the turn stands the cap on edge, nothing keeps
+  a tilted strand off the skin. The fringe and back locks gain none. Goes to the user.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
