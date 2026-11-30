@@ -241,7 +241,9 @@ ATTR_EDITED = "edited"
 # the redesign's tilt (B2'): `logic.flat_tilts` as a prim float array beside edit_cp ([] = no tilt: the turn is
 # skipped, and lock_keys leaves an empty one out of the key, so an untilted lock's key is what it was)
 ATTR_EDIT_TILT = "edit_tilt"
-POINTS_STATE = "mono_grooming_control_points"   # the Python viewer state of the handles (B3)
+# the Python viewer state of Edit points / Draw lock: the node's OWN state since the redesign (B3', the user
+# 2026-11-30: a nodeless state cannot bind Houdini's xform handle, t91 S2), so it is named after the node type
+POINTS_STATE = HDA_TYPE
 # The shot deform (v0.2b, B-3 decided 2026-11-22: v0.1's Point Deform gave a strand point the motion of every rest
 # mesh point within 2 cm, whatever lock it belongs to, and folded fringe locks whose piece does not fold). Each lock
 # follows ITS OWN piece by place along it (`pu`): PIECE_SAMPLES places along the piece, each the centre and best

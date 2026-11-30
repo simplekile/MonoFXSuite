@@ -1585,6 +1585,7 @@ def on_loaded(node) -> None:
     if dropped:
         _status(f"{config.HDA_LABEL}: {dropped}")
     install_playbar_callback()
+    register_points_state()
 
 
 LOOKUP_PARM = "lookup_per_piece"         # the node's "Fit lookup per lock"
@@ -1735,6 +1736,7 @@ def on_created(node) -> None:
     except hou.Error:
         pass
     install_playbar_callback()
+    register_points_state()
 
 
 def on_updated(node) -> None:
@@ -1818,6 +1820,21 @@ def install_playbar_callback() -> None:
         return
     hou.playbar.addEventCallback(_on_playbar_trampoline)
     setattr(sys, _PLAYBAR_ATTR, True)
+
+
+def register_points_state() -> None:
+    """Edit points is the node's own viewer state (B3', the redesign): registered once a session when a MONO Grooming
+    node is loaded or made in the UI (OnLoaded / OnCreated), so Enter in the viewport over the node finds it before
+    the panel was ever opened. Deferred: a state registered while the scene loads is not wanted mid-load. Only with a
+    UI; never raises (a scene must load whatever the state does)."""
+    if hou is None or not hou.isUIAvailable():
+        return
+    try:
+        from apps.houdini import grooming_points_state
+        import hdefereval
+        hdefereval.executeDeferred(grooming_points_state.register)
+    except Exception:
+        pass
 
 
 def _on_playbar_trampoline(event_type, frame) -> None:

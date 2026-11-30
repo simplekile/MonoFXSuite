@@ -278,20 +278,6 @@ def map_handle(k: int, count_from: int, count_to: int) -> int:
     return int(min(max(round(k / (count_from - 1) * (count_to - 1)), 1), count_to - 2))
 
 
-def click_selection(current: Iterable[int], hit: int | None, shift: bool = False, ctrl: bool = False) -> list[int]:
-    """The FIRST state's rule (B3, kept until B3' replaces it with `click_lock`): `hit` the lock under it (None:
-    empty space keeps the selection); Shift adds, Ctrl toggles, a plain click selects that lock alone."""
-    cur = [int(i) for i in current]
-    if hit is None:
-        return cur
-    hit = int(hit)
-    if ctrl:
-        return [i for i in cur if i != hit] if hit in cur else cur + [hit]
-    if shift:
-        return cur if hit in cur else cur + [hit]
-    return [hit]
-
-
 def nearest(dists: dict, limit: float):
     """The key with the smallest distance under `limit` (ties: the smaller key), None when none is."""
     best, got = limit, None
@@ -822,17 +808,9 @@ def status_text(rec: ToolRecord, n_locks: int) -> str:
     return ""
 
 
-# The first state's names (B3, 8c3f152), read by `apps/houdini/grooming_points_state.py` until B3' rewrites it; they
-# carry no meaning in this model (R / E are Houdini's handle modes now, the hit radius is `handle_pick_px`). B3'
-# drops every use of them, then they go.
-KEY_ROTATE, KEY_SCALE = "r", "e"
-HELD_KEYS = {KEY_ROTATE: "rotate", KEY_SCALE: "scale"}
-PICK_PX = config.HANDLE_PX / 2.0
-
-
 __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MODES", "MODE_LABELS", "STATE",
            "HOOKS", "ToolRecord", "update", "reset", "drag_mode", "handle_step", "next_count", "bar_handles",
-           "scale_factor", "wheel_width", "signed_angle", "is_drag", "map_handle", "click_selection", "nearest",
+           "scale_factor", "wheel_width", "signed_angle", "is_drag", "map_handle", "nearest",
            "handles_text", "locks_text", "hud_template", "hud_values", "bar_values", "bar_visible", "field_change",
            "status_text", "menu_items", "menu_fields", "BAR", "HAIR_PICK_PX", "DRAG_PX",
            "STEP_SELECT", "STEP_EDIT", "STEP_OFF", "STEPS", "PICK_REPLACE", "PICK_ADD", "PICK_REMOVE", "PICK_TOGGLE",

@@ -1432,3 +1432,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     read by no inner node: a pick cooks nothing (t8: no inner node's cookCount moves). `set_picks(node, picks|json)`
     writes WITH undo, one step `UNDO_PICK["locks"]` when the picked locks change else `["handles"]`, nothing for the
     same picks; `picks(node)` reads it raw; OnLoaded clears it (`loaded_resets`).
+- v0.2b Edit points redesign, B3' viewer state (2026-11-30; sandbox `tests/t94_b3_state/`, GUI smoke `gui/t94_gui.py`,
+  run3 25 / 25; pytest `test_grooming_points_view.py`, `test_grooming_points_state_source.py`). It replaces the B3 notes
+  above where they differ (R / E held keys, the octahedron handles, a nodeless state entered by name):
+  - Edit points is the node's OWN state: `config.POINTS_STATE` == `config.HDA_TYPE`, entered with
+    `enterCurrentNodeState()` (the panel, or Enter over the viewport), `onEnter` with the node. Registered by the HDA's
+    OnLoaded / OnCreated (`grooming_adapter.register_points_state`, deferred, UI only), so Enter works before the panel
+    is opened. Entered by Houdini while the record is not ours it starts Edit points on the parm's picks; while Paint is
+    on it stays passive (Paint takes the viewport back). Leaving never goes to `enterCurrentNodeState` (that is us).
+  - Houdini's `xform` handle is bound dynamically (`bindHandle("xform", HANDLE, cache_previous_parms=True)`), placed once
+    the picks settle (one deferred `update`, identity values, pivot = picks' centre or the picked roots' centre). The
+    drag's transform is built about OUR pivot (`_handle_matrix`), written once at Changed through `set_points` (no
+    `beginStateUndo`): measured one undo step, "Transform Handle Change", no cook during the drag, 0.68 ms a move;
+    a drag that changes nothing writes nothing. Houdini gives a press over any part of its handle to the handle
+    before the state: its arrows cross the tilt rings, so the handle hides while the mouse is on a ring (t94 run2).
+  - A ring is an ellipse at a slant: its near side crossed its own disc (run1, 14.5 px). The ring wins outside the
+    disc's core (`_edit_hit`), and `RING_PX` is 2 x the disc.
+  - Discs are `GeometryDrawable` SmoothCircle points with `fade_factor` 1.0 (AdvancedDrawable: occluded parts kept):
+    drawn over the hair near and far without moving them toward the eye (t91 S3's open problem). Radius
+    `pk.handle_draw_radius(ui scale)` gives 30 px at UI scale 1.25 = HANDLE_PX x scale (GL grab, run3): Houdini does not
+    scale a point's radius by its UI scale itself.
+  - A press on empty space in Edit returns False (Houdini's handle may take it; `onBeginHandleToState` then drops our
+    gesture); a plain click within `GIZMO_PX` of the handle is left alone. Double-click is Houdini's own
+    `onMouseDoubleClickEvent`. Esc: the filter and the state's transit both may see one press: `_esc_once` (0.15 s).
+  - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
+    Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.

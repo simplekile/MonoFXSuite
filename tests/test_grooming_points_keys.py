@@ -124,15 +124,6 @@ def test_map_handle():
     assert 1 <= pk.map_handle(3, 12, 4) <= 2    # never the root or the tip for an inner handle
 
 
-def test_click_selection():
-    assert pk.click_selection([1, 2], 5) == [5]
-    assert pk.click_selection([1, 2], 5, shift=True) == [1, 2, 5]
-    assert pk.click_selection([1, 2], 2, shift=True) == [1, 2]
-    assert pk.click_selection([1, 2], 2, ctrl=True) == [1]
-    assert pk.click_selection([1], 3, ctrl=True) == [1, 3]
-    assert pk.click_selection([1, 2], None) == [1, 2]   # empty space keeps the selection
-
-
 def test_is_drag_and_nearest():
     assert not pk.is_drag((10, 10), (12, 11))
     assert pk.is_drag((10, 10), (10, 10 + pk.DRAG_PX))

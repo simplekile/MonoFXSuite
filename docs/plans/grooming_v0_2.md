@@ -1431,6 +1431,13 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   a tilted strand off the skin. The fringe and back locks gain none. **The user (2026-12-01): the artist's own
   call**, as with a handle dragged into the head: the angle is kept, nothing pushes strands out. t6 becomes a known
   limit: it reports the count and depth (hair_base_07 at 90 deg: 10,618 points, 1.38 cm) instead of failing.
+- **B3' built (050, c1cb4e3, merged; pytest 1470 -> 1499 passed, 3 skipped; GUI
+  smoke t94 run3 25 / 25).** Edit points is the node's own state (registered by OnLoaded / OnCreated), Houdini's xform
+  handle on the picks (one undo step a drag, no cook during it, pivot at the picks' centre or the root, several
+  handles together), Select / Edit with Houdini's modifiers, box, double-click, picks through `set_picks`, hover outline
+  and tooltip, screen discs over the hair near and far (30 px at UI 1.25), tilt ring (`set_tilt` add), one writer of
+  the view. Leftovers of the first state dropped (`HELD_KEYS`, `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`,
+  `click_selection`, `HANDLE_CM`, R / E bindings). Real keys, the undo walk by hand and the panel are B4' / B5'.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
