@@ -1402,6 +1402,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     calibration was garbage (r5); redraw the viewport after a flipbook before reading where a handle is (r4 / r7:
     presses 30 px off); find the GL widget once before any state (the HUD's widget sits at the viewport's centre);
     each step frames its own lock (run alone, a step used the default view: handles off screen, r15).
+- v0.2b Edit points redesign, B1' model and logic (2026-11-30; mockup A, the user's pick; plan `docs/plans/grooming_v0_2.md`
+  "Edit points redesign", spikes t91; tests `tests/test_grooming_tilt.py`, `tests/test_grooming_points_keys.py`; hand-over
+  t92 in the session notes):
+  - Tilt: `Lock.tilt` / `Orphan.tilt`, radians, one a handle (handle k at share k / (K - 1)); `[]` = none, and absent,
+    garbage (bool, text, non-finite) or every value within `config.TILT_STILL` (0.01 deg) reads `[]`. Schema stays 7.
+    Independent of `spine`: a mesh lock may be tilted with `spine == []`. `edited` counts a tilt; `reset_spine` clears
+    it; `Orphan.from_lock` and `reassign_orphan` carry it (an orphan with only a tilt hands it on; never onto a drawn lock).
+  - Along the lock the tilt is a MONOTONE cubic (`logic.tilt_at`, the rule the network's VEX must match): uniform knots
+    x = u (K - 1), slopes `tilt_slopes` (interior 0 where the neighbouring deltas differ in sign or one is 0, else the
+    harmonic mean 2ab / (a + b); ends delta / 2), Hermite on each span. Not Catmull-Rom (t91: 12 % overshoot); the moves
+    keep their Catmull-Rom. No value leaves the range of its two handles (test over 40 seeds).
+  - `resample_tilts(tilts, K)` on a handle-count change AND on a redraw (by share along the new curve); same K =
+    unchanged. `set_tilts(tilts, K, {k: rad}, add=False)` (ValueError for a bad handle or value), `lock_tilts` (numpy,
+    zeros when none), `flat_tilts` / `unflat_tilts` (prim array beside `edit_cp`, `[]` when no tilt), `clean_tilts`.
+    Rotate / scale leave tilts alone.
+  - Config: `UNDO_SPINE["tilt"]`, `UNDO_PICK` (pick locks / handles), `PICKS_PARM` "edit_picks" (name proposed for the
+    hidden pick parm), `HANDLE_PX` 24 x the UI scale (hit radius `points_keys.handle_pick_px`: 12 at 1, 18 at 1.5),
+    `HANDLE_CORE_PX` 11, `HANDLE_DRAW_RATIO` 15.5 / 24 (a drawable radius of 15.5 draws 24 px, t91 S3).
+  - `points_keys`, the pick model: `ToolRecord.step` Select / Edit (Enter edits the picks, a double-click one lock, Esc
+    Edit -> Select -> off; Edit never picks another lock, it says "Esc picks other locks"). `Picks(locks, handles)`
+    with canonical JSON (`from_json` never raises). Houdini's modifiers (`pick_mode`): none replace, Shift add, Ctrl
+    remove, Ctrl + Shift toggle; N all, Shift + N none (`key_pick`). A lock is in a box when its spine CROSSES it
+    (`spine_in_box`, Liang-Barsky), not only when a point lies inside. In Select a plain click on empty space picks
+    nothing (Houdini's rule; the first state kept the selection; not asked of the user). `drag_targets` says which
+    handles a drag moves. T / R / E are Houdini's handle modes now: no held keys, the key filter takes Esc only
+    (`filter_takes`), menu items carry no hotkey. Hover tooltips (`lock_tooltip`, `handle_tooltip`, after
+    `HOVER_DELAY_S` 0.4), Ctrl snaps a tilt to 15 deg, HUD rows per step (`hud_template(tool, step)`).
+  - B3' dropped the first state's leftovers (`HELD_KEYS`, `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`, `click_selection`,
+    `HANDLE_CM`, the R / E hotkeys); B4' moves `held` to "redraw" only.
 - v0.2b Edit points redesign, B2' network and adapter (2026-11-30; sandbox `tests/t93_b2_network/`; acceptance
   `accept_v02b.py` t1-t9 + `accept_v02b_tilt_shot.py`, pytest `test_grooming_adapter_spines.py`):
   - Tilt: `cook_assign` writes the prim float array `config.ATTR_EDIT_TILT` ("edit_tilt", `edit_tilt_values` =
