@@ -1176,6 +1176,131 @@ def unflat_handles(values) -> list[tuple[float, float, float]]:
 
 
 def reset_locks(locks, ids) -> list[int]:
-    """Reset the locks with ids `ids` to their measured spines (`Lock.reset_spine`): the ids that had an edit."""
+    """Reset the locks with ids `ids` to their measured spines, tilts 0 (`Lock.reset_spine`): the ids that had an
+    edit."""
     wanted = set(ids)
     return [lk.id for lk in locks if lk.id in wanted and lk.reset_spine()]
+
+
+# ---------------------------------------------------------------------------
+# Tilt (the Edit points redesign; the user 2026-11-30, t90 section 6, t91 S4). `Lock.tilt`: K values in radians,
+# handle k at share k / (K - 1) of the lock's length (as the control points). Along the lock the tilt is a
+# MONOTONE cubic Hermite through the handles' values (uniform knots x = u (K - 1)):
+#     delta_k = t_(k+1) - t_k;
+#     slope m_k = 0 where delta_(k-1) and delta_k differ in sign or one is 0, else their harmonic mean
+#                 2 delta_(k-1) delta_k / (delta_(k-1) + delta_k);  ends m_0 = delta_0 / 2, m_(K-1) = delta_(K-2) / 2
+#                 (Catmull-Rom's clamped ends);
+#     on [k, k + 1] with f = x - k:  t = h00 t_k + h10 m_k + h01 t_(k+1) + h11 m_(k+1)
+#     (h00 = 2f^3 - 3f^2 + 1, h10 = f^3 - 2f^2 + f, h01 = -2f^3 + 3f^2, h11 = f^3 - f^2).
+# Every value between two handles lies between theirs (Fritsch-Carlson: m / delta stays in [0, 2]), so 45 stays 45
+# and nothing turns the other way; Catmull-Rom overshot 12 % with reversed lobes (t91). The moves keep Catmull-Rom.
+# The network (B2') reads `flat_tilts` (prim array beside `edit_cp`) and may read `tilt_slopes` as a second array
+# rather than computing the slopes in VEX; `tilt_at` is the rule its VEX must match.
+# ---------------------------------------------------------------------------
+
+def tilted(tilts) -> bool:
+    """Some tilt is over config.TILT_STILL."""
+    return any(abs(float(t)) > config.TILT_STILL for t in (tilts if tilts is not None else ()))
+
+
+def tilt_slopes(tilts):
+    """The monotone Hermite's slope at each handle (radians per handle step), see the notes above."""
+    np = _np()
+    t = np.asarray(tilts, dtype=float).reshape(-1)
+    K = len(t)
+    m = np.zeros(K)
+    if K < 2:
+        return m
+    d = np.diff(t)
+    m[0], m[-1] = d[0] / 2.0, d[-1] / 2.0
+    if K > 2:
+        a, b = d[:-1], d[1:]
+        same = (a * b) > 0
+        m[1:-1] = np.where(same, 2.0 * a * b / np.where(same, a + b, 1.0), 0.0)
+    return m
+
+
+def tilt_at(tilts, u):
+    """The tilt (radians) at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
+    handles' tilts (notes above). No tilt ([]) is 0 everywhere; one value is that value everywhere."""
+    np = _np()
+    u = np.clip(np.asarray(u, dtype=float), 0.0, 1.0)
+    t = np.asarray(tilts if tilts is not None else (), dtype=float).reshape(-1)
+    K = len(t)
+    if K == 0:
+        return np.zeros_like(u)
+    if K == 1:
+        return np.full_like(u, t[0])
+    m = tilt_slopes(t)
+    x = u * (K - 1)
+    k = np.minimum(np.floor(x).astype(int), K - 2)
+    f = x - k
+    f2, f3 = f * f, f * f * f
+    return ((2 * f3 - 3 * f2 + 1) * t[k] + (f3 - 2 * f2 + f) * m[k] + (-2 * f3 + 3 * f2) * t[k + 1]
+            + (f3 - f2) * m[k + 1])
+
+
+def clean_tilts(tilts) -> list[float]:
+    """Tilts as stored: floats, [] when none is over config.TILT_STILL (no tilt = the groom as before). A value
+    that is not a finite number raises ValueError (the adapter writes nothing then)."""
+    out = [_tilt_number(v) for v in (tilts if tilts is not None else ())]
+    return out if tilted(out) else []
+
+
+def _tilt_number(v) -> float:
+    if isinstance(v, (bool, str, bytes)):
+        raise ValueError(f"a tilt that is not a number: {v!r}")
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError(f"a tilt that is not a finite number: {v!r}")
+    return f
+
+
+def resample_tilts(tilts, K: int) -> list[float]:
+    """A lock's tilts on K handles: the monotone curve through the old ones (`tilt_at`) read at the new handles'
+    shares k / (K - 1). For a handle count change (U1) and for a redraw, which keeps the tilts by share along the
+    new curve (the user). No tilt stays []; K handles at the same shares give the same values."""
+    K = int(K)
+    if K < 1:
+        raise ValueError("a lock needs at least 1 handle for a tilt")
+    if not tilted(tilts):
+        return []
+    if len(tilts) == K:
+        return [float(t) for t in tilts]
+    return clean_tilts(tilt_at(tilts, handle_shares(K) if K > 1 else [0.0]).tolist())
+
+
+def lock_tilts(tilts, K: int):
+    """The tilts of K handles as an array (zeros for none; resampled when stored for another count): what the
+    viewer state shows on each handle and the strip's field reads."""
+    np = _np()
+    got = resample_tilts(tilts, K)
+    return np.asarray(got, dtype=float) if got else np.zeros(int(K))
+
+
+def set_tilts(tilts, K: int, changes: dict, add: bool = False) -> list[float]:
+    """The tilts after the artist set handle k to `changes[k]` radians (or turned it by that much with `add`, a ring
+    drag over several picked handles), on a lock of K handles; tilts stored for another count are resampled first.
+    A handle outside 0..K-1 or a value that is not a finite number raises ValueError. Returns what to store ([] when
+    every tilt is within config.TILT_STILL)."""
+    K = int(K)
+    if K < 2:
+        raise ValueError("a lock needs at least 2 handles")
+    out = [float(v) for v in lock_tilts(tilts, K)]
+    for k, v in dict(changes).items():
+        if isinstance(k, bool) or int(k) != k or not 0 <= int(k) < K:
+            raise ValueError(f"handle {k!r} is not one of the lock's {K}")
+        f = _tilt_number(v)
+        out[int(k)] = out[int(k)] + f if add else f
+    return clean_tilts(out)
+
+
+def flat_tilts(tilts) -> list[float]:
+    """Tilts as the flat float array the network stores on a spine prim beside `edit_cp` ([] = no tilt: the network
+    skips the turn, the groom byte-equal)."""
+    return [float(t) for t in tilts] if tilted(tilts) else []
+
+
+def unflat_tilts(values) -> list[float]:
+    """The inverse of `flat_tilts`."""
+    return [float(v) for v in values] if tilted(values) else []

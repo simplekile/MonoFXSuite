@@ -17,7 +17,7 @@ from tools.fx.grooming import config
 SCHEMA = 7      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
-                # `taper`)
+                # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -89,6 +89,34 @@ def _handles(raw) -> int | None:
     return min(config.HANDLES_MAX, max(config.HANDLES_MIN, int(raw)))
 
 
+def _tilts(raw) -> list[float]:
+    """Stored tilts (radians, one a handle) as floats. Anything that is not a list of finite numbers drops the
+    whole list (it cannot be guessed which handle a value was), and tilts all within config.TILT_STILL are no
+    tilt ([]): old data without `tilt` reads as none, the groom as before."""
+    if raw is None or isinstance(raw, (str, bytes, dict)):
+        return []
+    try:
+        rows = list(raw)
+    except TypeError:
+        return []
+    out: list[float] = []
+    for v in rows:
+        if isinstance(v, (bool, str, bytes)):
+            return []
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return []
+        if not math.isfinite(f):
+            return []
+        out.append(f)
+    return out if any(abs(f) > config.TILT_STILL for f in out) else []
+
+
+def _tilted(tilts) -> bool:
+    return any(abs(float(t)) > config.TILT_STILL for t in tilts)
+
+
 def _source(raw) -> str:
     """A lock's stored source; anything outside config.LOCK_SOURCES reads as a lock of the mesh (t80 D5)."""
     return raw if isinstance(raw, str) and raw in config.LOCK_SOURCES else config.SOURCE_MESH
@@ -120,7 +148,14 @@ class Lock:
     handle's move against where the measured spine is at the same share of its length (`logic.edited_spine`).
     `handles` is the artist's handle count for this lock, None = the default by length (`logic.handle_count`);
     an edited lock has len(spine) handles. A drawn lock keeps its own shape in `curve` instead (its control
-    points, rest scene space, root first: it has no measured spine and no root frame) and leaves `spine` empty."""
+    points, rest scene space, root first: it has no measured spine and no root frame) and leaves `spine` empty.
+
+    `tilt` (the Edit points redesign, 2026-11-30): one value a handle, radians, the turn of the lock's flat
+    cross-section about the spine there (the spine itself unchanged), interpolated monotone between handles
+    (`logic.tilt_at`); its handles sit at k / (K - 1) of the lock's length like the control points, K = len(tilt).
+    [] = no tilt (the groom as before). A lock of the mesh may be tilted with `spine` empty (its measured spine);
+    a drawn lock's tilts are on its curve's handles. Kept by Rotate / Scale, resampled with a handle count change
+    and by share on a redraw (`logic.resample_tilts`), 0 after Reset."""
     id: int
     name: str
     group: str
@@ -145,6 +180,7 @@ class Lock:
     width_cm: float = 0.0
     thick_cm: float = 0.0
     taper: float = config.DRAWN_TAPER_DEFAULT
+    tilt: list[float] = field(default_factory=list)     # radians, one a handle; [] = no tilt
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -155,25 +191,35 @@ class Lock:
         return self.source == config.SOURCE_DRAWN
 
     @property
+    def tilted(self) -> bool:
+        """A handle is tilted over config.TILT_STILL."""
+        return _tilted(self.tilt)
+
+    @property
     def edited(self) -> bool:
-        """Its shape was edited: control points stored on a lock of the mesh, or a drawn lock whose curve is no
-        longer the one drawn (`drawn_curve`)."""
+        """Its shape was edited: control points stored on a lock of the mesh, a drawn lock whose curve is no
+        longer the one drawn (`drawn_curve`), or a tilt over config.TILT_STILL on either."""
+        if self.tilted:
+            return True
         if self.drawn:
             return len(self.drawn_curve) > 0 and list(self.curve) != list(self.drawn_curve)
         return len(self.spine) > 0
 
     def reset_spine(self) -> bool:
         """Back to the measured spine (the handle count the artist set stays), or for a drawn lock back to the curve
-        as drawn (its root, length and direction with it). False when there was no edit."""
+        as drawn (its root, length and direction with it); the tilt goes to 0 ([]) on both. False when there was no
+        edit."""
+        if not self.edited:
+            self.tilt = []
+            return False
+        self.tilt = []
         if self.drawn:
-            if not self.edited:
-                return False
-            self.curve = list(self.drawn_curve)
-            self.root, self.length, self.direction = _curve_place(self.curve)  # type: ignore[assignment]
+            if len(self.drawn_curve) > 0:
+                self.curve = list(self.drawn_curve)
+                self.root, self.length, self.direction = _curve_place(self.curve)  # type: ignore[assignment]
             return True
-        had = len(self.spine) > 0
         self.spine = []
-        return had
+        return True
 
 
 @dataclass
@@ -187,14 +233,19 @@ class Orphan:
     excluded: bool = False
     spine: list[Point] = field(default_factory=list)   # its control points (v0.2b), kept for the lock that comes back
     handles: int | None = None
+    tilt: list[float] = field(default_factory=list)     # its tilts (radians, one a handle), kept with the edit
+
+    @property
+    def tilted(self) -> bool:
+        return _tilted(self.tilt)
 
     @classmethod
     def from_lock(cls, lk: "Lock") -> "Orphan":
-        """What a lock that went missing keeps: settings, flags and its edit. Only locks of the mesh go missing
-        (Detect leaves a drawn lock alone), so a drawn lock's curve, width and taper are not kept here (t80 D6:
-        not reachable)."""
+        """What a lock that went missing keeps: settings, flags and its edit (control points and tilts). Only locks
+        of the mesh go missing (Detect leaves a drawn lock alone), so a drawn lock's curve, width and taper are not
+        kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
-                   excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles)
+                   excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt))
 
 
 @dataclass
@@ -420,7 +471,7 @@ class GroomData:
     def reassign_orphan(self, orphan_id: int, lock_id: int) -> list[str] | None:
         """A missing lock's settings go to lock `lock_id` (usually one Detect marked new: the same hair come
         back under a new id) and the missing lock leaves the list: its overrides, and the density layers it
-        owned, which now belong to the lock, and its control points (`spine`, `handles`; not onto a drawn lock,
+        owned, which now belong to the lock, and its edit (`spine`, `handles`, `tilt`; not onto a drawn lock,
         which keeps its own curve). Returns the names of those layers, None when either id is unknown (nothing
         changes). The lock keeps its id and name; its match is ok."""
         orphan = next((o for o in self.orphans if o.id == orphan_id), None)
@@ -428,10 +479,11 @@ class GroomData:
         if orphan is None or lk is None:
             return None
         lk.overrides = dict(orphan.overrides)
-        if not lk.drawn and len(orphan.spine) > 0:
-            # its control points too (v0.2b): places in the root frame, so they fit the lock that takes its place.
-            # Only an orphan WITH an edit replaces the lock's (t80 N5: one without wiped the target's edit)
-            lk.spine, lk.handles = list(orphan.spine), orphan.handles
+        if not lk.drawn and (len(orphan.spine) > 0 or orphan.tilted):
+            # its control points and tilts too (v0.2b): places in the root frame and turns about the spine, so they
+            # fit the lock that takes its place. Only an orphan WITH an edit replaces the lock's (t80 N5: one
+            # without wiped the target's edit); the edit goes over whole (a tilt-only orphan leaves no spine)
+            lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
         lk.match = "ok"
         self.orphans.remove(orphan)
         return self.reassign_mask_lock(orphan_id, lock_id)
@@ -591,6 +643,7 @@ class GroomData:
                     width_cm=max(0.0, _number(lk.get("width_cm"), 0.0)),
                     thick_cm=max(0.0, _number(lk.get("thick_cm"), 0.0)),
                     taper=min(1.0, max(0.0, _number(lk.get("taper"), config.DRAWN_TAPER_DEFAULT))),
+                    tilt=_tilts(lk.get("tilt")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -598,7 +651,7 @@ class GroomData:
                 Orphan(id=int(o["id"]), name=str(o.get("name", "")), group=str(o.get("group", "")),
                        overrides=_clean_overrides(o.get("overrides")),
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
-                       spine=_points(o.get("spine")), handles=_handles(o.get("handles")))
+                       spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),
