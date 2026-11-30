@@ -1360,6 +1360,33 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     strip), interpolated along the lock like the moves; no tilt = the groom as now (byte-equal).
   - R / E with a real keyboard is a defect of B3: traced first (Houdini's hotkey dispatch against the state's
     own bindings), then fixed; checked with real key presses, not posted events.
+- **Edit points redesign (046's design round, t90 `report.md` / `index.html`; picked by the user 2026-11-30).**
+  - **Mockup A**: picked handles get Houdini's own transform handle (an `xform` handle bound to the state; T /
+    R / E are Houdini's handle modes, our code takes no letter key); pivot = the picks' centre, the lock's root
+    when the root is picked. Tilt: a ring about the spine at each picked handle, plus a field in the strip.
+    Redraw: a strip toggle for the next drag. Tool bar as icons (the active cell names itself from 760 px), no
+    key chips (keys in tooltips and the HUD). If spike S2 shows Houdini's handle cannot be driven from the state
+    well enough, the fallback is mockup C's own gizmo (not B: B needs letter keys inside Houdini's).
+  - The shared model (t90 section 3): Select and Edit are two steps (Enter edits the picks, double-click edits one
+    lock, Esc: Edit -> Select -> tool off); Edit never picks another lock (the tooltip says Esc); Shift adds, Ctrl
+    removes, Ctrl + Shift toggles, N all, Shift + N none (the user: Houdini's rule in the viewport; the panel's tree
+    keeps Ctrl = toggle); a drag on empty space boxes locks in Select, handles in Edit (a lock is in the box when
+    its spine crosses it: the designer's proposal, not asked); hover = white outline at once, a tooltip after
+    0.4 s; picked handles yellow; a handle is a screen-size disc whose picture is its hit area (24 px at UI scale
+    1, 36 at 1.5); a pick change is one undo step held in a hidden parm out of every lock's key (no recook).
+  - While editing, the other locks go to X-ray Strong and grey whatever the panel's X-ray says (the user).
+  - Tilt (t90 section 6): `Lock.tilt`, one value a handle in radians (degrees on screen), Catmull-Rom along the
+    lock like the moves, turning `lock_axis` / `lock_minor` about the tangent; Rotate / Scale keep it, a handle
+    count change resamples it, Reset sets 0, a redraw keeps it by share along the new curve (the user).
+  - One writer while a tool is on: the state sets focus and strands with its picks, the panel follows, no
+    `setCurrentGeometrySelection` while the state is current (the flicker, t90 F1-F3, read in code, not measured).
+  - Spikes before the build (t90 section 8): S1 which callbacks a REAL R / E / Esc reach (`onKeyTransitEvent`);
+    S2 Houdini's xform handle inside our state (live values, pivot, one undo step a drag); S3 screen-size discs
+    and the hover hit test cost (about 3 ms a mouse move); S4 a tilt through the shot deform (cross-section angle
+    at 0.3 / 0.5 / 0.7 of a lock tilted 45 deg at its middle handle, sh020 / sh025). Its limit in shots is set
+    after S4 and goes to the user if the deform loses part of it.
+  - Build after the spikes, by files (t90 section 7): B1' model / logic / points_keys, B2' network / adapter /
+    acceptance, B3' viewer state, B4' panel, B5' GUI checks with real input.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
