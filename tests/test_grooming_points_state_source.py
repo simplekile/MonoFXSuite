@@ -139,3 +139,12 @@ def test_b6_the_state_uses_the_t97_fixes():
     assert "_write_picks" not in start and "new_picks" in start          # one undo step: written at release
     release = _method("PointsTool", "_release")
     assert "hou.undos.group(config.UNDO_SPINE['move'])" in release and "_write_picks(new" in release
+
+
+def test_the_filter_reads_t_r_e_without_taking_them():
+    """t98 GUI b6d: Houdini's handle takes T / R / E before onKeyTransitEvent, so the application filter reads them
+    (KeyPress, no modifier, never returning True for them) and the HUD's mode follows over the viewer only."""
+    f = _function("_key_filter")
+    assert "MODE_QT_KEYS.get(" in f and "_mode_key_seen(" in f
+    seen = _function("_mode_key_seen")
+    assert "qtScreenGeometry().contains(" in seen and "_sync_handle_mode(key)" in seen

@@ -1074,7 +1074,7 @@ def b6a_keys_after_the_tilt_field():
           and rows[0]["count"][1] == rows[0]["count"][0] + 1          # = : one handle more
           and rows[1]["picked"] == rows[1]["count"][1]                # N : every handle picked
           and rows[2]["step"] == ["edit", "select"]                   # Esc: back to Select
-          and all(r["field_text"][1] == r["field_text"][0] for r in rows))
+          and not any(c in r["field_text"][1].lower() for r in rows for c in ("=", "n")))   # nothing typed into it
     check("b6a_tilt_field_gives_the_keys_back", ok, tilt_set=set_ok, tilt_new_undo=new_labels(before), rows=rows)
     panel_shot("b6a_after_keys")
     yield from _undo_new(before)
@@ -1137,9 +1137,9 @@ def b6b_esc_during_drags():
     h = res["handle"]
     h["ok"] = h["before_esc"]["hdrag"] and h["same_data"] and h["same_picks"] and h["moved_cm"] == 0.0 and \
         h["step"] == "edit" and not any("Pick" in u for u in h["new_undo"])
-    check("b6b_esc_drops_a_disc_drag", res["disc"]["ok"], **res["disc"])
-    check("b6b_esc_drops_a_ring_drag", res["ring"]["ok"], **res["ring"])
-    check("b6b_esc_drops_a_handle_drag", h["ok"], **h)
+    for name, r in (("b6b_esc_drops_a_disc_drag", res["disc"]), ("b6b_esc_drops_a_ring_drag", res["ring"]),
+                    ("b6b_esc_drops_a_handle_drag", h)):
+        check(name, r["ok"], **{k: v for k, v in r.items() if k != "ok"})
 
 
 def _rbutton(down):

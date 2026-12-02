@@ -166,6 +166,26 @@ def _menu_takes_esc() -> bool:
     return now - LIVE.get("menu_esc_at", -1e9) < ESC_SAME_S
 
 
+MODE_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e"}    # Qt.Key_T / Key_R / Key_E
+
+
+def _mode_key_seen(key: str) -> None:
+    """A T / R / E press while the mouse is over the viewer and Edit is on: the HUD's handle mode."""
+    try:
+        state = running()
+        if state is None or pk.STATE.tool != pk.TOOL_POINTS or pk.STATE.step != pk.STEP_EDIT:
+            return
+        _QtCore, QtGui, QtWidgets = _qt()
+        focus = QtWidgets.QApplication.focusWidget()
+        if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+            return
+        if not state.scene_viewer.qtScreenGeometry().contains(QtGui.QCursor.pos()):
+            return                              # a key over another pane is that pane's
+        state._sync_handle_mode(key)
+    except Exception:
+        _note(traceback.format_exc())
+
+
 def _key_filter():
     got = LIVE.get("key_filter")
     if got is not None:
@@ -181,6 +201,13 @@ def _key_filter():
                 kind = event.type()
                 if kind not in (QtCore.QEvent.KeyPress, QtCore.QEvent.ShortcutOverride):
                     return False
+                letter = MODE_QT_KEYS.get(int(event.key()))
+                if letter and kind == QtCore.QEvent.KeyPress and not event.isAutoRepeat() and _on() and \
+                        not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
+                                                  QtCore.Qt.ShiftModifier | QtCore.Qt.MetaModifier)):
+                    # seen, never taken: Houdini's handle takes T / R / E before the state's transit sees them
+                    # (t98 GUI b6d: the HUD stayed on Move), so the mode the HUD names is read here
+                    _defer(lambda k=letter: _mode_key_seen(k))
                 if event.key() != QtCore.Qt.Key_Escape or not _on():
                     return False
                 if _menu_takes_esc():
