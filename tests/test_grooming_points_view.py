@@ -232,3 +232,13 @@ def test_houdinis_handle_wins_at_its_centre():
     assert pv.near_centre((100.0, 100.0), (105.0, 104.0), 16.0)
     assert not pv.near_centre((100.0, 100.0), (120.0, 100.0), 16.0)
     assert not pv.near_centre((100.0, 100.0), None, 16.0)
+
+
+def test_snap_roots_keeps_a_root_the_drag_did_not_move():
+    """t98 GUI h1: a rotate about the root leaves it where it is, off the skin or not: it is not snapped (snapping
+    moved it 0.40 cm and the commit read it as moved)."""
+    base = {1: np.array([[0.0, 0.3, 0.0], [0.0, 1.0, 0.0]]), 2: np.array([[1.0, 0.3, 0.0], [1.0, 1.0, 0.0]])}
+    worlds = {1: np.array([[0.0, 0.3, 0.0], [0.5, 0.9, 0.0]]), 2: np.array([[1.2, 0.4, 0.0], [1.5, 0.9, 0.0]])}
+    pv.snap_roots(worlds, [(1, 0), (1, 1), (2, 0), (2, 1)], lambda p: np.array([p[0], 0.0, p[2]]), base)
+    assert worlds[1][0].tolist() == [0.0, 0.3, 0.0]          # not moved: kept exactly
+    assert worlds[2][0].tolist() == [1.2, 0.0, 0.0]          # moved: on the skin

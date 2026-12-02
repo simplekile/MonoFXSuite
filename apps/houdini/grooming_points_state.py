@@ -1767,7 +1767,7 @@ class PointsTool(object):
                 worlds = pv.moved_handles(h["base"], h["pairs"], Mn)
                 # a picked root stays on the skin in every mode: the commit puts it there, so the preview does too
                 # (t97 should-fix 3: rotate / scale showed the roots 0.34-0.43 cm off where they landed)
-                pv.snap_roots(worlds, h["pairs"], self.on_skin)
+                pv.snap_roots(worlds, h["pairs"], self.on_skin, h["base"], 1e-6 / self.unit)   # 1e-6 cm: float noise of the pivot transform
                 h["worlds"] = worlds
                 self.preview = {i: w.copy() for i, w in worlds.items()}
             self.redraw()

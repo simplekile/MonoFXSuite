@@ -127,7 +127,7 @@ def test_b6_the_state_uses_the_t97_fixes():
     mouse = _method("PointsTool", "_mouse")
     assert "pk.GESTURE_CANCELLED" in mouse and "pk.gesture_over(" in mouse
     to_state = _method("PointsTool", "onHandleToState")
-    assert "pv.snap_roots(" in to_state and "mode == 'move'" not in to_state and "h.get('cancelled')" in to_state
+    assert "pv.snap_roots(worlds, h['pairs'], self.on_skin, h['base']" in to_state and "mode == 'move'" not in to_state and "h.get('cancelled')" in to_state
     assert "h.get('cancelled')" in _method("PointsTool", "_handle_commit")
     assert "pv.near_centre(" in _method("PointsTool", "_edit_hit")
     pre = _method("PointsTool", "onMenuPreOpen")

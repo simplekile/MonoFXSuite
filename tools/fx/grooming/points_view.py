@@ -267,14 +267,17 @@ def mode_from_settings(values: dict) -> str | None:
     return on[0] if len(on) == 1 else None
 
 
-def snap_roots(worlds: dict, pairs: Iterable, on_skin) -> dict:
-    """The handles a drag of Houdini's handle previews, with every picked ROOT put back on the skin
+def snap_roots(worlds: dict, pairs: Iterable, on_skin, base: dict | None = None, still: float = 1e-9) -> dict:
+    """The handles a drag of Houdini's handle previews, with every picked ROOT the drag MOVED put back on the skin
     (`on_skin(point) -> point`) whatever the mode: the commit puts it there (`set_points`), so a rotate or scale preview
-    that did not showed the roots 0.34-0.43 cm off where they landed (t97 should-fix 3). Changes `worlds` in place
-    and returns it."""
+    that did not showed the roots 0.34-0.43 cm off where they landed (t97 should-fix 3). A root the transform left
+    where it was (`base`, e.g. a rotate about that root) is kept exactly: the commit keeps an unmoved handle as stored,
+    and snapping a root that sits off the skin moved it 0.40 cm (t98 GUI h1). Changes `worlds` in place, returns it."""
     roots = {int(i) for i, k in pairs if int(k) == 0}
     for lid, W in worlds.items():
         if lid in roots and len(W):
+            if base is not None and lid in base and len(base[lid]) and                     float(np.linalg.norm(np.asarray(W[0], dtype=float) - np.asarray(base[lid][0], dtype=float))) <= still:
+                continue
             W[0] = np.asarray(on_skin(W[0]), dtype=float)
     return worlds
 
