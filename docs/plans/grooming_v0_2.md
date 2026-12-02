@@ -1473,8 +1473,8 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   ran (46 pass; b6a / b6b / b6d rerun after fixes, 6 / 6). It found two faults of this round, both fixed: a root the
   handle did not move was snapped (0.40 cm in a rotate about it), and T / R / E never reach the state (Houdini's handle
   takes them; `settingValue` returned None), so the HUD reads them in the key filter. UI 1.5: 29 pass, then stopped at
-  b6b when Monos's hung-DCC window (`MONOS_HUNG_DCC`) took the foreground. b6b-b6f, k5, p1, u1, f1, i1, i2 and k1e
-  were not run at 1.5. pytest 1526 passed, 3 skipped.
+  b6b when Monos's hung-DCC window (`MONOS_HUNG_DCC`) took the foreground; the rest (b6b-b6f, k5, p1, u1, f1, i1,
+  i2, k1e) run again with that window closed (`full150b`): 22 / 22 pass. pytest 1526 passed, 3 skipped.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
