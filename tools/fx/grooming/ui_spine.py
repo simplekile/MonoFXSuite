@@ -38,7 +38,7 @@ Checked in `sandbox/.../tests/t95_b4_panel/` (grabs 400 / 760 / 1100 x 1 / 1.5, 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -334,6 +334,7 @@ def build_tool_strip(ui) -> QWidget:
     tilt.setAlignment(Qt.AlignmentFlag.AlignRight)
     tilt.setAccessibleName("Tilt, degrees")
     tilt.editingFinished.connect(lambda f=tilt: _tilt_typed(ui, f))
+    _gives_focus_back(tilt)
     pal = tilt.palette()
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(TEXT_META))   # "mixed" / "-": TEXT_META, 5.45:1
     tilt.setPalette(pal)
@@ -358,6 +359,7 @@ def build_tool_strip(ui) -> QWidget:
         field.setAlignment(Qt.AlignmentFlag.AlignRight)
         field.setFixedWidth(z.px(52))
         field.editingFinished.connect(lambda k=key, f=field: _new_lock_typed(ui, k, f))
+        _gives_focus_back(field)
         name = _small(S.DRAWN_LABELS[key])
         parts = [name, field] + ([_small("cm")] if S.DRAWN_UNITS[key] else [])
         box = _row(*parts, spacing=4)
@@ -381,6 +383,12 @@ def _icon_label(ui, icon: str, tip: str) -> QLabel:
     label.setToolTip(tip)
     label.setAccessibleName(tip.split(":")[0].split(" of ")[0])
     return label
+
+
+def _gives_focus_back(field: QLineEdit) -> None:
+    """Enter sets the value AND lets go of the keyboard (t97 should-fix 1): a field that kept focus took the viewport's
+    keys (= - N Esc typed into it: "25°=n"). After the whole key event, so editingFinished has run."""
+    field.returnPressed.connect(lambda f=field: QTimer.singleShot(0, f.clearFocus))
 
 
 def _tilt_typed(ui, field: QLineEdit) -> None:
@@ -507,6 +515,14 @@ def install_keys(ui) -> None:
         from PySide6.QtWidgets import QApplication
         return isinstance(QApplication.focusWidget(), QLineEdit)
 
+    def done_typing() -> None:
+        # the panel's Enter shortcut takes Return before the field's returnPressed: the field lets go of the
+        # keyboard here (its editingFinished sets the value on the way out; t97 should-fix 1)
+        from PySide6.QtWidgets import QApplication
+        field = QApplication.focusWidget()
+        if isinstance(field, QLineEdit):
+            QTimer.singleShot(0, field.clearFocus)
+
     def points_on() -> bool:
         cells, _strip = ui._tool_state
         return bool(cells) and any(c["id"] == S.TOOL_POINTS and c["on"] for c in cells)
@@ -514,7 +530,7 @@ def install_keys(ui) -> None:
     for seq in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
         sc = QShortcut(QKeySequence(seq), ui)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        sc.activated.connect(lambda: None if typing() else ui._fire("enter_key"))
+        sc.activated.connect(lambda: done_typing() if typing() else ui._fire("enter_key"))
     for seq, step in (("-", -1), ("+", 1), ("=", 1)):
         sc = QShortcut(QKeySequence(seq), ui)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)

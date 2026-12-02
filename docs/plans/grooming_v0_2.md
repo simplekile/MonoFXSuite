@@ -1459,6 +1459,20 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   not rerun. B5''s two loosenings judged justified (Shift+= binding; disc ratio measured 30 px at UI 1.25).
   Lead's call: one fix round B6' (Opus) on should-fix 1-10 and nits 1, 2, 6, 7, 8; nits 3 (Esc in Display Options),
   4 (no root fade on a carried mesh), 5 (+ lowers a tilt's peak) go to the User look as questions, unchanged until then.
+- **B6' fix round (054, Opus, on 79b29b3; sandbox `tests/t98_b6_fixes/report.md`).** Should-fix 1-10 and nits 1, 2,
+  6, 7, 8 fixed in code; nits 3, 4, 5 left as they were. One change of the network, with its cause: **the tilt now turns
+  each strand after hairclump** (`strand_tilt`, before `length_frizz`; still after strand_smooth, the user's rule).
+  hairclump builds its clump curves from the strands point by point, so a turn made before it leaked along the lock:
+  a flipped hair_bang_11 tilted 45 deg at 1/3 turned 8.3 / 11.1 deg at 2/3 / 4/5 (rule: 0); with clump 0 it read
+  0.02 / 0.0, after the move 0.01 / 0.0. t3's hair_back_05 90 deg reads 88.6 (was 85.9: the 4 deg were the clump).
+  grooming-check measures a tilted lock in its tilted frame (no limit moved): t97's tilted groom passes (the old
+  check on it: lock_turned_worst 0.244, drawn_width_off_worst 0.323), the untilted control gives the same numbers,
+  and a 5 cm spike across hair_back_05 fails both (0.278 / 0.29). pytest 1511 -> 1524 passed, 3 skipped.
+  `accept_v02b.py` (hython, full): 43 pass, t6 known, s2 flipbooks, s6 fails as recorded (its 50 counts equal t97's),
+  t3 0.158 s (another session's hython and Houdini ran meanwhile, CPU ~41 %). GUI with real input: **not finished**;
+  the UI 1.0 run stopped by itself at k3 when the cursor moved (13 checks before it passed); the rerun was not
+  allowed by this session's permissions without the user's own approval; UI 1.5 and the B6' GUI steps (b6a-b6f) not
+  run.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

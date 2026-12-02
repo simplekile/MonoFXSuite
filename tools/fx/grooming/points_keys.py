@@ -591,9 +591,10 @@ def handle_pick_px(ui_scale: float = 1.0) -> float:
     return config.HANDLE_PX * _scale(ui_scale) / 2.0
 
 
-def handle_draw_radius(ui_scale: float = 1.0) -> float:
-    """The disc drawable's `radius` parm that draws `config.HANDLE_PX` x the UI scale px. The same at every UI scale:
-    Houdini scales a drawable's radius by its UI scale itself (t96). `ui_scale` is kept for the callers."""
+def handle_draw_radius() -> float:
+    """The disc drawable's `radius` parm that draws `config.HANDLE_PX` x the UI scale px. No UI scale argument: Houdini
+    scales a drawable's radius by its UI scale itself (t96), so one radius serves every scale (t97 nit 7 dropped the
+    argument it ignored)."""
     return config.HANDLE_PX * config.HANDLE_DRAW_RATIO
 
 
@@ -787,6 +788,50 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     return items
 
 
+def menu_labels(step: str = STEP_EDIT) -> dict:
+    """{item id: label} for the menu `onMenuPreOpen` shows in a step: the template holds each id once (Select's first),
+    so Edit's pick items said "locks" (t97 nit 1); the step's own label for each of its items, the others' unchanged."""
+    out = {}
+    for s in (STEP_SELECT, STEP_EDIT):
+        for item, text, _k in menu_items(s):
+            out.setdefault(item, text)
+    out.update({item: text for item, text, _k in menu_items(step)})
+    return out
+
+
+# ---- Esc and Houdini's handle mode ----
+
+GESTURE_CANCELLED = "cancelled"     # an Esc dropped the gesture: the held button does nothing more until released
+MODE_KEYS = {"t": "move", "r": "rotate", "e": "scale"}
+
+
+def escape_action(gesture: str | None, handle_drag: bool = False, handle_cancelled: bool = False) -> str:
+    """What an Esc does (`grooming_points_state.escape`), t97 should-fix 5 and nit 2:
+    - "cancel_gesture": our drag (disc, ring, box, redraw) is dropped and the button still held does nothing more (the
+      next event with it down started a box: a "Pick handles" step that emptied the pick);
+    - "cancel_handle": a drag of Houdini's handle writes nothing (it wrote the move: 2.17 cm);
+    - "none": that drag was cancelled already;
+    - "step": Edit -> Select -> off (`step_event`)."""
+    if gesture == GESTURE_CANCELLED:
+        return "none"
+    if gesture:
+        return "cancel_gesture"
+    if handle_drag:
+        return "none" if handle_cancelled else "cancel_handle"
+    return "step"
+
+
+def gesture_over(left_down: bool, picked: bool = False, changed: bool = False) -> bool:
+    """A cancelled gesture lasts until the button is up (or the event is a whole click / Houdini's Changed)."""
+    return (not left_down) or bool(picked) or bool(changed)
+
+
+def mode_key(key_string: str) -> str | None:
+    """Houdini's handle mode a key sets (T move, R rotate, E scale; t97 should-fix 7: the HUD named the mode of the last
+    drag); None for every other key (Y / M: the state reads the handle's settings instead)."""
+    return MODE_KEYS.get(key_name(key_string))
+
+
 def menu_fields(item: str) -> dict:
     """What a menu item asks: {"mode"}, {"held": "redraw"}, {"handles": -1 / +1}, {"pick": "all" / "none"} or
     {"step": "enter" / "esc"} (for `step_event`); {} for one it does not know (the first state's hold_rotate /
@@ -822,4 +867,5 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "PICK_MODES", "FILTER_KEYS", "HOVER_DELAY_S", "TILT_SNAP_DEG", "Picks", "pick_mode", "apply_pick",
            "click_lock", "click_handle", "box_pick", "key_pick", "step_event", "drag_targets", "key_action",
            "filter_takes", "point_in_box", "segment_crosses_box", "spine_in_box", "box_locks", "box_handles",
-           "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip"]
+           "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
+           "menu_labels", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key"]

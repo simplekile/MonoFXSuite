@@ -331,8 +331,10 @@ def test_handles_are_screen_discs_whose_picture_is_the_hit_area():
     assert pk.handle_pick_px(0) == 12.0 and pk.handle_pick_px(float("nan")) == 12.0
     # Houdini scales a drawable's radius by its UI scale itself: one radius for every scale (t96: 15.5 at UI 1.25
     # drew 24 px in t91 S3, 19.4 drew 30 at 1.25 in t94, 23.25 drew 43 at 1.5, i.e. ~1.24 x radius x scale)
-    assert pk.handle_draw_radius(1.0) == pytest.approx(19.375) == pk.handle_draw_radius(1.5)
-    assert pk.handle_draw_radius(1.0) * 1.2387 * 1.5 == pytest.approx(36.0, abs=0.1)
+    assert pk.handle_draw_radius() == pytest.approx(19.375)
+    assert pk.handle_draw_radius() * 1.2387 * 1.5 == pytest.approx(36.0, abs=0.1)
+    with pytest.raises(TypeError):
+        pk.handle_draw_radius(1.5)                    # t97 nit 7: no UI scale argument it would ignore
     assert pk.snap_tilt_deg(22.0, ctrl=True) == 15.0 and pk.snap_tilt_deg(23.0, ctrl=True) == 30.0
     assert pk.snap_tilt_deg(22.0) == 22.0
 
@@ -423,3 +425,34 @@ def test_reset_goes_back_to_select_step(rec):
     assert rec.step == pk.STEP_SELECT and rec.tool == "select"
 
 
+
+
+def test_edits_menu_labels_say_handles():
+    """t97 nit 1: the template holds pick_all / pick_none once (Select's label); onMenuPreOpen relabels them by step."""
+    edit = pk.menu_labels(pk.STEP_EDIT)
+    select = pk.menu_labels(pk.STEP_SELECT)
+    assert edit["pick_all"] == "Pick all handles (N)" and edit["pick_none"] == "Pick no handle (Shift + N)"
+    assert select["pick_all"] == "Pick all locks (N)" and select["pick_none"] == "Pick no lock (Shift + N)"
+    every = {i for st in (pk.STEP_SELECT, pk.STEP_EDIT) for i, _l, _k in pk.menu_items(st)}
+    assert set(edit) == set(select) == every
+    assert all("handle" not in t.lower() or "handle" in i for i, t in select.items() if i.startswith("pick"))
+
+
+def test_escape_cancels_a_drag_and_nothing_else():
+    """t97 should-fix 5 and nit 2: Esc during our drag drops it and the held button does nothing more; during
+    Houdini's handle drag it cancels that; only with no drag does it step the tool back."""
+    for kind in ("disc", "tilt", "box", "move", "redraw", "space"):
+        assert pk.escape_action(kind) == "cancel_gesture"
+        assert pk.escape_action(kind, handle_drag=True) == "cancel_gesture"
+    assert pk.escape_action(pk.GESTURE_CANCELLED) == "none"
+    assert pk.escape_action(None, handle_drag=True) == "cancel_handle"
+    assert pk.escape_action(None, handle_drag=True, handle_cancelled=True) == "none"
+    assert pk.escape_action(None) == "step"
+    assert pk.gesture_over(False) and pk.gesture_over(True, picked=True) and pk.gesture_over(True, changed=True)
+    assert not pk.gesture_over(True)
+
+
+def test_mode_keys_are_houdinis_t_r_e():
+    assert pk.mode_key("t") == "move" and pk.mode_key("R") == "rotate" and pk.mode_key("e") == "scale"
+    for other in ("y", "m", "n", "shift+t", "", None):
+        assert pk.mode_key(other) is None

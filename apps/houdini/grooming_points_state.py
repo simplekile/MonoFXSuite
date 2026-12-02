@@ -70,6 +70,7 @@ LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
 RING_PX = 2.0                      # the tilt ring's radius, x the disc's (px on screen, seen face on)
 RING_HIT_PX = 6.0                  # a press within this (x the UI scale) of a ring grabs it
 GIZMO_PX = 90.0                    # a plain click this close (x the UI scale) to the xform handle is the handle's
+GIZMO_CENTRE_PX = 16.0             # within this (x the UI scale) of the handle's centre no ring is hit (t97 s-f 4)
 TRS_ORDERS = ("srt", "str", "rst", "rts", "tsr", "trs")
 XYZ_ORDERS = ("xyz", "xzy", "yxz", "yzx", "zxy", "zyx")
 
@@ -152,6 +153,19 @@ def _esc_once() -> bool:
     return True
 
 
+def _menu_takes_esc() -> bool:
+    """True while the state's right-click menu is open (`onMenuPreOpen` until the next action, mouse or key event in the
+    viewer), and for the other sights of the Esc that closed it. The menu is Houdini's own window: Qt's popup check
+    does not see it (t97 should-fix 6)."""
+    now = time.perf_counter()
+    if LIVE.get("menu_open"):
+        LIVE["menu_open"] = False
+        LIVE["menu_esc_at"] = now
+        STATS["menu_esc"] = STATS.get("menu_esc", 0) + 1
+        return True
+    return now - LIVE.get("menu_esc_at", -1e9) < ESC_SAME_S
+
+
 def _key_filter():
     got = LIVE.get("key_filter")
     if got is not None:
@@ -169,6 +183,8 @@ def _key_filter():
                     return False
                 if event.key() != QtCore.Qt.Key_Escape or not _on():
                     return False
+                if _menu_takes_esc():
+                    return False            # the right-click menu closes; the tool stays where it is (t97 s-f 6)
                 focus = QtWidgets.QApplication.focusWidget()
                 if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
                     return False
@@ -326,8 +342,7 @@ class PointsTool(object):
         v = self.scene_viewer
         G = hou.drawableGeometryType
         dot = hou.drawableGeometryPointStyle.SmoothCircle
-        s = _ui_scale()
-        r = pk.handle_draw_radius(s)
+        r = pk.handle_draw_radius()
         self.d_under = _geo_drawable(v, G.Line, "under", color1=_vec4(DARK, 0.85), line_width=5.0, use_cd=False)
         self.d_spine = _geo_drawable(v, G.Line, "spine", color1=_vec4(WHITE), line_width=2.5, use_cd=False)
         self.d_hover = _geo_drawable(v, G.Line, "hover", color1=_vec4(WHITE), line_width=3.0, use_cd=False)
@@ -611,7 +626,11 @@ class PointsTool(object):
         near side crosses its own disc (t94 run1: 14.5 px from the centre, inside the 15 px disc): there the ring wins
         outside the disc's core, so the core still drags the handle."""
         np = _np()
-        ring = self._ring_hit(M, mouse)
+        centre = self._gizmo_centre(M)
+        if pv.near_centre(mouse, centre, GIZMO_CENTRE_PX * _ui_scale()):
+            ring = None                     # Houdini's handle wins at its centre (t97 should-fix 4)
+        else:
+            ring = self._ring_hit(M, mouse)
         if ring is not None:
             s, _w, _z = pv.project([self.worlds()[ring[0]][ring[1]]], M)
             if float(np.hypot(*(s[0] - np.asarray(mouse)))) > config.HANDLE_CORE_PX * _ui_scale() / 2.0 + 1.0:
@@ -620,6 +639,15 @@ class PointsTool(object):
         if hit is not None:
             return ("handle", hit)
         return ("ring", ring) if ring is not None else None
+
+    def _gizmo_centre(self, M):
+        """Houdini's handle's centre on screen (px), None while it is not on the picks."""
+        if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT or self.handle is None:
+            return None
+        np = _np()
+        p = (np.append(self.pivot_world, 1.0) @ self.XFi)[:3]
+        s, w, _z = pv.project([p], M)
+        return tuple(map(float, s[0])) if w[0] > 0 else None
 
     def _gizmo_near(self, M, mouse) -> bool:
         if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT:
@@ -846,7 +874,25 @@ class PointsTool(object):
         except Exception:
             _note(traceback.format_exc())
 
+    def onMenuPreOpen(self, kwargs):
+        """The menu's labels for the step (t97 nit 1: Edit said "Pick all locks"); marks the menu open, so its Esc
+        closes it and does not step the tool back (should-fix 6)."""
+        try:
+            LIVE["menu_open"] = True
+            STATS["menu_open"] = STATS.get("menu_open", 0) + 1
+            states = kwargs.get("menu_item_states")
+            if states is None:
+                return
+            for item, text in pk.menu_labels(pk.STATE.step).items():
+                try:
+                    states[item]["label"] = text
+                except (KeyError, TypeError):
+                    pass
+        except Exception:
+            _note(traceback.format_exc())
+
     def onMenuAction(self, kwargs):
+        LIVE["menu_open"] = False
         try:
             item = kwargs["menu_item"]
             STATS["menu"] = (STATS.get("menu", []) + [item])[-20:]
@@ -961,9 +1007,13 @@ class PointsTool(object):
             dev = kwargs["ui_event"].device()
             key = _key(dev)
             STATS["keys"] = (STATS["keys"] + [("transit", key, bool(dev.isKeyDown()), bool(dev.isAutoRepeat()))])[-40:]
+            LIVE["menu_open"] = False
             if not dev.isKeyDown():
                 return False
-            return self._key_down(key, bool(dev.isAutoRepeat()))
+            used = self._key_down(key, bool(dev.isAutoRepeat()))
+            if not used and not dev.isAutoRepeat():
+                _defer(lambda k=key: self._sync_handle_mode(k))     # after Houdini's handle took T / R / E / Y
+            return used
         except Exception:
             _note(traceback.format_exc())
         return False
@@ -1006,6 +1056,28 @@ class PointsTool(object):
         elif action in ("less", "more"):
             self.step_handles(-1 if action == "less" else 1)
         return True
+
+    def _sync_handle_mode(self, key: str = "") -> None:
+        """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): read from Houdini's handle settings
+        ("translate" / "rotate" / "scale"), else from the key (T / R / E)."""
+        try:
+            got, mode = {}, None
+            if self.handle is not None:
+                for name in ("translate", "rotate", "scale"):
+                    try:
+                        got[name] = self.handle.settingValue(name)
+                    except Exception:
+                        got[name] = None
+                mode = pv.mode_from_settings(got)
+            if mode is None:
+                mode = pk.mode_key(key)
+            STATS["handle_mode"] = (STATS.get("handle_mode", []) + [{"key": key, "settings": repr(got),
+                                                                       "mode": mode}])[-20:]
+            if mode and mode != pk.STATE.mode:
+                pk.update(mode=mode)
+                self.queue_show()
+        except Exception:
+            _note(traceback.format_exc())
 
     def step_handles(self, step: int) -> None:
         """Minus / plus: one handle fewer / more on EACH edited lock (a lock at its limit stays); one undo step."""
@@ -1082,7 +1154,7 @@ class PointsTool(object):
             except hou.Error:
                 pass
         elif was_ring:
-            self._place_handle_soon()
+            self._place_handle()            # at once: a quick press after leaving a ring is the handle's (t97 s-f 4)
         self._hide_tip()
         self.redraw()
 
@@ -1208,6 +1280,7 @@ class PointsTool(object):
         if not _on():
             _defer(_leave_viewer)
             return False
+        LIVE["menu_open"] = False
         dev = ui_event.device()
         mx, my = float(dev.mouseX()), float(dev.mouseY())
         self.last_mouse = (mx, my)
@@ -1244,6 +1317,16 @@ class PointsTool(object):
             return used
         c = self.cur
         c["events"] += 1
+        if c["kind"] == pk.GESTURE_CANCELLED:
+            # Esc dropped this gesture: the button still held does nothing (t97 s-f 5: it started a box)
+            if pk.gesture_over(left, picked, reason == hou.uiEventReason.Changed):
+                self.cur = None
+                STATS["drags"].append(c)
+                del STATS["drags"][:-100]
+                self._place_handle_soon()
+                if self.stale or self.picks_stale:
+                    _defer(self.refresh)
+            return True
         if not c["moved"] and pk.is_drag(c["press_px"], (mx, my)):
             c["moved"] = True
             self._drag_start(c, M)
@@ -1294,7 +1377,7 @@ class PointsTool(object):
                 return
             new, moved = pk.drag_targets(self.picks, lid, k, self.counts())
             if new != self.picks:
-                self._write_picks(new, "drag an unpicked handle")
+                c["new_picks"] = new        # written with the move at release: one undo step (t97 nit 6)
             c.update(kind="move", lock=lid, k=k, moved_handles=moved, start={i: self.locks[i]["world"].copy()
                                                                             for i in self.order},
                      normal=c["ray"][1].copy())
@@ -1413,8 +1496,15 @@ class PointsTool(object):
                 self._click(c, mx, my, M, size)
             elif kind == "move":
                 worlds = {i: w for i, w in self.preview.items()}
-                if worlds:
-                    c["result"] = self._write("move", lambda: self._set_points(worlds, "move"), c)
+                new = c.pop("new_picks", None)
+                if worlds or new is not None:
+                    # an unpicked handle dragged: its pick and its move are ONE undo step (t97 nit 6)
+                    with hou.undos.group(config.UNDO_SPINE["move"]):
+                        if new is not None:
+                            self._write_picks(new, "drag an unpicked handle")
+                            c["picked"] = repr(new)
+                        if worlds:
+                            c["result"] = self._write("move", lambda: self._set_points(worlds, "move"), c)
                 else:
                     self.redraw()
             elif kind == "tilt":
@@ -1660,6 +1750,8 @@ class PointsTool(object):
                 self.onBeginHandleToState(kwargs)
             h = self.hdrag
             h["events"] += 1
+            if h.get("cancelled"):
+                return                              # Esc: this drag writes nothing (t97 nit 2)
             parms = kwargs["parms"]
             mods = list(kwargs.get("mod_parms") or [])
             h["mods"] = sorted(set(h["mods"]) | set(mods))
@@ -1673,9 +1765,9 @@ class PointsTool(object):
                 self.preview, h["worlds"] = {}, None
             else:
                 worlds = pv.moved_handles(h["base"], h["pairs"], Mn)
-                for lid, W in worlds.items():
-                    if any(k == 0 for i, k in h["pairs"] if i == lid) and mode == "move":
-                        W[0] = self.on_skin(W[0])           # a moved root stays on the skin
+                # a picked root stays on the skin in every mode: the commit puts it there, so the preview does too
+                # (t97 should-fix 3: rotate / scale showed the roots 0.34-0.43 cm off where they landed)
+                pv.snap_roots(worlds, h["pairs"], self.on_skin)
                 h["worlds"] = worlds
                 self.preview = {i: w.copy() for i, w in worlds.items()}
             self.redraw()
@@ -1688,7 +1780,7 @@ class PointsTool(object):
 
     def _handle_commit(self) -> None:
         h = self.hdrag
-        if h is None or h["committed"]:
+        if h is None or h["committed"] or h.get("cancelled"):
             return
         h["committed"] = True
         if not h["worlds"]:
@@ -1705,7 +1797,7 @@ class PointsTool(object):
             return
         h, self.hdrag = self.hdrag, None
         if h is not None:
-            if not h["committed"] and h.get("worlds"):
+            if not h["committed"] and h.get("worlds") and not h.get("cancelled"):
                 self.hdrag = h
                 self._handle_commit()
                 self.hdrag = None
@@ -2006,15 +2098,32 @@ def escape() -> None:
     if pk.STATE.tool == pk.TOOL_DRAW or state is None:
         exit_tool("Esc")
         return
-    if state.cur is not None:
-        state.cur = None
+    h = state.hdrag
+    what = pk.escape_action(state.cur["kind"] if state.cur is not None else None, h is not None,
+                            bool(h and h.get("cancelled")))
+    STATS["escape"] = (STATS.get("escape", []) + [what])[-20:]
+    if what == "cancel_gesture":
+        # dropped, and the button still held does nothing more until it is up (t97 should-fix 5)
+        c = state.cur
+        state.cur = {"kind": pk.GESTURE_CANCELLED, "was": c.get("kind"), "events": 0, "moved": True,
+                     "press_px": c.get("press_px"), "t0": c.get("t0", time.perf_counter())}
         state.preview = {}
         state.tilt_preview = 0.0
         state.box = None
         state._draw_box()
+        state.ring_key = None
         state.redraw()
+        if c.get("kind") == "redraw" and pk.STATE.held == "redraw":
+            pk.update(held="")
         return
-    if state.hdrag is not None:
+    if what == "cancel_handle":
+        h["cancelled"] = True                      # Houdini's handle drag writes nothing (t97 nit 2)
+        h["worlds"] = None
+        state.preview = {}
+        state.redraw()
+        _say("MONO Grooming: handle drag cancelled")
+        return
+    if what == "none":
         return
     state._step_event("esc")
 

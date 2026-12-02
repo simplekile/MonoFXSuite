@@ -199,3 +199,36 @@ def test_key_text_reads_houdinis_key_strings():
     assert pk.key_action(pv.key_text("Esc"), pk.STEP_EDIT) == "esc"
     for houdinis in ("t", "r", "e", "y", "d", "m"):
         assert pk.key_action(pv.key_text(houdinis), pk.STEP_EDIT) is None
+
+
+def test_mode_from_the_handles_settings():
+    """t97 should-fix 7: the HUD's mode is read from Houdini's handle settings (one on), else unknown."""
+    assert pv.mode_from_settings({"translate": 1, "rotate": 0, "scale": 0}) == "move"
+    assert pv.mode_from_settings({"translate": 0, "rotate": 1, "scale": 0}) == "rotate"
+    assert pv.mode_from_settings({"translate": 0, "rotate": 0, "scale": 1}) == "scale"
+    for bad in ({}, {"translate": 1, "rotate": 1, "scale": 0}, {"translate": 0, "rotate": 0, "scale": 0},
+                {"translate": None, "rotate": 1, "scale": 0}, {"translate": True, "rotate": 0, "scale": 0}, None):
+        assert pv.mode_from_settings(bad) is None
+
+
+def test_snap_roots_puts_every_picked_root_on_the_skin_in_any_mode():
+    """t97 should-fix 3: a rotate / scale preview of picked roots is snapped as the commit is; other handles and
+    locks whose root is not picked stay as the handle put them."""
+    skin_y = 0.0
+
+    def on_skin(p):
+        return np.array([p[0], skin_y, p[2]])
+
+    worlds = {1: np.array([[0.0, 0.3, 0.0], [0.0, 1.0, 0.0]]), 2: np.array([[1.0, 0.4, 0.0], [1.0, 1.2, 0.0]]),
+              3: np.array([[2.0, 0.5, 0.0], [2.0, 1.5, 0.0]])}
+    out = pv.snap_roots(worlds, [(1, 0), (2, 0), (2, 1), (3, 1)], on_skin)
+    assert out is worlds
+    assert out[1][0][1] == 0.0 and out[2][0][1] == 0.0 and out[3][0][1] == 0.5     # 3's root not picked
+    assert out[1][1][1] == 1.0 and out[2][1][1] == 1.2
+
+
+def test_houdinis_handle_wins_at_its_centre():
+    """t97 should-fix 4: within the centre radius no ring is hit (the pivot of several roots lies among their rings)."""
+    assert pv.near_centre((100.0, 100.0), (105.0, 104.0), 16.0)
+    assert not pv.near_centre((100.0, 100.0), (120.0, 100.0), 16.0)
+    assert not pv.near_centre((100.0, 100.0), None, 16.0)

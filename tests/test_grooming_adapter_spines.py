@@ -572,6 +572,26 @@ def test_spines_from_publish_carries_tilts():
     assert d.tilt == [0.0, -0.4, 0.0] and d.tilt is not drawn.tilt
 
 
+def test_spines_from_publish_takes_the_tilt_of_a_drawn_lock_the_scene_has_untilted():
+    """t97 should-fix 2: the scene holds the same drawn lock (name and curve) untilted, the publish tilted it: the
+    tilt comes in and the report says so (it was dropped silently). A publish without a tilt keeps the scene's."""
+    published = _data_with_drawn()
+    here, _got = ga.spines_from_publish(GroomData(groups=[Group(id="g", name="G")]), published)
+    drawn = next(lk for lk in here.locks if lk.drawn)
+    assert drawn.tilt == []
+    published.locks[-1].tilt = [0.0, 0.8, 0.0, 0.0]
+    out, got = ga.spines_from_publish(here, GroomData.from_json(published.to_json()))
+    d = [lk for lk in out.locks if lk.drawn]
+    assert len(d) == 1 and d[0].tilt == [0.0, 0.8, 0.0, 0.0]
+    assert got["drawn"] == [] and drawn.name in got["edited"]
+    assert drawn.tilt == []                                   # input untouched
+    # the scene tilted it, the publish did not: the scene's stays, nothing reported
+    here2 = GroomData.from_json(out.to_json())
+    published.locks[-1].tilt = []
+    out2, got2 = ga.spines_from_publish(here2, GroomData.from_json(published.to_json()))
+    assert next(lk for lk in out2.locks if lk.drawn).tilt == [0.0, 0.8, 0.0, 0.0] and drawn.name not in got2["edited"]
+
+
 def test_set_tilt_refuses_bad_input_before_reading_the_node():
     for arg in ({True: {1: 0.1}}, {1: {}}, {1: {1.5: 0.1}}, {1: {True: 0.1}}, {1: {1: float("nan")}},
                 {1: {1: float("inf")}}, {1: {1: "x"}}, {1: [0.1]}, {1: {1: True}}):
@@ -591,11 +611,20 @@ def test_tilt_and_picks_names_reach_the_network_and_the_key_rules():
         assert name in ga.__all__ and callable(getattr(ga, name)), name
 
 
-def test_the_strand_turn_runs_after_the_smoothing():
+def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     """The user's decision (2026-11-30): the tilt turns each strand AFTER strand_smooth (before it the back lock kept
-    40.9 of 50.6 deg, t91 S4): the turn is the last step of the smoothing wrangle, on both ways out of it."""
+    40.9 of 50.6 deg, t91 S4); B6' (t97 should-fix 9): also after hairclump, whose clump curves carried a turn made
+    before it along the lock (a flipped lock turned 8-11 deg where the rule says 0), and before length_frizz."""
+    import inspect
+
     from tools.fx.grooming import build_hda
-    src = build_hda.VEX_STRAND_SMOOTH
-    assert src.count("tilt_strand(") == 3      # defined once, called on the early way out and at the end
-    assert src.rstrip().endswith("v[]@smooth_p = tilt_strand(P, u0, f@fit_blend);")
+    assert "tilt_strand(" not in build_hda.VEX_STRAND_SMOOTH
+    src = build_hda.VEX_STRAND_TILT_APPLY
+    assert src.count("tilt_strand(") == 2      # defined once, called once
+    assert "if (len(tl0) == 0) return;" in src  # no tilt: nothing written
+    body = inspect.getsource(build_hda)
+    i_clump = body.index('"hairclump::2.0", "clump"')
+    i_tilt = body.index('"strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [clump, begin]')
+    i_lf = body.index('"length_frizz", VEX_LENGTH_FRIZZ, PRIM, [tilt]')
+    assert i_clump < i_tilt < i_lf
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT

@@ -724,6 +724,37 @@ def test_panel_tool_bar_strip_and_narrow_words(app, prefs) -> None:
     ui.close()
 
 
+def test_enter_in_a_strip_field_gives_the_keyboard_back(app, prefs) -> None:
+    """t97 should-fix 1: after Enter the Tilt field (and Draw lock's fields) let go of the keyboard, so the viewport's
+    = - N Esc are not typed into it ("25°=n")."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    adapter, ui, c = _qt(app)
+    c.select_locks([1])
+    ui.set_selection(c.selection)
+    ui._tool_cells["points"].click()
+    app.processEvents()
+    fields = [ui._tilt_field] + [f for f, _n in ui._next_fields.values()]
+    for field in fields:
+        field.setEnabled(True)
+        field.setVisible(True)
+    ui.activateWindow()
+    done = []
+    for field in fields:
+        field.editingFinished.connect(lambda f=field: done.append(f))
+        field.setFocus()
+        app.processEvents()
+        assert field.hasFocus() or not ui.isActiveWindow()
+        QTest.keyClicks(field, "2")
+        QTest.keyClick(field, Qt.Key.Key_Return)
+        for _ in range(3):
+            app.processEvents()
+        assert not field.hasFocus(), field.objectName() or field.accessibleName()
+        assert done and done[-1] is field                 # the value was taken on the way out
+    ui.close()
+
+
 def test_panel_rows_words_icon_and_filter(app, prefs) -> None:
     from tools.fx.grooming import ui as U
     from tools.fx.grooming import ui_spine as SP
@@ -1108,3 +1139,33 @@ def test_tilt_texts_and_degrees() -> None:
     locks = [Lock(id=1, name="a", group="g"), Lock(id=2, name="b", group="g")]
     assert S.who_text(locks, [(2, 0)]) == "2 locks, root of b"
     assert S.who_text(locks[:1], [(1, 3)]) == "a, handle 4"
+
+
+def test_the_view_bar_never_lays_a_toggle_over_a_combo(app, prefs, monkeypatch) -> None:
+    """t97 nit 8: at UI 1.5 and 540 px (under the one-line minimum of 566) the Deform toggle lay over Color by;
+    the toggles now go under the combos when one line does not fit. Narrow widths only: pytest's offscreen Qt has no
+    font folder here (glyphs are boxes, wider than text), so where one line fits is not measured here
+    (tests/houdini/grooming/t98/panel_fit.py measures it with the Windows fonts: one line at UI 1 / 540 px)."""
+    from tools.fx.grooming import ui as U
+
+    def rect(ui, w):
+        p = w.mapTo(ui, w.rect().topLeft())
+        return p.x(), p.y(), w.width(), w.height()
+
+    def overlap(a, b):
+        return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+    for scale, width, wrapped in ((1.5, 540, True), (1.5, 1000, None), (1.0, 400, None)):
+        monkeypatch.setattr(U, "houdini_scale", lambda s=scale: s)
+        adapter, ui, c = _qt(app, width)
+        ui._deform_btn.setVisible(True)
+        for w in (width + 40, width):                 # a real resize to the width (laid out again)
+            ui.resize(w, 800)
+            for _ in range(3):
+                app.processEvents()
+        combos = [rect(ui, w) for w in (ui._display_combo, ui._color_combo)]
+        toggles = [rect(ui, w) for w in (ui._deform_btn, ui._isolate_btn, ui._xray_toggle)]
+        assert not any(overlap(a, b) for a in combos for b in toggles), (scale, width, combos, toggles, ui.width())
+        if wrapped is not None:
+            assert (toggles[0][1] > combos[1][1] + combos[1][3] - 1) == wrapped, (scale, width, toggles, combos)
+        ui.close()

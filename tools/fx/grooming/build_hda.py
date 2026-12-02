@@ -1496,10 +1496,13 @@ float tilt_share(float S[]; float u) {
 """
 
 # the tilt's turn of a strand, AFTER strand_smooth (the user, 2026-11-30: before it the smoothing blurred the back
-# lock's 50.6 deg peak to 40.9, t91 S4): each point's offset from the spine where strand_smooth measured it (spine
-# input 1, u = lerp(u0, 1, i / (n - 1))) turns about the spine's tangent by tilt(its share of the spine), faded in
-# from the root as fit_to_lock blends the root (smooth(0, fit_blend, i / (n - 1))): the root stays where it was put,
-# the root zone does not swing round the spine. No tilt (an empty edit_tilt): the strand exactly as before
+# lock's 50.6 deg peak to 40.9, t91 S4) and AFTER hairclump (B6', t97 should-fix 9: hairclump builds each clump's
+# curve from its strands point by point, so a turn made before it leaked along the lock: a flipped hair_bang_11
+# tilted 45 deg at 1/3 turned 8-11 deg at 2/3 and 4/5, where the rule says 0; with clump 0 it read 0.02 / 0.0):
+# each point's offset from the spine (spine input 1, u = lerp(u0, 1, i / (n - 1))) turns about the spine's tangent
+# by tilt(its share of the spine), faded in from the root as fit_to_lock blends the root (smooth(0, fit_blend,
+# i / (n - 1))): the root stays where it was put, the root zone does not swing round the spine. Before length_frizz
+# (a length cut moves the points along the strand). No tilt (an empty edit_tilt): the strand exactly as before
 VEX_STRAND_TILT = r"""
 function vector[] tilt_strand(vector P[]; float u0; float ub) {
     float tl[] = prim(1, "edit_tilt", 0);
@@ -1521,7 +1524,20 @@ function vector[] tilt_strand(vector P[]; float u0; float ub) {
 }
 """
 
-VEX_STRAND_SMOOTH = VEX_TILT_FN + VEX_STRAND_TILT + """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
+VEX_STRAND_TILT_APPLY = VEX_TILT_FN + VEX_STRAND_TILT + """// strand_tilt (a prim wrangle after hairclump, input 1 the
+// lock's spine): no tilt on the lock, nothing is written (the groom as before, byte for byte)
+float tl0[] = prim(1, "edit_tilt", 0);
+if (len(tl0) == 0) return;
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 2) return;
+vector P[]; resize(P, n);
+for (int i = 0; i < n; i++) P[i] = point(0, "P", pts[i]);
+vector Q[] = tilt_strand(P, f@fit_u0, f@fit_blend);
+for (int i = 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
+"""
+
+VEX_STRAND_SMOOTH = """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
 // of points bent back over 90 deg). The strand's offset from its lock's spine (smooth already) gets a
 // median of 3, which removes single spikes, then a light blur; the root stays.
 int pts[] = primpoints(0, @primnum);
@@ -1531,7 +1547,7 @@ int n = len(pts), it = chi("../strand_smooth");
 vector P0[]; resize(P0, n);
 for (int i = 0; i < n; i++) P0[i] = point(0, "P", pts[i]);
 for (int i = 1; i < n - 1; i += 2) P0[i] = 0.5 * (P0[i - 1] + P0[i + 1]);
-if (n < 4 || it <= 0) { v[]@smooth_p = tilt_strand(P0, f@fit_u0, f@fit_blend); return; }
+if (n < 4 || it <= 0) { v[]@smooth_p = P0; return; }
 float u0 = f@fit_u0;                                // the strand runs along the spine from u0
 vector O[], S[];
 for (int i = 0; i < n; i++) {
@@ -1572,7 +1588,7 @@ for (int k = 0; k < it * 2; k++) {
 // the new positions as one array on the strand; strand_smooth_apply (a point wrangle) writes them: a
 // setpointattrib per point from this prim wrangle is applied one by one after the threads are done, and
 // was most of this node's time
-v[]@smooth_p = tilt_strand(P, u0, f@fit_blend);
+v[]@smooth_p = P;
 """
 
 VEX_STRAND_SMOOTH_APPLY = """// each point takes its place from its strand's smooth_p (strand_smooth); the root stays
@@ -2425,7 +2441,9 @@ def build_network(sub) -> None:
     clump.parm("blend").set(1.0)
     clump.parm("blendoverride").set("curveattrib")
     clump.parm("blendcurveattrib").set("clumpblend")
-    lf = _wrangle(sub, "length_frizz", VEX_LENGTH_FRIZZ, PRIM, [clump])
+    # the tilt's turn after hairclump (B6', t97 should-fix 9: before it, the clump curves carried it along the lock)
+    tilt = _wrangle(sub, "strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [clump, begin])
+    lf = _wrangle(sub, "length_frizz", VEX_LENGTH_FRIZZ, PRIM, [tilt])
     hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [lf])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.
