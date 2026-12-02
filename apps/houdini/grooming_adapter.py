@@ -3364,7 +3364,13 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
     got = {"edited": [], "drawn": [], "not_found": []}
     for p in published.locks:
         if p.drawn:
-            if any(lk.drawn and lk.name == p.name and lk.curve == p.curve for lk in out.locks):
+            same = next((lk for lk in out.locks if lk.drawn and lk.name == p.name and lk.curve == p.curve), None)
+            if same is not None:
+                # the same drawn lock is here already: the publish's tilt still comes in, as a mesh lock's does
+                # (t97 should-fix 2: it was dropped silently); a publish without one keeps the scene's
+                if p.tilt and list(p.tilt) != list(same.tilt):
+                    same.tilt = list(p.tilt)
+                    got["edited"].append(p.name)
                 continue
             lk = replace(p, curve=list(p.curve), overrides=dict(p.overrides), spine=[], tilt=list(p.tilt))
             if lk.id <= out.id_high or out.lock(lk.id) is not None:

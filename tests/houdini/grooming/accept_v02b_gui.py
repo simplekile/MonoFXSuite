@@ -548,8 +548,12 @@ def s0_open():
                                              "library", "gps_file")})
     save()
     yield from g_activate()
-    check("s0_setup", RES["panel_px"] <= max(PANEL_PX, RES["panel_min_px"]) + 8 and ri.foreground_ours(),
-          panel_px=RES["panel_px"], panel_min_px=RES["panel_min_px"],
+    # the panel at the width asked: PANEL_PX, or its own minimum when that is wider; within 8 px BOTH ways (t97
+    # should-fix 10: "<= asked + 8" alone held for any panel at its minimum, and for one that never moved)
+    want_px = max(PANEL_PX, RES["panel_min_px"])
+    RES["panel_want_px"] = want_px
+    check("s0_setup", abs(RES["panel_px"] - want_px) <= 8 and RES["panel_px"] >= RES["panel_min_px"] - 1 and
+          ri.foreground_ours(), panel_px=RES["panel_px"], panel_min_px=RES["panel_min_px"], want_px=want_px,
           ui_scale=RES["ui_scale"], foreground=ri.foreground_ours())
     shot("s0_open")
     panel_shot("s0_open")
@@ -991,6 +995,325 @@ def g1b_root_drag():
           back_cm=float(np.linalg.norm(handles(B) - H0, axis=1).max()) * S["unit"])
 
 
+# ------------------------------------------------------------------ B6' (t97's findings, each a check that can fail)
+def _edit_one(lid):
+    """Tool on in Edit with `lid` alone (a real double-click from Select)."""
+    for _ in range(3):
+        if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
+            yield from g_move(empty_spot())
+            yield from g_key("esc", settle=900)
+    if S["pk"].STATE.tool != "points":
+        S["node"].setSelected(True, clear_all_selected=True)
+        yield from g_move(empty_spot())
+        yield 200
+        yield from g_key("enter", settle=1500)
+        if S["pk"].STATE.step == "edit":
+            yield from g_key("esc", settle=900)
+    yield from g_double(mid_hair(lid), settle=1400)
+
+
+def _snap(lids):
+    return {"data": S["node"].parm(S["config"].DATA_PARM).unexpandedString(), "undo": undo_labels(),
+            "picks": repr(picks()), "H": {i: handles(i) for i in lids}, "tilt": {i: tilts_deg(i) for i in lids}}
+
+
+def _undo_new(before):
+    yield from g_move(empty_spot())
+    for _ in new_labels(before):
+        yield from g_key("z", mods=("ctrl",), settle=1100)
+
+
+def _drag_with_esc(pts, esc_at):
+    """Press, move, a real Esc while the button is held, keep moving, release."""
+    yield from g_move(pts[0])
+    yield 150
+    ri.button(True)
+    yield 90
+    for i, p in enumerate(pts[1:], 1):
+        ri.move(*p)
+        yield 25
+        if i == esc_at:
+            yield 150
+            S["b6_before_esc"] = {"cur": (st().cur or {}).get("kind") if st() else None,
+                                  "hdrag": bool(st() and st().hdrag is not None)}
+            ri.tap("esc")
+            yield 350
+            S["b6_after_esc"] = {"cur": (st().cur or {}).get("kind") if st() else None,
+                                 "step": S["pk"].STATE.step, "tool": S["pk"].STATE.tool}
+    yield 150
+    ri.button(False)
+    yield 1600
+
+
+@step("full", "scale")
+def b6a_keys_after_the_tilt_field():
+    """should-fix 1: Enter in the Tilt field gives the keyboard back: = adds a handle, N picks all, Esc steps back."""
+    ui, B = S["ui"], S["B"]
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [2])
+    yield 900
+    f = ui._tilt_field
+    yield from g_click(widget_global(f), settle=400)
+    yield from g_key("a", mods=("ctrl",), settle=150)
+    ri.type_text("25")
+    yield 250
+    before = undo_labels()
+    yield from g_key("enter", settle=1700)
+    set_ok = abs(tilts_deg(B)[2] - 25.0) < 0.05 if len(tilts_deg(B)) > 2 else False
+    rows = []
+    for key in ("equal", "n", "esc"):
+        yield from g_move(empty_spot())
+        yield 400
+        fw = app.focusWidget()
+        n0, p0, s0, t0_ = count(B), picks().copy(), S["pk"].STATE.step, f.text()
+        yield from g_key(key, settle=1500)
+        rows.append({"key": key, "focus_is_tilt_field": fw is f, "count": [n0, count(B)],
+                     "picks": [repr(p0), repr(picks())], "picked": len(picks().handles.get(B, [])),
+                     "step": [s0, S["pk"].STATE.step], "field_text": [t0_, f.text()]})
+    ok = (set_ok and not any(r["focus_is_tilt_field"] for r in rows)
+          and rows[0]["count"][1] == rows[0]["count"][0] + 1          # = : one handle more
+          and rows[1]["picked"] == rows[1]["count"][1]                # N : every handle picked
+          and rows[2]["step"] == ["edit", "select"]                   # Esc: back to Select
+          and not any(c in r["field_text"][1].lower() for r in rows for c in ("=", "n")))   # nothing typed into it
+    check("b6a_tilt_field_gives_the_keys_back", ok, tilt_set=set_ok, tilt_new_undo=new_labels(before), rows=rows)
+    panel_shot("b6a_after_keys")
+    yield from _undo_new(before)
+
+
+@step("full")
+def b6b_esc_during_drags():
+    """should-fix 5 and nit 2: Esc while dragging a disc, a ring or Houdini's handle drops the drag, the held button
+    does nothing more (no box, no "Pick handles" step), nothing is written, the tool stays in Edit."""
+    B = S["B"]
+    res = {}
+    # (a) a disc drag: nothing picked, so Houdini's handle is not on the disc
+    yield from _edit_one(B)
+    yield from g_click(empty_spot(), settle=900)
+    a = to_global(handles(B)[3])
+    s0 = _snap([B])
+    n0 = len(S["gps"].STATS["drags"])
+    yield from _drag_with_esc(line(a, (a[0] + 90, a[1] - 60), 24), 10)
+    s1 = _snap([B])
+    res["disc"] = {"same_data": s1["data"] == s0["data"], "same_picks": s1["picks"] == s0["picks"],
+                   "new_undo": new_labels(s0["undo"]), "before_esc": S.get("b6_before_esc"),
+                   "after_esc": S.get("b6_after_esc"), "step": S["pk"].STATE.step,
+                   "drags": [d.get("kind") for d in S["gps"].STATS["drags"][n0:]]}
+    yield from _undo_new(s0["undo"])
+    # (b) a tilt ring
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [2])
+    yield 900
+    path = _dial_path(B, 2, 80.0, 30)
+    yield from g_move(path[0], n=8)
+    yield 350
+    s0 = _snap([B])
+    n0 = len(S["gps"].STATS["drags"])
+    yield from _drag_with_esc(path, 14)
+    s1 = _snap([B])
+    res["ring"] = {"same_data": s1["data"] == s0["data"], "same_picks": s1["picks"] == s0["picks"],
+                   "new_undo": new_labels(s0["undo"]), "before_esc": S.get("b6_before_esc"),
+                   "after_esc": S.get("b6_after_esc"), "step": S["pk"].STATE.step,
+                   "drags": [d.get("kind") for d in S["gps"].STATS["drags"][n0:]]}
+    yield from _undo_new(s0["undo"])
+    # (c) Houdini's handle (at the picked handle; the press away from our rings and discs)
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [2])
+    yield 900
+    (pg, _p) = _pivot_global()
+    s0 = _snap([B])
+    yield from _drag_with_esc(line(pg, (pg[0] + 90, pg[1] - 60), 24), 10)
+    s1 = _snap([B])
+    res["handle"] = {"same_data": s1["data"] == s0["data"], "same_picks": s1["picks"] == s0["picks"],
+                     "new_undo": new_labels(s0["undo"]), "before_esc": S.get("b6_before_esc"),
+                     "after_esc": S.get("b6_after_esc"), "step": S["pk"].STATE.step,
+                     "moved_cm": float(np.linalg.norm(s1["H"][B] - s0["H"][B], axis=1).max()) * S["unit"],
+                     "escape": S["gps"].STATS.get("escape", [])[-3:]}
+    yield from _undo_new(s0["undo"])
+    for k in ("disc", "ring"):
+        r = res[k]
+        r["ok"] = r["same_data"] and r["same_picks"] and not r["new_undo"] and r["step"] == "edit" and \
+            r["before_esc"]["cur"] in (("disc", "move") if k == "disc" else ("tilt",)) and \
+            r["after_esc"]["cur"] == "cancelled" and "box" not in r["drags"]
+    h = res["handle"]
+    h["ok"] = h["before_esc"]["hdrag"] and h["same_data"] and h["same_picks"] and h["moved_cm"] == 0.0 and \
+        h["step"] == "edit" and not any("Pick" in u for u in h["new_undo"])
+    for name, r in (("b6b_esc_drops_a_disc_drag", res["disc"]), ("b6b_esc_drops_a_ring_drag", res["ring"]),
+                    ("b6b_esc_drops_a_handle_drag", h)):
+        check(name, r["ok"], **{k: v for k, v in r.items() if k != "ok"})
+
+
+def _rbutton(down):
+    px, py = ri.cursor()
+    if down:
+        ri._need_foreground("right press")
+        if not ri.window_at_ours(px, py):
+            raise ri.Abort("right press: the window under the cursor is not ours")
+    ri._send(ri.INPUT(type=ri.INPUT_MOUSE, u=ri._U(mi=ri.MOUSEINPUT(
+        dx=0, dy=0, mouseData=0, dwFlags=0x0008 if down else 0x0010, time=0, dwExtraInfo=0))))
+    ri.LOG.append((time.perf_counter(), "rdown" if down else "rup", (px, py)))
+
+
+def _menu_window():
+    return next((w for w in app.topLevelWidgets() if w.isVisible() and w.objectName() == "RE_Window" and
+                 150 < w.width() < 400 and 100 < w.height() < 360), None)
+
+
+@step("full")
+def b6c_menu_esc_and_labels():
+    """should-fix 6 and nit 1: Esc with the right-click menu open closes the menu only (Edit stays); Edit's menu says
+    "handles" (onMenuPreOpen's labels)."""
+    B = S["B"]
+    yield from _edit_one(B)
+    yield from g_click(empty_spot(), settle=700)
+    yield from g_move(empty_spot())
+    yield 200
+    opened0 = S["gps"].STATS.get("menu_open", 0)
+    _rbutton(True)
+    yield 70
+    _rbutton(False)
+    yield 1200
+    w = _menu_window()
+    if w is not None:
+        w.grab().save(f"{SHOTS}/b6c_menu_edit.png")
+    s0, e0 = stats_now(), S["gps"].STATS["esc"]
+    yield from g_key("esc", settle=1200)
+    s1 = stats_now()
+    labels = S["pk"].menu_labels(S["pk"].STATE.step)
+    check("b6c_esc_closes_the_menu_only", S["gps"].STATS.get("menu_open", 0) == opened0 + 1 and _menu_window() is None
+          and s1["step"] == s0["step"] == "edit" and s1["tool"] == "points" and S["gps"].STATS["esc"] == e0,
+          menu_window_seen=w is not None, still_open=_menu_window() is not None, before=s0, after=s1,
+          esc_taken_by_tool=S["gps"].STATS["esc"] - e0, menu_esc=S["gps"].STATS.get("menu_esc"))
+    check("b6c_edit_menu_says_handles", labels["pick_all"] == "Pick all handles (N)" and
+          labels["pick_none"] == "Pick no handle (Shift + N)" and not any(
+              "lock" in t.lower() for i, t in labels.items() if i.startswith("pick")),
+          labels=labels, picture="b6c_menu_edit.png" if w is not None else None,
+          errors=S["gps"].STATS["errors"][-2:])
+
+
+@step("full", "scale")
+def b6d_hud_mode_before_a_drag():
+    """should-fix 7: the HUD names the handle mode T / R / E set, before any drag."""
+    B = S["B"]
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [2, 3])
+    rows = []
+    for key, want in (("r", "Rotate"), ("e", "Scale"), ("t", "Move"), ("e", "Scale"), ("t", "Move")):
+        yield from g_move(empty_spot())
+        yield from g_key(key, settle=900)
+        hud = dict(S["gps"].STATS.get("hud") or {})
+        rows.append({"key": key, "hud_mode": hud.get("mode"), "want": want,
+                     "read": (S["gps"].STATS.get("handle_mode") or [{}])[-1]})
+    shot("b6d_hud_after_keys")
+    check("b6d_hud_mode_follows_t_r_e", all(str(r["hud_mode"]).startswith(r["want"]) for r in rows), rows=rows)
+
+
+@step("full")
+def b6e_two_roots_centre_and_preview():
+    """should-fix 3 and 4: every handle of two locks picked (roots among them): a press at the gizmo's centre is
+    Houdini's handle's (no ring, no tilt step), and in move / rotate / scale the previewed roots lie on the skin where
+    the commit puts them."""
+    A, B = S["A"], S["B"]
+    for _ in range(3):
+        if S["pk"].STATE.tool == "points":
+            yield from g_move(empty_spot())
+            yield from g_key("esc", settle=900)
+    S["ga"].set_isolate(S["node"], [A, B])
+    S["node"].cook()
+    look_at([A, B])
+    yield 800
+    yield from g_click(widget_global(S["ui"]._tool_cells["points"]), settle=1500)
+    if S["pk"].STATE.step == "edit":
+        yield from g_move(empty_spot())
+        yield from g_key("esc", settle=900)
+    yield from g_click(empty_spot(), settle=700)
+    yield from g_click(mid_hair(A), settle=700)
+    yield from g_click(mid_hair(B), mods=("shift",), settle=700)
+    yield from g_move(empty_spot())
+    yield from g_key("enter", settle=1500)
+    yield from g_move(empty_spot())
+    yield from g_key("n", settle=1100)
+    if not check("b6e_all_handles_of_two", sum(len(v) for v in picks().handles.values()) == count(A) + count(B),
+                 picks=repr(picks())):
+        return
+    scalp = S["node"].node("IN_SCALP").geometry()
+
+    def off(P):
+        return float(scalp.nearestPrim(hou.Vector3(*map(float, P)))[3]) * S["unit"]
+    res = {}
+    for key, delta in (("t", (35, -22)), ("r", (60, 30)), ("e", (45, -30))):
+        yield from g_move(empty_spot())
+        yield from g_key(key, settle=700)
+        (pg, _piv) = _pivot_global()
+        H0 = {i: handles(i) for i in (A, B)}
+        u0 = undo_labels()
+        yield from g_move(pg)
+        yield 400
+        hover = st().hover
+        pts = line(pg, (pg[0] + delta[0], pg[1] + delta[1]), 18)
+        ri.button(True)
+        yield 90
+        for pt in pts[1:9]:
+            ri.move(*pt)
+            yield 40
+        yield 300
+        took = st().hdrag is not None
+        cur = (st().cur or {}).get("kind")
+        prev = {i: (np.append(w[0], 1.0) @ st().XFi)[:3] for i, w in st().preview.items()} if took else {}
+        for pt in pts[9:]:
+            ri.move(*pt)
+            yield 30
+        yield 400
+        if took:
+            prev = {i: (np.append(w[0], 1.0) @ st().XFi)[:3] for i, w in st().preview.items()}
+        ri.button(False)
+        yield 2000
+        H1 = {i: handles(i) for i in (A, B)}
+        new = new_labels(u0)
+        res[key] = {"hover_at_centre": hover, "houdinis_handle_took_it": took, "our_gesture": cur, "new_undo": new,
+                    "mode": S["pk"].STATE.mode, "locks": {S["NAMES"][i]: {
+                        "preview_root_off_skin_cm": round(off(prev[i]), 5) if i in prev else None,
+                        "committed_root_off_skin_cm": round(off(H1[i][0]), 5),
+                        "preview_to_commit_cm": round(float(np.linalg.norm(prev[i] - H1[i][0])) * S["unit"], 5)
+                        if i in prev else None,
+                        "root_moved_cm": round(float(np.linalg.norm(H1[i][0] - H0[i][0])) * S["unit"], 4)}
+                        for i in (A, B)}}
+        shot("b6e_done_" + key)
+        if new:
+            yield from _undo_new(u0)
+    check("b6e_centre_is_houdinis_handle",
+          all(r["houdinis_handle_took_it"] and (r["hover_at_centre"] or ("",))[0] != "ring" and
+              S["config"].UNDO_SPINE["tilt"] not in r["new_undo"] for r in res.values()), results=res)
+    check("b6e_preview_roots_where_they_land",
+          all(r["locks"] and any(l["root_moved_cm"] > 0.01 for l in r["locks"].values()) and
+              all(l["preview_to_commit_cm"] is not None and l["preview_to_commit_cm"] < 0.01 and
+                  l["preview_root_off_skin_cm"] < ROOT_SKIN_CM for l in r["locks"].values()) for r in res.values()),
+          results=res)
+    S["ga"].set_isolate(S["node"], [S["A"], S["B"], S["C"]])
+    S["node"].cook()
+
+
+@step("full")
+def b6f_unpicked_handle_drag_one_step():
+    """nit 6: dragging a handle that is not picked picks it and moves it in ONE undo step; one Ctrl+Z puts both back."""
+    B = S["B"]
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [1])
+    yield 700
+    s0 = _snap([B])
+    a = to_global(handles(B)[3])
+    yield from g_drag(line(a, (a[0] + 40, a[1] - 30)), settle=1500)
+    s1 = _snap([B])
+    new = new_labels(s0["undo"])
+    moved = float(np.linalg.norm(s1["H"][B][3] - s0["H"][B][3])) * S["unit"]
+    yield from g_move(empty_spot())
+    yield from g_key("z", mods=("ctrl",), settle=1300)
+    s2 = _snap([B])
+    check("b6f_unpicked_drag_is_one_step", len(new) == 1 and new[0] == S["config"].UNDO_SPINE["move"] and
+          moved > 0.05 and sorted(picks().handles.get(B, [])) == [1] and s2["data"] == s0["data"] and
+          s2["picks"] == s0["picks"], new_undo=new, moved_cm=moved, picks=[s0["picks"], s1["picks"], s2["picks"]],
+          back=s2["data"] == s0["data"])
+
+
 @step("full", "scale")
 def k5_esc_over_viewport():
     """Esc (real) over the viewport: Edit -> Select (picks kept), then off."""
@@ -1119,15 +1442,27 @@ def u1_undo_walk():
     rows = []
     for i, w in enumerate(walk):
         m = by_depth.get(w["depth"])
-        same = m is not None and w["picks"] == m["picks"] and w["A"] == m["A"] and w["B"] == m["B"] and             w["tiltB"] == m["tiltB"]
+        same = m is not None and w["picks"] == m["picks"] and w["A"] == m["A"] and w["B"] == m["B"] and \
+            w["tiltB"] == m["tiltB"]
+        # every Ctrl+Z must land on a mark (t97 should-fix 10: a depth with no mark passed whatever it held)
         rows.append({"undo": i + 1, "undone": w["undone"], "back_to": m["what"] if m else "(a step between marks)",
-                     "ok": (same if m is not None else True) and w["picks"] == w["state_picks"]})
-    check("u1_undo_walk_one_step_each", all(r["ok"] for r in rows) and len(walk) >= 6, rows=rows,
+                     "ok": same and w["picks"] == w["state_picks"]})
+    gaps = [(a["what"], b["what"], b["depth"] - a["depth"]) for a, b in zip(marks, marks[1:])]
+    one_each = all(d == 1 for _a, _b, d in gaps)             # each gesture ONE undo step (nit 6: a drag of an
+    #                                                          unpicked handle wrote two)
+    back_home = bool(walk) and walk[-1]["depth"] == marks[0]["depth"]
+    check("u1_undo_walk_one_step_each", all(r["ok"] for r in rows) and one_each and back_home and
+          len(walk) == len(marks) - 1, rows=rows, gaps=gaps, back_home=back_home,
           steps=[w["step"] for w in walk], marks=[(m["what"], m["depth"], m["undo_top"]) for m in marks])
-    sel = [{"locks": w["locks"], "panel": list(w["panel_sel"][1]) if w["panel_sel"] and w["panel_sel"][0] == "locks"
-            else w["panel_sel"]} for w in walk]
-    check("u1_panel_follows", all(sorted(r["locks"]) == sorted(r["panel"]) for r in sel if r["locks"] and
-                                  isinstance(r["panel"], list)), rows=sel, strip=[w["who"] for w in walk])
+    sel = []
+    for w in walk:
+        want = ("locks", tuple(sorted(w["locks"]))) if w["locks"] else ("none", ())
+        got = w["panel_sel"]
+        got = (got[0], tuple(sorted(got[1]))) if got and len(got) == 2 else got
+        sel.append({"locks": w["locks"], "panel": got, "want": want, "ok": got == want})
+    # every row, picks or none (t97 should-fix 10: a panel stuck on ("none", ()) was dropped from the test)
+    check("u1_panel_follows", bool(sel) and all(r["ok"] for r in sel) and any(r["locks"] for r in sel) and
+          any(not r["locks"] for r in sel), rows=sel, strip=[w["who"] for w in walk])
     check("u1_undo_keeps_step", all(w["step"] == "edit" or not w["locks"] for w in walk),
           steps=[(w["step"], w["locks"]) for w in walk])
 
@@ -1172,11 +1507,16 @@ def i1_draw_and_paint_while_points():
     shot("i1_drawn")
     yield from g_click(widget_global(ui._tool_cells["points"]), settle=1200)
     s_pts = stats_now()
+    paint_dim = bool(ui._tool_cells["paint"].property("dim"))      # no paint layer: Paint refuses, Edit points stays
+    want_paint = "points" if paint_dim else "paint"
     yield from g_click(widget_global(ui._tool_cells["paint"]), settle=1500)
     s_paint = stats_now()
-    check("i1_points_then_paint", s_pts["tool"] == "points" and s_paint["tool"] in ("paint", "points") and
-          not S["gps"].STATS["errors"], points=s_pts, paint=s_paint, errors=S["gps"].STATS["errors"][-3:],
-          paint_state=S["pk"].STATE.message)
+    said = " ".join(str(m) for m in (S["c"].view.messages[-2:] if hasattr(S["c"], "view") and
+                                     hasattr(S["c"].view, "messages") else []))
+    check("i1_points_then_paint", s_pts["tool"] == "points" and s_paint["tool"] == want_paint and
+          not S["gps"].STATS["errors"], points=s_pts, paint=s_paint, paint_dim=paint_dim, want=want_paint,
+          errors=S["gps"].STATS["errors"][-3:], paint_state=S["pk"].STATE.message, said=said,
+          paint_tip=ui._tool_cells["paint"].toolTip())
     panel_shot("i1_paint")
     if S["pk"].STATE.tool == "paint":
         yield from g_move(empty_spot())

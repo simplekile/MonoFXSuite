@@ -725,11 +725,67 @@ def latest_skin_lines(area, roots_near, hair_near):
             "uncovered_share": float(area[~np.asarray(hair_near, bool)].sum() / tot)}
 
 
-def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0):
+def arc_share(P):
+    """Each point's share of a polyline's arc length (0 first .. 1 last)."""
+    P = np.asarray(P, dtype=float)
+    S = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    return S / S[-1] if S[-1] > 0 else np.linspace(0.0, 1.0, len(P))
+
+
+def smooth01(x, width):
+    """Houdini's smooth(0, width, x): 0 at 0, 1 from `width` on, a cubic between (the root fade of the tilt)."""
+    f = np.clip(np.asarray(x, dtype=float) / np.maximum(np.asarray(width, dtype=float), 1e-9), 0.0, 1.0)
+    return f * f * (3.0 - 2.0 * f)
+
+
+def tilt_angles(tilt, share, v=None, blend=None):
+    """The angle (radians) the network turned each hair point by about its spine (`VEX_STRAND_TILT`): the lock's
+    tilt at its spine share (`logic.tilt_at`), faded in from the strand's root over its `fit_blend` (`v` the point's
+    place along its strand, 0 root .. 1 tip). No tilt: zeros."""
+    share = np.asarray(share, dtype=float)
+    if not tilt:
+        return np.zeros_like(share)
+    from tools.fx.grooming import logic
+    ang = np.asarray(logic.tilt_at(tilt, share), dtype=float)
+    if v is not None and blend is not None:
+        ang = ang * smooth01(v, blend)
+    return ang
+
+
+def tilt_directions(hp, centre, t, ang, first, seglen):
+    """The direction each hair point would run if the lock's asked tilt were its only turn: the spine's `t` plus the
+    sideways speed of an offset turned by an angle that changes along the strand, `dang/ds (t x o)` (o the point's
+    offset across the spine; a turn about t moves o by dang (t x o)). The same segment convention as the hair's
+    tangents (each point the segment before it, a strand's first point the one after). No tilt (ang 0): `t`, so an
+    untilted groom reads as it always did."""
+    ang = np.asarray(ang, dtype=float)
+    if not np.any(ang):
+        return t
+    d = np.zeros_like(ang)
+    d[1:] = ang[1:] - ang[:-1]
+    nxt = np.zeros_like(ang)
+    nxt[:-1] = ang[1:] - ang[:-1]
+    d[first] = nxt[first]
+    other = hp.copy()                            # the segment's other end: the offset is taken at its middle
+    other[1:] = hp[:-1]
+    lead = np.nonzero(first)[0]
+    lead = lead[lead + 1 < len(hp)]
+    other[lead] = hp[lead + 1]
+    along = np.abs(np.sum((hp - other) * t, axis=1))     # the turn is per length ALONG the spine, not of the segment
+    rate = d / np.where(along > 1e-12, along, np.maximum(seglen, 1e-12))
+    o = 0.5 * (hp + other) - centre
+    o = o - t * np.sum(o * t, axis=1, keepdims=True)
+    return _unit_rows(t + rate[:, None] * np.cross(t, o))
+
+
+def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0, tilts=None, blend=None):
     """Per lock and tenth of its spine: hair width / mesh width (spread across the lock, perpendicular
     to the spine), hair centre off the mesh centre (in mesh widths), and the share of strand points whose
     direction turns over 60 deg from the spine's there. Hair and mesh points take the curveu of their
-    nearest spine point, so both are binned the same way, independent of the tool's own measurement."""
+    nearest spine point, so both are binned the same way, independent of the tool's own measurement.
+    A tilted lock (`tilts`: lock id -> its handles' tilts, radians; `blend`: each point's strand fit_blend) is
+    measured against the direction its asked tilt gives each strand (`tilt_directions`), not the spine's alone
+    (t97 should-fix 8: a 90 deg tilt of hair_back_05 read 0.224 turned); an untilted lock as before."""
     tang = np.zeros_like(pos)
     tang[1:] = pos[1:] - pos[:-1]
     first = np.concatenate([[True], (lock[1:] != lock[:-1]) | (u[1:] == 0)])
@@ -767,6 +823,7 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
         return float(w[out].sum() / max(w.sum(), 1e-12))
 
     out = {}
+    tilts = tilts or {}
     for lid, (sp, cu, st, piece) in spines.items():
         hs = lock == lid
         ms = mesh_piece == piece
@@ -775,7 +832,11 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
         hp, mp = pos[hs], mesh_pos[ms]
         hi, mi = nearest(hp, sp), nearest(mp, sp)
         hb, mb = np.minimum((cu[hi] * bins).astype(int), bins - 1), np.minimum((cu[mi] * bins).astype(int), bins - 1)
-        cosang = np.abs(np.einsum("ij,ij->i", tang[hs], st[hi]))
+        want = st[hi]
+        if tilts.get(lid):
+            ang = tilt_angles(tilts[lid], arc_share(sp)[hi], u[hs], None if blend is None else blend[hs])
+            want = tilt_directions(hp, sp[hi], st[hi], ang, first[hs], seglen[hs])
+        cosang = np.abs(np.einsum("ij,ij->i", tang[hs], want))
         fold = float(np.mean(cosang < np.cos(np.radians(60))))
         sl = seglen[hs]
         rows = []
@@ -885,6 +946,13 @@ def nearest_u(X, P):
     return out
 
 
+def tilted_frame(a, m, ang):
+    """The width / thickness axes turned by the tilt the network gave (about the tangent, width towards thickness:
+    `VEX_STRAND_TILT`'s qrotate), so a tilted drawn lock is measured across its own section (t97 should-fix 8)."""
+    c, s = np.cos(ang)[:, None], np.sin(ang)[:, None]
+    return a * c + m * s, m * c - a * s
+
+
 def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids, dens, locks, unit_cm):
     """What can be measured on a lock drawn on the skin (it has no mesh): its roots against the rest scalp, its
     strand count against what is asked (density x max(its skin, its cross-section), `lock_infos`), its hair width
@@ -919,6 +987,16 @@ def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids,
         if sp is not None and len(sel) and lk is not None and hasattr(logic, "drawn_profile"):
             X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
             u = nearest_u(X, sp["P"])
+            n_sp = len(sp["P"])
+            share = np.interp(u * (n_sp - 1), np.arange(n_sp), arc_share(sp["P"]))
+            v = np.concatenate([np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
+            fb = None
+            if hgeo.findPrimAttrib("fit_blend") is not None:
+                fbs = np.array(hgeo.primFloatAttribValues("fit_blend"))
+                fb = np.concatenate([np.full(counts[k], fbs[k]) for k in sel])
+            ang = tilt_angles(list(lk.tilt or []), share, v, fb)
+            if lk.tilt:
+                row["tilt_deg"] = [round(float(np.degrees(x)), 2) for x in lk.tilt]
             st = {}
             for station in DRAWN_STATIONS:
                 band = np.abs(u - station) <= 0.025
@@ -927,6 +1005,7 @@ def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids,
                     st[str(station)] = None
                     continue
                 c, _t, a, m = spine_frames(sp["P"], sp["tangent"], sp["axis"], u[band])
+                a, m = tilted_frame(a, m, ang[band])
                 dd = X[band] - c
                 w, th = np.sum(dd * a, 1), np.sum(dd * m, 1)
                 hw = float((np.percentile(w, 98) - np.percentile(w, 2)) * unit_cm)
@@ -1095,7 +1174,14 @@ def main():
     pg = mesh_inner.geometry()
     mesh_pos = np.array(pg.pointFloatAttribValues("P")).reshape(-1, 3)
     mesh_piece = np.array(pg.pointIntAttribValues("piece"))
-    shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm)
+    tilts = {lk.id: list(lk.tilt) for lk in ga.read_data(node).locks if getattr(lk, "tilt", None)}
+    blend = None
+    if hgeo.findPrimAttrib("fit_blend") is not None:
+        blend = np.repeat(np.array(hgeo.primFloatAttribValues("fit_blend")), counts)
+    report["tilted_locks"] = {"names": sorted(lock_names.get(i, str(i)) for i in tilts),
+                              "root_fade": "fit_blend" if blend is not None else "none (no fit_blend on the hair)"}
+    shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm, tilts=tilts,
+                        blend=blend)
     log(f"roots, width profile, folds: {time.time() - t:.1f}s")
     for r in locks:
         d, sh = dens.get(r["lock_id"]), shape.get(r["lock_id"])

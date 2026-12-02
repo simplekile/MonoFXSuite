@@ -3,6 +3,7 @@ the mesh numbers and nothing else changes when no lock is drawn; the spine frame
 from __future__ import annotations
 
 import importlib.util
+import math
 from pathlib import Path
 
 import numpy as np
@@ -121,3 +122,81 @@ def test_near_any_and_latest_skin_lines(qc):
     assert not qc.near_any(q, np.zeros((0, 3)), 0.5).any()
     lines = qc.latest_skin_lines(np.array([1.0, 1.0, 2.0]), [True, False, False], [True, True, False])
     assert lines == {"area_cm2": 4.0, "bare_share": 0.75, "uncovered_share": 0.5}
+
+
+def _twisted_lock(qc, peak=math.pi / 2, n_strands=40, n_pts=60, seed=5):
+    """A straight lock along +z (length 1) whose strands' offsets are turned about z by a tilt that rises from 0 at
+    the root to `peak` at the middle and back to 0 (handles [0, peak, 0]), as `VEX_STRAND_TILT` turns them."""
+    rng = np.random.default_rng(seed)
+    tilt = [0.0, peak, 0.0]
+    s = np.linspace(0.0, 1.0, n_pts)
+    ang = qc.tilt_angles(tilt, s)
+    pos, first = [], []
+    for _ in range(n_strands):
+        w, h = rng.uniform(-0.2, 0.2), rng.uniform(-0.05, 0.05)      # width along x, thickness along y
+        x = w * np.cos(ang) - h * np.sin(ang)
+        y = w * np.sin(ang) + h * np.cos(ang)
+        pos.append(np.stack([x, y, s], 1))
+        f = np.zeros(n_pts, dtype=bool)
+        f[0] = True
+        first.append(f)
+    return tilt, np.concatenate(pos), np.concatenate(first), np.tile(s, n_strands)
+
+
+def _tangents(pos, first):
+    tang = np.zeros_like(pos)
+    tang[1:] = pos[1:] - pos[:-1]
+    nxt = np.zeros_like(pos)
+    nxt[:-1] = pos[1:] - pos[:-1]
+    tang[first] = nxt[first]
+    seg = np.linalg.norm(tang, axis=1)
+    return tang / np.maximum(seg[:, None], 1e-12), seg
+
+
+def test_a_tilted_lock_reads_turned_only_by_what_its_tilt_does_not_explain(qc):
+    """t97 should-fix 8: the turned / fold measure follows the direction the asked tilt gives each strand. The
+    spine's direction alone reads the tilt as turned hair; the tilt's own reads none; a strand that really crosses
+    the lock still reads turned; no tilt is the spine's direction exactly (the untilted groom as before)."""
+    tilt, pos, first, s = _twisted_lock(qc)
+    tang, seg = _tangents(pos, first)
+    t = np.tile([0.0, 0.0, 1.0], (len(pos), 1))
+    centre = np.stack([np.zeros(len(s)), np.zeros(len(s)), s], 1)
+    ang = qc.tilt_angles(tilt, s)
+    want = qc.tilt_directions(pos, centre, t, ang, first, seg)
+    turned = lambda d: float(np.mean(np.abs(np.einsum("ij,ij->i", tang, d)) < np.cos(np.radians(30))))  # noqa: E731
+    cos_plain = np.abs(np.einsum("ij,ij->i", tang, t))
+    assert turned(t) > 0.10                                  # the old measure fails the tilt itself
+    assert turned(want) == 0.0 and np.abs(np.einsum("ij,ij->i", tang, want)).min() > 0.999
+    assert cos_plain.min() < 0.85
+    # a real fault: one strand crosses the lock sideways in its middle third -> still turned
+    bad = pos.copy()
+    k = slice(20, 40)
+    bad[k, 0] += np.linspace(0.0, 0.6, 20)
+    tb, sb = _tangents(bad, first)
+    wb = qc.tilt_directions(bad, centre, t, ang, first, sb)
+    assert float(np.mean(np.abs(np.einsum("ij,ij->i", tb[k], wb[k])) < np.cos(np.radians(30)))) > 0.5
+    # no tilt: exactly the spine's direction (the same array back)
+    assert qc.tilt_directions(pos, centre, t, np.zeros(len(s)), first, seg) is t
+    assert np.all(qc.tilt_angles([], s) == 0.0)
+
+
+def test_a_tilted_drawn_lock_is_measured_across_its_own_section(qc):
+    """t97 should-fix 8: the drawn width check turns its width / thickness axes by the lock's tilt there."""
+    rng = np.random.default_rng(1)
+    w, h = rng.uniform(-1.0, 1.0, 4000), rng.uniform(-0.3, 0.3, 4000)       # 2.0 wide, 0.6 thick
+    ang = np.full(4000, math.radians(45.0))
+    a = np.tile([1.0, 0.0, 0.0], (4000, 1))
+    m = np.tile([0.0, 1.0, 0.0], (4000, 1))
+    d = np.stack([w * np.cos(ang) - h * np.sin(ang), w * np.sin(ang) + h * np.cos(ang), np.zeros(4000)], 1)
+    span = lambda x: float(np.percentile(x, 98) - np.percentile(x, 2))  # noqa: E731
+    assert span(np.sum(d * a, 1)) < 1.6                      # untilted axes: the 45 deg section reads ~0.76 x wide
+    a2, m2 = qc.tilted_frame(a, m, ang)
+    assert span(np.sum(d * a2, 1)) == pytest.approx(span(w), rel=1e-9)
+    assert span(np.sum(d * m2, 1)) == pytest.approx(span(h), rel=1e-9)
+    a0, m0 = qc.tilted_frame(a, m, np.zeros(4000))
+    assert np.array_equal(a0, a) and np.array_equal(m0, m)
+
+
+def test_smooth01_and_arc_share(qc):
+    assert qc.smooth01([0.0, 0.25, 0.5, 1.0], 0.5).tolist() == [0.0, 0.5, 1.0, 1.0]
+    assert qc.arc_share([[0, 0, 0], [1, 0, 0], [3, 0, 0]]).tolist() == [0.0, 1 / 3, 1.0]

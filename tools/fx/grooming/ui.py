@@ -1573,7 +1573,8 @@ class GroomingUI(QWidget):
         self._view_lay.setContentsMargins(14, 6, 10, 6)
         self._view_lay.setSpacing(6)
         self._view_box = QWidget()
-        box = QHBoxLayout(self._view_box)
+        box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._view_box)
+        self._view_box_lay = box     # toggles under the combos when one line does not fit (`_fit_view_bar`)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(6)
         shown = QHBoxLayout()
@@ -1853,8 +1854,26 @@ class GroomingUI(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._apply_layout()
+        self._fit_view_bar()
         self._fit_tree()
         QTimer.singleShot(0, self._after_resize)
+
+    def _fit_view_bar(self) -> None:
+        """The narrow view bar on one line while Display, Color by and the toggles fit at their minimum; else the
+        toggles go under the combos (t97 nit 8: docked at 540 px at UI 1.5, under the panel's 566 px minimum, Qt
+        laid the Deform toggle over Color by)."""
+        box = getattr(self, "_view_box_lay", None)
+        if box is None:
+            return
+        shown, toggles = self._view_groups
+        margins = self._view_lay.contentsMargins()
+        need = (shown.minimumSize().width() + toggles.minimumSize().width() + box.spacing() * 2 + 6
+                + margins.left() + margins.right())
+        wrap = bool(self._narrow) and self.width() < need
+        want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
+        if box.direction() != want:
+            box.setDirection(want)
+            box.setAlignment(toggles, Qt.AlignmentFlag.AlignLeft if wrap else Qt.AlignmentFlag(0))
 
     COMPACT_PX = 540   # Properties narrower than this (x scale): setting rows and stat cells go compact
     COMPACT_BELOW_PX = 594   # the same for All locks / a group: whole rows with the levels-below column ask for 591

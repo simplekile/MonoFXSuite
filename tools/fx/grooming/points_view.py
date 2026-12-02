@@ -253,6 +253,43 @@ def handle_mode(mod_parms: Iterable[str]) -> str | None:
     return None
 
 
+def mode_from_settings(values: dict) -> str | None:
+    """The xform handle's mode from its settings (`hou.Handle.settingValue` of "translate" / "rotate" / "scale", 1 on,
+    0 off): the one that is on, None when none or several are (or a value is not a number): then the HUD keeps the
+    mode it had (t97 should-fix 7)."""
+    on = []
+    for name, mode in (("translate", "move"), ("rotate", "rotate"), ("scale", "scale")):
+        v = (values or {}).get(name)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        if v:
+            on.append(mode)
+    return on[0] if len(on) == 1 else None
+
+
+def snap_roots(worlds: dict, pairs: Iterable, on_skin, base: dict | None = None, still: float = 1e-9) -> dict:
+    """The handles a drag of Houdini's handle previews, with every picked ROOT the drag MOVED put back on the skin
+    (`on_skin(point) -> point`) whatever the mode: the commit puts it there (`set_points`), so a rotate or scale preview
+    that did not showed the roots 0.34-0.43 cm off where they landed (t97 should-fix 3). A root the transform left
+    where it was (`base`, e.g. a rotate about that root) is kept exactly: the commit keeps an unmoved handle as stored,
+    and snapping a root that sits off the skin moved it 0.40 cm (t98 GUI h1). Changes `worlds` in place, returns it."""
+    roots = {int(i) for i, k in pairs if int(k) == 0}
+    for lid, W in worlds.items():
+        if lid in roots and len(W):
+            if base is not None and lid in base and len(base[lid]) and                     float(np.linalg.norm(np.asarray(W[0], dtype=float) - np.asarray(base[lid][0], dtype=float))) <= still:
+                continue
+            W[0] = np.asarray(on_skin(W[0]), dtype=float)
+    return worlds
+
+
+def near_centre(mouse, centre, radius: float) -> bool:
+    """A press within `radius` px of Houdini's handle's centre is the handle's (t97 should-fix 4): there a tilt ring of
+    a picked root (the pivot is the roots' mean, among their rings) must not take it. False without a centre."""
+    if centre is None:
+        return False
+    return bool(math.hypot(float(mouse[0]) - float(centre[0]), float(mouse[1]) - float(centre[1])) <= radius)
+
+
 # ---------------------------------------------------------------------------
 # clicks and the view rule
 # ---------------------------------------------------------------------------
@@ -288,7 +325,7 @@ def view_rule(step: str, locks: Iterable[int], shown: Iterable[int], xray_on: bo
     return sorted(drawn), sorted(drawn), False
 
 
-__all__ = ["view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
+__all__ = ["mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
            "nearest_spine", "screen_spines", "screen_handles", "unit", "frame_at", "ring_points", "tick_points",
            "ring_distance", "dial_degrees", "tilt_sign", "unwrap_degrees", "handle_pivot", "moved_handles",
            "is_identity", "handle_mode", "key_text", "view_rule", "STRONG"]

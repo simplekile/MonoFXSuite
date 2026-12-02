@@ -118,3 +118,33 @@ def test_a_deleted_node_ends_the_tool():
     on_exit = _method("PointsTool", "onExit")
     assert "_came_back" in on_exit and "_on()" not in on_exit and "pk.STATE.tool" in on_exit
     assert "the node is gone" in _function("_came_back")
+
+
+def test_b6_the_state_uses_the_t97_fixes():
+    """B6' (t97): the pure rules are tested in test_grooming_points_keys / _view; here, that the state calls them."""
+    esc = _function("escape")
+    assert "pk.escape_action(" in esc and "pk.GESTURE_CANCELLED" in esc and "'cancelled'" in esc
+    mouse = _method("PointsTool", "_mouse")
+    assert "pk.GESTURE_CANCELLED" in mouse and "pk.gesture_over(" in mouse
+    to_state = _method("PointsTool", "onHandleToState")
+    assert "pv.snap_roots(worlds, h['pairs'], self.on_skin, h['base']" in to_state and "mode == 'move'" not in to_state and "h.get('cancelled')" in to_state
+    assert "h.get('cancelled')" in _method("PointsTool", "_handle_commit")
+    assert "pv.near_centre(" in _method("PointsTool", "_edit_hit")
+    pre = _method("PointsTool", "onMenuPreOpen")
+    assert "pk.menu_labels(" in pre and "LIVE['menu_open'] = True" in pre
+    assert "_menu_takes_esc()" in _function("_key_filter")
+    assert "_sync_handle_mode" in _method("PointsTool", "onKeyTransitEvent")
+    assert "settingValue(" in _method("PointsTool", "_sync_handle_mode")
+    start = _method("PointsTool", "_drag_start")
+    assert "_write_picks" not in start and "new_picks" in start          # one undo step: written at release
+    release = _method("PointsTool", "_release")
+    assert "hou.undos.group(config.UNDO_SPINE['move'])" in release and "_write_picks(new" in release
+
+
+def test_the_filter_reads_t_r_e_without_taking_them():
+    """t98 GUI b6d: Houdini's handle takes T / R / E before onKeyTransitEvent, so the application filter reads them
+    (KeyPress, no modifier, never returning True for them) and the HUD's mode follows over the viewer only."""
+    f = _function("_key_filter")
+    assert "MODE_QT_KEYS.get(" in f and "_mode_key_seen(" in f
+    seen = _function("_mode_key_seen")
+    assert "qtScreenGeometry().contains(" in seen and "_sync_handle_mode(key)" in seen

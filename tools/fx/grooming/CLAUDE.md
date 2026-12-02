@@ -1547,3 +1547,50 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     ellipse) turns it a few degrees only (-7 for a fifth of it): drag round the centre.
   - At UI scale 1.5 the docked panel cannot go under ~570 px (its minimum; the desk gave 540): "docked at 400" holds
     at UI 1 only.
+- v0.2b Edit points redesign, B6' fix round after the independent check t97 (2026-12-01; sandbox `tests/t98_b6_fixes/`,
+  `report.md` there; probes `tests/houdini/grooming/t98/`):
+  - The tilt turns each strand AFTER hairclump (`strand_tilt`, a prim wrangle between `clump` and `length_frizz`; it
+    writes nothing for a lock with no tilt). hairclump builds each clump's curve from its strands point by point, so a
+    turn made before it leaked along the lock: a flipped hair_bang_11 tilted 45 deg at 1/3 turned 8.3 / 11.1 deg at
+    2/3 / 4/5 where the rule says 0 (with clump 0: 0.02 / 0.0). After: 0.01 / 0.0; hair_back_05's 90 deg reads 88.6
+    (the 4 deg t3 used to lose was the clump). Near the root (share 0.2) a flipped lock's strands spread (IQR ~20 deg):
+    the root fade is per strand (`fit_blend`), so a strand's angle there depends on where it joins.
+  - grooming-check measures a tilted lock in its tilted frame (`qc_metrics.tilt_directions`, `tilted_frame`): the
+    turned / fold measure compares each hair segment with the direction the asked tilt gives it (spine tangent +
+    dangle/ds (t x offset), the turn per length ALONG the spine, the offset at the segment's middle), the drawn
+    lock's width / thickness axes turn by the tilt there; root fade from `fit_blend` when the hair has it. No tilt =
+    the numbers as before (control groom identical). Limits not moved. A 5 cm spike across hair_back_05 still fails
+    (0.278 tilted, 0.29 untilted); gentler faults (2-3 cm over a tenth or more) stay under 30 deg on that long lock
+    with 32 points a strand.
+  - Esc is a pure rule (`points_keys.escape_action`): during our drag it drops it and the held button does nothing
+    more until it is up (`GESTURE_CANCELLED`: the next event with it down started a box and wrote a "Pick handles"
+    step); during Houdini's handle drag it marks the drag cancelled (no write; Houdini's own handle still follows the
+    mouse until release); a second Esc does nothing; else the step. Esc while the right-click menu is open only
+    closes it: `onMenuPreOpen` marks the menu open until the next action / mouse / key event in the viewer
+    (`_menu_takes_esc`; Houdini's menu is its own window, Qt's popup check does not see it). A menu closed by a
+    click in another pane leaves the mark: the next Esc there is lost once.
+  - `onMenuPreOpen` relabels the items by step (`points_keys.menu_labels`): the template holds an id once, so Edit
+    said "Pick all locks".
+  - The HUD's handle mode follows T / R / E at once: after a key the state did not use, `_sync_handle_mode` reads
+    the handle's settings (`settingValue("translate" / "rotate" / "scale")`, `points_view.mode_from_settings`),
+    else the key (`points_keys.mode_key`).
+  - Several roots picked: within `GIZMO_CENTRE_PX` (16 x scale) of the handle's centre no ring is hit (the pivot is
+    the roots' mean, among their rings), and leaving a ring shows the handle at once (not deferred). Every picked
+    root is snapped onto the skin in the preview of move, rotate AND scale (`points_view.snap_roots`), as the commit
+    does.
+  - A drag on an unpicked handle writes its pick with the move at release, inside the move's undo group: one step.
+  - Panel: Enter in a strip field (Tilt, Draw lock's width / thickness / taper) lets go of the keyboard
+    (`ui_spine._gives_focus_back`; the panel's own Enter shortcut takes Return before the field, so it clears the
+    field's focus too and editingFinished sets the value on the way out). The narrow view bar puts its toggles under
+    the combos when one line does not fit (`GroomingUI._fit_view_bar`; at UI 1.5 and 540 px Deform lay over Color
+    by). `handle_draw_radius()` takes no argument.
+  - pytest's offscreen Qt has no font folder here unless `QT_QPA_FONTDIR` is set: text is drawn as boxes, wider
+    than real text, so widths that depend on words are measured with a script that sets it
+    (`tests/houdini/grooming/t98/panel_fit.py`), not in pytest.
+  - T / R / E never reach the state's `onKeyTransitEvent` (Houdini's handle takes them), and `hou.Handle.settingValue`
+    returned None for the xform's translate / rotate / scale: the HUD's mode is read from T / R / E in the application
+    key filter, over the viewer only (`_mode_key_seen`), never taking the key. Y is not followed.
+  - A handle drag snaps only the roots it MOVED: snapping a root a rotate about it left in place moved it 0.40 cm
+    (GUI h1).
+  - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
+    is busy and stops the run; `real_input` now names the window that took it.
