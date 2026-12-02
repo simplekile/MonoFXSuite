@@ -1587,3 +1587,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - pytest's offscreen Qt has no font folder here unless `QT_QPA_FONTDIR` is set: text is drawn as boxes, wider
     than real text, so widths that depend on words are measured with a script that sets it
     (`tests/houdini/grooming/t98/panel_fit.py`), not in pytest.
+  - T / R / E never reach the state's `onKeyTransitEvent` (Houdini's handle takes them), and `hou.Handle.settingValue`
+    returned None for the xform's translate / rotate / scale: the HUD's mode is read from T / R / E in the application
+    key filter, over the viewer only (`_mode_key_seen`), never taking the key. Y is not followed.
+  - A handle drag snaps only the roots it MOVED: snapping a root a rotate about it left in place moved it 0.40 cm
+    (GUI h1).
+  - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
+    is busy and stops the run; `real_input` now names the window that took it.

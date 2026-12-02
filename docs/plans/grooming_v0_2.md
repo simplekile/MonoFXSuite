@@ -1467,12 +1467,14 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   0.02 / 0.0, after the move 0.01 / 0.0. t3's hair_back_05 90 deg reads 88.6 (was 85.9: the 4 deg were the clump).
   grooming-check measures a tilted lock in its tilted frame (no limit moved): t97's tilted groom passes (the old
   check on it: lock_turned_worst 0.244, drawn_width_off_worst 0.323), the untilted control gives the same numbers,
-  and a 5 cm spike across hair_back_05 fails both (0.278 / 0.29). pytest 1511 -> 1524 passed, 3 skipped.
+  and a 5 cm spike across hair_back_05 fails both (0.278 / 0.29). pytest 1511 -> 1526 passed.
   `accept_v02b.py` (hython, full): 43 pass, t6 known, s2 flipbooks, s6 fails as recorded (its 50 counts equal t97's),
-  t3 0.158 s (another session's hython and Houdini ran meanwhile, CPU ~41 %). GUI with real input: **not finished**;
-  the UI 1.0 run stopped by itself at k3 when the cursor moved (13 checks before it passed); the rerun was not
-  allowed by this session's permissions without the user's own approval; UI 1.5 and the B6' GUI steps (b6a-b6f) not
-  run.
+  t3 0.158 s (another session's hython and Houdini ran meanwhile, CPU ~41 %). GUI with real input at UI 1.0: every step
+  ran (46 pass; b6a / b6b / b6d rerun after fixes, 6 / 6). It found two faults of this round, both fixed: a root the
+  handle did not move was snapped (0.40 cm in a rotate about it), and T / R / E never reach the state (Houdini's handle
+  takes them; `settingValue` returned None), so the HUD reads them in the key filter. UI 1.5: 29 pass, then stopped at
+  b6b when Monos's hung-DCC window (`MONOS_HUNG_DCC`) took the foreground. b6b-b6f, k5, p1, u1, f1, i1, i2 and k1e
+  were not run at 1.5. pytest 1526 passed, 3 skipped.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
