@@ -107,7 +107,9 @@ def _key_input(vk: int, up: bool) -> INPUT:
 
 def _need_foreground(what: str) -> None:
     if not foreground_ours():
-        raise Abort(f"not the foreground window before {what}: nothing sent")
+        # who has it (t98: two runs stopped here with no hint of the window that took the foreground)
+        raise Abort(f"not the foreground window before {what}: nothing sent; foreground: "
+                    f"{_describe(user32.GetForegroundWindow())}")
 
 
 def key_down(name: str) -> None:
