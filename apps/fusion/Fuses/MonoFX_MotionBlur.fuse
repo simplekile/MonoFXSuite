@@ -360,8 +360,9 @@ end
 
 function Create()
 	self:BeginControlNest("Shutter", "ShutterNest", true, {})
+	-- INP_DoNotifyChanged: without it Fusion never calls NotifyChanged for the input (Fusion 21.2)
 	InShutterForm = combo_input("Shutter as in", "ShutterForm", FORM_HOUDINI,
-		{ "Houdini / Karma", "Blender", "Film", "Unreal" })
+		{ "Houdini / Karma", "Blender", "Film", "Unreal" }, { INP_DoNotifyChanged = true })
 	InOpen = number_input("Shutter Open (frames)", "Open", -0.25, -1, 0)
 	InClose = number_input("Shutter Close (frames)", "Close", 0.25, 0, 1)
 	InBlPosition = combo_input("Position", "BlPosition", 1,
@@ -376,7 +377,7 @@ function Create()
 
 	self:BeginControlNest("Vectors", "VectorsNest", true, {})
 	InVectorType = combo_input("Vector Type", "VectorType", 0,
-		{ "Karma motionvectors", "Blender Vector", "Generic XY" })
+		{ "Karma motionvectors", "Blender Vector", "Generic XY" }, { INP_DoNotifyChanged = true })
 	-- Karma's motionvectors are the motion over the render's own shutter, not per frame (measured on
 	-- sh025, docs/architecture/fusion_motion_blur.md); the EXR header does not carry that shutter.
 	InRenderShutter = number_input("Render Shutter (frames)", "RenderShutter", 0.5, 0.05, 1, { INP_MinAllowed = 0.001 })
@@ -448,12 +449,20 @@ function OnAddToFlow()
 	end)
 end
 
+-- The same input, also across Lua states: NotifyChanged runs in a state of its own, where the input it is
+-- handed is a different object from the global made in Create (== was never true there, Fusion 21.2).
+local function same_input(a, b)
+	if a == b then return true end
+	local ok, same = pcall(function() return a.Name == b.Name end)
+	return ok and same or false
+end
+
 function NotifyChanged(inp, param, time)
-	if inp == InVectorType and param and InRenderShutter then
+	if same_input(inp, InVectorType) and param and InRenderShutter then
 		InRenderShutter:SetAttrs({ IC_Visible = math.floor(param.Value + 0.5) == 0 })
 		return
 	end
-	if inp ~= InShutterForm or not param or not InUeMax then return end
+	if not same_input(inp, InShutterForm) or not param or not InUeMax then return end
 	local form = math.floor(param.Value + 0.5)
 	for f, inputs in pairs(form_inputs()) do
 		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end

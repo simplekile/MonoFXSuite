@@ -66,3 +66,12 @@ def test_no_input_shares_a_control_nest_id():
 def test_image_inputs_in_order():
     ids = re.findall(r'AddInput\("[^"]*", "(\w+)", \{\s*LINKID_DataType = "Image",\s*LINK_Main = (\d)', _text())
     assert ids == [("Image", "1"), ("Vectors", "2"), ("Depth", "3")], ids
+
+
+def test_watched_inputs_ask_for_notify_changed():
+    # Fusion calls NotifyChanged only for inputs created with INP_DoNotifyChanged = true: without it,
+    # switching "Shutter as in" in the Inspector changed nothing (Fusion 21.2, 2026-12-03).
+    text = _text()
+    for var, inp_id in (("InShutterForm", "ShutterForm"), ("InVectorType", "VectorType")):
+        m = re.search(var + r' = combo_input\([^\n]*"' + inp_id + r'".*?\n\t*(?:\{[^\n]*\}\)|\}, \{[^\n]*\}\))', text, re.S)
+        assert m and "INP_DoNotifyChanged = true" in m.group(0), inp_id

@@ -112,11 +112,14 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
 ## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
 
-- Fusion calls `NotifyChanged` only for a change made in the Inspector: not for a script's `SetInput`, and not
-  for the Fuse's own inputs when a comp loads (it does for built-in ones: Comments, layers...). It runs in a
+- Fusion calls `NotifyChanged` only for inputs created with `INP_DoNotifyChanged = true` (without it a click on
+  "Shutter as in" changed nothing), and only for a change made in the Inspector: not for a script's `SetInput`,
+  and not when a comp loads. It runs in a
   Lua state of its own, where a global set there is gone at the next call. So the form last seen is kept on
   the tool (`self:SetData("MonoFX.ShutterForm")`, saved with the comp), and `OnAddToFlow` shows the fields of
-  the saved form and vector type at load (checked: a comp saved with Film shows Angle and Position).
+  the saved form and vector type at load (checked: a comp saved with Film shows Angle and Position). Clicked
+  by the user in the Inspector: Houdini 0 / 0.5 -> Blender gave Start on Frame, 0.5; -> Film gave 180, Opening;
+  -> Unreal 0.5 (centred: Unreal has no off-centre shutter).
 - Proxy: the viewer shows the half-size image with every blur the same length as at full size.
 - Speed: 0.016 s a frame at 1920 x 1080 (Fusion's timer, one 1/64 s step), Fusion's VectorMotionBlur 0.141 s;
   the three EXR Loaders take 0.6 s. Fusion must be restarted to load a changed Fuse; the tool's Reload button
