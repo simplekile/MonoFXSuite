@@ -1,0 +1,42 @@
+# MONO Grooming v0.4: Anim mesh and hair rig (decisions so far, 2026-12-04)
+
+Not planned in full yet: this file holds the user's decisions from the conversation with the lead (session 044)
+so the plan can be written from them. Contract and process as in `grooming_v0_3.md` (spikes, design, build,
+independent check, User look).
+
+## Why (the user, 2026-12-04)
+
+Using the modelled hair-card mesh both to grow the hair and to animate it is not workable: the groom is edited
+after Detect, and the modelled mesh's topology is often poor and gets remade anyway. v0.2b's shot deform follows
+each lock's animated modelled piece, and its mesh locks' roots leave the animated scalp (74 / 69 lock-frames over
+0.1 cm on sh020 / sh025, worst 1.40 cm, unsigned distance; `grooming_v0_2.md`, known limits). Converting every
+lock to a drawn lock was ruled out: the hair would ride the head rigidly and lose the anim department's motion.
+
+## Decided
+
+- **Direction C.** The made mesh (B7' item 14: one tube per lock, made from the lock as its hair grows) becomes
+  the mesh rigging / anim / sim work on, replacing the modelled cards downstream. The root zone of every lock
+  follows the animated scalp (the idea of "root-zone part two"); the rest follows the animated made mesh. Locks
+  that need a real simulation can go to Houdini's own hair sim instead (B), per lock.
+- The made mesh's topology must stay stable when a lock is edited after the rig is made (same points, same order),
+  so anim already done does not break.
+- **Bones.** Each lock gets a joint chain along its guide, and its made mesh is skinned to it.
+  - Export **both USD (UsdSkel) and FBX**.
+  - **A separate hair rig**: one root bone the rigger parents to the character's head bone; the tool needs no
+    knowledge of the character rig.
+  - **Two layers, Auto-Rig Pro style** (checked against Helen's rig publish v015, ARP: controls `c_*`, deform
+    bones without prefix, side suffix `.l` / `.r` / `.x` last, numbers before the side, e.g. `c_subneck_1.x`):
+    controls `c_hair_bang_05_01.l` ..., deform bones `hair_bang_05_01.l` ...; root `c_hair_root.x`. The side comes
+    from the lock root's position on the head (left / right / centre). Helen's hand-made hair bones
+    (`Ctrl_HairBangA.l`, `CtrlHairBackH.r`, Blender's `.002` numbering, parented to `head.x`) do not follow ARP.
+  - **Bone count per lock**: from the lock's length (as handles: one per ~8 cm, 4-12), frozen at the first export
+    and independent of the handles afterwards.
+  - **Bone names frozen at the first export**: renaming a lock keeps its bones' names; renaming bones is a
+    separate command with a warning.
+
+## Open (to ask the user when the plan is written)
+
+- An end joint per chain (`..._end`) for USD / FBX tips, or tips from the last bone's tail only.
+- Group bones (`c_hair_bang_grp.x`) between the root and the chains, or none.
+- How the shot reads the anim back: animated joints, the animated made mesh, or both.
+- Where v0.4 goes against v0.3 and a production pilot.
