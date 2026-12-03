@@ -41,7 +41,7 @@ class EffectsNode:
     def __init__(self, adapter, view_parms: bool = False) -> None:
         self.adapter = adapter
         self.view_parms = view_parms
-        self.values = {GE.EFFECT_SOLO_PARM: "[]", GE.EFFECT_VIEW_PARM: -1}
+        self.values = {"fx_solo": "", GE.EFFECT_VIEW_PARM: -1}
 
     def path(self) -> str:
         return "/obj/char_Helen/mono_grooming1"
@@ -279,7 +279,7 @@ def test_solo_and_color_by_influence_are_view_state_never_written(env) -> None:
     n = len(adapter.writes)
     assert c.effects_solo(eid)
     assert c.solo_ids == (eid,) and _row(view, config.EFFECT_BASE_IDS["clump"])["soloed_out"]
-    assert "does not run solo yet" in view.messages[-1][0]       # this HDA has no effect_solo parm (B2's)
+    assert "does not run solo yet" in view.messages[-1][0]       # no fx_solo parm here (B2's grooming_fx)
     c.select(SEL_EFFECT, (eid,))
     assert c.set_display(None, "influence") and c.influence_id == eid
     assert len(adapter.writes) == n and json.loads(adapter.text) == json.loads(adapter.text)
@@ -289,14 +289,24 @@ def test_solo_and_color_by_influence_are_view_state_never_written(env) -> None:
     assert len(adapter.writes) == n
 
 
-def test_solo_reaches_the_node_when_its_hda_has_the_parm() -> None:
+def test_solo_reaches_the_node_when_its_hda_has_the_parm(monkeypatch) -> None:
+    """Solo goes through B2's grooming_fx.set_solo / solo_ids (parm fx_solo, space-separated ids); faked here."""
+    import sys
+    import types
+    fake = types.ModuleType("apps.houdini.grooming_fx")
+    fake.SOLO_PARM = "fx_solo"
+    fake.set_solo = lambda node, ids: node.parm("fx_solo").set(" ".join(str(i) for i in sorted(set(ids))))
+    fake.solo_ids = lambda node: tuple(int(t) for t in node.parm("fx_solo").unexpandedString().split())
+    monkeypatch.setitem(sys.modules, "apps.houdini.grooming_fx", fake)
+    import apps.houdini as pkg
+    monkeypatch.setattr(pkg, "grooming_fx", fake, raising=False)
     adapter = EffectsAdapter(view_parms=True)
     view = RecordingView()
     view.show_effects = lambda rows, head: None
     c = ctl.GroomController(adapter, view, adapter.node)
     eid = c.effects_add("kink")
     assert c.effects_solo(eid, only=True)
-    assert json.loads(adapter.node.values[GE.EFFECT_SOLO_PARM]) == [eid]
+    assert adapter.node.values["fx_solo"] == f"{eid}"
     assert "does not run" not in view.messages[-1][0]
     c.set_influence(eid)
     assert adapter.node.values[GE.EFFECT_VIEW_PARM] == eid

@@ -1657,12 +1657,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     later `QTest.qWait` destroyed in one go (5,410 in 0.33 s) and starved the 150 ms busy timer of
     `test_ctrl_z_in_the_panel_and_the_loading_line` when look / spine / layers tests ran before it.
   - An effect's paint mask paints with the density brush: `grooming_masks` tests `model.PAINT_KINDS` (`_paint_layer`,
-    `_write`'s kept paint, `PaintSession`, `MaskData.value / coverage`, `publish_masks`); `layers.paint_needs` /
+    `PaintSession`, `publish_masks` here; `MaskData.value / coverage` and `_write` are B2's lines); `layers.paint_needs` /
     `_selected_layer` take the `effect_mask` selection; Paint on an effect mask switches the scalp view to the layer.
     The mask row's Properties are `ui_layers.layer_props` with Blend / Opacity inserted under the head.
-  - Solo and Color by influence are view state on hidden parms `effect_solo` (JSON list) / `effect_view` (int, -1),
-    undo off. B2 adds the parms and reads them; without them `grooming_effects._VIEW` keeps the value and the result
-    line says in amber that the node does not run / draw it yet (`effects_network`).
+  - Solo is B2's `grooming_fx.set_solo` / `solo_ids` (parm `fx_solo`, space-separated ids, undo off); Color by
+    influence is a stub parm `effect_view` (int, -1), not in the network yet. Without them `grooming_effects._VIEW`
+    keeps the value and the result line says in amber that the node does not run / draw it yet (`effects_network`).
   - "Drawn" on a preset key is ONE step: `effects_section(..., outline=points)` makes the outline and names it in the
     spec as `"section:new"`. The editor refuses a non star-shaped outline before writing (drawn red with the reason).
   - The 400 px case: narrow with Edit points / Draw lock on, `ui_spine._fold_tool_bar` moves the Tool bar's cells into

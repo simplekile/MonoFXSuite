@@ -10,11 +10,12 @@ they take `model.PAINT_KINDS`).
 
 View state, never in `groom_data` and never undone (plan section 3: "Solo ... not saved, never published"; Show
 influence "in no cache key"):
-  - solo: the ids of the soloed effects, the hidden parm EFFECT_SOLO_PARM (JSON list);
-  - Color by influence: the effect whose weight colours the display, the hidden parm EFFECT_VIEW_PARM (-1: none).
-Both parms are B2's (the network reads them). On an HDA without them the value is kept in this module for the
-session (`_VIEW`) so the panel stays consistent, and the setter returns False: the panel then says the node does not
-show it yet.
+  - solo: B2's `apps/houdini/grooming_fx.set_solo` / `solo_ids` (hidden parm `fx_solo`, space-separated ids, undo
+    off, cleared by OnLoaded; the network's `fx_stack` reads it, output 1 and publish ignore it);
+  - Color by influence: the effect whose weight colours the display, the hidden parm EFFECT_VIEW_PARM (-1: none). Not
+    built in the network yet (a B2 follow-up for the lead): a stub.
+On an HDA (or a build) without them the value is kept in this module for the session (`_VIEW`) so the panel stays
+consistent, and the setter returns False: the panel then says the node does not show it yet.
 """
 
 from __future__ import annotations
@@ -30,9 +31,22 @@ except ImportError:
 
 from tools.fx.grooming import config, effects as fx, model
 
-EFFECT_SOLO_PARM = "effect_solo"    # string, JSON list of effect ids (view state; B2's network reads it)
-EFFECT_VIEW_PARM = "effect_view"    # int, the effect Color by influence shows, -1 none (view state; B2's display)
+EFFECT_VIEW_PARM = "effect_view"    # int, the effect Color by influence shows, -1 none (stub: not in the network yet)
 _VIEW: dict[str, dict[str, Any]] = {}    # node path -> {"solo": [...], "view": id}: an HDA without the parms
+
+
+def _grooming_fx():
+    """B2's module (solo); None in a build without it."""
+    try:
+        from apps.houdini import grooming_fx
+    except ImportError:
+        return None
+    return grooming_fx
+
+
+def _solo_parm(node) -> bool:
+    fxm = _grooming_fx()
+    return fxm is not None and node.parm(fxm.SOLO_PARM) is not None
 
 
 def _masks():
@@ -254,21 +268,20 @@ def _set_parm(node, name: str, value) -> bool:
 
 
 def effects_solo(node, ids: Iterable[int]) -> bool:
-    """The soloed effects (view state): while any is soloed only they run (Lock tilt always). True when the node
-    shows it (its network reads EFFECT_SOLO_PARM), False when the value is only kept for the panel."""
+    """The soloed effects (view state): while any is soloed only they run (Lock tilt always). Through B2's
+    `grooming_fx.set_solo` (parm `fx_solo`, undo off). True when the node runs it, False when the value is only kept
+    for the panel (a node or build without `fx_solo`)."""
     ids = sorted({int(i) for i in ids})
     _view(node)["solo"] = ids
-    return _set_parm(node, EFFECT_SOLO_PARM, json.dumps(ids))
+    if not _solo_parm(node):
+        return False
+    _grooming_fx().set_solo(node, ids)
+    return True
 
 
 def effects_solo_ids(node) -> list[int]:
-    parm = node.parm(EFFECT_SOLO_PARM)
-    if parm is not None:
-        try:
-            raw = json.loads(parm.unexpandedString() or "[]")
-            return sorted({int(i) for i in raw if isinstance(i, int) and not isinstance(i, bool)})
-        except (ValueError, TypeError):
-            return []
+    if _solo_parm(node):
+        return sorted(int(i) for i in _grooming_fx().solo_ids(node))
     return list(_view(node)["solo"])
 
 
@@ -291,13 +304,13 @@ def effects_view_id(node) -> int | None:
 
 
 def effects_network(node) -> dict[str, bool]:
-    """What this node's HDA shows of the stack's view state (B2 adds the parms): {"solo": bool, "view": bool}."""
-    return {"solo": node.parm(EFFECT_SOLO_PARM) is not None, "view": node.parm(EFFECT_VIEW_PARM) is not None}
+    """What this node's HDA shows of the stack's view state: {"solo": bool (B2's fx_solo), "view": bool (stub)}."""
+    return {"solo": _solo_parm(node), "view": node.parm(EFFECT_VIEW_PARM) is not None}
 
 
 __all__ = [
     "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
-    "EFFECT_SOLO_PARM", "EFFECT_VIEW_PARM", "NEW_OUTLINE",
+    "EFFECT_VIEW_PARM", "NEW_OUTLINE",
 ]

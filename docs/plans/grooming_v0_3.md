@@ -888,12 +888,14 @@ REAL adapter functions on a fake node, the Qt panel offscreen, the 400 px case);
   (False when unchanged), `effects_mask_add(node, id, "paint"|"fill", ...)`, `effects_mask_move`, `effects_section(node,
   "defaults"|"group"|"locks", ids, spec | None, outline=None)` (an outline made in the same step is named
   `"section:new"` in the spec), `effects_outline_add / _set / _remove`. Mask rows use `mask_set` / `mask_remove` /
-  `mask_fill` / `paint_enter`, which now take `model.PAINT_KINDS` (`grooming_masks._paint_layer`, `_write`'s kept
-  paint, `PaintSession`, `MaskData.value / coverage`, `publish_masks`).
-- **View state the network must read (stubbed):** solo = hidden string parm `effect_solo` (JSON list of ids); Color by
-  influence = hidden int parm `effect_view` (-1 none). Both set with undo off, never in `groom_data`. While the HDA has
-  no such parm the value is kept in `grooming_effects._VIEW` for the session and the panel says, in amber, that this
-  node does not run solo / draw the influence yet (`effects_network(node)` tells which parms exist).
+  `mask_fill` / `paint_enter`, which now take `model.PAINT_KINDS` (see the grooming_masks line below).
+- **View state:** solo goes through B2's `grooming_fx.set_solo` / `solo_ids` (hidden parm `fx_solo`, space-separated
+  ids, undo off, cleared by OnLoaded; agreed with B2, 2026-12-03). Color by influence is a stub: hidden int parm
+  `effect_view` (-1 none), not in the network yet (a B2 follow-up for the lead to assign). Without the parm (or in a
+  build without `grooming_fx`) the value is kept in `grooming_effects._VIEW` for the session and the panel says, in
+  amber, that this node does not run solo / draw the influence yet (`effects_network(node)`).
+- `grooming_masks`: B2 changed `MaskData.value` / `coverage` and `_write`'s kept paint to `model.PAINT_KINDS`; B3 changed
+  `_paint_layer`, `PaintSession` and `publish_masks`' "painted" (no line changed by both).
 
 **The 400 px case:** narrow with Edit points (or Draw lock) on, the Tool bar's cells move into the strip's first line
 (`ui_spine._fold_tool_bar`) and the Tool bar's row and line hide: Edit points takes two lines above the tabs, not three

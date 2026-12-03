@@ -253,14 +253,14 @@ class MaskData:
         """The layer's value per point: a paint layer's painted values (its row's value where only coverage
         is stored), a fill layer's one value."""
         np = _np()
-        if layer.kind in model.PAINT_KINDS and layer.id in self.v:
+        if layer.kind == "paint" and layer.id in self.v:
             return self.v[layer.id]
         return np.full(self.n, layer.value, np.float32)
 
     def coverage(self, layer):
         """The layer's coverage per point: a paint layer's paint, all skin for a fill layer."""
         np = _np()
-        if layer.kind in model.PAINT_KINDS:
+        if layer.kind == "paint":
             return self.a.get(layer.id, np.zeros(self.n, np.float32))
         return np.ones(self.n, np.float32)
 
@@ -531,7 +531,7 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
     stroke leaves `groom_data` alone, so the spines do not recook."""
     with hou.undos.group(UNDO_PREFIX + label):
         if md is not None:
-            keep = [m.id for m in (data or _read(node)).masks if m.kind in model.PAINT_KINDS]
+            keep = [m.id for m in (data or _read(node)).masks if m.kind == "paint"]
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
             node.parm(config.DATA_PARM).set(data.to_json())
