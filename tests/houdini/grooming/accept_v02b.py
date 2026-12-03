@@ -55,6 +55,11 @@ def _arg(name, default=""):
 
 
 BASE, T55, SH020, SH025, LOOK = _arg("--base"), _arg("--t55"), _arg("--sh020"), _arg("--sh025"), _arg("--look")
+# B8' (t106 should fix 3): r1 and r2 are graded against the groom of a build that holds v0.2b's intended change to
+# the groom without an edit (B7's tip fix and minimum thickness 0.3; plan, B8'), not the build before v0.2b (--base,
+# still the reference of m1, x1, s5, s6) or t55's numbers: --groom-base <suite> (a git archive of --groom-base-commit)
+# and --qc-ref <its qc_report.json from r2's own procedure>. Without them r1 / r2 grade against --base / --t55 as before.
+GROOM_BASE, QC_REF = _arg("--groom-base"), _arg("--qc-ref")
 REF = _arg("--ref")   # the approved groom (v006) grooming-check grades against, as t55 and accept_v02a do
 ONLY = [x for x in _arg("--only").split(",") if x]
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
@@ -431,6 +436,7 @@ def e5_mesh_display():
     sel = (pc == piece) & (pu >= 0)
     out = {}
     ok = True
+    view_start()
     # B7' item 14: the mesh display shows the made mesh; the modelled mesh carried on the edited spine (this check's
     # line) is its "Show modelled mesh" view
     node.parm("mesh_modelled").set(1)
@@ -763,6 +769,13 @@ def h2_resample():
 # ---------------------------------------------------------------------------
 # n: drawn locks
 # ---------------------------------------------------------------------------
+def view_start():
+    """The view a check starts from (t106 nit 8: n1 and e5 read view state other checks left): the made mesh view,
+    the display in Hair."""
+    node.parm("mesh_modelled").set(0)
+    ga.set_display(node, "hair", "lock")
+
+
 def _drawn_setup():
     spot, nrm = alib.bare_spot(node, U)
     stroke = alib.drawn_stroke(spot, nrm, 12.0, U)
@@ -770,6 +783,7 @@ def _drawn_setup():
 
 
 def n1_n2_drawn():
+    view_start()
     spot, stroke = _drawn_setup()
     hair_before = hair()
     before = node.evalParm(config.DATA_PARM)
@@ -809,6 +823,16 @@ def n1_n2_drawn():
         wok = wok and ratio is not None and abs(ratio - 1) <= DRAWN_WIDTH_SHARE
     errs = lib.node_errors(node)
     warns = [w for w in lib.node_warnings(node) if w not in WARN0]
+    # the drawn lock in the mesh display too, made and modelled (t106 should fix 1: mesh_with_cards / display_fast
+    # warned of a mis-match of attributes)
+    for modelled in (0, 1):
+        node.parm("mesh_modelled").set(modelled)
+        ga.set_display(node, "mesh", "lock")
+        node.cook(force=True)
+        warns += [f"mesh view, modelled {modelled}: {w}" for w in lib.node_warnings(node) if w not in WARN0]
+        errs += [f"mesh view, modelled {modelled}: {e}" for e in lib.node_errors(node)]
+    view_start()
+    node.cook()
     count_ok = len(mine) > 0 and abs(len(mine) / want - 1) <= DRAWN_COUNT_SHARE
     # the user's 2026-11-20: named drawn_NN, in the group of the lock that gave it most skin (computed here)
     gave_w: dict = {}
@@ -830,7 +854,8 @@ def n1_n2_drawn():
           {"count_share": DRAWN_COUNT_SHARE, "width_share": DRAWN_WIDTH_SHARE, "roots_cm": GAP_CM},
           "a lock drawn on the skin farthest from every lock's root (a 12 cm stroke, width 2, thickness 0.6, taper 0.3): "
           "strands = density x max(its skin, its cross-section) within 15 %, every root on the skin, hair width "
-          "(DEFINITION 3) within 20 % of the set width at 0.3 / 0.5 / 0.7 / 0.9, no error and no new warning on the node")
+          "(DEFINITION 3) within 20 % of the set width at 0.3 / 0.5 / 0.7 / 0.9, no error and no new warning on the node "
+          "in Hair and in the mesh display (made and modelled)")
     gave = set(res["gave_ids"])
     changed = [k for k in hair_before if k != lid and same_strands({k: hair_before[k]}, now) != 0.0]
     names_said = all(NAMES[i] in res["message"] for i in gave)
@@ -1123,14 +1148,16 @@ def _sha1_file(path, n=12):
     return h.hexdigest()[:n]
 
 
-def base_key() -> str:
-    given = _arg("--base-commit")
-    return given or "hda-" + _sha1_file(BASE + "/otls/mono_grooming.hdalc")
+def base_key(base: str = "") -> str:
+    base = base or BASE
+    given = _arg("--groom-base-commit" if base == GROOM_BASE and GROOM_BASE else "--base-commit")
+    return given or "hda-" + _sha1_file(base + "/otls/mono_grooming.hdalc")
 
 
-def base_cache(scene: str) -> str:
-    """The folder of the old build's samples of this scene (made on first use)."""
-    d = "%s_samples/%s/%s_%s" % (BASE.rstrip("/"), base_key(), os.path.splitext(os.path.basename(scene))[0],
+def base_cache(scene: str, base: str = "") -> str:
+    """The folder of a reference build's samples of this scene (made on first use); `base` defaults to --base."""
+    base = base or BASE
+    d = "%s_samples/%s/%s_%s" % (base.rstrip("/"), base_key(base), os.path.splitext(os.path.basename(scene))[0],
                                  _sha1_file(scene))
     os.makedirs(d, exist_ok=True)
     return d
@@ -1153,11 +1180,12 @@ def dump_to(folder, tag, suite, hip, *extra) -> dict:
         return json.load(fh)
 
 
-def against_base(scene_tag, hip, cache, new_tags, *extra) -> dict:
+def against_base(scene_tag, hip, cache, new_tags, *extra, base: str = "") -> dict:
     """BASE_SAMPLES dumps of the old build (from `cache`, made when missing) and one of this build per tag in
     `new_tags` (into OUT, each a new process, interleaved with the missing base ones). Returns the numbers both r1
     and s5 grade: per lock counts, the old build's own spread (every pair), each new run's distance to every
-    sample, byte-equal pairs, and errors / warnings of the new runs."""
+    sample, byte-equal pairs, and errors / warnings of the new runs. `base`: the reference build (--base by default)."""
+    base = base or BASE
     base_tags = ["base_%d" % i for i in range(BASE_SAMPLES)]
     missing = [t for t in base_tags if not (os.path.isfile(cache + "/" + t + ".json")
                                             and os.path.isfile(cache + "/" + t + "_P.npy"))]
@@ -1166,14 +1194,14 @@ def against_base(scene_tag, hip, cache, new_tags, *extra) -> dict:
     while missing or queue:                     # interleaved: a base sample, a new run, ...
         if missing:
             t = missing.pop(0)
-            got[t] = dump_to(cache, t, BASE, hip, *extra)
+            got[t] = dump_to(cache, t, base, hip, *extra)
             made.append(t)
         if queue:
             t = queue.pop(0)
             got[t] = dump_to(OUT, "%s_%s" % (scene_tag, t), SUITE, hip, *extra)
     for t in base_tags:
         if t not in got:
-            got[t] = dump_to(cache, t, BASE, hip, *extra)
+            got[t] = dump_to(cache, t, base, hip, *extra)
     errs = {t: g["error"] for t, g in got.items() if "error" in g}
     if errs:
         return {"error": errs}
@@ -1193,7 +1221,8 @@ def against_base(scene_tag, hip, cache, new_tags, *extra) -> dict:
     new_vs = {n: {b: gap(n, b) for b in base_tags} for n in new_tags}
     spread = max(base_pairs.values())
     ulp = float(np.spacing(np.float32(np.abs(np.asarray(P[base_tags[0]])).max())))
-    return {"samples_of_the_old_build": BASE_SAMPLES, "made_this_run": made, "cache": cache, "base_key": base_key(),
+    return {"samples_of_the_old_build": BASE_SAMPLES, "made_this_run": made, "cache": cache, "base_key": base_key(base),
+            "reference_build": base,
             "counts_per_lock_equal": all(got[n]["strands"] == b0["strands"] for n in new_tags),
             "base_counts_per_lock_equal": all(got[b]["strands"] == b0["strands"] for b in base_tags),
             "same_points_a_strand": all(same_layout(n, base_tags[0]) for n in new_tags),
@@ -1225,15 +1254,31 @@ def r1_m1_base():
     if not os.path.isfile(hip):
         hython([HERE + "/accept_v02a_sub.py", "makeold", BASE, SCENE, keep + "/saved_by_base.json", HERE],
                "saved_by_base.log")
-    r = against_base("r1", hip, base_cache(hip), ["new_0", "new_1", "new_2"])
-    add("r1_no_edit_is_the_groom_before_v02b", _graded(r), r,
-        {"counts": "equal per lock", "every_new_run_cm": "within the largest difference between any two of the old build's %d runs + 2 float32 steps" % BASE_SAMPLES},
-        "a fresh groom made and saved by the build before v0.2b (--base), opened and cooked (output 1 at rest) by it "
-        "(%d processes, kept on disk and reused) and by this build (3 processes): every lock's strand count equal, and "
-        "each new run's points within the old build's own spread (every pair of its runs) + 2 float32 steps of every "
-        "one of its runs; byte-equal pairs are reported, not required: NO BUILD IS BYTE-STABLE FROM RUN TO RUN (the old "
-        "build's own runs differ by up to 0.0022 cm on Helen, t84 item 3)" % BASE_SAMPLES,
-        evidence="r1_*.json, %s" % r.get("cache", ""))
+    if GROOM_BASE:
+        # B8': the scene the old build saved, cooked by the build with v0.2b's intended change to the unedited groom
+        r = against_base("r1", hip, base_cache(hip, GROOM_BASE), ["new_0", "new_1", "new_2"], base=GROOM_BASE)
+        add("r1_no_edit_is_the_reference_groom", _graded(r), r,
+            {"counts": "equal per lock", "every_new_run_cm": "within the largest difference between any two of the "
+             "reference build's %d runs + 2 float32 steps" % BASE_SAMPLES},
+            "a fresh groom made and saved by the build before v0.2b (--base), opened and cooked (output 1 at rest) by the "
+            "REFERENCE build (--groom-base %s: v0.2b's intended change to an unedited groom, B7's tip fix and minimum "
+            "thickness 0.3; the build before v0.2b differs by that change on purpose, t106 should fix 3) (%d processes, "
+            "kept and reused) and by this build (3 processes): every lock's strand count equal, each new run's points "
+            "within the reference build's own spread + 2 float32 steps" % (_arg("--groom-base-commit") or GROOM_BASE,
+                                                                             BASE_SAMPLES),
+            evidence="r1_*.json, %s" % r.get("cache", ""))
+        r = {"data_sha1_base": dump_to(base_cache(hip), "base_0", BASE, hip).get("data_sha1")}
+    else:
+        r = against_base("r1", hip, base_cache(hip), ["new_0", "new_1", "new_2"])
+        add("r1_no_edit_is_the_groom_before_v02b", _graded(r), r,
+            {"counts": "equal per lock", "every_new_run_cm": "within the largest difference between any two of the old "
+             "build's %d runs + 2 float32 steps" % BASE_SAMPLES},
+            "a fresh groom made and saved by the build before v0.2b (--base), opened and cooked (output 1 at rest) by it "
+            "(%d processes, kept on disk and reused) and by this build (3 processes): every lock's strand count equal, "
+            "and each new run's points within the old build's own spread (every pair of its runs) + 2 float32 steps of "
+            "every one of its runs; byte-equal pairs are reported, not required: NO BUILD IS BYTE-STABLE FROM RUN TO RUN "
+            "(the old build's own runs differ by up to 0.0022 cm on Helen, t84 item 3)" % BASE_SAMPLES,
+            evidence="r1_*.json, %s" % r.get("cache", ""))
     got = sub("edit6", SUITE, hip, "m1_schema6")
     base_sha = r.get("data_sha1_base")
     import hashlib  # noqa: F401
@@ -1247,8 +1292,10 @@ def r1_m1_base():
 
 
 def r2_qc():
-    if not T55 or not os.path.isfile(T55):
-        add("r2_qc_numbers_are_t55s", False, T55, "--t55 <qc_report.json>", note="not run: no --t55")
+    # B8': with --qc-ref the reference is the grooming-check of the reference build by this same procedure
+    ref_path, name = (QC_REF, "r2_qc_numbers_are_the_references") if QC_REF else (T55, "r2_qc_numbers_are_t55s")
+    if not ref_path or not os.path.isfile(ref_path):
+        add(name, False, ref_path, "--qc-ref or --t55 <qc_report.json>", note="not run: no reference report")
         return
     node.parm("lookup_per_piece").set(0)
     cook_all()
@@ -1260,16 +1307,18 @@ def r2_qc():
     hython([QC, SUITE, hip, out] + (["--ref", REF] if REF else []), "qc_noedit.log")
     path = out + "/qc_report.json"
     if not os.path.isfile(path):
-        add("r2_qc_numbers_are_t55s", False, "no qc_report.json", note="see qc_noedit.log")
+        add(name, False, "no qc_report.json", note="see qc_noedit.log")
         return
     rep = json.load(open(path, encoding="utf-8"))
-    ref = {c["check"]: c["value"] for c in json.load(open(T55, encoding="utf-8"))["checks"]}
+    ref = {c["check"]: c["value"] for c in json.load(open(ref_path, encoding="utf-8"))["checks"]}
     now = {c["check"]: c["value"] for c in rep["checks"]}
     diff = {k: [now.get(k), v] for k, v in ref.items() if now.get(k) != v}
     failed = [c["check"] for c in rep["checks"] if not c["pass"]]
-    add("r2_qc_numbers_are_t55s", not diff and not failed, {"numbers": len(ref), "different": diff, "failed": failed},
-          "equal", "grooming-check on the groom with no edit and no drawn lock, \"Fit lookup per lock\" off (the numbers "
-          "t55 measured; on, 8 of them move by up to 1 %%, accept_v02a r3): every number equal t55's",
+    add(name, not diff and not failed, {"numbers": len(ref), "different": diff, "failed": failed,
+                                        "reference": ref_path},
+          "equal", "grooming-check on the groom with no edit and no drawn lock, \"Fit lookup per lock\" off: every number "
+          "equal the reference's (--qc-ref: the reference build by this procedure, B8'; else t55's numbers; on, 8 of "
+          "them move by up to 1 %%, accept_v02a r3)",
           evidence="qc_noedit/qc_report.json")
 
 

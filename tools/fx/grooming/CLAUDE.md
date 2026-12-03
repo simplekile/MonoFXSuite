@@ -1607,12 +1607,49 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     one; `_KEY_SKIP_POINT_ATTRIBS` keeps them out of every lock's key, the prim arrays are in it when not empty).
   - `thick_min` (setting, default 0.3, the user's pick): the strands' spread through the lock raised to thick_min x
     its width, an oval across (`logic.thick_floor`), after Lock thickness x. 0.4 failed lock_outside (0.386).
-  - Drawn locks' proxy cards (`drawn_cards`, 8-sided tube) in the mesh display (prim `card_lock`) and output 2
-    "Mesh" (MESH_CARRIED + cards). Nothing of the hair reads them.
-  - Edit points picks where a lock is DRAWN: `adapter.lock_shapes` (MESH_CARRIED triangles, a drawn lock's ribbon,
-    cached per cook) -> `points_view.ScreenMesh` (pick front-most by depth, `through` = nearest on screen; box by
-    samples). Ctrl+A is a state hotkey (`ALL_HOTKEY`) like +; Esc in Select with picks picks none; `_esc_elsewhere`
-    leaves Esc to any window but Houdini's main one and the panel's (`points_keys.HOOKS["panel_window"]`).
-    Orientation = the xform handle's pivot rotation (prx / pry / prz, `_handle_matrix` builds with pivot_rotate);
-    View follows the camera on draw. Record fields `orient`, `through` (view state, not saved). Not yet seen in the
-    GUI: whether the handle takes the pivot rotation, Ctrl+A over Houdini's own binding, Esc in Display Options.
+  - The MADE MESH (item 14, the user's call): `made_mesh` (VEX_DRAWN_CARDS) -> `MADE_MESH` builds EVERY lock (a drawn
+    lock's proxy card among them) from its edited spine: section = the measured section about the spine joined with
+    the mesh's own extents by place (`mesh_alo / _ahi / _mlo / _mhi` on `mesh_width`; either alone left hair out),
+    times Lock width / thickness x and the per-handle factors, raised to the minimum thickness, twisted and tilted.
+    Advanced: `mesh_sides` (Made mesh section: "8" oval, the default by the user's pick, "4" box, "2" flat ribbon;
+    the VEX reads the menu's TOKEN, `atoi(chs())`), `mesh_modelled` (Show modelled mesh: the mesh display shows the
+    modelled pieces, MESH_CARRIED, with the drawn locks' cards, for comparison; switch `mesh_view`). Prim
+    `card_lock`, `card_drawn`, `name`, point `piece`, vertex `uv` (B8'). It never feeds the fit, the regions or the
+    capture: output 1 is byte-equal whatever the section or view. Output 2 "Mesh" = MADE_MESH without the card
+    attributes, vertex N from a Normal SOP (`mesh_out_normals`, B8'); Publish writes it to
+    `<asset>_grooming_mesh.usd` (`PUBLISH_MESH_USD`, one Mesh prim per name under /groom_mesh, normals and st).
+  - The mesh display's merges (B8', t106 should fix 1): Houdini's Merge warns "mis-match of attributes" when an
+    attribute is on some inputs only. The modelled pieces get `card_lock` -1 / `card_drawn` 0 and lose uv
+    (`mesh_card_attrs`, `mesh_no_uv`), the made mesh loses uv for the view (`made_mesh_view`), the coloured mesh
+    loses piece and the card attributes (`mesh_display_attribs`) and, for `display` only, name (the merged strands
+    have none; the packed hair of `display_fast` has one). An attribdelete of an attribute that is not there warns
+    too ("no match"): delete only what the input always has.
+  - Edit points picks where a lock is DRAWN: `adapter.lock_shapes` (MADE_MESH triangles, cached per cook) ->
+    `points_view.ScreenMesh` (pick front-most by depth, `through` = nearest on screen; box by samples). Ctrl+A is a
+    state hotkey (`ALL_HOTKEY`); Esc in Select with picks picks none. Esc while Houdini's Display Options is open
+    closes it first (`_close_display_options` in the key filter, the user's call), the next Esc steps the tool
+    back; other windows get their Esc (`_esc_elsewhere`, not Houdini's main window or the panel's,
+    `points_keys.HOOKS["panel_window"]`). Orientation = the xform handle's pivot rotation (`pivot_rx / _ry / _rz`,
+    `_handle_matrix` builds with pivot_rotate); View follows the camera on draw. Record fields `orient`, `through`
+    (view state, not saved). Seen in the GUI (t100, t106): the handle takes the pivot rotation, Ctrl+A, Esc in
+    Display Options.
+  - The HUD's handle mode during a drag (B8', t106 should fix 2): Houdini's handle setting (translate / rotate /
+    scale, read at the drag's start, `_settings_mode`) first, else the parms the drag changed (`points_view.
+    drag_mode` / `handle_mode`: scale, then move, then rotate; in Local, Scalp normal and View Houdini lists rx / ry /
+    rz beside the t* / s* of a move or scale drag).
+  - HUD key column: Houdini's own key names only ("Ctrl+A", "LMB", "LMB drag", "esc"...); a word it does not know
+    ("click empty", "drag the ring") is drawn with "+" between words over several lines (t106 nit 4): the gesture
+    goes in the label.
+  - Double-click in Edit with several locks edits that one alone (`points_keys.solo`, LIVE["solo_from"]); Esc gives
+    Select with all the earlier picks. Where `_step_event` changes the step it sets that step's HUD template BEFORE
+    writing the picks: values for rows the template lacks raise KeyError in Houdini's HUD handler, and the state's
+    double-click and hotkeys after it did nothing (B7' GUI pass 2).
+  - Lock operations, each ONE undo step, in the right-click menu, the HUD and as state hotkeys (`LOCK_OPS`):
+    Duplicate Ctrl+D (`duplicate_lock`), Copy Ctrl+C (`lock_record`), Paste lock Ctrl+V at the skin under the mouse
+    (`paste_lock`), Paste shape Ctrl+Shift+V on the picked (`paste_shape`: the edit in the root frame, roots kept),
+    Remove Del (`remove_locks`: a mesh lock excluded, a drawn one deleted). A mesh lock's copy keeps its measured
+    profile as `card_widths` / `card_thicks`; Paste shape gives only the source's own edit. A copy's message names
+    three locks it took skin from, then "and N more" (`logic.names_text`, t106 nit 2); Draw's names them all.
+  - Mesh-only drag (`_live_mesh`): while the view draws no hair, a drag writes the moved handles with undo off and
+    cooks at most every `LIVE_MESH_S` (0.03 s), the data put back before the release's one undo step (and on Esc).
+    GUI tick ~0.05-0.06 s for 1 lock (61 locks 0.052 s); never in a view that draws hair (3.7 s for 61 locks).

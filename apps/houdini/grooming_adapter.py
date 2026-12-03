@@ -3467,7 +3467,7 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
         node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
         _in_range(rec["thick_cm"], config.DRAWN_THICK_RANGE_CM, "thickness (cm)"),
         _in_range(rec.get("taper", 1.0), (0.0, 1.0), "taper"), group, "", label, edit)
-    msg = f"{verb} {rec.get('source', 'a lock')} as {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "")
+    msg = f"{verb} {rec.get('source', 'a lock')} as {lk.name}" + (f"; skin from {logic.names_text(gave)}" if gave else "")
     if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
     return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "message": msg}
