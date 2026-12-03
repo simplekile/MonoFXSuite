@@ -3148,7 +3148,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
                                                    "never fewer than 32"))
     # B7' item 14: the made mesh's section (2 a flat ribbon, 8 an oval tube) and the modelled mesh for comparison
     adv.addParmTemplate(hou.MenuParmTemplate("mesh_sides", "Made mesh section", ("2", "4", "8"),
-                                             ("Flat ribbon", "Box", "Oval tube"), default_value=1, help="The mesh display and output 2: each lock's mesh made "
+                                             ("Flat ribbon", "Box", "Oval tube"), default_value=2, help="The mesh display and output 2: each lock's mesh made "
                                              "from its spine and section as its hair is grown"))
     adv.addParmTemplate(hou.ToggleParmTemplate("mesh_modelled", "Show modelled mesh", default_value=False,
                                                help="The mesh display shows the hair mesh as modelled (each edited lock "

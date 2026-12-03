@@ -160,6 +160,22 @@ def _esc_once() -> bool:
     return True
 
 
+def _close_display_options() -> bool:
+    """B7' (the user, 2026-12-03): while Houdini's Display Options is open, Esc closes it first (Houdini itself leaves it
+    open, t100 k4n); the next Esc steps the tool back. True when one was open and is closed now."""
+    try:
+        _QtCore, _QtGui, QtWidgets = _qt()
+        shut = False
+        for w in QtWidgets.QApplication.topLevelWidgets():
+            if w.isVisible() and w.windowTitle().startswith("Display Options"):
+                w.close()
+                shut = True
+        return shut
+    except Exception:
+        _note(traceback.format_exc())
+        return False
+
+
 def _esc_elsewhere() -> bool:
     """B7' (t97 nit 3, the user: a defect): an Esc meant for another window. Houdini's Display Options (D) and every
     other floating window or dialog, a popup or a modal box: Esc closes it, the tool stays where it is. The filter
@@ -247,9 +263,17 @@ def _key_filter():
                     return False
                 if _menu_takes_esc():
                     return False            # the right-click menu closes; the tool stays where it is (t97 s-f 6)
+                if kind == QtCore.QEvent.KeyPress and not event.isAutoRepeat() and _close_display_options():
+                    STATS["display_options_closed"] = STATS.get("display_options_closed", 0) + 1
+                    return True             # Display Options open: this Esc closes it, the tool stays (the user)
+                if any(w.isVisible() and w.windowTitle().startswith("Display Options")
+                       for w in QtWidgets.QApplication.topLevelWidgets()):
+                    if kind == QtCore.QEvent.ShortcutOverride:
+                        event.accept()      # its KeyPress comes next and closes it
+                    return True
                 if _esc_elsewhere():
                     STATS["esc_elsewhere"] = STATS.get("esc_elsewhere", 0) + 1
-                    return False            # Display Options, a dialog: Esc is theirs (B7')
+                    return False            # another dialog: Esc is theirs (B7')
                 focus = QtWidgets.QApplication.focusWidget()
                 if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
                     return False

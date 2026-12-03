@@ -1639,6 +1639,11 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   - `accept_v02b.py` in full on 9426092 (`accept_final/`, 3091 s): 40 pass; t6, s2 known; s6 as recorded; r1 / r2 the
     changed references above; e5 failed because the mesh display now shows the made mesh: e5 checks the modelled view
     (Show modelled mesh) since 9d93187, run alone there (`accept_e5/`): pass (display within 0.00002 cm of the rule).
+  - **The user's picks after item 14 (2026-12-03, through the lead):** the made mesh's section default is the OVAL
+    (Advanced > Made mesh section; hair outside past the root fan: oval median 0.18 %, worst 3.3 %, 11 locks over 1 %;
+    the box, kept as the other option, median 0 %, worst 2.3 %, 6 over 1 %). Custom section shapes for the hair itself
+    (diamond, star, drawn) go to v0.3, not B7'. Esc while Houdini's Display Options is open closes it first (Houdini
+    leaves it open), the next Esc steps the tool back (`_close_display_options` in the key filter; GUI k4).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
@@ -1875,6 +1880,7 @@ pie menu with C, the layout; not built: hiding shelves per desk (needs a shelf s
 
 ## Not in v0.2 (later, when production needs it)
 
+v0.3 (the user, 2026-12-03): custom section shapes for a lock's hair itself (diamond, star, a drawn section).
 Several characters in one shot, batch over shots, shot mode reading a publish; colour layers and
 melanin; Karma live preview; custom team effects; Unreal export; sim and body collision. The cut
 lines decided for these in `grooming_v0_1.md` (cache paths per character and instance) stay.

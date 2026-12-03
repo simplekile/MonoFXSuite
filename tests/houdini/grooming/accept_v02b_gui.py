@@ -858,11 +858,10 @@ def k4_d_display_options():
         yield 1200
     s2 = stats_now()
     still = [w for w in opts if w.isVisible()]
-    # the tool leaves the Esc to that window (t97 nit 3); Houdini itself does not close Display Options on Esc
-    # (k4n, no tool on: it stays open), so whether it closed is reported, not graded
-    check("k4_esc_left_to_display_options", bool(opts) and s2["tool"] == s0["tool"] and
-          s2["step"] == s0["step"] and S["gps"].STATS["esc"] == e0 and
-          S["gps"].STATS.get("esc_elsewhere", 0) > x0, closed=bool(opts) and not still,
+    # the user's call (2026-12-03): while Display Options is open, Esc closes it first and the tool stays; the next Esc
+    # steps the tool back (Houdini itself leaves it open: k4n)
+    check("k4_esc_closes_display_options_first", bool(opts) and not still and s2["tool"] == s0["tool"] and
+          s2["step"] == s0["step"] and S["gps"].STATS["esc"] == e0, closed=bool(opts) and not still,
           esc_taken_by_tool=S["gps"].STATS["esc"] - e0,
           esc_left_to_window=S["gps"].STATS.get("esc_elsewhere", 0) - x0, before=s0, after=s2,
           active=(app.activeWindow().windowTitle() if app.activeWindow() else None))
@@ -874,6 +873,13 @@ def k4_d_display_options():
     pump(6)
     yield 500
     yield from g_activate()
+    # the next Esc steps the tool back (Edit -> Select, picks kept), then Enter edits again
+    yield from g_move(empty_spot())
+    yield from g_key("esc", settle=1000)
+    s3 = stats_now()
+    check("k4_next_esc_steps_back", s3["tool"] == "points" and s3["step"] == "select" and s3["picks"] == s0["picks"],
+          before=s0, after=s3)
+    yield from g_key("enter", settle=1300)
 
 
 @step("full")
