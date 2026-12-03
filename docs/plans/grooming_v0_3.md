@@ -1,0 +1,444 @@
+# MONO Grooming v0.3: Effects stack (draft plan, 2026-12-03)
+
+This is a draft for the user to decide on. Nothing here is decided until the questions at the end are answered
+and written back into this file. It is documentation only: no feature code and no HDA build.
+
+v0.1 (`grooming_v0_1.md`) builds the groom automatically from the hair mesh. v0.2 (`grooming_v0_2.md`) lets the
+artist correct that result with density layers, lock redraw, control points and tilt, and later a brush.
+
+v0.3 adds what the user asked for on 2026-12-03, in their words: something like Cinema 4D's hair effectors. That
+means a stack of hair effects the artist adds, switches on and off, and reorders. Examples are curl, kink,
+noise / frizz, multi-level clump, cut and bend, and possibly shaping like gravity or wind. Each effect has its own
+area of influence:
+- a lock or a group;
+- a layer painted on the scalp, like the density layers;
+- a ramp along the strand, from root to tip;
+- possibly a spatial field with a falloff, as in C4D.
+
+The rule from v0.1 and v0.2 stays: the automatic groom is the base, and every edit is a layer over it, never a
+second system beside it. In v0.3, today's fixed per-lock settings `clump`, `length_mult` and `frizz` become the
+first effects of the stack, so there is one way to shape strands, not two.
+
+Sources read for this draft:
+- `tools/fx/grooming/CLAUDE.md`;
+- `grooming_v0_1.md` (contract, fixed order, partial cook);
+- `grooming_v0_2.md` (process, gates, test ladder, "Not in v0.2", v0.2c brush);
+- `tools/fx/grooming/build_hda.py` (the per-lock loop);
+- `tools/fx/grooming/model.py` (SCHEMA 7, `BUILTIN_DEFAULTS`, `MaskLayer`).
+
+The Houdini and C4D references below were read on 2026-12-03 from the Houdini 22.0 docs (sidefx.com/docs/houdini)
+and the Cinema 4D help (help.maxon.net). Section 1 says what each one does; nothing there is guessed.
+
+## 0. Where we start (today's per-lock loop)
+
+In `build_hda.py`, inside the For-Each over `lock_id` (only locks that grow and miss the cache), the order is:
+
+```
+region_cut / region_frame / region_join / region_start / region_density
+-> hairgen (roots, straight unguided strands) -> root_pick / density layers (mask_*) -> root_place / root_spread
+-> fit_root -> fit_to_lock (strands take the lock's mesh shape) -> strand_smooth -> strand_tags
+-> clump (hairclump::2.0 on the lock's own region; blend = the lock's `clump` via `clumpblend`)
+-> strand_tilt (B6': after hairclump, so the clump curves do not carry the turn)
+-> length_frizz (one wrangle: `length_mult` cut / extend, then `frizz` noise growing to the tip,
+   amplitude `frizz_amp` x frizz, frequency `frizz_freq`)
+-> hair_attribs -> lock_clean -> (capture) -> cache_store
+```
+
+The per-lock settings live in `model.BUILTIN_DEFAULTS` and resolve built-in -> defaults -> group -> lock:
+`density`, `width_mult`, `thick_mult`, `twist_add`, `clump` (0..1), `length_mult`, `frizz` (0..1), `root_skin`,
+`join_limit`. The node's Advanced parms `clump_size` (0.006), `frizz_amp` (0.004) and `frizz_freq` (8) apply to
+every lock.
+
+Density layers (`MaskLayer`, SCHEMA 6-7) are the model for painted influence:
+- an owner scope: all, a group, or locks;
+- a stack of paint / fill mask layers with blend modes `normal, multiply, add, subtract, min, max` and an opacity;
+- per-point values on the node's `mask_layers` geometry parm, keyed by scalp UV.
+
+## 1. The artist's tasks and their equivalents
+
+| Artist task | Cinema 4D (Hair Material channels, Hair tools) | Houdini 22 (SOPs) | MONO today |
+|---|---|---|---|
+| Curl the hair (ringlets, coils) | **Curl** channel: degrees per segment, Variation, Amount (% of hairs), Direction (World / Local / Random / Hair) and Axis, a Curve along the hair, a Texture over the surface. Hair tool Curl | **Hair Clump** › Curling: Amplitude (radius), Frequency (full turns per length unit), each with a ramp along the curve; it curls the clump curves before clumping | none |
+| Kink: chaos that keeps the overall shape | **Kink** channel: Kink %, Variation, Scale X / Y (noise frequency, keep them unequal) | **Guide Process** › Frizz (noise offset, Frequency, Random Frequency, Amplitude) with a Curve Mask; Wave (Displace) | `frizz` (one noise, the same amplitude growing to the tip) |
+| Frizz: chaos that can change the shape | **Frizz** channel: Frizz %, Variation, Scale X / Y, Amount | **Guide Process** › Frizz | `frizz` |
+| Wave (regular) | **Wave** channel: sine, X / Y Scale, Phase X / Y, Amount | **Guide Process** › Displace › Make Wavy (Frequency / Amplitude X tangent, Y normal) | none |
+| Clump, including several levels | **Clump** channel: Count (% of hairs as centres), Clump %, Radius, Twist around the centre hair, Twist and Fall-Off graphs. One level | **Hair Clump 2.0**: Clump Size, Tightness, Clump Profile ramp along the clump, Stray Amount / Rate / Falloff, Crossover Rate, Preserve Length Differences, **Fractal Clumping** (Iterations, Goal Feedback, Size Reduction, Tightness Reduction: multi-level) | one hairclump per lock (`clump` blend 0..1, tightness 0.5, size `clump_size`); clumps never cross locks |
+| Cut / lengthen | **Length** channel (cut at %, Variation, Amount, Texture); **Scale** channel (scales with the shape); hair tool Cut | **Guide Process** › Set Length: Mode Set / Add / Subtract / Multiply, Method Scale or Cut Or Extend, Randomize Min / Max, Cull Threshold | `length_mult` (cut or extend along the strand, every strand of the lock alike) |
+| Bend / droop (gravity-like at rest) | **Bend** channel: Bend %, Variation, Amount, Direction World / Local / Random / Object, Axis | **Guide Process** › Bend; Set Direction / Set Lift (Rigidly Rotate or Rotate Each Segment) | tilt per handle (v0.2b, the lock's turn, not a droop) |
+| Twist | **Twist** channel: axis Normal / Root / Guide, Keep Length | none as an operation (Hair Clump's clump twist is C4D's) | `twist_add` on the lock's measured twist |
+| Straighten / relax | **Straighten** (towards Root / Normal / Guide, Strength); **Tighten** (amplifies or relaxes curves, Curve along the hair) | **Guide Process** › Straighten (Tangent / Normal Straightness); Smooth (Object / Skin Space, neighbours) | `strand_smooth` (fixed) |
+| Displace by curves | **Displace**: X / Y / Z curves along the hair, World / Local, Relative to length | **Guide Process** › Displace (along the skin normal) | none |
+| Limit an effect to an area | Each channel: a **Curve** (function graph along the hair) and a **Texture** over the surface; Amount = share of hairs. **Hair Material tags**: Use All / Percent / Clumps / **Selection** (point, edge or polygon selection) / Texture, Use Available / Remove Available between tags in tag order | **Guide Process** masks: Group; Input Mask (Blend from an attribute or texture); **Curve Mask** (ramp along the curve, Effect Position, Falloff, Influence Width, Range in absolute length); **Noise Mask**. **Guide Mask** SOP makes mask attributes from Noise, Length, Skin Curvature, Geometry, Random and Curve masks, each multiplied into the Input Mask | lock / group scope for settings; density layers (painted, blend modes) for density only |
+| A spatial falloff (sphere, box, linear) | **Fields** (MoGraph): field objects with Remapping (Inner Offset, Min / Max, Clamp, Contour) in a **Field list** whose layers have opacity and blending Normal / Add / Subtract / Multiply / Min / Max... The Hair Material channel pages list a Curve and a Texture, not Fields: in C4D a field is the effectors' influence, not the hair's | **Guide Mask** › Geometry mask; any SOP falloff baked into a mask attribute | none |
+| Animated shaping (wind, gravity in the shot) | Hair dynamics, Hair Force / Spline Dynamics tags | Vellum hair, Guide Deform (Houdini 22: deforms groom curves by an animated skin and optionally guides) | Point Deform of the rest groom by the animated hair mesh |
+
+How the reference tools are built, and what v0.3 takes from them:
+- **C4D** has one fixed list of channels in a Hair Material. Each channel has a strength, a Variation, an Amount
+  (a share of hairs), a Curve along the hair and a Texture over the surface. Areas come from Hair Material tags
+  restricted to selections, applied in tag order. The channels cannot be reordered.
+- **Houdini Guide Process** holds several operations in one node, applied in list order, each with Active and
+  Solo. Its masks multiply: input mask (attribute or texture) x curve mask x noise mask.
+- **v0.3 takes from both.** It is an ordered, reorderable list like Guide Process. Each effect has its own
+  influence, made of a scope, a painted layer, a ramp along the strand and optionally a field. Effects get C4D's
+  Amount / Variation and Houdini's Solo.
+
+## 2. Effects: v0.3 and later
+
+Every effect has these common fields:
+- `on`, `solo`, `name`;
+- `opacity` (0..1);
+- `amount`: the share of strands it touches, chosen by a random draw per strand;
+- `variation`: random spread of its strength per strand;
+- `seed`;
+- its `influence` (section 3).
+
+The parameters below are proposals. Spike S2 measures them against the Houdini nodes that do the same.
+
+**Proposed for v0.3** (question Q2 lets the user change the list):
+
+| Effect | Parameters | Built on |
+|---|---|---|
+| **Clump** (multi-level) | `levels` (1-3); per level `size_cm`, `tightness`, `profile` (ramp along the clump); `stray_amount`, `stray_rate`; `preserve_length` (on); `crossover` | hairclump::2.0, one per level, or its Fractal Clumping (Iterations, Size / Tightness Reduction, Goal Feedback); S2 picks. Level 1 = today's clump. Clumps never cross locks (v0.1 rule) unless Q6 says otherwise |
+| **Curl** | `radius_cm`, `turns_per_cm`, `direction` (around the strand's own tangent, or a fixed axis), `phase_random` per strand, radius and frequency ramps along the strand | Own wrangle after resampling (hairclump's Curling curls clump curves, not each strand, so it is a second option for clumped curls; S2 compares) |
+| **Kink** | `amplitude_cm`, `frequency` (per cm), `scale_x` / `scale_y`; the shape keeps its direction (low-frequency noise across the strand) | Own wrangle (C4D Kink); today's frizz noise with another profile |
+| **Frizz** | `amplitude_cm`, `frequency`, `random_frequency`, `tip_bias` (today: grows linearly to the tip) | Today's `length_frizz` noise. The migrated effect reproduces it byte for byte |
+| **Length** (cut / extend) | `mode` (multiply / set / add / subtract, as Set Length), `method` (cut-or-extend along the strand, as today, or scale), `value`, `random_min` / `random_max`, `cull_below_cm` | Today's `length_mult` code for multiply + cut-or-extend; Guide Process › Set Length for the rest |
+| **Bend** | `angle_deg`, `axis` (world down = gravity-like at rest, a lock-relative axis, or random), `start` along the strand, `stiffness` profile | Own wrangle, rotate each segment as Guide Process's Bend / Set Direction "Rotate Each Segment" |
+
+**Later (v0.3.x or v0.4), listed so the model leaves room:**
+- **Wave**: a regular sine.
+- **Twist**: around the strand or the clump. Today's `twist_add` stays a lock setting.
+- **Straighten / Relax**: C4D Tighten with a negative value.
+- **Displace by curves**.
+- **Scale**: length with the shape.
+- **Smooth across neighbours**: Guide Process Smooth, which crosses strands and so breaks per-lock independence (section 6).
+- **Stray**: strands pulled out of their clump at random.
+- **Braid**.
+- **Wind / gravity in the shot**: time-dependent, after deform (section 7).
+
+**Not effects (they stay where they are):**
+- Detect, the spine and its measurements, Root to skin.
+- Regions, density and density layers. They decide where roots are, not how strands are shaped.
+- hairgen, root placement and `fit_to_lock`.
+- `strand_smooth`, which keeps the strands as close to the mesh as v0.1 checked.
+- Control points and tilt (v0.2b), which are edits of the lock.
+- `width_mult` / `thick_mult` / `twist_add`, which are lock shape.
+
+The stack starts after the strands have their lock's shape. That is what makes an effect mean the same thing on
+every lock, whether the lock came from the mesh or was drawn.
+
+## 3. Influence: what an effect touches and how much
+
+An effect's weight `w` is worked out for each strand point. The effect then moves the point by `w`:
+- for shape effects: `P = lerp(P_before, P_effect, w)`;
+- for value effects: the strength scales by `w` (Length: `factor = 1 + (value - 1) * w`; Clump: tightness x `w`).
+
+```
+w = opacity
+  x scope(lock)              1 when the strand's lock is in the effect's scope (all / groups / locks), else 0
+  x layer(root on the scalp) the effect's painted layer at the strand's root, 0..1 (1 when it has none)
+  x ramp(u)                  the ramp along the strand, u = arc length / strand length (or cm: absolute range)
+  x field(P_rest)            the spatial field at the point's rest position (1 when it has none)
+  x pick(strand)             1 for the `amount` share of strands (random per strand id and seed), else 0
+```
+
+- **Scope** is the density layer's owner model (`MASK_SCOPES`: all, group, locks), so one rule covers both
+  lists. Excluded locks grow no strands, so no effect reaches them. Drawn locks are locks like any other.
+- **Painted layer.** It reuses the density layer machinery: an effect owns a stack of paint / fill mask layers
+  with the same blend modes and opacity. The values live on the same `mask_layers` geometry parm under the mask
+  layer's id, keyed by scalp UV, so they survive Detect, Update regions and a new mesh version, like density.
+  The strand reads it at its root, through the skin UV hairgen gives it inside the loop (`skinprim` /
+  `skinprimuv` on the lock's region cut), as `mask_skin` does today.
+- **Ramp along the strand.** This is Houdini's Curve Mask: Effect Position, Falloff, Influence Width, and a range
+  in absolute length (C4D's Curve). Stored as ramp keys in the effect.
+- **Field** (only if Q4 brings it into v0.3):
+  - sphere, box or linear, placed in the rest pose (on the skin, or by a handle in the viewport);
+  - falloff with inner offset and remap min / max, as C4D's Remapping;
+  - evaluated at the point's rest position, so the groom does not move when the head does (section 7).
+- **How the influences combine.** Inside one effect they multiply, as Guide Process and Guide Mask do: each one
+  narrows the others. Between effects they compose in stack order, each acting on the result of the one above,
+  like Guide Process's list and C4D's tag order. Blend modes between influences (C4D's Field list) stay inside
+  the painted layer's own mask stack, which already has them. Whether the field also gets a list with blend
+  modes is question Q5.
+- **Solo**, as in Guide Process: while any effect is soloed, only soloed effects run. This is a view state, like
+  isolate: not saved, never published.
+- **View.** "Show influence" colours the strands by `w` for the selected effect (Guide Process › Visualize
+  Masks) in the display output only; it is in no cache key.
+
+## 4. Where the stack sits, and migration to the same bytes
+
+**Place in the network.** The stack runs inside the per-lock loop, replacing `clump -> strand_tilt -> length_frizz`
+between `strand_tags` and `hair_attribs`:
+
+```
+... fit_to_lock -> strand_smooth -> strand_tags -> [ EFFECTS STACK ] -> hair_attribs -> lock_clean -> cache
+```
+
+Tilt (v0.2b) is a lock edit, but since B6' it runs after the clump, so the clump does not carry the turn along
+the lock. In the stack it becomes a fixed row, **Lock tilt**, which the artist can neither remove nor turn off,
+but can move effects above or below. A migrated scene has Clump above it, and Length then Frizz below it: today's
+order.
+
+**How a data stack becomes nodes.** The stack is JSON, so the HDA cannot have a node for each effect the user
+adds. Spike S1 decides between these:
+1. **Feedback loop.** A For-Each in feedback mode over the lock's resolved stack (a detail array of effect
+   records), with a Switch by effect type inside it (hairclump, curl wrangle, length / frizz wrangle...). The
+   Switch cooks only the input it picks. Cost: one pass per effect.
+2. **Fixed slots.** N slots in a row, each a Switch by type (N = the maximum stack length, e.g. 12), with an
+   empty slot passing the input through. Simpler to cache inside; caps the stack.
+3. **One VEX pass per kind.** Kinds in a fixed order, with Clump as the only node effect. This is C4D's fixed
+   channel order, so the user's "reorder" is lost; listed only to say why not.
+
+**Migration to the same bytes.** A scene saved by v0.2b (SCHEMA 7) opens in v0.3 (SCHEMA 8) with the same groom:
+- In `model.migrate()`, each lock's resolved `clump`, `length_mult` and `frizz` become three effects at the top of
+  `effects` in the old order: Clump, Lock tilt, then Length and Frizz.
+- These are "base effects" (Q3 decides how they show). Their values are the old settings: per-lock values stay
+  per-lock through the same resolution chain (built-in -> defaults -> group -> lock).
+- `clump_size`, `frizz_amp` and `frizz_freq` move from the node's Advanced parms into the base effects'
+  parameters, with the same values.
+- The base effects call the same nodes with the same parameters, in the same order:
+  - hairclump::2.0 with tightness 0.5, blend from `clumpblend` and size `clump_size`;
+  - the `length_frizz` VEX unchanged, in one wrangle when Length is directly followed by Frizz, with the same
+    early return when there is nothing to do.
+- An effect at its neutral value (clump 0, length 1, frizz 0) still runs and writes nothing, exactly as today.
+
+Checks:
+- **Byte-equal.** `accept_v03.py` opens each saved scene twice: with the v0.2b HDA (the last released HDA, kept
+  as a test fixture) and with the v0.3 HDA. It compares output 1 (Groom) and the publish USD point by point and
+  attribute by attribute: P, width, lock_id, name, group, clump_id, id, and the strand count. Zero difference,
+  not a tolerance.
+- **Scenes to check.** Helen sandbox scenes v004-v007 (sandbox copies, read-only), the t97 / t98 test hips
+  (tilted, drawn locks, density layers), and a v0.1 scene (SCHEMA 1, through every migration).
+- **Partial cook stays.** A key that changed only its encoding, not its inputs, must not recook a lock. The
+  migrated key hashes the same inputs in a new form, so a scene's first cook after opening is a full cook: the
+  cache is memory only, so this costs nothing new.
+- **Downgrade.** A v0.3 scene opened by the v0.2b tool is refused by `migrate()`'s "newer schema" error, as
+  today. Nothing is guessed.
+
+## 5. `groom_data` and its schema
+
+SCHEMA 8 adds one list, `effects`, bottom (first applied) to top. Everything else is unchanged.
+
+```json
+"effects": [
+  {"id": 1, "kind": "clump", "name": "Clump", "on": true, "base": true,
+   "opacity": 1.0, "amount": 1.0, "variation": 0.0, "seed": 0,
+   "scope": "all", "group": "", "locks": [],
+   "ramp": null, "field": null, "mask": [],               // mask: ids of its paint / fill layers in `masks`
+   "params": {"levels": 1, "size_cm": 0.6, "tightness": 0.5, "blend": "setting:clump"}},
+  {"id": 0, "kind": "tilt", "base": true, "on": true},    // the fixed Lock tilt row
+  {"id": 2, "kind": "length", "base": true, "params": {"mode": "multiply", "method": "cut", "value": "setting:length_mult"}},
+  {"id": 3, "kind": "frizz",  "base": true, "params": {"amplitude": 0.004, "frequency": 8.0, "value": "setting:frizz"}}
+]
+```
+
+- `"setting:<key>"` means "the lock's resolved setting". Q3 decides whether that link stays visible to the
+  artist or is folded into the effect.
+- **Painted layers.** An effect's paint layers are `MaskLayer` rows in `masks` with `parent` = the effect's id,
+  and a new `kind` value, `effect_paint` / `effect_fill`, so the density code never reads them. Their per-point
+  data sits on `mask_layers` like density's. The density lists' normalisation (`_normalize`) leaves them out.
+- **Orphans.** An effect scoped to locks keeps ids of locks that went missing, as density layers do. A lock that
+  becomes an orphan keeps its own overrides, which the base effects read.
+- **Ids** are unique within `effects`, never reused. Order in the list is the stack order.
+- **Unknown kinds and fields** from a newer build are refused by `migrate()`. They are never dropped quietly.
+- **One undo step for each:** add, remove, reorder (a drag), toggle, rename, and a slider drag. Each is one
+  `write_data`.
+
+## 6. Cook cost and per-lock caching
+
+- **The stack is in the lock's key.** `lock_keys` digests, per lock, the effects that reach it: scope matches,
+  and the layer is not all zero over the lock's region (a digest of the layer over the region, as density's
+  `region_keys` / `mask_set` do). The digest holds their parameters, order, ramp and field. An effect that
+  reaches no part of a lock is not in its key.
+  - So an effect edit recooks the locks it touches. A scope-"all" effect recooks every lock, as a default edit does today.
+  - A painted stroke recooks the locks under it.
+  - Show influence, solo views and the effect's name are not in the key.
+- **Clumps stay per lock**, as v0.1 decided: `clump_id` = lock_id x `CLUMP_ID_STRIDE` + clump. A clump level
+  larger than a lock (two locks gathering into one clump) would break per-lock caching. That is question Q6.
+- **Segments.** hairgen grows `max(32, ceil(length_cm ...))` segments. A curl of k turns needs about 8-12 points a
+  turn to stay round, which grooming-check's `qc_maxang` / `qc_maxseg` measure. So Curl, Kink and Wave raise the
+  strand's point count where they reach, by resampling only those strands before the effect. This is the main new
+  cost: points scale with turns. S2 measures it on Helen and sets the rule (e.g. points per turn, with a cap).
+- **Targets**, from the v0.2 ladder, measured on Helen in hython with medians of 5 cold cooks:
+  - a migrated scene with no new effect: full cook within +3 % of v0.2b, and the same strand and point counts;
+  - an edit of one effect: at most 0.2 s per lock it recooks, plus 0.1 s, as v0.2's stroke target;
+  - a full groom with Curl + Kink on every lock: at most 2x v0.2b's cook, points at most 3x (S2 may come back
+    with other numbers and the reason);
+  - preview display (strand factor < 1): every effect runs, so the preview shows the look. Clump centres come
+    from fewer strands in preview, as today; this difference is stated, not fixed.
+- **Memory.** The per-lock cache holds the strands after the stack; a curled groom holds more points. The node's
+  "Undo cache, GB" (round 3) bounds it as now.
+
+## 7. Shot deform
+
+- Effects are at rest. They run inside the loop, before the cache. The shot's Point Deform (input 2, captured once
+  at rest) moves the shaped strands, as it moves the clumped and frizzed ones today. Nothing is time dependent,
+  so a frame still costs the deform only (t56: about 1.1 s for output 1 on Helen).
+- **Check.** Curls are farther from the hair mesh than straight strands, so the deform quality setting may need
+  more neighbours. The check is v0.1's t56 measure (strand points against the animated mesh, every 20th point,
+  sh020 / sh025): p95 must stay within 0.1 cm of the rest groom's own distance at rest. If it does not, the cause
+  is traced; the limit is not loosened.
+- **Gravity or wind in the shot** need a world direction after the deform and run every frame: an after-deform
+  stage, time dependent, with a frame cost. Not v0.3 (Q8). Bend with axis "world down" is gravity-like at rest
+  only: in the shot it turns with the head.
+- **Animated scalp (input 4) and root-zone part two** are not touched.
+
+## 8. Publish
+
+- The publish writes full strands with every effect baked in, as it does today. The asset groom stays static.
+  Karma's hair procedural is not used (v0.1, t02: Generate mode does not reproduce clump and frizz).
+- `_grooming/grooming_data.json` records `effects` and the effect mask layers. `publish.json` lists the effects in
+  stack order with their scope, so a later version or a review can read what shaped the hair.
+- The publish refuses to go ahead while an effect is soloed or turned off only for the view: the stack published
+  is the one saved, never a view state. This is the same rule as hidden locks: the warning sits beside the
+  button, and a second click goes on.
+- Nothing changes in the USD layout (`/groom/<lock name>`) or in the attributes (`config.GROOM_ATTRIBS`).
+
+## 9. grooming-check metrics
+
+Several of today's metrics assume straight-ish strands that follow their lock. Curl and kink are meant to break
+that: `kink_p95_deg`, `lock_kink_p95_worst_deg`, `lock_turned_worst`, `fold_share`, `lock_outside_worst`,
+`dmax_p95_cm`, `tip_center_off_worst`.
+
+The fix follows the tilt precedent (B6' should-fix 8): **measure what was asked, never loosen a limit.**
+- **The base still meets today's limits.** The check cooks the groom twice, with the stack and with only the
+  base effects. Every v0.2b metric runs on the base groom with today's limits unchanged. This keeps the lock fit
+  checked whatever the stack does.
+- **Each effect is measured against its own parameters**, per lock and inside its influence:
+
+  | Effect | Metric | Limit proposed (S2 confirms on Helen) |
+  |---|---|---|
+  | Curl | radius and turns per cm fitted per strand (helix fit on the curled minus base strand), against the set values x `w` | p95 of the relative error under 0.15 |
+  | Kink / Frizz | amplitude across the strand (offset from the base, perpendicular to the tangent) and its spectrum peak against the set frequency | amplitude p95 within 0.2 of the set value; peak within one bin |
+  | Length | strand length / base length against the set factor (or set length) | p95 relative error under 0.02 |
+  | Clump | strands per clump and clump radius per level, against the set size; clump ids unique in the groom | radius p50 within 0.25 of the set size |
+  | Bend | angle between root and tip tangents against `angle_deg` x `w` | p95 error under 5 deg |
+  | Influence | share of moved points outside the influence (w = 0 and moved over 0.01 cm) | 0 (a leak is a fault) |
+  | Influence | step at an influence edge: largest point move between neighbouring strands with near-equal `w` | traced when over 2x the effect's amplitude |
+  | Segments | `qc_maxang` / `qc_maxseg` on the stacked groom (curls keep enough points) | today's limits |
+
+- **Control and fault runs**, as t98 did for tilt:
+  - **control:** the stack off gives today's numbers exactly;
+  - **fault:** a curl at 2x radius, a length factor off by 10 %, an effect leaking outside its mask. Each must fail.
+  - A fault too gentle to fail even with the stack off tests nothing and is not counted.
+- The new metrics live in `qc_metrics.py` (the skill's script, CRLF kept). The look (`qc_capture.py` flipbooks) adds
+  one view per effect: the influence colours and the hair.
+
+## 10. Phases and what done means
+
+These are the v0.2 gates ("How the work runs"): manager, executor, checker, the test ladder, one acceptance script
+(`tests/houdini/grooming/accept_v03.py`), the GUI lock and real input only with the user's yes.
+
+| Phase | Who / model (v0.2 table) | Does | Done when |
+|---|---|---|---|
+| **0 Decide** | lead + user | The open questions below, answered and written here | every Q answered in this file |
+| **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, field (if Q4), key digests | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it |
+| **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel: 2-3 mockups at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor, field), Show influence, how base effects look (Q3). The user picks one | the user's pick written here |
+| **3 Build** (parallel where files do not overlap) | Opus 5.5, high | **B1 model:** SCHEMA 8, `effects`, migration, effect mask layers, pytest. **B2 HDA:** stack in the loop (S1's mechanism), base effects byte-equal, new effects, keys, build_hda. **B3 panel:** the picked mockup, controller, adapter functions (`effects_*`), one undo step each. **B4 check:** qc_metrics effect metrics, control / fault probes. **B5 acceptance:** `accept_v03.py` | each task: pytest green, its rungs of the ladder with files, notes in `tools/fx/grooming/CLAUDE.md` |
+| **4 Self-check** | each executor | the whole ladder (unit, node, regression = byte-equal, quality, speed, persistence, interaction with real input, look) | evidence report with files; not green = not handed over |
+| **5 Independent check** | a fresh checker on another model | tries to break every "done when" item below | pass / fail per item with evidence; at most 2 fix rounds |
+| **6 Merge** | lead | reads diffs, runs pytest and `accept_v03.py` on the merged branch | push / PR / merge on the user's yes |
+| **7 User look** | user | flipbooks of each effect on Helen, a short GUI try | the user's yes, then the release |
+
+**v0.3 done when** (the acceptance script's items):
+1. Every saved scene in section 4's list opens with the same Groom output and publish, byte for byte.
+2. The artist adds, removes, reorders, toggles and solos effects. Each action is one undo step and survives
+   undo / redo, save and reopen, Detect, Update regions and Publish.
+3. Each v0.3 effect works on the scope, layer, ramp (and field, if Q4) given to it, and does nothing outside its
+   influence (leak metric 0).
+4. An effect edit recooks only the locks it reaches, at most 0.2 s per lock plus 0.1 s. Full cook targets as in
+   section 6.
+5. grooming-check: the base groom passes today's limits unchanged, each effect passes its own metric, and the
+   fault runs fail.
+6. Shot deform on sh020 / sh025 meets the t56 measure with a curled groom.
+7. The publish holds the effects baked in and the stack recorded. A soloed or view-only state is never published.
+8. The panel's GUI steps pass with real input at UI 1.0 and 1.5 on the secondary monitor.
+
+## Open questions for the user (each with a recommendation; none decided here)
+
+**Q1. One stack for the whole groom, or one per group / lock?**
+- A. One ordered stack per node; each effect has a scope (all / groups / locks).
+- B. A stack per group and per lock, inherited like settings (defaults -> group -> lock), as in C4D where each
+  object has its own tags.
+- C. Both: the node's stack plus per-lock overrides of an effect's values.
+
+*Recommended: A.* It is one list to read and order, and it uses the same scope model as density layers. Today's
+per-lock values for clump / length / frizz keep working through the base effects (Q3). B multiplies the places an
+effect can hide. C can come later if A is not enough.
+
+**Q2. Which effects are in v0.3?**
+- A. Clump (multi-level), Curl, Kink, Frizz, Length, Bend.
+- B. A plus Wave and Twist.
+- C. A smaller start: Clump levels, Curl, Frizz, Length; Kink and Bend in v0.3.1.
+
+*Recommended: A.* It covers the user's examples. Wave is Kink with a sine and can follow. Twist overlaps the lock's
+`twist_add`.
+
+**Q3. How do today's clump / length / frizz settings show?**
+- A. As "base effects" at the top of the stack, with their per-lock values kept. The lock settings panel still
+  shows Clump, Length, Frizz, and edits there edit the base effect for that lock.
+- B. Only as effects. The settings rows go; per-lock values become effects scoped to those locks (migration makes
+  one effect per distinct value).
+- C. Leave them as settings beside the stack (two systems).
+
+*Recommended: A.* Migration is byte-equal, artists keep their sliders, and there is one system underneath. B
+turns Helen's per-lock values into dozens of effects. C is against the "never a second system" rule.
+
+**Q4. Is a spatial field (sphere / box / linear falloff) in v0.3?**
+- A. Not in v0.3: scope, painted layer and ramp only; the field in v0.3.x.
+- B. In v0.3: one field per effect (sphere / box / linear, remap, inner offset), placed in the rest pose with a
+  viewport handle.
+
+*Recommended: A.* A painted layer covers what a field does on a scalp, and the viewport handle is new GUI work and
+risk. The model keeps a `field` slot, so B can come without another schema change.
+
+**Q5. How do influences combine?**
+- A. Multiply inside an effect (scope x layer x ramp x field x amount), as Guide Process / Guide Mask. Blend modes
+  only inside the painted layer's own mask stack (as density).
+- B. A C4D-style influence list per effect with blend modes (Normal / Add / Subtract / Multiply / Min / Max)
+  between the layer, ramp and fields.
+
+*Recommended: A.* It is predictable, matches Houdini, and the painted layer already has blend modes. B is for
+when there are several fields (with Q4 B).
+
+**Q6. May a clump level span several locks?**
+- A. No: clumps stay inside a lock, as v0.1 decided, and per-lock caching stays.
+- B. Yes, for an upper level only, scoped to a group: a group-wide clump pass after the cache, which every edit in
+  the group pays for again.
+
+*Recommended: A.* A level bigger than a lock is what the lock itself already is (strands follow the lock's mesh).
+
+**Q7. What happens to v0.2c (brush)?**
+- A. v0.2c's lift / cut / length / clump brushes become painting an effect's layer (one system). Comb stays
+  v0.2c's own direction field.
+- B. v0.2c as planned, separate.
+- C. v0.2c after v0.3, redesigned on the stack.
+
+*Recommended: A / C.* v0.2c's plan already says "brushes paint fields, not strands": an effect's painted layer is
+that field. Building both would give two ways to cut hair.
+
+**Q8. Gravity / wind in the shot?**
+- A. Not in v0.3: Bend "world down" is gravity at rest only, and the shot deform carries it.
+- B. A shot-time Bend after the deform (world direction, every frame, its cost on every frame).
+
+*Recommended: A.* It needs its own stage after the deform and a per-frame cost check. List it for v0.4 with sim
+and collision.
+
+**Q9. Is Amount / Variation (C4D's share of hairs and random spread) on every effect?**
+- A. Yes, on every effect, with its seed.
+- B. Only where it means something (Clump stray, Length random).
+
+*Recommended: A.* One rule for the panel, and both reference tools have it.
+
+## Not in v0.3
+
+- Spatial fields, if Q4 is A.
+- Effects listed as later in section 2.
+- Animated effects and shot-time gravity / wind.
+- Clumps across locks.
+- Effect presets shared between assets ("custom team effects" stays on the v0.2 later list).
+- Colour layers and melanin.
+- Karma live preview.
+- Several characters in one shot.
+- Unreal export.
+- Sim and body collision.
