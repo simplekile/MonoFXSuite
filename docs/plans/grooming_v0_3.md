@@ -99,12 +99,12 @@ The parameters below are proposals. Spike S2 measures them against the Houdini n
 
 | Effect | Parameters | Built on |
 |---|---|---|
-| **Clump** (multi-level) | `levels` (1-3); per level `size_cm`, `tightness`, `profile` (ramp along the clump); `stray_amount`, `stray_rate`; `preserve_length` (on); `crossover` | hairclump::2.0, one per level, or its Fractal Clumping (Iterations, Size / Tightness Reduction, Goal Feedback); S2 picks. Level 1 = today's clump. Clumps never cross locks (v0.1 rule) unless Q6 says otherwise |
-| **Curl** | `radius_cm`, `turns_per_cm`, `direction` (around the strand's own tangent, or a fixed axis), `phase_random` per strand, radius and frequency ramps along the strand | Own wrangle after resampling (hairclump's Curling curls clump curves, not each strand, so it is a second option for clumped curls; S2 compares) |
-| **Kink** | `amplitude_cm`, `frequency` (per cm), `scale_x` / `scale_y`; the shape keeps its direction (low-frequency noise across the strand) | Own wrangle (C4D Kink); today's frizz noise with another profile |
+| **Clump** (multi-level) | `levels` (1-3); per level `size_cm`, `tightness`, `profile` (ramp along the clump); `stray_amount`, `stray_rate`; `preserve_length` (on); `crossover` | **S2: one hairclump::2.0 per level** after level 1, each with Clump Within Clumps on (`clumpidinputattrib` = the level above's id, output `clumpid2` / `clumpid3`), so per-level size, tightness, profile and ids exist. Fractal Clumping moves strands as much but keeps only level 1's ids and one profile. Level 1 = today's clump. A level under ~4x the strand spacing is mostly single strands (Helen, 0.15 cm: 48 %): the panel warns. Clumps never cross locks (Q6) |
+| **Curl** | `radius_cm`, `turns_per_cm`, `direction` (around the strand's own tangent, or a fixed axis), `phase_random` 0..1 (0: a clump's strands curl in step, 1: each strand its own phase), radius and frequency ramps along the strand | Own wrangle after the points rule (section 6): a helix offset in a rotation-minimising frame, root fade. **S2: per strand with random phase reads as fuzz, not curls; Hair Clump's Curling (blend 1) gives ringlets because a clump's strands follow one curled centre.** So Curl acts per clump (the clump's centre curve gives frame and phase, B2 computes it: hairclump outputs only `clumpid`), `phase_random` scatters it. hairclump Curling is the fallback |
+| **Kink** | `amplitude_cm` (= the p95 offset across the strand: S2 scales `noise()` by 2.18), `frequency_x` / `frequency_y` (per cm, C4D's Scale X / Y); the shape keeps its direction | Own wrangle (C4D Kink), noise on the strand's two frame axes. **S2: frequency limited to the strand's points by default** (as Guide Process Frizz's Limit Frequency: today's 0.74 cm segments carry up to ~0.5 per cm); resampling at 4 points a noise period is an option that costs points (4.2x at 0.6 / 0.9 per cm) |
 | **Frizz** | `amplitude_cm`, `frequency`, `random_frequency`, `tip_bias` (today: grows linearly to the tip) | Today's `length_frizz` noise. The migrated effect reproduces it byte for byte |
 | **Length** (cut / extend) | `mode` (multiply / set / add / subtract, as Set Length), `method` (cut-or-extend along the strand, as today, or scale), `value`, `random_min` / `random_max`, `cull_below_cm` | Today's `length_mult` code for multiply + cut-or-extend; Guide Process › Set Length for the rest |
-| **Bend** | `angle_deg`, `axis` (world down = gravity-like at rest, a lock-relative axis, or random), `start` along the strand, `stiffness` profile | Own wrangle, rotate each segment as Guide Process's Bend / Set Direction "Rotate Each Segment" |
+| **Bend** | `angle_deg`, `axis` (world down = gravity-like at rest, a lock-relative axis, or random), `start` along the strand, `stiffness` profile | Own wrangle, rotate each segment, angle accumulated along the strand, lengths kept. **S2: "down" must turn each segment about its own axis** (one axis per strand turned only 35-58 % of Helen's tips down) and needs a soft approach to down: a hard stop at straight down hung the lock as a flat curtain. The lock-relative axis is Guide Process Bend's "Rotate Each Segment" about one axis |
 | **Section shape** (the user's call, 2026-12-03; section 2b; Q10-Q15 decided) | `shape` keys along the strand (ellipse, box, diamond, star, or a drawn shape; per preset: box `roundness`, star `points` / `inner`), `aspect`, `override_mesh` (mesh locks only) | Own wrangle on each strand's place across the lock (the spine's frame `lock_axis` / `lock_minor`, the lock's width and thickness); the made mesh (B7') reads the same section |
 
 **Later (v0.3.x or v0.4), listed so the model leaves room:**
@@ -330,11 +330,20 @@ A Section shape effect stores `params: {"keys": [{"u": 0.0, "shape": "ellipse"},
   turn to stay round, which grooming-check's `qc_maxang` / `qc_maxseg` measure. So Curl, Kink and Wave raise the
   strand's point count where they reach, by resampling only those strands before the effect. This is the main new
   cost: points scale with turns. S2 measures it on Helen and sets the rule (e.g. points per turn, with a cap).
+  - **S2's rule: 16 points a turn** (`num_segments = ceil(length x turns x 16)` on strands that have fewer, Resample with
+    per-primitive `num_segments`; strands the curl does not reach keep their points). 12 failed today's `sharp_mean` on
+    a wide curl (r 1 cm, 0.25 turns/cm: 0.058 > 0.024) because Resample keeps the base's corners and a wide curl swings
+    at each; 16 passed every curl tried. A cap per strand (400) only stops a runaway: under the rule it makes the curl
+    angular and fails the segment checks, so a capped strand is reported, never silent.
+  - Points then follow turns x length: on Helen 4.65x at 0.25 turns/cm, 9.3x at 0.5; 3x holds only under ~0.16 turns/cm.
 - **Targets**, from the v0.2 ladder, measured on Helen in hython with medians of 5 cold cooks:
   - a migrated scene with no new effect: full cook within +3 % of v0.2b, and the same strand and point counts;
   - an edit of one effect: at most 0.2 s per lock it recooks, plus 0.1 s, as v0.2's stroke target;
-  - a full groom with Curl + Kink on every lock: at most 2x v0.2b's cook, points at most 3x (S2 may come back
-    with other numbers and the reason);
+  - a full groom with Curl + Kink on every lock, stated per turn density (Q16 B, the user, 2026-12-03): at Curl 0.16
+    turns/cm (r 0.5 cm, 16 points a turn) on Helen, at most 2x v0.2b's cook and at most 3x the points. Beyond that the
+    cost grows with turns x length and is recorded, not limited: measured by S2 at 0.25 turns/cm 4.65x points and
+    ~2x cook (1.93-2.08x), at 0.5 turns/cm 9.3x points. The 0.16 point is S2's estimate from those measures (points
+    scale with turns): the acceptance measures it there;
   - preview display (strand factor < 1): every effect runs, so the preview shows the look. Clump centres come
     from fewer strands in preview, as today; this difference is stated, not fixed.
 - **Memory.** The per-lock cache holds the strands after the stack; a curled groom holds more points. The node's
@@ -379,11 +388,11 @@ The fix follows the tilt precedent (B6' should-fix 8): **measure what was asked,
 
   | Effect | Metric | Limit proposed (S2 confirms on Helen) |
   |---|---|---|
-  | Curl | radius and turns per cm fitted per strand (helix fit on the curled minus base strand), against the set values x `w` | p95 of the relative error under 0.15 |
-  | Kink / Frizz | amplitude across the strand (offset from the base, perpendicular to the tangent) and its spectrum peak against the set frequency | amplitude p95 within 0.2 of the set value; peak within one bin |
+  | Curl | radius and turns per cm fitted per strand (helix fit on the curled minus base strand, radius from vertices and segment midpoints, past 2x the root fade), against the set values x `w` | p95 of the relative error under 0.15 (S2: control 0.010 / 0.003; 2x radius 0.97, 1.2x turns 0.20 fail) |
+  | Kink / Frizz | amplitude across the strand (per-strand p95 offset from the base, perpendicular to the tangent) and the zero-crossing rate of the offset on the frame's N axis (noise has no spectral peak) | S2: median of the per-strand amplitude ratio within 0.10 of 1 (control 0.998; 1.25x fails at 1.247); crossings per cm within 0.2 of 0.72 x frequency where a noise period has 4+ points, else not judged and said. The first proposal (p95 within 0.2; peak within one bin) failed the control: per-strand p95 spreads 0.77-1.22 |
   | Length | strand length / base length against the set factor (or set length) | p95 relative error under 0.02 |
-  | Clump | strands per clump and clump radius per level, against the set size; clump ids unique in the groom | radius p50 within 0.25 of the set size |
-  | Bend | angle between root and tip tangents against `angle_deg` x `w` | p95 error under 5 deg |
+  | Clump | strands per clump and root rms radius per level, against the set size; each level nested in the one above; clump ids unique in the groom | S2: root rms radius / size within 0.25 of 0.27 (hairclump's size is a spacing, ~a diameter: 0.28 / 0.27 / 0.26 on three levels); nesting at least 0.99 (measured 0.997-0.998) |
+  | Bend | the tip's turn against `angle_deg` x `w`: down mode, its angle to down falls by min(angle, that angle); axis mode, measured in the plane across the axis | p95 error under 5 deg (S2: control 0.001; 70 for 60 reads 10) |
   | Section shape | at sampled `u`, strand points in the lock's frame against the key's shape scaled to the lock: share outside the shape, and share of the shape's area left without hair (grid cells) | outside p95 under 0.05 of the half size; bare cells under the even scatter's own share + 0.05 (S4 measures both) |
 | Influence | share of moved points outside the influence (w = 0 and moved over 0.01 cm) | 0 (a leak is a fault) |
   | Influence | step at an influence edge: largest point move between neighbouring strands with near-equal `w` | traced when over 2x the effect's amplitude |
@@ -481,6 +490,54 @@ output 1's copy), each compiling its VEX on first use.
 - **Not tested:** the publish USD and output 0; an empty stack (`fx_n` 0); effects other than the base three and a test
   bend; influences (S3); Section shape (S4); the stack in `groom_data` and `migrate()`; undo, save and reopen; preview
   and drag; the plan's other scenes (v004-v007, t97, a schema-1 scene).
+
+### S2 effects: results (spike t103, 2026-12-03)
+
+Throwaway prototypes in hython (Houdini 22.0.466, frame 0) on a sandbox copy of Helen (`helen_v01`: 61 locks, 118,622
+strands, 4.21 M points, strands 12-93 cm, p50 24 cm, 0.74 cm segments), this branch's HDA, effects inside the Groom
+output's per-lock loop (unlocked copy) and on the base groom outside it. Report, scripts, numbers and flipbooks:
+sandbox `tests/t103_s2_effects/` (`report.md`). The machine was shared with S1, S3, S4 and session 055 (CPU 13-100 %):
+timings are ratios to a base cooked in the same stretch, with the load written beside them.
+
+- **Parameters as they should be** (section 2's table is updated): Clump = one hairclump per level (Clump Within
+  Clumps), not Fractal Clumping; Curl acts per clump, not per strand, with `phase_random`; Kink's amplitude is the
+  offset the artist gets (noise x 2.18) and its frequency is limited to the strand's points by default; Bend "down"
+  turns each segment toward down about its own axis, with a soft approach (a hard stop hangs the lock flat).
+- **The look decides Curl's design.** A helix per strand with a random phase passes its metric and reads as fuzz at
+  every frequency (flipbooks `look/sheets/backclose_curl.png`). Hair Clump's Curling at blend 1 gives ringlets: a
+  clump's strands follow one curled centre. A phase shared per clump at the lock's blend 0.2 shows only loose waves.
+- **Points per turn: 16** (section 6). 4-8 are polygonal to the eye and fail `sharp_mean`; 12 fails it on a wide curl.
+- **Cost per effect** (cold full cook of the Groom output, x base in the same stretch): Kink 1.06-1.18 on today's
+  points; Bend 1.10 (quiet; 3-7 ms in a profile); Clump chain 2 / 3 levels 1.02 / 1.13-1.28; Fractal 3 iterations
+  1.12-1.56; Curl 0.25 turns/cm 1.55-1.71 at 12 points a turn. Guide Process Frizz and Bend cost what base does.
+  Points, not VEX, are the cost: Curl's Resample is the one heavy new node (1.35 s self in a profile).
+- **The plan's limit test, Curl 0.25 turns/cm (r 0.5 cm) + Kink on every lock, at 16 points a turn:** Curl + Kink took
+  18.3 s in all three rounds, against bases of 8.8 / 9.5 s cooked between them (CPU 25-49 %): **1.93x and 2.08x, at
+  the 2x limit, not clearly under it** (the round whose base caught a load spike, 14.6 s, is not counted); **points
+  4.65x, over the 3x limit.** At 12 points a turn: 1.51-1.69x and 3.50x points. The user then stated the limits per
+  turn density (Q16 B): 2x cook and 3x points hold at 0.16 turns/cm; 0.25 turns/cm is recorded as measured.
+- **QC metrics on Helen** (section 9's table is updated): Curl and Bend confirmed as proposed; Kink and Clump re-based
+  on what the control measures, at the same or a tighter tolerance; each fault fails (Curl 2x radius, 1.2x turns;
+  Kink 1.25x and 1.5x amplitude; Bend 70 for 60). Kink's 2x frequency moved the crossing rate 0.52 -> 0.87 at today's
+  points, where the proposed metric does not judge it; it was not run on resampled strands, where it does. Leak: `amount` 0.5 leaves 49.5 % of
+  strands untouched to the byte (not resampled). No effect moved a root. Today's `sharp_mean` and `zigzag` cannot
+  judge a kinked groom (0.055 and 0.19-0.59 against 0.024 and 0.15): they stay on the base groom only, as section 9
+  says; `kink_p95` and `maxseg` held on every stacked groom at 16 points a turn.
+- **Not tested** (the report lists all): effects in S1's stack with S3's layers and ramps (all runs scope "all", the
+  1.5 cm root fade as ramp), the per-clump Curl itself (only its phase per clump), the soft gravity, shot deform
+  (t56), `qc_metrics.py` itself on effect grooms (the spike used a numpy copy of its strand formulas), preview,
+  drawn / tilted / edited locks, medians of 5 on a quiet machine.
+
+**Q16 (from S2): the Curl limits. Decided: B (the user, 2026-12-03).** Points follow turns x length, so the "3x
+points" limit fails for any real curl on Helen's long hair, and the "2x cook" limit is met only just. Options:
+- A. Keep both limits as they are; Curl over 3x points warns in the panel and grooming-check reports it.
+- B. State the limits per turn density: at most 2x cook and 3x points at 0.16 turns/cm on Helen, cost growing with
+  turns x length beyond (measured: 0.25 -> 4.65x points, ~2x cook; 0.5 -> 9.3x points).
+- C. Lower the points rule to 12 a turn, smoothing the base before resampling to keep corners in limit (not measured).
+
+*Decided: B.* Section 6's target and the acceptance's item 4 read the limits at 0.16 turns/cm; denser curls are
+measured and recorded with their cost, not failed. The 0.16 point is estimated from S2's measures at 0.25 and 0.5:
+the acceptance measures it.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
