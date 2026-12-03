@@ -261,3 +261,11 @@ def test_kink_gain_follows_the_cycles_a_strand_spans():
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
     assert "float cyc = max(0.5 * (fx + fy) * L, p[FX_P0 + 8]);" in src
     assert "A /= 1.0 - p[FX_P0 + 6] * exp(-sqrt(cyc / p[FX_P0 + 7]));" in src
+
+
+def test_a_partial_curl_resample_keeps_each_strand_one_run_of_points():
+    """t113's blocker: Resample appends the strands it rebuilds, so with some strands of a lock resampled and others
+    not, points were out of strand order and every contiguous reader saw strands flung 20 cm. Sorted by vertex order."""
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert '_node(sub, "sort", "fx_curl_res_order", [res], ptsort="vtxord")' in src
+    assert '_node(sub, "switch", "fx_curl_res_any", [rule, res_sorted])' in src
