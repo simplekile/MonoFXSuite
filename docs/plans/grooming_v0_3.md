@@ -429,6 +429,59 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
    mesh lock's too. The spread inside the shape is even (S4's measure). Keys along the lock blend. The made mesh
    matches the hair (hair outside it near 0). Mesh locks without the override are unchanged byte for byte.
 
+### S1 result: stack mechanism (t102, 2026-12-03)
+
+Run at head 8fc6797 (HDA built at 237a896, v0.2b B6') in hython. The prototypes were made on the node unlocked in
+memory; the shipped HDA was not touched. Report and files: sandbox `tests/t102_s1_stack/report.md`.
+
+**Mechanism: the feedback loop (1).** Inside the per-lock loop, a For-Each (Fetch Feedback, By Count = the lock's
+`fx_n`) runs over the lock's resolved stack, with a Switch by kind inside. It replaces `clump -> strand_tilt ->
+length_frizz`. Fixed slots (2) gave the same bytes at the same cost, but cap the stack (Section shape, Clump, Lock tilt,
+Length + Frizz already take 4 of 12) and need a copy of every effect node per slot (~110 nodes a loop, twice with
+output 1's copy), each compiling its VEX on first use.
+
+- **How the stack reaches the loop and the key.** A node before `lock_keys` / `groom_keys` writes each lock's resolved
+  stack on the keyed spines as prim attributes: `fx_n`, `fx_kind[]`, and `fx_p[]` (parameters, a fixed stride). The
+  loop reads them from its `foreach_begin`.
+- `cook_lock_keys` already digests every spine prim attribute. So an effect that does not reach a lock is not in that
+  lock's key, with no change to the key code; S3's layer digest joins the same attributes.
+- The node parm that holds the stack goes in `_KEY_SKIP_PARMS`, as `groom_data` does.
+- Inside the loop, a detail wrangle reads the iteration's record, and effect nodes read their parameters from it.
+- **Byte-equal: output 1, P + `GROOM_ATTRIBS` + topology, on 4 scenes.** The scenes are Helen fresh, Helen edited (t98
+  `p1_edited`: moved, turned, redrawn, tilted, drawn lock), sh020 and sh025 (t79 copies, rest and frame 30 deformed).
+  - Every SHA-1 equals the locked HDA's when run with `HOUDINI_MAXTHREADS=1`.
+  - Same input in the same pass: 0 strands differ (118,705 / 116,542).
+  - Control: without the Clump row, 110,924-118,212 strands differ.
+- **Multithreaded, the old shots are not byte-stable, and the cause is hairclump::2.0's threads.**
+  - Two cooks of the locked HDA differ in 10-11 locks on sh020 / sh025, by up to 0.011 cm.
+  - The stack stays inside that spread.
+  - Today's chain against an exact copy of itself, on the same input, differs in exactly the strands where hairclump
+    alone differs.
+  - Single-threaded, the whole build is byte-stable on those shots.
+  - Helen fresh and edited were equal multithreaded too, except one lock (40, 2 strands, 0.0016 cm) once.
+  - So `accept_v03.py`'s "zero difference" needs `HOUDINI_MAXTHREADS=1` (cold cook ~17-28 s instead of 6-13 s). Run
+    multithreaded, it has to grade against the old build's own spread.
+- **Recook.** A bend scoped to 3 locks (hair_back_05, hair_bang_11, hair_base_07; Helen fresh, 3 rounds):
+  - each step grows exactly those 3 locks, and only their strands change;
+  - add on top: 0.56-0.59 s; edit: 0.48-0.59 s; move below Lock tilt: 0.56-0.65 s;
+  - remove: 0 locks, 0.23-0.28 s;
+  - within the 0.7 s limit for 3 locks (slots: 0.93 s on first use).
+- **Cost** (Helen fresh, output 1 cold, medians of 5, other sessions running, ±0.6 s between runs):
+
+  | stack | cold cook, s |
+  |---|---|
+  | locked HDA | 5.48 |
+  | today's chain unlocked | 5.53 |
+  | feedback, base stack | 5.43 |
+  | slots, base stack | 6.19 |
+  | + bend on every lock | 5.90 (slots 5.79) |
+  | + 9 no-op effects | 5.50 (slots 6.18) |
+
+  A recook of 3 locks takes 0.25 s with any of them. A pass of the loop costs nothing measurable.
+- **Not tested:** the publish USD and output 0; an empty stack (`fx_n` 0); effects other than the base three and a test
+  bend; influences (S3); Section shape (S4); the stack in `groom_data` and `migrate()`; undo, save and reopen; preview
+  and drag; the plan's other scenes (v004-v007, t97, a schema-1 scene).
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
