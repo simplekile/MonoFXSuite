@@ -833,6 +833,9 @@ def k3_handle_modes():
 @step("full")
 def k4_d_display_options():
     """D over the viewport: Houdini's Display Options opens; the tool stays as it was."""
+    # its own start (t106 nit 9): one lock in Edit, so the second Esc steps back to Select whatever ran before (from
+    # Select with nothing picked the Esc ends the tool, by the decided rule)
+    yield from _edit_one(S["B"])
     before = {id(w) for w in app.topLevelWidgets() if w.isVisible()}
     s0 = stats_now()
     yield from g_move(empty_spot())
@@ -1850,6 +1853,40 @@ def b7i_live_mesh_drag():
           moved_cm=float(np.linalg.norm(handles(B) - H1, axis=1).max()) * S["unit"])
     ga.set_display(node, disp0[0], disp0[1] if len(disp0) > 1 else "lock")
     node.cook()
+
+
+@step("full", "scale")
+def b8a_hud_mode_in_rotated_frames():
+    """B8' (t106 should fix 2): a real T then E drag from the handle's centre in Local, Scalp normal and View: the HUD's
+    handle mode reads Move / Scale after each drag (it read Rotate: Houdini lists rx / ry / rz beside the t* / s* of a
+    drag in a rotated frame), and each drag is one undo step."""
+    B = S["B"]
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [2, 3])
+    yield 600
+    rows = []
+    for orient in ("local", "normal", "view"):
+        S["gps"].set_orient(orient)
+        yield 900
+        for key, want in (("t", "move"), ("e", "scale")):
+            yield from g_move(empty_spot())
+            yield 150
+            yield from g_key(key, settle=500)
+            (pg, _piv) = _pivot_global()
+            before = undo_labels()
+            yield from g_drag(line(pg, (pg[0] + 45, pg[1] - 30), 16), settle=1300)
+            hud = dict(S["gps"].STATS.get("hud") or {})
+            mode = S["pk"].STATE.mode
+            new = new_labels(before)
+            rows.append({"orient": orient, "key": key.upper(), "state_mode": mode, "hud_mode": hud.get("mode"),
+                         "new_undo": new, "ok": mode == want and len(new) == 1 and
+                         str(hud.get("mode", "")).lower().startswith(want)})
+            yield from _undo_new(before)
+    S["gps"].set_orient("world")
+    yield from g_move(empty_spot())
+    yield from g_key("t", settle=400)
+    shot("b8a_hud_mode")
+    check("b8a_hud_mode_after_move_and_scale_drags", all(r["ok"] for r in rows), rows=rows)
 
 
 @step("full")

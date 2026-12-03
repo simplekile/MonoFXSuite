@@ -265,16 +265,24 @@ def is_identity(M, tol: float = 1e-9) -> bool:
 
 
 def handle_mode(mod_parms: Iterable[str]) -> str | None:
-    """The handle's mode from the parms a drag changed (`onHandleToState`'s mod_parms): tx.. move, rx.. rotate,
-    sx.. / uniform_scale scale; None when it says nothing (the HUD keeps the last one)."""
+    """The handle's mode from the parms a drag changed (`onHandleToState`'s mod_parms): sx.. / uniform_scale scale,
+    else tx.. move, else rx.. rotate; None when it says nothing (the HUD keeps the last one). In a rotated frame
+    (Local, Scalp normal, View) Houdini lists rx / ry / rz beside the t* or s* of a move or scale drag (t106 should
+    fix 2: Local T ['ry', 'rz', 'tx', 'ty', 'tz']), so rotate is only what changes the rotation alone."""
     mods = set(mod_parms or ())
-    if mods & {"rx", "ry", "rz"}:
-        return "rotate"
     if mods & {"sx", "sy", "sz", "uniform_scale"}:
         return "scale"
     if mods & {"tx", "ty", "tz"}:
         return "move"
+    if mods & {"rx", "ry", "rz"}:
+        return "rotate"
     return None
+
+
+def drag_mode(settings_mode: str | None, mod_parms: Iterable[str] | None) -> str | None:
+    """A drag's mode: the one Houdini's handle is in (`mode_from_settings`) when it says one, else read from the parms
+    the drag changed (`handle_mode`; a Scalp normal / View T drag gave none and the HUD kept the last mode)."""
+    return settings_mode or handle_mode(mod_parms)
 
 
 def mode_from_settings(values: dict) -> str | None:

@@ -2036,8 +2036,10 @@ VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03):
 // share), closed at both ends: mesh_sides 8 an oval, 4 a box (the section's full width x thickness), 2 a flat ribbon
 // (one sheet across the width). Prim
 // `card_lock` = the lock's id, `card_drawn` 1 on a drawn lock's, `name` its name, point `piece` the lock's piece (-1
-// drawn). It never feeds the fit, the regions or the capture: nothing of the hair reads it.
+// drawn), vertex `uv` (B8', t106 nit 6: u round the section / across the ribbon, v along the lock from the root; a
+// cap on a disc of the square). It never feeds the fit, the regions or the capture: nothing of the hair reads it.
 addprimattrib(0, "card_lock", -1);
+addvertexattrib(0, "uv", {0, 0, 0});
 addprimattrib(0, "card_drawn", 0);
 addprimattrib(0, "name", "");
 addpointattrib(0, "piece", -1);
@@ -2096,6 +2098,12 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         for (int j = 0; j < (N == 2 ? 1 : N); j++) {          // a ribbon (2) is one sheet, not two faces back to back
             int j1 = (j + 1) % N;
             int f = addprim(0, "poly", ring[i * N + j], ring[i * N + j1], ring[(i + 1) * N + j1], ring[(i + 1) * N + j]);
+            float u0 = N == 2 ? 0.0 : float(j) / N, u1 = N == 2 ? 1.0 : float(j + 1) / N;
+            float v0 = float(i) / (n - 1), v1 = float(i + 1) / (n - 1);
+            setvertexattrib(0, "uv", f, 0, set(u0, v0, 0));
+            setvertexattrib(0, "uv", f, 1, set(u1, v0, 0));
+            setvertexattrib(0, "uv", f, 2, set(u1, v1, 0));
+            setvertexattrib(0, "uv", f, 3, set(u0, v1, 0));
             setprimattrib(0, "card_lock", f, lid);
             setprimattrib(0, "card_drawn", f, drawn_lk);
             setprimattrib(0, "name", f, nm);
@@ -2105,6 +2113,11 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     for (int j = 0; j < N; j++) { append(cap0, ring[N - 1 - j]); append(cap1, ring[(n - 1) * N + j]); }
     int f0 = addprim(0, "poly", cap0);
     int f1 = addprim(0, "poly", cap1);
+    for (int j = 0; j < N; j++) {
+        float q0 = 2 * M_PI * (N - 1 - j) / N, q1 = 2 * M_PI * j / N;
+        setvertexattrib(0, "uv", f0, j, set(0.5 + 0.5 * cos(q0), 0.5 + 0.5 * sin(q0), 0));
+        setvertexattrib(0, "uv", f1, j, set(0.5 + 0.5 * cos(q1), 0.5 + 0.5 * sin(q1), 0));
+    }
     setprimattrib(0, "card_lock", f0, lid); setprimattrib(0, "name", f0, nm);
     setprimattrib(0, "card_lock", f1, lid); setprimattrib(0, "name", f1, nm);
     setprimattrib(0, "card_drawn", f0, drawn_lk); setprimattrib(0, "card_drawn", f1, drawn_lk);
@@ -2506,11 +2519,15 @@ def build_network(sub) -> None:
     no_cards = _node(sub, "add", "no_cards")
     cards = _wrangle(sub, "made_mesh", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
     made = _node(sub, "null", "MADE_MESH", [cards])
-    drawn_cards = _node(sub, "blast", "drawn_cards", [made], group="@card_drawn==0", grouptype=4)
+    # the display draws it without uv (the modelled pieces lose theirs too: mesh_no_uv), so its merges match
+    made_view = _node(sub, "attribdelete", "made_mesh_view", [made], vtxdel="uv")
+    drawn_cards = _node(sub, "blast", "drawn_cards", [made_view], group="@card_drawn==0", grouptype=4)
     mesh_out = _node(sub, "null", "mesh_out_merge", [made])
-    mesh_clean = _node(sub, "attribdelete", "mesh_out_clean", [mesh_out], ptdel="pu ps ds dt dist carried",
-                       primdel="card_lock card_drawn")
-    mesh_null = _node(sub, "null", "MESH_OUT", [mesh_clean])
+    mesh_clean = _node(sub, "attribdelete", "mesh_out_clean", [mesh_out], primdel="card_lock card_drawn")
+    # normals for modelling and the publish (t106 nit 6): vertex N, Houdini's cusp angle (the tube smooth, caps and
+    # the box's corners sharp)
+    mesh_normals = _node(sub, "normal", "mesh_out_normals", [mesh_clean])
+    mesh_null = _node(sub, "null", "MESH_OUT", [mesh_normals])
     # Publish writes it beside the groom (the user, 2026-12-03): one Mesh prim per piece / card, /groom_mesh/<name>
     mesh_pub = _node(sub, "usdexport", "PUBLISH_MESH_USD", [mesh_null])
     mesh_pub.parm("lopoutput").setExpression('chs("../publish_mesh_path")', language=hou.exprLanguage.Hscript)
@@ -2764,12 +2781,20 @@ def build_network(sub) -> None:
     mesh_show1.parm("input").setExpression(any_edit)
     # B7' item 14: the mesh display shows the made mesh; "Show modelled mesh" (mesh_modelled) the modelled one (each
     # edited lock carried) with the drawn locks' cards, for comparison
-    modelled = _node(sub, "merge", "mesh_with_cards", [mesh_show1, drawn_cards])
-    mesh_show = _node(sub, "switch", "mesh_view", [made, modelled])
+    # the modelled pieces get the cards' prim attributes and lose the uv the cards lack, so the merge sees one
+    # set of attributes (B8': a drawn lock warned "mis-match of attributes ... card_drawn, card_lock, uv")
+    pieces_cards = _wrangle(sub, "mesh_card_attrs", "i@card_lock = -1; i@card_drawn = 0;", PRIM, [mesh_show1])
+    pieces_nouv = _node(sub, "attribdelete", "mesh_no_uv", [pieces_cards], vtxdel="uv")
+    modelled = _node(sub, "merge", "mesh_with_cards", [pieces_nouv, drawn_cards])
+    mesh_show = _node(sub, "switch", "mesh_view", [made_view, modelled])
     mesh_show.parm("input").setExpression('ch("../mesh_modelled")')
     mesh_col0 = _wrangle(sub, "mesh_color", VEX_MESH_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                          [mesh_show, shown, focus])
-    mesh_col = _node(sub, "switch", "mesh_in_use", [nothing_shown, mesh_col0])
+    # the display drops piece and the card attributes: on the mesh alone they (and uv, name) made
+    # display / display_fast warn of a mis-match with the guides and the hair (B8')
+    mesh_col1 = _node(sub, "attribdelete", "mesh_display_attribs", [mesh_col0], ptdel="piece",
+                      primdel="card_drawn card_lock")
+    mesh_col = _node(sub, "switch", "mesh_in_use", [nothing_shown, mesh_col1])
     mesh_col.parm("input").setExpression('detail("../display_modes", "any_mesh", 0)')
     guides_vis = _node(sub, "blast", "guides_visible", [shown], group="@shown==0 @disp!=1", grouptype=4)
     guide_col0 = _wrangle(sub, "guide_color", VEX_COLOR_POINTS +
@@ -2781,7 +2806,9 @@ def build_network(sub) -> None:
                         [hair, spines, focus])
     # each lock in its own display (its row's Display, else the node's): mesh, guide and hair side by
     # side in one output, so the parts are merged, not switched on the node's mode
-    disp = _node(sub, "merge", "display", [mesh_col, guide_col, hair_col])
+    # the merged strands carry no name; the packed hair (display_fast) does, so only this merge drops it
+    mesh_noname = _node(sub, "attribdelete", "mesh_display_noname", [mesh_col], primdel="name*")
+    disp = _node(sub, "merge", "display", [mesh_noname, guide_col, hair_col])
     # What the viewport shows when there is no shot deform: the hair as one packed prim per lock
     # (cook_hair_packed), coloured per packed prim. An edit or a hide then changes one or no packed prim
     # and the viewport keeps the others; the merged strands above are for publish and the deform only.

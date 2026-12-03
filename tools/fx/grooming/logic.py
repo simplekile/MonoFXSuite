@@ -445,6 +445,14 @@ def publish_paths(hip_dir: str, asset: str, version: str) -> tuple[str, str]:
     return usd, f"{version_dir}/{config.TOOL_DATA_DIR}"
 
 
+def names_text(names, shown: int = 3) -> str:
+    """Names for a message line, at most `shown` of them then "and N more" (t106 nit 2: a copy of a copy listed the
+    28 locks it took skin from)."""
+    names = [str(x) for x in names]
+    more = f" and {len(names) - shown} more" if len(names) > shown else ""
+    return ", ".join(names[:shown]) + more
+
+
 def publish_mesh_path(usd: str, asset: str) -> str:
     """B7': where Publish writes output 2 "Mesh": beside the groom USD `usd`, `config.PUBLISH_MESH_TEMPLATE`."""
     folder = usd.replace("\\", "/").rsplit("/", 1)[0]

@@ -173,6 +173,18 @@ def test_handle_mode_from_the_parms_a_drag_changed():
     assert pv.handle_mode([]) is None and pv.handle_mode(None) is None
 
 
+def test_a_move_or_scale_in_a_rotated_frame_is_not_a_rotate():
+    """t106 should fix 2: Local / Scalp normal / View drags list rx / ry / rz beside t* or s*."""
+    assert pv.handle_mode(["ry", "rz", "tx", "ty", "tz"]) == "move"
+    assert pv.handle_mode(["rx", "ry", "rz", "sx", "sy", "sz"]) == "scale"
+    assert pv.handle_mode(["rx", "ry", "rz"]) == "rotate"
+    # the handle's own setting wins; the parms only when it says nothing (a View T drag gave no parms)
+    assert pv.drag_mode("move", ["rx", "ry", "rz"]) == "move"
+    assert pv.drag_mode("scale", None) == "scale"
+    assert pv.drag_mode(None, ["ry", "tx"]) == "move"
+    assert pv.drag_mode(None, None) is None
+
+
 def test_view_rule_edit_forces_strong_on_the_others():
     assert pv.view_rule("edit", [3, 9], [1, 2, 3]) == ([3], [3], True)
     assert pv.view_rule("edit", [3], [1, 2, 3], xray_on=False) == ([3], [3], True)     # whatever the panel says
