@@ -1224,7 +1224,8 @@ def curl_strand(B, Q, unit_cm, radius_cm, turns_per_cm, w=None, radius_ramp=None
     when Curl added points), or None when it has too little past its root fade. The helix fit of S2: the offset Q - B
     across B's tangent, at the vertices and at the segment midpoints (a coarse polygon then reads small), past 2x
     the arc length where the weight `w` (per point of Q, 0..1: opacity x ramp) reaches its full value, against
-    radius x w x radius_ramp; turns from the angle the offset sweeps against the integral of turns x turns_ramp."""
+    radius x w x radius_ramp; turns from the offset's signed angle about the strand in B's transported frame, unwrapped,
+    against the integral of turns x turns_ramp."""
     from tools.fx.grooming import effects as fx
     B = resample_polyline(B, len(Q))
     s = arc(B) * unit_cm
@@ -1251,8 +1252,12 @@ def curl_strand(B, Q, unit_cm, radius_cm, turns_per_cm, w=None, radius_ramp=None
     if want.mean() <= 0:
         return None
     er_r = got.mean() / want.mean() - 1
-    v = _unit_rows(dv[sv])
-    swept = np.arccos(np.clip(np.sum(v[1:] * v[:-1], axis=1), -1, 1)).sum() / (2 * np.pi)
+    # the turns: the offset's angle about the strand, signed, in the base strand's transported frame, unwrapped. A sum of
+    # unsigned angles between consecutive offset directions also counted the frame turning where the strand bends, and
+    # always read high: on a short curl (1 turn a strand at 0.05 turns/cm) that bend term made the error (B2's finding)
+    N = transport_frame(T)
+    ph = np.unwrap(np.arctan2(np.sum(dv * np.cross(T, N), axis=1), np.sum(dv * N, axis=1))[sv])
+    swept = abs(float(ph[-1] - ph[0])) / (2 * np.pi)
     ss = s[sv]
     tr = (np.ones(len(ss) - 1) if turns_ramp is None
           else np.array([fx.ramp_at(turns_ramp, x / L, L) for x in 0.5 * (ss[1:] + ss[:-1])]))

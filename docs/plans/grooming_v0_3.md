@@ -1558,6 +1558,22 @@ Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the
   - **Known:** `kink_add_1lock` 0.362 s and `length_set_1lock` 0.458 s, the option cases, and sh025 +0.1316 cm, as before.
 - **Not done:** the timing steps were not re-run on a quiet machine; the curled-lock known list should name every edit on a
   curled lock (the lead's call).
+- **Curl's turns measure (B2's finding, 2026-12-04; the limit stays 0.15).**
+  - **The cause was the measure.** `curl_strand` summed the unsigned angle between consecutive offset directions. That
+    also counts the offset frame turning where the base strand bends in 3D, and it always reads high. On a short curl
+    the bend term is a large share: 0.39 at 0.05 turns/cm in the curl_all run, with no strand wrong.
+  - **New measure:** the offset's signed angle about the strand in the base strand's transported frame
+    (`transport_frame`), unwrapped, then the end-to-end turns.
+  - **Checked:**
+    - pytest `test_curl_turns_on_a_bent_strand_count_only_the_curl`: a base winding round a 2 cm helix. The old
+      measure read +0.31 there, the new one 0.000; 1.25x turns still fails.
+    - S2 probe (t112 `curl_metric/probe_s2.*`), 15 / 15: control turns 0.000 (was 0.009); 1.2x turns 0.200, fails
+      (was 0.207); 2x radius 0.98, fails.
+    - Whole-groom Curl (curl_all) on B2's fix 348d65e (worktree at feb6381, `curl_metric/curl_all_b2fix.*`): passes
+      at every density. 0 locks flung, roots moved 0.0 cm, radius at most 0.021, turns 0.105 / 0.095 / 0.046 / 0.026 /
+      0.011 / 0.005 (worst lock) at 0.05 / 0.08 / 0.12 / 0.16 / 0.25 / 0.4 turns/cm, leak 0.
+  - `accept_v03_check.py` takes `B5_QC` (which qc_metrics.py to load), to check another build of the network with this
+    checkout's grooming-check.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 

@@ -38,7 +38,8 @@ import hou  # noqa: E402
 
 import accept_lib as alib  # noqa: E402
 
-QC = SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
+# B5_QC: another qc_metrics.py (checking a build of the network with this checkout's grooming-check)
+QC = os.environ.get("B5_QC") or SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
 spec = importlib.util.spec_from_file_location("qc_metrics_b5", QC)
 Q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(Q)

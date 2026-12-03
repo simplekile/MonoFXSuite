@@ -351,3 +351,20 @@ def test_clump_level_without_a_clump_is_not_judged_never_a_crash(qc):
     assert only_gone["clump_radius_off"]["judged"] is False and only_gone["clump_radius_off"]["pass"] is True
     assert "not judged" in only_gone["clump_radius_off"]["why"]
     assert qc.judge_clump([])[2]["judged"] is False
+
+
+def test_curl_turns_on_a_bent_strand_count_only_the_curl(qc):
+    """B2's finding (2026-12-04): the sum of unsigned angles between consecutive offset directions also counted the frame
+    turning where the base strand bends in 3D, and read high on a short curl (+0.31 on this strand, limit 0.15). The
+    signed angle in the transported frame counts the curl alone: a base winding 1.5 times round a 2 cm helix (24 cm)
+    with 1.2 turns of curl reads 1.2 turns."""
+    t = np.linspace(0, 1, 300)
+    a = t * 2 * math.pi * 1.5
+    B = np.stack([0.02 * np.cos(a) - 0.02, 0.02 * np.sin(a), 0.15 * t], 1)
+    rows = []
+    for k in range(10):
+        Q, w = _helix(qc, B, 0.5, 0.05, phase=0.4 * k)
+        rows.append(qc.curl_strand(B, Q, UNIT, 0.5, 0.05, w))
+    assert max(abs(r[1]) for r in rows) < 0.05 and max(abs(r[0]) for r in rows) < 0.05
+    faults = [qc.curl_strand(B, _helix(qc, B, 0.5, 0.0625, phase=0.4 * k)[0], UNIT, 0.5, 0.05, w) for k in range(10)]
+    assert min(abs(r[1]) for r in faults) > 0.15                     # 1.25x turns still fails
