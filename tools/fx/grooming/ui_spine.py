@@ -256,6 +256,7 @@ def build_tool_bar(ui) -> QWidget:
     seg.setToolTip("One tool at a time has the viewport")
     lay.addWidget(seg)
     lay.addStretch(1)
+    ui._tool_seg, ui._tool_bar_lay = seg, lay
     ui._tool_bar = bar
     ui._tool_state = (None, None)
     return bar
@@ -322,6 +323,11 @@ def build_tool_strip(ui) -> QWidget:
     redraw.setToolTip(S.REDRAW_TIP)
     redraw.clicked.connect(lambda _on=False: ui._fire("toggle_redraw"))
     ui._redraw_cell = redraw
+    # v0.3 B3 (the user's pick A, 2026-12-04): Section, Edit points' fourth handle mode (U in the viewport)
+    section = _Cell(ui)
+    section.setToolTip(S.SECTION_TIP)
+    section.clicked.connect(lambda _on=False: ui._fire("toggle_section"))
+    ui._section_cell = section
     ui._handles_icon = _icon_label(ui, "handles", S.HANDLES_TIP)
     ui._handles_value = QLabel("")
     ui._handles_value.setObjectName("HandlesValue")
@@ -383,14 +389,25 @@ def build_tool_strip(ui) -> QWidget:
     reset.clicked.connect(lambda: ui._fire("reset_shape"))
     ui._icon(reset, "rotate-ccw", TEXT_LABEL, 14)
     ui._strip_reset = reset
-    ui._points_flow = _Flow([(ui._strip_who, False), (redraw, False), (ui._handles_box, False), (ui._tilt_box, False)]
-                            + section_boxes + [(reset, True)], z.px(10))
+    # v0.3 B3, the 400 px case (t107): narrow, the Tool bar's cells sit in the strip's first line instead of a row of
+    # their own (`_fold_tool_bar`), so Edit points takes two lines above the tree, not three
+    ui._tool_slots = {}
+    for key in ("points", "draw"):
+        slot = QWidget()
+        sl = QHBoxLayout(slot)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(0)
+        slot.setVisible(False)
+        ui._tool_slots[key] = slot
+    ui._points_flow = _Flow([(ui._tool_slots["points"], False), (ui._strip_who, False), (redraw, False), (section, False),
+                             (ui._handles_box, False), (ui._tilt_box, False)] + section_boxes + [(reset, True)],
+                            z.px(10))
 
     # Draw lock: what the next lock gets
     ui._next_label = _small("Next lock", TEXT_PRIMARY)
     ui._next_label.setToolTip("What the next lock drawn gets; it follows what you set on the lock just drawn")
     ui._next_fields = {}
-    groups = [(ui._next_label, False)]
+    groups = [(ui._tool_slots["draw"], False), (ui._next_label, False)]
     for key in ("width_cm", "thick_cm", "taper"):
         field = QLineEdit()
         field.setProperty("strip", True)
@@ -474,6 +491,7 @@ def show_tools(ui, cells: list[dict], strip: dict) -> None:
             b.style().polish(b)
     tool = strip.get("tool")
     ui._tool_strip.setVisible(tool in (S.TOOL_POINTS, S.TOOL_DRAW))
+    _fold_tool_bar(ui, {S.TOOL_POINTS: "points", S.TOOL_DRAW: "draw"}.get(tool) if narrow else None)
     ui._points_flow.setVisible(tool == S.TOOL_POINTS)
     ui._draw_flow.setVisible(tool == S.TOOL_DRAW)
     if tool == S.TOOL_POINTS:
@@ -490,6 +508,31 @@ def show_tools(ui, cells: list[dict], strip: dict) -> None:
         ui._draw_flow.refit()
 
 
+def _fold_tool_bar(ui, into: str | None) -> None:
+    """Narrow with a strip shown: the Tool bar's cells go to the strip's first line and the Tool bar row (and its line)
+    hides; else they go back. The 400 px case of t107: the bar, then the strip on two lines, left the tree ~40 % of a
+    docked panel's height above Properties."""
+    seg = getattr(ui, "_tool_seg", None)
+    if seg is None:
+        return
+    slot = ui._tool_slots.get(into) if into else None
+    if slot is not None:
+        if seg.parent() is not slot:
+            slot.layout().addWidget(seg)
+        for key, other in ui._tool_slots.items():
+            other.setVisible(other is slot)
+    else:
+        if seg.parent() is not ui._tool_bar:
+            ui._tool_bar_lay.insertWidget(0, seg)
+        for other in ui._tool_slots.values():
+            other.setVisible(False)
+    seg.setVisible(True)
+    ui._tool_bar.setVisible(slot is None)
+    line = getattr(ui, "_tool_line", None)
+    if line is not None:
+        line.setVisible(slot is None)
+
+
 def _show_points(ui, strip: dict, narrow: bool) -> None:
     z = ui.z
     ids = strip.get("lock_ids") or []
@@ -502,6 +545,11 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
     ui._redraw_cell.show_as("route", "Redraw", on, on and not narrow, ACCENT if on else TEXT_LABEL)
     ui._redraw_cell.setToolTip(strip.get("redraw_tip", S.REDRAW_TIP))
     ui._redraw_cell.setVisible(bool(ids))
+    sec = bool(strip.get("section_mode"))
+    ui._section_cell.show_as("fx-section", "Section", sec, sec and not narrow, ACCENT if sec else TEXT_LABEL)
+    ui._section_cell.setToolTip(strip.get("section_tip", S.SECTION_TIP))
+    ui._section_cell.setAccessibleName("Section (U)")
+    ui._section_cell.setVisible(bool(ids))
     tilt = strip.get("tilt") or {}
     field = ui._tilt_field
     ui._tilt_box.setVisible(bool(ids))

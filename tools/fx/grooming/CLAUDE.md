@@ -1698,3 +1698,44 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The cache keeps prim `fit_blend`, `clumpid2`, `clumpid3` for grooming-check (`build_hda.CACHE_KEEP_ATTRIBS`, the
     lead's call): +0.5 MB on Helen, cook unchanged; output 1 still carries the contract only. Clump levels must get
     smaller: a level as large as the one under it gives fewer ids than it (hairclump's Clump Within Clumps).
+- v0.3 effects stack, B3 panel (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B3 panel"; sandbox
+  `tests/t110_v03_b3/`: grabs, contrast, `gui_steps.md`; pytest `tests/test_grooming_effects_panel.py`):
+  - Mockup A of t107 with C's selection across tabs. The controller's part is the mixin `effects_panel.EffectsMixin`
+    (selection kinds `effect`, `effect_mask`), the view's `ui_effects.py`, the adapter's `apps/houdini/grooming_effects.py`
+    (`effects_*`, one undo step each, `config.UNDO_EFFECT` labels; re-exported by `grooming_adapter`). All three are LF;
+    `controller.py` / `ui.py` (CRLF) only got hooks.
+  - The lock rows picked on the Locks tab stay the reach selection (`reach_from`) while an effect is picked:
+    `lock_ids_of(effect)` returns them, so Edit points' strip, F and focus keep their locks; the Effects tab dims what
+    does not reach them; Section shape edits THEIR `section` setting (nothing picked: All locks). Going back to the
+    Locks tab with an effect selected fires the tree's selection again (a click on the same row fires nothing).
+  - `ui.set_selection` with an effect kind leaves the tree alone; the controller calls it after `select_effect`, or the
+    picked stack row was never highlighted (first grab).
+  - Stack rows are widgets in a scroll area. `ui_effects.show_effects` skips the rebuild when rows, head, compact and
+    scale are what it showed (`_fx_shown`): rebuilding on every refresh left thousands of deleteLater'd widgets, which a
+    later `QTest.qWait` destroyed in one go (5,410 in 0.33 s) and starved the 150 ms busy timer of
+    `test_ctrl_z_in_the_panel_and_the_loading_line` when look / spine / layers tests ran before it.
+  - An effect's paint mask paints with the density brush: `grooming_masks` tests `model.PAINT_KINDS` (`_paint_layer`,
+    `PaintSession`, `publish_masks` here; `MaskData.value / coverage` and `_write` are B2's lines); `layers.paint_needs` /
+    `_selected_layer` take the `effect_mask` selection; Paint on an effect mask switches the scalp view to the layer.
+    The mask row's Properties are `ui_layers.layer_props` with Blend / Opacity inserted under the head.
+  - Solo is B2's `grooming_fx.set_solo` / `solo_ids` (parm `fx_solo`, space-separated ids, undo off); Color by
+    influence is a stub parm `effect_view` (int, -1), not in the network yet. Without them `grooming_effects._VIEW`
+    keeps the value and the result line says in amber that the node does not run / draw it yet (`effects_network`).
+  - "Drawn" on a preset key is ONE step: `effects_section(..., outline=points)` makes the outline and names it in the
+    spec as `"section:new"`. The editor refuses a non star-shaped outline before writing (drawn red with the reason).
+  - The 400 px case: narrow with Edit points / Draw lock on, `ui_spine._fold_tool_bar` moves the Tool bar's cells into
+    the strip's first line (slots in its `_Flow`s) and hides the Tool bar row and its line (`ui._tool_line`).
+  - Qt clips a combo's text: Color by's minimum width is measured with the combo's own font + 84 px (z) when
+    "Influence: <effect>" is added (z.font("body") measured short: "Influence: Cur").
+  - Mask ids start at 0 (the base layer is -1) and Lock tilt's effect id is 0: test ids with `is not None`.
+  - Edit points' Section mode (U; the user's pick A of t110, 2026-12-04; plan "B3 panel: Section handle mode, built"):
+    `points_keys.MODES` has "section"; in it Houdini's xform handle hides and the rings / grips show and take presses,
+    in T / R / E they neither draw nor hit. A drag anywhere is a section drag (`section_drag`: tilt 2 px a degree,
+    Shift width, Ctrl + Shift thickness; `falloff_weights` with [ / ]), one undo step at release. U, [ and ] are the
+    hotkeys of state menu items (`mode_section`, `falloff_*`): checked free in Houdini 22's default keymap where the
+    state runs (t110 `section_mode/hotkeys.txt`); digits are NOT free (1-5, 7, 9 select modes run first), so typed values
+    stay in the panel's strip fields. In Section, `_sync_handle_mode` changes the mode only on T / R / E: the hidden
+    handle keeps its old setting, which any other key read back.
+  - After B2's merge: solo is `grooming_fx.set_solo` (no stub); Show influence is still a stub. The Clump Properties
+    warn when a level is not smaller than the one it nests in (`EffectsMixin.clump_size_warnings`, B2's t109 numbers),
+    and "Effects on this lock" uses `effects_net.acts` for "its numbers move nothing here".

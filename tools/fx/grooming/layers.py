@@ -22,6 +22,7 @@ from typing import Any
 from tools.fx.grooming import config, model
 
 SEL_LAYER = "layer"
+SEL_EFFECT_MASK = "effect_mask"   # effects_panel.SEL_EFFECT_MASK (an effect's mask row, v0.3)
 MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add": "Add", "subtract": "Subtract",
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
@@ -38,7 +39,8 @@ NODE_SETTING_LABELS = {SETTING_LOOKUP: "Fit lookup per lock", SETTING_UNDO: "Und
 GB_RANGE = (0.01, 16.0)   # what the settings page offers for the two limits, typed or dragged (t71 defect 2)
 
 
-PAINT_NEEDS = "The brush paints only into a paint layer: select one in the tree, or add one to a density layer"
+PAINT_NEEDS = ("The brush paints only into a paint layer: select one in the tree, or add one to a density layer"
+               " (or a paint mask to an effect, Effects tab)")
 
 
 def owner_key(layer: model.MaskLayer) -> tuple:
@@ -230,7 +232,7 @@ class LayersMixin:
         return []
 
     def _selected_layer(self, data: model.GroomData | None = None) -> model.MaskLayer | None:
-        if self.selection[0] != SEL_LAYER:
+        if self.selection[0] not in (SEL_LAYER, SEL_EFFECT_MASK):   # v0.3: an effect's mask row paints too
             return None
         return (data or self.data()).mask(self.selection[1][0])
 
@@ -447,7 +449,7 @@ class LayersMixin:
         fn = self._call(name)
         data = self.data()
         layer = data.mask(layer_id) if layer_id is not None else self._selected_layer(data)
-        if fn is None or layer is None or layer.kind != "paint":
+        if fn is None or layer is None or layer.kind not in model.PAINT_KINDS:
             return False
         words = {"fill": "filled white", "clear": "cleared (nothing painted)", "invert": "inverted where painted"}
         if self._layer_run(f"{action.capitalize()} {layer.name}", lambda: fn(self.node, layer.id) or True) is None:
@@ -492,7 +494,7 @@ class LayersMixin:
         self._brush_dirty = False
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(self.paint_layer_id is not None, self.brush_state())
-        if self.node is not None and self.selection[0] == SEL_LAYER:
+        if self.node is not None and self.selection[0] in (SEL_LAYER, SEL_EFFECT_MASK):
             self.view.show_properties(self.properties(self.data()))
         return True
 
@@ -524,8 +526,9 @@ class LayersMixin:
         layer = data.mask(layer_id) if layer_id is not None else self._selected_layer(data)
         if layer is None:
             return PAINT_NEEDS
-        if layer.kind != "paint":
-            what = {"base": "Automatic", "density": "a density layer", "fill": "a fill layer"}.get(layer.kind, layer.kind)
+        if layer.kind not in model.PAINT_KINDS:
+            what = {"base": "Automatic", "density": "a density layer", "fill": "a fill layer",
+                    "effect_fill": "an effect's fill mask"}.get(layer.kind, layer.kind)
             return f"{PAINT_NEEDS} ({what} is selected)"
         return ""
 
@@ -556,6 +559,11 @@ class LayersMixin:
                 self.view.set_message("Paint needs a Scene Viewer showing this node", error=True)
             return False
         self.paint_layer_id = layer.id
+        if layer.kind != "paint" and self.brush_state().get("view") == "density":
+            # v0.3: an effect's mask has no density result to show: the scalp shows the painted layer
+            put = getattr(self.adapter, "set_brush", None)
+            if put is not None:
+                put(view="layer")
         self._show_paint()
         if not quiet:
             self.view.set_message(f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
@@ -590,6 +598,9 @@ class LayersMixin:
             self.view.show_tree(self.tree_rows(data))
             self.view.set_selection(self.selection)
             self.view.show_properties(self.properties(data))
+            show_effects = getattr(self, "show_effects", None)   # v0.3: "painting" on an effect's mask row
+            if show_effects is not None:
+                show_effects(data)
 
     def poll_paint(self) -> None:
         """Paint may end without the panel (the hook covers it; this catches an adapter reloaded under it).
@@ -629,7 +640,7 @@ class LayersMixin:
         state = self._run(what, lambda: put(**fields)) if view else put(**fields)
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(self.paint_layer_id is not None, self.brush_state())
-        if "value" in fields and self.node is not None and self.selection[0] == SEL_LAYER:
+        if "value" in fields and self.node is not None and self.selection[0] in (SEL_LAYER, SEL_EFFECT_MASK):
             # the Grey picks are buttons: only the one now in use stays checked (t72: the old one stayed too)
             self.view.show_properties(self.properties(self.data()))
         if view == "roots":

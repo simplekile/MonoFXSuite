@@ -1047,7 +1047,7 @@ class PaintSession:
         self.data = _read(self.node)
         layer = self.data.mask(self.layer_id)
         self.kind = layer.kind if layer is not None else "paint"
-        if layer is not None and layer.kind != "paint":
+        if layer is not None and layer.kind not in model.PAINT_KINDS:
             raise ValueError(f"layer {layer.name!r} is a {layer.kind} layer: only a paint layer of a mask is painted")
         self.md = read_masks(self.node, self.scalp)
         self.dirty = False
@@ -1271,7 +1271,7 @@ def _layer_or_raise(data: model.GroomData, layer_id: int) -> model.MaskLayer:
 
 def _paint_layer(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     layer = _layer_or_raise(data, layer_id)
-    if layer.kind != "paint":
+    if layer.kind not in model.PAINT_KINDS:   # a density mask's paint layer, or an effect's (v0.3)
         raise ValueError(f"layer {layer.name!r} is a {layer.kind} layer: only a paint layer of a mask holds paint")
     return layer
 
@@ -1476,7 +1476,7 @@ def publish_masks(node, staged, tool_dir: str) -> dict:
     ids = [m.id for m in data.masks if m.kind != "base"]
     mask_geometry(node, md, ids).saveToFile(staged.stage(final))
     return {"file": PUBLISH_MASK_FILE, "layers": ids, "points": md.n,
-            "painted": {str(m.id): md.painted(m.id) for m in data.masks if m.kind == "paint"}}
+            "painted": {str(m.id): md.painted(m.id) for m in data.masks if m.kind in model.PAINT_KINDS}}
 
 
 def masks_from_publish(tool_dir: str) -> tuple[list[model.MaskLayer], Any]:

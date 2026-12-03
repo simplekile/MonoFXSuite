@@ -103,6 +103,8 @@ from tools.fx.grooming import config
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
 from tools.fx.grooming import ui_spine as SP
+from tools.fx.grooming import ui_effects as E
+from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
     COLOR_BY_LABELS,
@@ -1255,6 +1257,7 @@ class _SettingRow(QWidget):
         self.reset.setProperty("flat", True)
         self.reset.setIcon(_lucide_icon("rotate-ccw", z.px(15), TEXT_LABEL))
         self.reset.setIconSize(QSize(z.px(15), z.px(15)))
+        self.reset.setFixedSize(max(24, z.px(28)), max(24, z.px(28)))   # 24 px target at every scale (t110)
         self.reset.setToolTip("Reset: take the value from the level below again")
         self.reset.clicked.connect(lambda: on_reset(self.key))
         policy = self.reset.sizePolicy()
@@ -1353,7 +1356,8 @@ class GroomingUI(QWidget):
         # the legend's numbers and its caption collided at 760 px
         # v0.2b: the Tool bar (Select / Edit points / Draw lock / Paint) and the strip of the tool in hand (ui_spine)
         root.addWidget(SP.build_tool_bar(self))
-        root.addWidget(_line())
+        self._tool_line = _line()     # hidden with the Tool bar when narrow Edit points folds it into its strip
+        root.addWidget(self._tool_line)
         root.addWidget(SP.build_tool_strip(self))
         root.addWidget(L.build_paint_strip(self))
         # the left column: the Scalp strip (while painting) over the tree; Properties beside it run from the top
@@ -1363,7 +1367,9 @@ class GroomingUI(QWidget):
         left_lay = QVBoxLayout(left)
         left_lay.setContentsMargins(0, 0, 0, 0)
         left_lay.setSpacing(0)
-        left_lay.addWidget(self._build_tree(), stretch=1)
+        # v0.3 (mockup A of t107): the Locks / Effects tabs over the left column
+        self._influence_on, self._color_by = False, "lock"
+        left_lay.addWidget(E.build_left(self, self._build_tree()), stretch=1)
         self._left_col = left
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setHandleWidth(1)
@@ -1407,7 +1413,7 @@ class GroomingUI(QWidget):
 
     def _apply_size(self, refresh: bool = True) -> None:
         z = self.z
-        self.setStyleSheet(_sheet(z) + SP.sheet(z))
+        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z))
         self.setMinimumSize(z.px(400), z.px(480))
         if not self._docked and not self.isVisible():
             self.resize(z.px(1100), z.px(800))
@@ -1965,6 +1971,8 @@ class GroomingUI(QWidget):
         self._asset_label.setVisible(self.width() >= z.px(1000))   # the node path gets the room first
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
+        if getattr(self, "_fx_data", None) and self._fx_data[1]:
+            E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
             self.show_properties(self._props)   # stat cells and setting rows in their narrow / wide sizes
 
@@ -2126,6 +2134,7 @@ class GroomingUI(QWidget):
         L.expand_layers(self, self._collapsed)
         groups = sum(r["kind"] == SEL_GROUP for r in rows)
         self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
+        E.set_counts(self, locks=locks)
         self._tree_head.fit()   # the count changed: one row or two
         self._apply_filter()
         if current_key in self._rows:   # the Loader's _restore_tree_state: the current row too
@@ -2256,6 +2265,9 @@ class GroomingUI(QWidget):
 
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
+        E.set_selection(self, selection)
+        if kind in (SEL_EFFECT, SEL_EFFECT_MASK):   # v0.3: the lock rows stay selected (the reach selection)
+            return
         self._filling = True
         self._tree.clearSelection()
         first = None
@@ -2297,6 +2309,14 @@ class GroomingUI(QWidget):
             L.layer_props(self, props)
             QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
             return
+        if kind in (SEL_EFFECT, SEL_EFFECT_MASK):   # v0.3: a row of the Effects tab
+            (E.effect_props if kind == SEL_EFFECT else E.mask_props)(self, props)
+            if kind == SEL_EFFECT and props.get("effect") != "tilt":
+                E.set_influence_choice(self, props["title"], bool(props.get("influence_on")))
+            QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
+            return
+        if not self._influence_on:
+            E.set_influence_choice(self, "", False)
         if kind == SEL_NONE:
             self._overview(props)
             return
@@ -2347,6 +2367,7 @@ class GroomingUI(QWidget):
                     s, z, lambda key, value: self._fire("set_value", key, value),
                     lambda key: self._fire("reset_value", key),
                     lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
+        E.lock_extras(self, props)   # v0.3: the Section row, Effects on this lock
         lay.addStretch(1)
         QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
 
@@ -2531,9 +2552,23 @@ class GroomingUI(QWidget):
 
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
+        self._color_by = color_by
         self._display_combo.setCurrentIndex(max(0, self._display_combo.findData(mode)))
-        self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(color_by)))
+        shown = "influence" if self._influence_on and self._color_combo.findData("influence") >= 0 else color_by
+        self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(shown)))
         self._filling = False
+
+    # v0.3 effects stack (ui_effects.py)
+    def show_effects(self, rows: list[dict], head: dict) -> None:
+        """The Effects tab's rows (top first) and its head's state."""
+        E.show_effects(self, rows, head)
+
+    def show_effects_tab(self) -> None:
+        E.show_effects_tab(self)
+
+    def set_influence_state(self, name: str, on: bool) -> None:
+        """Color by "Influence: <name>" (view state)."""
+        E.set_influence_choice(self, name, on)
 
     def set_deform_state(self, wired: bool, on: bool) -> None:
         """The Deform toggle: shown only when an animated hair mesh is wired in."""

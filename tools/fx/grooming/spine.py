@@ -37,7 +37,7 @@ from tools.fx.grooming import config, logic, model
 # The tools and drag modes: the names of points_keys (B3), kept here so the panel runs without it
 TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT = "select", "points", "draw", "paint"
 TOOLS = (TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT)
-MODES = ("move", "rotate", "scale", "redraw")
+MODES = ("move", "rotate", "scale", "redraw", "section")   # points_keys.MODES (v0.3: Section, U)
 
 # (label, icon, tooltip): the cells are icons, the one on names itself from NARROW_PX; keys live in the tooltips
 TOOL_WORDS: dict[str, tuple[str, str, str]] = {
@@ -48,6 +48,9 @@ TOOL_WORDS: dict[str, tuple[str, str, str]] = {
     TOOL_DRAW: ("Draw lock", "pencil", "Draw lock: drag from the skin; the new lock takes its skin at once (Esc ends)"),
     TOOL_PAINT: ("Paint", "brush", "Paint: the selected paint layer's mask in the viewport (Esc ends)"),
 }
+SECTION_TIP = ("Section (U): Houdini's handle hides; drag anywhere to tilt the picked handles (Ctrl: 15 deg), Shift +"
+               " drag width, Ctrl + Shift + drag thickness, [ / ] falloff to neighbouring handles. T / R / E: back to"
+               " Houdini's handle")
 REDRAW_TIP = ("Redraw: the next drag on a handle draws the lock's curve again from there (one drag; again turns it"
               " off)")
 TILT_TIP = ("Tilt of the picked handles, degrees: the lock's cross-section turns about its spine there (the ring"
@@ -569,6 +572,7 @@ class SpineMixin:
         rec = getattr(points_keys(), "STATE", None)
         return {"tool": now, "who": who_text(locks, picked), "lock_ids": ids,
                 "held": "redraw" if self.redraw else "", "redraw_tip": REDRAW_TIP, "tilt": tilt,
+                "section_mode": getattr(rec, "mode", "") == "section", "section_tip": SECTION_TIP,
                 "width": width, "thick": thick, "orient": getattr(rec, "orient", "world"),
                 "through": bool(getattr(rec, "through", False)), "orient_tip": ORIENT_TIP, "through_tip": THROUGH_TIP,
                 "reset_tilt": {"n": tilt["n"], "tip": RESET_TILT_TIP if tilt["n"] else TILT_NONE_TIP},
@@ -918,6 +922,15 @@ class SpineMixin:
             rec = self.__dict__.get("_record")
             mode = getattr(rec, "mode", "move")
             self._state_call("set_mode", mode if mode in MODES and mode != "redraw" else "move")
+        self.show_tools()
+        return on
+
+    def toggle_section(self, on: bool | None = None) -> bool:
+        """The strip's Section toggle (= U in the viewport): Edit points' fourth handle mode; off: Move."""
+        rec = getattr(points_keys(), "STATE", None)
+        now = getattr(rec, "mode", "move") == "section"
+        on = (not now) if on is None else bool(on)
+        self._state_call("set_mode", "section" if on else "move")
         self.show_tools()
         return on
 
@@ -1363,7 +1376,7 @@ class SpineMixin:
 
 WARN_COLOR = "#f5b14c"   # STATUS_COLORS[STATUS_PINNED]: Qt-free copy for the In shots detail (test holds it equal)
 
-__all__ = ["SpineMixin", "TOOLS", "MODES", "TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOL_WORDS",
+__all__ = ["SECTION_TIP", "SpineMixin", "TOOLS", "MODES", "TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOL_WORDS",
            "REDRAW_TIP", "TILT_TIP", "SHORTCUTS", "handles_summary", "stepped_counts", "shape_text", "shapes_text",
            "who_text", "handle_name", "deg_text", "parse_degrees", "lock_tilt_degrees", "tilt_detail", "tilts_detail",
            "picked_tilt", "clean_value", "no_lock_layers", "points_keys", "x_text", "parse_x", "picked_section"]

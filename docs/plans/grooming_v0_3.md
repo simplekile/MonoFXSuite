@@ -730,6 +730,36 @@ selected, the Effects tab dims the effects that do not reach it ("not here").
 For B3, the build: at 400 px with Edit points on, the Edit points strip takes three lines above the stack. The panel
 has to handle that case so that the stack keeps usable room.
 
+**Added to B3 by the user (2026-12-03): Edit points' fourth handle mode, "Section".** Beside T / R / E it holds the
+section edits: tilt and the per-handle width / thickness. In Section mode Houdini's xform handle hides and the section
+controls show; in T / R / E they hide, so nothing overlaps (B6' / B7' special-cased it: the 16 px gizmo-centre rule,
+grips moved off the ring, grips hidden end-on). The HUD names the mode as it does for T / R / E. The user also asked
+for tilt to be EASIER to control.
+- **Why it is hard now** (read from `grooming_points_state.py` / `points_view.py`): the ring is ~24 px in radius
+  (`RING_PX` 2 x half the 24 px disc) with a 6 px hit band, shares those pixels with Houdini's handle (no ring within
+  16 px of its centre) and four grips (5 px hit); seen edge-on it is a thin ellipse and the dial reads the angle about
+  the centre, so a drag along it turns a few degrees (B5'); several picks each have their own ring to aim at.
+- **Key: U** (proposed). Checked against Houdini 22.0.466's own defaults (`config/Hotkeys/HotkeyDefaultBindings.json`)
+  in the contexts that apply while the state and its xform handle are on (h, h.pane, gview, gview.state(.sop),
+  gview.handle(.xform), gview.model(.sel), selmode): free and not used by MONO Grooming are B, I, L, O, U, Z; U sits
+  with T / R / E / Y on the top row. Y is Houdini's handle cycle and W its wireframe toggle (kept). The user's
+  `hotkeys.pref` keeps the default "Houdini" keymap with no overrides. `[` / `]` are free too (proposed for falloff).
+- **Control schemes, mockups for the user's pick** (sandbox `tests/t110_v03_b3/section_mode/`, `boards/`, UI 1 / 1.5):
+  - **A, drag anywhere** (recommended): a click picks, a drag ANYWHERE turns the picked handles (a virtual slider, 2 px
+    a degree, the angle at the cursor), Ctrl 15 deg steps, Shift width x, Ctrl+Shift thickness x, digits + Enter type a
+    value, `[` / `]` falloff to neighbouring handles. No target to aim at; works the same edge-on. Cost: in Section mode
+    an LMB drag no longer boxes handles (T / R / E keep it).
+  - **B, screen dial**: each picked handle gets a ~58 px dial drawn face-on with its real section inside; drag the rim,
+    squares width, dots thickness. Direct, never edge-on, but one target per handle and dials overlap on close handles.
+  - **C, ladder**: an MMB press opens Houdini's ladder at the cursor (Tilt 1 / 5 / 15 deg, Width x, Thickness x,
+    Falloff), drag sideways on a row. Precise and familiar from parms, but a gesture to learn, and MMB in the viewport
+    is otherwise Houdini's.
+  The pick is the user's; the control is built after it (B3), then real-input GUI steps with the lead's yes.
+
+  *The user's pick: A (2026-12-04).* Built in B3 (see "B3 panel: Section handle mode, built" below). One change from the
+  mockup: a typed value goes to the panel's Tilt field (Edit points strip), not digits in the viewport: Houdini's
+  default keymap binds 1-5, 7 and 9 to selection modes in the viewer, and those run before a state sees the key (t96).
+
 ### B1 model: result and contract for B2-B4 (2026-12-03, branch `claude/grooming-v03-b1-model-e131c0`)
 
 Files: `tools/fx/grooming/effects.py` (new, pure, numpy only where tables are made), `model.py` (SCHEMA 8),
@@ -937,6 +967,114 @@ reopen of a stack; Detect and Update regions with effects; preview display (stra
 the look of Curl's options and of Clump's stray / crossover (no flipbook); a tilted or flipped lock with a section;
 a v0.1 scene and the t97 / t98 hips (the plan's other scenes); multithreaded byte-equal; GUI. Not built: a clump
 level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence, reporting capped curls.
+
+### B3 panel: result (2026-12-03, branch `claude/grooming-v03-b3-panel-77dc41`; sandbox `tests/t110_v03_b3/`)
+
+Mockup A built for real, with C's selection across the tabs. Files: `tools/fx/grooming/effects_panel.py` (the
+controller's mixin `EffectsMixin`, no Qt), `ui_effects.py` (the view), `apps/houdini/grooming_effects.py` (the adapter's
+`effects_*` functions, re-exported by `grooming_adapter`); hooks only in `controller.py`, `ui.py`, `layers.py`,
+`ui_spine.py`, `grooming_masks.py`. pytest `tests/test_grooming_effects_panel.py` (20 tests: the controller through the
+REAL adapter functions on a fake node, the Qt panel offscreen, the 400 px case); full pytest 1600 passed, 3 skipped.
+
+**What the artist gets:**
+- Locks / Effects tabs over the left column. Properties show the selection of either. The lock rows picked on Locks stay
+  the **reach selection** (`reach_from`) while effects are picked: the Effects tab dims what does not reach them ("not
+  here": scope or off, `GroomData.effects_on`; a mask that is 0 there is not known to the data and is not dimmed), Edit
+  points keeps them, and Section shape edits their `section` setting.
+- Stack rows (widgets in a scroll area, top acts last): eye (Alt+click solos it alone), S (solo), kind icon, name (cut
+  with "…"), dense-curl triangle, "not here", scope chip ("per lock" on a linked base effect), padlock on Section shape,
+  opacity (drag sideways = one write on release, double-click types), grip (drag reorder with an accent drop line; never
+  under Section shape). Lock tilt is the divider row and moves like any row. Mask rows under their effect (eye,
+  black / white or grey swatch, name, blend, opacity). Head: Add (menu, Section shape greyed), Add mask (paint / fill),
+  Duplicate, Up, Down, Delete; Del and F2 in the stack; right-click menu. Below 380 px (x scale) of stack the rows drop
+  the chip and the blend.
+- An effect's Properties: On and Color by influence toggles, its own parameters (Clump levels 1-3 with per level size /
+  tightness and the 4x-spacing warning, Curl with the cost bar and the amber sentence of Q16 B, Kink with its frequency
+  limit, Frizz / Length / Bend; links to the lock settings said in words), Strength and spread (Opacity / Amount /
+  Variation / Seed), Influence (Scope, Masks + Add mask, Along strand ramp in share or cm, Off).
+- Section shape: which lock rows it edits and where their shape comes from, Reset, the keys along the lock (click
+  picks, drag moves, + / − or double-click / Del), presets (Today's, Ellipse, Box with Roundness, Diamond, Star with
+  Points / Inner, Drawn), the outline editor (Drawn: drag a point, Mirror, Smooth, double-click adds, Del removes; a
+  non star-shaped outline is drawn red with the reason and not written, Q11), Aspect (or the lock's own), Override
+  mesh, and the lines for per lock (Q10), the made mesh (Q13 D) and what sizes it (Q14).
+- A mask row's Properties: Blend and Opacity, then the density layers' own mask properties (`ui_layers.layer_props`:
+  brush, Fill white / Invert / Clear, or a fill's Value). Paint (the Tool bar's) paints the selected paint mask with the
+  density brush; the scalp shows the painted layer (an effect's mask has no density result).
+- A lock's Properties: the Section row under the settings (shape in words, source; a click opens Section shape) and
+  "Effects on this lock" (each row with why it does or does not act: off, not in its scope, not soloed, opacity or
+  amount 0, today's section, a mesh lock with Override mesh off, its mask decides; a click opens it).
+- Color by gains "Influence: <effect>" while an effect is selected or shown.
+
+**Contract for B2 (names agreed by message, not yet answered when this was written):**
+- One adapter call = one undo step, `config.UNDO_EFFECT` labels: `effects_add(node, kind, index=None, name="",
+  **fields)`, `effects_remove`, `effects_move(node, id, index)` (False when unchanged), `effects_set(node, id, **fields)`
+  (False when unchanged), `effects_mask_add(node, id, "paint"|"fill", ...)`, `effects_mask_move`, `effects_section(node,
+  "defaults"|"group"|"locks", ids, spec | None, outline=None)` (an outline made in the same step is named
+  `"section:new"` in the spec), `effects_outline_add / _set / _remove`. Mask rows use `mask_set` / `mask_remove` /
+  `mask_fill` / `paint_enter`, which now take `model.PAINT_KINDS` (see the grooming_masks line below).
+- **View state:** solo goes through B2's `grooming_fx.set_solo` / `solo_ids` (hidden parm `fx_solo`, space-separated
+  ids, undo off, cleared by OnLoaded; agreed with B2, 2026-12-03). Color by influence is a stub: hidden int parm
+  `effect_view` (-1 none), not in the network yet (a B2 follow-up for the lead to assign). Without the parm (or in a
+  build without `grooming_fx`) the value is kept in `grooming_effects._VIEW` for the session and the panel says, in
+  amber, that this node does not run solo / draw the influence yet (`effects_network(node)`).
+- `grooming_masks`: B2 changed `MaskData.value` / `coverage` and `_write`'s kept paint to `model.PAINT_KINDS`; B3 changed
+  `_paint_layer`, `PaintSession` and `publish_masks`' "painted" (no line changed by both).
+
+**The 400 px case:** narrow with Edit points (or Draw lock) on, the Tool bar's cells move into the strip's first line
+(`ui_spine._fold_tool_bar`) and the Tool bar's row and line hide: Edit points takes two lines above the tabs, not three
+rows. Measured offscreen at 400 x 900, UI 1: the stack shows 9 rows over Curl's Properties; the hint line hides when
+narrow.
+
+**Checks:** offscreen grabs `t110_v03_b3/grabs/` (5 states: curl, section, lock with Edit points, mask, effects with
+Edit points; 400 / 760 / 1100 x UI 1 / 1.5, 30 PNGs with inventories): 0 overflow; small targets 0 from B3, 6 the
+Locks filter's own clear icon (Qt's `QLineEditIconButton` 22 x 18, there before v0.3). The setting row's Reset got a
+24 px floor at every scale (it was 33 px at UI 1.5 against 36). Contrast: t107's 26 pairs and 9 of B3 added to the
+skill's `palette_pairs.json`: 102 of 106 pass, 4 known (DIM on an off row, as t107 said).
+
+**Not tested:** anything in Houdini (no GUI, no hython: B2's network is not merged); real input (steps written in
+`t110_v03_b3/gui_steps.md`, for after B2 with the lead's yes); undo through Houdini (the fake records one write per
+call); the influence colours and solo in the viewport (B2); recook counts per edit (B2's keys); fonts (Inter is not
+installed: grabs use Segoe UI); a live slider preview of an effect parameter (a drag writes once on release, no preview
+while dragging); dragging mask rows (Up / Down move them); the outline editor's Mirror on a point without a mirror image.
+
+**After B2's merge (2026-12-04, 49707de merged into the B3 branch):**
+- Solo goes to B2's `grooming_fx.set_solo` / `solo_ids` (`fx_solo`, in the HDA); `effects_network` reports it. Show
+  influence stays a stub (`effect_view`): not in B2's network.
+- Clump levels that do not get smaller are said in the effect's Properties (`clump_size_warnings`, B2's t109 finding:
+  sizes 2.4 / 1.2 / 0.6 cm gave 131 ids then 25): within the effect, and an added Clump against the finest level of
+  the Clump that runs before it. Never refused.
+- "Effects on this lock" says "its numbers move nothing here" where B2's `effects_net.acts` neither runs nor keys an
+  effect (Frizz 0, Length x1 ...).
+- Rechecked on the merge: pytest 1626 passed, 4 skipped; the 30 grabs again on the REAL Helen's `groom_data` and
+  measured locks (62 locks, read with hython from B2's sandbox `helen_edited.hiplc`, never saved; the node had not
+  cooked, so the curl bar's points a strand are estimated and it says so): 0 overflow, the only small target Qt's
+  filter clear icon; contrast 102 of 106 pass, 4 known.
+
+### B3 panel: Section handle mode, built (2026-12-04, the user's pick A)
+
+- **Mode.** `points_keys.MODES` gains "section" (`SECTION_MODE`). U (`SECTION_HOTKEY`) and the menu's "Handle: Section
+  (U)" toggle it; T / R / E leave it (`_sync_handle_mode`: in Section only a T / R / E key changes the mode, so W, D or
+  any other key no longer reads Houdini's hidden handle's old setting). The panel's Edit points strip has a Section
+  cell beside Redraw (`toggle_section` -> the state's `set_mode`). U, `[` and `]` are hotkeys of the state's menu items
+  (`mode_section`, `falloff_less`, `falloff_more`), as + and Ctrl + A are.
+- **What shows.** Section: Houdini's xform handle hidden (`_place_handle`), the tilt rings and width / thickness grips
+  drawn and hit (`onDraw`, `_edit_hit`). T / R / E: rings and grips neither drawn nor hit, only the discs and Houdini's
+  handle. The HUD has its own rows in Section (`hud_template(tool, step, mode)`) and names the mode in every Edit HUD
+  ("Handle (T move, R rotate, E scale, U section)"); values are filtered to the template's rows.
+- **The drag (A).** In Section a press on empty space or a handle that moves is a section drag (`_section_start`,
+  `points_keys.section_drag`): sideways 2 px a degree of tilt (x the UI scale), Ctrl 15 deg steps (live), Shift width
+  x, Ctrl + Shift thickness x (x2 every 200 px, within `config.SECTION_RANGE`); the value at the cursor
+  (`section_tag`, a tooltip) and in the HUD. Release: ONE undo step (`_section_release`): `set_tilt(add=True)` or
+  `set_section(mul=True)` on the picked handles, x `falloff_weights` on neighbours (`[` / `]`, 0-4 handles each side,
+  weight 1 - d / (n + 1)); a drag started on an unpicked handle picks it in the same step. Rings and grips still drag
+  as before.
+- **Typing a value:** the panel's Tilt / Width x / Thickness x fields (B7''s strip), see the Design block.
+- **Checks:** pytest `tests/test_grooming_section_mode.py` (11: the drag rule, falloff, HUD, menu, the state's source
+  guards, the strip's cell); full pytest 1610 passed, 3 skipped. `test_the_two_hotkeys_are_plus_and_ctrl_a` now allows
+  exactly U, `[`, `]` besides them. Grabs (t110 `grabs/lock_*`, `effects_points_*`): the strip still two lines at 400.
+- **Not tested:** anything in Houdini: whether Houdini's handle really hides and comes back on T / R / E, the hotkeys
+  in the state's context, the cursor tooltip during a drag, `hudInfo` with the Section template, real input. Steps in
+  t110 `gui_steps.md` (14-18), for after B2 with the lead's yes.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 

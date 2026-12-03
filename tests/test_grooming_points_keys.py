@@ -27,7 +27,7 @@ def heard():
 
 def test_interface_names():
     assert (pk.TOOL_SELECT, pk.TOOL_POINTS, pk.TOOL_DRAW, pk.TOOL_PAINT) == ("select", "points", "draw", "paint")
-    assert pk.MODES == ("move", "rotate", "scale", "redraw")
+    assert pk.MODES == ("move", "rotate", "scale", "redraw", "section")   # v0.3 B3: Section (U)
     for field in ("tool", "mode", "lock_ids", "width_cm", "thick_cm", "taper"):
         assert hasattr(pk.STATE, field)
     assert "tool" in pk.HOOKS
