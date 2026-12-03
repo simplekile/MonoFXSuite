@@ -252,8 +252,8 @@ def test_thick_floor_is_an_oval_across_and_never_thinner():
     assert np.allclose(got, 0.8 * np.sqrt(1 - s * s))
 
 
-def test_the_minimum_thickness_is_a_setting_off_by_default():
-    assert model.BUILTIN_DEFAULTS["thick_min"] == 0.0 and "thick_min" in model.SETTING_KEYS
+def test_the_minimum_thickness_is_a_setting_0_3_by_default():
+    assert model.BUILTIN_DEFAULTS["thick_min"] == 0.3 and "thick_min" in model.SETTING_KEYS   # the user's pick
     data = model.GroomData(locks=[model.Lock(id=1, name="a", group="g", overrides={"thick_min": 0.3})])
     assert data.resolve(1)["thick_min"] == 0.3
 

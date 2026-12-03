@@ -992,6 +992,19 @@ class PicksAdapter(SpineAdapter):
         self._step(("tilt", tuple(sorted(tilts))), data)
         return {"locks": sorted(tilts), "message": "Tilt: " + ", ".join(data.lock(i).name for i in sorted(tilts))}
 
+    def set_section(self, node, values, which, mul=False):
+        """B7': width / thickness x per handle, as the adapter's (one step)."""
+        from tools.fx.grooming import logic
+        data = self.read_data(node)
+        for lid, ks in values.items():
+            lk = data.lock(lid)
+            count = logic.lock_handle_count(lk, self.LENGTHS.get(lid, 10.0))
+            name = "widths" if which == "width" else "thicks"
+            setattr(lk, name, logic.set_sections(getattr(lk, name), count, ks, mul=mul))
+        self.sections = getattr(self, "sections", []) + [(dict(values), which, mul)]
+        self._step(("section", which, tuple(sorted(values))), data)
+        return {"locks": sorted(values), "message": which}
+
 
 class _PicksState:
     """The state as far as the picks go: it writes them on the node, as B3''s `set_locks` / `enter_points` do."""
@@ -1106,6 +1119,31 @@ def test_the_tilt_field_sets_the_picked_handles_in_one_step(penv) -> None:
     adapter.picks_text = adapter.pk.Picks([1, 2], {1: [2, 3], 2: [1]}).to_json()
     c.poll()
     assert view.tools[1]["tilt"]["mixed"] and view.tools[1]["tilt"]["text"] == ""
+
+
+def test_b7_width_thickness_fields_and_reset_tilt(penv) -> None:
+    """B7' (mockup C, the user's pick): Width x / Thickness x set the picked handles in one step each, Reset tilt puts
+    their tilt back to 0 in one click; orientation and pick through are not on the strip (the viewport's menu)."""
+    adapter, view, c = penv
+    c.select_locks([1, 2])
+    c.set_tool(S.TOOL_POINTS)
+    assert c.set_section_x("width", "1.5") is False and view.messages[-1][1]      # no handle picked yet
+    adapter.picks_text = adapter.pk.Picks([1, 2], {1: [2], 2: [1]}).to_json()
+    c.poll()
+    strip = view.tools[1]
+    assert strip["width"]["text"] == "×1" and strip["thick"]["text"] == "×1" and strip["reset_tilt"]["n"] == 2
+    assert "orient" in strip and strip["through"] is False
+    assert c.set_section_x("width", "x1.5")
+    assert adapter.sections[-1] == ({1: {2: 1.5}, 2: {1: 1.5}}, "width", False)
+    assert view.tools[1]["width"]["text"] == "×1.5"
+    assert c.set_section_x("width", "1.5") is False and len(adapter.sections) == 1   # the value it has: no step
+    assert c.set_section_x("thick", "abc") is False and view.messages[-1][1]
+    assert c.set_section_x("thick", "0.8") and adapter.sections[-1][1] == "thick"
+    assert c.set_tilt_deg("20")
+    assert c.reset_tilt()
+    (changes, add) = adapter.tilts[-1]
+    assert changes == {1: {2: 0.0}, 2: {1: 0.0}} and not add
+    assert view.tools[1]["tilt"]["text"] == "0°"
 
 
 def test_properties_show_the_tilt_of_the_handles(penv) -> None:

@@ -294,6 +294,47 @@ for (int k = 0; k < npc; k++) {
 }
 """
 
+VEX_MESH_W = """// B7' (t100, the user: fix hair_base_03's tip): the mesh's width BY PLACE ALONG THE SPINE, mesh_w per spine point:
+// the face samples (input 1, measure_samples) of the spine's piece, each at its nearest place on the spine, across
+// the lock's width axis there, binned by the nearest spine point, extent per bin (empty bins take their neighbours'),
+// blurred twice. lock_width is measured by bands of distance along the mesh from the root, and a cap's last bands
+// take in its wide far edge: hair_base_03 read 2.82 cm at its tip where its faces span 1.4. fit_to_lock's tip ratio
+// and strand_smooth read mesh_w (0: none, a drawn lock: they read lock_width).
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 2) return;
+int k = i@piece;
+float lo[], hi[]; resize(lo, n); resize(hi, n);
+for (int i = 0; i < n; i++) { lo[i] = 1e30; hi[i] = -1e30; }
+int sm[] = expandpointgroup(1, "@piece=" + itoa(k));
+foreach (int q; sm) {
+    vector P = point(1, "P", q);
+    int hp; vector huv;
+    xyzdist(0, itoa(@primnum), P, hp, huv);
+    if (hp < 0) continue;
+    vector c = primuv(0, "P", @primnum, huv);
+    vector t = normalize(primuv(0, "tangentu", @primnum, huv));
+    vector a = primuv(0, "lock_axis", @primnum, huv);
+    a = normalize(a - t * dot(a, t));
+    float d = dot(P - c, a);
+    int j = clamp(int(rint(huv.x * (n - 1))), 0, n - 1);
+    lo[j] = min(lo[j], d); hi[j] = max(hi[j], d);
+}
+float W[]; resize(W, n);
+for (int i = 0; i < n; i++) W[i] = hi[i] >= lo[i] ? hi[i] - lo[i] : -1;
+for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < n; i++) {
+        int j = pass == 0 ? i : n - 1 - i;
+        if (W[j] < 0) W[j] = pass == 0 ? (j > 0 ? W[j - 1] : -1) : (j < n - 1 ? W[j + 1] : -1);
+    }
+for (int it = 0; it < 2; it++) {
+    float V[] = W;
+    for (int i = 1; i < n - 1; i++) V[i] = (W[i - 1] + 2 * W[i] + W[i + 1]) * 0.25;
+    W = V;
+}
+for (int i = 0; i < n; i++) setpointattrib(0, "mesh_w", pts[i], max(W[i], 0.0));
+"""
+
 VEX_SPINE_ATTRIBS = """// declare spine attributes so they exist even with no piece
 addpointattrib(0, "lock_width", 0.0);
 addpointattrib(0, "lock_thick", 0.0);
@@ -379,8 +420,10 @@ if (i@root_flip == 0) return;
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
-vector P[], A[], TG[]; float W[], TK[], TW[], U[];
+vector P[], A[], TG[]; float W[], TK[], TW[], U[], MW[];
+int has_mw = haspointattrib(0, "mesh_w");
 foreach (int p; pts) {
+    float mw = has_mw ? point(0, "mesh_w", p) : 0.0; append(MW, mw);
     vector v = point(0, "P", p); append(P, v);
     vector a = point(0, "lock_axis", p); append(A, a);
     vector tg = point(0, "tangentu", p); append(TG, tg);
@@ -393,6 +436,7 @@ for (int i = 0; i < n; i++) {
     int j = n - 1 - i, p = pts[i];
     setpointattrib(0, "P", p, P[j]);
     setpointattrib(0, "lock_width", p, W[j]);
+    if (has_mw) setpointattrib(0, "mesh_w", p, MW[j]);
     setpointattrib(0, "lock_thick", p, TK[j]);
     setpointattrib(0, "lock_twist", p, TW[n - 1] - TW[j]);   // an angle around the reversed tangent
     setpointattrib(0, "curveu", p, 1 - U[j]);
@@ -1163,7 +1207,11 @@ _FIT_PLACE = """// B7' (t100, item 9): where the mesh narrows to its tip the nea
 // so tips stayed 2-3.7x the mesh's width. A face found at another place along the lock gives its offset scaled by
 // the lock's measured width (thickness) here over there, never wider: the strand keeps its place across the lock
 // and follows the mesh's taper. Where the face lies at the place asked the ratio is 1.
-float found_ratio(float pf; int fl; float here; string at) {
+float found_ratio(float pf; float ul; int fl; float here; string at) {
+    // only a face found BEHIND the place asked (towards the lock's root; a flipped lock's root is the mesh's pu 1): a
+    // face ahead lies on a widening cap near its root, and shrinking there turned hair_base_03's strands across its
+    // third tenth (t100)
+    if (fl ? pf <= ul : pf >= ul) return 1.0;
     float x = fl ? 1 - pf : pf;
     float there = primuv(1, at, 0, set(x, 0, 0));
     return clamp(here / max(there, 1e-9), 0, 1);
@@ -1196,11 +1244,15 @@ vector place(float uu; float ss; float tt; float aw; float pz; float wm; float t
         return c + a * (ss * 0.5 * w * fw) + m * (tt * 0.5 * max(th * ft, floor_t));
     float dst = primuv(3, "ds", ht, uvt), dtt = primuv(3, "dt", ht, uvt);
     float dsb = primuv(3, "ds", hb, uvb), dtb = primuv(3, "dt", hb, uvb);
+    // the width ratio by the mesh's own width by place (mesh_w, B7'), else the measured lock_width
+    float mw = haspointattrib(1, "mesh_w") ? primuv(1, "mesh_w", 0, uv) : 0.0;
+    string wat = mw > 0 ? "mesh_w" : "lock_width";
+    float wh = mw > 0 ? mw : w;
     float pft = primuv(3, "pu", ht, uvt);
-    dst *= found_ratio(pft, fl, w, "lock_width"); dtt *= found_ratio(pft, fl, th, "lock_thick");
+    dst *= found_ratio(pft, ul, fl, wh, wat); dtt *= found_ratio(pft, ul, fl, th, "lock_thick");
     if (hb >= 0) {
         float pfb = primuv(3, "pu", hb, uvb);
-        dsb *= found_ratio(pfb, fl, w, "lock_width"); dtb *= found_ratio(pfb, fl, th, "lock_thick");
+        dsb *= found_ratio(pfb, ul, fl, wh, wat); dtb *= found_ratio(pfb, ul, fl, th, "lock_thick");
     }
     float k = clamp((tl + 1) * 0.5, 0, 1);
     float ds = lerp(dsb, dst, k), dt = lerp(dtb, dtt, k);
@@ -2338,7 +2390,8 @@ def build_network(sub) -> None:
     # every strand inherits them as zigzags: blurred along the spine, root and tip held
     smooth = _wrangle(sub, "spine_smooth", VEX_SPINE_SMOOTH, PRIM, [resample])
     gap = _wrangle(sub, "root_gap", VEX_ROOT_GAP, PRIM, [smooth, dist, in_scalp])
-    raw = _node(sub, "null", "SPINES_RAW", [gap])
+    mesh_w = _wrangle(sub, "mesh_width", VEX_MESH_W, PRIM, [gap, samples])
+    raw = _node(sub, "null", "SPINES_RAW", [mesh_w])
     # the hair mesh as a lookup cloud: strands follow its real surface, curved caps included
     sparams = _wrangle(sub, "surface_params", VEX_SURFACE_PARAMS, POINT, [pieces, raw])
     sextent = _wrangle(sub, "surface_extent", VEX_SURFACE_EXTENT, DETAIL, [sparams])

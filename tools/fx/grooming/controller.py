@@ -1713,6 +1713,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("enter_key", controller.enter_key)
     ui.on("toggle_redraw", controller.toggle_redraw)
     ui.on("set_tilt_deg", controller.set_tilt_deg)
+    ui.on("reset_tilt", controller.reset_tilt)        # B7'
+    ui.on("set_section_x", controller.set_section_x)  # B7': Width x / Thickness x of the picked handles
     ui.on("set_new_lock", controller.set_new_lock)
     ui.on("step_handles", controller.step_handles)
     ui.on("handles_auto", controller.handles_auto)

@@ -34,6 +34,11 @@ t90_edit_points_design/index.html`); it replaces the points above where they dif
     Houdini's handle owns T / R / E;
   - Properties: a Tilt detail under Shape ("handle 3 12°").
 Checked in `sandbox/.../tests/t95_b4_panel/` (grabs 400 / 760 / 1100 x 1 / 1.5, contrast).
+
+B7' (mockup C of t100, the user's pick 2026-12-03, `sandbox/.../tests/t100_b7/mockups/`): the strip adds Reset tilt (an
+icon beside the Tilt field) and Width x / Thickness x fields for the picked handles; the handle's orientation and Pick
+through live in the viewport's right-click menu and HUD only (as Houdini's own), not on the strip. Settings gets Lock
+thickness min (a setting like the others, `controller.SETTING_LABELS`).
 """
 
 from __future__ import annotations
@@ -74,6 +79,12 @@ LUCIDE.update({
                '<path d="M6.5 17.5l4-4"/><path d="M13.5 10.5l4-4"/>',
     "tilt": '<ellipse cx="12" cy="12" rx="10" ry="4"/><path d="M12 2v20"/><path d="m16 6-4-4-4 4"/>',
     "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    # B7': Reset tilt (the tilt icon struck through), Width x, Thickness x
+    "untilt": '<ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M12 3v18"/><path d="M5 5 19 19"/>',
+    "width": '<path d="M3 12h18"/><path d="m6 9-3 3 3 3"/><path d="m18 9 3 3-3 3"/><path d="M3 5v14"/>'
+             '<path d="M21 5v14"/>',
+    "thick": '<path d="M12 3v18"/><path d="m9 6 3-3 3 3"/><path d="m9 18 3 3 3-3"/><path d="M6 3h12"/>'
+             '<path d="M6 21h12"/>',
 })
 
 STRIP_BG = "#151a28"      # the tinted strip (Paint's Scalp strip has the same)
@@ -339,14 +350,41 @@ def build_tool_strip(ui) -> QWidget:
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(TEXT_META))   # "mixed" / "-": TEXT_META, 5.45:1
     tilt.setPalette(pal)
     ui._tilt_field = tilt
-    ui._tilt_box = _row(ui._tilt_icon, tilt, spacing=4)
+    # B7' (mockup C of t100, the user's pick 2026-12-03): Reset tilt beside the field, one click, one undo step
+    untilt = QToolButton()
+    untilt.setObjectName("ResetTilt")
+    untilt.setCursor(Qt.CursorShape.PointingHandCursor)
+    untilt.setProperty("iconflat", True)
+    untilt.setAccessibleName("Reset tilt")
+    untilt.clicked.connect(lambda: ui._fire("reset_tilt"))
+    ui._icon(untilt, "untilt", TEXT_LABEL, 14)
+    ui._reset_tilt = untilt
+    ui._tilt_box = _row(ui._tilt_icon, tilt, untilt, spacing=4)
+    # B7': Width x / Thickness x of the picked handles (fields like Tilt; the ring's grips do the same in the viewport)
+    ui._section_fields = {}
+    section_boxes = []
+    for which, icon in (("width", "width"), ("thick", "thick")):
+        lab = _icon_label(ui, icon, S.WIDTH_TIP if which == "width" else S.THICK_TIP)
+        f = QLineEdit()
+        f.setProperty("strip", True)
+        f.setObjectName("WidthField" if which == "width" else "ThickField")
+        f.setAlignment(Qt.AlignmentFlag.AlignRight)
+        f.setAccessibleName("Width, times" if which == "width" else "Thickness, times")
+        f.editingFinished.connect(lambda w=which, fld=f: _section_typed(ui, w, fld))
+        _gives_focus_back(f)
+        pal = f.palette()
+        pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(TEXT_META))
+        f.setPalette(pal)
+        box = _row(lab, f, spacing=4)
+        ui._section_fields[which] = (f, box)
+        section_boxes.append((box, False))
     reset = QToolButton()
     reset.setCursor(Qt.CursorShape.PointingHandCursor)
     reset.clicked.connect(lambda: ui._fire("reset_shape"))
     ui._icon(reset, "rotate-ccw", TEXT_LABEL, 14)
     ui._strip_reset = reset
-    ui._points_flow = _Flow([(ui._strip_who, False), (redraw, False), (ui._handles_box, False), (ui._tilt_box, False),
-                             (reset, True)], z.px(10))
+    ui._points_flow = _Flow([(ui._strip_who, False), (redraw, False), (ui._handles_box, False), (ui._tilt_box, False)]
+                            + section_boxes + [(reset, True)], z.px(10))
 
     # Draw lock: what the next lock gets
     ui._next_label = _small("Next lock", TEXT_PRIMARY)
@@ -400,6 +438,17 @@ def _tilt_typed(ui, field: QLineEdit) -> None:
     ui._fire("set_tilt_deg", text)
     _cells, strip = ui._tool_state          # what is stored now ("20°"; the old value when refused)
     field.setText(((strip or {}).get("tilt") or {}).get("text", ""))
+
+
+def _section_typed(ui, which: str, field: QLineEdit) -> None:
+    cells, strip = ui._tool_state
+    now = (strip or {}).get(which) or {}
+    text = field.text().strip()
+    if not text or text == now.get("text", ""):
+        return
+    ui._fire("set_section_x", which, text)
+    _cells, strip = ui._tool_state
+    field.setText(((strip or {}).get(which) or {}).get("text", ""))
 
 
 def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
@@ -463,6 +512,21 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
     field.setPlaceholderText("mixed" if tilt.get("mixed") else "–")
     field.setToolTip(tilt.get("tip", S.TILT_TIP))
     ui._tilt_box.setToolTip(tilt.get("tip", S.TILT_TIP))
+    rt = strip.get("reset_tilt") or {}
+    ui._reset_tilt.setEnabled(bool(rt.get("n")))
+    ui._reset_tilt.setToolTip(rt.get("tip", S.RESET_TILT_TIP))
+    ui._reset_tilt.setFixedSize(*step_size(z))      # the minus / plus buttons' size: 24 px at least at every scale
+    for which, (f, box) in ui._section_fields.items():
+        sec = strip.get(which) or {}
+        box.setVisible(bool(ids))
+        f.setEnabled(bool(sec.get("n")))
+        f.setFixedWidth(z.px(60))
+        if not f.hasFocus():
+            f.setText(sec.get("text", ""))
+        f.setPlaceholderText("mixed" if sec.get("mixed") else "–")
+        tip = sec.get("tip", S.WIDTH_TIP if which == "width" else S.THICK_TIP)
+        f.setToolTip(tip)
+        box.setToolTip(tip)
     h = strip.get("handles") or {}
     ui._handles_box.setVisible(bool(ids))
     ui._handles_value.setText(h.get("text", ""))
