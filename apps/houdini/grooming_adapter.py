@@ -62,6 +62,8 @@ PARM_DISPLAY = "display_mode"
 PARM_COLOR_BY = "color_by"
 PARM_PREVIEW = "preview_fraction"
 PARM_PUBLISH_PATH = "publish_path"   # hidden, read by PUBLISH_USD
+PARM_PUBLISH_MESH_PATH = "publish_mesh_path"   # hidden, read by PUBLISH_MESH_USD (B7': output 2 "Mesh")
+NODE_PUBLISH_MESH_USD = "PUBLISH_MESH_USD"
 PARM_PUBLISH_VERSION = "publish_version"
 PARM_ISOLATE = "isolate_ids"         # hidden: locks shown alone ("" = none); display only, never undone
 PARM_DRAG_PREVIEW = "preview_ids"    # hidden: locks a slider is dragging, grown light; display only
@@ -77,7 +79,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
@@ -1471,10 +1473,13 @@ def publish(node, version: str | None = None) -> PublishResult:
         version = os.path.basename(os.path.dirname(usd))  # the normalised spelling (v7 -> v007)
     except (ValueError, OSError) as exc:
         return PublishResult(False, "", version or "", f"Cannot publish: {exc}")
-    if os.path.exists(usd) or os.path.exists(tool_dir):
+    mesh_usd = logic.publish_mesh_path(usd, asset)
+    if os.path.exists(usd) or os.path.exists(tool_dir) or os.path.exists(mesh_usd):
         return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {usd}")
 
     exporter = _inner(node, NODE_PUBLISH_USD)
+    mesh_exporter = node.node(NODE_PUBLISH_MESH_USD) or next(
+        (c for c in node.allSubChildren() if c.name() == NODE_PUBLISH_MESH_USD), None)
     staged = logic.StagedFiles()
     try:
         staged.make_dirs(tool_dir)
@@ -1491,11 +1496,26 @@ def publish(node, version: str | None = None) -> PublishResult:
         errors = exporter.errors()
         if errors or not os.path.isfile(usd_tmp):
             raise RuntimeError("; ".join(errors) or "USD export wrote no file")
+        # B7': output 2 "Mesh" beside it (the hair mesh as groomed + the drawn locks' proxy cards), for modelling
+        mesh_written = ""
+        if mesh_exporter is not None and node.parm(PARM_PUBLISH_MESH_PATH) is not None:
+            mesh_tmp = staged.stage(mesh_usd)
+            with hou.undos.disabler():
+                node.parm(PARM_PUBLISH_MESH_PATH).set(mesh_tmp)
+                try:
+                    mesh_exporter.parm("execute").pressButton()
+                finally:
+                    node.parm(PARM_PUBLISH_MESH_PATH).set("")
+            merr = mesh_exporter.errors()
+            if merr or not os.path.isfile(mesh_tmp):
+                raise RuntimeError("mesh: " + ("; ".join(merr) or "USD export wrote no file"))
+            mesh_written = mesh_usd
         staged.write_text(os.path.join(tool_dir, "grooming_data.json").replace("\\", "/"), data.to_json())
         # the mask layers' painted values, so a later version (or another scene) can read them back
         mask_record = grooming_masks.publish_masks(node, staged, tool_dir)
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
+        record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
         staged.write_text(os.path.join(tool_dir, "publish.json").replace("\\", "/"),
                           json.dumps(record, ensure_ascii=False, indent=1))
         staged.commit()

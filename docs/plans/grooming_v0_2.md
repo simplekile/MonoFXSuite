@@ -1564,6 +1564,9 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     setting `thick_min`, an oval across (`logic.thick_floor`). Item 11: `drawn_cards` (an 8-sided tube of a drawn lock's
     section) in the mesh display and on the new output 2 "Mesh" (MESH_CARRIED + cards; contract in grooming_v0_1.md);
     output 1 byte-equal with the cards disconnected.
+    Publish also writes output 2 (the user, 2026-12-03): `vNNN/<asset>_grooming_mesh.usd` beside the groom USD,
+    staged and renamed with it, publish.json `mesh_usd`. hython (`probe/mesh_pub/`): 4 Mesh prims under /groom_mesh
+    (Helen's 3 hair-mesh names + the drawn card), 196,594 points = output 2's, no temp file left.
   - Items 1-6 (state): a lock is hit where it is drawn (`points_view.ScreenMesh` on its carried mesh, a drawn lock's
     ribbon; 0.29 ms a mouse move on 400 k triangles), front-most unless Pick through; box front-only by samples; Ctrl+A
     (a state hotkey, like +), Esc / click empty none, Esc in Select with picks -> none, N / Shift + N gone; Esc in

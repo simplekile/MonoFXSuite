@@ -2444,6 +2444,14 @@ def build_network(sub) -> None:
     mesh_clean = _node(sub, "attribdelete", "mesh_out_clean", [mesh_out], ptdel="pu ps ds dt dist carried",
                        primdel="card_lock")
     mesh_null = _node(sub, "null", "MESH_OUT", [mesh_clean])
+    # Publish writes it beside the groom (the user, 2026-12-03): one Mesh prim per piece / card, /groom_mesh/<name>
+    mesh_pub = _node(sub, "usdexport", "PUBLISH_MESH_USD", [mesh_null])
+    mesh_pub.parm("lopoutput").setExpression('chs("../publish_mesh_path")', language=hou.exprLanguage.Hscript)
+    mesh_pub.parm("pathprefix").set("/groom_mesh")
+    mesh_pub.parm("enable_pathattr").set(1)
+    mesh_pub.parm("pathattr").set("name")
+    mesh_pub.parm("authortimesamples").set("never")
+    mesh_pub.parm("trange").set(0)
     out2 = _node(sub, "output", "output2", [mesh_null])
     out2.parm("outputidx").set(2)
     # hidden locks (the panel's eye) are not cooked for display; the Groom output (and publish) cooks every lock
@@ -3167,6 +3175,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     path = hou.StringParmTemplate("publish_path", "Publish path", 1)
     path.hide(True)
     ptg.append(path)
+    mpath = hou.StringParmTemplate("publish_mesh_path", "Publish mesh path", 1)   # B7': output 2 "Mesh"
+    mpath.hide(True)
+    ptg.append(mpath)
     # display state the adapter sets with undo off (set_isolate) or while publishing: never a groom edit
     iso = hou.StringParmTemplate("isolate_ids", "Isolated locks", 1)
     iso.hide(True)

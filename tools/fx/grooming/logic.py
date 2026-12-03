@@ -445,6 +445,12 @@ def publish_paths(hip_dir: str, asset: str, version: str) -> tuple[str, str]:
     return usd, f"{version_dir}/{config.TOOL_DATA_DIR}"
 
 
+def publish_mesh_path(usd: str, asset: str) -> str:
+    """B7': where Publish writes output 2 "Mesh": beside the groom USD `usd`, `config.PUBLISH_MESH_TEMPLATE`."""
+    folder = usd.replace("\\", "/").rsplit("/", 1)[0]
+    return f"{folder}/{config.PUBLISH_MESH_TEMPLATE.format(asset=asset)}"
+
+
 class StagedFiles:
     """Files of one publish written under temp names next to their final names, renamed at the end.
 

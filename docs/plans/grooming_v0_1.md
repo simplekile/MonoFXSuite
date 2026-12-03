@@ -187,6 +187,9 @@ try later (publish animated guides only, deform the rest strands at render time)
 - Publish never overwrites silently. Version default = the `_vNNN` of the scene name; when that version
   already exists, or is lower than the newest publish, the panel proposes the next free version.
   File name fixed: `char_<name>_grooming_publish.usd`; tool data goes to `vNNN/_grooming/`.
+  v0.2b B7' (the user, 2026-12-03): beside it `char_<name>_grooming_mesh.usd`, output 2 "Mesh" (the hair mesh as
+  groomed and the drawn locks' proxy cards, one Mesh prim per `name` under `/groom_mesh`), for modelling; publish.json
+  `mesh_usd` names it.
 - Nothing writes outside the scene's project (paths come from `$HIP`), and tests never write into
   `D:/Dropbox/Job/...`. Houdini tests use the sandbox copy `E:/01 Dev/sandbox/claude/grooming/project_helen`
   read-only; each part writes only under its own `E:/01 Dev/sandbox/claude/grooming/tests/<folder>/`.

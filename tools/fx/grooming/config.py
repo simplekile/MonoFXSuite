@@ -72,6 +72,9 @@ CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: 
 # Publish layout (department name "grooming").
 DEPARTMENT_DIR = "04_grooming"
 PUBLISH_FILE_TEMPLATE = "{asset}_grooming_publish.usd"   # asset = "char_Helen"
+# B7' item 11 (the user, 2026-12-03): Publish also writes output 2 "Mesh" (the hair mesh as groomed + the drawn locks'
+# proxy cards) beside the groom, in the same version folder, for modelling
+PUBLISH_MESH_TEMPLATE = "{asset}_grooming_mesh.usd"
 TOOL_DATA_DIR = "_grooming"
 
 # Re-import matching (logic.match_locks). Distances are fractions of the lock's length, so the rule is the

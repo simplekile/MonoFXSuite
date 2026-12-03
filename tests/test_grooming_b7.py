@@ -302,3 +302,14 @@ def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads
     # the cards reach only the mesh display and output 2, never the fit (fit_to_lock reads its own spine / cloud)
     assert src.count("[no_cards, cards0]") == 1 and "mesh_with_cards" in src
     assert "card_lock" in build_hda.VEX_MESH_COLOR
+
+
+def test_the_mesh_is_published_beside_the_groom():
+    """B7' item 11 (the user, 2026-12-03): Publish writes output 2 "Mesh" in the same version folder."""
+    usd, _tool = logic.publish_paths("D:/p/char_Helen/04_grooming/work", "char_Helen", "v3")
+    assert logic.publish_mesh_path(usd, "char_Helen") == \
+        "D:/p/char_Helen/04_grooming/publish/v003/char_Helen_grooming_mesh.usd"
+    assert logic.publish_mesh_path("D:\a\v001\x.usd", "a") == "D:/a/v001/a_grooming_mesh.usd"
+    from tools.fx.grooming import build_hda
+    src = open(build_hda.__file__, encoding="utf-8").read()
+    assert '"PUBLISH_MESH_USD", [mesh_null]' in src and 'chs("../publish_mesh_path")' in src
