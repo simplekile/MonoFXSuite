@@ -43,6 +43,12 @@ def _mesh(*quads):
 M = np.eye(4)
 
 
+def _build_src() -> str:
+    """build_hda.py's text (importing it needs hou)."""
+    import os
+    return open(os.path.join(os.path.dirname(config.__file__), "build_hda.py"), encoding="utf-8").read()
+
+
 def test_a_lock_is_hit_where_it_is_drawn_not_by_its_guide():
     m = _mesh((7, (100, 100, 200, 140, 0.5)))
     assert m.pick(M, (150, 120)) == 7               # on the shape
@@ -295,13 +301,12 @@ def test_grips_sit_on_the_tilted_ring_and_a_drag_reads_as_a_factor():
 
 def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads():
     """B7' item 11 (the user, 2026-12-03): output 2 "Mesh" = the hair mesh as groomed + drawn locks' cards."""
-    from tools.fx.grooming import build_hda
     assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")
-    src = open(build_hda.__file__, encoding="utf-8").read()
+    src = _build_src()
     assert '"drawn_cards", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
     # the cards reach only the mesh display and output 2, never the fit (fit_to_lock reads its own spine / cloud)
     assert src.count("[no_cards, cards0]") == 1 and "mesh_with_cards" in src
-    assert "card_lock" in build_hda.VEX_MESH_COLOR
+    assert 'hasprimattrib(0, "card_lock")' in src
 
 
 def test_the_mesh_is_published_beside_the_groom():
@@ -310,6 +315,14 @@ def test_the_mesh_is_published_beside_the_groom():
     assert logic.publish_mesh_path(usd, "char_Helen") == \
         "D:/p/char_Helen/04_grooming/publish/v003/char_Helen_grooming_mesh.usd"
     assert logic.publish_mesh_path(r"D:\a\v001\x.usd", "a") == "D:/a/v001/a_grooming_mesh.usd"
-    from tools.fx.grooming import build_hda
-    src = open(build_hda.__file__, encoding="utf-8").read()
+    src = _build_src()
     assert '"PUBLISH_MESH_USD", [mesh_null]' in src and 'chs("../publish_mesh_path")' in src
+
+
+def test_pick_through_walks_behind_on_a_click_again():
+    m = _mesh((1, (100, 100, 200, 200, 0.2)), (2, (150, 150, 300, 300, 0.5)), (3, (160, 160, 180, 180, 0.9)))
+    assert m.pick(M, (170, 170)) == 1
+    assert m.pick(M, (170, 170), after=1) == 1                       # front only: always the front one
+    assert m.pick(M, (170, 170), through=True, after=1) == 2         # through: the next behind
+    assert m.pick(M, (170, 170), through=True, after=2) == 3
+    assert m.pick(M, (170, 170), through=True, after=3) == 1         # round to the front again

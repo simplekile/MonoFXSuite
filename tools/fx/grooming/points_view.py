@@ -498,18 +498,20 @@ class ScreenMesh:
                 out[lk] = (float(d), float(z))
         return out
 
-    def pick(self, M, mouse, through: bool = False, tol: float = PICK_TOL_PX, size=None):
+    def pick(self, M, mouse, through: bool = False, tol: float = PICK_TOL_PX, size=None, after=None):
         """The lock under the mouse, None for none. Front only (default): of the locks drawn AT the mouse the nearest
-        to the eye; if none is at it, the one within `tol` px nearest the eye. `through`: the one whose shape is
-        nearest the mouse on screen whatever lies in front (ties: the nearer to the eye)."""
+        to the eye; if none is at it, the one within `tol` px nearest the eye. `through` (Pick through): the same
+        first, and `after` (the lock a click at this spot took last) gives the next one behind it, round to the front
+        again: clicking again at one spot walks through the locks drawn there."""
         got = self.hits(M, mouse, tol, size)
         if not got:
             return None
-        if through:
-            return min(got, key=lambda k: (got[k][0], got[k][1], k))
         on = {k: v for k, v in got.items() if v[0] <= 0.0}
         pool = on or got
-        return min(pool, key=lambda k: (pool[k][1], pool[k][0], k))
+        order = sorted(pool, key=lambda k: (pool[k][1], pool[k][0], k))
+        if through and after is not None and after in order and len(order) > 1:
+            return order[(order.index(after) + 1) % len(order)]
+        return order[0]
 
     def box(self, M, box, through: bool = False, step: float = BOX_STEP_PX, samples: int = BOX_SAMPLES) -> list[int]:
         """The locks in a screen box. `through`: every lock with a triangle corner or centre inside the box (hidden ones

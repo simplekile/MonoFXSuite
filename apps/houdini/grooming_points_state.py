@@ -649,12 +649,19 @@ class PointsTool(object):
             self.with_xf = True
             _note(traceback.format_exc())
 
-    def _lock_at(self, M, size, mouse):
+    def _lock_at(self, M, size, mouse, click: bool = False):
         """B7': the lock under the mouse where it is DRAWN (its carried mesh, a drawn lock's ribbon), the one in front
         unless Pick through is on; the guide within HAIR_PICK_PX only when there are no shapes."""
         if self.smesh is not None and len(self.smesh):
-            return self.smesh.pick(M, mouse, through=bool(pk.STATE.through), tol=pv.PICK_TOL_PX * _ui_scale(),
-                                   size=size)
+            after = None
+            last = LIVE.get("last_click")
+            if click and last is not None and abs(last[0] - mouse[0]) <= 3 and abs(last[1] - mouse[1]) <= 3:
+                after = last[2]                  # Pick through: a click again at this spot, the lock behind
+            got = self.smesh.pick(M, mouse, through=bool(pk.STATE.through), tol=pv.PICK_TOL_PX * _ui_scale(),
+                                  size=size, after=after)
+            if click:
+                LIVE["last_click"] = (float(mouse[0]), float(mouse[1]), got)
+            return got
         spines = {i: r["P"] for i, r in self.spines.items()}
         lid, _d = pv.nearest_spine(spines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
         return lid
@@ -856,8 +863,12 @@ class PointsTool(object):
         # B7': the hovered lock and the picked locks, their drawn shapes faintly (white / yellow)
         hover_lock = self.hover[1] if self.hover and self.hover[0] in ("lock", "other") else None
         picked_locks = [i for i in self.picks.locks if i in self.shown and i != hover_lock]
-        self.d_hl_hover.setGeometry(self._shapes([hover_lock] if hover_lock is not None else []))
-        self.d_hl_pick.setGeometry(self._shapes(picked_locks))
+        g_hover = self._shapes([hover_lock] if hover_lock is not None else [])
+        g_pick = self._shapes(picked_locks)
+        self.d_hl_hover.setGeometry(g_hover)
+        self.d_hl_pick.setGeometry(g_pick)
+        STATS["highlight"] = {"hover": hover_lock, "hover_prims": g_hover.intrinsicValue("primitivecount"),
+                              "picked": picked_locks, "pick_prims": g_pick.intrinsicValue("primitivecount")}
         self.ring_key = None                    # rings again on the next draw
         STATS["drawn_handles"] = sum(len(W[i]) for i in self.order) if editing else 0
         self._redraw_viewport()
@@ -1752,7 +1763,7 @@ class PointsTool(object):
         if rec.step == pk.STEP_EDIT and self._gizmo_near(M, (mx, my)):
             STATS["clicks"].append({"gizmo": True, "at": (mx, my)})
             return                          # a click on Houdini's handle, which did not take it
-        hit = self._lock_at(M, size, (mx, my))
+        hit = self._lock_at(M, size, (mx, my), click=True)
         new, message = pk.click_lock(rec.step, self.picks, hit, shift, ctrl)
         STATS["clicks"].append({"hit": hit, "through": bool(pk.STATE.through), "step": rec.step, "shift": shift,
                                 "ctrl": ctrl,
@@ -2002,6 +2013,9 @@ class PointsTool(object):
         for name, value in (kwargs.get("values") or {}).items():
             if name in parms:
                 parms[name] = value
+        if all(n in parms for n in ("prx", "pry", "prz")):
+            STATS["pivot_rotate"] = {"asked": list(self.pivot_rotate), "landed": [parms["prx"], parms["pry"],
+                                                                                   parms["prz"]]}
         if self.pivot_world is not None and all(n in parms for n in ("px", "py", "pz")):
             np = _np()
             landed = np.array([parms["px"], parms["py"], parms["pz"]], dtype=float)
