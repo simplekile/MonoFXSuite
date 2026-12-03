@@ -1854,10 +1854,31 @@ int n = len(pts);
 if (n < 2) return;
 float p[] = detail(1, "fx_p");
 float var;
+float w = fx_strand_w(p, i@lock_id, @primnum, point(0, "P", pts[0]), 2, var);
+if (w <= 0) return;
+// an ADDED Length (not the lock's base one): only this strand's factor here; fx_length_points places every point by
+// arc length on its own (primuvconvert), in parallel. The cut-or-extend loop below cost ~330 ns a point on a curled
+// lock's 200-point strands, 0.3 s of a 0.42 s edit (t113 should fix 3). The base Length keeps v0.2b's code (byte-equal)
+if (p[9] < 0.5) {
+    int mode = int(p[FX_P0]);
+    float lm = p[FX_P0 + 2];
+    float total = primintrinsic(0, "measuredperimeter", @primnum);
+    if (mode != 0) {
+        float tg = mode == 1 ? lm : mode == 2 ? total + lm : total - lm;
+        lm = total > 0 ? max(tg, 0.0) / total : 1.0;
+    }
+    if (p[FX_P0 + 3] != 1 || p[FX_P0 + 4] != 1)
+        lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 5.0));
+    if (var != 1) lm = 1 + (lm - 1) * var;
+    if (w != 1) lm = 1 + (lm - 1) * w;
+    if (p[FX_P0 + 5] > 0 && total * lm < p[FX_P0 + 5]) { removeprim(0, @primnum, 1); return; }
+    if (!(abs(lm - 1) > 1e-4 && lm > 0)) return;
+    f@fx_lm = lm;
+    i@fx_lscale = p[FX_P0 + 1] > 0.5;
+    return;
+}
 vector P[];
 foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
-float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
-if (w <= 0) return;
 int mode = int(p[FX_P0]);
 float lm = p[FX_P0 + 2];
 float total = -1;
@@ -1894,6 +1915,32 @@ if (p[FX_P0 + 1] > 0.5) {
     }
 }
 for (int i = 0; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
+"""
+
+VEX_FX_LENGTH_POINTS = r"""#include <math.h>
+// an added Length's cut-or-extend, point by point (fx_length left the strand's factor fx_lm): the point at share
+// i / (n - 1) goes to arc length lm x that share of the strand, past the tip straight on along the last segment; or
+// scaled about the root. A strand without fx_lm (the base Length, or nothing to do) is left as it is
+int pr = pointprims(0, @ptnum)[0];
+float lm = prim(0, "fx_lm", pr);
+if (lm == 0) return;
+int n = primvertexcount(0, pr);
+int iv = vertexprimindex(0, pointvertex(0, @ptnum));
+if (iv == 0 || n < 2) return;
+if (prim(0, "fx_lscale", pr)) {
+    vector r0 = point(0, "P", primpoint(0, pr, 0));
+    @P = r0 + (@P - r0) * lm;
+    return;
+}
+float tot = primintrinsic(0, "measuredperimeter", pr);
+float s = tot * lm * iv / (n - 1);
+if (s >= tot) {
+    vector a = point(0, "P", primpoint(0, pr, n - 1)), b = point(0, "P", primpoint(0, pr, n - 2));
+    @P = a + normalize(a - b) * (s - tot);
+    return;
+}
+vector uv = primuvconvert(0, set(tot > 0 ? s / tot : 0.0, 0, 0), pr, PRIMUV_UNITLEN_TO_UNIT);
+@P = primuv(0, "P", pr, uv);
 """
 
 VEX_FX_FRIZZ = VEX_FX_LIB + r"""// Frizz (v0.2b's frizz noise, unchanged): across the strand, growing to the tip (tip_bias 1 = linear), amplitude
@@ -2527,7 +2574,12 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
     int sec = len(fsec) >= 3 && fsec[0] > 0 && (drawn_lk || fsec[1] > 0);
     int full = sec && fsec[2] > 0;
-    int NL = sec ? KR : N;
+    // a reshaped lock's ring: only the rays its shape needs (effects_net.section_rays: the outline simplified within
+    // SECTION_RING_TOL of the unit box), the same rays on every ring of the lock (t113 nit 3: 128 a ring, 6,146 prims)
+    int rays[];
+    if (sec) rays = prim(2, pre + "fx_sec_rays", fp);
+    if (sec && len(rays) < 3) { resize(rays, KR); for (int j = 0; j < KR; j++) rays[j] = j; }
+    int NL = sec ? len(rays) : N;
     int ring[]; resize(ring, n * NL);
     for (int i = 0; i < n; i++) {
         int p = pts[i];
@@ -2556,17 +2608,19 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             float R[] = keys_at(2, fp, pre, float(i) / (n - 1), asp);
             float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = asp > 0 ? asp * hx : hy0;
             float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
-            for (int j = 0; j < KR; j++) {
-                float qa = 2 * M_PI * j / KR, ca = cos(qa), sa = sin(qa);
-                float qs = atan2(sa / hy, ca / hx);
-                float rr = r_at(R, qs) / length(set(ca / hx, sa / hy));
-                if (!full) {
-                    float qb = atan2(sa / hy0, ca / hx);
-                    rr = max(rr, (1.0 / max(abs(cos(qb)), abs(sin(qb)))) / length(set(ca / hx, sa / hy0)));
-                }
-                int np = addpoint(0, c + a2 * (cx + rr * ca) + b2 * (cy + rr * sa));
+            for (int j = 0; j < NL; j++) {
+                // the ray is the SHAPE's (the table's angle, where its outline points are; rays were picked there):
+                // the ring point is the outline's point on it, stretched to the section box (hx, hy). A ray taken as a
+                // physical angle missed the shape's corners on a lock wider than thick (box: 29 % of hair outside)
+                float qs = 2 * M_PI * rays[j] / KR;
+                vector2 dir = set(cos(qs) * hx, sin(qs) * hy);
+                float rr = R[rays[j]] * length(dir);
+                dir /= length(dir);
+                // partly applied: the larger of that and today's box (hx, hy0) along the same direction (Q13 D)
+                if (!full) rr = max(rr, 1.0 / max(abs(dir.x) / hx, abs(dir.y) / hy0));
+                int np = addpoint(0, c + a2 * (cx + rr * dir.x) + b2 * (cy + rr * dir.y));
                 setpointattrib(0, "piece", np, pc);
-                ring[i * KR + j] = np;
+                ring[i * NL + j] = np;
             }
             continue;
         }
@@ -2939,7 +2993,9 @@ def _effects_stack(sub, tags, skin, begin, cut):
     # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
     tilt = _wrangle(sub, "strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])
     # 4 Length, 5 Frizz: v0.2b's length_frizz in two (P is float32 between them: the same bytes)
-    length = _wrangle(sub, "fx_length", VEX_FX_LENGTH, PRIM, [fb, cur, cut])
+    length_f = _wrangle(sub, "fx_length", VEX_FX_LENGTH, PRIM, [fb, cur, cut])
+    length_p = _wrangle(sub, "fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])
+    length = _node(sub, "attribdelete", "fx_length_done", [length_p], primdel="fx_lm fx_lscale")
     frizz = _wrangle(sub, "fx_frizz", VEX_FX_FRIZZ, PRIM, [fb, cur, cut])
     # 6 Curl: points (16 a turn) on the strands it reaches, then the helix
     rule = _wrangle(sub, "fx_curl_rule", VEX_FX_CURL_RULE, PRIM, [fb, cur, cut])

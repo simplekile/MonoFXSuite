@@ -1762,6 +1762,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     some prims (Resample on a group) writes their points after the others. Curl's Resample is followed by a Sort by
     vertex order (`fx_curl_res_order`); without it t113 read 16 Helen locks as flung 20 cm (round 6). Check a new node
     that changes point counts with strands read through their own vertices.
+  - Round 7: a reshaped lock's made mesh keeps only the rays its shape needs (`effects_net.section_rays`, ring points
+    on the SHAPE's rays: a physical-angle ray set missed a box's corners); an added Length sets only `fx_lm` in its prim
+    wrangle and `fx_length_points` places the points (v0.2b's per-strand loop was ~330 ns a point on curled strands);
+    the base Length keeps v0.2b's code. In a prim wrangle over long strands, prefer per-point work in a point wrangle
+    reading C++ helpers (primuvconvert, primintrinsic) to loops over the strand.
 - v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
   `tests/test_grooming_check_effects.py`): `qc_metrics.py` measures each effect against its own parameters by cooking
   output 1 with the stack up to the effect and up to the one under it (effects above off), strands paired by
