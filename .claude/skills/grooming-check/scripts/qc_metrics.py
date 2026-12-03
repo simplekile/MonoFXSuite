@@ -1098,6 +1098,8 @@ FRIZZ_GAIN = 0.216                     # today's frizz: per-strand p95 offset / 
 FRIZZ_CROSS = 0.794                    # its zero crossings per noise cycle, pooled (same run; others within 0.04)
 CLUMP_RMS_OVER_SIZE = 0.27             # hairclump's size is a spacing (~a diameter): roots sit at rms radius 0.27 x size
 SECTION_STATIONS = (0.3, 0.5, 0.7, 0.9)
+FX_ROOT_FADE_CM = 1.5                  # Curl and Kink fade in over this from the root, smooth(0, 1.5 cm, s) (B2's
+                                       # effects_net.ROOT_FADE_CM, S2's), on top of the influence ramp
 SECTION_STATION_BAND = 0.03            # one point a strand, the one nearest the station within this share of the lock
 SECTION_PER_CELL = 4.0                 # bare-cell grid: 4 strands a cell on average (S4)
 SECTION_RING_FIT_MAX = 0.02            # the made mesh's ring off the asked shape (rms / half size): it is not that shape
@@ -1597,12 +1599,13 @@ def _groom_strands(hair_node, unit_cm):
 
 
 def _point_w(e, Bq, unit_cm):
-    """The weight at each point of a strand from what the data says (opacity x ramp); masks and the amount pick are
-    the network's, so strands that did not move under them are counted apart."""
+    """The weight at each point of a strand from what the data says (opacity x ramp, and Curl's / Kink's own root
+    fade); masks and the amount pick are the network's, so strands that did not move under them are counted apart."""
     from tools.fx.grooming import effects as fx
     s = arc(Bq) * unit_cm
     L = max(s[-1], 1e-9)
-    return np.array([e.opacity * fx.ramp_at(e.ramp, x / L, L) for x in s])
+    w = np.array([e.opacity * fx.ramp_at(e.ramp, x / L, L) for x in s])
+    return w * smooth01(s, FX_ROOT_FADE_CM) if e.kind in ("curl", "kink") else w
 
 
 def _unpicked(e, B, Q, unit_cm):
@@ -1700,12 +1703,17 @@ def _effect_checks(e, rows, g_after, keys_after, made_node, spines, data, unit_c
                            le.params.get("radius_ramp"), le.params.get("turns_ramp")) for _l, le, B, Q, w in rows]
         return judge_curl(res)
     if e.kind == "kink":
-        seg = float(np.median([np.median(np.linalg.norm(np.diff(B, axis=0), axis=1)) for _l, _le, B, _Q, _w in rows]
-                              or [0.0])) * unit_cm
-        p = rows[0][1].params if rows else e.params
-        f = fx.kink_frequency(p.get("frequency_x", 0.0), seg, p.get("limit_frequency", True))
-        res = [kink_strand(B, Q, unit_cm, le.params["amplitude_cm"], f, w) for _l, le, B, Q, w in rows]
-        return judge_kink(res, fx.kink_frequency_judged(f, seg))
+        # the network limits the frequency per strand: at most 1 / (2.7 x its segment), segment = length / (points - 1)
+        res, judged = [], []
+        for _l, le, B, Q, w in rows:
+            seg = arc(B)[-1] * unit_cm / max(len(B) - 1, 1)
+            p = le.params
+            f = fx.kink_frequency(p.get("frequency_x", 0.0), seg, p.get("limit_frequency", True))
+            r = kink_strand(B, Q, unit_cm, p["amplitude_cm"], f, w)
+            ok = fx.kink_frequency_judged(f, seg)
+            judged.append(ok)
+            res.append(None if r is None else (r[0], r[1] if ok else None))   # crossings only where 4+ points a period
+        return judge_kink(res, any(judged))
     if e.kind == "frizz":
         p = rows[0][1].params if rows else e.params
         res = [frizz_strand(B, Q, le.params["amplitude"], float(le.params["value"]), le.params.get("tip_bias", 1.0),

@@ -929,6 +929,21 @@ same groom. The first smoke run found a bug, fixed: `main()` writes the base gro
 `fit_blend` and the clump ids per level (`clump_id` or `clumpid`, `clumpid2`, `clumpid3`); MADE_MESH keeps `card_lock`
 and is made ring by ring, one ring per spine point (S4's layout); Kink's amplitude is the p95 offset (x 2.18).
 
+B2's answer (fe9cc04), and what B4 changed for it:
+- `on = False` holds for every effect but Lock tilt. An effect whose numbers move nothing (Frizz 0, Length x1,
+  amplitude 0, Bend 0) never runs: the same bytes, and the check reads it as before = after.
+- MADE_MESH as asked: K = 128 points a ring on a reshaped lock (`mesh_sides`, 8, elsewhere), its frame turned by the
+  lock's tilt (`ring_frame` fits the frame from the ring, so a tilt is read, not assumed), and the outer envelope
+  where the shape is partly applied (spine `fx_sec[2]` 0), which the check does not judge (w under 1).
+- Curl and Kink fade in over the first 1.5 cm, `smooth(0, 1.5 cm, s)` (`effects_net.ROOT_FADE_CM`), on top of the
+  ramp: the driver's weight now includes it (`FX_ROOT_FADE_CM`). Kink's frequency is limited per strand (segment =
+  length / (points - 1)): the driver now takes each strand's own frequency, and its crossings only where that strand
+  has 4+ points a period.
+- **Open, the lead's call:** output 1 keeps only P + GROOM_ATTRIBS: `fit_blend`, `clumpid2` and `clumpid3` are dropped
+  by `lock_clean`. B2 offers to keep them in the per-lock cache (`groom_cache`, which the check reads) and strip them
+  at `groom_attribs`, so output 1 stays byte-equal; that needs an HDA rebuild. Without it the check judges Section only
+  on strands rooted at the lock's start and says Clump levels 2-3 "not judged" (no `clumpid2` on the groom).
+
 **Not done / not tested:**
 - The driver (`effect_report`) on a network that applies effects: B2 is not in. Only its pure parts ran on real effect
   output (the probes above, fed by the same functions); the driver itself ran once on today's network (the smoke run).
