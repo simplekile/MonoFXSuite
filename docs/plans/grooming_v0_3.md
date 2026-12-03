@@ -1529,6 +1529,36 @@ Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the
   B4 / B5 only curled hair_back_03 / 05 / 12. **Blocker 2: sh025 +0.1316 cm against 0.1** (known; needs a waiver or a fix).
 - Should fix: Show influence is a dead toggle; solo keeps the base effects running against the panel's and plan's words; Length edit on a curled lock 0.418 s; the fixture and definition 1; `qc_metrics` crash on a clump bigger than its lock.
 
+### B5b: t113's items for B5 (2026-12-04, branch `claude/grooming-v03-b5b-t113` from ab7046f; sandbox t112 `out2/`)
+
+- **Should fix 5:** `qc_metrics.judge_clump`. A Clump level with no clump of 2+ strands (e.g. 90 cm on Helen) is now "not
+  judged" with its reason, never a crash (`test_clump_level_without_a_clump_is_not_judged_never_a_crash`).
+- **Should fix 4:**
+  - accept's `--base` is now pure v0.2b: `git archive d3cd8e3` (SCHEMA 7), t112 `v02b_suite/`.
+  - Definition 1 no longer depends on which old runs were drawn. A lock passes on an old state's bytes, or (for the
+    locks v0.2b itself varies on) within v0.2b's largest run-to-run move of that lock.
+  - That spread was measured over 10 v0.2b runs of each of 7 Helen scenes (70 runs): at most 1.8e-05 cm.
+  - Result: every Helen / t97 / t98 / v0.1 scene passes, shots exact, publish USD and mesh the same SHA-1.
+- **Blocker 1 guard:** `accept_v03_check.py curl_all`, Curl r 0.5 cm on every lock, 0.05-0.4 turns/cm. It **fails as
+  expected** until B2 fixes it:
+
+| turns/cm | locks over 4x radius | roots moved (cm) | radius rel. error p95 | turns rel. error p95 | leak |
+|---|---|---|---|---|---|
+| 0.05 | 0 | 0.0 | 0.010 | **0.43** | 0 |
+| 0.08 | 14 | 21.2 | 14.0 | 0.95 | 0.29 |
+| 0.12 | 16 | 21.2 | 14.4 | 2.35 | 0.38 |
+| 0.16 | 16 | 18.9 | 14.6 | 0.87 | 0.40 |
+| 0.25 | 6 | 18.9 | 11.7 | 0.88 | 0.16 |
+| 0.4 | 2 | 12.1 | 10.6 | 0.91 | 0.07 |
+
+  Even 0.05 fails on its turns (0.43), with no strand flung.
+- **Run** (ab7046f + this branch, frame 0, quiet hours not guaranteed): 172 checks, **159 pass, 7 fail, 5 known, 1 not here**.
+  - **Fails:** the 6 curl_all cases (blocker 1), and `i4_recook_kink_move_below_tilt` at **0.316 s** (limit 0.3). That
+    step is an edit on hair_back_05 while it carries the Curl: the known curled-lock class, not re-run.
+  - **Known:** `kink_add_1lock` 0.362 s and `length_set_1lock` 0.458 s, the option cases, and sh025 +0.1316 cm, as before.
+- **Not done:** the timing steps were not re-run on a quiet machine; the curled-lock known list should name every edit on a
+  curled lock (the lead's call).
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

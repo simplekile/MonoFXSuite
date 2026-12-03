@@ -337,3 +337,17 @@ def test_a_ring_made_as_the_network_makes_it_fits_exactly(qc):
     assert np.allclose([ux[0], uy[1]], [1.0, 1.0], atol=1e-3) and np.allclose([uy[0], ux[1]], [0.0, 0.0], atol=1e-3)
     E = fx.key_table({"u": 0.0, "shape": "ellipse"})
     assert qc.section_map(x, y, E)[1] > 0.1                  # a star ring asked as an ellipse
+
+
+def test_clump_level_without_a_clump_is_not_judged_never_a_crash(qc):
+    """t113 should fix 5: a Clump level larger than its lock (90 cm on Helen) left no clump of 2+ strands and the report
+    crashed on formatting its None. It is said and not judged; the other levels are still judged."""
+    rows = [{"level": 1, "size_cm": 0.6, "clumps": 10, "rms_over_size_p50": 0.28, "cross_lock": 0.0},
+            {"level": 2, "size_cm": 90.0, "clumps": 61, "rms_over_size_p50": None, "nested": 1.0}]
+    checks = {c["check"]: c for c in qc.judge_clump(rows)}
+    assert checks["clump_radius_off"]["judged"] and checks["clump_radius_off"]["pass"]
+    assert "L2 (90 cm) has no clump of 2+ strands: not judged" in checks["clump_radius_off"]["why"]
+    only_gone = {c["check"]: c for c in qc.judge_clump([dict(rows[1], level=1, cross_lock=0.0)])}
+    assert only_gone["clump_radius_off"]["judged"] is False and only_gone["clump_radius_off"]["pass"] is True
+    assert "not judged" in only_gone["clump_radius_off"]["why"]
+    assert qc.judge_clump([])[2]["judged"] is False
