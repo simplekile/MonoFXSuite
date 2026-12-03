@@ -1163,6 +1163,26 @@ x 1.12 at 3, x 1.03 at 8, x 1.005 at 20. The curve's constants travel in fx_p (`
 strand, the ramp per point: both multiply), frequency_y far from frequency_x (c takes their mean), Kink on a
 curled strand (the Curl's points change the segment, so the frequency limit).
 
+### B2, round 4: Section's hair against its own u; fit_u0 in the cache (2026-12-04, branch `claude/grooming-v03-b2e-fit-u0` from a93dacc)
+
+B4 read Section's hair short of the outline (star 5 / 0.45, Override mesh, hair_back_05, Clump off: outermost band
+35-43 % bare at u 0.5 / 0.9 against 7 % for an even scatter). Traced (sandbox `t109_secfill.py`, `t109_secfill2.py`,
+`out/secfill*.json`): measured against each point's OWN u (recorded inside the loop on an unlocked copy in memory),
+the hair is where the area map puts it: q = (r / R)^2 against the made-mesh ring interpolated at that u is 0.995 of
+the point's disc rank squared in every u band, and the share past q 0.9 is 9.6-9.9 % at every u, 0.9-1.0 included (an
+even fill: 10 %); points lie within 0.012 cm of their own section plane. A station slab reads it short because the
+lock narrows fast near its tip (8.0 cm wide at u 0.8, 5.9 at 0.9, 1.3 at 1.0): the slab takes in points from just past
+the station, whose sections are smaller (my own slab gives B4's numbers: r / R p95 0.944 at u 0.9). No network change.
+
+**Built (the lead's call):** the per-lock cache keeps prim `fit_u0` as it keeps `fit_blend` (`CACHE_KEEP_ATTRIBS`).
+A cached point's u along the lock is `lerp(fit_u0, 1, i / (n - 1))`, i its index in its strand of n points: Section
+places it there (max difference from the loop's own u 1.1e-7 on hair_back_05). It holds while no later effect in the
+stack resamples or cuts the strand (a Curl's points, Length): the check measures Section with the stack up to it.
+Against a93dacc (single-threaded, sandbox `out/eq_*_u_*`, `eq_helencostu_*`): output 1 the same attribute names on all
+four scenes, sh020 / sh025 rest and frame 30 byte-equal, Helen within the old build's own hashes; `groom_cache` 253.3 ->
+253.8 MB on Helen fresh (undo cache 756.5 -> 757.9 MB); cold cook of output 1 (multithreaded, 5 cooks, builds
+alternated twice) medians 5.40 / 5.06 s before, 5.11 / 5.27 s after: no change. pytest 1629 passed, 4 skipped.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
