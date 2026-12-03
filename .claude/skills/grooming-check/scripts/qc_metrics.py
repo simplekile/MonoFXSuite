@@ -1514,6 +1514,18 @@ def _ring_misfit(ux, uy, R):
     return (np.hypot(ux, uy) - rr) / np.maximum(rr, 1e-9)
 
 
+RING_EDGE_SAMPLES = 8
+
+
+def densify_ring(x, y, k=RING_EDGE_SAMPLES):
+    """A closed polygon's points with k - 1 more on each side (the mesh between its vertices is straight)."""
+    if len(x) < 2:
+        return x, y
+    f = np.arange(k) / k
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    return ((x[:, None] * (1 - f) + x1[:, None] * f).ravel(), (y[:, None] * (1 - f) + y1[:, None] * f).ravel())
+
+
 def section_map(ring_x, ring_y, R, fit=True):
     """The made mesh's ring at a station, in the section's frame (x, y), against the shape R: the per-axis map onto the
     shape's unit frame (centre and half sizes: x' = (x - ox) kx, y' = (y - oy) ky) and the ring's misfit after it (rms
@@ -1521,8 +1533,11 @@ def section_map(ring_x, ring_y, R, fit=True):
     how its points are spaced. The map starts from the ring's box on the shape's box and is then fitted by least
     squares on the radii (`fit`): the network puts a ring's points at equal angles across the lock's real width and
     thickness, so on a flat lock they fall between the table's rays and miss a star's tips, and a box read from them is
-    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). Returns (map (x, y) -> unit (x, y), misfit)."""
-    rx, ry = np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float)
+    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). The ring is the closed polygon the mesh is: it is
+    sampled along its edges (`RING_EDGE_SAMPLES` a side) before the fit, so a ring of a few vertices (since B2's
+    1b1f1d2 a ring holds only the shape's outline vertices: a diamond 4, a star 17) is judged by its sides too: four
+    vertices alone can be fitted by any shape. Returns (map (x, y) -> unit (x, y), misfit)."""
+    rx, ry = densify_ring(np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float))
     sx0, sx1, sy0, sy1 = shape_box(R)
     kx = (sx1 - sx0) / max(rx.max() - rx.min(), 1e-12)
     ky = (sy1 - sy0) / max(ry.max() - ry.min(), 1e-12)

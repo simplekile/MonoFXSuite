@@ -1574,6 +1574,21 @@ Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the
       0.011 / 0.005 (worst lock) at 0.05 / 0.08 / 0.12 / 0.16 / 0.25 / 0.4 turns/cm, leak 0.
   - `accept_v03_check.py` takes `B5_QC` (which qc_metrics.py to load), to check another build of the network with this
     checkout's grooming-check.
+- **Section ring with outline vertices only (B2's 4dc2501, t113 nit 3).**
+  - **What changed in the network:** a reshaped lock's ring now holds only the shape's outline vertices on its own rays
+    (diamond 4, star 17, ellipse 32). Four vertices can be fitted by any shape (4 unknowns), so the ring check could no
+    longer tell a wrong shape.
+  - **Fix (the metric):** `section_map` now judges the ring as the polygon the mesh is, sampled 8 times along each side
+    (`densify_ring`) before the fit. The limit stays 0.02.
+  - **Checked:**
+    - pytest `test_a_ring_of_outline_vertices_reads_its_shape_and_not_another`, on synthetic vertex rings: right shape
+      0.0002 / 0.0015 / 0.0124 / 0.0167 (diamond / ellipse / box / star, rays rounded to the table's); wrong shapes
+      0.089-0.246.
+    - The 128-point ring test now reads 0.006 (sides against the shape's model between rays); its bound is now half
+      the limit.
+    - On B2's HDA (worktree at 5677526, contains 4dc2501; `ring_nl/section_b2.*`), Helen edited, each preset, the drawn
+      outline and keys on drawn_01 / hair_back_05 / hair_bang_11: all 18 pass. Ring at most 0.0023 (star), outside
+      0.000, bare cells over even at most +0.016 (each point at its own u).
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
