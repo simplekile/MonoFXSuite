@@ -901,6 +901,22 @@ shape where every strand takes it whole, else the outer envelope (Q13 D).
   they set the groom's p95 (hair_back_20 is the exception: +0.13 against +0.01). The deform is v0.2b's piece deform,
   not changed here; the limit is not moved.
 
+**Cache attributes for grooming-check** (the lead's call for B4, 2026-12-03): the per-lock cache keeps prim
+`fit_blend` and, with a Clump of 2-3 levels, prim `clumpid2` / `clumpid3` (`build_hda.CACHE_KEEP_ATTRIBS`;
+`lock_clean` no longer drops them). Output 1 (`groom_attribs`) and the deforms' capture loads keep the contract only.
+Measured against fe9cc04 (sandbox `out/eq_*_k_*.json`, `eq_helencost_*`):
+- output 1: the same attribute names (point P, width; prim clump_id, group, id, lock_id, name) on all four scenes;
+  sh020 / sh025 rest and frame 30 byte-equal (single-threaded); Helen within the old build's own run-to-run hashes.
+- cache (Helen fresh, frame 0, `groom_cache` memoryusage): 252.8 -> 253.3 MB (+0.5 MB, one float a strand); the
+  node's undo cache 754.9 -> 756.5 MB.
+- cold cook of output 1 (Helen fresh, frame 0, multithreaded, 5 cooks a run, the builds alternated twice): medians
+  6.13 / 5.99 s before, 5.99 / 5.98 s after: no change past the run-to-run noise.
+- a 3-level Clump on hair_base_07 (sizes 1.2 / 0.3 / 0.15 cm): clump_id 131, clumpid2 467, clumpid3 1500 distinct on
+  the lock; level 2 inside one level-1 clump 0.998, level 3 inside one level-2 clump 0.999. **Levels must get smaller:**
+  an added Clump nests in the clumps already there (Clump Within Clumps on `clumpid`), and a level as large as or
+  larger than the one under it gives fewer ids (sizes 2.4 / 1.2 / 0.6 cm: 131, then 25, nesting 0.96). The panel
+  should say so; the network does not refuse it.
+
 **Not tested:** the publish USD and output 2 written to disk (output 1 and MADE_MESH only); undo / redo, save and
 reopen of a stack; Detect and Update regions with effects; preview display (strand factor < 1) and slider drags;
 fill masks, blend modes, group scope, `variation` and `amount` on effects other than Section; Curl `direction`

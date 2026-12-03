@@ -197,5 +197,19 @@ def test_switch_order_is_the_kind_codes():
                               "bend": 8}
 
 
+def test_the_cache_keeps_what_grooming_check_reads_and_output_1_does_not():
+    """The lead's call for B4: fit_blend and the clump levels' ids stay on the cached strands; output 1 (groom_attribs)
+    keeps the contract only, so they never reach it."""
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert 'CACHE_KEEP_ATTRIBS = ("fit_blend",)' in src
+    clean = src[src.index('lock_clean = _node(sub, "attribdelete", "lock_clean"'):]
+    clean = clean[:clean.index("\n    nothing = ")]
+    assert "clumpid2" not in clean and "clumpid3" not in clean
+    assert "a not in CACHE_KEEP_ATTRIBS" in clean
+    assert "fit_blend" in config.LOOP_ONLY_ATTRIBS                   # so only CACHE_KEEP_ATTRIBS keeps it
+    strip = src[src.index('strip = _node(sub, "attribdelete", "groom_attribs"'):]
+    assert 'keep = " ".join("^" + a for a in config.GROOM_ATTRIBS' in src and '"* " + keep' in strip.split("\n")[0]
+
+
 def test_root_fade_is_short():
     assert 0 < net.ROOT_FADE_CM <= 2.0 and not math.isnan(net.ROOT_FADE_CM)

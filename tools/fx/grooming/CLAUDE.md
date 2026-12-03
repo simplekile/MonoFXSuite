@@ -1695,3 +1695,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     fails with a Curl (+0.13 cm, limit 0.1), traced to the back locks the piece deform already moves off their mesh.
   - Not built: a clump level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence,
     reporting capped curls. Solo regrows every lock on the display (the base effects stop running).
+  - The cache keeps prim `fit_blend`, `clumpid2`, `clumpid3` for grooming-check (`build_hda.CACHE_KEEP_ATTRIBS`, the
+    lead's call): +0.5 MB on Helen, cook unchanged; output 1 still carries the contract only. Clump levels must get
+    smaller: a level as large as the one under it gives fewer ids than it (hairclump's Clump Within Clumps).

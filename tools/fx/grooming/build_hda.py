@@ -1741,6 +1741,9 @@ f@frizz = prim(1, "frizz", 0);
 # fx_s0.., fx_r) and a Switch by kind cooks only that effect's nodes. Every effect node reads its record from input 1
 # (fx_cur) and an effect's painted layer at the strand's root from input 2 (the lock's region cut, `fx_w_<id>`).
 # ---------------------------------------------------------------------------------------------------------------------
+# kept on the cached strands for grooming-check (the lead's call for B4): never on output 1 (groom_attribs, the
+# capture loads keep the contract only)
+CACHE_KEEP_ATTRIBS = ("fit_blend",)     # clumpid2 / clumpid3 are not in LOOP_ONLY_ATTRIBS: nothing deletes them
 FX_STRIDE = effects_net.STRIDE
 FX_P0 = effects_net.P0
 FX_STR = effects_net.STR_STRIDE
@@ -3257,10 +3260,12 @@ def build_network(sub) -> None:
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.
     # tightness alone was 4 M floats on Helen; skinprim / skinprimuv index the per-lock region cut here, not
-    # the scalp, so they would mislead anyone reading them later
+    # the scalp, so they would mislead anyone reading them later. v0.3 (the lead, for grooming-check B4): the cache
+    # keeps prim fit_blend (the root fan's share: the Section check skips it) and the clump levels' ids clumpid2 /
+    # clumpid3; GROOM_REST (groom_attribs) and the capture loads strip them, so output 1 is the contract only
     lock_clean = _node(sub, "attribdelete", "lock_clean", [hair_out],
-                       primdel=" ".join(config.LOOP_ONLY_ATTRIBS) + " clumpid2 clumpid3",
-                       ptdel="tightness skinprim skinprimuv clumpid2 clumpid3")
+                       primdel=" ".join(a for a in config.LOOP_ONLY_ATTRIBS if a not in CACHE_KEEP_ATTRIBS),
+                       ptdel="tightness skinprim skinprimuv")
     nothing = _node(sub, "add", "no_strands")
     # a lock under layers that left it no root at all (its skin painted "= 0"): no strands. Asked only for
     # a lock a layer covers, and only when it has a region (a switch cooks the input it takes alone)
