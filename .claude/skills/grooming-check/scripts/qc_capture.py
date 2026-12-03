@@ -631,4 +631,13 @@ def _next():
         QtCore.QTimer.singleShot(2500, _next)
 
 
-QtCore.QTimer.singleShot(5000, _next)
+def _start(n=[0]):
+    # Houdini's main window comes up late on a busy machine (t100: None 5 s after start, s_open failed): wait for it
+    n[0] += 1
+    if (hou.qt.mainWindow() is None or hou.ui.paneTabOfType(hou.paneTabType.SceneViewer) is None) and n[0] < 60:
+        QtCore.QTimer.singleShot(2000, _start)
+        return
+    QtCore.QTimer.singleShot(2000, _next)
+
+
+QtCore.QTimer.singleShot(5000, _start)

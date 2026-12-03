@@ -133,6 +133,10 @@ if (i > 0 && i < n - 1) {
 # Per hair-mesh point: is there a strand within COVER_MM? Bald or see-through patches show as uncovered.
 COVER_MM = 6.0
 OUT_MARGIN_CM = 0.2   # hair this far beyond its lock's cross-section counts as outside the lock
+# B7' (t100, item 9): the end of a lock, its last TIP_END_SHARE of the spine. The last tenth (tip_width_off) averaged
+# the narrowing away: Helen's strands followed the mesh to 90 % of the length and then stayed 2-3.7x its width at
+# the tip (hair_bang_09 0.35 vs 0.15 cm, hair_back_05 4.83 vs 1.29 cm; the user's "locks don't come to a point")
+TIP_END_SHARE = 0.04
 VEX_COVER = r"""
 int hp; vector huv;
 xyzdist(1, @P, hp, huv, %(r)s);          // the strand curves, not their points (2 cm apart)
@@ -142,6 +146,7 @@ i@qc_cov = hp >= 0;
 ATTRS = ("qc_len", "qc_maxseg", "qc_seg_ratio", "qc_maxang", "qc_sharp", "qc_rev", "qc_dmax", "qc_dmean",
          "qc_dtip", "qc_other")
 
+TIP_END_MAX = 1.5      # set from t100's numbers (B7'), see the plan's B7' block
 # Limits. Absolute ones always apply; `ref_x` = at most x times the reference groom's value when a
 # reference is given (the approved groom is what "not messy" means for this asset).
 LIMITS = {
@@ -181,6 +186,9 @@ LIMITS = {
                             "why": "hair width over mesh width, middle of the lock, worst lock (|ratio - 1|)"},
     "tip_width_off_worst": {"abs": 0.6, "ref_x": None,
                             "why": "hair width over mesh width in the last tenth: the end narrows (or flares) unlike its mesh"},
+    "tip_end_wide_worst": {"abs": None, "max": TIP_END_MAX, "ref_x": None, "v006": None,
+                           "why": "hair width over mesh width in the last 4 % of the lock, worst lock: the tip does not "
+                                  "come to a point like its mesh (brush ends)"},
     "tip_center_off_worst": {"abs": 0.5, "ref_x": None,
                              "why": "hair centre off the mesh centre in the last tenth, in mesh widths"},
     "fold_share": {"abs": 0.01, "ref_x": None,
@@ -778,7 +786,45 @@ def tilt_directions(hp, centre, t, ang, first, seglen):
     return _unit_rows(t + rate[:, None] * np.cross(t, o))
 
 
-def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0, tilts=None, blend=None):
+def face_samples(geo, per_piece=4000, seed=7):
+    """(points, piece) spread over the mesh's FACES by area, `per_piece` a piece (B7' tip end: a card has one or two
+    vertex rows in its last 4 %, so its vertices gave its end a width of their own; hair_bang_07 read 1.59 while its
+    strands and its faces both measure 0.42 cm there). Polygons as fans of triangles; the piece of a face is its first
+    point's."""
+    from apps.houdini import grooming_masks as gm
+    P = np.array(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    piece = np.array(geo.pointIntAttribValues("piece"))
+    vprim, vpoint = gm._vertex_tables(geo)
+    order = np.argsort(vprim, kind="stable")
+    vprim, vpoint = vprim[order], vpoint[order]
+    counts = np.bincount(vprim, minlength=int(vprim.max()) + 1 if len(vprim) else 0)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    n_tri = np.maximum(counts - 2, 0)
+    poly = np.repeat(np.arange(len(counts)), n_tri)
+    j = np.arange(int(n_tri.sum())) - np.repeat(np.cumsum(n_tri) - n_tri, n_tri)
+    st = starts[poly]
+    T = np.stack([vpoint[st], vpoint[st + j + 1], vpoint[st + j + 2]], 1)
+    A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(B - A, C - A), axis=1)
+    tp = piece[T[:, 0]]
+    rng = np.random.default_rng(seed)
+    pts, pcs = [], []
+    for pc in np.unique(tp):
+        sel = np.nonzero(tp == pc)[0]
+        w = area[sel]
+        if not len(sel) or w.sum() <= 0:
+            continue
+        k = rng.choice(sel, size=per_piece, p=w / w.sum())
+        r1, r2 = np.sqrt(rng.random(per_piece)), rng.random(per_piece)
+        pts.append(A[k] * (1 - r1)[:, None] + B[k] * (r1 * (1 - r2))[:, None] + C[k] * (r1 * r2)[:, None])
+        pcs.append(np.full(per_piece, pc))
+    if not pts:
+        return np.zeros((0, 3)), np.zeros(0, dtype=int)
+    return np.concatenate(pts), np.concatenate(pcs)
+
+
+def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0, tilts=None, blend=None,
+                faces=None):
     """Per lock and tenth of its spine: hair width / mesh width (spread across the lock, perpendicular
     to the spine), hair centre off the mesh centre (in mesh widths), and the share of strand points whose
     direction turns over 60 deg from the spine's there. Hair and mesh points take the curveu of their
@@ -853,7 +899,16 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
             turned = float(sb[cosang[hb == b] < np.cos(np.radians(30))].sum() / max(sb.sum(), 1e-12))
             rows.append({"ratio": hw / mw, "center_off": float(np.linalg.norm(off) / mw), "turned": turned,
                          "outside": outside(hp[hb == b], mp[mb == b], t, sb)})
-        out[lid] = {"bins": rows, "fold": fold}
+        # B7': the end of the lock, the same width measure over its last TIP_END_SHARE (by nearest spine point)
+        te = 1.0 - TIP_END_SHARE
+        tw, _c = width(hp[cu[hi] >= te], st[-1])
+        if faces is not None and (faces[1] == piece).sum() >= 20:
+            fp = faces[0][faces[1] == piece]
+            mw, _c = width(fp[cu[nearest(fp, sp)] >= te], st[-1])
+        else:
+            mw, _c = width(mp[cu[mi] >= te], st[-1])
+        tip_end = tw / mw if tw is not None and mw is not None and mw > 1e-6 else None
+        out[lid] = {"bins": rows, "fold": fold, "tip_end": tip_end}
     return out
 
 
@@ -1181,7 +1236,7 @@ def main():
     report["tilted_locks"] = {"names": sorted(lock_names.get(i, str(i)) for i in tilts),
                               "root_fade": "fit_blend" if blend is not None else "none (no fit_blend on the hair)"}
     shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm, tilts=tilts,
-                        blend=blend)
+                        blend=blend, faces=face_samples(pg))
     log(f"roots, width profile, folds: {time.time() - t:.1f}s")
     for r in locks:
         d, sh = dens.get(r["lock_id"]), shape.get(r["lock_id"])
@@ -1195,7 +1250,8 @@ def main():
             tip = sh["bins"][-1]
             r.update({"width_mid": float(np.median(mids)) if mids else 1.0,
                       "width_tip": tip["ratio"] if tip else 1.0, "tip_center_off": tip["center_off"] if tip else 0.0,
-                      "fold": sh["fold"], "width_profile": [round(b["ratio"], 2) if b else None for b in sh["bins"]]})
+                      "fold": sh["fold"], "width_profile": [round(b["ratio"], 2) if b else None for b in sh["bins"]],
+                      "width_tip_end": sh.get("tip_end")})
     have = [r for r in locks if "density_ratio" in r]
     # too few AND too many, for every lock. Under density layers (v0.2a) a lock's expected count is what
     # the network grows (`lock_infos`: its automatic count x the share of its roots the layers keep where
@@ -1224,6 +1280,9 @@ def main():
     s["width_bulge_worst"] = max((v for p in prof for v in p[1:9] if v is not None), default=1.0)
     s["tip_width_off_worst"] = max((abs(r["width_tip"] - 1) for r in shp), default=0.0)
     s["tip_center_off_worst"] = max((r["tip_center_off"] for r in shp), default=0.0)
+    s["tip_end_wide_worst"] = max((r["width_tip_end"] for r in shp if r.get("width_tip_end") is not None), default=1.0)
+    report["tip_end_by_lock"] = {r["name"]: round(r["width_tip_end"], 3) for r in shp
+                                 if r.get("width_tip_end") is not None}
     total_pts = sum(r["strands"] for r in shp) or 1
     s["fold_share"] = float(sum(r["fold"] * r["strands"] for r in shp) / total_pts)
     s["lock_fold_worst"] = max((r["fold"] for r in shp), default=0.0)
@@ -1394,8 +1453,8 @@ def main():
                          f"| {' '.join(na((st.get(str(x)) or {}).get('width_ratio'), '.2f') for x in DRAWN_STATIONS)} "
                          f"| {' '.join(na((st.get(str(x)) or {}).get('thick_ratio'), '.2f') for x in DRAWN_STATIONS)} |")
     lines += ["", "## Roots and shape per lock (sorted by the biggest miss)", "",
-              "| lock | strands / expected | root spacing | roots bunched | width mid | width tip | tip off centre"
-              " | folded | width along the lock (root -> tip) |", "|---|---|---|---|---|---|---|---|---|"]
+              "| lock | strands / expected | root spacing | roots bunched | width mid | width tip | tip end | tip off centre"
+              " | folded | width along the lock (root -> tip) |", "|---|---|---|---|---|---|---|---|---|---|"]
     miss = lambda r: max(abs(r.get("density_ratio", 1) - 1) / 0.15, abs(r.get("width_tip", 1) - 1) / 0.6,  # noqa: E731
                          abs(r.get("width_mid", 1) - 1) / 0.45, r.get("tip_center_off", 0) / 0.5, r.get("fold", 0) / 0.05,
                          r.get("clumped", 0) / 0.05)
@@ -1403,7 +1462,9 @@ def main():
         if "density_ratio" not in r or "width_mid" not in r:
             continue
         lines.append(f"| {r['name']} | {r['strands']} / {r['expected']} ({r['density_ratio']:.2f}) | {r['spacing_ratio']:.2f} "
-                     f"| {r['clumped']:.1%} | {r['width_mid']:.2f} | {r['width_tip']:.2f} | {r['tip_center_off']:.2f} "
+                     f"| {r['clumped']:.1%} | {r['width_mid']:.2f} | {r['width_tip']:.2f} "
+                     f"| {'-' if r.get('width_tip_end') is None else format(r['width_tip_end'], '.2f')} "
+                     f"| {r['tip_center_off']:.2f} "
                      f"| {r['fold']:.2%} | {' '.join('-' if v is None else f'{v:.2f}' for v in r['width_profile'])} |")
     if report.get("along_lock", {}).get("width_ratio_p50_by_tenth"):
         lines += ["", "Hair width / mesh width by tenth of the lock, median over locks: "

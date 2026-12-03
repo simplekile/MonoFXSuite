@@ -66,6 +66,10 @@ CYAN, RED, YELLOW, WHITE = (0.45, 0.95, 1.0), (1.0, 0.35, 0.35), (1.0, 0.85, 0.1
 DARK = (0.04, 0.05, 0.06)
 DISC_ALPHA = 0.65
 TILT_RGB = (1.0, 0.651, 0.957)     # #ffa6f4
+HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
+GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
+GRIP_HIT_PX = 7.0                  # a press within this (x the UI scale) of a grip takes it
+HL_PICK_ALPHA = 0.22               # B7': the picked locks' shapes, yellow (Houdini's picked colour), faint
 LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
 RING_PX = 2.0                      # the tilt ring's radius, x the disc's (px on screen, seen face on)
 RING_HIT_PX = 6.0                  # a press within this (x the UI scale) of a ring grabs it
@@ -153,6 +157,34 @@ def _esc_once() -> bool:
     return True
 
 
+def _esc_elsewhere() -> bool:
+    """B7' (t97 nit 3, the user: a defect): an Esc meant for another window. Houdini's Display Options (D) and every
+    other floating window or dialog, a popup or a modal box: Esc closes it, the tool stays where it is. The filter
+    took that Esc for the tool, so Display Options never closed."""
+    try:
+        _QtCore, _QtGui, QtWidgets = _qt()
+        app = QtWidgets.QApplication
+        if app.activeModalWidget() is not None or app.activePopupWidget() is not None:
+            return True
+        win = app.activeWindow()
+        main = hou.qt.mainWindow()
+        if win is None or main is None:
+            return False
+        if int(win.winId()) == int(main.winId()):
+            return False
+        panel = pk.HOOKS.get("panel_window")
+        if panel is not None:
+            try:
+                if int(win.winId()) == int(panel().winId()):
+                    return False            # the grooming panel floating: its Esc is the tool's
+            except Exception:
+                pass
+        return True
+    except Exception:
+        _note(traceback.format_exc())
+        return False
+
+
 def _menu_takes_esc() -> bool:
     """True while the state's right-click menu is open (`onMenuPreOpen` until the next action, mouse or key event in the
     viewer), and for the other sights of the Esc that closed it. The menu is Houdini's own window: Qt's popup check
@@ -212,6 +244,9 @@ def _key_filter():
                     return False
                 if _menu_takes_esc():
                     return False            # the right-click menu closes; the tool stays where it is (t97 s-f 6)
+                if _esc_elsewhere():
+                    STATS["esc_elsewhere"] = STATS.get("esc_elsewhere", 0) + 1
+                    return False            # Display Options, a dialog: Esc is theirs (B7')
                 focus = QtWidgets.QApplication.focusWidget()
                 if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
                     return False
@@ -315,6 +350,10 @@ class PointsTool(object):
         self.tip = None
         self.last_mouse = None
         self.box = None
+        self.smesh = None           # B7': the shown locks' drawn shapes on screen (points_view.ScreenMesh)
+        self.pivot_rotate = (0.0, 0.0, 0.0)
+        self.section_preview = None  # B7': (which, factor) while a grip is dragged
+        self.hl_cache: dict = {}    # B7': lock id -> its highlight geometry
 
     # ---- entering and leaving ----
     def onEnter(self, kwargs):
@@ -370,18 +409,25 @@ class PointsTool(object):
         G = hou.drawableGeometryType
         dot = hou.drawableGeometryPointStyle.SmoothCircle
         r = pk.handle_draw_radius()
+        # B7' (the user): hover and picks light the lock's whole drawn shape faintly, not only its guide
+        self.d_hl_pick = _geo_drawable(v, G.Face, "hl_pick", color1=_vec4(YELLOW, HL_PICK_ALPHA), use_cd=False)
+        self.d_hl_hover = _geo_drawable(v, G.Face, "hl_hover", color1=_vec4(WHITE, HL_HOVER_ALPHA), use_cd=False)
         self.d_under = _geo_drawable(v, G.Line, "under", color1=_vec4(DARK, 0.85), line_width=5.0, use_cd=False)
         self.d_spine = _geo_drawable(v, G.Line, "spine", color1=_vec4(WHITE), line_width=2.5, use_cd=False)
         self.d_hover = _geo_drawable(v, G.Line, "hover", color1=_vec4(WHITE), line_width=3.0, use_cd=False)
         self.d_rings = _geo_drawable(v, G.Line, "rings", line_width=2.0)
+        # B7': width (square) and thickness (round) grips on the rings
+        square = getattr(hou.drawableGeometryPointStyle, "SmoothSquare", dot)
+        self.d_grip_w = _geo_drawable(v, G.Point, "grips_width", style=square, radius=GRIP_RADIUS, use_cd=True)
+        self.d_grip_t = _geo_drawable(v, G.Point, "grips_thick", style=dot, radius=GRIP_RADIUS, use_cd=True)
         self.d_ring = _geo_drawable(v, G.Point, "disc_ring", style=dot, radius=r)
         self.d_fill = _geo_drawable(v, G.Point, "disc_fill", style=dot, radius=r * (config.HANDLE_PX - 5.0) /
                                     config.HANDLE_PX, color1=_vec4(DARK, DISC_ALPHA), use_cd=False)
         self.d_core = _geo_drawable(v, G.Point, "disc_core", style=dot,
                                     radius=config.HANDLE_CORE_PX * config.HANDLE_DRAW_RATIO)
         self.d_box = _geo_drawable(v, G.Line, "box", color1=_vec4(WHITE), line_width=1.5, use_cd=False)
-        self.drawables = [self.d_under, self.d_spine, self.d_hover, self.d_rings, self.d_ring, self.d_fill,
-                          self.d_core, self.d_box]
+        self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_under, self.d_spine, self.d_hover, self.d_rings,
+                          self.d_grip_w, self.d_grip_t, self.d_ring, self.d_fill, self.d_core, self.d_box]
         for d in self.drawables:
             if d is not self.d_box:
                 d.setTransform(self.xf)
@@ -529,6 +575,13 @@ class PointsTool(object):
         self.shown = self.pickable()
         spines = ga.lock_spines(self.node, sorted(self.shown))
         self.spines = {i: r["spine"] for i, r in spines.items()}
+        try:
+            self.smesh = pv.ScreenMesh(*ga.lock_shapes(self.node, sorted(self.shown)))
+        except Exception:
+            self.smesh = None                   # picks by the guide then, as before B7'
+            _note(traceback.format_exc())
+        self.hl_cache = {}
+        STATS["shapes"] = {"triangles": len(self.smesh) if self.smesh is not None else None}
         why = ""
         rec = pk.STATE
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.picks.locks:
@@ -542,7 +595,8 @@ class PointsTool(object):
                                    "measured": np.asarray(h["measured"], dtype=float), "count": h["count"],
                                    "count_set": h["count_set"], "edited": h["edited"], "drawn": h["drawn"],
                                    "root_moved": h["root_moved"], "length_cm": h["length_cm"],
-                                   "tilt": list(h.get("tilt") or []), "name": self.names.get(lid, str(lid))}
+                                   "tilt": list(h.get("tilt") or []), "width": list(h.get("width") or []),
+                                   "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid))}
             self.order = [i for i in want if i in self.locks]
             counts = {i: self.locks[i]["count"] for i in self.order}
             fitted = self.picks.fit({i: counts.get(i, 0) for i in self.picks.locks})
@@ -595,6 +649,16 @@ class PointsTool(object):
             self.with_xf = True
             _note(traceback.format_exc())
 
+    def _lock_at(self, M, size, mouse):
+        """B7': the lock under the mouse where it is DRAWN (its carried mesh, a drawn lock's ribbon), the one in front
+        unless Pick through is on; the guide within HAIR_PICK_PX only when there are no shapes."""
+        if self.smesh is not None and len(self.smesh):
+            return self.smesh.pick(M, mouse, through=bool(pk.STATE.through), tol=pv.PICK_TOL_PX * _ui_scale(),
+                                   size=size)
+        spines = {i: r["P"] for i, r in self.spines.items()}
+        lid, _d = pv.nearest_spine(spines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
+        return lid
+
     def _disc_hit(self, M, mouse):
         if not self.order:
             return None
@@ -622,6 +686,38 @@ class PointsTool(object):
             r = float(size) * radius_px
             out[(i, k)] = (pv.ring_points(c, t, a, r, tilt), pv.tick_points(c, t, a, r, tilt))
         return out
+
+    def _grips(self, M) -> dict:
+        """B7': {(lock, k, which, sign): node-space point} of the width / thickness grips on the picked handles' rings
+        (pushed out by a grip drag's preview)."""
+        out = {}
+        pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        if not pairs:
+            return out
+        W = self.worlds()
+        centres = _np().array([W[i][k] for i, k in pairs])
+        px = pv.pixel_size(centres, M)
+        radius_px = RING_PX * config.HANDLE_PX * _ui_scale() / 2.0
+        wx = tx = 1.0
+        if self.section_preview is not None:
+            which, f = self.section_preview
+            wx, tx = (f, 1.0) if which == "width" else (1.0, f)
+        for (i, k), c, size in zip(pairs, centres, px):
+            t, a = self._frame_at(i, k)
+            for (which, sign), p in pv.grip_points(c, t, a, float(size) * radius_px, self._tilt(i, k), wx,
+                                                   tx).items():
+                out[(i, k, which, sign)] = p
+        return out
+
+    def _grip_hit(self, M, mouse):
+        np = _np()
+        grips = self._grips(M)
+        if not grips:
+            return None
+        keys = list(grips)
+        s, w, _z = pv.project(np.array([grips[g] for g in keys]), M)
+        j = pv.nearest_disc(s, pv.in_front(w), mouse, GRIP_HIT_PX * _ui_scale())
+        return keys[j] if j is not None else None
 
     def _frame_at(self, lid, k):
         """(tangent, width axis) of the lock's spine at its handle k (the spine point nearest the handle)."""
@@ -657,6 +753,9 @@ class PointsTool(object):
         if pv.near_centre(mouse, centre, GIZMO_CENTRE_PX * _ui_scale()):
             ring = None                     # Houdini's handle wins at its centre (t97 should-fix 4)
         else:
+            grip = self._grip_hit(M, mouse)
+            if grip is not None:
+                return ("grip", grip)       # B7': a grip on the ring wins over the ring itself
             ring = self._ring_hit(M, mouse)
         if ring is not None:
             s, _w, _z = pv.project([self.worlds()[ring[0]][ring[1]]], M)
@@ -754,9 +853,32 @@ class PointsTool(object):
         if self.hover and self.hover[0] == "lock" and self.hover[1] in self.spines:
             hl = [self.spines[self.hover[1]]["P"]]
         self.d_hover.setGeometry(self._lines(hl))
+        # B7': the hovered lock and the picked locks, their drawn shapes faintly (white / yellow)
+        hover_lock = self.hover[1] if self.hover and self.hover[0] in ("lock", "other") else None
+        picked_locks = [i for i in self.picks.locks if i in self.shown and i != hover_lock]
+        self.d_hl_hover.setGeometry(self._shapes([hover_lock] if hover_lock is not None else []))
+        self.d_hl_pick.setGeometry(self._shapes(picked_locks))
         self.ring_key = None                    # rings again on the next draw
         STATS["drawn_handles"] = sum(len(W[i]) for i in self.order) if editing else 0
         self._redraw_viewport()
+
+    def _shapes(self, ids) -> "hou.Geometry":
+        """The drawn shapes of these locks as one geometry (each lock's kept in `hl_cache` until the next load)."""
+        g = hou.Geometry()
+        if self.smesh is None:
+            return g
+        for lid in ids:
+            got = self.hl_cache.get(lid)
+            if got is None:
+                got = hou.Geometry()
+                P, T = self.smesh.lock_triangles(lid)
+                if len(T):
+                    pts = got.createPoints([hou.Vector3(*map(float, p)) for p in P])
+                    got.createPolygons([tuple(int(i) for i in t) for t in T])
+                    del pts
+                self.hl_cache[lid] = got
+            g.merge(got)
+        return g
 
     def _redraw_viewport(self) -> None:
         try:
@@ -788,7 +910,10 @@ class PointsTool(object):
             handle = kwargs["draw_handle"]
             if self.node is not None and pk.STATE.step == pk.STEP_EDIT and pk.STATE.tool == pk.TOOL_POINTS:
                 M, _size = self._matrix()
-                key = (M.tobytes(), self.tilt_preview, repr(self.picks), id(self.preview))
+                key = (M.tobytes(), self.tilt_preview, repr(self.picks), id(self.preview), self.section_preview,
+                       repr(self.hover))
+                if pk.STATE.orient == "view" and key != self.ring_key and self.hdrag is None and self.cur is None:
+                    self._place_handle_soon()       # B7': the View orientation follows the camera
                 if key != self.ring_key:
                     self.ring_key = key
                     rings = self._ring_geometry(M)
@@ -799,8 +924,21 @@ class PointsTool(object):
                         polys += [list(ring) + [ring[0]], tick]
                         cols += [col, col]
                     self.d_rings.setGeometry(self._lines(polys, colours=cols))
+                    hover_grip = self.hover[1] if self.hover and self.hover[0] == "grip" else None
+                    gw, gt = hou.Geometry(), hou.Geometry()
+                    for g in (gw, gt):
+                        g.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
+                    for key, p in self._grips(M).items():
+                        g = gw if key[2] == "width" else gt
+                        q = g.createPoint()
+                        q.setPosition(hou.Vector3(*map(float, p)))
+                        q.setAttribValue("Cd", WHITE if key == hover_grip else (YELLOW if key[2] == "width" else CYAN))
+                    self.d_grip_w.setGeometry(gw)
+                    self.d_grip_t.setGeometry(gt)
             else:
                 self.d_rings.setGeometry(hou.Geometry())
+                self.d_grip_w.setGeometry(hou.Geometry())
+                self.d_grip_t.setGeometry(hou.Geometry())
             for d in self.drawables:
                 d.draw(handle)
         except Exception:
@@ -840,6 +978,9 @@ class PointsTool(object):
         rec = pk.STATE
         info = self._hud_locks()
         values = pk.hud_values(rec, info, self.picks)
+        if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.section_preview is not None:
+            which, f = self.section_preview
+            values["section"] = f"{'Width' if which == 'width' else 'Thickness'} x{f:.2f}"
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
                 self.cur.get("kind") == "tilt":
             values["tilt"] = "+" + pk.deg_text(self.tilt_preview) if self.tilt_preview >= 0 else \
@@ -911,6 +1052,10 @@ class PointsTool(object):
             if states is None:
                 return
             for item, text in pk.menu_labels(pk.STATE.step).items():
+                if item == "pick_through":
+                    text += ": on" if pk.STATE.through else ": off (only locks in front)"
+                elif item == "orient_" + pk.STATE.orient:
+                    text += "  (now)"
                 try:
                     states[item]["label"] = text
                 except (KeyError, TypeError):
@@ -929,7 +1074,13 @@ class PointsTool(object):
             if "handles" in asked:
                 self.step_handles(asked["handles"])
             elif "pick" in asked:
-                self._key_pick("n" if asked["pick"] == "all" else "shift+n")
+                self._key_pick("ctrl+a" if asked["pick"] == "all" else "none")
+            elif "orient" in asked:
+                set_orient(asked["orient"])
+            elif "through" in asked:
+                set_through(not pk.STATE.through)
+            elif "reset" in asked:
+                self.reset_handles(asked["reset"])
             elif "step" in asked:
                 self._step_event(asked["step"])
             elif "held" in asked:
@@ -984,7 +1135,7 @@ class PointsTool(object):
             return
         if picks != self.picks:
             pk.update(step=step)          # the picks are written in the step they belong to (a double-click)
-            self._write_picks(picks, "double-click")
+            self._write_picks(picks, event)
             self._set_step_view(step)
             return
         self._set_step(step)
@@ -1159,8 +1310,7 @@ class PointsTool(object):
             got = self._edit_hit(M, mouse)
             if got is not None:
                 return got
-        spines = {i: r["P"] for i, r in self.spines.items()}
-        lid, _d = pv.nearest_spine(spines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
+        lid = self._lock_at(M, size, mouse)
         if lid is None:
             return None
         if rec.step == pk.STEP_EDIT and lid not in self.picks.locks:
@@ -1200,6 +1350,13 @@ class PointsTool(object):
                 at = logic.at_lengths(M, _np().linspace(0.0, S[-1], len(W)))
                 moved = float(_np().linalg.norm(W[k] - at[k])) * self.unit
             return pk.handle_tooltip(lk["name"], k, len(W), self._tilt(lid, k), moved)
+        if kind == "grip":
+            lid, k, which, _sign = key
+            got = self.locks[lid].get(which) or []
+            x = float(got[k]) if k < len(got) else 1.0
+            word = "Width" if which == "width" else "Thickness"
+            return (f"{self.locks[lid]['name']}, {word.lower()} x{x:g}\nDrag out to widen, in to thin the picked "
+                    f"handles' {word.lower()}; Ctrl: steps of 0.1")
         if kind == "ring":
             lid, k = key
             return (f"{self.locks[lid]['name']}, tilt " + pk.deg_text(self._tilt(lid, k)) +
@@ -1261,9 +1418,7 @@ class PointsTool(object):
                 return False
             dev = kwargs["ui_event"].device()
             M, size = self._matrix()
-            spines = {i: r["P"] for i, r in self.spines.items()}
-            lid, _d = pv.nearest_spine(spines, M, (float(dev.mouseX()), float(dev.mouseY())),
-                                       pk.HAIR_PICK_PX * _ui_scale(), size)
+            lid = self._lock_at(M, size, (float(dev.mouseX()), float(dev.mouseY())))
             STATS["double"] = {"hit": lid}
             if lid is None:
                 return False
@@ -1383,6 +1538,11 @@ class PointsTool(object):
                 c.update(kind="tilt", hit=got[1], angle=0.0, raw=0.0)
                 self.cur = c
                 return True
+            if got is not None and got[0] == "grip":
+                lid, k, which, _sign = got[1]
+                c.update(kind="section", hit=(lid, k), which=which, factor=1.0)
+                self.cur = c
+                return True
             if pk.drag_mode(rec.mode, rec.held) == "redraw" and self.order:
                 c.update(kind="space", redraw=True)
                 self.cur = c
@@ -1411,6 +1571,10 @@ class PointsTool(object):
             if self.handle is not None:
                 with hou.undos.disabler():
                     self.handle.show(False)
+        elif c["kind"] == "section":
+            lid, k = c["hit"]
+            s, _w, _z = pv.project([self.worlds()[lid][k]], M)
+            c["centre_px"] = tuple(s[0])
         elif c["kind"] == "tilt":
             np = _np()
             lid, k = c["hit"]
@@ -1463,6 +1627,12 @@ class PointsTool(object):
             deg = pk.snap_tilt_deg(c["raw"], bool(_qt_ctrl()))
             c["angle"] = deg * c["sign"]
             self.tilt_preview = _np().radians(c["angle"])
+            self.ring_key = None
+            self._redraw_viewport()
+            self.queue_show()
+        elif kind == "section":
+            c["factor"] = pv.section_factor(c["centre_px"], c["press_px"], (mx, my), bool(_qt_ctrl()))
+            self.section_preview = (c["which"], c["factor"])
             self.ring_key = None
             self._redraw_viewport()
             self.queue_show()
@@ -1536,6 +1706,10 @@ class PointsTool(object):
                     self.redraw()
             elif kind == "tilt":
                 self._tilt_release(c)
+            elif kind == "section":
+                f = float(c.get("factor", 1.0))
+                if abs(f - 1.0) > 1e-3:
+                    c["result"] = self.set_section(c["which"], f, mul=True)
             elif kind == "redraw":
                 np = _np()
                 if len(c.get("stroke") or []) >= 2:
@@ -1550,6 +1724,7 @@ class PointsTool(object):
         finally:
             self.preview = {}
             self.tilt_preview = 0.0
+            self.section_preview = None
             self.box = None
             self._draw_box()
             self.redraw()
@@ -1572,15 +1747,15 @@ class PointsTool(object):
             STATS["clicks"].append({"on_handle": [lid, k], "picks": repr(new)})
             self._write_picks(new, "click a handle")
             return
-        if c["kind"] == "tilt":
+        if c["kind"] in ("tilt", "section"):
             return
         if rec.step == pk.STEP_EDIT and self._gizmo_near(M, (mx, my)):
             STATS["clicks"].append({"gizmo": True, "at": (mx, my)})
             return                          # a click on Houdini's handle, which did not take it
-        spines = {i: r["P"] for i, r in self.spines.items()}
-        hit, dist = pv.nearest_spine(spines, M, (mx, my), pk.HAIR_PICK_PX * _ui_scale(), size)
+        hit = self._lock_at(M, size, (mx, my))
         new, message = pk.click_lock(rec.step, self.picks, hit, shift, ctrl)
-        STATS["clicks"].append({"hit": hit, "px": dist, "step": rec.step, "shift": shift, "ctrl": ctrl,
+        STATS["clicks"].append({"hit": hit, "through": bool(pk.STATE.through), "step": rec.step, "shift": shift,
+                                "ctrl": ctrl,
                                 "before": repr(self.picks), "after": repr(new), "message": message})
         del STATS["clicks"][:-50]
         if message:
@@ -1603,6 +1778,10 @@ class PointsTool(object):
         box = (x0, y0, x1, y1)
         if pk.STATE.step == pk.STEP_EDIT:
             hits = pk.box_handles(pv.screen_handles(self.worlds(), M), box)
+        elif self.smesh is not None and len(self.smesh):
+            # B7': the locks drawn in the box, only those seen unless Pick through is on
+            hits = self.smesh.box(M, box, through=bool(pk.STATE.through),
+                                  step=pv.BOX_STEP_PX * _ui_scale())
         else:
             spines = {i: r["P"] for i, r in self.spines.items()}
             hits = pk.box_locks(pv.screen_spines(spines, M, size), box)
@@ -1652,6 +1831,47 @@ class PointsTool(object):
         if frame:
             return ga.set_points(self.node, frame, space="frame", step=step)
         return ga.set_points(self.node, points, space="points", step=step)
+
+    def reset_handles(self, what: str) -> dict | None:
+        """B7': Reset tilt ("tilt": the picked handles' tilt back to 0) or their width and thickness ("section": x 1),
+        one undo step, from the strip's button or the right-click menu (the lead's call: one click, not typing 0)."""
+        pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        if not pairs:
+            _say("MONO Grooming: pick handles first (click a disc, Ctrl + A all)")
+            return None
+        by: dict = {}
+        for i, k in pairs:
+            by.setdefault(i, {})[k] = 0.0 if what == "tilt" else 1.0
+        c = {"kind": "reset_" + what, "pairs": pairs}
+        if what == "tilt":
+            res = self._write("tilt", lambda: _ga().set_tilt(self.node, by), c)
+        else:
+            def go():
+                with hou.undos.group("MONO Grooming: Reset width and thickness"):
+                    a = _ga().set_section(self.node, by, "width")
+                    b = _ga().set_section(self.node, by, "thick")
+                return {"locks": sorted(set(a["locks"]) | set(b["locks"])),
+                        "message": "Width and thickness back to x1" if a["locks"] or b["locks"]
+                        else "Width and thickness: nothing changed"}
+            res = self._write("width", go, c)
+        c["result"] = res
+        STATS["drags"].append(c)
+        return res
+
+    def set_section(self, which: str, value: float, mul: bool = False) -> dict | None:
+        """B7': width or thickness x of the picked handles (the strip's field sets, a viewport drag multiplies), one
+        undo step."""
+        pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        if not pairs:
+            _say("MONO Grooming: pick handles first")
+            return None
+        by: dict = {}
+        for i, k in pairs:
+            by.setdefault(i, {})[k] = float(value)
+        c = {"kind": "section_" + which, "pairs": pairs, "value": value, "mul": mul}
+        c["result"] = self._write(which, lambda: _ga().set_section(self.node, by, which, mul=mul), c)
+        STATS["drags"].append(c)
+        return c["result"]
 
     def _write(self, step: str, fn, c: dict | None = None):
         """Run one adapter write (one undo step), then cook (or the panel's hook), then read the handles again."""
@@ -1717,14 +1937,63 @@ class PointsTool(object):
                 pivot = pv.handle_pivot({i: self.locks[i]["world"] for i in self.order}, pairs)
                 self.pivot_world = (np.append(pivot, 1.0) @ self.XF)[:3]
                 p = self.pivot_world
+                pr = self._handle_rotates(pairs)
+                self.pivot_rotate = pr
                 values = {"tx": 0.0, "ty": 0.0, "tz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0, "sx": 1.0, "sy": 1.0,
-                          "sz": 1.0, "uniform_scale": 1.0, "px": float(p[0]), "py": float(p[1]), "pz": float(p[2])}
+                          "sz": 1.0, "uniform_scale": 1.0, "px": float(p[0]), "py": float(p[1]), "pz": float(p[2]),
+                          "prx": pr[0], "pry": pr[1], "prz": pr[2]}
                 self.handle.update(True, values=values)
                 self.handle.show(True)
             STATS["handle"] = (STATS["handle"] + [{"placed": [round(float(x), 6) for x in p],
                                                    "pairs": pairs}])[-30:]
         except Exception:
             _note(traceback.format_exc())
+
+    def _handle_axes(self, pairs):
+        """B7': the handle's axes (rows, world space) for the orientation in the record (`points_view.orient_axes`):
+        World, Local to the lock at the last picked handle, the scalp's normal at that lock's root, or View."""
+        np = _np()
+        mode = pk.STATE.orient
+        if mode == "world" or not pairs:
+            return np.eye(3)
+        lid, k = pairs[-1]
+        XF3 = self.XF[:3, :3]
+        if mode == "view":
+            try:
+                C = np.array(self.scene_viewer.curViewport().viewTransform().asTupleOfTuples(), dtype=float)
+                R = pv.orient_axes("view", view_right=C[0, :3], view_up=C[1, :3])
+            except Exception:
+                _note(traceback.format_exc())
+                return np.eye(3)
+            return R
+        if mode == "local":
+            t, a = self._frame_at(lid, k)
+            R = pv.orient_axes("local", t, a, self._tilt(lid, k))
+        else:
+            W = self.worlds()[lid]
+            nrm = None
+            try:
+                pr, _u, _v, _d = self.scalp.nearestPrim(hou.Vector3(*map(float, W[0])))
+                if pr is not None:
+                    nrm = np.array(tuple(pr.normal()), dtype=float)
+            except hou.Error:
+                pass
+            R = pv.orient_axes("normal", skin_normal=nrm, to_tip=W[-1] - W[0])
+        R = R @ XF3                                 # node space -> world (row vectors)
+        q, _r = np.linalg.qr(R.T)                   # orthonormal again under a scaled object
+        q = q * np.sign(np.diag(_r))
+        return q.T
+
+    def _handle_rotates(self, pairs) -> tuple:
+        """The xform handle's pivot rotation (degrees, xyz) that turns its axes to `_handle_axes`."""
+        R = self._handle_axes(pairs)
+        try:
+            m = hou.Matrix3(tuple(tuple(float(x) for x in row) for row in R))
+            r = m.extractRotates("xyz")
+            return (float(r[0]), float(r[1]), float(r[2]))
+        except Exception:
+            _note(traceback.format_exc())
+            return (0.0, 0.0, 0.0)
 
     def onStateToHandle(self, kwargs):
         if kwargs.get("handle") != HANDLE:
@@ -1761,10 +2030,14 @@ class PointsTool(object):
         u = float(g("uniform_scale", 1.0) or 1.0)
         if pivot is None:
             pivot = (g("px", 0.0), g("py", 0.0), g("pz", 0.0))
+        # B7': the handle's orientation is its pivot rotation, the same frame the Transform SOP's handle uses
+        prot = (g("prx", 0.0), g("pry", 0.0), g("prz", 0.0))
         M = hou.hmath.buildTransform({"translate": (g("tx", 0.0), g("ty", 0.0), g("tz", 0.0)),
                                       "rotate": (g("rx", 0.0), g("ry", 0.0), g("rz", 0.0)),
                                       "scale": (g("sx", 1.0) * u, g("sy", 1.0) * u, g("sz", 1.0) * u),
-                                      "pivot": tuple(float(x) for x in pivot)}, transform_order=trs, rotate_order=xyz)
+                                      "pivot": tuple(float(x) for x in pivot),
+                                      "pivot_rotate": tuple(float(x or 0.0) for x in prot)},
+                                     transform_order=trs, rotate_order=xyz)
         Mw = np.array(M.asTupleOfTuples(), dtype=float)
         return self.XF @ Mw @ self.XFi, Mw
 
@@ -1946,11 +2219,16 @@ def template():
     # Viewport Subdivision", which ran before the state saw the key (t96, real keys); as the hotkey of the state's
     # "handles_more" item Houdini runs the item instead (`onMenuAction`), as Paint's F.
     more = HOTKEY_CONTEXT + ".handles_more"
+    every = HOTKEY_CONTEXT + ".pick_all"
     keys = hou.PluginHotkeyDefinitions()
     keys.addContext(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
     keys.addCommandCategory(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
     keys.addCommand(more, "One handle more", "One handle more on each edited lock")
     keys.addDefaultBinding(HOTKEY_CONTEXT, more, [pk.MORE_HOTKEY])
+    # B7': Ctrl + A picks all (the user), as the hotkey of the menu's "pick_all" so Houdini's own Ctrl + A does not
+    # run first (the way + was, t96)
+    keys.addCommand(every, "Pick all", "Every shown lock (Select) or every handle of the edited locks (Edit)")
+    keys.addDefaultBinding(HOTKEY_CONTEXT, every, [pk.ALL_HOTKEY])
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
@@ -1959,7 +2237,8 @@ def template():
             if item in seen or item.startswith("mode_"):
                 continue
             seen.add(item)
-            menu.addActionItem(item, text, hotkey=more if item == "handles_more" else "")
+            menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
+                               else "")
     t.bindMenu(menu)
     return t
 
@@ -2119,6 +2398,39 @@ def set_new_lock(width_cm: float | None = None, thick_cm: float | None = None, t
         state.queue_show()
 
 
+def set_orient(mode: str) -> None:
+    """B7': the xform handle's orientation (World / Local / Scalp normal / View); view state of the session."""
+    pk.update(orient=mode)
+    state = running()
+    if state is not None:
+        state._place_handle_soon()
+        state.queue_show()
+
+
+def set_through(on: bool) -> None:
+    """B7': Pick through (on) or only the locks in front (off, the default, as Houdini's Select Visible Only)."""
+    pk.update(through=bool(on))
+    state = running()
+    if state is not None:
+        state.queue_show()
+
+
+def reset_handles(what: str):
+    """B7': Reset tilt ("tilt") or width and thickness ("section") of the picked handles, one undo step."""
+    state = running()
+    if state is None or pk.STATE.tool != pk.TOOL_POINTS or pk.STATE.step != pk.STEP_EDIT:
+        return None
+    return state.reset_handles(what)
+
+
+def set_section(which: str, value: float, mul: bool = False):
+    """B7': width / thickness x of the picked handles (the strip's field), one undo step."""
+    state = running()
+    if state is None or pk.STATE.tool != pk.TOOL_POINTS or pk.STATE.step != pk.STEP_EDIT:
+        return None
+    return state.set_section(which, value, mul)
+
+
 def escape() -> None:
     """Esc: a gesture in progress is dropped; else Edit -> Select (picks kept) -> the tool off."""
     state = running()
@@ -2136,6 +2448,7 @@ def escape() -> None:
                      "press_px": c.get("press_px"), "t0": c.get("t0", time.perf_counter())}
         state.preview = {}
         state.tilt_preview = 0.0
+        state.section_preview = None
         state.box = None
         state._draw_box()
         state.ring_key = None
@@ -2244,5 +2557,6 @@ def _came_back() -> None:
 
 
 __all__ = ["enter_points", "enter_draw", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on",
+           "set_orient", "set_through", "reset_handles", "set_section",
            "set_new_lock", "current_tool", "current_step", "current_picks", "running", "register", "template",
            "yield_to_paint", "paint_ended", "STATS", "STATE", "LABEL", "HANDLE"]

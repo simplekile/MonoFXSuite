@@ -53,6 +53,17 @@ REDRAW_TIP = ("Redraw: the next drag on a handle draws the lock's curve again fr
 TILT_TIP = ("Tilt of the picked handles, degrees: the lock's cross-section turns about its spine there (the ring"
             " in the viewport does the same); one undo step")
 TILT_NONE_TIP = "Tilt: pick a handle in the viewport first (Edit points, then Enter)"
+# B7' (the user 2026-12-03, the lead's call for Reset tilt)
+RESET_TILT_TIP = "Reset tilt: the picked handles back to 0° (one undo step; right-click a handle: Reset tilt)"
+WIDTH_TIP = ("Width × at the picked handles: the lock's width there, times this (1 = as measured, after Lock width ×);"
+             " between handles it blends as the tilt does. One undo step")
+THICK_TIP = ("Thickness × at the picked handles: the lock's thickness there, times this (1 = as measured, after Lock"
+             " thickness ×). One undo step")
+SECTION_NONE_TIP = "Width / thickness ×: pick a handle in the viewport first (Edit points, then Enter)"
+ORIENT_TIP = ("Handle orientation (Houdini's xform handle): World, Local to the lock at the handle (along, across, "
+              "through), Scalp normal at the lock's root, View")
+THROUGH_TIP = ("Pick through: a click or box also takes locks hidden behind others. Off (default): only the locks in "
+               "front, as Houdini's Select Visible Only")
 SELECT_A_LOCK = "Select a lock"
 HANDLES_TIP = (f"Handles: how many control points a lock shows. auto = one every {config.HANDLE_SPACING_CM:g} cm,"
                f" {config.HANDLES_MIN} to {config.HANDLES_MAX}. Minus / plus removes or adds one handle on each"
@@ -212,6 +223,45 @@ def picked_tilt(data: model.GroomData, handles: list[tuple[int, int]], counts: d
             "deg": None if mixed else degs[0]}
 
 
+def x_text(x: float) -> str:
+    """A width / thickness multiplier as the field shows it: "×1.3", "×1" (two decimals at most)."""
+    return "×" + f"{round(float(x), 2):g}"
+
+
+def parse_x(text: Any) -> float | None:
+    """A multiplier typed in the field ("1.3", "x1.3", "×1,3"), None when it is not a number in
+    config.SECTION_RANGE."""
+    if isinstance(text, bool):
+        return None
+    if isinstance(text, (int, float)):
+        v = float(text)
+    else:
+        t = str(text).strip().lower().replace("×", "").replace("x", "").replace(",", ".").strip()
+        try:
+            v = float(t)
+        except ValueError:
+            return None
+    lo, hi = config.SECTION_RANGE
+    return v if math.isfinite(v) and lo <= v <= hi else None
+
+
+def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts: dict[int, int], which: str) -> dict:
+    """B7': what the strip's Width x / Thickness x field shows for the picked handles: {"n", "text" ("×1.3", "" when
+    they differ), "mixed", "x"}."""
+    vals = []
+    for lid, k in handles:
+        lk = data.lock(lid)
+        n = counts.get(lid, 0)
+        if lk is None or not 0 <= k < n:
+            continue
+        got = logic.lock_sections(lk.widths if which == "width" else lk.thicks, n)
+        vals.append(round(float(got[k]), 2))
+    if not vals:
+        return {"n": 0, "text": "", "mixed": False, "x": None}
+    mixed = max(vals) - min(vals) > 0.005
+    return {"n": len(vals), "text": "" if mixed else x_text(vals[0]), "mixed": mixed, "x": None if mixed else vals[0]}
+
+
 def clean_value(key: str, value: Any) -> float | None:
     """A drawn lock's width / thickness (cm, over 0) or tip taper (0..1) as typed; None when it is not one."""
     try:
@@ -321,6 +371,10 @@ class SpineMixin:
         else:
             hooks["tool"] = self._on_tool_record
         hooks["write"] = self._on_state_write
+        # B7': the panel's own window, so the state's Esc filter knows an Esc there is the tool's (a floating panel)
+        # and an Esc in any other window (Display Options) is that window's
+        win = getattr(self.view, "window", None)
+        hooks["panel_window"] = win if callable(win) else None
 
     def _unhook_keys(self) -> None:
         hooks = self._key_hooks()
@@ -334,6 +388,7 @@ class SpineMixin:
             hooks["tool"] = []
         if hooks.get("write") == self._on_state_write:
             hooks["write"] = None
+        hooks["panel_window"] = None
 
     def _on_tool_record(self, record: Any = None) -> None:
         """A change in the viewer state (B3's `STATE`): shown on the next poll (a drag of the wheel must not rebuild
@@ -506,8 +561,17 @@ class SpineMixin:
         tilt["tip"] = TILT_TIP if tilt["n"] else TILT_NONE_TIP
         if tilt["mixed"]:
             tilt["tip"] += f" (the {tilt['n']} picked handles differ: a value sets them all)"
+        cmap = {lk.id: c for lk, c in zip(locks, counts)}
+        width = picked_section(data, picked, cmap, "width")
+        thick = picked_section(data, picked, cmap, "thick")
+        width["tip"] = WIDTH_TIP if width["n"] else SECTION_NONE_TIP
+        thick["tip"] = THICK_TIP if thick["n"] else SECTION_NONE_TIP
+        rec = getattr(points_keys(), "STATE", None)
         return {"tool": now, "who": who_text(locks, picked), "lock_ids": ids,
                 "held": "redraw" if self.redraw else "", "redraw_tip": REDRAW_TIP, "tilt": tilt,
+                "width": width, "thick": thick, "orient": getattr(rec, "orient", "world"),
+                "through": bool(getattr(rec, "through", False)), "orient_tip": ORIENT_TIP, "through_tip": THROUGH_TIP,
+                "reset_tilt": {"n": tilt["n"], "tip": RESET_TILT_TIP if tilt["n"] else TILT_NONE_TIP},
                 "handles": handles, "handles_tip": HANDLES_TIP, "auto_tip": auto_tip,
                 "reset": {"ids": edited, "n": n,
                           "tip": ("Reset shape: back to the measured spine (a drawn lock: the curve as drawn)"
@@ -889,6 +953,81 @@ class SpineMixin:
         self.view.set_message(f"Tilt {deg_text(deg)} on {what} (Ctrl+Z takes it back)")
         return bool(res.get("locks", True))
 
+    def set_section_x(self, which: str, value) -> bool:
+        """B7': the strip's Width x / Thickness x field: the picked handles to this multiplier, one undo step
+        (`adapter.set_section`)."""
+        if self.node is None:
+            return False
+        x = parse_x(value)
+        word = "Width" if which == "width" else "Thickness"
+        if x is None:
+            lo, hi = config.SECTION_RANGE
+            self.view.set_message(f"{word} ×: a number from {lo:g} to {hi:g}", error=True)
+            self.show_tools()
+            return False
+        data = self.data()
+        ids = self.edit_targets(data)[0]
+        picked = self._picked_handles(ids)
+        if not picked:
+            self.view.set_message(SECTION_NONE_TIP, error=True)
+            return False
+        self._adapter_counts(ids)
+        counts = {i: self.handle_count(data.lock(i)) for i in ids}
+        now = picked_section(data, picked, counts, which)
+        if not now["mixed"] and now["x"] is not None and abs(now["x"] - round(x, 2)) < 0.005:
+            self.show_tools()
+            return False
+        changes: dict[int, dict[int, float]] = {}
+        for lid, k in picked:
+            changes.setdefault(lid, {})[k] = x
+        res = self._spine_call("set_section", f"Handle {word.lower()}", changes, which)
+        if res is None:
+            return False
+        what = (f"{handle_name(picked[0][1])} of {data.lock(picked[0][0]).name}" if len(picked) == 1
+                else f"{len(picked)} handles")
+        self.view.set_message(f"{word} {x_text(x)} on {what} (Ctrl+Z takes it back)")
+        return bool(res.get("locks", True))
+
+    def reset_tilt(self) -> bool:
+        """B7' (the lead's call): the picked handles' tilt back to 0 in one click, one undo step."""
+        data = self.data()
+        ids = self.edit_targets(data)[0]
+        picked = self._picked_handles(ids)
+        if not picked:
+            self.view.set_message(TILT_NONE_TIP, error=True)
+            return False
+        changes: dict[int, dict[int, float]] = {}
+        for lid, k in picked:
+            changes.setdefault(lid, {})[k] = 0.0
+        res = self._spine_call("set_tilt", "Tilt handle", changes)
+        if res is None:
+            return False
+        if res.get("locks"):
+            self.view.set_message(f"Tilt 0° on {len(picked)} handle{'s' if len(picked) > 1 else ''} (Ctrl+Z takes it back)")
+        else:
+            self.view.set_message("Tilt: already 0°")
+        return bool(res.get("locks"))
+
+    def set_orient(self, mode: str) -> None:
+        """B7': Houdini's xform handle orientation (World / Local / Scalp normal / View), view state."""
+        pk = points_keys()
+        if pk is None or mode not in pk.ORIENTS:
+            raise ValueError(mode)
+        if self._state_call("set_orient", mode) is None and pk.STATE.orient != mode:
+            pk.update(orient=mode)
+        self.show_tools()
+
+    def toggle_through(self, on: bool | None = None) -> bool:
+        """B7': Pick through (on) or only the locks in front (off, default), view state."""
+        pk = points_keys()
+        if pk is None:
+            return False
+        want = (not pk.STATE.through) if on is None else bool(on)
+        if self._state_call("set_through", want) is None and pk.STATE.through != want:
+            pk.update(through=want)
+        self.show_tools()
+        return want
+
     def set_new_lock(self, **fields) -> dict:
         """The next drawn lock's width / thickness (cm) and tip taper, from the strip (view state, no undo)."""
         for key, value in fields.items():
@@ -1227,4 +1366,4 @@ WARN_COLOR = "#f5b14c"   # STATUS_COLORS[STATUS_PINNED]: Qt-free copy for the In
 __all__ = ["SpineMixin", "TOOLS", "MODES", "TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOL_WORDS",
            "REDRAW_TIP", "TILT_TIP", "SHORTCUTS", "handles_summary", "stepped_counts", "shape_text", "shapes_text",
            "who_text", "handle_name", "deg_text", "parse_degrees", "lock_tilt_degrees", "tilt_detail", "tilts_detail",
-           "picked_tilt", "clean_value", "no_lock_layers", "points_keys"]
+           "picked_tilt", "clean_value", "no_lock_layers", "points_keys", "x_text", "parse_x", "picked_section"]

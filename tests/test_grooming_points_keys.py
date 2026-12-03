@@ -197,12 +197,13 @@ def test_key_actions_per_step():
     S, E = pk.STEP_SELECT, pk.STEP_EDIT
     assert pk.key_action("Esc", S) == "esc" and pk.key_action("Esc", E) == "esc"
     assert pk.key_action("Enter", S) == "enter" and pk.key_action("Return", S) == "enter"
-    assert pk.key_action("n", S) == "all" and pk.key_action("Shift+N", E) == "none"
+    assert pk.key_action("Ctrl+A", S) == "all" and pk.key_action("ctrl+a", E) == "all"     # B7': Ctrl + A
+    assert pk.key_action("n", S) is None and pk.key_action("Shift+N", E) is None           # N is Houdini's again
     assert pk.key_action("-", E) == "less" and pk.key_action("+", E) == "more"
     assert pk.key_action("-", S) is None                     # handles only while editing
     for key in ("r", "e", "t", "y", "d"):                    # Houdini's own: handle modes, Display Options
         assert pk.key_action(key, E) is None and pk.key_action(key, S) is None
-    assert pk.key_action("n", S, auto_repeat=True) is None
+    assert pk.key_action("ctrl+a", S, auto_repeat=True) is None
 
 
 def test_steps_enter_double_click_and_esc():
@@ -211,7 +212,8 @@ def test_steps_enter_double_click_and_esc():
     assert pk.step_event(S, two, "enter") == (E, two)          # Enter edits the picks
     assert pk.step_event(S, none, "enter") == (S, none)        # nothing picked: stays in Select
     assert pk.step_event(E, two, "esc") == (S, two)            # Esc: Edit -> Select, picks kept
-    assert pk.step_event(S, two, "esc") == (OFF, two)          # Esc: Select -> the tool ends
+    assert pk.step_event(S, two, "esc") == (S, none)           # B7': Esc in Select with picks: none picked
+    assert pk.step_event(S, none, "esc") == (OFF, none)        # Esc in Select with none: the tool ends
     step, picks = pk.step_event(S, two, "double", hit=8)       # a double-click edits that lock alone
     assert step == E and picks.locks == [8]
     assert pk.step_event(E, two, "double", hit=8) == (E, two)  # Edit never picks another lock
@@ -276,14 +278,19 @@ def test_click_and_box_handles():
     assert pk.box_pick(pk.STEP_SELECT, p, [4], shift=True, ctrl=True).locks == [1, 2, 4]
 
 
-def test_n_picks_all_and_shift_n_none():
+def test_ctrl_a_picks_all_and_the_menus_none():
+    """B7' (the user, 2026-12-03): Ctrl + A all; none from the menu's Pick none (Esc and a click on empty space too)."""
     p = pk.Picks([1, 2], {1: [1]})
-    assert pk.key_pick(pk.STEP_SELECT, p, "n", shown=[1, 2, 3]).locks == [1, 2, 3]
-    assert pk.key_pick(pk.STEP_SELECT, p, "Shift+N") == pk.Picks()
-    got = pk.key_pick(pk.STEP_EDIT, p, "N", counts={1: 4, 2: 5})
+    assert pk.key_pick(pk.STEP_SELECT, p, "Ctrl+A", shown=[1, 2, 3]).locks == [1, 2, 3]
+    assert pk.key_pick(pk.STEP_SELECT, p, "none") == pk.Picks()
+    got = pk.key_pick(pk.STEP_EDIT, p, "ctrl+a", counts={1: 4, 2: 5})
     assert got.locks == [1, 2] and got.handles == {1: [0, 1, 2, 3], 2: [0, 1, 2, 3, 4]}
-    assert pk.key_pick(pk.STEP_EDIT, p, "shift+n") == pk.Picks([1, 2])
+    assert pk.key_pick(pk.STEP_EDIT, p, "none") == pk.Picks([1, 2])
+    assert pk.key_pick(pk.STEP_EDIT, p, "n") is None and pk.key_pick(pk.STEP_SELECT, p, "shift+n") is None
     assert pk.key_pick(pk.STEP_EDIT, p, "r") is None
+    # a plain click on empty space: Select picks none, Edit drops the picked handles
+    assert pk.click_lock(pk.STEP_SELECT, p, None)[0] == pk.Picks()
+    assert pk.click_lock(pk.STEP_EDIT, p, None)[0] == pk.Picks([1, 2])
 
 
 def test_drag_targets():
@@ -357,7 +364,7 @@ def test_hud_rows_per_step():
     sel, edit = pk.hud_template("points", pk.STEP_SELECT), pk.hud_template("points", pk.STEP_EDIT)
     keys = {r.get("id"): r.get("key") for r in sel["rows"]}
     assert keys["enter"] == "enter" and keys["double"] == "double-click" and keys["esc"] == "esc"
-    assert keys["all"] == "N / Shift + N"
+    assert keys["all"] == "Ctrl + A / click empty, Esc"
     ekeys = {r.get("id"): r.get("key") for r in edit["rows"]}
     assert "tilt" in ekeys and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
     assert pk.hud_template("points") == sel
@@ -375,7 +382,7 @@ def test_hud_values_per_step(rec):
     locks = {1: {"name": "hair_bang_11", "edited": True, "count": 4, "count_set": None, "tilt": [0, 0.5, 0.5, 0]},
              2: {"name": "hair_bang_12", "edited": False, "count": 6, "count_set": None}}
     pk.update(rec, tool="points", lock_ids=[1, 2])
-    assert pk.hud_values(rec, locks) == {"locks": "2, 1 edited"}
+    assert pk.hud_values(rec, locks) == {"locks": "2, 1 edited", "through": "off (front only)"}
     pk.update(rec, step=pk.STEP_EDIT)
     v = pk.hud_values(rec, locks, pk.Picks([1, 2], {1: [1, 2]}))
     assert v["picked"] == "2" and v["tilt"] == "28.6 deg" and v["mode"] == "Move" and v["handles"] == "auto (4 to 6)"
@@ -394,7 +401,7 @@ def test_hud_values_per_step(rec):
 def test_status_text_per_step(rec):
     pk.update(rec, tool="points")
     assert "Pick locks" in pk.status_text(rec, 0)
-    assert "Enter" in pk.status_text(rec, 2) and "Esc ends" in pk.status_text(rec, 2)
+    assert "Enter" in pk.status_text(rec, 2) and "Esc picks none" in pk.status_text(rec, 2)
     pk.update(rec, step=pk.STEP_EDIT)
     assert "Esc picks other locks" in pk.status_text(rec, 2) and "T / R / E" in pk.status_text(rec, 2)
     pk.update(rec, tool="draw")
@@ -431,8 +438,8 @@ def test_edits_menu_labels_say_handles():
     """t97 nit 1: the template holds pick_all / pick_none once (Select's label); onMenuPreOpen relabels them by step."""
     edit = pk.menu_labels(pk.STEP_EDIT)
     select = pk.menu_labels(pk.STEP_SELECT)
-    assert edit["pick_all"] == "Pick all handles (N)" and edit["pick_none"] == "Pick no handle (Shift + N)"
-    assert select["pick_all"] == "Pick all locks (N)" and select["pick_none"] == "Pick no lock (Shift + N)"
+    assert edit["pick_all"] == "Pick all handles (Ctrl + A)" and edit["pick_none"] == "Pick no handle"
+    assert select["pick_all"] == "Pick all locks (Ctrl + A)" and select["pick_none"] == "Pick no lock (Esc)"
     every = {i for st in (pk.STEP_SELECT, pk.STEP_EDIT) for i, _l, _k in pk.menu_items(st)}
     assert set(edit) == set(select) == every
     assert all("handle" not in t.lower() or "handle" in i for i, t in select.items() if i.startswith("pick"))

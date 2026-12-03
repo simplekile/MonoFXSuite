@@ -74,13 +74,15 @@ def test_the_filter_takes_esc_only_and_letters_come_from_transit():
         assert not re.search(r"\b" + re.escape(gone) + r"\b", SRC), gone
 
 
-def test_the_one_hotkey_is_plus():
+def test_the_two_hotkeys_are_plus_and_ctrl_a():
     """Shift + = is Houdini's own viewport subdivision, which ran before the state saw "+" (t96, real keys): it is the
-    hotkey of the state's "handles_more" item, the only binding; never a letter (T / R / E / Y are Houdini's)."""
+    hotkey of the state's "handles_more" item. B7' adds Ctrl + A (pick all, the user) the same way. Never a letter
+    alone (T / R / E / Y are Houdini's)."""
     from tools.fx.grooming import points_keys as pk
-    assert SRC.count("addDefaultBinding(") == 1 and "[pk.MORE_HOTKEY]" in SRC
+    assert SRC.count("addDefaultBinding(") == 2 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
     assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
-    assert "hotkey=more if item == 'handles_more'" in SRC
+    assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
+    assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC
 
 
 def test_one_writer_of_the_view_and_no_geometry_selection():

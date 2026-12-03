@@ -30,6 +30,7 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "frizz": 0.0,         # 0..1
     "root_skin": 3.0,     # cm of the spine bent down to the skin, only where the root floats (ROOT_GAP_CM)
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
+    "thick_min": 0.0,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off)
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -117,6 +118,34 @@ def _tilted(tilts) -> bool:
     return any(abs(float(t)) > config.TILT_STILL for t in tilts)
 
 
+def _sections(raw) -> list[float]:
+    """Stored width / thickness multipliers (one a handle, B7'). Anything that is not a list of finite numbers within
+    config.SECTION_RANGE drops the whole list, and values all within config.SECTION_STILL of 1 are none ([])."""
+    if raw is None or isinstance(raw, (str, bytes, dict)):
+        return []
+    try:
+        rows = list(raw)
+    except TypeError:
+        return []
+    lo, hi = config.SECTION_RANGE
+    out: list[float] = []
+    for v in rows:
+        if isinstance(v, (bool, str, bytes)):
+            return []
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return []
+        if not math.isfinite(f) or not lo <= f <= hi:
+            return []
+        out.append(f)
+    return out if _sectioned(out) else []
+
+
+def _sectioned(values) -> bool:
+    return any(abs(float(v) - 1.0) > config.SECTION_STILL for v in values)
+
+
 def _source(raw) -> str:
     """A lock's stored source; anything outside config.LOCK_SOURCES reads as a lock of the mesh (t80 D5)."""
     return raw if isinstance(raw, str) and raw in config.LOCK_SOURCES else config.SOURCE_MESH
@@ -181,6 +210,9 @@ class Lock:
     thick_cm: float = 0.0
     taper: float = config.DRAWN_TAPER_DEFAULT
     tilt: list[float] = field(default_factory=list)     # radians, one a handle; [] = no tilt
+    # B7': width / thickness multipliers per handle (1 = as measured after the lock's settings); [] = none
+    widths: list[float] = field(default_factory=list)
+    thicks: list[float] = field(default_factory=list)
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -196,10 +228,15 @@ class Lock:
         return _tilted(self.tilt)
 
     @property
+    def sectioned(self) -> bool:
+        """A handle's width or thickness is off 1 (B7')."""
+        return _sectioned(self.widths) or _sectioned(self.thicks)
+
+    @property
     def edited(self) -> bool:
         """Its shape was edited: control points stored on a lock of the mesh, a drawn lock whose curve is no
-        longer the one drawn (`drawn_curve`), or a tilt over config.TILT_STILL on either."""
-        if self.tilted:
+        longer the one drawn (`drawn_curve`), a tilt over config.TILT_STILL, or a handle's width / thickness off 1."""
+        if self.tilted or self.sectioned:
             return True
         if self.drawn:
             return len(self.drawn_curve) > 0 and list(self.curve) != list(self.drawn_curve)
@@ -210,9 +247,9 @@ class Lock:
         as drawn (its root, length and direction with it); the tilt goes to 0 ([]) on both. False when there was no
         edit."""
         if not self.edited:
-            self.tilt = []
+            self.tilt, self.widths, self.thicks = [], [], []
             return False
-        self.tilt = []
+        self.tilt, self.widths, self.thicks = [], [], []
         if self.drawn:
             if len(self.drawn_curve) > 0:
                 self.curve = list(self.drawn_curve)
@@ -234,10 +271,16 @@ class Orphan:
     spine: list[Point] = field(default_factory=list)   # its control points (v0.2b), kept for the lock that comes back
     handles: int | None = None
     tilt: list[float] = field(default_factory=list)     # its tilts (radians, one a handle), kept with the edit
+    widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
+    thicks: list[float] = field(default_factory=list)
 
     @property
     def tilted(self) -> bool:
         return _tilted(self.tilt)
+
+    @property
+    def sectioned(self) -> bool:
+        return _sectioned(self.widths) or _sectioned(self.thicks)
 
     @classmethod
     def from_lock(cls, lk: "Lock") -> "Orphan":
@@ -245,7 +288,8 @@ class Orphan:
         of the mesh go missing (Detect leaves a drawn lock alone), so a drawn lock's curve, width and taper are not
         kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
-                   excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt))
+                   excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
+                   widths=list(lk.widths), thicks=list(lk.thicks))
 
 
 @dataclass
@@ -479,11 +523,12 @@ class GroomData:
         if orphan is None or lk is None:
             return None
         lk.overrides = dict(orphan.overrides)
-        if not lk.drawn and (len(orphan.spine) > 0 or orphan.tilted):
+        if not lk.drawn and (len(orphan.spine) > 0 or orphan.tilted or orphan.sectioned):
             # its control points and tilts too (v0.2b): places in the root frame and turns about the spine, so they
             # fit the lock that takes its place. Only an orphan WITH an edit replaces the lock's (t80 N5: one
             # without wiped the target's edit); the edit goes over whole (a tilt-only orphan leaves no spine)
             lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
+            lk.widths, lk.thicks = list(orphan.widths), list(orphan.thicks)
         lk.match = "ok"
         self.orphans.remove(orphan)
         return self.reassign_mask_lock(orphan_id, lock_id)
@@ -644,6 +689,7 @@ class GroomData:
                     thick_cm=max(0.0, _number(lk.get("thick_cm"), 0.0)),
                     taper=min(1.0, max(0.0, _number(lk.get("taper"), config.DRAWN_TAPER_DEFAULT))),
                     tilt=_tilts(lk.get("tilt")),
+                    widths=_sections(lk.get("widths")), thicks=_sections(lk.get("thicks")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -651,7 +697,8 @@ class GroomData:
                 Orphan(id=int(o["id"]), name=str(o.get("name", "")), group=str(o.get("group", "")),
                        overrides=_clean_overrides(o.get("overrides")),
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
-                       spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")))
+                       spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
+                       widths=_sections(o.get("widths")), thicks=_sections(o.get("thicks")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),

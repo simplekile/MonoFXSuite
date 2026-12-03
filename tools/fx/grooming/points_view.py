@@ -174,6 +174,30 @@ def tick_points(center, tangent, axis, radius: float, tilt: float = 0.0, inner: 
     return np.array([c + inner * radius * d, c + radius * d])
 
 
+def grip_points(center, tangent, axis, radius: float, tilt: float = 0.0, width_x: float = 1.0,
+                thick_x: float = 1.0) -> dict:
+    """B7': the width / thickness grips on a handle's tilt ring: {("width", +1 / -1): point, ("thick", +1 / -1): point},
+    on the (tilted) width axis and the thickness side at `radius`, pushed out by a drag's factor (`width_x`,
+    `thick_x`) while it runs."""
+    t, a, b = frame_at(tangent, axis)
+    d = math.cos(tilt) * a + math.sin(tilt) * b
+    e = np.cross(t, d)
+    c = np.asarray(center, dtype=float)
+    return {("width", 1): c + d * radius * width_x, ("width", -1): c - d * radius * width_x,
+            ("thick", 1): c + e * radius * thick_x, ("thick", -1): c - e * radius * thick_x}
+
+
+def section_factor(center_px, press_px, now_px, ctrl: bool = False, lo: float = 0.05, hi: float = 20.0) -> float:
+    """B7': a grip drag's multiplier: how far the mouse is from the handle on screen over how far the press was
+    (outwards widens, inwards thins), within lo..hi; Ctrl: steps of 0.1."""
+    d0 = math.hypot(press_px[0] - center_px[0], press_px[1] - center_px[1])
+    d1 = math.hypot(now_px[0] - center_px[0], now_px[1] - center_px[1])
+    f = d1 / max(d0, 1.0)
+    if ctrl:
+        f = round(f * 10.0) / 10.0
+    return min(max(f, lo), hi)
+
+
 def ring_distance(ring_screen, ok, mouse) -> float:
     """Distance (px) from the mouse to a closed ring on screen (points in front only); inf when it is not drawn."""
     S = np.asarray(ring_screen, dtype=float)
@@ -325,7 +349,261 @@ def view_rule(step: str, locks: Iterable[int], shown: Iterable[int], xray_on: bo
     return sorted(drawn), sorted(drawn), False
 
 
+# ---------------------------------------------------------------------------
+# B7' (the user, 2026-12-03): a lock is hit where it is DRAWN (its mesh on screen, not its guide within 30 px), and
+# only a lock in front by default (as Houdini's Select Visible Only; a toggle picks through)
+# ---------------------------------------------------------------------------
+
+PICK_TOL_PX = 4.0       # a click this close (x the UI scale) to a lock's drawn shape still hits it (strands stand past
+                        # the mesh's edge; a lock seen edge on is a line)
+BOX_STEP_PX = 6.0       # front-only box: the box is sampled every this many px (x the UI scale), at most BOX_SAMPLES
+BOX_SAMPLES = 1600
+
+
+def ribbon(P, axis, width, thick=None):
+    """A lock with no mesh (a drawn lock) as triangles: a ribbon of `width` (per point) across the spine `P` (n, 3)
+    along its width `axis` (n, 3), and with `thick` a second one through it along the thickness side, so it is hit
+    seen from the side too. Returns (points (m, 3), triangles (k, 3) indices)."""
+    P = np.asarray(P, dtype=float)
+    A = np.asarray(axis, dtype=float)
+    n = len(P)
+    if n < 2:
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=int)
+    T = np.gradient(P, axis=0)
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-12)
+    A = A - T * np.sum(A * T, axis=1, keepdims=True)
+    A /= np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-12)
+    w = np.broadcast_to(np.asarray(width, dtype=float), (n,))[:, None] * 0.5
+    sheets = [A * w]
+    if thick is not None:
+        B = np.cross(T, A)
+        sheets.append(B * np.broadcast_to(np.asarray(thick, dtype=float), (n,))[:, None] * 0.5)
+    pts, tris = [], []
+    base = 0
+    for off in sheets:
+        pts += [P - off, P + off]
+        i = np.arange(n - 1)
+        a, b, c, d = base + i, base + i + 1, base + n + i, base + n + i + 1
+        tris += [np.stack([a, c, b], 1), np.stack([b, c, d], 1)]
+        base += 2 * n
+    return np.concatenate(pts), np.concatenate(tris).astype(int)
+
+
+def triangulate(counts, flat_points):
+    """Polygons as a fan of triangles: `counts` (vertices a polygon) and `flat_points` (their points, polygon after
+    polygon). Returns (k, 3) point indices and (k,) the polygon of each triangle."""
+    counts = np.asarray(counts, dtype=int)
+    flat = np.asarray(flat_points, dtype=int)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    n_tri = np.maximum(counts - 2, 0)
+    poly = np.repeat(np.arange(len(counts)), n_tri)
+    j = np.arange(int(n_tri.sum())) - np.repeat(np.cumsum(n_tri) - n_tri, n_tri)
+    s = starts[poly]
+    tri = np.stack([flat[s], flat[s + j + 1], flat[s + j + 2]], 1)
+    return tri, poly
+
+
+class ScreenMesh:
+    """The shown locks' drawn shapes as triangles (node space), tagged by lock, hit-tested on screen: `pick` the lock
+    under the mouse (front-most by default; with `through` the one whose shape is nearest the mouse, hidden or not),
+    `box` the locks in a screen box (front-only: those seen at a sample of the box). The projection is kept until
+    the view (the matrix) changes."""
+
+    def __init__(self, points, tris, tri_lock):
+        self.P = np.asarray(points, dtype=float).reshape(-1, 3)
+        self.T = np.asarray(tris, dtype=int).reshape(-1, 3)
+        self.L = np.asarray(tri_lock, dtype=int).reshape(-1)
+        self._key = None
+
+    def __len__(self) -> int:
+        return len(self.T)
+
+    def locks(self) -> list[int]:
+        return sorted({int(i) for i in self.L})
+
+    def _project(self, M) -> None:
+        key = np.asarray(M, dtype=float).tobytes()
+        if key == self._key:
+            return
+        self._key = key
+        s, w, z = project(self.P, M)
+        ok = w > 0
+        A, B, C = s[self.T[:, 0]], s[self.T[:, 1]], s[self.T[:, 2]]
+        self.S = (A, B, C)
+        self.Z = (z[self.T[:, 0]], z[self.T[:, 1]], z[self.T[:, 2]])
+        self.ok = ok[self.T].all(1)
+        xs = np.stack([A[:, 0], B[:, 0], C[:, 0]], 1)
+        ys = np.stack([A[:, 1], B[:, 1], C[:, 1]], 1)
+        self.box_lo = np.stack([xs.min(1), ys.min(1)], 1)
+        self.box_hi = np.stack([xs.max(1), ys.max(1)], 1)
+        # triangles by the centre of their box across x: a mouse needs only the slice within the widest half box (one
+        # comparison of every triangle was 3 ms a mouse move on 400 k triangles)
+        cx = np.where(self.ok, (self.box_lo[:, 0] + self.box_hi[:, 0]) * 0.5, np.inf)
+        self.order = np.argsort(cx, kind="stable")
+        self.cx = cx[self.order]
+        half = (self.box_hi[:, 0] - self.box_lo[:, 0]) * 0.5
+        self.half = float(half[self.ok].max()) if self.ok.any() else 0.0
+
+    def _slice(self, x0: float, x1: float):
+        """Triangles (in front of the eye) whose box may reach screen x0..x1, as indices."""
+        a = int(np.searchsorted(self.cx, x0 - self.half, "left"))
+        b = int(np.searchsorted(self.cx, x1 + self.half, "right"))
+        return self.order[a:b]
+
+    def _near(self, idx, x, y):
+        """For triangles `idx`: (inside, distance px to the triangle (0 inside), depth at the mouse's place)."""
+        A, B, C = (v[idx] for v in self.S)
+        za, zb, zc = (v[idx] for v in self.Z)
+        p = np.array([x, y], dtype=float)
+        v0, v1, v2 = B - A, C - A, p - A
+        d00 = (v0 * v0).sum(1)
+        d01 = (v0 * v1).sum(1)
+        d11 = (v1 * v1).sum(1)
+        d20 = (v2 * v0).sum(1)
+        d21 = (v2 * v1).sum(1)
+        den = d00 * d11 - d01 * d01
+        good = np.abs(den) > 1e-12
+        den = np.where(good, den, 1.0)
+        v = (d11 * d20 - d01 * d21) / den
+        w = (d00 * d21 - d01 * d20) / den
+        u = 1.0 - v - w
+        inside = good & (u >= 0) & (v >= 0) & (w >= 0)
+        dist = np.minimum(np.minimum(segment_distance(A, B, p), segment_distance(B, C, p)), segment_distance(C, A, p))
+        dist = np.where(inside, 0.0, dist)
+        uc, vc, wc = np.clip(u, 0, 1), np.clip(v, 0, 1), np.clip(w, 0, 1)
+        tot = np.maximum(uc + vc + wc, 1e-12)
+        depth = (uc * za + vc * zb + wc * zc) / tot
+        return inside, dist, depth
+
+    def hits(self, M, mouse, tol: float = PICK_TOL_PX, size=None) -> dict:
+        """{lock: (distance px, depth)} of every lock whose drawn shape lies within `tol` px of the mouse (0 when the
+        mouse is on it); its nearest depth among those triangles."""
+        if not len(self.T):
+            return {}
+        self._project(M)
+        x, y = float(mouse[0]), float(mouse[1])
+        sl = self._slice(x - tol, x + tol)
+        cand = (self.box_lo[sl, 0] <= x + tol) & (self.box_hi[sl, 0] >= x - tol) & \
+            (self.box_lo[sl, 1] <= y + tol) & (self.box_hi[sl, 1] >= y - tol)
+        idx = sl[cand]
+        if not len(idx):
+            return {}
+        _inside, dist, depth = self._near(idx, x, y)
+        keep = dist <= tol
+        out: dict = {}
+        for lk, d, z in zip(self.L[idx][keep], dist[keep], depth[keep]):
+            lk = int(lk)
+            got = out.get(lk)
+            if got is None or (d, z) < got:
+                out[lk] = (float(d), float(z))
+        return out
+
+    def pick(self, M, mouse, through: bool = False, tol: float = PICK_TOL_PX, size=None):
+        """The lock under the mouse, None for none. Front only (default): of the locks drawn AT the mouse the nearest
+        to the eye; if none is at it, the one within `tol` px nearest the eye. `through`: the one whose shape is
+        nearest the mouse on screen whatever lies in front (ties: the nearer to the eye)."""
+        got = self.hits(M, mouse, tol, size)
+        if not got:
+            return None
+        if through:
+            return min(got, key=lambda k: (got[k][0], got[k][1], k))
+        on = {k: v for k, v in got.items() if v[0] <= 0.0}
+        pool = on or got
+        return min(pool, key=lambda k: (pool[k][1], pool[k][0], k))
+
+    def box(self, M, box, through: bool = False, step: float = BOX_STEP_PX, samples: int = BOX_SAMPLES) -> list[int]:
+        """The locks in a screen box. `through`: every lock with a triangle corner or centre inside the box (hidden ones
+        too). Front only: the locks seen at a grid of samples inside the box, every `step` px (wider when the box would
+        need more than `samples`), each sample taking the lock nearest the eye there."""
+        if not len(self.T):
+            return []
+        self._project(M)
+        x0, y0 = min(box[0], box[2]), min(box[1], box[3])
+        x1, y1 = max(box[0], box[2]), max(box[1], box[3])
+        sl = self._slice(x0, x1)
+        over = (self.box_lo[sl, 0] <= x1) & (self.box_hi[sl, 0] >= x0) & \
+            (self.box_lo[sl, 1] <= y1) & (self.box_hi[sl, 1] >= y0)
+        idx = sl[over]
+        if not len(idx):
+            return []
+        if through:
+            A, B, C = (v[idx] for v in self.S)
+            pts = np.stack([A, B, C, (A + B + C) / 3.0], 1)
+            inb = ((pts[..., 0] >= x0) & (pts[..., 0] <= x1) & (pts[..., 1] >= y0) & (pts[..., 1] <= y1)).any(1)
+            return sorted({int(i) for i in self.L[idx][inb]})
+        w, h = max(x1 - x0, 1.0), max(y1 - y0, 1.0)
+        st = max(float(step), math.sqrt(w * h / max(int(samples), 1)))
+        xs = np.arange(x0 + st * 0.5, x1, st) if w > st else np.array([(x0 + x1) * 0.5])
+        ys = np.arange(y0 + st * 0.5, y1, st) if h > st else np.array([(y0 + y1) * 0.5])
+        seen: set = set()
+        lo, hi = self.box_lo[idx], self.box_hi[idx]
+        for y in ys:
+            row = idx[(lo[:, 1] <= y) & (hi[:, 1] >= y)]
+            if not len(row):
+                continue
+            rlo, rhi = self.box_lo[row], self.box_hi[row]
+            for x in xs:
+                sub = row[(rlo[:, 0] <= x) & (rhi[:, 0] >= x)]
+                if not len(sub):
+                    continue
+                inside, _d, depth = self._near(sub, x, y)
+                if inside.any():
+                    j = int(np.argmin(np.where(inside, depth, np.inf)))
+                    seen.add(int(self.L[sub][j]))
+        return sorted(seen)
+
+    def lock_triangles(self, lock: int):
+        """(points (m, 3), triangles (k, 3)) of one lock, re-indexed: the highlight's geometry."""
+        sel = self.L == int(lock)
+        T = self.T[sel]
+        if not len(T):
+            return np.zeros((0, 3)), np.zeros((0, 3), dtype=int)
+        used, inv = np.unique(T.reshape(-1), return_inverse=True)
+        return self.P[used], inv.reshape(-1, 3)
+
+
+# ---------------------------------------------------------------------------
+# B7': the orientation of Houdini's xform handle on the picks (the user, 2026-12-03)
+# ---------------------------------------------------------------------------
+
+ORIENTS = ("world", "local", "normal", "view")
+ORIENT_LABELS = {"world": "World", "local": "Local", "normal": "Scalp normal", "view": "View"}
+
+
+def orient_axes(mode: str, tangent=None, axis=None, tilt: float = 0.0, skin_normal=None, to_tip=None,
+                view_right=None, view_up=None) -> np.ndarray:
+    """The handle's axes as rows (x, y, z), orthonormal and right-handed, node space:
+    - "world": the identity;
+    - "local": x along the lock at the handle (`tangent`), y across it (the width `axis`, turned by the handle's
+      `tilt` like the cross-section), z through it (the flat section's normal);
+    - "normal": y the skin's normal at the lock's root, z towards the tip (`to_tip` made normal to it), x = y x z;
+    - "view": x the camera's right, y its up, z towards the eye.
+    Missing or degenerate input falls back to the identity (world)."""
+    if mode == "local" and tangent is not None and axis is not None:
+        t, a, b = frame_at(tangent, axis)
+        c, s = math.cos(tilt), math.sin(tilt)
+        a2 = c * a + s * b
+        return np.array([t, a2, np.cross(t, a2)])
+    if mode == "normal" and skin_normal is not None:
+        y = unit(skin_normal)
+        z = np.asarray(to_tip if to_tip is not None else (0.0, 0.0, 1.0), dtype=float)
+        z = z - y * float(np.dot(z, y))
+        if np.linalg.norm(z) < 1e-9:
+            z = np.cross(y, [1.0, 0.0, 0.0]) if abs(y[0]) < 0.9 else np.cross(y, [0.0, 0.0, 1.0])
+        z = unit(z)
+        return np.array([np.cross(y, z), y, z])
+    if mode == "view" and view_right is not None and view_up is not None:
+        x = unit(view_right)
+        y = np.asarray(view_up, dtype=float) - x * float(np.dot(view_up, x))
+        if np.linalg.norm(y) > 1e-9:
+            y = unit(y)
+            return np.array([x, y, np.cross(x, y)])
+    return np.eye(3)
+
+
 __all__ = ["mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
            "nearest_spine", "screen_spines", "screen_handles", "unit", "frame_at", "ring_points", "tick_points",
            "ring_distance", "dial_degrees", "tilt_sign", "unwrap_degrees", "handle_pivot", "moved_handles",
-           "is_identity", "handle_mode", "key_text", "view_rule", "STRONG"]
+           "is_identity", "handle_mode", "key_text", "view_rule", "STRONG", "ScreenMesh", "ribbon", "triangulate",
+           "orient_axes", "ORIENTS", "ORIENT_LABELS", "PICK_TOL_PX", "BOX_STEP_PX", "BOX_SAMPLES", "grip_points",
+           "section_factor"]

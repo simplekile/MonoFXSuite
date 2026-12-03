@@ -194,7 +194,7 @@ def test_key_text_reads_houdinis_key_strings():
     assert pv.key_text("-") == "-"
     assert pv.key_text("Shift+=") == "shift+="
     assert pv.key_text("") == "" and pv.key_text(None) == ""
-    assert pk.key_action(pv.key_text("Shift N"), pk.STEP_SELECT) == "none"
+    assert pk.key_action(pv.key_text("Ctrl A"), pk.STEP_SELECT) == "all"
     assert pk.key_action(pv.key_text("+"), pk.STEP_EDIT) == "more"
     assert pk.key_action(pv.key_text("Esc"), pk.STEP_EDIT) == "esc"
     for houdinis in ("t", "r", "e", "y", "d", "m"):
