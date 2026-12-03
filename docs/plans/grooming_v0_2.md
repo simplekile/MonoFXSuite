@@ -1513,6 +1513,9 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     holds 45-62 % of the strands at 25 / 50 % length (uniform = 40 %; hair_back_05, hair_bang_05 / _12,
     hair_base_11, frame 0, `probe3.py`). To show the user: Lock thickness x (up to 3) now; a thickness floor or per-handle thickness
     in B7' if wanted.
+  - Decided (the user, same day): B7' adds a minimum lock thickness, a share of the lock's width (a setting, per
+    lock / group like Lock thickness x, applied after it). The default is picked by the user from flipbooks of
+    Helen at 0.2 / 0.3 / 0.4 (and off) in B7''s design step; grooming-check numbers before and after with it.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
