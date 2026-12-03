@@ -1667,6 +1667,18 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     in mesh-only view, one undo step, Esc puts the data back. Live ticks (Helen, frame 0, 1 lock): median 0.061 s at
     UI 1.0 (19 ticks, moved 1.07 cm), 0.059 s at 1.5 (24 ticks, 1.17 cm); 0.048 s in the first GUI measure, the
     difference while the lead's S1 / S2 hython spikes ran (not traced further: under the 0.1 s limit).
+- **t106: independent check of B7' (checker, Sonnet, head d645b87, 2026-12-03; `docs/plans/grooming_v0_2b_t106_check.md`,
+  sandbox `tests/t106_b7_check/`).** 0 blockers, 4 should fix, 9 nits. pytest 1558 passed. grooming-check on Helen fresh
+  28 / 28, the only limit change since 40d170e is the new `tip_end_wide_worst`. Real-input GUI (UI 1.0 and 1.5): picking
+  (front only, Pick through, Ctrl+A, click empty / Esc), Esc closing Display Options, Reset tilt, the lock operations
+  and their undo chain pass; Move / Rotate / Scale drags in Local, Scalp normal and View equal Houdini's Transform SOP on
+  the handle's parms to 0.00002 cm, undo exact. Should fix: (1) a node warning (`mesh_with_cards` / `display_fast`
+  attribute mismatch) with a drawn lock in the mesh display makes `accept_v02b` `n1` fail at head; (2) the HUD's handle
+  mode reads "rotate" after T / E drags in the non-World orientations; (3) r1 / r2 stay red: the causes are true (tip
+  fix moved `dtip_p95`, the 0.3 floor moved `lock_outside_worst` 0.241 -> 0.287) but the references were not
+  re-baselined; (4) `tools/fx/grooming/CLAUDE.md` and `grooming_v0_1.md` still describe output 2 as MESH_CARRIED + cards
+  and lack the made mesh, lock operations, double-click focus and Esc closing Display Options. Not tested: rotate about
+  a chosen ring in a rotated frame, the live mesh drag and grips (not rerun), UI 1.25.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
