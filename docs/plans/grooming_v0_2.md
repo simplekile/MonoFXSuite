@@ -1727,8 +1727,14 @@ of the product was changed. Numbers are Helen's, hython unless said.**
       numbers are B7''s (`t100_b7/accept_final`) to the last digit: sh020 0 folds (v0.1 19), length against the piece
       35 lock-frames over (v0.1 64), roots 74 (v0.1 78), frame to frame 40; sh025 0 folds (v0.1 12), length 6 (30),
       roots 69 (36), joint turn worst 27.2 deg; edited cases 280 / 108, none failing. It fails as recorded.
-  - Not tested: GUI `b8a` and k4's new start (written, not run: real input, ask first); the HUD's new key text seen
-    in Houdini; the mesh's normals / `st` in another DCC. Left: two "no match" warnings inside the publish
+  - Real-input GUI (the user's "Chạy đi" through the lead, 2026-12-04; Houdini 22.0.466, secondary monitor, head
+    6d95b97; sandbox `t107_b8/gui/b8_100`, `b8_100b`, `b8_150`): k1, m4 to set up, k4 and b8a at UI 1.0 and 1.5. Every
+    check passes: k4 D opens Display Options, Esc closes it first, the next Esc steps back (from one lock edited, nit
+    9's start); b8a T reads Move and E reads Scale in the state and the HUD after a centre drag in Local, Scalp normal
+    and View, one undo step each. b8a's first try at 1.0 aborted before sending anything (Fusion took the foreground,
+    `real_input`'s guard); rerun alone it passed.
+  - Not tested: the HUD's new key text read on screen (no step reads the HUD's key column back); the mesh's normals /
+    `st` in another DCC. Left: two "no match" warnings inside the publish
     (`publish_clean`, `groom_attribs`), from v0.1, not B7'.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
