@@ -9,7 +9,7 @@ said. Sandbox: `E:/01 Dev/sandbox/claude/grooming/tests/t113_v03_check/` (script
 **Timings are noisy except where said**: 4-6 other hython runs (my own parallel probes, other sessions) overlapped most runs. The
 three timed items were re-run alone on a quiet machine (`out_fx/`), and those numbers are the ones below.
 
-**Result: 2 blockers, 5 should fix, 6 nits.** The GUI pass (done-when 8) was not run: I asked the lead for "run" and had no answer.
+**Result: 2 blockers, 5 should fix, 6 nits.** (Blocker 1 was sent to the lead the same day for B2 to trace.) The GUI pass (done-when 8) was run after the lead's "run" (the user's OK): 32 of 32 at UI 1.0 and at UI 1.5, see item 8.
 
 ## Results by done-when item (section 10)
 
@@ -22,7 +22,7 @@ three timed items were re-run alone on a quiet machine (`out_fx/`), and those nu
 | 5 | grooming-check: base passes unchanged, each effect its own metric, faults fail | **pass** for Helen fresh; the check crashes on one stack and fails Curl on another (blocker 1, should fix 5) | `qc/fresh_out`, `qc/stack_out`, `qcv/` |
 | 6 | shot deform on sh020 / sh025, t56 | sh020 pass; **sh025 fails** with a curl (blocker 2) | `out_fx/accept.json` |
 | 7 | publish holds effects baked, stack recorded, no view state | **pass**; downgrade refused cleanly | accept i7 (4 pass), `pb/down.json` |
-| 8 | panel GUI steps, real input, UI 1.0 / 1.5 | **not run** | asked, no "run" yet; offscreen grabs only |
+| 8 | panel GUI steps, real input, UI 1.0 / 1.5 | **pass** | below; B3's steps (`accept_v03_gui.py`) re-run by the checker |
 | 9 | Section shape: presets, drawn, keys, made mesh, mesh locks unchanged | **pass** | accept 25 pass; probes A, D |
 
 Full runs on this head: pytest **1656 passed, 4 skipped** (52.6 s). `accept_v03.py` in full (`out/`, other hython running):
@@ -179,9 +179,24 @@ more than 0.2 cm out (the inside side is the one holding the median point). hair
 
 The outer envelope (Q13 D) holds. Accept's own 25 Section checks pass in my run too.
 
+### 8. Real-input GUI (`gui/ui100b`, `gui/ui150`)
+
+B3's script `accept_v03_gui.py` (steps 1-18: Effects tab, rows, masks and paint, parameters, Section editors, Section handle mode, F2 / Del, save and reopen)
+run by me at head ce1e7df on a copy of the GUI scene, secondary monitor (DELL U2720Q), `gui.lock` held, own prefs and PID, Win32 SendInput.
+UI 1.0 (panel 398 px): **32 / 32**. UI 1.5 (panel 540 px): **32 / 32**. No foreign window took the foreground (`reclaims` empty). A first UI 1.0
+attempt stopped itself at step p02 ("the cursor moved by someone else"), a person moved the mouse; the rerun was clean. Not covered by these steps: the
+Curl blocker (the script's Curl is on one lock), a slider drag with preview, Show influence.
+
+### The 1-ulp claim of B2 round 5 (checked, true)
+
+Cross-process, single thread, Helen fresh, hair_back_05 only (`pu/`, 6 processes each). Curl with `phase_random` 1: 62 of 630,155 points differ in 3 of 6 runs,
+by at most 1.5e-8 m (under 1 ulp); Bend random 40 deg: 96 points differ, 1.2e-7 m (1 ulp), in 1 of 6. Same counts of strands and points. So the claim holds:
+a curled groom is not byte-reproducible run to run (a published curled USD neither), by 1 ulp in about 1 point in 10,000 or fewer. Cause not found by me either.
+It matters only to a byte compare (which must allow 1 ulp), not to a key (keys are made from inputs; recook counts held in every run) or to the look.
+
 ## Not tested
 
-- The real-input GUI (done-when 8): no "run" from the lead. Not run: slider drags, preview display (strand factor under 1), paint stroke on an effect mask and its undo, Show influence (does not exist).
+- Beyond B3's 32 GUI steps: slider drags with preview, preview display (strand factor under 1), paint stroke undo, Show influence (does not exist), UI 1.25.
 - A Detect that changes the lock list with a stack on; Section on a flipped lock; Section with a Curl above it (the `fit_u0` rule holds only while no later effect resamples).
 - Multithreaded byte-equal; shot frames other than 30; an animated scalp; a publish into a real Monos project; UI 1.25.
 - The cause of blocker 1 (not traced). Blocker 1's effect on sh025 (blocker 2's Curl) was not re-measured.

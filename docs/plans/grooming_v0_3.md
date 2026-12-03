@@ -1499,7 +1499,7 @@ sandbox): **166 checks: 159 pass, 0 fail, 5 known, 1 not here** (`out/accept.jso
 
 ### t113: independent check of v0.3 (2026-12-04, head ce1e7df, branch `claude/grooming-v03-check`)
 
-Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the GUI pass was not run (no "run" yet).
+Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the real-input GUI pass 32 / 32 at UI 1.0 and 1.5; B2 round 5's 1-ulp claim confirmed (62-96 of 630k points, 3 of 6 runs).
 - pytest 1656 passed, 4 skipped. `accept_v03.py` in full on a busy machine: 157 pass, 3 fail, 4 known (the 3: lock 59 twice, a timing that passes alone at x1.005).
   The fx step alone, quiet: 38 pass, 2 known, 0 fail. Helen fresh grooming-check 28 / 28.
 - Migration against a pure v0.2b (`git archive d3cd8e3`, SCHEMA 7): counts equal on 10 scenes, shots and the schema-1 scene byte-equal, Helen inside v0.2b's own spread. The accept fixture
