@@ -1,7 +1,8 @@
-# MONO Grooming v0.3: Effects stack (draft plan, 2026-12-03)
+# MONO Grooming v0.3: Effects stack (plan, 2026-12-03; Q1-Q9 decided by the user the same day)
 
-This is a draft for the user to decide on. Nothing here is decided until the questions at the end are answered
-and written back into this file. It is documentation only: no feature code and no HDA build.
+The user took every recommendation of the questions at the end (2026-12-03); the decisions are written there and
+in the sections they change. The spikes (phase 1) may still bring numbers that move a parameter or a limit, never a
+decision without asking. This file is documentation only: no feature code and no HDA build.
 
 v0.1 (`grooming_v0_1.md`) builds the groom automatically from the hair mesh. v0.2 (`grooming_v0_2.md`) lets the
 artist correct that result with density layers, lock redraw, control points and tilt, and later a brush.
@@ -151,7 +152,7 @@ w = opacity
   `skinprimuv` on the lock's region cut), as `mask_skin` does today.
 - **Ramp along the strand.** This is Houdini's Curve Mask: Effect Position, Falloff, Influence Width, and a range
   in absolute length (C4D's Curve). Stored as ramp keys in the effect.
-- **Field** (only if Q4 brings it into v0.3):
+- **Field** (not in v0.3, Q4 decided A; the model keeps the `field` slot for v0.3.x):
   - sphere, box or linear, placed in the rest pose (on the skin, or by a handle in the viewport);
   - falloff with inner offset and remap min / max, as C4D's Remapping;
   - evaluated at the point's rest position, so the groom does not move when the head does (section 7).
@@ -179,7 +180,7 @@ already do. Design varies the details within this direction, not the direction i
 - **Base effects** (Q3) are the bottom rows. The fixed **Lock tilt** row is drawn as a divider that effects can be
   dragged past but which cannot be removed.
 - **Selecting a row** shows its parameters below the list, in the same place as Painter's properties. An
-  effect's influence (scope, ramp along the strand, field if Q4) shows there under its parameters. A selected
+  effect's influence (scope, ramp along the strand, field from v0.3.x) shows there under its parameters. A selected
   mask row shows the brush.
 - **Unlike Painter:**
   - **No blend mode between effects.** Effects deform strands one after another, so opacity is the only control
@@ -356,8 +357,8 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 | Phase | Who / model (v0.2 table) | Does | Done when |
 |---|---|---|---|
 | **0 Decide** | lead + user | The open questions below, answered and written here | every Q answered in this file |
-| **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, field (if Q4), key digests | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it |
-| **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel in the main direction below (the user's call, 2026-12-03): 2-3 mockups of that direction at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor, field), Show influence, how base effects look (Q3). The user picks one | the user's pick written here |
+| **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, key digests (no field: Q4) | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it |
+| **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel in the main direction below (the user's call, 2026-12-03): 2-3 mockups of that direction at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor), Show influence, base effects as the bottom rows (Q3). The user picks one | the user's pick written here |
 | **3 Build** (parallel where files do not overlap) | Opus 5.5, high | **B1 model:** SCHEMA 8, `effects`, migration, effect mask layers, pytest. **B2 HDA:** stack in the loop (S1's mechanism), base effects byte-equal, new effects, keys, build_hda. **B3 panel:** the picked mockup, controller, adapter functions (`effects_*`), one undo step each. **B4 check:** qc_metrics effect metrics, control / fault probes. **B5 acceptance:** `accept_v03.py` | each task: pytest green, its rungs of the ladder with files, notes in `tools/fx/grooming/CLAUDE.md` |
 | **4 Self-check** | each executor | the whole ladder (unit, node, regression = byte-equal, quality, speed, persistence, interaction with real input, look) | evidence report with files; not green = not handed over |
 | **5 Independent check** | a fresh checker on another model | tries to break every "done when" item below | pass / fail per item with evidence; at most 2 fix rounds |
@@ -368,7 +369,7 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 1. Every saved scene in section 4's list opens with the same Groom output and publish, byte for byte.
 2. The artist adds, removes, reorders, toggles and solos effects. Each action is one undo step and survives
    undo / redo, save and reopen, Detect, Update regions and Publish.
-3. Each v0.3 effect works on the scope, layer, ramp (and field, if Q4) given to it, and does nothing outside its
+3. Each v0.3 effect works on the scope, layer, ramp given to it, and does nothing outside its
    influence (leak metric 0).
 4. An effect edit recooks only the locks it reaches, at most 0.2 s per lock plus 0.1 s. Full cook targets as in
    section 6.
@@ -378,7 +379,7 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 7. The publish holds the effects baked in and the stack recorded. A soloed or view-only state is never published.
 8. The panel's GUI steps pass with real input at UI 1.0 and 1.5 on the secondary monitor.
 
-## Open questions for the user (each with a recommendation; none decided here)
+## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
 - A. One ordered stack per node; each effect has a scope (all / groups / locks).
@@ -386,7 +387,7 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
   object has its own tags.
 - C. Both: the node's stack plus per-lock overrides of an effect's values.
 
-*Recommended: A.* It is one list to read and order, and it uses the same scope model as density layers. Today's
+*Decided: A (recommended).* It is one list to read and order, and it uses the same scope model as density layers. Today's
 per-lock values for clump / length / frizz keep working through the base effects (Q3). B multiplies the places an
 effect can hide. C can come later if A is not enough.
 
@@ -395,7 +396,7 @@ effect can hide. C can come later if A is not enough.
 - B. A plus Wave and Twist.
 - C. A smaller start: Clump levels, Curl, Frizz, Length; Kink and Bend in v0.3.1.
 
-*Recommended: A.* It covers the user's examples. Wave is Kink with a sine and can follow. Twist overlaps the lock's
+*Decided: A (recommended).* It covers the user's examples. Wave is Kink with a sine and can follow. Twist overlaps the lock's
 `twist_add`.
 
 **Q3. How do today's clump / length / frizz settings show?**
@@ -405,7 +406,7 @@ effect can hide. C can come later if A is not enough.
   one effect per distinct value).
 - C. Leave them as settings beside the stack (two systems).
 
-*Recommended: A.* Migration is byte-equal, artists keep their sliders, and there is one system underneath. B
+*Decided: A (recommended).* Migration is byte-equal, artists keep their sliders, and there is one system underneath. B
 turns Helen's per-lock values into dozens of effects. C is against the "never a second system" rule.
 
 **Q4. Is a spatial field (sphere / box / linear falloff) in v0.3?**
@@ -413,7 +414,7 @@ turns Helen's per-lock values into dozens of effects. C is against the "never a 
 - B. In v0.3: one field per effect (sphere / box / linear, remap, inner offset), placed in the rest pose with a
   viewport handle.
 
-*Recommended: A.* A painted layer covers what a field does on a scalp, and the viewport handle is new GUI work and
+*Decided: A (recommended).* A painted layer covers what a field does on a scalp, and the viewport handle is new GUI work and
 risk. The model keeps a `field` slot, so B can come without another schema change.
 
 **Q5. How do influences combine?**
@@ -422,7 +423,7 @@ risk. The model keeps a `field` slot, so B can come without another schema chang
 - B. A C4D-style influence list per effect with blend modes (Normal / Add / Subtract / Multiply / Min / Max)
   between the layer, ramp and fields.
 
-*Recommended: A.* It is predictable, matches Houdini, and the painted layer already has blend modes. B is for
+*Decided: A (recommended).* It is predictable, matches Houdini, and the painted layer already has blend modes. B is for
 when there are several fields (with Q4 B).
 
 **Q6. May a clump level span several locks?**
@@ -430,7 +431,7 @@ when there are several fields (with Q4 B).
 - B. Yes, for an upper level only, scoped to a group: a group-wide clump pass after the cache, which every edit in
   the group pays for again.
 
-*Recommended: A.* A level bigger than a lock is what the lock itself already is (strands follow the lock's mesh).
+*Decided: A (recommended).* A level bigger than a lock is what the lock itself already is (strands follow the lock's mesh).
 
 **Q7. What happens to v0.2c (brush)?**
 - A. v0.2c's lift / cut / length / clump brushes become painting an effect's layer (one system). Comb stays
@@ -438,25 +439,25 @@ when there are several fields (with Q4 B).
 - B. v0.2c as planned, separate.
 - C. v0.2c after v0.3, redesigned on the stack.
 
-*Recommended: A / C.* v0.2c's plan already says "brushes paint fields, not strands": an effect's painted layer is
+*Decided: A within C (recommended).* v0.2c comes after v0.3 and is built on the stack: its lift / cut / length / clump brushes paint an effect's layer, and comb stays v0.2c's own direction field. `grooming_v0_2.md`'s v0.2c section is to get a line pointing here (the lead's file). v0.2c's plan already says "brushes paint fields, not strands": an effect's painted layer is
 that field. Building both would give two ways to cut hair.
 
 **Q8. Gravity / wind in the shot?**
 - A. Not in v0.3: Bend "world down" is gravity at rest only, and the shot deform carries it.
 - B. A shot-time Bend after the deform (world direction, every frame, its cost on every frame).
 
-*Recommended: A.* It needs its own stage after the deform and a per-frame cost check. List it for v0.4 with sim
+*Decided: A (recommended).* It needs its own stage after the deform and a per-frame cost check. List it for v0.4 with sim
 and collision.
 
 **Q9. Is Amount / Variation (C4D's share of hairs and random spread) on every effect?**
 - A. Yes, on every effect, with its seed.
 - B. Only where it means something (Clump stray, Length random).
 
-*Recommended: A.* One rule for the panel, and both reference tools have it.
+*Decided: A (recommended).* One rule for the panel, and both reference tools have it.
 
 ## Not in v0.3
 
-- Spatial fields, if Q4 is A.
+- Spatial fields (Q4: v0.3.x; the `field` slot stays in the model).
 - Effects listed as later in section 2.
 - Animated effects and shot-time gravity / wind.
 - Clumps across locks.
