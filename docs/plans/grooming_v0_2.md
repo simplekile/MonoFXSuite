@@ -1475,6 +1475,34 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   takes them; `settingValue` returned None), so the HUD reads them in the key filter. UI 1.5: 29 pass, then stopped at
   b6b when Monos's hung-DCC window (`MONOS_HUNG_DCC`) took the foreground; the rest (b6b-b6f, k5, p1, u1, f1, i1,
   i2, k1e) run again with that window closed (`full150b`): 22 / 22 pass. pytest 1526 passed, 3 skipped.
+- **User look, second try (the user, 2026-12-03; GUI Houdini on 40d170e, groomed Helen copy, sandbox
+  `tests/t99_user_look/`).** The user's words, translated; read against the code:
+  - Nits from t97: (3) Esc does not close Display Options at all (not only steps the tool back): a DEFECT, the
+    state's Esc filter takes it. (4) A carried mesh needs no root fade: closed, no change. (5) + lowering a tilt's
+    peak: accepted for now ("tạm vậy").
+  - A lock is hit by its guide (`nearest_spine`, 30 px x the UI scale from the spine), not by the lock's real size:
+    asked to hit the lock where it is drawn.
+  - Picking goes through locks (no occlusion test: a back lock is picked through a front one): asked for a mode
+    that picks only what is in front.
+  - N / Shift + N for all / none: asked why not the usual keys (to decide which).
+  - Houdini's xform handle has no Local / World / Normal orientation here: asked for one.
+  - How to reset a tilt: today type 0 in the Tilt field (picked handles) or Reset shape (spine and tilt of the
+    whole lock); no one-click tilt reset.
+  - Hover and pick highlight only the guide: asked to also highlight the lock's mesh / strands, faintly.
+  **Decided by the user the same day:**
+  - Picking hits only locks in front by default (a back lock hidden by a front one is not picked), with a toggle to
+    pick through (as Houdini's Select Visible Only). Click and box both.
+  - Keys: Ctrl + A picks all; a click on empty space or Esc picks none (Esc: Edit -> Select keeps the picks, Select
+    with picks -> none, Select with none -> off; to confirm in the build). N / Shift + N go.
+  - The xform handle offers four orientations: World (now), Local to the lock at the handle (along, across, the
+    flat section's normal), the scalp's normal at the lock's root, and View.
+  - Hover and pick highlight the guide AND the lock's mesh / strands, faintly (a colour for hover, another for
+    picked).
+  - Lead's reading, not asked: a lock is hit where it is drawn (its mesh / strands on screen), not by its guide;
+    Esc must close Display Options (Houdini's own use first); a one-click Reset tilt for the picked handles beside
+    the Tilt field (and on the right-click menu).
+  Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
+  Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
