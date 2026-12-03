@@ -771,9 +771,10 @@ def h2_resample():
 # ---------------------------------------------------------------------------
 def view_start():
     """The view a check starts from (t106 nit 8: n1 and e5 read view state other checks left): the made mesh view,
-    the display in Hair."""
-    node.parm("mesh_modelled").set(0)
-    ga.set_display(node, "hair", "lock")
+    the display in Hair. With undo off: a view step in the undo stack took n2's one undo of the Draw."""
+    with hou.undos.disabler():
+        node.parm("mesh_modelled").set(0)
+        ga.set_display(node, "hair", "lock")
 
 
 def _drawn_setup():
@@ -826,8 +827,9 @@ def n1_n2_drawn():
     # the drawn lock in the mesh display too, made and modelled (t106 should fix 1: mesh_with_cards / display_fast
     # warned of a mis-match of attributes)
     for modelled in (0, 1):
-        node.parm("mesh_modelled").set(modelled)
-        ga.set_display(node, "mesh", "lock")
+        with hou.undos.disabler():
+            node.parm("mesh_modelled").set(modelled)
+            ga.set_display(node, "mesh", "lock")
         node.cook(force=True)
         warns += [f"mesh view, modelled {modelled}: {w}" for w in lib.node_warnings(node) if w not in WARN0]
         errs += [f"mesh view, modelled {modelled}: {e}" for e in lib.node_errors(node)]
