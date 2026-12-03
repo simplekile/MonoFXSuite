@@ -1532,6 +1532,15 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     thickness, taper, tilt, and per-handle width / thickness once B7' has them), shown in the mesh display like the
     hair mesh's pieces and written with the groom's mesh output so it can go back to modelling. It never feeds the
     fit (the drawn lock keeps its ellipse section; the groom stays byte-equal). Added to B7'.
+  - Decided (the user, same day, after B7''s build), added to B7' after its first GUI run:
+    - In Edit with several locks, a double-click on one of them edits that lock alone; Esc back to Select keeps the
+      earlier picks (all the locks picked before).
+    - Lock operations: Duplicate (Ctrl + D: a new drawn lock with the same guide, section, tilt and per-handle
+      width / thickness, its root set beside the source's on the skin, then picked to move); Copy / Paste shape
+      (the edit: handles, tilt, width / thickness, in the root frame, onto other picked locks, each keeping its own
+      root); Copy / Paste lock (a new drawn lock at the mouse's point on the skin); Del on a mesh lock = Exclude
+      from hair (mesh kept; Del on a drawn lock deletes it as now). Each one is one undo step; regions are marked
+      out of date where roots change.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
