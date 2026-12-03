@@ -40,7 +40,16 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   2.51 beside the source against Cycles' 0.57, 0.56 after; `--deep` near sparks edge 0.0253 -> 0.0229, the
   torus edge 0.0027 -> 0.0029, sh025 unchanged). The streaks' outlines stay a little grainy where Cycles' are
   soft.
-- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), Edge, TileMax (20 px tiles,
+- Vector clean-up (VecMean, after Edge, 2026-12-04): each path becomes the mean of the 3 x 3 neighbours at its
+  depth. A vector pass rendered with motion blur and few samples (the sandbox's lean pass: 4) gives each pixel
+  the motion of whichever layer its samples hit: on sh025 f14 hair moving 120 px over a sleeve moving 89 px
+  alternated pixel by pixel, each pixel blurred along its own path and the edges came out torn and dotted
+  (the user's "vết rách"). Pixels off their 3 x 3 median by > 0.05 on f14: 3.16 % -> 1.34 %. A vector median
+  left blotches where the two were mixed half and half; the mean before the Edge pass pulled a spark's path
+  towards its rim's mix (sparks edge 0.0141 -> 0.0166), after it 0.0142. sh025 f35 0.0474 / 0.0548 ->
+  0.0473 / 0.0547; whole shot second difference 0.372 (input 0.423). More samples in the vector render are
+  the better fix where the render can afford them.
+- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), Edge, VecMean, TileMax (20 px tiles,
   longest path), NeighbourMax (the longest path among the tiles within Max Blur whose blur reaches this tile),
   Gather. Without the reach test a fast object 200 px away set every tile around it to its direction: on the
   Blender 3D scene (frame 23) a cube beside a column walked a spinning torus's diagonal, 42 degrees off its

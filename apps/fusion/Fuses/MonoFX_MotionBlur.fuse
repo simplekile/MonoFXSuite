@@ -144,6 +144,34 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 	_tex2DVec4Write(dst, x, y, v);
 }
 
+// Clean the paths: the mean of the 3 x 3 neighbours at this pixel's depth (a depth edge stays where it is),
+// after the Edge pass has given rim pixels their object's path (before it, the mean pulled a spark's path
+// towards its rim's mix: sparks edge 0.0141 -> 0.0166). A vector pass rendered with motion blur and few
+// samples gives each pixel the motion of whichever layer its samples hit: on sh025 f14 (4 samples) hair
+// moving 120 px and the sleeve under it moving 89 px alternated pixel by pixel, each blurred along its own
+// path, and the edges came out torn and dotted. A vector median left blotches where the two were mixed half
+// and half; the mean is what more samples give. edgePass 0 writes the path, 1 the depth and half length.
+__KERNEL__ void MonoFXMB_VecMeanKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 dX = _tex2DVecN(dep, x, y, 15);
+	float zc = dX.x;
+	float4 m = to_float4_s(0.0f);
+	int n = 0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			int xx = x + i, yy = y + j;
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+			float z = _tex2DVecN(dep, xx, yy, 15).x;
+			if (_fabs(z - zc) > 2.0f * params->depthSoft * _fminf(z, zc)) continue;
+			m += _tex2DVecN(vec, xx, yy, 15);
+			n++;
+		}
+	}
+	m = n > 0 ? m / (float)n : _tex2DVecN(vec, x, y, 15);
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? m : to_float4(zc, 0.5f * mb_span(m, params), 0.0f, 1.0f));
+}
+
 // Prep: a clean depth (R) and each pixel's half blur length (G). Depth 0, NaN, inf or >= 1e5
 // (Karma's far clip 1e6) is far (1e9); no depth input: 1 everywhere.
 __KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
@@ -754,6 +782,15 @@ function Process(req)
 		params.edgePass = 1
 		ok = ok and run(req, "MonoFXMB_EdgeKernel", { { "src", src }, { "vec", vec }, { "dep", dep } }, dep2, params)
 		vec, dep = vec2, dep2
+	end
+	if ok then
+		local vec3 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local dep3 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		params.edgePass = 0
+		ok = run(req, "MonoFXMB_VecMeanKernel", { { "vec", vec }, { "dep", dep } }, vec3, params)
+		params.edgePass = 1
+		ok = ok and run(req, "MonoFXMB_VecMeanKernel", { { "vec", vec }, { "dep", dep } }, dep3, params)
+		vec, dep = vec3, dep3
 	end
 	local dst
 	if ok and view == 1 then
