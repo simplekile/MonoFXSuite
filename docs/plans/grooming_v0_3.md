@@ -702,7 +702,11 @@ list and Settings.
 - **Section shape:** keys along the lock, a preset strip and the star-shaped outline editor (Q11 check shown). Also
   Aspect, Override mesh, and a line each for per lock (Q10) and the made mesh (Q13 D). Lock settings gain a Section
   row.
-- **Influence view:** Color by "Influence: <effect>" in the view bar (view state).
+- **Influence view:** Color by "Influence: <effect>" in the top bar (view state).
+- **Today's frame:** the mockups sit in today's panel at d645b87 (v0.2b B7'). It has the Tool bar, and the Edit points
+  strip with Reset tilt and Width × / Thickness ×. Settings include Lock thickness min, and the Section row goes under
+  them. Paint paints an effect's mask too.
+- **Narrow strip:** at 400 px with Edit points on, the strip takes three lines above the stack, in every mockup.
 
 **The three:**
 - **A, Effects tab.** Locks and Effects are two tabs over the left pane, and the properties show the selection. The
