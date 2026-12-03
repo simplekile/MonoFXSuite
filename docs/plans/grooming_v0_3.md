@@ -1580,6 +1580,46 @@ sh025 with a Curl stays t113 blocker 2, for the user's call; untouched.
 
 pytest 1657 passed, 4 skipped.
 
+### B2, round 7: t113 nits 3 and 4, should fix 3 (2026-12-04, branch `claude/grooming-v03-b2g-curl-fling`)
+
+**Nit 3, the made mesh's rings** (commit 4dc2501). A reshaped lock's ring keeps only the rays its shape needs:
+`effects_net.section_rays` simplifies each key's outline (and, partly applied, the outer envelope) as a closed polyline
+within `SECTION_RING_TOL` 0.005 of the unit box, one ray set for the lock (`fx_sec_rays` on the spine). The ring
+points sit on the shape's own rays, stretched to the section box. The first build placed them on physical angles: on a
+lock wider than thick the rays missed the corners, 29 % of a box's hair outside on hair_back_05; corrected before the
+commit. Rays a ring: ellipse 32, rounded box 25, star 5 / 0.45 17, diamond 4 (+ the envelope's few when partial).
+Measured (sandbox `t109_meshsize.py`, `out/meshsize/`; Helen edited, star with Override mesh):
+
+| | 3 locks reshaped | every lock reshaped |
+|---|---|---|
+| output 2 prims, before (128 rays) | 41,212 | 381,052 |
+| output 2 prims, after | 25,228 | 50,716 |
+| mesh publish USD, before | 512,001 B | 4,675,308 B |
+| mesh publish USD, after | 316,073 B | 628,403 B |
+
+Without a reshaped lock: 23,932 prims and 300,024 B both ways. Hair outside the made mesh (drawn_01, hair_back_05,
+hair_bang_11; star, ellipse, box, diamond, keys, star at amount 0.5): 0-0.021 %, as with 128 rays (0-0.024 %).
+grooming-check (B4) told: a ring has NL points, on the shape's rays.
+
+**Nit 4, a deleted drawn lock** (commit ad7a5c7, the lead's call: keep it). `remove_drawn_lock` drops a deleted
+drawn lock's id from effects and density layers alike (v0.2b's rule); a lock that goes MISSING keeps its id
+(orphans, B1's pytest `test_a_missing_lock_hands_its_effects_on_and_a_deleted_drawn_lock_leaves_them`). Proven in
+hython (sandbox `t109_drawn_delete.py`, Helen edited): a Kink and a density layer on drawn_01 (274 strands): only lock
+62 changes; delete: both drop id 62, its skin goes to lock 39; undo: id 62 in both, 274 strands, lock 39 as before.
+Section 5's wording now says so.
+
+**Should fix 3, a committed edit on a curled lock** (commit 0f28e85). Profiled (sandbox `t109_lenprof.py`): the
+added Length's own VEX, v0.2b's cut-or-extend loop, took 0.21-0.30 s on hair_back_05's curled strands (~200 points
+each), with or without its point reads and writes; an empty snippet 0.1 ms. So an added Length's prim wrangle now sets
+only the strand's factor (`fx_lm`) and `fx_length_points` places each point by arc length (`primuvconvert`), in
+parallel; the base Length keeps v0.2b's code (output 1 byte-equal: sh020 / sh025 rest and frame 30, Helen within
+v0.2b's hashes). Length's results as before (set 10 cm 9.999-10.000; add / subtract 2 cm +1.96 / -2.04; scale 0.500x;
+random 0.50-1.00x; cull the same 1,520 of 3,040). A committed Length edit on curled hair_back_05 (Curl, Kink on it):
+**0.291 / 0.294 s** display (limit 0.3; t113 0.418, two quiet runs); Kink added there 0.271-0.274 s. The margin is
+small. A prefix cache (reusing the strands under the edited effect) was not needed for this and is not built.
+
+pytest 1659 passed, 4 skipped.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
