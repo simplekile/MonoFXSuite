@@ -723,6 +723,12 @@
   Shelf tool "Anim Loaders". Checks: `tests/test_anim_loader_*.py`, hython `tests/houdini/anim_loader/accept_*.py`
   on the fake project from `tools/fx/anim_loader/dev/make_fake_shot.py`.
 
+## MonoFX DOF (Fusion Fuse, `apps/fusion/Fuses/MonoFX_DOF.fuse`)
+
+- Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
+  `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
+  headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
+
 ## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
 
 - Engine-style motion blur in the comp from an unblurred render, its motion vectors and depth: design, vector

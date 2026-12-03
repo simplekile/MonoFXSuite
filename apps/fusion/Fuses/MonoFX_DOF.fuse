@@ -1,0 +1,1358 @@
+--[[--
+MonoFX DOF - lens depth of field from a depth pass, on the GPU (DCTL).
+
+Replaces Frischluft Depth of Field (ofx.com.frischluft.openFX.DepthOfField) and the
+Z_meters -> DOF_disp -> DOF_depth_AA chain in front of it: the node reads the render's
+depth directly and computes each pixel's circle of confusion from the lens.
+
+  radius_px = 0.5 * f^2 / (N * (s - f)) * (width_px / sensor) * (1 - s / Z) * blur_scale
+
+  f focal length, N f-stop, s focus distance, Z the pixel's depth (all in metres; the
+  Depth input's red channel times "Depth to metres"). Signed: < 0 in front of focus.
+
+Passes (all kernels below, one source):
+  0. CocRawKernel, CocAAHKernel, CocAAVKernel: CoC of each pixel, blurred by Depth Anti-alias
+     (a Gaussian; CoC is linear in 1 / Z, so this is the disparity blur Monos comps fed Frischluft).
+  1. CocHKernel  : the silhouette rule + the largest CoC within reach along x.
+  2. CocVKernel  : the same along y -> how far each pixel has to look.
+  3. GatherKernel: scatter-as-gather. A sample at distance d covers the pixel when its
+     own CoC (through the iris shape) reaches it; its weight is coverage / bokeh area,
+     so energy is kept (linear light: no gamma, a bright point stays as bright in total).
+     A sample behind the pixel is limited to the pixel's own CoC, so a blurred
+     background never spreads over a sharper foreground; a blurred foreground spreads
+     over what is behind it.
+
+Notes live in docs/architecture/fusion_dof.md.
+--]]--
+
+FuRegisterClass("MonoFX_DOF", CT_Tool, {
+	REGS_Name = "MonoFX DOF",
+	REGS_Category = "MonoFX",
+	REGS_OpIconString = "mDOF",
+	REGS_OpDescription = "Lens depth of field from a depth pass (GPU)",
+	REGS_Company = "MonoFX",
+	REG_NoMotionBlurCtrls = true,
+	REG_NoObjMatCtrls = true,
+	REG_SupportsDoD = false,
+	REG_Version = 100,
+})
+
+DofParams = [[
+	int width;
+	int height;
+	int searchR;
+	float depthScale;
+	float zMin;
+	int emptyFar;
+	float focus;
+	float k;
+	float maxRadius;
+	int blades;
+	float rotation;
+	float roundness;
+	float aspX;
+	float aspY;
+	float areaFactor;
+	float centerMin;
+	int maxSamples;
+	float bokehSoft;
+	float borderTh;
+	float borderBr;
+	float depthAA;
+	int aaR;
+	float catEye;
+	float sa;
+	float ca;
+	int useIris;
+	int irisColor;
+	float irisScaleR;
+	float irisScaleG;
+	float irisScaleB;
+	int flipFront;
+	int rangeLinear;
+	float focalLen;
+	float hlBoost;
+	float hlThresh;
+	float hlSoft;
+	float rangeBlack;
+	float rangeWhite;
+	float rangeCurve;
+	int rangeInvert;
+	float rangeFocus;
+	int irisW;
+	int irisH;
+	float reach;
+	int view;
+	int compOrder;
+]]
+
+DofKernels = [[
+__DEVICE__ int mfx_clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+__DEVICE__ float mfx_coc(float zraw, float depthScale, float zMin, int emptyFar, float focus, float k, float maxR) {
+	float z = zraw * depthScale;
+	if (!(z > 0.0f)) z = emptyFar ? 1.0e9f : 1.0e-6f;
+	z = _fmaxf(z, zMin);
+	float c = k * (1.0f - focus / z);
+	return _clampf(c, -maxR, maxR);
+}
+
+__DEVICE__ float mfx_logdist(float4 a, float4 b) {
+	return _fabs(_logf(_fmaxf(a.x, 1e-3f)) - _logf(_fmaxf(b.x, 1e-3f)))
+	     + _fabs(_logf(_fmaxf(a.y, 1e-3f)) - _logf(_fmaxf(b.y, 1e-3f)))
+	     + _fabs(_logf(_fmaxf(a.z, 1e-3f)) - _logf(_fmaxf(b.z, 1e-3f)));
+}
+
+__DEVICE__ float4 mfx_box3(__TEXTURE2D__ img, int x, int y, __CONSTANTREF__ DofParams *params) {
+	float4 s = to_float4_s(0.0f);
+	for (int j = -1; j <= 1; j++)
+		for (int i = -1; i <= 1; i++)
+			s += _tex2DVecN(img, mfx_clampi(x + i, 0, params->width - 1), mfx_clampi(y + j, 0, params->height - 1), params->compOrder);
+	return s / 9.0f;
+}
+
+// CoC of a raw depth value, not clamped (the views show it past Max Radius).
+__DEVICE__ float mfx_coc_free(float zr, __CONSTANTREF__ DofParams *params) {
+	if (params->rangeLinear) {
+		// Manual Range, Linear: d = clamp((Z - black) / (white - black)), inverted when asked, then
+		// ^ curve; white is near (Frischluft's depth buffer, measured from its "show" output to 3
+		// decimals on sh025). CoC = radius x (focal - d): negative toward the camera.
+		float z = zr;
+		if (!(z > 0.0f) && params->emptyFar) z = 1.0e9f;
+		float d = _clampf((z - params->rangeBlack) / _fmaxf(params->rangeWhite - params->rangeBlack, 1e-12f), 0.0f, 1.0f);
+		if (params->rangeInvert) d = 1.0f - d;
+		d = _powf(d, params->rangeCurve);
+		return params->k * (params->rangeFocus - d);
+	}
+	float z = zr * params->depthScale;
+	if (!(z > 0.0f)) z = params->emptyFar ? 1.0e9f : 1.0e-6f;
+	z = _fmaxf(z, params->zMin);
+	return params->k * (1.0f - params->focus / z);
+}
+
+__KERNEL__ void CocRawKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float c = mfx_coc_free(_tex2DVecN(depth, x, y, 15).x, params);
+	c = _clampf(c, -params->maxRadius, params->maxRadius);
+	_tex2DVec4Write(dst, x, y, to_float4(c, 0.0f, 0.0f, 1.0f));
+}
+
+// View CoC (1) and Depth (3), straight from the depth (no blur pass).
+//  CoC: red in front of focus, green behind, brightness log2(1 + |CoC|) / log2(201) (1 px 0.13, 10 px
+//  0.45, 48 px 0.73, 200 px 1), so nothing goes flat when the blur is large; blue where it is in focus
+//  (under 1 px); past Max Radius it gets blue too (magenta / cyan): those pixels are clipped.
+//  Depth: what the node reads. Manual Range: the 0-1 range (white near, as Frischluft's "show");
+//  Disparity: near / Z. Physical Lens: depth in metres on a log scale, the focus distance mid grey, 4x
+//  nearer white, 4x farther black; red where it is nearer than the focal length (Depth to Metres is
+//  likely wrong). A green band marks the plane in focus.
+__KERNEL__ void ViewKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float zr = _tex2DVecN(depth, x, y, 15).x;
+	float c = mfx_coc_free(zr, params);
+	float a = _fabs(c);
+	float4 o;
+	if (params->view == 1) {
+		float v = _log2f(1.0f + a) / _log2f(201.0f);
+		o = to_float4(c < 0.0f ? v : 0.0f, c > 0.0f ? v : 0.0f, 0.0f, 1.0f);
+		if (a < 1.0f) o = to_float4(0.0f, 0.0f, 0.6f, 1.0f);
+		else if (a > params->maxRadius) o.z = 0.8f;
+	} else {
+		float g;
+		bool bad = false;
+		if (params->rangeLinear) {
+			float z = zr;
+			if (!(z > 0.0f) && params->emptyFar) z = 1.0e9f;
+			g = _clampf((z - params->rangeBlack) / _fmaxf(params->rangeWhite - params->rangeBlack, 1e-12f), 0.0f, 1.0f);
+			if (params->rangeInvert) g = 1.0f - g;
+			g = _powf(g, params->rangeCurve);
+		} else {
+			float z = zr * params->depthScale;
+			if (!(z > 0.0f)) z = params->emptyFar ? 1.0e9f : 1.0e-6f;
+			if (params->zMin > 0.0f) {
+				g = _fminf(params->zMin / z, 1.0f);          // Disparity: near / Z
+			} else {
+				g = _clampf(0.5f - 0.25f * _log2f(z / _fmaxf(params->focus, 1e-6f)), 0.0f, 1.0f);
+				bad = z < params->focalLen;
+			}
+		}
+		o = bad ? to_float4(0.9f, 0.15f * g, 0.15f * g, 1.0f) : to_float4(g, g, g, 1.0f);
+		if (a < 1.0f) o = to_float4(o.x * 0.4f, 0.4f + 0.6f * o.y, o.z * 0.4f, 1.0f);
+	}
+	_tex2DVec4Write(dst, x, y, o);
+}
+
+// Depth Anti-alias: a render gives one depth per pixel while its colour is anti-aliased, so an
+// edge pixel holds the front object's colour with the back's depth and blurs as a hard outline.
+// Monos comps fed Frischluft a disparity blurred by Fusion's Fast Gaussian 1.5 (a Gaussian of
+// sigma 1.72 px, measured); that is the same as blurring the CoC (linear in 1 / Z).
+__DEVICE__ float mfx_aa(__TEXTURE2D__ img, int x, int y, int dx, int dy, __CONSTANTREF__ DofParams *params) {
+	float c = _tex2DVecN(img, x, y, 15).x;
+	int R = params->aaR;
+	if (R <= 0) return c;
+	float s2 = 2.0f * params->depthAA * params->depthAA;
+	float sum = c, ws = 1.0f;
+	for (int i = 1; i <= R; i++) {
+		float w = _expf(-(float)(i * i) / s2);
+		float a = _tex2DVecN(img, mfx_clampi(x + i * dx, 0, params->width - 1), mfx_clampi(y + i * dy, 0, params->height - 1), 15).x;
+		float b = _tex2DVecN(img, mfx_clampi(x - i * dx, 0, params->width - 1), mfx_clampi(y - i * dy, 0, params->height - 1), 15).x;
+		sum += w * (a + b); ws += 2.0f * w;
+	}
+	return sum / ws;
+}
+
+__KERNEL__ void CocAAHKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ cocr, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	_tex2DVec4Write(dst, x, y, to_float4(mfx_aa(cocr, x, y, 1, 0, params), 0.0f, 0.0f, 1.0f));
+}
+
+__KERNEL__ void CocAAVKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ coca, __TEXTURE2D__ cocr, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float b = mfx_aa(coca, x, y, 0, 1, params);
+	// Toward the nearer surface freely (CoC falls toward the camera: an edge pixel holding the front
+	// object's colour takes its depth), toward the farther one by at most 1 + 0.15 |CoC|, the
+	// gather's own tolerance. The plain blur (what FL got) gave a blurred finger's edge pixels
+	// depths far behind it (CoC -8 -> +40 in front of a background at +45), each spread at its own
+	// size: a dotted outline (sh030 f16, FL focal 169, Blur 4; FL shows it too). Blurring toward
+	// the near side only left a sharp finger's staircase on the blurred background (FL focal 157):
+	// the small push keeps that edge anti-aliased.
+	float r = _tex2DVecN(cocr, x, y, 15).x;
+	_tex2DVec4Write(dst, x, y, to_float4(_fminf(b, r + 1.0f + 0.15f * _fabs(r)), 0.0f, 0.0f, 1.0f));
+}
+
+__KERNEL__ void CocHKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ cocb, __TEXTURE2D__ src, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float own = _tex2DVecN(cocb, x, y, 15).x;
+	// A silhouette pixel holds the colour of the object in front (anti-aliased, often its rim
+	// highlight, up to 3.3 on sh030) but the depth of what is behind. Within 2 px of something nearer
+	// (by more than 1 px of CoC; CoC falls toward the camera), the pixel takes that neighbour's CoC
+	// as far as its colour is closer (log RGB) to that neighbour than to the pixel mirrored on the
+	// far side, i.e. as far as it is the front object's colour: rim light then blurs with its finger, blurred
+	// (FL focal 65) or sharp (157), while an arm behind a sharp rim keeps its own blur (154.5: a
+	// 2 px band of arm taken sharp read as a jagged edge).
+	float own0 = own;
+	int bx = 0, by = 0, bd = 99;
+	float bc = own;
+	for (int dy = -2; dy <= 2; dy++) {
+		for (int dx = -2; dx <= 2; dx++) {
+			if (dx == 0 && dy == 0) continue;
+			int nx = mfx_clampi(x + dx, 0, params->width - 1);
+			int ny = mfx_clampi(y + dy, 0, params->height - 1);
+			float cn = _tex2DVecN(cocb, nx, ny, 15).x;
+			int dd = dx * dx + dy * dy;
+			if (own0 - cn > 1.0f && (dd < bd || (dd == bd && cn < bc))) { bd = dd; bc = cn; bx = dx; by = dy; }
+		}
+	}
+	if (bd < 99) {
+		// colours averaged over 3 x 3: a render's grain must not decide it pixel by pixel
+		float4 cp = mfx_box3(src, x, y, params);
+		float4 cnr = mfx_box3(src, x + bx, y + by, params);
+		float4 cfr = mfx_box3(src, x - bx, y - by, params);
+		float dN = mfx_logdist(cp, cnr), dF = mfx_logdist(cp, cfr);
+		// Soft, not a yes / no per pixel: on a noisy render a hard choice flipped between
+		// neighbours and left speckles in dark creases (FL focal 170 / 219). How much like the
+		// near colour (0.5 when halfway), times nearness (1 px 1, 2 px 0.6, diagonal 2 px 0.4).
+		float like = _clampf(0.5f + (dF - dN) / (dF + dN + 1e-3f), 0.0f, 1.0f);
+		float wd = bd <= 2 ? 1.0f : (bd <= 5 ? 0.6f : 0.4f);
+		own = own0 + (bc - own0) * like * wd;
+	}
+	float m = _fabs(own);
+	int R = params->searchR;
+	for (int i = -R; i <= R; i++) {
+		int xx = mfx_clampi(x + i, 0, params->width - 1);
+		float c = _fabs(_tex2DVecN(cocb, xx, y, 15).x);
+		float di = (float)(i < 0 ? -i : i);
+		if ((c + _fabs(params->ca)) * params->reach + 3.0f >= di) m = _fmaxf(m, c);
+	}
+	_tex2DVec4Write(dst, x, y, to_float4(own, m, 0.0f, 1.0f));
+}
+
+__KERNEL__ void CocVKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ coch, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 c0 = _tex2DVecN(coch, x, y, 15);
+	float m = c0.y;
+	int R = params->searchR;
+	for (int j = -R; j <= R; j++) {
+		int yy = mfx_clampi(y + j, 0, params->height - 1);
+		float c = _tex2DVecN(coch, x, yy, 15).y;
+		float dj = (float)(j < 0 ? -j : j);
+		if ((c + _fabs(params->ca)) * params->reach + 3.0f >= dj) m = _fmaxf(m, c);
+	}
+	_tex2DVec4Write(dst, x, y, to_float4(c0.x, _fminf(m, params->maxRadius), 0.0f, 1.0f));
+}
+
+// Iris Border: the outer Border Thickness of the bokeh (a share of its radius) is brighter than
+// the inside, which keeps 1 - Border Brightness of it (Frischluft's iris border; 1 = a ring).
+// It fades out while the band is under a pixel wide, so a sharp pixel stays a dot.
+__DEVICE__ float mfx_border(float re, __CONSTANTREF__ DofParams *params) {
+	return params->borderBr * _clampf(re * params->borderTh, 0.0f, 1.0f);
+}
+
+// Area of the kernel (circle units, times pi x areaFactor elsewhere): a soft disc
+// re^2 + bw^2 / 12, its inside weighted 1 - border.
+__DEVICE__ float mfx_kernel_area(float re, float bw, float br, __CONSTANTREF__ DofParams *params) {
+	float rin = 1.0f - params->borderTh;
+	return (1.0f - br) * (re * re + bw * bw / 12.0f) + br * re * re * (1.0f - rin * rin);
+}
+
+// Cat-eye: the lens barrel cuts the bokeh toward the frame's edges. The bokeh is the iris
+// shifted by -o/2 intersected with a round pupil shifted by +o/2 (so it stays centred on its
+// point), o = Cat Eye x (position from the centre / half the diagonal) x radius. Returns the
+// share of the iris the cut leaves (two equal circles at distance t radii).
+__DEVICE__ float mfx_cat_share(float t) {
+	t = _fminf(t, 1.9f);
+	return (2.0f * _acosf(0.5f * t) - 0.5f * t * _sqrtf(4.0f - t * t)) / M_PI;
+}
+
+// Bilinear read of the Iris image, u, v in 0..1 across it. ch 0: the mean of R, G, B; 1 / 2 / 3: that
+// channel alone, scaled so each channel's bokeh holds the same light as the mean's (an iris with colour
+// fringes, GSG's CA bokeh, gives each channel its own shape; colour is not added or taken away).
+__DEVICE__ float mfx_iris(__TEXTURE2D__ iris, float u, float v, int ch, __CONSTANTREF__ DofParams *params) {
+	float fx = u * (float)params->irisW - 0.5f;
+	float fy = v * (float)params->irisH - 0.5f;
+	if (fx < -1.0f || fy < -1.0f || fx > (float)params->irisW || fy > (float)params->irisH) return 0.0f;
+	int x0 = (int)_floorf(fx), y0 = (int)_floorf(fy);
+	float tx = fx - (float)x0, ty = fy - (float)y0;
+	float s = 0.0f;
+	for (int j = 0; j <= 1; j++)
+		for (int i = 0; i <= 1; i++) {
+			int ix = x0 + i, iy = y0 + j;
+			float w = (i ? tx : 1.0f - tx) * (j ? ty : 1.0f - ty);
+			if (ix < 0 || iy < 0 || ix >= params->irisW || iy >= params->irisH) continue;
+			float4 c = _tex2DVecN(iris, ix, iy, 15);
+			float val = ch == 1 ? c.x * params->irisScaleR : (ch == 2 ? c.y * params->irisScaleG : (ch == 3 ? c.z * params->irisScaleB : (c.x + c.y + c.z) / 3.0f));
+			s += w * _fmaxf(val, 0.0f);
+		}
+	return s;
+}
+
+// Weight of a bokeh of radius r at (ux, uy) from its centre (iris frame; the cat-eye's pupil
+// is at (px, py) from there), per pixel of light: coverage x profile / area.
+//  kshape: the polygon's radius at this angle (1 = round); sgn: +1 in front of focus, -1 behind.
+//  Spherical Aberration: a profile 1 + a (2 rho^2 - 1) over the bokeh (mean 1, light kept); a > 0
+//  bright rim, a < 0 bright centre and soft rim; front and back get opposite signs, as an
+//  under-corrected lens: bubble-like in front, soft behind (Spherical Aberration > 0).
+__DEVICE__ float mfx_kw(float r, float ux, float uy, float px, float py, float kshape, float sgn, float catF,
+                        int ch, __TEXTURE2D__ iris, __CONSTANTREF__ DofParams *params) {
+	float bw = _fmaxf(params->bokehSoft * r, 1.0f);
+	float re = _fmaxf(r, 0.5f);
+	float du = _sqrtf(ux * ux + uy * uy);
+	float cov, rho, br = 0.0f;
+	if (params->useIris && r >= 1.5f) {
+		float cr = _cosf(params->rotation), sr = _sinf(params->rotation);
+		float qx = (ux * cr + uy * sr) / r, qy = (-ux * sr + uy * cr) / r;
+		cov = mfx_iris(iris, 0.5f + 0.5f * qx, 0.5f + 0.5f * qy, params->irisColor ? ch : 0, params);
+		rho = du / r;
+	} else {
+		float rk = r * kshape;
+		cov = _clampf((rk - du) / bw + 0.5f, 0.0f, 1.0f);
+		rho = du / _fmaxf(rk, 1e-3f);
+		br = mfx_border(re, params);
+		if (br > 0.0f) {
+			float inBand = _clampf((du - (1.0f - params->borderTh) * rk) / bw + 0.5f, 0.0f, 1.0f);
+			cov *= (1.0f - br) + br * inBand;
+		}
+	}
+	if (cov <= 0.0f) return 0.0f;
+	if (params->catEye > 0.0f) {
+		float dp = _sqrtf(px * px + py * py);
+		cov *= _clampf((re - dp) / bw + 0.5f, 0.0f, 1.0f);
+		if (cov <= 0.0f) return 0.0f;
+	}
+	if (params->sa != 0.0f) {
+		float a = params->sa * sgn * _clampf(r * 0.5f - 0.25f, 0.0f, 1.0f);
+		float q = _fminf(rho, 1.0f);
+		cov *= _fmaxf(1.0f + a * (2.0f * q * q - 1.0f), 0.0f);
+	}
+	return cov / (M_PI * params->areaFactor * catF * mfx_kernel_area(re, bw, br, params));
+}
+
+// front over (mid over back) for one channel; n* are the groups' weight sums.
+// What a nearer sample covers here hides this surface as much as the background, so the mid
+// alpha counts only the part not covered by front: an arm behind the hand's rim stays arm (not
+// dark water), and is not counted twice (FL focal 200, Blur Scale 4: the rim's pixel was ~60 %
+// hand against 41 % one pixel out, a hard step 0.95 -> 1.22).
+// The mid alpha is the mid weight against selfSum, what the pixel's own kernel sums to here: a
+// pixel inside one surface is opaque (the pixel itself is in both, so a sharp pixel is opaque too).
+__DEVICE__ float mfx_comp(float aFr, float nFr, float aM, float nM, float aB, float nB, float selfSum) {
+	float rest = aM / _fmaxf(nM, 1e-12f);
+	if (nB > 0.0f) {
+		float am = _fminf(nM / _fmaxf(selfSum, 1e-12f) / _fmaxf(1.0f - _fminf(nFr, 0.95f), 0.05f), 1.0f);
+		rest = rest * am + (aB / nB) * (1.0f - am);
+	}
+	if (nFr > 0.0f) {
+		float aF = _fminf(nFr, 1.0f);
+		return (aFr / nFr) * aF + rest * (1.0f - aF);
+	}
+	return rest;
+}
+
+// Highlight Boost (Frischluft's highlight intensity, made for linear light): a sample brighter than
+// Highlight Threshold (ACEScg luminance, ramping over Highlight Softness stops) is multiplied by
+// 1 + boost before it is spread, by as much as it is blurred (CoC 1 -> 5 px), so a sharp highlight
+// stays as rendered and only bokeh gets brighter. It adds light on purpose.
+__DEVICE__ float4 mfx_boost(float4 c, float coc, __CONSTANTREF__ DofParams *params) {
+	if (params->hlBoost <= 0.0f) return c;
+	float L = 0.2722287f * c.x + 0.6740818f * c.y + 0.0536895f * c.z;
+	if (!(L > 0.0f)) return c;
+	float m = _clampf((_log2f(L) - _log2f(params->hlThresh)) / _fmaxf(params->hlSoft, 0.01f), 0.0f, 1.0f);
+	float b = _clampf((_fabs(coc) - 1.0f) / 4.0f, 0.0f, 1.0f);
+	float g = 1.0f + params->hlBoost * m * b;
+	return to_float4(c.x * g, c.y * g, c.z * g, c.w);
+}
+
+__DEVICE__ float mfx_hash(int x, int y) {
+	unsigned int h = (unsigned int)(x * 374761393 + y * 668265263);
+	h = (h ^ (h >> 13)) * 1274126177u;
+	h = h ^ (h >> 16);
+	return (float)(h & 0x00FFFFFFu) / 16777216.0f;
+}
+
+__KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ src, __TEXTURE2D__ coc, __TEXTURE2D__ iris, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 c0 = _tex2DVecN(src, x, y, params->compOrder);
+	float4 info = _tex2DVecN(coc, x, y, 15);
+	float cc = info.x;
+	float maxR = params->maxRadius;
+
+	if (params->view == 1) {
+		float n = _fmaxf(-cc, 0.0f) / maxR;
+		float f = _fmaxf(cc, 0.0f) / maxR;
+		float inFocus = _fabs(cc) < 1.0f ? 1.0f : 0.0f;
+		_tex2DVec4Write(dst, x, y, to_float4(n, f, inFocus * 0.5f, 1.0f));
+		return;
+	}
+
+	float aspMax = _fmaxf(params->aspX, params->aspY);
+	float Rs = (_fminf(info.y, maxR) + _fabs(params->ca)) * aspMax * params->reach;
+	if (Rs < 0.5f) {
+		_tex2DVec4Write(dst, x, y, c0);
+		return;
+	}
+
+	// Three groups of samples, by depth against this pixel (in CoC pixels, tolerance grows with
+	// the blur so a slanted surface stays one group):
+	//  front: nearer. Weight = its own coverage / bokeh area, so the sum is the front alpha
+	//         (1 under a blurred foreground, ~0.5 at its edge, 0 beyond its reach).
+	//  mid:   about as deep as this pixel, the same way; its alpha drops to ~0.5 at the edge of
+	//         a blurred object, so that edge turns see-through instead of staying hard.
+	//  back:  farther. Only fills what front and mid leave see-through, evenly weighted: a
+	//         blurred background never spreads over a sharper surface in front of it.
+	// Result = front over (mid over back).
+	float af = params->areaFactor;
+	float rc = _fmaxf(_fabs(cc), params->centerMin);
+	// the pixel's own kernel at its centre: the inside of the iris (1 - border)
+	float brc = params->useIris ? 0.0f : mfx_border(rc, params);
+	float half = 0.5f * _sqrtf((float)(params->width * params->width + params->height * params->height));
+	float cx0 = 0.5f * (float)params->width, cy0 = 0.5f * (float)params->height;
+	float catC = 1.0f;
+	if (params->catEye > 0.0f)
+		catC = mfx_cat_share(params->catEye * _sqrtf(((float)x - cx0) * ((float)x - cx0) + ((float)y - cy0) * ((float)y - cy0)) / half);
+	// its profile at the centre too (spherical aberration, the iris image), or the pixel under a
+	// point light was a dot of another brightness in the middle of its own bokeh
+	float fc = 1.0f - brc;
+	if (params->sa != 0.0f)
+		fc *= _fmaxf(1.0f - params->sa * (cc < 0.0f ? 1.0f : -1.0f) * _clampf(rc * 0.5f - 0.25f, 0.0f, 1.0f), 0.0f);
+	float4 fc4 = to_float4(1.0f, 1.0f, 1.0f, 1.0f);
+	if (params->useIris && rc >= 1.5f) {
+		fc *= mfx_iris(iris, 0.5f, 0.5f, params->irisColor ? 2 : 0, params);
+		if (params->irisColor) {
+			float g = _fmaxf(mfx_iris(iris, 0.5f, 0.5f, 2, params), 1e-4f);
+			fc4.x = mfx_iris(iris, 0.5f, 0.5f, 1, params) / g;
+			fc4.z = mfx_iris(iris, 0.5f, 0.5f, 3, params) / g;
+		}
+	}
+	float areaC = mfx_kernel_area(rc, 0.0f, brc, params);
+	float wc = _fmaxf(fc, 0.05f) / (M_PI * af * catC * areaC);
+	float4 wc4 = to_float4(wc, wc, wc, wc);
+	if (params->ca != 0.0f) {
+		float rR = _fmaxf(_fabs(cc + params->ca), params->centerMin);
+		wc4.x = wc * areaC / mfx_kernel_area(rR, 0.0f, brc, params);
+		wc4.z = wc4.x;
+	}
+	wc4.x *= fc4.x; wc4.z *= fc4.z;
+	float tol = 1.0f + 0.15f * _fabs(cc);
+	float4 zero = to_float4_s(0.0f);
+	float4 accFr = zero, accM = mfx_boost(c0, cc, params) * wc4, accB = zero;
+	float wFr = 0.0f, wM = wc, wB = 0.0f;
+	// per channel weight sums (they differ from green's with Chromatic Aberration): colours are
+	// normalised by their own, the alphas below use green's
+	float4 nFr = zero, nM = wc4, nB = zero;
+	// What this pixel's own kernel sums to on the pixel grid (it is the mid weight a pixel inside
+	// one surface gets): the mid alpha is measured against it. Against 1 it was ~0.8 for a CoC
+	// near 1 px with the squeezed iris, so a sharp fingertip let 20 % of what is behind it through,
+	// in the rectangles of the dilated search radius (sh030 f20, FL focal 229: dark stripes and the
+	// tip's highlight as a light block).
+	float selfSum = wc;  // neighbours at |cc|, as a sample of this depth reaches (not the 0.7 px floor of wc:
+	                    // it made an in-focus pixel 43 % see-through, sh030 f22)
+	float sgnc = cc < 0.0f ? 1.0f : -1.0f;
+
+	// Every pixel within RI (exact, weight 1 each), then a Vogel spiral over the ring RI..Rs.
+	// A spiral alone gave a pixel near focus (CoC 1-2) a handful of hits among its neighbours,
+	// different from pixel to pixel and from block to block of the dilated search radius:
+	// grain and rectangles where the blur is small (sh030 f16, FL focal distance 159).
+	// While the whole square fits in Max Samples every pixel is read: a spiral misses some
+	// pixels and a single bright pixel then came out as a speckled bokeh.
+	float RI = _fminf(Rs, 8.0f);
+	{
+		int rf = (int)_ceilf(Rs);
+		if ((2 * rf + 1) * (2 * rf + 1) <= params->maxSamples) RI = Rs;
+	}
+	float ringA = M_PI * (Rs * Rs - RI * RI);
+	int N = (int)(ringA + 0.5f);
+	N = mfx_clampi(N, 0, params->maxSamples);
+	float aRing = N > 0 ? ringA / (float)N : 0.0f;
+	float rot0 = ((float)N < ringA) ? mfx_hash(x, y) * 6.2831853f : 0.0f;
+	float sig = _fmaxf(_fabs(cc), 2.0f);
+	float evenW = 0.05f / (2.0f * M_PI * sig * sig);
+
+	int nb = params->blades;
+	float seg = nb >= 3 ? 6.2831853f / (float)nb : 1.0f;
+	float apothem = nb >= 3 ? _cosf(M_PI / (float)nb) : 1.0f;
+
+	int ri = (int)_floorf(RI);
+	int side = 2 * ri + 1;
+	int S = side * side;                             // the inner square, then the ring's N
+	for (int k = 0; k < S + N; k++) {
+		int sx, sy;
+		float a;
+		if (k < S) {
+			int dx = k % side - ri;
+			int dy = k / side - ri;
+			if (dx == 0 && dy == 0) continue;        // the pixel itself is wc above
+			if ((float)(dx * dx + dy * dy) > RI * RI) continue;
+			sx = mfx_clampi(x + dx, 0, params->width - 1);
+			sy = mfx_clampi(y + dy, 0, params->height - 1);
+			a = 1.0f;
+		} else {
+			int j = k - S;
+			float rr = _sqrtf(RI * RI + (Rs * Rs - RI * RI) * ((float)j + 0.5f) / (float)N);
+			float th = (float)j * 2.39996323f + rot0;
+			sx = mfx_clampi((int)_floorf((float)x + rr * _cosf(th) + 0.5f), 0, params->width - 1);
+			sy = mfx_clampi((int)_floorf((float)y + rr * _sinf(th) + 0.5f), 0, params->height - 1);
+			a = aRing;
+		}
+		float cs = _tex2DVecN(coc, sx, sy, 15).x;
+		float diff = cs - cc;
+		// How much of the sample is back / front: a ramp from 0.5 to 1.5 x tol, not a cut at tol,
+		// so two surfaces close in blur (rim CoC 9 in front of an arm at 13) do not meet in a line.
+		float fb = _clampf(diff / tol - 0.5f, 0.0f, 1.0f);
+		float ff = _clampf(-diff / tol - 0.5f, 0.0f, 1.0f);
+		float4 col = mfx_boost(_tex2DVecN(src, sx, sy, params->compOrder), cs, params);
+		// back: weighted by its own coverage like the others (what a blurred background looks
+		// like here, so the pixel just across the edge, which sees it as mid, agrees), plus a
+		// faint even weight (a disc as wide as the search) so a pixel no back sample covers
+		// still gets the background around it.
+		float reff = _fabs(cs);
+
+		// from the sample to this pixel, in the iris' own frame (anamorphic squeeze)
+		float vx = (float)(x - sx) / params->aspX;
+		float vy = (float)(y - sy) / params->aspY;
+		float d = _sqrtf(vx * vx + vy * vy);
+		if (fb > 0.0f) {
+			// by distance only (not by the search radius, which changes in blocks)
+			float we = fb * a * evenW * _expf(-d * d / (2.0f * sig * sig));
+			accB += col * we; wB += we; nB += to_float4(we, we, we, we);
+		}
+		// Cat-eye: the iris and the pupil, each half the offset away from the point.
+		float ox = 0.0f, oy = 0.0f, catF = 1.0f;
+		if (params->catEye > 0.0f) {
+			float pxn = ((float)sx - cx0) / half, pyn = ((float)sy - cy0) / half;
+			catF = mfx_cat_share(params->catEye * _sqrtf(pxn * pxn + pyn * pyn));
+			ox = params->catEye * pxn * reff; oy = params->catEye * pyn * reff;
+		}
+		float ux = vx + 0.5f * ox, uy = vy + 0.5f * oy;
+		float qx = vx - 0.5f * ox, qy = vy - 0.5f * oy;
+		// In front of focus a lens shows its iris upside down (rays cross before the sensor).
+		if (params->flipFront && cs < 0.0f) { ux = -ux; uy = -uy; }
+		float kshape = 1.0f;
+		if (nb >= 3 && (ux != 0.0f || uy != 0.0f)) {
+			float ph = _atan2f(uy, ux) - params->rotation;
+			ph = ph - seg * _floorf(ph / seg);
+			float kp = apothem / _cosf(ph - 0.5f * seg);
+			kshape = kp + (1.0f - kp) * params->roundness;
+		}
+		if (d <= rc * aspMax + 1.5f)
+			selfSum += a * mfx_kw(_fabs(cc), ux, uy, qx, qy, kshape, sgnc, catF, 2, iris, params);
+		float sgn = cs < 0.0f ? 1.0f : -1.0f;
+		float wG = mfx_kw(reff, ux, uy, qx, qy, kshape, sgn, catF, 2, iris, params);
+		float wR = wG, wBl = wG;
+		bool colIris = params->useIris && params->irisColor;
+		if (colIris && params->ca == 0.0f) {
+			wR = mfx_kw(reff, ux, uy, qx, qy, kshape, sgn, catF, 1, iris, params);
+			wBl = mfx_kw(reff, ux, uy, qx, qy, kshape, sgn, catF, 3, iris, params);
+		}
+		if (params->ca != 0.0f) {
+			// Chromatic Aberration (longitudinal, an achromat's secondary spectrum): red and blue
+			// focus together, apart from green, so their bokeh is params->ca pixels larger on one
+			// side of focus and smaller on the other: magenta rims there, green rims here.
+			wR = mfx_kw(_fabs(cs + params->ca), ux, uy, qx, qy, kshape, sgn, catF, 1, iris, params);
+			wBl = colIris ? mfx_kw(_fabs(cs + params->ca), ux, uy, qx, qy, kshape, sgn, catF, 3, iris, params) : wR;
+		}
+		if (wG <= 0.0f && wR <= 0.0f && wBl <= 0.0f) continue;
+		float w = wG * a;
+		float4 cw = col * to_float4(wR, wG, wBl, wG) * a;
+		float4 w4 = to_float4(wR, wG, wBl, wG) * a;
+		accB += cw * fb; wB += w * fb; nB += w4 * fb;
+		float wf = w * ff;
+		float wm = w * (1.0f - ff - fb);
+		accFr += cw * ff; wFr += wf; nFr += w4 * ff;
+		accM += cw * (1.0f - ff - fb); wM += wm; nM += w4 * (1.0f - ff - fb);
+	}
+
+	// Each channel is composited with its own weights: with Chromatic Aberration red and blue
+	// reach further or less far than green, and where green had a front sample and red none, red
+	// was divided by nothing (a dark line along a sharp edge, sh030 157).
+	float4 outc = to_float4(
+		mfx_comp(accFr.x, nFr.x, accM.x, nM.x, accB.x, nB.x, selfSum),
+		mfx_comp(accFr.y, nFr.y, accM.y, nM.y, accB.y, nB.y, selfSum),
+		mfx_comp(accFr.z, nFr.z, accM.z, nM.z, accB.z, nB.z, selfSum),
+		mfx_comp(accFr.w, nFr.w, accM.w, nM.w, accB.w, nB.w, selfSum));
+	if (params->view == 2) {
+		float g = _fabs(cc) < 1.0f ? 1.0f : 0.0f;
+		outc = to_float4(outc.x * 0.5f, outc.y * 0.5f + g * 0.5f, outc.z * 0.5f, outc.w);
+	}
+	_tex2DVec4Write(dst, x, y, outc);
+}
+]]
+
+function Create()
+	self:BeginControlNest("Blur", "BlurNest", true, {})
+	-- Physical Lens: the blur from a lens (focus in metres, f-stop, focal length, sensor), the depth in
+	-- metres. Manual Range: the blur set by hand on the depth as a 0-1 range (Focal Plane, Blur Radius),
+	-- as 2D depth-of-field tools do; the values of a Frischluft node copy over as they are.
+	InBlurFrom = self:AddInput("Blur From", "BlurFrom", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		ICD_Width = 1.0,
+		{ CCS_AddString = "Physical Lens" },
+		{ CCS_AddString = "Manual Range" },
+		INP_DoNotifyChanged = true,
+	})
+	-- Manual Range: how the depth becomes 0-1. Linear: (Z - Black Point) / (White Point - Black Point),
+	-- inverted if asked, then ^ Curve; after it white is near (sh025's FL: black 1.23e-5, white 0.01,
+	-- curve 1.276, invert on). Disparity: near / Z in metres (Depth to Metres), 1 at Near and closer
+	-- (sh030's DOF_disp chain, near 0.28).
+	InDepthType = self:AddInput("Depth Type", "DepthType", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		ICD_Width = 1.0,
+		{ CCS_AddString = "Linear" },
+		{ CCS_AddString = "Disparity" },
+		INP_DoNotifyChanged = true,
+		IC_Visible = false,
+	})
+	-- In focus where the 0-1 depth equals Focal Plane / 255.
+	InFocalPlane = self:AddInput("Focal Plane (0-255)", "FocalPlane", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 128.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 255.0,
+		INP_MinAllowed = 0.001,
+		IC_Visible = false,
+	})
+	-- Blur radius in pixels for a 0-1 depth difference of 1 (sh030: the DOF_disp expression).
+	InBlurRadius = self:AddInput("Blur Radius (px)", "BlurRadius", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 30.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 100.0,
+		INP_MinAllowed = 0.0,
+		IC_Visible = false,
+	})
+	-- Black / White Point from the depth of the last render: its 1st and 99th percentile (empty and
+	-- 1e5+ "sky" values left out); Disparity: Near from the 1st percentile. Like Frischluft's auto
+	-- range, but once, written into the fields (per frame it would flicker as things enter the frame).
+	InAutoRange = self:AddInput("Auto Range", "AutoRange", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ButtonControl",
+		INP_DoNotifyChanged = true,
+		INP_External = false,
+		IC_Visible = false,
+	})
+	InBlackPoint = self:AddInput("Black Point", "BlackPoint", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		IC_Visible = false,
+	})
+	InWhitePoint = self:AddInput("White Point", "WhitePoint", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		IC_Visible = false,
+	})
+	InDepthCurve = self:AddInput("Curve", "DepthCurve", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.1,
+		INP_MaxScale = 4.0,
+		INP_MinAllowed = 0.01,
+		IC_Visible = false,
+	})
+	InDepthInvert = self:AddInput("Invert", "DepthInvert", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = 0,
+		IC_Visible = false,
+	})
+	InDispNear = self:AddInput("Near (m)", "DisparityNear", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.28,
+		INP_MinScale = 0.01,
+		INP_MaxScale = 5.0,
+		INP_MinAllowed = 0.0001,
+		IC_Visible = false,
+	})
+	InFocus = self:AddInput("Focus Distance (m)", "FocusDistance", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 2.0,
+		INP_MinScale = 0.1,
+		INP_MaxScale = 20.0,
+		INP_MinAllowed = 0.001,
+	})
+	-- An eyedropper: put the crosshair on the image, then Set Focus from Picker writes the depth under it
+	-- (median of a 5 x 5 block, in metres) into Focus Distance, as a key at this frame when Focus Distance
+	-- is animated. The crosshair does not drive the focus by itself.
+	InPickFocus = self:AddInput("Pick Focus on Image", "PickFocus", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = 0,
+		INP_DoNotifyChanged = true,
+	})
+	InFocusPoint = self:AddInput("Focus Point", "FocusPoint", {
+		LINKID_DataType = "Point",
+		INPID_InputControl = "OffsetControl",
+		INPID_PreviewControl = "CrosshairControl",
+		INP_DefaultX = 0.5,
+		INP_DefaultY = 0.5,
+		IC_Visible = false,
+	})
+	InUsePick = self:AddInput("Set Focus from Picker", "UsePick", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ButtonControl",
+		INP_DoNotifyChanged = true,
+		INP_External = false,
+		IC_Visible = false,
+	})
+	InFStop = self:AddInput("F-Stop", "FStop", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 2.8,
+		INP_MinScale = 0.7,
+		INP_MaxScale = 22.0,
+		INP_MinAllowed = 0.1,
+	})
+	InFocal = self:AddInput("Focal Length (mm)", "FocalLength", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 50.0,
+		INP_MinScale = 8.0,
+		INP_MaxScale = 300.0,
+		INP_MinAllowed = 1.0,
+	})
+	InSensor = self:AddInput("Sensor Width (mm)", "SensorWidth", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 36.0,
+		INP_MinScale = 5.0,
+		INP_MaxScale = 70.0,
+		INP_MinAllowed = 0.1,
+	})
+	InBlurScale = self:AddInput("Blur Scale", "BlurScale", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 4.0,
+		INP_MinAllowed = 0.0,
+	})
+	self:EndControlNest()
+
+	self:BeginControlNest("Depth", "DepthNest", true, {})
+	InDepthScale = self:AddInput("Depth to Metres", "DepthScale", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.001,
+		INP_MaxScale = 100.0,
+		INP_MinAllowed = 0.0,
+	})
+	-- sigma in pixels of the full frame; 1.72 = the Fast Gaussian 1.5 of the comps' DOF_depth_AA
+	InDepthAA = self:AddInput("Depth Anti-alias (px)", "DepthAA", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.72,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 4.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 16.0,
+	})
+	-- Depth to Metres as the power of 10 that puts the depth's median between 0.5 and 5 m (sh025's
+	-- Karma depth: 100), from the depth of the last render.
+	InAutoUnits = self:AddInput("Auto Units", "AutoUnits", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ButtonControl",
+		INP_DoNotifyChanged = true,
+		INP_External = false,
+	})
+	InEmptyFar = self:AddInput("Empty Depth Is Far", "EmptyFar", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = 1,
+	})
+	self:EndControlNest()
+
+	self:BeginControlNest("Iris", "Iris", false, {})
+	InBlades = self:AddInput("Blades", "Blades", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Integer = true,
+		INP_Default = 0,
+		INP_MinScale = 0,
+		INP_MaxScale = 12,
+		INP_MinAllowed = 0,
+		INP_MaxAllowed = 16,
+	})
+	InRotation = self:AddInput("Rotation", "Rotation", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ScrewControl",
+		INP_Default = 0.0,
+		INP_MinScale = -180.0,
+		INP_MaxScale = 180.0,
+	})
+	InRoundness = self:AddInput("Roundness", "Roundness", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 1.0,
+	})
+	-- Frischluft's iris aspect: width x (1 + aspect), height x (1 - aspect); -0.33 is tall.
+	InAspect = self:AddInput("Aspect", "Aspect", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = -0.9,
+		INP_MaxScale = 0.9,
+		INP_MinAllowed = -0.9,
+		INP_MaxAllowed = 0.9,
+	})
+	InBorderTh = self:AddInput("Border Thickness", "BorderThickness", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 0.5,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 1.0,
+	})
+	InBorderBr = self:AddInput("Border Brightness", "BorderBrightness", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 0.95,
+	})
+	InCatEye = self:AddInput("Cat Eye", "CatEye", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 1.5,
+	})
+	InSA = self:AddInput("Spherical Aberration", "SphericalAberration", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = -1.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = -1.0,
+		INP_MaxAllowed = 1.0,
+	})
+	InCA = self:AddInput("Chromatic Aberration (px)", "ChromaticAberration", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = -5.0,
+		INP_MaxScale = 5.0,
+	})
+	-- Iris Image in colour: each channel's bokeh takes that channel's shape (GSG's CA bokeh);
+	-- off, the image's mean of R, G, B shapes all three.
+	InIrisColor = self:AddInput("Iris Image Colour", "IrisColour", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = 1,
+	})
+	InFlipFront = self:AddInput("Flip Front Bokeh", "FlipFront", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = 1,
+	})
+	self:EndControlNest()
+
+	self:BeginControlNest("Quality", "QualityNest", false, {})
+	InMaxRadius = self:AddInput("Max Radius (px)", "MaxRadius", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 48.0,
+		INP_MinScale = 1.0,
+		INP_MaxScale = 200.0,
+		INP_MinAllowed = 0.5,
+		INP_MaxAllowed = 500.0,
+	})
+	-- Max Radius from the largest CoC the last render's depth gives with the current settings (at most 200).
+	InAutoMaxR = self:AddInput("Auto Max Radius", "AutoMaxRadius", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ButtonControl",
+		INP_DoNotifyChanged = true,
+		INP_External = false,
+	})
+	InMaxSamples = self:AddInput("Max Samples", "MaxSamples", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Integer = true,
+		INP_Default = 20000,
+		INP_MinScale = 64,
+		INP_MaxScale = 40000,
+		INP_MinAllowed = 8,
+		INP_MaxAllowed = 65536,
+	})
+	InBokehSoft = self:AddInput("Bokeh Softness", "BokehSoft", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 1.0,
+	})
+	self:EndControlNest()
+
+	self:BeginControlNest("Highlights", "HighlightNest", false, {})
+	InHLBoost = self:AddInput("Highlight Boost", "HighlightBoost", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 4.0,
+		INP_MinAllowed = 0.0,
+	})
+	InHLThresh = self:AddInput("Highlight Threshold", "HighlightThreshold", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.1,
+		INP_MaxScale = 10.0,
+		INP_MinAllowed = 0.001,
+	})
+	InHLSoft = self:AddInput("Highlight Softness (stops)", "HighlightSoftness", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 1.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 4.0,
+		INP_MinAllowed = 0.0,
+	})
+	self:EndControlNest()
+
+	self:BeginControlNest("Advanced", "AdvancedNest", false, {})
+	InCenterMin = self:AddInput("Sharp Pixel Weight", "CenterMin", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.7,
+		INP_MinScale = 0.5,
+		INP_MaxScale = 2.0,
+		INP_MinAllowed = 0.25,
+	})
+	self:EndControlNest()
+
+	InView = self:AddInput("View", "View", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		ICD_Width = 1.0,
+		{ CCS_AddString = "Result" },
+		{ CCS_AddString = "CoC (red near, green far)" },
+		{ CCS_AddString = "Focus check" },
+		{ CCS_AddString = "Depth" },
+	})
+
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	InDepth = self:AddInput("Depth", "Depth", {
+		LINKID_DataType = "Image",
+		LINK_Main = 2,
+		INP_Required = false,
+	})
+	-- Optional bokeh shape: white where the iris is open, the image spans the bokeh's diameter
+	-- (replaces Blades / Roundness / Border; Rotation, Aspect, Cat Eye and the aberrations still apply).
+	-- (ID IrisImage: "Iris" is the control nest's ID, and an input of the same ID never connects)
+	InIris = self:AddInput("Iris Image", "IrisImage", {
+		LINKID_DataType = "Image",
+		LINK_Main = 3,
+		INP_Required = false,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+-- Focus distance (m) read from the depth image around a point: median of the valid
+-- pixels of a 5x5 block, so an edge between two depths does not average them.
+local function focus_from_point(depth, pt, scale)
+	local w, h = depth.Width, depth.Height
+	local cx = math.floor(pt.X * w)
+	local cy = math.floor(pt.Y * h)
+	local p = Pixel()
+	local zs = {}
+	for dy = -2, 2 do
+		for dx = -2, 2 do
+			local x = math.min(math.max(cx + dx, 0), w - 1)
+			local y = math.min(math.max(cy + dy, 0), h - 1)
+			depth:GetPixel(x, y, p)
+			local z = p.R * scale
+			if z > 0 and z == z then zs[#zs + 1] = z end
+		end
+	end
+	if #zs == 0 then return nil end
+	table.sort(zs)
+	return zs[math.floor((#zs + 1) / 2)]
+end
+
+-- Process and NotifyChanged run in different Lua states (a global set in Process is nil in NotifyChanged,
+-- checked 2026-12-03), and asking for the Depth image from NotifyChanged (Input:GetSource) hung Fusion.
+-- So Process measures what the picker and the Auto buttons need and keeps it in the tool's data
+-- ("MonoFX_DOF_last"); the buttons read it. The node has to have been viewed or rendered once.
+local function depth_samples(depth, n)
+	local p = Pixel()
+	local v = {}
+	for j = 0, n - 1 do
+		for i = 0, n - 1 do
+			depth:GetPixel(math.floor((i + 0.5) / n * depth.Width), math.floor((j + 0.5) / n * depth.Height), p)
+			local z = p.R
+			if z > 0 and z == z and z < 1e5 then v[#v + 1] = z end
+		end
+	end
+	table.sort(v)
+	return v
+end
+
+local function pct(v, q) return v[math.max(1, math.min(#v, math.floor(q * (#v - 1) + 1.5)))] end
+
+local function coc_lua(zr, P)
+	if P.rangeLinear == 1 then
+		local d = math.min(math.max((zr - P.rangeBlack) / math.max(P.rangeWhite - P.rangeBlack, 1e-12), 0), 1)
+		if P.rangeInvert == 1 then d = 1 - d end
+		d = d ^ P.rangeCurve
+		return P.k * (P.rangeFocus - d)
+	end
+	local z = math.max(zr * P.depthScale, P.zMin, 1e-6)
+	return P.k * (1 - P.focus / z)
+end
+
+-- In Process: the numbers the buttons need, kept on the tool.
+local function remember(tool, depth, P, pick)
+	local v = depth_samples(depth, 64)
+	if #v == 0 then return end
+	local m = 0
+	for _, z in ipairs(v) do m = math.max(m, math.abs(coc_lua(z, P))) end
+	local last = { p01 = pct(v, 0.01), p50 = pct(v, 0.5), p99 = pct(v, 0.99), maxCoC = m / P.px, pick = pick }
+	pcall(function() tool:SetData("MonoFX_DOF_last", last) end)
+end
+
+local function auto_button(inp, time)
+	local L = self:GetData("MonoFX_DOF_last")
+	if not L then
+		print("[MonoFX DOF] view or render the node once first")
+		return
+	end
+	if inp == InAutoUnits then
+		local e = math.floor(math.log10(1.58 / L.p50) + 0.5)
+		InDepthScale:SetSource(Number(10 ^ e), time)
+		print(string.format("[MonoFX DOF] Auto Units: depth median %.4g -> Depth to Metres %g (%.2f m)", L.p50, 10 ^ e, L.p50 * 10 ^ e))
+	elseif inp == InAutoRange then
+		if InDepthType:GetSource(time).Value == 1 then
+			InDispNear:SetSource(Number(L.p01 * InDepthScale:GetSource(time).Value), time)
+		else
+			InBlackPoint:SetSource(Number(L.p01), time)
+			InWhitePoint:SetSource(Number(L.p99), time)
+		end
+	elseif inp == InAutoMaxR then
+		InMaxRadius:SetSource(Number(math.min(math.ceil(L.maxCoC) + 1, 200)), time)
+	elseif inp == InUsePick then
+		if L.pick then
+			InFocus:SetSource(Number(L.pick), time)
+			print(string.format("[MonoFX DOF] Focus Distance %.3f m from the picker", L.pick))
+		else
+			print("[MonoFX DOF] the picker has not read a depth yet: view the node with Pick Focus on")
+		end
+	end
+end
+
+function NotifyChanged(inp, param, time)
+	if (inp == InAutoUnits or inp == InAutoRange or inp == InAutoMaxR or inp == InUsePick) then
+		if param and param.Value == 1 then auto_button(inp, time) end
+		return
+	end
+	if not (InBlurFrom and InDepthType and InPickFocus and InSensor and InDispNear and InUsePick) then return end
+	if inp ~= InBlurFrom and inp ~= InDepthType and inp ~= InPickFocus then return end
+	local manual = InBlurFrom:GetSource(time).Value == 1
+	local disparity = InDepthType:GetSource(time).Value == 1
+	local pick = InPickFocus:GetSource(time).Value == 1
+	local lens = not manual
+	for _, i in ipairs({ InFocus, InPickFocus, InFStop, InFocal, InSensor }) do i:SetAttrs({ IC_Visible = lens }) end
+	InFocusPoint:SetAttrs({ IC_Visible = lens and pick, PC_Visible = lens and pick })
+	InUsePick:SetAttrs({ IC_Visible = lens and pick })
+	for _, i in ipairs({ InDepthType, InFocalPlane, InBlurRadius, InAutoRange }) do i:SetAttrs({ IC_Visible = manual }) end
+	for _, i in ipairs({ InBlackPoint, InWhitePoint, InDepthCurve, InDepthInvert }) do
+		i:SetAttrs({ IC_Visible = manual and not disparity })
+	end
+	InDispNear:SetAttrs({ IC_Visible = manual and disparity })
+end
+
+-- Iris area relative to a circle of the same circumradius (shape mixed with roundness).
+local function area_factor(blades, roundness)
+	if blades < 3 then return 1.0 end
+	local seg = 2 * math.pi / blades
+	local ap = math.cos(math.pi / blades)
+	local steps, sum = 720, 0
+	for i = 0, steps - 1 do
+		local ph = (i + 0.5) / steps * seg
+		local kp = ap / math.cos(ph - 0.5 * seg)
+		local k = kp + (1 - kp) * roundness
+		sum = sum + k * k
+	end
+	return sum / steps
+end
+
+
+
+-- Mean of the iris image (R, G, B averaged) and of each channel, read on a grid of at most ~128 x 128.
+local function iris_mean(img)
+	local step = math.max(1, math.floor(math.max(img.Width, img.Height) / 128))
+	local p = Pixel()
+	local r, g, b, n = 0, 0, 0, 0
+	for y = 0, img.Height - 1, step do
+		for x = 0, img.Width - 1, step do
+			img:GetPixel(x, y, p)
+			r = r + math.max(p.R, 0); g = g + math.max(p.G, 0); b = b + math.max(p.B, 0)
+			n = n + 1
+		end
+	end
+	if n == 0 then return 0, 0, 0, 0 end
+	return (r + g + b) / (3 * n), r / n, g / n, b / n
+end
+-- Blur of the 0-1 range against radius x |d - focal|: exactly 1 for a hard-edged bokeh (a lone bright pixel
+-- through Frischluft, 2026-12-03); a soft rim spreads the blur, 1.12 at Bokeh Softness 1 (fitted on sh030).
+local function RANGE_MATCH_SOFT_FACTOR(soft) return 1.0 + 0.12 * soft end
+
+local function run(req, kernel, inputs, out, params)
+	local node = DVIPComputeNode(req, kernel, DofKernels, "DofParams", DofParams)
+	local p = node:GetParamBlock(DofParams)
+	for k, v in pairs(params) do p[k] = v end
+	node:SetParamBlock(p)
+	for _, i in ipairs(inputs) do node:AddInput(i[1], i[2]) end
+	node:AddOutput("dst", out)
+	local ok = node:RunSession(req)
+	if not ok then
+		print("[MonoFX DOF] " .. kernel .. " failed")
+		dump(node:GetErrorLog())
+	end
+	return ok
+end
+
+function Process(req)
+	local src = InImage:GetValue(req)
+	local depth = InDepth:GetValue(req)
+
+	if req:IsPreCalc() then
+		OutImage:Set(req, Image({ IMG_Like = src, IMG_NoData = true }))
+		return
+	end
+	if depth == nil or depth.Width ~= src.Width or depth.Height ~= src.Height then
+		if depth ~= nil then
+			print("[MonoFX DOF] Depth is " .. depth.Width .. "x" .. depth.Height ..
+				", Image is " .. src.Width .. "x" .. src.Height .. ": passed through")
+		end
+		OutImage:Set(req, src)
+		return
+	end
+
+	local scale = InDepthScale:GetValue(req).Value
+	local focus = InFocus:GetValue(req).Value
+	-- 0 lens (Pick Focus writes Focus Distance, see NotifyChanged), 2 manual disparity, 3 manual linear
+	local mode = 0
+	if InBlurFrom:GetValue(req).Value == 1 then
+		mode = InDepthType:GetValue(req).Value == 1 and 2 or 3
+	end
+	local zMin = 0.0
+	local rangeK = nil
+	if mode == 2 then
+		-- Disparity: blur = radius * |near/Z - near/s| (near/Z capped at 1), the same as k * (1 - s/Z)
+		-- with k = radius * near / s, in focus at s = near * 255 / Focal Plane.
+		local near = InDispNear:GetValue(req).Value
+		focus = near * 255.0 / InFocalPlane:GetValue(req).Value
+		zMin = near
+		rangeK = RANGE_MATCH_SOFT_FACTOR(InBokehSoft:GetValue(req).Value) * InBlurRadius:GetValue(req).Value * near / focus
+	elseif mode == 3 then
+		-- Linear: CoC = radius x (Focal Plane / 255 - d), d the 0-1 depth (white near)
+		rangeK = RANGE_MATCH_SOFT_FACTOR(InBokehSoft:GetValue(req).Value) * InBlurRadius:GetValue(req).Value
+	end
+
+	local f = InFocal:GetValue(req).Value / 1000.0
+	local n = InFStop:GetValue(req).Value
+	local sensor = InSensor:GetValue(req).Value / 1000.0
+	local s = math.max(focus, f * 1.001)
+	-- Proxy: the image is smaller than the comp's frame. The lens formula already scales with
+	-- src.Width; Blur Radius and Max Radius are pixels of the full frame, so they scale here.
+	local px = src.Width / ((src.OriginalWidth and src.OriginalWidth > 0) and src.OriginalWidth or src.Width)
+	if rangeK then rangeK = rangeK * px end
+	local k = (rangeK or 0.5 * f * f / (n * (s - f)) * (src.Width / sensor)) * InBlurScale:GetValue(req).Value
+
+	local maxR = math.max(InMaxRadius:GetValue(req).Value * px, 0.5)
+	-- Manual Range never clips below its own largest blur (2D tools such as Frischluft have no cap):
+	-- with radius 100 on sh025 the far wall (CoC 52) was clipped to 48, next to hair at 45, and the two
+	-- blurred as one surface with a hard step where the hair turned bright (f25). At most 200 px.
+	if mode == 2 then
+		maxR = math.max(maxR, math.min(k * math.max(s / math.max(zMin, 1e-6) - 1, 1), 200 * px))
+	elseif mode == 3 then
+		local F = InFocalPlane:GetValue(req).Value / 255.0
+		maxR = math.max(maxR, math.min(k * math.max(F, 1 - F), 200 * px))
+	end
+	local blades = math.floor(InBlades:GetValue(req).Value + 0.5)
+	local roundness = InRoundness:GetValue(req).Value
+	local asp = math.min(math.max(InAspect:GetValue(req).Value, -0.9), 0.9)
+	local iris = InIris:GetValue(req)
+	local irisArea = nil
+	local isR, isG, isB = 1, 1, 1
+	if iris then
+		local m, mr, mg, mb = iris_mean(iris)
+		if m > 1e-4 then
+			irisArea = 4 * m / math.pi
+			isR, isG, isB = m / math.max(mr, 1e-6), m / math.max(mg, 1e-6), m / math.max(mb, 1e-6)
+		else
+			iris = nil
+		end
+	end
+	local aa = InDepthAA:GetValue(req).Value * px
+
+	local params = {
+		width = src.Width,
+		height = src.Height,
+		searchR = math.ceil((maxR + math.abs(InCA:GetValue(req).Value * px)) * (1 + 0.5 * InBokehSoft:GetValue(req).Value)),
+		depthScale = scale,
+		zMin = zMin,
+		emptyFar = InEmptyFar:GetValue(req).Value,
+		focus = s,
+		k = k,
+		maxRadius = maxR,
+		blades = blades,
+		rotation = math.rad(InRotation:GetValue(req).Value),
+		roundness = roundness,
+		aspX = 1 + asp,
+		aspY = 1 - asp,
+		areaFactor = (irisArea or area_factor(blades, roundness)) * (1 + asp) * (1 - asp),
+		depthAA = aa,
+		aaR = aa > 0.05 and math.ceil(3 * aa) or 0,
+		catEye = InCatEye:GetValue(req).Value,
+		sa = InSA:GetValue(req).Value,
+		ca = InCA:GetValue(req).Value * px,
+		useIris = iris and 1 or 0,
+		irisColor = InIrisColor:GetValue(req).Value,
+		irisScaleR = isR,
+		irisScaleG = isG,
+		irisScaleB = isB,
+		flipFront = InFlipFront:GetValue(req).Value,
+		rangeLinear = mode == 3 and 1 or 0,
+		focalLen = f,
+		hlBoost = InHLBoost:GetValue(req).Value,
+		hlThresh = InHLThresh:GetValue(req).Value,
+		hlSoft = InHLSoft:GetValue(req).Value,
+		rangeBlack = InBlackPoint:GetValue(req).Value,
+		rangeWhite = InWhitePoint:GetValue(req).Value,
+		rangeCurve = InDepthCurve:GetValue(req).Value,
+		rangeInvert = InDepthInvert:GetValue(req).Value,
+		rangeFocus = InFocalPlane:GetValue(req).Value / 255.0,
+		irisW = iris and iris.Width or 1,
+		irisH = iris and iris.Height or 1,
+		borderTh = InBorderTh:GetValue(req).Value,
+		borderBr = InBorderBr:GetValue(req).Value,
+		centerMin = InCenterMin:GetValue(req).Value,
+		maxSamples = math.floor(InMaxSamples:GetValue(req).Value),
+		bokehSoft = InBokehSoft:GetValue(req).Value,
+		reach = 1 + 0.5 * InBokehSoft:GetValue(req).Value,
+		view = InView:GetValue(req).Value,
+		compOrder = src:IsMask() and 1 or 15,
+	}
+
+	local pick = nil
+	if mode == 0 and InPickFocus:GetValue(req).Value == 1 then
+		pick = focus_from_point(depth, InFocusPoint:GetValue(req), scale)
+	end
+	remember(self, depth, { rangeLinear = params.rangeLinear, rangeBlack = params.rangeBlack, rangeWhite = params.rangeWhite,
+		rangeInvert = params.rangeInvert, rangeCurve = params.rangeCurve, rangeFocus = params.rangeFocus,
+		k = k, depthScale = scale, zMin = zMin, focus = s, px = px }, pick)
+
+	local view = params.view
+	if view == 1 or view == 3 then
+		local out = Image({ IMG_Like = src, IMG_DeferAlloc = true })
+		if not run(req, "ViewKernel", { { "depth", depth } }, out, params) then out = nil end
+		OutImage:Set(req, out)
+		return
+	end
+
+	local cocR = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local cocA = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local cocB = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local cocH = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local cocV = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local dst = Image({ IMG_Like = src, IMG_DeferAlloc = true })
+
+	local ok = run(req, "CocRawKernel", { { "depth", depth } }, cocR, params)
+		and run(req, "CocAAHKernel", { { "cocr", cocR } }, cocA, params)
+		and run(req, "CocAAVKernel", { { "coca", cocA }, { "cocr", cocR } }, cocB, params)
+		and run(req, "CocHKernel", { { "cocb", cocB }, { "src", src } }, cocH, params)
+		and run(req, "CocVKernel", { { "coch", cocH } }, cocV, params)
+		and run(req, "GatherKernel", { { "src", src }, { "coc", cocV }, { "iris", iris or src } }, dst, params)
+
+	if not ok then dst = nil end
+	OutImage:Set(req, dst)
+	cocR, cocA, cocB, cocH, cocV = nil, nil, nil, nil, nil
+	collectgarbage()
+end
