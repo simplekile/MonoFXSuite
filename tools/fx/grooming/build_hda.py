@@ -2527,7 +2527,12 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
     int sec = len(fsec) >= 3 && fsec[0] > 0 && (drawn_lk || fsec[1] > 0);
     int full = sec && fsec[2] > 0;
-    int NL = sec ? KR : N;
+    // a reshaped lock's ring: only the rays its shape needs (effects_net.section_rays: the outline simplified within
+    // SECTION_RING_TOL of the unit box), the same rays on every ring of the lock (t113 nit 3: 128 a ring, 6,146 prims)
+    int rays[];
+    if (sec) rays = prim(2, pre + "fx_sec_rays", fp);
+    if (sec && len(rays) < 3) { resize(rays, KR); for (int j = 0; j < KR; j++) rays[j] = j; }
+    int NL = sec ? len(rays) : N;
     int ring[]; resize(ring, n * NL);
     for (int i = 0; i < n; i++) {
         int p = pts[i];
@@ -2556,17 +2561,19 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             float R[] = keys_at(2, fp, pre, float(i) / (n - 1), asp);
             float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = asp > 0 ? asp * hx : hy0;
             float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
-            for (int j = 0; j < KR; j++) {
-                float qa = 2 * M_PI * j / KR, ca = cos(qa), sa = sin(qa);
-                float qs = atan2(sa / hy, ca / hx);
-                float rr = r_at(R, qs) / length(set(ca / hx, sa / hy));
-                if (!full) {
-                    float qb = atan2(sa / hy0, ca / hx);
-                    rr = max(rr, (1.0 / max(abs(cos(qb)), abs(sin(qb)))) / length(set(ca / hx, sa / hy0)));
-                }
-                int np = addpoint(0, c + a2 * (cx + rr * ca) + b2 * (cy + rr * sa));
+            for (int j = 0; j < NL; j++) {
+                // the ray is the SHAPE's (the table's angle, where its outline points are; rays were picked there):
+                // the ring point is the outline's point on it, stretched to the section box (hx, hy). A ray taken as a
+                // physical angle missed the shape's corners on a lock wider than thick (box: 29 % of hair outside)
+                float qs = 2 * M_PI * rays[j] / KR;
+                vector2 dir = set(cos(qs) * hx, sin(qs) * hy);
+                float rr = R[rays[j]] * length(dir);
+                dir /= length(dir);
+                // partly applied: the larger of that and today's box (hx, hy0) along the same direction (Q13 D)
+                if (!full) rr = max(rr, 1.0 / max(abs(dir.x) / hx, abs(dir.y) / hy0));
+                int np = addpoint(0, c + a2 * (cx + rr * dir.x) + b2 * (cy + rr * dir.y));
                 setpointattrib(0, "piece", np, pc);
-                ring[i * KR + j] = np;
+                ring[i * NL + j] = np;
             }
             continue;
         }

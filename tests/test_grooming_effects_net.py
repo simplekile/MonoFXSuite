@@ -269,3 +269,24 @@ def test_a_partial_curl_resample_keeps_each_strand_one_run_of_points():
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
     assert '_node(sub, "sort", "fx_curl_res_order", [res], ptsort="vtxord")' in src
     assert '_node(sub, "switch", "fx_curl_res_any", [rule, res_sorted])' in src
+
+
+def test_a_reshaped_locks_made_mesh_keeps_only_the_rays_its_shape_needs():
+    """t113 nit 3: 128 rays a ring (6,146 prims a lock) -> the rays a simplification of each key's outline keeps."""
+    def rays(shape, envelope=False):
+        return net.section_rays([fx.key_table(shape)], envelope=envelope)
+    assert len(rays({"u": 0, "shape": "ellipse"})) == 32
+    assert len(rays({"u": 0, "shape": "box", "roundness": 0.2})) == 25
+    assert 4 <= len(rays({"u": 0, "shape": "diamond"})) <= 8
+    star = {"u": 0, "shape": "star", "points": 5, "inner": 0.45}
+    assert 10 <= len(rays(star)) <= 24 and set(rays(star)) <= set(rays(star, envelope=True))
+    # a key per u: the union, the same rays on every ring
+    both = net.section_rays([fx.key_table({"u": 0, "shape": "ellipse"}), fx.key_table(star)])
+    assert set(rays({"u": 0, "shape": "ellipse"})) | set(rays(star)) == set(both)
+    d = _data()
+    d.locks[0].overrides["section"] = {"keys": [star], "override_mesh": True}
+    row = net.pack_lock(d.lock_stack(1), 100.0)
+    assert row["fx_sec_rays"] == rays(star) and "fx_sec_rays" in net.ARRAY_ATTRIBS
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert 'rays = prim(2, pre + "fx_sec_rays", fp);' in src
+    assert "float qs = 2 * M_PI * rays[j] / KR;" in src and "float rr = R[rays[j]] * length(dir);" in src   # shape rays

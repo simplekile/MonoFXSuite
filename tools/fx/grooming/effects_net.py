@@ -196,8 +196,66 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
                 sec_a.append(a)
                 sec_R.extend(R)
             sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
+    rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
+                        envelope=sec[0] > 0 and sec[2] <= 0) if sec_R else []
     return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
-            "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec}
+            "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays}
+
+
+# the made mesh of a reshaped lock keeps only the rays its outline needs: an outline is simplified (Douglas-Peucker on
+# the closed ring of SECTION_RAYS points, in the unit box) within this distance (t113 nit 3: 128 rays a ring gave 6,146
+# prims a lock; ellipse -> 32 rays, rounded box 25, star 5 / 0.45 17-21, diamond 4-8)
+SECTION_RING_TOL = 0.005
+_RAYS: dict[bytes, list[int]] = {}
+
+
+def _dp_closed(P, tol: float):
+    import numpy as np
+    n = len(P)
+    keep = np.zeros(n, dtype=bool)
+    i1 = int(np.argmax(np.linalg.norm(P - P[0], axis=1)))
+    keep[[0, i1]] = True
+    stack = [(0, i1), (i1, 0)]
+    while stack:
+        a, b = stack.pop()
+        idx = [(a + k) % n for k in range(1, (b - a) % n)]
+        if not idx:
+            continue
+        A, ab = P[a], P[b] - P[a]
+        L = float(np.hypot(ab[0], ab[1]))
+        Q = P[idx] - A
+        d = np.abs(ab[0] * Q[:, 1] - ab[1] * Q[:, 0]) / L if L > 1e-12 else np.hypot(Q[:, 0], Q[:, 1])
+        j = int(np.argmax(d))
+        if d[j] > tol:
+            m = idx[j]
+            keep[m] = True
+            stack += [(a, m), (m, b)]
+    return np.flatnonzero(keep)
+
+
+def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) -> list[int]:
+    """The ray indices (of SECTION_RAYS) a reshaped lock's made-mesh ring keeps: the union over its keys' outlines of the
+    rays a closed-polyline simplification within `tol` keeps (and, when the shape is partly applied, of the outer
+    envelope's: the larger of today's box and the shape on each ray). The same rays on every ring of the lock."""
+    import numpy as np
+    k = config.SECTION_RAYS
+    th = 2 * math.pi * np.arange(k) / k
+    out: set[int] = set()
+    box = fx.box_table(k)
+    for R in tables:
+        R = np.asarray(R, dtype=float)
+        key = R.tobytes() + bytes([int(envelope)]) + repr(tol).encode()
+        hit = _RAYS.get(key)
+        if hit is None:
+            hit = set()
+            for r in ([R, np.maximum(R, box)] if envelope else [R]):
+                hit |= {int(j) for j in _dp_closed(np.stack([r * np.cos(th), r * np.sin(th)], 1), tol)}
+            if len(_RAYS) > 512:
+                _RAYS.clear()
+            _RAYS[key] = sorted(hit)
+            hit = _RAYS[key]
+        out |= set(hit)
+    return sorted(out)
 
 
 def _f32(v) -> float:
@@ -242,7 +300,7 @@ def reaching_stack(stack: list[fx.LockEffect], layer_digests: dict | None = None
     return [e for e in stack if e.id in ids]
 
 
-ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec")
+ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec", "fx_sec_rays")
 
 __all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "kink_gain", "acts", "pack_effect", "pack_lock", "section_full",
-           "section_keys", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]
+           "section_keys", "section_rays", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]
