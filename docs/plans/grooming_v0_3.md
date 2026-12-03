@@ -1497,6 +1497,17 @@ sandbox): **166 checks: 159 pass, 0 fail, 5 known, 1 not here** (`out/accept.jso
 - Undo of a paint stroke on an effect mask.
 - Downgrade (a v0.3 scene in the v0.2b tool).
 
+### t113: independent check of v0.3 (2026-12-04, head ce1e7df, branch `claude/grooming-v03-check`)
+
+Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the GUI pass was not run (no "run" yet).
+- pytest 1656 passed, 4 skipped. `accept_v03.py` in full on a busy machine: 157 pass, 3 fail, 4 known (the 3: lock 59 twice, a timing that passes alone at x1.005).
+  The fx step alone, quiet: 38 pass, 2 known, 0 fail. Helen fresh grooming-check 28 / 28.
+- Migration against a pure v0.2b (`git archive d3cd8e3`, SCHEMA 7): counts equal on 10 scenes, shots and the schema-1 scene byte-equal, Helen inside v0.2b's own spread. The accept fixture
+  `base_suite` is B1's SCHEMA 8 Python on the v0.2b HDA, not v0.2b.
+- **Blocker 1: the default Curl (0.5 cm, 0.16 turns/cm, scope All) flings strands ~19 cm on 16 of 61 Helen locks** (clumps of ~200 strands; grooming-check fails it, 8.14 against 0.15);
+  B4 / B5 only curled hair_back_03 / 05 / 12. **Blocker 2: sh025 +0.1316 cm against 0.1** (known; needs a waiver or a fix).
+- Should fix: Show influence is a dead toggle; solo keeps the base effects running against the panel's and plan's words; Length edit on a curled lock 0.418 s; the fixture and definition 1; `qc_metrics` crash on a clump bigger than its lock.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
