@@ -507,7 +507,11 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
 		float aF = seg * f * (1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
 		// Y level with X: their blurs mix. Y behind only: seen through X's own blur.
-		float a = seg * (f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
+		// What X's blur reveals behind it is the background over the shutter: a Y behind that moves faster
+		// than X is there only part of the time (deep particles f18: a spark disc behind a tumbling cube
+		// showed at full brightness inside the cube's edge, where Cycles shows the cube).
+		float reveal = _fminf(1.0f, (lX + 1.0f) / (lY + 1.0f));
+		float a = seg * (f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + reveal * b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
 		sumF += cY * aF;
 		wF += aF;
 		sum += cY * a;

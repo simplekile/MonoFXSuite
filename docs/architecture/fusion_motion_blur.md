@@ -66,6 +66,12 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   error halved (table there). Time on sh025 f35 the same (6 s a frame for the comp, 1920 x 1080). A tile
   beyond the 3 x 3 gives a direction only when its path passes this tile (within 1.5 tiles): within reach
   alone, long streaks pointing elsewhere took the slots and a short streak here got none.
+- Revealed background (2026-12-04): a pixel behind X seen through X's blur counts min(1, (lX + 1) / (lY + 1)):
+  a background object moving faster than X is there only part of the shutter. Deep particles f18: a spark
+  disc behind a tumbling cube showed at full brightness inside the cube's edge; outline gradient 1.62 -> 1.03
+  (Cycles 0.96), every check the same or better (deep debris edge 0.0448 -> 0.0440). Not fixed: where a
+  spark streak crosses the cube in Cycles (top right) the spark is behind the cube at the frame (3.08 m against
+  2.80-2.90 m), so it most likely passes in front during the shutter; 2D vectors carry no depth motion.
 - Tile Blend (2026-12-04, input id `TileJitter`, default 1): each pixel is gathered with the paths of the
   (up to) four tiles around it and the results blended bilinearly by its place between their centres; tiles
   holding the same paths are gathered once. Tiles differ in their paths and sample count, so one tile's
