@@ -1736,3 +1736,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     state runs (t110 `section_mode/hotkeys.txt`); digits are NOT free (1-5, 7, 9 select modes run first), so typed values
     stay in the panel's strip fields. In Section, `_sync_handle_mode` changes the mode only on T / R / E: the hidden
     handle keeps its old setting, which any other key read back.
+  - After B2's merge: solo is `grooming_fx.set_solo` (no stub); Show influence is still a stub. The Clump Properties
+    warn when a level is not smaller than the one it nests in (`EffectsMixin.clump_size_warnings`, B2's t109 numbers),
+    and "Effects on this lock" uses `effects_net.acts` for "its numbers move nothing here".

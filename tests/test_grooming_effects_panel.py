@@ -375,7 +375,8 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     assert why["Curl"] == "not in its scope" and not runs["Curl"]
     assert why["Frizz"] == "off" and runs["Clump"]
     assert why["Lock tilt"] == "not tilted"
-    assert ("Effects", "2 reach it") in props["details"]
+    assert why["Length"] == "its numbers move nothing here"      # Length x1: B2's network neither runs nor keys it
+    assert ("Effects", "1 reach it") in props["details"]
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
     assert c.properties()["section"]["target_name"] == "fringe_01" and eid
@@ -507,3 +508,22 @@ def test_panel_at_400_folds_the_tool_bar_into_the_edit_points_strip(app, prefs) 
         assert ui._tool_bar.isVisible()            # wide: the Tool bar keeps its own row
     finally:
         ui.close()
+
+
+def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
+    """B2 (t109): a level as large as the one it nests in gives fewer clump ids; the panel says so, the data keeps it."""
+    adapter, view, c = env
+    base = config.EFFECT_BASE_IDS["clump"]
+    c.select(SEL_EFFECT, (base,))
+    assert not any("not smaller" in p.get("text", "") for p in c.properties()["params"])
+    c.effects_set_param(base, "levels", 2)                    # a new level: half the size, fine
+    assert not any("not smaller" in p.get("text", "") for p in c.properties()["params"])
+    big = c.data().effect(base).params["levels"][0]["size"] * 2
+    c.effects_set_param(base, "levels/1/size", big)
+    warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
+    assert any(t.startswith("Level 2") and "not smaller than level 1" in t for t in warns)
+    assert c.data().effect(base).params["levels"][1]["size"] == big          # kept: said, never refused
+    eid = c.effects_add("clump")                              # added on top: runs after the base Clump
+    c.effects_set_param(eid, "levels/0/size", big * 4)
+    warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
+    assert any("Clump's finest level" in t and "runs before it" in t for t in warns)

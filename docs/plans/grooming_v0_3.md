@@ -1037,6 +1037,19 @@ call); the influence colours and solo in the viewport (B2); recook counts per ed
 installed: grabs use Segoe UI); a live slider preview of an effect parameter (a drag writes once on release, no preview
 while dragging); dragging mask rows (Up / Down move them); the outline editor's Mirror on a point without a mirror image.
 
+**After B2's merge (2026-12-04, 49707de merged into the B3 branch):**
+- Solo goes to B2's `grooming_fx.set_solo` / `solo_ids` (`fx_solo`, in the HDA); `effects_network` reports it. Show
+  influence stays a stub (`effect_view`): not in B2's network.
+- Clump levels that do not get smaller are said in the effect's Properties (`clump_size_warnings`, B2's t109 finding:
+  sizes 2.4 / 1.2 / 0.6 cm gave 131 ids then 25): within the effect, and an added Clump against the finest level of
+  the Clump that runs before it. Never refused.
+- "Effects on this lock" says "its numbers move nothing here" where B2's `effects_net.acts` neither runs nor keys an
+  effect (Frizz 0, Length x1 ...).
+- Rechecked on the merge: pytest 1626 passed, 4 skipped; the 30 grabs again on the REAL Helen's `groom_data` and
+  measured locks (62 locks, read with hython from B2's sandbox `helen_edited.hiplc`, never saved; the node had not
+  cooked, so the curl bar's points a strand are estimated and it says so): 0 overflow, the only small target Qt's
+  filter clear icon; contrast 102 of 106 pass, 4 known.
+
 ### B3 panel: Section handle mode, built (2026-12-04, the user's pick A)
 
 - **Mode.** `points_keys.MODES` gains "section" (`SECTION_MODE`). U (`SECTION_HOTKEY`) and the menu's "Handle: Section

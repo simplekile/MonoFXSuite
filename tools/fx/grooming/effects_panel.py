@@ -391,6 +391,7 @@ class EffectsMixin:
                         f"Level {k + 1} is under {config.CLUMP_LEVEL_MIN_SPACINGS:g}x the strand spacing"
                         f" ({1 / math.sqrt(density):.2f} cm at {density:.0f} /cm²): about half its clumps are single"
                         " strands.", warn=True))
+            out += [self._note(t, warn=True) for t in self.clump_size_warnings(data, e)]
             out.append(self._slider("stray_amount", "Stray amount", p["stray_amount"], (0.0, 1.0), "",
                                     "Share of strands left out of their clump"))
             out.append(self._slider("crossover", "Crossover", p["crossover"], (0.0, 1.0), "",
@@ -457,6 +458,28 @@ class EffectsMixin:
                                     "Share of the strand from the root where the bend starts"))
             if p["axis"] == "down":
                 out.append(self._note("World down is gravity at rest: in a shot it turns with the head."))
+        return out
+
+    def clump_size_warnings(self, data: model.GroomData, e: fx.Effect) -> list[str]:
+        """B2's finding (t109, plan "B2 HDA"): a clump level nests inside the clumps already made (Clump Within Clumps on
+        `clumpid`), so a level as large as or larger than the one it nests in gives FEWER clumps (sizes 2.4 / 1.2 / 0.6
+        cm: 131 ids, then 25). Said, never refused: within the effect, and against the finest level of a Clump that runs
+        before it (under it in the stack)."""
+        u = max(self.unit_cm, 1e-9)
+        sizes = [float(lv["size"]) for lv in e.params.get("levels", [])]
+        out = []
+        for k in range(1, len(sizes)):
+            if sizes[k] >= sizes[k - 1] - 1e-12:
+                out.append(f"Level {k + 1} ({sizes[k] * u:.2f} cm) is not smaller than level {k} ({sizes[k - 1] * u:.2f}"
+                           f" cm): it nests in level {k}'s clumps and gives fewer clumps. Make each level smaller.")
+        below = [x for x in data.effects[:data.effects.index(e)] if x.kind == "clump" and x.on and x.params.get("levels")]
+        if below and sizes:
+            prev = below[-1]
+            finest = float(prev.params["levels"][-1]["size"])
+            if sizes[0] >= finest - 1e-12:
+                out.append(f"Level 1 ({sizes[0] * u:.2f} cm) is not smaller than {prev.name}'s finest level"
+                           f" ({finest * u:.2f} cm), which runs before it: it nests in those clumps and gives fewer."
+                           f" Make it smaller, or move it under {prev.name}.")
         return out
 
     def _spread(self, e: fx.Effect) -> list[dict]:
@@ -677,6 +700,7 @@ class EffectsMixin:
                                 "tip": "The lock's cross-section shape (Section shape effect): click to edit it"}
         if kind == "locks" and lock_ids:
             solo = set(self.solo_ids)
+            stacks: dict = {}
             rows = []
             for e in reversed(data.effects):
                 why = ""
@@ -700,6 +724,8 @@ class EffectsMixin:
                                        data.lock(i).drawn) for i in in_scope):
                         auto = all(fx.section_is_auto(data.resolve_section(i)) for i in in_scope)
                         why, runs = ("today's section" if auto else "a mesh lock: Override mesh is off"), False
+                    elif self._moves_nothing(data, e, in_scope, stacks):
+                        why, runs = "its numbers move nothing here", False   # B2's effects_net.acts: not run
                     else:
                         runs = True
                         if data.effect_masks(e.id):
@@ -712,6 +738,26 @@ class EffectsMixin:
             n = sum(r["runs"] for r in rows if r["effect"] != "tilt")
             props.setdefault("details", []).append(("Effects", f"{n} reach {'it' if len(lock_ids) == 1 else 'them'}"))
         return props
+
+    @staticmethod
+    def _moves_nothing(data: model.GroomData, e: fx.Effect, lock_ids: list[int], stacks: dict) -> bool:
+        """B2's rule (`effects_net.acts`): an effect whose resolved numbers move no strand on any of these locks
+        (Frizz 0, Length x1, no amplitude, 0 deg) is neither run nor keyed there."""
+        try:
+            from tools.fx.grooming import effects_net
+        except ImportError:
+            return False
+        seen = False
+        for i in lock_ids:
+            if i not in stacks:
+                stacks[i] = {le.id: le for le in data.lock_stack(i)}
+            le = stacks[i].get(e.id)
+            if le is None:
+                continue
+            seen = True
+            if effects_net.acts(le):
+                return False
+        return seen
 
     # ------------------------------------------------------------------
     # Commands: one adapter call each (one undo step)
