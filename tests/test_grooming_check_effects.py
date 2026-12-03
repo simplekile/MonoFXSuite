@@ -316,3 +316,24 @@ def test_one_lock_done_wrong_is_not_hidden_by_the_others(qc):
     assert not worst["pass"] and worst["lock"] == "b" and worst["value"] == pytest.approx(0.1)   # lock c: too few
     none = qc.worst_by_lock([(3, 0.9)], judge)[0]
     assert none["judged"] is False and "no lock" in none["why"]
+
+
+def test_a_ring_made_as_the_network_makes_it_fits_exactly(qc):
+    """B2's made mesh puts a ring's points at equal angles across the lock's real width and thickness (radius
+    r_at(R, angle in the unit frame) / |(cos / hx, sin / hy)|), so on a flat lock they fall between the table's rays and
+    miss a star's tips: the box read from them was short (B4 trace: 65 of 147 star rings over 0.02, worst 0.052), the
+    fitted map reads them exact. A ring of another shape stays far off."""
+    from tools.fx.grooming import effects as fx
+    R = fx.key_table({"u": 0.0, "shape": "star", "points": 5, "inner": 0.45})
+    hx, hy, cx, cy = 1.712, 0.707, 0.13, -0.05          # hair_base_07's ring 21 (cm)
+    qa = 2 * math.pi * np.arange(128) / 128
+    ca, sa = np.cos(qa), np.sin(qa)
+    rr = fx.r_at(R, np.arctan2(sa / hy, ca / hx)) / np.hypot(ca / hx, sa / hy)
+    x, y = cx + rr * ca, cy + rr * sa
+    _f, box = qc.section_map(x, y, R, fit=False)
+    to_unit, fit = qc.section_map(x, y, R)
+    assert box > qc.SECTION_RING_FIT_MAX and fit < 1e-3
+    ux, uy = to_unit(np.array([cx + hx, cx]), np.array([cy, cy + hy]))
+    assert np.allclose([ux[0], uy[1]], [1.0, 1.0], atol=1e-3) and np.allclose([uy[0], ux[1]], [0.0, 0.0], atol=1e-3)
+    E = fx.key_table({"u": 0.0, "shape": "ellipse"})
+    assert qc.section_map(x, y, E)[1] > 0.1                  # a star ring asked as an ellipse

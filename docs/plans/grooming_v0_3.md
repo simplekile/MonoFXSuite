@@ -882,7 +882,7 @@ Sandbox: `tests/t111_v03_b4/` (`report.md`, probe scripts and their JSON). hytho
 | bend tip turn, p95 | 5 deg | as proposed |
 | section outside p95 | 0.05 of the shape's radius on the point's ray | S4's measure (the table said "of the half size") |
 | section bare cells over an even scatter | 0.05 | as proposed |
-| section: made mesh ring off the asked shape | 0.05 (rms of its radius off, as a share) | **new**: first proposed 0.02 unmeasured; set from B2's rings (below) |
+| section: made mesh ring off the asked shape | 0.02 (rms of its radius off, as a share) | **new**, B4's; measured on B2's rings after the trace below: right shape at most 0.0001, wrong shape at least 0.152 |
 | leak | 0 (w = 0, moved over 0.01 cm) | as proposed |
 
 Changed references, with their cause:
@@ -943,8 +943,9 @@ B2's answer (fe9cc04), and what B4 changed for it:
   carries the contract only, byte-equal). Level 2-3 ids are hairclump's raw ids, paired with `lock_id` as the check
   does.
 
-**The driver on B2's HDA** (Helen check scene, frame 0; suite = B2's worktree at 9827cb2, then the merge 49707de, the
-same HDA file; `tests/t111_v03_b4/out/b2_run1`, `out/b2_clean`, `out/b2_faults.json`). The stack: a star Section with
+**The driver on B2's HDA** (Helen check scene, frame 0; suite = B2's worktree: run 1 at 9827cb2, run 2 at the merge
+49707de, run 3 at 33ba7f5 "v0.3 B2 round 2" with the fitted ring map; `tests/t111_v03_b4/out/b2_run1`, `b2_run2`, and
+run 3 in `out/b2_clean`, `out/b2_faults.json`). The table is run 3 unless it says otherwise. The stack: a star Section with
 Override mesh on hair_back_05, Clump 2 levels, Length 0.8 on hair_bang_10, Frizz 0.5 on hair_bang_11, and added Curl
 (r 0.5 cm, 0.16 turns/cm) on hair_back_03, Kink 0.25 cm on hair_base_03, Bend 30 deg down from 0.3 on hair_back_07. A
 fault changes the data on its way into the node (`probe_b2_faults.py`), so the network does other than the data the
@@ -953,13 +954,13 @@ check reads.
 | | clean | planted fault (must fail) |
 |---|---|---|
 | v0.2b, on the base groom | 28 of 28 pass | |
-| Section | outside 0.000, bare over even 0.044, ring 0.027 | ellipse made for a star: 0.77 / 0.12 / 0.57 |
+| Section | outside 0.000, **bare over even 0.0509, FAILS** (finding below), ring 0.000 | ellipse made for a star: 0.10 / 0.31 / 0.20 |
 | Clump levels | L1 0.276, L2 0.272 (off 0.023), nested 1.0, across 0 | level 2 at half size: 0.50 |
 | Length | 0.0008 (worst lock hair_bang_10) | 0.88 for 0.8: 0.099 |
 | Frizz | amplitude 0.023, crossings 0.117 | 1.25x amplitude: 0.22 |
 | Curl | radius 0.010, turns 0.001 | 2x radius 0.98; 1.25x turns 0.25; scope leaking to hair_back_07: leak 0.073 |
 | Kink at 0.6 / 0.9 per cm (run 1) | amplitude 0.042; crossings not judged (under 4 points a period) | 1.25x amplitude: 0.197 |
-| Kink at 0.25 / 0.3 per cm (run 2) | **amplitude 0.136, FAILS**; crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: 0.080, does **not** fail |
+| Kink at 0.25 / 0.3 per cm (runs 2, 3) | **amplitude 0.136, FAILS** (finding below); crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: run 2 0.080 (does not fail), run 3 0.198 |
 | Bend | 0.0001 deg | 40 for 30: 5.65 deg |
 | leak, every effect | 0 | |
 | stack kink_p95 / maxseg | 33.3 deg / 2.18 cm (limits 64.1 / 3.66 with v006) | |
@@ -970,6 +971,16 @@ the whole groom; a strand spanning few noise periods reaches a lower p95. Likely
 strands are short. So the clean groom fails Kink's own check there, and that same shortfall hides the 1.25x fault
 (1.25 x 0.864 = 1.08). The limit stays; either the gain follows the periods a strand spans, or the amplitude is
 restated (for instance the p95 over a lock's points). That is the user's / lead's call, with B2.
+
+**Finding for B2 (sent): Section's hair stops short of the outline.** Run 3 measures the section at its true size (the
+fitted ring map; the box map had stretched the hair by a share of a star's tip, and read 0.044). Star with Override mesh
+on hair_back_05, stack up to Section, Clump off (`out/debug_bare.txt`), bare cells minus an even scatter's, per station:
+u 0.29 +0.008, u 0.50 +0.048, u 0.71 +0.013, u 0.90 **+0.051** (limit 0.05; S4's prototype on this lock and shape read
++0.017). The bare cells sit at the outline: within 0.95-1.0 of the star's radius 35 % (u 0.5) and 43 % (u 0.9) of the
+cells are bare, against 7 % for an even scatter; 0.8-0.95, 8 % against 2 %. The hair's radius / the star's, p95: 0.989
+at u 0.5, 0.945 at u 0.9 (even 0.973). The made mesh has no margin (ring 0.000 off the star), so the hair is laid a
+little inside the shape. The even scatter's own bare share is stable (one draw's sd 0.004, the check averages 5). The
+limit stays; B2 to look at its map near the outline (S4's polar re-rank and the radius sqrt of the rank).
 
 What the run on B2's HDA changed in the check (each with its cause):
 - **The base groom** is v0.2b's chain: added effects off, **Section off and Clump at its first level** (both are v0.3).
@@ -987,12 +998,31 @@ What the run on B2's HDA changed in the check (each with its cause):
   slices, which B2 keeps): x 0.72, y **0.85** (KINK_CROSS_PER_F_Y, solved from S2's control read on both axes: 0.814 at
   0.6 / 0.9; that control passes by construction, B2's clean 0.043 and its 2x fault 1.02 are the test).
 - **Section frame and size:** the frame is the spine's at the station, turned by the lock's tilt. Centre and half sizes
-  are the ring's box put on the shape's box (`section_map`), so a ring that starts at another ray or runs the other way
-  reads the same. B2's rings do not start at the same ray from one ring to the next: a point-by-point lerp of two rings
+  are the ring's box put on the shape's box, then fitted by least squares on the ring's radii (`section_map`; why: the
+  trace below), so a ring that starts at another ray, runs the other way or spaces its points unevenly reads the same. B2's rings do not start at the same ray from one ring to the next: a point-by-point lerp of two rings
   misfit 0.032 where the ring alone read 0.008. Each station therefore snaps to the nearest ring. Fitting each half of
   the section separately was worse (0.05-0.33): the ring is one affine copy of the shape.
-- **`section_ring_off` limit 0.05**, not the 0.02 B4 first proposed without a measure. B2's rings of the right shape
-  read 0.008-0.027, a wrong shape 0.27-0.57. **Flagged to the lead: a limit B4 set, then raised on its first measure.**
+- **`section_ring_off`: the trace (the lead's call, 2026-12-04: no limit change before it is traced).** The limit
+  stays 0.02; the cause was the metric. Run on B2's HDA at 33ba7f5 (merge "v0.3 B2 round 2"), the Helen check scene,
+  frame 0 (`scripts/trace_ring.py`, `out/trace_ring.json`): Section with Override mesh on hair_back_05, hair_base_07
+  and hair_bang_11, each of star, box (roundness 0.2), diamond and ellipse, every ring of each lock (49 a lock) in the
+  spine's frame at the ring's u (lock axis; the three locks are untilted).
+  - **Which rings, by the box map:** star only: 65 of 147 star rings over 0.02 (hair_back_05 15, worst 0.038;
+    hair_base_07 28, worst 0.052; hair_bang_11 22, worst 0.050), anywhere along the lock (u 0.02-1.00), on rings of
+    thickness / width 0.30-0.75. Box, diamond and ellipse: at most 0.0007. Worst: star, hair_base_07, ring 21 (u 0.438),
+    half sizes 1.71 x 0.71 cm, frame a (0.474, 0.015, -0.880), m (0.838, -0.315, 0.446): box 0.0519; its worst point
+    sits 5 deg from a star tip (p50 over the rings over 0.02: 4-6 deg from a tip).
+  - **Why:** B2's made mesh puts a ring's 128 points at equal angles across the lock's real width and thickness, each
+    at the radius of the shape's model (`r_at`, the one B1 and the check use) on its ray in the unit frame. On a flat
+    lock those angles bunch away from the width's ends, so the points miss the star's sharp tips, and the shape's own
+    table misses them too, at other angles. The box map read the centre and half sizes from those two boxes, so its
+    scale was short by a share of a tip, and the whole ring read off. The ring is the asked shape: fitted, it is exact.
+    Not the root fan (rings, not hair), not the section's edge, not the frame (best turn 0-0.5 deg).
+  - **Fix (the metric):** `section_map` starts from the box map and fits centre and half sizes by least squares on the
+    ring's radii. Measured: clean rings (588: 4 shapes x 3 locks x 49) at most **0.0001** (p95 0.0000); a ring of
+    another shape (441: ellipse made / star asked, star made / ellipse asked, box made / diamond asked) at least
+    **0.152** (p50 0.166-0.227). The hair goes through the same fitted map.
+  - B4's 0.05 of the earlier draft is withdrawn.
 
 **Not done / not tested:**
 - Kink's crossings are judged only where a noise period has 4+ points: at Helen's 0.74 cm segments, a frequency

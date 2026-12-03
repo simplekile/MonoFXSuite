@@ -1104,8 +1104,8 @@ FX_ROOT_FADE_CM = 1.5                  # Curl and Kink fade in over this from th
                                        # effects_net.ROOT_FADE_CM, S2's), on top of the influence ramp
 SECTION_STATION_BAND = 0.03            # one point a strand, the one nearest the station within this share of the lock
 SECTION_PER_CELL = 4.0                 # bare-cell grid: 4 strands a cell on average (S4)
-SECTION_RING_FIT_MAX = 0.05            # the made mesh's ring off the asked shape (rms of its radius off, as a share): it
-                                       # is not that shape. B2's rings of the right shape 0.008-0.027, a wrong one 0.27+
+SECTION_RING_FIT_MAX = 0.02            # the made mesh's ring off the asked shape (rms of its radius off, as a share): it
+                                       # is not that shape. B4's proposal; a change waits on the lead (trace in the B4 block)
 EFFECT_MIN_STRANDS = 10                # fewer judged strands: the effect is "not judged", and the report says why
 
 # every limit: "max" a ceiling, "min" a floor; `src` where it was measured
@@ -1144,8 +1144,7 @@ EFFECT_LIMITS = {
     "section_bare_over_even": {"max": 0.05, "src": "S4: worst +0.047 (hair_base_07, keys)",
                                "why": "share of the shape's cells (4 strands a cell) with no hair, minus an even scatter's "
                                       "of the same count, worst station"},
-    "section_ring_off": {"max": SECTION_RING_FIT_MAX, "src": "B4 on B2's HDA: right shape 0.008-0.027, ellipse for a "
-                                                             "star 0.27-0.57",
+    "section_ring_off": {"max": SECTION_RING_FIT_MAX, "src": "B4's proposal (not measured); B2's rings: see the plan",
                          "why": "the made mesh's ring at the station against the key's shape (rms off / half size)"},
     "effect_leak_share": {"max": 0.0, "src": "plan section 9: a leak is a fault",
                           "why": "share of the points with w = 0 (out of scope, ramp 0) that moved over 0.01 cm"},
@@ -1501,22 +1500,47 @@ def shape_box(R):
     return x.min(), x.max(), y.min(), y.max()
 
 
-def section_map(ring_x, ring_y, R):
-    """The made mesh's ring at a station, in the section's frame (x, y), against the shape R: the per-axis map that
-    puts the ring's box on the shape's box (the section's centre and half sizes, whatever the aspect), and the ring's
-    misfit to the shape after it (rms of (rho - R(theta)) / R(theta)). Independent of where the ring starts, which way
-    it runs and how its points are spaced. Returns (map (x, y) -> unit (x, y), misfit)."""
+def _ring_misfit(ux, uy, R):
+    """Per ring point: its radius off the shape's on its ray, as a share of the shape's."""
     from tools.fx.grooming import effects as fx
+    rr = fx.r_at(R, np.arctan2(uy, ux))
+    return (np.hypot(ux, uy) - rr) / np.maximum(rr, 1e-9)
+
+
+def section_map(ring_x, ring_y, R, fit=True):
+    """The made mesh's ring at a station, in the section's frame (x, y), against the shape R: the per-axis map onto the
+    shape's unit frame (centre and half sizes: x' = (x - ox) kx, y' = (y - oy) ky) and the ring's misfit after it (rms
+    of its radius off the shape's on each ray, as a share). Independent of where the ring starts, which way it runs and
+    how its points are spaced. The map starts from the ring's box on the shape's box and is then fitted by least
+    squares on the radii (`fit`): the network puts a ring's points at equal angles across the lock's real width and
+    thickness, so on a flat lock they fall between the table's rays and miss a star's tips, and a box read from them is
+    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). Returns (map (x, y) -> unit (x, y), misfit)."""
+    rx, ry = np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float)
     sx0, sx1, sy0, sy1 = shape_box(R)
-    rx0, rx1, ry0, ry1 = np.min(ring_x), np.max(ring_x), np.min(ring_y), np.max(ring_y)
-    kx = (sx1 - sx0) / max(rx1 - rx0, 1e-12)
-    ky = (sy1 - sy0) / max(ry1 - ry0, 1e-12)
+    kx = (sx1 - sx0) / max(rx.max() - rx.min(), 1e-12)
+    ky = (sy1 - sy0) / max(ry.max() - ry.min(), 1e-12)
+    p = np.array([rx.min() - sx0 / kx, ry.min() - sy0 / ky, kx, ky])     # ox, oy, kx, ky
+
+    def resid(q):
+        return _ring_misfit((rx - q[0]) * q[2], (ry - q[1]) * q[3], R)
+    if fit:
+        for _ in range(30):            # Gauss-Newton, numerical Jacobian (4 unknowns)
+            r0 = resid(p)
+            J = np.empty((len(r0), 4))
+            for k in range(4):
+                h = 1e-6 * max(abs(p[k]), 1e-6)
+                q = p.copy()
+                q[k] += h
+                J[:, k] = (resid(q) - r0) / h
+            step, *_ = np.linalg.lstsq(J, -r0, rcond=None)
+            p = p + step
+            if np.all(np.abs(step) <= 1e-10 * np.maximum(np.abs(p), 1e-9)):
+                break
+    ox, oy, kx, ky = p
 
     def to_unit(x, y):
-        return sx0 + (np.asarray(x) - rx0) * kx, sy0 + (np.asarray(y) - ry0) * ky
-    ux, uy = to_unit(ring_x, ring_y)
-    rr = fx.r_at(R, np.arctan2(uy, ux))
-    off = float(np.sqrt(np.mean(((np.hypot(ux, uy) - rr) / np.maximum(rr, 1e-9)) ** 2)))
+        return (np.asarray(x) - ox) * kx, (np.asarray(y) - oy) * ky
+    off = float(np.sqrt(np.mean(resid(p) ** 2)))
     return to_unit, off
 
 
