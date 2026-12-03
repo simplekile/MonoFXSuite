@@ -52,6 +52,7 @@ if SUITE not in sys.path:
     sys.path.insert(0, SUITE)
 
 from tools.fx.grooming import config  # noqa: E402
+from tools.fx.grooming import effects_net  # noqa: E402
 
 DEFAULT_OUT = os.path.join(SUITE, "otls", "mono_grooming.hdalc")
 
@@ -1614,7 +1615,7 @@ float tilt_share(float S[]; float u) {
 # tilted 45 deg at 1/3 turned 8-11 deg at 2/3 and 4/5, where the rule says 0; with clump 0 it read 0.02 / 0.0):
 # each point's offset from the spine (spine input 1, u = lerp(u0, 1, i / (n - 1))) turns about the spine's tangent
 # by tilt(its share of the spine), faded in from the root as fit_to_lock blends the root (smooth(0, fit_blend,
-# i / (n - 1))): the root stays where it was put, the root zone does not swing round the spine. Before length_frizz
+# i / (n - 1))): the root stays where it was put, the root zone does not swing round the spine. Before Length
 # (a length cut moves the points along the strand). No tilt (an empty edit_tilt): the strand exactly as before
 VEX_STRAND_TILT = r"""
 function vector[] tilt_strand(vector P[]; float u0; float ub) {
@@ -1731,48 +1732,497 @@ f@length_mult = prim(1, "length_mult", 0);
 f@frizz = prim(1, "frizz", 0);
 """
 
-VEX_LENGTH_FRIZZ = """// length_mult (cut or extend along the strand), then frizz (noise across the strand, growing to the tip)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.3 effects stack (docs/plans/grooming_v0_3.md; S1's feedback loop, S2's effects, S3's influence, S4's section).
+# The lock's resolved stack reaches the loop as prim arrays on its keyed spine (apps/houdini/grooming_fx.cook_fx_stack,
+# tools/fx/grooming/effects_net.py: fx_n, fx_kind, fx_p (FX_STRIDE floats an effect), fx_s, fx_r, fx_sec_*). A
+# For-Each in feedback mode runs fx_n passes over the strands; `fx_cur` puts the pass's record on a detail (fx_k, fx_p,
+# fx_s0.., fx_r) and a Switch by kind cooks only that effect's nodes. Every effect node reads its record from input 1
+# (fx_cur) and an effect's painted layer at the strand's root from input 2 (the lock's region cut, `fx_w_<id>`).
+# ---------------------------------------------------------------------------------------------------------------------
+# kept on the cached strands for grooming-check (the lead's call for B4): never on output 1 (groom_attribs, the
+# capture loads keep the contract only)
+CACHE_KEEP_ATTRIBS = ("fit_blend",)     # clumpid2 / clumpid3 are not in LOOP_ONLY_ATTRIBS: nothing deletes them
+FX_STRIDE = effects_net.STRIDE
+FX_P0 = effects_net.P0
+FX_STR = effects_net.STR_STRIDE
+
+VEX_FX_LIB = r"""
+#define FX_P0 %(p0)d
+// a ramp of the lock's stack (fx_r: u, v pairs from `off`, `nk` keys; unit 1 = u in scene units from the root, else
+// the arc share), linear between keys, held past the ends (effects.ramp_at). No ramp (off < 0): 1
+float fx_ramp(float R[]; float off; float nk; float unit; float s; float L) {
+    if (off < 0 || nk < 1) return 1.0;
+    float x = unit > 0.5 ? s : (L > 0 ? s / L : 0.0);
+    int o = int(off), n = int(nk);
+    if (x <= R[o]) return R[o + 1];
+    for (int i = 1; i < n; i++) {
+        float u0 = R[o + 2 * i - 2], u1 = R[o + 2 * i];
+        if (x <= u1) {
+            float t = u1 > u0 ? (x - u0) / (u1 - u0) : 1.0;
+            return lerp(R[o + 2 * i - 1], R[o + 2 * i + 1], t);
+        }
+    }
+    return R[o + 2 * n - 1];
+}
+float fx_rand(float key; float seed; float salt) {
+    float r = rand(set(key, seed, salt));
+    return r;
+}
+// the strand's weight before its ramp (plan section 3): opacity x the painted layer at its root x pick(amount, a
+// random draw per strand and seed); `var`, its strength factor from variation. Exactly 1 / 1 for a base effect with
+// no influence, so the v0.2b numbers pass through unchanged (byte-equal)
+float fx_strand_w(float p[]; int lid; int pr; vector root; int cut; export float var) {
+    var = 1.0;
+    float key = lid * 7919.0 + pr;
+    if (p[1] < 1.0 && fx_rand(key, p[3], 1.0) >= p[1]) return 0.0;
+    if (p[2] > 0.0) var = 1.0 + p[2] * (2.0 * fx_rand(key, p[3], 2.0) - 1.0);
+    float w = p[0];
+    if (p[4] >= 0.0) {
+        string a = "fx_w_" + itoa(int(p[4]));
+        int sp; vector suv;
+        xyzdist(cut, root, sp, suv);
+        float lw = sp >= 0 ? primuv(cut, a, sp, suv) : 0.0;
+        w *= lw;
+    }
+    return w;
+}
+function float[] fx_arclen(vector P[]) {
+    float s[]; resize(s, len(P));
+    for (int i = 1; i < len(P); i++) s[i] = s[i - 1] + distance(P[i], P[i - 1]);
+    return s;
+}
+function vector[] fx_tangents(vector P[]) {
+    int n = len(P);
+    vector T[]; resize(T, n);
+    for (int i = 0; i < n; i++) T[i] = normalize(P[min(i + 1, n - 1)] - P[max(i - 1, 0)]);
+    return T;
+}
+// a rotation-minimising frame along the strand from a first axis `a0` (projection transport)
+function vector[] fx_frame(vector T[]; vector a0) {
+    int n = len(T);
+    vector N[]; resize(N, n);
+    vector a = a0 - T[0] * dot(a0, T[0]);
+    if (length(a) < 1e-6) { a = abs(T[0].y) < 0.9 ? set(0, 1, 0) : set(1, 0, 0); a -= T[0] * dot(a, T[0]); }
+    N[0] = normalize(a);
+    for (int i = 1; i < n; i++) {
+        vector m = N[i - 1] - T[i] * dot(N[i - 1], T[i]);
+        N[i] = length(m) > 1e-9 ? normalize(m) : N[i - 1];
+    }
+    return N;
+}
+""" % {"p0": FX_P0}
+
+VEX_FX_CUR = r"""// this pass of the stack (feedback For-Each, input 0 its metadata, input 1 the lock's spine): the effect's record on
+// the detail, read by the effect's nodes (VEX: fx_p / fx_r; hscript: fx_s<k>, fx_levels, fx_stray_*)
+int it = detail(0, "iteration", 0);
+int K[] = prim(1, "fx_kind", 0);
+float A[] = prim(1, "fx_p", 0);
+string S[] = prim(1, "fx_s", 0);
+i@fx_k = it < len(K) ? K[it] : 0;
+float p[]; resize(p, %(stride)d);
+for (int j = 0; j < %(stride)d; j++) { int k = it * %(stride)d + j; p[j] = k < len(A) ? A[k] : 0.0; }
+f[]@fx_p = p;
+for (int j = 0; j < %(nstr)d; j++) { int k = it * %(nstr)d + j; setdetailattrib(0, "fx_s" + itoa(j), k < len(S) ? S[k] : "0"); }
+float R[] = prim(1, "fx_r", 0);
+f[]@fx_r = R;
+f@fx_levels = p[%(p0)d];
+f@fx_stray_amount = p[%(p0)d + 2];
+f@fx_stray_rate = p[%(p0)d + 3];
+f@fx_preserve = p[%(p0)d + 4];
+f@fx_crossover = p[%(p0)d + 5];
+""" % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0}
+
+VEX_FX_CLUMP = VEX_FX_LIB + r"""// Clump (hairclump::2.0 per level after this): each strand's blend = the effect's blend (the base: the lock's clump
+// setting, as strand_tags wrote it) x its weight x variation
+float p[] = detail(1, "fx_p");
+float var;
+vector root = point(0, "P", primpoint(0, @primnum, 0));
+float w = fx_strand_w(p, i@lock_id, @primnum, root, 2, var);
+f@clumpblend = clamp(p[FX_P0 + 1] * var * w, 0.0, 1.0);
+"""
+
+VEX_FX_LENGTH = VEX_FX_LIB + r"""// Length (v0.2b's length_mult cut, then Set Length's modes): multiply by `value`, or set / add / subtract a length;
+// cut or extend along the strand (v0.2b's code, unchanged), or scale about the root; a factor per strand between
+// random_min and random_max; strands shorter than cull_below go
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
-float lm = f@length_mult;
-// nothing to cut, extend or frizz (the defaults): the strand stays as it is. Writing every point back
-// unchanged was 4 % of a lock's cook
-if (!(abs(lm - 1) > 1e-4 && lm > 0) && !(f@frizz > 0)) return;
+float p[] = detail(1, "fx_p");
+float var;
 vector P[];
-foreach (int p; pts) { vector pp = point(0, "P", p); append(P, pp); }
-if (abs(lm - 1) > 1e-4 && lm > 0) {
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
+if (w <= 0) return;
+int mode = int(p[FX_P0]);
+float lm = p[FX_P0 + 2];
+float total = -1;
+if (mode != 0 || p[FX_P0 + 5] > 0) {
+    total = 0;
+    for (int i = 1; i < n; i++) total += distance(P[i], P[i - 1]);
+}
+if (mode != 0) {
+    float tg = mode == 1 ? lm : mode == 2 ? total + lm : total - lm;
+    lm = total > 0 ? max(tg, 0.0) / total : 1.0;
+}
+if (p[FX_P0 + 3] != 1 || p[FX_P0 + 4] != 1)
+    lm *= lerp(p[FX_P0 + 3], p[FX_P0 + 4], fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 5.0));
+if (var != 1) lm = 1 + (lm - 1) * var;
+if (w != 1) lm = 1 + (lm - 1) * w;
+if (p[FX_P0 + 5] > 0 && total * lm < p[FX_P0 + 5]) { removeprim(0, @primnum, 1); return; }
+// nothing to cut or extend (the default): the strand stays as it is
+if (!(abs(lm - 1) > 1e-4 && lm > 0)) return;
+vector Q[]; resize(Q, n);
+if (p[FX_P0 + 1] > 0.5) {
+    for (int i = 0; i < n; i++) Q[i] = P[0] + (P[i] - P[0]) * lm;
+} else {
     float cl[]; resize(cl, n);
     for (int i = 1; i < n; i++) cl[i] = cl[i - 1] + distance(P[i], P[i - 1]);
-    float total = cl[n - 1];
-    vector Q[]; resize(Q, n);
+    float tot = cl[n - 1];
     vector tipdir = normalize(P[n - 1] - P[n - 2]);
     int j = 0;
     for (int i = 0; i < n; i++) {
-        float s = total * lm * i / (n - 1);
-        if (s >= total) { Q[i] = P[n - 1] + tipdir * (s - total); continue; }
+        float s = tot * lm * i / (n - 1);
+        if (s >= tot) { Q[i] = P[n - 1] + tipdir * (s - tot); continue; }
         while (j < n - 2 && cl[j + 1] < s) j++;
         float seg = cl[j + 1] - cl[j];
         Q[i] = lerp(P[j], P[j + 1], seg > 0 ? (s - cl[j]) / seg : 0.0);
     }
-    P = Q;
 }
-float fr = f@frizz;
-if (fr > 0) {
-    float amp = chf("../frizz_amp") * fr, fq = chf("../frizz_freq");
-    vector Q[] = P;
-    for (int i = 1; i < n; i++) {
-        float u = float(i) / (n - 1);
-        vector tg = normalize(P[min(i + 1, n - 1)] - P[i - 1]);
-        vector nz = noise(set(u * fq, @primnum * 1.37, i@lock_id * 0.71));
-        nz -= {0.5, 0.5, 0.5};
-        nz -= tg * dot(nz, tg);
-        Q[i] = P[i] + nz * (2 * amp * u);
-    }
-    P = Q;
-}
-for (int i = 0; i < n; i++) setpointattrib(0, "P", pts[i], P[i]);
+for (int i = 0; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
 """
+
+VEX_FX_FRIZZ = VEX_FX_LIB + r"""// Frizz (v0.2b's frizz noise, unchanged): across the strand, growing to the tip (tip_bias 1 = linear), amplitude
+// x the lock's frizz (the base) or `value`, frequency in cycles over the strand
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 2) return;
+float p[] = detail(1, "fx_p");
+float fr = p[FX_P0 + 4];
+if (!(fr > 0)) return;
+float var;
+vector P[];
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
+if (w <= 0) return;
+float amp = p[FX_P0] * fr, fq = p[FX_P0 + 1];
+if (var != 1) amp *= var;
+if (w != 1) amp *= w;
+if (p[FX_P0 + 2] > 0) fq *= 1 + p[FX_P0 + 2] * (2 * fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 6.0) - 1);
+float R[] = detail(1, "fx_r");
+int hr = p[5] >= 0;
+float s[];
+float L = 0;
+if (hr) { s = fx_arclen(P); L = s[n - 1]; }
+float tb = p[FX_P0 + 3];
+vector Q[] = P;
+for (int i = 1; i < n; i++) {
+    float u = float(i) / (n - 1);
+    vector tg = normalize(P[min(i + 1, n - 1)] - P[i - 1]);
+    vector nz = noise(set(u * fq, @primnum * 1.37, i@lock_id * 0.71));
+    nz -= {0.5, 0.5, 0.5};
+    nz -= tg * dot(nz, tg);
+    float g = tb == 1 ? u : pow(u, tb);
+    float a = amp;
+    if (hr) a *= fx_ramp(R, p[5], p[6], p[7], s[i], L);
+    Q[i] = P[i] + nz * (2 * a * g);
+}
+for (int i = 0; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
+"""
+
+VEX_FX_CURL_RULE = VEX_FX_LIB + r"""// Curl's points (S2, Q16 B): a strand the curl reaches gets ceil(length x turns x 16) segments when it has fewer (at
+// most 400 points); the others keep their points
+i@num_segments = 0;
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 2) return;
+float p[] = detail(1, "fx_p");
+float var;
+vector P[];
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+if (fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var) <= 0) return;
+float L = 0;
+for (int i = 1; i < n; i++) L += distance(P[i], P[i - 1]);
+int need = int(ceil(L * p[FX_P0 + 16] * p[FX_P0 + 13] - 1e-6));
+int cap = int(p[FX_P0 + 14]) - 1;
+need = min(need, cap);
+if (need > n - 1) { i@num_segments = need; setprimgroup(0, "fx_res", @primnum, 1); }
+"""
+
+VEX_FX_CURL = VEX_FX_LIB + r"""// Curl (S2): a helix around the strand in a rotation-minimising frame, root faded in. Per clump (S2: a phase per
+// strand reads as fuzz): the frame's first axis and the phase come from the strand's clump (its finest level), so a
+// clump's strands curl together into a ringlet; phase_random scatters each strand's phase. direction "axis": the
+// frame's first axis is the fixed axis across the strand. Radius and turns ramps along the strand
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 3) return;
+float p[] = detail(1, "fx_p");
+float R[] = detail(1, "fx_r");
+float var;
+vector P[];
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
+if (w <= 0) return;
+float s[] = fx_arclen(P);
+float L = s[n - 1];
+vector T[] = fx_tangents(P);
+int cid = 0;
+if (hasprimattrib(0, "clumpid3")) cid = prim(0, "clumpid3", @primnum);
+else if (hasprimattrib(0, "clumpid2")) cid = prim(0, "clumpid2", @primnum);
+else if (hasprimattrib(0, "clumpid")) cid = prim(0, "clumpid", @primnum);
+float ckey = i@lock_id * 7919.0 + cid * 3.17 + 0.5;
+vector a0;
+if (p[FX_P0 + 2] > 0.5) a0 = set(p[FX_P0 + 3], p[FX_P0 + 4], p[FX_P0 + 5]);
+else a0 = sample_direction_uniform(set(fx_rand(ckey, p[3], 7.0), fx_rand(ckey, p[3], 8.0)));
+vector N[] = fx_frame(T, a0);
+float ph = 2 * M_PI * fx_rand(ckey, p[3], 3.0);
+if (p[FX_P0 + 6] > 0) ph += p[FX_P0 + 6] * 2 * M_PI * fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 4.0);
+float rad = p[FX_P0] * var, F = p[FX_P0 + 1];
+float th = ph;
+for (int i = 1; i < n; i++) {
+    float ds = s[i] - s[i - 1];
+    th += 2 * M_PI * F * fx_ramp(R, p[FX_P0 + 10], p[FX_P0 + 11], p[FX_P0 + 12], 0.5 * (s[i] + s[i - 1]), L) * ds;
+    float rr = fx_ramp(R, p[FX_P0 + 7], p[FX_P0 + 8], p[FX_P0 + 9], s[i], L);
+    float wi = w * fx_ramp(R, p[5], p[6], p[7], s[i], L) * smooth(0.0, p[FX_P0 + 15], s[i]);
+    vector B = cross(T[i], N[i]);
+    setpointattrib(0, "P", pts[i], P[i] + rad * rr * wi * (cos(th) * N[i] + sin(th) * B));
+}
+"""
+
+VEX_FX_KINK = VEX_FX_LIB + r"""// Kink (C4D's, S2): noise across the strand on its frame's two axes, each with its own frequency per length; the
+// amplitude is the per-strand p95 offset (noise x 2.18), the same all along after the root fade, so the shape stays.
+// Limit frequency (on by default): at most 1 / (2.7 x the strand's segment), what its points carry
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 3) return;
+float p[] = detail(1, "fx_p");
+float R[] = detail(1, "fx_r");
+float var;
+vector P[];
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
+if (w <= 0) return;
+float s[] = fx_arclen(P);
+float L = s[n - 1];
+vector T[] = fx_tangents(P);
+vector N[] = fx_frame(T, {0, 1, 0});
+float A = p[FX_P0] * var;
+float fx = p[FX_P0 + 1], fy = p[FX_P0 + 2];
+float seg = L / (n - 1);
+if (p[FX_P0 + 3] > 0.5 && seg > 0) { float fm = 1.0 / (p[FX_P0 + 4] * seg); fx = min(fx, fm); fy = min(fy, fm); }
+float o = fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 4.0) * 97.0;
+for (int i = 1; i < n; i++) {
+    vector B = cross(T[i], N[i]);
+    float nx = noise(set(s[i] * fx, o, 0.37));
+    float ny = noise(set(s[i] * fy, o + 31.7, 5.11));
+    float wi = w * fx_ramp(R, p[5], p[6], p[7], s[i], L) * smooth(0.0, p[FX_P0 + 5], s[i]);
+    setpointattrib(0, "P", pts[i], P[i] + A * wi * (2.0 * (nx - 0.5) * N[i] + 2.0 * (ny - 0.5) * B));
+}
+"""
+
+VEX_FX_BEND = VEX_FX_LIB + r"""// Bend (S2), segment lengths kept: past `start`, each segment turns by angle x its place (or the stiffness ramp).
+// down: about its own axis toward world down, softly (it nears down, never passes it: a hard stop hung the lock flat);
+// lock_width / lock_thick: about the lock's width / thickness axis at the strand's join (input 3, the spine);
+// random: about one random axis across the strand
+int pts[] = primpoints(0, @primnum);
+int n = len(pts);
+if (n < 3) return;
+float p[] = detail(1, "fx_p");
+float R[] = detail(1, "fx_r");
+float var;
+vector P[];
+foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
+float w = fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var);
+if (w <= 0) return;
+float s[] = fx_arclen(P);
+float L = s[n - 1];
+float ANG = p[FX_P0] * var;
+int mode = int(p[FX_P0 + 1]);
+float s0 = p[FX_P0 + 2] * L;
+int k = 0;
+while (k < n - 2 && s[k + 1] <= s0) k++;
+vector t0 = normalize(P[k + 1] - P[k]);
+vector down = {0, -1, 0};
+vector ax = {0, 0, 0};
+if (mode == 1 || mode == 2) {
+    vector uv = set(prim(0, "fit_u0", @primnum), 0, 0);
+    vector a = primuv(3, "lock_axis", 0, uv), t = normalize(primuv(3, "tangentu", 0, uv));
+    a = normalize(a - t * dot(a, t));
+    ax = mode == 1 ? a : cross(t, a);
+} else if (mode == 3) {
+    float key = i@lock_id * 7919.0 + @primnum;
+    vector d = sample_direction_uniform(set(fx_rand(key, p[3], 9.0), fx_rand(key, p[3], 10.0)));
+    ax = d - t0 * dot(d, t0);
+}
+if (mode != 0) {
+    if (length(ax) < 1e-6) return;
+    ax = normalize(ax);
+}
+vector Q[] = P;
+for (int i = k; i < n - 1; i++) {
+    vector d = P[i + 1] - P[i];
+    float f = clamp((s[i + 1] - s0) / max(L - s0, 1e-9), 0.0, 1.0);
+    float prof = p[FX_P0 + 3] >= 0 ? fx_ramp(R, p[FX_P0 + 3], p[FX_P0 + 4], p[FX_P0 + 5], s[i + 1], L) * f : f;
+    float th = ANG * prof * w * fx_ramp(R, p[5], p[6], p[7], s[i + 1], L);
+    vector a = ax;
+    if (mode == 0) {
+        a = cross(d, down);
+        float al = length(a);
+        if (al < 1e-9) { Q[i + 1] = Q[i] + d; continue; }
+        a /= al;
+        float to = acos(clamp(dot(normalize(d), down), -1.0, 1.0));
+        if (th > 0) th = to * (1 - exp(-th / max(to, 1e-6)));
+    }
+    matrix3 m = ident();
+    rotate(m, th, a);
+    Q[i + 1] = Q[i] + d * m;
+}
+for (int i = k + 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
+"""
+
+# Section shape (S4, Q10-Q15): the keys' polar tables on the spine (fx_sec_u, fx_sec_a, fx_sec_R at SECTION_RAYS)
+VEX_FX_SECTION_LIB = r"""
+#define KR @RAYS@
+// the lock's section box about the spine at uu (as made_mesh builds it): x0..x1 across the width, y0..y1 through
+function float[] sec_box(int sp; float uu; int drawn_lk) {
+    vector uv = set(uu, 0, 0);
+    float fw = 1, ft = 1;
+    if (haspointattrib(sp, "edit_wf")) { fw = primuv(sp, "edit_wf", 0, uv); ft = primuv(sp, "edit_tf", 0, uv); }
+    float tmin = prim(sp, "thick_min", 0);
+    float w = primuv(sp, "lock_width", 0, uv) * fw, th = max(primuv(sp, "lock_thick", 0, uv) * ft, tmin * w);
+    float x0 = -0.5 * w, x1 = 0.5 * w, y0 = -0.5 * th, y1 = 0.5 * th;
+    if (haspointattrib(sp, "mesh_alo") && !drawn_lk) {
+        float elo = primuv(sp, "mesh_alo", 0, uv), ehi = primuv(sp, "mesh_ahi", 0, uv);
+        if (ehi > elo) {
+            float wm_ = prim(sp, "width_mult", 0), tm_ = prim(sp, "thick_mult", 0);
+            if (wm_ <= 0) wm_ = 1;
+            if (tm_ <= 0) tm_ = 1;
+            x0 = min(x0, elo * wm_ * fw); x1 = max(x1, ehi * wm_ * fw);
+            y0 = min(y0, primuv(sp, "mesh_mlo", 0, uv) * tm_ * ft); y1 = max(y1, primuv(sp, "mesh_mhi", 0, uv) * tm_ * ft);
+            float want = tmin * (x1 - x0);
+            if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
+        }
+    }
+    return array(x0, x1, y0, y1);
+}
+// the keys blended at uu (keys of prim `tp` of input `tb`, names `pre`fx_sec_*): R table and the aspect (-1: the
+// lock's own thickness)
+function float[] keys_at(int tb; int tp; string pre; float uu; export float asp) {
+    float ku[] = prim(tb, pre + "fx_sec_u", tp), ka[] = prim(tb, pre + "fx_sec_a", tp), RR[] = prim(tb, pre + "fx_sec_R", tp);
+    int nk = len(ku);
+    int i0 = 0, i1 = 0; float f = 0;
+    if (uu <= ku[0]) { i0 = i1 = 0; }
+    else if (uu >= ku[nk - 1]) { i0 = i1 = nk - 1; }
+    else {
+        for (int i = 0; i < nk - 1; i++) if (uu >= ku[i] && uu <= ku[i + 1]) { i0 = i; i1 = i + 1; f = (uu - ku[i]) / max(ku[i + 1] - ku[i], 1e-9); break; }
+    }
+    float a0 = ka[i0], a1 = ka[i1];
+    asp = (a0 < 0 && a1 < 0) ? -1.0 : (a0 < 0 ? a1 : (a1 < 0 ? a0 : lerp(a0, a1, f)));
+    float R[]; resize(R, KR);
+    for (int j = 0; j < KR; j++) R[j] = lerp(RR[i0 * KR + j], RR[i1 * KR + j], f);
+    return R;
+}
+// the radius at any angle: R^2 linear between rays (effects.r_at)
+float r_at(float R[]; float th) {
+    float x = (th - 2 * M_PI * floor(th / (2 * M_PI))) / (2 * M_PI) * KR;
+    int j = int(floor(x)) % KR; float f = x - floor(x);
+    return sqrt(lerp(R[j] * R[j], R[(j + 1) % KR] * R[(j + 1) % KR], f));
+}
+// the area-keeping map (effects.area_map): a disc point (rho, th) to the shape (unit box coordinates)
+vector2 area_map(float R[]; float rho; float th) {
+    float F[]; resize(F, KR + 1); F[0] = 0;
+    for (int j = 0; j < KR; j++) F[j + 1] = F[j] + 0.5 * (R[j] * R[j] + R[(j + 1) % KR] * R[(j + 1) % KR]);
+    float total = F[KR];
+    float q = (th - 2 * M_PI * floor(th / (2 * M_PI))) / (2 * M_PI) * total;
+    int j = 0;
+    while (j < KR - 1 && F[j + 1] < q) j++;
+    float r0 = R[j] * R[j], r1 = R[(j + 1) % KR] * R[(j + 1) % KR];
+    float need = q - F[j], a = 0.5 * (r1 - r0), b = r0, f;
+    if (abs(a) > 1e-12) f = (-b + sqrt(max(b * b + 4 * a * need, 0))) / (2 * a); else f = need / max(b, 1e-12);
+    f = clamp(f, 0, 1);
+    float th2 = (j + f) * 2 * M_PI / KR, rr = rho * sqrt(r0 + (r1 - r0) * f);
+    return set(rr * cos(th2), rr * sin(th2));
+}
+""".replace("@RAYS@", str(config.SECTION_RAYS))
+
+VEX_FX_SECTION_RANK = VEX_FX_LIB + r"""// Section shape, 1 (S4): each strand's place in the unit disc (sec_rho, sec_th) from its (fit_s, fit_t) by polar
+// ranks inside root_spread's u0 strips (a golden offset per strip): ranked one axis at a time, a footprint's corners
+// stayed bare. Also the strand's weight (fx_sw) and length (fx_len) for the point wrangle after it
+int n = nprimitives(0);
+if (n == 0) return;
+addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0);
+addprimattrib(0, "fx_sw", 0.0); addprimattrib(0, "fx_len", 0.0);
+float p[] = detail(1, "fx_p");
+float u0s[], ss[], tt[]; resize(u0s, n); resize(ss, n); resize(tt, n);
+for (int pr = 0; pr < n; pr++) {
+    u0s[pr] = prim(0, "fit_u0", pr); ss[pr] = prim(0, "fit_s", pr); tt[pr] = prim(0, "fit_t", pr);
+    float var;
+    int lid = prim(0, "lock_id", pr);
+    setprimattrib(0, "fx_sw", pr, fx_strand_w(p, lid, pr, point(0, "P", primpoint(0, pr, 0)), 2, var));
+    setprimattrib(0, "fx_len", pr, primarclen(0, pr, 0, 1));
+}
+int ou[] = argsort(u0s);
+int ns = max(1, int(rint(sqrt(float(n)))));
+for (int j = 0; j < ns; j++) {
+    int k0 = j * n / ns, k1 = (j + 1) * n / ns;
+    int ids[]; float ang[], rad[];
+    for (int k = k0; k < k1; k++) { int q = ou[k]; append(ids, q); append(ang, atan2(tt[q], ss[q])); append(rad, sqrt(ss[q] * ss[q] + tt[q] * tt[q])); }
+    int m = len(ids);
+    if (m == 0) continue;
+    float g1 = frac(j * 0.6180339887), g2 = frac(j * 0.7548776662);
+    int oa[] = argsort(ang);
+    for (int r = 0; r < m; r++) setprimattrib(0, "sec_th", ids[oa[r]], -M_PI + (r + g1) / m * 2 * M_PI);
+    int nsec = max(1, int(rint(sqrt(float(m)))));
+    for (int a = 0; a < nsec; a++) {
+        int a0 = a * m / nsec, a1 = (a + 1) * m / nsec;
+        int sub[]; float sr[];
+        for (int r = a0; r < a1; r++) { append(sub, ids[oa[r]]); append(sr, rad[oa[r]]); }
+        int msub = len(sub);
+        int orr[] = argsort(sr);
+        for (int r = 0; r < msub; r++) setprimattrib(0, "sec_rho", sub[orr[r]], sqrt((r + (msub > 1 ? g2 : 0.5)) / msub));
+    }
+}
+"""
+
+VEX_FX_SECTION = VEX_FX_LIB + VEX_FX_SECTION_LIB + r"""// Section shape, 2 (S4): each strand point to the same place in the
+// section key's shape at its u along the lock (the area-keeping map, the lock's section box: Q14), blended by its
+// weight; the root fan re-aimed at the new join point. Input 1 the lock's spine (keys on fx_sec_*), 2 fx_cur
+int pr = pointprims(0, @ptnum)[0];
+float w0 = prim(0, "fx_sw", pr);
+if (w0 <= 0) return;
+float p[] = detail(2, "fx_p");
+float RF[] = detail(2, "fx_r");
+int drawn_lk = prim(1, "drawn", 0);
+if (!drawn_lk && p[FX_P0] < 0.5) return;           // a mesh lock follows its card unless Override mesh
+int nv = primvertexcount(0, pr), iv = vertexprimindex(0, pointvertex(0, @ptnum));
+float us = nv > 1 ? float(iv) / (nv - 1) : 0.0;
+float L = prim(0, "fx_len", pr);
+float w = w0 * fx_ramp(RF, p[5], p[6], p[7], us * L, L);
+if (w <= 0) return;
+float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
+vector root = prim(0, "fit_root", pr);
+float rho = prim(0, "sec_rho", pr), th = prim(0, "sec_th", pr);
+float ul = lerp(u0, 1, us);
+vector targ[];
+float uus[] = array(u0, ul);
+foreach (float uu; uus) {
+    float bx[] = sec_box(1, uu, drawn_lk);
+    float asp;
+    float R[] = keys_at(1, 0, "", uu, asp);
+    vector2 q = area_map(R, rho, th);
+    float hx = 0.5 * (bx[1] - bx[0]), hy = 0.5 * (bx[3] - bx[2]);
+    if (asp > 0) hy = asp * hx;
+    vector uv = set(uu, 0, 0);
+    vector c = primuv(1, "P", 0, uv), t = normalize(primuv(1, "tangentu", 0, uv)), a = primuv(1, "lock_axis", 0, uv);
+    a = normalize(a - t * dot(a, t));
+    vector b = cross(t, a);
+    append(targ, c + a * (0.5 * (bx[0] + bx[1]) + q.x * hx) + b * (0.5 * (bx[2] + bx[3]) + q.y * hy));
+}
+vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
+@P = lerp(@P, Pt, w);
+"""
+
 
 VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so hairclump's clump numbers restart in
 // every lock: clump_id = lock_id x CLUMP_ID_STRIDE + its clump, unique in the groom
@@ -2028,7 +2478,7 @@ for (int i = 0; i < len(pts); i++) {
 """
 
 CARD_SIDES = 8      # B7' item 11: the drawn lock's proxy card is a closed tube of this many sides (its oval section)
-VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
+VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
 // mesh as its hair is grown) built from its spine and section, for the mesh display and output 2 "Mesh" (so it can go
 // back to modelling). Input 1 SPINES (the edited spine): a tube round each spine, its section the oval the strands
 // fill (lock_width x edit_wf across, with Lock width x; lock_thick x edit_tf through, with Lock thickness x, raised to
@@ -2037,6 +2487,9 @@ VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03):
 // (one sheet across the width). Prim
 // `card_lock` = the lock's id, `card_drawn` 1 on a drawn lock's, `name` its name, point `piece` the lock's piece (-1
 // drawn). It never feeds the fit, the regions or the capture: nothing of the hair reads it.
+// v0.3 (S4, Q13 D): a lock the Section shape effect reshapes (input 2, fx_stack: fx_sec on its spine) gets a ring
+// of KR rays instead: the shape itself where every strand takes it whole, else per ray the larger of today's box and
+// the shape (the OUTER ENVELOPE, so the mesh always holds the hair)
 addprimattrib(0, "card_lock", -1);
 addprimattrib(0, "card_drawn", 0);
 addprimattrib(0, "name", "");
@@ -2059,7 +2512,14 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (tm_ <= 0) tm_ = 1;
     int lid = prim(1, "lock_id", pr);
     string nm = prim(1, "name", pr);
-    int ring[]; resize(ring, n * N);
+    int fp = findattribval(2, "prim", "lock_id", lid);
+    string pre = hasprimattrib(2, "gfx_n") ? "g" : "";      // the whole stack, never the soloed view
+    float fsec[];
+    if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
+    int sec = len(fsec) >= 3 && fsec[0] > 0 && (drawn_lk || fsec[1] > 0);
+    int full = sec && fsec[2] > 0;
+    int NL = sec ? KR : N;
+    int ring[]; resize(ring, n * NL);
     for (int i = 0; i < n; i++) {
         int p = pts[i];
         vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
@@ -2082,6 +2542,25 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             float want = tmin * (x1 - x0);
             if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
         }
+        if (sec) {
+            float asp;
+            float R[] = keys_at(2, fp, pre, float(i) / (n - 1), asp);
+            float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = asp > 0 ? asp * hx : hy0;
+            float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+            for (int j = 0; j < KR; j++) {
+                float qa = 2 * M_PI * j / KR, ca = cos(qa), sa = sin(qa);
+                float qs = atan2(sa / hy, ca / hx);
+                float rr = r_at(R, qs) / length(set(ca / hx, sa / hy));
+                if (!full) {
+                    float qb = atan2(sa / hy0, ca / hx);
+                    rr = max(rr, (1.0 / max(abs(cos(qb)), abs(sin(qb)))) / length(set(ca / hx, sa / hy0)));
+                }
+                int np = addpoint(0, c + a2 * (cx + rr * ca) + b2 * (cy + rr * sa));
+                setpointattrib(0, "piece", np, pc);
+                ring[i * KR + j] = np;
+            }
+            continue;
+        }
         for (int j = 0; j < N; j++) {
             float q = 2 * M_PI * j / N;
             float cx = cos(q), cy = sin(q);
@@ -2093,16 +2572,16 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         }
     }
     for (int i = 0; i < n - 1; i++)
-        for (int j = 0; j < (N == 2 ? 1 : N); j++) {          // a ribbon (2) is one sheet, not two faces back to back
-            int j1 = (j + 1) % N;
-            int f = addprim(0, "poly", ring[i * N + j], ring[i * N + j1], ring[(i + 1) * N + j1], ring[(i + 1) * N + j]);
+        for (int j = 0; j < (NL == 2 ? 1 : NL); j++) {        // a ribbon (2) is one sheet, not two faces back to back
+            int j1 = (j + 1) % NL;
+            int f = addprim(0, "poly", ring[i * NL + j], ring[i * NL + j1], ring[(i + 1) * NL + j1], ring[(i + 1) * NL + j]);
             setprimattrib(0, "card_lock", f, lid);
             setprimattrib(0, "card_drawn", f, drawn_lk);
             setprimattrib(0, "name", f, nm);
         }
-    if (N < 3) continue;
+    if (NL < 3) continue;
     int cap0[], cap1[];
-    for (int j = 0; j < N; j++) { append(cap0, ring[N - 1 - j]); append(cap1, ring[(n - 1) * N + j]); }
+    for (int j = 0; j < NL; j++) { append(cap0, ring[NL - 1 - j]); append(cap1, ring[(n - 1) * NL + j]); }
     int f0 = addprim(0, "poly", cap0);
     int f1 = addprim(0, "poly", cap1);
     setprimattrib(0, "card_lock", f0, lid); setprimattrib(0, "name", f0, nm);
@@ -2400,6 +2879,85 @@ def _node(parent, kind, name, inputs=(), **parms):
     return n
 
 
+def _hairclump(sub, name, inputs, level: int):
+    """One clump level (S2: hairclump::2.0 per level, Clump Within Clumps on the level above's id). Size and
+    tightness come from fx_cur as text (the doubles the v0.2b parm gave hairclump: a float32 attribute is not the
+    same number); stray, crossover and preserve length from its floats. Level 0 is v0.2b's clump."""
+    c = _node(sub, "hairclump::2.0", name, inputs)
+    cur = "../fx_cur"
+    c.parm("clumpsize").setExpression('atof(details("%s", "fx_s%d"))' % (cur, level))
+    c.parm("tightness").setExpression('atof(details("%s", "fx_s%d"))' % (cur, 3 + level))
+    # the strand's blend (fx_clump_blend: the lock's clump x its weight) is hairclump's blend: its tightness alone
+    # does not switch clumping off (tightness 0 still left 27 % of Helen's mesh bare, blend 0 left 10 %)
+    c.parm("blend").set(1.0)
+    c.parm("blendoverride").set("curveattrib")
+    c.parm("blendcurveattrib").set("clumpblend")
+    c.parm("strayrate").setExpression('detail("%s", "fx_stray_rate", 0)' % cur)
+    c.parm("strayamount").setExpression('if(detail("%s", "fx_stray_rate", 0) > 0, detail("%s", "fx_stray_amount", 0), 1)'
+                                        % (cur, cur))
+    c.parm("crossoverrate").setExpression('detail("%s", "fx_crossover", 0)' % cur)
+    c.parm("preservelength").setExpression('detail("%s", "fx_preserve", 0)' % cur)
+    if level:
+        c.parm("clumpidinputattrib").set("clumpid" if level == 1 else "clumpid2")
+        c.parm("clumpidoutputattrib").set("clumpid%d" % (level + 1))
+    return c
+
+
+def _effects_stack(sub, tags, skin, begin, cut):
+    """The lock's effects stack (v0.3, S1's mechanism): a For-Each in feedback mode, fx_n passes (the lock's spine,
+    grooming_fx.cook_fx_stack), a Switch by the pass's kind (fx_cur) that cooks only that effect's nodes. A lock
+    with no effect to run skips the loop (fx_any). Returns the node after the stack."""
+    fb = _node(sub, "block_begin", "fx_begin", [tags])
+    fb.parm("method").set("feedback")
+    fb.parm("blockpath").set("../fx_end")
+    meta = _node(sub, "block_begin", "fx_meta", [tags])
+    meta.parm("method").set("metadata")
+    meta.parm("blockpath").set("../fx_end")
+    cur = _wrangle(sub, "fx_cur", VEX_FX_CUR, DETAIL, [meta, begin])
+    # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
+    rank = _wrangle(sub, "fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut])
+    sec = _wrangle(sub, "fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
+    sec_out = _node(sub, "attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
+    # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
+    blend = _wrangle(sub, "fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])
+    c1 = _hairclump(sub, "clump", [blend, skin], 0)
+    c2 = _hairclump(sub, "fx_clump2", [c1, skin], 1)
+    l2 = _node(sub, "switch", "fx_clump_l2", [c1, c2])
+    l2.parm("input").setExpression('if(detail("../fx_cur", "fx_levels", 0) >= 2, 1, 0)')
+    c3 = _hairclump(sub, "fx_clump3", [l2, skin], 2)
+    l3 = _node(sub, "switch", "fx_clump_l3", [l2, c3])
+    l3.parm("input").setExpression('if(detail("../fx_cur", "fx_levels", 0) >= 3, 1, 0)')
+    # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
+    tilt = _wrangle(sub, "strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])
+    # 4 Length, 5 Frizz: v0.2b's length_frizz in two (P is float32 between them: the same bytes)
+    length = _wrangle(sub, "fx_length", VEX_FX_LENGTH, PRIM, [fb, cur, cut])
+    frizz = _wrangle(sub, "fx_frizz", VEX_FX_FRIZZ, PRIM, [fb, cur, cut])
+    # 6 Curl: points (16 a turn) on the strands it reaches, then the helix
+    rule = _wrangle(sub, "fx_curl_rule", VEX_FX_CURL_RULE, PRIM, [fb, cur, cut])
+    res = _node(sub, "resample", "fx_curl_resample", [rule], group="fx_res", maintainprimorder=1, dolength=0,
+                dosegs=1, segs=10, useattribs=1)
+    res_any = _node(sub, "switch", "fx_curl_res_any", [rule, res])
+    res_any.parm("input").setExpression('if(nprimsgroup("../fx_curl_rule", "fx_res") > 0, 1, 0)')
+    res_clean = _node(sub, "attribdelete", "fx_curl_res_clean", [res_any], primdel="num_segments")
+    res_groups = _node(sub, "groupdelete", "fx_curl_groups", [res_clean])
+    res_groups.parm("group1").set("fx_res")
+    curl = _wrangle(sub, "fx_curl", VEX_FX_CURL, PRIM, [res_groups, cur, cut])
+    # 7 Kink, 8 Bend
+    kink = _wrangle(sub, "fx_kink", VEX_FX_KINK, PRIM, [fb, cur, cut])
+    bend = _wrangle(sub, "fx_bend", VEX_FX_BEND, PRIM, [fb, cur, cut, begin])
+    sw = _node(sub, "switch", "fx_switch", [fb, sec_out, l3, tilt, length, frizz, curl, kink, bend])
+    sw.parm("input").setExpression('detail("../fx_cur", "fx_k", 0)')
+    end = _node(sub, "block_end", "fx_end", [sw])
+    end.parm("blockpath").set("../fx_begin")
+    end.parm("templatepath").set("../fx_begin")
+    end.parm("method").set("feedback")
+    end.parm("itermethod").set("count")
+    end.parm("iterations").setExpression('prim("../foreach_begin", 0, "fx_n", 0)')
+    out = _node(sub, "switch", "fx_any", [tags, end])
+    out.parm("input").setExpression('if(prim("../foreach_begin", 0, "fx_n", 0) > 0, 1, 0)')
+    return out
+
+
 DETAIL, PRIM, POINT = 0, 1, 2
 # the node's inputs (v0.2b added the fourth, U2: a contract change decided by the user 2026-11-20)
 INPUT_LABELS = ("Scalp (UV)", "Hair mesh (rest)", "Animated hair mesh", "Animated scalp")
@@ -2547,7 +3105,12 @@ def build_network(sub) -> None:
     mask_read = _node(sub, "python", "mask_read", [rprims])
     mask_read.parm("python").set("from apps.houdini import grooming_adapter\n"
                                  "grooming_adapter.cook_mask_read(hou.pwd())\n")
-    regions = _node(sub, "null", "SCALP_REGIONS", [mask_read])
+    # v0.3: each effect's painted layer per point (fx_w_<id>) and its digest per lock (grooming_fx.cook_fx_read);
+    # nothing is written while no effect has a mask
+    fx_read = _node(sub, "python", "fx_read", [mask_read])
+    fx_read.parm("python").set("from apps.houdini import grooming_fx\n"
+                               "grooming_fx.cook_fx_read(hou.pwd())\n")
+    regions = _node(sub, "null", "SCALP_REGIONS", [fx_read])
     preview = _wrangle(sub, "PREVIEW", VEX_PREVIEW, DETAIL, [regions])
     section("Frozen regions")
 
@@ -2558,7 +3121,12 @@ def build_network(sub) -> None:
     skeys = _wrangle(sub, "surface_keys", VEX_SURFACE_KEYS, DETAIL, [surface])
     # whorl membership from the frozen split (a prim attribute, so it is in each lock's cache key)
     wtag = _wrangle(sub, "whorl_tag", VEX_WHORL_TAG, PRIM, [guides, frozen])
-    keys = _node(sub, "python", "lock_keys", [wtag, preview, skeys, regions])
+    # v0.3: each lock's resolved effects stack on its spine (arrays the loop reads) and its key part (fx_key)
+    fx_stack = _node(sub, "python", "fx_stack", [wtag, regions])
+    fx_stack.parm("python").set("from apps.houdini import grooming_fx\n"
+                                "grooming_fx.cook_fx_stack(hou.pwd())\n")
+    sub.node("made_mesh").setInput(2, fx_stack)
+    keys = _node(sub, "python", "lock_keys", [fx_stack, preview, skeys, regions])
     keys.parm("python").set("from apps.houdini import grooming_adapter\n"
                             "grooming_adapter.cook_lock_keys(hou.pwd())\n")
     to_cook = _node(sub, "blast", "to_cook", [keys], group="@grows==0 @cached==1", grouptype=4)
@@ -2685,24 +3253,19 @@ def build_network(sub) -> None:
     # are valid on it as they are (one hairclump over the whole scalp needed them looked up again)
     clump_skin = _wrangle(sub, "clump_skin", "v@rest = @P;  // hairclump wants a rest skin\n", POINT,
                           [rdens])
-    clump = _node(sub, "hairclump::2.0", "clump", [tags, clump_skin])
-    clump.parm("clumpsize").setExpression('ch("../clump_size")')
-    # the lock's clump setting is hairclump's blend (per strand `clumpblend`): its tightness alone does not
-    # switch clumping off (tightness 0 still left 27 % of Helen's mesh bare, blend 0 left 10 %)
-    clump.parm("tightness").set(0.5)
-    clump.parm("blend").set(1.0)
-    clump.parm("blendoverride").set("curveattrib")
-    clump.parm("blendcurveattrib").set("clumpblend")
-    # the tilt's turn after hairclump (B6', t97 should-fix 9: before it, the clump curves carried it along the lock)
-    tilt = _wrangle(sub, "strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [clump, begin])
-    lf = _wrangle(sub, "length_frizz", VEX_LENGTH_FRIZZ, PRIM, [tilt])
-    hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [lf])
+    # v0.3: the effects stack (S1's feedback loop over the lock's resolved stack; _effects_stack) in place of v0.2b's
+    # clump -> strand_tilt -> length_frizz, which a migrated scene's base effects run with the same numbers
+    stack_out = _effects_stack(sub, tags, clump_skin, begin, cut)
+    hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [stack_out])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.
     # tightness alone was 4 M floats on Helen; skinprim / skinprimuv index the per-lock region cut here, not
-    # the scalp, so they would mislead anyone reading them later
+    # the scalp, so they would mislead anyone reading them later. v0.3 (the lead, for grooming-check B4): the cache
+    # keeps prim fit_blend (the root fan's share: the Section check skips it) and the clump levels' ids clumpid2 /
+    # clumpid3; GROOM_REST (groom_attribs) and the capture loads strip them, so output 1 is the contract only
     lock_clean = _node(sub, "attribdelete", "lock_clean", [hair_out],
-                       primdel=" ".join(config.LOOP_ONLY_ATTRIBS), ptdel="tightness skinprim skinprimuv")
+                       primdel=" ".join(a for a in config.LOOP_ONLY_ATTRIBS if a not in CACHE_KEEP_ATTRIBS),
+                       ptdel="tightness skinprim skinprimuv")
     nothing = _node(sub, "add", "no_strands")
     # a lock under layers that left it no root at all (its skin painted "= 0"): no strands. Asked only for
     # a lock a layer covers, and only when it has a region (a switch cooks the input it takes alone)
@@ -3188,12 +3751,18 @@ def _parm_templates() -> hou.ParmTemplateGroup:
                                               min=0.001, max=1000.0))
     adv.addParmTemplate(hou.FloatParmTemplate("strand_width", "Strand width", 1, default_value=(0.0001,),
                                               min=0.0, max=0.01))
-    adv.addParmTemplate(hou.FloatParmTemplate("clump_size", "Clump size", 1, default_value=(0.006,),
-                                              min=0.0, max=0.1))
-    adv.addParmTemplate(hou.FloatParmTemplate("frizz_amp", "Frizz amplitude", 1, default_value=(0.004,),
-                                              min=0.0, max=0.05))
-    adv.addParmTemplate(hou.FloatParmTemplate("frizz_freq", "Frizz frequency", 1, default_value=(8.0,),
-                                              min=0.0, max=50.0))
+    _legacy = hou.FloatParmTemplate("clump_size", "Clump size", 1, default_value=(0.006,),
+                                              min=0.0, max=0.1)
+    _legacy.hide(True)   # v0.3: the base effects hold it; an older scene's value migrates (B1)
+    adv.addParmTemplate(_legacy)
+    _legacy = hou.FloatParmTemplate("frizz_amp", "Frizz amplitude", 1, default_value=(0.004,),
+                                              min=0.0, max=0.05)
+    _legacy.hide(True)   # v0.3: the base effects hold it; an older scene's value migrates (B1)
+    adv.addParmTemplate(_legacy)
+    _legacy = hou.FloatParmTemplate("frizz_freq", "Frizz frequency", 1, default_value=(8.0,),
+                                              min=0.0, max=50.0)
+    _legacy.hide(True)   # v0.3: the base effects hold it; an older scene's value migrates (B1)
+    adv.addParmTemplate(_legacy)
     adv.addParmTemplate(hou.ToggleParmTemplate(
         "shot_deform", "Shot deform", default_value=False,
         help="Off (the default, and how a scene opens): the hair stays at rest even with an animated hair mesh"
@@ -3270,6 +3839,10 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     ptg.append(focus)
     # the Edit points tool's picks (points_keys.Picks JSON): set WITH undo (a pick is a step of Ctrl+Z), in no lock's
     # key and read by no inner node (a pick cooks nothing), cleared by OnLoaded
+    # v0.3: the soloed effects (grooming_fx.set_solo): a view state, undo off, cleared by OnLoaded, never published
+    solo = hou.StringParmTemplate("fx_solo", "Soloed effects", 1)
+    solo.hide(True)
+    ptg.append(solo)
     picks = hou.StringParmTemplate(config.PICKS_PARM, "Edit points picks", 1)
     picks.hide(True)
     ptg.append(picks)

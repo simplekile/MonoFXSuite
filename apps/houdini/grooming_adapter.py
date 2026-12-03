@@ -25,7 +25,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from apps.houdini import grooming_masks
+from apps.houdini import grooming_fx, grooming_masks
 from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask functions; the HDA's mask_read)
     brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_dropped, mask_fill, mask_invert,
     mask_move, mask_problem,
@@ -85,14 +85,16 @@ _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
                    "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
-                   config.PICKS_PARM}   # the Edit points picks: a pick is an undo step and cooks nothing
+                   config.PICKS_PARM,   # the Edit points picks: a pick is an undo step and cooks nothing
+                   "fx_solo"}           # v0.3: soloed effects (a view state): reach a lock through what runs (fx_key)
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
 _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
                      config.ATTR_EDIT_TILT,                 # in the key only when not empty (cook_lock_keys)
-                     config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK}    # B7': the same
+                     config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
+                     *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
 # and reading them would recook every lock the first time a handle gets a width
@@ -101,7 +103,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-2"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -746,7 +748,9 @@ def data_text(node) -> str:
 
 
 def read_data(node) -> model.GroomData:
-    return model.GroomData.from_json(data_text(node))
+    """The node's groom_data; an older schema migrates with the node's own v0.2b clump / frizz parms (B1: the base
+    effects take them, so the network gets the floats the parms gave)."""
+    return model.GroomData.from_json(data_text(node), legacy=grooming_fx.legacy_of(node))
 
 
 def write_data(node, data: model.GroomData, label: str) -> None:
@@ -1624,7 +1628,7 @@ def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
     main mode there, but hython / hbatch / a farm job opening a shot scene to cache output 1 must keep
     the deform it was saved with, else every frame of the cache is the rest groom (t56)."""
     resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
-              (config.PICKS_PARM, ""))
+              (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""))
     return resets + (("shot_deform", 0),) if ui else resets
 
 
@@ -1979,6 +1983,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     factor = preview.attribValue("factor") if preview.findGlobalAttrib("factor") else 1.0
     light = preview.attribValue("preview_factor") if preview.findGlobalAttrib("preview_factor") else factor
     publishing = groom
+    if groom:       # v0.3: the Groom output runs the whole stack, never the soloed view (grooming_fx)
+        grooming_fx.use_groom_stack(geo)
     wired = bool(top.evalParm("anim_wired")) if top.parm("anim_wired") is not None else False
     deforming = bool(top.evalParm("deform_active")) if top.parm("deform_active") is not None else False
     dragged = set(parse_isolate(top.evalParm(PARM_DRAG_PREVIEW))) \
@@ -2027,6 +2033,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
             sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
 
     lock_ids, excluded = column(config.ATTR_LOCK_ID, -1), column("excluded", 0)
+    fx_keys = (list(geo.primStringAttribValues("fx_key")) if geo.findPrimAttrib("fx_key") is not None
+               else [""] * n_prims)
     disps, pieces = column("disp", -1), column("piece", -1)
     # each spine's points, from one read of the vertices (prim.points() per lock was 16 ms of every cook)
     vertex_prim, vertex_point = grooming_masks._vertex_tables(geo)
@@ -2103,6 +2111,9 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         msets.append(mset)
         madds.append(float(mask_adds[lid]) if mset >= 0 and lid < len(mask_adds) else 0.0)
         parts.append(mask_hashes[lid] if mset >= 0 else "")
+        # v0.3: the effects that reach the lock (grooming_fx.cook_fx_stack; "" when none does: the key as before)
+        if fx_keys[row]:
+            parts.append(("fx", fx_keys[row]))
         key = lock_key(parts)
         keys.append(key)
         flags.append(int(cache.has(sid, lid, lock_mode, key)))
