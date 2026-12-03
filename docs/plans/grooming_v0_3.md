@@ -756,6 +756,10 @@ for tilt to be EASIER to control.
     is otherwise Houdini's.
   The pick is the user's; the control is built after it (B3), then real-input GUI steps with the lead's yes.
 
+  *The user's pick: A (2026-12-04).* Built in B3 (see "B3 panel: Section handle mode, built" below). One change from the
+  mockup: a typed value goes to the panel's Tilt field (Edit points strip), not digits in the viewport: Houdini's
+  default keymap binds 1-5, 7 and 9 to selection modes in the viewer, and those run before a state sees the key (t96).
+
 ### B1 model: result and contract for B2-B4 (2026-12-03, branch `claude/grooming-v03-b1-model-e131c0`)
 
 Files: `tools/fx/grooming/effects.py` (new, pure, numpy only where tables are made), `model.py` (SCHEMA 8),
@@ -939,6 +943,32 @@ skill's `palette_pairs.json`: 102 of 106 pass, 4 known (DIM on an off row, as t1
 call); the influence colours and solo in the viewport (B2); recook counts per edit (B2's keys); fonts (Inter is not
 installed: grabs use Segoe UI); a live slider preview of an effect parameter (a drag writes once on release, no preview
 while dragging); dragging mask rows (Up / Down move them); the outline editor's Mirror on a point without a mirror image.
+
+### B3 panel: Section handle mode, built (2026-12-04, the user's pick A)
+
+- **Mode.** `points_keys.MODES` gains "section" (`SECTION_MODE`). U (`SECTION_HOTKEY`) and the menu's "Handle: Section
+  (U)" toggle it; T / R / E leave it (`_sync_handle_mode`: in Section only a T / R / E key changes the mode, so W, D or
+  any other key no longer reads Houdini's hidden handle's old setting). The panel's Edit points strip has a Section
+  cell beside Redraw (`toggle_section` -> the state's `set_mode`). U, `[` and `]` are hotkeys of the state's menu items
+  (`mode_section`, `falloff_less`, `falloff_more`), as + and Ctrl + A are.
+- **What shows.** Section: Houdini's xform handle hidden (`_place_handle`), the tilt rings and width / thickness grips
+  drawn and hit (`onDraw`, `_edit_hit`). T / R / E: rings and grips neither drawn nor hit, only the discs and Houdini's
+  handle. The HUD has its own rows in Section (`hud_template(tool, step, mode)`) and names the mode in every Edit HUD
+  ("Handle (T move, R rotate, E scale, U section)"); values are filtered to the template's rows.
+- **The drag (A).** In Section a press on empty space or a handle that moves is a section drag (`_section_start`,
+  `points_keys.section_drag`): sideways 2 px a degree of tilt (x the UI scale), Ctrl 15 deg steps (live), Shift width
+  x, Ctrl + Shift thickness x (x2 every 200 px, within `config.SECTION_RANGE`); the value at the cursor
+  (`section_tag`, a tooltip) and in the HUD. Release: ONE undo step (`_section_release`): `set_tilt(add=True)` or
+  `set_section(mul=True)` on the picked handles, x `falloff_weights` on neighbours (`[` / `]`, 0-4 handles each side,
+  weight 1 - d / (n + 1)); a drag started on an unpicked handle picks it in the same step. Rings and grips still drag
+  as before.
+- **Typing a value:** the panel's Tilt / Width x / Thickness x fields (B7''s strip), see the Design block.
+- **Checks:** pytest `tests/test_grooming_section_mode.py` (11: the drag rule, falloff, HUD, menu, the state's source
+  guards, the strip's cell); full pytest 1610 passed, 3 skipped. `test_the_two_hotkeys_are_plus_and_ctrl_a` now allows
+  exactly U, `[`, `]` besides them. Grabs (t110 `grabs/lock_*`, `effects_points_*`): the strip still two lines at 400.
+- **Not tested:** anything in Houdini: whether Houdini's handle really hides and comes back on T / R / E, the hotkeys
+  in the state's context, the cursor tooltip during a drag, `hudInfo` with the Section template, real input. Steps in
+  t110 `gui_steps.md` (14-18), for after B2 with the lead's yes.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 

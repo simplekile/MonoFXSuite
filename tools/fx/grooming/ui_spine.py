@@ -323,6 +323,11 @@ def build_tool_strip(ui) -> QWidget:
     redraw.setToolTip(S.REDRAW_TIP)
     redraw.clicked.connect(lambda _on=False: ui._fire("toggle_redraw"))
     ui._redraw_cell = redraw
+    # v0.3 B3 (the user's pick A, 2026-12-04): Section, Edit points' fourth handle mode (U in the viewport)
+    section = _Cell(ui)
+    section.setToolTip(S.SECTION_TIP)
+    section.clicked.connect(lambda _on=False: ui._fire("toggle_section"))
+    ui._section_cell = section
     ui._handles_icon = _icon_label(ui, "handles", S.HANDLES_TIP)
     ui._handles_value = QLabel("")
     ui._handles_value.setObjectName("HandlesValue")
@@ -394,7 +399,7 @@ def build_tool_strip(ui) -> QWidget:
         sl.setSpacing(0)
         slot.setVisible(False)
         ui._tool_slots[key] = slot
-    ui._points_flow = _Flow([(ui._tool_slots["points"], False), (ui._strip_who, False), (redraw, False),
+    ui._points_flow = _Flow([(ui._tool_slots["points"], False), (ui._strip_who, False), (redraw, False), (section, False),
                              (ui._handles_box, False), (ui._tilt_box, False)] + section_boxes + [(reset, True)],
                             z.px(10))
 
@@ -540,6 +545,11 @@ def _show_points(ui, strip: dict, narrow: bool) -> None:
     ui._redraw_cell.show_as("route", "Redraw", on, on and not narrow, ACCENT if on else TEXT_LABEL)
     ui._redraw_cell.setToolTip(strip.get("redraw_tip", S.REDRAW_TIP))
     ui._redraw_cell.setVisible(bool(ids))
+    sec = bool(strip.get("section_mode"))
+    ui._section_cell.show_as("fx-section", "Section", sec, sec and not narrow, ACCENT if sec else TEXT_LABEL)
+    ui._section_cell.setToolTip(strip.get("section_tip", S.SECTION_TIP))
+    ui._section_cell.setAccessibleName("Section (U)")
+    ui._section_cell.setVisible(bool(ids))
     tilt = strip.get("tilt") or {}
     field = ui._tilt_field
     ui._tilt_box.setVisible(bool(ids))

@@ -797,6 +797,10 @@ class PointsTool(object):
         near side crosses its own disc (t94 run1: 14.5 px from the centre, inside the 15 px disc): there the ring wins
         outside the disc's core, so the core still drags the handle."""
         np = _np()
+        if not self._section_mode():
+            # v0.3 B3: in T / R / E the rings and grips are hidden: only the discs and Houdini's handle take a press
+            hit = self._disc_hit(M, mouse)
+            return ("handle", hit) if hit is not None else None
         centre = self._gizmo_centre(M)
         if pv.near_centre(mouse, centre, GIZMO_CENTRE_PX * _ui_scale()):
             ring = None                     # Houdini's handle wins at its centre (t97 should-fix 4)
@@ -813,6 +817,21 @@ class PointsTool(object):
         if hit is not None:
             return ("handle", hit)
         return ("ring", ring) if ring is not None else None
+
+    @staticmethod
+    def _section_mode() -> bool:
+        """v0.3 B3 (the user's pick A, 2026-12-04): Edit points' fourth handle mode, U."""
+        return pk.STATE.mode == pk.SECTION_MODE
+
+    def _mode_changed(self) -> None:
+        """The handle mode changed (U, T / R / E, the menu, the panel's Section cell): the HUD's rows, Houdini's handle
+        (hidden in Section), the rings and grips (shown only in Section) again."""
+        self._hud_template()
+        self.ring_key = None
+        self._hide_tip()
+        self.redraw()
+        self._place_handle_soon()
+        self.queue_show()
 
     def _gizmo_centre(self, M):
         """Houdini's handle's centre on screen (px), None while it is not on the picks."""
@@ -960,7 +979,8 @@ class PointsTool(object):
     def onDraw(self, kwargs):
         try:
             handle = kwargs["draw_handle"]
-            if self.node is not None and pk.STATE.step == pk.STEP_EDIT and pk.STATE.tool == pk.TOOL_POINTS:
+            if self.node is not None and pk.STATE.step == pk.STEP_EDIT and pk.STATE.tool == pk.TOOL_POINTS \
+                    and self._section_mode():
                 M, _size = self._matrix()
                 key = (M.tobytes(), self.tilt_preview, repr(self.picks), id(self.preview), self.section_preview,
                        repr(self.hover))
@@ -1009,7 +1029,7 @@ class PointsTool(object):
     # ---- the HUD, the bar and the status line (one source: points_keys.STATE) ----
     def _hud_template(self) -> None:
         try:
-            self.scene_viewer.hudInfo(template=pk.hud_template(pk.STATE.tool, pk.STATE.step))
+            self.scene_viewer.hudInfo(template=pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode))
         except Exception:
             _note(traceback.format_exc())
 
@@ -1032,11 +1052,17 @@ class PointsTool(object):
         values = pk.hud_values(rec, info, self.picks)
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.section_preview is not None:
             which, f = self.section_preview
-            values["section"] = f"{'Width' if which == 'width' else 'Thickness'} x{f:.2f}"
+            values["width" if which == "width" else "thick"] = f"x{f:.2f}"
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
-                self.cur.get("kind") == "tilt":
+                self.cur.get("kind") == "sdrag" and self.cur.get("which") in ("width", "thick"):
+            values[self.cur["which"]] = f"x{float(self.cur.get('value', 1.0)):.2f}"
+        if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
+                self.cur.get("kind") in ("tilt", "sdrag") and self.cur.get("which", "tilt") == "tilt":
             values["tilt"] = "+" + pk.deg_text(self.tilt_preview) if self.tilt_preview >= 0 else \
                 pk.deg_text(self.tilt_preview)
+        # only the rows the HUD shows now (the template follows the step and the handle mode, v0.3 Section)
+        shown = {r["id"] for r in pk.hud_template(rec.tool, rec.step, rec.mode)["rows"] if "id" in r}
+        values = {k: v for k, v in values.items() if k in shown}
         try:
             self.scene_viewer.hudInfo(values=values)
         except Exception:
@@ -1201,7 +1227,17 @@ class PointsTool(object):
             if self.cur is not None or self.hdrag is not None or pk.STATE.tool != pk.TOOL_POINTS:
                 return
             asked = pk.menu_fields(item)
-            if "handles" in asked:
+            if asked.get("mode") == pk.SECTION_MODE:
+                # U (its hotkey) or the menu: Section on; again: back to Houdini's handle (Move)
+                pk.update(mode="move" if self._section_mode() else pk.SECTION_MODE, held="")
+                self._mode_changed()
+                _say("MONO Grooming: " + ("Section: drag anywhere to tilt the picked handles; T / R / E back to"
+                                          " Houdini's handle" if self._section_mode() else "Section off: Move"))
+            elif "falloff" in asked:
+                pk.update(falloff=pk.STATE.falloff + asked["falloff"])
+                self.queue_show()
+                _say("MONO Grooming: falloff " + pk.falloff_text(pk.STATE.falloff))
+            elif "handles" in asked:
                 self.step_handles(asked["handles"])
             elif "pick" in asked:
                 self._key_pick("ctrl+a" if asked["pick"] == "all" else "none")
@@ -1385,6 +1421,14 @@ class PointsTool(object):
         """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): read from Houdini's handle settings
         ("translate" / "rotate" / "scale"), else from the key (T / R / E)."""
         try:
+            if self._section_mode():
+                # v0.3: Houdini's handle is hidden and keeps its own setting; only T / R / E leave Section (a W, a D or
+                # any other key read the handle's old setting and left it, the first version)
+                mode = pk.mode_key(key)
+                if mode:
+                    pk.update(mode=mode)
+                    self._mode_changed()
+                return
             got, mode = {}, None
             if self.handle is not None:
                 for name in ("translate", "rotate", "scale"):
@@ -1399,7 +1443,7 @@ class PointsTool(object):
                                                                        "mode": mode}])[-20:]
             if mode and mode != pk.STATE.mode:
                 pk.update(mode=mode)
-                self.queue_show()
+                self._mode_changed()
         except Exception:
             _note(traceback.format_exc())
 
@@ -1704,13 +1748,16 @@ class PointsTool(object):
                 return True
             c.update(kind="space")
             self.cur = c
-            return False            # Houdini's xform handle may take it
+            return self._section_mode()     # Section: a drag anywhere is ours; else Houdini's xform handle may take it
         c.update(kind="space")
         self.cur = c
         return True
 
     def _drag_start(self, c, M) -> None:
         """The press became a drag: a disc moves (or redraws), the ring turns, empty space boxes."""
+        if self._section_mode() and c["kind"] in ("disc", "space") and not c.get("redraw"):
+            self._section_start(c)
+            return
         if c["kind"] == "disc":
             lid, k = c["hit"]
             if pk.drag_mode(pk.STATE.mode, pk.STATE.held) == "redraw":
@@ -1750,6 +1797,22 @@ class PointsTool(object):
             else:
                 c["kind"] = "box"
 
+    def _section_start(self, c) -> None:
+        """v0.3 B3: a section drag (Section mode, from empty space or a handle): sideways turns the picked handles, Shift
+        widens, Ctrl + Shift thickens (`points_keys.section_drag`), weighted onto neighbours by the falloff. From an
+        unpicked handle that handle becomes the pick, written with the drag at release (one undo step)."""
+        pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        if c["kind"] == "disc":
+            lid, k = c["hit"]
+            if (lid, k) not in pairs:
+                new = pk.click_handle(self.picks, lid, k, c["shift"] and not c["ctrl"], False)
+                c["new_picks"] = new
+                pairs = [(i, kk) for i, kk in new.handle_list() if i in self.locks]
+        which, _v = pk.section_drag(0.0, c["shift"], c["ctrl"], _ui_scale())
+        c.update(kind="sdrag", which=which, value=0.0 if which == "tilt" else 1.0, pairs=pairs)
+        if not pairs:
+            _say("MONO Grooming: pick handles first (click a disc, Ctrl + A all)")
+
     def _nearest_edited(self, mouse, M):
         np = _np()
         best, got = np.inf, self.order[0]
@@ -1783,6 +1846,21 @@ class PointsTool(object):
             c["angle"] = deg * c["sign"]
             self.tilt_preview = _np().radians(c["angle"])
             self.ring_key = None
+            self._redraw_viewport()
+            self.queue_show()
+        elif kind == "sdrag":
+            if not c["pairs"]:
+                return
+            ctrl = c["ctrl"] if c["which"] != "tilt" else bool(_qt_ctrl())    # Ctrl snaps the tilt, live
+            which, value = pk.section_drag(mx - c["press_px"][0], c["which"] != "tilt", c["which"] == "thick" or
+                                           (c["which"] == "tilt" and ctrl), _ui_scale())
+            c["value"] = value
+            if which == "tilt":
+                self.tilt_preview = _np().radians(value)
+            else:
+                self.section_preview = (which, value)
+            self.ring_key = None
+            self._show_tip_now(pk.section_tag(which, value, len(c["pairs"]), pk.STATE.falloff))
             self._redraw_viewport()
             self.queue_show()
         elif kind == "section":
@@ -1901,6 +1979,8 @@ class PointsTool(object):
                             c["result"] = self._write("move", lambda: self._set_points(worlds, "move"), c)
                 else:
                     self.redraw()
+            elif kind == "sdrag":
+                self._section_release(c)
             elif kind == "tilt":
                 self._tilt_release(c)
             elif kind == "section":
@@ -2000,6 +2080,39 @@ class PointsTool(object):
         c["tilts"] = {str(i): v for i, v in tilts.items()}
         c["result"] = self._write("tilt", lambda: _ga().set_tilt(self.node, tilts, add=True), c)
         STATS["tilts"] = (STATS["tilts"] + [{"deg": deg, "pairs": pairs}])[-30:]
+
+    def _section_release(self, c) -> None:
+        """A section drag's ONE undo step: the tilt added (or width / thickness multiplied) on the picked handles, x the
+        falloff's weight on their neighbours; with the pick of an unpicked handle it was started from."""
+        import math
+        self._hide_tip()
+        pairs = c.get("pairs") or []
+        which, value = c["which"], float(c.get("value", 0.0 if c["which"] == "tilt" else 1.0))
+        still = abs(value) < 1e-3 if which == "tilt" else abs(value - 1.0) < 1e-3
+        new = c.pop("new_picks", None)
+        if not pairs or (still and new is None):
+            return
+        weights = pk.falloff_weights(pairs, {i: len(self.worlds()[i]) for i in self.order}, pk.STATE.falloff)
+        by: dict = {}
+        for (i, k), w in weights.items():
+            if which == "tilt":
+                by.setdefault(i, {})[k] = math.radians(value) * w
+            else:
+                by.setdefault(i, {})[k] = value ** w
+        c.update(weights={f"{i},{k}": round(w, 3) for (i, k), w in weights.items()}, degrees=value)
+
+        def go():
+            with hou.undos.group(config.UNDO_SPINE["tilt" if which == "tilt" else which]):
+                if new is not None:
+                    self._write_picks(new, "section drag from an unpicked handle")
+                if still:
+                    return {"locks": [], "message": ""}
+                if which == "tilt":
+                    return _ga().set_tilt(self.node, by, add=True)
+                return _ga().set_section(self.node, by, which, mul=True)
+        c["result"] = self._write("tilt" if which == "tilt" else which, go, c)
+        STATS["tilts"] = (STATS["tilts"] + [{"deg": value, "which": which, "pairs": pairs,
+                                              "falloff": pk.STATE.falloff}])[-30:]
 
     def _set_points(self, worlds: dict, step: str = "move") -> dict:
         """The handles after a move, ONE undo step: a lock of the mesh by its root frame with the handles that did
@@ -2123,7 +2236,7 @@ class PointsTool(object):
         try:
             pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
             show = pk.STATE.tool == pk.TOOL_POINTS and pk.STATE.step == pk.STEP_EDIT and bool(pairs) and \
-                self.cur is None and self.hdrag is None
+                self.cur is None and self.hdrag is None and not self._section_mode()   # v0.3: U hides it
             on_ring = bool(self.hover and self.hover[0] in ("ring", "grip"))   # Houdini's arrows cross both
             with hou.undos.disabler():
                 if not show or on_ring:
@@ -2441,12 +2554,21 @@ def template():
         keys.addCommand(cmd, label, label)
         keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
         op_keys["op_" + op] = cmd
+    # v0.3 B3 (the user's pick A): U = Section mode, [ / ] = falloff, each the hotkey of its menu item (t110
+    # section_mode/hotkeys.txt: free in Houdini's default keymap where the state runs)
+    for item, label, hot in (("mode_section", "Handle: Section", pk.SECTION_HOTKEY),
+                             ("falloff_less", "Falloff: one handle fewer", pk.FALLOFF_LESS_HOTKEY),
+                             ("falloff_more", "Falloff: one handle more", pk.FALLOFF_MORE_HOTKEY)):
+        cmd = HOTKEY_CONTEXT + "." + item
+        keys.addCommand(cmd, label, label)
+        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
+        op_keys[item] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
         for item, text, _key_ in pk.menu_items(step):
-            if item in seen or item.startswith("mode_"):
+            if item in seen or (item.startswith("mode_") and item != "mode_section"):
                 continue
             seen.add(item)
             menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
@@ -2576,7 +2698,7 @@ def set_mode(mode: str) -> None:
         pk.update(mode=mode, held="")
     state = running()
     if state is not None:
-        state.queue_show()
+        state._mode_changed()      # v0.3: Section hides Houdini's handle and shows the rings (and back)
 
 
 def set_locks(lock_ids) -> None:

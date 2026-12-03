@@ -1670,3 +1670,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Qt clips a combo's text: Color by's minimum width is measured with the combo's own font + 84 px (z) when
     "Influence: <effect>" is added (z.font("body") measured short: "Influence: Cur").
   - Mask ids start at 0 (the base layer is -1) and Lock tilt's effect id is 0: test ids with `is not None`.
+  - Edit points' Section mode (U; the user's pick A of t110, 2026-12-04; plan "B3 panel: Section handle mode, built"):
+    `points_keys.MODES` has "section"; in it Houdini's xform handle hides and the rings / grips show and take presses,
+    in T / R / E they neither draw nor hit. A drag anywhere is a section drag (`section_drag`: tilt 2 px a degree,
+    Shift width, Ctrl + Shift thickness; `falloff_weights` with [ / ]), one undo step at release. U, [ and ] are the
+    hotkeys of state menu items (`mode_section`, `falloff_*`): checked free in Houdini 22's default keymap where the
+    state runs (t110 `section_mode/hotkeys.txt`); digits are NOT free (1-5, 7, 9 select modes run first), so typed values
+    stay in the panel's strip fields. In Section, `_sync_handle_mode` changes the mode only on T / R / E: the hidden
+    handle keeps its old setting, which any other key read back.

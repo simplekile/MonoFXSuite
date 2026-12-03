@@ -1737,6 +1737,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("toggle_tool", controller.toggle_tool)
     ui.on("enter_key", controller.enter_key)
     ui.on("toggle_redraw", controller.toggle_redraw)
+    ui.on("toggle_section", controller.toggle_section)   # v0.3: Edit points' Section mode (U)
     ui.on("set_tilt_deg", controller.set_tilt_deg)
     ui.on("reset_tilt", controller.reset_tilt)        # B7'
     ui.on("set_section_x", controller.set_section_x)  # B7': Width x / Thickness x of the picked handles

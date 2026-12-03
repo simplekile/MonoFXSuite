@@ -77,10 +77,14 @@ def test_the_filter_takes_esc_only_and_letters_come_from_transit():
 def test_the_two_hotkeys_are_plus_and_ctrl_a():
     """Shift + = is Houdini's own viewport subdivision, which ran before the state saw "+" (t96, real keys): it is the
     hotkey of the state's "handles_more" item. B7' adds Ctrl + A (pick all, the user) the same way. Never a letter
-    alone (T / R / E / Y are Houdini's)."""
+    alone (T / R / E / Y are Houdini's), except v0.3's Section mode: U, and [ / ] for its falloff (the user's pick A,
+    2026-12-04; checked free in Houdini's default keymap where the state runs, t110 section_mode/hotkeys.txt)."""
     from tools.fx.grooming import points_keys as pk
-    # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del)
-    assert SRC.count("addDefaultBinding(") == 3 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del); v0.3: one in
+    # the loop over Section's keys
+    assert SRC.count("addDefaultBinding(") == 4 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    assert (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == ("U", "[", "]")
+    assert "pk.SECTION_HOTKEY" in SRC and "pk.FALLOFF_LESS_HOTKEY" in SRC and "pk.FALLOFF_MORE_HOTKEY" in SRC
     assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
         "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
     assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
