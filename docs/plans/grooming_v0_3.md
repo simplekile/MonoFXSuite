@@ -1676,3 +1676,12 @@ remap per point. The shape editor is new GUI work for the Design phase to size.
 - Unreal export.
 - Sim and body collision.
 - Section outlines that are not star-shaped from their centre (Q11).
+
+### The user's calls on t113 (2026-12-04)
+
+- Should fix 1 (Show influence / Color by influence is a dead control): hidden until v0.3.1; the stub stays.
+- Blocker 2 (done-when 6 on sh025 frame 30, Curl +0.13 cm, limit 0.1, traced to the base groom's piece deform):
+  waived for v0.3 by the user. The limit is not moved; v0.4 replaces the shot deform (the shot reads the animated
+  made mesh, roots follow the animated scalp, `grooming_v0_4.md`) and must meet it.
+- Fix round assigned by the lead: B2 (063) blocker 1, should fix 3, nits 3 / 4; B3 (064) should fix 2, the panel half
+  of 5, nits 1 / 2 / 5, the hidden toggle; B4/B5 (065) should fix 4, the qc half of 5, a whole-groom Curl acceptance case.
