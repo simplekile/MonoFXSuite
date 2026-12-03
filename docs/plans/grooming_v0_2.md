@@ -1509,7 +1509,9 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     1.9-2.6 cm wide and 0.08-0.13 cm thickness s.d. (hair_bang_05 / _12, hair_base_11; ~1 : 20), at the root
     0.5-0.6 cm wide; strands fill the width (0-3 empty bins of 30), one clump id a lock. The flatness follows
     Helen's card meshes (measured thickness). Seen from the side every lock is one thin sheet. Not compared with
-    v0.1 (not tested). To show the user: Lock thickness x (up to 3) now; a thickness floor or per-handle thickness
+    v0.1 (not tested). Not hollow (asked): across the thickness, in six windows along the width, the middle 40 %
+    holds 45-62 % of the strands at 25 / 50 % length (uniform = 40 %; hair_back_05, hair_bang_05 / _12,
+    hair_base_11, frame 0, `probe3.py`). To show the user: Lock thickness x (up to 3) now; a thickness floor or per-handle thickness
     in B7' if wanted.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
