@@ -277,6 +277,9 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
   or negatives on any frame, energy 99.9-100.25 %. Frame-to-frame second difference in the moving region
   0.374 against the input's 0.423 (no frame above the input's); in the still region 0.0163 against 0.0149
   (blur from the moving areas onto their neighbours). Vectors reach 330 px at frame 36: Max Blur 200 caps it.
+- Again with the extra gather directions and the colour rim test (2026-12-04): 46 frames in 12 s, no NaN or
+  negatives, energy 100.00-100.12 %; second difference in the moving region 0.372 against the input's 0.423
+  (no frame above the input's), still region 0.0164 against 0.0149, as before.
 
 ## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
 
