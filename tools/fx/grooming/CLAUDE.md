@@ -1739,6 +1739,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - After B2's merge: solo is `grooming_fx.set_solo` (no stub); Show influence is still a stub. The Clump Properties
     warn when a level is not smaller than the one it nests in (`EffectsMixin.clump_size_warnings`, B2's t109 numbers),
     and "Effects on this lock" uses `effects_net.acts` for "its numbers move nothing here".
+  - GUI pass (real input, 2026-12-04; plan "B3 panel: real-input GUI pass"): never leave Houdini's xform handle hidden
+    while Edit points is on: Houdini's T / R / E then start its transform tool and end the state. Park it instead
+    (`_park_handle`: shown, disabled, behind the camera); `disable()` alone drew a grey handle and `show(True)`
+    enables it again, so `_handle_enabled` runs after every show. A stack row is never rebuilt by a selection change
+    (a press would delete the pressed row); a row press focuses the pane (F2 / Del). UniKey's Telex rewrites W, [ and
+    ] (to ư / ơ, by context) before Houdini sees them: do not map those letters back (tried: W raised the falloff).
   - Round 2 (2026-12-04, the plan's "B2, round 2"): while a slider drags a curled lock (drag_seg), the Curl resamples at
     `effects_net.CURL_DRAG_POINTS_PER_TURN` 6 a turn (`fx_cur` writes `fx_drag`): ticks 0.53-0.65 -> 0.21-0.29 s on
     hair_back_05; the release grows it at 16. A committed edit on a curled lock is still 0.29-0.55 s (its full regrow;

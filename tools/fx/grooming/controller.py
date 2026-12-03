@@ -1045,6 +1045,10 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             return self.color_by_influence()
         if color_by is not None and self.influence_id is not None:
             self.set_influence(None, quiet=True)
+            if color_by == self.color_by and mode in (None, self.display_mode):
+                # back from influence to the Color by the node has: view state only, no "Display" step (t110 GUI p08)
+                self.view.set_display_state(self.display_mode, self.color_by)
+                return True
         mode = mode or self.display_mode
         color_by = color_by or self.color_by
         if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:

@@ -493,6 +493,11 @@ class _Row(QFrame):
             ui._fire("select", self.kind, (self.row["id"],))
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        # the stack's keys (F2, Del) are the pane's shortcuts: a row does not take focus itself, so a click on it left
+        # the focus where it was and F2 / Del went there (t110 GUI p12)
+        pane = getattr(self._ui, "_fx_pane", None)
+        if pane is not None and not pane.isAncestorOf(QApplication.focusWidget() or pane):
+            pane.setFocus(Qt.FocusReason.MouseFocusReason)
         if e.button() == Qt.MouseButton.LeftButton:
             on_grip = self.grip is not None and self.grip.geometry().contains(e.position().toPoint())
             self._drag_from = e.position() if (on_grip and self.kind == SEL_EFFECT) else None
@@ -679,12 +684,14 @@ def show_effects(ui, rows: list[dict], head: dict) -> None:
     ui._fx_data = (rows, head)
     sel = ui._fx_selected if hasattr(ui, "_fx_selected") else (None, None)
     compact = _compact(ui)
-    shown = (repr(rows), repr(head), compact, z.scale)
+    shown = (repr(rows), compact, z.scale)
     if shown == getattr(ui, "_fx_shown", None):
-        # the same stack: no rebuild (the poll refreshes on every data change; rows rebuilt each time left thousands
-        # of widgets to delete, t110)
+        # the same rows: no rebuild. The poll refreshes on every data change (rebuilt each time, they left thousands of
+        # widgets to delete, t110), and a press on a row selects it, which changes only the head (Up / Down / Delete):
+        # rebuilt then, the pressed row was deleted under the mouse and a grip drag never landed (t110 GUI p05)
         for key, w in ui._fx_rows.items():
             w.set_selected(key == sel)
+        _head_state(ui, head)
         return
     ui._fx_shown = shown
     scroll = ui._fx_scroll.verticalScrollBar().value()
@@ -717,6 +724,13 @@ def show_effects(ui, rows: list[dict], head: dict) -> None:
             at += 1
     for key, w in ui._fx_rows.items():
         w.set_selected(key == sel)
+    _head_state(ui, head)
+    QTimer.singleShot(0, lambda: ui._fx_scroll.verticalScrollBar().setValue(scroll) if ui.is_alive() else None)
+    _ = U
+
+
+def _head_state(ui, head: dict) -> None:
+    """The head's tools, the reach line, solo and the tab count: what changes with the selection, without a rebuild."""
     t = ui._fx_tools
     t["mask"].setEnabled(bool(head.get("can_mask")))
     t["copy"].setEnabled(bool(head.get("can_copy")))
@@ -730,8 +744,6 @@ def show_effects(ui, rows: list[dict], head: dict) -> None:
     ui._fx_solo_label.setText("Solo: only soloed effects run. View only, not saved")
     set_counts(ui, effects=head.get("count", len(ui._fx_order)))
     ui._fx_hint.setVisible(not ui._narrow)     # narrow: the rows' tooltips say it, the stack keeps the room
-    QTimer.singleShot(0, lambda: ui._fx_scroll.verticalScrollBar().setValue(scroll) if ui.is_alive() else None)
-    _ = U
 
 
 def set_selection(ui, selection: tuple[str, tuple]) -> None:

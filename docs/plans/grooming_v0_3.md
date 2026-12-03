@@ -1075,6 +1075,47 @@ while dragging); dragging mask rows (Up / Down move them); the outline editor's 
 - **Not tested:** anything in Houdini: whether Houdini's handle really hides and comes back on T / R / E, the hotkeys
   in the state's context, the cursor tooltip during a drag, `hudInfo` with the Section template, real input. Steps in
   t110 `gui_steps.md` (14-18), for after B2 with the lead's yes.
+### B3 panel: real-input GUI pass (2026-12-04, the user's "Chạy đi" through the lead; sandbox t110 `gui/`)
+
+Steps 1-18 of t110 `gui_steps.md` in GUI Houdini 22.0.466 with real input (Win32 SendInput), on the secondary monitor,
+holding `gui.lock`, its own pref dir, the B2 Helen scene copy (`work/helen_gui.hiplc`), branch at a93dacc + the fixes
+below. Script `tests/houdini/grooming/accept_v03_gui.py` (made from `accept_v03_gui_steps.py` + v0.2b's framework).
+
+- **UI 1.0** (`pass_ui1_4` + `p12_ui1_1`): 32 of 32 checks (p12 again on its own after Telex, below).
+- **UI 1.5** (`pass_ui15_1`, then the touched steps in `pass_ui15_2` / `pass_ui15_3`): panel 540 px; every panel step
+  passes; p09 passes once its clicks scroll the Section cell into view (a test fix: at 1.5 "+ key" sat below the
+  visible part of the pane). s14-s18 12 of 12 in `pass_ui15_3` (Telex off); in the runs with Telex on, s17
+  failed for the reason under Telex.
+
+Defects found and fixed (each with a pytest guard):
+- **A grip drag in the stack never landed** (p05): a press selected the row, the head changed and every row was
+  rebuilt, deleting the pressed row. `show_effects` now rebuilds the rows only when the rows change
+  (`repr(rows)`, compact, scale); otherwise it updates the selection and the head (`_head_state`).
+- **F2 / Del did nothing after a row click** (p12): the click left the keyboard focus elsewhere. A row press gives
+  the pane the focus.
+- **Back from "Influence: <effect>" to the same Color by wrote a Display undo step** (p08): `set_display` returns
+  early when nothing changes after the influence is cleared.
+- **T in Section (and in Edit points with nothing picked, a v0.2b bug too) left Edit points** (s14): with Houdini's
+  xform handle hidden, Houdini's T / R / E start its own transform tool. `hou.Handle.disable()` alone still drew a
+  grey handle, and `show(True)` enabled it again. The handle is now parked (`_park_handle`): shown, disabled, placed
+  behind the camera, in Section and wherever Edit would hide it (no picks, during our drag, ring hover);
+  `_handle_enabled` after each show.
+
+Found, not product defects:
+- **UniKey (Telex) on this PC** rewrites keys before Houdini sees them: W -> "ư", `]` -> "ư", `[` -> "ơ" or "ư"
+  depending on what came before, plus a backspace. So with Telex on, `[` / `]` never reach the state's menu hotkeys
+  (Houdini's own bracket and W hotkeys break the same way), and a section drag right after them did nothing in two
+  runs. Mapping the letters back was tried and taken out: Telex's output depends on context (W became falloff + 1,
+  `[` raised it). An artist turns UniKey to English (its toggle) in Houdini, or uses the menu items "Falloff: one
+  handle fewer / more". p12's rename types "kinkb2" for the same reason ("wavy" became "ưavy").
+- **Another session's Fusion renders took the foreground** many times (pids 31148, 45212, 46020, 4892, 31564,
+  21316, 18988, ...): `real_input.RECLAIM` takes it back (raise, activate, wait up to 1.5 s, two tries; only for a
+  title starting "Fusion" and no button held) and logs each time (`reclaims` in the json).
+- p06's stroke at the hairline missed the scalp (0 dabs): the test now paints where the ray hits the scalp.
+
+**Not tested:** Telex on with a section drag right after the keys (why that drag did nothing was not traced);
+Show influence (still a stub, B2 did not build it); a second monitor at another DPI; tablets / pens.
+
 ### B2, round 2: curled-lock drag, Solo, sh025 (2026-12-04, branch `claude/grooming-v03-b2c-curl-solo` from 49707de)
 
 The lead's three items after the B2 merge (sandbox `tests/t109_v03_b2/`, `t109_drag.py`, `t109_prof2.py`, `out/drag_*`,

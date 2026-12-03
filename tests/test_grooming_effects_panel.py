@@ -527,3 +527,58 @@ def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
     c.effects_set_param(eid, "levels/0/size", big * 4)
     warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
     assert any("Clump's finest level" in t and "runs before it" in t for t in warns)
+
+
+def test_selecting_a_row_keeps_its_widget_so_a_grip_drag_lands(app, prefs) -> None:
+    """t110 GUI p05: a press selects the row; that changed only the head (Up / Down / Delete), yet every row was rebuilt
+    and the pressed one deleted under the mouse, so a real grip drag never landed. Rows are kept now."""
+    from tools.fx.grooming import ui_effects as E
+    adapter, ui, c = _panel(app)
+    try:
+        E.set_tab(ui, 1)
+        a = c.effects_add("curl")
+        c.effects_add("kink")
+        c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["frizz"],))
+        app.processEvents()
+        row = ui._fx_rows[(SEL_EFFECT, a)]
+        ui._fire("select", SEL_EFFECT, (a,))          # what the press does
+        app.processEvents()
+        assert ui._fx_rows[(SEL_EFFECT, a)] is row and row.property("selected")
+        assert ui._fx_tools["delete"].isEnabled()      # the head still follows the selection
+    finally:
+        ui.close()
+
+
+def test_back_from_influence_to_the_same_color_by_writes_no_display_step(env) -> None:
+    """t110 GUI p08: Influence then "Color by lock" (what the node already had) wrote a "Display" undo step."""
+    adapter, view, c = env
+    eid = c.effects_add("curl")
+    c.select(SEL_EFFECT, (eid,))
+    view.set_display_state = lambda mode, color_by: setattr(view, "display_state", (mode, color_by))
+    n = len(adapter.display)
+    assert c.set_display(None, "influence") and c.influence_id == eid
+    assert c.set_display(None, c.color_by) and c.influence_id is None
+    assert len(adapter.display) == n                   # the adapter's set_display (an undo step) never ran
+    assert c.set_display(None, "group") and len(adapter.display) == n + 1   # a real change still writes
+
+
+def test_a_click_on_a_stack_row_gives_the_pane_the_keys(app, prefs) -> None:
+    """t110 GUI p12: F2 / Del are the Effects pane's shortcuts; a click on a row now focuses the pane."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from tools.fx.grooming import ui_effects as E
+    adapter, ui, c = _panel(app)
+    try:
+        E.set_tab(ui, 1)
+        a = c.effects_add("curl")
+        app.processEvents()
+        ui._tree.setFocus()
+        app.processEvents()
+        row = ui._fx_rows[(SEL_EFFECT, a)]
+        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(40, 10), QPointF(40, 10), Qt.MouseButton.LeftButton,
+                         Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        row.mousePressEvent(ev)
+        app.processEvents()
+        assert ui._fx_pane.hasFocus() or ui._fx_pane.isAncestorOf(app.focusWidget())
+    finally:
+        ui.close()
