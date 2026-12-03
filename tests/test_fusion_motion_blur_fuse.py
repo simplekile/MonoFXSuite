@@ -75,3 +75,14 @@ def test_watched_inputs_ask_for_notify_changed():
     for var, inp_id in (("InShutterForm", "ShutterForm"), ("InVectorType", "VectorType")):
         m = re.search(var + r' = combo_input\([^\n]*"' + inp_id + r'".*?\n\t*(?:\{[^\n]*\}\)|\}, \{[^\n]*\}\))', text, re.S)
         assert m and "INP_DoNotifyChanged = true" in m.group(0), inp_id
+
+
+def test_kernel_names_unique_across_fuses():
+    # Fusion keeps compiled DCTL kernels by name across tools: with MonoFX DOF upstream (its own
+    # GatherKernel compiled first) the Motion Blur's gather ran DOF's kernel and Fusion aborted (2026-12-04).
+    mine = set(re.findall(r"__KERNEL__ void (\w+)\(", _block("MbKernels")))
+    assert all(n.startswith("MonoFXMB_") for n in mine), mine
+    for other in FUSE.parent.glob("*.fuse"):
+        if other != FUSE:
+            theirs = set(re.findall(r"__KERNEL__ void (\w+)\(", other.read_text(encoding="utf-8")))
+            assert not mine & theirs, (other.name, mine & theirs)

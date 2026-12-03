@@ -207,6 +207,32 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
 
+## With MonoFX DOF (2026-12-04, `--dof`)
+
+**Order: Motion Blur first, then DOF**, both reading the same unblurred depth. The particle fountain through
+an 85 mm f/0.8 lens focused on the post (`blender_mb_scene.py particles_dof`), against Cycles rendering depth
+of field and motion blur in one pass; MonoFX DOF on Physical Lens with the camera's numbers (focus 7.926 m,
+f/0.8, 85 mm, sensor 36 mm, Depth to Metres 1). Mean |result - truth|, frames 12 / 20 / 28:
+
+| | sparks | debris | post (in focus) | ground (defocused) | whole frame |
+|---|---|---|---|---|---|
+| input | 0.1309 | 0.1846 | 0.0018 | 0.0072 | 0.0789 |
+| MonoFX DOF alone vs Cycles DOF alone | 0.0130 | 0.0168 | 0.0015 | 0.0007 | 0.0079 |
+| Motion Blur alone vs Cycles motion blur alone | 0.0267 | 0.0597 | 0.0008 | 0.0011 | 0.0162 |
+| **Motion Blur -> DOF** | **0.0259** | **0.0465** | 0.0018 | 0.0014 | **0.0159** |
+| DOF -> Motion Blur | 0.0366 | 0.0602 | 0.0018 | 0.0014 | 0.0221 |
+| VectorMotionBlur 0.5 -> MonoFX DOF | 0.0546 | 0.0797 | 0.0034 | 0.0014 | 0.0325 |
+
+Motion Blur then DOF is as close to Cycles as the motion blur alone: the DOF adds almost nothing. The other
+way round strings each spark into beads: the defocused disc keeps the background's vectors outside the
+spark's own pixels, so only its core streaks. VectorMotionBlur first adds 13 % light to the sparks and
+smears the post.
+
+Both Fuses in one comp crashed Fusion (SIGABRT) whenever MonoFX DOF ran upstream of Motion Blur, even through
+another tool: both had a DCTL kernel named `GatherKernel`, Fusion keeps compiled kernels by name, and the
+Motion Blur's gather ran DOF's. Its kernels are now `MonoFXMB_*`; `tests/test_fusion_motion_blur_fuse.py`
+fails if a kernel name is shared with another Fuse in `apps/fusion/Fuses`. A new Fuse needs its own prefix.
+
 ## Whole shot (sh025 0-45, 2026-12-03)
 
 The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:
@@ -241,3 +267,4 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
 ## Not checked yet
 - Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).
 - Karma on the 3D scene (only Blender's vectors were checked against a 3D truth there).
+- Motion Blur with MonoFX DOF on a shot (only the Blender particle scene so far), and in the GUI.

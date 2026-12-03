@@ -118,7 +118,7 @@ __DEVICE__ float mb_span(float4 v, __CONSTANTREF__ MbParams *params) {
 __DEVICE__ float mb_clean(float v) { return (v == v && _fabs(v) < 1e6f) ? v : 0.0f; }
 
 // Prep: the path (bx, by, fx, fy) of every pixel, capped at Max Blur.
-__KERNEL__ void PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 v = _tex2DVecN(vectors, x, y, 15);
@@ -145,7 +145,7 @@ __KERNEL__ void PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ ve
 
 // Prep: a clean depth (R) and each pixel's half blur length (G). Depth 0, NaN, inf or >= 1e5
 // (Karma's far clip 1e6) is far (1e9); no depth input: 1 everywhere.
-__KERNEL__ void PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float z = 1.0f;
@@ -166,7 +166,7 @@ __DEVICE__ float mb_dot4(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.
 // 0.1-1 along the line from the farthest neighbour's path to the longest nearer one's, little off it),
 // the pixel takes the nearer one's path and depth. edgePass 0 writes the path, 1 the depth (R) and
 // half blur length (G).
-__KERNEL__ void EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 pX = _tex2DVecN(vec, x, y, 15);
@@ -202,7 +202,7 @@ __KERNEL__ void EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, 
 }
 
 // View "Vectors": half the shutter's displacement (R, G, pixels) and the half blur length (B).
-__KERNEL__ void VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 v = _tex2DVecN(vec, x, y, 15);
@@ -210,7 +210,7 @@ __KERNEL__ void VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ ve
 }
 
 // Tile max: per tile, the path of its pixel with the longest blur.
-__KERNEL__ void TileMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_TileMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
 	if (tx >= params->tilesW || ty >= params->tilesH) return;
 	float4 best = to_float4_s(0.0f);
@@ -231,7 +231,7 @@ __KERNEL__ void TileMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ ve
 
 // Neighbour max: the longest tile max within reach, so a still pixel beside a moving object
 // knows something crosses it.
-__KERNEL__ void NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
 	if (tx >= params->tilesW || ty >= params->tilesH) return;
 	float4 best = to_float4_s(0.0f);
@@ -289,7 +289,7 @@ __DEVICE__ float mb_hash(int x, int y) {
 // Gather (after McGuire et al. 2012, a reconstruction filter for plausible motion blur, and its 2013
 // refinement: half the samples along the pixel's own path when it points elsewhere). Samples walk the
 // neighbour max path: t < 0 along its back segment, t > 0 along its forward one.
-__KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
@@ -630,28 +630,28 @@ function Process(req)
 
 	local vec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local dep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
-	local ok = run(req, "PrepVecKernel", { { "vectors", vectors } }, vec, params)
-		and run(req, "PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors } }, dep, params)
+	local ok = run(req, "MonoFXMB_PrepVecKernel", { { "vectors", vectors } }, vec, params)
+		and run(req, "MonoFXMB_PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors } }, dep, params)
 	if ok and depth then
 		local vec2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local dep2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		params.edgePass = 0
-		ok = run(req, "EdgeKernel", { { "vec", vec }, { "dep", dep } }, vec2, params)
+		ok = run(req, "MonoFXMB_EdgeKernel", { { "vec", vec }, { "dep", dep } }, vec2, params)
 		params.edgePass = 1
-		ok = ok and run(req, "EdgeKernel", { { "vec", vec }, { "dep", dep } }, dep2, params)
+		ok = ok and run(req, "MonoFXMB_EdgeKernel", { { "vec", vec }, { "dep", dep } }, dep2, params)
 		vec, dep = vec2, dep2
 	end
 	local dst
 	if ok and view == 1 then
 		dst = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
-		ok = run(req, "VecViewKernel", { { "vec", vec } }, dst, params)
+		ok = run(req, "MonoFXMB_VecViewKernel", { { "vec", vec } }, dst, params)
 	elseif ok then
 		local tiles = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local nmax = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		dst = Image({ IMG_Like = src, IMG_Depth = view == 0 and nil or 8, IMG_DeferAlloc = true })
-		ok = run(req, "TileMaxKernel", { { "vec", vec } }, tiles, params)
-			and run(req, "NeighbourMaxKernel", { { "tiles", tiles } }, nmax, params)
-			and run(req, "GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax } }, dst, params)
+		ok = run(req, "MonoFXMB_TileMaxKernel", { { "vec", vec } }, tiles, params)
+			and run(req, "MonoFXMB_NeighbourMaxKernel", { { "tiles", tiles } }, nmax, params)
+			and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax } }, dst, params)
 	end
 	if not ok then dst = nil end
 	OutImage:Set(req, dst)

@@ -4,6 +4,9 @@
 
 "particles": a fountain of 400 small emissive sparks (fast, 25-75 px a frame) and 80 tumbling debris
 chunks, thrown up from one point and falling back under gravity, flying in front of and behind a still post.
+"particles_dof": the same fountain through an 85 mm lens at f/0.8 focused on the post (sparks in front of it
+and the emitter behind it out of focus); also rendered with Cycles' depth of field alone (dof.<frame>.exr)
+and with depth of field and motion blur (dofmb.<frame>.exr).
 "fan": two four-blade fans whose axes are tilted 50 degrees from the view, 20 and 60 degrees a frame, a
 still post in front of the fast one. Default "objects":
 
@@ -26,7 +29,7 @@ import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles") else "objects"
+SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles", "particles_dof") else "objects"
 OUT, FRAMES = argv[0], [int(f) for f in argv[1:]]
 
 bpy.ops.wm.read_homefile(use_empty=True)
@@ -228,8 +231,21 @@ def particles():
     bpy.ops.object.shade_smooth()
 
 
-if SCENE == "particles":
+DOF = SCENE == "particles_dof"
+if SCENE in ("particles", "particles_dof"):
     particles()
+    if DOF:
+        cam.data.lens = 85
+        cam.rotation_euler = (Vector((0.4, 1.4, 0.9)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        emitter = Vector((0.4, 1.4, 0.05))
+        post = emitter + (cam.location - emitter) * 0.3
+        post = Vector((post.x + 0.6, post.y, 1.2))
+        view = (Vector((0.4, 1.4, 0.9)) - cam.location).normalized()
+        cam.data.dof.use_dof = True
+        cam.data.dof.focus_distance = (post - cam.location).dot(view)  # planar, like the Depth pass
+        cam.data.dof.aperture_fstop = 0.8
+        cam.data.dof.aperture_blades = 0
+        print("focus distance", cam.data.dof.focus_distance)
 elif SCENE == "fan":
     # 1 a slow fan (20 degrees a frame), 2 a fast one (60 degrees a frame, its blades' paths clearly
     # curved), 4 a still post in front of the fast one's lower half
@@ -280,6 +296,7 @@ vl = sc.view_layers[0]
 for f in FRAMES:
     sc.frame_set(f)
     sc.render.use_motion_blur = False
+    cam.data.dof.use_dof = False
     vl.use_pass_z = vl.use_pass_vector = vl.use_pass_object_index = True
     sc.render.filepath = f"{OUT}/nomb.{f:04d}.exr"
     bpy.ops.render.render(write_still=True)
@@ -287,6 +304,11 @@ for f in FRAMES:
     sc.render.motion_blur_shutter = 0.5
     sc.render.motion_blur_position = "CENTER"
     vl.use_pass_vector = False  # Cycles has no Vector pass with motion blur
-    sc.render.filepath = f"{OUT}/mb.{f:04d}.exr"
-    bpy.ops.render.render(write_still=True)
+    variants = (("mb", False), ("dof", True), ("dofmb", True)) if DOF else (("mb", False),)
+    for name, dof in variants:
+        sc.render.use_motion_blur = name != "dof"
+        cam.data.dof.use_dof = dof
+        sc.render.filepath = f"{OUT}/{name}.{f:04d}.exr"
+        bpy.ops.render.render(write_still=True)
+    cam.data.dof.use_dof = False  # the passes' render (next frame) is a pinhole
     print("rendered frame", f)

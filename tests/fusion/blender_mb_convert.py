@@ -3,7 +3,7 @@
     hython tests/fusion/blender_mb_convert.py <dir> <frame> [<frame> ...]   (OpenImageIO ships with Houdini)
 
 <dir>/f<frame>/: image (no blur), truth (Cycles' motion blur), vectors_blender (Blender's four channels),
-vectors (one centred vector a frame, R G, for Generic XY and Fusion's VectorMotionBlur), depth, index.
+truth_dof / truth_dofmb (particles_dof), vectors (one centred vector a frame, R G, for Generic XY and Fusion's VectorMotionBlur), depth, index.
 """
 import sys, os, json
 import numpy as np
@@ -39,5 +39,8 @@ for f in frames:
     for n, arr in (("image", img), ("truth", truth), ("vectors", centred), ("vectors_blender", blender),
                    ("depth", dep), ("index", ind)):
         write(f"{out}/{n}.0000.exr", arr)
+    for extra in ("dof", "dofmb"):  # particles_dof: Cycles' depth of field alone and with motion blur
+        if os.path.isfile(f"{D}/{extra}.{f:04d}.exr"):
+            write(f"{out}/truth_{extra}.0000.exr", rgba(read(f"{D}/{extra}.{f:04d}.exr")))
     sp = np.hypot(centred[..., 0], centred[..., 1])
     print(f, "max centred vector px", float(sp.max()), {int(k): float(sp[idx == k].max()) for k in np.unique(idx)})

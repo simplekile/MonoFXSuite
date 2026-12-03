@@ -319,11 +319,10 @@ def check_particles():
     _check_b3d("particles", "blender3d_particles", PARTICLE_FRAMES, PARTICLE_OBJECTS)
 
 
-def _check_b3d(scene, folder, frames, objects):
+def _render_b3d(scene, folder, frames, last="truth"):
     import subprocess
     d = WORK / folder
-    B3D_FRAMES, B3D_OBJECTS = frames, objects
-    todo = [f for f in B3D_FRAMES if not (d / f"f{f}" / "truth.0000.exr").is_file()]
+    todo = [f for f in frames if not (d / f"f{f}" / f"{last}.0000.exr").is_file()]
     if todo:
         d.mkdir(parents=True, exist_ok=True)
         here = Path(__file__).resolve().parent
@@ -331,6 +330,80 @@ def _check_b3d(scene, folder, frames, objects):
         subprocess.run([BLENDER, "-b", "--python", str(here / "blender_mb_scene.py"), "--", scene, str(d),
                         *map(str, todo)], **run)
         subprocess.run([HYTHON, str(here / "blender_mb_convert.py"), str(d), *map(str, todo)], check=True, **run)
+    return d
+
+
+DOF_FOCUS = 7.926479  # blender_mb_scene.py particles_dof: the post's planar distance (printed by the scene)
+DOF_LENS = {"BlurFrom": 0, "FocusDistance": DOF_FOCUS, "FStop": 0.8, "FocalLength": 85, "SensorWidth": 36,
+            "DepthScale": 1}
+
+
+def dof_block(name, image, values=None):
+    return f'''		{name} = Fuse.MonoFX_DOF {{
+			Inputs = {{
+{inputs_lua({**DOF_LENS, **(values or {})})}				Image = Input {{ SourceOp = "{image}", Source = "Output", }},
+				Depth = Input {{ SourceOp = "DEP", Source = "Output", }},
+			}},
+			ViewInfo = OperatorInfo {{ Pos = {{ 220, 0 }} }},
+		}},
+'''
+
+
+def check_dof():
+    """MonoFX Motion Blur with MonoFX DOF (both Fuses installed) on the particle fountain through an 85 mm
+    f/0.8 lens focused on the post. Truth: Cycles' depth of field with its motion blur in one render. Both
+    orders of the two Fuses, against Cycles; DOF alone against Cycles' DOF alone as the floor."""
+    d = _render_b3d("particles_dof", "blender3d_particles_dof", PARTICLE_FRAMES, last="truth_dofmb")
+    sh = {"Open": -0.25, "Close": 0.25, "Samples": 32, "VectorType": 1}
+    block = (dof_block("DOF", "IMG")
+             + mb_block("MB", sh, vec_src="VECB")
+             + dof_block("MB_DOF", "MB")
+             + mb_block("DOF_MB", sh, image="DOF", vec_src="VECB")
+             + vmb_block("VMB", 0.5) + dof_block("VMB_DOF", "VMB"))
+    tools = ("DOF", "MB", "MB_DOF", "DOF_MB", "VMB_DOF")
+    total = {}
+    for f in PARTICLE_FRAMES:
+        p = d / f"f{f}"
+        image = mbp.read_exr(p / "image.0000.exr")
+        truth = {k: mbp.read_exr(p / f"{k}.0000.exr") for k in ("truth", "truth_dof", "truth_dofmb")}
+        idx = np.rint(mbp.read_exr(p / "index.0000.exr")[..., 0]).astype(int)
+        vec = mbp.read_exr(p / "vectors.0000.exr")
+        speed = np.hypot(vec[..., 0], vec[..., 1])
+        masks = {}
+        for k, name in PARTICLE_OBJECTS.items():
+            obj = idx == k
+            masks[name] = _dilate(obj, 0.25 * float(np.percentile(speed[obj], 99)) + 18)  # + the largest CoC
+        post = idx == 4
+        masks["post (in focus)"] = post & ~_dilate(~post, 2)
+        masks["rest (ground, defocused)"] = ~_dilate(np.logical_or.reduce(list(masks.values())), 2)
+        masks["whole frame"] = np.ones(idx.shape, bool)
+        res = run_tools(p, f"dof_f{f}", block, list(tools))
+        pairs = [("input vs DOF+MB", image, "truth_dofmb"), ("DOF alone vs Cycles DOF", res["DOF"], "truth_dof"),
+                 ("MB alone vs Cycles MB", res["MB"], "truth"), ("MB -> DOF", res["MB_DOF"], "truth_dofmb"),
+                 ("DOF -> MB", res["DOF_MB"], "truth_dofmb"), ("VMB 0.5 -> DOF", res["VMB_DOF"], "truth_dofmb")]
+        for label, r, t in pairs:
+            m = mbp.metrics(r, truth[t], image, masks)
+            for reg in masks:
+                total.setdefault(label, {}).setdefault(reg, []).append(m[reg]["mae"])
+            e = float(np.nansum(r[..., :3])) / float(truth[t][..., :3].sum())
+            total[label].setdefault("light / truth", []).append(e)
+            if label in ("MB -> DOF", "DOF -> MB"):
+                check(f"dof f{f} {label} no NaN or negatives", m["nan"] == 0 and m["neg"] == 0,
+                      f"nan {m['nan']}, neg {m['neg']}")
+    print("mean |result - truth| over frames " + ", ".join(map(str, PARTICLE_FRAMES)))
+    regs = list(next(iter(total.values())))
+    print("".ljust(26) + "".join(r[:16].rjust(17) for r in regs))
+    for label, row in total.items():
+        print(label.ljust(26) + "".join(f"{np.mean(row[r]):17.4f}" for r in regs))
+    best = min(np.mean(total[k]["whole frame"]) for k in ("MB -> DOF", "DOF -> MB"))
+    check("dof: the Fuses together beat VectorMotionBlur -> DOF", best < np.mean(total["VMB 0.5 -> DOF"]["whole frame"]),
+          f"{best:.4f} vs {np.mean(total['VMB 0.5 -> DOF']['whole frame']):.4f}")
+    (WORK / "dof.json").write_text(json.dumps(total, indent=1))
+
+
+def _check_b3d(scene, folder, frames, objects):
+    d = _render_b3d(scene, folder, frames)
+    B3D_FRAMES, B3D_OBJECTS = frames, objects
     sh = {"Open": -0.25, "Close": 0.25, "Samples": 32}
     block = (mb_block("TWO", {"VectorType": 1, **sh}, vec_src="VECB") + mb_block("ONE", {"VectorType": 2, **sh})
              + vmb_block("VMB05", 0.5) + vmb_block("VMB10", 1.0))
@@ -435,17 +508,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")
