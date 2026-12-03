@@ -245,3 +245,19 @@ def test_the_cache_keeps_what_grooming_check_reads_and_output_1_does_not():
 
 def test_root_fade_is_short():
     assert 0 < net.ROOT_FADE_CM <= 2.0 and not math.isnan(net.ROOT_FADE_CM)
+
+
+def test_kink_gain_follows_the_cycles_a_strand_spans():
+    """t109 round 3 (the lead's call): the measured ratio of the reached to the asked amplitude, ratio(c) = 1 - 0.75
+    exp(-sqrt(c / 0.8)), is undone per strand; many cycles keep v0.3's x 2.18 alone, few get more."""
+    assert net.kink_gain(100.0) == pytest.approx(1.0, abs=1e-4)
+    assert net.kink_gain(12.0) == pytest.approx(1.0 / (1.0 - 0.75 * math.exp(-math.sqrt(15.0))))
+    assert net.kink_gain(0.3) > net.kink_gain(2.5) > net.kink_gain(12.0) > 1.0
+    assert net.kink_gain(0.0) == net.kink_gain(net.KINK_GAIN_CYCLES_MIN) < 2.0       # held: no runaway gain
+    d = _data()
+    d.add_effect("kink")
+    p = net.pack_lock(d.lock_stack(1), 100.0)["fx_p"][-net.STRIDE:]
+    assert (p[net.P0 + 6], p[net.P0 + 7], p[net.P0 + 8]) == (net.KINK_GAIN_A, net.KINK_GAIN_B, net.KINK_GAIN_CYCLES_MIN)
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert "float cyc = max(0.5 * (fx + fy) * L, p[FX_P0 + 8]);" in src
+    assert "A /= 1.0 - p[FX_P0 + 6] * exp(-sqrt(cyc / p[FX_P0 + 7]));" in src

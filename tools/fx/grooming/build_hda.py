@@ -2015,6 +2015,9 @@ float A = p[FX_P0] * var;
 float fx = p[FX_P0 + 1], fy = p[FX_P0 + 2];
 float seg = L / (n - 1);
 if (p[FX_P0 + 3] > 0.5 && seg > 0) { float fm = 1.0 / (p[FX_P0 + 4] * seg); fx = min(fx, fm); fy = min(fy, fm); }
+// the gain follows the noise cycles the strand spans (effects_net.kink_gain: fewer cycles reach less of the amplitude)
+float cyc = max(0.5 * (fx + fy) * L, p[FX_P0 + 8]);
+A /= 1.0 - p[FX_P0 + 6] * exp(-sqrt(cyc / p[FX_P0 + 7]));
 float o = fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 4.0) * 97.0;
 for (int i = 1; i < n; i++) {
     vector B = cross(T[i], N[i]);
