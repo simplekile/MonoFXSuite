@@ -290,3 +290,18 @@ def test_a_reshaped_locks_made_mesh_keeps_only_the_rays_its_shape_needs():
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
     assert 'rays = prim(2, pre + "fx_sec_rays", fp);' in src
     assert "float qs = 2 * M_PI * rays[j] / KR;" in src and "float rr = R[rays[j]] * length(dir);" in src   # shape rays
+
+
+def test_an_added_length_places_its_points_in_parallel_and_the_base_one_keeps_v02b_code():
+    """t113 should fix 3: v0.2b's cut-or-extend loop cost ~330 ns a point on a curled lock. An added Length only sets
+    the strand's factor (fx_lm) and fx_length_points places each point; the base Length (SLOT_BASE 1) keeps the loop."""
+    d = _data()
+    d.locks[0].overrides["length_mult"] = 0.8
+    d.add_effect("length", params={"value": 0.7})
+    st = d.lock_stack(1)
+    rows = [net.pack_effect(e, 100.0, [])[0] for e in st if e.kind == "length"]
+    assert [r[net.SLOT_BASE] for r in rows] == [1.0, 0.0]
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert "if (p[9] < 0.5) {" in src and "f@fx_lm = lm;" in src and "PRIMUV_UNITLEN_TO_UNIT" in src
+    assert '_wrangle(sub, "fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])' in src
+    assert net.SLOT_BASE == 9 < net.P0

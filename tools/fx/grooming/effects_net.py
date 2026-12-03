@@ -33,6 +33,7 @@ STR_STRIDE = 6
 # common slots of every effect
 SLOT_OPACITY, SLOT_AMOUNT, SLOT_VARIATION, SLOT_SEED, SLOT_MASK, SLOT_RAMP, SLOT_RAMP_N, SLOT_RAMP_UNIT = range(8)
 SLOT_ID = 8                     # the effect's id (for Show influence / tests; not read by the hair)
+SLOT_BASE = 9                   # 1 for a base effect (Length keeps v0.2b's code there: byte-equal)
 P0 = 10                         # first slot of the kind's own params
 LENGTH_MODES = {"multiply": 0, "set": 1, "add": 2, "subtract": 3}
 BEND_AXES = {"down": 0, "lock_width": 1, "lock_thick": 2, "random": 3}
@@ -87,6 +88,7 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
     p[SLOT_MASK] = float(e.id) if e.masked else -1.0
     p[SLOT_RAMP], p[SLOT_RAMP_N], p[SLOT_RAMP_UNIT] = _ramp(e.ramp, u, ramps)
     p[SLOT_ID] = float(e.id)
+    p[SLOT_BASE] = 1.0 if config.EFFECT_BASE_IDS.get(e.kind) == e.id else 0.0   # the lock's own setting's effect
     q = e.params
     k = e.kind
     if k == "clump":
