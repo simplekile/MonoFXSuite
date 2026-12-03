@@ -36,9 +36,13 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   - **An end joint per deform chain in USD / FBX** (`hair_bang_05_end.l`): joints there are points with no tail,
     so without it the last segment's length and direction are lost (Blender's FBX "Add Leaf Bones" does the same).
     No skin weight, no `c_` control. Opened in Blender it is dropped and the last bone's tail takes its place.
+- **The shot reads the animated made mesh** (the user, 2026-12-04): each lock's tube per frame gives its spine (ring
+  centres) and its section (width, thickness, twist from the rings). It takes any motion (bones, bone-chain sims,
+  cloth / Vellum on the mesh, hand sculpts) and matches how Monos anim publishes geometry today. The topology must
+  be the one the tool exported. Reading animated joints instead is a later option (lighter files, crowds). Roots
+  follow the animated scalp as decided above.
 
 ## Open (to ask the user when the plan is written)
 
 - Group bones (`c_hair_bang_grp.x`) between the root and the chains, or none.
-- How the shot reads the anim back: animated joints, the animated made mesh, or both.
 - Where v0.4 goes against v0.3 and a production pilot.
