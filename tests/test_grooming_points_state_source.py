@@ -153,3 +153,12 @@ def test_the_filter_reads_t_r_e_without_taking_them():
     assert "MODE_QT_KEYS.get(" in f and "_mode_key_seen(" in f
     seen = _function("_mode_key_seen")
     assert "qtScreenGeometry().contains(" in seen and "_sync_handle_mode(key)" in seen
+
+
+def test_step_change_sets_the_hud_rows_before_their_values():
+    """B7' GUI pass 2: Esc from a lock edited alone wrote the picks (and showed Select's HUD values) while Edit's
+    template was up; Houdini raised KeyError 'through' and the double-click and hotkeys after it did nothing. Where
+    `_step_event` changes the step and writes picks, the HUD template comes first."""
+    src = _method("PointsTool", "_step_event")
+    for call in re.finditer(r"self\._write_picks\(", src):
+        assert src.rfind("self._hud_template()", 0, call.start()) > src.rfind("pk.update(step=", 0, call.start())

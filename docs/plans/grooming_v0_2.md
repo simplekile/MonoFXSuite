@@ -1644,6 +1644,18 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     the box, kept as the other option, median 0 %, worst 2.3 %, 6 over 1 %). Custom section shapes for the hair itself
     (diamond, star, drawn) go to v0.3, not B7'. Esc while Houdini's Display Options is open closes it first (Houdini
     leaves it open), the next Esc steps the tool back (`_close_display_options` in the key filter; GUI k4).
+  - Real-input GUI pass 2 (the user's "chạy GUI luôn" through the lead, 2026-12-03; sandbox `gui/pass2_100`,
+    `pass3_100`, `pass3_150`; Houdini 22.0.466, secondary monitor): k4, b7g, b7h, b7i (k1, m4 to set up). On 303d161 at
+    UI 1.0 b7h and b7i failed: b7g's Esc from a lock edited alone wrote the Select picks (and showed Select's HUD
+    values) while Edit's HUD template was still up, Houdini raised KeyError 'through' in its HUD handler, and the
+    double-click and the state's hotkeys after it did nothing (Ctrl+D reached the viewer, no op ran). Fixed: where
+    `_step_event` changes the step it sets that step's HUD template before writing the picks (test in
+    `test_grooming_points_state_source.py`). After the fix every check passes at UI 1.0 and 1.5: k4 D opens Display
+    Options, Esc closes it first, the next Esc steps back; b7g a double-click edits one of two, Esc gives both; b7h
+    Ctrl+D, Ctrl+C / Ctrl+Shift+V, Ctrl+V over the skin, Del each one undo step; b7i the made mesh follows a disc drag
+    in mesh-only view, one undo step, Esc puts the data back. Live ticks (Helen, frame 0, 1 lock): median 0.061 s at
+    UI 1.0 (19 ticks, moved 1.07 cm), 0.059 s at 1.5 (24 ticks, 1.17 cm); 0.048 s in the first GUI measure, the
+    difference while the lead's S1 / S2 hython spikes ran (not traced further: under the 0.1 s limit).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

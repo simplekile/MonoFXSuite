@@ -1265,6 +1265,7 @@ class PointsTool(object):
             # B7' item 12: Esc from a lock edited alone: Select with every lock picked before (one pick step)
             back = LIVE.pop("solo_from")
             pk.update(step=pk.STEP_SELECT)
+            self._hud_template()          # the Select rows before their values (B7' GUI pass 2: KeyError 'through')
             self._write_picks(back, "esc: the earlier picks")
             self._set_step_view(pk.STEP_SELECT)
             return
@@ -1273,7 +1274,10 @@ class PointsTool(object):
             exit_tool("Esc")
             return
         if picks != self.picks:
+            stepped = pk.STATE.step != step
             pk.update(step=step)          # the picks are written in the step they belong to (a double-click)
+            if stepped:
+                self._hud_template()      # that step's HUD rows before `_write_picks` shows their values
             self._write_picks(picks, event)
             self._set_step_view(step)
             return
