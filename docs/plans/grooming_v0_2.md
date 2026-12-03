@@ -1541,6 +1541,13 @@ of the product was changed. Numbers are Helen's, hython unless said.**
       root); Copy / Paste lock (a new drawn lock at the mouse's point on the skin); Del on a mesh lock = Exclude
       from hair (mesh kept; Del on a drawn lock deletes it as now). Each one is one undo step; regions are marked
       out of date where roots change.
+  - Decided (the user, same day): the mesh preview of a MESH lock is a NEW mesh made from the lock as the hair
+    is grown (its edited spine, width / thickness with Lock width x / thickness x, the minimum thickness,
+    per-handle width / thickness, twist and tilt), like a drawn lock's proxy card, so the mesh view always
+    matches the hair and editing in mesh preview can be trusted. Output 2 and the mesh publish carry the same.
+    The modelled mesh (carried) stays the input of the fit, regions and the shot capture, unchanged; it can be
+    shown for comparison (a display option). Lead's checks for it: hair outside the made mesh near 0 on every
+    lock; no change to output 1.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
