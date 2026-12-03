@@ -130,10 +130,19 @@ __KERNEL__ void CocAAHKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ co
 	_tex2DVec4Write(dst, x, y, to_float4(mfx_aa(cocr, x, y, 1, 0, params), 0.0f, 0.0f, 1.0f));
 }
 
-__KERNEL__ void CocAAVKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ coca, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void CocAAVKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ coca, __TEXTURE2D__ cocr, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
-	_tex2DVec4Write(dst, x, y, to_float4(mfx_aa(coca, x, y, 0, 1, params), 0.0f, 0.0f, 1.0f));
+	float b = mfx_aa(coca, x, y, 0, 1, params);
+	// Toward the nearer surface freely (CoC falls toward the camera: an edge pixel holding the front
+	// object's colour takes its depth), toward the farther one by at most 1 + 0.15 |CoC|, the
+	// gather's own tolerance. The plain blur (what FL got) gave a blurred finger's edge pixels
+	// depths far behind it (CoC -8 -> +40 in front of a background at +45), each spread at its own
+	// size: a dotted outline (sh030 f16, FL focal 169, Blur 4; FL shows it too). Blurring toward
+	// the near side only left a sharp finger's staircase on the blurred background (FL focal 157):
+	// the small push keeps that edge anti-aliased.
+	float r = _tex2DVecN(cocr, x, y, 15).x;
+	_tex2DVec4Write(dst, x, y, to_float4(_fminf(b, r + 1.0f + 0.15f * _fabs(r)), 0.0f, 0.0f, 1.0f));
 }
 
 __KERNEL__ void CocHKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ cocb, __TEXTURE2D__ src, __TEXTURE2D_WRITE__ dst) {
@@ -975,7 +984,7 @@ function Process(req)
 
 	local ok = run(req, "CocRawKernel", { { "depth", depth } }, cocR, params)
 		and run(req, "CocAAHKernel", { { "cocr", cocR } }, cocA, params)
-		and run(req, "CocAAVKernel", { { "coca", cocA } }, cocB, params)
+		and run(req, "CocAAVKernel", { { "coca", cocA }, { "cocr", cocR } }, cocB, params)
 		and run(req, "CocHKernel", { { "cocb", cocB }, { "src", src } }, cocH, params)
 		and run(req, "CocVKernel", { { "coch", cocH } }, cocV, params)
 		and run(req, "GatherKernel", { { "src", src }, { "coc", cocV }, { "iris", iris or src } }, dst, params)

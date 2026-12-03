@@ -210,3 +210,15 @@ at its `wc`). A first version took the neighbours at the 0.7 px floor of `wc`: i
 against a real 0.79 and were 43 % see-through (light patches on the tips at frames 21-22). After the fix every
 frame's largest difference to FL is blur detail (MonoFX keeps a little more fine detail), no patches;
 sh030 f16 cases 0.20 / 0.30 / 0.28 / 0.59 %, light 99.7-100 %, single bright pixel 1000.2 of 1000.
+
+## Dotted outline on a blurred finger (sh030 f16, FL focal 169, Blur Scale 4, 2026-12-03)
+
+The user saw a dotted dark outline along the index finger's lower edge in the GUI. FL shows the same dots on
+the comp's blurred depth: the finger (CoC -7 to -10, in front) sits on a background at +45, and the plain
+Gaussian gave the finger's own edge pixels CoC between the two (+4.7, +40), each spread at its own size. Off
+(Depth Anti-alias 0) the dots went, but raw edges come back elsewhere. Blurring toward the near side only
+(`min(blur, raw)`) removed the dots but left a sharp finger's staircase on the blurred water at focal 157, at
+every width tried (0.7, 1, 1.72 px). Kept: `min(blur, raw + 1 + 0.15 |raw|)`: toward the nearer surface
+freely, toward the farther by at most the gather's tolerance. Both cases are clean; f16 cases 0.20 / 0.33 /
+0.30 / 0.60 %, light 99.7-100 %; the 26-frame focal sweep has no stripes or dots (where it differs from FL
+most, MonoFX keeps a nearly sharp finger's rim sharp in front of blurred water, frame 24, which FL softens).
