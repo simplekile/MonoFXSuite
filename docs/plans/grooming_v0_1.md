@@ -11,7 +11,9 @@ One Houdini SOP HDA, **MONO Grooming** (`mono::grooming::0.1`), plus a Qt panel,
 copy-pasted hairgen/hairclump network of `char_Helen_grooming_v007` (about 60 hairgen, 70 hairclump):
 
 1. Inputs: scalp mesh (with UV), hair mesh (one piece per lock, prim `name` when present), optional
-   animated hair mesh (same topology as the rest hair mesh).
+   animated hair mesh (same topology as the rest hair mesh), optional animated scalp (v0.2b, the user's
+   decision U2 of 2026-11-20: the same points as the rest scalp; locks drawn on the skin follow it in a shot,
+   and stay at rest without it; a packed USD input is unpacked as the animated hair mesh is).
 2. Detect locks: one lock per hair mesh piece, a stable `lock_id`, a name, a group from the region.
 3. Measure each lock: spine curve, width, thickness and twist along `curveu`.
 4. Split the scalp into growth regions (`lock_owner`), frozen until the user presses Update regions.
@@ -83,6 +85,12 @@ hair mesh's points, else at rest with a warning (decided 2026-11-13, t56: a File
 shot however the scene opened). The Shot deform toggle drives only output 0. Output 1 cooks only when
 something reads it, so grooming does not pay for its deform; publish reads `GROOM_REST`, always at rest.
 Downstream nodes (a File Cache for a shot, SOP Import, a ROP, Guide Process) and the publish read output 1.
+2 **Mesh** (v0.2b B7', the user 2026-12-03; item 14 since 0843c08): the MADE MESH, every lock (a drawn lock's
+proxy card among them) built from its edited spine and section as its hair is grown (the measured section joined
+with the mesh's extents, Lock width / thickness x, per-handle width / thickness, minimum thickness, twist, tilt;
+Advanced > Made mesh section: oval by default, box, flat), prim `name` its lock, vertex `uv` and `N`, at rest, for
+modelling (`MESH_OUT` reads `MADE_MESH`). The mesh as modelled is shown by Show modelled mesh, not output. Nothing
+of the hair reads it: output 1 stays byte-equal.
 
 `lock_width` is the lock's width. Houdini's `width` stays the strand thickness for render. Never mix them.
 
@@ -181,6 +189,9 @@ try later (publish animated guides only, deform the rest strands at render time)
 - Publish never overwrites silently. Version default = the `_vNNN` of the scene name; when that version
   already exists, or is lower than the newest publish, the panel proposes the next free version.
   File name fixed: `char_<name>_grooming_publish.usd`; tool data goes to `vNNN/_grooming/`.
+  v0.2b B7' (the user, 2026-12-03): beside it `char_<name>_grooming_mesh.usd`, output 2 "Mesh" (the made mesh of
+  every lock, drawn locks' cards among them, one Mesh prim per `name` under `/groom_mesh`, with normals and `st`),
+  for modelling; publish.json `mesh_usd` names it.
 - Nothing writes outside the scene's project (paths come from `$HIP`), and tests never write into
   `D:/Dropbox/Job/...`. Houdini tests use the sandbox copy `E:/01 Dev/sandbox/claude/grooming/project_helen`
   read-only; each part writes only under its own `E:/01 Dev/sandbox/claude/grooming/tests/<folder>/`.

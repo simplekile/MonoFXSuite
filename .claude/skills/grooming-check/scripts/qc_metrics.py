@@ -1,15 +1,26 @@
 """MONO Grooming hair quality check: per-strand shape and fit numbers, per lock and overall, against the
 approved reference groom. Headless, never saves the scene.
 
-    hython qc_metrics.py <suite> <hip> <out_dir> [--ref <groom.usd>] [--fresh]
+    hython qc_metrics.py <suite> <hip> <out_dir> [--ref <groom.usd>] [--fresh] [--mesh carried|modelled]
 
 <suite>  the MonoFXSuite checkout whose otls/ and code to use
 <hip>    a scene with one MONO Grooming node (its input 0 scalp, 1 hair mesh)
 --ref    an approved groom USD (curves) to compare with; without it only the absolute limits apply
 --fresh  empty the groom data, Detect and Split regions before measuring (after a root/region change)
+--mesh   what a lock is measured against: `carried` (default) the node's MESH_CARRIED, each EDITED lock's mesh piece
+         carried onto its edited spine (v0.2b), the mesh as it is for every other lock; `modelled` the hair mesh as
+         modelled (`pieces`), for comparison only: an edited lock is bent away from it on purpose
 
 Writes <out_dir>/qc_report.json and qc_report.md; exit code 1 when a check fails.
 Everything is measured at rest (input 2, the shot deform, is ignored): the hair mesh is the target.
+
+v0.2b: a lock drawn on the skin (`drawn` on SPINES, piece -1) has no mesh, so the mesh checks (distance to the mesh,
+on another lock, coverage, width / start share / shape against the mesh) leave it out; its strands still count in the
+shape checks (kink, zigzag, sharp, segments), in density (density x max(its skin, its cross-section), `lock_infos`)
+and in the skin checks, and the "Drawn locks" section measures what can be: roots on the skin, strand count against
+what is asked, hair width / thickness at four stations against the set width / thickness. The reference is always
+measured against the modelled mesh (the approved groom was made on it). With no edit and no drawn lock every number
+is the one this script gave before v0.2b.
 """
 
 import json
@@ -19,10 +30,14 @@ import time
 
 import numpy as np
 
-import hou
+try:
+    import hou
+except ImportError:     # pytest imports the pure parts (tests/test_grooming_check_metrics.py)
+    hou = None
 
 SUITE = HIP = OUT = REF = None
 FRESH = False
+MESH_MODE = "carried"
 
 # Per strand, over its polyline (prim wrangle). Input 1 = the hair mesh with `piece`, input 2 = the
 # spines (lock_id -> piece). Angles in degrees, lengths in scene units (metres).
@@ -30,11 +45,15 @@ VEX_STRAND = r"""
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 3) { i@qc_short = 1; return; }
-int own = -1;
+int own = -1, drawn = 0;
 if (haspointattrib(0, "P") && hasprimattrib(0, "lock_id") && npoints(2) > 0) {
     int sp = findattribval(2, "prim", "lock_id", i@lock_id);
-    if (sp >= 0) own = prim(2, "piece", sp);
+    if (sp >= 0) {
+        own = prim(2, "piece", sp);
+        if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);   // v0.2b: a lock drawn on the skin, no mesh
+    }
 }
+i@qc_drawn = drawn;
 vector P[];
 foreach (int p; pts) { vector q = point(0, "P", p); append(P, q); }
 float total = 0, maxseg = 0, maxang = 0;
@@ -59,7 +78,7 @@ for (int i = 1; i < n; i++) {
 }
 float dmax = 0, dsum = 0, dtip = 0;
 int other = 0;
-for (int i = 0; i < n; i++) {
+for (int i = 0; i < n && !drawn; i++) {
     int hp; vector uv;
     float d = xyzdist(1, P[i], hp, uv);
     if (own >= 0 && prim(1, "piece", hp) != own) {
@@ -77,10 +96,10 @@ f@qc_seg_ratio = maxseg / max(total / (n - 1), 1e-6);   // 1 = even segments
 f@qc_maxang = maxang;
 f@qc_sharp = float(sharp) / (n - 2);
 f@qc_rev = float(rev) / max(n - 2, 1);                    // zigzag: turn reversals per segment
-f@qc_dmax = dmax;
-f@qc_dmean = dsum / n;
-f@qc_dtip = dtip;
-f@qc_other = float(other) / n;
+f@qc_dmax = drawn ? -1 : dmax;          // a drawn lock has no mesh: its mesh numbers do not apply
+f@qc_dmean = drawn ? -1 : dsum / n;
+f@qc_dtip = drawn ? -1 : dtip;
+f@qc_other = drawn ? -1 : float(other) / n;
 i@qc_npts = n;
 """
 
@@ -93,10 +112,16 @@ f@qc_u = n > 1 ? float(i) / (n - 1) : 0.0;
 int own = -1;
 int lid = prim(0, "lock_id", pr);        // typed: an untyped prim() picks the wrong overload
 int sp = findattribval(2, "prim", "lock_id", lid);
-if (sp >= 0) own = prim(2, "piece", sp);
+int drawn = 0;
+if (sp >= 0) {
+    own = prim(2, "piece", sp);
+    if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);
+}
+i@qc_drawn = drawn;
 int hp; vector uv;
-float d = xyzdist(1, @P, hp, uv);
-if (own >= 0 && prim(1, "piece", hp) != own) d = xyzdist(1, "@piece=" + itoa(own), @P, hp, uv);
+float d = -1;
+if (!drawn) d = xyzdist(1, @P, hp, uv);
+if (!drawn && own >= 0 && prim(1, "piece", hp) != own) d = xyzdist(1, "@piece=" + itoa(own), @P, hp, uv);
 f@qc_d = d;
 f@qc_ang = 0;
 if (i > 0 && i < n - 1) {
@@ -108,6 +133,10 @@ if (i > 0 && i < n - 1) {
 # Per hair-mesh point: is there a strand within COVER_MM? Bald or see-through patches show as uncovered.
 COVER_MM = 6.0
 OUT_MARGIN_CM = 0.2   # hair this far beyond its lock's cross-section counts as outside the lock
+# B7' (t100, item 9): the end of a lock, its last TIP_END_SHARE of the spine. The last tenth (tip_width_off) averaged
+# the narrowing away: Helen's strands followed the mesh to 90 % of the length and then stayed 2-3.7x its width at
+# the tip (hair_bang_09 0.35 vs 0.15 cm, hair_back_05 4.83 vs 1.29 cm; the user's "locks don't come to a point")
+TIP_END_SHARE = 0.04
 VEX_COVER = r"""
 int hp; vector huv;
 xyzdist(1, @P, hp, huv, %(r)s);          // the strand curves, not their points (2 cm apart)
@@ -117,6 +146,7 @@ i@qc_cov = hp >= 0;
 ATTRS = ("qc_len", "qc_maxseg", "qc_seg_ratio", "qc_maxang", "qc_sharp", "qc_rev", "qc_dmax", "qc_dmean",
          "qc_dtip", "qc_other")
 
+TIP_END_MAX = 1.5      # set from t100's numbers (B7'), see the plan's B7' block
 # Limits. Absolute ones always apply; `ref_x` = at most x times the reference groom's value when a
 # reference is given (the approved groom is what "not messy" means for this asset).
 LIMITS = {
@@ -156,6 +186,9 @@ LIMITS = {
                             "why": "hair width over mesh width, middle of the lock, worst lock (|ratio - 1|)"},
     "tip_width_off_worst": {"abs": 0.6, "ref_x": None,
                             "why": "hair width over mesh width in the last tenth: the end narrows (or flares) unlike its mesh"},
+    "tip_end_wide_worst": {"abs": None, "max": TIP_END_MAX, "ref_x": None, "v006": None,
+                           "why": "hair width over mesh width in the last 4 % of the lock, worst lock: the tip does not "
+                                  "come to a point like its mesh (brush ends)"},
     "tip_center_off_worst": {"abs": 0.5, "ref_x": None,
                              "why": "hair centre off the mesh centre in the last tenth, in mesh widths"},
     "fold_share": {"abs": 0.01, "ref_x": None,
@@ -207,6 +240,7 @@ def measure(geo_node, mesh_node, spines_node, label):
                       else np.full(len(out["qc_len"]), -1))
     names = g.findPrimAttrib("name")
     out["name"] = list(g.primStringAttribValues("name")) if names else [""] * len(out["qc_len"])
+    out["drawn"] = np.array(g.primIntAttribValues("qc_drawn")) > 0      # v0.2b: no mesh, mesh numbers do not apply
     log(f"{label}: {len(out['qc_len'])} strands measured in {time.time() - t:.1f}s")
     w.destroy()
     return out
@@ -222,9 +256,10 @@ def profile(hair, mesh, spines, bins=10):
     g = w.geometry()
     if g is None:
         raise RuntimeError(f"qc_points: {w.errors()}")
-    u = np.array(g.pointFloatAttribValues("qc_u"))
-    d = np.array(g.pointFloatAttribValues("qc_d")) * 100
-    a = np.array(g.pointFloatAttribValues("qc_ang"))
+    keep = np.array(g.pointIntAttribValues("qc_drawn")) == 0      # a drawn lock's points: no mesh to be near
+    u = np.array(g.pointFloatAttribValues("qc_u"))[keep]
+    d = np.array(g.pointFloatAttribValues("qc_d"))[keep] * 100
+    a = np.array(g.pointFloatAttribValues("qc_ang"))[keep]
     rows = []
     for b in range(bins):
         sel = (u >= b / bins) & ((u < (b + 1) / bins) if b < bins - 1 else (u <= 1))
@@ -549,7 +584,7 @@ def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far
 
     Density layers (v0.2a, `cover`: grooming_masks.layer_cover, per lock its prims with the layers' keep and
     density there): a prim asks each owner's automatic density x keep + the layers' density, over its
-    owners. Returns per prim (owners, area cm2, ratio, under floating mesh, asked): `asked` is False where
+    owners. Returns per prim (owners, area cm2, ratio, under floating mesh, asked, centre cm): `asked` is False where
     the skin within `radius_cm` asks for less than one root in all (painted "= 0"): there is nothing to be
     thin against. Skin under floating mesh a layer covers in full is judged like any other (the artist
     painted its density); elsewhere it stays the tool's own thin skin."""
@@ -612,14 +647,191 @@ def skin_density(hair, regions, mesh, spines, infos, unit_cm, radius_cm=0.5, far
         wanted = near @ want
         ratio[i:i + 1000] = (near @ have) / np.maximum(wanted, 1e-9)
         asked[i:i + 1000] = wanted >= 1.0
-    return owners, area, ratio, arch, asked
+    return owners, area, ratio, arch, asked, cen
 
 
-def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0):
+LATEST_SKIN_UNCOVERED_MAX = 0.05   # skin under a lock with Latest join under 1: share with no hair within 0.5 cm
+
+
+def latest_join_locks(data) -> set:
+    """Lock ids whose Latest join (setting `join_limit`, v0.2b) resolves under 1: their late roots start the lock on
+    purpose (the artist's setting), so the skin they own is left out of the thin-skin numbers."""
+    out = set()
+    for lk in getattr(data, "locks", []):
+        try:
+            if float(data.resolve(lk.id).get("join_limit", 1.0)) < 1.0:
+                out.add(lk.id)
+        except KeyError:
+            continue
+    return out
+
+
+def skin_thin_numbers(owners, area, ratio, arch, asked, latest_ids=frozenset()):
+    """The thin-skin numbers over the skin that asks for roots: skin under floating mesh (`arch`) and skin owned by a
+    lock with Latest join under 1 (`latest_ids`, any owner) left out. Returns (skin_thin_share, {lock id: its thin
+    share}, has, thin, latest): `has` the prims judged, `thin` those with under half the roots asked within 5 mm,
+    `latest` the prims left out for Latest join. With no such lock every number is the one before it existed."""
+    area = np.asarray(area, dtype=float)
+    owned = np.array([len(o) > 0 for o in owners], dtype=bool)
+    lat = set(latest_ids)
+    latest = np.array([bool(set(o) & lat) for o in owners], dtype=bool) if lat else np.zeros(len(area), dtype=bool)
+    has = owned & ~np.asarray(arch, dtype=bool) & np.asarray(asked, dtype=bool) & ~latest
+    thin = has & (np.asarray(ratio) < 0.5)
+    share = float(area[thin].sum() / max(area[has].sum(), 1e-9))
+    per = {}
+    for own, a, h, th in zip(owners, area, has, thin):
+        for o in own:
+            tot = per.setdefault(o, [0.0, 0.0])
+            tot[0] += a
+            tot[1] += a if th else 0.0
+    return share, {o: v[1] / max(v[0], 1e-9) for o, v in per.items()}, has, thin, latest
+
+
+def near_any(query, pts, radius):
+    """For each query point, whether any of `pts` lies within `radius` (same unit), by a grid of `radius` cells."""
+    query = np.asarray(query, dtype=float).reshape(-1, 3)
+    pts = np.asarray(pts, dtype=float).reshape(-1, 3)
+    out = np.zeros(len(query), dtype=bool)
+    if not len(query) or not len(pts):
+        return out
+    lo = np.minimum(pts.min(0), query.min(0)) - 2 * radius
+    kp = np.floor((pts - lo) / radius).astype(np.int64)
+    kq = np.floor((query - lo) / radius).astype(np.int64)
+    dim = np.maximum(kp.max(0), kq.max(0)) + 3
+
+    def key(k):
+        return k[:, 0] + dim[0] * (k[:, 1] + dim[1] * k[:, 2])
+
+    order = np.argsort(key(kp), kind="stable")
+    sk, sp = key(kp)[order], pts[order]
+    r2 = radius * radius
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                todo = np.nonzero(~out)[0]
+                if not len(todo):
+                    return out
+                kk = key(kq[todo] + np.array([dx, dy, dz]))
+                a, b = np.searchsorted(sk, kk, "left"), np.searchsorted(sk, kk, "right")
+                for i, j0, j1 in zip(todo, a, b):
+                    if j1 > j0 and (((sp[j0:j1] - query[i]) ** 2).sum(1) <= r2).any():
+                        out[i] = True
+    return out
+
+
+def latest_skin_lines(area, roots_near, hair_near):
+    """Skin under Latest join (one entry per prim of it): its area, the share with no root of any lock within 0.5 cm
+    (bare, reported) and the share with no hair point of any lock within 0.5 cm of it (uncovered: bare at the skin's
+    surface, graded), by area. Not what a camera sees: hair hanging 0.6-6 cm over the skin does not count. Points, not
+    segments, against one centre a prim."""
+    area = np.asarray(area, dtype=float)
+    tot = float(area.sum())
+    if tot <= 0:
+        return {"area_cm2": 0.0, "bare_share": 0.0, "uncovered_share": 0.0}
+    return {"area_cm2": tot,
+            "bare_share": float(area[~np.asarray(roots_near, bool)].sum() / tot),
+            "uncovered_share": float(area[~np.asarray(hair_near, bool)].sum() / tot)}
+
+
+def arc_share(P):
+    """Each point's share of a polyline's arc length (0 first .. 1 last)."""
+    P = np.asarray(P, dtype=float)
+    S = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    return S / S[-1] if S[-1] > 0 else np.linspace(0.0, 1.0, len(P))
+
+
+def smooth01(x, width):
+    """Houdini's smooth(0, width, x): 0 at 0, 1 from `width` on, a cubic between (the root fade of the tilt)."""
+    f = np.clip(np.asarray(x, dtype=float) / np.maximum(np.asarray(width, dtype=float), 1e-9), 0.0, 1.0)
+    return f * f * (3.0 - 2.0 * f)
+
+
+def tilt_angles(tilt, share, v=None, blend=None):
+    """The angle (radians) the network turned each hair point by about its spine (`VEX_STRAND_TILT`): the lock's
+    tilt at its spine share (`logic.tilt_at`), faded in from the strand's root over its `fit_blend` (`v` the point's
+    place along its strand, 0 root .. 1 tip). No tilt: zeros."""
+    share = np.asarray(share, dtype=float)
+    if not tilt:
+        return np.zeros_like(share)
+    from tools.fx.grooming import logic
+    ang = np.asarray(logic.tilt_at(tilt, share), dtype=float)
+    if v is not None and blend is not None:
+        ang = ang * smooth01(v, blend)
+    return ang
+
+
+def tilt_directions(hp, centre, t, ang, first, seglen):
+    """The direction each hair point would run if the lock's asked tilt were its only turn: the spine's `t` plus the
+    sideways speed of an offset turned by an angle that changes along the strand, `dang/ds (t x o)` (o the point's
+    offset across the spine; a turn about t moves o by dang (t x o)). The same segment convention as the hair's
+    tangents (each point the segment before it, a strand's first point the one after). No tilt (ang 0): `t`, so an
+    untilted groom reads as it always did."""
+    ang = np.asarray(ang, dtype=float)
+    if not np.any(ang):
+        return t
+    d = np.zeros_like(ang)
+    d[1:] = ang[1:] - ang[:-1]
+    nxt = np.zeros_like(ang)
+    nxt[:-1] = ang[1:] - ang[:-1]
+    d[first] = nxt[first]
+    other = hp.copy()                            # the segment's other end: the offset is taken at its middle
+    other[1:] = hp[:-1]
+    lead = np.nonzero(first)[0]
+    lead = lead[lead + 1 < len(hp)]
+    other[lead] = hp[lead + 1]
+    along = np.abs(np.sum((hp - other) * t, axis=1))     # the turn is per length ALONG the spine, not of the segment
+    rate = d / np.where(along > 1e-12, along, np.maximum(seglen, 1e-12))
+    o = 0.5 * (hp + other) - centre
+    o = o - t * np.sum(o * t, axis=1, keepdims=True)
+    return _unit_rows(t + rate[:, None] * np.cross(t, o))
+
+
+def face_samples(geo, per_piece=4000, seed=7):
+    """(points, piece) spread over the mesh's FACES by area, `per_piece` a piece (B7' tip end: a card has one or two
+    vertex rows in its last 4 %, so its vertices gave its end a width of their own; hair_bang_07 read 1.59 while its
+    strands and its faces both measure 0.42 cm there). Polygons as fans of triangles; the piece of a face is its first
+    point's."""
+    from apps.houdini import grooming_masks as gm
+    P = np.array(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    piece = np.array(geo.pointIntAttribValues("piece"))
+    vprim, vpoint = gm._vertex_tables(geo)
+    order = np.argsort(vprim, kind="stable")
+    vprim, vpoint = vprim[order], vpoint[order]
+    counts = np.bincount(vprim, minlength=int(vprim.max()) + 1 if len(vprim) else 0)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    n_tri = np.maximum(counts - 2, 0)
+    poly = np.repeat(np.arange(len(counts)), n_tri)
+    j = np.arange(int(n_tri.sum())) - np.repeat(np.cumsum(n_tri) - n_tri, n_tri)
+    st = starts[poly]
+    T = np.stack([vpoint[st], vpoint[st + j + 1], vpoint[st + j + 2]], 1)
+    A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(B - A, C - A), axis=1)
+    tp = piece[T[:, 0]]
+    rng = np.random.default_rng(seed)
+    pts, pcs = [], []
+    for pc in np.unique(tp):
+        sel = np.nonzero(tp == pc)[0]
+        w = area[sel]
+        if not len(sel) or w.sum() <= 0:
+            continue
+        k = rng.choice(sel, size=per_piece, p=w / w.sum())
+        r1, r2 = np.sqrt(rng.random(per_piece)), rng.random(per_piece)
+        pts.append(A[k] * (1 - r1)[:, None] + B[k] * (r1 * (1 - r2))[:, None] + C[k] * (r1 * r2)[:, None])
+        pcs.append(np.full(per_piece, pc))
+    if not pts:
+        return np.zeros((0, 3)), np.zeros(0, dtype=int)
+    return np.concatenate(pts), np.concatenate(pcs)
+
+
+def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100.0, tilts=None, blend=None,
+                faces=None):
     """Per lock and tenth of its spine: hair width / mesh width (spread across the lock, perpendicular
     to the spine), hair centre off the mesh centre (in mesh widths), and the share of strand points whose
     direction turns over 60 deg from the spine's there. Hair and mesh points take the curveu of their
-    nearest spine point, so both are binned the same way, independent of the tool's own measurement."""
+    nearest spine point, so both are binned the same way, independent of the tool's own measurement.
+    A tilted lock (`tilts`: lock id -> its handles' tilts, radians; `blend`: each point's strand fit_blend) is
+    measured against the direction its asked tilt gives each strand (`tilt_directions`), not the spine's alone
+    (t97 should-fix 8: a 90 deg tilt of hair_back_05 read 0.224 turned); an untilted lock as before."""
     tang = np.zeros_like(pos)
     tang[1:] = pos[1:] - pos[:-1]
     first = np.concatenate([[True], (lock[1:] != lock[:-1]) | (u[1:] == 0)])
@@ -657,6 +869,7 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
         return float(w[out].sum() / max(w.sum(), 1e-12))
 
     out = {}
+    tilts = tilts or {}
     for lid, (sp, cu, st, piece) in spines.items():
         hs = lock == lid
         ms = mesh_piece == piece
@@ -665,7 +878,11 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
         hp, mp = pos[hs], mesh_pos[ms]
         hi, mi = nearest(hp, sp), nearest(mp, sp)
         hb, mb = np.minimum((cu[hi] * bins).astype(int), bins - 1), np.minimum((cu[mi] * bins).astype(int), bins - 1)
-        cosang = np.abs(np.einsum("ij,ij->i", tang[hs], st[hi]))
+        want = st[hi]
+        if tilts.get(lid):
+            ang = tilt_angles(tilts[lid], arc_share(sp)[hi], u[hs], None if blend is None else blend[hs])
+            want = tilt_directions(hp, sp[hi], st[hi], ang, first[hs], seglen[hs])
+        cosang = np.abs(np.einsum("ij,ij->i", tang[hs], want))
         fold = float(np.mean(cosang < np.cos(np.radians(60))))
         sl = seglen[hs]
         rows = []
@@ -682,13 +899,25 @@ def shape_along(pos, lock, u, mesh_pos, mesh_piece, spines, bins=10, unit_cm=100
             turned = float(sb[cosang[hb == b] < np.cos(np.radians(30))].sum() / max(sb.sum(), 1e-12))
             rows.append({"ratio": hw / mw, "center_off": float(np.linalg.norm(off) / mw), "turned": turned,
                          "outside": outside(hp[hb == b], mp[mb == b], t, sb)})
-        out[lid] = {"bins": rows, "fold": fold}
+        # B7': the end of the lock, the same width measure over its last TIP_END_SHARE (by nearest spine point)
+        te = 1.0 - TIP_END_SHARE
+        tw, _c = width(hp[cu[hi] >= te], st[-1])
+        if faces is not None and (faces[1] == piece).sum() >= 20:
+            fp = faces[0][faces[1] == piece]
+            mw, _c = width(fp[cu[nearest(fp, sp)] >= te], st[-1])
+        else:
+            mw, _c = width(mp[cu[mi] >= te], st[-1])
+        tip_end = tw / mw if tw is not None and mw is not None and mw > 1e-6 else None
+        out[lid] = {"bins": rows, "fold": fold, "tip_end": tip_end}
     return out
 
 
 def summary(m):
     ok = m["qc_len"] > 0
     pc = lambda a, q: float(np.percentile(a[ok], q)) if ok.any() else 0.0  # noqa: E731
+    # the distances to the mesh leave a drawn lock's strands out (it has none); with no drawn lock `okm` is `ok`
+    okm = ok & ~m.get("drawn", np.zeros(len(ok), dtype=bool))
+    pm = lambda a, q: float(np.percentile(a[okm], q)) if okm.any() else 0.0  # noqa: E731
     return {
         "strands": int(ok.sum()),
         "kink_p95_deg": pc(m["qc_maxang"], 95),
@@ -696,10 +925,10 @@ def summary(m):
         "zigzag_p95": pc(m["qc_rev"], 95),
         "sharp_mean": float(m["qc_sharp"][ok].mean()) if ok.any() else 0.0,
         "maxseg_p95_cm": pc(m["qc_maxseg"], 95) * 100,
-        "dmax_p95_cm": pc(m["qc_dmax"], 95) * 100,
-        "dmean_p50_cm": pc(m["qc_dmean"], 50) * 100,
-        "dtip_p95_cm": pc(m["qc_dtip"], 95) * 100,
-        "other_mean": float(m["qc_other"][ok].mean()) if ok.any() else 0.0,
+        "dmax_p95_cm": pm(m["qc_dmax"], 95) * 100,
+        "dmean_p50_cm": pm(m["qc_dmean"], 50) * 100,
+        "dtip_p95_cm": pm(m["qc_dtip"], 95) * 100,
+        "other_mean": float(m["qc_other"][okm].mean()) if okm.any() else 0.0,
     }
 
 
@@ -709,25 +938,142 @@ def per_lock(m, lock_names):
         sel = (m["lock_id"] == lid) & (m["qc_len"] > 0)
         if not sel.any():
             continue
+        drawn = bool(m["drawn"][sel].any()) if "drawn" in m else False
+        mesh = (lambda v: None) if drawn else (lambda v: v)     # noqa: E731  a drawn lock: no mesh
         rows.append({
             "lock_id": int(lid), "name": lock_names.get(int(lid), str(lid)), "strands": int(sel.sum()),
             "kink_p95_deg": float(np.percentile(m["qc_maxang"][sel], 95)),
             "zigzag_p95": float(np.percentile(m["qc_rev"][sel], 95)),
             "maxseg_p95_cm": float(np.percentile(m["qc_maxseg"][sel], 95)) * 100,
-            "dmax_p95_cm": float(np.percentile(m["qc_dmax"][sel], 95)) * 100,
-            "dtip_p95_cm": float(np.percentile(m["qc_dtip"][sel], 95)) * 100,
-            "other_mean": float(m["qc_other"][sel].mean()),
+            "dmax_p95_cm": mesh(float(np.percentile(m["qc_dmax"][sel], 95)) * 100),
+            "dtip_p95_cm": mesh(float(np.percentile(m["qc_dtip"][sel], 95)) * 100),
+            "other_mean": mesh(float(m["qc_other"][sel].mean())),
+            **({"drawn": True} if drawn else {}),
         })
     return rows
 
 
 def badness(r):
-    """One number to rank locks for close-ups: each measure over its limit, summed."""
+    """One number to rank locks for close-ups: each measure over its limit, summed (a drawn lock: its shape only)."""
+    v = lambda k, d=0.0: d if r.get(k) is None else r[k]  # noqa: E731
     return (r["kink_p95_deg"] / LIMITS["kink_p95_deg"]["abs"] + r["zigzag_p95"] / LIMITS["zigzag_p95"]["abs"]
-            + r["dmax_p95_cm"] / LIMITS["dmax_p95_cm"]["abs"] + r["dtip_p95_cm"] / LIMITS["dtip_p95_cm"]["abs"]
-            + r["maxseg_p95_cm"] / LIMITS["maxseg_p95_cm"]["abs"] + r["other_mean"] / LIMITS["other_mean"]["abs"]
-            + 4 * max(0.0, 0.9 - r.get("coverage", 1.0)) / 0.1
-            + 4 * max(0.0, 0.8 - r.get("width_ratio", 1.0)) / 0.1)
+            + v("dmax_p95_cm") / LIMITS["dmax_p95_cm"]["abs"] + v("dtip_p95_cm") / LIMITS["dtip_p95_cm"]["abs"]
+            + r["maxseg_p95_cm"] / LIMITS["maxseg_p95_cm"]["abs"] + v("other_mean") / LIMITS["other_mean"]["abs"]
+            + 4 * max(0.0, 0.9 - v("coverage", 1.0)) / 0.1
+            + 4 * max(0.0, 0.8 - v("width_ratio", 1.0)) / 0.1)
+
+
+DRAWN_STATIONS = (0.3, 0.5, 0.7, 0.9)
+DRAWN_ROOT_SKIN_CM = 0.0025   # a drawn lock's roots on the rest scalp (accept_v02b GAP_CM: the scalp quads are not planar)
+DRAWN_WIDTH_SHARE = 0.20      # hair width within 20 % of the set width at four stations (the plan's "Done when")
+
+
+def _unit_rows(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def spine_frames(P, T, A, u):
+    """(centre, tangent, width axis, thickness axis) of a spine polyline at parameters u (by point index, as VEX
+    primuv on an open polyline), the width axis made square to the tangent."""
+    n = len(P)
+    x = np.clip(np.asarray(u, dtype=float), 0, 1) * (n - 1)
+    j = np.minimum(np.floor(x).astype(int), n - 2)
+    f = (x - j)[:, None]
+    c = P[j] * (1 - f) + P[j + 1] * f
+    t = _unit_rows(T[j] * (1 - f) + T[j + 1] * f)
+    a = A[j] * (1 - f) + A[j + 1] * f
+    a = _unit_rows(a - t * np.sum(a * t, axis=1, keepdims=True))
+    return c, t, a, np.cross(t, a)
+
+
+def nearest_u(X, P):
+    """Each point's parameter (by point index) at its nearest place on polyline P."""
+    a, b = P[:-1], P[1:]
+    ab = b - a
+    l2 = np.maximum((ab ** 2).sum(1), 1e-18)
+    out = np.empty(len(X))
+    for i in range(0, len(X), 4000):
+        x = X[i:i + 4000]
+        t = np.clip(((x[:, None, :] - a[None]) * ab[None]).sum(-1) / l2[None], 0, 1)
+        d = np.linalg.norm(x[:, None, :] - (a[None] + t[..., None] * ab[None]), axis=-1)
+        k = d.argmin(1)
+        out[i:i + 4000] = (k + t[np.arange(len(k)), k]) / (len(P) - 1)
+    return out
+
+
+def tilted_frame(a, m, ang):
+    """The width / thickness axes turned by the tilt the network gave (about the tangent, width towards thickness:
+    `VEX_STRAND_TILT`'s qrotate), so a tilted drawn lock is measured across its own section (t97 should-fix 8)."""
+    c, s = np.cos(ang)[:, None], np.sin(ang)[:, None]
+    return a * c + m * s, m * c - a * s
+
+
+def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids, dens, locks, unit_cm):
+    """What can be measured on a lock drawn on the skin (it has no mesh): its roots against the rest scalp, its
+    strand count against what is asked (density x max(its skin, its cross-section), `lock_infos`), its hair width
+    and thickness (2nd to 98th percentile of the offsets across, at DRAWN_STATIONS of its spine) against the set
+    width / thickness there (`logic.drawn_profile`), and its corners."""
+    from tools.fx.grooming import logic
+    data = ga.read_data(node)
+    spines = ga._spine_rows(node.node("SPINES").geometry())
+    scalp = node.node("IN_SCALP").geometry()
+    by_id = {r["lock_id"]: r for r in locks}
+    out = []
+    for lid in sorted(drawn_ids):
+        lk = data.lock(lid)
+        sel = np.nonzero(lock_of_strand == lid)[0]
+        row = {"lock_id": int(lid), "name": by_id.get(lid, {}).get("name", lk.name if lk else str(lid)),
+               "strands": int(len(sel)), "mesh_checks": "do not apply: a drawn lock has no mesh"}
+        d = dens.get(lid)
+        if d:
+            row.update({"expected": d["expected"], "density_ratio": round(d["density_ratio"], 4)})
+        if lid in by_id:
+            row["kink_p95_deg"] = round(by_id[lid]["kink_p95_deg"], 2)
+        if len(sel):
+            roots = pos[starts[sel]]
+            off = []
+            for x in roots:
+                pr, u, v, _ = scalp.nearestPrim(hou.Vector3(*[float(c) for c in x]))
+                off.append((hou.Vector3(*[float(c) for c in x]) - pr.positionAtInterior(u, v)).length() * unit_cm)
+            off = np.array(off)
+            row["roots_off_skin_max_cm"] = float("%.3g" % off.max())
+            row["roots_off_skin_p95_cm"] = float("%.3g" % np.percentile(off, 95))
+        sp = spines.get(lid)
+        if sp is not None and len(sel) and lk is not None and hasattr(logic, "drawn_profile"):
+            X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
+            u = nearest_u(X, sp["P"])
+            n_sp = len(sp["P"])
+            share = np.interp(u * (n_sp - 1), np.arange(n_sp), arc_share(sp["P"]))
+            v = np.concatenate([np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
+            fb = None
+            if hgeo.findPrimAttrib("fit_blend") is not None:
+                fbs = np.array(hgeo.primFloatAttribValues("fit_blend"))
+                fb = np.concatenate([np.full(counts[k], fbs[k]) for k in sel])
+            ang = tilt_angles(list(lk.tilt or []), share, v, fb)
+            if lk.tilt:
+                row["tilt_deg"] = [round(float(np.degrees(x)), 2) for x in lk.tilt]
+            st = {}
+            for station in DRAWN_STATIONS:
+                band = np.abs(u - station) <= 0.025
+                wset, tset = logic.drawn_profile([station], lk.width_cm, lk.thick_cm, lk.taper)
+                if band.sum() < 10:
+                    st[str(station)] = None
+                    continue
+                c, _t, a, m = spine_frames(sp["P"], sp["tangent"], sp["axis"], u[band])
+                a, m = tilted_frame(a, m, ang[band])
+                dd = X[band] - c
+                w, th = np.sum(dd * a, 1), np.sum(dd * m, 1)
+                hw = float((np.percentile(w, 98) - np.percentile(w, 2)) * unit_cm)
+                ht = float((np.percentile(th, 98) - np.percentile(th, 2)) * unit_cm)
+                st[str(station)] = {"hair_width_cm": round(hw, 3), "set_width_cm": round(float(wset[0]), 3),
+                                    "width_ratio": round(hw / max(float(wset[0]), 1e-9), 3),
+                                    "hair_thick_cm": round(ht, 3), "set_thick_cm": round(float(tset[0]), 3),
+                                    "thick_ratio": round(ht / max(float(tset[0]), 1e-9), 3)}
+            row["stations"] = st
+            ratios = [v["width_ratio"] for v in st.values() if v]
+            row["width_off_worst"] = round(max(abs(r - 1) for r in ratios), 4) if len(ratios) == len(st) else 1.0
+        out.append(row)
+    return out
 
 
 def ref_txt(c):
@@ -739,6 +1085,10 @@ def main():
     SUITE, HIP, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
     REF = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
     FRESH = "--fresh" in sys.argv
+    global MESH_MODE
+    MESH_MODE = sys.argv[sys.argv.index("--mesh") + 1] if "--mesh" in sys.argv else "carried"
+    if MESH_MODE not in ("carried", "modelled"):
+        raise SystemExit("--mesh carried|modelled")
     sys.path.insert(0, SUITE)
     os.makedirs(OUT, exist_ok=True)
     hou.hda.installFile(SUITE + "/otls/mono_grooming.hdalc")
@@ -771,13 +1121,22 @@ def main():
         return om
 
     hair = merge(groom_path, "qc_hair")          # the full groom, rest pose, hidden locks too
-    mesh = geo.createNode("attribpromote", "qc_mesh")      # the hair mesh, `piece` on its prims
-    mesh.setInput(0, merge(node.path() + "/pieces", "qc_pieces"))
-    mesh.parm("inname").set("piece")
-    mesh.parm("inclass").set(2)       # point
-    mesh.parm("outclass").set(1)      # primitive
-    mesh.parm("method").set(1)        # minimum: a prim's points are all one piece
-    mesh.parm("deletein").set(0)       # coverage reads `piece` per point
+    # v0.2b: a lock's mesh is MESH_CARRIED, each edited lock's piece carried onto its edited spine (with no edit it
+    # is the mesh itself: the same points, so the same numbers); the reference is graded on the mesh as modelled
+    carried = MESH_MODE == "carried" and node.node("MESH_CARRIED") is not None
+    mesh_inner = node.node("MESH_CARRIED" if carried else "pieces")
+
+    def promoted(path, name):
+        m = geo.createNode("attribpromote", name)      # the hair mesh, `piece` on its prims
+        m.setInput(0, merge(path, name + "_in"))
+        m.parm("inname").set("piece")
+        m.parm("inclass").set(2)       # point
+        m.parm("outclass").set(1)      # primitive
+        m.parm("method").set(1)        # minimum: a prim's points are all one piece
+        m.parm("deletein").set(0)       # coverage reads `piece` per point
+        return m
+    mesh = promoted(mesh_inner.path(), "qc_mesh")
+    ref_mesh = promoted(node.path() + "/pieces", "qc_mesh_modelled") if carried else mesh
     spines = merge(node.path() + "/SPINES", "qc_spines")    # lock_id -> piece
     t = time.time()
     hair.cook(force=True)
@@ -787,7 +1146,12 @@ def main():
                   if sg.findPrimAttrib("name")}
 
     ours = measure(hair, mesh, spines, "ours")
-    report = {"hip": HIP, "suite": SUITE, "cook_full_s": round(cook_s, 2), "ours": summary(ours)}
+    report = {"hip": HIP, "suite": SUITE, "cook_full_s": round(cook_s, 2), "ours": summary(ours),
+              "mesh": "carried (MESH_CARRIED)" if carried else "modelled (pieces)"}
+    drawn_ids = {int(p.attribValue("lock_id")) for p in sg.prims()
+                 if sg.findPrimAttrib("drawn") is not None and p.attribValue("drawn")}
+    edited_ids = {int(p.attribValue("lock_id")) for p in sg.prims()
+                  if sg.findPrimAttrib("edited") is not None and p.attribValue("edited")}
     ref = None
     if REF:
         imp = geo.createNode("usdimport", "qc_ref")
@@ -795,9 +1159,9 @@ def main():
         for k, v in (("input_unpack", 1), ("unpack_geomtype", 1)):
             if imp.parm(k):
                 imp.parm(k).set(v)
-        ref = measure(imp, mesh, None, "ref")
+        ref = measure(imp, ref_mesh, None, "ref")
         report["ref"] = summary(ref)
-        report["ref"]["coverage"] = coverage(mesh, imp)[0]
+        report["ref"]["coverage"] = coverage(ref_mesh, imp)[0]
         report["ref_file"] = REF
 
     report["profile"] = profile(hair, mesh, spines)
@@ -807,25 +1171,32 @@ def main():
     locks = per_lock(ours, lock_names)
     unit0 = float(node.evalParm("unit_cm")) if node.parm("unit_cm") else 100.0
     strand_w, layered_locks = layer_strand_weights(node, hair.geometry(), unit0)
-    wr = width_ratios(hair.geometry(), node.node("pieces").geometry(), sg, strand_w)
+    wr = width_ratios(hair.geometry(), mesh_inner.geometry(), sg, strand_w)
     report["start_share_under_layers"] = {
         "locks_under_layers": len(layered_locks),
         "no_automatic_strand_left": sorted(lock_names.get(i, str(i)) for i in layered_locks
                                            if i not in width_ratios.start_share)}
     for r in locks:
-        r["width_ratio"] = wr.get(r["lock_id"], 1.0)
-        r["width_ratio_matched"] = width_ratios.matched.get(r["lock_id"], 1.0)
-        r["start_share"] = width_ratios.start_share.get(r["lock_id"], 1.0)
-        r["coverage"] = cov_piece.get(piece_of.get(r["lock_id"], -1), 0.0)
+        if r["lock_id"] in drawn_ids:        # no mesh: width, start share and coverage against it do not apply
+            r.update({"drawn": True, "width_ratio": None, "width_ratio_matched": None, "start_share": None,
+                      "coverage": None})
+        else:
+            r["width_ratio"] = wr.get(r["lock_id"], 1.0)
+            r["width_ratio_matched"] = width_ratios.matched.get(r["lock_id"], 1.0)
+            r["start_share"] = width_ratios.start_share.get(r["lock_id"], 1.0)
+            r["coverage"] = cov_piece.get(piece_of.get(r["lock_id"], -1), 0.0)
+        if r["lock_id"] in edited_ids:
+            r["edited"] = True
         r["badness"] = round(badness(r), 2)
     locks.sort(key=lambda r: -r["badness"])
+    mlocks = [r for r in locks if not r.get("drawn")]      # the locks with a mesh (every lock with no drawn one)
     s = dict(report["ours"])
-    s["lock_dmax_p95_worst_cm"] = max((r["dmax_p95_cm"] for r in locks), default=0.0)
+    s["lock_dmax_p95_worst_cm"] = max((r["dmax_p95_cm"] for r in mlocks), default=0.0)
     s["uncovered"] = 1 - report["ours"]["coverage"]
-    s["lock_width_ratio_worst"] = min((r["width_ratio"] for r in locks), default=1.0)
-    report["lock_width_ratio_matched_worst"] = min((r["width_ratio_matched"] for r in locks), default=1.0)
-    s["lock_start_share_worst"] = min((r["start_share"] for r in locks), default=1.0)
-    s["lock_uncovered_worst"] = max((1 - r["coverage"] for r in locks), default=0.0)
+    s["lock_width_ratio_worst"] = min((r["width_ratio"] for r in mlocks), default=1.0)
+    report["lock_width_ratio_matched_worst"] = min((r["width_ratio_matched"] for r in mlocks), default=1.0)
+    s["lock_start_share_worst"] = min((r["start_share"] for r in mlocks), default=1.0)
+    s["lock_uncovered_worst"] = max((1 - r["coverage"] for r in mlocks), default=0.0)
     if ref is not None:
         report["ref"]["uncovered"] = 1 - report["ref"]["coverage"]
     s["lock_kink_p95_worst_deg"] = max((r["kink_p95_deg"] for r in locks), default=0.0)
@@ -855,10 +1226,17 @@ def main():
         _c, n_ref, d_ref = densest_spot(rroots)
         report["whorl"].update({"ref_densest_1cm": n_ref, "ref_densest_1cm_share": n_ref / max(len(rroots), 1),
                                 "ref_densest_per_cm2": d_ref})
-    pg = node.node("pieces").geometry()
+    pg = mesh_inner.geometry()
     mesh_pos = np.array(pg.pointFloatAttribValues("P")).reshape(-1, 3)
     mesh_piece = np.array(pg.pointIntAttribValues("piece"))
-    shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm)
+    tilts = {lk.id: list(lk.tilt) for lk in ga.read_data(node).locks if getattr(lk, "tilt", None)}
+    blend = None
+    if hgeo.findPrimAttrib("fit_blend") is not None:
+        blend = np.repeat(np.array(hgeo.primFloatAttribValues("fit_blend")), counts)
+    report["tilted_locks"] = {"names": sorted(lock_names.get(i, str(i)) for i in tilts),
+                              "root_fade": "fit_blend" if blend is not None else "none (no fit_blend on the hair)"}
+    shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm, tilts=tilts,
+                        blend=blend, faces=face_samples(pg))
     log(f"roots, width profile, folds: {time.time() - t:.1f}s")
     for r in locks:
         d, sh = dens.get(r["lock_id"]), shape.get(r["lock_id"])
@@ -872,7 +1250,8 @@ def main():
             tip = sh["bins"][-1]
             r.update({"width_mid": float(np.median(mids)) if mids else 1.0,
                       "width_tip": tip["ratio"] if tip else 1.0, "tip_center_off": tip["center_off"] if tip else 0.0,
-                      "fold": sh["fold"], "width_profile": [round(b["ratio"], 2) if b else None for b in sh["bins"]]})
+                      "fold": sh["fold"], "width_profile": [round(b["ratio"], 2) if b else None for b in sh["bins"]],
+                      "width_tip_end": sh.get("tip_end")})
     have = [r for r in locks if "density_ratio" in r]
     # too few AND too many, for every lock. Under density layers (v0.2a) a lock's expected count is what
     # the network grows (`lock_infos`: its automatic count x the share of its roots the layers keep where
@@ -901,6 +1280,9 @@ def main():
     s["width_bulge_worst"] = max((v for p in prof for v in p[1:9] if v is not None), default=1.0)
     s["tip_width_off_worst"] = max((abs(r["width_tip"] - 1) for r in shp), default=0.0)
     s["tip_center_off_worst"] = max((r["tip_center_off"] for r in shp), default=0.0)
+    s["tip_end_wide_worst"] = max((r["width_tip_end"] for r in shp if r.get("width_tip_end") is not None), default=1.0)
+    report["tip_end_by_lock"] = {r["name"]: round(r["width_tip_end"], 3) for r in shp
+                                 if r.get("width_tip_end") is not None}
     total_pts = sum(r["strands"] for r in shp) or 1
     s["fold_share"] = float(sum(r["fold"] * r["strands"] for r in shp) / total_pts)
     s["lock_fold_worst"] = max((r["fold"] for r in shp), default=0.0)
@@ -918,7 +1300,7 @@ def main():
     report["turned_locks"] = [{"name": r["name"], "turned": r["turned_profile"]} for r in
                               sorted(locks, key=lambda r: -r.get("turned_worst", 0.0))[:8] if "turned_profile" in r]
     t = time.time()
-    owners, area, ratio, arch, asked = skin_density(
+    owners, area, ratio, arch, asked, skin_cen = skin_density(
         hair, merge(node.path() + "/SCALP_REGIONS", "qc_regions"), mesh, spines, ga.lock_infos(node), unit_cm,
         far_cm=float(node.evalParm("root_far_cm")) if node.parm("root_far_cm") else ROOT_FAR_CM, cover=cover)
     report["skin_arch_cm2"] = float(area[arch].sum())
@@ -926,19 +1308,25 @@ def main():
     # skin that asks for no root (painted "= 0") is not thin skin: nothing was to grow there
     owned = np.array([len(o) > 0 for o in owners])
     report["skin_none_asked_cm2"] = float(area[owned & ~arch & ~asked].sum())
-    has = owned & ~arch & asked
-    thin = has & (ratio < 0.5)
-    s["skin_thin_share"] = float(area[thin].sum() / max(area[has].sum(), 1e-9))
-    per = {}
-    for own, a, th in zip(owners, area, thin):
-        for o in own:
-            tot = per.setdefault(o, [0.0, 0.0])
-            tot[0] += a
-            tot[1] += a if th else 0.0
+    # skin owned by a lock with Latest join under 1 (v0.2b): its late roots start the lock on purpose, so it is left
+    # out of the thin-skin numbers like skin under floating mesh, and judged on its own lines (latest_join_skin)
+    latest_ids = latest_join_locks(ga.read_data(node))
+    s["skin_thin_share"], per, has, thin, latest = skin_thin_numbers(owners, area, ratio, arch, asked, latest_ids)
     for r in locks:
         if r["lock_id"] in per:
-            r["skin_thin"] = per[r["lock_id"]][1] / max(per[r["lock_id"]][0], 1e-9)
+            r["skin_thin"] = per[r["lock_id"]]
     s["lock_skin_thin_worst"] = max((r.get("skin_thin", 0.0) for r in locks), default=0.0)
+    if latest_ids:
+        # the skin the thin-skin numbers would have judged (skin under floating mesh stays reported apart, as before)
+        judged = latest & owned & asked & ~arch
+        lcen = skin_cen[judged]
+        lines_l = latest_skin_lines(area[judged], near_any(lcen, pos[starts] * unit_cm, 0.5),
+                                    near_any(lcen, pos * unit_cm, 0.5))
+        report["latest_join_skin"] = dict(
+            lines_l, locks=sorted(r["name"] for r in locks if r["lock_id"] in latest_ids),
+            under_floating_mesh_cm2=float(area[latest & arch].sum()),
+            thin_share_were_it_judged=float(area[judged & (ratio < 0.5)].sum() / max(area[judged].sum(), 1e-9)))
+        s["latest_skin_uncovered"] = lines_l["uncovered_share"]
     report["skin_ratio_p"] = [round(float(v), 3) for v in np.percentile(ratio[has], [5, 25, 50, 75, 95])] if has.any() else []
     log(f"skin density: {time.time() - t:.1f}s")
     report["along_lock"] = {
@@ -947,8 +1335,34 @@ def main():
                                      for b in range(10)] if shp else [],
     }
 
+    if drawn_ids:
+        report["drawn_locks"] = drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids, dens,
+                                             locks, unit_cm)
+        s["drawn_root_skin_worst_cm"] = max((r.get("roots_off_skin_max_cm", 0.0) for r in report["drawn_locks"]),
+                                            default=0.0)
+        s["drawn_width_off_worst"] = max((r.get("width_off_worst", 1.0) for r in report["drawn_locks"]), default=0.0)
+    report["edited_locks"] = [{k: r.get(k) for k in ("name", "strands", "dmax_p95_cm", "dtip_p95_cm", "other_mean",
+                                                       "coverage", "width_ratio", "start_share", "width_mid",
+                                                       "width_tip", "tip_center_off", "turned_worst", "outside_worst",
+                                                       "kink_p95_deg", "drawn")}
+                              for r in sorted(locks, key=lambda r: r["name"]) if r.get("edited")]
+
     checks = []
-    for key, lim in LIMITS.items():
+    limits = dict(LIMITS)
+    if drawn_ids:                # only on a groom with drawn locks: a groom without one has the checks it always had
+        limits["drawn_root_skin_worst_cm"] = {
+            "abs": DRAWN_ROOT_SKIN_CM, "ref_x": None,
+            "why": "a drawn lock's roots off the rest scalp (it has no mesh: its mesh checks do not apply)"}
+        limits["drawn_width_off_worst"] = {
+            "abs": DRAWN_WIDTH_SHARE, "ref_x": None,
+            "why": "a drawn lock's hair width against its set width at 0.3 / 0.5 / 0.7 / 0.9 of it, |ratio - 1|, worst"}
+    if "latest_skin_uncovered" in s:   # only with a lock whose Latest join is under 1: otherwise the checks as before
+        limits["latest_skin_uncovered"] = {
+            "max": LATEST_SKIN_UNCOVERED_MAX, "ref_x": None,
+            "why": "skin owned by a lock with Latest join under 1 (left out of skin_thin_*: its late roots start the "
+                   "lock on purpose) with no hair point of any lock within 5 mm of its prim's centre: bare at the skin's "
+                   "surface (not what a camera sees: hair hanging over it further than that does not count)"}
+    for key, lim in limits.items():
         why = lim["why"] + (f". Stricter than v006: {lim['stricter']}" if lim.get("stricter") else "")
         v006 = lim.get("v006")                   # the approved groom, measured on Helen (t52) where it can be
         if lim.get("max") is not None:           # a plain ceiling with no reference
@@ -977,7 +1391,7 @@ def main():
     with open(os.path.join(OUT, "qc_report.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1, ensure_ascii=False)
     lines = [f"# Hair QC: {'PASS' if report['passed'] else 'FAIL'}", "",
-             f"Scene `{HIP}`, {s['strands']} strands, full cook {cook_s:.2f}s"
+             f"Scene `{HIP}`, {s['strands']} strands, full cook {cook_s:.2f}s, measured against the {report['mesh']} mesh"
              + (f", reference `{os.path.basename(REF)}` ({report['ref']['strands']} strands)" if REF else ""),
              "", "| check | ours | reference | limit | | what it catches |", "|---|---|---|---|---|---|"]
     for c in checks:
@@ -999,21 +1413,48 @@ def main():
     if report.get("outside_locks"):
         lines += ["", "## Hair outside its lock (share beyond the mesh's cross-section by 2 mm, by tenth, root -> tip)", ""]
         lines += [f"- {t['name']}: " + " ".join("-" if v is None else f"{v:.2f}" for v in t["outside"]) for t in report["outside_locks"]]
+    if report.get("latest_join_skin"):
+        lj = report["latest_join_skin"]
+        lines += ["", "## Skin under Latest join (left out of skin_thin_*: late roots start the lock on purpose)", "",
+                  f"{lj['area_cm2']:.1f} cm2 owned by {', '.join(lj['locks'])}: no root within 5 mm {lj['bare_share']:.0%} "
+                  f"(reported), no hair passing within 5 mm {lj['uncovered_share']:.1%} (graded, latest_skin_uncovered); "
+                  f"judged as thin skin it would read {lj['thin_share_were_it_judged']:.0%}"]
     if report.get("skin_ratio_p"):
         lines += ["", "Skin: roots within 5 mm over what the regions ask (p5 p25 p50 p75 p95): "
                   + " ".join(f"{v:.2f}" for v in report["skin_ratio_p"])
                   + f"; thin under floating mesh (left out, roots moved to the lock start on purpose): {report['skin_arch_cm2']:.0f} cm2, "
                   + f"{report['skin_arch_thin_cm2']:.0f} cm2 of it thin; thinnest regions: " + ", ".join(f"{r['name']} {r['skin_thin']:.0%}" for r in
                                                        sorted(locks, key=lambda r: -r.get("skin_thin", 0))[:6] if "skin_thin" in r)]
+    na = lambda v, f: "n/a" if v is None else format(v, f)  # noqa: E731  a drawn lock's mesh numbers
     lines += ["", "## Worst locks", "", "| lock | strands | kink p95 | zigzag p95 | seg p95 cm | far p95 cm "
               "| tip p95 cm | on other lock | covered | width / mesh |", "|---|---|---|---|---|---|---|---|---|---|"]
     for r in locks[:8]:
-        lines.append(f"| {r['name']} | {r['strands']} | {r['kink_p95_deg']:.1f} | {r['zigzag_p95']:.3f} "
-                     f"| {r['maxseg_p95_cm']:.2f} | {r['dmax_p95_cm']:.2f} | {r['dtip_p95_cm']:.2f} "
-                     f"| {r['other_mean']:.1%} | {r['coverage']:.0%} | {r['width_ratio']:.2f} |")
+        lines.append(f"| {r['name']}{' (drawn)' if r.get('drawn') else ''} | {r['strands']} | {r['kink_p95_deg']:.1f} "
+                     f"| {r['zigzag_p95']:.3f} | {r['maxseg_p95_cm']:.2f} | {na(r['dmax_p95_cm'], '.2f')} "
+                     f"| {na(r['dtip_p95_cm'], '.2f')} | {na(r['other_mean'], '.1%')} | {na(r['coverage'], '.0%')} "
+                     f"| {na(r['width_ratio'], '.2f')} |")
+    if report["edited_locks"]:
+        lines += ["", f"## Edited locks (shape edited, v0.2b), measured against the {report['mesh']} mesh", "",
+                  "| lock | far p95 cm | tip p95 cm | on other lock | covered | width / mesh | start share | outside |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in report["edited_locks"]:
+            lines.append(f"| {r['name']}{' (drawn)' if r.get('drawn') else ''} | {na(r['dmax_p95_cm'], '.2f')} "
+                         f"| {na(r['dtip_p95_cm'], '.2f')} | {na(r['other_mean'], '.1%')} | {na(r['coverage'], '.0%')} "
+                         f"| {na(r['width_ratio'], '.2f')} | {na(r['start_share'], '.2f')} "
+                         f"| {na(r.get('outside_worst'), '.2f')} |")
+    if report.get("drawn_locks"):
+        lines += ["", "## Drawn locks (no mesh: the mesh checks do not apply to them)", "",
+                  "| lock | strands / expected | roots off the skin max cm | kink p95 | hair width / set width at "
+                  + " / ".join(str(x) for x in DRAWN_STATIONS) + " | thickness / set |", "|---|---|---|---|---|---|"]
+        for r in report["drawn_locks"]:
+            st = r.get("stations", {})
+            lines.append(f"| {r['name']} | {r['strands']} / {r.get('expected', '?')} ({na(r.get('density_ratio'), '.2f')}) "
+                         f"| {na(r.get('roots_off_skin_max_cm'), '.3g')} | {na(r.get('kink_p95_deg'), '.1f')} "
+                         f"| {' '.join(na((st.get(str(x)) or {}).get('width_ratio'), '.2f') for x in DRAWN_STATIONS)} "
+                         f"| {' '.join(na((st.get(str(x)) or {}).get('thick_ratio'), '.2f') for x in DRAWN_STATIONS)} |")
     lines += ["", "## Roots and shape per lock (sorted by the biggest miss)", "",
-              "| lock | strands / expected | root spacing | roots bunched | width mid | width tip | tip off centre"
-              " | folded | width along the lock (root -> tip) |", "|---|---|---|---|---|---|---|---|---|"]
+              "| lock | strands / expected | root spacing | roots bunched | width mid | width tip | tip end | tip off centre"
+              " | folded | width along the lock (root -> tip) |", "|---|---|---|---|---|---|---|---|---|---|"]
     miss = lambda r: max(abs(r.get("density_ratio", 1) - 1) / 0.15, abs(r.get("width_tip", 1) - 1) / 0.6,  # noqa: E731
                          abs(r.get("width_mid", 1) - 1) / 0.45, r.get("tip_center_off", 0) / 0.5, r.get("fold", 0) / 0.05,
                          r.get("clumped", 0) / 0.05)
@@ -1021,7 +1462,9 @@ def main():
         if "density_ratio" not in r or "width_mid" not in r:
             continue
         lines.append(f"| {r['name']} | {r['strands']} / {r['expected']} ({r['density_ratio']:.2f}) | {r['spacing_ratio']:.2f} "
-                     f"| {r['clumped']:.1%} | {r['width_mid']:.2f} | {r['width_tip']:.2f} | {r['tip_center_off']:.2f} "
+                     f"| {r['clumped']:.1%} | {r['width_mid']:.2f} | {r['width_tip']:.2f} "
+                     f"| {'-' if r.get('width_tip_end') is None else format(r['width_tip_end'], '.2f')} "
+                     f"| {r['tip_center_off']:.2f} "
                      f"| {r['fold']:.2%} | {' '.join('-' if v is None else f'{v:.2f}' for v in r['width_profile'])} |")
     if report.get("along_lock", {}).get("width_ratio_p50_by_tenth"):
         lines += ["", "Hair width / mesh width by tenth of the lock, median over locks: "

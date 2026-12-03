@@ -287,7 +287,7 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
                   groups_of: dict[int, str],
                   point_groups: Sequence[str],
                   mesh_near: Sequence[Sequence[tuple[float, int]]] | None = None,
-                  mesh_share: float = 0.0) -> list[list[int]]:
+                  mesh_share: float = 0.0, every_lock: bool = True) -> list[list[int]]:
     """Locks growing hair at each scalp point: every lock of the point's group whose footprint covers
     it (distance to its root <= its radius, about half its root width), else the lock of the group
     whose MESH lies nearest over it (`mesh_near`: per point, (distance, lock) to each lock's hair mesh;
@@ -299,8 +299,9 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     first so a cap lying on another one's root keeps its own root area. Past the footprints the scalp
     goes to the lock lying over it: by nearest root, Helen's 0.8 cm wide fringe locks owned 8 x 8 cm of
     scalp, and 59 % of roots spread at the set density sat over 1 cm from their own lock's mesh (under a
-    neighbour's). Every lock of a group that has points gets at least its nearest point. Lists are
-    sorted by distance (nearest first).
+    neighbour's). Every lock of a group that has points gets at least its nearest point (`every_lock`;
+    False for a few points of the scalp only, a deleted drawn lock's skin given back: there it would hand every
+    lock one of them). Lists are sorted by distance (nearest first).
     """
     if mesh_near is not None and len(mesh_near) != len(scalp_points):
         raise ValueError(f"{len(scalp_points)} scalp points but {len(mesh_near)} mesh distance lists")
@@ -328,7 +329,7 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
         else:
             out.append([])
     covered = {lid for owners in out for lid in owners}
-    for lid, (_d, i) in nearest_of.items():
+    for lid, (_d, i) in (nearest_of.items() if every_lock else ()):
         if lid not in covered:
             out[i].append(lid)
     return out
@@ -442,6 +443,20 @@ def publish_paths(hip_dir: str, asset: str, version: str) -> tuple[str, str]:
     version_dir = lead + "/".join(parts[:idx + 1] + ["publish", version])
     usd = f"{version_dir}/{config.PUBLISH_FILE_TEMPLATE.format(asset=asset)}"
     return usd, f"{version_dir}/{config.TOOL_DATA_DIR}"
+
+
+def names_text(names, shown: int = 3) -> str:
+    """Names for a message line, at most `shown` of them then "and N more" (t106 nit 2: a copy of a copy listed the
+    28 locks it took skin from)."""
+    names = [str(x) for x in names]
+    more = f" and {len(names) - shown} more" if len(names) > shown else ""
+    return ", ".join(names[:shown]) + more
+
+
+def publish_mesh_path(usd: str, asset: str) -> str:
+    """B7': where Publish writes output 2 "Mesh": beside the groom USD `usd`, `config.PUBLISH_MESH_TEMPLATE`."""
+    folder = usd.replace("\\", "/").rsplit("/", 1)[0]
+    return f"{folder}/{config.PUBLISH_MESH_TEMPLATE.format(asset=asset)}"
 
 
 class StagedFiles:
@@ -793,3 +808,614 @@ def layer_color(value: float, coverage: float = 1.0) -> tuple[float, float, floa
     k = min(max(coverage, 0.0), 1.0)
     v = min(max(value, 0.0), 1.0)
     return tuple(u + (v - u) * k for u in LAYER_UNPAINTED)   # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------------------
+# Control points and drawn locks (v0.2b; docs/plans/grooming_v0_2.md "v0.2b Lock redraw and control points",
+# the spike's rule: VEX_SPINE_EDIT in sandbox tests/t76_redraw_spike/build_proto.py).
+#
+# A spine is a polyline P (n, 3) with, per point, its tangent T and its width axis A (`tangentu`, `lock_axis`),
+# scene units. Its ROOT FRAME: origin P[0], rows tangent t0, width axis a0 (A[0] made square to t0), thickness
+# axis m0 = t0 x a0. A lock's control points (`Lock.spine`) are K places in that frame. The edit:
+#     m_k = the measured spine at k / (K - 1) of its length;  c_k = the stored place in world;
+#     D_k = c_k - m_k  (the move of handle k; a moved root c_0 goes onto the skin first, `snap_root`)
+#     each spine point i, at x = s_i / L x (K - 1), moves by the Catmull-Rom (uniform, ends clamped) of the D_k
+# and the frame turns with the new tangent (the shortest turn from the old one), so the offsets `fit_to_lock`
+# reads carry the mesh along. Handles equal to the measured ones (`measured_handles`) move nothing.
+# Every function takes and returns plain sequences or numpy arrays; nothing here knows of `hou`.
+# ---------------------------------------------------------------------------
+
+def _arr(points, n_cols: int = 3):
+    np = _np()
+    out = np.asarray(points, dtype=float)
+    return out.reshape(-1, n_cols) if out.size else np.zeros((0, n_cols))
+
+
+def _unit(v, eps: float = 1e-12):
+    np = _np()
+    n = np.linalg.norm(v, axis=-1, keepdims=True)
+    return v / np.maximum(n, eps)
+
+
+def arc_lengths(P):
+    """Cumulative length along polyline P (n, 3): s_0 = 0 ... s_(n-1) = its length."""
+    np = _np()
+    P = _arr(P)
+    return np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+
+
+def at_lengths(P, s):
+    """The points of polyline P at lengths s along it (clamped to its ends)."""
+    np = _np()
+    P = _arr(P)
+    S = arc_lengths(P)
+    s = np.clip(np.asarray(s, dtype=float), 0.0, S[-1])
+    j = np.clip(np.searchsorted(S, s, side="right") - 1, 0, len(P) - 2)
+    f = ((s - S[j]) / np.maximum(S[j + 1] - S[j], 1e-12))[:, None]
+    return P[j] * (1 - f) + P[j + 1] * f
+
+
+def root_frame(P, T, A):
+    """(origin, R) of a spine: R's rows are the tangent, the width axis and the thickness axis at its root, so a
+    place p in the frame is origin + p @ R in world."""
+    np = _np()
+    P, T, A = _arr(P), _arr(T), _arr(A)
+    t0 = _unit(T[0])
+    a0 = _unit(A[0] - t0 * np.dot(A[0], t0))
+    return P[0].copy(), np.stack([t0, a0, np.cross(t0, a0)])
+
+
+def frame_to_world(points, origin, R):
+    """Places in a root frame -> world (scene units)."""
+    return _np().asarray(origin, dtype=float) + _arr(points) @ _np().asarray(R, dtype=float)
+
+
+def world_to_frame(points, origin, R):
+    """World places -> the root frame (the inverse of `frame_to_world`, R being a rotation)."""
+    np = _np()
+    return (_arr(points) - np.asarray(origin, dtype=float)) @ np.asarray(R, dtype=float).T
+
+
+def direction_to_frame(vector, R):
+    """A direction (a rotation axis, a drag on the view plane) from world into the root frame."""
+    np = _np()
+    return np.asarray(R, dtype=float) @ np.asarray(vector, dtype=float)
+
+
+def direction_to_world(vector, R):
+    np = _np()
+    return np.asarray(vector, dtype=float) @ np.asarray(R, dtype=float)
+
+
+def catmull_rom(D, x):
+    """Uniform Catmull-Rom through the rows of D (K, ...), ends clamped, at parameters x in [0, K - 1]: the
+    spike's VEX rule."""
+    np = _np()
+    D = np.asarray(D, dtype=float)
+    K = len(D)
+    x = np.clip(np.asarray(x, dtype=float), 0.0, K - 1)
+    k = np.minimum(np.floor(x).astype(int), K - 2)
+    f = (x - k).reshape((-1,) + (1,) * (D.ndim - 1))
+    p0, p1, p2, p3 = D[np.maximum(k - 1, 0)], D[k], D[k + 1], D[np.minimum(k + 2, K - 1)]
+    return 0.5 * ((2 * p1) + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f
+                  + (-p0 + 3 * p1 - 3 * p2 + p3) * f ** 3)
+
+
+def handle_weights(shares, K: int):
+    """(len(shares), K): row i holds how much each handle's move adds at share `shares[i]` of the length (the
+    Catmull-Rom of `catmull_rom` written as a matrix: moves at the points = weights @ D)."""
+    np = _np()
+    return catmull_rom(np.eye(K), np.asarray(shares, dtype=float) * (K - 1))
+
+
+def handle_shares(K: int):
+    """Where the K handles sit along the lock: k / (K - 1) of its length."""
+    return _np().linspace(0.0, 1.0, K)
+
+
+def measured_handles(P, T, A, K: int):
+    """The measured spine's K handles in its root frame: what "no edit" stores (moves nothing)."""
+    S = arc_lengths(P)
+    origin, R = root_frame(P, T, A)
+    out = world_to_frame(at_lengths(P, S[-1] * handle_shares(K)), origin, R)
+    out[0] = 0.0
+    return out
+
+
+def handle_count(length_cm: float, override: int | None = None) -> int:
+    """How many handles a lock shows (U1): the artist's number when set, else one every HANDLE_SPACING_CM of its
+    length; both kept in HANDLES_MIN..HANDLES_MAX (Helen: fringe 4-5, the 89.6 cm back locks 12)."""
+    if override is not None and not isinstance(override, bool):
+        n = int(override)
+    else:
+        n = int(math.ceil(max(float(length_cm), 0.0) / config.HANDLE_SPACING_CM - 1e-9)) + 1
+    return min(config.HANDLES_MAX, max(config.HANDLES_MIN, n))
+
+
+def lock_handle_count(lock, length_cm: float) -> int:
+    """The handles a lock has now: an edit's own count, a drawn lock's curve, else `handle_count`."""
+    if getattr(lock, "source", config.SOURCE_MESH) == config.SOURCE_DRAWN and getattr(lock, "curve", None) is not None and len(lock.curve):
+        return len(lock.curve)
+    if getattr(lock, "spine", None) is not None and len(lock.spine):
+        return len(lock.spine)
+    return handle_count(length_cm, getattr(lock, "handles", None))
+
+
+def root_moved(handles) -> bool:
+    """The root handle is off the root frame's origin: the artist moved it (it then goes onto the skin, U5)."""
+    h = _arr(handles)
+    return len(h) > 0 and float(_np().linalg.norm(h[0])) > config.ROOT_MOVED_EPS
+
+
+@dataclass
+class EditedSpine:
+    """A spine after the edit, per point what the network writes back (`P`, `tangentu`, `lock_axis`,
+    `lock_minor`, `curveu`) and per prim `root`, `direction`; `edited` False = the measured spine as given."""
+    P: "object"
+    tangent: "object"
+    axis: "object"
+    minor: "object"
+    curveu: "object"
+    root: "object"
+    direction: "object"
+    edited: bool
+
+
+def _turn(v, old, new):
+    """v turned by the shortest rotation taking unit `old` to unit `new` (VEX `dihedral` + `qrotate`), per row."""
+    np = _np()
+    axis = np.cross(old, new)
+    s = np.linalg.norm(axis, axis=-1, keepdims=True)
+    c = np.sum(old * new, axis=-1, keepdims=True)
+    k = axis / np.maximum(s, 1e-12)
+    out = v * c + np.cross(k, v) * s + k * np.sum(k * v, axis=-1, keepdims=True) * (1 - c)
+    return np.where(s > 1e-12, out, v)
+
+
+def edited_spine(P, T, A, handles, snap_root=None) -> EditedSpine:
+    """The spike's rule (module notes above): the measured spine P with tangents T and width axes A (scene
+    units), bent by `handles` (K places in its root frame; fewer than 2 = no edit). `snap_root(world_point) ->
+    world_point` puts a moved root on the skin (the network's scalp lookup); without it the root stays where it
+    was stored. A root stored at the frame's origin is the measured root, never snapped."""
+    np = _np()
+    P, T, A = _arr(P), _arr(T), _arr(A)
+    H = _arr(handles)
+    n, K = len(P), len(H)
+    if K < 2 or n < 2:
+        t = _unit(T)
+        a = _unit(A - t * np.sum(A * t, axis=1, keepdims=True))
+        S = arc_lengths(P) if n else np.zeros(0)
+        L = S[-1] if n else 0.0
+        return EditedSpine(P.copy(), t, a, np.cross(t, a), S / L if L > 0 else np.zeros(n),
+                           P[0].copy() if n else None, _unit(P[-1] - P[0]) if n else None, False)
+    S = arc_lengths(P)
+    L = max(S[-1], 1e-9)
+    origin, R = root_frame(P, T, A)
+    marks = at_lengths(P, L * handle_shares(K))
+    places = frame_to_world(H, origin, R)
+    if snap_root is not None and root_moved(H):
+        places[0] = np.asarray(snap_root(places[0]), dtype=float)
+    D = places - marks
+    N = P + catmull_rom(D, S / L * (K - 1))
+    tn = _unit(N[np.minimum(np.arange(n) + 1, n - 1)] - N[np.maximum(np.arange(n) - 1, 0)])
+    told = _unit(T)
+    a = _turn(_unit(A - told * np.sum(A * told, axis=1, keepdims=True)), told, tn)
+    a = _unit(a - tn * np.sum(a * tn, axis=1, keepdims=True))
+    S2 = arc_lengths(N)
+    return EditedSpine(N, tn, a, np.cross(tn, a), S2 / S2[-1] if S2[-1] > 0 else np.zeros(n), N[0].copy(),
+                       _unit(N[-1] - N[0]), True)
+
+
+def _poly_dist(X, C):
+    """The distance of each point of X to the polyline C."""
+    np = _np()
+    a, b = C[:-1], C[1:]
+    ab = b - a
+    l2 = np.maximum((ab ** 2).sum(1), 1e-18)
+    t = np.clip(((X[:, None, :] - a[None]) * ab[None]).sum(-1) / l2[None], 0, 1)
+    return np.linalg.norm(X[:, None, :] - (a[None] + t[..., None] * ab[None]), axis=-1).min(1)
+
+
+def curve_gap(X, C) -> float:
+    """How far apart two polylines lie at most, each against the other (scene units)."""
+    X, C = _arr(X), _arr(C)
+    return float(max(_poly_dist(X, C).max(), _poly_dist(C, X).max()))
+
+
+def resample_spine(P, T, A, handles, K: int, unit_cm: float):
+    """An edit given another handle count (U1: changing the number on an edited lock keeps its shape): the K new
+    handles' moves are fitted (least squares over the spine's points, root and tip moves kept exactly) to the
+    moves the old handles give, so the edited spine stays where it was. Returns (new handles in the root frame,
+    how far the new edited spine lies from the old one at most, cm). No edit -> ([], 0). The root handle is kept
+    as stored (a root not moved stays at the origin). Going down in count may not hold a local bend (expect
+    more than config.RESAMPLE_TOL_CM then; the caller says so)."""
+    np = _np()
+    H = _arr(handles)
+    if len(H) < 2:
+        return np.zeros((0, 3)), 0.0
+    K = int(K)
+    if K < 2:
+        raise ValueError("a lock needs at least 2 handles")
+    P, T, A = _arr(P), _arr(T), _arr(A)
+    S = arc_lengths(P)
+    L = max(S[-1], 1e-9)
+    shares = S / L
+    origin, R = root_frame(P, T, A)
+    D_old = frame_to_world(H, origin, R) - at_lengths(P, L * handle_shares(len(H)))
+    moves = handle_weights(shares, len(H)) @ D_old
+    W = handle_weights(shares, K)
+    D = np.zeros((K, 3))
+    D[0], D[-1] = D_old[0], D_old[-1]
+    rhs = moves - W[:, :1] @ D[:1] - W[:, -1:] @ D[-1:]
+    if K > 2:
+        D[1:-1] = np.linalg.lstsq(W[:, 1:-1], rhs, rcond=None)[0]
+    new = world_to_frame(at_lengths(P, L * handle_shares(K)) + D, origin, R)
+    new[0] = H[0]
+    gap = float(np.linalg.norm(edited_spine(P, T, A, new).P - edited_spine(P, T, A, H).P, axis=1).max())
+    return new, gap * float(unit_cm)
+
+
+def rotate_about_root(points, axis, degrees: float):
+    """`points` (handles in a root frame, or a drawn lock's curve in world) turned about their first point (the
+    root) round `axis` (in the same space), right-handed: the root stays."""
+    np = _np()
+    X = _arr(points)
+    if len(X) == 0:
+        return X
+    ax = np.asarray(axis, dtype=float).reshape(-1)
+    # a zero or non-finite axis, or a non-finite angle, turns nothing (t80 D3: a zero axis collapsed the lock)
+    if ax.size != 3 or not np.all(np.isfinite(ax)) or float(np.linalg.norm(ax)) < 1e-12             or not math.isfinite(float(degrees)):
+        return X.copy()
+    k = _unit(ax)
+    a = math.radians(float(degrees))
+    v = X - X[0]
+    out = v * math.cos(a) + np.cross(k, v) * math.sin(a) + k * (v @ k)[:, None] * (1 - math.cos(a))
+    return X[0] + out
+
+
+def scale_about_root(points, factor: float):
+    """`points` scaled about their first point (the root), which stays: a longer or shorter lock."""
+    X = _arr(points)
+    if len(X) == 0:
+        return X
+    f = float(factor)
+    if not math.isfinite(f) or f <= 0:          # t80 D3: a zero or non-finite factor leaves the lock as it is
+        return X.copy()
+    return X[0] + (X - X[0]) * f
+
+
+def _fit_stroke(Q, K: int):
+    """K places at equal lengths along polyline Q (the handles a curve through them keeps)."""
+    S = arc_lengths(Q)
+    return at_lengths(Q, S[-1] * handle_shares(K))
+
+
+def curve_points(handles, per_segment: int = config.CURVE_SAMPLES):
+    """The Catmull-Rom curve through a drawn lock's handles (uniform, ends clamped), sampled densely."""
+    np = _np()
+    H = _arr(handles)
+    if len(H) < 2:
+        return H.copy()
+    return catmull_rom(H, np.linspace(0, len(H) - 1, per_segment * (len(H) - 1) + 1))
+
+
+def drawn_spine(handles, n_points: int):
+    """A drawn lock's spine: its handles' curve (`curve_points`) at n_points equal lengths, root first."""
+    np = _np()
+    C = curve_points(handles)
+    if len(C) < 2:
+        return C
+    return at_lengths(C, np.linspace(0.0, arc_lengths(C)[-1], int(n_points)))
+
+
+def _stroke(stroke):
+    """A stroke as points; refused (ValueError) with a non-finite point (t80 D4) or no length."""
+    np = _np()
+    Q = _arr(stroke)
+    if not np.all(np.isfinite(Q)):
+        raise ValueError("a stroke with a point that is not a number")
+    if len(Q) < 2 or arc_lengths(Q)[-1] <= 0:
+        raise ValueError("a stroke needs two points apart")
+    return Q
+
+
+def drawn_handle_count(curve, K: int, unit_cm: float):
+    """A drawn lock's curve given K handles (t80 N6; U1): its curve through the old handles (`curve_points`)
+    sampled again at K equal lengths. Returns (new handles, how far the new curve lies from the old one at most,
+    cm), the same message rule as a lock of the mesh (`resample_spine`)."""
+    np = _np()
+    K = min(config.HANDLES_MAX, max(config.HANDLES_MIN, int(K)))
+    old = curve_points(curve)
+    if len(old) < 2:
+        raise ValueError("a drawn lock needs a curve of at least 2 points")
+    new = at_lengths(old, np.linspace(0.0, arc_lengths(old)[-1], K))
+    new[0] = _arr(curve)[0]
+    return new, curve_gap(curve_points(new), old) * float(unit_cm)
+
+
+def stroke_handles(stroke, unit_cm: float, tol_cm: float = config.STROKE_TOL_CM):
+    """A drawn stroke (world, root first) as the fewest handles, config.HANDLES_MIN up, at equal lengths along it,
+    whose curve (`curve_points`) lies within tol_cm of the stroke. Returns (handles, gap cm); a stroke
+    config.HANDLES_MAX handles cannot hold gets that many and the gap they leave (the caller says it)."""
+    Q = _stroke(stroke)
+    for K in range(config.HANDLES_MIN, config.HANDLES_MAX + 1):
+        H = _fit_stroke(Q, K)
+        gap = curve_gap(Q, curve_points(H)) * float(unit_cm)
+        if gap <= tol_cm:
+            break
+    return H, gap
+
+
+def redraw_handles(P, T, A, stroke, unit_cm: float, tol_cm: float = config.STROKE_TOL_CM, snap_root=None):
+    """A lock redrawn along `stroke` (world, root first): the fewest handles (config.HANDLES_MIN up) placed on the
+    stroke at k / (K - 1) of its length whose edit (`edited_spine`) lies within tol_cm of it. Returns (handles in
+    the root frame, gap cm); past config.HANDLES_MAX, that many and the gap. A stroke starting off the
+    measured root moves the root (onto the skin with `snap_root`, as the network does)."""
+    Q = _stroke(stroke)
+    origin, R = root_frame(P, T, A)
+    for K in range(config.HANDLES_MIN, config.HANDLES_MAX + 1):
+        H = world_to_frame(_fit_stroke(Q, K), origin, R)
+        if not root_moved(H):
+            H[0] = 0.0
+        gap = curve_gap(Q, edited_spine(P, T, A, H, snap_root).P) * float(unit_cm)
+        if gap <= tol_cm:
+            break
+    return H, gap
+
+
+def drawn_footprint_cm(width_cm: float) -> float:
+    """The radius round its root of the skin a drawn lock owns (U3; the same rule as a measured lock's
+    footprint): config.REGION_FOOTPRINT x its width."""
+    return config.REGION_FOOTPRINT * max(float(width_cm), 0.0)
+
+
+def drawn_profile(curveu, width_cm: float, thick_cm: float, taper: float = config.DRAWN_TAPER_DEFAULT):
+    """A drawn lock's width and thickness (cm) along it: the set values at the root, `taper` of them at the tip,
+    falling as 1 - (1 - taper) u^2 (the spike's drawn lock)."""
+    np = _np()
+    u = np.clip(np.asarray(curveu, dtype=float), 0.0, 1.0)
+    prof = 1 - (1 - min(1.0, max(0.0, float(taper)))) * u ** 2
+    return width_cm * prof, thick_cm * prof
+
+
+def flat_handles(handles) -> list[float]:
+    """Handles as the flat float array the network stores on a spine prim (config.ATTR_EDIT_CP)."""
+    return [float(c) for row in _arr(handles) for c in row]
+
+
+def unflat_handles(values) -> list[tuple[float, float, float]]:
+    """The inverse of `flat_handles`; a length that is not a multiple of 3 drops the tail."""
+    v = [float(c) for c in values]
+    return [tuple(v[i:i + 3]) for i in range(0, len(v) - len(v) % 3, 3)]   # type: ignore[misc]
+
+
+def reset_locks(locks, ids) -> list[int]:
+    """Reset the locks with ids `ids` to their measured spines, tilts 0 (`Lock.reset_spine`): the ids that had an
+    edit."""
+    wanted = set(ids)
+    return [lk.id for lk in locks if lk.id in wanted and lk.reset_spine()]
+
+
+# ---------------------------------------------------------------------------
+# Tilt (the Edit points redesign; the user 2026-11-30, t90 section 6, t91 S4). `Lock.tilt`: K values in radians,
+# handle k at share k / (K - 1) of the lock's length (as the control points). Along the lock the tilt is a
+# MONOTONE cubic Hermite through the handles' values (uniform knots x = u (K - 1)):
+#     delta_k = t_(k+1) - t_k;
+#     slope m_k = 0 where delta_(k-1) and delta_k differ in sign or one is 0, else their harmonic mean
+#                 2 delta_(k-1) delta_k / (delta_(k-1) + delta_k);  ends m_0 = delta_0 / 2, m_(K-1) = delta_(K-2) / 2
+#                 (Catmull-Rom's clamped ends);
+#     on [k, k + 1] with f = x - k:  t = h00 t_k + h10 m_k + h01 t_(k+1) + h11 m_(k+1)
+#     (h00 = 2f^3 - 3f^2 + 1, h10 = f^3 - 2f^2 + f, h01 = -2f^3 + 3f^2, h11 = f^3 - f^2).
+# Every value between two handles lies between theirs (Fritsch-Carlson: m / delta stays in [0, 2]), so 45 stays 45
+# and nothing turns the other way; Catmull-Rom overshot 12 % with reversed lobes (t91). The moves keep Catmull-Rom.
+# The network (B2') reads `flat_tilts` (prim array beside `edit_cp`) and may read `tilt_slopes` as a second array
+# rather than computing the slopes in VEX; `tilt_at` is the rule its VEX must match.
+# ---------------------------------------------------------------------------
+
+def tilted(tilts) -> bool:
+    """Some tilt is over config.TILT_STILL."""
+    return any(abs(float(t)) > config.TILT_STILL for t in (tilts if tilts is not None else ()))
+
+
+def tilt_slopes(tilts):
+    """The monotone Hermite's slope at each handle (radians per handle step), see the notes above."""
+    np = _np()
+    t = np.asarray(tilts, dtype=float).reshape(-1)
+    K = len(t)
+    m = np.zeros(K)
+    if K < 2:
+        return m
+    d = np.diff(t)
+    m[0], m[-1] = d[0] / 2.0, d[-1] / 2.0
+    if K > 2:
+        a, b = d[:-1], d[1:]
+        same = (a * b) > 0
+        m[1:-1] = np.where(same, 2.0 * a * b / np.where(same, a + b, 1.0), 0.0)
+    return m
+
+
+def tilt_at(tilts, u):
+    """The tilt (radians) at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
+    handles' tilts (notes above). No tilt ([]) is 0 everywhere; one value is that value everywhere."""
+    np = _np()
+    u = np.clip(np.asarray(u, dtype=float), 0.0, 1.0)
+    t = np.asarray(tilts if tilts is not None else (), dtype=float).reshape(-1)
+    K = len(t)
+    if K == 0:
+        return np.zeros_like(u)
+    if K == 1:
+        return np.full_like(u, t[0])
+    m = tilt_slopes(t)
+    x = u * (K - 1)
+    k = np.minimum(np.floor(x).astype(int), K - 2)
+    f = x - k
+    f2, f3 = f * f, f * f * f
+    return ((2 * f3 - 3 * f2 + 1) * t[k] + (f3 - 2 * f2 + f) * m[k] + (-2 * f3 + 3 * f2) * t[k + 1]
+            + (f3 - f2) * m[k + 1])
+
+
+def clean_tilts(tilts) -> list[float]:
+    """Tilts as stored: floats, [] when none is over config.TILT_STILL (no tilt = the groom as before). A value
+    that is not a finite number raises ValueError (the adapter writes nothing then)."""
+    out = [_tilt_number(v) for v in (tilts if tilts is not None else ())]
+    return out if tilted(out) else []
+
+
+def _tilt_number(v) -> float:
+    if isinstance(v, (bool, str, bytes)):
+        raise ValueError(f"a tilt that is not a number: {v!r}")
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError(f"a tilt that is not a finite number: {v!r}")
+    return f
+
+
+def resample_tilts(tilts, K: int) -> list[float]:
+    """A lock's tilts on K handles: the monotone curve through the old ones (`tilt_at`) read at the new handles'
+    shares k / (K - 1). For a handle count change (U1) and for a redraw, which keeps the tilts by share along the
+    new curve (the user). No tilt stays []; K handles at the same shares give the same values."""
+    K = int(K)
+    if K < 1:
+        raise ValueError("a lock needs at least 1 handle for a tilt")
+    if not tilted(tilts):
+        return []
+    if len(tilts) == K:
+        return [float(t) for t in tilts]
+    return clean_tilts(tilt_at(tilts, handle_shares(K) if K > 1 else [0.0]).tolist())
+
+
+def lock_tilts(tilts, K: int):
+    """The tilts of K handles as an array (zeros for none; resampled when stored for another count): what the
+    viewer state shows on each handle and the strip's field reads."""
+    np = _np()
+    got = resample_tilts(tilts, K)
+    return np.asarray(got, dtype=float) if got else np.zeros(int(K))
+
+
+def set_tilts(tilts, K: int, changes: dict, add: bool = False) -> list[float]:
+    """The tilts after the artist set handle k to `changes[k]` radians (or turned it by that much with `add`, a ring
+    drag over several picked handles), on a lock of K handles; tilts stored for another count are resampled first.
+    A handle outside 0..K-1 or a value that is not a finite number raises ValueError. Returns what to store ([] when
+    every tilt is within config.TILT_STILL)."""
+    K = int(K)
+    if K < 2:
+        raise ValueError("a lock needs at least 2 handles")
+    out = [float(v) for v in lock_tilts(tilts, K)]
+    for k, v in dict(changes).items():
+        if isinstance(k, bool) or int(k) != k or not 0 <= int(k) < K:
+            raise ValueError(f"handle {k!r} is not one of the lock's {K}")
+        f = _tilt_number(v)
+        out[int(k)] = out[int(k)] + f if add else f
+    return clean_tilts(out)
+
+
+def flat_tilts(tilts) -> list[float]:
+    """Tilts as the flat float array the network stores on a spine prim beside `edit_cp` ([] = no tilt: the network
+    skips the turn, the groom byte-equal)."""
+    return [float(t) for t in tilts] if tilted(tilts) else []
+
+
+def unflat_tilts(values) -> list[float]:
+    """The inverse of `flat_tilts`."""
+    return [float(v) for v in values] if tilted(values) else []
+
+
+# ---------------------------------------------------------------------------
+# Width and thickness per handle (B7', the user 2026-12-03: "like tilt"). A lock's `widths` / `thicks` hold one
+# multiplier a handle (1 = the lock as measured, after Lock width x / Lock thickness x); between handles the same
+# monotone rule as the tilt, on the multiplier: a value between two handles lies between theirs, so a thin handle
+# between two wide ones never goes thinner than it. [] = none (every value within config.SECTION_STILL of 1): the
+# network leaves the lock as it was, byte-equal. The network reads `flat_sections` (prim arrays edit_width /
+# edit_thick); `section_at` is the rule its VEX (tilt_at on the multiplier) matches.
+# ---------------------------------------------------------------------------
+
+def sectioned(values) -> bool:
+    """Some multiplier is off 1 by more than config.SECTION_STILL."""
+    return any(abs(float(v) - 1.0) > config.SECTION_STILL for v in (values if values is not None else ()))
+
+
+def _section_number(v) -> float:
+    if isinstance(v, (bool, str, bytes)):
+        raise ValueError(f"a width / thickness that is not a number: {v!r}")
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError(f"a width / thickness that is not a finite number: {v!r}")
+    lo, hi = config.SECTION_RANGE
+    if not lo <= f <= hi:
+        raise ValueError(f"a width / thickness x {f:g} outside {lo:g} .. {hi:g}")
+    return f
+
+
+def clean_sections(values) -> list[float]:
+    """Multipliers as stored: floats, [] when none is off 1 (the groom as before). A value that is not a finite number
+    within config.SECTION_RANGE raises ValueError (the adapter writes nothing then)."""
+    out = [_section_number(v) for v in (values if values is not None else ())]
+    return out if sectioned(out) else []
+
+
+def section_at(values, u):
+    """The multiplier at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
+    handles' multipliers (`tilt_at` on them). None ([]) is 1 everywhere."""
+    np = _np()
+    u = np.asarray(u, dtype=float)
+    if not sectioned(values):
+        return np.ones_like(np.clip(u, 0.0, 1.0))
+    return tilt_at([float(v) for v in values], u)
+
+
+def resample_sections(values, K: int) -> list[float]:
+    """A lock's multipliers on K handles (a handle count change, a redraw by share), as `resample_tilts`."""
+    K = int(K)
+    if K < 1:
+        raise ValueError("a lock needs at least 1 handle for a width / thickness")
+    if not sectioned(values):
+        return []
+    if len(values) == K:
+        return [float(v) for v in values]
+    got = section_at(values, handle_shares(K) if K > 1 else [0.0]).tolist()
+    lo, hi = config.SECTION_RANGE
+    return clean_sections([min(max(v, lo), hi) for v in got])
+
+
+def lock_sections(values, K: int):
+    """The multipliers of K handles as an array (ones for none; resampled when stored for another count)."""
+    np = _np()
+    got = resample_sections(values, K)
+    return np.asarray(got, dtype=float) if got else np.ones(int(K))
+
+
+def set_sections(values, K: int, changes: dict, mul: bool = False) -> list[float]:
+    """The multipliers after the artist set handle k to `changes[k]` (or multiplied it by that with `mul`, a viewport
+    drag over several picked handles), on a lock of K handles. A handle outside 0..K-1, or a value (or result) outside
+    config.SECTION_RANGE, raises ValueError. Returns what to store ([] when every value is 1)."""
+    K = int(K)
+    if K < 2:
+        raise ValueError("a lock needs at least 2 handles")
+    out = [float(v) for v in lock_sections(values, K)]
+    for k, v in dict(changes).items():
+        if isinstance(k, bool) or int(k) != k or not 0 <= int(k) < K:
+            raise ValueError(f"handle {k!r} is not one of the lock's {K}")
+        f = _section_number(v) if not mul else float(v)
+        if mul:
+            if isinstance(v, (bool, str, bytes)) or not math.isfinite(f) or f <= 0:
+                raise ValueError(f"a width / thickness factor that is not a positive number: {v!r}")
+            lo, hi = config.SECTION_RANGE
+            f = min(max(out[int(k)] * f, lo), hi)
+        out[int(k)] = f
+    return clean_sections(out)
+
+
+def flat_sections(values) -> list[float]:
+    """Multipliers as the flat float array the network stores on a spine prim ([] = none, the groom byte-equal)."""
+    return [float(v) for v in values] if sectioned(values) else []
+
+
+def thick_floor(width, thick, share: float, s=0.0):
+    """B7' minimum lock thickness (the user 2026-12-03): the thickness a lock's cross-section is brought up to at
+    across place `s` (-1 .. 1): `share` x its width, on an ellipse across (full at the middle, 0 at the edges), never
+    less than it already has. 0 = off. The rule fit_to_lock's VEX applies to each strand's spread across the
+    thickness (`thick` is that spread there)."""
+    np = _np()
+    s = np.clip(np.asarray(s, dtype=float), -1.0, 1.0)
+    want = max(float(share), 0.0) * np.asarray(width, dtype=float) * np.sqrt(np.maximum(1.0 - s * s, 0.0))
+    return np.maximum(np.asarray(thick, dtype=float), want)

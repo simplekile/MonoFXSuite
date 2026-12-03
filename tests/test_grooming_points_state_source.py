@@ -1,0 +1,164 @@
+"""The Edit points viewer state (B3', `apps/houdini/grooming_points_state.py`) needs hou, so these read its source:
+the rules of the redesign that a refactor could quietly undo (the node's own state, Houdini's handle, Esc only in
+the filter, keys from onKeyTransitEvent, one writer of the view, picks through the undoable parm, no first-state
+leftovers)."""
+
+import ast
+import pathlib
+import re
+
+from tools.fx.grooming import config
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RAW = (ROOT / "apps/houdini/grooming_points_state.py").read_text("utf-8")
+TREE = ast.parse(RAW)
+
+
+def _code(node) -> str:
+    """The code of a node without its docstrings and comments (the prose may name what the code must not do)."""
+    for n in ast.walk(node):
+        body = getattr(n, "body", None)
+        first = body[0] if isinstance(body, list) and body else None
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            n.body = body[1:] or [ast.Pass()]
+    return ast.unparse(node)
+
+
+SRC = _code(ast.parse(RAW))
+
+
+def _method(cls: str, name: str) -> str:
+    for node in ast.walk(TREE):
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == name:
+                    return _code(item)
+    raise AssertionError(f"{cls}.{name} missing")
+
+
+def _function(name: str) -> str:
+    for node in TREE.body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return _code(node)
+    raise AssertionError(f"{name} missing")
+
+
+def test_the_state_is_the_node_types_own():
+    assert config.POINTS_STATE == config.HDA_TYPE == "mono::grooming::0.1"
+    assert "STATE = config.POINTS_STATE" in SRC
+    assert "enterCurrentNodeState()" in _function("_enter")
+    assert "request_new_on_generate" not in SRC            # never entered by name as a nodeless state
+
+
+def test_houdinis_xform_handle_is_bound():
+    t = _function("template")
+    assert "bindHandle('xform', HANDLE, cache_previous_parms=True)" in t
+    for cb in ("onStateToHandle", "onBeginHandleToState", "onHandleToState", "onEndHandleToState"):
+        _method("PointsTool", cb)
+
+
+def test_the_handle_writes_once_at_changed_and_never_for_an_empty_drag():
+    h2s = _method("PointsTool", "onHandleToState")
+    assert "hou.uiEventReason.Changed" in h2s and "_handle_commit" in h2s
+    commit = _method("PointsTool", "_handle_commit")
+    assert "if not h['worlds']:" in commit                  # the empty begin / end of an M press writes nothing
+    assert "beginStateUndo" not in SRC                      # the handle's own drag is the undo step
+
+
+def test_the_filter_takes_esc_only_and_letters_come_from_transit():
+    f = _function("_key_filter")
+    assert "Key_Escape" in f and not re.search(r"Key_(R|E|D|T|Y|N)\b", f)
+    _method("PointsTool", "onKeyTransitEvent")
+    assert "isAutoRepeat" in _method("PointsTool", "onKeyTransitEvent")
+    for gone in ("HELD_KEYS", "KEY_ROTATE", "KEY_SCALE", "pk.PICK_PX", "click_selection", "HANDLE_CM"):
+        assert not re.search(r"\b" + re.escape(gone) + r"\b", SRC), gone
+
+
+def test_the_two_hotkeys_are_plus_and_ctrl_a():
+    """Shift + = is Houdini's own viewport subdivision, which ran before the state saw "+" (t96, real keys): it is the
+    hotkey of the state's "handles_more" item. B7' adds Ctrl + A (pick all, the user) the same way. Never a letter
+    alone (T / R / E / Y are Houdini's)."""
+    from tools.fx.grooming import points_keys as pk
+    # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del)
+    assert SRC.count("addDefaultBinding(") == 3 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
+        "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
+    assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
+    assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
+    assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC
+
+
+def test_one_writer_of_the_view_and_no_geometry_selection():
+    assert "setCurrentGeometrySelection" not in SRC
+    assert "set_focus(" not in SRC                          # its selection clearing is what the state must not do
+    view = _method("PointsTool", "_apply_view")
+    assert "PARM_FOCUS" in view and "set_strands" in view and "set_xray_opacity" in view
+    picks = _method("PointsTool", "_write_picks")
+    assert "set_picks" in picks and "_apply_view" in picks   # the view in the same call as the pick
+
+
+def test_picks_follow_undo_through_the_parm():
+    changed = _method("PointsTool", "_parm_changed")
+    assert "config.PICKS_PARM" in changed
+    assert "picks(self.node)" in _method("PointsTool", "refresh")
+
+
+def test_tilt_ring_adds_to_every_picked_handle():
+    t = _method("PointsTool", "_tilt_release")
+    assert "set_tilt(self.node, tilts, add=True)" in t
+
+
+def test_the_hda_registers_the_state_on_load_and_create():
+    import inspect
+    from apps.houdini import grooming_adapter as ga
+    assert "register_points_state()" in inspect.getsource(ga.on_loaded)
+    assert "register_points_state()" in inspect.getsource(ga.on_created)
+    ga.register_points_state()          # no hou here: does nothing, raises nothing
+
+
+def test_a_deleted_node_ends_the_tool():
+    """t96 k1e: Houdini exits the node's state after the node is gone, so `_on()` was False in onExit, `_came_back` was
+    never asked and the record stayed on Edit points. onExit asks it whenever the record has the tool on; `_came_back`
+    ends a tool whose node is gone."""
+    on_exit = _method("PointsTool", "onExit")
+    assert "_came_back" in on_exit and "_on()" not in on_exit and "pk.STATE.tool" in on_exit
+    assert "the node is gone" in _function("_came_back")
+
+
+def test_b6_the_state_uses_the_t97_fixes():
+    """B6' (t97): the pure rules are tested in test_grooming_points_keys / _view; here, that the state calls them."""
+    esc = _function("escape")
+    assert "pk.escape_action(" in esc and "pk.GESTURE_CANCELLED" in esc and "'cancelled'" in esc
+    mouse = _method("PointsTool", "_mouse")
+    assert "pk.GESTURE_CANCELLED" in mouse and "pk.gesture_over(" in mouse
+    to_state = _method("PointsTool", "onHandleToState")
+    assert "pv.snap_roots(worlds, h['pairs'], self.on_skin, h['base']" in to_state and "mode == 'move'" not in to_state and "h.get('cancelled')" in to_state
+    assert "h.get('cancelled')" in _method("PointsTool", "_handle_commit")
+    assert "pv.near_centre(" in _method("PointsTool", "_edit_hit")
+    pre = _method("PointsTool", "onMenuPreOpen")
+    assert "pk.menu_labels(" in pre and "LIVE['menu_open'] = True" in pre
+    assert "_menu_takes_esc()" in _function("_key_filter")
+    assert "_sync_handle_mode" in _method("PointsTool", "onKeyTransitEvent")
+    assert "settingValue(" in _method("PointsTool", "_sync_handle_mode")
+    start = _method("PointsTool", "_drag_start")
+    assert "_write_picks" not in start and "new_picks" in start          # one undo step: written at release
+    release = _method("PointsTool", "_release")
+    assert "hou.undos.group(config.UNDO_SPINE['move'])" in release and "_write_picks(new" in release
+
+
+def test_the_filter_reads_t_r_e_without_taking_them():
+    """t98 GUI b6d: Houdini's handle takes T / R / E before onKeyTransitEvent, so the application filter reads them
+    (KeyPress, no modifier, never returning True for them) and the HUD's mode follows over the viewer only."""
+    f = _function("_key_filter")
+    assert "MODE_QT_KEYS.get(" in f and "_mode_key_seen(" in f
+    seen = _function("_mode_key_seen")
+    assert "qtScreenGeometry().contains(" in seen and "_sync_handle_mode(key)" in seen
+
+
+def test_step_change_sets_the_hud_rows_before_their_values():
+    """B7' GUI pass 2: Esc from a lock edited alone wrote the picks (and showed Select's HUD values) while Edit's
+    template was up; Houdini raised KeyError 'through' and the double-click and hotkeys after it did nothing. Where
+    `_step_event` changes the step and writes picks, the HUD template comes first."""
+    src = _method("PointsTool", "_step_event")
+    for call in re.finditer(r"self\._write_picks\(", src):
+        assert src.rfind("self._hud_template()", 0, call.start()) > src.rfind("pk.update(step=", 0, call.start())
