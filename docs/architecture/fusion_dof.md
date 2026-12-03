@@ -4,6 +4,45 @@
 Frischluft Depth of Field (`ofx.com.frischluft.openFX.DepthOfField`) and the `Z_meters -> DOF_disp ->
 DOF_depth_AA` chain in Monos comps (2026-12-02, the user's ask).
 
+## Controls (2026-12-03, the user's naming)
+
+**Blur From** has two modes, both read the same Depth input; they differ in how depth becomes blur:
+- **Physical Lens**: depth in metres (x Depth to Metres) through the lens formula below: Focus Distance (m), or
+  **Pick Focus on Image** (crosshair, median of a 5 x 5 block), F-Stop, Focal Length, Sensor Width.
+- **Manual Range**: the depth as a 0-1 range set by hand, in focus where it equals **Focal Plane** / 255, blur
+  **Blur Radius** x |range - focal| (px). **Depth Type** Linear: `d = clamp((Z - Black Point) / (White Point -
+  Black Point))`, inverted if **Invert**, then ^ **Curve**; white is near. Disparity: `min(Near / Z, 1)`, Z in metres.
+  Its blur is never clipped below its own largest one (Max Radius rises).
+- **Pick Focus on Image** is an eyedropper in two steps: put the crosshair on the image, then **Set Focus from
+  Picker** writes the depth under it (median of 5 x 5, in metres) into Focus Distance, a key at this frame when Focus
+  Distance is animated; the crosshair does not drive the focus. **Auto Units** (Depth to Metres to the power of 10
+  that puts the depth's median between 0.5 and 5 m), **Auto Range** (Black / White Point at the depth's 1st / 99th
+  percentile, or Disparity Near at the 1st) and **Auto Max Radius** (the largest CoC the settings give, at most 200)
+  write into their fields once.
+  How (2026-12-03): Process and NotifyChanged run in different Lua states (a global set in Process is nil in
+  NotifyChanged), and `InDepth:GetSource(time)` from NotifyChanged hung Fusion 21.2. So Process measures 64 x 64
+  depth samples (empty and 1e5+ left out), the largest CoC and the depth under the crosshair, and keeps them in the
+  tool's data (`MonoFX_DOF_last`, via `self:SetData`); the buttons read it, so the node has to have been viewed or
+  rendered once (else the Console says so). Checked in the GUI on sh025 f25 by setting the buttons by script: Auto
+  Units 1 -> 100 (median 0.0058), Set Focus from Picker 0.539 m (the face sharp), Auto Max Radius 49 (largest CoC
+  47.2), Auto Range black 0.0035 / white 0.094, Disparity Near 0.35 m. A scripted SetInput of 1 on a button that
+  already reads 1 does not notify: set 0 first (a click in the GUI always notifies).
+- **View**: CoC on a log scale (`log2(1 + |CoC|) / log2(201)`, red in front, green behind, blue in focus, a blue
+  tint where Max Radius clips), Focus check, and **Depth**: Manual Range's 0-1 range (white near, as Frischluft's
+  "show"), Disparity near / Z, Physical Lens the depth in metres on a log scale around the focus distance (4x nearer
+  white, 4x farther black) and red where it is nearer than the focal length (Depth to Metres likely wrong: sh025
+  at 1 shows the character red); a green band marks the plane in focus. Views 1 and 3 come straight from the depth
+  (`ViewKernel`), no blur pass. Checked headless on sh025 f25 (views as described, no NaN).
+
+Replacing a Frischluft node: Manual Range with its numbers. FL "focal distance" -> Focal Plane, "radius" -> Blur
+Radius; on a `DOF_disp` chain (sh030) Depth Type Disparity with Near = `DOF_disp.NumberIn2` and the Depth input on
+`Z_noFog`; on raw depth with FL's depth buffer (sh025) Depth Type Linear with its black point, white point, depth
+curve and depth invert. Its iris (facets, angle, rounded, border thickness / brightness, aspect) copies as it is.
+The sections below were written with the first names: "Frischluft focal distance" is Manual Range / Disparity,
+"Frischluft depth range" Manual Range / Linear, "FL Radius" Blur Radius, "FL Focal Distance" Focal Plane, "Point on
+image" Pick Focus on Image. Before the rename, Linear with Invert off took white as far, the opposite of FL; now
+white is near either way (a `DOF_disp` image in Linear gives the same CoC as Disparity on `Z_noFog`, checked).
+
 ## What it does
 
 - Inputs: **Image** (linear ACEScg, before grade / glow / grain) and **Depth** (an image whose red is the
@@ -263,3 +302,18 @@ detail shows from a disc of ~40 px. **Iris Image Colour** (on by default): each 
 channel's shape (`mfx_iris` ch 1-3, each scaled by mean / channel mean so a channel keeps its light), so the
 `_CA` images give coloured rims; off, the mean of R, G, B shapes all three. Light per channel 99.7-100.3 % with
 `Circle_CA3`, `Simulated_01_CA3`, `Fresnel_Circle_Fresnel_03_CA2`; no NaN or negatives.
+
+## Max Radius in the Frischluft modes (sh025 f25, FL radius 100, 2026-12-03)
+
+The user raised both nodes' radius to 100 and saw a hard-edged light strip by the neck at 667 %. Found at
+row 780, x 627 -> 628: output 0.69 -> 0.54 where the hair turns bright (source 0.14 -> 1.85), CoC smooth (44.4 ->
+44.2). Not the depth anti-alias (narrower made it worse), not the silhouette rule, chromatic aberration, border or
+aspect: the far wall's CoC (51.9) was clipped by Max Radius 48, next to hair at 45, and the two blurred as one
+surface. With Max Radius 100 the step is gone. FL has no cap, so the Frischluft modes now never clip below FL's
+own largest blur (mode 2: k x max(s / near - 1, 1); mode 3: k x max(F, 1 - F); at most 200 px). sh030 cases: 0.20 /
+0.33 / 0.30 / 0.39 % (focal 200, Blur 4 went from 0.60 %, its Max Radius now 111), focal 169 Blur 4 0.48 % with no
+dots, light 99.4-100 %. One node at sh025's radius 100 renders in 12.5 s with Fusion's start.
+
+Highlight Boost on the same frame: sh025 has 14 % of pixels above luminance 1 (hair, armour), so boost 1 at threshold
+1 added 25-35 % light and washed the frame; boost 2 at threshold 3 (0.8 % of pixels, the real highlights) adds 4-11 %,
+close to FL's +10 % with highlight intensity 0.6.

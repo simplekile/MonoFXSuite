@@ -60,3 +60,13 @@ def test_no_input_shares_a_control_nest_id():
     inputs = re.findall(r'AddInput\("[^"]*", "(\w+)"', text)
     assert nests and not nests & set(inputs), nests & set(inputs)
     assert len(inputs) == len(set(inputs))
+
+
+def test_controls_name_no_other_plugin():
+    # The user's call (2026-12-03): controls say what they do (Physical Lens / Manual Range), not
+    # which plugin they imitate.
+    text = _text()
+    labels = re.findall(r'AddInput\("([^"]*)"', text) + re.findall(r'CCS_AddString = "([^"]*)"', text)
+    labels += re.findall(r'BeginControlNest\("([^"]*)"', text)
+    bad = [s for s in labels if "Frischluft" in s or s.startswith("FL ")]
+    assert labels and not bad, bad
