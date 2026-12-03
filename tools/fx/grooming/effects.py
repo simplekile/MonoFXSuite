@@ -895,7 +895,102 @@ def clump_level_warns(size_cm: float, density_per_cm2: float) -> bool:
     return float(size_cm) < config.CLUMP_LEVEL_MIN_SPACINGS / math.sqrt(float(density_per_cm2))
 
 
+# ---- what a setter cleaned (t113 nit 1: a number is never changed silently) ----
+
+_GONE = object()
+
+
+def _show(v) -> str:
+    if v is _GONE:
+        return "(dropped)"
+    if isinstance(v, bool) or v is None:
+        return str(v)
+    if isinstance(v, (int, float)):
+        return f"{float(v):g}" if math.isfinite(float(v)) else str(float(v))
+    if isinstance(v, (list, tuple)):
+        return f"{len(v)} item{'s' if len(v) != 1 else ''}"
+    return repr(v)
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _diff(asked, stored, path: str, out: list[str]) -> None:
+    if isinstance(asked, dict):
+        if isinstance(stored, dict):
+            for k, v in asked.items():
+                _diff(v, stored.get(k, _GONE), f"{path}/{k}" if path else str(k), out)
+            return
+    elif isinstance(asked, (list, tuple)):
+        if isinstance(stored, (list, tuple)) and len(stored) == len(asked):
+            for i, (v, w) in enumerate(zip(asked, stored)):
+                _diff(v, w, f"{path}/{i}", out)
+            return
+    elif _is_num(asked) and (_is_num(stored) or isinstance(stored, bool)):
+        a, b = float(asked), float(stored)
+        if math.isfinite(a) and math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12):
+            return
+    elif asked == stored:
+        return
+    out.append(f"{path} {_show(asked)} -> {_show(stored)}")
+
+
+def cleaned_fields(asked: dict, stored: dict) -> list[str]:
+    """What of `asked` (fields given to a setter: nested dicts and lists, e.g. params / levels / ramp keys) was stored
+    as something else after cleaning: ["params/radius_cm -2 -> 0", "params/turns_per_cm nan -> 0.16", ...]. Numbers
+    equal within 1e-9 count as kept."""
+    out: list[str] = []
+    _diff(asked, stored, "", out)
+    return out
+
+
+class SetResult:
+    """A setter's answer: truthy when something changed (as the bool it replaces), with `cleaned`, the asked values
+    that were stored as something else (`cleaned_fields`)."""
+
+    __slots__ = ("changed", "cleaned")
+
+    def __init__(self, changed: bool, cleaned=()) -> None:
+        self.changed = bool(changed)
+        self.cleaned = list(cleaned)
+
+    def __bool__(self) -> bool:
+        return self.changed
+
+    def __eq__(self, other) -> bool:
+        if isinstance(other, SetResult):
+            return (self.changed, self.cleaned) == (other.changed, other.cleaned)
+        return self.changed == other
+
+    def __hash__(self) -> int:
+        return hash(self.changed)
+
+    def __repr__(self) -> str:
+        return f"SetResult({self.changed}, cleaned={self.cleaned!r})"
+
+
+class NewId(int):
+    """A new item's id (an int, as before) with `cleaned`: the asked values stored as something else."""
+
+    cleaned: list[str]
+
+    def __new__(cls, value: int, cleaned=()):
+        obj = int.__new__(cls, value)
+        obj.cleaned = list(cleaned)
+        return obj
+
+
+def cleaned_note(cleaned) -> str:
+    """The result line's part: "kept as: radius cm -2 -> 0, ..." or ""."""
+    if not cleaned:
+        return ""
+    words = [c.replace("params/", "").replace("_", " ") for c in cleaned]
+    return "cleaned: " + ", ".join(words[:4]) + (f" (+{len(words) - 4} more)" if len(words) > 4 else "")
+
+
 __all__ = [
+    "cleaned_fields", "SetResult", "NewId", "cleaned_note",
     "Effect", "LockEffect", "NewerEffect", "base_effect", "base_stack", "clean_effect", "clean_effects",
     "normalize_effects", "check_known", "unknown_fields", "clean_params", "default_params", "clean_ramp", "ramp_at",
     "influence", "clean_key", "clean_section", "section_auto", "section_is_auto", "section_refs", "outline_problem",

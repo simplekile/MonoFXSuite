@@ -1745,6 +1745,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     enables it again, so `_handle_enabled` runs after every show. A stack row is never rebuilt by a selection change
     (a press would delete the pressed row); a row press focuses the pane (F2 / Del). UniKey's Telex rewrites W, [ and
     ] (to ư / ơ, by context) before Houdini sees them: do not map those letters back (tried: W raised the falloff).
+  - After t113 (plan "B3 after t113"): Show influence is hidden until v0.3.1 (the user, 2026-12-04) behind
+    `config.SHOW_INFLUENCE`; keep the code and `effect_view`. Solo text says the build's rule (other added effects stop,
+    base effects run; `effects_panel._soloed_out`). Adapter setters return `effects.SetResult` / `NewId` with `cleaned`.
   - Round 2 (2026-12-04, the plan's "B2, round 2"): while a slider drags a curled lock (drag_seg), the Curl resamples at
     `effects_net.CURL_DRAG_POINTS_PER_TURN` 6 a turn (`fx_cur` writes `fx_drag`): ticks 0.53-0.65 -> 0.21-0.29 s on
     hair_back_05; the release grows it at 16. A committed edit on a curled lock is still 0.29-0.55 s (its full regrow;

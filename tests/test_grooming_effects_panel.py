@@ -112,6 +112,13 @@ class EffectsAdapter(SpineAdapter):
         return self.has_viewer
 
 
+@pytest.fixture(autouse=True)
+def _influence_shown(monkeypatch):
+    """These tests were written for Show influence, hidden until v0.3.1 (config.SHOW_INFLUENCE, the user 2026-12-04):
+    the code stays, so they run with it on; `test_show_influence_is_hidden_until_v031` checks it off."""
+    monkeypatch.setattr(config, "SHOW_INFLUENCE", True)
+
+
 @pytest.fixture
 def env():
     adapter = EffectsAdapter()
@@ -276,9 +283,18 @@ def test_paint_paints_an_effects_paint_mask_with_the_density_brush(env) -> None:
 def test_solo_and_color_by_influence_are_view_state_never_written(env) -> None:
     adapter, view, c = env
     eid = c.effects_add("curl")
+    other = c.effects_add("kink")
     n = len(adapter.writes)
     assert c.effects_solo(eid)
-    assert c.solo_ids == (eid,) and _row(view, config.EFFECT_BASE_IDS["clump"])["soloed_out"]
+    # as built (grooming_fx.solo_view, t113 should fix 2): the other ADDED effects stop, the base effects run
+    assert c.solo_ids == (eid,) and _row(view, other)["soloed_out"]
+    assert not _row(view, config.EFFECT_BASE_IDS["clump"])["soloed_out"]
+    assert view.messages[-1][0].startswith("Solo: Curl; the other added effects stop, the base effects run.")
+    c.select(SEL_EFFECT, (other,))
+    assert any(t.startswith("Not soloed: while an effect is soloed the other added effects stop; the base effects"
+                            " always run") for t in c.properties()["notes"])
+    c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["clump"],))
+    assert not any(t.startswith("Not soloed") for t in c.properties()["notes"])
     assert "does not run solo yet" in view.messages[-1][0]       # no fx_solo parm here (B2's grooming_fx)
     c.select(SEL_EFFECT, (eid,))
     assert c.set_display(None, "influence") and c.influence_id == eid
@@ -527,6 +543,78 @@ def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:
     c.effects_set_param(eid, "levels/0/size", big * 4)
     warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
     assert any("Clump's finest level" in t and "runs before it" in t for t in warns)
+
+
+def test_a_clump_level_larger_than_its_locks_is_said(env) -> None:
+    """t113 should fix 5: Clump levels of 90 cm on Helen (radius over every lock) made each lock one clump, unsaid."""
+    adapter, view, c = env
+    base = config.EFFECT_BASE_IDS["clump"]
+    c.select(SEL_EFFECT, (base,))
+    warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
+    assert not any("larger than" in t for t in warns)               # the default level fits the locks
+    c.effects_set_param(base, "levels/0/size", 90.0 / max(c.unit_cm, 1e-9))
+    warns = [p["text"] for p in c.properties()["params"] if p["type"] == "warn"]
+    assert any(t.startswith("Level 1 (90.00 cm) is larger than 5 of its 5 locks") and "one clump" in t for t in warns)
+    assert c.data().effect(base).params["levels"][0]["size"] * c.unit_cm == pytest.approx(90.0)   # said, not refused
+    real = adapter.lock_infos(adapter.node)                        # larger than 2 of 5 locks: under half, not said
+    for i in real:
+        i.region_area_cm2 = 0.5 if i.id <= 2 else 30.0
+    adapter.lock_infos = lambda node: real
+    c.refresh()
+    c.effects_set_param(base, "levels/0/size", 1.0 / max(c.unit_cm, 1e-9))
+    assert not any("larger than" in p["text"] for p in c.properties()["params"] if p["type"] == "warn")
+    c.effects_set_param(base, "levels/0/size", 5.0 / max(c.unit_cm, 1e-9))    # over all 5 (3.09 cm the largest)
+    assert any("larger than 5 of its 5 locks (the largest is 3.09 cm" in p["text"] for p in c.properties()["params"]
+               if p["type"] == "warn")
+
+
+def test_the_setters_say_what_they_cleaned(env) -> None:
+    """t113 nit 1: radius -2 became 0, NaN and "abc" the default 0.5, with no word. The adapter's answer and the result
+    line say it now; a value kept as asked says nothing."""
+    adapter, view, c = env
+    node = adapter.node
+    eid = adapter.effects_add(node, "curl", params={"radius_cm": -2.0})
+    assert int(eid) == eid and eid.cleaned == ["params/radius_cm -2 -> 0"]
+    got = adapter.effects_set(node, eid, params={"radius_cm": float("nan")})
+    assert got and got == True and got.cleaned == ["params/radius_cm nan -> 0.5"]          # noqa: E712
+    got = adapter.effects_set(node, eid, params={"radius_cm": "abc"})
+    assert not got and got.cleaned == ["params/radius_cm 'abc' -> 0.5"]       # already the default: no step, but said
+    got = adapter.effects_set(node, eid, opacity=0.4, params={"radius_cm": 0.7})
+    assert got and got.cleaned == []
+    m = adapter.effects_mask_add(node, eid, "fill", "", "normal", 1.5, 0.5)
+    assert m.cleaned == ["opacity 1.5 -> 1"]
+    n = len(adapter.writes)
+    c.refresh()
+    assert c.effects_set(eid, params={"radius_cm": -3.0})                # 0.7 -> 0: a step, and said
+    assert "cleaned: radius cm -3 -> 0" in view.messages[-1][0] and "radius cm 0" in view.messages[-1][0]
+    assert len(adapter.writes) == n + 1
+    assert not c.effects_set(eid, params={"radius_cm": -1.0})            # stored 0 again: no step, still said
+    assert view.messages[-1][0].endswith("nothing changed, cleaned: radius cm -1 -> 0")
+
+
+def test_show_influence_is_hidden_until_v031(app, prefs, monkeypatch) -> None:
+    """t113 should fix 1, the user's call (2026-12-04): the toggle, the row menu item and Color by's "Influence:" entry
+    are hidden, and nothing can turn it on (so no amber "not drawn yet" line). The code and `effect_view` stay."""
+    from pathlib import Path as _P
+    from PySide6.QtWidgets import QToolButton as _TB
+    from tools.fx.grooming import ui_effects as E
+    monkeypatch.setattr(config, "SHOW_INFLUENCE", False)
+    adapter, ui, c = _panel(app)
+    try:
+        E.set_tab(ui, 1)
+        eid = c.effects_add("curl")
+        c.select(SEL_EFFECT, (eid,))
+        app.processEvents()
+        assert not [b for b in ui._props_widget.findChildren(_TB) if "influence" in b.text().lower()]
+        assert ui._color_combo.findData("influence") < 0
+        n = len(ui.messages) if hasattr(ui, "messages") else 0
+        assert not c.set_influence(eid) and c.influence_id is None and not c.properties()["influence_on"]
+        assert not c.set_display(None, "influence") and ui._color_combo.findData("influence") < 0
+    finally:
+        ui.close()
+    src = (_P(E.__file__)).read_text(encoding="utf-8")
+    menu = src[src.index("def _row_menu"):]
+    assert menu.index("if config.SHOW_INFLUENCE:") < menu.index('"Color by its influence"')
 
 
 def test_selecting_a_row_keeps_its_widget_so_a_grip_drag_lands(app, prefs) -> None:
