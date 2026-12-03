@@ -309,8 +309,11 @@ A Section shape effect stores `params: {"keys": [{"u": 0.0, "shape": "ellipse"},
 - **Painted layers.** An effect's paint layers are `MaskLayer` rows in `masks` with `parent` = the effect's id,
   and a new `kind` value, `effect_paint` / `effect_fill`, so the density code never reads them. Their per-point
   data sits on `mask_layers` like density's. The density lists' normalisation (`_normalize`) leaves them out.
-- **Orphans.** An effect scoped to locks keeps ids of locks that went missing, as density layers do. A lock that
-  becomes an orphan keeps its own overrides, which the base effects read.
+- **Orphans.** An effect scoped to locks keeps ids of locks that went missing (a mesh lock Detect no longer finds), as
+  density layers do; reassigning the orphan hands them to the lock that takes its place. A lock that becomes an orphan
+  keeps its own overrides, which the base effects read. A drawn lock that is DELETED is not missing: its id leaves the
+  effects and the density layers that named it (v0.2b's rule for density layers; the lead, 2026-12-04), and undo puts
+  it back (B2 round 7, t113 nit 4).
 - **Ids** are unique within `effects`, never reused. Order in the list is the stack order.
 - **Unknown kinds and fields** from a newer build are refused by `migrate()`. They are never dropped quietly.
 - **One undo step for each:** add, remove, reorder (a drag), toggle, rename, and a slider drag. Each is one
