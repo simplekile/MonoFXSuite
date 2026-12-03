@@ -25,10 +25,11 @@ MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x8000, 0x4000
 
 VK = {"enter": 0x0D, "esc": 0x1B, "tab": 0x09, "shift": 0x10, "ctrl": 0x11, "alt": 0x12, "space": 0x20,
       "minus": 0xBD, "equal": 0xBB, "kp_minus": 0x6D, "kp_plus": 0x6B, "backspace": 0x08, "delete": 0x2E,
-      "home": 0x24, "end": 0x23, "period": 0xBE}
+      "home": 0x24, "end": 0x23, "period": 0xBE,
+      "bracketleft": 0xDB, "bracketright": 0xDD, "f2": 0x71, "up": 0x26, "down": 0x28}   # v0.3 B3 (t110)
 for _c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
     VK[_c.lower()] = ord(_c)
-EXTENDED = {VK["delete"], VK["home"], VK["end"]}
+EXTENDED = {VK["delete"], VK["home"], VK["end"], VK["up"], VK["down"]}
 
 
 class MOUSEINPUT(ctypes.Structure):
@@ -105,7 +106,39 @@ def _key_input(vk: int, up: bool) -> INPUT:
     return INPUT(type=INPUT_KEYBOARD, u=_U(ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)))
 
 
+# t110 (v0.3 B3): another session's short-lived Fusion renders took the foreground every few seconds and stopped every
+# run. A harness may set RECLAIM["fn"] (a real click on its own window, `activate`): when the window in front is one
+# of RECLAIM["titles"] and no mouse button is held, the foreground is taken back at most RECLAIM["left"] times a run,
+# the cursor put back where it was, and each one logged. Unset (older harnesses): the run stops as before.
+RECLAIM: dict = {"fn": None, "left": 12, "titles": ("Fusion",), "done": []}
+
+
+def _reclaim(what: str) -> bool:
+    h = user32.GetForegroundWindow()
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(h, buf, 256)
+    title = buf.value
+    if RECLAIM["fn"] is None or RECLAIM["left"] <= 0 or not title.startswith(tuple(RECLAIM["titles"])):
+        return False
+    if user32.GetAsyncKeyState(0x01) & 0x8000:
+        return False                            # a press is held: never click anywhere else meanwhile
+    back = cursor()
+    RECLAIM["left"] -= 1
+    try:
+        RECLAIM["fn"]()                         # the harness's click; it waits for the foreground itself
+    except Abort:
+        return False
+    if not os.environ.get("ACCEPT_DRY"):
+        user32.SetCursorPos(*back)
+    LAST[0] = cursor()
+    RECLAIM["done"].append({"t": time.perf_counter(), "before": what, "from": _describe(h), "ok": foreground_ours()})
+    LOG.append((time.perf_counter(), "reclaim", title[:40]))
+    return foreground_ours()
+
+
 def _need_foreground(what: str) -> None:
+    if not foreground_ours() and _reclaim(what):
+        return
     if not foreground_ours():
         # who has it (t98: two runs stopped here with no hint of the window that took the foreground)
         raise Abort(f"not the foreground window before {what}: nothing sent; foreground: "

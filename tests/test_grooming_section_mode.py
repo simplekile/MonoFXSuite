@@ -107,7 +107,16 @@ def test_menu_has_section_and_falloff_items() -> None:
 # ---- the viewer state (source checks: no Houdini here) ----
 def test_the_state_hides_houdinis_handle_in_section_and_the_rings_elsewhere() -> None:
     place = _method("PointsTool", "_place_handle")
-    assert "not self._section_mode()" in place
+    # shown but disabled in Section: hidden, Houdini's T / R / E started its transform tool (t110 GUI s14)
+    assert "self._park_handle(" in place                   # Section: shown, disabled, behind the camera (t110 GUI)
+    park = _method("PointsTool", "_park_handle")
+    assert "self.handle.show(True)" in park and "self.handle.disable()" in park and "self.pivot_world = None" in park
+    # Edit with no pick (or during our drag) parks it too: T with nothing picked ended Edit points (t110 GUI)
+    assert "editing and (self._section_mode() or not show or on_ring)" in place
+    en = _method("PointsTool", "_handle_enabled")
+    assert "self.handle.disable()" in en and "self.handle.enable()" in en
+    assert place.index("self.handle.show(True)") < place.index("self._handle_enabled()")   # after show (t110 GUI)
+    assert "self._section_mode()" in _method("PointsTool", "_gizmo_centre")
     draw = _method("PointsTool", "onDraw")
     assert "self._section_mode()" in draw                       # rings and grips drawn only in Section
     hit = _method("PointsTool", "_edit_hit")

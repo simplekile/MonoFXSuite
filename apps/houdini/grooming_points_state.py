@@ -835,7 +835,7 @@ class PointsTool(object):
 
     def _gizmo_centre(self, M):
         """Houdini's handle's centre on screen (px), None while it is not on the picks."""
-        if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT or self.handle is None:
+        if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT or self.handle is None or self._section_mode():
             return None
         np = _np()
         p = (np.append(self.pivot_world, 1.0) @ self.XFi)[:3]
@@ -843,7 +843,7 @@ class PointsTool(object):
         return tuple(map(float, s[0])) if w[0] > 0 else None
 
     def _gizmo_near(self, M, mouse) -> bool:
-        if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT:
+        if self.pivot_world is None or pk.STATE.step != pk.STEP_EDIT or self._section_mode():
             return False
         np = _np()
         p = (np.append(self.pivot_world, 1.0) @ self.XFi)[:3]
@@ -2236,8 +2236,18 @@ class PointsTool(object):
         try:
             pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
             show = pk.STATE.tool == pk.TOOL_POINTS and pk.STATE.step == pk.STEP_EDIT and bool(pairs) and \
-                self.cur is None and self.hdrag is None and not self._section_mode()   # v0.3: U hides it
-            on_ring = bool(self.hover and self.hover[0] in ("ring", "grip"))   # Houdini's arrows cross both
+                self.cur is None and self.hdrag is None
+            # v0.3 Section (U): the handle stays SHOWN but DISABLED (no draw, no mouse, no key): hidden with show(False),
+            # Houdini's own T / R / E found no handle and started its transform tool, which ended Edit points (t110 GUI
+            # s14). Shown, T / R / E switch the handle's mode as always, and `_sync_handle_mode` leaves Section.
+            on_ring = bool(self.hover and self.hover[0] in ("ring", "grip")) and not self._section_mode()   # T / R / E
+            editing = pk.STATE.tool == pk.TOOL_POINTS and pk.STATE.step == pk.STEP_EDIT and self.hdrag is None
+            if editing and (self._section_mode() or not show or on_ring):
+                # Edit with the handle not wanted where it is (Section, no pick, our drag, a ring under the mouse):
+                # parked, never hidden: with no shown handle Houdini's T / R / E start its transform tool, which ended
+                # Edit points (t110 GUI s14; T with nothing picked did it in v0.2b already)
+                self._park_handle(keep_pivot=on_ring and show and not self._section_mode())
+                return
             with hou.undos.disabler():
                 if not show or on_ring:
                     if not show:
@@ -2254,10 +2264,51 @@ class PointsTool(object):
                           "pivot_rx": pr[0], "pivot_ry": pr[1], "pivot_rz": pr[2]}
                 self.handle.update(True, values=values)
                 self.handle.show(True)
+                self._handle_enabled()
             STATS["handle"] = (STATS["handle"] + [{"placed": [round(float(x), 6) for x in p],
                                                    "pairs": pairs}])[-30:]
         except Exception:
             _note(traceback.format_exc())
+
+    def _park_handle(self, keep_pivot: bool = False) -> None:
+        """Section (U): Houdini's handle SHOWN (picks or not, during a drag too), DISABLED and placed behind the camera,
+        where it draws nothing (disabled alone, it drew as a grey ghost over the section ring, t110 GUI). Hidden,
+        Houdini's T / R / E would find no handle and start its transform tool (t110 GUI s14)."""
+        np = _np()
+        if not keep_pivot:
+            self.pivot_world = None
+        try:
+            C = np.array(self.scene_viewer.curViewport().viewTransform().asTupleOfTuples(), dtype=float)
+            eye, back = C[3, :3], C[2, :3]          # the camera's position and its +Z (it looks down -Z)
+            span = 1.0
+            if self.spines:
+                allP = np.concatenate([r["P"] for r in self.spines.values()])
+                span = max(float(np.linalg.norm(allP.max(0) - allP.min(0))), 1e-3)
+            p = eye + back / max(float(np.linalg.norm(back)), 1e-12) * span * 10.0
+        except Exception:
+            _note(traceback.format_exc())
+            p = np.zeros(3)
+        with hou.undos.disabler():
+            values = {"tx": 0.0, "ty": 0.0, "tz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0, "sx": 1.0, "sy": 1.0,
+                      "sz": 1.0, "uniform_scale": 1.0, "px": float(p[0]), "py": float(p[1]), "pz": float(p[2])}
+            self.handle.update(True, values=values)
+            self.handle.show(True)
+            self.handle.disable()           # parked: never drawn, never takes a press or a key of its own
+        STATS["handle_parked"] = [round(float(x), 4) for x in p]
+
+    def _handle_enabled(self) -> None:
+        """v0.3 Section (U): Houdini's handle stays SHOWN but DISABLED (no draw, no mouse, no key), set after `show`
+        (which enables it again: the first build disabled it before and the rotate rings stayed drawn, t110 GUI).
+        Hidden with show(False), Houdini's own T / R / E found no handle and started its transform tool, which ended
+        Edit points (t110 GUI s14); shown, they switch its mode and `_sync_handle_mode` leaves Section."""
+        try:
+            if self._section_mode():
+                self.handle.disable()
+            else:
+                self.handle.enable()
+        except hou.Error:
+            pass
+        STATS["handle_enabled"] = (STATS.get("handle_enabled", []) + [not self._section_mode()])[-10:]
 
     def _handle_axes(self, pairs):
         """B7': the handle's axes (rows, world space) for the orientation in the record (`points_view.orient_axes`):
