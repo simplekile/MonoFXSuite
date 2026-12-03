@@ -290,6 +290,7 @@ FAN_FRAMES = (10, 17, 24)  # the fast fan turns 60 degrees a frame and looks the
 FAN_OBJECTS = {1: "fan 20 deg/frame", 2: "fan 60 deg/frame (post in front)"}
 PARTICLE_FRAMES = (12, 20, 28)
 PARTICLE_OBJECTS = {1: "sparks (emissive, fast)", 2: "debris (tumbling)"}
+DEEP_OBJECTS = {1: "sparks near (3-5 m)", 2: "sparks mid (8-12 m)", 3: "sparks far (17-24 m)", 6: "debris (3-24 m)"}
 
 
 def _dilate(mask, r):
@@ -401,13 +402,22 @@ def check_dof():
     (WORK / "dof.json").write_text(json.dumps(total, indent=1))
 
 
-def _check_b3d(scene, folder, frames, objects):
+def check_deep():
+    """Six fountains in the air 3 to 24 m from a low camera, a 360 degree shutter: near sparks blur 80-190 px
+    (past the default Max Blur 200 with both segments), far ones a few px, near streaks across far ones."""
+    _check_b3d("particles_deep", "blender3d_particles_deep", PARTICLE_FRAMES, DEEP_OBJECTS, shutter=1.0,
+               extra=(("TWO400", {"VectorType": 1, "MaxBlur": 400}),))
+
+
+def _check_b3d(scene, folder, frames, objects, shutter=0.5, extra=()):
     d = _render_b3d(scene, folder, frames)
     B3D_FRAMES, B3D_OBJECTS = frames, objects
-    sh = {"Open": -0.25, "Close": 0.25, "Samples": 32}
+    sh = {"Open": -shutter / 2, "Close": shutter / 2, "Samples": 32}
+    vmb = (f"VMB{round(10 * shutter):02d}", f"VMB{round(20 * shutter):02d}")
     block = (mb_block("TWO", {"VectorType": 1, **sh}, vec_src="VECB") + mb_block("ONE", {"VectorType": 2, **sh})
-             + vmb_block("VMB05", 0.5) + vmb_block("VMB10", 1.0))
-    tools = ("TWO", "ONE", "VMB05", "VMB10")
+             + "".join(mb_block(n, {**sh, **v}, vec_src="VECB") for n, v in extra)
+             + vmb_block(vmb[0], shutter) + vmb_block(vmb[1], 2 * shutter))
+    tools = ("TWO", "ONE", *(n for n, _ in extra), *vmb)
     total = {}
     for f in B3D_FRAMES:
         p = d / f"f{f}"
@@ -420,11 +430,12 @@ def _check_b3d(scene, folder, frames, objects):
             obj = idx == k
             if not obj.any():
                 continue
-            reach = 0.25 * float(np.percentile(speed[obj], 99)) + 3
+            reach = shutter / 2 * float(np.percentile(speed[obj], 99)) + 3
             inner = obj & ~_dilate(~obj, 3)
             masks[name + " inside"] = inner
             masks[name + " edge"] = _dilate(obj, reach) & ~inner
             moving |= _dilate(obj, reach)
+        moving |= _dilate(speed > 0.5, shutter / 2 * float(speed.max()) + 3)  # stray blended vectors (frame edges)
         column = idx == 4
         masks["column / post (still, in front)"] = column & ~_dilate(~column, 2)
         rest = ~_dilate(moving | column, 4)
@@ -454,7 +465,8 @@ def _check_b3d(scene, folder, frames, objects):
         for k in ("TWO", "ONE"):
             check(f"{scene} f{f} {k} no NaN or negatives", m[k]["nan"] == 0 and m[k]["neg"] == 0,
                   f"nan {m[k]['nan']}, neg {m[k]['neg']}")
-            moved = float(np.abs(res[k] - image)[masks["still"] | masks["moving shadows on still ground"]].max())
+            calm = masks["still"] | masks.get("moving shadows on still ground", np.zeros_like(masks["still"]))
+            moved = float(np.abs(res[k] - image)[calm].max())
             check(f"{scene} f{f} {k} still areas untouched", moved < 1e-5, f"{moved:.2e}")
     print("mean over frames " + ", ".join(map(str, B3D_FRAMES)))
     print("region".ljust(28) + "".join(k.rjust(9) for k in ("input",) + tools))
@@ -462,9 +474,9 @@ def _check_b3d(scene, folder, frames, objects):
         print(r.ljust(28) + "".join(f"{np.mean(row[k]):9.4f}" for k in ("input",) + tools))
     for r in total:
         if r.endswith(" edge"):
-            vmb = min(np.mean(total[r]["VMB05"]), np.mean(total[r]["VMB10"]))
-            check(f"{scene} {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < vmb,
-                  f"{np.mean(total[r]['TWO']):.4f} vs {vmb:.4f}")
+            best = min(np.mean(total[r][vmb[0]]), np.mean(total[r][vmb[1]]))
+            check(f"{scene} {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < best,
+                  f"{np.mean(total[r]['TWO']):.4f} vs {best:.4f}")
     (WORK / f"{folder}.json").write_text(json.dumps(total, indent=1))
 
 
@@ -508,17 +520,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

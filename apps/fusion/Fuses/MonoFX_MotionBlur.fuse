@@ -99,6 +99,7 @@ MbParams = [[
 	float tileJitter;
 	int view;
 	int edgePass;
+	int dirPass;
 ]]
 
 MbKernels = [[
@@ -258,6 +259,69 @@ __KERNEL__ void MonoFXMB_NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __
 	_tex2DVec4Write(dst, tx, ty, best);
 }
 
+// Chord directions of two paths more than 15 degrees apart (either way round: the samples walk both).
+// 15 degrees is about what the path test lets through (1 px + a quarter of the distance).
+__DEVICE__ int mb_apart(float4 a, float4 b) {
+	float ax = a.z - a.x, ay = a.w - a.y, bx = b.z - b.x, by = b.w - b.y;
+	float la = mb_len(ax, ay), lb = mb_len(bx, by);
+	if (la < 0.5f || lb < 0.5f) return 1;
+	return _fabs(ax * bx + ay * by) < 0.9659f * la * lb ? 1 : 0;
+}
+
+// More directions: the longest path within reach whose direction is apart from the neighbour max's and
+// from the ones found before (dirPass 1, 2, 3; d1, d2 are those). A tile holds one direction, and where
+// streaks of many directions cross (sparks thrown every way, 3 to 24 m from the camera, a 360 degree
+// shutter) a still pixel on a spark's streak sampled another spark's line and never met its own: tails at
+// half the light, the core too bright. Zero when there is none.
+__KERNEL__ void MonoFXMB_NeighbourDirKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D__ nmax, __TEXTURE2D__ d1, __TEXTURE2D__ d2, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float4 n = _tex2DVecN(nmax, tx, ty, 15);
+	float4 p1 = _tex2DVecN(d1, tx, ty, 15);
+	float4 p2 = _tex2DVecN(d2, tx, ty, 15);
+	float4 best = to_float4_s(0.0f);
+	float bl = 0.0f;
+	if (mb_span(n, params) >= 1.0f && (params->dirPass < 2 || mb_span(p1, params) >= 1.0f)
+		&& (params->dirPass < 3 || mb_span(p2, params) >= 1.0f)) {
+		for (int j = -params->reach; j <= params->reach; j++) {
+			int y = ty + j;
+			if (y < 0 || y >= params->tilesH) continue;
+			for (int i = -params->reach; i <= params->reach; i++) {
+				int x = tx + i;
+				if (x < 0 || x >= params->tilesW) continue;
+				float4 t = _tex2DVecN(tiles, x, y, 15);
+				int cheb = i < 0 ? -i : i;
+				int aj = j < 0 ? -j : j;
+				if (aj > cheb) cheb = aj;
+				float reachT = _fmaxf(mb_len(t.x, t.y), mb_len(t.z, t.w));
+				if ((float)(cheb - 1) * (float)params->tile > reachT) continue;
+				float l = mb_span(t, params);
+				if (l < 1.0f || l <= bl || !mb_apart(t, n)) continue;
+				if (params->dirPass >= 2 && !mb_apart(t, p1)) continue;
+				if (params->dirPass >= 3 && !mb_apart(t, p2)) continue;
+				bl = l; best = t;
+			}
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, best);
+}
+
+// Which of the K paths a direction (dx, dy) lies closest to: a pixel moving between two of them passed both
+// path tests and was counted twice (deep particles: 8-30 % too much light). Any for no direction.
+__DEVICE__ int mb_nearest(float dx, float dy, float4 P0, float4 P1, float4 P2, float4 P3, float4 P4, int K) {
+	float l = mb_len(dx, dy);
+	if (l < 0.5f || K == 1) return -1;
+	int best = 0;
+	float bc = -1.0f;
+	for (int k = 0; k < K; k++) {
+		float4 p = k == 0 ? P0 : (k == 1 ? P1 : (k == 2 ? P2 : (k == 3 ? P3 : P4)));
+		float px = p.z - p.x, py = p.w - p.y, lp = mb_len(px, py);
+		float c = lp < 0.5f ? 0.0f : _fabs(dx * px + dy * py) / (l * lp);
+		if (c > bc) { bc = c; best = k; }
+	}
+	return best;
+}
+
 __DEVICE__ int mb_clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // 1 when a is in front of b (or at the same depth), 0 when clearly behind; softness relative to depth.
@@ -287,9 +351,10 @@ __DEVICE__ float mb_hash(int x, int y) {
 }
 
 // Gather (after McGuire et al. 2012, a reconstruction filter for plausible motion blur, and its 2013
-// refinement: half the samples along the pixel's own path when it points elsewhere). Samples walk the
-// neighbour max path: t < 0 along its back segment, t > 0 along its forward one.
-__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D_WRITE__ dst) {
+// refinement: samples also along the pixel's own path when it points elsewhere). Samples walk K paths in
+// turn: the neighbour max, up to three more directions crossing this tile, and the pixel's own when it is
+// apart from all of them; t < 0 along a path's back segment, t > 0 along its forward one.
+__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
@@ -314,11 +379,26 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 	float4 dX = _tex2DVecN(dep, x, y, 15);
 	float zX = dX.x;
 	float lX = _fmaxf(dX.y, 0.5f);
-	// second path: the pixel's own, when it is long and its direction is more than 45 degrees away
-	float4 o = n;
-	float ax = vX.z - vX.x, ay = vX.w - vX.y, nx = n.z - n.x, ny = n.w - n.y;
-	float la = mb_len(ax, ay), ln = mb_len(nx, ny);
-	if (dX.y > 0.5f && la > 0.5f && ln > 0.5f && (ax * nx + ay * ny) < 0.7071f * la * ln) o = vX * (lN / dX.y);
+	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
+	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
+	int K = 1;
+	float4 q = _tex2DVecN(nd1, tx, ty, 15);
+	if (mb_span(q, params) >= 1.0f) { P1 = q; K = 2; }
+	q = _tex2DVecN(nd2, tx, ty, 15);
+	if (K == 2 && mb_span(q, params) >= 1.0f) { P2 = q; K = 3; }
+	q = _tex2DVecN(nd3, tx, ty, 15);
+	if (K == 3 && mb_span(q, params) >= 1.0f) { P3 = q; K = 4; }
+	if (dX.y > 0.5f) {
+		float4 own = vX * (lN / dX.y);
+		int apart = mb_apart(own, P0);
+		if (K > 1) apart = apart && mb_apart(own, P1);
+		if (K > 2) apart = apart && mb_apart(own, P2);
+		if (K > 3) apart = apart && mb_apart(own, P3);
+		if (apart) {
+			if (K == 1) P1 = own; else if (K == 2) P2 = own; else if (K == 3) P3 = own; else P4 = own;
+			K++;
+		}
+	}
 	// Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L)
 	// per pixel of its path, and each sample stands for its segment's length / (S / 2), so the result
 	// does not depend on the sample count. The pixel itself covers 1 pixel.
@@ -330,20 +410,24 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 	float wF = 0.0f;
 	// at least Samples, and about one per 2 px of the path for long blurs (at most 128): a long blur with
 	// few samples left grain along its edges (sh025 f35, blurs of 150 px)
-	int S = params->samples;
+	int kX = mb_nearest(vX.z - vX.x, vX.w - vX.y, P0, P1, P2, P3, P4, K);
+	// Each path gets that many (S1), so every sample of K paths stands for its segment's length / (S1 / 2).
+	int S1 = params->samples;
 	int want = (int)_ceilf(lN);
-	if (want > S) S = want < 128 ? want : 128;
-	S = S + (S & 1);
+	if (want > S1) S1 = want < 128 ? want : 128;
+	S1 = S1 + (S1 & 1);
+	int S = S1 * K;
 	for (int i = 0; i < S; i++) {
-		float t = -1.0f + 2.0f * ((float)i + 0.5f) / (float)S;
-		float4 p = (i & 1) ? o : n;
+		int k = i % K;
+		float t = -1.0f + 2.0f * ((float)(i / K) + 0.5f) / (float)S1;
+		float4 p = k == 0 ? P0 : (k == 1 ? P1 : (k == 2 ? P2 : (k == 3 ? P3 : P4)));
 		float sx, sy, seg;
 		// Y covers X when X = Y + a point of Y's path, so Y is looked for at X minus the path: X - f for
 		// t < 0, X - b for t > 0. On a straight path that is the path itself; on a bent one (Blender's two
 		// vectors) X + b / X + f walked the mirror of the curve (spin, 360 degree shutter: 0.0154 against
 		// one vector's 0.0138).
-		if (t < 0.0f) { sx = t * p.z; sy = t * p.w; seg = 2.0f * mb_len(p.z, p.w) / (float)S; }
-		else { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S; }
+		if (t < 0.0f) { sx = t * p.z; sy = t * p.w; seg = 2.0f * mb_len(p.z, p.w) / (float)S1; }
+		else { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S1; }
 		int ix = mb_clampi((int)_floorf((float)x + sx + 0.5f), 0, params->width - 1);
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;
@@ -355,8 +439,10 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 		// A pixel's blur covers only its own path: Y reaches X when X lies on Y's path; Y is seen
 		// through X's blur when Y lies on X's path. Distance alone let an object moving along its own
 		// outline smear across it (sh025 f35, a 12 px halo Karma does not have).
-		float onY = mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y);
-		float onX = mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y);
+		// each pixel counts only on the path closest to its own direction
+		int kY = mb_nearest(vY.z - vY.x, vY.w - vY.y, P0, P1, P2, P3, P4, K);
+		float onY = (kY < 0 || kY == k) ? mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y) : 0.0f;
+		float onX = (kX < 0 || kX == k) ? mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y) : 0.0f;
 		float f = mb_front(dY.x, zX, params->depthSoft);   // Y in front of (or level with) X
 		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
 		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
@@ -626,6 +712,7 @@ function Process(req)
 		tileJitter = InTileJitter:GetValue(req).Value,
 		view = view,
 		edgePass = 0,
+		dirPass = 0,
 	}
 
 	local vec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
@@ -649,9 +736,19 @@ function Process(req)
 		local tiles = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local nmax = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		dst = Image({ IMG_Like = src, IMG_Depth = view == 0 and nil or 8, IMG_DeferAlloc = true })
+		local nd = {}
+		for k = 1, 3 do
+			nd[k] = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		end
 		ok = run(req, "MonoFXMB_TileMaxKernel", { { "vec", vec } }, tiles, params)
 			and run(req, "MonoFXMB_NeighbourMaxKernel", { { "tiles", tiles } }, nmax, params)
-			and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax } }, dst, params)
+		for k = 1, 3 do
+			params.dirPass = k
+			ok = ok and run(req, "MonoFXMB_NeighbourDirKernel", { { "tiles", tiles }, { "nmax", nmax },
+				{ "d1", k > 1 and nd[1] or nmax }, { "d2", k > 2 and nd[2] or nmax } }, nd[k], params)
+		end
+		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax },
+			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] } }, dst, params)
 	end
 	if not ok then dst = nil end
 	OutImage:Set(req, dst)

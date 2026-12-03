@@ -4,6 +4,9 @@
 
 "particles": a fountain of 400 small emissive sparks (fast, 25-75 px a frame) and 80 tumbling debris
 chunks, thrown up from one point and falling back under gravity, flying in front of and behind a still post.
+"particles_deep": 6 fountains in the air along the view, 3 to 24 m from a low camera (35 mm), 120 sparks
+and 15 chunks each, a 360 degree shutter (a whole frame, centred): near sparks blur 80-190 px, far ones a
+few px, and near streaks cross far ones.
 "particles_dof": the same fountain through an 85 mm lens at f/0.8 focused on the post (sparks in front of it
 and the emitter behind it out of focus); also rendered with Cycles' depth of field alone (dof.<frame>.exr)
 and with depth of field and motion blur (dofmb.<frame>.exr).
@@ -29,7 +32,7 @@ import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles", "particles_dof") else "objects"
+SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles", "particles_dof", "particles_deep") else "objects"
 OUT, FRAMES = argv[0], [int(f) for f in argv[1:]]
 
 bpy.ops.wm.read_homefile(use_empty=True)
@@ -177,12 +180,12 @@ def fan(name, index, where, radius, deg_per_frame, tilt_deg, colours):
     return pivot
 
 
-def particles():
-    """Each particle is born at te from near the emitter with velocity v and falls under gravity g:
-    p(t) = o + v (t - te) - g/2 (t - te)^2 z. Before te and after landing it is under the opaque ground."""
+def particles(emitters=((Vector((0.4, 1.4, 0.05)), 400, 80, 1, 2),), post=True):
+    """Each particle is born at te from near its emitter with velocity v and falls under gravity g:
+    p(t) = o + v (t - te) - g/2 (t - te)^2 z. Before te and after landing it is under the opaque ground
+    (or, for an emitter in the air, below it). emitters: (position, sparks, chunks, spark index, chunk index)."""
     import random
     rnd = random.Random(7)
-    emitter = Vector((0.4, 1.4, 0.05))
     glow = bpy.data.materials.new("spark")
     glow.use_nodes = True
     nt = glow.node_tree
@@ -199,9 +202,11 @@ def particles():
     chunk_mesh = bpy.context.active_object.data
     chunk_mesh.materials.append(material("debris", (0.25, 0.2, 0.15, 1), (0.7, 0.6, 0.45, 1), "checker", 3, 0.6))
     bpy.data.objects.remove(bpy.context.active_object)
-    kinds = (("spark", spark_mesh, 1, 400, (0.25, 0.6), 0.03, (0.018, 0.03)),
-             ("chunk", chunk_mesh, 2, 80, (0.07, 0.2), 0.012, (0.06, 0.16)))
-    for name, mesh, index, count, speeds, g, sizes in kinds:
+    kinds = []
+    for e, (emitter, sparks, chunks, si, ci) in enumerate(emitters):
+        kinds += [("spark", emitter, spark_mesh, si, sparks, (0.25, 0.6), 0.03, (0.018, 0.03)),
+                  ("chunk", emitter, chunk_mesh, ci, chunks, (0.07, 0.2), 0.012, (0.06, 0.16))]
+    for name, emitter, mesh, index, count, speeds, g, sizes in kinds:
         for i in range(count):
             ob = bpy.data.objects.new(f"{name}{i:03d}", mesh)
             sc.collection.objects.link(ob)
@@ -225,6 +230,9 @@ def particles():
                     drive(ob, "rotation_euler", k, f"{rnd.uniform(-0.7, 0.7):.4f} * frame + {rnd.uniform(0, 6):.3f}")
                 if hasattr(ob, "cycles") and hasattr(ob.cycles, "motion_steps"):
                     ob.cycles.motion_steps = 7
+    if not post:
+        return
+    emitter = emitters[0][0]
     post = emitter + (cam.location - emitter) * 0.3
     bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=3.5, location=(post.x + 0.6, post.y, 1.75))
     add(bpy.context.active_object, material("post", (0.7, 0.7, 0.72, 1), (0.5, 0.5, 0.55, 1), "checker", 2, 0.5), 4)
@@ -232,7 +240,21 @@ def particles():
 
 
 DOF = SCENE == "particles_dof"
-if SCENE in ("particles", "particles_dof"):
+SHUTTER = 1.0 if SCENE == "particles_deep" else 0.5
+if SCENE == "particles_deep":
+    cam.location = (6.5, -7.5, 2.2)
+    target = Vector((-8.0, 10.0, 1.2))
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    view = (target - cam.location).normalized()
+    side = view.cross(Vector((0, 0, 1))).normalized()
+    ems = []
+    for k, (dist, lat) in enumerate(((3, -0.25), (5, 0.3), (8, -0.2), (12, 0.25), (17, -0.15), (24, 0.2))):
+        pos = cam.location + view * dist + side * (lat * dist) - Vector((0, 0, 0.12 * dist))
+        band = 1 if dist <= 5 else (2 if dist <= 12 else 3)  # sparks near / mid / far; chunks 6
+        ems.append((pos, 120, 15, band, 6))
+    particles(ems, post=False)
+    bpy.data.objects["Plane"].scale = (5, 5, 1)  # ground to the horizon
+elif SCENE in ("particles", "particles_dof"):
     particles()
     if DOF:
         cam.data.lens = 85
@@ -301,7 +323,7 @@ for f in FRAMES:
     sc.render.filepath = f"{OUT}/nomb.{f:04d}.exr"
     bpy.ops.render.render(write_still=True)
     sc.render.use_motion_blur = True
-    sc.render.motion_blur_shutter = 0.5
+    sc.render.motion_blur_shutter = SHUTTER
     sc.render.motion_blur_position = "CENTER"
     vl.use_pass_vector = False  # Cycles has no Vector pass with motion blur
     variants = (("mb", False), ("dof", True), ("dofmb", True)) if DOF else (("mb", False),)

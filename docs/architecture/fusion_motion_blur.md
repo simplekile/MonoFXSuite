@@ -39,10 +39,15 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   Blender 3D scene (frame 23) a cube beside a column walked a spinning torus's diagonal, 42 degrees off its
   own path, every sample failed the path test and its face stayed sharp (inside 0.0156, 0.0041 after;
   sh025 f35 moving / fast 0.0528 / 0.0610 -> 0.0495 / 0.0573).
-- Gather, after McGuire et al. 2012 (*A Reconstruction Filter for Plausible Motion Blur*) and its 2013
-  refinement (half the samples along the pixel's own path when it points > 45 degrees away). Samples walk the
-  neighbour max path at fixed positions: at least Samples (default 32), about one per 2 px of path for long
-  blurs, at most 128. The neighbour max tile is looked up with a static per-pixel offset of up to
+- Gather, after McGuire et al. 2012 (*A Reconstruction Filter for Plausible Motion Blur*). Samples walk
+  each path at fixed positions: at least Samples (default 32) a path, about one per 2 px of path for long
+  blurs, at most 128. The paths (2026-12-04): the neighbour max, up to three more directions from the tiles
+  around (NeighbourDir, one pass each: the longest tile path within reach more than 15 degrees from the ones
+  already picked) and the pixel's own path when it points elsewhere. A source pixel counts only on the path
+  nearest its own direction, so nothing is gathered twice. McGuire's one direction (and its 2013 half of the
+  samples along the pixel's own path) lost the light of particles crossing at other angles: on `--deep` the
+  sparks kept 0.79-0.93 of Cycles' light and their streaks were short; with the extra paths 0.92-1.03, edge
+  error halved (table there). Time on sh025 f35 the same (6 s a frame for the comp, 1920 x 1080). The neighbour max tile is looked up with a static per-pixel offset of up to
   Tile Jitter x 20 px (default 0.5), which hides tile seams. Changes from the paper, measured on the synthetic
   plate and on sh025:
   - Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L) per
@@ -91,11 +96,11 @@ Mean |RGB - reference| (Vector Type Karma, Render Shutter 0.5, defaults):
 | no blur | 0.1163 | 0.1378 |
 | Fusion VectorMotionBlur, XScale 0.5 | 0.0828 | 0.0979 |
 | Fusion VectorMotionBlur, XScale 1.0 | 0.0589 | 0.0690 |
-| MonoFX Motion Blur | **0.0494** | **0.0572** |
+| MonoFX Motion Blur | **0.0474** | **0.0548** |
 
 Steps that got there (fast band): first version 0.0728 (Max Blur 64 cut a 150 px blur short, tile seams,
 grain); Max Blur 200 + samples growing with the blur 0.0663; no per-pixel sample jitter 0.0660 (grain
-0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610; the neighbour max reach test 0.0573. Twice the length (Render
+0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610; the neighbour max reach test 0.0573; the extra gather directions 0.0548. Twice the length (Render
 Shutter 0.25) or Flip Y were worse (0.091, 0.103): the scale and sign from S1 hold. Left over: silhouettes of
 fast objects are a little crisper and stepped where Karma's are soft; Fusion's VectorMotionBlur is smoother
 there (grain -0.007 against our 0.020) but smears across depth.
@@ -132,10 +137,10 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   | region | input | Fuse, Blender's two | Fuse, one centred | VectorMotionBlur (best) |
   |---|---|---|---|---|
-  | propeller | 0.0196 / 0.0291 | 0.0081 / 0.0135 | 0.0082 / 0.0138 | 0.0145 / 0.0303 |
-  | propeller beside the pillar | 0.0158 / 0.0266 | 0.0064 / 0.0133 | 0.0061 / 0.0119 | 0.0087 / 0.0196 |
-  | square on the circle | 0.0204 / 0.0208 | 0.0051 / 0.0093 | 0.0054 / 0.0098 | 0.0162 / 0.0264 |
-  | the two squares overlapping | 0.0917 / 0.0854 | 0.0165 / 0.0233 | 0.0168 / 0.0238 | 0.0539 / 0.0732 |
+  | propeller | 0.0196 / 0.0291 | 0.0070 / 0.0116 | 0.0082 / 0.0138 | 0.0145 / 0.0303 |
+  | propeller beside the pillar | 0.0158 / 0.0266 | 0.0052 / 0.0107 | 0.0061 / 0.0119 | 0.0087 / 0.0196 |
+  | square on the circle | 0.0204 / 0.0208 | 0.0050 / 0.0096 | 0.0054 / 0.0098 | 0.0162 / 0.0264 |
+  | the two squares overlapping | 0.0917 / 0.0854 | 0.0162 / 0.0235 | 0.0168 / 0.0238 | 0.0539 / 0.0732 |
 
   The still pillar stays exact (VectorMotionBlur smears onto it: 0.0005 / 0.0011), energy 100.00 %, no NaN
   or negatives. VectorMotionBlur blurs a propeller tip sideways where it moves up and down. At 7.5 degrees
@@ -153,14 +158,14 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur (best) |
   |---|---|---|---|---|
-  | torus inside | 0.0564 | 0.0123 | 0.0117 | 0.0126 |
-  | torus edge | 0.0031 | 0.0035 | 0.0032 | 0.0057 |
-  | sphere inside | 0.0421 | 0.0083 | 0.0084 | 0.0112 |
-  | sphere edge | 0.0119 | 0.0049 | 0.0048 | 0.0062 |
+  | torus inside | 0.0564 | 0.0107 | 0.0099 | 0.0126 |
+  | torus edge | 0.0031 | 0.0027 | 0.0023 | 0.0057 |
+  | sphere inside | 0.0421 | 0.0070 | 0.0069 | 0.0112 |
+  | sphere edge | 0.0119 | 0.0042 | 0.0040 | 0.0062 |
   | cube inside | 0.0350 | 0.0041 | 0.0040 | 0.0104 |
   | cube edge | 0.0146 | 0.0040 | 0.0040 | 0.0107 |
   | column (still, in front) | 0.0001 | 0.0001 | 0.0001 | 0.0003 |
-  | moving shadows on the still ground | 0.0106 | 0.0106 | 0.0106 | 0.0106 |
+  | moving shadows on the still ground | 0.0080 | 0.0080 | 0.0080 | 0.0080 |
 
   What no vector blur does: a shadow moving over still ground (vector 0 there, Cycles blurs it) and a
   highlight that stays put on a turning surface (the vectors carry the stripes, so the highlight is smeared
@@ -172,10 +177,10 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
   |---|---|---|---|---|
-  | slow fan inside | 0.0269 | 0.0181 | 0.0168 | 0.0290 / 0.0449 |
-  | slow fan edge | 0.0268 | 0.0075 | 0.0077 | 0.0126 / 0.0169 |
-  | fast fan inside | 0.1441 | 0.0567 | 0.0519 | 0.0660 / 0.0555 |
-  | fast fan edge | 0.0358 | 0.0151 | 0.0158 | 0.0193 / 0.0274 |
+  | slow fan inside | 0.0269 | 0.0151 | 0.0140 | 0.0290 / 0.0449 |
+  | slow fan edge | 0.0268 | 0.0064 | 0.0065 | 0.0126 / 0.0169 |
+  | fast fan inside | 0.1441 | 0.0477 | 0.0468 | 0.0660 / 0.0555 |
+  | fast fan edge | 0.0358 | 0.0130 | 0.0140 | 0.0193 / 0.0274 |
   | post (still, in front) | 0.0005 | 0.0005 | 0.0005 | 0.0037 / 0.0119 |
 
   VectorMotionBlur smears the whole fan and the post; the Fuse keeps the post sharp and the blades as
@@ -194,15 +199,33 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
   |---|---|---|---|---|
-  | sparks edge | 0.0766 | 0.0220 | 0.0220 | 0.0499 / 0.0943 |
-  | debris inside | 0.0442 | 0.0268 | 0.0267 | 0.0316 / 0.0627 |
-  | debris edge | 0.1480 | 0.0785 | 0.0782 | 0.0967 / 0.1443 |
+  | sparks edge | 0.0766 | 0.0155 | 0.0156 | 0.0499 / 0.0943 |
+  | debris inside | 0.0442 | 0.0215 | 0.0210 | 0.0316 / 0.0627 |
+  | debris edge | 0.1480 | 0.0545 | 0.0544 | 0.0967 / 0.1443 |
   | post (still, in front) | 0.0028 | 0.0012 | 0.0012 | 0.0023 / 0.0057 |
 
   Light in the sparks' area: the Fuse 0.997-1.001 of Cycles', VectorMotionBlur 1.13 / 1.5 (it adds light).
   Along a streak (46 sparks of frame 20, averaged, Cycles flat at 2.0 over the shutter): VectorMotionBlur
   is a peak of 3.9 and 0.76 of the length, the Fuse was 2.46 in the middle and short ends before the Edge
-  pass, 2.13-2.16 after.
+  pass, 2.13-2.16 after. (Tables from here on with the extra gather directions.)
+- `--deep` (`blender_mb_scene.py particles_deep`): a longer blur, 360 degree centred shutter, the camera
+  looking down a 5 x 5 scaled ground at six spark fountains 3, 5, 8, 12, 17 and 24 m away (120 sparks and 15
+  chunks each), so streaks of the near ones run 100-300 px while the far ones stay short, at every angle on
+  screen and crossing in front of each other. Truth: Cycles with that shutter. Mean |result - truth|,
+  frames 12 / 20 / 28 (2026-12-04):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 1.0 / 2.0 |
+  |---|---|---|---|---|
+  | sparks near (3-5 m) edge | 0.1173 | 0.0253 | 0.0271 | 0.1406 / 0.3151 |
+  | sparks mid (8-12 m) edge | 0.1723 | 0.0388 | 0.0410 | 0.1847 / 0.4099 |
+  | sparks far (17-24 m) edge | 0.2114 | 0.0526 | 0.0555 | 0.2188 / 0.4660 |
+  | debris (3-24 m) inside | 0.0966 | 0.0376 | 0.0367 | 0.1115 / 0.2237 |
+  | debris (3-24 m) edge | 0.2072 | 0.0495 | 0.0516 | 0.2104 / 0.4142 |
+
+  Light in each region / Cycles': the Fuse 0.92-1.03 (far sparks at frame 28 0.92, as the unblurred input:
+  some leave the frame during the shutter), VectorMotionBlur 1.5-3.3. Max Blur 400 instead of 200 changes
+  nothing here (no streak is longer). Before the extra gather directions: near edge 0.0495, mid 0.0776, far
+  0.0991, debris edge 0.0935, light 0.79-0.93. Shadows of sparks on the ground stay as rendered (vector 0).
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
@@ -218,9 +241,9 @@ f/0.8, 85 mm, sensor 36 mm, Depth to Metres 1). Mean |result - truth|, frames 12
 |---|---|---|---|---|---|
 | input | 0.1309 | 0.1846 | 0.0018 | 0.0072 | 0.0789 |
 | MonoFX DOF alone vs Cycles DOF alone | 0.0130 | 0.0168 | 0.0015 | 0.0007 | 0.0079 |
-| Motion Blur alone vs Cycles motion blur alone | 0.0267 | 0.0597 | 0.0008 | 0.0011 | 0.0162 |
-| **Motion Blur -> DOF** | **0.0259** | **0.0465** | 0.0018 | 0.0014 | **0.0159** |
-| DOF -> Motion Blur | 0.0366 | 0.0602 | 0.0018 | 0.0014 | 0.0221 |
+| Motion Blur alone vs Cycles motion blur alone | 0.0185 | 0.0414 | 0.0009 | 0.0011 | 0.0114 |
+| **Motion Blur -> DOF** | **0.0222** | **0.0378** | 0.0018 | 0.0014 | **0.0138** |
+| DOF -> Motion Blur | 0.0343 | 0.0545 | 0.0018 | 0.0014 | 0.0207 |
 | VectorMotionBlur 0.5 -> MonoFX DOF | 0.0546 | 0.0797 | 0.0034 | 0.0014 | 0.0325 |
 
 Motion Blur then DOF is as close to Cycles as the motion blur alone: the DOF adds almost nothing. The other
