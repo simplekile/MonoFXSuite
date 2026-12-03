@@ -433,8 +433,8 @@ local function read_fields(form, get)
 	return f
 end
 
--- Shows only the fields of the shutter form and vector type in use. NotifyChanged is not called for
--- these inputs when a comp loads (Fusion 21.2), so the tool also does this when it enters the flow.
+-- Shows only the fields of the shutter form and vector type in use. NotifyChanged does this for inputs with
+-- INP_DoNotifyChanged, also when a comp loads; entering the flow does it again, as a safety net.
 local function show_fields(form, vecType)
 	for f, inputs in pairs(form_inputs()) do
 		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
@@ -467,8 +467,8 @@ function NotifyChanged(inp, param, time)
 	for f, inputs in pairs(form_inputs()) do
 		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
 	end
-	-- (Fusion calls this only for a change made in the Inspector, not for a script's SetInput nor for
-	-- the values a comp loads: OnAddToFlow sets the fields shown then.)
+	-- (Fusion calls this for inputs with INP_DoNotifyChanged: a change in the Inspector and the values a
+	-- comp loads, never a script's SetInput.)
 	-- Switching the form keeps the interval: the new form's fields are written from the old one's.
 	-- The form last seen is kept on the tool (saved with the comp): NotifyChanged runs in a Lua state of
 	-- its own, where a global does not survive (Fusion 21.2). A comp loading notifies its saved form, which

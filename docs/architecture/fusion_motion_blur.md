@@ -113,11 +113,12 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 ## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
 
 - Fusion calls `NotifyChanged` only for inputs created with `INP_DoNotifyChanged = true` (without it a click on
-  "Shutter as in" changed nothing), and only for a change made in the Inspector: not for a script's `SetInput`,
-  and not when a comp loads. It runs in a
+  "Shutter as in" changed nothing): for a change in the Inspector and for the values a comp loads (the MonoFX DOF
+  session checked it on a fresh Fusion), never for a script's `SetInput`. It runs in a
   Lua state of its own, where a global set there is gone at the next call. So the form last seen is kept on
-  the tool (`self:SetData("MonoFX.ShutterForm")`, saved with the comp), and `OnAddToFlow` shows the fields of
-  the saved form and vector type at load (checked: a comp saved with Film shows Angle and Position). Clicked
+  the tool (`self:SetData("MonoFX.ShutterForm")`, saved with the comp). `OnAddToFlow` shows the fields of the
+  saved form and vector type again at load, a safety net (checked: a comp saved with Film shows Angle and
+  Position). Clicked
   by the user in the Inspector: Houdini 0 / 0.5 -> Blender gave Start on Frame, 0.5; -> Film gave 180, Opening;
   -> Unreal 0.5 (centred: Unreal has no off-centre shutter).
 - Proxy: the viewer shows the half-size image with every blur the same length as at full size.
