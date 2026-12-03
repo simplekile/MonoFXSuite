@@ -1752,3 +1752,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The cache also keeps prim `fit_u0` (round 4): a cached point's u along the lock is lerp(fit_u0, 1, i / (n - 1)) while
     no later effect resamples or cuts its strand. Judge a section at the point's own u: a slab round a station on a
     lock that narrows fast near its tip reads the hair short of an outline it fills (B4's first Section reading).
+- v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
+  `tests/test_grooming_check_effects.py`): `qc_metrics.py` measures each effect against its own parameters by cooking
+  output 1 with the stack up to the effect and up to the one under it (effects above off), strands paired by
+  (lock_id, id); the v0.2b checks run on the base groom (added effects off) with their limits unchanged, and only when
+  `stack_reasons` finds the stack doing more than today's. What the network must keep for it: every effect honours
+  `on = False` (base ones too); output 1 keeps `lock_id`, `id`, `fit_blend` and `clump_id` / `clumpid2` / `clumpid3`;
+  MADE_MESH keeps `card_lock` and is made ring by ring, one ring per spine point (the Section check reads its frame and
+  size from the ring). Frizz's references are today's noise (FRIZZ_GAIN 0.216, FRIZZ_CROSS 0.794 a cycle, pooled):
+  a change to `length_frizz` moves them.

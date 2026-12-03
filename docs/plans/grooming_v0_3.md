@@ -1182,6 +1182,216 @@ Against a93dacc (single-threaded, sandbox `out/eq_*_u_*`, `eq_helencostu_*`): ou
 four scenes, sh020 / sh025 rest and frame 30 byte-equal, Helen within the old build's own hashes; `groom_cache` 253.3 ->
 253.8 MB on Helen fresh (undo cache 756.5 -> 757.9 MB); cold cook of output 1 (multithreaded, 5 cooks, builds
 alternated twice) medians 5.40 / 5.06 s before, 5.11 / 5.27 s after: no change. pytest 1629 passed, 4 skipped.
+### B4 check: grooming-check metrics for the effects (2026-12-03, branch `claude/grooming-v03-b4-check-cf8b0d`)
+
+Files: `.claude/skills/grooming-check/scripts/qc_metrics.py` (CRLF kept), the skill's `SKILL.md` and
+`references/checks.md`; pytest `tests/test_grooming_check_effects.py` (21 tests). No HDA, adapter or panel change.
+Sandbox: `tests/t111_v03_b4/` (`report.md`, probe scripts and their JSON). hython 22.0.466 only.
+
+**What the check does now.**
+- `stack_reasons(data)` decides whether the stack needs the effect checks: an added effect on, Clump with 2-3 levels,
+  Length or Frizz set away from neutral on some lock, a Section shape that runs. A migrated stack doing today's work
+  gives none, and the check is the v0.2b one, byte for byte in its numbers. `--effects` / `--no-effects` force it.
+- With reasons, every v0.2b check runs on the BASE groom, v0.2b's chain (added effects off, Section off, Clump at its
+  first level; written into `groom_data` in memory, never saved), limits unchanged.
+- `effect_report` then cooks output 1 once with the stack up to each effect and once up to the one under it (effects
+  above off: Section is measured with Clump off, S4's rule), pairs strands by (lock_id, id), and measures the effect
+  on the strands it reaches. Weight per point = opacity x the influence ramp (`effects.ramp_at`). With `amount` under 1
+  or a mask, a strand that did not move at all is "not picked" and left out. A lock outside the effect's reach is
+  held to the leak check. Lock tilt is left to the v0.2b tilt checks.
+- At the end, today's `kink_p95_deg` / `maxseg_p95_cm` on the whole stack (with the reference's 1.5x, as v0.2b).
+- A metric that cannot be read is "not judged" with its reason, never silently passed: `variation` over 0, a ramp or
+  a random axis under Bend, a random range under Length, w under 1 anywhere for Section, Curl direction `axis`, too
+  few strands, Kink / Frizz crossings with under 4 points a noise period.
+
+**Limits (`EFFECT_LIMITS`), as section 9's table, with what B4 changed and why:**
+
+| check | limit | note |
+|---|---|---|
+| curl radius / turns, p95 rel. error | 0.15 / 0.15 | as proposed |
+| kink amplitude: median per-strand p95 / (A x w) | within 0.10 of 1 | as S2 |
+| kink crossings: median rate / (0.72 x f) | within 0.20 of 1 | **read as relative** (0.144 of f), the tighter of the two readings of "within 0.2 of 0.72 x f"; on both axes against 0.72 / 0.85 weighted by fx / fy (below) |
+| frizz amplitude / crossings | 0.10 / 0.20 of FRIZZ_GAIN 0.216 / FRIZZ_CROSS 0.794 a cycle | **new references**, below |
+| length, p95 rel. error | 0.02 | as proposed |
+| clump: median root rms / size per level | within 0.25 of 0.27 (relative) | as S2 |
+| clump nesting | at least 0.99 | as S2 |
+| clump across locks | 0 | **changed reference**, below |
+| bend tip turn, p95 | 5 deg | as proposed |
+| section outside p95 | 0.05 of the shape's radius on the point's ray | S4's measure (the table said "of the half size") |
+| section bare cells over an even scatter | 0.05 | as proposed |
+| section: made mesh ring off the asked shape | 0.02 (rms of its radius off, as a share) | **new**, B4's; measured on B2's rings after the trace below: right shape at most 0.0001, wrong shape at least 0.152 |
+| leak | 0 (w = 0, moved over 0.01 cm) | as proposed |
+
+Changed references, with their cause:
+- **Clump ids.** "Clump ids unique in the groom" fails S2's own control: levels 2-3 number their clumps per lock (582
+  of 1,212 level-2 ids and 2,111 of 3,506 level-3 ids recur in other locks). Level-1 ids are unique to one lock (0 of
+  888 cross), so the check is: level-1 clumps hold one lock's strands (0), levels 2-3 keyed by (lock, id) and nested in
+  the level above. Nesting then reads 1.000 on S2's chain (S2 read 0.997-0.998 with its own keys); limit unchanged.
+- **Frizz.** Today's `length_frizz` is not scaled to its p95 (it migrates byte for byte), so its amplitude ratio is a
+  noise gain, measured on Helen (frizz 1, amplitude 0.004, frequency 4: **0.216**) and held on three other settings
+  (0.025-0.050 off). A strand carries 3-6 noise cycles, so its own crossing count is a small integer and the
+  per-strand median failed its controls (0.24-0.31 off); the crossings are pooled (all crossings over all cycles):
+  **0.794 a cycle**, the other settings 0.018-0.040 off.
+- **Section frame and size.** Read from the made mesh's ring at the station (S4's own measure). That is why a ring of
+  another shape is a check of its own. The root fan is left out by the strand's `fit_blend`; without it only strands
+  rooted at the lock's start (u <= 0.05) are judged and the report says so.
+
+**Probes: control passes, each planted fault fails** (`tests/t111_v03_b4/out/probe_*.json`; worktree at 385c34a + this
+work):
+
+| source | cases | as expected |
+|---|---|---|
+| S2's prototypes (t103 `scripts/effects.py`) rebuilt on S2's base groom, every 8th strand (14,828) | curl control (r 0.5, 0.25 turns/cm, 16 a turn): radius 0.010, turns 0.009; 2x radius 0.98, 1.2x turns 0.21, 8 points a turn (stack kink_p95 59.0) fail. Kink control 0.001 (crossings not judged at today's points), 1.25x 0.248 fails; resampled 6 a period: crossings 0.006, 2x frequency 0.98 fails. Read on both axes (as on B2's HDA): control 0.002 (its reference solved from it), 2x frequency 0.96 fails. Bend down (hard stop, S2's) / axis 60 from 0.3: 0.0004 / 0.0007 deg; 70 for 60: 10.0 fails. Leak: a kink on every lock judged with a scope of the even locks 0.94 fails; the out-of-scope strands copied back (in numpy, not by a network) 0 | 15 / 15 |
+| S2's clump chain of 3 (t103 `out/inloop_clump_chain3`) | control: off 0.043, nested 1.0, across 0; sizes asked 2x: 0.52; level 3 shuffled: nested 0.60; two locks in one clump: across 0.001 | 4 / 4 |
+| S4's saved outputs (t105 `out/run3/geo`, five locks, w = 1, Clump 0) | ellipse, box, diamond, star, drawn outline, keys: outside p95 <= 0.027, bare over even <= 0.046, ring off <= 0.0001. Faults: star hair asked ellipse (0.36 / 0.17 / ring 0.27), star hair 1.15x out (0.18), ellipse hair in a star mesh (0.96). Rules shown: the root fan kept (0.34) and Clump on (0.23 / 0.15) fail | 11 / 11 |
+| today's network on Helen (this worktree's HDA, v0.2b + B1; t103's `helen_v01` copy, every 4th strand) | Length 0.8 cut 0.0012, 1.3 extend 0.0032, 0.88 made for 0.8 asked 0.0996 fails. Frizz (pooled): five settings 0.0006-0.050 / 0.0006-0.040; 1.25x amplitude 0.25, 2x and 1.5x frequency 0.94 / 0.45 fail | 10 / 10 |
+
+**The v0.2b checks on Helen fresh, unchanged.** The check scene was made the skill's way (`t17_make.py` copied into
+t111: t13's sh020 scene, every parm reverted, fresh Detect and Split; 61 locks, 118,705 strands, v006 as reference).
+`qc_metrics.py` at HEAD 385c34a and B4's both **PASS**, all 28 checks with the same values (no row differs); the stack
+reads no reason, so B4 adds no check there. On t103's `helen_v01` copy (parms as saved, Fit lookup off), not the
+check scene, both scripts fail the same 5 checks (root_clumped, root_spacing_low, lock_outside_worst, skin_thin_share,
+lock_skin_thin_worst) with the same values, except `width_mid_off_worst` 0.2991 / 0.2992 (hairclump's multithreaded
+spread, S1).
+
+**Driver smoke run on today's network** (the check scene with an added Curl scoped to hair_back_05, root fade 0 -> 1
+over 1.5 cm, and Frizz 0.5 on hair_bang_11; `out/qc2_stack`): the stack's reasons are found, the 28 v0.2b checks run
+on the base groom and pass; Clump (L1 rms / size 0.276, off 0.023, nested 1.0, across 0) and Length (0.0) pass; the
+leak is 0 for every effect (4,060,059 points with w = 0 under the Curl). **Curl (radius 1.0) and Frizz (amplitude
+1.0) fail, as they must**: today's network has no Curl and does not read Frizz's `on`, so before and after are the
+same groom. The first smoke run found a bug, fixed: `main()` writes the base groom into the node before cooking, and
+`effect_report` re-read that data and saw the Curl off; it now gets the whole stack read before (`data=data_full`).
+
+**For B2** (sent to session 063): every effect, base ones too, honours `on = False`; output 1 keeps `lock_id`, `id`,
+`fit_blend` and the clump ids per level (`clump_id` or `clumpid`, `clumpid2`, `clumpid3`); MADE_MESH keeps `card_lock`
+and is made ring by ring, one ring per spine point (S4's layout); Kink's amplitude is the p95 offset (x 2.18).
+
+B2's answer (fe9cc04), and what B4 changed for it:
+- `on = False` holds for every effect but Lock tilt. An effect whose numbers move nothing (Frizz 0, Length x1,
+  amplitude 0, Bend 0) never runs: the same bytes, and the check reads it as before = after.
+- MADE_MESH as asked: K = 128 points a ring on a reshaped lock (`mesh_sides`, 8, elsewhere), its frame turned by the
+  lock's tilt (the check takes the spine's frame turned by the lock's tilt, below), and the outer envelope
+  where the shape is partly applied (spine `fx_sec[2]` 0), which the check does not judge (w under 1).
+- Curl and Kink fade in over the first 1.5 cm, `smooth(0, 1.5 cm, s)` (`effects_net.ROOT_FADE_CM`), on top of the
+  ramp: the driver's weight now includes it (`FX_ROOT_FADE_CM`). Kink's frequency is limited per strand (segment =
+  length / (points - 1)): the driver now takes each strand's own frequency, and its crossings only where that strand
+  has 4+ points a period.
+- `fit_blend`, `clumpid2`, `clumpid3`: the lead's call (2026-12-03), B2 keeps them on `groom_cache` (9827cb2; output 1
+  carries the contract only, byte-equal). Level 2-3 ids are hairclump's raw ids, paired with `lock_id` as the check
+  does.
+
+**The driver on B2's HDA** (Helen check scene, frame 0; suite = B2's worktree: run 1 at 9827cb2, run 2 at the merge
+49707de, run 3 at 33ba7f5 "v0.3 B2 round 2" with the fitted ring map, run 4 at fc7c1ee (Kink gain by cycles), **run 5
+at 74dd232** ("B2 round 4": `fit_u0` kept on `groom_cache`) with Section judged at each point's own u;
+`tests/t111_v03_b4/out/b2_run1` ... `b2_run4`, and run 5 in `out/b2_clean`, `out/b2_faults.json`, its control with the
+v006 reference in `out/b2_control_ref.json`). **Run 5: the full check PASSES on the clean groom, and every planted fault
+fails (11 of 11 as expected).** The table is run 5 unless it says otherwise. The stack: a star Section with
+Override mesh on hair_back_05, Clump 2 levels, Length 0.8 on hair_bang_10, Frizz 0.5 on hair_bang_11, and added Curl
+(r 0.5 cm, 0.16 turns/cm) on hair_back_03, Kink 0.25 cm on hair_base_03, Bend 30 deg down from 0.3 on hair_back_07. A
+fault changes the data on its way into the node (`probe_b2_faults.py`), so the network does other than the data the
+check reads.
+
+| | clean | planted fault (must fail) |
+|---|---|---|
+| v0.2b, on the base groom | 28 of 28 pass | |
+| Section | outside 0.000, bare over even 0.009 (run 3, judged by stations: 0.0509, below), ring 0.000 | ellipse made for a star: 0.105 / 0.277 / 0.20 |
+| Clump levels | L1 0.276, L2 0.272 (off 0.023), nested 1.0, across 0 | level 2 at half size: 0.50 |
+| Length | 0.0008 (worst lock hair_bang_10) | 0.88 for 0.8: 0.099 |
+| Frizz | amplitude 0.023, crossings 0.117 | 1.25x amplitude: 0.22 |
+| Curl | radius 0.010, turns 0.001 | 2x radius 0.98; 1.25x turns 0.25; scope leaking to hair_back_07: leak 0.073 |
+| Kink at 0.6 / 0.9 per cm (run 1) | amplitude 0.042; crossings not judged (under 4 points a period) | 1.25x amplitude: 0.197 |
+| Kink at 0.25 / 0.3 per cm, runs 2-3 (gain x 2.18) | **amplitude 0.136, FAILS** (finding below); crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: run 2 0.080, does not fail (run 3's 0.198 came from B2's rebuild landing in the shared worktree mid-run) |
+| Kink at 0.25 / 0.3 per cm, runs 4-5 (B2 fc7c1ee on, gain by cycles) | amplitude 0.042 (median 0.958), crossings 0.043 | 1.25x amplitude: 0.198; 2x frequency: 1.02 |
+| stack kink_p95 / maxseg (run 5) | 33.3 deg / 2.18 cm against v006's 1.5x (64.1 / 3.66); the fault probe's first control read maxseg against the bare 2.0 because it ran without the reference, and passes with it | |
+| Bend | 0.0001 deg | 40 for 30: 5.65 deg |
+| leak, every effect | 0 | |
+| stack kink_p95 / maxseg | 33.3 deg / 2.18 cm (limits 64.1 / 3.66 with v006) | |
+
+**Finding for B2 (sent): Kink's amplitude at a low frequency.** At 0.25 / 0.3 per cm on hair_base_03 the per-strand
+p95 offset is 0.864 x the amplitude asked (at 0.6 / 0.9: 0.958). The x 2.18 gain was measured by S2 at 0.6 per cm on
+the whole groom; a strand spanning few noise periods reaches a lower p95. Likely cause, not measured: hair_base_03's
+strands are short. So the clean groom fails Kink's own check there, and that same shortfall hides the 1.25x fault
+(1.25 x 0.864 = 1.08). The limit stays; either the gain follows the periods a strand spans, or the amplitude is
+restated (for instance the p95 over a lock's points). **The lead's call (2026-12-04): scale by cycles.** B2's fc7c1ee
+(`effects_net.kink_gain`, branch `claude/grooming-v03-b2d-kink-gain`) multiplies the x 2.18 by a gain of the noise
+cycles a strand spans; run 4 on it (`out/b2_clean`, `out/b2_faults.json`; earlier runs kept in `out/b2_run1-3`):
+clean 0.042, the 1.25x fault 0.198, 2x frequency 1.02. The check needed no change: it measures against the amplitude
+asked. Run 4 re-ran the full check and the control: the 28 v0.2b checks and every effect pass except Section's bare
+cells (+0.051, below), unchanged.
+
+**Section's hair "short of the outline": the metric, resolved in run 5.** First read as a finding for B2 (below); B2
+traced it (sandbox t109 `out/secfill2.json`): judged at each point's own u, the hair fills the star evenly (the outer
+10 % of the area holds 9.6-9.9 % of the points at every u). hair_back_05 tapers steeply (width 8.0 cm at u 0.8, 5.9 at
+0.9, 1.3 at 1.0), and a station took points within 0.03 of it and judged them all against the section AT the station:
+points just past it are in much smaller sections. Now each point is judged at its own u, the network's (lerp(fit_u0, 1,
+i / (n - 1)), `fit_u0` kept on `groom_cache` by B2's 74dd232 with the lead's yes; without it, the nearest place on the
+spine, said in the report), in the spine's frame there, against the section map fitted to the rings either side of it
+and blended by u. Run 5: bare over even 0.009 (was 0.0509). The first reading, kept for the record: Run 3 measures the section at its true size (the
+fitted ring map; the box map had stretched the hair by a share of a star's tip, and read 0.044). Star with Override mesh
+on hair_back_05, stack up to Section, Clump off (`out/debug_bare.txt`), bare cells minus an even scatter's, per station:
+u 0.29 +0.008, u 0.50 +0.048, u 0.71 +0.013, u 0.90 **+0.051** (limit 0.05; S4's prototype on this lock and shape read
++0.017). The bare cells sit at the outline: within 0.95-1.0 of the star's radius 35 % (u 0.5) and 43 % (u 0.9) of the
+cells are bare, against 7 % for an even scatter; 0.8-0.95, 8 % against 2 %. The hair's radius / the star's, p95: 0.989
+at u 0.5, 0.945 at u 0.9 (even 0.973). The made mesh has no margin (ring 0.000 off the star), so the hair is laid a
+little inside the shape. The even scatter's own bare share is stable (one draw's sd 0.004, the check averages 5). The
+limit stays; B2 to look at its map near the outline (S4's polar re-rank and the radius sqrt of the rank).
+
+What the run on B2's HDA changed in the check (each with its cause):
+- **The base groom** is v0.2b's chain: added effects off, **Section off and Clump at its first level** (both are v0.3).
+  With the star Section on hair_back_05 in it, the v0.2b width checks failed on that lock (width_mid 0.47) because
+  the hair took the star shape and no longer followed the card, which is that lock's purpose. Measured that way, the
+  28 pass.
+- **Per lock, the worst lock.** A base Length reaches every lock, and a p95 over the groom (118,705 strands) read
+  Length 0.88 for 0.8 on one lock as 0.0. Curl, Kink, Frizz, Length and Bend are now judged lock by lock, and the
+  report names the worst (`worst_by_lock`).
+- **Bend down is the network's soft approach:** the tip's angle to down a falls by a (1 - exp(-angle x w / a)) (B2's
+  VEX), not min(angle, a) (S2's hard stop, still used for S2's prototype). With the old formula, the clean groom read
+  8.9 deg.
+- **Kink crossings on both axes**, so the frame the network used does not matter. B2's frame differs from S2's when a
+  root runs near vertical: on one axis, the clean groom read 0.914 x f. The two noises cross at different rates (S2's
+  slices, which B2 keeps): x 0.72, y **0.85** (KINK_CROSS_PER_F_Y, solved from S2's control read on both axes: 0.814 at
+  0.6 / 0.9; that control passes by construction, B2's clean 0.043 and its 2x fault 1.02 are the test).
+- **Section frame and size:** the frame is the spine's at the station, turned by the lock's tilt. Centre and half sizes
+  are the ring's box put on the shape's box, then fitted by least squares on the ring's radii (`section_map`; why: the
+  trace below), so a ring that starts at another ray, runs the other way or spaces its points unevenly reads the same. B2's rings do not start at the same ray from one ring to the next: a point-by-point lerp of two rings
+  misfit 0.032 where the ring alone read 0.008. Each station therefore snaps to the nearest ring. Fitting each half of
+  the section separately was worse (0.05-0.33): the ring is one affine copy of the shape.
+- **Section at each point's own u** (run 5, above): the frame and the fitted ring map where the point is, not at the
+  station; the station still picks one point a strand within 0.03.
+- **`section_ring_off`: the trace (the lead's call, 2026-12-04: no limit change before it is traced).** The limit
+  stays 0.02; the cause was the metric. Run on B2's HDA at 33ba7f5 (merge "v0.3 B2 round 2"), the Helen check scene,
+  frame 0 (`scripts/trace_ring.py`, `out/trace_ring.json`): Section with Override mesh on hair_back_05, hair_base_07
+  and hair_bang_11, each of star, box (roundness 0.2), diamond and ellipse, every ring of each lock (49 a lock) in the
+  spine's frame at the ring's u (lock axis; the three locks are untilted).
+  - **Which rings, by the box map:** star only: 65 of 147 star rings over 0.02 (hair_back_05 15, worst 0.038;
+    hair_base_07 28, worst 0.052; hair_bang_11 22, worst 0.050), anywhere along the lock (u 0.02-1.00), on rings of
+    thickness / width 0.30-0.75. Box, diamond and ellipse: at most 0.0007. Worst: star, hair_base_07, ring 21 (u 0.438),
+    half sizes 1.71 x 0.71 cm, frame a (0.474, 0.015, -0.880), m (0.838, -0.315, 0.446): box 0.0519; its worst point
+    sits 5 deg from a star tip (p50 over the rings over 0.02: 4-6 deg from a tip).
+  - **Why:** B2's made mesh puts a ring's 128 points at equal angles across the lock's real width and thickness, each
+    at the radius of the shape's model (`r_at`, the one B1 and the check use) on its ray in the unit frame. On a flat
+    lock those angles bunch away from the width's ends, so the points miss the star's sharp tips, and the shape's own
+    table misses them too, at other angles. The box map read the centre and half sizes from those two boxes, so its
+    scale was short by a share of a tip, and the whole ring read off. The ring is the asked shape: fitted, it is exact.
+    Not the root fan (rings, not hair), not the section's edge, not the frame (best turn 0-0.5 deg).
+  - **Fix (the metric):** `section_map` starts from the box map and fits centre and half sizes by least squares on the
+    ring's radii. Measured: clean rings (588: 4 shapes x 3 locks x 49) at most **0.0001** (p95 0.0000); a ring of
+    another shape (441: ellipse made / star asked, star made / ellipse asked, box made / diamond asked) at least
+    **0.152** (p50 0.166-0.227). The hair goes through the same fitted map.
+  - B4's 0.05 of the earlier draft is withdrawn.
+
+**Not done / not tested:**
+- Kink's crossings are judged only where a noise period has 4+ points: at Helen's 0.74 cm segments, a frequency
+  under ~0.34 per cm. At the default 0.6 / 0.9 they are "not judged" on every lock.
+- Curl per clump: B2's Curl follows the clump's centre. The check reads the offset across each strand's own tangent,
+  which passed (0.010 / 0.001), but a curl whose strands leave their clump was not planted.
+- The "step at an influence edge" trace (section 9) is not written. Painted effect masks and `amount` are judged only
+  through "a strand that did not move was not picked"; the check does not read the mask.
+- Section with a partial weight (amount, ramp, mask) is not judged (S4 measured the spread at w = 1 only); tilted and
+  drawn locks with a Section were not run on B2's HDA (hair_back_05 is untilted).
+- `qc_capture.py`'s per-effect views (influence colours) are not added.
+- Shot deform with effects, the publish, GUI.
+- Variation over 0 is "not judged" for Curl, Kink, Frizz, Length and Bend.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 

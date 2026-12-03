@@ -2,6 +2,7 @@
 approved reference groom. Headless, never saves the scene.
 
     hython qc_metrics.py <suite> <hip> <out_dir> [--ref <groom.usd>] [--fresh] [--mesh carried|modelled]
+                         [--effects | --no-effects]
 
 <suite>  the MonoFXSuite checkout whose otls/ and code to use
 <hip>    a scene with one MONO Grooming node (its input 0 scalp, 1 hair mesh)
@@ -10,6 +11,9 @@ approved reference groom. Headless, never saves the scene.
 --mesh   what a lock is measured against: `carried` (default) the node's MESH_CARRIED, each EDITED lock's mesh piece
          carried onto its edited spine (v0.2b), the mesh as it is for every other lock; `modelled` the hair mesh as
          modelled (`pieces`), for comparison only: an edited lock is bent away from it on purpose
+--effects / --no-effects  the v0.3 effect checks (`effect_report`) always / never; by default they run when the stack
+         does more than the migrated v0.2b stack (`stack_reasons`): then every v0.2b check runs on the BASE groom (added
+         effects off, limits unchanged) and each effect is measured against its own parameters
 
 Writes <out_dir>/qc_report.json and qc_report.md; exit code 1 when a check fails.
 Everything is measured at rest (input 2, the shot deform, is ignored): the hair mesh is the target.
@@ -37,6 +41,7 @@ except ImportError:     # pytest imports the pure parts (tests/test_grooming_che
 
 SUITE = HIP = OUT = REF = None
 FRESH = False
+EFFECTS = None          # None: when the stack asks (stack_reasons); True / False: --effects / --no-effects
 MESH_MODE = "carried"
 
 # Per strand, over its polyline (prim wrangle). Input 1 = the hair mesh with `piece`, input 2 = the
@@ -1076,6 +1081,957 @@ def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids,
     return out
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.3 effects stack (plan `docs/plans/grooming_v0_3.md` section 9 and its B4 block). Each effect is measured against its
+# own parameters, on the strands it reaches, by cooking the groom with the stack up to the effect and up to the one under
+# it and pairing the strands by (lock_id, id). The v0.2b checks above run on the BASE groom (added effects off) with their
+# limits unchanged. Limits are S2's / S4's measures on Helen; none is looser than the plan's proposal.
+# ---------------------------------------------------------------------------------------------------------------------
+
+DOWN = np.array([0.0, -1.0, 0.0])      # Houdini is Y-up: Bend's "down"
+MOVED_CM = 0.01                        # a point moved further than this moved (the leak metric's tolerance)
+KINK_CROSS_PER_F = 0.72                # zero crossings per cm of a kink's offset (frame's N axis) over its frequency, once
+                                       # a noise period has 4+ points (S2: 0.71 / 0.72 / 0.72 at 4 / 6 / 8 points)
+KINK_CROSS_PER_F_Y = 0.85              # the same for Kink's second noise (its slice z 5.11, S2's and B2's): solved from
+                                       # S2's control read on both axes, 0.814 at fx 0.6 / fy 0.9 (B4 block)
+FRIZZ_JUDGED_U = 0.2                   # frizz grows from 0 at the root: its amplitude is read past this share of the strand
+FRIZZ_GAIN = 0.216                     # today's frizz: per-strand p95 offset / (2 amp value u), median (B4,
+                                       # Helen frizz 1, amp 0.004, freq 4; held on 3 other settings within 0.05)
+FRIZZ_CROSS = 0.794                    # its zero crossings per noise cycle, pooled (same run; others within 0.04)
+CLUMP_RMS_OVER_SIZE = 0.27             # hairclump's size is a spacing (~a diameter): roots sit at rms radius 0.27 x size
+SECTION_STATIONS = (0.3, 0.5, 0.7, 0.9)
+FX_ROOT_FADE_CM = 1.5                  # Curl and Kink fade in over this from the root, smooth(0, 1.5 cm, s) (B2's
+                                       # effects_net.ROOT_FADE_CM, S2's), on top of the influence ramp
+SECTION_STATION_BAND = 0.03            # one point a strand, the one nearest the station within this share of the lock
+SECTION_PER_CELL = 4.0                 # bare-cell grid: 4 strands a cell on average (S4)
+SECTION_RING_FIT_MAX = 0.02            # the made mesh's ring off the asked shape (rms of its radius off, as a share): it
+                                       # is not that shape. B4's proposal; a change waits on the lead (trace in the B4 block)
+EFFECT_MIN_STRANDS = 10                # fewer judged strands: the effect is "not judged", and the report says why
+
+# every limit: "max" a ceiling, "min" a floor; `src` where it was measured
+EFFECT_LIMITS = {
+    "curl_radius_relerr_p95": {"max": 0.15, "src": "S2: control 0.010, 2x radius 0.966",
+                               "why": "curl radius fitted per strand (helix on curled minus base, vertices and segment "
+                                      "midpoints, past 2x the root fade) against radius x w, |relative error| p95"},
+    "curl_turns_relerr_p95": {"max": 0.15, "src": "S2: control 0.003, 1.2x turns 0.202",
+                              "why": "turns per cm swept by the curl's offset against turns x its ramp, |relative error| p95"},
+    "kink_amp_off": {"max": 0.10, "src": "S2: control 0.998 (0.002 off), 1.25x reads 1.247",
+                     "why": "median over strands of the per-strand p95 offset across the strand / (amplitude x w), |m - 1|"},
+    "kink_cross_off": {"max": 0.20, "src": "S2: 0.71-0.72 x f with 4+ points a period; 2x frequency moved 0.52 -> 0.87",
+                       "why": "zero crossings per cm of the offset on the frame's N axis over 0.72 x the frequency used, "
+                              "median, |m - 1|; judged only where a noise period has 4+ points"},
+    "frizz_amp_off": {"max": 0.10, "src": "B4 on today's frizz (length_frizz): the gain FRIZZ_GAIN, see the plan",
+                      "why": "median over strands of the per-strand p95 offset / (2 x amplitude x value x u^tip_bias), "
+                             "over FRIZZ_GAIN, |m - 1| (frizz is today's noise, not scaled to its p95)"},
+    "frizz_cross_off": {"max": 0.20, "src": "B4 on today's frizz: FRIZZ_CROSS, see the plan",
+                        "why": "zero crossings over the strand of the offset on the frame's N axis per noise cycle (the "
+                               "frequency is cycles over the strand), over FRIZZ_CROSS, median, |m - 1|; judged only "
+                               "where a cycle has 4+ points"},
+    "length_relerr_p95": {"max": 0.02, "src": "plan section 9 (today's cut-or-extend is exact)",
+                          "why": "strand length after / before against the set factor (or set length), |relative error| p95"},
+    "clump_radius_off": {"max": 0.25, "src": "S2: 0.28 / 0.27 / 0.26 on three levels",
+                         "why": "per level: median root rms radius of a clump / its set size, over 0.27, |m - 1|, worst level"},
+    "clump_nested": {"min": 0.99, "src": "S2: 0.997-0.998",
+                     "why": "share of a level's clumps lying inside one clump of the level above, worst level"},
+    "clump_cross_lock": {"max": 0.0, "src": "Q6: clumps never cross locks (S2 control 0)",
+                         "why": "share of level-1 clumps holding strands of more than one lock"},
+    "bend_err_p95_deg": {"max": 5.0, "src": "S2: control 0.001, 70 for 60 reads 10",
+                         "why": "the tip's turn against angle x w (down: its angle to down falls by min(angle, that "
+                                "angle); an axis: measured in the plane across it), |error| p95"},
+    "section_outside_p95": {"max": 0.05, "src": "S4: 0.000 past the root fan",
+                            "why": "hair at 0.3 / 0.5 / 0.7 / 0.9 of the lock outside the key's shape, as a share of the "
+                                   "shape's radius on its ray, p95, worst station (root fan left out, stack up to Section)"},
+    "section_bare_over_even": {"max": 0.05, "src": "S4: worst +0.047 (hair_base_07, keys)",
+                               "why": "share of the shape's cells (4 strands a cell) with no hair, minus an even scatter's "
+                                      "of the same count, worst station"},
+    "section_ring_off": {"max": SECTION_RING_FIT_MAX, "src": "B4's proposal (not measured); B2's rings: see the plan",
+                         "why": "the made mesh's ring at the station against the key's shape (rms off / half size)"},
+    "effect_leak_share": {"max": 0.0, "src": "plan section 9: a leak is a fault",
+                          "why": "share of the points with w = 0 (out of scope, ramp 0) that moved over 0.01 cm"},
+}
+
+
+def strand_list(P, counts):
+    """Points (n, 3) of strands stored one after another -> a list of (k, 3) arrays."""
+    o = np.concatenate([[0], np.cumsum(counts)])
+    return [P[o[i]:o[i + 1]] for i in range(len(counts))]
+
+
+def arc(B):
+    """Arc length at each point of a polyline (same unit as B)."""
+    return np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(B, axis=0), axis=1))])
+
+
+def point_tangents(B):
+    """Central-difference tangents (the end points one-sided), unit."""
+    n = len(B)
+    i0, i1 = np.maximum(np.arange(n) - 1, 0), np.minimum(np.arange(n) + 1, n - 1)
+    return _unit_rows(B[i1] - B[i0])
+
+
+def across(d, T):
+    """The part of each offset `d` across the tangent `T`."""
+    return d - T * np.sum(d * T, axis=1, keepdims=True)
+
+
+def transport_frame(T):
+    """Normal N along a strand by projection transport from a fixed reference (S2's frame, rotation minimising)."""
+    a0 = np.array([0.0, 1.0, 0.0]) if abs(T[0, 1]) <= 0.9 else np.array([1.0, 0.0, 0.0])
+    N = np.zeros_like(T)
+    m = a0 - T[0] * (a0 @ T[0])
+    N[0] = m / np.linalg.norm(m)
+    for i in range(1, len(T)):
+        m = N[i - 1] - T[i] * (N[i - 1] @ T[i])
+        ln = np.linalg.norm(m)
+        N[i] = m / ln if ln > 1e-9 else N[i - 1]
+    return N
+
+
+def resample_polyline(B, n):
+    """B resampled to n points evenly by arc length, on its own polyline (what a Resample SOP before Curl does)."""
+    if len(B) == n:
+        return B
+    s = arc(B)
+    if s[-1] <= 0:
+        return np.repeat(B[:1], n, axis=0)
+    t = np.linspace(0.0, s[-1], n)
+    return np.stack([np.interp(t, s, B[:, k]) for k in range(3)], 1)
+
+
+def pair_strands(key_b, key_q):
+    """Index pairs (ib, iq) of the strands present before and after, by key (lock_id, id); strands lost or added
+    are counted apart by the caller."""
+    where = {k: i for i, k in enumerate(key_b)}
+    ib, iq = [], []
+    for j, k in enumerate(key_q):
+        i = where.get(k)
+        if i is not None:
+            ib.append(i)
+            iq.append(j)
+    return np.array(ib, dtype=int), np.array(iq, dtype=int)
+
+
+def _full_from(s, w):
+    """Arc length where the weight first reaches its largest value (the end of the root fade)."""
+    if not len(w) or w.max() <= 0:
+        return None
+    k = np.nonzero(w >= 0.99 * w.max())[0]
+    return float(s[k[0]]) if len(k) else None
+
+
+def curl_strand(B, Q, unit_cm, radius_cm, turns_per_cm, w=None, radius_ramp=None, turns_ramp=None):
+    """(radius relative error, turns relative error) of one curled strand Q against its base B (resampled to Q's count
+    when Curl added points), or None when it has too little past its root fade. The helix fit of S2: the offset Q - B
+    across B's tangent, at the vertices and at the segment midpoints (a coarse polygon then reads small), past 2x
+    the arc length where the weight `w` (per point of Q, 0..1: opacity x ramp) reaches its full value, against
+    radius x w x radius_ramp; turns from the angle the offset sweeps against the integral of turns x turns_ramp."""
+    from tools.fx.grooming import effects as fx
+    B = resample_polyline(B, len(Q))
+    s = arc(B) * unit_cm
+    L = s[-1]
+    if len(B) < 6 or L <= 0:
+        return None
+    w = np.ones(len(B)) if w is None else np.asarray(w, dtype=float)
+    s_full = _full_from(s, w)
+    if s_full is None:
+        return None
+    T = point_tangents(B)
+    dv = across(Q - B, T)
+    seg = _unit_rows(np.diff(B, axis=0))
+    dm = across(0.5 * (Q[1:] + Q[:-1]) - 0.5 * (B[1:] + B[:-1]), seg)
+    sm = 0.5 * (s[1:] + s[:-1])
+    wm = 0.5 * (w[1:] + w[:-1])
+    sv, smm = s > 2 * s_full, sm > 2 * s_full
+    if sv.sum() < 4:
+        return None
+    rr = lambda x: np.array([fx.ramp_at(radius_ramp, v / L, L) for v in x])  # noqa: E731
+    want = np.concatenate([radius_cm * w[sv] * rr(s[sv]), radius_cm * wm[smm] * rr(sm[smm])])
+    got = np.concatenate([np.linalg.norm(dv[sv], axis=1), np.linalg.norm(dm[smm], axis=1)]) * unit_cm
+    if want.mean() <= 0:
+        return None
+    er_r = got.mean() / want.mean() - 1
+    v = _unit_rows(dv[sv])
+    swept = np.arccos(np.clip(np.sum(v[1:] * v[:-1], axis=1), -1, 1)).sum() / (2 * np.pi)
+    ss = s[sv]
+    tr = np.array([fx.ramp_at(turns_ramp, x / L, L) for x in 0.5 * (ss[1:] + ss[:-1])])
+    asked = float(np.sum(turns_per_cm * tr * np.diff(ss)))
+    er_t = swept / asked - 1 if asked > 0 else 0.0
+    return float(er_r), float(er_t)
+
+
+def kink_strand(B, Q, unit_cm, amplitude_cm, frequency_cm, w=None, frequency_y=None):
+    """(amplitude ratio, crossing ratio or None) of one kinked strand: the per-strand p95 of the offset across the
+    strand over amplitude x w, past 2x the root fade; the zero crossings per cm of the offset over the frequency the
+    effect used (limited to the strand's points by default), over spans of 5 cm or more. None when too little is past
+    the fade. With `frequency_y` the rate does not depend on the frame the network used: Kink is two noises on two
+    axes across the strand, and the rms of the rates on any two square axes over the rms of the two frequencies is
+    the noises' own constants weighted by the frequencies; returned as the ratio to that (1 when right). On one axis:
+    the N axis over `frequency_cm`, S2's measure, to compare with KINK_CROSS_PER_F."""
+    B = resample_polyline(B, len(Q))
+    s = arc(B) * unit_cm
+    w = np.ones(len(B)) if w is None else np.asarray(w, dtype=float)
+    s_full = _full_from(s, w)
+    if s_full is None or len(B) < 6:
+        return None
+    T = point_tangents(B)
+    dv = across(Q - B, T)
+    sv = (s > 2 * s_full) & (w > 0)
+    if sv.sum() < 6:
+        return None
+    amp = float(np.percentile(np.linalg.norm(dv[sv], axis=1) * unit_cm / (amplitude_cm * w[sv]), 95))
+    cross = None
+    span = s[sv][-1] - s[sv][0]
+    if span > 5 and frequency_cm > 0:
+        N = transport_frame(T)
+        zc = lambda x: float(np.sum(np.signbit(x[1:]) != np.signbit(x[:-1]))) / span  # noqa: E731
+        rn = zc(np.sum(dv * N, axis=1)[sv])
+        if frequency_y is None:
+            cross = rn / frequency_cm
+        else:
+            rb = zc(np.sum(dv * np.cross(T, N), axis=1)[sv])
+            fx2, fy2 = frequency_cm ** 2, frequency_y ** 2
+            want = np.sqrt((KINK_CROSS_PER_F ** 2 * fx2 + KINK_CROSS_PER_F_Y ** 2 * fy2) / (fx2 + fy2))
+            cross = float(np.sqrt((rn ** 2 + rb ** 2) / (fx2 + fy2)) / want)     # 1 when right
+    return amp, cross
+
+
+def frizz_strand(B, Q, amplitude, value, tip_bias=1.0, frequency=0.0):
+    """(amplitude ratio, crossings per noise cycle or None, crossings, cycles) of one frizzed strand: today's
+    `length_frizz` moves point i by noise x 2 x amplitude x value x u^tip_bias (u = i / (n - 1), amplitude in scene
+    units). The per-strand p95 of the offset across the strand over that scale, past FRIZZ_JUDGED_U; the zero crossings
+    of the offset on the frame's N axis over the noise cycles it spans (`frequency` is cycles over the whole strand),
+    when a cycle has 4+ points. A strand spans 3-6 cycles, so its own rate is a small count: judge_kink pools them."""
+    n = len(Q)
+    if n < 6 or len(B) != n:
+        return None
+    u = np.arange(n) / (n - 1)
+    scale = 2.0 * amplitude * value * u ** tip_bias
+    sel = (u >= FRIZZ_JUDGED_U) & (scale > 0)
+    if sel.sum() < 4:
+        return None
+    T = point_tangents(B)
+    dv = across(Q - B, T)
+    amp = float(np.percentile(np.linalg.norm(dv[sel], axis=1) / scale[sel], 95))
+    cross, zc, cyc = None, 0, 0.0
+    if frequency > 0 and (n - 1) / frequency >= 4:
+        x = np.sum(dv * transport_frame(T), axis=1)[sel]
+        zc = int(np.sum(np.signbit(x[1:]) != np.signbit(x[:-1])))
+        cyc = float(frequency * (u[sel][-1] - u[sel][0]))
+        cross = zc / cyc
+    return amp, cross, zc, cyc
+
+
+def length_expected(len_b_cm, mode, value, w=1.0):
+    """The length a strand of `len_b_cm` should get from Length (`mode` multiply / set / add / subtract, `value` a
+    factor or cm), its weight w blending from the strand's own length."""
+    if mode == "multiply":
+        want = len_b_cm * value
+    elif mode == "set":
+        want = value
+    elif mode == "add":
+        want = len_b_cm + value
+    elif mode == "subtract":
+        want = len_b_cm - value
+    else:
+        raise ValueError(mode)
+    return len_b_cm + (want - len_b_cm) * w
+
+
+def bend_strand(B, Q, angle_deg, axis="down", start=0.0, w=1.0, axis_vec=None, approach="soft"):
+    """The error (deg) of one bent strand's tip turn against angle x w. `down`: the tip segment's angle to down a falls
+    by a (1 - exp(-angle x w / a)) (`approach` "soft", the network's: it nears down and never passes it, B2) or by
+    min(angle x w, a) ("hard", S2's prototype and the plan's first metric). An axis (`axis_vec`, unit, e.g. the lock's
+    width axis): the turn in the plane across it. None when it cannot be read (an axis along the strand, a tip along
+    the axis)."""
+    if len(B) < 3 or len(Q) != len(B):
+        return None
+    tb, tq = _unit_rows(B[-1] - B[-2]), _unit_rows(Q[-1] - Q[-2])
+    want = angle_deg * w
+    if axis == "down":
+        a_b = float(np.degrees(np.arccos(np.clip(tb @ DOWN, -1, 1))))
+        a_q = float(np.degrees(np.arccos(np.clip(tq @ DOWN, -1, 1))))
+        if approach == "hard":
+            return (a_b - a_q) - min(want, a_b)
+        return (a_b - a_q) - (a_b * (1 - np.exp(-want / a_b)) if a_b > 1e-9 else 0.0)
+    if axis_vec is None:
+        return None
+    ax = np.asarray(axis_vec, dtype=float)
+    pb, pq = tb - ax * (tb @ ax), tq - ax * (tq @ ax)
+    if np.linalg.norm(pb) < 1e-3 or np.linalg.norm(pq) < 1e-3:
+        return None
+    pb, pq = pb / np.linalg.norm(pb), pq / np.linalg.norm(pq)
+    return float(np.degrees(np.arccos(np.clip(pb @ pq, -1, 1)))) - want
+
+
+def _rms_groups(X, key):
+    """Per group of `key`: rms distance of its points from their centre (groups of one: none) and the counts."""
+    order = np.argsort(key, kind="stable")
+    k, X = key[order], X[order]
+    cuts = np.flatnonzero(np.diff(k)) + 1
+    rms, cnt = [], []
+    for a, b in zip(np.concatenate([[0], cuts]), np.concatenate([cuts, [len(k)]])):
+        cnt.append(b - a)
+        if b - a >= 2:
+            c = X[a:b].mean(0)
+            rms.append(np.sqrt(np.mean(np.sum((X[a:b] - c) ** 2, axis=1))))
+    return np.array(rms), np.array(cnt)
+
+
+def clump_levels(roots_cm, lock, ids, sizes_cm):
+    """Per clump level (`ids`: one id array a level, level 1 first, -1 = in no clump of that level; `sizes_cm`: the
+    level's set size): clumps, strands a clump, single-strand share, median root rms radius / size, nesting in the
+    level above (a level's clump keyed by (lock, id): levels 2-3 number their clumps per lock). Level 1 also: the
+    share of its clumps holding more than one lock's strands (Q6)."""
+    lock = np.asarray(lock, dtype=np.int64)
+    rows, prev = [], None
+    for k, (cid, size) in enumerate(zip(ids, sizes_cm)):
+        cid = np.asarray(cid, dtype=np.int64)
+        ok = cid >= 0
+        key = lock * 1_000_000_007 + cid
+        rms, cnt = _rms_groups(roots_cm[ok], key[ok])
+        row = {"level": k + 1, "size_cm": float(size), "clumps": int(len(cnt)), "in_no_clump": float(np.mean(~ok)),
+               "strands_per_clump_p50": float(np.median(cnt)) if len(cnt) else 0.0,
+               "single_strand_clumps": float(np.mean(cnt == 1)) if len(cnt) else 0.0,
+               "rms_over_size_p50": float(np.median(rms) / size) if len(rms) and size > 0 else None}
+        if k == 0:
+            by = {}
+            for c, l in zip(cid[ok], lock[ok]):
+                by.setdefault(int(c), set()).add(int(l))
+            row["cross_lock"] = float(np.mean([len(v) > 1 for v in by.values()])) if by else 0.0
+        if prev is not None:
+            both = ok & (prev >= 0)
+            above = {}
+            for x, y in zip(key[both], prev[both]):
+                above.setdefault(int(x), set()).add(int(y))
+            row["nested"] = float(np.mean([len(v) == 1 for v in above.values()])) if above else 1.0
+        rows.append(row)
+        prev = np.where(ok, key, -1)
+    return rows
+
+
+def moved_cm(B, Q, unit_cm):
+    """Per point of Q: how far it moved from B (cm); a strand whose point count changed moved everywhere (inf)."""
+    if len(B) != len(Q):
+        return np.full(len(Q), np.inf)
+    return np.linalg.norm(Q - B, axis=1) * unit_cm
+
+
+def leak_share(pairs, unit_cm):
+    """Share of the points whose weight is 0 that moved over MOVED_CM; `pairs` [(B, Q, w per point of Q)]."""
+    tot = bad = 0
+    for B, Q, w in pairs:
+        z = np.asarray(w) <= 0
+        if not z.any():
+            continue
+        tot += int(z.sum())
+        bad += int((moved_cm(B, Q, unit_cm)[z] > MOVED_CM).sum())
+    return bad / tot if tot else 0.0, tot
+
+
+def even_in(R, n, seed=1):
+    """n points uniform at random inside the shape R (rays from the centre, `effects.r_at`): the even scatter."""
+    from tools.fx.grooming import effects as fx
+    rng = np.random.default_rng(seed)
+    got, need = [], n
+    while need > 0:
+        p = rng.uniform(-1, 1, (4 * n + 16, 2))
+        keep = p[np.hypot(p[:, 0], p[:, 1]) <= fx.r_at(R, np.arctan2(p[:, 1], p[:, 0]))]
+        got.append(keep[:need])
+        need -= len(keep[:need])
+    p = np.concatenate(got)
+    return p[:, 0], p[:, 1]
+
+
+def section_spread(x, y, R, per_cell=SECTION_PER_CELL):
+    """The hair at one station in the section's unit frame (x across the width, y the thickness, each over its half
+    size) against the shape R: outside share and p95 (how far out, as a share of the shape's radius on the point's ray)
+    and bare cells (share of the cells inside the shape with no point, on a grid of `per_cell` points a cell)."""
+    from tools.fx.grooming import effects as fx
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    n = len(x)
+    rho, th = np.hypot(x, y), np.arctan2(y, x)
+    rr = fx.r_at(R, th)
+    out = np.maximum(rho - rr, 0) / np.maximum(rr, 1e-9)
+    g = max(4, int(round(np.sqrt(n / per_cell * 4.0 / fx.area(R)))))
+    c = (np.arange(g) + 0.5) / g * 2 - 1
+    cx, cy = np.meshgrid(c, c, indexing="ij")
+    inside = np.hypot(cx, cy) <= fx.r_at(R, np.arctan2(cy, cx))
+    ix = np.clip(((x + 1) / 2 * g).astype(int), 0, g - 1)
+    iy = np.clip(((y + 1) / 2 * g).astype(int), 0, g - 1)
+    cnt = np.zeros((g, g))
+    np.add.at(cnt, (ix, iy), 1)
+    return {"n": int(n), "outside_share": float(np.mean(out > 0)), "outside_p95": float(np.percentile(out, 95)),
+            "bare": float(np.mean(cnt[inside] == 0))}
+
+
+def section_station(x, y, R, evens=5):
+    """section_spread plus the even scatter's own bare share (mean of `evens` draws of the same count)."""
+    sp = section_spread(x, y, R)
+    sp["even_bare"] = float(np.mean([section_spread(*even_in(R, len(x), seed=k), R)["bare"] for k in range(evens)]))
+    sp["bare_over_even"] = sp["bare"] - sp["even_bare"]
+    return sp
+
+
+def ring_frame(ring, R):
+    """A frame for a made mesh ring (K, 3) when no spine is at hand (S4's saved outputs): ring_j = c + R(q_j) (cos q_j
+    X + sin q_j Y) by least squares. Returns c and the unit axes (a, m) of X and Y. Only the frame is used: the size
+    and the misfit come from `section_map`, which does not care where a ring starts or which way it runs."""
+    from tools.fx.grooming import effects as fx
+    K = len(ring)
+    q = 2 * np.pi * np.arange(K) / K
+    r = fx.r_at(R, q)
+    M = np.stack([np.ones(K), r * np.cos(q), r * np.sin(q)], 1)
+    (c, X, Y), *_ = np.linalg.lstsq(M, ring, rcond=None)
+    a = X / np.linalg.norm(X)
+    m = Y - a * (Y @ a)
+    return c, a, m / np.linalg.norm(m)
+
+
+def to_section(X3, c, a, m):
+    """3D points -> (x, y) across the section's frame at c (a the width axis, m the thickness axis, unit)."""
+    d = np.asarray(X3, dtype=float) - c
+    return d @ a, d @ m
+
+
+def shape_box(R):
+    """(xmin, xmax, ymin, ymax) of the shape's outline (its table's rays)."""
+    q = 2 * np.pi * np.arange(len(R)) / len(R)
+    x, y = R * np.cos(q), R * np.sin(q)
+    return x.min(), x.max(), y.min(), y.max()
+
+
+def _ring_misfit(ux, uy, R):
+    """Per ring point: its radius off the shape's on its ray, as a share of the shape's."""
+    from tools.fx.grooming import effects as fx
+    rr = fx.r_at(R, np.arctan2(uy, ux))
+    return (np.hypot(ux, uy) - rr) / np.maximum(rr, 1e-9)
+
+
+def section_map(ring_x, ring_y, R, fit=True):
+    """The made mesh's ring at a station, in the section's frame (x, y), against the shape R: the per-axis map onto the
+    shape's unit frame (centre and half sizes: x' = (x - ox) kx, y' = (y - oy) ky) and the ring's misfit after it (rms
+    of its radius off the shape's on each ray, as a share). Independent of where the ring starts, which way it runs and
+    how its points are spaced. The map starts from the ring's box on the shape's box and is then fitted by least
+    squares on the radii (`fit`): the network puts a ring's points at equal angles across the lock's real width and
+    thickness, so on a flat lock they fall between the table's rays and miss a star's tips, and a box read from them is
+    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). Returns (map (x, y) -> unit (x, y), misfit)."""
+    rx, ry = np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float)
+    sx0, sx1, sy0, sy1 = shape_box(R)
+    kx = (sx1 - sx0) / max(rx.max() - rx.min(), 1e-12)
+    ky = (sy1 - sy0) / max(ry.max() - ry.min(), 1e-12)
+    p = np.array([rx.min() - sx0 / kx, ry.min() - sy0 / ky, kx, ky])     # ox, oy, kx, ky
+
+    def resid(q):
+        return _ring_misfit((rx - q[0]) * q[2], (ry - q[1]) * q[3], R)
+    if fit:
+        for _ in range(30):            # Gauss-Newton, numerical Jacobian (4 unknowns)
+            r0 = resid(p)
+            J = np.empty((len(r0), 4))
+            for k in range(4):
+                h = 1e-6 * max(abs(p[k]), 1e-6)
+                q = p.copy()
+                q[k] += h
+                J[:, k] = (resid(q) - r0) / h
+            step, *_ = np.linalg.lstsq(J, -r0, rcond=None)
+            p = p + step
+            if np.all(np.abs(step) <= 1e-10 * np.maximum(np.abs(p), 1e-9)):
+                break
+    ox, oy, kx, ky = p
+
+    def to_unit(x, y):
+        return (np.asarray(x) - ox) * kx, (np.asarray(y) - oy) * ky
+    off = float(np.sqrt(np.mean(resid(p) ** 2)))
+    to_unit.params = p
+    return to_unit, off
+
+
+def station_points(u_point, strand_of_point, station, band=SECTION_STATION_BAND):
+    """Index of one point a strand, the one nearest `station` (u along the lock) within `band`."""
+    d = np.abs(u_point - station)
+    cand = np.nonzero(d <= band)[0]
+    if not len(cand):
+        return cand
+    order = cand[np.argsort(d[cand], kind="stable")]
+    _, first = np.unique(strand_of_point[order], return_index=True)
+    return order[first]
+
+
+def segment_numbers(strands, unit_cm):
+    """Today's kink_p95_deg / maxseg_p95_cm (VEX_STRAND's per-strand largest corner and longest segment) on a stacked
+    groom: a curl must keep enough points."""
+    mx, ms = [], []
+    for Q in strands:
+        if len(Q) < 3:
+            continue
+        d = np.diff(Q, axis=0)
+        sl = np.linalg.norm(d, axis=1)
+        u = d / np.maximum(sl[:, None], 1e-12)
+        mx.append(float(np.degrees(np.arccos(np.clip(np.sum(u[:-1] * u[1:], axis=1), -1, 1))).max()))
+        ms.append(float(sl.max()))
+    return {"kink_p95_deg": float(np.percentile(mx, 95)) if mx else 0.0,
+            "maxseg_p95_cm": float(np.percentile(ms, 95)) * unit_cm if ms else 0.0}
+
+
+def effect_check(key, value, src_extra=""):
+    """One check row of an effect metric, as main()'s rows."""
+    lim = EFFECT_LIMITS[key]
+    if value is None:
+        return {"check": key, "value": None, "limit": lim.get("max", lim.get("min")), "ref": None, "pass": True,
+                "judged": False, "why": lim["why"] + " (not judged" + (f": {src_extra}" if src_extra else "") + ")"}
+    if "min" in lim:
+        ok = value >= lim["min"]
+        limit = lim["min"]
+    else:
+        ok = value <= lim["max"]
+        limit = lim["max"]
+    return {"check": key, "value": round(float(value), 4), "limit": limit, "ref": None, "pass": bool(ok),
+            "judged": True, "why": lim["why"] + f" [{lim['src']}]" + (f"; {src_extra}" if src_extra else "")}
+
+
+def judge_curl(rows):
+    """rows: curl_strand results (None dropped) -> (radius, turns) checks."""
+    rows = [r for r in rows if r is not None]
+    if len(rows) < EFFECT_MIN_STRANDS:
+        why = f"{len(rows)} strands past the root fade"
+        return [effect_check("curl_radius_relerr_p95", None, why), effect_check("curl_turns_relerr_p95", None, why)]
+    a = np.abs(np.array(rows))
+    return [effect_check("curl_radius_relerr_p95", np.percentile(a[:, 0], 95), f"{len(rows)} strands"),
+            effect_check("curl_turns_relerr_p95", np.percentile(a[:, 1], 95), f"{len(rows)} strands")]
+
+
+def judge_kink(rows, judged_freq, key_amp="kink_amp_off", gain=1.0, cross_gain=KINK_CROSS_PER_F,
+               key_cross="kink_cross_off"):
+    """rows: kink_strand / frizz_strand results -> (amplitude, crossings) checks. The amplitude: |median / gain - 1|.
+    Crossings: |rate / cross_gain - 1| when `judged_freq` (4+ points a period), else not judged and said; the rate is
+    the median of the strands' (Kink, S2's measure) or, for Frizz rows (which carry counts), all crossings over all
+    cycles."""
+    rows = [r for r in rows if r is not None]
+    if len(rows) < EFFECT_MIN_STRANDS:
+        why = f"{len(rows)} strands past the root fade"
+        return [effect_check(key_amp, None, why), effect_check(key_cross, None, why)]
+    amp = np.array([r[0] for r in rows])
+    cr = np.array([r[1] for r in rows if r[1] is not None])
+    m = float(np.median(amp))
+    out = [effect_check(key_amp, abs(m / gain - 1), f"median {m:.3f}, {len(rows)} strands") if gain
+           else effect_check(key_amp, None, "no calibrated gain")]
+    if not judged_freq or len(cr) < EFFECT_MIN_STRANDS:
+        out.append(effect_check(key_cross, None, "a noise period has under 4 points" if not judged_freq
+                                else f"{len(cr)} strands span 5 cm past the fade"))
+    elif cross_gain is None:
+        out.append(effect_check(key_cross, None, "no calibrated crossing rate"))
+    else:
+        counted = [r for r in rows if len(r) > 2 and r[1] is not None]
+        if counted:
+            mc = sum(r[2] for r in counted) / max(sum(r[3] for r in counted), 1e-9)
+            what = f"{mc:.3f} a cycle over {len(counted)} strands"
+        else:
+            mc = float(np.median(cr))
+            what = f"median {mc:.3f} x f"
+        out.append(effect_check(key_cross, abs(mc / cross_gain - 1), what))
+    return out
+
+
+def judge_section(stations, ring_off=None):
+    """stations: section_station results (one a station and lock) -> outside / bare checks (+ the made mesh's ring)."""
+    st = [s for s in stations if s and s["n"] >= 30]
+    if not st:
+        return [effect_check("section_outside_p95", None, "no station with 30 strands"),
+                effect_check("section_bare_over_even", None, "no station with 30 strands")]
+    out = [effect_check("section_outside_p95", max(s["outside_p95"] for s in st), f"{len(st)} stations"),
+           effect_check("section_bare_over_even", max(s["bare_over_even"] for s in st), f"{len(st)} stations")]
+    if ring_off is not None:
+        out.append(effect_check("section_ring_off", ring_off))
+    return out
+
+
+def _with_effects_on(data, on_ids):
+    """A copy of the groom data whose effects are on only where their id is in `on_ids` (and were on); Lock tilt is
+    the lock's edit and always runs."""
+    from tools.fx.grooming import model
+    d = model.GroomData.from_json(data.to_json())
+    for e in d.effects:
+        if e.kind != "tilt":
+            e.on = bool(e.on and e.id in on_ids)
+    return d
+
+
+def _groom_strands(hair_node, unit_cm):
+    """(strand list, keys (lock_id, id), geometry) of the groom node, cooked now."""
+    hair_node.cook(force=True)
+    g = hair_node.geometry()
+    pos, _strand, _lock, _u, starts, counts = hair_arrays(g)
+    key = list(zip(g.primIntAttribValues("lock_id"),
+                   g.primIntAttribValues("id") if g.findPrimAttrib("id") is not None else range(len(counts))))
+    return strand_list(pos, counts), key, g
+
+
+def _point_w(e, Bq, unit_cm):
+    """The weight at each point of a strand from what the data says (opacity x ramp, and Curl's / Kink's own root
+    fade); masks and the amount pick are the network's, so strands that did not move under them are counted apart."""
+    from tools.fx.grooming import effects as fx
+    s = arc(Bq) * unit_cm
+    L = max(s[-1], 1e-9)
+    w = np.array([e.opacity * fx.ramp_at(e.ramp, x / L, L) for x in s])
+    return w * smooth01(s, FX_ROOT_FADE_CM) if e.kind in ("curl", "kink") else w
+
+
+def _unpicked(e, B, Q, unit_cm):
+    """A strand an effect with amount < 1 or a mask did not move at all: not picked (not judged, not a leak)."""
+    return (e.amount < 1.0 or e.masked) and len(B) == len(Q) and float(moved_cm(B, Q, unit_cm).max()) <= MOVED_CM
+
+
+def effect_report(node, ga, hair_node, made_node, spines_geo, unit_cm, ref_summary=None, data=None, only=None):
+    """grooming-check's v0.3 part: per effect in the stack that runs on some lock (Lock tilt left to the v0.2b tilt
+    checks), the groom cooked with the stack up to it and up to the one under it (effects above it off, so Section is
+    measured with Clump off), strands paired by (lock_id, id), the effect's own metric on the strands it reaches and
+    the leak on those it must not touch. Then today's segment checks on the whole stack. The scene's groom data is
+    put back as it was (never saved). `data`: the groom data with its whole stack (main() may have written the base
+    groom into the node already), else the node's. Returns {"effects": [...], "checks": [...]} or None for a groom
+    without a stack. `only`: the effect ids to measure (every one when None)."""
+    data = ga.read_data(node) if data is None else data
+    if not getattr(data, "effects", None):
+        return None
+    locks = {lk.id: lk for lk in data.locks}
+    stacks = {lid: {le.id: le for le in data.lock_stack(lid)} for lid in locks}
+    order = [e for e in data.effects if e.kind != "tilt" and any(e.id in st for st in stacks.values())
+             and (only is None or e.id in only)]
+    out = {"effects": [], "checks": []}
+    if not order:
+        return out
+    ids_all = [e.id for e in data.effects]
+    spines = {}
+    for p in spines_geo.prims():
+        pts = p.points()
+        P = np.array([q.position() for q in pts])
+        A = np.array([q.attribValue("lock_axis") for q in pts]) if spines_geo.findPointAttrib("lock_axis") else None
+        spines[int(p.attribValue("lock_id"))] = (P, A)
+    try:
+        for e in order:
+            k = ids_all.index(e.id)
+            ga.write_data(node, _with_effects_on(data, set(ids_all[:k])), "qc effect before")
+            SB, KB, _g = _groom_strands(hair_node, unit_cm)
+            ga.write_data(node, _with_effects_on(data, set(ids_all[:k + 1])), "qc effect after")
+            SQ, KQ, gq = _groom_strands(hair_node, unit_cm)
+            ib, iq = pair_strands(KB, KQ)
+            row = {"id": e.id, "kind": e.kind, "name": e.name, "base": e.base,
+                   "strands_before": len(SB), "strands_after": len(SQ), "paired": int(len(ib)),
+                   "locks_reached": sorted(locks[l].name for l, st in stacks.items() if e.id in st)}
+            leak_pairs, per_kind = [], []
+            for i, j in zip(ib, iq):
+                lid = KB[i][0]
+                le = stacks.get(lid, {}).get(e.id)
+                B, Q = SB[i], SQ[j]
+                if le is None:                  # the effect does not reach this lock: nothing may move
+                    leak_pairs.append((B, Q, np.zeros(len(Q))))
+                    continue
+                Bq = resample_polyline(B, len(Q))
+                w = _point_w(le, Bq, unit_cm)
+                if (w <= 0).any():
+                    leak_pairs.append((Bq if len(B) != len(Q) else B, Q, w))
+                if _unpicked(le, B, Q, unit_cm):
+                    continue
+                per_kind.append((lid, le, B, Q, w))
+            share, n0 = leak_share(leak_pairs, unit_cm)
+            checks = [effect_check("effect_leak_share", share, f"{n0} points with w = 0")]
+            if e.kind in PER_LOCK_KINDS:
+                checks += worst_by_lock(per_kind, lambda rows: _effect_checks(e, rows, gq, KQ, made_node, spines,
+                                                                              data, unit_cm),
+                                        {lid: lk.name for lid, lk in locks.items()})
+            else:
+                checks += _effect_checks(e, per_kind, gq, KQ, made_node, spines, data, unit_cm)
+            for c in checks:
+                c["check"] = f"{e.kind}#{e.id} {c['check']}"
+            row["checks"] = checks
+            out["effects"].append(row)
+            out["checks"] += checks
+            log(f"effect {e.kind}#{e.id}: " + ", ".join(f"{c['check']} {c['value']}" for c in checks))
+        ga.write_data(node, data, "qc effects restored")
+        SQ, _KQ, _g = _groom_strands(hair_node, unit_cm)
+        seg = segment_numbers(SQ, unit_cm)
+        for key in ("kink_p95_deg", "maxseg_p95_cm"):
+            lim = LIMITS[key]["abs"]
+            if ref_summary is not None and key in ref_summary:
+                lim = max(lim, ref_summary[key] * LIMITS[key]["ref_x"])
+            out["checks"].append({"check": f"stack {key}", "value": round(seg[key], 4), "limit": round(lim, 4),
+                                  "ref": None, "pass": bool(seg[key] <= lim), "judged": True,
+                                  "why": LIMITS[key]["why"] + ", on the whole stack (a curl keeps enough points)"})
+    finally:
+        ga.write_data(node, data, "qc effects restored")
+    return out
+
+
+PER_LOCK_KINDS = ("curl", "kink", "frizz", "length", "bend")
+
+
+def worst_by_lock(rows, judge, names=None):
+    """An effect's checks judged lock by lock (`rows` [(lock id, ...)], `judge` rows -> checks), each check the worst
+    lock's: one lock done wrong must not hide in a p95 over a groom the effect reaches everywhere (a base Length or
+    Frizz reaches every lock; Length 0.88 for 0.8 on one lock read 0.0 over the groom). A lock with too few strands for
+    a check is not judged there; a check no lock could judge is "not judged"."""
+    by = {}
+    for r in rows:
+        by.setdefault(r[0], []).append(r)
+    if not by:
+        return judge([])
+    per = {lid: judge(rs) for lid, rs in sorted(by.items())}
+    out = []
+    for k, first in enumerate(next(iter(per.values()))):
+        cands = [(lid, cs[k]) for lid, cs in per.items() if k < len(cs) and cs[k].get("judged", True)
+                 and cs[k]["value"] is not None]
+        if not cands:
+            out.append(dict(first, why=first["why"] + f" (no lock of {len(per)} could judge it)"))
+            continue
+        hi = "min" not in EFFECT_LIMITS.get(first["check"], {})
+        lid, c = (max if hi else min)(cands, key=lambda x: x[1]["value"])
+        name = (names or {}).get(lid, str(lid))
+        out.append(dict(c, why=c["why"] + f"; worst lock {name} of {len(cands)} judged", lock=name))
+    return out
+
+
+def _effect_checks(e, rows, g_after, keys_after, made_node, spines, data, unit_cm):
+    """The effect's own metric over its judged strands `rows` [(lock id, LockEffect, B, Q, w)]."""
+    from tools.fx.grooming import effects as fx
+    if e.variation > 0 and e.kind in ("curl", "kink", "frizz", "bend", "length"):
+        return [{"check": e.kind, "value": None, "limit": None, "ref": None, "pass": True, "judged": False,
+                 "why": f"variation {e.variation}: strengths spread per strand on purpose; not judged"}]
+    if e.kind == "curl":
+        if not rows:
+            return judge_curl([])
+        if rows[0][1].params.get("direction") == "axis":
+            return [effect_check("curl_radius_relerr_p95", None, "direction axis"),
+                    effect_check("curl_turns_relerr_p95", None, "direction axis")]
+        res = [curl_strand(B, Q, unit_cm, le.params["radius_cm"], le.params["turns_per_cm"], w,
+                           le.params.get("radius_ramp"), le.params.get("turns_ramp")) for _l, le, B, Q, w in rows]
+        return judge_curl(res)
+    if e.kind == "kink":
+        # the network limits the frequency per strand: at most 1 / (2.7 x its segment), segment = length / (points - 1)
+        res, judged = [], []
+        for _l, le, B, Q, w in rows:
+            seg = arc(B)[-1] * unit_cm / max(len(B) - 1, 1)
+            p = le.params
+            f = fx.kink_frequency(p.get("frequency_x", 0.0), seg, p.get("limit_frequency", True))
+            fy = fx.kink_frequency(p.get("frequency_y", 0.0), seg, p.get("limit_frequency", True))
+            r = kink_strand(B, Q, unit_cm, p["amplitude_cm"], f, w, fy)
+            ok = fx.kink_frequency_judged(max(f, fy), seg)
+            judged.append(ok)
+            res.append(None if r is None else (r[0], r[1] if ok else None))   # crossings only where 4+ points a period
+        return judge_kink(res, any(judged), cross_gain=1.0)          # kink_strand gives the ratio on both axes
+    if e.kind == "frizz":
+        p = rows[0][1].params if rows else e.params
+        res = [frizz_strand(B, Q, le.params["amplitude"], float(le.params["value"]), le.params.get("tip_bias", 1.0),
+                            le.params.get("frequency", 0.0)) for _l, le, B, Q, w in rows if float(le.params["value"]) > 0]
+        n_pts = int(np.median([len(Q) for _l, _le, _B, Q, _w in rows] or [0]))
+        judged = p.get("random_frequency", 0.0) == 0 and p.get("frequency", 0) > 0 and (n_pts - 1) / p["frequency"] >= 4
+        return judge_kink(res, judged, key_amp="frizz_amp_off", gain=FRIZZ_GAIN, cross_gain=FRIZZ_CROSS,
+                          key_cross="frizz_cross_off")
+    if e.kind == "length":
+        err = []
+        for _l, le, B, Q, w in rows:
+            p = le.params
+            if p.get("random_min", 1.0) != 1.0 or p.get("random_max", 1.0) != 1.0:
+                return [effect_check("length_relerr_p95", None, "a random range per strand")]
+            lb, lq = arc(B)[-1] * unit_cm, arc(Q)[-1] * unit_cm
+            want = length_expected(lb, p["mode"], float(p["value"]), float(le.opacity))
+            if want > 0:
+                err.append(abs(lq / want - 1))
+        return [effect_check("length_relerr_p95", float(np.percentile(err, 95)) if len(err) >= EFFECT_MIN_STRANDS
+                             else None, f"{len(err)} strands")]
+    if e.kind == "bend":
+        err = []
+        for lid, le, B, Q, w in rows:
+            p = le.params
+            if le.ramp is not None or p.get("axis") == "random":
+                return [effect_check("bend_err_p95_deg", None, "a ramp along the strand or a random axis")]
+            axv = None
+            if p["axis"] in ("lock_width", "lock_thick") and lid in spines and spines[lid][1] is not None:
+                P, A = spines[lid]
+                j = int(nearest(B[:1], P)[0])
+                axv = _unit_rows(A[j:j + 1])[0]
+                if p["axis"] == "lock_thick":
+                    t = _unit_rows(P[min(j + 1, len(P) - 1)] - P[max(j - 1, 0)])
+                    axv = _unit_rows(np.cross(t, axv)[None])[0]
+            x = bend_strand(B, Q, p["angle_deg"], "down" if p["axis"] == "down" else "axis", p.get("start", 0.0),
+                            le.opacity, axv)
+            if x is not None:
+                err.append(abs(x))
+        return [effect_check("bend_err_p95_deg", float(np.percentile(err, 95)) if len(err) >= EFFECT_MIN_STRANDS
+                             else None, f"{len(err)} strands")]
+    if e.kind == "clump":
+        return _clump_checks(e, g_after, unit_cm)
+    if e.kind == "section":
+        return _section_checks(e, rows, g_after, keys_after, made_node, spines, data, unit_cm)
+    return []
+
+
+CLUMP_ID_ATTRS = (("clump_id", "clumpid"), ("clumpid2",), ("clumpid3",))
+
+
+def _clump_checks(e, g, unit_cm):
+    levels = e.params.get("levels") or []
+    ids = []
+    for k, _lv in enumerate(levels):
+        name = next((a for a in CLUMP_ID_ATTRS[k] if g.findPrimAttrib(a) is not None), None)
+        if name is None:
+            why = f"no {' / '.join(CLUMP_ID_ATTRS[k])} on the groom"
+            return [effect_check("clump_radius_off", None, why), effect_check("clump_nested", None, why),
+                    effect_check("clump_cross_lock", None, why)]
+        ids.append(np.array(g.primIntAttribValues(name)))
+    pos, _s, _l, _u, starts, _c = hair_arrays(g)
+    rows = clump_levels(pos[starts] * unit_cm, np.array(g.primIntAttribValues("lock_id")), ids,
+                        [lv["size"] * unit_cm for lv in levels])
+    off = max(abs(r["rms_over_size_p50"] / CLUMP_RMS_OVER_SIZE - 1) for r in rows if r["rms_over_size_p50"] is not None)
+    return [effect_check("clump_radius_off", off, " ".join(f"L{r['level']} {r['rms_over_size_p50']:.3f}" for r in rows)),
+            effect_check("clump_nested", min(r.get("nested", 1.0) for r in rows)),
+            effect_check("clump_cross_lock", rows[0]["cross_lock"])]
+
+
+def _spine_tangents(P):
+    t = np.gradient(P, axis=0)
+    return t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+
+
+def _made_rings(made_node, lid, n_ring):
+    """The made mesh's points of a lock as rings (n_ring, K, 3), when it is made ring by ring along the spine; else
+    None (the section's size and frame then cannot be read)."""
+    if made_node is None:
+        return None
+    g = made_node.geometry()
+    if g is None or g.findPrimAttrib("card_lock") is None:
+        return None
+    pts = sorted({v.point().number() for pr in g.prims() if pr.attribValue("card_lock") == lid for v in pr.vertices()})
+    if not pts or len(pts) % n_ring:
+        return None
+    P = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(float)[pts]
+    return P.reshape(n_ring, len(pts) // n_ring, 3)
+
+
+def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
+    """Section at SECTION_STATIONS on each lock it reaches with w = 1 throughout (amount 1, no mask, no ramp, opacity
+    1): the made mesh's ring gives the section's frame and size (its fit to the key's shape is itself a check), the
+    root fan is left out (the strand's `fit_blend`, else only strands rooted at the lock's start). Each point is judged
+    at its own u along the spine: the spine's frame there (lock axis, turned by the lock's tilt, as the network turns
+    the ring) and the section map fitted to the made mesh's rings either side of it (`section_map`), blended by u."""
+    from tools.fx.grooming import effects as fx
+    if e.amount < 1 or e.opacity < 1 or e.ramp is not None or any(le.masked for _l, le, *_r in rows):
+        why = "the weight is not 1 everywhere (amount, opacity, ramp or a mask): S4 measured the spread at w = 1"
+        return [effect_check("section_outside_p95", None, why), effect_check("section_bare_over_even", None, why)]
+    pos, _s, _l, _u, starts, counts = hair_arrays(g)
+    lock = np.array(g.primIntAttribValues("lock_id"))
+    fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
+    u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
+    stations, offs, notes = [], [], []
+    for lid in sorted({r[0] for r in rows}):
+        le = next(r[1] for r in rows if r[0] == lid)
+        P, _A = spines.get(lid, (None, None))
+        rings = _made_rings(made_node, lid, len(P)) if P is not None else None
+        A = spines.get(lid, (None, None))[1]
+        if A is None:
+            notes.append(f"lock {lid}: no lock_axis on the spine")
+            continue
+        if rings is None:
+            notes.append(f"lock {lid}: made mesh not in rings")
+            continue
+        tables = fx.section_tables(le.params["value"], data.section_outlines())
+        sel = np.nonzero(lock == lid)[0]
+        X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
+        strand = np.concatenate([np.full(counts[k], k) for k in sel])
+        v = np.concatenate([np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
+        if u0 is not None:      # the network's own u along the lock: lerp(fit_u0, 1, i / (n - 1)) by point index
+            u = np.concatenate([u0[k] + (1 - u0[k]) * np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
+        else:                   # without it, the nearest place on the spine
+            u = nearest_u(X, P)
+            notes.append(f"lock {lid}: no fit_u0 on the groom, u read from the nearest place on the spine")
+        if fb is not None:
+            keep = v >= np.repeat(fb[sel], counts[sel])
+        else:
+            root_u = nearest_u(pos[starts[sel]], P)
+            keep = np.repeat(root_u <= 0.05, counts[sel])
+            notes.append(f"lock {lid}: no fit_blend, {int((root_u <= 0.05).sum())} strands rooted at its start")
+        n = len(P)
+        T = _spine_tangents(P)
+        tilt = list(getattr(data.lock(lid), "tilt", None) or [])
+        share = arc_share(P)
+
+        def frame_at(uu):
+            c, _t, a, m = spine_frames(P, T, A, np.atleast_1d(uu))
+            ang = tilt_angles(tilt, np.interp(np.atleast_1d(uu) * (n - 1), np.arange(n), share))
+            a, m = tilted_frame(a, m, np.atleast_1d(ang))
+            return c, a, m
+        fits = {}
+
+        def ring_fit(j):
+            """The section map fitted to ring j (in the frame at its u): (ox, oy, kx, ky), its misfit."""
+            if j not in fits:
+                c, a, m = frame_at(j / (n - 1))
+                R_j, _asp = fx.table_at(tables, j / (n - 1))
+                f, off = section_map(*to_section(rings[j], c[0], a[0], m[0]), R_j)
+                fits[j] = (f.params, off)
+            return fits[j]
+        idx = np.nonzero(keep)[0]
+        for s0 in SECTION_STATIONS:
+            pick = idx[station_points(u[idx], strand[idx], s0)]
+            if len(pick) < 30:
+                stations.append(None)
+                continue
+            # each point judged at its OWN u: the frame there and the section map blended from the rings either side
+            # (a lock tapering fast near its tip made a station slab read the points just past it small: B2's trace)
+            up = u[pick]
+            x = up * (n - 1)
+            j0 = np.minimum(np.floor(x).astype(int), n - 2)
+            f = (x - j0)[:, None]
+            prm = np.array([ring_fit(j)[0] for j in j0]) * (1 - f) + np.array([ring_fit(j + 1)[0] for j in j0]) * f
+            offs += [ring_fit(j)[1] for j in set(j0.tolist()) | set((j0 + 1).tolist())]
+            c, a, m = frame_at(up)
+            d = X[pick] - c
+            xs = (np.sum(d * a, axis=1) - prm[:, 0]) * prm[:, 2]
+            ys = (np.sum(d * m, axis=1) - prm[:, 1]) * prm[:, 3]
+            R, _asp = fx.table_at(tables, s0)
+            st = section_station(xs, ys, R)
+            st.update(lock=lid, station=s0)
+            stations.append(st)
+    checks = judge_section(stations, max(offs) if offs else None)
+    if notes:
+        checks[0]["why"] += "; " + "; ".join(notes)
+    return checks
+
+
+def base_groom(data):
+    """The groom data of v0.2b's chain: every added effect off, Section shape off and Clump at its first level (both
+    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits."""
+    keep = {e.id for e in data.effects if e.base and e.kind != "section"}
+    d = _with_effects_on(data, keep)
+    for e in d.effects:
+        if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
+            e.params["levels"] = e.params["levels"][:1]
+    return d
+
+
+def stack_reasons(data):
+    """Why the groom's stack needs the effect checks (empty: it is the migrated v0.2b stack doing today's work, and
+    the check stays the v0.2b one): an added effect on, a Clump with more than one level, a Length or Frizz some lock
+    sets away from neutral, a Section shape some lock runs."""
+    out = []
+    effects = getattr(data, "effects", None) or []
+    reach = set()
+    for lk in data.locks:
+        reach |= {le.id for le in data.lock_stack(lk.id)}
+    for e in effects:
+        if not e.on or e.kind == "tilt" or e.id not in reach:
+            continue
+        if not e.base:
+            out.append(f"{e.kind}#{e.id} added")
+        elif e.kind == "clump" and len(e.params.get("levels") or []) > 1:
+            out.append(f"clump#{e.id} {len(e.params['levels'])} levels")
+        elif e.kind == "section":
+            out.append(f"section#{e.id} runs")
+        elif e.kind in ("length", "frizz"):
+            key = "length_mult" if e.kind == "length" else "frizz"
+            neutral = 1.0 if e.kind == "length" else 0.0
+            if any(abs(float(data.resolve(lk.id).get(key, neutral)) - neutral) > 1e-6 for lk in data.locks):
+                out.append(f"{e.kind}#{e.id} set on some lock")
+    return out
+
+
 def ref_txt(c):
     return "" if c["ref"] is None else f"{c['ref']:.3g}"
 
@@ -1087,6 +2043,8 @@ def main():
     FRESH = "--fresh" in sys.argv
     global MESH_MODE
     MESH_MODE = sys.argv[sys.argv.index("--mesh") + 1] if "--mesh" in sys.argv else "carried"
+    global EFFECTS
+    EFFECTS = True if "--effects" in sys.argv else False if "--no-effects" in sys.argv else None
     if MESH_MODE not in ("carried", "modelled"):
         raise SystemExit("--mesh carried|modelled")
     sys.path.insert(0, SUITE)
@@ -1114,6 +2072,13 @@ def main():
         ga.write_data(node, ga.model.GroomData(asset=ga.read_data(node).asset or "asset"), "qc fresh")
         ga.detect(node)
         ga.split_regions(node)
+    # v0.3: the v0.2b checks measure the BASE groom (the stack's added effects off), with their limits unchanged; each
+    # effect is measured on its own further down (effect_report). A stack doing only today's work changes nothing here
+    data_full = ga.read_data(node)
+    reasons = stack_reasons(data_full) if hasattr(data_full, "lock_stack") else []
+    run_fx = bool(reasons) if EFFECTS is None else EFFECTS and hasattr(data_full, "lock_stack")
+    if run_fx:
+        ga.write_data(node, base_groom(data_full), "qc base groom")
 
     def merge(path, name):
         om = geo.createNode("object_merge", name)
@@ -1147,7 +2112,10 @@ def main():
 
     ours = measure(hair, mesh, spines, "ours")
     report = {"hip": HIP, "suite": SUITE, "cook_full_s": round(cook_s, 2), "ours": summary(ours),
-              "mesh": "carried (MESH_CARRIED)" if carried else "modelled (pieces)"}
+              "mesh": "carried (MESH_CARRIED)" if carried else "modelled (pieces)",
+              "stack": {"effect_checks": run_fx, "why": reasons,
+                        "v02b_checks_on": "base groom (v0.2b's chain: added effects, Section off, Clump level 1)"
+                        if run_fx else "the groom as it is"}}
     drawn_ids = {int(p.attribValue("lock_id")) for p in sg.prims()
                  if sg.findPrimAttrib("drawn") is not None and p.attribValue("drawn")}
     edited_ids = {int(p.attribValue("lock_id")) for p in sg.prims()
@@ -1383,6 +2351,15 @@ def main():
         checks.append({"check": key, "value": round(val, 4), "limit": round(limit, 4),
                        "ref": round(report["ref"][key], 4) if ref is not None and key in report["ref"] else v006,
                        "pass": bool(val <= limit), "why": why})
+    if run_fx:
+        t = time.time()
+        made = node.node("MADE_MESH")
+        fx_rep = effect_report(node, ga, hair, made, sg, unit_cm, report.get("ref"), data=data_full)
+        if fx_rep:
+            report["effects"] = fx_rep["effects"]
+            report["effect_checks"] = fx_rep["checks"]
+            checks += fx_rep["checks"]
+        log(f"effects: {time.time() - t:.1f}s")
     report["checks"] = checks
     report["passed"] = all(c["pass"] for c in checks)
     report["worst_locks"] = locks[:8]
@@ -1395,8 +2372,19 @@ def main():
              + (f", reference `{os.path.basename(REF)}` ({report['ref']['strands']} strands)" if REF else ""),
              "", "| check | ours | reference | limit | | what it catches |", "|---|---|---|---|---|---|"]
     for c in checks:
+        if "judged" in c:            # v0.3 effect checks: their own table below
+            continue
         lines.append(f"| {c['check']} | {c['value']:.3g} | {ref_txt(c)} "
                      f"| {c['limit']:.3g} | {'ok' if c['pass'] else '**FAIL**'} | {c['why']} |")
+    if report.get("effect_checks"):
+        lines += ["", "## Effects (v0.3: each effect against its own parameters; the checks above ran on the "
+                  + report["stack"]["v02b_checks_on"] + ")", "",
+                  "Why: " + ", ".join(report["stack"]["why"] or ["--effects"]), "",
+                  "| check | value | limit | | what it measures |", "|---|---|---|---|---|"]
+        for c in report["effect_checks"]:
+            v = "-" if c["value"] is None else format(c["value"], ".3g")
+            verdict = "not judged" if not c.get("judged", True) else "ok" if c["pass"] else "**FAIL**"
+            lines.append(f"| {c['check']} | {v} | {c['limit']} | {verdict} | {c['why']} |")
     if "lock_width_ratio_matched_worst" in report:
         lines += ["", f"For information only (not a check): lock_width_ratio_worst with the hair's mass along the lock "
                       f"matched to the mesh's: {report['lock_width_ratio_matched_worst']:.3g}"]

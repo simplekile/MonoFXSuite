@@ -55,6 +55,35 @@ whorl a bug. Measure the hair share per tenth of a lock against its mesh's (`pro
 own mesh vs any mesh (`probe_roots.py`) before blaming the fit: 59 % of roots over 1 cm from their own
 mesh was the region rule, not the fit.
 
+Effect checks (v0.3, `EFFECT_LIMITS`, plan section 9 and block B4). Each is the effect against its OWN parameters on
+the strands it reaches, never a v0.2b limit loosened for it; the v0.2b checks keep running on the base groom.
+- `curl_radius_relerr_p95` / `curl_turns_relerr_p95`: too few points a turn (16 is the rule; 8 reads small and fails
+  kink_p95 on the stack), a radius or turns ramp not applied, the per-clump centre drifting from the strand.
+- `kink_amp_off` / `kink_cross_off`: the x 2.18 noise gain missing (amplitude reads ~0.46), frequency not limited to the
+  strand's points (crossings fall, only judged with 4+ points a period). Crossings are read on both axes (0.72 for x,
+  0.85 for y), so the network's frame does not matter. A low frequency on short strands reads under 1 (0.864 at 0.25
+  per cm on hair_base_03): the gain was measured at 0.6 per cm (see the plan's B4 block).
+- `frizz_amp_off` / `frizz_cross_off`: today's `length_frizz` changed (B2 must keep it byte-equal); the gain and crossing
+  rate are measured on Helen (FRIZZ_GAIN, FRIZZ_CROSS). A strand carries 3-6 cycles, so crossings are pooled over strands.
+- `length_relerr_p95`: cut-or-extend not exact, a blend by w applied twice.
+- `clump_radius_off` / `clump_nested` / `clump_cross_lock`: a level's size not passed (sizes are scene units), Clump
+  Within Clumps off, a level's ids taken per groom instead of per lock (levels 2-3 repeat ids across locks: keyed by
+  (lock, id)).
+- `bend_err_p95_deg`: down mode reads the network's soft approach, a (1 - exp(-angle x w / a)) for a tip at a from
+  down (S2's hard stop, min(angle, a), only for S2's prototype). Helen's locks hang near down, so a fault must be
+  large to show: 40 for 30 reads 5.65.
+- `section_outside_p95` / `section_bare_over_even` / `section_ring_off`: hair laid out in another shape than the key,
+  the polar re-rank missing (bare cells +0.17), measured with Clump on (+0.145) or with the root fan in (outside 0.34 on
+  hair_base_07): the check leaves out points before a strand's `fit_blend`, else keeps only strands rooted at the lock's
+  start. Each point is judged at its own u (lerp(`fit_u0`, 1, i / (n - 1)), kept on `groom_cache`): the spine's frame
+  there (turned by the lock's tilt) and the section fitted to the rings either side of it, blended by u. Judged at the
+  station instead, a steeply tapering tip read bare (hair_back_05 +0.051, own u +0.009). The fit is to the ring's radii (a ring of another shape fails ring_off, 0.15+). Never lerp two rings: they do not start
+  at the same ray. Never read the size from a ring's box alone: the ring's points sit at equal angles across the real
+  lock and miss a star's tips (box map 0.052 on a right ring; fitted 0.0001).
+- The checks above run on the base groom (Section off, Clump level 1): a Section on a mesh lock takes the hair off its
+  card on purpose (width_mid 0.47 on hair_back_05 with a star).
+- `effect_leak_share`: an effect moving strands outside its scope or where its ramp is 0.
+
 Lessons that cost time:
 - An average or a median over all strands passes a groom where every strand has one bad corner.
   Use the worst strand's value per strand, then a p95 over strands, and per lock.

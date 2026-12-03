@@ -40,6 +40,24 @@ check added only then, `latest_skin_uncovered` (no hair point of any lock within
 a camera sees; at most 0.05). With no lock
 under 1 the checks and numbers are the ones before.
 
+**Effects stack (v0.3, 2026-12-03; plan `docs/plans/grooming_v0_3.md` section 9 and block B4).** When the groom's
+stack does more than the migrated v0.2b stack (`stack_reasons`: an added effect on, Clump with 2-3 levels, Length or
+Frizz set away from neutral on some lock, a Section shape that runs), every check above runs on the BASE groom (v0.2b's
+chain: added effects off, Section off, Clump at its first level; limits unchanged), and then each effect is measured against its own parameters: the groom is cooked with
+the stack up to the effect and up to the one under it (effects above it off, so Section is measured with Clump off),
+strands paired by (lock_id, id), each lock judged on its own and the worst lock reported (one lock done wrong must not
+hide in a groom-wide p95). Read from `groom_cache`, which keeps `fit_blend` and `clumpid2` / `clumpid3` (output 1
+carries the contract only). `--effects` forces this, `--no-effects` skips it. Per effect (`EFFECT_LIMITS`):
+Curl radius and turns (helix fit, p95 rel. error 0.15), Kink amplitude (median within 0.10) and zero-crossing rate
+(within 0.20 of 0.72 x f, only with 4+ points a noise period), Frizz the same against today's noise gain, Length
+(p95 rel. error 0.02), Clump levels (root rms / size within 0.25 of 0.27, nested 0.99, no clump across locks), Bend
+(tip turn p95 within 5 deg, against the network's soft approach to down), Section (outside the key's shape p95 0.05 of its radius, bare cells over an even scatter
+0.05, the made mesh's ring the asked shape within 0.02; each point at its own u (`fit_u0`), frame from the spine there,
+centre and size fitted to the rings either side; root fan left out), a leak (points with w = 0 that moved: 0), and today's
+kink_p95 / maxseg on the whole stack. A metric that cannot be read says "not judged" and why (variation, a ramp under
+Bend, a random range under Length, w under 1 for Section, too few strands). The report's "Effects" table lists them.
+Probes that showed each one passes its control and fails a planted fault: sandbox `tests/t111_v03_b4/` (`report.md`).
+
 `--fresh` empties the groom data and runs Detect and Split regions first: use it after a change to
 root detection, spines or regions, since a scene keeps what was detected with the old code.
 A scene also keeps the parm values it was saved with, so after changing an HDA default the old
