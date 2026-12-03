@@ -1,0 +1,177 @@
+"""A 3D test scene for the MonoFX Motion Blur Fuse, rendered by Blender (Cycles) in a process of its own.
+
+    blender -b --python tests/fusion/blender_mb_scene.py -- <out_dir> <frame> [<frame> ...]
+
+A camera looking down at an angle over a checker ground, a key area light, and:
+  1 torus   glossy, striped, spinning 30 degrees a frame about a tilted axis (shading: the highlight
+            stays with the light while the stripes turn)
+  2 sphere  checkered, on a circle around the scene centre, so it comes towards the camera and goes
+            away (perspective, depth along the path), turning on itself 15 degrees a frame
+  3 cube    moving fast across the view behind a still column (occlusion)
+  4 column  still, in front of the cube's path
+Each frame is rendered twice: without motion blur with Depth, Vector and IndexOB passes (the Fuse's
+inputs), and with Cycles' own 3D motion blur, 180 degree shutter centred on the frame (the truth).
+Both are multilayer EXR: <out_dir>/nomb.<frame>.exr and <out_dir>/mb.<frame>.exr.
+Motion is driven by simple driver expressions of `frame`, so Cycles evaluates it exactly at subframes.
+"""
+import math
+import sys
+
+import bpy
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+OUT, FRAMES = argv[0], [int(f) for f in argv[1:]]
+
+bpy.ops.wm.read_homefile(use_empty=True)
+sc = bpy.context.scene
+sc.render.engine = "CYCLES"
+sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 960, 540, 100
+sc.render.fps = 24
+sc.frame_start, sc.frame_end = 1, 48
+sc.cycles.samples = 256
+sc.cycles.use_denoising = True
+sc.cycles.seed = 1
+sc.view_settings.view_transform = "Standard"
+ims = sc.render.image_settings
+try:
+    ims.media_type = "MULTI_LAYER_IMAGE"
+except Exception:
+    pass
+ims.file_format = "OPEN_EXR_MULTILAYER"
+ims.color_depth = "32"
+ims.exr_codec = "ZIP"
+
+prefs = bpy.context.preferences.addons["cycles"].preferences
+for kind in ("OPTIX", "CUDA"):
+    try:
+        prefs.compute_device_type = kind
+        prefs.get_devices()
+        gpus = [d for d in prefs.devices if d.type == kind]
+        if gpus:
+            for d in prefs.devices:
+                d.use = d.type == kind
+            sc.cycles.device = "GPU"
+            break
+    except Exception:
+        continue
+print("device", sc.cycles.device, prefs.compute_device_type)
+
+world = bpy.data.worlds.new("world")
+sc.world = world
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.35, 0.45, 0.6, 1)
+world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.4
+
+
+def material(name, colour_a, colour_b, pattern, scale, roughness):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = roughness
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    if pattern == "checker":
+        tex = nt.nodes.new("ShaderNodeTexChecker")
+        tex.inputs["Scale"].default_value = scale
+        tex.inputs["Color1"].default_value = colour_a
+        tex.inputs["Color2"].default_value = colour_b
+        nt.links.new(coord.outputs["Object"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    else:  # stripes along the object's x
+        wave = nt.nodes.new("ShaderNodeTexWave")
+        wave.inputs["Scale"].default_value = scale
+        wave.inputs["Distortion"].default_value = 0
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.interpolation = "CONSTANT"
+        ramp.color_ramp.elements[0].color = colour_a
+        ramp.color_ramp.elements[1].position = 0.5
+        ramp.color_ramp.elements[1].color = colour_b
+        nt.links.new(coord.outputs["Object"], wave.inputs["Vector"])
+        nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    return m
+
+
+def drive(obj, path, index, expr):
+    fc = obj.driver_add(path, index)
+    fc.driver.type = "SCRIPTED"
+    fc.driver.expression = expr  # simple expression: no Python auto-run needed
+    return fc
+
+
+def add(obj, mat, index):
+    obj.data.materials.append(mat)
+    obj.pass_index = index
+    for attr in ("motion_steps",):
+        if hasattr(obj, "cycles") and hasattr(obj.cycles, attr):
+            setattr(obj.cycles, attr, 7)
+    return obj
+
+
+# camera: looking down at the scene centre at an angle
+cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+sc.collection.objects.link(cam)
+sc.camera = cam
+cam.data.lens = 35
+cam.location = (6.5, -7.5, 4.6)
+cam.rotation_euler = (Vector((0, 0, 0.6)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+light = bpy.data.objects.new("key", bpy.data.lights.new("key", "AREA"))
+sc.collection.objects.link(light)
+light.data.energy = 700
+light.data.size = 2.5
+light.location = (3.0, -5.0, 7.0)
+light.rotation_euler = (Vector((0, 0, 0)) - light.location).to_track_quat("-Z", "Y").to_euler()
+
+bpy.ops.mesh.primitive_plane_add(size=40)
+add(bpy.context.active_object, material("ground", (0.08, 0.08, 0.08, 1), (0.35, 0.35, 0.35, 1), "checker", 1, 0.7), 5)
+
+# 1 torus: spins about its own z, which is tilted 35 degrees by its parent
+pivot = bpy.data.objects.new("torus_axis", None)
+sc.collection.objects.link(pivot)
+pivot.location = (-2.6, 1.6, 1.5)
+pivot.rotation_euler = (math.radians(35), math.radians(-20), 0)
+bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.32, major_segments=96, minor_segments=32)
+torus = add(bpy.context.active_object, material("torus", (0.9, 0.25, 0.05, 1), (0.95, 0.8, 0.5, 1), "stripes", 3, 0.2), 1)
+bpy.ops.object.shade_smooth()
+torus.parent = pivot
+drive(torus, "rotation_euler", 2, "frame * 0.5235988")  # 30 degrees a frame
+
+# 2 sphere: on a circle of radius 3.2 about the centre (towards and away from the camera), turning
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.7, segments=64, ring_count=32)
+sphere = add(bpy.context.active_object, material("sphere", (0.1, 0.35, 0.9, 1), (0.9, 0.95, 1.0, 1), "checker", 4, 0.35), 2)
+bpy.ops.object.shade_smooth()
+drive(sphere, "location", 0, "3.2 * cos(frame * 0.1745)")  # 10 degrees a frame on the circle
+drive(sphere, "location", 1, "3.2 * sin(frame * 0.1745)")
+drive(sphere, "location", 2, "0.7")
+drive(sphere, "rotation_euler", 2, "frame * 0.2618")  # 15 degrees a frame on itself
+
+# 3 cube behind 4 a still column: the cube crosses the view at 0.5 m a frame, behind the column at frame 24
+view = (Vector((0, 0, 0.6)) - cam.location).normalized()
+side = view.cross(Vector((0, 0, 1))).normalized()
+centre = Vector((1.5, 2.5, 0.5))
+bpy.ops.mesh.primitive_cube_add(size=0.9)
+cube = add(bpy.context.active_object, material("cube", (0.2, 0.8, 0.25, 1), (0.9, 0.9, 0.2, 1), "checker", 3, 0.4), 3)
+for i, axis in enumerate("xyz"):
+    drive(cube, "location", i, f"{centre[i]:.5f} + {0.5 * side[i]:.5f} * (frame - 24)")
+drive(cube, "rotation_euler", 2, "frame * 0.1")
+col_pos = centre + (cam.location - centre) * 0.3
+bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=4, location=(col_pos.x, col_pos.y, 2.0))
+add(bpy.context.active_object, material("column", (0.7, 0.7, 0.72, 1), (0.5, 0.5, 0.55, 1), "checker", 2, 0.5), 4)
+bpy.ops.object.shade_smooth()
+
+vl = sc.view_layers[0]
+for f in FRAMES:
+    sc.frame_set(f)
+    sc.render.use_motion_blur = False
+    vl.use_pass_z = vl.use_pass_vector = vl.use_pass_object_index = True
+    sc.render.filepath = f"{OUT}/nomb.{f:04d}.exr"
+    bpy.ops.render.render(write_still=True)
+    sc.render.use_motion_blur = True
+    sc.render.motion_blur_shutter = 0.5
+    sc.render.motion_blur_position = "CENTER"
+    vl.use_pass_vector = False  # Cycles has no Vector pass with motion blur
+    sc.render.filepath = f"{OUT}/mb.{f:04d}.exr"
+    bpy.ops.render.render(write_still=True)
+    print("rendered frame", f)

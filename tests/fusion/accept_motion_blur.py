@@ -282,6 +282,87 @@ def _check_spin(tag, shutter):
     (WORK / f"{tag}.json").write_text(json.dumps({k: m[k] for k in m} | {"input": inp}, indent=1))
 
 
+BLENDER = os.environ.get("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe")
+HYTHON = os.environ.get("HYTHON_EXE", r"C:\Program Files\Side Effects Software\Houdini 22.0.466\bin\hython.exe")
+B3D_FRAMES = (10, 23, 37)  # the torus turns 30 degrees a frame: 12 frames apart it looks the same
+B3D_OBJECTS = {1: "torus (spin, shading)", 2: "sphere (curve, depth)", 3: "cube (behind column)"}
+
+
+def _dilate(mask, r):
+    import cv2
+    r = max(int(np.ceil(r)), 1)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return cv2.dilate(mask.astype(np.uint8), k).astype(bool)
+
+
+def check_blender3d():
+    """A 3D scene seen at an angle (tests/fusion/blender_mb_scene.py): perspective, depth along a path,
+    shading that does not move with the surface, occlusion. The truth is Cycles' own motion blur (180
+    degree centred shutter); the input is the same render without it, plus its Depth and Vector passes."""
+    import subprocess
+    d = WORK / "blender3d"
+    todo = [f for f in B3D_FRAMES if not (d / f"f{f}" / "truth.0000.exr").is_file()]
+    if todo:
+        d.mkdir(parents=True, exist_ok=True)
+        here = Path(__file__).resolve().parent
+        run = dict(cwd=str(d), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # cwd: no stray .py
+        subprocess.run([BLENDER, "-b", "--python", str(here / "blender_mb_scene.py"), "--", str(d),
+                        *map(str, todo)], **run)
+        subprocess.run([HYTHON, str(here / "blender_mb_convert.py"), str(d), *map(str, todo)], check=True, **run)
+    sh = {"Open": -0.25, "Close": 0.25, "Samples": 32}
+    block = (mb_block("TWO", {"VectorType": 1, **sh}, vec_src="VECB") + mb_block("ONE", {"VectorType": 2, **sh})
+             + vmb_block("VMB05", 0.5) + vmb_block("VMB10", 1.0))
+    tools = ("TWO", "ONE", "VMB05", "VMB10")
+    total = {}
+    for f in B3D_FRAMES:
+        p = d / f"f{f}"
+        image, truth = mbp.read_exr(p / "image.0000.exr"), mbp.read_exr(p / "truth.0000.exr")
+        idx = np.rint(mbp.read_exr(p / "index.0000.exr")[..., 0]).astype(int)
+        vec = mbp.read_exr(p / "vectors.0000.exr")
+        speed = np.hypot(vec[..., 0], vec[..., 1])
+        masks, moving = {}, np.zeros(idx.shape, bool)
+        for k, name in B3D_OBJECTS.items():
+            obj = idx == k
+            if not obj.any():
+                continue
+            reach = 0.25 * float(np.percentile(speed[obj], 99)) + 3
+            inner = obj & ~_dilate(~obj, 3)
+            masks[name + " inside"] = inner
+            masks[name + " edge"] = _dilate(obj, reach) & ~inner
+            moving |= _dilate(obj, reach)
+        column = idx == 4
+        masks["column (still, in front)"] = column & ~_dilate(~column, 2)
+        rest = ~_dilate(moving | column, 4)
+        # shadows of moving objects on the still ground: Cycles blurs them, their vectors are 0
+        shadow = rest & (np.abs(truth - image)[..., :3].max(-1) > 0.01)
+        masks["moving shadows on still ground"] = shadow
+        masks["still"] = rest & ~_dilate(shadow, 2)
+        res = run_tools(p, f"b3d_f{f}", block, list(tools))
+        inp = mbp.metrics(image, truth, image, masks)
+        m = {k: mbp.metrics(v, truth, image, masks) for k, v in res.items()}
+        print(f"frame {f}: mean |result - truth|")
+        print("region".ljust(28) + "".join(k.rjust(9) for k in ("input",) + tools))
+        for r in masks:
+            print(r.ljust(28) + f"{inp[r]['mae']:9.4f}" + "".join(f"{m[k][r]['mae']:9.4f}" for k in tools))
+            for k in ("input",) + tools:
+                total.setdefault(r, {}).setdefault(k, []).append(inp[r]["mae"] if k == "input" else m[k][r]["mae"])
+        for k in ("TWO", "ONE"):
+            check(f"b3d f{f} {k} no NaN or negatives", m[k]["nan"] == 0 and m[k]["neg"] == 0,
+                  f"nan {m[k]['nan']}, neg {m[k]['neg']}")
+            moved = float(np.abs(res[k] - image)[masks["still"] | masks["moving shadows on still ground"]].max())
+            check(f"b3d f{f} {k} still areas untouched", moved < 1e-5, f"{moved:.2e}")
+    print("mean over frames " + ", ".join(map(str, B3D_FRAMES)))
+    print("region".ljust(28) + "".join(k.rjust(9) for k in ("input",) + tools))
+    for r, row in total.items():
+        print(r.ljust(28) + "".join(f"{np.mean(row[k]):9.4f}" for k in ("input",) + tools))
+    for r in total:
+        if r.endswith(" edge"):
+            vmb = min(np.mean(total[r]["VMB05"]), np.mean(total[r]["VMB10"]))
+            check(f"b3d {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < vmb,
+                  f"{np.mean(total[r]['TWO']):.4f} vs {vmb:.4f}")
+    (WORK / "blender3d.json").write_text(json.dumps(total, indent=1))
+
+
 SWEEP = {
     # the same 180 degree centred shutter in every form: the same image
     "form_houdini": {"ShutterForm": 0, "Open": -0.25, "Close": 0.25},
@@ -322,17 +403,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

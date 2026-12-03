@@ -23,7 +23,11 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   straight to the full-frame vectors instead tilted the path by half a frame's turn and lost to one vector on
   the arc plate (0.0094 vs 0.0083); the parabola wins (0.0059 vs 0.0083).
 - Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), TileMax (20 px tiles,
-  longest path), NeighbourMax (longest within Max Blur), Gather.
+  longest path), NeighbourMax (the longest path among the tiles within Max Blur whose blur reaches this tile),
+  Gather. Without the reach test a fast object 200 px away set every tile around it to its direction: on the
+  Blender 3D scene (frame 23) a cube beside a column walked a spinning torus's diagonal, 42 degrees off its
+  own path, every sample failed the path test and its face stayed sharp (inside 0.0156, 0.0041 after;
+  sh025 f35 moving / fast 0.0528 / 0.0610 -> 0.0495 / 0.0573).
 - Gather, after McGuire et al. 2012 (*A Reconstruction Filter for Plausible Motion Blur*) and its 2013
   refinement (half the samples along the pixel's own path when it points > 45 degrees away). Samples walk the
   neighbour max path at fixed positions: at least Samples (default 32), about one per 2 px of path for long
@@ -76,11 +80,11 @@ Mean |RGB - reference| (Vector Type Karma, Render Shutter 0.5, defaults):
 | no blur | 0.1163 | 0.1378 |
 | Fusion VectorMotionBlur, XScale 0.5 | 0.0828 | 0.0979 |
 | Fusion VectorMotionBlur, XScale 1.0 | 0.0589 | 0.0690 |
-| MonoFX Motion Blur | **0.0528** | **0.0610** |
+| MonoFX Motion Blur | **0.0495** | **0.0573** |
 
 Steps that got there (fast band): first version 0.0728 (Max Blur 64 cut a 150 px blur short, tile seams,
 grain); Max Blur 200 + samples growing with the blur 0.0663; no per-pixel sample jitter 0.0660 (grain
-0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610. Twice the length (Render
+0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610; the neighbour max reach test 0.0573. Twice the length (Render
 Shutter 0.25) or Flip Y were worse (0.091, 0.103): the scale and sign from S1 hold. Left over: silhouettes of
 fast objects are a little crisper and stepped where Karma's are soft; Fusion's VectorMotionBlur is smoother
 there (grain -0.007 against our 0.020) but smears across depth.
@@ -128,6 +132,29 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   win at 360 degrees. Beside the pillar the propeller comes out from behind it: the input does not hold
   that part, every reading guesses it. Sampling half the path forward (X + b / X + f) guessed it better
   there (0.0107 at 360 degrees) but lost on every region the input holds, so it was not kept.
+- `--blender3d` (`blender_mb_scene.py` in a Blender of its own, `blender_mb_convert.py` in hython): the 2D
+  plates are flat layers seen straight on; this is a 3D scene seen from above at an angle, 960 x 540, Cycles,
+  checker ground: a glossy striped torus spinning 30 degrees a frame on a tilted axis (the highlight stays
+  with the light), a checkered sphere on a circle that comes towards the camera and goes away while turning,
+  a cube crossing behind a still column. Truth: Cycles' own motion blur, 180 degree centred shutter; input:
+  the same render without it, its Depth and Vector passes. Mean |result - truth|, frames 10 / 23 / 37
+  (2026-12-04; "inside" = the object eroded 3 px, "edge" = out to its blur's reach):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur (best) |
+  |---|---|---|---|---|
+  | torus inside | 0.0564 | 0.0123 | 0.0117 | 0.0126 |
+  | torus edge | 0.0031 | 0.0032 | 0.0030 | 0.0057 |
+  | sphere inside | 0.0421 | 0.0084 | 0.0084 | 0.0112 |
+  | sphere edge | 0.0119 | 0.0050 | 0.0049 | 0.0062 |
+  | cube inside | 0.0350 | 0.0041 | 0.0041 | 0.0104 |
+  | cube edge | 0.0146 | 0.0043 | 0.0043 | 0.0107 |
+  | column (still, in front) | 0.0001 | 0.0001 | 0.0001 | 0.0003 |
+  | moving shadows on the still ground | 0.0106 | 0.0106 | 0.0106 | 0.0106 |
+
+  What no vector blur does: a shadow moving over still ground (vector 0 there, Cycles blurs it) and a
+  highlight that stays put on a turning surface (the vectors carry the stripes, so the highlight is smeared
+  along: the torus inside is where every method is weakest). Render those with 3D blur. Depth Softness 2-25 %
+  changed nothing here; Samples 64 lowered the torus inside 0.0141 -> 0.0132 (before the reach fix).
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
@@ -144,7 +171,7 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
   variable escaped (`mv.\$F4.exr`), else husk refuses to overwrite one file.
 - The Fuse (Vector Type Karma, Render Shutter 0.5, defaults) over 46 frames in a headless Fusion: 24 s. No NaN
   or negatives on any frame, energy 99.9-100.25 %. Frame-to-frame second difference in the moving region
-  0.376 against the input's 0.423 (no frame above the input's); in the still region 0.0165 against 0.0149
+  0.374 against the input's 0.423 (no frame above the input's); in the still region 0.0163 against 0.0149
   (blur from the moving areas onto their neighbours). Vectors reach 330 px at frame 36: Max Blur 200 caps it.
 
 ## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
@@ -165,3 +192,4 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
 
 ## Not checked yet
 - Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).
+- Karma on the 3D scene (only Blender's vectors were checked against a 3D truth there).

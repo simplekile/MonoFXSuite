@@ -198,6 +198,14 @@ __KERNEL__ void NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D
 			int x = tx + i;
 			if (x < 0 || x >= params->tilesW) continue;
 			float4 t = _tex2DVecN(tiles, x, y, 15);
+			// only a tile whose blur can reach this one: a fast object further away than its own blur
+			// set every tile within Max Blur to its direction (Blender 3D scene, frame 23: a cube 200 px
+			// from a spinning torus walked the torus's diagonal, all its samples off its own path, no blur)
+			int cheb = i < 0 ? -i : i;
+			int aj = j < 0 ? -j : j;
+			if (aj > cheb) cheb = aj;
+			float reachT = _fmaxf(mb_len(t.x, t.y), mb_len(t.z, t.w));
+			if ((float)(cheb - 1) * (float)params->tile > reachT) continue;
 			float l = mb_span(t, params);
 			if (l > bl) { bl = l; best = t; }
 		}
