@@ -431,6 +431,9 @@ def e5_mesh_display():
     sel = (pc == piece) & (pu >= 0)
     out = {}
     ok = True
+    # B7' item 14: the mesh display shows the made mesh; the modelled mesh carried on the edited spine (this check's
+    # line) is its "Show modelled mesh" view
+    node.parm("mesh_modelled").set(1)
     for tag, (H, _l) in _bend_cases(lid).items():
         set_frame(lid, H)
         ga.set_display(node, "mesh", "lock")
@@ -461,6 +464,7 @@ def e5_mesh_display():
         ok = ok and max(a_b, b_a, c_w) <= MESH_CM and moved > 1.0
         ga.set_display(node, "hair", "lock")
         restore()
+    node.parm("mesh_modelled").set(0)
     add("e5_mesh_display_on_the_edited_spine", ok, out, MESH_CM,
           "the display in Mesh: the edited lock's mesh points (output 0) against its mesh carried by the bend (the "
           "carry rule, DEFINITION 1, computed here from `pieces`, `pu`, SPINES_MEASURED and SPINES), both ways, and "
