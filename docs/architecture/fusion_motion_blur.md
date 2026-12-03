@@ -1,0 +1,344 @@
+# MonoFX Motion Blur (Fusion Fuse)
+
+`apps/fusion/Fuses/MonoFX_MotionBlur.fuse`, tool **MonoFX Motion Blur** (`Fuse.MonoFX_MotionBlur`, category
+MonoFX). Engine-style motion blur in the comp from an unblurred render, its motion vectors and its depth
+(spec `docs/plans/fusion_motion_blur.md`, plan `docs/plans/fusion_motion_blur_plan.md`, the user's ask
+2026-12-03).
+
+## What it does
+
+- Inputs: **Image** (linear, unblurred, before grade / DOF), **Vectors**, **Depth** (red = distance; 0, NaN,
+  inf or >= 1e5 is far). No Vectors, Vectors or a zero shutter of another size: the image passes through
+  unchanged. Depth of another size or none: every pixel counts as the same depth.
+- **Shutter as in** (the user's ask): Houdini / Karma (open / close in frames), Blender (Position + Shutter
+  in frames), Film (angle + position), Unreal (Amount + Max % of width). All become one interval [open, close];
+  switching the menu rewrites the new form's fields from the old interval (not on comp load, so saved values
+  stay). The interval in every form is printed to the console.
+- **Vector Type**: Karma motionvectors (with **Render Shutter**, frames, default 0.5: the vectors are divided
+  by it), Blender Vector, Generic XY (R, G pixels per frame, +y up), with Vector Scale and Flip X / Y. Max Blur
+  (px, default 200) caps the length of a pixel's whole path.
+- Every pixel's path is two segments from where it is at the frame: to shutter open (b) and shutter close
+  (f). One vector: b = v x open, f = v x close (straight). Blender's two: the ends lie on the parabola through
+  the previous, current and next positions, `pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2`. Walking
+  straight to the full-frame vectors instead tilted the path by half a frame's turn and lost to one vector on
+  the arc plate (0.0094 vs 0.0083); the parabola wins (0.0059 vs 0.0083).
+- Edge vectors (with a Depth input; 2026-12-04): Cycles (and any renderer that filters its AOVs) writes a
+  rim pixel's vector as a mix, alpha x the object's + (1 - alpha) x the background's, while the pixel holds
+  alpha of the object's light; depth is not mixed (one sample). On a 4 px spark moving 22 px a frame the rim
+  pixels read 4-12 px, so a third of the spark's light blurred short: streaks came out bright in the middle
+  and short at the ends (peak 1.3 x Cycles'). The Edge pass looks at the 3 x 3: where it holds a depth edge
+  (the farthest neighbour clearly behind the longest nearer one) and the pixel's path lies on the line between
+  the two paths (alpha 0.1-1, off it by under a quarter), the pixel takes the nearer one's path and depth. The
+  rim's background share is then blurred with the object, on its own background: invisible on sparks, a
+  little more on the torus edge (0.0032 -> 0.0035). Sparks edge 0.0285 -> 0.0220, slow fan edge 0.0086 ->
+  0.0075, sh025 f35 0.0495 / 0.0573 -> 0.0494 / 0.0572. Run twice (path, then depth) since a kernel writes
+  one image. A rim pixel covered less than that, whose vector reads as the background's (or a renderer that
+  does not filter vectors), is found by its colour instead: 0.03-1 of the way from the background
+  neighbour's colour (of those behind, the one least like the nearer one) to the nearer one's, little off
+  that line. A spark is 20-50 x brighter than the ground, so 5 % of one was a visible ring: the unblurred
+  spark's outline stayed in the middle of its streak (the user's "bulge", 2026-12-04; isolated 2.5 px discs:
+  2.51 beside the source against Cycles' 0.57, 0.56 after; `--deep` near sparks edge 0.0253 -> 0.0229, the
+  torus edge 0.0027 -> 0.0029, sh025 unchanged). The streaks' outlines stay a little grainy where Cycles' are
+  soft.
+- Vector clean-up (VecMean, after Edge, 2026-12-04): each path becomes the mean of the 3 x 3 neighbours at its
+  depth. A vector pass rendered with motion blur and few samples (the sandbox's lean pass: 4) gives each pixel
+  the motion of whichever layer its samples hit: on sh025 f14 hair moving 120 px over a sleeve moving 89 px
+  alternated pixel by pixel, each pixel blurred along its own path and the edges came out torn and dotted
+  (the user's "vết rách"). Pixels off their 3 x 3 median by > 0.05 on f14: 3.16 % -> 1.34 %. A vector median
+  left blotches where the two were mixed half and half; the mean before the Edge pass pulled a spark's path
+  towards its rim's mix (sparks edge 0.0141 -> 0.0166), after it 0.0142. sh025 f35 0.0474 / 0.0548 ->
+  0.0473 / 0.0547; whole shot second difference 0.372 (input 0.423). More samples in the vector render are
+  the better fix where the render can afford them.
+- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), Edge, VecMean, TileMax (20 px tiles,
+  longest path), NeighbourMax (the longest path among the tiles within Max Blur whose blur reaches this tile),
+  Gather. Without the reach test a fast object 200 px away set every tile around it to its direction: on the
+  Blender 3D scene (frame 23) a cube beside a column walked a spinning torus's diagonal, 42 degrees off its
+  own path, every sample failed the path test and its face stayed sharp (inside 0.0156, 0.0041 after;
+  sh025 f35 moving / fast 0.0528 / 0.0610 -> 0.0495 / 0.0573).
+- Gather, after McGuire et al. 2012 (*A Reconstruction Filter for Plausible Motion Blur*). Samples walk
+  each path at fixed positions: at least Samples (default 32) a path, about one per 2 px of path for long
+  blurs, at most 128. The paths (2026-12-04): the neighbour max, up to three more directions from the tiles
+  around (NeighbourDir, one pass each: the longest tile path within reach more than 15 degrees from the ones
+  already picked) and the pixel's own path when it points elsewhere. A source pixel counts only on the path
+  nearest its own direction, so nothing is gathered twice. McGuire's one direction (and its 2013 half of the
+  samples along the pixel's own path) lost the light of particles crossing at other angles: on `--deep` the
+  sparks kept 0.79-0.93 of Cycles' light and their streaks were short; with the extra paths 0.92-1.03, edge
+  error halved (table there). Time on sh025 f35 the same (6 s a frame for the comp, 1920 x 1080). A tile
+  beyond the 3 x 3 gives a direction only when its path passes this tile (within 1.5 tiles): within reach
+  alone, long streaks pointing elsewhere took the slots and a short streak here got none.
+- Revealed background (2026-12-04): a pixel behind X seen through X's blur counts min(1, (lX + 1) / (lY + 1)):
+  a background object moving faster than X is there only part of the shutter. Deep particles f18: a spark
+  disc behind a tumbling cube showed at full brightness inside the cube's edge; outline gradient 1.62 -> 1.03
+  (Cycles 0.96), every check the same or better (deep debris edge 0.0448 -> 0.0440). Not fixed: in Cycles a
+  spark streak shows through the cube's top-right corner. Depth motion, read from frames 17 / 19 warped by the
+  vectors (rows run down: previous = (x + R, y - G), next = (x - B, y + A)): the cube comes closer (2.96 ->
+  2.83 -> 2.70 m), that spark stays behind it (2.97 -> 3.08 -> 3.19 m); only the disc at the cube's left
+  edge passes in front, in the first half of the shutter. So the corner shows the streak BEHIND the tumbling
+  cube, and the gather takes what X reveals from the unblurred image, where there is no streak. A second
+  gather taking the revealed background from the first one's result softened the corner (outline 0.84-0.89)
+  but counted sparks twice (1.46 x their light, f18 error 0.0374 -> 0.0424-0.0501): not kept.
+  A layered version (three gathers: the first pass also writes the layer behind each pixel's front layer and
+  that front layer's nearest depth; the second takes Y's blurred image only where Y's front layer lies behind
+  X, else that rest) kept the light (f18 whole 0.0374 -> 0.0375, outline 0.88) but moved the error around
+  (near sparks 0.267 -> 0.286, mid 0.235 -> 0.224, cube 0.090 -> 0.087), drew a checker at the cube's lower
+  right and costs three gathers: not kept either.
+- Tile Blend (2026-12-04, input id `TileJitter`, default 1): each pixel is gathered with the paths of the
+  (up to) four tiles around it and the results blended bilinearly by its place between their centres; tiles
+  holding the same paths are gathered once. Tiles differ in their paths and sample count, so one tile's
+  result stops at its border: a plain lookup printed seams (sh025 f35), and McGuire's per-pixel jittered tile
+  (up to half a tile, what this Fuse did before) turned them into dots wherever two tiles disagreed. Deep
+  particles f18 (the artist's report of dotted streak rims): speckled pixels 0.82 % -> 0.32 % (Cycles 0.23 %;
+  Samples 256 gave 0.73 %, so not a sample count), error in that area 0.0997 -> 0.0851. Every check better
+  or the same (deep particles edges near / mid / far / debris 0.0233 / 0.0360 / 0.0491 / 0.0492 -> 0.0217 /
+  0.0334 / 0.0454 / 0.0448; sh025 f35 moving / fast 0.0473 / 0.0547 -> 0.0470 / 0.0543); the extra gathers
+  did not show in the comp's time on sh025. Tile Blend 0 is the nearest tile (seams), below 1 the blend
+  narrows to that share of a tile around borders. Changes from the paper, measured on the synthetic plate
+  and on sh025:
+  - Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L) per
+    pixel of its path, and each sample stands for its segment's length / (S / 2). McGuire's cone + 2 x
+    cylinder with a centre weight 1 / |V| depended on the sample count: 64 samples were worse than 16
+    (edge mae 0.071 vs 0.042, energy 100.6 %).
+  - Samples in front of the pixel are a layer composited over the rest (`front + (1 - coverage) x rest`),
+    not averaged in: the average gave a still background pixel beside the moving square 33 % of it where
+    the square covers it 47.5 % of the shutter.
+  - Samples look for the pixels that cover X at X minus the path (X - f, X - b): Y covers X when X = Y +
+    a point of Y's path. On a straight centred path that is the same as walking the path; on a bent one
+    (Blender's two vectors) walking X + b / X + f followed the mirror of the curve (the spin plate, 360
+    degree shutter: 0.0154 against one vector's 0.0138; 0.0135 after).
+  - A sample counts only along a path: Y covers X when X lies on Y's path, and Y is seen through X when Y lies
+    on X's path (within 1 px + a quarter of the distance, about 14 degrees). Distance alone (McGuire assumes
+    every pixel of a tile moves along the tile's vector) spread an object that moves along its own outline
+    12 px across it on sh025 f35, where Karma shows nothing. An exact line test was worse: samples follow the
+    tile's path, not each pixel's.
+- View: Result, Vectors (half the displacement in R, G pixels and the half blur length in B: numbers, not a
+  hue picture), Tile max, Front-back (share of samples in front / level / behind).
+
+## Vector conventions (measured)
+
+- **Blender 5.2** (Cycles, a cube accelerating right and up, 320 x 180, 2026-12-03): Vector X, Y = the motion
+  to the previous frame, pixels, y up (-9.36, -4.68 against -8.89, -4.44 projected); Z, W = **minus** the
+  motion to the next frame (-18.71, -14.04 against +17.78, +13.33). Both ~5 % above the projection of the
+  cube's centre because its front face is nearer the camera.
+
+- **Karma XPU** (Houdini 22.0.466, sh025 f35, a sandbox copy of `sh025_lighting_v008`, 2026-12-03):
+  `motionvectors` is non-zero only with `enablemblur = 1` (in its own pass: depth and N then blur too). Over 228
+  visible moving points of Helen's mesh, the vector is 0.483 x the centred per-frame motion (residual 1.24 px,
+  mean length 16.9 px; next-frame fit 3.9 px, previous 2.5 px), y up. The camera's shutter is -0.25 / 0.25:
+  **the vector is the motion over the render's shutter**, not per frame. The EXR header has no shutter
+  (`worldToCamera` only), so the Fuse asks for it (Render Shutter). Channels with `husk_legacyexr`:
+  `motionvectors.x / .y / .z` (z always 0), depth `depth`.
+
+## On a shot (sh025 f35, against Karma's own 3D motion blur)
+
+Sandbox copy of `sh025_lighting_v008` rendered with hython (the light textures in `$HIP/link` were missing in
+the copy, the same in every render): beauty without blur, crypto_z depth, an `mv` pass (`enablemblur` +
+`motionvectors`), and beauty with `enablemblur = 1` (6.3 min against 4.0 without) as the reference.
+Mean |RGB - reference| (Vector Type Karma, Render Shutter 0.5, defaults):
+
+| | moving (vector > 1 px, +30 px) | fast (> 8 px, +15 px) |
+|---|---|---|
+| no blur | 0.1163 | 0.1378 |
+| Fusion VectorMotionBlur, XScale 0.5 | 0.0828 | 0.0979 |
+| Fusion VectorMotionBlur, XScale 1.0 | 0.0589 | 0.0690 |
+| MonoFX Motion Blur | **0.0474** | **0.0548** |
+
+Steps that got there (fast band): first version 0.0728 (Max Blur 64 cut a 150 px blur short, tile seams,
+grain); Max Blur 200 + samples growing with the blur 0.0663; no per-pixel sample jitter 0.0660 (grain
+0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610; the neighbour max reach test 0.0573; the extra gather directions 0.0548. Twice the length (Render
+Shutter 0.25) or Flip Y were worse (0.091, 0.103): the scale and sign from S1 hold. Left over: silhouettes of
+fast objects are a little crisper and stepped where Karma's are soft; Fusion's VectorMotionBlur is smoother
+there (grain -0.007 against our 0.020) but smears across depth.
+
+Flicker (frames 33-37 rendered the same way, `|f-1 - 2 f + f+1|` per pixel): in the moving region the Fuse's
+output 0.559 / 0.593 / 0.562 (frames 34 / 35 / 36) against the unblurred input's 0.628 / 0.644 / 0.613; in the
+still region the same as the input within 1 % (0.147 / 0.159 / 0.361 against 0.165 / 0.157 / 0.370). No
+flicker added: the positions of the samples are fixed (no per-pixel jitter) and the tile blend is static.
+
+## Checks
+
+- `tests/test_fusion_motion_blur_shutter.py`: the shutter forms, run by Fusion's `fuscript.exe -l lua`.
+- `tests/test_fusion_motion_blur_fuse.py`: static (kernel params all set, kernel / texture names, DCTL names,
+  input ids and order).
+- `tests/fusion/accept_motion_blur.py` (by hand, a Fusion of its own): a synthetic plate with an exact truth
+  (mean of 256 composites over the shutter, revealed background included). Fusion 21.2 notes: it cannot open
+  8.3 short paths (`C:/Users/DTAPC~1/...` loads an empty comp), and `-render ... -quit` renders but never
+  quits, so the harness waits for the Saver files and ends only the process it started. Fusion Studio has no
+  windowless mode: each render opened its window and took the artist's focus, and a minimised start
+  (SW_SHOWMINNOACTIVE) is ignored by Qt. On Windows the harness starts it on a desktop of its own
+  (`tests/fusion/hidden_desktop.py`, CreateDesktop + CreateProcess with `lpDesktop`): no window reaches the
+  screen, the GPU still renders (deep particles f18 gave the same result). Fusion's own
+  VectorMotionBlur reads the velocity channels (`XVelName` / `YVelName` on the Loader), not RGB.
+  Results (2026-12-03, Samples 16 / 64):
+  - Still bar in front of the moving square: exact (max diff 0). Far background: unchanged. Energy
+    99.98-99.99 %. No NaN or negatives. Two renders identical.
+  - Edge bands where the input shows the answer: mae 0.0031-0.0051 against VectorMotionBlur's 0.042.
+    Background the square hides at the frame (only guessed, an 8 px checker): 0.065-0.070 against
+    0.059-0.064 (allowed 1.2 x, the user's pick).
+  - Over alpha 0: mae 0.005 against 0.082.
+- `--sweep`: the same 180 degree centred shutter typed as Houdini, Blender, Film and Unreal gives the same
+  image (difference 0); 90 / 360 degrees, opening shutter (0 / 0.5), Max Blur 8, Samples 8 / 128, Tile Blend
+  0, the Tile max and Front-back views: no NaN, inf or negatives, energy 99.5-100.5 %.
+- `--spin` (`make_scene`): a striped propeller spinning 30 degrees a frame whose tip passes behind a still
+  pillar, a striped square on a circle (25 degrees a frame) with another square crossing in front of it
+  the other way; exact rigid-body vectors (Blender's two, and one centred vector). Mean |result - truth|
+  (2026-12-03), 180 / 360 degree centred shutter:
+
+  | region | input | Fuse, Blender's two | Fuse, one centred | VectorMotionBlur (best) |
+  |---|---|---|---|---|
+  | propeller | 0.0196 / 0.0291 | 0.0070 / 0.0116 | 0.0082 / 0.0138 | 0.0145 / 0.0303 |
+  | propeller beside the pillar | 0.0158 / 0.0266 | 0.0052 / 0.0107 | 0.0061 / 0.0119 | 0.0087 / 0.0196 |
+  | square on the circle | 0.0204 / 0.0208 | 0.0050 / 0.0096 | 0.0054 / 0.0098 | 0.0162 / 0.0264 |
+  | the two squares overlapping | 0.0917 / 0.0854 | 0.0162 / 0.0235 | 0.0168 / 0.0238 | 0.0539 / 0.0732 |
+
+  The still pillar stays exact (VectorMotionBlur smears onto it: 0.0005 / 0.0011), energy 100.00 %, no NaN
+  or negatives. VectorMotionBlur blurs a propeller tip sideways where it moves up and down. At 7.5 degrees
+  each side the path is nearly straight and a centred vector (the exact tangent) does as well as two; two
+  win at 360 degrees. Beside the pillar the propeller comes out from behind it: the input does not hold
+  that part, every reading guesses it. Sampling half the path forward (X + b / X + f) guessed it better
+  there (0.0107 at 360 degrees) but lost on every region the input holds, so it was not kept.
+- `--blender3d` (`blender_mb_scene.py` in a Blender of its own, `blender_mb_convert.py` in hython): the 2D
+  plates are flat layers seen straight on; this is a 3D scene seen from above at an angle, 960 x 540, Cycles,
+  checker ground: a glossy striped torus spinning 30 degrees a frame on a tilted axis (the highlight stays
+  with the light), a checkered sphere on a circle that comes towards the camera and goes away while turning,
+  a cube crossing behind a still column. Truth: Cycles' own motion blur, 180 degree centred shutter; input:
+  the same render without it, its Depth and Vector passes. Mean |result - truth|, frames 10 / 23 / 37
+  (2026-12-04; "inside" = the object eroded 3 px, "edge" = out to its blur's reach):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur (best) |
+  |---|---|---|---|---|
+  | torus inside | 0.0564 | 0.0107 | 0.0099 | 0.0126 |
+  | torus edge | 0.0031 | 0.0029 | 0.0025 | 0.0057 |
+  | sphere inside | 0.0421 | 0.0070 | 0.0069 | 0.0112 |
+  | sphere edge | 0.0119 | 0.0042 | 0.0041 | 0.0062 |
+  | cube inside | 0.0350 | 0.0041 | 0.0041 | 0.0104 |
+  | cube edge | 0.0146 | 0.0041 | 0.0041 | 0.0107 |
+  | column (still, in front) | 0.0001 | 0.0001 | 0.0001 | 0.0003 |
+  | moving shadows on the still ground | 0.0080 | 0.0080 | 0.0080 | 0.0080 |
+
+  What no vector blur does: a shadow moving over still ground (vector 0 there, Cycles blurs it) and a
+  highlight that stays put on a turning surface (the vectors carry the stripes, so the highlight is smeared
+  along: the torus inside is where every method is weakest). Render those with 3D blur. Depth Softness 2-25 %
+  changed nothing here; Samples 64 lowered the torus inside 0.0141 -> 0.0132 (before the reach fix).
+- `--fan` (`blender_mb_scene.py fan`, same camera and ground): two four-blade fans, blades pitched 18
+  degrees, axes tilted 50 degrees from the view, one at 20 degrees a frame, one at 60 with a still post in
+  front of it. Mean |result - truth|, frames 10 / 17 / 24 (2026-12-04):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
+  |---|---|---|---|---|
+  | slow fan inside | 0.0269 | 0.0152 | 0.0141 | 0.0290 / 0.0449 |
+  | slow fan edge | 0.0268 | 0.0063 | 0.0064 | 0.0126 / 0.0169 |
+  | fast fan inside | 0.1441 | 0.0482 | 0.0473 | 0.0660 / 0.0555 |
+  | fast fan edge | 0.0358 | 0.0130 | 0.0139 | 0.0193 / 0.0274 |
+  | post (still, in front) | 0.0005 | 0.0005 | 0.0005 | 0.0037 / 0.0119 |
+
+  VectorMotionBlur smears the whole fan and the post; the Fuse keeps the post sharp and the blades as
+  arcs. What stays wrong on the fast fan is a hard side on each blade near the hub: a pitched blade on a
+  tilted disk changes its projected shape while it turns, and at shutter open the real blade covers rows
+  (5-7 px at 60 degrees a frame) that no pixel of the unblurred frame reaches by its vectors (subframe
+  renders: 22-25 % of the fan's pixels differ between the true and the vector-moved silhouette). Nothing
+  there to gather from, so no reconstruction from one frame fixes it; render such props with 3D blur. A
+  second neighbour-max direction for still pixels (tried 2026-12-04) moved the fast edge 0.0154 -> 0.0151
+  and was not kept. (Table with the Edge pass.)
+- `--particles` (`blender_mb_scene.py particles`): a fountain of 400 emissive sparks (2-6 px, 25-75 px a
+  frame, strength 15) and 80 tumbling checkered chunks, thrown up from one point and falling under gravity,
+  many overlapping at different depths, in front of and behind a still post. A spark is too small to have
+  an "inside" that is not its rim, so the edge region (the area its streak covers) is the one to read; the
+  light in each region against Cycles' is printed too. Frames 12 / 20 / 28 (2026-12-04, with the Edge pass):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
+  |---|---|---|---|---|
+  | sparks edge | 0.0766 | 0.0141 | 0.0141 | 0.0499 / 0.0943 |
+  | debris inside | 0.0442 | 0.0217 | 0.0212 | 0.0316 / 0.0627 |
+  | debris edge | 0.1480 | 0.0536 | 0.0533 | 0.0967 / 0.1443 |
+  | post (still, in front) | 0.0028 | 0.0012 | 0.0012 | 0.0023 / 0.0057 |
+
+  Light in the sparks' area: the Fuse 0.997-1.001 of Cycles', VectorMotionBlur 1.13 / 1.5 (it adds light).
+  Along a streak (46 sparks of frame 20, averaged, Cycles flat at 2.0 over the shutter): VectorMotionBlur
+  is a peak of 3.9 and 0.76 of the length, the Fuse was 2.46 in the middle and short ends before the Edge
+  pass, 2.13-2.16 after. (Tables from here on with the extra gather directions.)
+- `--deep` (`blender_mb_scene.py particles_deep`): a longer blur, 360 degree centred shutter, the camera
+  looking down a 5 x 5 scaled ground at six spark fountains 3, 5, 8, 12, 17 and 24 m away (120 sparks and 15
+  chunks each), so streaks of the near ones run 100-300 px while the far ones stay short, at every angle on
+  screen and crossing in front of each other. Truth: Cycles with that shutter. Mean |result - truth|,
+  frames 12 / 20 / 28 (2026-12-04):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 1.0 / 2.0 |
+  |---|---|---|---|---|
+  | sparks near (3-5 m) edge | 0.1173 | 0.0229 | 0.0248 | 0.1406 / 0.3151 |
+  | sparks mid (8-12 m) edge | 0.1723 | 0.0357 | 0.0380 | 0.1847 / 0.4099 |
+  | sparks far (17-24 m) edge | 0.2114 | 0.0490 | 0.0519 | 0.2188 / 0.4660 |
+  | debris (3-24 m) inside | 0.0966 | 0.0375 | 0.0367 | 0.1115 / 0.2237 |
+  | debris (3-24 m) edge | 0.2072 | 0.0482 | 0.0502 | 0.2104 / 0.4142 |
+
+  Light in each region / Cycles': the Fuse 0.92-1.03 (far sparks at frame 28 0.92, as the unblurred input:
+  some leave the frame during the shutter), VectorMotionBlur 1.5-3.3. Max Blur 400 instead of 200 changes
+  nothing here (no streak is longer). Before the extra gather directions: near edge 0.0495, mid 0.0776, far
+  0.0991, debris edge 0.0935, light 0.79-0.93. Shadows of sparks on the ground stay as rendered (vector 0).
+- `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
+  gives with the per-frame vectors.
+- Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
+
+## With MonoFX DOF (2026-12-04, `--dof`)
+
+**Order: Motion Blur first, then DOF**, both reading the same unblurred depth. The particle fountain through
+an 85 mm f/0.8 lens focused on the post (`blender_mb_scene.py particles_dof`), against Cycles rendering depth
+of field and motion blur in one pass; MonoFX DOF on Physical Lens with the camera's numbers (focus 7.926 m,
+f/0.8, 85 mm, sensor 36 mm, Depth to Metres 1). Mean |result - truth|, frames 12 / 20 / 28:
+
+| | sparks | debris | post (in focus) | ground (defocused) | whole frame |
+|---|---|---|---|---|---|
+| input | 0.1309 | 0.1846 | 0.0018 | 0.0072 | 0.0789 |
+| MonoFX DOF alone vs Cycles DOF alone | 0.0130 | 0.0168 | 0.0015 | 0.0007 | 0.0079 |
+| Motion Blur alone vs Cycles motion blur alone | 0.0173 | 0.0403 | 0.0009 | 0.0011 | 0.0108 |
+| **Motion Blur -> DOF** | **0.0222** | **0.0377** | 0.0018 | 0.0014 | **0.0138** |
+| DOF -> Motion Blur | 0.0295 | 0.0493 | 0.0018 | 0.0014 | 0.0180 |
+| VectorMotionBlur 0.5 -> MonoFX DOF | 0.0546 | 0.0797 | 0.0034 | 0.0014 | 0.0325 |
+
+Motion Blur then DOF is as close to Cycles as the motion blur alone: the DOF adds almost nothing. The other
+way round strings each spark into beads: the defocused disc keeps the background's vectors outside the
+spark's own pixels, so only its core streaks. VectorMotionBlur first adds 13 % light to the sparks and
+smears the post.
+
+Both Fuses in one comp crashed Fusion (SIGABRT) whenever MonoFX DOF ran upstream of Motion Blur, even through
+another tool: both had a DCTL kernel named `GatherKernel`, Fusion keeps compiled kernels by name, and the
+Motion Blur's gather ran DOF's. Its kernels are now `MonoFXMB_*`; `tests/test_fusion_motion_blur_fuse.py`
+fails if a kernel name is shared with another Fuse in `apps/fusion/Fuses`. A new Fuse needs its own prefix.
+
+## Whole shot (sh025 0-45, 2026-12-03)
+
+The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:
+- Lean vector pass: the crypto_z settings with the `crypto` node bypassed, `husk_disable_lights`, every ray
+  limit 0, 4 samples, and a Python LOP keeping only the `motion*` var on the render product. Lights, AOVs,
+  hair, displacement and subdivision barely change the time (46-52 s for one frame). What does: the ROP's
+  `allframesatonce`. Without it each frame starts its own `husk`, and Karma XPU's start-up (shaders, textures)
+  is 45-90 s every time; with it the first frame takes ~97 s and the next ~13 s or less. 0-45 took 6 min (an
+  earlier run, one husk a frame, needed ~53 s a frame). With `allframesatonce` the output path keeps its frame
+  variable escaped (`mv.\$F4.exr`), else husk refuses to overwrite one file.
+- The Fuse (Vector Type Karma, Render Shutter 0.5, defaults) over 46 frames in a headless Fusion: 24 s. No NaN
+  or negatives on any frame, energy 99.9-100.25 %. Frame-to-frame second difference in the moving region
+  0.374 against the input's 0.423 (no frame above the input's); in the still region 0.0163 against 0.0149
+  (blur from the moving areas onto their neighbours). Vectors reach 330 px at frame 36: Max Blur 200 caps it.
+- Again with the extra gather directions and the colour rim test (2026-12-04): 46 frames in 12 s, no NaN or
+  negatives, energy 100.00-100.12 %; second difference in the moving region 0.372 against the input's 0.423
+  (no frame above the input's), still region 0.0164 against 0.0149, as before.
+
+## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
+
+- Fusion calls `NotifyChanged` only for inputs created with `INP_DoNotifyChanged = true` (without it a click on
+  "Shutter as in" changed nothing): for a change in the Inspector and for the values a comp loads (the MonoFX DOF
+  session checked it on a fresh Fusion), never for a script's `SetInput`. It runs in a
+  Lua state of its own, where a global set there is gone at the next call. So the form last seen is kept on
+  the tool (`self:SetData("MonoFX.ShutterForm")`, saved with the comp). `OnAddToFlow` shows the fields of the
+  saved form and vector type again at load, a safety net (checked: a comp saved with Film shows Angle and
+  Position). Clicked
+  by the user in the Inspector: Houdini 0 / 0.5 -> Blender gave Start on Frame, 0.5; -> Film gave 180, Opening;
+  -> Unreal 0.5 (centred: Unreal has no off-centre shutter).
+- Proxy: the viewer shows the half-size image with every blur the same length as at full size.
+- Speed: 0.016 s a frame at 1920 x 1080 (Fusion's timer, one 1/64 s step), Fusion's VectorMotionBlur 0.141 s;
+  the three EXR Loaders take 0.6 s. Fusion must be restarted to load a changed Fuse; the tool's Reload button
+  and reopening the comp kept the old code.
+
+## Not checked yet
+- Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).
+- Karma on the 3D scene (only Blender's vectors were checked against a 3D truth there).
+- Motion Blur with MonoFX DOF on a shot (only the Blender particle scene so far), and in the GUI.

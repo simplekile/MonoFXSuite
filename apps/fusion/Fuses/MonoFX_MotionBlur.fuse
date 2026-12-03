@@ -1,0 +1,879 @@
+--[[--
+MonoFX Motion Blur - engine-style motion blur from motion vectors and depth, on the GPU (DCTL).
+
+Spec: docs/plans/fusion_motion_blur.md. Notes and measurements: docs/architecture/fusion_motion_blur.md.
+--]]--
+
+FuRegisterClass("MonoFX_MotionBlur", CT_Tool, {
+	REGS_Name = "MonoFX Motion Blur",
+	REGS_Category = "MonoFX",
+	REGS_OpIconString = "mMB",
+	REGS_OpDescription = "Motion blur from motion vectors and depth (GPU)",
+	REGS_Company = "MonoFX",
+	REG_NoMotionBlurCtrls = true,
+	REG_NoObjMatCtrls = true,
+	REG_SupportsDoD = false,
+	REG_Version = 100,
+})
+
+-- BEGIN shutter
+-- The shutter as each DCC shows it, all turned into one interval [open, close] in frames around the
+-- current frame. Plain Lua (no Fusion calls): tests/test_fusion_motion_blur_shutter.py runs it.
+FORM_HOUDINI, FORM_BLENDER, FORM_FILM, FORM_UNREAL = 0, 1, 2, 3
+
+local function _place(length, position)
+	-- position: 0 centred on the frame, 1 opening at the frame, 2 closing at the frame
+	if position == 1 then return 0, length end
+	if position == 2 then return -length, 0 end
+	return -0.5 * length, 0.5 * length
+end
+
+local function _position(open, close)
+	local eps = 1e-9
+	if math.abs(open + close) < eps then return 0 end
+	if math.abs(open) < eps then return 1 end
+	if math.abs(close) < eps then return 2 end
+	return nil
+end
+
+function shutter_interval(form, f)
+	if form == FORM_HOUDINI then
+		return f.open, f.close
+	elseif form == FORM_BLENDER then
+		-- Blender: 0 Start on Frame, 1 Center on Frame, 2 End on Frame
+		local pos = ({ [0] = 1, [1] = 0, [2] = 2 })[f.position] or 0
+		return _place(f.shutter, pos)
+	elseif form == FORM_FILM then
+		return _place(f.angle / 360, f.position)
+	elseif form == FORM_UNREAL then
+		return _place(f.amount, 0)
+	end
+	return 0, 0
+end
+
+function shutter_fields(form, open, close)
+	local length = close - open
+	local pos = _position(open, close)
+	if form == FORM_HOUDINI then
+		return { open = open, close = close, exact = true }
+	elseif form == FORM_BLENDER then
+		local bl = ({ [0] = 1, [1] = 0, [2] = 2 })[pos or 0]
+		return { position = bl, shutter = length, exact = pos ~= nil }
+	elseif form == FORM_FILM then
+		return { angle = length * 360, position = pos or 0, exact = pos ~= nil }
+	elseif form == FORM_UNREAL then
+		return { amount = length, exact = pos == 0 }
+	end
+	return {}
+end
+
+function unreal_max_px(percent, width)
+	return percent / 100 * width
+end
+
+function shutter_text(open, close)
+	local words = { [0] = "centred", [1] = "opening", [2] = "closing" }
+	local pos = _position(open, close)
+	return string.format("open %g / close %g frames = %g deg %s", open, close, (close - open) * 360,
+		pos and words[pos] or "off-centre")
+end
+-- END shutter
+
+MbParams = [[
+	int width;
+	int height;
+	float scaleX;
+	float scaleY;
+	float open;
+	float close;
+	int vecType;
+	float maxLen;
+	int hasDepth;
+	int compOrder;
+	int tile;
+	int tilesW;
+	int tilesH;
+	int reach;
+	int samples;
+	float depthSoft;
+	float tileJitter;
+	int view;
+	int edgePass;
+	int dirPass;
+]]
+
+MbKernels = [[
+// A pixel's path over the shutter is two segments from where it is at the frame: back to where it
+// was at shutter open (b) and forward to where it is at shutter close (f), in pixels. One vector
+// (Karma, Generic XY) gives a straight path, b = v * open, f = v * close; Blender's two (to the
+// previous and to the next frame) give a curved one, bent at the pixel.
+
+__DEVICE__ float mb_len(float x, float y) { return _sqrtf(x * x + y * y); }
+
+// Length of the path (b, f): the two segments when the shutter spans the frame, else the chord.
+__DEVICE__ float mb_span(float4 v, __CONSTANTREF__ MbParams *params) {
+	if (params->open < 0.0f && params->close > 0.0f) return mb_len(v.x, v.y) + mb_len(v.z, v.w);
+	return mb_len(v.z - v.x, v.w - v.y);
+}
+
+__DEVICE__ float mb_clean(float v) { return (v == v && _fabs(v) < 1e6f) ? v : 0.0f; }
+
+// Prep: the path (bx, by, fx, fy) of every pixel, capped at Max Blur.
+__KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 v = _tex2DVecN(vectors, x, y, 15);
+	float px = mb_clean(v.x) * params->scaleX, py = mb_clean(v.y) * params->scaleY;
+	float nx = px, ny = py, sb = params->open, sf = params->close;
+	if (params->vecType == 1) {
+		// Blender: R, G = the motion to the previous frame, B, A = MINUS the motion to the next one
+		// (measured on Blender 5.2, docs/architecture/fusion_motion_blur.md). The position at time t is the
+		// parabola through the three: pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2. Its points at
+		// shutter open and close are where the pixel really is; walking straight to the full-frame vectors
+		// instead tilts a curved path by half the frame's turn.
+		nx = -mb_clean(v.z) * params->scaleX;
+		ny = -mb_clean(v.w) * params->scaleY;
+		float vx = 0.5f * (nx - px), vy = 0.5f * (ny - py);
+		float ax = 0.5f * (nx + px), ay = 0.5f * (ny + py);
+		v = to_float4(sb * vx + sb * sb * ax, sb * vy + sb * sb * ay, sf * vx + sf * sf * ax, sf * vy + sf * sf * ay);
+	} else {
+		v = to_float4(sb * px, sb * py, sf * px, sf * py);
+	}
+	float span = mb_span(v, params);
+	if (span > params->maxLen) v *= params->maxLen / span;
+	_tex2DVec4Write(dst, x, y, v);
+}
+
+// Clean the paths: the mean of the 3 x 3 neighbours at this pixel's depth (a depth edge stays where it is),
+// after the Edge pass has given rim pixels their object's path (before it, the mean pulled a spark's path
+// towards its rim's mix: sparks edge 0.0141 -> 0.0166). A vector pass rendered with motion blur and few
+// samples gives each pixel the motion of whichever layer its samples hit: on sh025 f14 (4 samples) hair
+// moving 120 px and the sleeve under it moving 89 px alternated pixel by pixel, each blurred along its own
+// path, and the edges came out torn and dotted. A vector median left blotches where the two were mixed half
+// and half; the mean is what more samples give. edgePass 0 writes the path, 1 the depth and half length.
+__KERNEL__ void MonoFXMB_VecMeanKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 dX = _tex2DVecN(dep, x, y, 15);
+	float zc = dX.x;
+	float4 m = to_float4_s(0.0f);
+	int n = 0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			int xx = x + i, yy = y + j;
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+			float z = _tex2DVecN(dep, xx, yy, 15).x;
+			if (_fabs(z - zc) > 2.0f * params->depthSoft * _fminf(z, zc)) continue;
+			m += _tex2DVecN(vec, xx, yy, 15);
+			n++;
+		}
+	}
+	m = n > 0 ? m / (float)n : _tex2DVecN(vec, x, y, 15);
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? m : to_float4(zc, 0.5f * mb_span(m, params), 0.0f, 1.0f));
+}
+
+// Prep: a clean depth (R) and each pixel's half blur length (G). Depth 0, NaN, inf or >= 1e5
+// (Karma's far clip 1e6) is far (1e9); no depth input: 1 everywhere.
+__KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float z = 1.0f;
+	if (params->hasDepth) {
+		z = _tex2DVecN(depth, x, y, 15).x;
+		if (!(z > 0.0f) || z >= 1.0e5f) z = 1.0e9f;
+	}
+	float half = 0.5f * mb_span(_tex2DVecN(vec, x, y, 15), params);
+	_tex2DVec4Write(dst, x, y, to_float4(z, half, 0.0f, 1.0f));
+}
+
+__DEVICE__ float mb_dot4(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+
+// Edge vectors: a renderer filters the vector pass like the beauty, so a pixel on an object's rim holds
+// a mix, alpha x the object's path + (1 - alpha) x the background's, while its light is alpha of the
+// object's. A small fast thing (a spark: 4 px, rim pixels 22 px a frame read 4-12) then blurs short and
+// bright in the middle. Where the 3 x 3 holds a depth edge and this pixel's path is that mix (alpha
+// 0.1-1 along the line from the farthest neighbour's path to the longest nearer one's, little off it),
+// the pixel takes the nearer one's path and depth. A rim pixel covered less than that (or one from a
+// renderer that does not filter vectors) holds the background's path, but its colour still shows the
+// object's share: when its colour lies 0.03-1 of the way from the farthest neighbour's colour to the
+// nearer one's, it is a rim too. Left alone, those pixels kept the unblurred spark's outline in the
+// middle of its streak (a disc 2.5 px across over flat ground: 2.5 against 1.5 beside the source).
+// edgePass 0 writes the path, 1 the depth (R) and half blur length (G).
+__KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 pX = _tex2DVecN(vec, x, y, 15);
+	float4 dX = _tex2DVecN(dep, x, y, 15);
+	float4 pF = pX, pB = pX;
+	float zF = dX.x, zB = dX.x, lF = mb_span(pX, params), lX = lF;
+	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
+	float4 cF = cX, cB = cX;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			int xx = x + i, yy = y + j;
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+			float4 p = _tex2DVecN(vec, xx, yy, 15);
+			float z = _tex2DVecN(dep, xx, yy, 15).x;
+			float l = mb_span(p, params);
+			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; cF = _tex2DVecN(src, xx, yy, params->compOrder); }
+			if (z > zB) { zB = z; pB = p; }
+		}
+	}
+	float4 outV = pX;
+	float4 outD = dX;
+	if (lF > 1.0f && lF > 1.1f * lX && zB > zF * (1.0f + 2.0f * params->depthSoft)) {
+		float4 d = pF - pB, e = pX - pB;
+		float dd = mb_dot4(d, d);
+		if (dd > 1e-6f) {
+			float a = mb_dot4(e, d) / dd;
+			float4 r = e - d * a;
+			int rim = a >= 0.1f && a < 1.0f && mb_dot4(r, r) < 0.0625f * dd;
+			if (!rim && a < 0.1f && mb_dot4(r, r) < 0.0625f * dd) {
+				// the background's colour: of the neighbours behind the nearer one, the one least like it
+				float far = -1.0f;
+				for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+					int xx = x + i, yy = y + j;
+					if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+					if (_tex2DVecN(dep, xx, yy, 15).x <= zF * (1.0f + 2.0f * params->depthSoft)) continue;
+					float4 c = _tex2DVecN(src, xx, yy, params->compOrder);
+					float g = (c.x - cF.x) * (c.x - cF.x) + (c.y - cF.y) * (c.y - cF.y) + (c.z - cF.z) * (c.z - cF.z);
+					if (g > far) { far = g; cB = c; }
+				}
+				float cdx = cF.x - cB.x, cdy = cF.y - cB.y, cdz = cF.z - cB.z;
+				float cex = cX.x - cB.x, cey = cX.y - cB.y, cez = cX.z - cB.z;
+				float cdd = cdx * cdx + cdy * cdy + cdz * cdz;
+				if (cdd > 1e-4f) {
+					float ac = (cex * cdx + cey * cdy + cez * cdz) / cdd;
+					float rx = cex - cdx * ac, ry = cey - cdy * ac, rz = cez - cdz * ac;
+					rim = ac >= 0.03f && ac < 1.0f && rx * rx + ry * ry + rz * rz < 0.0625f * cdd;
+				}
+			}
+			if (rim) {
+				outV = pF;
+				outD = to_float4(zF, 0.5f * lF, 0.0f, 1.0f);
+			}
+		}
+	}
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? outV : outD);
+}
+
+// View "Vectors": half the shutter's displacement (R, G, pixels) and the half blur length (B).
+__KERNEL__ void MonoFXMB_VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 v = _tex2DVecN(vec, x, y, 15);
+	_tex2DVec4Write(dst, x, y, to_float4(0.5f * (v.z - v.x), 0.5f * (v.w - v.y), 0.5f * mb_span(v, params), 1.0f));
+}
+
+// Tile max: per tile, the path of its pixel with the longest blur.
+__KERNEL__ void MonoFXMB_TileMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float4 best = to_float4_s(0.0f);
+	float bl = 0.0f;
+	for (int j = 0; j < params->tile; j++) {
+		int y = ty * params->tile + j;
+		if (y >= params->height) break;
+		for (int i = 0; i < params->tile; i++) {
+			int x = tx * params->tile + i;
+			if (x >= params->width) break;
+			float4 v = _tex2DVecN(vec, x, y, 15);
+			float l = mb_span(v, params);
+			if (l > bl) { bl = l; best = v; }
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, best);
+}
+
+// Neighbour max: the longest tile max within reach, so a still pixel beside a moving object
+// knows something crosses it.
+__KERNEL__ void MonoFXMB_NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float4 best = to_float4_s(0.0f);
+	float bl = 0.0f;
+	for (int j = -params->reach; j <= params->reach; j++) {
+		int y = ty + j;
+		if (y < 0 || y >= params->tilesH) continue;
+		for (int i = -params->reach; i <= params->reach; i++) {
+			int x = tx + i;
+			if (x < 0 || x >= params->tilesW) continue;
+			float4 t = _tex2DVecN(tiles, x, y, 15);
+			// only a tile whose blur can reach this one: a fast object further away than its own blur
+			// set every tile within Max Blur to its direction (Blender 3D scene, frame 23: a cube 200 px
+			// from a spinning torus walked the torus's diagonal, all its samples off its own path, no blur)
+			int cheb = i < 0 ? -i : i;
+			int aj = j < 0 ? -j : j;
+			if (aj > cheb) cheb = aj;
+			float reachT = _fmaxf(mb_len(t.x, t.y), mb_len(t.z, t.w));
+			if ((float)(cheb - 1) * (float)params->tile > reachT) continue;
+			float l = mb_span(t, params);
+			if (l > bl) { bl = l; best = t; }
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, best);
+}
+
+// Chord directions of two paths more than 15 degrees apart (either way round: the samples walk both).
+// 15 degrees is about what the path test lets through (1 px + a quarter of the distance).
+__DEVICE__ int mb_apart(float4 a, float4 b) {
+	float ax = a.z - a.x, ay = a.w - a.y, bx = b.z - b.x, by = b.w - b.y;
+	float la = mb_len(ax, ay), lb = mb_len(bx, by);
+	if (la < 0.5f || lb < 0.5f) return 1;
+	return _fabs(ax * bx + ay * by) < 0.9659f * la * lb ? 1 : 0;
+}
+
+// Distance from (px, py) to the path (b, f) drawn from the origin: b -> 0 -> f when the shutter spans the
+// frame, else the chord b -> f.
+__DEVICE__ float mb_seg_dist(float px, float py, float ax, float ay, float bx, float by) {
+	float dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy;
+	float t = dd > 1e-6f ? _clampf(((px - ax) * dx + (py - ay) * dy) / dd, 0.0f, 1.0f) : 0.0f;
+	return mb_len(px - ax - t * dx, py - ay - t * dy);
+}
+__DEVICE__ float mb_path_dist(float px, float py, float4 v, __CONSTANTREF__ MbParams *params) {
+	if (params->open < 0.0f && params->close > 0.0f)
+		return _fminf(mb_seg_dist(px, py, v.x, v.y, 0.0f, 0.0f), mb_seg_dist(px, py, 0.0f, 0.0f, v.z, v.w));
+	return mb_seg_dist(px, py, v.x, v.y, v.z, v.w);
+}
+
+// More directions: the longest path within reach whose direction is apart from the neighbour max's and
+// from the ones found before (dirPass 1, 2, 3; d1, d2 are those). A tile holds one direction, and where
+// streaks of many directions cross (sparks thrown every way, 3 to 24 m from the camera, a 360 degree
+// shutter) a still pixel on a spark's streak sampled another spark's line and never met its own: tails at
+// half the light, the core too bright. Zero when there is none.
+// A tile beyond the 3x3 counts only when its path passes this tile (its centre within 1.5 tiles of the
+// path): within reach alone, long streaks pointing elsewhere took the three slots, a short streak here got
+// none, and the tile jitter switched it on and off pixel by pixel (deep particles f18: dotted streak rims).
+__KERNEL__ void MonoFXMB_NeighbourDirKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D__ nmax, __TEXTURE2D__ d1, __TEXTURE2D__ d2, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float4 n = _tex2DVecN(nmax, tx, ty, 15);
+	float4 p1 = _tex2DVecN(d1, tx, ty, 15);
+	float4 p2 = _tex2DVecN(d2, tx, ty, 15);
+	float4 best = to_float4_s(0.0f);
+	float bl = 0.0f;
+	if (mb_span(n, params) >= 1.0f && (params->dirPass < 2 || mb_span(p1, params) >= 1.0f)
+		&& (params->dirPass < 3 || mb_span(p2, params) >= 1.0f)) {
+		for (int j = -params->reach; j <= params->reach; j++) {
+			int y = ty + j;
+			if (y < 0 || y >= params->tilesH) continue;
+			for (int i = -params->reach; i <= params->reach; i++) {
+				int x = tx + i;
+				if (x < 0 || x >= params->tilesW) continue;
+				float4 t = _tex2DVecN(tiles, x, y, 15);
+				int cheb = i < 0 ? -i : i;
+				int aj = j < 0 ? -j : j;
+				if (aj > cheb) cheb = aj;
+				float reachT = _fmaxf(mb_len(t.x, t.y), mb_len(t.z, t.w));
+				if ((float)(cheb - 1) * (float)params->tile > reachT) continue;
+				float l = mb_span(t, params);
+				if (l < 1.0f || l <= bl || !mb_apart(t, n)) continue;
+				if (cheb > 1 && mb_path_dist(-(float)(i * params->tile), -(float)(j * params->tile), t, params)
+					> 1.5f * (float)params->tile) continue;
+				if (params->dirPass >= 2 && !mb_apart(t, p1)) continue;
+				if (params->dirPass >= 3 && !mb_apart(t, p2)) continue;
+				bl = l; best = t;
+			}
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, best);
+}
+
+// Which of the K paths a direction (dx, dy) lies closest to: a pixel moving between two of them passed both
+// path tests and was counted twice (deep particles: 8-30 % too much light). Any for no direction.
+__DEVICE__ int mb_nearest(float dx, float dy, float4 P0, float4 P1, float4 P2, float4 P3, float4 P4, int K) {
+	float l = mb_len(dx, dy);
+	if (l < 0.5f || K == 1) return -1;
+	int best = 0;
+	float bc = -1.0f;
+	for (int k = 0; k < K; k++) {
+		float4 p = k == 0 ? P0 : (k == 1 ? P1 : (k == 2 ? P2 : (k == 3 ? P3 : P4)));
+		float px = p.z - p.x, py = p.w - p.y, lp = mb_len(px, py);
+		float c = lp < 0.5f ? 0.0f : _fabs(dx * px + dy * py) / (l * lp);
+		if (c > bc) { bc = c; best = k; }
+	}
+	return best;
+}
+
+__DEVICE__ int mb_clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// 1 when a is in front of b (or at the same depth), 0 when clearly behind; softness relative to depth.
+__DEVICE__ float mb_front(float za, float zb, float soft) {
+	return _clampf(1.0f - (za - zb) / (soft * _fminf(za, zb)), 0.0f, 1.0f);
+}
+__DEVICE__ float mb_cyl(float d, float len) {
+	float t = _clampf((d - 0.95f * len) / (0.1f * len), 0.0f, 1.0f);
+	return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+// 1 when the offset (dx, dy) lies along the path (px, py): within 1 px plus a quarter of its length
+// off the path's line (about 14 degrees), fading to 0 over one more pixel; 1 for a path too short to
+// have a direction. Samples run along the tile's path, not each pixel's, so an exact line test missed
+// most of a long blur (sh025 f35: fast band 0.070 against 0.066 without the test).
+__DEVICE__ float mb_on_path(float dx, float dy, float px, float py) {
+	float l = mb_len(px, py);
+	if (l < 0.5f) return 1.0f;
+	float perp = _fabs(dx * py - dy * px) / l;
+	return _clampf(1.0f - (perp - (1.0f + 0.25f * mb_len(dx, dy))), 0.0f, 1.0f);
+}
+__DEVICE__ int mb_eq4(float4 a, float4 b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
+__DEVICE__ int mb_same_tile(__TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int ax, int ay, int bx, int by) {
+	if (ax == bx && ay == by) return 1;
+	return mb_eq4(_tex2DVecN(nmax, ax, ay, 15), _tex2DVecN(nmax, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd1, ax, ay, 15), _tex2DVecN(nd1, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd2, ax, ay, 15), _tex2DVecN(nd2, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd3, ax, ay, 15), _tex2DVecN(nd3, bx, by, 15));
+}
+
+// Gather (after McGuire et al. 2012, a reconstruction filter for plausible motion blur, and its 2013
+// refinement: samples also along the pixel's own path when it points elsewhere), with the paths of tile
+// (tx, ty). Samples walk K paths in turn: the tile's neighbour max, up to three more directions crossing
+// it, and the pixel's own when it is apart from all of them; t < 0 along a path's back segment, t > 0
+// along its forward one.
+__DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int x, int y, int tx, int ty, float4 cX) {
+	float4 n = _tex2DVecN(nmax, tx, ty, 15);
+	float lN = 0.5f * mb_span(n, params);
+	if (lN < 0.5f) return params->view == 3 ? to_float4(0.0f, 1.0f, 0.0f, 1.0f) : cX;
+	float4 vX = _tex2DVecN(vec, x, y, 15);
+	float4 dX = _tex2DVecN(dep, x, y, 15);
+	float zX = dX.x;
+	float lX = _fmaxf(dX.y, 0.5f);
+	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
+	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
+	int K = 1;
+	float4 q = _tex2DVecN(nd1, tx, ty, 15);
+	if (mb_span(q, params) >= 1.0f) { P1 = q; K = 2; }
+	q = _tex2DVecN(nd2, tx, ty, 15);
+	if (K == 2 && mb_span(q, params) >= 1.0f) { P2 = q; K = 3; }
+	q = _tex2DVecN(nd3, tx, ty, 15);
+	if (K == 3 && mb_span(q, params) >= 1.0f) { P3 = q; K = 4; }
+	if (dX.y > 0.5f) {
+		float4 own = vX * (lN / dX.y);
+		int apart = mb_apart(own, P0);
+		if (K > 1) apart = apart && mb_apart(own, P1);
+		if (K > 2) apart = apart && mb_apart(own, P2);
+		if (K > 3) apart = apart && mb_apart(own, P3);
+		if (apart) {
+			if (K == 1) P1 = own; else if (K == 2) P2 = own; else if (K == 3) P3 = own; else P4 = own;
+			K++;
+		}
+	}
+	// Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L)
+	// per pixel of its path, and each sample stands for its segment's length / (S / 2), so the result
+	// does not depend on the sample count. The pixel itself covers 1 pixel.
+	float wX = 1.0f / (2.0f * lX);
+	float4 sum = cX * wX;
+	float total = wX;
+	float fr = 0.0f, bk = 0.0f, same = 0.0f;
+	float4 sumF = to_float4_s(0.0f);
+	float wF = 0.0f;
+	// at least Samples, and about one per 2 px of the path for long blurs (at most 128): a long blur with
+	// few samples left grain along its edges (sh025 f35, blurs of 150 px)
+	int kX = mb_nearest(vX.z - vX.x, vX.w - vX.y, P0, P1, P2, P3, P4, K);
+	// Each path gets that many (S1), so every sample of K paths stands for its segment's length / (S1 / 2).
+	int S1 = params->samples;
+	int want = (int)_ceilf(lN);
+	if (want > S1) S1 = want < 128 ? want : 128;
+	S1 = S1 + (S1 & 1);
+	int S = S1 * K;
+	for (int i = 0; i < S; i++) {
+		int k = i % K;
+		float t = -1.0f + 2.0f * ((float)(i / K) + 0.5f) / (float)S1;
+		float4 p = k == 0 ? P0 : (k == 1 ? P1 : (k == 2 ? P2 : (k == 3 ? P3 : P4)));
+		float sx, sy, seg;
+		// Y covers X when X = Y + a point of Y's path, so Y is looked for at X minus the path: X - f for
+		// t < 0, X - b for t > 0. On a straight path that is the path itself; on a bent one (Blender's two
+		// vectors) X + b / X + f walked the mirror of the curve (spin, 360 degree shutter: 0.0154 against
+		// one vector's 0.0138).
+		if (t < 0.0f) { sx = t * p.z; sy = t * p.w; seg = 2.0f * mb_len(p.z, p.w) / (float)S1; }
+		else { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S1; }
+		int ix = mb_clampi((int)_floorf((float)x + sx + 0.5f), 0, params->width - 1);
+		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
+		if (ix == x && iy == y) continue;
+		float4 dY = _tex2DVecN(dep, ix, iy, 15);
+		float4 vY = _tex2DVecN(vec, ix, iy, 15);
+		float lY = _fmaxf(dY.y, 0.5f);
+		float ox_ = (float)(x - ix), oy_ = (float)(y - iy);
+		float d = mb_len(ox_, oy_);
+		// A pixel's blur covers only its own path: Y reaches X when X lies on Y's path; Y is seen
+		// through X's blur when Y lies on X's path. Distance alone let an object moving along its own
+		// outline smear across it (sh025 f35, a 12 px halo Karma does not have).
+		// each pixel counts only on the path closest to its own direction
+		int kY = mb_nearest(vY.z - vY.x, vY.w - vY.y, P0, P1, P2, P3, P4, K);
+		float onY = (kY < 0 || kY == k) ? mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y) : 0.0f;
+		float onX = (kX < 0 || kX == k) ? mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y) : 0.0f;
+		float f = mb_front(dY.x, zX, params->depthSoft);   // Y in front of (or level with) X
+		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
+		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
+		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
+		float aF = seg * f * (1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
+		// Y level with X: their blurs mix. Y behind only: seen through X's own blur.
+		// What X's blur reveals behind it is the background over the shutter: a Y behind that moves faster
+		// than X is there only part of the time (deep particles f18: a spark disc behind a tumbling cube
+		// showed at full brightness inside the cube's edge, where Cycles shows the cube).
+		float reveal = _fminf(1.0f, (lX + 1.0f) / (lY + 1.0f));
+		float a = seg * (f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + reveal * b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
+		sumF += cY * aF;
+		wF += aF;
+		sum += cY * a;
+		total += a;
+		fr += f * (1.0f - b); bk += b * (1.0f - f); same += f * b;
+	}
+	if (params->view == 3) {
+		return to_float4(fr / S, same / S, bk / S, 1.0f);
+	}
+	// The front layer over the rest: what covers X hides X and what is behind it, by its coverage.
+	float cov = _fminf(wF, 1.0f);
+	float4 front = wF > cov ? sumF * (cov / wF) : sumF;
+	return front + (sum / total) * (1.0f - cov);
+}
+
+// Tiles differ in the paths they walk (neighbour max, directions, sample count), so the result of one tile
+// stops at its border. A plain lookup printed tile borders as hard seams (sh025 f35); a per-pixel random
+// pick of a tile up to half a tile away turned them into dots wherever the two tiles disagreed (deep
+// particles f18: dotted streak rims, 0.82 % speckled pixels against Cycles' 0.23 %). Tile Blend > 0
+// gathers each pixel with the (up to) four tiles around it and blends the results bilinearly by its place
+// between their centres, so nothing jumps at a border; tiles holding the same paths are gathered once.
+__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
+	int ntx = mb_clampi(x / params->tile, 0, params->tilesW - 1);
+	int nty = mb_clampi(y / params->tile, 0, params->tilesH - 1);
+	if (params->view == 2) {
+		float4 n = _tex2DVecN(nmax, ntx, nty, 15);
+		_tex2DVec4Write(dst, x, y, to_float4(0.5f * (n.z - n.x), 0.5f * (n.w - n.y), 0.5f * mb_span(n, params), 1.0f));
+		return;
+	}
+	if (params->tileJitter <= 0.0f) {
+		_tex2DVec4Write(dst, x, y, mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, ntx, nty, cX));
+		return;
+	}
+	// bilinear between tile centres; Tile Blend < 1 narrows the blend to that share of a tile around borders
+	float gx = ((float)x + 0.5f) / (float)params->tile - 0.5f;
+	float gy = ((float)y + 0.5f) / (float)params->tile - 0.5f;
+	int x0 = (int)_floorf(gx), y0 = (int)_floorf(gy);
+	float bw = _fmaxf(params->tileJitter, 0.01f);
+	float fx = _clampf((gx - (float)x0 - 0.5f) / bw + 0.5f, 0.0f, 1.0f);
+	float fy = _clampf((gy - (float)y0 - 0.5f) / bw + 0.5f, 0.0f, 1.0f);
+	int txs[4], tys[4];
+	float ws[4];
+	for (int c = 0; c < 4; c++) {
+		txs[c] = mb_clampi(x0 + (c & 1), 0, params->tilesW - 1);
+		tys[c] = mb_clampi(y0 + (c >> 1), 0, params->tilesH - 1);
+		ws[c] = ((c & 1) ? fx : 1.0f - fx) * ((c >> 1) ? fy : 1.0f - fy);
+	}
+	// a tile with the same paths as an earlier one gives the same result: add its weight there
+	for (int c = 1; c < 4; c++) {
+		for (int e = 0; e < c; e++) {
+			if (ws[e] <= 0.0f) continue;
+			if (mb_same_tile(nmax, nd1, nd2, nd3, txs[c], tys[c], txs[e], tys[e])) { ws[e] += ws[c]; ws[c] = 0.0f; break; }
+		}
+	}
+	float4 acc = to_float4_s(0.0f);
+	float wsum = 0.0f;
+	for (int c = 0; c < 4; c++) {
+		if (ws[c] < 1e-4f) continue;
+		acc += mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, txs[c], tys[c], cX) * ws[c];
+		wsum += ws[c];
+	}
+	_tex2DVec4Write(dst, x, y, acc / wsum);
+}
+]]
+
+local function number_input(name, id, default, lo, hi, extra)
+	local attrs = {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = default,
+		INP_MinScale = lo,
+		INP_MaxScale = hi,
+	}
+	for k, v in pairs(extra or {}) do attrs[k] = v end
+	return self:AddInput(name, id, attrs)
+end
+
+local function combo_input(name, id, default, items, extra)
+	local attrs = {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = default,
+		INP_Integer = true,
+		ICD_Width = 1.0,
+	}
+	for _, s in ipairs(items) do attrs[#attrs + 1] = { CCS_AddString = s } end
+	for k, v in pairs(extra or {}) do attrs[k] = v end
+	return self:AddInput(name, id, attrs)
+end
+
+local function checkbox_input(name, id, default)
+	return self:AddInput(name, id, {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = default,
+	})
+end
+
+function Create()
+	self:BeginControlNest("Shutter", "ShutterNest", true, {})
+	-- INP_DoNotifyChanged: without it Fusion never calls NotifyChanged for the input (Fusion 21.2)
+	InShutterForm = combo_input("Shutter as in", "ShutterForm", FORM_HOUDINI,
+		{ "Houdini / Karma", "Blender", "Film", "Unreal" }, { INP_DoNotifyChanged = true })
+	InOpen = number_input("Shutter Open (frames)", "Open", -0.25, -1, 0)
+	InClose = number_input("Shutter Close (frames)", "Close", 0.25, 0, 1)
+	InBlPosition = combo_input("Position", "BlPosition", 1,
+		{ "Start on Frame", "Center on Frame", "End on Frame" }, { IC_Visible = false })
+	InBlShutter = number_input("Shutter (frames)", "BlShutter", 0.5, 0, 2, { IC_Visible = false, INP_MinAllowed = 0 })
+	InAngle = number_input("Shutter Angle", "Angle", 180, 0, 360, { IC_Visible = false, INP_MinAllowed = 0 })
+	InFilmPosition = combo_input("Shutter Position", "FilmPosition", 0,
+		{ "Centred", "Opening", "Closing" }, { IC_Visible = false })
+	InUeAmount = number_input("Amount", "UeAmount", 0.5, 0, 1, { IC_Visible = false, INP_MinAllowed = 0 })
+	InUeMax = number_input("Max (% of width)", "UeMax", 5, 0, 20, { IC_Visible = false, INP_MinAllowed = 0 })
+	self:EndControlNest()
+
+	self:BeginControlNest("Vectors", "VectorsNest", true, {})
+	InVectorType = combo_input("Vector Type", "VectorType", 0,
+		{ "Karma motionvectors", "Blender Vector", "Generic XY" }, { INP_DoNotifyChanged = true })
+	-- Karma's motionvectors are the motion over the render's own shutter, not per frame (measured on
+	-- sh025, docs/architecture/fusion_motion_blur.md); the EXR header does not carry that shutter.
+	InRenderShutter = number_input("Render Shutter (frames)", "RenderShutter", 0.5, 0.05, 1, { INP_MinAllowed = 0.001 })
+	InVectorScale = number_input("Vector Scale", "VectorScale", 1, 0, 4)
+	InFlipX = checkbox_input("Flip X", "FlipX", 0)
+	InFlipY = checkbox_input("Flip Y", "FlipY", 0)
+	-- 200 px: sh025 f35 blurs 150 px in Karma; 64 cut it short.
+	InMaxBlur = number_input("Max Blur (px)", "MaxBlur", 200, 8, 400, { INP_MinAllowed = 0 })
+	self:EndControlNest()
+
+	self:BeginControlNest("Quality", "QualityNest", false, {})
+	InSamples = number_input("Samples", "Samples", 32, 8, 128, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
+	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 2, 0.1, 10, { INP_MinAllowed = 0.01 })
+	InTileJitter = number_input("Tile Blend", "TileJitter", 1, 0, 1, { INP_MinAllowed = 0, INP_MaxAllowed = 1 })
+	self:EndControlNest()
+
+	InView = combo_input("View", "View", 0, { "Result", "Vectors", "Tile max", "Front-back" })
+
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	InVectors = self:AddInput("Vectors", "Vectors", {
+		LINKID_DataType = "Image",
+		LINK_Main = 2,
+		INP_Required = false,
+	})
+	InDepth = self:AddInput("Depth", "Depth", {
+		LINKID_DataType = "Image",
+		LINK_Main = 3,
+		INP_Required = false,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+-- The fields each form shows, and how to read / write them as the table shutter_interval takes.
+local function form_inputs()
+	return {
+		[FORM_HOUDINI] = { open = InOpen, close = InClose },
+		[FORM_BLENDER] = { position = InBlPosition, shutter = InBlShutter },
+		[FORM_FILM] = { angle = InAngle, position = InFilmPosition },
+		[FORM_UNREAL] = { amount = InUeAmount, max = InUeMax },
+	}
+end
+
+local function read_fields(form, get)
+	local f = {}
+	for key, inp in pairs(form_inputs()[form]) do f[key] = get(inp) end
+	return f
+end
+
+-- Shows only the fields of the shutter form and vector type in use. NotifyChanged does this for inputs with
+-- INP_DoNotifyChanged, also when a comp loads; entering the flow does it again, as a safety net.
+local function show_fields(form, vecType)
+	for f, inputs in pairs(form_inputs()) do
+		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
+	end
+	InRenderShutter:SetAttrs({ IC_Visible = vecType == 0 })
+end
+
+function OnAddToFlow()
+	pcall(function()
+		local t = self.Comp and self.Comp.CurrentTime or 0
+		show_fields(math.floor(InShutterForm:GetSource(t).Value + 0.5), math.floor(InVectorType:GetSource(t).Value + 0.5))
+	end)
+end
+
+-- The same input, also across Lua states: NotifyChanged runs in a state of its own, where the input it is
+-- handed is a different object from the global made in Create (== was never true there, Fusion 21.2).
+local function same_input(a, b)
+	if a == b then return true end
+	local ok, same = pcall(function() return a.Name == b.Name end)
+	return ok and same or false
+end
+
+function NotifyChanged(inp, param, time)
+	if same_input(inp, InVectorType) and param and InRenderShutter then
+		InRenderShutter:SetAttrs({ IC_Visible = math.floor(param.Value + 0.5) == 0 })
+		return
+	end
+	if not same_input(inp, InShutterForm) or not param or not InUeMax then return end
+	local form = math.floor(param.Value + 0.5)
+	for f, inputs in pairs(form_inputs()) do
+		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
+	end
+	-- (Fusion calls this for inputs with INP_DoNotifyChanged: a change in the Inspector and the values a
+	-- comp loads, never a script's SetInput.)
+	-- Switching the form keeps the interval: the new form's fields are written from the old one's.
+	-- The form last seen is kept on the tool (saved with the comp): NotifyChanged runs in a Lua state of
+	-- its own, where a global does not survive (Fusion 21.2). A comp loading notifies its saved form, which
+	-- equals the kept one, so saved values stay; a new tool starts from the input's default, Houdini.
+	local last = self:GetData("MonoFX.ShutterForm")
+	if last == nil then last = FORM_HOUDINI end
+	if last ~= form then
+		local old = read_fields(last, function(i) return i:GetSource(time).Value end)
+		local o, c = shutter_interval(last, old)
+		local new = shutter_fields(form, o, c)
+		for key, i in pairs(form_inputs()[form]) do
+			if new[key] ~= nil then i:SetSource(Number(new[key]), time) end
+		end
+	end
+	self:SetData("MonoFX.ShutterForm", form)
+end
+
+local function run(req, kernel, inputs, out, params)
+	local node = DVIPComputeNode(req, kernel, MbKernels, "MbParams", MbParams)
+	local p = node:GetParamBlock(MbParams)
+	for k, v in pairs(params) do p[k] = v end
+	node:SetParamBlock(p)
+	for _, i in ipairs(inputs) do node:AddInput(i[1], i[2]) end
+	node:AddOutput("dst", out)
+	local ok = node:RunSession(req)
+	if not ok then
+		print("[MonoFX Motion Blur] " .. kernel .. " failed")
+		dump(node:GetErrorLog())
+	end
+	return ok
+end
+
+LastInfo = nil
+TILE = 20  -- tile size in pixels for tile max / neighbour max
+
+function Process(req)
+	local src = InImage:GetValue(req)
+	local vectors = InVectors:GetValue(req)
+	local depth = InDepth:GetValue(req)
+
+	if req:IsPreCalc() then
+		OutImage:Set(req, Image({ IMG_Like = src, IMG_NoData = true }))
+		return
+	end
+	if vectors == nil or vectors.Width ~= src.Width or vectors.Height ~= src.Height then
+		if vectors ~= nil then
+			print("[MonoFX Motion Blur] Vectors are " .. vectors.Width .. "x" .. vectors.Height ..
+				", Image is " .. src.Width .. "x" .. src.Height .. ": passed through")
+		end
+		OutImage:Set(req, src)
+		return
+	end
+	if depth ~= nil and (depth.Width ~= src.Width or depth.Height ~= src.Height) then
+		print("[MonoFX Motion Blur] Depth is not the Image's size: front / back is not used")
+		depth = nil
+	end
+
+	local form = math.floor(InShutterForm:GetValue(req).Value + 0.5)
+	local open, close = shutter_interval(form, read_fields(form, function(i) return i:GetValue(req).Value end))
+	local info = shutter_text(open, close)
+	if info ~= LastInfo then
+		print("[MonoFX Motion Blur] " .. info)
+		LastInfo = info
+	end
+	local length = close - open
+	local view = math.floor(InView:GetValue(req).Value + 0.5)
+	if not (length > 1e-6) then
+		OutImage:Set(req, src)
+		return
+	end
+
+	-- Proxy: vectors and Max Blur are pixels of the full frame.
+	local px = src.Width / ((src.OriginalWidth and src.OriginalWidth > 0) and src.OriginalWidth or src.Width)
+	local maxBlur = InMaxBlur:GetValue(req).Value
+	if form == FORM_UNREAL then maxBlur = unreal_max_px(InUeMax:GetValue(req).Value, src.OriginalWidth or src.Width) end
+	local vecType = math.floor(InVectorType:GetValue(req).Value + 0.5)
+	local scale = InVectorScale:GetValue(req).Value * px
+	if vecType == 0 then scale = scale / math.max(InRenderShutter:GetValue(req).Value, 0.001) end
+	local maxLen = math.max(maxBlur * px, 0.0)
+
+	local params = {
+		width = src.Width,
+		height = src.Height,
+		scaleX = scale * (InFlipX:GetValue(req).Value > 0.5 and -1 or 1),
+		scaleY = scale * (InFlipY:GetValue(req).Value > 0.5 and -1 or 1),
+		open = open,
+		close = close,
+		vecType = vecType,
+		maxLen = maxLen,
+		hasDepth = depth and 1 or 0,
+		compOrder = src:IsMask() and 1 or 15,
+		tile = TILE,
+		tilesW = math.ceil(src.Width / TILE),
+		tilesH = math.ceil(src.Height / TILE),
+		reach = math.max(1, math.ceil(maxLen / TILE)),
+		samples = math.floor(InSamples:GetValue(req).Value + 0.5),
+		depthSoft = InDepthSoft:GetValue(req).Value / 100,
+		tileJitter = InTileJitter:GetValue(req).Value,
+		view = view,
+		edgePass = 0,
+		dirPass = 0,
+	}
+
+	local vec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local dep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local ok = run(req, "MonoFXMB_PrepVecKernel", { { "vectors", vectors } }, vec, params)
+		and run(req, "MonoFXMB_PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors } }, dep, params)
+	if ok and depth then
+		local vec2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local dep2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		params.edgePass = 0
+		ok = run(req, "MonoFXMB_EdgeKernel", { { "src", src }, { "vec", vec }, { "dep", dep } }, vec2, params)
+		params.edgePass = 1
+		ok = ok and run(req, "MonoFXMB_EdgeKernel", { { "src", src }, { "vec", vec }, { "dep", dep } }, dep2, params)
+		vec, dep = vec2, dep2
+	end
+	if ok then
+		local vec3 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local dep3 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		params.edgePass = 0
+		ok = run(req, "MonoFXMB_VecMeanKernel", { { "vec", vec }, { "dep", dep } }, vec3, params)
+		params.edgePass = 1
+		ok = ok and run(req, "MonoFXMB_VecMeanKernel", { { "vec", vec }, { "dep", dep } }, dep3, params)
+		vec, dep = vec3, dep3
+	end
+	local dst
+	if ok and view == 1 then
+		dst = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		ok = run(req, "MonoFXMB_VecViewKernel", { { "vec", vec } }, dst, params)
+	elseif ok then
+		local tiles = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local nmax = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		dst = Image({ IMG_Like = src, IMG_Depth = view == 0 and nil or 8, IMG_DeferAlloc = true })
+		local nd = {}
+		for k = 1, 3 do
+			nd[k] = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		end
+		ok = run(req, "MonoFXMB_TileMaxKernel", { { "vec", vec } }, tiles, params)
+			and run(req, "MonoFXMB_NeighbourMaxKernel", { { "tiles", tiles } }, nmax, params)
+		for k = 1, 3 do
+			params.dirPass = k
+			ok = ok and run(req, "MonoFXMB_NeighbourDirKernel", { { "tiles", tiles }, { "nmax", nmax },
+				{ "d1", k > 1 and nd[1] or nmax }, { "d2", k > 2 and nd[2] or nmax } }, nd[k], params)
+		end
+		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax },
+			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] } }, dst, params)
+	end
+	if not ok then dst = nil end
+	OutImage:Set(req, dst)
+	vec, dep = nil, nil
+	collectgarbage()
+end
