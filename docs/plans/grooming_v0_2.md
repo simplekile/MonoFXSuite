@@ -1501,6 +1501,16 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   - Lead's reading, not asked: a lock is hit where it is drawn (its mesh / strands on screen), not by its guide;
     Esc must close Display Options (Houdini's own use first); a one-click Reset tilt for the picked handles beside
     the Tilt field (and on the right-click menu).
+  - Asked after (the user's "ok"): width and thickness per handle in Edit points, like tilt (a stored value per
+    handle, interpolated along the lock, a field on the strip and a viewport gesture). Today only Lock width x /
+    Lock thickness x in Settings, the whole lock; E scales the handles' positions, not the section.
+  - "Locks look like many vertical slices" (the user's screenshot, hair preview). Measured (hython, 40d170e, Helen
+    copy t99, frame 1, GROOM_REST; `tests/t99_user_look/probe_slices/`): each lock is a flat ribbon, at mid length
+    1.9-2.6 cm wide and 0.08-0.13 cm thickness s.d. (hair_bang_05 / _12, hair_base_11; ~1 : 20), at the root
+    0.5-0.6 cm wide; strands fill the width (0-3 empty bins of 30), one clump id a lock. The flatness follows
+    Helen's card meshes (measured thickness). Seen from the side every lock is one thin sheet. Not compared with
+    v0.1 (not tested). To show the user: Lock thickness x (up to 3) now; a thickness floor or per-handle thickness
+    in B7' if wanted.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
