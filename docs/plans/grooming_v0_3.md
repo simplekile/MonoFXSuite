@@ -875,6 +875,99 @@ VEX output (ported from `s4lib.py` and tested on its own: wedge shares within 0.
 `polar_rank`'s golden offset per root_spread strip (B2's); the outer envelope on a real lock (S4 measured it); a panel
 reading any of this; undo of an effect edit.
 
+### B2 HDA: result (2026-12-03, branch `claude/grooming-v03-b2-hda-c512be`, sandbox `tests/t109_v03_b2/`)
+
+Files: `tools/fx/grooming/effects_net.py` (new, pure: a lock's stack as arrays), `apps/houdini/grooming_fx.py` (new: the
+HDA's `fx_read` / `fx_stack` Python SOPs, `set_solo`), `build_hda.py` (the stack in the per-lock loop, the effect VEX,
+the made mesh's section ring, hidden `fx_solo`, the v0.2b clump / frizz parms hidden), adapter (keys, `read_data`
+with the legacy parms, OnLoaded clears solo), `grooming_masks` (effect paint read and kept), `otls/mono_grooming.hdalc`
+rebuilt. pytest `tests/test_grooming_effects_net.py` (14 + 1 needing hou); full suite 1594 passed, 4 skipped. The
+notes are in `tools/fx/grooming/CLAUDE.md` ("v0.3 effects stack, B2 network"). No panel, controller or `qc_metrics`
+change.
+
+**How it is built** (S1's mechanism): `fx_stack` writes each lock's stack on its keyed spine (`fx_n`, `fx_kind`,
+`fx_p` 32 floats an effect, `fx_s` hairclump's numbers as text, `fx_r` ramps, `fx_sec_*` section tables, `fx_key`);
+the loop runs a feedback For-Each of `fx_n` passes with a Switch by kind (`effects_net.KIND_CODES`). Its key part
+(`fx_key`, B1's `lock_key` over what reaches the lock) is added after the automatic roots' key. `fx_read` writes each
+masked effect's layer per scalp point and its digest per lock (S3). Effects whose numbers move nothing
+(`effects_net.acts`: Frizz 0, Length x1, amplitude 0, 0 deg) are neither run nor keyed. Solo: the display runs the
+soloed stack, output 1 and publish the whole one (`gfx_*`). Base Section with "auto" never runs. New effects follow
+S2 / S4: Curl per clump (frame and phase from the finest clump id, 16 points a turn, cap 400), Kink (x 2.18, frequency
+limited to the strand's points), Bend (soft approach to down; lock axes; random), Clump 1-3 levels (hairclump per
+level, Clump Within Clumps), Length modes / methods / random / cull, Frizz `random_frequency` / `tip_bias`, Section
+shape (polar re-rank, area map, keys, Override mesh). The made mesh takes a 128-ray ring on a reshaped lock: the
+shape where every strand takes it whole, else the outer envelope (Q13 D).
+
+**Numbers** (hython 22.0.466 at HEAD of this branch, `report.md` and `out/` in the sandbox):
+- **Byte-equal, output 1** (P + GROOM_ATTRIBS + topology, SHA-1, `HOUDINI_MAXTHREADS=1`): sh020 and sh025 at rest and
+  at frame 30 deformed: the v0.2b build's hash in every run of both builds (2 runs of v0.2b, 3 of this one). Helen fresh and Helen
+  edited: **the v0.2b build itself is not run-stable single-threaded**: Helen fresh gave 3 hashes in 3 runs, Helen
+  edited 3 in 5, in the same locks where compared (13 15 17 20 44 47 51 52 53, and 59). This build gave 2 hashes on
+  Helen fresh (5 runs) and 1 on Helen edited (6 runs), each one the v0.2b build also gave; every other lock is equal in
+  every run. So "zero difference" holds on the shots; on Helen it holds against the old build's own spread, not run
+  for run.
+- **Recook** (Helen fresh, display at full hair, the v0.2 stroke measure; output 1 then shares the strands): each
+  edit grew exactly the locks it reaches, and those were the locks whose output-1 bytes changed. Kink alone on
+  hair_back_05 0.29 s, Length alone 0.24 s (limit 0.3; a plain setting edit of that lock: 0.21 s v0.2b, 0.21-0.27 s
+  now); Bend 0.16, Clump 3 levels 0.24, Frizz 0.10 s on one lock; Curl on 3 locks 0.49 s, its radius edit 0.39 s
+  (limit 0.7). **Over the limit:** an effect edit on a lock that also carries a Curl (Kink 0.35 s, Length 0.49 s on
+  hair_back_05, limit 0.3): the curled lock has ~3x the points. Back to the base stack: every lock's bytes as before.
+  A base Frizz amplitude edit on Helen (frizz 0): 0 locks. Solo of one effect: output 1 unchanged, the display
+  regrows every lock (3.1 s: the base effects stop running while another is soloed). fx_stack costs ~11 ms an edit.
+- **Painted mask** (a Curl, a hard disc of 1.5 cm on the crown): 34 locks grown, display 2.38 s (limit 6.9). Leak 0:
+  no strand whose root reads layer 0 (xyzdist + primuv on its lock's region prims, as the loop reads it) moved over
+  0.01 cm (118,678 strands judged); none with a layer over 1e-3 stayed.
+- **Cost, Q16 B** (Helen fresh, cold output 1, medians of 5, quiet machine): Curl 0.16 turns/cm r 0.5 cm + Kink on
+  every lock: **1.77x** the cook (6.50 -> 11.53 s; limit 2x) and **2.87x** the points (4.18 M -> 11.99 M; limit 3x).
+- **Section shape and the made mesh** (Helen edited: drawn_01 and hair_back_05 / hair_bang_11 with Override mesh;
+  points past 0.2 of a strand, 3-ray vote, 0.2 cm margin): hair outside the made mesh 0-0.024 % per lock for star,
+  ellipse, box, diamond and keys ellipse -> flat box (w = 1: the shape ring), 0-0.003 % for the star at amount 0.5
+  (the envelope). Today's made box with today's hair: 0-0.81 %. Back to auto: every lock byte-equal.
+- **Shot deform** (t56 measure: every 20th strand point's distance to the animated hair mesh, p95, frame 30 against
+  the same groom at rest): sh020 base -0.0004, Curl + Kink +0.0002 cm (pass). **sh025 fails with a curl**: base +0.067,
+  Kink +0.072, Curl +0.134, Curl + Kink +0.132 cm (limit 0.1). Traced: the change comes from sh025's back locks, which
+  already move off their mesh in the base groom (hair_back_13 / 14 / 01 / 16 / 04: +0.32 to +0.57 cm p95 per lock); with
+  the curl the same locks move by about as much (+0.21 to +0.65) and, their curled points being the groom's farthest,
+  they set the groom's p95 (hair_back_20 is the exception: +0.13 against +0.01). The deform is v0.2b's piece deform,
+  not changed here; the limit is not moved.
+
+**Cache attributes for grooming-check** (the lead's call for B4, 2026-12-03): the per-lock cache keeps prim
+`fit_blend` and, with a Clump of 2-3 levels, prim `clumpid2` / `clumpid3` (`build_hda.CACHE_KEEP_ATTRIBS`;
+`lock_clean` no longer drops them). Output 1 (`groom_attribs`) and the deforms' capture loads keep the contract only.
+Measured against fe9cc04 (sandbox `out/eq_*_k_*.json`, `eq_helencost_*`):
+- output 1: the same attribute names (point P, width; prim clump_id, group, id, lock_id, name) on all four scenes;
+  sh020 / sh025 rest and frame 30 byte-equal (single-threaded); Helen within the old build's own run-to-run hashes.
+- cache (Helen fresh, frame 0, `groom_cache` memoryusage): 252.8 -> 253.3 MB (+0.5 MB, one float a strand); the
+  node's undo cache 754.9 -> 756.5 MB.
+- cold cook of output 1 (Helen fresh, frame 0, multithreaded, 5 cooks a run, the builds alternated twice): medians
+  6.13 / 5.99 s before, 5.99 / 5.98 s after: no change past the run-to-run noise.
+- a 3-level Clump on hair_base_07 (sizes 1.2 / 0.3 / 0.15 cm): clump_id 131, clumpid2 467, clumpid3 1500 distinct on
+  the lock; level 2 inside one level-1 clump 0.998, level 3 inside one level-2 clump 0.999. **Levels must get smaller:**
+  an added Clump nests in the clumps already there (Clump Within Clumps on `clumpid`), and a level as large as or
+  larger than the one under it gives fewer ids (sizes 2.4 / 1.2 / 0.6 cm: 131, then 25, nesting 0.96). The panel
+  should say so; the network does not refuse it.
+
+**Options and influences** (sandbox `t109_opts.py`, `out/opts.json`; Helen fresh, output 1, one effect on hair_back_05
+unless said, each from the base stack): every case cooks without an error and changes only the locks it reaches.
+- Ramps: share ramp 0 up to 0.5 then 1: points before 0.5 of the strand by index move at most 0.03 cm (the ramp is by
+  arc share), past 0.6 up to 0.44 cm; a cm ramp 0 over the first 5 cm: those points move 0.0 cm.
+- Kink 0.25 cm: the median per-strand p95 move is 0.250 cm; opacity 0.5 and a fill mask of 0.5 both give 0.125 cm;
+  variation 1: 0.245 cm; amount 0.5: 52 % of the lock's strands move.
+- Scope group: exactly the group's 20 locks change. Fill mask 0, and a Multiply fill of 0 over a fill of 1: no lock.
+- Length: set 10 cm -> 9.999-10.000 cm; add / subtract 2 cm -> +1.96 / -2.04 cm (median, a cut re-spaces the points
+  along the curve); scale 0.5 -> 0.500x; random 0.5-1 -> 0.50-1.00x (median 0.75); cull below the median length ->
+  1,520 of 3,040 strands kept, the shortest at the asked length.
+- Frizz tip_bias 2 with random_frequency 0.5: at most 0.03 cm in the first 0.3 of the strand, 0.35 cm past 0.4.
+- Bend lock_width / lock_thick / random at 40 deg: tips move 24.7-25.9 cm; start 0.5 with a stiffness ramp: 0.0 cm
+  before 0.45; a negative angle cooks. Curl direction axis, phase_random 1, radius and turns ramps; Clump stray,
+  crossover, preserve length off: each cooks and moves only the lock (look not judged).
+
+**Not tested:** the publish USD and output 2 written to disk (output 1 and MADE_MESH only); undo / redo, save and
+reopen of a stack; Detect and Update regions with effects; preview display (strand factor < 1) and slider drags;
+the look of Curl's options and of Clump's stray / crossover (no flipbook); a tilted or flipped lock with a section;
+a v0.1 scene and the t97 / t98 hips (the plan's other scenes); multithreaded byte-equal; GUI. Not built: a clump
+level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence, reporting capped curls.
+
 ### B3 panel: result (2026-12-03, branch `claude/grooming-v03-b3-panel-77dc41`; sandbox `tests/t110_v03_b3/`)
 
 Mockup A built for real, with C's selection across the tabs. Files: `tools/fx/grooming/effects_panel.py` (the
