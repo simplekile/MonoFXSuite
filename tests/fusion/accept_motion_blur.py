@@ -286,6 +286,8 @@ BLENDER = os.environ.get("BLENDER_EXE", r"C:\Program Files\Blender Foundation\Bl
 HYTHON = os.environ.get("HYTHON_EXE", r"C:\Program Files\Side Effects Software\Houdini 22.0.466\bin\hython.exe")
 B3D_FRAMES = (10, 23, 37)  # the torus turns 30 degrees a frame: 12 frames apart it looks the same
 B3D_OBJECTS = {1: "torus (spin, shading)", 2: "sphere (curve, depth)", 3: "cube (behind column)"}
+FAN_FRAMES = (10, 17, 24)  # the fast fan turns 60 degrees a frame and looks the same every 90
+FAN_OBJECTS = {1: "fan 20 deg/frame", 2: "fan 60 deg/frame (post in front)"}
 
 
 def _dilate(mask, r):
@@ -299,14 +301,25 @@ def check_blender3d():
     """A 3D scene seen at an angle (tests/fusion/blender_mb_scene.py): perspective, depth along a path,
     shading that does not move with the surface, occlusion. The truth is Cycles' own motion blur (180
     degree centred shutter); the input is the same render without it, plus its Depth and Vector passes."""
+    _check_b3d("objects", "blender3d", B3D_FRAMES, B3D_OBJECTS)
+
+
+def check_fan():
+    """Two four-blade fans seen at an angle (axes tilted 50 degrees from the view), 20 and 60 degrees a
+    frame, a still post in front of the fast one: each blade point runs on an ellipse on screen."""
+    _check_b3d("fan", "blender3d_fan", FAN_FRAMES, FAN_OBJECTS)
+
+
+def _check_b3d(scene, folder, frames, objects):
     import subprocess
-    d = WORK / "blender3d"
+    d = WORK / folder
+    B3D_FRAMES, B3D_OBJECTS = frames, objects
     todo = [f for f in B3D_FRAMES if not (d / f"f{f}" / "truth.0000.exr").is_file()]
     if todo:
         d.mkdir(parents=True, exist_ok=True)
         here = Path(__file__).resolve().parent
         run = dict(cwd=str(d), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # cwd: no stray .py
-        subprocess.run([BLENDER, "-b", "--python", str(here / "blender_mb_scene.py"), "--", str(d),
+        subprocess.run([BLENDER, "-b", "--python", str(here / "blender_mb_scene.py"), "--", scene, str(d),
                         *map(str, todo)], **run)
         subprocess.run([HYTHON, str(here / "blender_mb_convert.py"), str(d), *map(str, todo)], check=True, **run)
     sh = {"Open": -0.25, "Close": 0.25, "Samples": 32}
@@ -331,13 +344,13 @@ def check_blender3d():
             masks[name + " edge"] = _dilate(obj, reach) & ~inner
             moving |= _dilate(obj, reach)
         column = idx == 4
-        masks["column (still, in front)"] = column & ~_dilate(~column, 2)
+        masks["column / post (still, in front)"] = column & ~_dilate(~column, 2)
         rest = ~_dilate(moving | column, 4)
         # shadows of moving objects on the still ground: Cycles blurs them, their vectors are 0
         shadow = rest & (np.abs(truth - image)[..., :3].max(-1) > 0.01)
         masks["moving shadows on still ground"] = shadow
         masks["still"] = rest & ~_dilate(shadow, 2)
-        res = run_tools(p, f"b3d_f{f}", block, list(tools))
+        res = run_tools(p, f"{folder}_f{f}", block, list(tools))
         inp = mbp.metrics(image, truth, image, masks)
         m = {k: mbp.metrics(v, truth, image, masks) for k, v in res.items()}
         print(f"frame {f}: mean |result - truth|")
@@ -347,10 +360,10 @@ def check_blender3d():
             for k in ("input",) + tools:
                 total.setdefault(r, {}).setdefault(k, []).append(inp[r]["mae"] if k == "input" else m[k][r]["mae"])
         for k in ("TWO", "ONE"):
-            check(f"b3d f{f} {k} no NaN or negatives", m[k]["nan"] == 0 and m[k]["neg"] == 0,
+            check(f"{scene} f{f} {k} no NaN or negatives", m[k]["nan"] == 0 and m[k]["neg"] == 0,
                   f"nan {m[k]['nan']}, neg {m[k]['neg']}")
             moved = float(np.abs(res[k] - image)[masks["still"] | masks["moving shadows on still ground"]].max())
-            check(f"b3d f{f} {k} still areas untouched", moved < 1e-5, f"{moved:.2e}")
+            check(f"{scene} f{f} {k} still areas untouched", moved < 1e-5, f"{moved:.2e}")
     print("mean over frames " + ", ".join(map(str, B3D_FRAMES)))
     print("region".ljust(28) + "".join(k.rjust(9) for k in ("input",) + tools))
     for r, row in total.items():
@@ -358,9 +371,9 @@ def check_blender3d():
     for r in total:
         if r.endswith(" edge"):
             vmb = min(np.mean(total[r]["VMB05"]), np.mean(total[r]["VMB10"]))
-            check(f"b3d {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < vmb,
+            check(f"{scene} {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < vmb,
                   f"{np.mean(total[r]['TWO']):.4f} vs {vmb:.4f}")
-    (WORK / "blender3d.json").write_text(json.dumps(total, indent=1))
+    (WORK / f"{folder}.json").write_text(json.dumps(total, indent=1))
 
 
 SWEEP = {
@@ -403,17 +416,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

@@ -155,6 +155,26 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   highlight that stays put on a turning surface (the vectors carry the stripes, so the highlight is smeared
   along: the torus inside is where every method is weakest). Render those with 3D blur. Depth Softness 2-25 %
   changed nothing here; Samples 64 lowered the torus inside 0.0141 -> 0.0132 (before the reach fix).
+- `--fan` (`blender_mb_scene.py fan`, same camera and ground): two four-blade fans, blades pitched 18
+  degrees, axes tilted 50 degrees from the view, one at 20 degrees a frame, one at 60 with a still post in
+  front of it. Mean |result - truth|, frames 10 / 17 / 24 (2026-12-04):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
+  |---|---|---|---|---|
+  | slow fan inside | 0.0269 | 0.0179 | 0.0167 | 0.0290 / 0.0449 |
+  | slow fan edge | 0.0268 | 0.0086 | 0.0088 | 0.0126 / 0.0169 |
+  | fast fan inside | 0.1441 | 0.0567 | 0.0523 | 0.0660 / 0.0555 |
+  | fast fan edge | 0.0358 | 0.0154 | 0.0162 | 0.0193 / 0.0274 |
+  | post (still, in front) | 0.0005 | 0.0005 | 0.0005 | 0.0037 / 0.0119 |
+
+  VectorMotionBlur smears the whole fan and the post; the Fuse keeps the post sharp and the blades as
+  arcs. What stays wrong on the fast fan is a hard side on each blade near the hub: a pitched blade on a
+  tilted disk changes its projected shape while it turns, and at shutter open the real blade covers rows
+  (5-7 px at 60 degrees a frame) that no pixel of the unblurred frame reaches by its vectors (subframe
+  renders: 22-25 % of the fan's pixels differ between the true and the vector-moved silhouette). Nothing
+  there to gather from, so no reconstruction from one frame fixes it; render such props with 3D blur. A
+  second neighbour-max direction for still pixels (tried 2026-12-04) moved the fast edge 0.0154 -> 0.0151
+  and was not kept.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
