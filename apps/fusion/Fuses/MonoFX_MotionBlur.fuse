@@ -78,3 +78,252 @@ function shutter_text(open, close)
 		pos and words[pos] or "off-centre")
 end
 -- END shutter
+
+MbParams = [[
+	int width;
+	int height;
+	float hScaleX;
+	float hScaleY;
+	float maxHalf;
+	int hasDepth;
+	int compOrder;
+]]
+
+MbKernels = [[
+// Prep: per pixel half of the shutter's displacement in pixels (R, G) and a clean depth (B).
+// Depth 0, NaN, inf or >= 1e5 (Karma's far clip 1e6) is far (1e9); no depth input: 1 everywhere.
+__KERNEL__ void PrepKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vectors, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 v = _tex2DVecN(vectors, x, y, 15);
+	float hx = v.x * params->hScaleX;
+	float hy = v.y * params->hScaleY;
+	if (!(hx == hx) || _fabs(hx) > 1e6f) hx = 0.0f;
+	if (!(hy == hy) || _fabs(hy) > 1e6f) hy = 0.0f;
+	float len = _sqrtf(hx * hx + hy * hy);
+	if (len > params->maxHalf) {
+		hx *= params->maxHalf / len;
+		hy *= params->maxHalf / len;
+	}
+	float z = 1.0f;
+	if (params->hasDepth) {
+		z = _tex2DVecN(depth, x, y, 15).x;
+		if (!(z > 0.0f) || z >= 1.0e5f) z = 1.0e9f;
+	}
+	_tex2DVec4Write(dst, x, y, to_float4(hx, hy, z, 1.0f));
+}
+
+// View "Vectors": the prepared half-vector in R, G (pixels) and its length in B.
+__KERNEL__ void VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ prep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 p = _tex2DVecN(prep, x, y, 15);
+	_tex2DVec4Write(dst, x, y, to_float4(p.x, p.y, _sqrtf(p.x * p.x + p.y * p.y), 1.0f));
+}
+]]
+
+local function number_input(name, id, default, lo, hi, extra)
+	local attrs = {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = default,
+		INP_MinScale = lo,
+		INP_MaxScale = hi,
+	}
+	for k, v in pairs(extra or {}) do attrs[k] = v end
+	return self:AddInput(name, id, attrs)
+end
+
+local function combo_input(name, id, default, items, extra)
+	local attrs = {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = default,
+		INP_Integer = true,
+		ICD_Width = 1.0,
+	}
+	for _, s in ipairs(items) do attrs[#attrs + 1] = { CCS_AddString = s } end
+	for k, v in pairs(extra or {}) do attrs[k] = v end
+	return self:AddInput(name, id, attrs)
+end
+
+local function checkbox_input(name, id, default)
+	return self:AddInput(name, id, {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "CheckboxControl",
+		INP_Integer = true,
+		INP_Default = default,
+	})
+end
+
+function Create()
+	self:BeginControlNest("Shutter", "ShutterNest", true, {})
+	InShutterForm = combo_input("Shutter as in", "ShutterForm", FORM_HOUDINI,
+		{ "Houdini / Karma", "Blender", "Film", "Unreal" })
+	InOpen = number_input("Shutter Open (frames)", "Open", -0.25, -1, 0)
+	InClose = number_input("Shutter Close (frames)", "Close", 0.25, 0, 1)
+	InBlPosition = combo_input("Position", "BlPosition", 1,
+		{ "Start on Frame", "Center on Frame", "End on Frame" }, { IC_Visible = false })
+	InBlShutter = number_input("Shutter (frames)", "BlShutter", 0.5, 0, 2, { IC_Visible = false, INP_MinAllowed = 0 })
+	InAngle = number_input("Shutter Angle", "Angle", 180, 0, 360, { IC_Visible = false, INP_MinAllowed = 0 })
+	InFilmPosition = combo_input("Shutter Position", "FilmPosition", 0,
+		{ "Centred", "Opening", "Closing" }, { IC_Visible = false })
+	InUeAmount = number_input("Amount", "UeAmount", 0.5, 0, 1, { IC_Visible = false, INP_MinAllowed = 0 })
+	InUeMax = number_input("Max (% of width)", "UeMax", 5, 0, 20, { IC_Visible = false, INP_MinAllowed = 0 })
+	self:EndControlNest()
+
+	self:BeginControlNest("Vectors", "VectorsNest", true, {})
+	InVectorType = combo_input("Vector Type", "VectorType", 0,
+		{ "Karma motionvectors", "Blender Vector", "Generic XY" })
+	InVectorScale = number_input("Vector Scale", "VectorScale", 1, 0, 4)
+	InFlipX = checkbox_input("Flip X", "FlipX", 0)
+	InFlipY = checkbox_input("Flip Y", "FlipY", 0)
+	InMaxBlur = number_input("Max Blur (px)", "MaxBlur", 64, 4, 256, { INP_MinAllowed = 0 })
+	self:EndControlNest()
+
+	self:BeginControlNest("Quality", "QualityNest", false, {})
+	InSamples = number_input("Samples", "Samples", 16, 8, 64, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
+	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 2, 0.1, 10, { INP_MinAllowed = 0.01 })
+	self:EndControlNest()
+
+	InView = combo_input("View", "View", 0, { "Result", "Vectors", "Tile max", "Front-back" })
+
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	InVectors = self:AddInput("Vectors", "Vectors", {
+		LINKID_DataType = "Image",
+		LINK_Main = 2,
+		INP_Required = false,
+	})
+	InDepth = self:AddInput("Depth", "Depth", {
+		LINKID_DataType = "Image",
+		LINK_Main = 3,
+		INP_Required = false,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+-- The fields each form shows, and how to read / write them as the table shutter_interval takes.
+local function form_inputs()
+	return {
+		[FORM_HOUDINI] = { open = InOpen, close = InClose },
+		[FORM_BLENDER] = { position = InBlPosition, shutter = InBlShutter },
+		[FORM_FILM] = { angle = InAngle, position = InFilmPosition },
+		[FORM_UNREAL] = { amount = InUeAmount, max = InUeMax },
+	}
+end
+
+local function read_fields(form, get)
+	local f = {}
+	for key, inp in pairs(form_inputs()[form]) do f[key] = get(inp) end
+	return f
+end
+
+LastForm = nil
+
+function NotifyChanged(inp, param, time)
+	if inp ~= InShutterForm or not param or not InUeMax then return end
+	local form = math.floor(param.Value + 0.5)
+	for f, inputs in pairs(form_inputs()) do
+		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
+	end
+	-- Switching the form keeps the interval: the new form's fields are written from the old one's.
+	-- The first notification (the comp loading) only records the form, so saved values stay.
+	if LastForm ~= nil and LastForm ~= form then
+		local old = read_fields(LastForm, function(i) return i:GetSource(time).Value end)
+		local o, c = shutter_interval(LastForm, old)
+		local new = shutter_fields(form, o, c)
+		for key, i in pairs(form_inputs()[form]) do
+			if new[key] ~= nil then i:SetSource(Number(new[key]), time) end
+		end
+	end
+	LastForm = form
+end
+
+local function run(req, kernel, inputs, out, params)
+	local node = DVIPComputeNode(req, kernel, MbKernels, "MbParams", MbParams)
+	local p = node:GetParamBlock(MbParams)
+	for k, v in pairs(params) do p[k] = v end
+	node:SetParamBlock(p)
+	for _, i in ipairs(inputs) do node:AddInput(i[1], i[2]) end
+	node:AddOutput("dst", out)
+	local ok = node:RunSession(req)
+	if not ok then
+		print("[MonoFX Motion Blur] " .. kernel .. " failed")
+		dump(node:GetErrorLog())
+	end
+	return ok
+end
+
+LastInfo = nil
+
+function Process(req)
+	local src = InImage:GetValue(req)
+	local vectors = InVectors:GetValue(req)
+	local depth = InDepth:GetValue(req)
+
+	if req:IsPreCalc() then
+		OutImage:Set(req, Image({ IMG_Like = src, IMG_NoData = true }))
+		return
+	end
+	if vectors == nil or vectors.Width ~= src.Width or vectors.Height ~= src.Height then
+		if vectors ~= nil then
+			print("[MonoFX Motion Blur] Vectors are " .. vectors.Width .. "x" .. vectors.Height ..
+				", Image is " .. src.Width .. "x" .. src.Height .. ": passed through")
+		end
+		OutImage:Set(req, src)
+		return
+	end
+	if depth ~= nil and (depth.Width ~= src.Width or depth.Height ~= src.Height) then
+		print("[MonoFX Motion Blur] Depth is not the Image's size: front / back is not used")
+		depth = nil
+	end
+
+	local form = math.floor(InShutterForm:GetValue(req).Value + 0.5)
+	local open, close = shutter_interval(form, read_fields(form, function(i) return i:GetValue(req).Value end))
+	local info = shutter_text(open, close)
+	if info ~= LastInfo then
+		print("[MonoFX Motion Blur] " .. info)
+		LastInfo = info
+	end
+	local length = close - open
+	local view = math.floor(InView:GetValue(req).Value + 0.5)
+	if not (length > 1e-6) then
+		OutImage:Set(req, src)
+		return
+	end
+
+	-- Proxy: vectors and Max Blur are pixels of the full frame.
+	local px = src.Width / ((src.OriginalWidth and src.OriginalWidth > 0) and src.OriginalWidth or src.Width)
+	local maxBlur = InMaxBlur:GetValue(req).Value
+	if form == FORM_UNREAL then maxBlur = unreal_max_px(InUeMax:GetValue(req).Value, src.OriginalWidth or src.Width) end
+	local half = 0.5 * length * InVectorScale:GetValue(req).Value * px
+
+	local params = {
+		width = src.Width,
+		height = src.Height,
+		hScaleX = half * (InFlipX:GetValue(req).Value > 0.5 and -1 or 1),
+		hScaleY = half * (InFlipY:GetValue(req).Value > 0.5 and -1 or 1),
+		maxHalf = math.max(0.5 * maxBlur * px, 0.0),
+		hasDepth = depth and 1 or 0,
+		compOrder = src:IsMask() and 1 or 15,
+	}
+
+	local prep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+	local ok = run(req, "PrepKernel", { { "vectors", vectors }, { "depth", depth or vectors } }, prep, params)
+	local dst = src
+	if ok and view == 1 then
+		dst = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		ok = run(req, "VecViewKernel", { { "prep", prep } }, dst, params)
+	end
+	if not ok then dst = nil end
+	OutImage:Set(req, dst)
+	prep = nil
+	collectgarbage()
+end

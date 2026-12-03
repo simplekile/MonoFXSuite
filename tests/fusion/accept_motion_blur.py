@@ -113,6 +113,45 @@ def baseline():
     print("baseline", json.dumps(m))
 
 
+def _plate_images(d):
+    return (mbp.load_masks(d), mbp.read_exr(d / "truth.0000.exr"), mbp.read_exr(d / "image.0000.exr"))
+
+
+SMALL_VEC = '''		SMALLVEC = BetterResize {
+			Inputs = {
+				Width = Input { Value = 480, },
+				Height = Input { Value = 270, },
+				Input = Input { SourceOp = "VEC", Source = "Output", },
+			},
+			ViewInfo = OperatorInfo { Pos = { 0, 99 } },
+		},
+'''
+
+
+def check_passthrough():
+    d = plate()
+    _, _, image = _plate_images(d)
+    block = (mb_block("NOVEC", vectors=False)
+             + SMALL_VEC + mb_block("SMALL", vec_src="SMALLVEC")
+             + mb_block("ZERO", {"Open": 0, "Close": 0}))
+    res = run_tools(d, "passthrough", block, ["NOVEC", "SMALL", "ZERO"])
+    for name, img in res.items():
+        diff = float(np.abs(img[..., :4] - image[..., :4]).max())
+        check(f"pass-through {name}", diff == 0, f"max diff {diff:.2e}")
+
+
+def check_prep():
+    d = plate()
+    res = run_tools(d, "prep", mb_block("VIEWVEC", {"View": 1}), ["VIEWVEC"])["VIEWVEC"]
+    # a square pixel left of the bar (row 270 from the top, x 420): 40 px/frame x half of 0.5 frame
+    r, g, b = res[270, 420, 0], res[270, 420, 1], res[270, 420, 2]
+    check("prep half-vector x", abs(r - 10.0) < 1e-4, f"{r}")
+    check("prep half-vector y", abs(g) < 1e-4, f"{g}")
+    check("prep length in blue", abs(b - 10.0) < 1e-4, f"{b}")
+    still = float(np.abs(res[500, 100, :2]).max())
+    check("prep background still", still == 0, f"{still}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     for flag in ("baseline", "passthrough", "prep", "gather", "arc"):
