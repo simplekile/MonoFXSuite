@@ -723,6 +723,13 @@
   Shelf tool "Anim Loaders". Checks: `tests/test_anim_loader_*.py`, hython `tests/houdini/anim_loader/accept_*.py`
   on the fake project from `tools/fx/anim_loader/dev/make_fake_shot.py`.
 
+## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
+
+- Engine-style motion blur in the comp from an unblurred render, its motion vectors and depth: design, vector
+  conventions (Karma, Blender: Z, W are minus the motion to the next frame) and measurements in
+  `docs/architecture/fusion_motion_blur.md`. Test with `tests/fusion/accept_motion_blur.py` in a Fusion of its
+  own (never the artist's): Fusion 21.2 cannot open 8.3 short paths and ignores `-quit` after `-render`.
+
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 
 - Any new or changed Qt panel inside a DCC (Houdini first) goes through the skill: artist tasks, the

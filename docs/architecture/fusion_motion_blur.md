@@ -1,0 +1,101 @@
+# MonoFX Motion Blur (Fusion Fuse)
+
+`apps/fusion/Fuses/MonoFX_MotionBlur.fuse`, tool **MonoFX Motion Blur** (`Fuse.MonoFX_MotionBlur`, category
+MonoFX). Engine-style motion blur in the comp from an unblurred render, its motion vectors and its depth
+(spec `docs/plans/fusion_motion_blur.md`, plan `docs/plans/fusion_motion_blur_plan.md`, the user's ask
+2026-12-03).
+
+## What it does
+
+- Inputs: **Image** (linear, unblurred, before grade / DOF), **Vectors**, **Depth** (red = distance; 0, NaN,
+  inf or >= 1e5 is far). No Vectors, Vectors or a zero shutter of another size: the image passes through
+  unchanged. Depth of another size or none: every pixel counts as the same depth.
+- **Shutter as in** (the user's ask): Houdini / Karma (open / close in frames), Blender (Position + Shutter
+  in frames), Film (angle + position), Unreal (Amount + Max % of width). All become one interval [open, close];
+  switching the menu rewrites the new form's fields from the old interval (not on comp load, so saved values
+  stay). The interval in every form is printed to the console.
+- **Vector Type**: Karma motionvectors (with **Render Shutter**, frames, default 0.5: the vectors are divided
+  by it), Blender Vector, Generic XY (R, G pixels per frame, +y up), with Vector Scale and Flip X / Y. Max Blur
+  (px, default 200) caps the length of a pixel's whole path.
+- Every pixel's path is two segments from where it is at the frame: to shutter open (b) and shutter close
+  (f). One vector: b = v x open, f = v x close (straight). Blender's two: the ends lie on the parabola through
+  the previous, current and next positions, `pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2`. Walking
+  straight to the full-frame vectors instead tilted the path by half a frame's turn and lost to one vector on
+  the arc plate (0.0094 vs 0.0083); the parabola wins (0.0059 vs 0.0083).
+- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), TileMax (20 px tiles,
+  longest path), NeighbourMax (longest within Max Blur), Gather.
+- Gather, after McGuire et al. 2012 (*A Reconstruction Filter for Plausible Motion Blur*) and its 2013
+  refinement (half the samples along the pixel's own path when it points > 45 degrees away). Samples walk the
+  neighbour max path at fixed positions: at least Samples (default 32), about one per 2 px of path for long
+  blurs, at most 128. The neighbour max tile is looked up with a static per-pixel offset of up to
+  Tile Jitter x 20 px (default 0.5), which hides tile seams. Changes from the paper, measured on the synthetic
+  plate and on sh025:
+  - Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L) per
+    pixel of its path, and each sample stands for its segment's length / (S / 2). McGuire's cone + 2 x
+    cylinder with a centre weight 1 / |V| depended on the sample count: 64 samples were worse than 16
+    (edge mae 0.071 vs 0.042, energy 100.6 %).
+  - Samples in front of the pixel are a layer composited over the rest (`front + (1 - coverage) x rest`),
+    not averaged in: the average gave a still background pixel beside the moving square 33 % of it where
+    the square covers it 47.5 % of the shutter.
+  - A sample counts only along a path: Y covers X when X lies on Y's path, and Y is seen through X when Y lies
+    on X's path (within 1 px + a quarter of the distance, about 14 degrees). Distance alone (McGuire assumes
+    every pixel of a tile moves along the tile's vector) spread an object that moves along its own outline
+    12 px across it on sh025 f35, where Karma shows nothing. An exact line test was worse: samples follow the
+    tile's path, not each pixel's.
+- View: Result, Vectors (half the displacement in R, G pixels and the half blur length in B: numbers, not a
+  hue picture), Tile max, Front-back (share of samples in front / level / behind).
+
+## Vector conventions (measured)
+
+- **Blender 5.2** (Cycles, a cube accelerating right and up, 320 x 180, 2026-12-03): Vector X, Y = the motion
+  to the previous frame, pixels, y up (-9.36, -4.68 against -8.89, -4.44 projected); Z, W = **minus** the
+  motion to the next frame (-18.71, -14.04 against +17.78, +13.33). Both ~5 % above the projection of the
+  cube's centre because its front face is nearer the camera.
+
+- **Karma XPU** (Houdini 22.0.466, sh025 f35, a sandbox copy of `sh025_lighting_v008`, 2026-12-03):
+  `motionvectors` is non-zero only with `enablemblur = 1` (in its own pass: depth and N then blur too). Over 228
+  visible moving points of Helen's mesh, the vector is 0.483 x the centred per-frame motion (residual 1.24 px,
+  mean length 16.9 px; next-frame fit 3.9 px, previous 2.5 px), y up. The camera's shutter is -0.25 / 0.25:
+  **the vector is the motion over the render's shutter**, not per frame. The EXR header has no shutter
+  (`worldToCamera` only), so the Fuse asks for it (Render Shutter). Channels with `husk_legacyexr`:
+  `motionvectors.x / .y / .z` (z always 0), depth `depth`.
+
+## On a shot (sh025 f35, against Karma's own 3D motion blur)
+
+Sandbox copy of `sh025_lighting_v008` rendered with hython (the light textures in `$HIP/link` were missing in
+the copy, the same in every render): beauty without blur, crypto_z depth, an `mv` pass (`enablemblur` +
+`motionvectors`), and beauty with `enablemblur = 1` (6.3 min against 4.0 without) as the reference.
+Mean |RGB - reference| (Vector Type Karma, Render Shutter 0.5, defaults):
+
+| | moving (vector > 1 px, +30 px) | fast (> 8 px, +15 px) |
+|---|---|---|
+| no blur | 0.1163 | 0.1378 |
+| Fusion VectorMotionBlur, XScale 0.5 | 0.0828 | 0.0979 |
+| Fusion VectorMotionBlur, XScale 1.0 | 0.0589 | 0.0690 |
+| MonoFX Motion Blur | **0.0528** | **0.0610** |
+
+Steps that got there (fast band): first version 0.0728 (Max Blur 64 cut a 150 px blur short, tile seams,
+grain); Max Blur 200 + samples growing with the blur 0.0663; no per-pixel sample jitter 0.0660 (grain
+0.031 -> 0.019, excess |Laplacian| against the reference); the path test 0.0610. Twice the length (Render
+Shutter 0.25) or Flip Y were worse (0.091, 0.103): the scale and sign from S1 hold. Left over: silhouettes of
+fast objects are a little crisper and stepped where Karma's are soft; Fusion's VectorMotionBlur is smoother
+there (grain -0.007 against our 0.020) but smears across depth.
+
+## Checks
+
+- `tests/test_fusion_motion_blur_shutter.py`: the shutter forms, run by Fusion's `fuscript.exe -l lua`.
+- `tests/test_fusion_motion_blur_fuse.py`: static (kernel params all set, kernel / texture names, DCTL names,
+  input ids and order).
+- `tests/fusion/accept_motion_blur.py` (by hand, a Fusion of its own): a synthetic plate with an exact truth
+  (mean of 256 composites over the shutter, revealed background included). Fusion 21.2 notes: it cannot open
+  8.3 short paths (`C:/Users/DTAPC~1/...` loads an empty comp), and `-render ... -quit` renders but never
+  quits, so the harness waits for the Saver files and ends only the process it started. Fusion's own
+  VectorMotionBlur reads the velocity channels (`XVelName` / `YVelName` on the Loader), not RGB.
+  Results (2026-12-03, Samples 16 / 64):
+  - Still bar in front of the moving square: exact (max diff 0). Far background: unchanged. Energy
+    99.98-99.99 %. No NaN or negatives. Two renders identical.
+  - Edge bands where the input shows the answer: mae 0.0031-0.0051 against VectorMotionBlur's 0.042.
+    Background the square hides at the frame (only guessed, an 8 px checker): 0.065-0.070 against
+    0.059-0.064 (allowed 1.2 x, the user's pick).
+  - Over alpha 0: mae 0.005 against 0.082.
+- Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
