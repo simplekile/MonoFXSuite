@@ -68,7 +68,9 @@ DISC_ALPHA = 0.65
 TILT_RGB = (1.0, 0.651, 0.957)     # #ffa6f4
 HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
 GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
-GRIP_HIT_PX = 7.0                  # a press within this (x the UI scale) of a grip takes it
+GRIP_HIT_PX = 5.0                  # a press within this (x the UI scale) of a grip takes it
+GRIP_OUT = 1.4                     # grips sit this far out of the ring (x its radius): on it, the ring's far point (where
+#                                    a ring is grabbed) was a grip, t100 GUI h2 / b6b
 HL_PICK_ALPHA = 0.22               # B7': the picked locks' shapes, yellow (Houdini's picked colour), faint
 LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
 RING_PX = 2.0                      # the tilt ring's radius, x the disc's (px on screen, seen face on)
@@ -711,20 +713,34 @@ class PointsTool(object):
             wx, tx = (f, 1.0) if which == "width" else (1.0, f)
         for (i, k), c, size in zip(pairs, centres, px):
             t, a = self._frame_at(i, k)
-            for (which, sign), p in pv.grip_points(c, t, a, float(size) * radius_px, self._tilt(i, k), wx,
-                                                   tx).items():
+            for (which, sign), p in pv.grip_points(c, t, a, float(size) * radius_px * GRIP_OUT, self._tilt(i, k),
+                                                   wx, tx).items():
                 out[(i, k, which, sign)] = p
         return out
 
     def _grip_hit(self, M, mouse):
         np = _np()
-        grips = self._grips(M)
+        grips = self._visible_grips(M)
         if not grips:
             return None
         keys = list(grips)
         s, w, _z = pv.project(np.array([grips[g] for g in keys]), M)
         j = pv.nearest_disc(s, pv.in_front(w), mouse, GRIP_HIT_PX * _ui_scale())
         return keys[j] if j is not None else None
+
+    def _visible_grips(self, M) -> dict:
+        """The grips that stand clear of their handle's disc on screen: an axis seen end on puts its grips on the disc
+        (t100 GUI: a lock seen face on, its thickness grips lay over the disc and took its clicks)."""
+        np = _np()
+        grips = self._grips(M)
+        if not grips:
+            return grips
+        keys = list(grips)
+        s, w, _z = pv.project(np.array([grips[g] for g in keys]), M)
+        W = self.worlds()
+        c, _w, _z = pv.project(np.array([W[g[0]][g[1]] for g in keys]), M)
+        clear = config.HANDLE_PX * _ui_scale() * 0.75
+        return {g: grips[g] for g, a, b, ok in zip(keys, s, c, w) if ok > 0 and float(np.hypot(*(a - b))) > clear}
 
     def _frame_at(self, lid, k):
         """(tangent, width axis) of the lock's spine at its handle k (the spine point nearest the handle)."""
@@ -939,7 +955,7 @@ class PointsTool(object):
                     gw, gt = hou.Geometry(), hou.Geometry()
                     for g in (gw, gt):
                         g.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
-                    for key, p in self._grips(M).items():
+                    for key, p in self._visible_grips(M).items():
                         g = gw if key[2] == "width" else gt
                         q = g.createPoint()
                         q.setPosition(hou.Vector3(*map(float, p)))
@@ -1331,11 +1347,11 @@ class PointsTool(object):
     def _set_hover(self, target) -> None:
         if target == self.hover:
             return
-        was_ring = bool(self.hover and self.hover[0] == "ring")
+        was_ring = bool(self.hover and self.hover[0] in ("ring", "grip"))
         self.hover = target
         # Houdini's handle takes a press over any of its parts before the state sees it, and its arrows cross the
         # tilt rings (t94 run2): over a ring the handle steps aside, and comes back when the mouse leaves the ring
-        if target is not None and target[0] == "ring" and self.handle is not None:
+        if target is not None and target[0] in ("ring", "grip") and self.handle is not None:
             try:
                 with hou.undos.disabler():
                     self.handle.show(False)
@@ -1938,7 +1954,7 @@ class PointsTool(object):
             pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
             show = pk.STATE.tool == pk.TOOL_POINTS and pk.STATE.step == pk.STEP_EDIT and bool(pairs) and \
                 self.cur is None and self.hdrag is None
-            on_ring = bool(self.hover and self.hover[0] == "ring")
+            on_ring = bool(self.hover and self.hover[0] in ("ring", "grip"))   # Houdini's arrows cross both
             with hou.undos.disabler():
                 if not show or on_ring:
                     if not show:
@@ -1952,7 +1968,7 @@ class PointsTool(object):
                 self.pivot_rotate = pr
                 values = {"tx": 0.0, "ty": 0.0, "tz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0, "sx": 1.0, "sy": 1.0,
                           "sz": 1.0, "uniform_scale": 1.0, "px": float(p[0]), "py": float(p[1]), "pz": float(p[2]),
-                          "prx": pr[0], "pry": pr[1], "prz": pr[2]}
+                          "pivot_rx": pr[0], "pivot_ry": pr[1], "pivot_rz": pr[2]}
                 self.handle.update(True, values=values)
                 self.handle.show(True)
             STATS["handle"] = (STATS["handle"] + [{"placed": [round(float(x), 6) for x in p],
@@ -2013,9 +2029,10 @@ class PointsTool(object):
         for name, value in (kwargs.get("values") or {}).items():
             if name in parms:
                 parms[name] = value
-        if all(n in parms for n in ("prx", "pry", "prz")):
-            STATS["pivot_rotate"] = {"asked": list(self.pivot_rotate), "landed": [parms["prx"], parms["pry"],
-                                                                                   parms["prz"]]}
+        STATS["handle_parm_names"] = sorted(str(k) for k in parms.keys())
+        if all(n in parms for n in ("pivot_rx", "pivot_ry", "pivot_rz")):
+            STATS["pivot_rotate"] = {"asked": list(self.pivot_rotate),
+                                     "landed": [parms["pivot_rx"], parms["pivot_ry"], parms["pivot_rz"]]}
         if self.pivot_world is not None and all(n in parms for n in ("px", "py", "pz")):
             np = _np()
             landed = np.array([parms["px"], parms["py"], parms["pz"]], dtype=float)
@@ -2044,8 +2061,9 @@ class PointsTool(object):
         u = float(g("uniform_scale", 1.0) or 1.0)
         if pivot is None:
             pivot = (g("px", 0.0), g("py", 0.0), g("pz", 0.0))
-        # B7': the handle's orientation is its pivot rotation, the same frame the Transform SOP's handle uses
-        prot = (g("prx", 0.0), g("pry", 0.0), g("prz", 0.0))
+        # B7': the handle's orientation is its pivot rotation (the xform handle's pivot_rx / _ry / _rz, t100 GUI), the
+        # frame the Transform SOP's handle uses
+        prot = (g("pivot_rx", 0.0), g("pivot_ry", 0.0), g("pivot_rz", 0.0))
         M = hou.hmath.buildTransform({"translate": (g("tx", 0.0), g("ty", 0.0), g("tz", 0.0)),
                                       "rotate": (g("rx", 0.0), g("ry", 0.0), g("rz", 0.0)),
                                       "scale": (g("sx", 1.0) * u, g("sy", 1.0) * u, g("sz", 1.0) * u),

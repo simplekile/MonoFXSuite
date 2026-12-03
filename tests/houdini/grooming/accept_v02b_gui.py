@@ -736,7 +736,9 @@ def m6_disc_picks_and_box():
         yield from g_click(to_global(handles(B)[k]), mods=mods, settle=600)
         got = sorted(picks().handles.get(B, []))
         rows.append({"what": name, "got": got, "want": want, "new_undo": new_labels(before),
-                     "ok": got == want and new_labels(before) == [S["config"].UNDO_PICK["handles"]]})
+                     "ok": got == want and new_labels(before) == [S["config"].UNDO_PICK["handles"]],
+                     "clicks": S["gps"].STATS["clicks"][-1:], "drags": S["gps"].STATS["drags"][-1:],
+                     "hover": repr(st().hover) if st() else None, "handle": S["gps"].STATS["handle"][-1:]})
     check("m6_disc_modifiers", all(r["ok"] for r in rows), rows=rows)
     shot("m6_two_picked")
     # a box around handles 0 and 1 (a drag from empty space beside them)
@@ -856,8 +858,11 @@ def k4_d_display_options():
         yield 1200
     s2 = stats_now()
     still = [w for w in opts if w.isVisible()]
-    check("k4_esc_closes_display_options", bool(opts) and not still and s2["tool"] == s0["tool"] and
-          s2["step"] == s0["step"] and S["gps"].STATS["esc"] == e0, closed=bool(opts) and not still,
+    # the tool leaves the Esc to that window (t97 nit 3); Houdini itself does not close Display Options on Esc
+    # (k4n, no tool on: it stays open), so whether it closed is reported, not graded
+    check("k4_esc_left_to_display_options", bool(opts) and s2["tool"] == s0["tool"] and
+          s2["step"] == s0["step"] and S["gps"].STATS["esc"] == e0 and
+          S["gps"].STATS.get("esc_elsewhere", 0) > x0, closed=bool(opts) and not still,
           esc_taken_by_tool=S["gps"].STATS["esc"] - e0,
           esc_left_to_window=S["gps"].STATS.get("esc_elsewhere", 0) - x0, before=s0, after=s2,
           active=(app.activeWindow().windowTitle() if app.activeWindow() else None))
@@ -1531,6 +1536,10 @@ def _select_step(lids=None):
         yield from g_move(empty_spot())
         yield 200
         yield from g_key("enter", settle=1500)
+        for _ in range(12):                      # the state's shapes load a moment after Enter
+            if st() is not None and getattr(st(), "smesh", None) is not None:
+                break
+            yield 250
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
     yield from g_click(empty_spot(), settle=700)
@@ -1644,7 +1653,8 @@ def b7d_orientations():
     yield from g_drag(line(pg, (pg[0] + 40, pg[1] - 25), 16), settle=1300)
     moved = float(np.linalg.norm(handles(B) - H0, axis=1).max()) * S["unit"]
     S["gps"].set_orient("world")
-    check("b7d_orientation_reaches_the_handle", all(r["ok"] for r in rows), rows=rows)
+    check("b7d_orientation_reaches_the_handle", all(r["ok"] for r in rows), rows=rows,
+          handle_parm_names=S["gps"].STATS.get("handle_parm_names"))
     check("b7d_local_drag_one_step", moved > 0.05 and len(new_labels(before)) == 1, moved_cm=moved,
           new_undo=new_labels(before))
     yield from _undo_new(before)
@@ -1659,8 +1669,9 @@ def b7e_width_grip_drag():
     yield 600
     s = st()
     M, _size = s._matrix()
-    grips = s._grips(M)
-    key = next((g for g in grips if g[:3] == (B, 2, "width")), None)
+    grips = s._visible_grips(M)
+    # the width grips, else the thickness ones (an axis seen end on has its grips hidden: B7' t100)
+    key = next((g for g in grips if g[:3] == (B, 2, "width")), None) or         next((g for g in grips if g[:3] == (B, 2, "thick")), None)
     if not check("b7e_grip_found", key is not None, grips=[list(g) for g in grips]):
         return
     q, _w, _z = S["pv"].project([grips[key]], M)
@@ -1669,13 +1680,15 @@ def b7e_width_grip_drag():
     d = d / max(np.linalg.norm(d), 1e-9)
     a = vp_to_global(*q[0])
     b = vp_to_global(*(q[0] + d * 45.0))
-    w0 = widths(B)
+    which = key[2]
+    w0 = widths(B, which)
     before = undo_labels()
     yield from g_drag(line(a, b, 14), settle=1400)
-    w1 = widths(B)
-    shot("b7e_width_grip")
-    check("b7e_width_grip_widens", w1[2] > w0[2] * 1.1 and new_labels(before) == [S["config"].UNDO_SPINE["width"]],
-          before=w0, after=w1, new_undo=new_labels(before), drag=S["gps"].STATS["drags"][-1:])
+    w1 = widths(B, which)
+    shot("b7e_grip")
+    check("b7e_grip_widens", w1[2] > w0[2] * 1.1 and new_labels(before) == [S["config"].UNDO_SPINE[which]], which=which,
+          before=w0, after=w1, new_undo=new_labels(before), drag=S["gps"].STATS["drags"][-1:],
+          grip_vp=[float(v) for v in q[0]], handle_vp=[float(v) for v in c[0]], hover=repr(st().hover))
     yield from _undo_new(before)
 
 
@@ -1872,6 +1885,39 @@ def d1_disc_size():
     panel_shot("d1_panel")
     yield from g_key("esc", settle=700)
     yield from g_key("esc", settle=700)
+
+
+@step("full")
+def k4n_esc_display_options_tool_off():
+    """For the record (B7'): what a real Esc does to Houdini's Display Options with NO tool of ours on."""
+    for _ in range(3):
+        if S["pk"].STATE.tool == "points":
+            yield from g_move(empty_spot())
+            yield from g_key("esc", settle=900)
+    viewer().setCurrentState("select")
+    yield 600
+    yield from g_activate()
+    before = {id(w) for w in app.topLevelWidgets() if w.isVisible()}
+    yield from g_move(empty_spot())
+    yield 150
+    yield from g_key("d", settle=1500)
+    opts = [w for w in app.topLevelWidgets() if w.isVisible() and id(w) not in before and "isplay" in w.windowTitle()]
+    if opts:
+        opts[0].activateWindow()
+        pump(4)
+        yield 400
+        ri.tap("esc")
+        yield 1200
+    still = [w for w in opts if w.isVisible()]
+    # a fact, not graded: Houdini 22.0.466 itself leaves Display Options open on Esc (t100)
+    RES["k4n_native_esc_display_options"] = {"opened": bool(opts), "still_open": bool(still)}
+    check("k4n_display_options_opened", bool(opts), opened=bool(opts), still_open=bool(still),
+          state=viewer().currentState(), active=(app.activeWindow().windowTitle() if app.activeWindow() else None))
+    for w in still:
+        w.close()
+    pump(4)
+    yield 400
+    yield from g_activate()
 
 
 @step("full", "scale")

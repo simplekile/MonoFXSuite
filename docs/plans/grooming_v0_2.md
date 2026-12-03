@@ -1582,6 +1582,17 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     points move by the tip fix and the 0.3 thickness floor (dtip_p95 0.71 -> 0.22 cm, kink_p95 32.96 -> 33.46 deg),
     on purpose: the reference for "no edit" is now this build. Not run: the real-input GUI (the user asked to be asked
     again), GUI flipbooks of the shots (s2).
+  - Real-input GUI (the user's "run" through the lead, 2026-12-03; `accept_v02b_gui.py`, sandbox `gui/`, Houdini 22.0.466,
+    secondary monitor). UI 1.0: `full100e` 37 / 38 to u1, then `rest100` + `grip100` the rest, every B7' check passes
+    (b7a click front only and Pick through walking behind, b7b box front only / through, b7c Ctrl+A and the highlight,
+    b7d the four orientations reach Houdini's handle and a Local T-drag is one step, b7e a grip drag, b7f Width x field
+    and Reset tilt); UI 1.5: `scale150` 8 / 8 then `scale150b` 15 / 16 and `b7a150`. Found and fixed in the GUI: the
+    handle's pivot rotation is `pivot_rx / _ry / _rz` (not prx); grips sat on the ring's grab point (now 1.4 x the
+    ring, the handle steps aside over them, a grip seen end on is hidden). Not ours: b6d's second E read "ê" (the
+    machine's Vietnamese input method types Telex), and Fusion windows of another session took the foreground 4
+    times (runs resumed by steps). Display Options: Houdini itself leaves it open on Esc with no tool on (k4n); the
+    tool now leaves the Esc to it (`_esc_elsewhere`), so it stays open as without the tool. Closing it is a question
+    for the user.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
