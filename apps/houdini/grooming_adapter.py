@@ -41,6 +41,7 @@ NODE_SPINES_LOCKS = "SPINES_LOCKS"   # spines with lock_id / name / group and re
 NODE_SPINES = "SPINES"               # spines after settings (width_mult, twist_add ...), the edit and drawn locks
 NODE_SPINES_MEASURED = "SPINES_MEASURED"   # v0.2b: spines after Root to skin, before the edit (handles are on them)
 NODE_MESH_CARRIED = "MESH_CARRIED"   # v0.2b: the hair mesh with each edited lock's piece on its edited spine
+NODE_MADE_MESH = "MADE_MESH"         # B7' item 14: every lock's mesh made from its spine and section (display, output 2)
 NODE_ANIM_SCALP = "ANIM_SCALP"       # v0.2b: the animated scalp (input 4) with detail deform_ok / point counts
 ATTR_DRAWN = "drawn"                 # v0.2b: prim attribute on spines, 1 for a lock drawn on the skin
 ROOT_SAME_CM = config.ROOT_SAME_CM  # a handle given within this of where the root is now: the root did not move
@@ -62,6 +63,8 @@ PARM_DISPLAY = "display_mode"
 PARM_COLOR_BY = "color_by"
 PARM_PREVIEW = "preview_fraction"
 PARM_PUBLISH_PATH = "publish_path"   # hidden, read by PUBLISH_USD
+PARM_PUBLISH_MESH_PATH = "publish_mesh_path"   # hidden, read by PUBLISH_MESH_USD (B7': output 2 "Mesh")
+NODE_PUBLISH_MESH_USD = "PUBLISH_MESH_USD"
 PARM_PUBLISH_VERSION = "publish_version"
 PARM_ISOLATE = "isolate_ids"         # hidden: locks shown alone ("" = none); display only, never undone
 PARM_DRAG_PREVIEW = "preview_ids"    # hidden: locks a slider is dragging, grown light; display only
@@ -76,8 +79,8 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
-_KEY_SKIP_PARMS = {config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
@@ -88,12 +91,17 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
-                     config.ATTR_EDIT_TILT}                 # in the key only when not empty (cook_lock_keys)
+                     config.ATTR_EDIT_TILT,                 # in the key only when not empty (cook_lock_keys)
+                     config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK}    # B7': the same
+# Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
+# prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
+# and reading them would recook every lock the first time a handle gets a width
+_KEY_SKIP_POINT_ATTRIBS = {config.ATTR_EDIT_WF, config.ATTR_EDIT_TF}
 _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-1"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -576,6 +584,18 @@ def edit_tilt_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[lis
         lk = data.lock(lid) if lid >= 0 else None
         out.append(logic.flat_tilts(lk.tilt) if lk is not None else [])
     return out
+
+
+def edit_section_values(data: model.GroomData, lock_ids: Sequence[int]) -> tuple[list[list[float]], list[list[float]]]:
+    """Pure (B7'): per spine prim (lock id or -1) the stored width and thickness multipliers as the flat arrays
+    `config.ATTR_EDIT_WIDTH` / `config.ATTR_EDIT_THICK` (`logic.flat_sections`), [] for none: what cook_assign and
+    cook_drawn_locks write. [] everywhere leaves the groom byte-equal (edit_section writes nothing)."""
+    widths, thicks = [], []
+    for lid in lock_ids:
+        lk = data.lock(lid) if lid >= 0 else None
+        widths.append(logic.flat_sections(lk.widths) if lk is not None else [])
+        thicks.append(logic.flat_sections(lk.thicks) if lk is not None else [])
+    return widths, thicks
 
 
 def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict[str, list]:
@@ -1114,6 +1134,25 @@ def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_
         node.parm(PARM_PREVIEW).set(float(preview))
 
 
+def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
+    """B7' item 14: every one of these locks is drawn as its mesh now (its own Display, its group's, else the node's
+    drawn mode): an Edit points drag then shows the made mesh live (nothing of the hair cooks in that view)."""
+    ids = [int(i) for i in lock_ids]
+    if not ids:
+        return False
+    data = read_data(node)
+    node_mode = config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY_EFF))]         if node.parm(PARM_DISPLAY_EFF) is not None else config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY))]
+    for lid in ids:
+        lk = data.lock(lid)
+        if lk is None:
+            return False
+        g = data.group(lk.group)
+        mode = lk.display or (g.display if g is not None else None) or node_mode
+        if mode != "mesh":
+            return False
+    return True
+
+
 def set_isolate(node, lock_ids: Sequence[int] | None) -> None:
     """Show only `lock_ids` (None or empty: back to every shown lock). A temporary view: no undo step,
     cleared when the scene is loaded again (the HDA's OnLoaded), the eyes underneath stay as they are.
@@ -1454,10 +1493,13 @@ def publish(node, version: str | None = None) -> PublishResult:
         version = os.path.basename(os.path.dirname(usd))  # the normalised spelling (v7 -> v007)
     except (ValueError, OSError) as exc:
         return PublishResult(False, "", version or "", f"Cannot publish: {exc}")
-    if os.path.exists(usd) or os.path.exists(tool_dir):
+    mesh_usd = logic.publish_mesh_path(usd, asset)
+    if os.path.exists(usd) or os.path.exists(tool_dir) or os.path.exists(mesh_usd):
         return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {usd}")
 
     exporter = _inner(node, NODE_PUBLISH_USD)
+    mesh_exporter = node.node(NODE_PUBLISH_MESH_USD) or next(
+        (c for c in node.allSubChildren() if c.name() == NODE_PUBLISH_MESH_USD), None)
     staged = logic.StagedFiles()
     try:
         staged.make_dirs(tool_dir)
@@ -1474,11 +1516,26 @@ def publish(node, version: str | None = None) -> PublishResult:
         errors = exporter.errors()
         if errors or not os.path.isfile(usd_tmp):
             raise RuntimeError("; ".join(errors) or "USD export wrote no file")
+        # B7': output 2 "Mesh" beside it (the hair mesh as groomed + the drawn locks' proxy cards), for modelling
+        mesh_written = ""
+        if mesh_exporter is not None and node.parm(PARM_PUBLISH_MESH_PATH) is not None:
+            mesh_tmp = staged.stage(mesh_usd)
+            with hou.undos.disabler():
+                node.parm(PARM_PUBLISH_MESH_PATH).set(mesh_tmp)
+                try:
+                    mesh_exporter.parm("execute").pressButton()
+                finally:
+                    node.parm(PARM_PUBLISH_MESH_PATH).set("")
+            merr = mesh_exporter.errors()
+            if merr or not os.path.isfile(mesh_tmp):
+                raise RuntimeError("mesh: " + ("; ".join(merr) or "USD export wrote no file"))
+            mesh_written = mesh_usd
         staged.write_text(os.path.join(tool_dir, "grooming_data.json").replace("\\", "/"), data.to_json())
         # the mask layers' painted values, so a later version (or another scene) can read them back
         mask_record = grooming_masks.publish_masks(node, staged, tool_dir)
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
+        record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
         staged.write_text(os.path.join(tool_dir, "publish.json").replace("\\", "/"),
                           json.dumps(record, ensure_ascii=False, indent=1))
         staged.commit()
@@ -1549,6 +1606,13 @@ def cook_assign(sop) -> None:
     for prim, values in zip(geo.prims(), edit_tilt_values(data, ids)):
         if values:
             prim.setAttribValue(tilt, values)
+    # B7': width / thickness per handle (multipliers; [] = none, edit_section leaves the lock as it was)
+    widths, thicks = edit_section_values(data, ids)
+    for name, rows in ((config.ATTR_EDIT_WIDTH, widths), (config.ATTR_EDIT_THICK, thicks)):
+        attr = geo.addArrayAttrib(hou.attribType.Prim, name, hou.attribData.Float, 1)
+        for prim, values in zip(geo.prims(), rows):
+            if values:
+                prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
     missing = ids.count(-1)
     if missing:
@@ -1932,7 +1996,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # node's mode is not in the key and a lock keeps its cache when the node's Display changes
     shared = lock_key([CACHE_NET_VERSION, _definition_stamp(top), _key_parms(top)])
 
-    pattrs = [a for a in geo.pointAttribs() if a.dataType() == hou.attribData.Float]
+    pattrs = [a for a in geo.pointAttribs() if a.dataType() == hou.attribData.Float
+              and a.name() not in _KEY_SKIP_POINT_ATTRIBS]
     parrays = [np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32).reshape(-1, a.size())
                for a in pattrs]
     rattrs = sorted((a for a in geo.primAttribs() if a.name() not in _KEY_SKIP_ATTRIBS), key=lambda a: a.name())
@@ -1955,6 +2020,11 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # before the attribute existed (no recook of the groom for a new, empty attribute)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
+    sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
+    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK):
+        at = geo.findPrimAttrib(name)
+        if at is not None:
+            sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
 
     lock_ids, excluded = column(config.ATTR_LOCK_ID, -1), column("excluded", 0)
     disps, pieces = column("disp", -1), column("piece", -1)
@@ -2019,6 +2089,9 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         parts.append(int(drag))
         if tilts[row]:
             parts.append((config.ATTR_EDIT_TILT, tilts[row]))
+        for name, values in sections:
+            if values[row]:
+                parts.append((name, values[row]))
         # the lock's automatic roots read everything above and no layer: their own key (cook_auto_store)
         akey = lock_key(parts)
         akeys.append(akey)
@@ -2561,6 +2634,40 @@ def _spine_rows(geo) -> dict[int, dict]:
     return out
 
 
+_SHAPES_CACHE: dict = {}
+
+
+def lock_shapes(node, lock_ids: Sequence[int] | None = None):
+    """B7' (the user, 2026-12-03: a lock is hit where it is drawn): the locks' drawn shapes as triangles in the node's
+    space, for the Edit points state's picking and highlight (`points_view.ScreenMesh`): the MADE MESH (item 14: each
+    lock built from its spine and section as its hair is grown, a drawn lock's card among them; prim `card_lock` its
+    id). Returns (points (n, 3), triangles (k, 3), lock id per triangle (k,)), numpy; locks not in `lock_ids` (None:
+    all) left out. Kept per state of MADE_MESH (its cook count)."""
+    import numpy as np
+    from tools.fx.grooming import points_view as pv
+    made_node = _inner(node, NODE_MADE_MESH)
+    geo = _cooked(node, NODE_MADE_MESH)
+    key = (node.sessionId(), made_node.cookCount())
+    got = _SHAPES_CACHE.get("all")
+    if got is None or got[0] != key:
+        n = geo.intrinsicValue("primitivecount")
+        P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(np.float64)
+        if n and geo.findPrimAttrib("card_lock") is not None:
+            vprim, vpoint = grooming_masks._vertex_tables(geo)
+            order = np.argsort(vprim, kind="stable")
+            T, poly = pv.triangulate(np.bincount(vprim, minlength=n), vpoint[order])
+            L = np.frombuffer(geo.primIntAttribValuesAsString("card_lock"), np.int32)[poly].astype(int)
+        else:
+            T, L = np.zeros((0, 3), dtype=int), np.zeros(0, dtype=int)
+        got = (key, P, T, L)
+        _SHAPES_CACHE["all"] = got
+    _key, P, T, L = got
+    if lock_ids is None:
+        return P, T, L
+    keep = np.isin(L, np.asarray(sorted(int(i) for i in lock_ids), dtype=int))
+    return P, T[keep], L[keep]
+
+
 def _skin_snap(node):
     """A function putting a place (node space) on the rest scalp, as the network's xyzdist does, and the scalp's
     normal there: (snap(p) -> p, normal(p) -> n)."""
@@ -2748,7 +2855,9 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "edited": bool(lk.edited), "drawn": bool(lk.drawn), "root_moved": bool(moved),
             "spine": np.asarray(cooked["P"]).tolist(), "measured": np.asarray(base).tolist(),
             "length_cm": length_cm, "default_count": logic.handle_count(length_cm), "count_set": lk.handles,
-            "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted)}
+            "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted),
+            "width": [float(v) for v in logic.lock_sections(lk.widths, len(H))],
+            "thick": [float(v) for v in logic.lock_sections(lk.thicks, len(H))], "sectioned": bool(lk.sectioned)}
     return out
 
 
@@ -2804,6 +2913,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
             return False, False
         if lk.tilt and len(lk.tilt) != len(new):
             lk.tilt = logic.resample_tilts(lk.tilt, len(new))     # kept by share (redraw, another count)
+        _resample_sections(lk, len(new))
         lk.curve = [tuple(map(float, p)) for p in new]
         lk.root = lk.curve[0]
         lk.length = float(logic.arc_lengths(new)[-1])
@@ -2827,6 +2937,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
     lk.spine = new
     if lk.tilt and len(lk.tilt) != len(new):
         lk.tilt = logic.resample_tilts(lk.tilt, len(new))         # kept by share (redraw, another count)
+    _resample_sections(lk, len(new))
     if root_moved:
         data.mark_stale(f"{lk.name}: a root moved")
     return True, root_moved
@@ -2968,6 +3079,7 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
             lk.curve = [tuple(map(float, p)) for p in new]
             if lk.tilt:
                 lk.tilt = logic.resample_tilts(lk.tilt, K)
+            _resample_sections(lk, K)
         else:
             row = rows.get(lk.id)
             if row is None:
@@ -2984,6 +3096,7 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
                 gaps[lk.id] = 0.0
             if lk.tilt and len(lk.tilt) != K:
                 lk.tilt = logic.resample_tilts(lk.tilt, K)          # the tilts by share on the new handles
+            _resample_sections(lk, K)
         lk.handles = None if count is None else int(count)
         changed.append(lk.id)
     if changed:
@@ -3047,6 +3160,69 @@ def set_tilt(node, tilts: dict, add: bool = False) -> dict:
         write_data(node, data, config.UNDO_SPINE["tilt"])
     names = [data.lock(i).name for i in changed]
     return {"locks": changed, "message": f"Tilted: {', '.join(names)}" if names else "Tilted: nothing changed"}
+
+
+def _resample_sections(lk: model.Lock, K: int) -> None:
+    """B7': a lock's width / thickness multipliers on K handles, kept by share like its tilts."""
+    if lk.widths and len(lk.widths) != K:
+        lk.widths = logic.resample_sections(lk.widths, K)
+    if lk.thicks and len(lk.thicks) != K:
+        lk.thicks = logic.resample_sections(lk.thicks, K)
+
+
+def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
+    """Width or thickness of handles of one or several locks (B7', the user 2026-12-03, "like tilt"), ONE undo step
+    config.UNDO_SPINE["width" | "thick"]. `values`: {lock id: {handle k: multiplier}} on the lock's handles as
+    `lock_handles` gives them (1 = the lock as measured, after Lock width x / Lock thickness x); `mul` multiplies each
+    instead (a viewport drag over several picked handles). Between handles the monotone rule of `logic.section_at`;
+    multipliers all within config.SECTION_STILL of 1 are none (the groom as before). Regions and roots are not
+    touched. Raises ValueError (nothing written) for a lock id, a handle or a value that is not valid (outside
+    config.SECTION_RANGE), KeyError for an unknown lock. Returns {"locks": ids changed, "message"}."""
+    import numbers
+    if which not in ("width", "thick"):
+        raise ValueError(f"which {which!r}: 'width' or 'thick'")
+    field_name = "widths" if which == "width" else "thicks"
+    given: dict[int, dict[int, float]] = {}
+    for key, changes in dict(values).items():
+        lid = _lock_id(key)
+        if lid in given:
+            raise ValueError(f"lock {lid} given twice")
+        if not isinstance(changes, dict) or not changes:
+            raise ValueError(f"lock {lid}: {which} as {{handle: multiplier}}")
+        out: dict[int, float] = {}
+        for k, v in changes.items():
+            if isinstance(k, bool) or not isinstance(k, numbers.Integral):
+                raise ValueError(f"lock {lid}: handle {k!r} is not a whole number")
+            if isinstance(v, bool):
+                raise ValueError(f"lock {lid}: {which} of handle {k}: a number")
+            out[int(k)] = float(_finite(v, f"lock {lid}: {which} of handle {k}").reshape(-1)[0])
+        given[lid] = out
+    data = read_data(node)
+    unit = _unit(node)
+    rows = None
+    new_values: dict[int, list[float]] = {}
+    for lid, changes in given.items():
+        lk = _lock_or_raise(data, lid)
+        if lk.drawn:
+            K = len(lk.curve)
+        else:
+            rows = _measured_rows(node) if rows is None else rows
+            row = rows.get(lk.id)
+            if row is None:
+                raise KeyError(f"lock {lid} has no spine (not detected)")
+            K = len(_handles_now(lk, row, unit)[0])
+        new_values[lid] = logic.set_sections(getattr(lk, field_name), K, changes, mul=mul)
+    changed: list[int] = []
+    for lid, new in new_values.items():
+        lk = data.lock(lid)
+        if new != list(getattr(lk, field_name)):
+            setattr(lk, field_name, new)
+            changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE[which])
+    names = [data.lock(i).name for i in changed]
+    word = "Width" if which == "width" else "Thickness"
+    return {"locks": changed, "message": f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"}
 
 
 def picks(node):
@@ -3174,6 +3350,23 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     H, gap = logic.stroke_handles(Q, unit, tol_cm)
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
+    lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
+                                                config.UNDO_SPINE["draw"])
+    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
+    if no_regions:
+        msg += "; no regions yet: Update regions gives it skin"
+    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
+            "count": int(len(H)), "message": msg}
+
+
+def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edit=None):
+    """A new drawn lock with handles H (node space, root on the skin), ONE undo step `label` that also gives it its
+    footprint (U3). `edit(lk)` sets more of it before the write (B7': a copy's tilt and per-handle width /
+    thickness). Returns (lock, names that gave skin, their ids, no regions yet)."""
+    import numpy as np
+    unit = _unit(node)
+    H = np.asarray(H, dtype=float)
+    Q0 = H[0]
     frozen = node.parm(PARM_REGIONS).evalAsGeometry()
     stale_before = (data.regions_stale, list(data.stale_why))
     sel: list[int] = []
@@ -3182,14 +3375,16 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     if frozen is not None and len(frozen.iterPoints()):
         P = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
-        sel, gave_ids = footprint_owners(P, owners, Q[0], logic.drawn_footprint_cm(width_cm) / unit)
+        sel, gave_ids = footprint_owners(P, owners, Q0, logic.drawn_footprint_cm(width_cm) / unit)
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
     # settings); named drawn_NN
     if group is None:
-        group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q[0])
+        group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q0)
     if not name:
         name = logic.lock_name(DRAWN_PREFIX, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
+    if edit is not None:
+        edit(lk)
     regions = None
     if frozen is not None and len(frozen.iterPoints()):
         regions = hou.Geometry(frozen)
@@ -3201,16 +3396,153 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
                 pts[i].setAttribValue(ATTR_OWNER_DIST, [-1.0])
         # the footprint is given: the regions are as up to date as before the draw
         data.regions_stale, data.stale_why = stale_before
-    with hou.undos.group(config.UNDO_SPINE["draw"]):
+    with hou.undos.group(label):
         if regions is not None:
             node.parm(PARM_REGIONS).set(regions)
         node.parm(config.DATA_PARM).set(data.to_json())
     gave = [data.lock(i).name for i in gave_ids if data.lock(i) is not None]
-    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
-    if regions is None:
+    return lk, gave, gave_ids, regions is None
+
+
+# ---------------------------------------------------------------------------
+# B7' item 13 (the user, 2026-12-03): Duplicate, Copy / Paste shape, Copy / Paste lock, Remove (Del)
+# ---------------------------------------------------------------------------
+
+def lock_record(node, lock_id: int) -> dict:
+    """What Copy keeps of a lock: its handles (node space and its root frame), tilt, and its section as a drawn lock
+    has it (width / thickness at the root in cm, taper, per-handle multipliers). A lock of the mesh: its measured
+    section (lock_width / lock_thick along its spine, after its settings) as the widest of it at the root with no
+    taper and per-handle multipliers for the rest (times its own per-handle ones), so a copy keeps its profile."""
+    import numpy as np
+    data = read_data(node)
+    lk = _lock_or_raise(data, _lock_id(lock_id))
+    unit = _unit(node)
+    h = lock_handles(node, [lk.id])[lk.id]
+    K = int(h["count"])
+    rec = {"source": lk.name, "group": lk.group, "points": h["points"], "frame": h["frame"], "tilt": list(h["tilt"]),
+           "widths": list(h["width"]), "thicks": list(h["thick"]), "drawn": bool(lk.drawn)}
+    if lk.drawn:
+        rec.update(width_cm=lk.width_cm, thick_cm=lk.thick_cm, taper=lk.taper, card_widths=list(rec["widths"]),
+                   card_thicks=list(rec["thicks"]))
+        return rec
+    geo = _cooked(node, NODE_SPINES)
+    row = _spine_rows(geo).get(lk.id)
+    pr = geo.prim(row["prim"])
+    W = np.array([v.point().floatAttribValue("lock_width") for v in pr.vertices()]) * unit
+    T = np.array([v.point().floatAttribValue("lock_thick") for v in pr.vertices()]) * unit
+    S = logic.arc_lengths(row["P"])
+    S = S / max(float(S[-1]), 1e-12)
+    shares = logic.handle_shares(K) if K > 1 else np.array([0.0])
+    wk, tk = np.interp(shares, S, W), np.interp(shares, S, T)
+    lo_w, hi_w = config.DRAWN_WIDTH_RANGE_CM
+    lo_t, hi_t = config.DRAWN_THICK_RANGE_CM
+    wc = float(min(max(wk.max(), lo_w), hi_w))
+    tc = float(min(max(tk.max(), lo_t), hi_t))
+    lo, hi = config.SECTION_RANGE
+    # `widths` / `thicks` stay the lock's own edit (Paste shape); a new drawn lock gets the measured profile on top
+    # (`card_*`: what a copy needs to look like it, t100 probe_ops: pasting the profile put 0.24 on a mesh lock's root)
+    rec.update(width_cm=wc, thick_cm=tc, taper=1.0,
+               card_widths=[float(min(max(a / wc * b, lo), hi)) for a, b in zip(wk, rec["widths"])],
+               card_thicks=[float(min(max(a / tc * b, lo), hi)) for a, b in zip(tk, rec["thicks"])])
+    return rec
+
+
+def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
+    import numpy as np
+    data = read_data(node)
+    snap = _skin_snap(node)[0]
+    H = np.asarray(rec["points"], dtype=float)
+    to = np.asarray(snap(np.asarray(root, dtype=float)), dtype=float)
+    H = H - H[0] + to
+    H[0] = to
+
+    def edit(lk):
+        K = len(H)
+        lk.tilt = logic.clean_tilts(logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt"))
+                                    else [])
+        lk.widths = logic.resample_sections(rec.get("card_widths", rec.get("widths")) or [], K)
+        lk.thicks = logic.resample_sections(rec.get("card_thicks", rec.get("thicks")) or [], K)
+    group = rec.get("group") if rec.get("group") in {g.id for g in data.groups} else None
+    lk, gave, gave_ids, no_regions = _new_drawn(
+        node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
+        _in_range(rec["thick_cm"], config.DRAWN_THICK_RANGE_CM, "thickness (cm)"),
+        _in_range(rec.get("taper", 1.0), (0.0, 1.0), "taper"), group, "", label, edit)
+    msg = f"{verb} {rec.get('source', 'a lock')} as {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "")
+    if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
-    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
-            "count": int(len(H)), "message": msg}
+    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "message": msg}
+
+
+def duplicate_lock(node, lock_id: int) -> dict:
+    """Duplicate (Ctrl + D): a new drawn lock with the source's guide, section, tilt and per-handle width / thickness,
+    its root beside the source's on the skin (1.2 x its width along the root's width axis), ONE undo step
+    "Duplicate lock" with its footprint. Returns as draw_lock."""
+    import numpy as np
+    rec = lock_record(node, lock_id)
+    unit = _unit(node)
+    h = lock_handles(node, [_lock_id(lock_id)])[_lock_id(lock_id)]
+    axis = np.asarray(h["axes"][1], dtype=float)
+    root = np.asarray(rec["points"][0], dtype=float) + axis * (1.2 * rec["width_cm"] / unit)
+    return _lock_from_record(node, rec, root, config.UNDO_SPINE["duplicate"], "Duplicated")
+
+
+def paste_lock(node, rec: dict, at) -> dict:
+    """Paste lock: a new drawn lock from a copied `lock_record`, its root at `at` (node space) put on the skin, ONE
+    undo step "Paste lock"."""
+    return _lock_from_record(node, rec, at, config.UNDO_SPINE["paste_lock"], "Pasted")
+
+
+def paste_shape(node, rec: dict, lock_ids: Iterable[int]) -> dict:
+    """Paste shape: a copied lock's edit (handles in its root frame, tilt, per-handle width / thickness) onto these
+    locks, each keeping its own root (handle 0 stays where it is), ONE undo step "Paste shape". Roots do not move:
+    regions are not touched."""
+    import numpy as np
+    data = read_data(node)
+    unit = _unit(node)
+    F = np.asarray(rec["frame"], dtype=float)
+    K = len(F)
+    rows = _measured_rows(node)
+    ids = [i for i in _lock_ids(lock_ids)]
+    hs = lock_handles(node, ids)
+    changed = []
+    for lid in ids:
+        lk = _lock_or_raise(data, lid)
+        h = hs.get(lid)
+        if h is None:
+            continue
+        H = F.copy()
+        H[0] = np.asarray(h["frame"][0], dtype=float)          # its own root
+        if lk.drawn:
+            world = logic.frame_to_world(H, np.asarray(h["origin"]), np.asarray(h["axes"]))
+            world[0] = np.asarray(lk.curve[0], dtype=float)
+            ch, _r = _store_points(lk, None, world, "points", unit, data)
+        else:
+            ch, _r = _store_points(lk, rows.get(lid), H, "frame", unit, data)
+        lk.tilt = logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt")) else []
+        lk.widths = logic.resample_sections(rec.get("widths") or [], K)
+        lk.thicks = logic.resample_sections(rec.get("thicks") or [], K)
+        changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE["paste_shape"])
+    return _spine_result(changed, [], data, "Pasted the shape of " + str(rec.get("source", "a lock")) + " on")
+
+
+def remove_locks(node, lock_ids: Iterable[int]) -> dict:
+    """Del: a lock of the mesh is left out of the hair (Exclude, its mesh kept), a drawn lock is deleted, ONE undo step
+    "Remove locks" (regions out of date where they change, as each does on its own)."""
+    data = read_data(node)
+    ids = _lock_ids(lock_ids)
+    drawn = [i for i in ids if data.lock(i) is not None and data.lock(i).drawn]
+    mesh = [i for i in ids if data.lock(i) is not None and not data.lock(i).drawn and not data.lock(i).excluded]
+    msgs = []
+    with hou.undos.group(config.UNDO_SPINE["remove"]):
+        if mesh:
+            set_excluded(node, mesh, True)
+            msgs.append("left out of the hair: " + ", ".join(data.lock(i).name for i in mesh))
+        if drawn:
+            msgs.append(delete_drawn_locks(node, drawn)["message"])
+    return {"locks": mesh + drawn, "excluded": mesh, "deleted": drawn,
+            "message": "; ".join(msgs) if msgs else "Remove: nothing to remove"}
 
 
 def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thick_cm: float | None = None,
@@ -3436,6 +3768,7 @@ def cook_drawn_locks(sop) -> None:
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
+    section_attrs = {name: geo.findPrimAttrib(name) for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK)}
     for name, default in (("curveu", 0.0), ("tangentu", (0.0, 0.0, 0.0)), ("lock_axis", (0.0, 0.0, 0.0)),
                           ("lock_minor", (0.0, 0.0, 0.0)), ("lock_width", 0.0), ("lock_thick", 0.0),
                           ("lock_twist", 0.0)):
@@ -3475,6 +3808,10 @@ def cook_drawn_locks(sop) -> None:
         tilt = logic.flat_tilts(lk.tilt)
         if tilt and tilt_attr is not None:
             poly.setAttribValue(tilt_attr, tilt)       # the strands turn after strand_smooth as a mesh lock's do
+        for name, values in ((config.ATTR_EDIT_WIDTH, lk.widths), (config.ATTR_EDIT_THICK, lk.thicks)):
+            flat = logic.flat_sections(values)
+            if flat and section_attrs[name] is not None:
+                poly.setAttribValue(section_attrs[name], flat)     # B7': as a mesh lock's (edit_section)
 
 
 def radial_on() -> bool:
@@ -3503,7 +3840,8 @@ __all__ = [
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
     "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "redraw_lock",
-    "set_tilt", "picks", "set_picks", "edit_tilt_values",
+    "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
+    "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
     "draw_lock", "set_drawn", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
 ]

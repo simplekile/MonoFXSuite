@@ -445,6 +445,12 @@ def publish_paths(hip_dir: str, asset: str, version: str) -> tuple[str, str]:
     return usd, f"{version_dir}/{config.TOOL_DATA_DIR}"
 
 
+def publish_mesh_path(usd: str, asset: str) -> str:
+    """B7': where Publish writes output 2 "Mesh": beside the groom USD `usd`, `config.PUBLISH_MESH_TEMPLATE`."""
+    folder = usd.replace("\\", "/").rsplit("/", 1)[0]
+    return f"{folder}/{config.PUBLISH_MESH_TEMPLATE.format(asset=asset)}"
+
+
 class StagedFiles:
     """Files of one publish written under temp names next to their final names, renamed at the end.
 
@@ -1304,3 +1310,104 @@ def flat_tilts(tilts) -> list[float]:
 def unflat_tilts(values) -> list[float]:
     """The inverse of `flat_tilts`."""
     return [float(v) for v in values] if tilted(values) else []
+
+
+# ---------------------------------------------------------------------------
+# Width and thickness per handle (B7', the user 2026-12-03: "like tilt"). A lock's `widths` / `thicks` hold one
+# multiplier a handle (1 = the lock as measured, after Lock width x / Lock thickness x); between handles the same
+# monotone rule as the tilt, on the multiplier: a value between two handles lies between theirs, so a thin handle
+# between two wide ones never goes thinner than it. [] = none (every value within config.SECTION_STILL of 1): the
+# network leaves the lock as it was, byte-equal. The network reads `flat_sections` (prim arrays edit_width /
+# edit_thick); `section_at` is the rule its VEX (tilt_at on the multiplier) matches.
+# ---------------------------------------------------------------------------
+
+def sectioned(values) -> bool:
+    """Some multiplier is off 1 by more than config.SECTION_STILL."""
+    return any(abs(float(v) - 1.0) > config.SECTION_STILL for v in (values if values is not None else ()))
+
+
+def _section_number(v) -> float:
+    if isinstance(v, (bool, str, bytes)):
+        raise ValueError(f"a width / thickness that is not a number: {v!r}")
+    f = float(v)
+    if not math.isfinite(f):
+        raise ValueError(f"a width / thickness that is not a finite number: {v!r}")
+    lo, hi = config.SECTION_RANGE
+    if not lo <= f <= hi:
+        raise ValueError(f"a width / thickness x {f:g} outside {lo:g} .. {hi:g}")
+    return f
+
+
+def clean_sections(values) -> list[float]:
+    """Multipliers as stored: floats, [] when none is off 1 (the groom as before). A value that is not a finite number
+    within config.SECTION_RANGE raises ValueError (the adapter writes nothing then)."""
+    out = [_section_number(v) for v in (values if values is not None else ())]
+    return out if sectioned(out) else []
+
+
+def section_at(values, u):
+    """The multiplier at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
+    handles' multipliers (`tilt_at` on them). None ([]) is 1 everywhere."""
+    np = _np()
+    u = np.asarray(u, dtype=float)
+    if not sectioned(values):
+        return np.ones_like(np.clip(u, 0.0, 1.0))
+    return tilt_at([float(v) for v in values], u)
+
+
+def resample_sections(values, K: int) -> list[float]:
+    """A lock's multipliers on K handles (a handle count change, a redraw by share), as `resample_tilts`."""
+    K = int(K)
+    if K < 1:
+        raise ValueError("a lock needs at least 1 handle for a width / thickness")
+    if not sectioned(values):
+        return []
+    if len(values) == K:
+        return [float(v) for v in values]
+    got = section_at(values, handle_shares(K) if K > 1 else [0.0]).tolist()
+    lo, hi = config.SECTION_RANGE
+    return clean_sections([min(max(v, lo), hi) for v in got])
+
+
+def lock_sections(values, K: int):
+    """The multipliers of K handles as an array (ones for none; resampled when stored for another count)."""
+    np = _np()
+    got = resample_sections(values, K)
+    return np.asarray(got, dtype=float) if got else np.ones(int(K))
+
+
+def set_sections(values, K: int, changes: dict, mul: bool = False) -> list[float]:
+    """The multipliers after the artist set handle k to `changes[k]` (or multiplied it by that with `mul`, a viewport
+    drag over several picked handles), on a lock of K handles. A handle outside 0..K-1, or a value (or result) outside
+    config.SECTION_RANGE, raises ValueError. Returns what to store ([] when every value is 1)."""
+    K = int(K)
+    if K < 2:
+        raise ValueError("a lock needs at least 2 handles")
+    out = [float(v) for v in lock_sections(values, K)]
+    for k, v in dict(changes).items():
+        if isinstance(k, bool) or int(k) != k or not 0 <= int(k) < K:
+            raise ValueError(f"handle {k!r} is not one of the lock's {K}")
+        f = _section_number(v) if not mul else float(v)
+        if mul:
+            if isinstance(v, (bool, str, bytes)) or not math.isfinite(f) or f <= 0:
+                raise ValueError(f"a width / thickness factor that is not a positive number: {v!r}")
+            lo, hi = config.SECTION_RANGE
+            f = min(max(out[int(k)] * f, lo), hi)
+        out[int(k)] = f
+    return clean_sections(out)
+
+
+def flat_sections(values) -> list[float]:
+    """Multipliers as the flat float array the network stores on a spine prim ([] = none, the groom byte-equal)."""
+    return [float(v) for v in values] if sectioned(values) else []
+
+
+def thick_floor(width, thick, share: float, s=0.0):
+    """B7' minimum lock thickness (the user 2026-12-03): the thickness a lock's cross-section is brought up to at
+    across place `s` (-1 .. 1): `share` x its width, on an ellipse across (full at the middle, 0 at the edges), never
+    less than it already has. 0 = off. The rule fit_to_lock's VEX applies to each strand's spread across the
+    thickness (`thick` is that spread there)."""
+    np = _np()
+    s = np.clip(np.asarray(s, dtype=float), -1.0, 1.0)
+    want = max(float(share), 0.0) * np.asarray(width, dtype=float) * np.sqrt(np.maximum(1.0 - s * s, 0.0))
+    return np.maximum(np.asarray(thick, dtype=float), want)

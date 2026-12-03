@@ -1560,8 +1560,113 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     lock; the GUI's preview display ticked 0.17-0.3 s (t47). Not tested: 100 mesh locks, the GUI at 200 locks.
   - Decided (the user, same day): with Display Options open, Esc closes it first (Houdini itself does not); the
     next Esc steps the tool back as usual.
-  Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
-  Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
+  B7' was built by 055 (block below); next: an independent check of B7', then PR #64.
+- **B7' (builder 055, Opus, branch `claude/grooming-v02b-b7-4cff45` from ae07e15; sandbox `tests/t100_b7/`, `report.md`
+  there).** pytest 1526 -> 1553 passed, 3 skipped. Heads: cfda46c (items 1-9), 68a2a57 / 2bed7ed (item 11), 460b91a
+  (the user's picks, hair_base_03).
+  - **The user's picks (2026-12-03, through the lead):** mockup **C** of t100 (`mockups/report.md`): the handle's
+    orientation and Pick through only in the viewport's right-click menu and HUD, as Houdini's own; the strip adds Reset
+    tilt (an icon beside the Tilt field) and Width x / Thickness x fields; the tilt ring's grips, the faint shape
+    highlight and Settings' "Lock thickness min" as shared. **Minimum thickness default 0.3** (from the flipbooks
+    `thick/sheets/`). hair_base_03's tip fixed in B7', tip_end limit unchanged. Real-input GUI only after asking again.
+  - Item 9, tips (traced, `probe/probe_lookup.py`, Helen copy t99, frame 0): fit_to_lock's nearest face in the
+    flattened (along x 3, across) space lay BEFORE the asked place where the mesh narrows to its tip (an edge strand at
+    hair_bang_09's tip found the face at 0.97: 0.12 cm off the spine, the mesh 0.07; hair_back_05 at 0.93: 2.94 cm,
+    mesh 0.65-1.0); strand_smooth's tip blur added 0.05-0.19 cm. Fix: a face found behind the asked place gives its
+    offset times the mesh's width here over there, never wider (`found_ratio`, `mesh_w`: the mesh's width by place along
+    the spine from the face samples, node `mesh_width`; lock_width's bands of distance along the mesh took in a cap's
+    wide far edge, hair_base_03 2.82 cm at its tip against 1.4), and strand_smooth smooths the offset as a share of the
+    lock's width. Tried and dropped: mesh_w in the smoothing too (hair_base_03 turned 0.115, hair_back_04 outside 0.349,
+    t100 qc3 / qc4); the ratio for faces ahead too (no gain). Ends spread along the lock: hairclump (clump 0 puts every
+    end at the tip; back_05 -0.78..0 cm on 80 cm): left.
+  - grooming-check gets `tip_end_wide_worst` (hair over mesh width in the last 4 % of each lock, the mesh sampled on its
+    faces: a card's one or two vertex rows there gave a width of their own), limit 1.5 (28 checks).
+  - Item 10, hair_bang_11 (traced, `probe/probe_bang11.py`): not a defect by the region rule. Past its footprint the
+    skin goes to the lock whose mesh lies nearest over it; bang_11 is an outer layer (median 4.25 cm farther from the
+    skin than the nearest bang mesh, within the 0.1 cm share on 23 prims): footprint + those, 0.98 cm2; its strands come
+    from the cross-section rule. 9 of the 20 bang locks keep only a footprint.
+  - Item 7: `Lock.widths` / `thicks` (multipliers per handle, [] none, monotone like the tilt, `logic.section_*`),
+    `adapter.set_section` (one undo step), prim arrays edit_width / edit_thick -> `edit_section` point factors edit_wf /
+    edit_tf read by fit_to_lock and mesh_carry (kept out of the keys while empty: byte-equal without). Item 8:
+    setting `thick_min`, an oval across (`logic.thick_floor`). Item 11: `drawn_cards` (an 8-sided tube of a drawn lock's
+    section) in the mesh display and on the new output 2 "Mesh" (MESH_CARRIED + cards; contract in grooming_v0_1.md);
+    output 1 byte-equal with the cards disconnected.
+    Publish also writes output 2 (the user, 2026-12-03): `vNNN/<asset>_grooming_mesh.usd` beside the groom USD,
+    staged and renamed with it, publish.json `mesh_usd`. hython (`probe/mesh_pub/`): 4 Mesh prims under /groom_mesh
+    (Helen's 3 hair-mesh names + the drawn card), 196,594 points = output 2's, no temp file left.
+  - Items 1-6 (state): a lock is hit where it is drawn (`points_view.ScreenMesh` on its carried mesh, a drawn lock's
+    ribbon; 0.29 ms a mouse move on 400 k triangles), front-most unless Pick through; box front-only by samples; Ctrl+A
+    (a state hotkey, like +), Esc / click empty none, Esc in Select with picks -> none, N / Shift + N gone; Esc in
+    another window (Display Options) is that window's (`_esc_elsewhere`); highlight of the lock's shape (white hover,
+    yellow picked); handle orientation World / Local / Scalp normal / View as the xform handle's pivot rotation; Reset
+    tilt / Reset width and thickness on the menu; width / thickness grips on the tilt ring.
+  - Groom result changed (not in production, recorded): Helen fresh at the default 0.3 against ae07e15 (grooming-check,
+    frame 0, `thick/qc5_lwsmooth`): dtip_p95 0.71 -> 0.22 cm, tip_end 1.77 -> 1.43, outside 0.273 -> 0.287, turned
+    0.077 -> 0.080, every check passes. At 0.4 lock_outside_worst failed (0.386): why 0.3.
+  - `accept_v02b.py` in full (hython, 460b91a, `accept_all/`, 3255 s): 41 pass, t6 and s2 known, s6 fails as recorded
+    (its counts equal t98's: sh020 427 lock-frames, sh025 366, no fold), and two CHANGED REFERENCES with their cause:
+    r1 (no edit = the build before v0.2b) and r2 (grooming-check = t55's numbers). Strand counts per lock are equal;
+    points move by the tip fix and the 0.3 thickness floor (dtip_p95 0.71 -> 0.22 cm, kink_p95 32.96 -> 33.46 deg),
+    on purpose: the reference for "no edit" is now this build. Not run: the real-input GUI (the user asked to be asked
+    again), GUI flipbooks of the shots (s2).
+  - Real-input GUI (the user's "run" through the lead, 2026-12-03; `accept_v02b_gui.py`, sandbox `gui/`, Houdini 22.0.466,
+    secondary monitor). UI 1.0: `full100e` 37 / 38 to u1, then `rest100` + `grip100` the rest, every B7' check passes
+    (b7a click front only and Pick through walking behind, b7b box front only / through, b7c Ctrl+A and the highlight,
+    b7d the four orientations reach Houdini's handle and a Local T-drag is one step, b7e a grip drag, b7f Width x field
+    and Reset tilt); UI 1.5: `scale150` 8 / 8 then `scale150b` 15 / 16 and `b7a150`. Found and fixed in the GUI: the
+    handle's pivot rotation is `pivot_rx / _ry / _rz` (not prx); grips sat on the ring's grab point (now 1.4 x the
+    ring, the handle steps aside over them, a grip seen end on is hidden). Not ours: b6d's second E read "ê" (the
+    machine's Vietnamese input method types Telex), and Fusion windows of another session took the foreground 4
+    times (runs resumed by steps). Display Options: Houdini itself leaves it open on Esc with no tool on (k4n); the
+    tool now leaves the Esc to it (`_esc_elsewhere`), so it stays open as without the tool. Closing it is a question
+    for the user.
+  - Items 12 / 13 (the user, after the first GUI run; built on f9b70ff, hython `probe/probe_ops.py`, `probe/ops2/`):
+    a double-click in Edit with several locks edits that one alone (`points_keys.solo`), Esc then gives Select with all
+    the earlier picks (one pick step). Lock operations, each ONE undo step, in the right-click menu and the HUD, each a
+    state hotkey: Duplicate Ctrl+D (`adapter.duplicate_lock`: a drawn lock with the handles, tilt and section, root
+    1.2 x its width beside the source's on the skin, its footprint given; picked, Edit), Copy Ctrl+C (`lock_record`),
+    Paste lock Ctrl+V at the skin under the mouse (`paste_lock`), Paste shape Ctrl+Shift+V on the picked locks
+    (`paste_shape`: the edit in the root frame, each root kept, no region change), Remove Del (`remove_locks`: a mesh
+    lock excluded, a drawn lock deleted). A mesh lock's copy keeps its measured profile as per-handle multipliers
+    (`card_*`); Paste shape gives the target the source's own edit only (a first build pasted the profile: 0.24 at a
+    mesh lock's root). hython, Helen fresh, frame 0: each op one step, undo returns the data, no node error; a duplicate
+    of hair_bang_11 2.26 / 2.20 / 1.65 cm wide at 0.3 / 0.5 / 0.7 against 2.11 / 2.22 / 1.40; Paste shape frame equal
+    (0.0 cm), root kept; Paste lock root 0.0000004 cm off the point. GUI steps b7g / b7h written, not run yet.
+  - Item 14, the made mesh (0843c08 on; hython `probe/probe_made.py`, `probe/made5`, Helen fresh, frame 0, minimum
+    thickness 0.3): `made_mesh` builds every lock (a drawn lock's card among them) from its edited spine; its section
+    is the wider, side by side, of the measured section about the spine and the mesh's own extents by place
+    (`mesh_alo / _ahi / _mlo / _mhi` on `mesh_width`; either alone left hair out: the extents alone put hair_base_07
+    12.9 % outside, the section alone hair_back_04 3.9 %), times Lock width / thickness x and the per-handle factors,
+    the minimum thickness, the twist and the tilt. Hair outside it by over 2 mm, past the root fan (the first 2 tenths,
+    where strands leave the scalp across the lock's region): box median 0 %, worst 2.3 % (hair_bang_02), 6 locks over
+    1 %; oval median 0.18 %, worst 3.3 %, 11 over 1 %; flat ribbon 46 %. Default: box; the user picks from
+    `made_look/sheets/`. Output 1 byte-equal (SHA-1) with every section and Show modelled mesh. Mesh display, the
+    state's picking, output 2 and the mesh publish use it; Advanced: Made mesh section, Show modelled mesh.
+    Edit points drag in mesh-only view (`_live_mesh`, the user's ask): the moved handles written with undo off and the
+    node cooked at most every 0.03 s, the data put back before the release's one undo step (and on Esc); never in a view
+    that draws hair. A tick (Helen, frame 0): hython 0.042 / 0.043 / 0.050 s for 1 / 10 / 61 locks, no lock through the
+    hair loop; Hair view 0.11 / 0.88 / 3.2 s. GUI (viewport drawn): 0.048 / 0.048 / 0.052 s; Hair 0.12 / 0.98 / 3.7 s
+    (what the release costs once when the view draws hair). GUI step b7i written, not run.
+  - `accept_v02b.py` in full on 9426092 (`accept_final/`, 3091 s): 40 pass; t6, s2 known; s6 as recorded; r1 / r2 the
+    changed references above; e5 failed because the mesh display now shows the made mesh: e5 checks the modelled view
+    (Show modelled mesh) since 9d93187, run alone there (`accept_e5/`): pass (display within 0.00002 cm of the rule).
+  - **The user's picks after item 14 (2026-12-03, through the lead):** the made mesh's section default is the OVAL
+    (Advanced > Made mesh section; hair outside past the root fan: oval median 0.18 %, worst 3.3 %, 11 locks over 1 %;
+    the box, kept as the other option, median 0 %, worst 2.3 %, 6 over 1 %). Custom section shapes for the hair itself
+    (diamond, star, drawn) go to v0.3, not B7'. Esc while Houdini's Display Options is open closes it first (Houdini
+    leaves it open), the next Esc steps the tool back (`_close_display_options` in the key filter; GUI k4).
+  - Real-input GUI pass 2 (the user's "chạy GUI luôn" through the lead, 2026-12-03; sandbox `gui/pass2_100`,
+    `pass3_100`, `pass3_150`; Houdini 22.0.466, secondary monitor): k4, b7g, b7h, b7i (k1, m4 to set up). On 303d161 at
+    UI 1.0 b7h and b7i failed: b7g's Esc from a lock edited alone wrote the Select picks (and showed Select's HUD
+    values) while Edit's HUD template was still up, Houdini raised KeyError 'through' in its HUD handler, and the
+    double-click and the state's hotkeys after it did nothing (Ctrl+D reached the viewer, no op ran). Fixed: where
+    `_step_event` changes the step it sets that step's HUD template before writing the picks (test in
+    `test_grooming_points_state_source.py`). After the fix every check passes at UI 1.0 and 1.5: k4 D opens Display
+    Options, Esc closes it first, the next Esc steps back; b7g a double-click edits one of two, Esc gives both; b7h
+    Ctrl+D, Ctrl+C / Ctrl+Shift+V, Ctrl+V over the skin, Del each one undo step; b7i the made mesh follows a disc drag
+    in mesh-only view, one undo step, Esc puts the data back. Live ticks (Helen, frame 0, 1 lock): median 0.061 s at
+    UI 1.0 (19 ticks, moved 1.07 cm), 0.059 s at 1.5 (24 ticks, 1.17 cm); 0.048 s in the first GUI measure, the
+    difference while the lead's S1 / S2 hython spikes ran (not traced further: under the 0.1 s limit).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
@@ -1798,6 +1903,7 @@ pie menu with C, the layout; not built: hiding shelves per desk (needs a shelf s
 
 ## Not in v0.2 (later, when production needs it)
 
+v0.3 (the user, 2026-12-03): custom section shapes for a lock's hair itself (diamond, star, a drawn section).
 Several characters in one shot, batch over shots, shot mode reading a publish; colour layers and
 melanin; Karma live preview; custom team effects; Unreal export; sim and body collision. The cut
 lines decided for these in `grooming_v0_1.md` (cache paths per character and instance) stay.

@@ -74,13 +74,18 @@ def test_the_filter_takes_esc_only_and_letters_come_from_transit():
         assert not re.search(r"\b" + re.escape(gone) + r"\b", SRC), gone
 
 
-def test_the_one_hotkey_is_plus():
+def test_the_two_hotkeys_are_plus_and_ctrl_a():
     """Shift + = is Houdini's own viewport subdivision, which ran before the state saw "+" (t96, real keys): it is the
-    hotkey of the state's "handles_more" item, the only binding; never a letter (T / R / E / Y are Houdini's)."""
+    hotkey of the state's "handles_more" item. B7' adds Ctrl + A (pick all, the user) the same way. Never a letter
+    alone (T / R / E / Y are Houdini's)."""
     from tools.fx.grooming import points_keys as pk
-    assert SRC.count("addDefaultBinding(") == 1 and "[pk.MORE_HOTKEY]" in SRC
+    # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del)
+    assert SRC.count("addDefaultBinding(") == 3 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
+        "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
     assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
-    assert "hotkey=more if item == 'handles_more'" in SRC
+    assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
+    assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC
 
 
 def test_one_writer_of_the_view_and_no_geometry_selection():
@@ -148,3 +153,12 @@ def test_the_filter_reads_t_r_e_without_taking_them():
     assert "MODE_QT_KEYS.get(" in f and "_mode_key_seen(" in f
     seen = _function("_mode_key_seen")
     assert "qtScreenGeometry().contains(" in seen and "_sync_handle_mode(key)" in seen
+
+
+def test_step_change_sets_the_hud_rows_before_their_values():
+    """B7' GUI pass 2: Esc from a lock edited alone wrote the picks (and showed Select's HUD values) while Edit's
+    template was up; Houdini raised KeyError 'through' and the double-click and hotkeys after it did nothing. Where
+    `_step_event` changes the step and writes picks, the HUD template comes first."""
+    src = _method("PointsTool", "_step_event")
+    for call in re.finditer(r"self\._write_picks\(", src):
+        assert src.rfind("self._hud_template()", 0, call.start()) > src.rfind("pk.update(step=", 0, call.start())

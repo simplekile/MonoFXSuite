@@ -53,7 +53,7 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
-OUTPUT_LABELS = ("Display", "Groom")
+OUTPUT_LABELS = ("Display", "Groom", "Mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn locks' cards
 # A slider drag grows the dragged locks at their real strand count, with fewer points a strand (a drag
 # tick on one Helen lock: 0.14 s, its largest 0.36 s); past this many strands (a group) a fraction of
 # them, snapped to PREVIEW_FACTOR_STEP, and the panel says which fraction
@@ -72,6 +72,9 @@ CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: 
 # Publish layout (department name "grooming").
 DEPARTMENT_DIR = "04_grooming"
 PUBLISH_FILE_TEMPLATE = "{asset}_grooming_publish.usd"   # asset = "char_Helen"
+# B7' item 11 (the user, 2026-12-03): Publish also writes output 2 "Mesh" (the hair mesh as groomed + the drawn locks'
+# proxy cards) beside the groom, in the same version folder, for modelling
+PUBLISH_MESH_TEMPLATE = "{asset}_grooming_mesh.usd"
 TOOL_DATA_DIR = "_grooming"
 
 # Re-import matching (logic.match_locks). Distances are fractions of the lock's length, so the rule is the
@@ -270,6 +273,12 @@ UNDO_SPINE: dict[str, str] = {
     "delete": "MONO Grooming: Delete drawn lock",
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
+    "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
+    "thick": "MONO Grooming: Handle thickness",         # B7': a handle's thickness x
+    "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
+    "paste_shape": "MONO Grooming: Paste shape",
+    "paste_lock": "MONO Grooming: Paste lock",
+    "remove": "MONO Grooming: Remove locks",            # Del: exclude a mesh lock, delete a drawn one
 }
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
 # handle the lock's flat cross-section turns about the spine by `Lock.tilt[k]` radians (shown in degrees), the spine
@@ -278,6 +287,18 @@ UNDO_SPINE: dict[str, str] = {
 # offset about the spine. Tilts all within TILT_STILL (radians; 0.01 deg) are no tilt: stored as [] (the groom as
 # before, byte-equal) and not "edited".
 TILT_STILL = 1.7453292519943295e-4
+# Width and thickness per handle (B7', the user 2026-12-03, "like tilt"): `Lock.widths` / `Lock.thicks`, one
+# multiplier a handle of the lock's width / thickness there (1 = as measured, after Lock width x / Lock thickness x),
+# interpolated along the lock by the same monotone rule as the tilt (`logic.section_at`). Values all within
+# SECTION_STILL of 1 are none: stored as [] (the groom byte-equal) and not "edited". SECTION_RANGE bounds a value.
+# The network writes them as the prim arrays ATTR_EDIT_WIDTH / ATTR_EDIT_THICK (factors) and, on the spines of the
+# locks that have one, the per point factors ATTR_EDIT_WF / ATTR_EDIT_TF that fit_to_lock and mesh_carry read.
+SECTION_STILL = 1e-4
+SECTION_RANGE = (0.05, 5.0)
+ATTR_EDIT_WIDTH = "edit_width"
+ATTR_EDIT_THICK = "edit_thick"
+ATTR_EDIT_WF = "edit_wf"
+ATTR_EDIT_TF = "edit_tf"
 # Picks of the Edit points tool (t90 section 3): a change of the picked locks or handles is one undo step, held in
 # one hidden parm of the node (B2' builds it; listed in `_KEY_SKIP_PARMS`, so a pick cooks nothing; JSON from
 # `points_keys.Picks.to_json`). Enter / Esc (Select <-> Edit) are not steps.

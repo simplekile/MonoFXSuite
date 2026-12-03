@@ -1594,3 +1594,25 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (GUI h1).
   - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
     is busy and stops the run; `real_input` now names the window that took it.
+- v0.2b B7' after the user's second look (2026-12-03; sandbox `tests/t100_b7/`, plan block "B7'"; mockup C of t100, the
+  user's pick):
+  - Tips: fit_to_lock's `found_ratio` scales the offset of a face found BEHIND the asked place (towards the lock's
+    root; a flipped lock's root is pu 1) by the mesh's width here over there (`mesh_w`, never wider). `mesh_w` is the
+    mesh's width by place along the spine (node `mesh_width` on SPINES_RAW, from measure_samples; carried by
+    spine_flip): lock_width is measured by bands of distance along the mesh and a cap's last bands took in its wide
+    edge. strand_smooth smooths the offset as a share of lock_width (NOT mesh_w: that turned hair_base_03 and put
+    back locks outside, t100 qc3 / qc4). grooming-check `tip_end_wide_worst` (last 4 %, mesh sampled on its faces).
+  - Width / thickness per handle: `Lock.widths` / `thicks` (multipliers, `logic.section_*`, `set_section`), prim
+    arrays edit_width / edit_thick -> node `edit_section` -> point factors edit_wf / edit_tf (only once a lock has
+    one; `_KEY_SKIP_POINT_ATTRIBS` keeps them out of every lock's key, the prim arrays are in it when not empty).
+  - `thick_min` (setting, default 0.3, the user's pick): the strands' spread through the lock raised to thick_min x
+    its width, an oval across (`logic.thick_floor`), after Lock thickness x. 0.4 failed lock_outside (0.386).
+  - Drawn locks' proxy cards (`drawn_cards`, 8-sided tube) in the mesh display (prim `card_lock`) and output 2
+    "Mesh" (MESH_CARRIED + cards). Nothing of the hair reads them.
+  - Edit points picks where a lock is DRAWN: `adapter.lock_shapes` (MESH_CARRIED triangles, a drawn lock's ribbon,
+    cached per cook) -> `points_view.ScreenMesh` (pick front-most by depth, `through` = nearest on screen; box by
+    samples). Ctrl+A is a state hotkey (`ALL_HOTKEY`) like +; Esc in Select with picks picks none; `_esc_elsewhere`
+    leaves Esc to any window but Houdini's main one and the panel's (`points_keys.HOOKS["panel_window"]`).
+    Orientation = the xform handle's pivot rotation (prx / pry / prz, `_handle_matrix` builds with pivot_rotate);
+    View follows the camera on draw. Record fields `orient`, `through` (view state, not saved). Not yet seen in the
+    GUI: whether the handle takes the pivot rotation, Ctrl+A over Houdini's own binding, Esc in Display Options.

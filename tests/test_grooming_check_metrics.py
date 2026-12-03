@@ -74,9 +74,10 @@ def test_spine_frames_and_nearest_u_on_a_straight_spine(qc):
 
 
 def test_the_drawn_checks_are_only_added_with_a_drawn_lock(qc):
-    # the groom with no drawn lock keeps exactly its checks (t55's 27): the drawn ones are not in LIMITS
+    # the groom with no drawn lock keeps exactly its checks (t55's 27, + B7''s tip_end_wide_worst): the drawn ones are
+    # not in LIMITS
     assert "drawn_root_skin_worst_cm" not in qc.LIMITS and "drawn_width_off_worst" not in qc.LIMITS
-    assert len(qc.LIMITS) == 27
+    assert len(qc.LIMITS) == 28 and "tip_end_wide_worst" in qc.LIMITS
     assert qc.DRAWN_WIDTH_SHARE == 0.20 and qc.DRAWN_STATIONS == (0.3, 0.5, 0.7, 0.9)
 
 
