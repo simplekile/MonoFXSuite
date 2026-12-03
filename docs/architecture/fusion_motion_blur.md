@@ -69,9 +69,14 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
 - Revealed background (2026-12-04): a pixel behind X seen through X's blur counts min(1, (lX + 1) / (lY + 1)):
   a background object moving faster than X is there only part of the shutter. Deep particles f18: a spark
   disc behind a tumbling cube showed at full brightness inside the cube's edge; outline gradient 1.62 -> 1.03
-  (Cycles 0.96), every check the same or better (deep debris edge 0.0448 -> 0.0440). Not fixed: where a
-  spark streak crosses the cube in Cycles (top right) the spark is behind the cube at the frame (3.08 m against
-  2.80-2.90 m), so it most likely passes in front during the shutter; 2D vectors carry no depth motion.
+  (Cycles 0.96), every check the same or better (deep debris edge 0.0448 -> 0.0440). Not fixed: in Cycles a
+  spark streak shows through the cube's top-right corner. Depth motion, read from frames 17 / 19 warped by the
+  vectors (rows run down: previous = (x + R, y - G), next = (x - B, y + A)): the cube comes closer (2.96 ->
+  2.83 -> 2.70 m), that spark stays behind it (2.97 -> 3.08 -> 3.19 m); only the disc at the cube's left
+  edge passes in front, in the first half of the shutter. So the corner shows the streak BEHIND the tumbling
+  cube, and the gather takes what X reveals from the unblurred image, where there is no streak. A second
+  gather taking the revealed background from the first one's result softened the corner (outline 0.84-0.89)
+  but counted sparks twice (1.46 x their light, f18 error 0.0374 -> 0.0424-0.0501): not kept.
 - Tile Blend (2026-12-04, input id `TileJitter`, default 1): each pixel is gathered with the paths of the
   (up to) four tiles around it and the results blended bilinearly by its place between their centres; tiles
   holding the same paths are gathered once. Tiles differ in their paths and sample count, so one tile's
