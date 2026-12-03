@@ -1,0 +1,226 @@
+"""
+MONO Grooming v0.3, B2: a lock's resolved effects stack as the flat arrays the HDA's per-lock loop reads
+(docs/plans/grooming_v0_3.md, S1's feedback loop; the B1 contract block). Pure: no `hou`, numpy only for the
+section tables.
+
+The Python SOP `fx_stack` (apps/houdini/grooming_fx.py) writes, per keyed spine prim (one lock):
+  fx_n      int        effects to run, in stack order (bottom first)
+  fx_kind   int[]      KIND_CODES of each
+  fx_p      float[]    STRIDE floats each (common slots, then the kind's, see SLOT_* and pack_effect)
+  fx_s      string[]   STR_STRIDE strings each: numbers hscript reads as doubles (hairclump's size and tightness:
+                       the v0.2b node gave hairclump the parm's double, a float32 attribute would not be the same)
+  fx_r      float[]    every ramp of the lock's stack, (u, v) pairs; an effect's slots give offset and key count
+  fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags
+  fx_key    string     the effects' part of the lock's cache key (effects.lock_key: "" when nothing reaches it)
+
+Lengths are SCENE UNITS in the arrays (`unit_cm` = cm per scene unit): what the VEX compares with P. A base
+effect's numbers that came from the v0.2b node parms are passed as they are stored (scene units, cycles over the
+strand), so a migrated scene's loop gets the same floats it got from the parms.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+
+from tools.fx.grooming import config
+from tools.fx.grooming import effects as fx
+
+KIND_CODES: dict[str, int] = {"section": 1, "clump": 2, "tilt": 3, "length": 4, "frizz": 5, "curl": 6, "kink": 7,
+                              "bend": 8}
+STRIDE = 32
+STR_STRIDE = 6
+# common slots of every effect
+SLOT_OPACITY, SLOT_AMOUNT, SLOT_VARIATION, SLOT_SEED, SLOT_MASK, SLOT_RAMP, SLOT_RAMP_N, SLOT_RAMP_UNIT = range(8)
+SLOT_ID = 8                     # the effect's id (for Show influence / tests; not read by the hair)
+P0 = 10                         # first slot of the kind's own params
+LENGTH_MODES = {"multiply": 0, "set": 1, "add": 2, "subtract": 3}
+BEND_AXES = {"down": 0, "lock_width": 1, "lock_thick": 2, "random": 3}
+# a Curl or Kink starts from the root over this length (cm): a full offset at the second point made a corner at the
+# root (S2 used 1.5 cm as the root fade)
+ROOT_FADE_CM = 1.5
+
+
+def _ramp(ramp: dict | None, unit_cm: float, out: list[float]) -> tuple[float, float, float]:
+    """(offset, keys, unit) of `ramp` appended to `out` (u in shares, or in scene units for a ramp in cm); no ramp
+    (1 all along) is (-1, 0, 0)."""
+    if not ramp:
+        return -1.0, 0.0, 0.0
+    off = len(out)
+    cm = ramp.get("unit") == "cm"
+    for u, v in ramp["keys"]:
+        out.extend((float(u) / unit_cm if cm else float(u), float(v)))
+    return float(off), float(len(ramp["keys"])), 1.0 if cm else 0.0
+
+
+def _num(v) -> float:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[list[float], list[str]]:
+    """One effect's STRIDE floats and STR_STRIDE strings. `ramps` grows by its ramps."""
+    u = max(float(unit_cm), 1e-9)
+    p = [0.0] * STRIDE
+    s = [""] * STR_STRIDE
+    p[SLOT_OPACITY], p[SLOT_AMOUNT], p[SLOT_VARIATION] = float(e.opacity), float(e.amount), float(e.variation)
+    p[SLOT_SEED] = float(e.seed % 16777216)          # float32 holds every whole number up to 2^24
+    p[SLOT_MASK] = float(e.id) if e.masked else -1.0
+    p[SLOT_RAMP], p[SLOT_RAMP_N], p[SLOT_RAMP_UNIT] = _ramp(e.ramp, u, ramps)
+    p[SLOT_ID] = float(e.id)
+    q = e.params
+    k = e.kind
+    if k == "clump":
+        levels = q["levels"]
+        p[P0] = float(len(levels))
+        p[P0 + 1] = _num(q["blend"])
+        p[P0 + 2] = float(q["stray_amount"])
+        p[P0 + 3] = float(q["stray_rate"])
+        p[P0 + 4] = 1.0 if q["preserve_length"] else 0.0
+        p[P0 + 5] = float(q["crossover"])
+        for i, lv in enumerate(levels[:3]):
+            p[P0 + 6 + i] = float(lv["tightness"])
+            s[i] = repr(float(lv["size"]))           # hscript atof(): the double hairclump got from the parm
+            s[3 + i] = repr(float(lv["tightness"]))
+    elif k == "length":
+        mode = LENGTH_MODES[q["mode"]]
+        p[P0] = float(mode)
+        p[P0 + 1] = 1.0 if q["method"] == "scale" else 0.0
+        v = _num(q["value"])
+        p[P0 + 2] = v if mode == 0 else v / u        # set / add / subtract: cm -> scene units
+        p[P0 + 3] = float(q["random_min"])
+        p[P0 + 4] = float(q["random_max"])
+        p[P0 + 5] = float(q["cull_below_cm"]) / u
+    elif k == "frizz":
+        p[P0] = float(q["amplitude"])                # scene units (the v0.2b parm's)
+        p[P0 + 1] = float(q["frequency"])            # cycles over the strand
+        p[P0 + 2] = float(q["random_frequency"])
+        p[P0 + 3] = float(q["tip_bias"])
+        p[P0 + 4] = _num(q["value"])
+    elif k == "curl":
+        p[P0] = float(q["radius_cm"]) / u
+        p[P0 + 1] = float(q["turns_per_cm"]) * u     # turns per scene unit
+        p[P0 + 2] = 1.0 if q["direction"] == "axis" else 0.0
+        p[P0 + 3:P0 + 6] = [float(c) for c in q["axis"]]
+        p[P0 + 6] = float(q["phase_random"])
+        p[P0 + 7:P0 + 10] = _ramp(q["radius_ramp"], u, ramps)
+        p[P0 + 10:P0 + 13] = _ramp(q["turns_ramp"], u, ramps)
+        p[P0 + 13] = float(config.CURL_POINTS_PER_TURN)
+        p[P0 + 14] = float(config.CURL_POINTS_CAP)
+        p[P0 + 15] = ROOT_FADE_CM / u
+        p[P0 + 16] = fx.curl_turns_max(q) * u        # the densest turns asked: the points rule
+    elif k == "kink":
+        p[P0] = fx.kink_noise_scale(float(q["amplitude_cm"])) / u
+        p[P0 + 1] = float(q["frequency_x"]) * u
+        p[P0 + 2] = float(q["frequency_y"]) * u
+        p[P0 + 3] = 1.0 if q["limit_frequency"] else 0.0
+        p[P0 + 4] = float(config.KINK_POINTS_PER_PERIOD)
+        p[P0 + 5] = ROOT_FADE_CM / u
+    elif k == "bend":
+        p[P0] = math.radians(float(q["angle_deg"]))
+        p[P0 + 1] = float(BEND_AXES[q["axis"]])
+        p[P0 + 2] = float(q["start"])
+        p[P0 + 3:P0 + 6] = _ramp(q["stiffness"], u, ramps)
+    elif k == "section":
+        spec = q.get("value") or {}
+        p[P0] = 1.0 if spec.get("override_mesh") else 0.0
+        p[P0 + 1] = 1.0 if section_full(e) else 0.0
+    return p, s
+
+
+def section_full(e: fx.LockEffect) -> bool:
+    """Every strand of the lock takes the whole shape (w = 1 on every point): opacity and amount 1, no ramp under
+    1, no painted mask. Then the made mesh is the shape itself, else the outer envelope (Q13 D)."""
+    if e.opacity < 1.0 or e.amount < 1.0 or e.masked:
+        return False
+    return not e.ramp or all(v >= 1.0 for _, v in e.ramp["keys"])
+
+
+_TABLES: dict[str, list] = {}
+
+
+def section_keys(spec: dict, outlines: dict | None) -> list[tuple[float, list[float], float]]:
+    """[(u, SECTION_RAYS radii, aspect or -1)] of a resolved section spec; a key naming a drawn outline that is gone
+    reads as today's section (B1: "a key naming a missing outline reads as auto"). Tables are kept by spec."""
+    out = []
+    for k in spec["keys"]:
+        key = json.dumps([k, (outlines or {}).get(int(k["shape"][len(config.SECTION_REF):]))
+                          if k["shape"].startswith(config.SECTION_REF) else None], sort_keys=True)
+        R = _TABLES.get(key)
+        if R is None:
+            try:
+                R = [float(x) for x in fx.key_table(k, outlines)]
+            except KeyError:
+                R = [float(x) for x in fx.box_table()]
+            if len(_TABLES) > 512:
+                _TABLES.clear()
+            _TABLES[key] = R
+        a = k.get("aspect")
+        out.append((float(k["u"]), R, float(a) if a is not None else -1.0))
+    return out
+
+
+def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None = None) -> dict:
+    """The arrays of one lock (module docstring). `stack`: the effects that reach it, bottom first."""
+    kinds, p, s, ramps = [], [], [], []
+    sec_u, sec_a, sec_R, sec = [], [], [], [0.0, 0.0, 0.0]
+    for e in stack:
+        pe, se = pack_effect(e, unit_cm, ramps)
+        kinds.append(KIND_CODES[e.kind])
+        p.extend(pe)
+        s.extend(se)
+        if e.kind == "section":
+            for u, R, a in section_keys(e.params["value"], outlines):
+                sec_u.append(u)
+                sec_a.append(a)
+                sec_R.extend(R)
+            sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
+    return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
+            "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec}
+
+
+def _f32(v) -> float:
+    """The number as the network's float32 attribute holds it."""
+    import struct
+    return struct.unpack("f", struct.pack("f", float(v)))[0]
+
+
+def acts(e: fx.LockEffect) -> bool:
+    """False for an effect whose numbers move no strand: the network's own early returns (Frizz at 0, Length x1 with
+    no random factor or cull, Kink or Curl of no amplitude, Bend of 0 deg). Such an effect is neither run nor in the
+    lock's key, so editing a number it does not use (the base Frizz amplitude on a lock whose frizz is 0) recooks
+    nothing, and the hair is the same bytes as running it."""
+    q = e.params
+    if e.kind == "frizz":
+        return _f32(_num(q["value"])) > 0 and float(q["amplitude"]) > 0
+    if e.kind == "length":
+        if q["mode"] != "multiply" or q["random_min"] != 1.0 or q["random_max"] != 1.0 or q["cull_below_cm"] > 0:
+            return True
+        v = _f32(_num(q["value"]))
+        if v == 1.0 or v <= 0.0:
+            return False
+        return not (e.variation == 0 and abs(v - 1.0) <= 1e-4)
+    if e.kind == "kink":
+        return float(q["amplitude_cm"]) > 0
+    if e.kind == "curl":
+        return float(q["radius_cm"]) > 0
+    if e.kind == "bend":
+        return float(q["angle_deg"]) != 0.0
+    return True
+
+
+def stack_key(stack: list[fx.LockEffect], layer_digests: dict | None = None) -> str:
+    """The effects' part of the lock's key (S3, B1's rule): "" when none reaches it."""
+    return fx.lock_key(fx.reaching(stack, layer_digests))
+
+
+def reaching_stack(stack: list[fx.LockEffect], layer_digests: dict | None = None) -> list[fx.LockEffect]:
+    """The effects of `stack` that reach the lock: a masked effect whose layer is 0 over the lock's region does
+    not run there (and is not in its key)."""
+    ids = {i for i, _, _ in fx.reaching(stack, layer_digests)}
+    return [e for e in stack if e.id in ids]
+
+
+ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec")
+
+__all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "acts", "pack_effect", "pack_lock", "section_full",
+           "section_keys", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]

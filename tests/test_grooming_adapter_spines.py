@@ -614,7 +614,8 @@ def test_tilt_and_picks_names_reach_the_network_and_the_key_rules():
 def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     """The user's decision (2026-11-30): the tilt turns each strand AFTER strand_smooth (before it the back lock kept
     40.9 of 50.6 deg, t91 S4); B6' (t97 should-fix 9): also after hairclump, whose clump curves carried a turn made
-    before it along the lock (a flipped lock turned 8-11 deg where the rule says 0), and before length_frizz."""
+    before it along the lock (a flipped lock turned 8-11 deg where the rule says 0), and before length_frizz. v0.3: the
+    order is the effects stack's (a new or migrated stack: clump, Lock tilt, length, frizz), each a node of the stack."""
     import inspect
 
     from tools.fx.grooming import build_hda
@@ -622,9 +623,8 @@ def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     src = build_hda.VEX_STRAND_TILT_APPLY
     assert src.count("tilt_strand(") == 2      # defined once, called once
     assert "if (len(tl0) == 0) return;" in src  # no tilt: nothing written
-    body = inspect.getsource(build_hda)
-    i_clump = body.index('"hairclump::2.0", "clump"')
-    i_tilt = body.index('"strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [clump, begin]')
-    i_lf = body.index('"length_frizz", VEX_LENGTH_FRIZZ, PRIM, [tilt]')
-    assert i_clump < i_tilt < i_lf
+    body = inspect.getsource(build_hda._effects_stack)
+    assert '"strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin]' in body
+    order = config.EFFECT_BASE_ORDER
+    assert order.index("clump") < order.index("tilt") < order.index("length") < order.index("frizz")
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT

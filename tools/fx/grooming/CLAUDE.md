@@ -1640,3 +1640,58 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     effect, a mask of a lost effect, a bad outline or section setting are cleaned without raising.
   - Section tables: one shape model for `r_at`, `area`, `cum_area` and `area_map`: between two rays R^2 is linear in
     the angle (a linear R put the map's points up to ~1 % outside its own radius).
+- v0.3 effects stack, B2 network (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B2 HDA"; sandbox
+  `tests/t109_v03_b2/`, `report.md` there; pytest `tests/test_grooming_effects_net.py`):
+  - Files: `tools/fx/grooming/effects_net.py` (pure: a lock's resolved stack as flat arrays, `pack_lock`, `acts`,
+    `stack_key`, `reaching_stack`, `KIND_CODES`, `STRIDE` 32 / `P0` 10 slot layout) and `apps/houdini/grooming_fx.py`
+    (the HDA's two Python SOPs, `legacy_of`, `read_data`, `set_solo`). The adapter only imports it: `read_data`
+    migrates with the node's own `clump_size` / `frizz_amp` / `frizz_freq` (hidden parms now, kept for that),
+    `cook_lock_keys` appends `fx_key` after the automatic roots' key (an effect edit never lays roots out again),
+    `_KEY_SKIP_ATTRIBS` takes every `fx_*` / `gfx_*` array, `fx_solo` is a skipped parm cleared by OnLoaded.
+  - Network: `fx_read` (after mask_read, before SCALP_REGIONS: per masked effect the point layer `fx_w_<id>` =
+    logic.mask_stack of its effect_paint / effect_fill rows, no opacity, and detail `fx_layers` = per lock a digest
+    of it over the lock's region points, "" where it is 0; writes nothing while no effect has a mask) and `fx_stack`
+    (between whorl_tag and lock_keys / groom_keys: per spine `fx_n`, `fx_kind[]`, `fx_p[]`, `fx_s[]` (hairclump's
+    size / tightness as text: hscript `atof()` gives the double the v0.2b parm gave, a float32 attribute would not),
+    `fx_r[]` (every ramp, (u, v) pairs, cm ramps in scene units), `fx_sec_u/_a/_R`, `fx_sec` (present, override,
+    full), `fx_key`). While effects are soloed it also writes `gfx_*` (the whole stack): `cook_lock_keys(groom=True)`
+    swaps them in, so output 1 and publish never see a view state; the made mesh reads `gfx_` when present.
+  - In the per-lock loop, `clump -> strand_tilt -> length_frizz` became `_effects_stack` (S1): `fx_begin` (block
+    begin, feedback) / `fx_meta` -> `fx_cur` (detail: the pass's record) -> `fx_switch` by kind (0 pass, 1 section,
+    2 clump, 3 tilt, 4 length, 5 frizz, 6 curl, 7 kink, 8 bend = `effects_net.KIND_CODES`) -> `fx_end` (count =
+    `fx_n`) -> `fx_any` (fx_n 0 skips the loop). Each effect reads its record from input 1 and its painted layer at
+    the strand's root from input 2 (`region_cut`: xyzdist + primuv of `fx_w_<id>`, the lock's own prims). Clump =
+    `fx_clump_blend` (per strand blend = blend x weight x variation) -> hairclump `clump` (level 1, v0.2b's) ->
+    `fx_clump2` / `fx_clump3` (Clump Within Clumps on clumpid / clumpid2, out clumpid2 / clumpid3; switched by the
+    effect's levels); `clump_id` stays level 1's, clumpid2 / 3 are dropped by lock_clean. Length and Frizz are
+    v0.2b's length_frizz code in two wrangles (P is float32 between them: the same bytes). Curl = `fx_curl_rule`
+    (16 points a turn, cap 400) -> Resample only `fx_res` strands (`fx_curl_res_any` skips it when none) -> helix in
+    an RMF whose first axis and phase come from the strand's finest clump id (a clump curls together: S2's ringlet),
+    `phase_random` scatters. Kink: noise on the frame's two axes x 2.18, frequency limited to 1 / (2.7 x segment).
+    Bend: per segment, down mode with a soft approach (th -> to_down x (1 - exp(-th / to_down))). Curl and Kink fade
+    in over the first `effects_net.ROOT_FADE_CM` 1.5 cm. Section = `fx_section_rank` (S4's polar re-rank, golden
+    offset per root_spread strip, the strand weight `fx_sw`, its length) -> `fx_section` (area map, section box,
+    root fan re-aimed) -> drop the helper attributes.
+  - Weight (plan section 3): `fx_strand_w` = opacity x layer at the root x pick (`rand(lock_id x 7919 + primnum,
+    seed, 1) < amount`), x the effect's ramp at the point (arc share, or cm). An effect with no influence gives
+    exactly 1.0 and variation 1.0, and the VEX branches on `!= 1` before any multiply: a migrated scene runs the same
+    float operations as v0.2b.
+  - Effects whose numbers move nothing (`effects_net.acts`: Frizz value 0 or amplitude 0, Length x1 with no random
+    factor or cull, Kink / Curl amplitude 0, Bend 0 deg) are neither run nor keyed: the base Frizz amplitude edited
+    on Helen (frizz 0 on 60 locks) regrew all 61 locks for one that changed.
+  - Made mesh: `made_mesh` takes `fx_stack` as input 2; a lock the Section shape reshapes (drawn, or Override mesh)
+    gets a ring of SECTION_RAYS (128) points: the shape itself when every strand takes it whole (`fx_sec` full:
+    opacity and amount 1, no ramp under 1, no mask), else per ray the larger of today's box and the shape (Q13 D).
+    Every other lock keeps its `mesh_sides` ring, byte for byte.
+  - Byte-equal (single-threaded, output 1, P + GROOM_ATTRIBS + topology): sh020 / sh025 at rest and at frame 30
+    deformed: equal SHA-1 in every run of both builds. Helen fresh and Helen edited: the v0.2b build ITSELF is not
+    run-stable single-threaded (3 hashes in 3 runs on Helen fresh, 3 in 5 on Helen edited, the same 9-10 crown /
+    base locks: 13 15 17 20 44 47 51 52 53 and 59); every hash this build gave is one the v0.2b build gave.
+  - grooming_masks: `MaskData.value` / `coverage` and `_write`'s kept layers use `model.PAINT_KINDS`, so an effect's
+    paint is read and kept. `PaintSession` and `publish_masks`' "painted" still test `== "paint"` (the panel's).
+  - Measured (t109, Helen; the plan's B2 block has every number): one effect on one lock 0.10-0.29 s (display), on a
+    lock that also carries a Curl up to 0.49 s (over the 0.3 s stroke limit: ~3x points); Q16 B at 0.16 turns/cm
+    1.77x cook, 2.87x points; mask leak 0; hair outside a Section shape's made mesh 0-0.024 %. sh025's shot measure
+    fails with a Curl (+0.13 cm, limit 0.1), traced to the back locks the piece deform already moves off their mesh.
+  - Not built: a clump level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence,
+    reporting capped curls. Solo regrows every lock on the display (the base effects stop running).
