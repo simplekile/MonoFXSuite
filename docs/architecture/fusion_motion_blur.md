@@ -81,6 +81,11 @@ Shutter 0.25) or Flip Y were worse (0.091, 0.103): the scale and sign from S1 ho
 fast objects are a little crisper and stepped where Karma's are soft; Fusion's VectorMotionBlur is smoother
 there (grain -0.007 against our 0.020) but smears across depth.
 
+Flicker (frames 33-37 rendered the same way, `|f-1 - 2 f + f+1|` per pixel): in the moving region the Fuse's
+output 0.559 / 0.593 / 0.562 (frames 34 / 35 / 36) against the unblurred input's 0.628 / 0.644 / 0.613; in the
+still region the same as the input within 1 % (0.147 / 0.159 / 0.361 against 0.165 / 0.157 / 0.370). No
+flicker added: the positions of the samples are fixed (no per-pixel jitter) and the tile jitter is static.
+
 ## Checks
 
 - `tests/test_fusion_motion_blur_shutter.py`: the shutter forms, run by Fusion's `fuscript.exe -l lua`.
@@ -98,4 +103,15 @@ there (grain -0.007 against our 0.020) but smears across depth.
     Background the square hides at the frame (only guessed, an 8 px checker): 0.065-0.070 against
     0.059-0.064 (allowed 1.2 x, the user's pick).
   - Over alpha 0: mae 0.005 against 0.082.
+- `--sweep`: the same 180 degree centred shutter typed as Houdini, Blender, Film and Unreal gives the same
+  image (difference 0); 90 / 360 degrees, opening shutter (0 / 0.5), Max Blur 8, Samples 8 / 128, Tile Jitter
+  0, the Tile max and Front-back views: no NaN, inf or negatives, energy 99.5-100.5 %.
+- `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
+  gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
+
+## Not checked yet
+
+- In the Fusion GUI: proxy, switching "Shutter as in" (NotifyChanged reads number inputs with `GetSource`;
+  MonoFX DOF saw `GetSource` on an *image* input hang Fusion 21.2 there), scrub speed at 1920 x 1080.
+- Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).

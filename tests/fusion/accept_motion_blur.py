@@ -229,19 +229,57 @@ def check_karma():
     check("Karma vectors / Render Shutter == per-frame vectors", diff < 1e-5, f"max diff {diff:.2e}")
 
 
+SWEEP = {
+    # the same 180 degree centred shutter in every form: the same image
+    "form_houdini": {"ShutterForm": 0, "Open": -0.25, "Close": 0.25},
+    "form_blender": {"ShutterForm": 1, "BlPosition": 1, "BlShutter": 0.5},
+    "form_film": {"ShutterForm": 2, "Angle": 180, "FilmPosition": 0},
+    "form_unreal": {"ShutterForm": 3, "UeAmount": 0.5, "UeMax": 20},
+    # edge values
+    "angle_90": {"ShutterForm": 2, "Angle": 90},
+    "angle_360": {"ShutterForm": 2, "Angle": 360},
+    "opening_half": {"Open": 0, "Close": 0.5},
+    "maxblur_8": {"MaxBlur": 8},
+    "samples_8": {"Samples": 8},
+    "samples_128": {"Samples": 128},
+    "tilejitter_0": {"TileJitter": 0},
+    "view_tiles": {"View": 2},
+    "view_frontback": {"View": 3},
+}
+
+
+def check_sweep():
+    d = plate()
+    masks, truth, image = _plate_images(d)
+    block = "".join(mb_block(f"SW_{k}", v) for k, v in SWEEP.items())
+    res = run_tools(d, "sweep", block, [f"SW_{k}" for k in SWEEP])
+    base = res["SW_form_houdini"]
+    for form in ("blender", "film", "unreal"):
+        diff = float(np.abs(res[f"SW_form_{form}"] - base).max())
+        check(f"sweep: {form} form gives the Houdini form's image", diff == 0, f"max diff {diff:.2e}")
+    for k in SWEEP:
+        r = res[f"SW_{k}"]
+        bad = int((~np.isfinite(r)).sum())
+        check(f"sweep {k}: no NaN or inf", bad == 0, str(bad))
+        if not k.startswith("view"):
+            m = mbp.metrics(r, truth, image, masks)
+            check(f"sweep {k}: no negatives, energy 99.5-100.5 %", m["neg"] == 0 and 0.995 <= m["energy"] <= 1.005,
+                  f"neg {m['neg']}, energy {100 * m['energy']:.3f} %")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")
