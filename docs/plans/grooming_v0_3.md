@@ -429,6 +429,48 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
    mesh lock's too. The spread inside the shape is even (S4's measure). Keys along the lock blend. The made mesh
    matches the hair (hair outside it near 0). Mesh locks without the override are unchanged byte for byte.
 
+### S3 influence: result (2026-12-03, sandbox `tests/t104_s3_influence/`, `report.md` there)
+
+Done: the key rule below, and one stroke recooks only the locks under it. A hython prototype on Helen (HEAD
+`8fc6797`, 61 locks, 118,705 strands, at rest, frame 0, no shot frame) put into the node in memory only: the effect's
+painted layer stored and painted by the density code as it is (`mask_stroke`, `read_masks`, `MaskData.mask_of` =
+`logic.mask_stack`; a density layer kept off stood in for `effect_paint`), a Python SOP `fx_read` after `mask_read`
+(layer per scalp point and each lock's key part), `cook_lock_keys` wrapped, and in both per-lock loops a Switch on the
+lock's `fx_on` then two wrangles (the layer at the strand's root by `xyzdist` + `primuv` on the lock's region; w =
+root weight x ramp(u along the strand), a noise offset as a stand-in shape effect).
+
+**Key rule.**
+1. A lock no effect reaches keeps today's key byte for byte (a scene whose effects reach nothing recooks nothing).
+2. An effect reaches a lock when it is on, its opacity is over 0, its scope takes the lock, and its layer is not 0
+   on every point of the lock's region prims (no painted layer = 1 everywhere: every lock in scope).
+3. For each effect that reaches the lock, in stack order, the key gets a digest of its parameters (kind, params,
+   opacity, ramp, amount / variation / seed, field slot; not name, solo, Show influence or scope: scope only decides
+   whether the lock has a part) and a digest of its layer (mask stack x opacity, float32) over the points of the
+   lock's region prims, the point table density's digest uses (`_region_tables()["points"]`).
+4. Order is the relative order of the effects that reach the lock: moving an effect past others that do not reach
+   it must not change its key (not measured: one effect only).
+
+**Numbers** (41 steps, each judged against the locks owning skin whose value changed, counted by the acceptance's own
+owner table): every step recooked exactly those locks, output 1 grew nothing, every other lock kept its output-1
+bytes, a key going back (undo, redo, scope narrowed, effect off) got that state's bytes from the cache, and strands with
+root weight 0 moved 0.0 cm (leak limit 0.01 cm).
+- 24 strokes on 8 places: 3-35 locks, 0.23-1.84 s, all within 0.2 s a lock + 0.1 s (3 locks 0.23-0.29 s, 6 locks
+  0.38-0.63 s, the crown whorl's 35 locks 1.84 s). Erase where nothing is painted, rename, a stroke outside the scope:
+  0 locks, under 0.03 s. Undo / redo of a stroke: 0 locks, 0.02-0.04 s. A ramp or amplitude edit: the 50 reached
+  locks, 3.3 s (limit 10.1). Scope all -> one lock: 0 grown, 49 keys back to their cached state, 0.04 s. Effect off:
+  all 61 keys and bytes as before the prototype.
+- Key work: `fx_read` 3-6 ms an edit, the wrapped keys under 1 ms.
+- A recooked lock costs what a density stroke's lock costs: it regrows whole (automatic roots from the cache). The two
+  effect wrangles 25 ms on 6 locks (16,425 strands); plain regrow vs with the effect, medians of 3: 6 locks 0.63 /
+  0.54 s, 35 locks 2.37 / 1.75 s, 61 locks 4.34 / 3.99 s (noise of a loaded machine).
+- For B2: never `primarclen` per point for u (O(n) a call): 1.8 s of 2.3 s on those 6 locks, and with it 6 of 24
+  strokes missed the limit. Take u from a running length kept per strand (or `curveu`).
+
+Not tested: several effects (stack order, reorder, solo), group scope, fill layers and other blend modes, `amount` /
+`variation`, an effect over density layers on the same lock, the `effect_paint` kind, save / reopen, Detect, Update
+regions, publish, output 1's loop actually cooking an effect (its keys always found the display's strands), preview,
+drag, Fit lookup off, Shot deform, GUI. Timings ran beside other spikes' hython (CPU 23-47 % before runs).
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
