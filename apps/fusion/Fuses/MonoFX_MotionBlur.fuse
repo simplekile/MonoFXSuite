@@ -323,11 +323,27 @@ __DEVICE__ int mb_apart(float4 a, float4 b) {
 	return _fabs(ax * bx + ay * by) < 0.9659f * la * lb ? 1 : 0;
 }
 
+// Distance from (px, py) to the path (b, f) drawn from the origin: b -> 0 -> f when the shutter spans the
+// frame, else the chord b -> f.
+__DEVICE__ float mb_seg_dist(float px, float py, float ax, float ay, float bx, float by) {
+	float dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy;
+	float t = dd > 1e-6f ? _clampf(((px - ax) * dx + (py - ay) * dy) / dd, 0.0f, 1.0f) : 0.0f;
+	return mb_len(px - ax - t * dx, py - ay - t * dy);
+}
+__DEVICE__ float mb_path_dist(float px, float py, float4 v, __CONSTANTREF__ MbParams *params) {
+	if (params->open < 0.0f && params->close > 0.0f)
+		return _fminf(mb_seg_dist(px, py, v.x, v.y, 0.0f, 0.0f), mb_seg_dist(px, py, 0.0f, 0.0f, v.z, v.w));
+	return mb_seg_dist(px, py, v.x, v.y, v.z, v.w);
+}
+
 // More directions: the longest path within reach whose direction is apart from the neighbour max's and
 // from the ones found before (dirPass 1, 2, 3; d1, d2 are those). A tile holds one direction, and where
 // streaks of many directions cross (sparks thrown every way, 3 to 24 m from the camera, a 360 degree
 // shutter) a still pixel on a spark's streak sampled another spark's line and never met its own: tails at
 // half the light, the core too bright. Zero when there is none.
+// A tile beyond the 3x3 counts only when its path passes this tile (its centre within 1.5 tiles of the
+// path): within reach alone, long streaks pointing elsewhere took the three slots, a short streak here got
+// none, and the tile jitter switched it on and off pixel by pixel (deep particles f18: dotted streak rims).
 __KERNEL__ void MonoFXMB_NeighbourDirKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D__ nmax, __TEXTURE2D__ d1, __TEXTURE2D__ d2, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
 	if (tx >= params->tilesW || ty >= params->tilesH) return;
@@ -352,6 +368,8 @@ __KERNEL__ void MonoFXMB_NeighbourDirKernel(__CONSTANTREF__ MbParams *params, __
 				if ((float)(cheb - 1) * (float)params->tile > reachT) continue;
 				float l = mb_span(t, params);
 				if (l < 1.0f || l <= bl || !mb_apart(t, n)) continue;
+				if (cheb > 1 && mb_path_dist(-(float)(i * params->tile), -(float)(j * params->tile), t, params)
+					> 1.5f * (float)params->tile) continue;
 				if (params->dirPass >= 2 && !mb_apart(t, p1)) continue;
 				if (params->dirPass >= 3 && !mb_apart(t, p2)) continue;
 				bl = l; best = t;
@@ -397,39 +415,24 @@ __DEVICE__ float mb_on_path(float dx, float dy, float px, float py) {
 	float perp = _fabs(dx * py - dy * px) / l;
 	return _clampf(1.0f - (perp - (1.0f + 0.25f * mb_len(dx, dy))), 0.0f, 1.0f);
 }
-// Static per-pixel hash in [-0.5, 0.5]: the same every frame, so no flicker.
-__DEVICE__ float mb_hash(int x, int y) {
-	unsigned int h = (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
-	h = (h ^ (h >> 13)) * 1274126177u;
-	h = h ^ (h >> 16);
-	return (float)(h & 0xffffu) / 65535.0f - 0.5f;
+__DEVICE__ int mb_eq4(float4 a, float4 b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
+__DEVICE__ int mb_same_tile(__TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int ax, int ay, int bx, int by) {
+	if (ax == bx && ay == by) return 1;
+	return mb_eq4(_tex2DVecN(nmax, ax, ay, 15), _tex2DVecN(nmax, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd1, ax, ay, 15), _tex2DVecN(nd1, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd2, ax, ay, 15), _tex2DVecN(nd2, bx, by, 15))
+		&& mb_eq4(_tex2DVecN(nd3, ax, ay, 15), _tex2DVecN(nd3, bx, by, 15));
 }
 
 // Gather (after McGuire et al. 2012, a reconstruction filter for plausible motion blur, and its 2013
-// refinement: samples also along the pixel's own path when it points elsewhere). Samples walk K paths in
-// turn: the neighbour max, up to three more directions crossing this tile, and the pixel's own when it is
-// apart from all of them; t < 0 along a path's back segment, t > 0 along its forward one.
-__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, __TEXTURE2D_WRITE__ dst) {
-	DEFINE_KERNEL_ITERATORS_XY(x, y);
-	if (x >= params->width || y >= params->height) return;
-	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
-	// The neighbour max tile is looked up up to half a tile away, by a static per-pixel jitter: neighbouring
-	// tiles can hold different paths, and a plain lookup printed their borders as hard seams (sh025 f35).
-	float jt = mb_hash(x + 7919, y + 104729);
-	float jt2 = mb_hash(x + 15485863, y + 32452843);
-	float jr = params->tileJitter * (float)params->tile;
-	int tx = mb_clampi((int)_floorf(((float)x + jt * jr) / (float)params->tile), 0, params->tilesW - 1);
-	int ty = mb_clampi((int)_floorf(((float)y + jt2 * jr) / (float)params->tile), 0, params->tilesH - 1);
+// refinement: samples also along the pixel's own path when it points elsewhere), with the paths of tile
+// (tx, ty). Samples walk K paths in turn: the tile's neighbour max, up to three more directions crossing
+// it, and the pixel's own when it is apart from all of them; t < 0 along a path's back segment, t > 0
+// along its forward one.
+__DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int x, int y, int tx, int ty, float4 cX) {
 	float4 n = _tex2DVecN(nmax, tx, ty, 15);
 	float lN = 0.5f * mb_span(n, params);
-	if (params->view == 2) {
-		_tex2DVec4Write(dst, x, y, to_float4(0.5f * (n.z - n.x), 0.5f * (n.w - n.y), lN, 1.0f));
-		return;
-	}
-	if (lN < 0.5f) {
-		_tex2DVec4Write(dst, x, y, params->view == 3 ? to_float4(0.0f, 1.0f, 0.0f, 1.0f) : cX);
-		return;
-	}
+	if (lN < 0.5f) return params->view == 3 ? to_float4(0.0f, 1.0f, 0.0f, 1.0f) : cX;
 	float4 vX = _tex2DVecN(vec, x, y, 15);
 	float4 dX = _tex2DVecN(dep, x, y, 15);
 	float zX = dX.x;
@@ -512,13 +515,64 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 		fr += f * (1.0f - b); bk += b * (1.0f - f); same += f * b;
 	}
 	if (params->view == 3) {
-		_tex2DVec4Write(dst, x, y, to_float4(fr / S, same / S, bk / S, 1.0f));
-		return;
+		return to_float4(fr / S, same / S, bk / S, 1.0f);
 	}
 	// The front layer over the rest: what covers X hides X and what is behind it, by its coverage.
 	float cov = _fminf(wF, 1.0f);
 	float4 front = wF > cov ? sumF * (cov / wF) : sumF;
-	_tex2DVec4Write(dst, x, y, front + (sum / total) * (1.0f - cov));
+	return front + (sum / total) * (1.0f - cov);
+}
+
+// Tiles differ in the paths they walk (neighbour max, directions, sample count), so the result of one tile
+// stops at its border. A plain lookup printed tile borders as hard seams (sh025 f35); a per-pixel random
+// pick of a tile up to half a tile away turned them into dots wherever the two tiles disagreed (deep
+// particles f18: dotted streak rims, 0.82 % speckled pixels against Cycles' 0.23 %). Tile Blend > 0
+// gathers each pixel with the (up to) four tiles around it and blends the results bilinearly by its place
+// between their centres, so nothing jumps at a border; tiles holding the same paths are gathered once.
+__KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
+	int ntx = mb_clampi(x / params->tile, 0, params->tilesW - 1);
+	int nty = mb_clampi(y / params->tile, 0, params->tilesH - 1);
+	if (params->view == 2) {
+		float4 n = _tex2DVecN(nmax, ntx, nty, 15);
+		_tex2DVec4Write(dst, x, y, to_float4(0.5f * (n.z - n.x), 0.5f * (n.w - n.y), 0.5f * mb_span(n, params), 1.0f));
+		return;
+	}
+	if (params->tileJitter <= 0.0f) {
+		_tex2DVec4Write(dst, x, y, mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, ntx, nty, cX));
+		return;
+	}
+	// bilinear between tile centres; Tile Blend < 1 narrows the blend to that share of a tile around borders
+	float gx = ((float)x + 0.5f) / (float)params->tile - 0.5f;
+	float gy = ((float)y + 0.5f) / (float)params->tile - 0.5f;
+	int x0 = (int)_floorf(gx), y0 = (int)_floorf(gy);
+	float bw = _fmaxf(params->tileJitter, 0.01f);
+	float fx = _clampf((gx - (float)x0 - 0.5f) / bw + 0.5f, 0.0f, 1.0f);
+	float fy = _clampf((gy - (float)y0 - 0.5f) / bw + 0.5f, 0.0f, 1.0f);
+	int txs[4], tys[4];
+	float ws[4];
+	for (int c = 0; c < 4; c++) {
+		txs[c] = mb_clampi(x0 + (c & 1), 0, params->tilesW - 1);
+		tys[c] = mb_clampi(y0 + (c >> 1), 0, params->tilesH - 1);
+		ws[c] = ((c & 1) ? fx : 1.0f - fx) * ((c >> 1) ? fy : 1.0f - fy);
+	}
+	// a tile with the same paths as an earlier one gives the same result: add its weight there
+	for (int c = 1; c < 4; c++) {
+		for (int e = 0; e < c; e++) {
+			if (ws[e] <= 0.0f) continue;
+			if (mb_same_tile(nmax, nd1, nd2, nd3, txs[c], tys[c], txs[e], tys[e])) { ws[e] += ws[c]; ws[c] = 0.0f; break; }
+		}
+	}
+	float4 acc = to_float4_s(0.0f);
+	float wsum = 0.0f;
+	for (int c = 0; c < 4; c++) {
+		if (ws[c] < 1e-4f) continue;
+		acc += mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, txs[c], tys[c], cX) * ws[c];
+		wsum += ws[c];
+	}
+	_tex2DVec4Write(dst, x, y, acc / wsum);
 }
 ]]
 
@@ -589,7 +643,7 @@ function Create()
 	self:BeginControlNest("Quality", "QualityNest", false, {})
 	InSamples = number_input("Samples", "Samples", 32, 8, 128, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
 	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 2, 0.1, 10, { INP_MinAllowed = 0.01 })
-	InTileJitter = number_input("Tile Jitter", "TileJitter", 0.5, 0, 1, { INP_MinAllowed = 0, INP_MaxAllowed = 1 })
+	InTileJitter = number_input("Tile Blend", "TileJitter", 1, 0, 1, { INP_MinAllowed = 0, INP_MaxAllowed = 1 })
 	self:EndControlNest()
 
 	InView = combo_input("View", "View", 0, { "Result", "Vectors", "Tile max", "Front-back" })

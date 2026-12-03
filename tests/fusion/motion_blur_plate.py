@@ -10,6 +10,7 @@ The arc plate writes Blender's 4 channels instead (see make_plate).
 """
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -412,7 +413,13 @@ def render(comp_path, outputs, frame=0, extra=(), timeout=180):
         if Path(o).is_file():
             Path(o).unlink()
     cmd = [FUSION, str(long_path(comp_path)), "-render", "-start", str(frame), "-end", str(frame), *extra, "-quit"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # on a desktop of its own (Windows): Fusion Studio has no windowless mode and took the artist's focus
+    if sys.platform == "win32":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from hidden_desktop import HiddenProcess
+        proc = HiddenProcess(cmd)
+    else:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start, sizes = time.time(), None
     try:
         while time.time() - start < timeout:

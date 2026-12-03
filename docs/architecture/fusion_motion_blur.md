@@ -63,9 +63,21 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   nearest its own direction, so nothing is gathered twice. McGuire's one direction (and its 2013 half of the
   samples along the pixel's own path) lost the light of particles crossing at other angles: on `--deep` the
   sparks kept 0.79-0.93 of Cycles' light and their streaks were short; with the extra paths 0.92-1.03, edge
-  error halved (table there). Time on sh025 f35 the same (6 s a frame for the comp, 1920 x 1080). The neighbour max tile is looked up with a static per-pixel offset of up to
-  Tile Jitter x 20 px (default 0.5), which hides tile seams. Changes from the paper, measured on the synthetic
-  plate and on sh025:
+  error halved (table there). Time on sh025 f35 the same (6 s a frame for the comp, 1920 x 1080). A tile
+  beyond the 3 x 3 gives a direction only when its path passes this tile (within 1.5 tiles): within reach
+  alone, long streaks pointing elsewhere took the slots and a short streak here got none.
+- Tile Blend (2026-12-04, input id `TileJitter`, default 1): each pixel is gathered with the paths of the
+  (up to) four tiles around it and the results blended bilinearly by its place between their centres; tiles
+  holding the same paths are gathered once. Tiles differ in their paths and sample count, so one tile's
+  result stops at its border: a plain lookup printed seams (sh025 f35), and McGuire's per-pixel jittered tile
+  (up to half a tile, what this Fuse did before) turned them into dots wherever two tiles disagreed. Deep
+  particles f18 (the artist's report of dotted streak rims): speckled pixels 0.82 % -> 0.32 % (Cycles 0.23 %;
+  Samples 256 gave 0.73 %, so not a sample count), error in that area 0.0997 -> 0.0851. Every check better
+  or the same (deep particles edges near / mid / far / debris 0.0233 / 0.0360 / 0.0491 / 0.0492 -> 0.0217 /
+  0.0334 / 0.0454 / 0.0448; sh025 f35 moving / fast 0.0473 / 0.0547 -> 0.0470 / 0.0543); the extra gathers
+  did not show in the comp's time on sh025. Tile Blend 0 is the nearest tile (seams), below 1 the blend
+  narrows to that share of a tile around borders. Changes from the paper, measured on the synthetic plate
+  and on sh025:
   - Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L) per
     pixel of its path, and each sample stands for its segment's length / (S / 2). McGuire's cone + 2 x
     cylinder with a centre weight 1 / |V| depended on the sample count: 64 samples were worse than 16
@@ -124,7 +136,7 @@ there (grain -0.007 against our 0.020) but smears across depth.
 Flicker (frames 33-37 rendered the same way, `|f-1 - 2 f + f+1|` per pixel): in the moving region the Fuse's
 output 0.559 / 0.593 / 0.562 (frames 34 / 35 / 36) against the unblurred input's 0.628 / 0.644 / 0.613; in the
 still region the same as the input within 1 % (0.147 / 0.159 / 0.361 against 0.165 / 0.157 / 0.370). No
-flicker added: the positions of the samples are fixed (no per-pixel jitter) and the tile jitter is static.
+flicker added: the positions of the samples are fixed (no per-pixel jitter) and the tile blend is static.
 
 ## Checks
 
@@ -134,7 +146,11 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 - `tests/fusion/accept_motion_blur.py` (by hand, a Fusion of its own): a synthetic plate with an exact truth
   (mean of 256 composites over the shutter, revealed background included). Fusion 21.2 notes: it cannot open
   8.3 short paths (`C:/Users/DTAPC~1/...` loads an empty comp), and `-render ... -quit` renders but never
-  quits, so the harness waits for the Saver files and ends only the process it started. Fusion's own
+  quits, so the harness waits for the Saver files and ends only the process it started. Fusion Studio has no
+  windowless mode: each render opened its window and took the artist's focus, and a minimised start
+  (SW_SHOWMINNOACTIVE) is ignored by Qt. On Windows the harness starts it on a desktop of its own
+  (`tests/fusion/hidden_desktop.py`, CreateDesktop + CreateProcess with `lpDesktop`): no window reaches the
+  screen, the GPU still renders (deep particles f18 gave the same result). Fusion's own
   VectorMotionBlur reads the velocity channels (`XVelName` / `YVelName` on the Loader), not RGB.
   Results (2026-12-03, Samples 16 / 64):
   - Still bar in front of the moving square: exact (max diff 0). Far background: unchanged. Energy
@@ -144,7 +160,7 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
     0.059-0.064 (allowed 1.2 x, the user's pick).
   - Over alpha 0: mae 0.005 against 0.082.
 - `--sweep`: the same 180 degree centred shutter typed as Houdini, Blender, Film and Unreal gives the same
-  image (difference 0); 90 / 360 degrees, opening shutter (0 / 0.5), Max Blur 8, Samples 8 / 128, Tile Jitter
+  image (difference 0); 90 / 360 degrees, opening shutter (0 / 0.5), Max Blur 8, Samples 8 / 128, Tile Blend
   0, the Tile max and Front-back views: no NaN, inf or negatives, energy 99.5-100.5 %.
 - `--spin` (`make_scene`): a striped propeller spinning 30 degrees a frame whose tip passes behind a still
   pillar, a striped square on a circle (25 degrees a frame) with another square crossing in front of it
