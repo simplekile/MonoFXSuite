@@ -213,6 +213,8 @@ def write_comp(path, plate_dir, tool_block, savers, w=960, h=540):
              + _loader("DEP", plate_dir / "depth.0000.exr", (0, 66))
              + (_loader("VECF", plate_dir / "vectors_fwd.0000.exr", (0, 99))
                 if (plate_dir / "vectors_fwd.0000.exr").is_file() else "")
+             + (_loader("VECK", plate_dir / "vectors_karma.0000.exr", (0, 132))
+                if (plate_dir / "vectors_karma.0000.exr").is_file() else "")
              + tool_block)
     for i, (name, source, out) in enumerate(savers):
         tools += _saver(name, source, out, (220 + 110 * i, 0))

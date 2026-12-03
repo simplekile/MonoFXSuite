@@ -348,6 +348,9 @@ function Create()
 	self:BeginControlNest("Vectors", "VectorsNest", true, {})
 	InVectorType = combo_input("Vector Type", "VectorType", 0,
 		{ "Karma motionvectors", "Blender Vector", "Generic XY" })
+	-- Karma's motionvectors are the motion over the render's own shutter, not per frame (measured on
+	-- sh025, docs/architecture/fusion_motion_blur.md); the EXR header does not carry that shutter.
+	InRenderShutter = number_input("Render Shutter (frames)", "RenderShutter", 0.5, 0.05, 1, { INP_MinAllowed = 0.001 })
 	InVectorScale = number_input("Vector Scale", "VectorScale", 1, 0, 4)
 	InFlipX = checkbox_input("Flip X", "FlipX", 0)
 	InFlipY = checkbox_input("Flip Y", "FlipY", 0)
@@ -401,6 +404,10 @@ end
 LastForm = nil
 
 function NotifyChanged(inp, param, time)
+	if inp == InVectorType and param and InRenderShutter then
+		InRenderShutter:SetAttrs({ IC_Visible = math.floor(param.Value + 0.5) == 0 })
+		return
+	end
 	if inp ~= InShutterForm or not param or not InUeMax then return end
 	local form = math.floor(param.Value + 0.5)
 	for f, inputs in pairs(form_inputs()) do
@@ -477,7 +484,9 @@ function Process(req)
 	local px = src.Width / ((src.OriginalWidth and src.OriginalWidth > 0) and src.OriginalWidth or src.Width)
 	local maxBlur = InMaxBlur:GetValue(req).Value
 	if form == FORM_UNREAL then maxBlur = unreal_max_px(InUeMax:GetValue(req).Value, src.OriginalWidth or src.Width) end
+	local vecType = math.floor(InVectorType:GetValue(req).Value + 0.5)
 	local scale = InVectorScale:GetValue(req).Value * px
+	if vecType == 0 then scale = scale / math.max(InRenderShutter:GetValue(req).Value, 0.001) end
 	local maxLen = math.max(maxBlur * px, 0.0)
 
 	local params = {
@@ -487,7 +496,7 @@ function Process(req)
 		scaleY = scale * (InFlipY:GetValue(req).Value > 0.5 and -1 or 1),
 		open = open,
 		close = close,
-		vecType = math.floor(InVectorType:GetValue(req).Value + 0.5),
+		vecType = vecType,
 		maxLen = maxLen,
 		hasDepth = depth and 1 or 0,
 		compOrder = src:IsMask() and 1 or 15,

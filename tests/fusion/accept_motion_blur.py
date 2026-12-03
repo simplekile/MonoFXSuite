@@ -210,19 +210,36 @@ def check_arc():
               f"{m2[edge]['mae']:.4f} vs {m1[edge]['mae']:.4f}")
 
 
+def check_karma():
+    """Karma's motionvectors are the motion over the render's shutter, not per frame (S1, sh025 f35:
+    0.483 x the centred per-frame motion with a 0.5 frame shutter). With Render Shutter set to that
+    length, Karma vectors must give exactly what Generic XY gives with per-frame vectors."""
+    d = plate()
+    kfile = d / "vectors_karma.0000.exr"
+    if not kfile.is_file():
+        v = mbp.read_exr(d / "vectors.0000.exr")
+        v[..., :2] *= 0.5
+        mbp.write_exr(kfile, v)
+    block = (mb_block("GEN", {"VectorType": 2})
+             + mb_block("KAR", {"VectorType": 0, "RenderShutter": 0.5}, vec_src="VECK"))
+    res = run_tools(d, "karma", block, ["GEN", "KAR"])
+    diff = float(np.abs(res["KAR"] - res["GEN"]).max())
+    check("Karma vectors / Render Shutter == per-frame vectors", diff < 1e-5, f"max diff {diff:.2e}")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")
