@@ -77,6 +77,11 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   cube, and the gather takes what X reveals from the unblurred image, where there is no streak. A second
   gather taking the revealed background from the first one's result softened the corner (outline 0.84-0.89)
   but counted sparks twice (1.46 x their light, f18 error 0.0374 -> 0.0424-0.0501): not kept.
+  A layered version (three gathers: the first pass also writes the layer behind each pixel's front layer and
+  that front layer's nearest depth; the second takes Y's blurred image only where Y's front layer lies behind
+  X, else that rest) kept the light (f18 whole 0.0374 -> 0.0375, outline 0.88) but moved the error around
+  (near sparks 0.267 -> 0.286, mid 0.235 -> 0.224, cube 0.090 -> 0.087), drew a checker at the cube's lower
+  right and costs three gathers: not kept either.
 - Tile Blend (2026-12-04, input id `TileJitter`, default 1): each pixel is gathered with the paths of the
   (up to) four tiles around it and the results blended bilinearly by its place between their centres; tiles
   holding the same paths are gathered once. Tiles differ in their paths and sample count, so one tile's
