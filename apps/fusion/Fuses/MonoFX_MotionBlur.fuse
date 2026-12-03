@@ -1,0 +1,80 @@
+--[[--
+MonoFX Motion Blur - engine-style motion blur from motion vectors and depth, on the GPU (DCTL).
+
+Spec: docs/plans/fusion_motion_blur.md. Notes and measurements: docs/architecture/fusion_motion_blur.md.
+--]]--
+
+FuRegisterClass("MonoFX_MotionBlur", CT_Tool, {
+	REGS_Name = "MonoFX Motion Blur",
+	REGS_Category = "MonoFX",
+	REGS_OpIconString = "mMB",
+	REGS_OpDescription = "Motion blur from motion vectors and depth (GPU)",
+	REGS_Company = "MonoFX",
+	REG_NoMotionBlurCtrls = true,
+	REG_NoObjMatCtrls = true,
+	REG_SupportsDoD = false,
+	REG_Version = 100,
+})
+
+-- BEGIN shutter
+-- The shutter as each DCC shows it, all turned into one interval [open, close] in frames around the
+-- current frame. Plain Lua (no Fusion calls): tests/test_fusion_motion_blur_shutter.py runs it.
+FORM_HOUDINI, FORM_BLENDER, FORM_FILM, FORM_UNREAL = 0, 1, 2, 3
+
+local function _place(length, position)
+	-- position: 0 centred on the frame, 1 opening at the frame, 2 closing at the frame
+	if position == 1 then return 0, length end
+	if position == 2 then return -length, 0 end
+	return -0.5 * length, 0.5 * length
+end
+
+local function _position(open, close)
+	local eps = 1e-9
+	if math.abs(open + close) < eps then return 0 end
+	if math.abs(open) < eps then return 1 end
+	if math.abs(close) < eps then return 2 end
+	return nil
+end
+
+function shutter_interval(form, f)
+	if form == FORM_HOUDINI then
+		return f.open, f.close
+	elseif form == FORM_BLENDER then
+		-- Blender: 0 Start on Frame, 1 Center on Frame, 2 End on Frame
+		local pos = ({ [0] = 1, [1] = 0, [2] = 2 })[f.position] or 0
+		return _place(f.shutter, pos)
+	elseif form == FORM_FILM then
+		return _place(f.angle / 360, f.position)
+	elseif form == FORM_UNREAL then
+		return _place(f.amount, 0)
+	end
+	return 0, 0
+end
+
+function shutter_fields(form, open, close)
+	local length = close - open
+	local pos = _position(open, close)
+	if form == FORM_HOUDINI then
+		return { open = open, close = close, exact = true }
+	elseif form == FORM_BLENDER then
+		local bl = ({ [0] = 1, [1] = 0, [2] = 2 })[pos or 0]
+		return { position = bl, shutter = length, exact = pos ~= nil }
+	elseif form == FORM_FILM then
+		return { angle = length * 360, position = pos or 0, exact = pos ~= nil }
+	elseif form == FORM_UNREAL then
+		return { amount = length, exact = pos == 0 }
+	end
+	return {}
+end
+
+function unreal_max_px(percent, width)
+	return percent / 100 * width
+end
+
+function shutter_text(open, close)
+	local words = { [0] = "centred", [1] = "opening", [2] = "closing" }
+	local pos = _position(open, close)
+	return string.format("open %g / close %g frames = %g deg %s", open, close, (close - open) * 360,
+		pos and words[pos] or "off-centre")
+end
+-- END shutter
