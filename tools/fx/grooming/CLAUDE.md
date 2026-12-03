@@ -1758,6 +1758,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The cache also keeps prim `fit_u0` (round 4): a cached point's u along the lock is lerp(fit_u0, 1, i / (n - 1)) while
     no later effect resamples or cuts its strand. Judge a section at the point's own u: a slab round a station on a
     lock that narrows fast near its tip reads the hair short of an outline it fills (B4's first Section reading).
+  - Keep every strand ONE run of points in prim order (every reader of the cache assumes it): a SOP that rebuilds only
+    some prims (Resample on a group) writes their points after the others. Curl's Resample is followed by a Sort by
+    vertex order (`fx_curl_res_order`); without it t113 read 16 Helen locks as flung 20 cm (round 6). Check a new node
+    that changes point counts with strands read through their own vertices.
 - v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
   `tests/test_grooming_check_effects.py`): `qc_metrics.py` measures each effect against its own parameters by cooking
   output 1 with the stack up to the effect and up to the one under it (effects above off), strands paired by
