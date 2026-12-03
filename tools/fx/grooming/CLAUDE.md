@@ -1749,3 +1749,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Kink's gain follows the noise cycles a strand spans (round 3, the lead's call): `effects_net.kink_gain(c)` =
     1 / (1 - 0.75 exp(-sqrt(c / 0.8))) on top of x 2.18, c = length x mean limited frequency, held at >= 0.2. Fitted on
     Helen (0.1-1.5 per cm); the reached / asked amplitude is 0.99-1.02 at every cycle count (was 0.58 at 0.3 cycles).
+  - The cache also keeps prim `fit_u0` (round 4): a cached point's u along the lock is lerp(fit_u0, 1, i / (n - 1)) while
+    no later effect resamples or cuts its strand. Judge a section at the point's own u: a slab round a station on a
+    lock that narrows fast near its tip reads the hair short of an outline it fills (B4's first Section reading).

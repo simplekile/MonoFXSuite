@@ -1743,7 +1743,9 @@ f@frizz = prim(1, "frizz", 0);
 # ---------------------------------------------------------------------------------------------------------------------
 # kept on the cached strands for grooming-check (the lead's call for B4): never on output 1 (groom_attribs, the
 # capture loads keep the contract only)
-CACHE_KEEP_ATTRIBS = ("fit_blend",)     # clumpid2 / clumpid3 are not in LOOP_ONLY_ATTRIBS: nothing deletes them
+# fit_u0 (the lead, 2026-12-04): a point's u along the lock is lerp(fit_u0, 1, i / (n - 1)) as Section placed it (by
+# point index: exact while no later effect resamples or cuts the strand)
+CACHE_KEEP_ATTRIBS = ("fit_blend", "fit_u0")   # clumpid2 / clumpid3 are not in LOOP_ONLY_ATTRIBS: nothing deletes them
 FX_STRIDE = effects_net.STRIDE
 FX_P0 = effects_net.P0
 FX_STR = effects_net.STR_STRIDE
