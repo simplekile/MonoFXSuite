@@ -1636,6 +1636,9 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     that draws hair. A tick (Helen, frame 0): hython 0.042 / 0.043 / 0.050 s for 1 / 10 / 61 locks, no lock through the
     hair loop; Hair view 0.11 / 0.88 / 3.2 s. GUI (viewport drawn): 0.048 / 0.048 / 0.052 s; Hair 0.12 / 0.98 / 3.7 s
     (what the release costs once when the view draws hair). GUI step b7i written, not run.
+  - `accept_v02b.py` in full on 9426092 (`accept_final/`, 3091 s): 40 pass; t6, s2 known; s6 as recorded; r1 / r2 the
+    changed references above; e5 failed because the mesh display now shows the made mesh: e5 checks the modelled view
+    (Show modelled mesh) since 9d93187, run alone there (`accept_e5/`): pass (display within 0.00002 cm of the rule).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
