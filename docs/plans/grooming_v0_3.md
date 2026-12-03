@@ -1434,6 +1434,69 @@ What the run on B2's HDA changed in the check (each with its cause):
 - Shot deform with effects, the publish, GUI.
 - Variation over 0 is "not judged" for Curl, Kink, Frizz, Length and Bend.
 
+### B5 acceptance: `accept_v03.py` (2026-12-04, branch `claude/grooming-v03-b5-accept` from e91c1d9; sandbox `tests/t112_v03_b5/`)
+
+**Script.** `tests/houdini/grooming/accept_v03.py` runs each part in a hython process of its own and grades the done-when
+items into `accept.json` (`pass` true / false, null = a KNOWN miss recorded in this plan, "not_here" = another task's
+line). Byte compares run single-threaded (`HOUDINI_MAXTHREADS=1`); the timed steps run one at a time, nothing else of the
+script cooking (other sessions' Houdini may have run: the machine is shared). Its parts:
+- `accept_v03_eq.py` (B2's t109_eq, + `--publish`): output 1 digested per lock; the v0.2b release (0.1.43, B2's
+  `base_suite`) against this build.
+- `accept_v03_persist.py` (new): the adapter's `effects_*` calls (the panel's), undo / redo, save and reopen, solo,
+  Detect, Update regions, Publish with output 2.
+- `accept_v03_check.py` (new): grooming-check (B4) on a stack of every effect, the planted faults, Section with every
+  shape on a drawn lock and two Override-mesh locks.
+- `accept_v03_fx.py` (B2's t109_fx, + `fullcook`): recook, painted mask, cost, made mesh, shot deform.
+- `accept_v03_opts.py` (B2's t109_opts, + `--cases` / `--save`): every effect option and influence.
+Usage and its definitions are in its docstring.
+
+**Run** (hython 22.0.466, suite at e91c1d9 + this branch's changes, frame 0, Helen copies and the t79 shots in the
+sandbox): **166 checks: 159 pass, 0 fail, 5 known, 1 not here** (`out/accept.json`; the first run's in `out/run1/`).
+
+| item (section 10) | checks | result |
+|---|---|---|
+| 1 migrated scenes byte-equal, opened clean | sh020 / sh025 rest and f30: the v0.2b hash (4). Helen fresh, Helen edited, Helen as v0.1 saved it (schema 1), t97 p1, t98 p1 / q1 / h1 (density layers): every lock of 2 runs of this build equal to that lock in one of 5 v0.2b runs (v0.2b itself took 2-3 hashes in 5 runs, in locks 13 15 17 20 44 47 51 52 53 (59)); no node error. The publish of sh020 by both builds: groom USD and mesh USD the same SHA-1 | 4 + 12 + 2 pass |
+| 2 add / remove / reorder / toggle / solo, one undo step each; survive undo / redo, save and reopen, Detect, Update regions, Publish | 11 adapter calls: 1 undo step each (solo 0, no data or groom change), undo and redo back to the same data and output-1 bytes; save soloed and reopen: same data and bytes, solo cleared; Detect and Update regions: stack kept and still acting; Publish (item 7) | 16 pass |
+| 3 each effect on its scope, layer, ramp; nothing outside (leak 0) | painted disc under a Curl: 34 locks grown, leak 0 over 118,678 strands; 25 option cases each doing what it asks (definition 2); ramps: a cm ramp 0 over 5 cm moves 0.0 cm, the ramped Curl's leak 0 (B4) | 27 pass, 1 reported (share ramp: B2's index-based measure) |
+| 4 recook only what an edit reaches, 0.2 s a lock + 0.1 s; cost targets | 19 recook steps (grown = changed, or back to a cached state); back to the base stack byte-equal; Curl 0.16 + Kink on every lock **1.85x** cook, **2.87x** points; a migrated scene's full cook 0.91x v0.2b's (4.44 / 4.88 s, medians of 10) | 21 pass, 1 known |
+| 5 base groom passes today's limits; each effect its own metric; faults fail | qc_metrics in full on the stack scene: the 28 v0.2b checks on the base groom pass; 26 effect checks pass; 11 planted faults each fail; the probe's control passes | 39 pass |
+| 6 shot deform, t56 | sh020 Curl + Kink +0.0002 cm, base -0.0004; sh025 base +0.067 | 3 pass, 1 known |
+| 7 publish | the USD = output 1's 4,188,150 points; soloed or not the same; grooming_data.json = the scene's; publish.json lists the effects; output 2's mesh on disk (61 prims, 23,912 points = output 2) | 4 pass |
+| 8 GUI real input | B3's GUI pass, 32 / 32 | not here |
+| 9 Section | each preset, a drawn outline (S4's) and keys on drawn_01, hair_back_05, hair_bang_11 (Override mesh): outside, bare cells, ring within B4's limits (18 lock x shape checks); hair outside the made mesh 0-0.024 % (today's box: 0.81 % on hair_back_05); back to auto byte-equal | 25 pass |
+
+**Known misses, still as recorded:**
+- sh025 f30 with a Curl: Curl + Kink **+0.1316 cm**, Curl alone +0.1338 (recorded +0.132 / +0.134; limit 0.1). The same back
+  locks lead (hair_back_13 +0.65, 14 +0.51, 01 +0.38, 16 +0.33).
+- A single committed edit on a curled lock: Length added to hair_back_05 under its Curl **0.387 s** (limit 0.3; recorded
+  0.44-0.55). **Kink added there now passes, 0.26 s** (recorded 0.29-0.39).
+- The 4 option cases (Curl axis, phase_random, radius / turns ramps, Bend random): **traced further, not a difference
+  between builds.** In 4 of 5 single-threaded runs (2 full option runs of this build, fe9cc04, 2 runs of those cases
+  alone) they give the same bytes, which fe9cc04 gives too. In one full run they took another state, while every other
+  case of that run matched. Run alone, each repeats exactly. So they sometimes take another state run to run, after
+  the other cases in the process. Still untraced; for the lead (`trace/`, `out/opts_*.json`).
+- fe9cc04 against this build: those 4, and the 8 cases whose effect is a Kink (B2 round 3's gain by cycles, by intent).
+- Option `ramp_share_0_until_half`: reported, not graded. B2's measure reads points by index while the ramp acts by arc
+  share (0.03 cm before 0.5); the ramp's leak is graded exactly by B4's metric on the ramped Curl.
+
+**Fixed in B5** (small defects, pytest guards):
+- publish.json now lists the effects in stack order with their scope (plan section 8), `adapter.effects_record`
+  (`test_publish_record_lists_the_effects_in_stack_order`).
+- Publish's warning beside the button says while an effect is soloed ("the whole stack is published"); a second click
+  goes on (plan section 8). `controller._publish_risks` (`test_publish_warns_while_an_effect_is_soloed_...`).
+
+**Not tested:**
+- Helen v004-v007: no such grooming scene is in the sandbox (the project's v007_ref holds no MONO Grooming node).
+- Multithreaded byte-equal: it holds only within hairclump's spread (S1).
+- The GUI (B3's pass covers item 8): preview display (strand factor under 1), slider drags from the panel, Show
+  influence (not built).
+- Section on a tilted or flipped lock, and Section with a painted mask.
+- Shot frames other than 30, and an animated scalp.
+- Detect re-matched without regrowing (0.01 s): a Detect that changes the lock list with a stack on was not run.
+- A publish into a real Monos project.
+- Undo of a paint stroke on an effect mask.
+- Downgrade (a v0.3 scene in the v0.2b tool).
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

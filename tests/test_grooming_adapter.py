@@ -994,3 +994,18 @@ def test_the_root_zone_keeps_one_rotation_per_strand():
     build = (pathlib.Path(__file__).resolve().parents[1] / "tools/fx/grooming/build_hda.py").read_text("utf-8")
     zone = build[build.index("ONE rotation for the whole zone"):build.index("vector at_root = rc1 + (@P - rc0) * Rr;")]
     assert "primpoint(0, pr, 0)" in zone and "f@dfu" not in zone and "matrix3 Rr = R" not in zone
+
+
+def test_publish_record_lists_the_effects_in_stack_order():
+    """v0.3 (plan section 8, B5): publish.json lists the stack, bottom first, with each effect's scope; never a solo."""
+    data = GroomData(locks=[Lock(id=1, name="a", group="g"), Lock(id=2, name="b", group="g")],
+                     groups=[Group(id="g", name="G")])
+    kink = data.add_effect("kink", scope="locks", locks=[2])
+    curl = data.add_effect("curl", scope="group", group="g")
+    rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 10, "/obj/g/n")
+    kinds = [r["kind"] for r in rec["effects"]]
+    assert kinds == [e.kind for e in data.effects] and kinds[-2:] == ["kink", "curl"]
+    by_id = {r["id"]: r for r in rec["effects"]}
+    assert by_id[kink.id]["scope"] == "locks" and by_id[kink.id]["locks"] == ["b"]
+    assert by_id[curl.id]["scope"] == "group" and by_id[curl.id]["group"] == "g"
+    assert all("solo" not in r for r in rec["effects"]) and by_id[kink.id]["masks"] == 0

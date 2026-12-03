@@ -1416,3 +1416,16 @@ def test_measured_cells_say_why_skin_is_thin_under_floating_mesh() -> None:
     rows = dict(ctl._floating_row(info.floating_cm2))
     assert rows == {"Thin under floating mesh": "2.4 cm² (roots start the lock instead)"}
     assert ctl._floating_row(0.01) == []
+
+
+def test_publish_warns_while_an_effect_is_soloed_then_second_click_goes(env) -> None:
+    """v0.3 (plan section 8, B5): solo is a view state and the publish writes the whole stack: the first click says so."""
+    adapter, view, c = env
+    adapter.published_version = "untouched"
+    data = c.data()
+    kink = data.add_effect("kink")
+    adapter.write_data(None, data, "add kink")
+    c.solo_ids = (kink.id,)
+    assert c.publish("v009") is None and adapter.published_version == "untouched"
+    assert "1 effect soloed (Kink)" in view.publish_warning and "whole stack is published" in view.publish_warning
+    assert c.publish("v009") is not None and adapter.published_version == "v009"

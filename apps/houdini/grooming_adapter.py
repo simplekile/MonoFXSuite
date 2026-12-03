@@ -644,7 +644,26 @@ def publish_record(asset: str, version: str, usd: str, scene: str, data: model.G
         "regions_stale": data.regions_stale, "schema": data.schema,
         # v0.2b: which locks carry a control-point edit and which were drawn (grooming_data.json holds them)
         "spines": spine_record(data),
+        # v0.3 (plan section 8): the stack as published, bottom (first applied) first, with each effect's scope; the
+        # effects' parameters and masks are in grooming_data.json. Solo is a view state: never recorded, never published
+        "effects": effects_record(data),
     }
+
+
+def effects_record(data: model.GroomData) -> list[dict]:
+    """publish.json's list of the effects in stack order: what shaped the hair, for a later version or a review."""
+    out = []
+    for e in getattr(data, "effects", None) or []:
+        row = {"id": e.id, "kind": e.kind, "name": e.name, "on": bool(e.on), "base": bool(e.base),
+               "scope": e.scope, "opacity": e.opacity, "amount": e.amount}
+        if e.scope == "group":
+            row["group"] = e.group
+        elif e.scope == "locks":
+            names = {lk.id: lk.name for lk in data.locks}
+            row["locks"] = [names.get(i, str(i)) for i in e.locks]
+        row["masks"] = len(data.effect_masks(e.id)) if hasattr(data, "effect_masks") else 0
+        out.append(row)
+    return out
 
 
 # ---------------------------------------------------------------------------
