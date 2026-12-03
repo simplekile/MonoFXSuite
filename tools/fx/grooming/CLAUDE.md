@@ -1767,3 +1767,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   MADE_MESH keeps `card_lock` and is made ring by ring, one ring per spine point (the Section check reads its frame and
   size from the ring). Frizz's references are today's noise (FRIZZ_GAIN 0.216, FRIZZ_CROSS 0.794 a cycle, pooled):
   a change to `length_frizz` moves them.
+- v0.3 acceptance, B5 (2026-12-04; plan block "B5 acceptance"): `tests/houdini/grooming/accept_v03.py` and its parts
+  `accept_v03_{eq,persist,check,fx,opts}.py`, hython only. Byte compares need `HOUDINI_MAXTHREADS=1`, and on Helen the
+  v0.2b build itself takes 2-3 hashes in 5 runs (locks 13 15 17 20 44 47 51 52 53): grade lock by lock against several
+  v0.2b runs, never one. A recook step that brings a lock back to an earlier state takes it from the cache (changed, not
+  grown). The publish needs the scene inside a `04_grooming` folder: copy it into the sandbox first. publish.json lists
+  the effects (`effects_record`); the publish warning names a soloed effect.

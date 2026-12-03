@@ -1133,11 +1133,14 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         hidden, isolated = self._unseen(data)
         to_check = tuple(lk.name for lk in data.locks if lk.match == "unsure")
         new = tuple(lk.name for lk in data.locks if lk.match == "new") if data.orphans else ()
-        return hidden, isolated, to_check, new, bool(data.regions_stale)
+        # v0.3 (plan section 8): solo is a view state; the publish writes the whole stack, so a soloed view is said
+        names = {e.id: e.name for e in getattr(data, "effects", None) or []}
+        soloed = tuple(names.get(i, str(i)) for i in tuple(getattr(self, "solo_ids", ()) or ()) if i in names)
+        return hidden, isolated, to_check, new, bool(data.regions_stale), soloed
 
     def publish_warning(self, data: model.GroomData) -> str:
         """What the panel says next to Publish before it goes on, or "" when nothing is at risk."""
-        hidden, isolated, to_check, new, stale = self._publish_risks(data)
+        hidden, isolated, to_check, new, stale, soloed = self._publish_risks(data)
         parts = []
         if to_check:
             parts.append(f"{len(to_check)} lock{'s' if len(to_check) != 1 else ''} to check ({_names(list(to_check))})")
@@ -1149,6 +1152,9 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             parts.append(f"{len(hidden)} hidden lock{'s' if len(hidden) != 1 else ''} ({_names(list(hidden))})")
         if isolated:
             parts.append(f"isolated on {len(self.isolated or ())} lock{'s' if len(self.isolated or ()) != 1 else ''}")
+        if soloed:
+            parts.append(f"{len(soloed)} effect{'s' if len(soloed) != 1 else ''} soloed ({_names(list(soloed))}): "
+                         "the whole stack is published")
         if not parts:
             return ""
         return "; ".join(parts) + ": Publish writes every lock as it is now. Click again to publish"
