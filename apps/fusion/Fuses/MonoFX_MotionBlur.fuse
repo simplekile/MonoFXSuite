@@ -432,7 +432,21 @@ local function read_fields(form, get)
 	return f
 end
 
-LastForm = nil
+-- Shows only the fields of the shutter form and vector type in use. NotifyChanged is not called for
+-- these inputs when a comp loads (Fusion 21.2), so the tool also does this when it enters the flow.
+local function show_fields(form, vecType)
+	for f, inputs in pairs(form_inputs()) do
+		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
+	end
+	InRenderShutter:SetAttrs({ IC_Visible = vecType == 0 })
+end
+
+function OnAddToFlow()
+	pcall(function()
+		local t = self.Comp and self.Comp.CurrentTime or 0
+		show_fields(math.floor(InShutterForm:GetSource(t).Value + 0.5), math.floor(InVectorType:GetSource(t).Value + 0.5))
+	end)
+end
 
 function NotifyChanged(inp, param, time)
 	if inp == InVectorType and param and InRenderShutter then
@@ -444,17 +458,23 @@ function NotifyChanged(inp, param, time)
 	for f, inputs in pairs(form_inputs()) do
 		for _, i in pairs(inputs) do i:SetAttrs({ IC_Visible = f == form }) end
 	end
+	-- (Fusion calls this only for a change made in the Inspector, not for a script's SetInput nor for
+	-- the values a comp loads: OnAddToFlow sets the fields shown then.)
 	-- Switching the form keeps the interval: the new form's fields are written from the old one's.
-	-- The first notification (the comp loading) only records the form, so saved values stay.
-	if LastForm ~= nil and LastForm ~= form then
-		local old = read_fields(LastForm, function(i) return i:GetSource(time).Value end)
-		local o, c = shutter_interval(LastForm, old)
+	-- The form last seen is kept on the tool (saved with the comp): NotifyChanged runs in a Lua state of
+	-- its own, where a global does not survive (Fusion 21.2). A comp loading notifies its saved form, which
+	-- equals the kept one, so saved values stay; a new tool starts from the input's default, Houdini.
+	local last = self:GetData("MonoFX.ShutterForm")
+	if last == nil then last = FORM_HOUDINI end
+	if last ~= form then
+		local old = read_fields(last, function(i) return i:GetSource(time).Value end)
+		local o, c = shutter_interval(last, old)
 		local new = shutter_fields(form, o, c)
 		for key, i in pairs(form_inputs()[form]) do
 			if new[key] ~= nil then i:SetSource(Number(new[key]), time) end
 		end
 	end
-	LastForm = form
+	self:SetData("MonoFX.ShutterForm", form)
 end
 
 local function run(req, kernel, inputs, out, params)
