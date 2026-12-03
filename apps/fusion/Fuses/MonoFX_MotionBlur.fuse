@@ -96,6 +96,7 @@ MbParams = [[
 	int reach;
 	int samples;
 	float depthSoft;
+	float tileJitter;
 	int view;
 ]]
 
@@ -214,7 +215,17 @@ __DEVICE__ float mb_cyl(float d, float len) {
 	float t = _clampf((d - 0.95f * len) / (0.1f * len), 0.0f, 1.0f);
 	return 1.0f - t * t * (3.0f - 2.0f * t);
 }
-// Static per-pixel jitter in [-0.5, 0.5]: the same every frame, so no flicker.
+// 1 when the offset (dx, dy) lies along the path (px, py): within 1 px plus a quarter of its length
+// off the path's line (about 14 degrees), fading to 0 over one more pixel; 1 for a path too short to
+// have a direction. Samples run along the tile's path, not each pixel's, so an exact line test missed
+// most of a long blur (sh025 f35: fast band 0.070 against 0.066 without the test).
+__DEVICE__ float mb_on_path(float dx, float dy, float px, float py) {
+	float l = mb_len(px, py);
+	if (l < 0.5f) return 1.0f;
+	float perp = _fabs(dx * py - dy * px) / l;
+	return _clampf(1.0f - (perp - (1.0f + 0.25f * mb_len(dx, dy))), 0.0f, 1.0f);
+}
+// Static per-pixel hash in [-0.5, 0.5]: the same every frame, so no flicker.
 __DEVICE__ float mb_hash(int x, int y) {
 	unsigned int h = (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
 	h = (h ^ (h >> 13)) * 1274126177u;
@@ -229,7 +240,14 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
-	float4 n = _tex2DVecN(nmax, mb_clampi(x / params->tile, 0, params->tilesW - 1), mb_clampi(y / params->tile, 0, params->tilesH - 1), 15);
+	// The neighbour max tile is looked up up to half a tile away, by a static per-pixel jitter: neighbouring
+	// tiles can hold different paths, and a plain lookup printed their borders as hard seams (sh025 f35).
+	float jt = mb_hash(x + 7919, y + 104729);
+	float jt2 = mb_hash(x + 15485863, y + 32452843);
+	float jr = params->tileJitter * (float)params->tile;
+	int tx = mb_clampi((int)_floorf(((float)x + jt * jr) / (float)params->tile), 0, params->tilesW - 1);
+	int ty = mb_clampi((int)_floorf(((float)y + jt2 * jr) / (float)params->tile), 0, params->tilesH - 1);
+	float4 n = _tex2DVecN(nmax, tx, ty, 15);
 	float lN = 0.5f * mb_span(n, params);
 	if (params->view == 2) {
 		_tex2DVec4Write(dst, x, y, to_float4(0.5f * (n.z - n.x), 0.5f * (n.w - n.y), lN, 1.0f));
@@ -257,10 +275,14 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src
 	float fr = 0.0f, bk = 0.0f, same = 0.0f;
 	float4 sumF = to_float4_s(0.0f);
 	float wF = 0.0f;
-	float j = mb_hash(x, y);
+	// at least Samples, and about one per 2 px of the path for long blurs (at most 128): a long blur with
+	// few samples left grain along its edges (sh025 f35, blurs of 150 px)
 	int S = params->samples;
+	int want = (int)_ceilf(lN);
+	if (want > S) S = want < 128 ? want : 128;
+	S = S + (S & 1);
 	for (int i = 0; i < S; i++) {
-		float t = -1.0f + 2.0f * ((float)i + 0.5f + j) / (float)S;
+		float t = -1.0f + 2.0f * ((float)i + 0.5f) / (float)S;
 		float4 p = (i & 1) ? o : n;
 		float sx, sy, seg;
 		if (t < 0.0f) { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S; }
@@ -269,15 +291,22 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;
 		float4 dY = _tex2DVecN(dep, ix, iy, 15);
+		float4 vY = _tex2DVecN(vec, ix, iy, 15);
 		float lY = _fmaxf(dY.y, 0.5f);
-		float d = mb_len((float)(ix - x), (float)(iy - y));
+		float ox_ = (float)(x - ix), oy_ = (float)(y - iy);
+		float d = mb_len(ox_, oy_);
+		// A pixel's blur covers only its own path: Y reaches X when X lies on Y's path; Y is seen
+		// through X's blur when Y lies on X's path. Distance alone let an object moving along its own
+		// outline smear across it (sh025 f35, a 12 px halo Karma does not have).
+		float onY = mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y);
+		float onX = mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y);
 		float f = mb_front(dY.x, zX, params->depthSoft);   // Y in front of (or level with) X
 		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
 		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
-		float aF = seg * f * (1.0f - b) * mb_cyl(d, lY) / (2.0f * lY);
+		float aF = seg * f * (1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
 		// Y level with X: their blurs mix. Y behind only: seen through X's own blur.
-		float a = seg * (f * b * mb_cyl(d, lY) / (2.0f * lY) + b * (1.0f - f) * mb_cyl(d, lX) / (2.0f * lX));
+		float a = seg * (f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
 		sumF += cY * aF;
 		wF += aF;
 		sum += cY * a;
@@ -354,12 +383,14 @@ function Create()
 	InVectorScale = number_input("Vector Scale", "VectorScale", 1, 0, 4)
 	InFlipX = checkbox_input("Flip X", "FlipX", 0)
 	InFlipY = checkbox_input("Flip Y", "FlipY", 0)
-	InMaxBlur = number_input("Max Blur (px)", "MaxBlur", 64, 4, 256, { INP_MinAllowed = 0 })
+	-- 200 px: sh025 f35 blurs 150 px in Karma; 64 cut it short.
+	InMaxBlur = number_input("Max Blur (px)", "MaxBlur", 200, 8, 400, { INP_MinAllowed = 0 })
 	self:EndControlNest()
 
 	self:BeginControlNest("Quality", "QualityNest", false, {})
-	InSamples = number_input("Samples", "Samples", 16, 8, 64, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
+	InSamples = number_input("Samples", "Samples", 32, 8, 128, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
 	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 2, 0.1, 10, { INP_MinAllowed = 0.01 })
+	InTileJitter = number_input("Tile Jitter", "TileJitter", 0.5, 0, 1, { INP_MinAllowed = 0, INP_MaxAllowed = 1 })
 	self:EndControlNest()
 
 	InView = combo_input("View", "View", 0, { "Result", "Vectors", "Tile max", "Front-back" })
@@ -506,6 +537,7 @@ function Process(req)
 		reach = math.max(1, math.ceil(maxLen / TILE)),
 		samples = math.floor(InSamples:GetValue(req).Value + 0.5),
 		depthSoft = InDepthSoft:GetValue(req).Value / 100,
+		tileJitter = InTileJitter:GetValue(req).Value,
 		view = view,
 	}
 

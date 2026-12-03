@@ -79,6 +79,8 @@ def vmb_block(name, xscale):
 
 
 def mb_block(name, values=None, vectors=True, depth=True, image="IMG", vec_src="VEC"):
+    # the plate's vectors are per frame: Generic XY unless a check picks another type
+    values = {"VectorType": 2, **(values or {})}
     links = f'				Image = Input {{ SourceOp = "{image}", Source = "Output", }},\n'
     if vectors:
         links += f'				Vectors = Input {{ SourceOp = "{vec_src}", Source = "Output", }},\n'
@@ -189,7 +191,7 @@ def check_gather():
                   f"{m[h]['mae']:.4f} vs {base[h]['mae']:.4f}")
         if samples == 16:
             again = run_tools(d, "gather_again", mb_block("MB", {"Samples": samples}), ["MB"])["MB"]
-            check("static jitter: two renders identical", float(np.abs(again - res).max()) == 0)
+            check("deterministic: two renders identical", float(np.abs(again - res).max()) == 0)
     # Proxy is not checked here: a headless render ignores -proxy, and comp:Render{Proxy = 2} rendered
     # full size for MonoFX DOF too. Checked by hand in the GUI (Task 7).
 

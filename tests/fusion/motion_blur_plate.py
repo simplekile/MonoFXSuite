@@ -243,6 +243,9 @@ def render(comp_path, outputs, frame=0, extra=(), timeout=180):
     Fusion 21 renders with -render but does not honour -quit, so this waits until every output file
     exists and has stopped growing, then ends the process it started (and only that one).
     """
+    for o in outputs:  # an old file would be taken for this render's
+        if Path(o).is_file():
+            Path(o).unlink()
     cmd = [FUSION, str(long_path(comp_path)), "-render", "-start", str(frame), "-end", str(frame), *extra, "-quit"]
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start, sizes = time.time(), None
