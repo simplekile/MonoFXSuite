@@ -222,3 +222,44 @@ every width tried (0.7, 1, 1.72 px). Kept: `min(blur, raw + 1 + 0.15 |raw|)`: to
 freely, toward the farther by at most the gather's tolerance. Both cases are clean; f16 cases 0.20 / 0.33 /
 0.30 / 0.60 %, light 99.7-100 %; the 26-frame focal sweep has no stripes or dots (where it differs from FL
 most, MonoFX keeps a nearly sharp finger's rim sharp in front of blurred water, frame 24, which FL softens).
+
+## Frischluft depth range (sh025 comp v011, 2026-12-03)
+
+sh025 feeds FL the raw `Z_noFog` (no `DOF_disp` chain) with its own Depth Buffer settings: depth invert on,
+depth curve 1.276, black point 1.23e-5, white point 0.01, radius 24, focal distance keyed (`DOFfocaldistance`),
+highlight intensity 0.6, gamma correction on. FL's "show" 2 output is its normalised depth; against `Z_noFog` it
+is `d = (1 - clamp((Z - black) / (white - black)))^curve` to 3 decimals (curve after invert). Focus From
+**Frischluft depth range** (mode 3) takes those four values (FL Black Point, FL White Point, FL Depth Curve, FL
+Depth Invert) with FL Focal Distance and FL Radius: CoC = radius x (d - focal / 255), negative toward the camera.
+Checked on sh025 f25 (focal linked to the same spline): the look matches FL on the hair, face, arm and fins with no
+edge artifacts; mean difference 3.9 %, MonoFX keeps 99.9 % of the light where FL adds ~3 % (its highlight
+intensity and gamma correction, which MonoFX does not do: it blurs linear light as it is). No NaN or negatives.
+
+## Highlight Boost and a bokeh test plate (2026-12-03)
+
+- **Highlights** nest: Highlight Boost (default 0 = off), Highlight Threshold (ACEScg luminance, default 1),
+  Highlight Softness (stops, default 1). A sample brighter than the threshold is multiplied by 1 + boost before it
+  is spread, by as much as it is blurred (CoC 1 -> 5 px), so in-focus highlights stay as rendered (`mfx_boost`).
+  It adds light on purpose (Frischluft's highlight intensity, for linear light): +3 to +13 % on the plate below
+  at boost 2.
+- Test plate (session scripts `make_bokeh_plate.py`, `make_bokeh_comp.py`): sh030 f16 beauty and depth with 250
+  bright dots (15-60, 1-2 px) at 0.3, 0.6 and 1.0 m, hidden where the scene is nearer; FL and MonoFX at FL focal
+  120 (focus 0.595 m; at 219 the FL mode's near cap of 0.28 m puts a dot at 0.2 m almost in focus, as FL does).
+  MonoFX: dots in focus stay sharp, the others become 7-blade discs with the bright border, sized by their depth
+  (equivalent radius 11.6 px at 0.3 m, 7.5 at 1.0 m; light 99-100 %). FL gives every dot a disc of ~17.5 px,
+  in focus or not: the comp's blurred disparity gives a 1-2 px dot mostly the background's depth (0.93 -> 0.35,
+  0.47 -> 0.29, 0.28 -> 0.21), and FL enlarges them further. MonoFX's near-biased anti-alias keeps a small dot's
+  depth (a front dot loses at most the 1 + 0.15 |CoC| push: -15 -> -11.8).
+- With Chromatic Aberration 1.5 a white dot in focus turns into a small magenta point (green sharp, red / blue
+  1.5 px out): longitudinal CA does that, but values above ~0.5 px read as a colour cast on in-focus highlights.
+
+## GSG bokeh images as Iris Image (2026-12-03)
+
+The studio library has Greyscalegorilla's bokeh set at `L:\Packages\Textures\Greyscalegorilla\GSG collection\bokeh`:
+Basic (circle, 5-10 blades), Fresnel (bright rims) and Simulated (20 real-lens bokeh with onion rings, dust and
+cut-off sides), 1024 x 1024 sRGB JPGs, each also as `_CA1`-`_CA3` with colour fringes. Loaded as they are (no
+linearising: the image is a shape, not light). On the dot plate at Blur Scale 3 they read as intended; their inner
+detail shows from a disc of ~40 px. **Iris Image Colour** (on by default): each channel's bokeh takes that
+channel's shape (`mfx_iris` ch 1-3, each scaled by mean / channel mean so a channel keeps its light), so the
+`_CA` images give coloured rims; off, the mean of R, G, B shapes all three. Light per channel 99.7-100.3 % with
+`Circle_CA3`, `Simulated_01_CA3`, `Fresnel_Circle_Fresnel_03_CA2`; no NaN or negatives.
