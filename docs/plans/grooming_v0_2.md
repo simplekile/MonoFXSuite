@@ -1558,6 +1558,8 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     average (one cook uses a few cores), GPU / VRAM unchanged (the viewport is not in hython). Even a one-lock
     edit pays ~1.4-2.5 s for the whole output at full density: a cost of the merge over all locks, not of the
     lock; the GUI's preview display ticked 0.17-0.3 s (t47). Not tested: 100 mesh locks, the GUI at 200 locks.
+  - Decided (the user, same day): with Display Options open, Esc closes it first (Houdini itself does not); the
+    next Esc steps the tool back as usual.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
