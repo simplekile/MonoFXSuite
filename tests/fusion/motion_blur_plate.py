@@ -127,6 +127,11 @@ def make_plate(out_dir, w=960, h=540, speed=(40.0, 0.0), shutter=(-0.25, 0.25), 
 
     write_exr(out_dir / "image.0000.exr", image)
     write_exr(out_dir / "vectors.0000.exr", vec)
+    if path != "line":
+        # the forward pair alone as a Generic XY vector (R, G), to compare one vector with two
+        fwd = np.zeros_like(vec)
+        fwd[..., 0], fwd[..., 1], fwd[..., 3] = vec[..., 2], vec[..., 3], 1.0
+        write_exr(out_dir / "vectors_fwd.0000.exr", fwd)
     d4 = np.zeros((h, w, 4))
     d4[..., 0] = d4[..., 1] = d4[..., 2] = depth
     d4[..., 3] = 1
@@ -204,6 +209,8 @@ def write_comp(path, plate_dir, tool_block, savers, w=960, h=540):
              # R, G also feed Fusion's velocity channels, which its own VectorMotionBlur reads
              + _loader("VEC", plate_dir / "vectors.0000.exr", (0, 33), VEL_INPUTS)
              + _loader("DEP", plate_dir / "depth.0000.exr", (0, 66))
+             + (_loader("VECF", plate_dir / "vectors_fwd.0000.exr", (0, 99))
+                if (plate_dir / "vectors_fwd.0000.exr").is_file() else "")
              + tool_block)
     for i, (name, source, out) in enumerate(savers):
         tools += _saver(name, source, out, (220 + 110 * i, 0))

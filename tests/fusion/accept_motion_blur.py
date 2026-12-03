@@ -194,6 +194,22 @@ def check_gather():
     # full size for MonoFX DOF too. Checked by hand in the GUI (Task 7).
 
 
+def check_arc():
+    """A square on a circle (30 degrees per frame). Blender's two vectors (to the previous and to the next
+    frame) bend the blur at the pixel; the forward vector alone, used both ways, is off by the chord."""
+    d = plate("arc", path="arc")
+    masks, truth, image = _plate_images(d)
+    block = (mb_block("TWO", {"VectorType": 1, "Samples": 32})
+             + mb_block("ONE", {"VectorType": 2, "Samples": 32}, vec_src="VECF"))
+    res = run_tools(d, "arc", block, ["TWO", "ONE"])
+    m2 = mbp.metrics(res["TWO"], truth, image, masks)
+    m1 = mbp.metrics(res["ONE"], truth, image, masks)
+    invariants("arc two vectors", res["TWO"], image, m2, masks)
+    for edge in ("leading_edge_visible", "trailing_edge_visible"):
+        check(f"arc {edge}: two vectors beat one", m2[edge]["mae"] < m1[edge]["mae"],
+              f"{m2[edge]['mae']:.4f} vs {m1[edge]['mae']:.4f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     for flag in ("baseline", "passthrough", "prep", "gather", "arc"):
