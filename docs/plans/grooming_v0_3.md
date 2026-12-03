@@ -429,6 +429,86 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
    mesh lock's too. The spread inside the shape is even (S4's measure). Keys along the lock blend. The made mesh
    matches the hair (hair outside it near 0). Mesh locks without the override are unchanged byte for byte.
 
+### S4 result: section shape (spike t105, 2026-12-03)
+
+Report and files: sandbox `tests/t105_s4_section/report.md`. The prototype ran in hython 22.0.466 on Helen at
+frame 0, in a sandbox copy of the B7' node (branch `claude/grooming-v02b-b7-4cff45`, 9d93187, made mesh item 14).
+The effect sat between `strand_tags` and `clump`, and its made mesh beside MADE_MESH. Test locks:
+- two drawn locks (283 / 486 strands, 20 cm, 2.0 x 1.2 cm);
+- hair_back_05, hair_base_07 (a wide cap) and hair_bang_11, with Override mesh.
+
+Clump was 0 for the shape measures.
+
+**How the map works (proposed for B2):**
+- A shape is its polar radius R(theta) at K rays (128 in VEX). Keys blend by lerping the K-ray tables.
+- Each strand's (fit_s, fit_t) is first re-ranked in polar form, inside root_spread's own u0 strips: theta is the
+  angle rank, rho is the square root of the distance rank inside sqrt(m) angle sectors, with a golden offset per
+  strip.
+- The point then goes to the shape by area: theta re-spaced by the cumulative int R^2, the radius rho x R. This is
+  exact: area shares are within 1.7 % on a 400^2 grid.
+- The re-rank is needed. root_spread ranks one axis at a time, so a footprint leaves the square's corners empty.
+  Without the re-rank, bare cells run 0.17 over an even scatter on hair_base_07.
+- The plain radial stretch the plan rejected: cv 0.77-0.88 on a star / drawn shape, against 0.33-0.41.
+- P_target is the shape's place in the spine's frame at the point's u along the lock, sized by the made mesh's
+  section box (Q14). The root fan is re-aimed at the new join point: `(root - P_shape(u0)) x (1 - smooth(0,
+  fit_blend, u))`.
+
+**Spread on Helen** (bare cells minus an even scatter of the same count, worst of stations 0.3 / 0.5 / 0.7 / 0.9,
+cells of 4 strands; drawn_1, drawn_2, back_05, base_07, bang_11):
+
+| case | bare minus even, the five locks |
+|---|---|
+| ellipse | -0.003, -0.011, +0.006, +0.036, -0.015 |
+| box (roundness 0.2) | -0.003, -0.002, +0.009, +0.029, -0.019 |
+| diamond | +0.021, +0.035, +0.009, +0.041, -0.020 |
+| star 5 / 0.45 | +0.008, -0.002, +0.017, +0.033, +0.013 |
+| drawn outline | -0.005, +0.007, +0.013, +0.042, -0.003 |
+| keys: ellipse -> flat box, aspect 0.3 | -0.007, +0.005, +0.014, +0.047, +0.012 |
+
+- All are within the proposed limit (even + 0.05).
+- Outside the shape, p95: 0.000 except hair_base_07's root fan (below).
+- Today's drawn locks already fill their box evenly (-0.006 / +0.031). So "ellipse" is a new look for drawn locks;
+  today's matches the made mesh's box.
+
+**Made mesh** (3D inside test, 2 mm margin, points past 0.2 of the lock):
+- With w = 1, every shape and the keys give hair outside **0.0** on both drawn locks and on hair_back_05 /
+  hair_bang_11.
+- hair_base_07 gives 0.05-2.5 %, all of it its **root fan**: strands join the cap late, and when the join point moves
+  to a star tip, the fan crosses the gaps between tips. Past the fan it is 0.0 too. Today's made box with today's
+  hair: at most 0.13 %.
+
+**Controls.** Byte-equal: an empty table, a mesh lock without Override mesh, and amount 0.
+
+**Cost.** +0.61 s on 332 k points (1.8 us a point); the five locks' loop doubles. That is the prototype's per-point
+table rebuild. Per strand it should be far cheaper; **not measured**.
+
+**For the user (Q13, decided A).** The lock's mean weight does not hold the hair when w varies across strands:
+- amount 0.5: 4.1 % outside on hair_back_05, 17.7 % in a tenth of hair_base_07;
+- a ramp: up to 1.3 % outside, 29 % in a tenth.
+
+The weight per ring (the mean w at that u) brings the ramp back to today's level (<= 0.3 %). For amount and painted
+layers, only an outer envelope (per ray the larger of today's and the shape's radius) contains both sets of strands.
+Changing Q13 is the user's call.
+
+**For B4 (section 9's Section metric):**
+- Skip the root fan. A station cannot tell fan points after the cache (fit_u0 / fit_blend are dropped): keep the
+  strand's join u for the check, or measure only strands joined before the station.
+- Measure the stack up to Section (Clump at weight 0). Clump 0.2 on its own gives +0.145 bare cells and outside
+  p95 0.23.
+- With both, the proposed limits hold with margin.
+
+**Flipbooks** (OpenGL ROP from hython, one render per process: a second render in one session segfaults):
+`out/flip/sections.png` (section cuts of the 5 locks x 10 cases) and `out/flip/side.png`.
+
+**Not tested:**
+- output 1's loop, the publish, the shot deform;
+- painted layers;
+- tilt and flipped locks;
+- partial-cook keys;
+- the remaining Helen locks;
+- strand corners after the effect;
+- GUI.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
