@@ -197,3 +197,16 @@ which clamped the first test's depth to 1):
   on (the cat-eye area is the circles', not the polygon's), 1000 without. sh030 f16 (raw `Z_noFog`), mean
   difference to FL and light kept: defaults 0.20 / 0.31 / 0.29 / 0.58 %; Cat Eye 0.6 + Spherical Aberration 0.5
   + Chromatic Aberration 1.5: 0.59 / 0.41 / 0.45 / 1.05 %, light 99.6-100.1 % per channel, no NaN or negatives.
+
+## Focal sweep 125 -> 255 (sh030, frames 0-25, 2026-12-03)
+
+The user keyed FL focal distance 125 -> 255 over the shot and looked at the fingertips. Frame 20 (focal 229):
+a dark stripe down the index fingertip (CoC ~1.1 px) and the tip's highlight spread as a light block; FL
+clean. Cause: the mid alpha was the mid weight against 1, but on the pixel grid a 1 px kernel through the
+squeezed iris (aspect -0.33) sums to ~0.8, so a sharp surface let ~20 % of what is behind it through, only
+inside the rectangles of the dilated search radius (where back samples exist). Now the mid alpha is the mid
+weight against `selfSum`, what the pixel's own kernel sums to on the grid (neighbours at |CoC|, the pixel itself
+at its `wc`). A first version took the neighbours at the 0.7 px floor of `wc`: in-focus pixels summed 1.38
+against a real 0.79 and were 43 % see-through (light patches on the tips at frames 21-22). After the fix every
+frame's largest difference to FL is blur detail (MonoFX keeps a little more fine detail), no patches;
+sh030 f16 cases 0.20 / 0.30 / 0.28 / 0.59 %, light 99.7-100 %, single bright pixel 1000.2 of 1000.

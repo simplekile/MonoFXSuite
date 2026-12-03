@@ -287,10 +287,12 @@ __DEVICE__ float mfx_kw(float r, float ux, float uy, float px, float py, float k
 // alpha counts only the part not covered by front: an arm behind the hand's rim stays arm (not
 // dark water), and is not counted twice (FL focal 200, Blur Scale 4: the rim's pixel was ~60 %
 // hand against 41 % one pixel out, a hard step 0.95 -> 1.22).
-__DEVICE__ float mfx_comp(float aFr, float nFr, float aM, float nM, float wcc, float aB, float nB, float wcA) {
+// The mid alpha is the mid weight against selfSum, what the pixel's own kernel sums to here: a
+// pixel inside one surface is opaque (the pixel itself is in both, so a sharp pixel is opaque too).
+__DEVICE__ float mfx_comp(float aFr, float nFr, float aM, float nM, float aB, float nB, float selfSum) {
 	float rest = aM / _fmaxf(nM, 1e-12f);
 	if (nB > 0.0f) {
-		float am = _fminf((nM - wcc + _fmaxf(wcA, wcc)) / _fmaxf(1.0f - _fminf(nFr, 0.95f), 0.05f), 1.0f);
+		float am = _fminf(nM / _fmaxf(selfSum, 1e-12f) / _fmaxf(1.0f - _fminf(nFr, 0.95f), 0.05f), 1.0f);
 		rest = rest * am + (aB / nB) * (1.0f - am);
 	}
 	if (nFr > 0.0f) {
@@ -369,6 +371,14 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ sr
 	// per channel weight sums (they differ from green's with Chromatic Aberration): colours are
 	// normalised by their own, the alphas below use green's
 	float4 nFr = zero, nM = wc4, nB = zero;
+	// What this pixel's own kernel sums to on the pixel grid (it is the mid weight a pixel inside
+	// one surface gets): the mid alpha is measured against it. Against 1 it was ~0.8 for a CoC
+	// near 1 px with the squeezed iris, so a sharp fingertip let 20 % of what is behind it through,
+	// in the rectangles of the dilated search radius (sh030 f20, FL focal 229: dark stripes and the
+	// tip's highlight as a light block).
+	float selfSum = wc;  // neighbours at |cc|, as a sample of this depth reaches (not the 0.7 px floor of wc:
+	                    // it made an in-focus pixel 43 % see-through, sh030 f22)
+	float sgnc = cc < 0.0f ? 1.0f : -1.0f;
 
 	// Every pixel within RI (exact, weight 1 each), then a Vogel spiral over the ring RI..Rs.
 	// A spiral alone gave a pixel near focus (CoC 1-2) a handful of hits among its neighbours,
@@ -455,6 +465,8 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ sr
 			float kp = apothem / _cosf(ph - 0.5f * seg);
 			kshape = kp + (1.0f - kp) * params->roundness;
 		}
+		if (d <= rc * aspMax + 1.5f)
+			selfSum += a * mfx_kw(_fabs(cc), ux, uy, qx, qy, kshape, sgnc, catF, iris, params);
 		float sgn = cs < 0.0f ? 1.0f : -1.0f;
 		float wG = mfx_kw(reff, ux, uy, qx, qy, kshape, sgn, catF, iris, params);
 		float wR = wG, wBl = wG;
@@ -476,18 +488,14 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ sr
 		accM += cw * (1.0f - ff - fb); wM += wm; nM += w4 * (1.0f - ff - fb);
 	}
 
-	// The pixel's own surface hides what is behind it: as see-through only as its own
-	// blur makes it (a sharp pixel is opaque; Sharp Pixel Weight's 0.7 px floor let ~28 %
-	// of the background into in-focus pixels).
-	float wcA = 1.0f / (M_PI * af * _fmaxf(_fabs(cc), 0.5f) * _fmaxf(_fabs(cc), 0.5f));
 	// Each channel is composited with its own weights: with Chromatic Aberration red and blue
 	// reach further or less far than green, and where green had a front sample and red none, red
 	// was divided by nothing (a dark line along a sharp edge, sh030 157).
 	float4 outc = to_float4(
-		mfx_comp(accFr.x, nFr.x, accM.x, nM.x, wc4.x, accB.x, nB.x, wcA),
-		mfx_comp(accFr.y, nFr.y, accM.y, nM.y, wc4.y, accB.y, nB.y, wcA),
-		mfx_comp(accFr.z, nFr.z, accM.z, nM.z, wc4.z, accB.z, nB.z, wcA),
-		mfx_comp(accFr.w, nFr.w, accM.w, nM.w, wc4.w, accB.w, nB.w, wcA));
+		mfx_comp(accFr.x, nFr.x, accM.x, nM.x, accB.x, nB.x, selfSum),
+		mfx_comp(accFr.y, nFr.y, accM.y, nM.y, accB.y, nB.y, selfSum),
+		mfx_comp(accFr.z, nFr.z, accM.z, nM.z, accB.z, nB.z, selfSum),
+		mfx_comp(accFr.w, nFr.w, accM.w, nM.w, accB.w, nB.w, selfSum));
 	if (params->view == 2) {
 		float g = _fabs(cc) < 1.0f ? 1.0f : 0.0f;
 		outc = to_float4(outc.x * 0.5f, outc.y * 0.5f + g * 0.5f, outc.z * 0.5f, outc.w);
