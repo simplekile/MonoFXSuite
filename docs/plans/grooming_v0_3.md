@@ -682,6 +682,46 @@ between its points. Only an aspect key larger than the lock's thickness makes th
 - strand corners after the effect;
 - GUI.
 
+### Design: three mockups for the user's pick (t107, 2026-12-03)
+
+Throwaway Qt in the sandbox (`tests/t107_v03_design/`, `report.md` there), on the shared palette, the grooming sheet
+and roles, offscreen at 400 / 760 / 1100 px and UI 1.0 / 1.5 in three states (Curl selected, Section shape selected,
+a lock selected). Every mockup has the same rows and parameters; they differ in where the stack sits beside the lock
+list and Settings.
+
+**Shared by all three:**
+- **Stack rows:** eye, S (solo), kind icon, name, scope chip, opacity, grip. Base effects are at the bottom: Section
+  shape (padlock), Clump, then the Lock tilt divider, Length and Frizz. Mask rows sit under their effect, with blend
+  and opacity.
+- **Add menu:** Clump levels, Curl, Kink, Frizz, Length, Bend, then paint or fill mask. Section shape is greyed in it:
+  it is always at the bottom.
+- **Parameters:** every effect's own, then Opacity / Amount / Variation / Seed, then Influence (Scope, Masks, the ramp
+  along the strand).
+- **Curl cost (Q16 B):** a points bar with a 3x tick and an amber sentence that names the 0.16 turns/cm target. A curl
+  denser than that is never refused.
+- **Section shape:** keys along the lock, a preset strip and the star-shaped outline editor (Q11 check shown). Also
+  Aspect, Override mesh, and a line each for per lock (Q10) and the made mesh (Q13 D). Lock settings gain a Section
+  row.
+- **Influence view:** Color by "Influence: <effect>" in the view bar (view state).
+
+**The three:**
+- **A, Effects tab.** Locks and Effects are two tabs over the left pane, and the properties show the selection. The
+  layout is the same at every width. A lock's properties list the effects on it.
+- **B, One tree.** Effects is the first branch of the lock tree, as density layers are. Its cost: the stack pushes the
+  locks down, and one set of add / delete buttons serves two kinds of rows.
+- **C, Two lists.** Locks, Effects and properties side by side at 1100 px, Locks over Effects at 760, A's tabs at 400.
+  Each list marks what the other's selection reaches. Its cost: compact properties when docked, and three layouts by
+  width.
+
+Designer's recommendation: **A**, carrying the selection across tabs so the Effects tab dims effects that do not reach
+the selected lock (from C).
+
+Checks:
+- Grabs: 54 PNGs with 0 targets under 24 px and 0 overflow.
+- Contrast: 25 of 26 pass. The one failing pair is the known DIM off row.
+
+*The user's pick: pending.*
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
