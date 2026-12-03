@@ -330,6 +330,10 @@ EFFECT_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz", 
 EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")
 EFFECT_ADDABLE: tuple[str, ...] = ("clump", "curl", "kink", "frizz", "length", "bend")   # the Add menu (Q2 A)
 EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 3, "section": 4}
+# Show influence / Color by "Influence: <effect>": hidden until v0.3.1 (the user, 2026-12-04, t113 should fix 1: the
+# HDA does not draw it yet, `effect_view` is a stub). The code stays; True brings the toggle, the row menu item and the
+# Color by entry back.
+SHOW_INFLUENCE = False
 EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
 EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
                                  "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",

@@ -77,11 +77,11 @@ def _write(node, key: str, data: model.GroomData, what: str = "", md=None) -> No
 def effects_add(node, kind: str, index: int | None = None, name: str = "", **fields) -> int:
     """A new effect of an addable kind (config.EFFECT_ADDABLE) at place `index` of the stack (None: the top, as
     Painter adds a layer; never under Section shape). `fields`: any effect field (params merged over the kind's).
-    Returns its id."""
+    Returns its id (`effects.NewId`: an int whose `cleaned` lists the given values stored as something else)."""
     data = _read(node)
     e = data.add_effect(kind, index, name, **fields)
     _write(node, "add", data, e.name)
-    return e.id
+    return fx.NewId(e.id, fx.cleaned_fields(fields, asdict(e)))
 
 
 def effects_remove(node, effect_id: int) -> list[int]:
@@ -116,30 +116,34 @@ def effects_move(node, effect_id: int, index: int) -> bool:
 
 def effects_set(node, effect_id: int, **fields) -> bool:
     """Change an effect's fields (name, on, opacity, amount, variation, seed, scope / group / locks, ramp, params
-    merged into its own). One step named by what changed (on / off, rename, else settings); False when nothing
-    changed after cleaning."""
+    merged into its own). One step named by what changed (on / off, rename, else settings). Returns an
+    `effects.SetResult`: falsy when nothing changed after cleaning, its `cleaned` the given values stored as something
+    else (a negative radius as 0, NaN or text as the default, out of range clamped: never silent, t113 nit 1)."""
     data = _read(node)
     old = data.effect(effect_id)
     if old is None:
         raise KeyError(effect_id)
     before = json.dumps(asdict(old), sort_keys=True)
     new = data.set_effect(effect_id, **fields)
+    cleaned = fx.cleaned_fields(fields, asdict(new))
     if json.dumps(asdict(new), sort_keys=True) == before:
-        return False
+        return fx.SetResult(False, cleaned)
     key = "toggle" if set(fields) == {"on"} else "rename" if set(fields) == {"name"} else "set"
     _write(node, key, data, new.name)
-    return True
+    return fx.SetResult(True, cleaned)
 
 
 def effects_mask_add(node, effect_id: int, kind: str = "paint", name: str = "", mode: str = "normal",
                      opacity: float = 1.0, value: float = 1.0) -> int:
     """A paint or fill layer on top of an effect's mask (kind "paint" / "fill"; stored as effect_paint /
     effect_fill). A paint layer holds nothing until painted (transparent); a fill is `value` everywhere. Returns its
-    id (from the density layers' counter: its paint lives on mask_layers under it)."""
+    id (from the density layers' counter: its paint lives on mask_layers under it), an `effects.NewId` whose `cleaned`
+    lists mode / opacity / value stored as something else."""
     data = _read(node)
     layer = data.add_effect_mask(effect_id, kind, name, mode, opacity, value)
     _write(node, "mask", data, layer.name)
-    return layer.id
+    return fx.NewId(layer.id, fx.cleaned_fields({"mode": mode, "opacity": opacity, "value": value},
+                                                {"mode": layer.mode, "opacity": layer.opacity, "value": layer.value}))
 
 
 def effects_mask_move(node, layer_id: int, index: int, effect_id: int | None = None) -> None:
@@ -268,7 +272,8 @@ def _set_parm(node, name: str, value) -> bool:
 
 
 def effects_solo(node, ids: Iterable[int]) -> bool:
-    """The soloed effects (view state): while any is soloed only they run (Lock tilt always). Through B2's
+    """The soloed effects (view state): while any is soloed the other ADDED effects stop; every base effect (Clump,
+    Length, Frizz, Section shape, Lock tilt) still runs (`grooming_fx.solo_view`, B2 round 2). Through B2's
     `grooming_fx.set_solo` (parm `fx_solo`, undo off). True when the node runs it, False when the value is only kept
     for the panel (a node or build without `fx_solo`)."""
     ids = sorted({int(i) for i in ids})
@@ -304,7 +309,8 @@ def effects_view_id(node) -> int | None:
 
 
 def effects_network(node) -> dict[str, bool]:
-    """What this node's HDA shows of the stack's view state: {"solo": bool (B2's fx_solo), "view": bool (stub)}."""
+    """What this node's HDA shows of the stack's view state: {"solo": bool (B2's fx_solo), "view": bool}. "view" (Show
+    influence, `effect_view`) is a stub: no HDA draws it, and the panel hides it until v0.3.1 (config.SHOW_INFLUENCE)."""
     return {"solo": _solo_parm(node), "view": node.parm(EFFECT_VIEW_PARM) is not None}
 
 

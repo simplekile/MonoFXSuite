@@ -54,9 +54,17 @@ SHAPE_TIPS = {
     "drawn": "Drawn: an outline you edit below (8 to 64 points, star-shaped from the centre)",
 }
 SOLO_TEXT = "Solo is a view state: it is not saved and never published"
+# What solo does, as the build runs it (`grooming_fx.solo_view`, B2 round 2; t113 should fix 2): the other ADDED effects
+# stop, the base effects (Clump, Length, Frizz, Section shape, Lock tilt) always run.
+SOLO_RULE = "while an effect is soloed the other added effects stop; the base effects always run"
 NEW_OUTLINE = "section:new"   # the adapter's effects_section(..., outline=) names the outline it makes so
 DRAWN_POINTS = 16          # a drawn outline made from a preset starts with this many points
 RAMP_SPAN_CM = 40.0        # the ramp editor's span when its unit is cm and no lock is measured
+
+
+def _soloed_out(e, solo) -> bool:
+    """The effect stops while `solo` is soloed: an added effect not in it (base effects always run, SOLO_RULE)."""
+    return bool(solo) and not e.base and e.id not in solo
 
 
 def _pct(v: float) -> int:
@@ -115,6 +123,9 @@ class EffectsMixin:
         if self.node is None:
             return
         for name, attr in (("effects_solo_ids", "solo_ids"), ("effects_view_id", "influence_id")):
+            if attr == "influence_id" and not config.SHOW_INFLUENCE:
+                self.influence_id = None          # hidden until v0.3.1 (config.SHOW_INFLUENCE)
+                continue
             fn = getattr(self.adapter, name, None)
             if fn is None:
                 continue
@@ -217,7 +228,7 @@ class EffectsMixin:
             rows.append({
                 "kind": SEL_EFFECT, "id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind],
                 "on": e.on, "base": e.base, "pinned": e.kind == "section", "opacity": _pct(e.opacity),
-                "chip": chip, "chip_tip": chip_tip, "solo": e.id in solo, "soloed_out": bool(solo) and e.id not in solo,
+                "chip": chip, "chip_tip": chip_tip, "solo": e.id in solo, "soloed_out": _soloed_out(e, solo),
                 "warn": warn, "reach": self._reaches(data, e, locks), "masks": masks,
                 "tip": KIND_TIPS.get(e.kind, ""),
             })
@@ -480,6 +491,30 @@ class EffectsMixin:
                 out.append(f"Level 1 ({sizes[0] * u:.2f} cm) is not smaller than {prev.name}'s finest level"
                            f" ({finest * u:.2f} cm), which runs before it: it nests in those clumps and gives fewer."
                            f" Make it smaller, or move it under {prev.name}.")
+        out += self._clump_over_lock(data, e, sizes)
+        return out
+
+    def _clump_over_lock(self, data: model.GroomData, e: fx.Effect, sizes: list[float]) -> list[str]:
+        """t113 should fix 5: a level whose radius is larger than the locks it runs in (90 cm on Helen) makes each of
+        them one clump. A lock's radius: the larger of its skin region's disc and half its measured width. Said when the
+        level is larger than at least half the measured locks in its scope (the real Helen's smallest locks are 0.36-0.59
+        cm: the default 0.6 cm level would have warned on a fresh groom); never refused."""
+        u = max(self.unit_cm, 1e-9)
+        radii = []
+        for lk in data.locks:
+            info = self._infos.get(lk.id)
+            if info is None or not e.applies(lk.id, lk.group):
+                continue
+            radii.append(max(math.sqrt(max(float(info.region_area_cm2), 0.0) / math.pi), float(info.width) * u / 2.0))
+        out = []
+        if not radii:
+            return out
+        for k, size in enumerate(sizes):
+            r = size * u
+            over = sum(1 for x in radii if r > x)
+            if over and 2 * over >= len(radii):
+                out.append(f"Level {k + 1} ({r:.2f} cm) is larger than {over} of its {len(radii)} locks (the largest is"
+                           f" {max(radii):.2f} cm in radius): each of those is one clump. Make it smaller.")
         return out
 
     def _spread(self, e: fx.Effect) -> list[dict]:
@@ -542,8 +577,8 @@ class EffectsMixin:
         notes = []
         if not e.on:
             notes.append("Off: the groom grows as if it were not there (its eye in the stack)")
-        if solo and e.id not in solo:
-            notes.append("Not soloed: while an effect is soloed only soloed ones run (view only)")
+        if _soloed_out(e, solo):
+            notes.append(f"Not soloed: {SOLO_RULE} (view only)")
         props["notes"] = notes
         props["influence_on"] = self.influence_id == e.id
         return props
@@ -715,7 +750,7 @@ class EffectsMixin:
                         why, runs = "off", False
                     elif not in_scope:
                         why, runs = "not in its scope", False
-                    elif solo and e.id not in solo:
+                    elif _soloed_out(e, solo):
                         why, runs = "not soloed", False
                     elif e.opacity <= 0 or e.amount <= 0:
                         why, runs = "opacity or amount 0", False
@@ -910,11 +945,18 @@ class EffectsMixin:
                 return False
         what = "on / off" if set(fields) == {"on"} else ", ".join(sorted(fields))
         changed = self._fx_run(f"{e.name}: {what}", lambda: put(self.node, effect_id, **fields))
+        note = fx.cleaned_note(getattr(changed, "cleaned", ()))     # t113 nit 1: never change a number silently
         if not changed:
+            if note:
+                self._say(f"{e.name}: nothing changed, {note}", warn=True)
             return False
         self._reselect()
         new = self.data().effect(effect_id)
-        self.view.set_message(self._said(new, fields))
+        said = self._said(new, fields)
+        if note:
+            self._say(f"{said}; {note}", warn=True)
+        else:
+            self.view.set_message(said)
         return True
 
     def _said(self, e: fx.Effect, fields: dict) -> str:
@@ -935,6 +977,7 @@ class EffectsMixin:
             parts.append("ramp along the strand " + ("off" if e.ramp is None else f"{len(e.ramp['keys'])} keys"))
         if "params" in fields:
             for k, v in fields["params"].items():
+                v = e.params.get(k, v)          # what was stored, not what was asked (t113 nit 1)
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     parts.append(f"{k.replace('_', ' ')} {_fmt(v)}")
                 elif k == "levels":
@@ -1012,7 +1055,7 @@ class EffectsMixin:
         if self.selection[0] in EFFECT_KINDS_SEL:
             self.view.show_properties(self.properties(data))
         names = [data.effect(i).name for i in self.solo_ids if data.effect(i) is not None]
-        text = (f"Solo: only {', '.join(names)} run{'s' if len(names) == 1 else ''} (and Lock tilt). {SOLO_TEXT}"
+        text = (f"Solo: {', '.join(names)}; the other added effects stop, the base effects run. {SOLO_TEXT}"
                 if names else "Solo off: every effect that is on runs")
         if not shown:
             text += ". This node's HDA does not run solo yet (the v0.3 network): the groom is unchanged"
@@ -1040,9 +1083,11 @@ class EffectsMixin:
 
     def set_influence(self, effect_id: int | None, quiet: bool = False) -> bool:
         """Color by influence: the display coloured by this effect's weight (None: back to Color by lock / group).
-        View state."""
+        View state. Hidden until v0.3.1 (config.SHOW_INFLUENCE): nothing to turn on, so no "not drawn yet" line."""
         put = self._fx_call("effects_view")
         if put is None or self.node is None:
+            return False
+        if effect_id is not None and not config.SHOW_INFLUENCE:
             return False
         try:
             shown = put(self.node, effect_id)

@@ -205,9 +205,11 @@ w = opacity
   like Guide Process's list and C4D's tag order. Blend modes between influences (C4D's Field list) stay inside
   the painted layer's own mask stack, which already has them. Whether the field also gets a list with blend
   modes is question Q5.
-- **Solo**, as in Guide Process: while any effect is soloed, only soloed effects run. This is a view state, like
-  isolate: not saved, never published.
-- **View.** "Show influence" colours the strands by `w` for the selected effect (Guide Process › Visualize
+- **Solo**, as in Guide Process: while any effect is soloed, the other ADDED effects stop; the base effects (Clump,
+  Length, Frizz, Section shape, Lock tilt) always run, so a lock whose only added effect is the soloed one regrows
+  nothing (as built, B2 round 2 `grooming_fx.solo_view`; the first wording "only soloed effects run" regrew every lock,
+  t113 should fix 2). This is a view state, like isolate: not saved, never published.
+- **View.** (Deferred to v0.3.1 by the user, 2026-12-04: hidden in v0.3, `config.SHOW_INFLUENCE`.) "Show influence" colours the strands by `w` for the selected effect (Guide Process › Visualize
   Masks) in the display output only; it is in no cache key.
 
 ### Panel direction (the user's call, 2026-12-03)
@@ -373,9 +375,10 @@ A Section shape effect stores `params: {"keys": [{"u": 0.0, "shape": "ellipse"},
   Karma's hair procedural is not used (v0.1, t02: Generate mode does not reproduce clump and frizz).
 - `_grooming/grooming_data.json` records `effects` and the effect mask layers. `publish.json` lists the effects in
   stack order with their scope, so a later version or a review can read what shaped the hair.
-- The publish refuses to go ahead while an effect is soloed or turned off only for the view: the stack published
-  is the one saved, never a view state. This is the same rule as hidden locks: the warning sits beside the
-  button, and a second click goes on.
+- The publish always writes the whole saved stack (every effect that is on, whatever is soloed): solo is a view
+  state and never reaches it. While an effect is soloed the publish says so beside the button (the same rule as
+  hidden locks: a warning, and a second click goes on), since the viewport then shows less than what is published.
+  (As built: `controller._publish_risks`; t113 nit 5.)
 - Nothing changes in the USD layout (`/groom/<lock name>`) or in the attributes (`config.GROOM_ATTRIBS`).
 
 ## 9. grooming-check metrics
@@ -991,7 +994,7 @@ REAL adapter functions on a fake node, the Qt panel offscreen, the 400 px case);
   black / white or grey swatch, name, blend, opacity). Head: Add (menu, Section shape greyed), Add mask (paint / fill),
   Duplicate, Up, Down, Delete; Del and F2 in the stack; right-click menu. Below 380 px (x scale) of stack the rows drop
   the chip and the blend.
-- An effect's Properties: On and Color by influence toggles, its own parameters (Clump levels 1-3 with per level size /
+- An effect's Properties: On and Color by influence toggles (Color by influence hidden until v0.3.1, see "B3 after t113"), its own parameters (Clump levels 1-3 with per level size /
   tightness and the 4x-spacing warning, Curl with the cost bar and the amber sentence of Q16 B, Kink with its frequency
   limit, Frizz / Length / Bend; links to the lock settings said in words), Strength and spread (Opacity / Amount /
   Variation / Seed), Influence (Scope, Masks + Add mask, Along strand ramp in share or cm, Off).
@@ -1118,6 +1121,31 @@ Found, not product defects:
 
 **Not tested:** Telex on with a section drag right after the keys (why that drag did nothing was not traced);
 Show influence (still a stub, B2 did not build it); a second monitor at another DPI; tablets / pens.
+
+### B3 after t113 (2026-12-04, from ab7046f)
+
+- **Should fix 2, Solo wording = the build:** while an effect is soloed the other ADDED effects stop; the base effects
+  always run (`grooming_fx.solo_view`). Rows, the "Not soloed" note and "Effects on this lock" use
+  `effects_panel._soloed_out` (base never soloed out); the S tooltip, the solo bar, `grooming_effects.effects_solo`'s
+  docstring and section 3 say so.
+- **Should fix 5, panel half:** a Clump level whose radius is larger than at least half the measured locks in its
+  scope is said (`_clump_over_lock`; a lock's radius = max(skin region's disc, half its width)). Half, not any: the
+  real Helen's smallest locks are 0.36-0.59 cm, so the default 0.6 cm level would warn on a fresh groom. 90 cm warns.
+- **Nit 1:** `effects_set` returns `effects.SetResult` (truthy as the old bool) and `effects_add` / `effects_mask_add`
+  `effects.NewId` (an int), each with `cleaned` (`effects.cleaned_fields`: asked values stored as something else). The
+  result line says it ("cleaned: radius cm -3 -> 0", amber), also when nothing changed; it shows stored values.
+- **Should fix 1, Show influence: deferred to v0.3.1 by the user (2026-12-04).** Hidden behind
+  `config.SHOW_INFLUENCE = False`: the Properties toggle "Color by influence", the row menu's "Color by its influence"
+  and Color by's "Influence: <effect>" entry are not shown, `set_influence` refuses to turn it on (so the amber "does
+  not draw it yet" line never shows) and a node's stored view id is ignored. The code and the `effect_view` stub stay;
+  True brings it back (the panel's tests run with it on, `test_show_influence_is_hidden_until_v031` with it off).
+- The solo result line also said the old rule ("only Curls runs (and Lock tilt)"): now "Solo: Curls; the other added
+  effects stop, the base effects run".
+- pytest 1659 passed, 4 skipped. Offscreen grabs (t110 `grabs_t113/`, 7 states incl. `solo` and `bigclump` x 400 /
+  760 / 1100 x UI 1 / 1.5, 42 PNGs): 0 overflow, the one small target Qt's Locks filter clear icon (known); solo at
+  400 px / 1.5 and the 90 cm Clump warning read by eye. Contrast 102 of 106, 4 known (no colour changed).
+- **Not done:** `effects_section` / `effects_outline_set` / the mask setter do not report cleaning yet; nit 2's
+  `effects_network` "view (stub)" docstring stays (the stub stays for v0.3.1).
 
 ### B2, round 2: curled-lock drag, Solo, sh025 (2026-12-04, branch `claude/grooming-v03-b2c-curl-solo` from 49707de)
 
@@ -1443,8 +1471,9 @@ What the run on B2's HDA changed in the check (each with its cause):
 items into `accept.json` (`pass` true / false, null = a KNOWN miss recorded in this plan, "not_here" = another task's
 line). Byte compares run single-threaded (`HOUDINI_MAXTHREADS=1`); the timed steps run one at a time, nothing else of the
 script cooking (other sessions' Houdini may have run: the machine is shared). Its parts:
-- `accept_v03_eq.py` (B2's t109_eq, + `--publish`): output 1 digested per lock; the v0.2b release (0.1.43, B2's
-  `base_suite`) against this build.
+- `accept_v03_eq.py` (B2's t109_eq, + `--publish`): output 1 digested per lock; B2's `base_suite` against this build.
+  That fixture is B1's SCHEMA 8 Python on the v0.2b HDA, not the v0.2b release 0.1.43 (t113 should fix 4 / nit 5); t113's
+  own pure v0.2b (`git archive d3cd8e3`, SCHEMA 7) gave the same answer.
 - `accept_v03_persist.py` (new): the adapter's `effects_*` calls (the panel's), undo / redo, save and reopen, solo,
   Detect, Update regions, Publish with output 2.
 - `accept_v03_check.py` (new): grooming-check (B4) on a stack of every effect, the planted faults, Section with every

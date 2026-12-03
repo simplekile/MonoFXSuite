@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QHBoxLayout, QL
 from tools.fx import look
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
                                        TEXT_PRIMARY, _lucide_pixmap)
+from tools.fx.grooming import config
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK, SHAPE_LABELS, SHAPE_TIPS
 
@@ -565,8 +566,8 @@ def _effect_row(ui, r: dict, selected: bool, compact: bool) -> _Row:
     s.setCheckable(True)
     s.setChecked(bool(r.get("solo")))
     s.setFixedSize(max(24, z.px(28)), max(24, z.px(28)))
-    s.setToolTip("Solo: while any effect is soloed only soloed ones run (Lock tilt always). View only: not saved,"
-                 " never published")
+    s.setToolTip("Solo: while any effect is soloed the other added effects stop; the base effects (Clump, Length,"
+                 " Frizz, Section shape, Lock tilt) always run. View only: not saved, never published")
     s.setAccessibleName("Solo")
     s.setCursor(Qt.CursorShape.PointingHandCursor)
     s.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("effects_solo", i))
@@ -741,7 +742,7 @@ def _head_state(ui, head: dict) -> None:
     ui._fx_reach.setText(f"Dimmed: what does not reach {reach} (Locks tab)" if reach else "")
     ui._fx_reach.setVisible(bool(reach))
     ui._fx_solo_bar.setVisible(bool(head.get("solo")))
-    ui._fx_solo_label.setText("Solo: only soloed effects run. View only, not saved")
+    ui._fx_solo_label.setText("Solo: other added effects stop, base effects run. View only, not saved")
     set_counts(ui, effects=head.get("count", len(ui._fx_order)))
     ui._fx_hint.setVisible(not ui._narrow)     # narrow: the rows' tooltips say it, the stack keeps the room
 
@@ -850,8 +851,9 @@ def _row_menu(ui, row: dict, kind: str, pos) -> None:
         eid = row["id"]
         m.addAction(icon("eye"), "Turn off" if row["on"] else "Turn on").triggered.connect(
             lambda: ui._fire("effects_toggle", eid))
-        m.addAction(icon("fx-influence"), "Color by its influence").triggered.connect(
-            lambda: ui._fire("set_influence", eid))
+        if config.SHOW_INFLUENCE:      # hidden until v0.3.1 (the user, 2026-12-04)
+            m.addAction(icon("fx-influence"), "Color by its influence").triggered.connect(
+                lambda: ui._fire("set_influence", eid))
         m.addAction("Solo it alone    Alt+click eye").triggered.connect(lambda: ui._fire("effects_solo", eid, True))
         m.addSeparator()
         m.addAction(icon("fx-brush"), "Add paint mask").triggered.connect(
@@ -1587,15 +1589,15 @@ def effect_props(ui, props: dict) -> None:
     ah.setSpacing(z.px(6))
     ah.addWidget(_toggle(ui, "On", bool(props.get("on")), "The effect on / off (its eye in the stack)",
                          lambda _on: ui._fire("effects_toggle", eid), icon="eye" if props.get("on") else "eye-off"))
-    ah.addWidget(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
-                         "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
-                         lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
+    if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
+        ah.addWidget(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
+                             "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
+                             lambda on: ui._fire("set_influence", eid if on else None), icon="fx-influence"))
     ah.addStretch(1)
     lay.addWidget(acts)
     if props.get("effect") == "section":
         section_props(ui, eid, props["section"])
     elif props.get("params"):
-        from tools.fx.grooming import config
         lay.addWidget(_caps(ui, config.EFFECT_LABELS.get(props["effect"], props["effect"])))
         lay.addWidget(ui_line())
         _params(ui, eid, props["params"], lay)
@@ -1928,7 +1930,10 @@ def lock_extras(ui, props: dict) -> None:
 # Color by "Influence: <effect>" (view state) in the view bar's Color by
 # ---------------------------------------------------------------------------
 def set_influence_choice(ui, name: str, on: bool) -> None:
-    """Color by offers "Influence: <name>" while an effect is selected or its influence is shown; on = chosen."""
+    """Color by offers "Influence: <name>" while an effect is selected or its influence is shown; on = chosen.
+    Hidden until v0.3.1 (config.SHOW_INFLUENCE): never offered."""
+    if not config.SHOW_INFLUENCE:
+        name, on = "", False
     combo = ui._color_combo
     was = ui._filling
     ui._filling = True
