@@ -303,9 +303,9 @@ def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads
     """B7' item 11 (the user, 2026-12-03): output 2 "Mesh" = the hair mesh as groomed + drawn locks' cards."""
     assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")
     src = _build_src()
-    assert '"drawn_cards", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
-    # the cards reach only the mesh display and output 2, never the fit (fit_to_lock reads its own spine / cloud)
-    assert src.count("[no_cards, cards0]") == 1 and "mesh_with_cards" in src
+    assert '"made_mesh", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
+    # item 14: the made mesh reaches only the mesh display, output 2 and the state's picking, never the fit
+    assert src.count("[no_cards, spines]") == 1 and '"mesh_view", [made, modelled]' in src
     assert 'hasprimattrib(0, "card_lock")' in src
 
 

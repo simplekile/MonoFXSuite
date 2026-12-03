@@ -305,7 +305,8 @@ int n = len(pts);
 if (n < 2) return;
 int k = i@piece;
 float lo[], hi[]; resize(lo, n); resize(hi, n);
-for (int i = 0; i < n; i++) { lo[i] = 1e30; hi[i] = -1e30; }
+float tlo[], thi[]; resize(tlo, n); resize(thi, n);        // B7' item 14: through the thickness too
+for (int i = 0; i < n; i++) { lo[i] = 1e30; hi[i] = -1e30; tlo[i] = 1e30; thi[i] = -1e30; }
 int sm[] = expandpointgroup(1, "@piece=" + itoa(k));
 foreach (int q; sm) {
     vector P = point(1, "P", q);
@@ -316,9 +317,35 @@ foreach (int q; sm) {
     vector t = normalize(primuv(0, "tangentu", @primnum, huv));
     vector a = primuv(0, "lock_axis", @primnum, huv);
     a = normalize(a - t * dot(a, t));
-    float d = dot(P - c, a);
+    vector m = cross(t, a);
+    float d = dot(P - c, a), e = dot(P - c, m);
     int j = clamp(int(rint(huv.x * (n - 1))), 0, n - 1);
     lo[j] = min(lo[j], d); hi[j] = max(hi[j], d);
+    tlo[j] = min(tlo[j], e); thi[j] = max(thi[j], e);
+}
+// the extents themselves (B7' item 14, the made mesh: the hair follows the mesh's real surface, off the smoothed spine
+// on wide curved locks), filled and blurred as mesh_w: mesh_alo / _ahi across the width axis, mesh_mlo / _mhi
+// through the thickness (lock_minor = tangent x axis), scene units
+string ext[] = {"mesh_alo", "mesh_ahi", "mesh_mlo", "mesh_mhi"};
+for (int q = 0; q < 4; q++) {
+    float V[]; resize(V, n);
+    int has[]; resize(has, n);
+    for (int i = 0; i < n; i++) {
+        has[i] = hi[i] >= lo[i];
+        V[i] = q == 0 ? lo[i] : q == 1 ? hi[i] : q == 2 ? tlo[i] : thi[i];
+    }
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n; i++) {
+            int j = pass == 0 ? i : n - 1 - i;
+            int nb = pass == 0 ? j - 1 : j + 1;
+            if (!has[j] && nb >= 0 && nb < n && has[nb]) { V[j] = V[nb]; has[j] = 1; }
+        }
+    for (int it = 0; it < 2; it++) {
+        float Z[] = V;
+        for (int i = 1; i < n - 1; i++) Z[i] = (V[i - 1] + 2 * V[i] + V[i + 1]) * 0.25;
+        V = Z;
+    }
+    for (int i = 0; i < n; i++) setpointattrib(0, ext[q], pts[i], has[i] ? V[i] : 0.0);
 }
 float W[]; resize(W, n);
 for (int i = 0; i < n; i++) W[i] = hi[i] >= lo[i] ? hi[i] - lo[i] : -1;
@@ -420,10 +447,16 @@ if (i@root_flip == 0) return;
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
-vector P[], A[], TG[]; float W[], TK[], TW[], U[], MW[];
+vector P[], A[], TG[]; float W[], TK[], TW[], U[], MW[], AL[], AH[], ML[], MH[];
 int has_mw = haspointattrib(0, "mesh_w");
+int has_ext = haspointattrib(0, "mesh_alo");
 foreach (int p; pts) {
     float mw = has_mw ? point(0, "mesh_w", p) : 0.0; append(MW, mw);
+    if (has_ext) {
+        float v0 = point(0, "mesh_alo", p), v1 = point(0, "mesh_ahi", p), v2 = point(0, "mesh_mlo", p);
+        float v3 = point(0, "mesh_mhi", p);
+        append(AL, v0); append(AH, v1); append(ML, v2); append(MH, v3);
+    }
     vector v = point(0, "P", p); append(P, v);
     vector a = point(0, "lock_axis", p); append(A, a);
     vector tg = point(0, "tangentu", p); append(TG, tg);
@@ -437,6 +470,10 @@ for (int i = 0; i < n; i++) {
     setpointattrib(0, "P", p, P[j]);
     setpointattrib(0, "lock_width", p, W[j]);
     if (has_mw) setpointattrib(0, "mesh_w", p, MW[j]);
+    if (has_ext) {                      // the minor axis is cross(-tangent, axis) now: through the thickness turns over
+        setpointattrib(0, "mesh_alo", p, AL[j]); setpointattrib(0, "mesh_ahi", p, AH[j]);
+        setpointattrib(0, "mesh_mlo", p, -MH[j]); setpointattrib(0, "mesh_mhi", p, -ML[j]);
+    }
     setpointattrib(0, "lock_thick", p, TK[j]);
     setpointattrib(0, "lock_twist", p, TW[n - 1] - TW[j]);   // an angle around the reversed tangent
     setpointattrib(0, "curveu", p, 1 - U[j]);
@@ -1991,18 +2028,24 @@ for (int i = 0; i < len(pts); i++) {
 """
 
 CARD_SIDES = 8      # B7' item 11: the drawn lock's proxy card is a closed tube of this many sides (its oval section)
-VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' item 11 (the user, 2026-12-03): each drawn lock gets a proxy card mesh built from its guide and section, for
-// the mesh display and output 2 "Mesh" (so it can go back to modelling). Input 1 SPINES: a drawn spine (prim
-// `drawn` 1) gives a tube round it, its section the oval the strands fill (fit_to_lock's ellipse: lock_width x
-// edit_wf across, lock_thick x edit_tf through, raised to the lock's minimum thickness in the middle), turned by its
-// tilt (tilt_at at each point's share), closed at both ends. Prim `card_lock` = the lock's id (-1 on the hair mesh's
-// pieces once merged), `name` its name, point `piece` -1. It never feeds the fit: nothing in the hair reads it.
+VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
+// mesh as its hair is grown) built from its spine and section, for the mesh display and output 2 "Mesh" (so it can go
+// back to modelling). Input 1 SPINES (the edited spine): a tube round each spine, its section the oval the strands
+// fill (lock_width x edit_wf across, with Lock width x; lock_thick x edit_tf through, with Lock thickness x, raised to
+// the lock's minimum thickness), the frame with its twist (lock_axis) and turned by its tilt (tilt_at at each point's
+// share), closed at both ends: mesh_sides 8 an oval, 4 a box (the section's full width x thickness), 2 a flat ribbon
+// (one sheet across the width). Prim
+// `card_lock` = the lock's id, `card_drawn` 1 on a drawn lock's, `name` its name, point `piece` the lock's piece (-1
+// drawn). It never feeds the fit, the regions or the capture: nothing of the hair reads it.
 addprimattrib(0, "card_lock", -1);
+addprimattrib(0, "card_drawn", 0);
 addprimattrib(0, "name", "");
 addpointattrib(0, "piece", -1);
-int N = %(sides)d;
+int N = max(2, atoi(chs("../mesh_sides")));     // the menu's token (2 / 4 / 8), not its index
 for (int pr = 0; pr < nprimitives(1); pr++) {
-    if (prim(1, "drawn", pr) == 0) continue;
+    if (prim(1, "lock_id", pr) < 0) continue;
+    int drawn_lk = prim(1, "drawn", pr);
+    int pc = drawn_lk ? -1 : prim(1, "piece", pr);
     int pts[] = primpoints(1, pr);
     int n = len(pts);
     if (n < 2) continue;
@@ -2010,6 +2053,10 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     float S[] = tilt_shares(1, pr);
     float tmin = prim(1, "thick_min", pr);
     int hw = haspointattrib(1, "edit_wf");
+    int has_ext = haspointattrib(1, "mesh_alo");
+    float wm_ = prim(1, "width_mult", pr), tm_ = prim(1, "thick_mult", pr);
+    if (wm_ <= 0) wm_ = 1;
+    if (tm_ <= 0) tm_ = 1;
     int lid = prim(1, "lock_id", pr);
     string nm = prim(1, "name", pr);
     int ring[]; resize(ring, n * N);
@@ -2022,28 +2069,47 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
         float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
         float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);
+        // the section's extents about the spine: a mesh lock's own mesh by place (mesh_alo ... x Lock width x /
+        // thickness x and the handle's factors), as the hair is placed on it; a drawn lock's oval, centred
+        float x0 = -0.5 * w, x1 = 0.5 * w, y0 = -0.5 * th, y1 = 0.5 * th;
+        float elo = has_ext ? point(1, "mesh_alo", p) : 0.0, ehi = has_ext ? point(1, "mesh_ahi", p) : 0.0;
+        if (has_ext && !drawn_lk && ehi > elo) {
+            float wmul = wm_ * fw, tmul = tm_ * ft;
+            // the wider of the two on each side: the mesh's own extents (wide curved locks lie off the smoothed spine)
+            // and the measured section about the spine (caps, whose samples by place miss part of their edge)
+            x0 = min(x0, point(1, "mesh_alo", p) * wmul); x1 = max(x1, point(1, "mesh_ahi", p) * wmul);
+            y0 = min(y0, point(1, "mesh_mlo", p) * tmul); y1 = max(y1, point(1, "mesh_mhi", p) * tmul);
+            float want = tmin * (x1 - x0);
+            if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
+        }
         for (int j = 0; j < N; j++) {
             float q = 2 * M_PI * j / N;
-            int np = addpoint(0, c + a2 * (0.5 * w * cos(q)) + b2 * (0.5 * th * sin(q)));
-            setpointattrib(0, "piece", np, -1);
+            float cx = cos(q), cy = sin(q);
+            if (N == 4) { q += M_PI / 4; cx = cos(q) >= 0 ? 1 : -1; cy = sin(q) >= 0 ? 1 : -1; }   // the box's corners
+            float sx = 0.5 * (x0 + x1) + 0.5 * (x1 - x0) * cx, sy = 0.5 * (y0 + y1) + 0.5 * (y1 - y0) * cy;
+            int np = addpoint(0, c + a2 * sx + b2 * sy);
+            setpointattrib(0, "piece", np, pc);
             ring[i * N + j] = np;
         }
     }
     for (int i = 0; i < n - 1; i++)
-        for (int j = 0; j < N; j++) {
-            int j1 = (j + 1) %% N;
+        for (int j = 0; j < (N == 2 ? 1 : N); j++) {          // a ribbon (2) is one sheet, not two faces back to back
+            int j1 = (j + 1) % N;
             int f = addprim(0, "poly", ring[i * N + j], ring[i * N + j1], ring[(i + 1) * N + j1], ring[(i + 1) * N + j]);
             setprimattrib(0, "card_lock", f, lid);
+            setprimattrib(0, "card_drawn", f, drawn_lk);
             setprimattrib(0, "name", f, nm);
         }
+    if (N < 3) continue;
     int cap0[], cap1[];
     for (int j = 0; j < N; j++) { append(cap0, ring[N - 1 - j]); append(cap1, ring[(n - 1) * N + j]); }
     int f0 = addprim(0, "poly", cap0);
     int f1 = addprim(0, "poly", cap1);
     setprimattrib(0, "card_lock", f0, lid); setprimattrib(0, "name", f0, nm);
     setprimattrib(0, "card_lock", f1, lid); setprimattrib(0, "name", f1, nm);
+    setprimattrib(0, "card_drawn", f0, drawn_lk); setprimattrib(0, "card_drawn", f1, drawn_lk);
 }
-""" % {"sides": CARD_SIDES}
+"""
 
 VEX_MESH_SHOW = """// the mesh display of an edited lock: its mesh on the edited spine (MESH_CARRIED, the same points)
 if (point(1, "carried", @ptnum)) @P = point(1, "P", @ptnum);
@@ -2434,15 +2500,16 @@ def build_network(sub) -> None:
     carry_pick = _node(sub, "switch", "mesh_carry_any", [mesh_pu, carry])
     carry_pick.parm("input").setExpression(any_edit)
     mesh_carried = _node(sub, "null", "MESH_CARRIED", [carry_pick])
-    # B7' item 11: the drawn locks' proxy cards (nothing of the hair reads them) and output 2 "Mesh": the hair mesh as
-    # the groom has it (each edited lock on its edited spine) with the cards, for modelling
+    # B7' items 11 / 14: the MADE MESH, every lock built from its spine and section as its hair is grown (a drawn
+    # lock's proxy card among them; nothing of the hair reads it), and output 2 "Mesh" = it, for modelling. The
+    # modelled mesh (MESH_CARRIED) stays the input of the fit, the regions and the capture
     no_cards = _node(sub, "add", "no_cards")
-    cards0 = _wrangle(sub, "drawn_cards", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
-    cards = _node(sub, "switch", "drawn_cards_any", [no_cards, cards0])
-    cards.parm("input").setExpression('if(detail("../SPINES", "drawn_count", 0) > 0, 1, 0)')
-    mesh_out = _node(sub, "merge", "mesh_out_merge", [mesh_carried, cards])
+    cards = _wrangle(sub, "made_mesh", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
+    made = _node(sub, "null", "MADE_MESH", [cards])
+    drawn_cards = _node(sub, "blast", "drawn_cards", [made], group="@card_drawn==0", grouptype=4)
+    mesh_out = _node(sub, "null", "mesh_out_merge", [made])
     mesh_clean = _node(sub, "attribdelete", "mesh_out_clean", [mesh_out], ptdel="pu ps ds dt dist carried",
-                       primdel="card_lock")
+                       primdel="card_lock card_drawn")
     mesh_null = _node(sub, "null", "MESH_OUT", [mesh_clean])
     # Publish writes it beside the groom (the user, 2026-12-03): one Mesh prim per piece / card, /groom_mesh/<name>
     mesh_pub = _node(sub, "usdexport", "PUBLISH_MESH_USD", [mesh_null])
@@ -2695,8 +2762,11 @@ def build_network(sub) -> None:
     mesh_show0 = _wrangle(sub, "mesh_show", VEX_MESH_SHOW, POINT, [pieces, mesh_carried])
     mesh_show1 = _node(sub, "switch", "mesh_show_any", [pieces, mesh_show0])
     mesh_show1.parm("input").setExpression(any_edit)
-    # B7' item 11: the drawn locks' proxy cards beside the hair mesh's pieces
-    mesh_show = _node(sub, "merge", "mesh_with_cards", [mesh_show1, cards])
+    # B7' item 14: the mesh display shows the made mesh; "Show modelled mesh" (mesh_modelled) the modelled one (each
+    # edited lock carried) with the drawn locks' cards, for comparison
+    modelled = _node(sub, "merge", "mesh_with_cards", [mesh_show1, drawn_cards])
+    mesh_show = _node(sub, "switch", "mesh_view", [made, modelled])
+    mesh_show.parm("input").setExpression('ch("../mesh_modelled")')
     mesh_col0 = _wrangle(sub, "mesh_color", VEX_MESH_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                          [mesh_show, shown, focus])
     mesh_col = _node(sub, "switch", "mesh_in_use", [nothing_shown, mesh_col0])
@@ -3076,6 +3146,13 @@ def _parm_templates() -> hou.ParmTemplateGroup:
                                               min=0.5, max=10.0,
                                               help="Longest segment of a strand: long locks get more points, "
                                                    "never fewer than 32"))
+    # B7' item 14: the made mesh's section (2 a flat ribbon, 8 an oval tube) and the modelled mesh for comparison
+    adv.addParmTemplate(hou.MenuParmTemplate("mesh_sides", "Made mesh section", ("2", "4", "8"),
+                                             ("Flat ribbon", "Box", "Oval tube"), default_value=1, help="The mesh display and output 2: each lock's mesh made "
+                                             "from its spine and section as its hair is grown"))
+    adv.addParmTemplate(hou.ToggleParmTemplate("mesh_modelled", "Show modelled mesh", default_value=False,
+                                               help="The mesh display shows the hair mesh as modelled (each edited lock "
+                                               "carried) instead of the made mesh, for comparison. The view only"))
     adv.addParmTemplate(hou.IntParmTemplate("strand_smooth", "Strand smoothing", 1, default_value=(8,),
                                             min=0, max=30,
                                             help="Blur passes on each strand's offset from its lock's spine, after "

@@ -41,6 +41,7 @@ NODE_SPINES_LOCKS = "SPINES_LOCKS"   # spines with lock_id / name / group and re
 NODE_SPINES = "SPINES"               # spines after settings (width_mult, twist_add ...), the edit and drawn locks
 NODE_SPINES_MEASURED = "SPINES_MEASURED"   # v0.2b: spines after Root to skin, before the edit (handles are on them)
 NODE_MESH_CARRIED = "MESH_CARRIED"   # v0.2b: the hair mesh with each edited lock's piece on its edited spine
+NODE_MADE_MESH = "MADE_MESH"         # B7' item 14: every lock's mesh made from its spine and section (display, output 2)
 NODE_ANIM_SCALP = "ANIM_SCALP"       # v0.2b: the animated scalp (input 4) with detail deform_ok / point counts
 ATTR_DRAWN = "drawn"                 # v0.2b: prim attribute on spines, 1 for a lock drawn on the skin
 ROOT_SAME_CM = config.ROOT_SAME_CM  # a handle given within this of where the root is now: the root did not move
@@ -78,7 +79,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
-_KEY_SKIP_PARMS = {config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
+_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
                    PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
@@ -2619,62 +2620,27 @@ _SHAPES_CACHE: dict = {}
 
 def lock_shapes(node, lock_ids: Sequence[int] | None = None):
     """B7' (the user, 2026-12-03: a lock is hit where it is drawn): the locks' drawn shapes as triangles in the node's
-    space, for the Edit points state's picking and highlight (`points_view.ScreenMesh`). A lock of the mesh: its piece
-    of MESH_CARRIED (its mesh on its edited spine, the strands follow it); a drawn lock (no mesh): a ribbon of its width
-    and thickness along its spine. Returns (points (n, 3), triangles (k, 3), lock id per triangle (k,)), numpy; locks
-    not in `lock_ids` (None: all) left out. The whole set is kept per state of the nodes it reads (their cook counts)."""
+    space, for the Edit points state's picking and highlight (`points_view.ScreenMesh`): the MADE MESH (item 14: each
+    lock built from its spine and section as its hair is grown, a drawn lock's card among them; prim `card_lock` its
+    id). Returns (points (n, 3), triangles (k, 3), lock id per triangle (k,)), numpy; locks not in `lock_ids` (None:
+    all) left out. Kept per state of MADE_MESH (its cook count)."""
     import numpy as np
     from tools.fx.grooming import points_view as pv
-    mesh_node = node.node(NODE_MESH_CARRIED)
-    spine_node = node.node(NODE_SPINES)
-    mesh = _cooked(node, NODE_MESH_CARRIED)
-    spines = _cooked(node, NODE_SPINES)
-    key = (node.sessionId(), mesh_node.cookCount(), spine_node.cookCount())
+    made_node = _inner(node, NODE_MADE_MESH)
+    geo = _cooked(node, NODE_MADE_MESH)
+    key = (node.sessionId(), made_node.cookCount())
     got = _SHAPES_CACHE.get("all")
     if got is None or got[0] != key:
-        P = np.frombuffer(mesh.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(np.float64)
-        pts, tris, owner = [P], [], []
-        if mesh.findPointAttrib("piece") is not None and mesh.intrinsicValue("primitivecount"):
-            piece = np.frombuffer(mesh.pointIntAttribValuesAsString("piece"), np.int32)
-            lock_of = {}
-            if spines.findPrimAttrib("piece") is not None:
-                for pc, lid in zip(spines.primIntAttribValues("piece"), spines.primIntAttribValues(config.ATTR_LOCK_ID)):
-                    if pc >= 0 and lid >= 0:
-                        lock_of[int(pc)] = int(lid)
-            vprim, vpoint = grooming_masks._vertex_tables(mesh)
+        n = geo.intrinsicValue("primitivecount")
+        P = np.frombuffer(geo.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3).astype(np.float64)
+        if n and geo.findPrimAttrib("card_lock") is not None:
+            vprim, vpoint = grooming_masks._vertex_tables(geo)
             order = np.argsort(vprim, kind="stable")
-            counts = np.bincount(vprim, minlength=mesh.intrinsicValue("primitivecount"))
-            T, _poly = pv.triangulate(counts, vpoint[order])
-            lut = np.full(int(piece.max()) + 1 if len(piece) else 1, -1, dtype=int)
-            for pc, lid in lock_of.items():
-                if pc < len(lut):
-                    lut[pc] = lid
-            L = lut[piece[T[:, 0]]] if len(T) else np.zeros(0, dtype=int)
-            tris.append(T[L >= 0])
-            owner.append(L[L >= 0])
-        drawn = spines.findPrimAttrib(ATTR_DRAWN) is not None
-        if drawn:
-            width = np.frombuffer(spines.pointFloatAttribValuesAsString("lock_width"), np.float32).astype(float)
-            thick = np.frombuffer(spines.pointFloatAttribValuesAsString("lock_thick"), np.float32).astype(float)
-            rows = _spine_rows(spines)
-            flags = spines.primIntAttribValues(ATTR_DRAWN)
-            vprim, vpoint = grooming_masks._vertex_tables(spines)
-            order = np.argsort(vprim, kind="stable")
-            n = spines.intrinsicValue("primitivecount")
-            per = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n))[:-1]) if n else []
-            for lid, row in rows.items():
-                if not flags[row["prim"]]:
-                    continue
-                idx = per[row["prim"]]
-                rp, rt = pv.ribbon(row["P"], row["axis"], width[idx], thick[idx])
-                base = sum(len(x) for x in pts)
-                pts.append(rp)
-                tris.append(rt + base)
-                owner.append(np.full(len(rt), lid, dtype=int))
-        allP = np.concatenate(pts) if pts else np.zeros((0, 3))
-        allT = np.concatenate(tris) if tris else np.zeros((0, 3), dtype=int)
-        allL = np.concatenate(owner) if owner else np.zeros(0, dtype=int)
-        got = (key, allP, allT, allL)
+            T, poly = pv.triangulate(np.bincount(vprim, minlength=n), vpoint[order])
+            L = np.frombuffer(geo.primIntAttribValuesAsString("card_lock"), np.int32)[poly].astype(int)
+        else:
+            T, L = np.zeros((0, 3), dtype=int), np.zeros(0, dtype=int)
+        got = (key, P, T, L)
         _SHAPES_CACHE["all"] = got
     _key, P, T, L = got
     if lock_ids is None:
