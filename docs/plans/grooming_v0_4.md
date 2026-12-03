@@ -45,6 +45,10 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   be the one the tool exported. Reading animated joints instead is a later option (lighter files, crowds). Roots
   follow the animated scalp as decided above.
 
-## Open (to ask the user when the plan is written)
+## Order (the user, 2026-12-04)
 
-- Where v0.4 goes against v0.3 and a production pilot.
+1. PR #64 (v0.2b) merged to main, then a release.
+2. v0.3 closed: its independent check (t113) and the user's look.
+3. v0.4 (this file) planned in full and built.
+4. A production pilot after v0.4: one real character, one artist, a few shots, groom -> publish -> rig / anim ->
+   lighting. Before v0.4 the pilot would still meet the roots leaving the scalp in shots.
