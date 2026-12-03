@@ -61,6 +61,7 @@ DofParams = [[
 	float depthAA;
 	int aaR;
 	float catEye;
+	float swirl;
 	float sa;
 	float ca;
 	int useIris;
@@ -413,6 +414,71 @@ __DEVICE__ float mfx_hash(int x, int y) {
 	return (float)(h & 0x00FFFFFFu) / 16777216.0f;
 }
 
+// Bokeh Map view (View 4 behind focus, 5 in front): a grid of bokeh over the frame, each drawn with the
+// same geometry as GatherKernel (swirl, cat-eye, flip, polygon or Iris Image, border, spherical and
+// chromatic aberration), so the iris and how it changes toward the corners show without a test plate.
+// It shows shapes, not light: each bokeh at half the brightness of a whole round one of the same radius,
+// cut ones too (in the result a cat-eye bokeh keeps its light on less area, so it is brighter; here that
+// blew the corners out), so the iris border (up to ~2x) stays under 1.
+__KERNEL__ void BokehMapKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ iris, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float W = (float)params->width, H = (float)params->height;
+	int cols = 12;
+	int rows = mfx_clampi((int)(12.0f * H / W + 0.5f), 1, 64);
+	float cw = W / (float)cols, ch = H / (float)rows;
+	float bx = (_floorf((float)x / cw) + 0.5f) * cw;
+	float by = (_floorf((float)y / ch) + 0.5f) * ch;
+	float aspMax = _fmaxf(params->aspX, params->aspY);
+	float r = 0.42f * _fminf(cw, ch) / (aspMax * (1.0f + params->swirl)) - _fabs(params->ca);
+	r = _fmaxf(r, 2.0f);
+	float sgn = params->view == 5 ? 1.0f : -1.0f;   // +1 in front of focus, -1 behind
+	float half = 0.5f * _sqrtf(W * W + H * H);
+	float cx0 = 0.5f * W, cy0 = 0.5f * H;
+	float pxn = (bx - cx0) / half, pyn = (by - cy0) / half;
+	// from the bokeh's centre to this pixel, in the iris' own frame
+	float vx = ((float)x + 0.5f - bx) / params->aspX;
+	float vy = ((float)y + 0.5f - by) / params->aspY;
+	float rn2 = pxn * pxn + pyn * pyn;
+	if (params->swirl > 0.0f && rn2 > 1e-8f) {
+		float rn = _sqrtf(rn2);
+		float nx = pxn / rn, ny = pyn / rn;
+		float e = 1.0f + params->swirl * rn2;
+		float ur = (vx * nx + vy * ny) * e, ut = (vy * nx - vx * ny) / e;
+		vx = ur * nx - ut * ny;
+		vy = ur * ny + ut * nx;
+	}
+	float4 out = to_float4(0.0f, 0.0f, 0.0f, 1.0f);
+	int nb = params->blades;
+	float seg = nb >= 3 ? 6.2831853f / (float)nb : 1.0f;
+	float apothem = nb >= 3 ? _cosf(M_PI / (float)nb) : 1.0f;
+	for (int c = 1; c <= 3; c++) {
+		// Chromatic Aberration: red and blue are params->ca larger behind focus, smaller in front
+		float rc = (c == 2 || params->ca == 0.0f) ? r : _fabs(-sgn * r + params->ca);
+		rc = _fmaxf(rc, 0.5f);
+		float ox = 0.0f, oy = 0.0f, catF = 1.0f;
+		if (params->catEye > 0.0f) {
+			catF = mfx_cat_share(params->catEye * _sqrtf(rn2));
+			ox = params->catEye * pxn * rc; oy = params->catEye * pyn * rc;
+		}
+		float ux = vx + 0.5f * ox, uy = vy + 0.5f * oy;
+		float qx = vx - 0.5f * ox, qy = vy - 0.5f * oy;
+		if (params->flipFront && sgn > 0.0f) { ux = -ux; uy = -uy; }
+		float kshape = 1.0f;
+		if (nb >= 3 && (ux != 0.0f || uy != 0.0f)) {
+			float ph = _atan2f(uy, ux) - params->rotation;
+			ph = ph - seg * _floorf(ph / seg);
+			float kp = apothem / _cosf(ph - 0.5f * seg);
+			kshape = kp + (1.0f - kp) * params->roundness;
+		}
+		int chn = (c == 2 || params->ca != 0.0f || (params->useIris && params->irisColor)) ? c : 2;
+		float w = mfx_kw(rc, ux, uy, qx, qy, kshape, sgn, catF, chn, iris, params);
+		float v = 0.5f * w * M_PI * params->areaFactor * catF * rc * rc;
+		if (c == 1) out.x = v; else if (c == 2) out.y = v; else out.z = v;
+	}
+	_tex2DVec4Write(dst, x, y, out);
+}
+
 __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ src, __TEXTURE2D__ coc, __TEXTURE2D__ iris, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
@@ -560,6 +626,21 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ sr
 			float we = fb * a * evenW * _expf(-d * d / (2.0f * sig * sig));
 			accB += col * we; wB += we; nB += to_float4(we, we, we, we);
 		}
+		// Swirl: the bokeh squeezed toward the frame's centre by e and stretched along the circle
+		// around it by e (area kept), e = 1 + Swirl x (distance from the centre / half the diagonal)^2.
+		float swE = 1.0f;
+		if (params->swirl > 0.0f) {
+			float pxs = ((float)sx - cx0) / half, pys = ((float)sy - cy0) / half;
+			float rn2 = pxs * pxs + pys * pys;
+			if (rn2 > 1e-8f) {
+				float rn = _sqrtf(rn2);
+				float nx = pxs / rn, ny = pys / rn;
+				swE = 1.0f + params->swirl * rn2;
+				float ur = (vx * nx + vy * ny) * swE, ut = (vy * nx - vx * ny) / swE;
+				vx = ur * nx - ut * ny;
+				vy = ur * ny + ut * nx;
+			}
+		}
 		// Cat-eye: the iris and the pupil, each half the offset away from the point.
 		float ox = 0.0f, oy = 0.0f, catF = 1.0f;
 		if (params->catEye > 0.0f) {
@@ -578,7 +659,7 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ DofParams *params, __TEXTURE2D__ sr
 			float kp = apothem / _cosf(ph - 0.5f * seg);
 			kshape = kp + (1.0f - kp) * params->roundness;
 		}
-		if (d <= rc * aspMax + 1.5f)
+		if (d <= rc * aspMax * swE + 1.5f)
 			selfSum += a * mfx_kw(_fabs(cc), ux, uy, qx, qy, kshape, sgnc, catF, 2, iris, params);
 		float sgn = cs < 0.0f ? 1.0f : -1.0f;
 		float wG = mfx_kw(reff, ux, uy, qx, qy, kshape, sgn, catF, 2, iris, params);
@@ -889,6 +970,18 @@ function Create()
 		INP_MinAllowed = 0.0,
 		INP_MaxAllowed = 1.5,
 	})
+	-- Swirl: the swirly bokeh of a Helios 44 or a Petzval. Each bokeh is squeezed toward the frame's
+	-- centre and stretched along the circle around it, more toward the edges, so the background seems
+	-- to turn around the subject. Its area (light) stays the same.
+	InSwirl = self:AddInput("Swirl", "Swirl", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_Default = 0.0,
+		INP_MinScale = 0.0,
+		INP_MaxScale = 1.0,
+		INP_MinAllowed = 0.0,
+		INP_MaxAllowed = 2.0,
+	})
 	InSA = self:AddInput("Spherical Aberration", "SphericalAberration", {
 		LINKID_DataType = "Number",
 		INPID_InputControl = "SliderControl",
@@ -1007,6 +1100,8 @@ function Create()
 		{ CCS_AddString = "CoC (red near, green far)" },
 		{ CCS_AddString = "Focus check" },
 		{ CCS_AddString = "Depth" },
+		{ CCS_AddString = "Bokeh Map (behind focus)" },
+		{ CCS_AddString = "Bokeh Map (in front)" },
 	})
 
 	InImage = self:AddInput("Image", "Image", {
@@ -1275,7 +1370,8 @@ function Process(req)
 	local params = {
 		width = src.Width,
 		height = src.Height,
-		searchR = math.ceil((maxR + math.abs(InCA:GetValue(req).Value * px)) * (1 + 0.5 * InBokehSoft:GetValue(req).Value)),
+		searchR = math.ceil((maxR + math.abs(InCA:GetValue(req).Value * px)) * (1 + 0.5 * InBokehSoft:GetValue(req).Value)
+			* (1 + InSwirl:GetValue(req).Value)),
 		depthScale = scale,
 		zMin = zMin,
 		emptyFar = InEmptyFar:GetValue(req).Value,
@@ -1291,6 +1387,7 @@ function Process(req)
 		depthAA = aa,
 		aaR = aa > 0.05 and math.ceil(3 * aa) or 0,
 		catEye = InCatEye:GetValue(req).Value,
+		swirl = InSwirl:GetValue(req).Value,
 		sa = InSA:GetValue(req).Value,
 		ca = InCA:GetValue(req).Value * px,
 		useIris = iris and 1 or 0,
@@ -1316,7 +1413,8 @@ function Process(req)
 		centerMin = InCenterMin:GetValue(req).Value,
 		maxSamples = math.floor(InMaxSamples:GetValue(req).Value),
 		bokehSoft = InBokehSoft:GetValue(req).Value,
-		reach = 1 + 0.5 * InBokehSoft:GetValue(req).Value,
+		-- a swirled bokeh is up to 1 + Swirl times longer along its circle (in the corners)
+		reach = (1 + 0.5 * InBokehSoft:GetValue(req).Value) * (1 + InSwirl:GetValue(req).Value),
 		view = InView:GetValue(req).Value,
 		compOrder = src:IsMask() and 1 or 15,
 	}
@@ -1330,6 +1428,12 @@ function Process(req)
 		k = k, depthScale = scale, zMin = zMin, focus = s, px = px }, pick)
 
 	local view = params.view
+	if view == 4 or view == 5 then
+		local out = Image({ IMG_Like = src, IMG_DeferAlloc = true })
+		if not run(req, "BokehMapKernel", { { "iris", iris or src } }, out, params) then out = nil end
+		OutImage:Set(req, out)
+		return
+	end
 	if view == 1 or view == 3 then
 		local out = Image({ IMG_Like = src, IMG_DeferAlloc = true })
 		if not run(req, "ViewKernel", { { "depth", depth } }, out, params) then out = nil end
