@@ -1573,6 +1573,12 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   - Groom result changed (not in production, recorded): Helen fresh at the default 0.3 against ae07e15 (grooming-check,
     frame 0, `thick/qc5_lwsmooth`): dtip_p95 0.71 -> 0.22 cm, tip_end 1.77 -> 1.43, outside 0.273 -> 0.287, turned
     0.077 -> 0.080, every check passes. At 0.4 lock_outside_worst failed (0.386): why 0.3.
+  - `accept_v02b.py` in full (hython, 460b91a, `accept_all/`, 3255 s): 41 pass, t6 and s2 known, s6 fails as recorded
+    (its counts equal t98's: sh020 427 lock-frames, sh025 366, no fold), and two CHANGED REFERENCES with their cause:
+    r1 (no edit = the build before v0.2b) and r2 (grooming-check = t55's numbers). Strand counts per lock are equal;
+    points move by the tip fix and the 0.3 thickness floor (dtip_p95 0.71 -> 0.22 cm, kink_p95 32.96 -> 33.46 deg),
+    on purpose: the reference for "no edit" is now this build. Not run: the real-input GUI (the user asked to be asked
+    again), GUI flipbooks of the shots (s2).
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
