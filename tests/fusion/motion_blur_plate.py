@@ -6,6 +6,7 @@ the square's path, and a second square moving over the empty quarter. The truth 
 composites over the shutter interval: the exact blur, revealed background included.
 
 Vectors (Generic XY): R, G = pixels per frame, +x right, +y UP (Fusion's and Nuke's convention), B = 0.
+The arc plate writes Blender's 4 channels instead (see make_plate).
 """
 import os
 import subprocess
@@ -109,11 +110,12 @@ def make_plate(out_dir, w=960, h=540, speed=(40.0, 0.0), shutter=(-0.25, 0.25), 
         vec[..., 0] = np.where(sq & ~under_bar, speed[0], 0)
         vec[..., 1] = np.where(sq & ~under_bar, speed[1], 0)
     else:
-        # Blender-like 4 channels: R, G to the previous frame, B, A to the next (y up)
-        for k, t in ((0, -1.0), (2, 1.0)):
+        # Blender's Vector pass (measured on Blender 5.2, 2026-12-03): R, G = the motion to the previous
+        # frame, B, A = MINUS the motion to the next frame, pixels, y up.
+        for k, t, sign in ((0, -1.0, 1.0), (2, 1.0, -1.0)):
             p0 = np.array(_path(path, 0.0, s1, speed, w, h))
             p1 = np.array(_path(path, t, s1, speed, w, h))
-            d = p1 - p0
+            d = (p1 - p0) * sign
             vec[..., k] = np.where(sq & ~under_bar, d[0], 0)
             vec[..., k + 1] = np.where(sq & ~under_bar, -d[1], 0)
     if path == "line":
@@ -130,7 +132,7 @@ def make_plate(out_dir, w=960, h=540, speed=(40.0, 0.0), shutter=(-0.25, 0.25), 
     if path != "line":
         # the forward pair alone as a Generic XY vector (R, G), to compare one vector with two
         fwd = np.zeros_like(vec)
-        fwd[..., 0], fwd[..., 1], fwd[..., 3] = vec[..., 2], vec[..., 3], 1.0
+        fwd[..., 0], fwd[..., 1], fwd[..., 3] = -vec[..., 2], -vec[..., 3], 1.0
         write_exr(out_dir / "vectors_fwd.0000.exr", fwd)
     d4 = np.zeros((h, w, 4))
     d4[..., 0] = d4[..., 1] = d4[..., 2] = depth

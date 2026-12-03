@@ -123,12 +123,13 @@ __KERNEL__ void PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ ve
 	float px = mb_clean(v.x) * params->scaleX, py = mb_clean(v.y) * params->scaleY;
 	float nx = px, ny = py, sb = params->open, sf = params->close;
 	if (params->vecType == 1) {
-		// Blender: R, G to the previous frame, B, A to the next. The position at time t is the parabola
-		// through the three: pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2. Its points at shutter
-		// open and close are where the pixel really is; walking straight to the full-frame vectors
+		// Blender: R, G = the motion to the previous frame, B, A = MINUS the motion to the next one
+		// (measured on Blender 5.2, docs/architecture/fusion_motion_blur.md). The position at time t is the
+		// parabola through the three: pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2. Its points at
+		// shutter open and close are where the pixel really is; walking straight to the full-frame vectors
 		// instead tilts a curved path by half the frame's turn.
-		nx = mb_clean(v.z) * params->scaleX;
-		ny = mb_clean(v.w) * params->scaleY;
+		nx = -mb_clean(v.z) * params->scaleX;
+		ny = -mb_clean(v.w) * params->scaleY;
 		float vx = 0.5f * (nx - px), vy = 0.5f * (ny - py);
 		float ax = 0.5f * (nx + px), ay = 0.5f * (ny + py);
 		v = to_float4(sb * vx + sb * sb * ax, sb * vy + sb * sb * ay, sf * vx + sf * sf * ax, sf * vy + sf * sf * ay);
