@@ -167,9 +167,10 @@ the root and flat at the tip.
 - **Along the lock.** Shape keys `[{u, shape, aspect}]`, blended between keys by resampling every key's outline
   to one count of points and interpolating. The ramp of the effect's influence is separate: it scales `w`, not
   which shape.
-- **The made mesh with a partial weight.** A painted layer or an `amount` under 1 leaves some strands in the old
-  section, but the mesh has one section. The mesh takes the section blended at
-  the lock's mean weight (Q13).
+- **The made mesh with a partial weight.** A painted layer, a ramp or an `amount` under 1 leaves some strands in
+  the old section, but the mesh has one section. The mesh takes the OUTER ENVELOPE: per ray from the section's
+  centre, the larger of today's section radius and the shape's radius, so it always contains the hair (Q13 D, the
+  user's change after S4, 2026-12-03).
 
 ## 3. Influence: what an effect touches and how much
 
@@ -581,6 +582,106 @@ Not tested: several effects (stack order, reorder, solo), group scope, fill laye
 regions, publish, output 1's loop actually cooking an effect (its keys always found the display's strands), preview,
 drag, Fit lookup off, Shot deform, GUI. Timings ran beside other spikes' hython (CPU 23-47 % before runs).
 
+### S4 result: section shape (spike t105, 2026-12-03)
+
+Report and files: sandbox `tests/t105_s4_section/report.md`. The prototype ran in hython 22.0.466 on Helen at
+frame 0, in a sandbox copy of the B7' node (branch `claude/grooming-v02b-b7-4cff45`, 9d93187, made mesh item 14).
+The effect sat between `strand_tags` and `clump`, and its made mesh beside MADE_MESH. Test locks:
+- two drawn locks (283 / 486 strands, 20 cm, 2.0 x 1.2 cm);
+- hair_back_05, hair_base_07 (a wide cap) and hair_bang_11, with Override mesh.
+
+Clump was 0 for the shape measures.
+
+**How the map works (proposed for B2):**
+- A shape is its polar radius R(theta) at K rays (128 in VEX). Keys blend by lerping the K-ray tables.
+- Each strand's (fit_s, fit_t) is first re-ranked in polar form, inside root_spread's own u0 strips: theta is the
+  angle rank, rho is the square root of the distance rank inside sqrt(m) angle sectors, with a golden offset per
+  strip.
+- The point then goes to the shape by area: theta re-spaced by the cumulative int R^2, the radius rho x R. This is
+  exact: area shares are within 1.7 % on a 400^2 grid.
+- The re-rank is needed. root_spread ranks one axis at a time, so a footprint leaves the square's corners empty.
+  Without the re-rank, bare cells run 0.17 over an even scatter on hair_base_07.
+- The plain radial stretch the plan rejected: cv 0.77-0.88 on a star / drawn shape, against 0.33-0.41.
+- P_target is the shape's place in the spine's frame at the point's u along the lock, sized by the made mesh's
+  section box (Q14). The root fan is re-aimed at the new join point: `(root - P_shape(u0)) x (1 - smooth(0,
+  fit_blend, u))`.
+
+**Spread on Helen** (bare cells minus an even scatter of the same count, worst of stations 0.3 / 0.5 / 0.7 / 0.9,
+cells of 4 strands; drawn_1, drawn_2, back_05, base_07, bang_11):
+
+| case | bare minus even, the five locks |
+|---|---|
+| ellipse | -0.003, -0.011, +0.006, +0.036, -0.015 |
+| box (roundness 0.2) | -0.003, -0.002, +0.009, +0.029, -0.019 |
+| diamond | +0.021, +0.035, +0.009, +0.041, -0.020 |
+| star 5 / 0.45 | +0.008, -0.002, +0.017, +0.033, +0.013 |
+| drawn outline | -0.005, +0.007, +0.013, +0.042, -0.003 |
+| keys: ellipse -> flat box, aspect 0.3 | -0.007, +0.005, +0.014, +0.047, +0.012 |
+
+- All are within the proposed limit (even + 0.05).
+- Outside the shape, p95: 0.000 except hair_base_07's root fan (below).
+- Today's drawn locks already fill their box evenly (-0.006 / +0.031). So "ellipse" is a new look for drawn locks;
+  today's matches the made mesh's box.
+
+**Made mesh** (3D inside test, 2 mm margin, points past 0.2 of the lock):
+- With w = 1, every shape and the keys give hair outside **0.0** on both drawn locks and on hair_back_05 /
+  hair_bang_11.
+- hair_base_07 gives 0.05-2.5 %, all of it its **root fan**: strands join the cap late, and when the join point moves
+  to a star tip, the fan crosses the gaps between tips. Past the fan it is 0.0 too. Today's made box with today's
+  hair: at most 0.13 %.
+
+**Controls.** Byte-equal: an empty table, a mesh lock without Override mesh, and amount 0.
+
+**Cost.** +0.61 s on 332 k points (1.8 us a point); the five locks' loop doubles. That is the prototype's per-point
+table rebuild. Per strand it should be far cheaper; **not measured**.
+
+**Q13: decided D after S4, outer envelope (the user, 2026-12-03).**
+
+The lock's mean weight (A) does not hold the hair when w varies across strands:
+- amount 0.5: 4.1 % outside on hair_back_05, 17.7 % in a tenth of hair_base_07;
+- a ramp: up to 1.3 % outside, 29 % in a tenth.
+
+So the user changed Q13 to D (the outer envelope). Measured with it, the star at amount 0.5 / with a ramp 0 -> 1,
+3D inside test, 2 mm margin (`out/env/s4_env.json`):
+
+| made mesh | hair_back_05, past 0.2 | hair_base_07, past 0.2 / past its root fan | drawn locks, hair_bang_11 |
+|---|---|---|---|
+| lock's mean weight (A), amount 0.5 | 4.19 % | 1.29 % / 1.05 % | 0-1.06 % |
+| outer envelope (D), amount 0.5 | **0.07 %** | **0.04 % / 0.15 %** | 0 |
+| outer envelope (D), ramp | **0.00 %** | **0.04 % / 0.24 %** | 0 |
+| today (no effect, the made box) | 0.13 % | 0.04 % / 0.31 % | 0 |
+
+**How much bigger than the hair the envelope gets.** Every preset is sized to the same section box (Q14), and all of
+them lie inside today's box. So with a partial weight the envelope IS today's made box (measured 0.998-1.000 x its
+area on the five locks), and the mesh shows no sign of the shape. Its area over the shape's:
+- ellipse 1.27x;
+- box (roundness 0.2) 1.01x;
+- diamond 2.0x;
+- the drawn outline 2.21x;
+- star 5 / 0.45 3.02x.
+
+Where the strands with w = 1 lie, a share of the mesh holds no hair: for the star, up to two thirds of the section,
+between its points. Only an aspect key larger than the lock's thickness makes the envelope bigger than today's box.
+
+**For B4 (section 9's Section metric):**
+- Skip the root fan. A station cannot tell fan points after the cache (fit_u0 / fit_blend are dropped): keep the
+  strand's join u for the check, or measure only strands joined before the station.
+- Measure the stack up to Section (Clump at weight 0). Clump 0.2 on its own gives +0.145 bare cells and outside
+  p95 0.23.
+- With both, the proposed limits hold with margin.
+
+**Flipbooks** (OpenGL ROP from hython, one render per process: a second render in one session segfaults):
+`out/flip/sections.png` (section cuts of the 5 locks x 10 cases) and `out/flip/side.png`.
+
+**Not tested:**
+- output 1's loop, the publish, the shot deform;
+- painted layers;
+- tilt and flipped locks;
+- partial-cook keys;
+- the remaining Helen locks;
+- strand corners after the effect;
+- GUI.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
@@ -657,7 +758,7 @@ and collision.
 
 *Decided: A (recommended).* One rule for the panel, and both reference tools have it.
 
-## Decisions: Section shape (added 2026-12-03; the user took every recommendation the same day)
+## Decisions: Section shape (added 2026-12-03; the user took every recommendation the same day, then changed Q13 to D after S4)
 
 **Q10. How is a lock's or a group's shape stored?**
 - A. One base Section effect, with a per-lock `section` setting resolved built-in (ellipse) -> defaults -> group ->
@@ -689,8 +790,16 @@ clumps' look.
 - B. The full shape wherever the effect reaches the lock at all.
 - C. Today's section unless every strand has `w = 1`.
 
-*Decided: A (recommended).* It is closest to where the hair is. The check "hair outside the made mesh near 0" still holds
-with a margin S4 measures.
+- D. The outer envelope: per ray from the section's centre, the larger of today's section radius and the shape's radius.
+
+*Decided: D (the user, 2026-12-03, after S4; it replaces A).* S4 measured A leaving hair outside the made mesh:
+- amount 0.5: 4.2 % on hair_back_05, 17.7 % in a tenth of hair_base_07;
+- a ramp: up to 1.3 %, 29 % in a tenth.
+
+D keeps it at today's level (0.07 % / 0.15 % past the root fan at amount 0.5; 0.00 % / 0.24 % with a ramp; today 0.13 %
+/ 0.31 %): the mesh always contains the hair. The cost is that the mesh does not show the shape while it is partly
+applied. Every preset lies inside today's box, so the envelope is today's box: the ellipse 1.27x, diamond 2.0x, star
+3.0x the shape's area. With w = 1 on every strand the mesh is the shape itself.
 
 **Q14. With Override mesh on, what sets the lock's size?**
 - A. The card's measured width and thickness along the spine (`lock_width` / `lock_thick`, with Lock width x /
