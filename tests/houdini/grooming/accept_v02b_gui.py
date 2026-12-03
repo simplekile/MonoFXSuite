@@ -1811,6 +1811,41 @@ def b7h_lock_operations():
     check("b7h_lock_operations", all(r["ok"] for r in rows), rows=rows, ops=S["gps"].STATS.get("ops", [])[-6:])
 
 
+@step("full", "scale")
+def b7i_live_mesh_drag():
+    """B7' item 14: Display Mesh, a real drag of a disc: the made mesh follows during the drag (live ticks, no hair
+    grown), one undo step at the release; Esc during a second drag puts the data back."""
+    B, ga, node = S["B"], S["ga"], S["node"]
+    disp0 = ga.display_state(node)
+    ga.set_display(node, "mesh", disp0[1] if len(disp0) > 1 else "lock")
+    node.cook()
+    yield from _edit_one(B)
+    yield from _pick_handles(B, [3])
+    yield 600
+    n0 = len(S["gps"].STATS.get("live_ticks", []))
+    made0 = S["ga"]._cooked(node, "MADE_MESH").intrinsicValue("pointcount")
+    H0 = handles(B)
+    a = to_global(H0[3])
+    before = undo_labels()
+    yield from g_drag(line(a, (a[0] + 50, a[1] - 30), 24), ms=30, settle=1500)
+    ticks = S["gps"].STATS.get("live_ticks", [])[n0:]
+    moved = float(np.linalg.norm(handles(B) - H0, axis=1).max()) * S["unit"]
+    shot("b7i_live_mesh")
+    check("b7i_mesh_follows_the_drag", len(ticks) >= 3 and moved > 0.05 and len(new_labels(before)) == 1 and
+          float(np.median(ticks)) < 0.1, ticks=ticks[:30], median_s=float(np.median(ticks)) if ticks else None,
+          moved_cm=moved, new_undo=new_labels(before), made_points=made0)
+    yield from _undo_new(before)
+    data0 = node.parm(S["config"].DATA_PARM).unexpandedString()
+    H1 = handles(B)
+    a = to_global(H1[3])
+    yield from _drag_with_esc(line(a, (a[0] + 50, a[1] - 30), 24), esc_at=12)
+    yield 900
+    check("b7i_esc_puts_the_data_back", node.parm(S["config"].DATA_PARM).unexpandedString() == data0,
+          moved_cm=float(np.linalg.norm(handles(B) - H1, axis=1).max()) * S["unit"])
+    ga.set_display(node, disp0[0], disp0[1] if len(disp0) > 1 else "lock")
+    node.cook()
+
+
 @step("full")
 def f1_flicker():
     """Over the whole run: while the tool was on, only the state wrote focus / strands / X-ray; no two focus values

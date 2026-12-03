@@ -1134,6 +1134,25 @@ def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_
         node.parm(PARM_PREVIEW).set(float(preview))
 
 
+def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
+    """B7' item 14: every one of these locks is drawn as its mesh now (its own Display, its group's, else the node's
+    drawn mode): an Edit points drag then shows the made mesh live (nothing of the hair cooks in that view)."""
+    ids = [int(i) for i in lock_ids]
+    if not ids:
+        return False
+    data = read_data(node)
+    node_mode = config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY_EFF))]         if node.parm(PARM_DISPLAY_EFF) is not None else config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY))]
+    for lid in ids:
+        lk = data.lock(lid)
+        if lk is None:
+            return False
+        g = data.group(lk.group)
+        mode = lk.display or (g.display if g is not None else None) or node_mode
+        if mode != "mesh":
+            return False
+    return True
+
+
 def set_isolate(node, lock_ids: Sequence[int] | None) -> None:
     """Show only `lock_ids` (None or empty: back to every shown lock). A temporary view: no undo step,
     cleared when the scene is loaded again (the HDA's OnLoaded), the eyes underneath stay as they are.
@@ -3822,7 +3841,7 @@ __all__ = [
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
     "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
-    "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks",
+    "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
     "draw_lock", "set_drawn", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
 ]

@@ -1621,6 +1621,21 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     mesh lock's root). hython, Helen fresh, frame 0: each op one step, undo returns the data, no node error; a duplicate
     of hair_bang_11 2.26 / 2.20 / 1.65 cm wide at 0.3 / 0.5 / 0.7 against 2.11 / 2.22 / 1.40; Paste shape frame equal
     (0.0 cm), root kept; Paste lock root 0.0000004 cm off the point. GUI steps b7g / b7h written, not run yet.
+  - Item 14, the made mesh (0843c08 on; hython `probe/probe_made.py`, `probe/made5`, Helen fresh, frame 0, minimum
+    thickness 0.3): `made_mesh` builds every lock (a drawn lock's card among them) from its edited spine; its section
+    is the wider, side by side, of the measured section about the spine and the mesh's own extents by place
+    (`mesh_alo / _ahi / _mlo / _mhi` on `mesh_width`; either alone left hair out: the extents alone put hair_base_07
+    12.9 % outside, the section alone hair_back_04 3.9 %), times Lock width / thickness x and the per-handle factors,
+    the minimum thickness, the twist and the tilt. Hair outside it by over 2 mm, past the root fan (the first 2 tenths,
+    where strands leave the scalp across the lock's region): box median 0 %, worst 2.3 % (hair_bang_02), 6 locks over
+    1 %; oval median 0.18 %, worst 3.3 %, 11 over 1 %; flat ribbon 46 %. Default: box; the user picks from
+    `made_look/sheets/`. Output 1 byte-equal (SHA-1) with every section and Show modelled mesh. Mesh display, the
+    state's picking, output 2 and the mesh publish use it; Advanced: Made mesh section, Show modelled mesh.
+    Edit points drag in mesh-only view (`_live_mesh`, the user's ask): the moved handles written with undo off and the
+    node cooked at most every 0.03 s, the data put back before the release's one undo step (and on Esc); never in a view
+    that draws hair. A tick (Helen, frame 0): hython 0.042 / 0.043 / 0.050 s for 1 / 10 / 61 locks, no lock through the
+    hair loop; Hair view 0.11 / 0.88 / 3.2 s. GUI (viewport drawn): 0.048 / 0.048 / 0.052 s; Hair 0.12 / 0.98 / 3.7 s
+    (what the release costs once when the view draws hair). GUI step b7i written, not run.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

@@ -67,6 +67,7 @@ DARK = (0.04, 0.05, 0.06)
 DISC_ALPHA = 0.65
 TILT_RGB = (1.0, 0.651, 0.957)     # #ffa6f4
 HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
+LIVE_MESH_S = 0.03                 # B7' item 14: a mesh-only view's drag writes the handles at most this often
 GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
 GRIP_HIT_PX = 5.0                  # a press within this (x the UI scale) of a grip takes it
 GRIP_OUT = 1.4                     # grips sit this far out of the ring (x its radius): on it, the ring's far point (where
@@ -1779,6 +1780,46 @@ class PointsTool(object):
             self._draw_box()
             self._redraw_viewport()
 
+    def _live_mesh(self, rec: dict, worlds: dict) -> None:
+        """B7' item 14 (the user: no visible delay in mesh-only view): while every edited lock is drawn as its mesh, a
+        drag writes the handles with undo off and cooks, so the made mesh follows the drag (it is made from the spine
+        and section: no hair grows in that view). The data before the drag is kept in `rec["data0"]` and put back
+        before the release's write, which is the one undo step. Never in a view that draws hair."""
+        if not worlds or self.node is None:
+            return
+        now = time.perf_counter()
+        if now - rec.get("live_at", -1e9) < LIVE_MESH_S:
+            return
+        if "live_mesh" not in rec:
+            rec["live_mesh"] = bool(_ga().shown_as_mesh(self.node, list(worlds)))
+        if not rec["live_mesh"]:
+            return
+        rec.setdefault("data0", self.node.parm(config.DATA_PARM).unexpandedString())
+        t0 = time.perf_counter()
+        self.writing = True
+        try:
+            with hou.undos.disabler():
+                self._set_points({i: w.copy() for i, w in worlds.items()}, "move")
+            self.node.cook()
+        except Exception:
+            _note(traceback.format_exc())
+        finally:
+            self.writing = False
+        rec["live_at"] = time.perf_counter()
+        STATS.setdefault("live_ticks", []).append(round(time.perf_counter() - t0, 4))
+        del STATS["live_ticks"][:-200]
+
+    def _live_back(self, rec: dict | None) -> None:
+        """The data as it was before a live drag (undo off), before its one undo step or when it is cancelled."""
+        if not rec or "data0" not in rec or self.node is None:
+            return
+        self.writing = True
+        try:
+            with hou.undos.disabler():
+                self.node.parm(config.DATA_PARM).set(rec.pop("data0"))
+        finally:
+            self.writing = False
+
     def _drag_move(self, c, o, d) -> None:
         lid, k = c["lock"], c["k"]
         startp = c["start"][lid][k]
@@ -1807,6 +1848,7 @@ class PointsTool(object):
             self.preview[j] = w
         c["roots"] = roots
         self.redraw()
+        self._live_mesh(c, {i: w for i, w in self.preview.items()})
 
     def _release(self, mx, my, M, size) -> None:
         c, self.cur = self.cur, None
@@ -1819,6 +1861,7 @@ class PointsTool(object):
                 self._click(c, mx, my, M, size)
             elif kind == "move":
                 worlds = {i: w for i, w in self.preview.items()}
+                self._live_back(c)
                 new = c.pop("new_picks", None)
                 if worlds or new is not None:
                     # an unpicked handle dragged: its pick and its move are ONE undo step (t97 nit 6)
@@ -2201,6 +2244,7 @@ class PointsTool(object):
                 pv.snap_roots(worlds, h["pairs"], self.on_skin, h["base"], 1e-6 / self.unit)   # 1e-6 cm: float noise of the pivot transform
                 h["worlds"] = worlds
                 self.preview = {i: w.copy() for i, w in worlds.items()}
+                self._live_mesh(h, worlds)
             self.redraw()
             h.setdefault("ms", []).append((time.perf_counter() - t0) * 1000.0)
             h["cooks"] = self.node.cookCount() - h["cooks0"]
@@ -2214,6 +2258,7 @@ class PointsTool(object):
         if h is None or h["committed"] or h.get("cancelled"):
             return
         h["committed"] = True
+        self._live_back(h)
         if not h["worlds"]:
             return                          # the empty begin / end of an M press, or a drag back to the start
         mode = pv.handle_mode(h["mods"]) or "move"
@@ -2232,6 +2277,7 @@ class PointsTool(object):
                 self.hdrag = h
                 self._handle_commit()
                 self.hdrag = None
+            self._live_back(h)               # a live drag that wrote nothing in the end (back to the start)
             ms = h.pop("ms", [])
             h["ms_median"] = float(sorted(ms)[len(ms) // 2]) if ms else 0.0
             h["ms_max"] = float(max(ms)) if ms else 0.0
@@ -2590,6 +2636,7 @@ def escape() -> None:
     if what == "cancel_gesture":
         # dropped, and the button still held does nothing more until it is up (t97 should-fix 5)
         c = state.cur
+        state._live_back(c)
         state.cur = {"kind": pk.GESTURE_CANCELLED, "was": c.get("kind"), "events": 0, "moved": True,
                      "press_px": c.get("press_px"), "t0": c.get("t0", time.perf_counter())}
         state.preview = {}
@@ -2605,6 +2652,7 @@ def escape() -> None:
     if what == "cancel_handle":
         h["cancelled"] = True                      # Houdini's handle drag writes nothing (t97 nit 2)
         h["worlds"] = None
+        state._live_back(h)
         state.preview = {}
         state.redraw()
         _say("MONO Grooming: handle drag cancelled")
