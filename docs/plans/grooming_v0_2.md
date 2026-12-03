@@ -1548,6 +1548,16 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     The modelled mesh (carried) stays the input of the fit, regions and the shot capture, unchanged; it can be
     shown for comparison (a display option). Lead's checks for it: hair outside the made mesh near 0 on every
     lock; no change to output 1.
+  - Scale (the user asked "does it hold 100 locks"; hython 22.0.466 on 40d170e-level code, Helen copy, frame 0,
+    sandbox `tests/t101_scale/`, `timings.json` + `machine.csv` sampled every ~2 s). Extra locks are drawn locks
+    from the existing spines turned about the head (cheaper than mesh locks: not measured with 100 mesh locks).
+    61 / 100 / 200 locks: strands 118,705 / 124,794 / 134,269 (density x skin: more locks split the skin);
+    cold cook 18.2 / 18.9 / 20.9 s; Update regions 16.6 / 19.3 / 24.8 s; an edit (rotate + cook of output 0, at
+    full density in hython, not the GUI's preview) 1 lock 2.3 / 2.9 / 3.4 s, 10 locks 4.6 / 5.5 / 5.9 s, 100 locks
+    - / 15.8 / 15.5 s (61: 13.5 s). hython RAM 4.2-6.9 GB, machine free RAM never under 28 GB, CPU 20-36 % on
+    average (one cook uses a few cores), GPU / VRAM unchanged (the viewport is not in hython). Even a one-lock
+    edit pays ~1.4-2.5 s for the whole output at full density: a cost of the merge over all locks, not of the
+    lock; the GUI's preview display ticked 0.17-0.3 s (t47). Not tested: 100 mesh locks, the GUI at 200 locks.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
