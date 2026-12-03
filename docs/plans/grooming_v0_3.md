@@ -724,7 +724,11 @@ Checks:
 - Grabs: 54 PNGs with 0 targets under 24 px and 0 overflow.
 - Contrast: 25 of 26 pass. The one failing pair is the known DIM off row.
 
-*The user's pick: pending.*
+*The user's pick: A (2026-12-03), with C's idea.* The selection carries across the Locks and Effects tabs: with a lock
+selected, the Effects tab dims the effects that do not reach it ("not here").
+
+For B3, the build: at 400 px with Edit points on, the Edit points strip takes three lines above the stack. The panel
+has to handle that case so that the stack keeps usable room.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
