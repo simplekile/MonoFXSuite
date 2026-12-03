@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+### Fusion
+- **MonoFX DOF** (new Fuse, `apps/fusion/Fuses/MonoFX_DOF.fuse`): lens depth of field on the GPU from the render's depth, to replace Frischluft Depth of Field. Focus in metres, picked on the image, or from a Frischluft focal distance (0-255 on the comp's `DOF_disp` image, and FL's radius, so a replaced node focuses and blurs as Frischluft did), or from Frischluft's own depth range (its black / white point, curve and invert on the raw depth, as sh025 uses it), f-stop, focal length and sensor give each pixel's blur, with no depth curve to tune by eye; energy is kept in linear light, and a blurred background no longer softens a sharp edge in front of it. Iris blades, rotation, roundness, aspect and a brighter border like Frischluft's (its iris values copy over as they are), or any bokeh shape from an Iris Image (in colour too, so Greyscalegorilla's CA bokeh give coloured rims); a hard-edged bokeh like a real lens, with the depth anti-aliased inside the node (no blurred depth chain needed); lens character: cat-eye bokeh toward the corners, spherical aberration (bubble-like in front of focus, soft behind), purple / green chromatic fringes, the front bokeh upside down; an optional Highlight Boost that brightens blurred highlights only (as Frischluft's highlight intensity, for linear light); CoC and focus-check views. Not shipped by the Setup yet: copy it into Fusion's Fuses folder and restart Fusion.
 
 ## [0.1.48] - 2026-11-29
 
