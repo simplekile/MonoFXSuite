@@ -165,15 +165,21 @@ __DEVICE__ float mb_dot4(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.
 // object's. A small fast thing (a spark: 4 px, rim pixels 22 px a frame read 4-12) then blurs short and
 // bright in the middle. Where the 3 x 3 holds a depth edge and this pixel's path is that mix (alpha
 // 0.1-1 along the line from the farthest neighbour's path to the longest nearer one's, little off it),
-// the pixel takes the nearer one's path and depth. edgePass 0 writes the path, 1 the depth (R) and
-// half blur length (G).
-__KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+// the pixel takes the nearer one's path and depth. A rim pixel covered less than that (or one from a
+// renderer that does not filter vectors) holds the background's path, but its colour still shows the
+// object's share: when its colour lies 0.03-1 of the way from the farthest neighbour's colour to the
+// nearer one's, it is a rim too. Left alone, those pixels kept the unblurred spark's outline in the
+// middle of its streak (a disc 2.5 px across over flat ground: 2.5 against 1.5 beside the source).
+// edgePass 0 writes the path, 1 the depth (R) and half blur length (G).
+__KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 pX = _tex2DVecN(vec, x, y, 15);
 	float4 dX = _tex2DVecN(dep, x, y, 15);
 	float4 pF = pX, pB = pX;
 	float zF = dX.x, zB = dX.x, lF = mb_span(pX, params), lX = lF;
+	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
+	float4 cF = cX, cB = cX;
 	for (int j = -1; j <= 1; j++) {
 		for (int i = -1; i <= 1; i++) {
 			int xx = x + i, yy = y + j;
@@ -181,7 +187,7 @@ __KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 			float4 p = _tex2DVecN(vec, xx, yy, 15);
 			float z = _tex2DVecN(dep, xx, yy, 15).x;
 			float l = mb_span(p, params);
-			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; }
+			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; cF = _tex2DVecN(src, xx, yy, params->compOrder); }
 			if (z > zB) { zB = z; pB = p; }
 		}
 	}
@@ -193,7 +199,28 @@ __KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 		if (dd > 1e-6f) {
 			float a = mb_dot4(e, d) / dd;
 			float4 r = e - d * a;
-			if (a >= 0.1f && a < 1.0f && mb_dot4(r, r) < 0.0625f * dd) {
+			int rim = a >= 0.1f && a < 1.0f && mb_dot4(r, r) < 0.0625f * dd;
+			if (!rim && a < 0.1f && mb_dot4(r, r) < 0.0625f * dd) {
+				// the background's colour: of the neighbours behind the nearer one, the one least like it
+				float far = -1.0f;
+				for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+					int xx = x + i, yy = y + j;
+					if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+					if (_tex2DVecN(dep, xx, yy, 15).x <= zF * (1.0f + 2.0f * params->depthSoft)) continue;
+					float4 c = _tex2DVecN(src, xx, yy, params->compOrder);
+					float g = (c.x - cF.x) * (c.x - cF.x) + (c.y - cF.y) * (c.y - cF.y) + (c.z - cF.z) * (c.z - cF.z);
+					if (g > far) { far = g; cB = c; }
+				}
+				float cdx = cF.x - cB.x, cdy = cF.y - cB.y, cdz = cF.z - cB.z;
+				float cex = cX.x - cB.x, cey = cX.y - cB.y, cez = cX.z - cB.z;
+				float cdd = cdx * cdx + cdy * cdy + cdz * cdz;
+				if (cdd > 1e-4f) {
+					float ac = (cex * cdx + cey * cdy + cez * cdz) / cdd;
+					float rx = cex - cdx * ac, ry = cey - cdy * ac, rz = cez - cdz * ac;
+					rim = ac >= 0.03f && ac < 1.0f && rx * rx + ry * ry + rz * rz < 0.0625f * cdd;
+				}
+			}
+			if (rim) {
 				outV = pF;
 				outD = to_float4(zF, 0.5f * lF, 0.0f, 1.0f);
 			}
@@ -723,9 +750,9 @@ function Process(req)
 		local vec2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local dep2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		params.edgePass = 0
-		ok = run(req, "MonoFXMB_EdgeKernel", { { "vec", vec }, { "dep", dep } }, vec2, params)
+		ok = run(req, "MonoFXMB_EdgeKernel", { { "src", src }, { "vec", vec }, { "dep", dep } }, vec2, params)
 		params.edgePass = 1
-		ok = ok and run(req, "MonoFXMB_EdgeKernel", { { "vec", vec }, { "dep", dep } }, dep2, params)
+		ok = ok and run(req, "MonoFXMB_EdgeKernel", { { "src", src }, { "vec", vec }, { "dep", dep } }, dep2, params)
 		vec, dep = vec2, dep2
 	end
 	local dst
