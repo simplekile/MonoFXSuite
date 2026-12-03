@@ -177,7 +177,11 @@ def _bent(qc, B, angle_deg, start=0.3):
 def test_bend_down_and_axis(qc):
     B = _straight(20.0)                            # horizontal: 90 deg from down
     Q = _bent(qc, B, 60)
-    assert abs(qc.bend_strand(B, Q, 60, "down", 0.3)) < 1e-6
+    assert abs(qc.bend_strand(B, Q, 60, "down", 0.3, approach="hard")) < 1e-6     # S2's prototype: min(angle, a)
+    # the network's soft approach (B2): the tip turns by a (1 - exp(-angle / a)), a its angle to down before
+    soft = math.degrees(math.radians(90) * (1 - math.exp(-60 / 90)))
+    assert abs(qc.bend_strand(B, _bent(qc, B, soft), 60, "down", 0.3)) < 1e-6
+    assert qc.bend_strand(B, Q, 60, "down", 0.3) > 5          # a hard 60 read as the soft approach: 60 - 43.0
     assert abs(qc.bend_strand(B, Q, 60, "axis", 0.3, axis_vec=np.array([0.0, 0.0, 1.0]))) < 1e-6
     assert abs(qc.bend_strand(B, _bent(qc, B, 70), 60, "axis", axis_vec=np.array([0.0, 0.0, 1.0])) - 10) < 1e-6
     assert qc.bend_strand(B, Q, 60, "axis") is None            # no axis given: cannot be read
@@ -241,20 +245,24 @@ def test_section_spread_of_the_area_map_and_a_fault(qc):
     assert not all(c["pass"] for c in qc.judge_section([wrong]))
 
 
-def test_ring_frame_reads_the_made_mesh_and_refuses_another_shape(qc):
+def test_section_map_reads_any_ring_layout_and_refuses_another_shape(qc):
     from tools.fx.grooming import effects as fx
     R = fx.key_table({"u": 0.0, "shape": "star", "points": 5, "inner": 0.45})
     K = 128
     q = 2 * math.pi * np.arange(K) / K
     r = fx.r_at(R, q)
-    c0, X0, Y0 = np.array([1.0, 2.0, 3.0]), np.array([0.0, 0.02, 0.0]), np.array([0.0, 0.0, 0.006])
-    ring = c0 + (r * np.cos(q))[:, None] * X0 + (r * np.sin(q))[:, None] * Y0
-    c, X, Y, off = qc.ring_frame(ring, R)
-    assert np.allclose(c, c0) and np.allclose(X, X0) and np.allclose(Y, Y0) and off < 1e-9
-    xs, ys = qc.to_section(c0 + 0.5 * X0 - 0.25 * Y0, c, X, Y)
-    assert xs == pytest.approx(0.5) and ys == pytest.approx(-0.25)
-    _c, _X, _Y, off_e = qc.ring_frame(ring, fx.key_table({"u": 0.0, "shape": "ellipse"}))
+    c0, a0, m0 = np.array([1.0, 2.0, 3.0]), np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    hx, hy = 0.02, 0.006
+    ring = c0 + (hx * r * np.cos(q))[:, None] * a0 + (hy * r * np.sin(q))[:, None] * m0
+    ring = np.roll(ring[::-1], 37, axis=0)        # another start, the other way round (B2's ring starts elsewhere)
+    to_unit, off = qc.section_map(*qc.to_section(ring, c0, a0, m0), R)
+    assert off < 0.01
+    ux, uy = to_unit(*qc.to_section(c0 + 0.5 * hx * a0 - 0.25 * hy * m0, c0, a0, m0))
+    assert ux == pytest.approx(0.5, abs=1e-3) and uy == pytest.approx(-0.25, abs=1e-3)
+    _f, off_e = qc.section_map(*qc.to_section(ring, c0, a0, m0), fx.key_table({"u": 0.0, "shape": "ellipse"}))
     assert off_e > qc.SECTION_RING_FIT_MAX
+    c, a, m = qc.ring_frame(c0 + (hx * r * np.cos(q))[:, None] * a0 + (hy * r * np.sin(q))[:, None] * m0, R)
+    assert np.allclose(c, c0) and np.allclose(a, a0) and np.allclose(m, m0)
 
 
 def test_station_points_take_one_point_a_strand(qc):
@@ -288,6 +296,23 @@ def test_stack_reasons_and_base_groom(qc):
     base = qc._with_effects_on(data, {x.id for x in data.effects if x.base})
     assert [x.on for x in base.effects if not x.base] == [False]
     assert all(x.on for x in base.effects if x.base) and [x.on for x in data.effects if not x.base] == [True]
+    base = qc.base_groom(data)                     # v0.2b's chain: added off, Section off, Clump level 1
+    assert [x.on for x in base.effects if x.kind in ("curl", "section")] == [False, False]
     data.set_effect(e.id, on=False)
     data.locks[0].overrides["frizz"] = 0.5
     assert qc.stack_reasons(data) == ["frizz#3 set on some lock"]
+
+
+def test_one_lock_done_wrong_is_not_hidden_by_the_others(qc):
+    """A base Length reaches every lock: 150 strands made 0.88 where 0.8 was asked, among 118,000 right ones, read 0.0
+    as a p95 over the groom (B2 run); judged lock by lock, the worst lock fails."""
+    def judge(rows):
+        err = [abs(r[1] / 0.8 - 1) for r in rows]
+        return [qc.effect_check("length_relerr_p95", float(np.percentile(err, 95)) if len(err) >= 10 else None)]
+    rows = [(1, 0.8)] * 5000 + [(2, 0.88)] * 150 + [(3, 0.9)] * 3
+    pooled = judge(rows)[0]
+    assert pooled["pass"]                                  # the dilution
+    worst = qc.worst_by_lock(rows, judge, {1: "a", 2: "b", 3: "c"})[0]
+    assert not worst["pass"] and worst["lock"] == "b" and worst["value"] == pytest.approx(0.1)   # lock c: too few
+    none = qc.worst_by_lock([(3, 0.9)], judge)[0]
+    assert none["judged"] is False and "no lock" in none["why"]
