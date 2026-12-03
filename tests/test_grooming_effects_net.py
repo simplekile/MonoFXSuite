@@ -108,6 +108,38 @@ def test_solo_is_a_view_of_the_stack():
     assert soloed["fx_kind"] == [net.KIND_CODES["kink"]]
 
 
+def test_solo_keeps_the_base_effects_so_a_lock_with_only_the_soloed_effect_keeps_its_key():
+    """t109 round 2 (the lead): solo hides the other ADDED effects only; base effects keep running, so soloing the one
+    added effect of a lock changes nothing there (it regrew all 61 Helen locks before)."""
+    d = _data()
+    d.locks[1].overrides["frizz"] = 0.3
+    kink = d.add_effect("kink", scope="locks", locks=[1])
+    bend = d.add_effect("bend", scope="locks", locks=[2])
+    view = grooming_fx.solo_view([kink.id])
+    assert set(config.EFFECT_BASE_IDS.values()) <= set(view) and kink.id in view and bend.id not in view
+    assert grooming_fx.solo_view([]) == ()
+    for lid in (1, 2):
+        whole = grooming_fx.lock_arrays(d, lid, 100.0, {})
+        soloed = grooming_fx.lock_arrays(d, lid, 100.0, {}, view)
+        if lid == 1:
+            assert soloed == whole                       # its only added effect is the soloed one: same key
+        else:
+            assert soloed[1] != whole[1]                 # the bend is hidden
+            assert soloed[0]["fx_kind"] == [net.KIND_CODES[k] for k in ("clump", "frizz")]
+
+
+def test_a_drag_preview_curls_with_fewer_points():
+    """While a slider drags a curled lock its preview resamples at CURL_DRAG_POINTS_PER_TURN; the release at 16."""
+    d = _data()
+    d.add_effect("curl")
+    p = net.pack_lock(d.lock_stack(1), 100.0)["fx_p"][-net.STRIDE:]
+    assert p[net.P0 + 13] == config.CURL_POINTS_PER_TURN and p[net.P0 + 17] == net.CURL_DRAG_POINTS_PER_TURN
+    assert net.CURL_DRAG_POINTS_PER_TURN < config.CURL_POINTS_PER_TURN
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    assert 'i@fx_drag = prim(1, "drag_seg", 0);' in src
+    assert 'float ppt = detail(1, "fx_drag", 0) > 0 ? p[FX_P0 + 17] : p[FX_P0 + 13];' in src
+
+
 def test_section_tables_and_flags():
     d = _data()
     d.locks[0].overrides["section"] = {"keys": [{"u": 0, "shape": "star"}, {"u": 1, "shape": "box", "aspect": 0.3}],
