@@ -129,18 +129,19 @@ SIX = {"schema": 6, "asset": "char_Helen", "defaults": {"density": 140.0}, "id_h
        "mask_id_high": 1, "regions_stale": True, "stale_why": ["bang_01 root flipped"]}
 
 
-def test_schema_is_7_and_step_6_to_7_sets_the_number_only():
-    assert SCHEMA == 7
+def test_schema_is_8_and_step_6_to_7_sets_the_number_only():
+    assert SCHEMA == 8          # v0.3: 7 -> 8 adds the effects stack (tests/test_grooming_effects.py)
     new = migrate(dict(SIX))
-    assert new == dict(SIX, schema=7) and SIX["schema"] == 6          # the input is not changed
+    v03 = ("effects", "effect_id_high", "sections", "section_id_high")
+    assert {k: v for k, v in new.items() if k not in v03} == dict(SIX, schema=8) and SIX["schema"] == 6
     with pytest.raises(ValueError, match="newer than this tool"):
-        migrate({"schema": 8})
+        migrate({"schema": 9})
 
 
 def test_schema_6_file_loads_the_same_data():
     d = GroomData.from_json(json.dumps(SIX))
     six = GroomData.from_json(json.dumps(SIX))
-    assert d == six and d.schema == 7
+    assert d == six and d.schema == 8
     out = json.loads(d.to_json())
     for key in ("asset", "defaults", "id_high", "mask_id_high", "regions_stale", "stale_why"):
         assert out[key] == SIX[key], key
@@ -153,7 +154,7 @@ def test_schema_6_file_loads_the_same_data():
     for lk in d.locks:
         assert (lk.source, lk.spine, lk.handles, lk.curve, lk.edited, lk.drawn) == ("mesh", [], None, [], False, False)
     assert d.orphans[0].spine == [] and d.orphans[0].handles is None and d.edited_locks() == []
-    assert out["schema"] == 7 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
+    assert out["schema"] == 8 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
 
 
 def test_an_edit_and_a_drawn_lock_round_trip_through_json():
@@ -162,7 +163,7 @@ def test_an_edit_and_a_drawn_lock_round_trip_through_json():
     d.lock(3).handles = 7
     dr = d.add_drawn_lock("bang", [(0.0, 1.5, 0.1), (0.0, 1.45, 0.14), (0.0, 1.4, 0.16)], 2.0, 0.6, 0.25)
     again = GroomData.from_json(d.to_json())
-    assert again == d and again.schema == 7
+    assert again == d and again.schema == 8
     assert again.lock(1).spine == d.lock(1).spine and again.lock(1).edited and again.edited_locks() == [1]
     assert again.lock(3).handles == 7 and again.lock(3).spine == []
     g = again.lock(dr.id)

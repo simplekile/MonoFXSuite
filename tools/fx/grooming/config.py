@@ -320,3 +320,74 @@ HANDLE_CORE_PX = 11.0
 HANDLE_DRAW_RATIO = 15.5 * 1.25 / 24.0
 # a drawn lock's curve through its handles is sampled this many times a segment (the spike's Q4 fit)
 CURVE_SAMPLES = 40
+
+# ---- v0.3 effects stack (docs/plans/grooming_v0_3.md; B1 contract block there; tools/fx/grooming/effects.py) ----
+# `groom_data` schema 8 adds `effects` (the stack, bottom = first applied) and `sections` (drawn section outlines).
+# Kinds of effect. The BASE effects are always in the stack, one each, with fixed ids, never removed: Section shape
+# (pinned at the bottom, Q12), Clump, Lock tilt (the fixed row: never off, carries no influence), Length, Frizz
+# (Q3: today's per-lock clump / length_mult / frizz settings drive them through "setting:<key>" links).
+EFFECT_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz", "curl", "kink", "bend")
+EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")
+EFFECT_ADDABLE: tuple[str, ...] = ("clump", "curl", "kink", "frizz", "length", "bend")   # the Add menu (Q2 A)
+EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 3, "section": 4}
+EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
+EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
+                                 "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
+                                 "bend": "Bend"}
+EFFECT_SETTING_LINK = "setting:"        # a param "setting:<key>" = the lock's resolved setting <key>
+# An effect's painted mask: MaskLayer rows with these kinds and `parent` = the effect's id (plan section 5). Their
+# per-point data sits on MASK_PARM like a density mask's; the density code never reads them.
+EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
+EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
+EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
+EFFECT_CLUMP_LEVELS = (1, 3)
+EFFECT_SEED_MAX = 2 ** 31 - 1
+# The node's Advanced parms that v0.2b read and the base effects now hold (scene units / cycles over the strand, as
+# the parms were). `migrate(raw, legacy=...)` takes a scene's own values; these are the HDA's defaults.
+LEGACY_EFFECT_PARMS: dict[str, float] = {"clump_size": 0.006, "frizz_amp": 0.004, "frizz_freq": 8.0}
+# Curl (S2, plan section 6; Q16 B): a strand the curl reaches gets ceil(length x turns x CURL_POINTS_PER_TURN)
+# segments when it has fewer; at most CURL_POINTS_CAP points a strand (a capped strand is reported, never silent).
+# The cook targets hold at CURL_TARGET_TURNS_PER_CM on Helen: at most CURL_TARGET_COOK_X x v0.2b's cook and
+# CURL_TARGET_POINTS_X x its points; denser curls are measured and recorded with their cost, not refused.
+CURL_POINTS_PER_TURN = 16
+CURL_POINTS_CAP = 400
+CURL_TARGET_TURNS_PER_CM = 0.16
+CURL_TARGET_POINTS_X = 3.0
+CURL_TARGET_COOK_X = 2.0
+# Kink (S2): the amplitude the artist sets is the per-strand p95 offset: Houdini's noise() reaches ~0.46 of its range
+# at p95, so the noise is scaled by KINK_NOISE_GAIN. Its frequency is limited to the strand's points by default (Guide
+# Process Frizz's Limit Frequency): at most 1 / (KINK_POINTS_PER_PERIOD x segment length), which is the plan's
+# "today's 0.74 cm segments carry up to ~0.5 per cm". grooming-check judges the frequency only where a noise period
+# has KINK_JUDGED_POINTS points or more.
+KINK_NOISE_GAIN = 2.18
+KINK_POINTS_PER_PERIOD = 2.7
+KINK_JUDGED_POINTS = 4
+# Clump levels (S2): a level under this x the strand spacing (1 / sqrt(density)) is mostly single strands: the panel
+# warns (Helen at 150 / cm2: 0.33 cm)
+CLUMP_LEVEL_MIN_SPACINGS = 4.0
+# Section shape (S4, Q10-Q15). A shape is a closed outline in the unit box [-1, 1]^2, star-shaped from its centre
+# (Q11), held as its polar radius at SECTION_RAYS equal angles (S4's VEX used 128). SECTION_AUTO = today's section
+# (the card for a mesh lock, the drawn lock's box fill): the built-in setting, so a migrated scene is unchanged.
+SECTION_RAYS = 128
+SECTION_PRESETS: tuple[str, ...] = ("ellipse", "box", "diamond", "star")
+SECTION_AUTO = "auto"
+SECTION_REF = "section:"               # a key's shape "section:<id>" = a drawn outline in `groom_data.sections`
+SECTION_POINTS_RANGE = (8, 64)          # points of a drawn outline
+SECTION_KEYS_MAX = 16                  # shape keys along a lock
+SECTION_ASPECT_RANGE = (0.05, 10.0)    # a key's thickness / width; absent = the lock's own
+SECTION_BOX_ROUNDNESS = 0.2            # first values of the presets (S4's)
+SECTION_STAR_POINTS = 5
+SECTION_STAR_POINTS_RANGE = (3, 12)
+SECTION_STAR_INNER = 0.45
+SECTION_STAR_INNER_RANGE = (0.05, 0.95)
+UNDO_EFFECT: dict[str, str] = {
+    "add": "MONO Grooming: Add effect",
+    "remove": "MONO Grooming: Delete effect",
+    "move": "MONO Grooming: Move effect",
+    "toggle": "MONO Grooming: Effect on / off",
+    "rename": "MONO Grooming: Rename effect",
+    "set": "MONO Grooming: Effect settings",
+    "mask": "MONO Grooming: Effect mask",
+    "section": "MONO Grooming: Section shape",
+    "outline": "MONO Grooming: Drawn section",
+}

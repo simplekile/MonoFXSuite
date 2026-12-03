@@ -1616,3 +1616,27 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Orientation = the xform handle's pivot rotation (prx / pry / prz, `_handle_matrix` builds with pivot_rotate);
     View follows the camera on draw. Record fields `orient`, `through` (view state, not saved). Not yet seen in the
     GUI: whether the handle takes the pivot rotation, Ctrl+A over Houdini's own binding, Esc in Display Options.
+- v0.3 effects stack, B1 model (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B1 model": the contract for
+  B2-B4; pytest `tests/test_grooming_effects.py`):
+  - `groom_data` schema 8: `effects` (bottom = first applied), `effect_id_high`, `sections`, `section_id_high`. The
+    record and the pure rules live in `effects.py` (no `hou`); `model.py` holds them in `GroomData`. Base effects
+    (section, clump, tilt, length, frizz; fixed ids, never removed) are always there; Section shape is pinned at the
+    bottom (Q12); Lock tilt is always on and carries no influence. Base params link the lock's settings by
+    `"setting:<key>"` (Q3), so per-lock values keep resolving built-in -> defaults -> group -> lock.
+  - Migration 7 -> 8 makes the base stack in today's order and moves the node's `clump_size` / `frizz_amp` /
+    `frizz_freq` into it: `migrate(raw, legacy)` / `from_json(text, legacy=...)` take the scene's values, else the
+    HDA's defaults. Those numbers stay in the parms' units (scene units; frizz frequency over the whole strand) so a
+    migrated scene passes the same floats. New effects use cm.
+  - The `section` setting is a dict inside `overrides` (Q10's typed exception). `resolve()` returns numbers only,
+    `resolve_section()` the shape; `model.numeric(overrides)` for code that formats settings as numbers. Its built-in
+    is `"auto"` = today's section (S4: today's drawn lock fills its box), not "ellipse": a migrated drawn lock stays
+    unchanged (flagged to the lead for the user).
+  - Effect masks are MaskLayer rows of kind `effect_paint` / `effect_fill` with `parent` = the effect's id, ids from
+    the density layers' counter, kept at the end of `masks` by `_normalize`; `mask_layers` / `density_layers` never
+    return them, `has_layers` does. `grooming_masks` still tests `kind == "paint"` in `_write` (keeps a layer's data),
+    `PaintSession` and `publish_masks`: use `model.PAINT_KINDS` there before an effect is painted.
+  - A stored schema 8 stack with an effect kind or field this build does not know raises `effects.NewerEffect` (a
+    ValueError), as a newer schema does; an effect without a text kind, wrong types, NaN, a missing or doubled base
+    effect, a mask of a lost effect, a bad outline or section setting are cleaned without raising.
+  - Section tables: one shape model for `r_at`, `area`, `cum_area` and `area_map`: between two rays R^2 is linear in
+    the angle (a linear R put the map's points up to ~1 % outside its own radius).

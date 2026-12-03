@@ -13,11 +13,13 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from tools.fx.grooming import config
+from tools.fx.grooming import effects as fx
 
-SCHEMA = 7      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 8      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
-                # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt
+                # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
+                # 8 (v0.3): the effects stack `effects`, drawn section outlines `sections`, the `section` setting
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -36,13 +38,32 @@ BUILTIN_DEFAULTS: dict[str, float] = {
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
 
-def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, float]:
-    """Keep only known keys with numeric values; unknown keys from a newer schema are dropped."""
-    out: dict[str, float] = {}
-    for k, v in (raw or {}).items():
-        if k in BUILTIN_DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool):
+# The one setting that is not a number (Q10, v0.3): the lock's section shape, {"keys": [...], "override_mesh"}
+# (`effects.clean_section`), read by the base Section shape effect. Resolved like the others (built-in ->
+# defaults -> group -> lock) by `GroomData.resolve_section`; `resolve` gives the numbers only.
+SECTION_SETTING = "section"
+
+
+def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep only known keys with numeric values, and a `section` that cleans to a section spec (Q10's typed
+    exception); unknown keys from a newer schema and garbage values are dropped."""
+    out: dict[str, Any] = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        if k in BUILTIN_DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
             out[k] = float(v)
+        elif k == SECTION_SETTING:
+            spec = fx.clean_section(v)
+            if spec is not None:
+                out[k] = spec
     return out
+
+
+def numeric(overrides: dict[str, Any]) -> dict[str, float]:
+    """The numeric settings of an overrides dict (`section` left out): what code that formats settings as numbers
+    iterates."""
+    return {k: v for k, v in overrides.items() if k != SECTION_SETTING}
 
 
 @dataclass
@@ -50,7 +71,7 @@ class Group:
     id: str
     name: str
     color: tuple[float, float, float] = (0.6, 0.6, 0.6)
-    overrides: dict[str, float] = field(default_factory=dict)
+    overrides: dict[str, Any] = field(default_factory=dict)   # numbers, and `section` (a dict, v0.3)
     visible: bool = True
     display: str | None = None  # None = follow the node's display mode
 
@@ -193,7 +214,7 @@ class Lock:
     root: tuple[float, float, float] = (0.0, 0.0, 0.0)  # root position at detection, for re-import matching
     length: float = 0.0          # measured length at detection, for re-import matching
     direction: tuple[float, float, float] | None = None  # unit root -> tip at detection, for shape matching
-    overrides: dict[str, float] = field(default_factory=dict)
+    overrides: dict[str, Any] = field(default_factory=dict)   # numbers, and `section` (a dict, v0.3)
     visible: bool = True         # its own eye; a hidden group hides it too (`shown`), this is kept
     display: str | None = None
     match: str = "ok"            # "ok" | "unsure" | "new" after a re-import
@@ -266,7 +287,7 @@ class Orphan:
     id: int
     name: str
     group: str
-    overrides: dict[str, float] = field(default_factory=dict)
+    overrides: dict[str, Any] = field(default_factory=dict)
     root_flip: bool = False
     excluded: bool = False
     spine: list[Point] = field(default_factory=list)   # its control points (v0.2b), kept for the lock that comes back
@@ -346,6 +367,7 @@ def _number(raw, default: float) -> float:
 def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
     scope = str(raw.get("scope", "all"))
     mode = str(raw.get("mode", "normal"))
+    kinds = config.MASK_KINDS + config.EFFECT_MASK_KINDS
     return MaskLayer(
         id=int(raw["id"]), name=str(raw.get("name", "")), on=bool(raw.get("on", True)),
         mode=mode if mode in config.MASK_MODES else "normal",
@@ -353,7 +375,7 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
         scope=scope if scope in config.MASK_SCOPES else "all",
         group=str(raw.get("group", "")),
         locks=sorted({int(i) for i in raw.get("locks", ())}),
-        kind=str(raw.get("kind", "paint")) if raw.get("kind", "paint") in config.MASK_KINDS else "paint",
+        kind=str(raw.get("kind", "paint")) if raw.get("kind", "paint") in kinds else "paint",
         value=min(1.0, max(0.0, _number(raw.get("value"), 1.0))),
         parent=int(raw["parent"]) if isinstance(raw.get("parent"), int) and not isinstance(raw.get("parent"), bool)
         else None,
@@ -364,8 +386,10 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
 
 def _normalize(masks: list[MaskLayer]) -> list[MaskLayer]:
     """The list in its one order: the base, then each density layer (in the order given) followed by its mask
-    layers (in the order given). A mask layer whose parent is not a density layer of the list is dropped; the
-    base is made when it is missing."""
+    layers (in the order given), then the effects' mask layers (v0.3, config.EFFECT_MASK_KINDS, in the order given:
+    the density code never reads them). A mask layer whose parent is not a density layer of the list is dropped; the
+    base is made when it is missing. Effect mask layers whose effect is gone are dropped by
+    `GroomData._drop_lost_effect_masks`, which knows the effects."""
     base = next((m for m in masks if m.kind == "base"), None) or base_layer()
     base.id, base.on, base.opacity, base.parent = config.MASK_BASE_ID, True, 1.0, None
     out = [base]
@@ -375,6 +399,45 @@ def _normalize(masks: list[MaskLayer]) -> list[MaskLayer]:
         d.parent = None
         out.append(d)
         out.extend(m for m in masks if m.kind in ("paint", "fill") and m.parent == d.id)
+    for m in masks:
+        if m.kind in config.EFFECT_MASK_KINDS and m.parent is not None:
+            m.scope, m.group, m.locks, m.legacy = "all", "", [], False
+            out.append(m)
+    return out
+
+
+# the kinds of a painted mask layer, density's and an effect's (both hold mask_<id>_v / _a on config.MASK_PARM)
+PAINT_KINDS: tuple[str, ...] = ("paint", "effect_paint")
+FILL_KINDS: tuple[str, ...] = ("fill", "effect_fill")
+
+
+@dataclass
+class Section:
+    """A drawn section outline (v0.3, plan section 2b): a closed outline of 8-64 points in the unit box [-1, 1]^2,
+    star-shaped from its centre (Q11), named and used by any number of shape keys as "section:<id>"."""
+    id: int
+    name: str
+    points: list[list[float]] = field(default_factory=list)
+
+
+def _rows(raw) -> list:
+    """A stored list, or [] for anything else."""
+    return list(raw) if isinstance(raw, (list, tuple)) else []
+
+
+def _clean_sections(raw) -> list[Section]:
+    """Stored outlines; one that is not an outline this tool can use (`effects.outline_problem`), or whose id is
+    taken or not a whole number, is dropped (the keys naming it then read as today's section)."""
+    out: list[Section] = []
+    for r in raw if isinstance(raw, (list, tuple)) else []:
+        if not isinstance(r, dict):
+            continue
+        sid = fx._int(r.get("id"), -1)
+        if sid < 0 or any(x.id == sid for x in out) or fx.outline_problem(r.get("points")):
+            continue
+        name = r.get("name")
+        out.append(Section(id=sid, name=name if isinstance(name, str) else f"Shape {sid}",
+                           points=[[float(x), float(y)] for x, y in r["points"]]))
     return out
 
 
@@ -394,6 +457,12 @@ class GroomData:
     # density layers and their mask layers, bottom first (v0.2a; `MaskLayer`): always the base first
     masks: list[MaskLayer] = field(default_factory=lambda: [base_layer()])
     mask_id_high: int = -1       # highest mask layer id ever given: a deleted layer's attributes are never reused
+    # the effects stack (v0.3, `effects.Effect`), bottom (first applied) first: always the base effects, Section
+    # shape at the bottom
+    effects: list[fx.Effect] = field(default_factory=fx.base_stack)
+    effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
+    sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
+    section_id_high: int = -1
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -532,7 +601,17 @@ class GroomData:
             lk.widths, lk.thicks = list(orphan.widths), list(orphan.thicks)
         lk.match = "ok"
         self.orphans.remove(orphan)
+        self.reassign_effect_lock(orphan_id, lock_id)
         return self.reassign_mask_lock(orphan_id, lock_id)
+
+    def reassign_effect_lock(self, old_id: int, new_id: int) -> list[str]:
+        """Effects scoped to lock `old_id` (a missing lock) now take `new_id`: the names of those effects."""
+        moved = []
+        for e in self.effects:
+            if old_id in e.locks:
+                e.locks = sorted((set(e.locks) - {old_id}) | {new_id})
+                moved.append(e.name)
+        return moved
 
     def reassign_mask_lock(self, old_id: int, new_id: int) -> list[str]:
         """Layers owned by lock `old_id` (a missing lock) now belong to `new_id`: the names of those layers.
@@ -584,6 +663,9 @@ class GroomData:
         for m in self.masks:
             if lock_id in m.locks:
                 m.locks = [i for i in m.locks if i != lock_id]
+        for e in self.effects:
+            if lock_id in e.locks:
+                e.locks = [i for i in e.locks if i != lock_id]
         self.mark_stale(f"{lk.name} deleted")
         return True
 
@@ -598,12 +680,32 @@ class GroomData:
         if lk is None:
             raise KeyError(lock_id)
         out = dict(BUILTIN_DEFAULTS)
-        out.update(self.defaults)
+        out.update(numeric(self.defaults))
         g = self.group(lk.group)
         if g is not None:
-            out.update(g.overrides)
-        out.update(lk.overrides)
+            out.update(numeric(g.overrides))
+        out.update(numeric(lk.overrides))
         return out
+
+    def resolve_section(self, lock_id: int) -> dict:
+        """The lock's `section` setting (Q10): built-in (today's section, `effects.section_auto`), then defaults,
+        then its group, then itself. A spec naming a drawn outline that is gone reads as today's section."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        spec = fx.section_auto()
+        g = self.group(lk.group)
+        for level in (self.defaults, g.overrides if g is not None else {}, lk.overrides):
+            if SECTION_SETTING in level:
+                spec = level[SECTION_SETTING]
+        have = {s.id for s in self.sections}
+        if not fx.section_refs(spec) <= have:
+            return fx.section_auto()
+        return json.loads(json.dumps(spec))
+
+    def section_outlines(self) -> dict[int, list[list[float]]]:
+        """{id: points} of the drawn outlines, for `effects.section_tables`."""
+        return {s.id: [list(p) for p in s.points] for s in self.sections}
 
     def source_of(self, lock_id: int, key: str) -> str:
         """Where a lock's value for `key` comes from: "lock", "group", "defaults" or "builtin"."""
@@ -643,15 +745,228 @@ class GroomData:
         at = next((i for i, x in enumerate(rest) if x.id == before), len(rest))
         self.groups = rest[:at] + [g] + rest[at:]
 
+    # ---- the effects stack (v0.3): order = place in `effects`, bottom (first applied) first ----
+    def effect(self, effect_id: int) -> fx.Effect | None:
+        return next((e for e in self.effects if e.id == effect_id), None)
+
+    def base_effect(self, kind: str) -> fx.Effect:
+        """The base effect of `kind` (config.EFFECT_BASE_KINDS): always there."""
+        return next(e for e in self.effects if e.base and e.kind == kind)
+
+    def add_effect(self, kind: str, index: int | None = None, name: str = "", **values) -> fx.Effect:
+        """A new effect of an addable kind (config.EFFECT_ADDABLE), at place `index` of the stack (None = the top,
+        as Painter puts a new layer; never under Section shape). Its id is never one an effect had. `values`: any of
+        the effect's fields (params merged over the kind's defaults); cleaned like stored data."""
+        if kind not in config.EFFECT_ADDABLE:
+            raise ValueError(f"an effect of kind {kind!r} cannot be added")
+        bad = [k for k in values if k not in fx.EFFECT_FIELDS or k in ("id", "kind", "base", "name")]
+        if bad:
+            raise ValueError(f"effect fields {bad}")
+        eid = max([self.effect_id_high] + [e.id for e in self.effects]) + 1
+        if not name:
+            taken = {e.name for e in self.effects}
+            word = config.EFFECT_LABELS[kind]
+            name, n = word, 1
+            while name in taken:
+                n += 1
+                name = f"{word} {n}"
+        raw = dict(values, id=eid, kind=kind, name=name, base=False)
+        raw["params"] = dict(fx.default_params(kind), **(values.get("params") or {}))
+        e = fx.clean_effect(raw)
+        assert e is not None
+        at = len(self.effects) if index is None else max(1, min(int(index), len(self.effects)))
+        self.effects.insert(at, e)
+        self.effect_id_high = eid
+        return e
+
+    def remove_effect(self, effect_id: int) -> list[int]:
+        """Delete an effect and its mask layers: the mask layer ids that went with it ([] none). A base effect is never
+        deleted (ValueError); an unknown id: KeyError."""
+        e = self.effect(effect_id)
+        if e is None:
+            raise KeyError(effect_id)
+        if e.base:
+            raise ValueError(f"the base effect {e.name!r} cannot be deleted")
+        gone = [m.id for m in self.effect_masks(effect_id)]
+        self.effects.remove(e)
+        self.masks = _normalize([m for m in self.masks if m.id not in gone])
+        return gone
+
+    def move_effect(self, effect_id: int, index: int) -> None:
+        """Put the effect at place `index` of the stack (0 = bottom; past the end = top). Section shape stays at the
+        bottom (Q12): it is never moved and nothing goes under it."""
+        e = self.effect(effect_id)
+        if e is None:
+            raise KeyError(effect_id)
+        if e.kind == "section":
+            raise ValueError("Section shape stays at the bottom of the stack")
+        rest = [x for x in self.effects if x is not e]
+        at = max(1, min(int(index), len(rest)))
+        self.effects = rest[:at] + [e] + rest[at:]
+
+    def set_effect(self, effect_id: int, **values) -> fx.Effect:
+        """Change an effect's fields (`params` merged into its own); the result is cleaned as stored data is (a base
+        effect keeps its links; Lock tilt stays on and full). The id and kind never change. Returns it."""
+        e = self.effect(effect_id)
+        if e is None:
+            raise KeyError(effect_id)
+        bad = [k for k in values if k not in fx.EFFECT_FIELDS or k in ("id", "kind", "base")]
+        if bad:
+            raise ValueError(f"effect fields {bad}")
+        raw = json.loads(json.dumps(asdict(e)))
+        params = dict(raw["params"], **(values.pop("params", None) or {}))
+        raw.update(values)
+        raw["params"] = params
+        new = fx.clean_effect(raw)
+        assert new is not None and new.id == e.id
+        self.effects[self.effects.index(e)] = new
+        return new
+
+    def effect_masks(self, effect_id: int) -> list[MaskLayer]:
+        """The mask stack of effect `effect_id`, bottom first (config.EFFECT_MASK_KINDS rows naming it as parent).
+        No rows: the effect applies everywhere its scope takes (layer 1); rows: the mask blends from black, as a
+        density layer's (`logic.mask_stack`, the rows' kinds read as paint / fill)."""
+        return [m for m in self.masks if m.kind in config.EFFECT_MASK_KINDS and m.parent == effect_id]
+
+    def add_effect_mask(self, effect_id: int, kind: str = "paint", name: str = "", mode: str = "normal",
+                        opacity: float = 1.0, value: float = 1.0) -> MaskLayer:
+        """A paint or fill layer on top of an effect's mask (Lock tilt has none). Its id is a mask layer id never
+        given before (its painted values live on config.MASK_PARM under it, like density's)."""
+        e = self.effect(effect_id)
+        if e is None:
+            raise KeyError(effect_id)
+        if e.kind == "tilt":
+            raise ValueError("Lock tilt has no mask")
+        if kind not in ("paint", "fill"):
+            raise ValueError(f"mask layer kind {kind!r}")
+        layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
+        if not name:
+            word = {"paint": "Paint", "fill": "Fill"}[kind]
+            taken = {m.name for m in self.effect_masks(effect_id)}
+            n = len([m for m in self.effect_masks(effect_id) if m.kind == "effect_" + kind]) + 1
+            while f"{word} {n}" in taken:
+                n += 1
+            name = f"{word} {n}"
+        layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity,
+                             "kind": "effect_" + kind, "value": value, "parent": effect_id})
+        self.masks = _normalize(self.masks + [layer])
+        self.mask_id_high = layer_id
+        return layer
+
+    def move_effect_mask(self, layer_id: int, index: int, effect_id: int | None = None) -> None:
+        """Put an effect's mask layer at place `index` of its effect's mask (0 = bottom), or, with `effect_id`, of
+        another effect's."""
+        layer = self.mask(layer_id)
+        if layer is None:
+            raise KeyError(layer_id)
+        if layer.kind not in config.EFFECT_MASK_KINDS:
+            raise ValueError(f"layer {layer.name!r} is not an effect's mask layer")
+        if effect_id is not None:
+            e = self.effect(effect_id)
+            if e is None or e.kind == "tilt":
+                raise ValueError(f"effect {effect_id!r} takes no mask")
+            layer.parent = e.id
+        rest = [m for m in self.effect_masks(layer.parent) if m.id != layer_id]   # type: ignore[arg-type]
+        at = max(0, min(int(index), len(rest)))
+        mine = rest[:at] + [layer] + rest[at:]
+        others = [m for m in self.masks if m.id not in {x.id for x in mine}]
+        self.masks = _normalize(others + mine)
+
+    def _drop_lost_effect_masks(self) -> None:
+        ids = {e.id for e in self.effects if e.kind != "tilt"}
+        self.masks = [m for m in self.masks if m.kind not in config.EFFECT_MASK_KINDS or m.parent in ids]
+
+    def lock_stack(self, lock_id: int, solo=()) -> list[fx.LockEffect]:
+        """The lock's resolved stack, bottom first: the effects that act on it from the data alone
+        (`effects.runs_on`: on, opacity and amount over 0, scope, solo; Lock tilt on a tilted lock; Section shape where
+        it moves strands), their "setting:<key>" links replaced by the lock's resolved settings. Whether a masked
+        effect's layer reaches the lock's region is the network's to read (`effects.reaching`). `solo`: the ids
+        soloed now (a view state, never saved)."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        settings, section = self.resolve(lock_id), self.resolve_section(lock_id)
+        masked = {m.parent for m in self.masks if m.kind in config.EFFECT_MASK_KINDS}
+        out = []
+        for e in self.effects:
+            if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn, set(solo)):
+                continue
+            out.append(fx.LockEffect(id=e.id, kind=e.kind, params=fx.resolved_params(e, settings, section),
+                                     opacity=e.opacity, amount=e.amount, variation=e.variation, seed=e.seed,
+                                     ramp=e.ramp, field=e.field, masked=e.id in masked))
+        return out
+
+    def effects_on(self, lock_id: int) -> list[int]:
+        """Ids of the effects whose scope takes the lock and that are on (the Effects tab dims the others for a
+        selected lock: "not here"); the painted layer is not looked at."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        return [e.id for e in self.effects if e.on and e.applies(lk.id, lk.group)]
+
+    # ---- drawn section outlines (v0.3) ----
+    def section(self, section_id: int) -> Section | None:
+        return next((s for s in self.sections if s.id == section_id), None)
+
+    def add_section(self, points, name: str = "") -> Section:
+        """A drawn outline (ValueError naming why it cannot be one: `effects.outline_problem`); its id is never one
+        an outline had."""
+        why = fx.outline_problem(points)
+        if why:
+            raise ValueError(why)
+        sid = max([self.section_id_high] + [s.id for s in self.sections]) + 1
+        if not name:
+            taken = {s.name for s in self.sections}
+            n = len(self.sections) + 1
+            while f"Shape {n}" in taken:
+                n += 1
+            name = f"Shape {n}"
+        s = Section(id=sid, name=name, points=[[float(x), float(y)] for x, y in points])
+        self.sections.append(s)
+        self.section_id_high = sid
+        return s
+
+    def set_section_points(self, section_id: int, points) -> None:
+        s = self.section(section_id)
+        if s is None:
+            raise KeyError(section_id)
+        why = fx.outline_problem(points)
+        if why:
+            raise ValueError(why)
+        s.points = [[float(x), float(y)] for x, y in points]
+
+    def section_users(self, section_id: int) -> list[str]:
+        """Where the outline is named: "All locks", group names, lock names."""
+        out = []
+        levels = [("All locks", self.defaults)] + [(g.name or g.id, g.overrides) for g in self.groups] + \
+            [(lk.name, lk.overrides) for lk in self.locks] + [(o.name, o.overrides) for o in self.orphans]
+        for who, ov in levels:
+            if section_id in fx.section_refs(ov.get(SECTION_SETTING)):
+                out.append(who)
+        return out
+
+    def remove_section(self, section_id: int) -> None:
+        """Delete an outline nobody names (ValueError naming who does)."""
+        s = self.section(section_id)
+        if s is None:
+            raise KeyError(section_id)
+        users = self.section_users(section_id)
+        if users:
+            raise ValueError(f"{s.name} is used by {', '.join(users)}")
+        self.sections.remove(s)
+
     # ---- (de)serialise ----
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
-    def from_json(cls, text: str | None) -> "GroomData":
+    def from_json(cls, text: str | None, legacy: dict | None = None) -> "GroomData":
+        """`legacy`: the node's v0.2b parms the base effects take when an older `groom_data` is migrated
+        (config.LEGACY_EFFECT_PARMS keys; their defaults when None). A stored stack of a kind or field this build
+        does not know raises `effects.NewerEffect` (a ValueError), as a newer schema does."""
         if not text or not text.strip():
             return cls()
-        raw = migrate(json.loads(text))
+        raw = migrate(json.loads(text), legacy)
         out = cls._from_raw(raw)
         for lk in out.locks:            # a drawn lock saved before `drawn_curve`: as drawn = as it is now
             if lk.drawn and not lk.drawn_curve:
@@ -660,6 +975,12 @@ class GroomData:
 
     @classmethod
     def _from_raw(cls, raw: dict) -> "GroomData":
+        out = cls._fields_from_raw(raw)
+        out._drop_lost_effect_masks()
+        return out
+
+    @classmethod
+    def _fields_from_raw(cls, raw: dict) -> "GroomData":
         return cls(
             asset=str(raw.get("asset", "")),
             defaults=_clean_overrides(raw.get("defaults")),
@@ -707,15 +1028,26 @@ class GroomData:
             id_high=int(raw.get("id_high", 0)),
             masks=_normalize([_clean_mask(m) for m in raw.get("masks", [])]),
             mask_id_high=max([int(raw.get("mask_id_high", -1))] + [int(m["id"]) for m in raw.get("masks", [])]),
+            effects=fx.clean_effects(raw.get("effects")),
+            effect_id_high=max([fx._int(raw.get("effect_id_high"), 0, 0), *config.EFFECT_BASE_IDS.values()]
+                               + [fx._int(e.get("id"), 0, 0) for e in _rows(raw.get("effects")) if isinstance(e, dict)]),
+            sections=_clean_sections(raw.get("sections")),
+            section_id_high=max([fx._int(raw.get("section_id_high"), -1, -1)]
+                                + [fx._int(x.get("id"), -1, -1) for x in _rows(raw.get("sections"))
+                                   if isinstance(x, dict)]),
             schema=SCHEMA,
         )
 
 
-def migrate(raw: dict[str, Any]) -> dict[str, Any]:
-    """Bring older JSON up to SCHEMA. A newer schema than this code knows is refused, never guessed."""
+def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
+    """Bring older JSON up to SCHEMA. A newer schema than this code knows is refused, never guessed; so is a stored
+    stack holding an effect kind or field this code does not know (`effects.NewerEffect`). `legacy`: the node's
+    v0.2b parms (config.LEGACY_EFFECT_PARMS) for the 7 -> 8 step."""
     version = int(raw.get("schema", 1))
     if version > SCHEMA:
         raise ValueError(f"groom_data schema {version} is newer than this tool ({SCHEMA}); update MonoFX Suite")
+    if version >= 8:
+        fx.check_known(raw.get("effects"))
     if version < 2:
         # v0.1 -> v0.2a: density mask layers. A v0.1 scene has none, so nothing in its hair changes; the
         # JSON on the node is rewritten only by the next edit
@@ -746,7 +1078,29 @@ def migrate(raw: dict[str, Any]) -> dict[str, Any]:
         # rewritten only by the next edit
         raw = dict(raw)
         raw["schema"] = 7
+    if int(raw.get("schema", 7)) < 8:
+        # 7 -> 8 (v0.3): the effects stack. Today's per-lock clump / length_mult / frizz become the base effects,
+        # in today's order (Clump, Lock tilt, Length, Frizz; Section shape pinned under them, reading the `section`
+        # setting whose built-in is today's section), linking the same settings, so every lock resolves the values it
+        # had. The node's clump_size / frizz_amp / frizz_freq move into them with the scene's values (`legacy`). No
+        # drawn outline. The JSON on the node is rewritten only by the next edit
+        raw = dict(raw)
+        raw["effects"] = [json.loads(json.dumps(asdict(e))) for e in fx.base_stack(legacy_parms(legacy))]
+        raw["effect_id_high"] = max(config.EFFECT_BASE_IDS.values())
+        raw["sections"] = []
+        raw["section_id_high"] = -1
+        raw["schema"] = 8
     return raw
+
+
+def legacy_parms(values: dict | None) -> dict[str, float]:
+    """The v0.2b node parms the base effects take on migration: config.LEGACY_EFFECT_PARMS, each replaced by a finite
+    number of `values` when there is one."""
+    out = dict(config.LEGACY_EFFECT_PARMS)
+    for k, v in (values or {}).items():
+        if k in out and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            out[k] = float(v)
+    return out
 
 
 def _owner_density(raw: dict[str, Any], layer: dict[str, Any]) -> float:
@@ -901,7 +1255,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 
 
 __all__ = [
-    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS",
-    "Group", "Lock", "Orphan", "MaskLayer", "Point", "GroomData", "migrate", "dropped_masks", "converted_masks",
-    "dropped_text", "base_layer",
+    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
+    "dropped_masks", "converted_masks", "dropped_text", "base_layer",
 ]
