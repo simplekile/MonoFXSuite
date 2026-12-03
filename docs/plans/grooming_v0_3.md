@@ -730,6 +730,32 @@ selected, the Effects tab dims the effects that do not reach it ("not here").
 For B3, the build: at 400 px with Edit points on, the Edit points strip takes three lines above the stack. The panel
 has to handle that case so that the stack keeps usable room.
 
+**Added to B3 by the user (2026-12-03): Edit points' fourth handle mode, "Section".** Beside T / R / E it holds the
+section edits: tilt and the per-handle width / thickness. In Section mode Houdini's xform handle hides and the section
+controls show; in T / R / E they hide, so nothing overlaps (B6' / B7' special-cased it: the 16 px gizmo-centre rule,
+grips moved off the ring, grips hidden end-on). The HUD names the mode as it does for T / R / E. The user also asked
+for tilt to be EASIER to control.
+- **Why it is hard now** (read from `grooming_points_state.py` / `points_view.py`): the ring is ~24 px in radius
+  (`RING_PX` 2 x half the 24 px disc) with a 6 px hit band, shares those pixels with Houdini's handle (no ring within
+  16 px of its centre) and four grips (5 px hit); seen edge-on it is a thin ellipse and the dial reads the angle about
+  the centre, so a drag along it turns a few degrees (B5'); several picks each have their own ring to aim at.
+- **Key: U** (proposed). Checked against Houdini 22.0.466's own defaults (`config/Hotkeys/HotkeyDefaultBindings.json`)
+  in the contexts that apply while the state and its xform handle are on (h, h.pane, gview, gview.state(.sop),
+  gview.handle(.xform), gview.model(.sel), selmode): free and not used by MONO Grooming are B, I, L, O, U, Z; U sits
+  with T / R / E / Y on the top row. Y is Houdini's handle cycle and W its wireframe toggle (kept). The user's
+  `hotkeys.pref` keeps the default "Houdini" keymap with no overrides. `[` / `]` are free too (proposed for falloff).
+- **Control schemes, mockups for the user's pick** (sandbox `tests/t110_v03_b3/section_mode/`, `boards/`, UI 1 / 1.5):
+  - **A, drag anywhere** (recommended): a click picks, a drag ANYWHERE turns the picked handles (a virtual slider, 2 px
+    a degree, the angle at the cursor), Ctrl 15 deg steps, Shift width x, Ctrl+Shift thickness x, digits + Enter type a
+    value, `[` / `]` falloff to neighbouring handles. No target to aim at; works the same edge-on. Cost: in Section mode
+    an LMB drag no longer boxes handles (T / R / E keep it).
+  - **B, screen dial**: each picked handle gets a ~58 px dial drawn face-on with its real section inside; drag the rim,
+    squares width, dots thickness. Direct, never edge-on, but one target per handle and dials overlap on close handles.
+  - **C, ladder**: an MMB press opens Houdini's ladder at the cursor (Tilt 1 / 5 / 15 deg, Width x, Thickness x,
+    Falloff), drag sideways on a row. Precise and familiar from parms, but a gesture to learn, and MMB in the viewport
+    is otherwise Houdini's.
+  The pick is the user's; the control is built after it (B3), then real-input GUI steps with the lead's yes.
+
 ### B1 model: result and contract for B2-B4 (2026-12-03, branch `claude/grooming-v03-b1-model-e131c0`)
 
 Files: `tools/fx/grooming/effects.py` (new, pure, numpy only where tables are made), `model.py` (SCHEMA 8),
