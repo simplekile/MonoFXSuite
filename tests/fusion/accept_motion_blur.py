@@ -288,6 +288,8 @@ B3D_FRAMES = (10, 23, 37)  # the torus turns 30 degrees a frame: 12 frames apart
 B3D_OBJECTS = {1: "torus (spin, shading)", 2: "sphere (curve, depth)", 3: "cube (behind column)"}
 FAN_FRAMES = (10, 17, 24)  # the fast fan turns 60 degrees a frame and looks the same every 90
 FAN_OBJECTS = {1: "fan 20 deg/frame", 2: "fan 60 deg/frame (post in front)"}
+PARTICLE_FRAMES = (12, 20, 28)
+PARTICLE_OBJECTS = {1: "sparks (emissive, fast)", 2: "debris (tumbling)"}
 
 
 def _dilate(mask, r):
@@ -308,6 +310,13 @@ def check_fan():
     """Two four-blade fans seen at an angle (axes tilted 50 degrees from the view), 20 and 60 degrees a
     frame, a still post in front of the fast one: each blade point runs on an ellipse on screen."""
     _check_b3d("fan", "blender3d_fan", FAN_FRAMES, FAN_OBJECTS)
+
+
+def check_particles():
+    """A fountain of small emissive sparks (25-75 px a frame) and tumbling debris falling under gravity,
+    many overlapping at different depths, in front of and behind a still post. Sparks are a few pixels
+    wide: no "inside", only the area their streaks cover; the light in that area must stay."""
+    _check_b3d("particles", "blender3d_particles", PARTICLE_FRAMES, PARTICLE_OBJECTS)
 
 
 def _check_b3d(scene, folder, frames, objects):
@@ -350,6 +359,7 @@ def _check_b3d(scene, folder, frames, objects):
         shadow = rest & (np.abs(truth - image)[..., :3].max(-1) > 0.01)
         masks["moving shadows on still ground"] = shadow
         masks["still"] = rest & ~_dilate(shadow, 2)
+        masks = {k: v for k, v in masks.items() if v.any() or k == "still"}
         res = run_tools(p, f"{folder}_f{f}", block, list(tools))
         inp = mbp.metrics(image, truth, image, masks)
         m = {k: mbp.metrics(v, truth, image, masks) for k, v in res.items()}
@@ -359,6 +369,15 @@ def _check_b3d(scene, folder, frames, objects):
             print(r.ljust(28) + f"{inp[r]['mae']:9.4f}" + "".join(f"{m[k][r]['mae']:9.4f}" for k in tools))
             for k in ("input",) + tools:
                 total.setdefault(r, {}).setdefault(k, []).append(inp[r]["mae"] if k == "input" else m[k][r]["mae"])
+        for name in B3D_OBJECTS.values():
+            area = masks.get(name + " edge")
+            if area is None:
+                continue
+            if name + " inside" in masks:
+                area = area | masks[name + " inside"]
+            t = float(truth[..., :3][area].sum())
+            print(f"  light in {name}'s area / truth: " + "  ".join(
+                f"{k} {float(v[..., :3][area].sum()) / t:.3f}" for k, v in (("input", image), *res.items())))
         for k in ("TWO", "ONE"):
             check(f"{scene} f{f} {k} no NaN or negatives", m[k]["nan"] == 0 and m[k]["neg"] == 0,
                   f"nan {m[k]['nan']}, neg {m[k]['neg']}")
@@ -416,17 +435,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

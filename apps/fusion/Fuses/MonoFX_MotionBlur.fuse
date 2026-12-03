@@ -98,6 +98,7 @@ MbParams = [[
 	float depthSoft;
 	float tileJitter;
 	int view;
+	int edgePass;
 ]]
 
 MbKernels = [[
@@ -154,6 +155,50 @@ __KERNEL__ void PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 	}
 	float half = 0.5f * mb_span(_tex2DVecN(vec, x, y, 15), params);
 	_tex2DVec4Write(dst, x, y, to_float4(z, half, 0.0f, 1.0f));
+}
+
+__DEVICE__ float mb_dot4(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+
+// Edge vectors: a renderer filters the vector pass like the beauty, so a pixel on an object's rim holds
+// a mix, alpha x the object's path + (1 - alpha) x the background's, while its light is alpha of the
+// object's. A small fast thing (a spark: 4 px, rim pixels 22 px a frame read 4-12) then blurs short and
+// bright in the middle. Where the 3 x 3 holds a depth edge and this pixel's path is that mix (alpha
+// 0.1-1 along the line from the farthest neighbour's path to the longest nearer one's, little off it),
+// the pixel takes the nearer one's path and depth. edgePass 0 writes the path, 1 the depth (R) and
+// half blur length (G).
+__KERNEL__ void EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 pX = _tex2DVecN(vec, x, y, 15);
+	float4 dX = _tex2DVecN(dep, x, y, 15);
+	float4 pF = pX, pB = pX;
+	float zF = dX.x, zB = dX.x, lF = mb_span(pX, params), lX = lF;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			int xx = x + i, yy = y + j;
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) continue;
+			float4 p = _tex2DVecN(vec, xx, yy, 15);
+			float z = _tex2DVecN(dep, xx, yy, 15).x;
+			float l = mb_span(p, params);
+			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; }
+			if (z > zB) { zB = z; pB = p; }
+		}
+	}
+	float4 outV = pX;
+	float4 outD = dX;
+	if (lF > 1.0f && lF > 1.1f * lX && zB > zF * (1.0f + 2.0f * params->depthSoft)) {
+		float4 d = pF - pB, e = pX - pB;
+		float dd = mb_dot4(d, d);
+		if (dd > 1e-6f) {
+			float a = mb_dot4(e, d) / dd;
+			float4 r = e - d * a;
+			if (a >= 0.1f && a < 1.0f && mb_dot4(r, r) < 0.0625f * dd) {
+				outV = pF;
+				outD = to_float4(zF, 0.5f * lF, 0.0f, 1.0f);
+			}
+		}
+	}
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? outV : outD);
 }
 
 // View "Vectors": half the shutter's displacement (R, G, pixels) and the half blur length (B).
@@ -580,12 +625,22 @@ function Process(req)
 		depthSoft = InDepthSoft:GetValue(req).Value / 100,
 		tileJitter = InTileJitter:GetValue(req).Value,
 		view = view,
+		edgePass = 0,
 	}
 
 	local vec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local dep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local ok = run(req, "PrepVecKernel", { { "vectors", vectors } }, vec, params)
 		and run(req, "PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors } }, dep, params)
+	if ok and depth then
+		local vec2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local dep2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+		params.edgePass = 0
+		ok = run(req, "EdgeKernel", { { "vec", vec }, { "dep", dep } }, vec2, params)
+		params.edgePass = 1
+		ok = ok and run(req, "EdgeKernel", { { "vec", vec }, { "dep", dep } }, dep2, params)
+		vec, dep = vec2, dep2
+	end
 	local dst
 	if ok and view == 1 then
 		dst = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })

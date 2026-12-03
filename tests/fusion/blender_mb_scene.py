@@ -1,7 +1,9 @@
 """A 3D test scene for the MonoFX Motion Blur Fuse, rendered by Blender (Cycles) in a process of its own.
 
-    blender -b --python tests/fusion/blender_mb_scene.py -- [objects | fan] <out_dir> <frame> [<frame> ...]
+    blender -b --python tests/fusion/blender_mb_scene.py -- [objects | fan | particles] <out_dir> <frame> [<frame> ...]
 
+"particles": a fountain of 400 small emissive sparks (fast, 25-75 px a frame) and 80 tumbling debris
+chunks, thrown up from one point and falling back under gravity, flying in front of and behind a still post.
 "fan": two four-blade fans whose axes are tilted 50 degrees from the view, 20 and 60 degrees a frame, a
 still post in front of the fast one. Default "objects":
 
@@ -24,7 +26,7 @@ import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-SCENE = argv.pop(0) if argv[0] in ("objects", "fan") else "objects"
+SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles") else "objects"
 OUT, FRAMES = argv[0], [int(f) for f in argv[1:]]
 
 bpy.ops.wm.read_homefile(use_empty=True)
@@ -172,7 +174,63 @@ def fan(name, index, where, radius, deg_per_frame, tilt_deg, colours):
     return pivot
 
 
-if SCENE == "fan":
+def particles():
+    """Each particle is born at te from near the emitter with velocity v and falls under gravity g:
+    p(t) = o + v (t - te) - g/2 (t - te)^2 z. Before te and after landing it is under the opaque ground."""
+    import random
+    rnd = random.Random(7)
+    emitter = Vector((0.4, 1.4, 0.05))
+    glow = bpy.data.materials.new("spark")
+    glow.use_nodes = True
+    nt = glow.node_tree
+    nt.nodes.remove(nt.nodes["Principled BSDF"])
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (1.0, 0.45, 0.1, 1)
+    em.inputs["Strength"].default_value = 15
+    nt.links.new(em.outputs["Emission"], nt.nodes["Material Output"].inputs["Surface"])
+    bpy.ops.mesh.primitive_ico_sphere_add(radius=1, subdivisions=2)
+    spark_mesh = bpy.context.active_object.data
+    spark_mesh.materials.append(glow)
+    bpy.data.objects.remove(bpy.context.active_object)
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    chunk_mesh = bpy.context.active_object.data
+    chunk_mesh.materials.append(material("debris", (0.25, 0.2, 0.15, 1), (0.7, 0.6, 0.45, 1), "checker", 3, 0.6))
+    bpy.data.objects.remove(bpy.context.active_object)
+    kinds = (("spark", spark_mesh, 1, 400, (0.25, 0.6), 0.03, (0.018, 0.03)),
+             ("chunk", chunk_mesh, 2, 80, (0.07, 0.2), 0.012, (0.06, 0.16)))
+    for name, mesh, index, count, speeds, g, sizes in kinds:
+        for i in range(count):
+            ob = bpy.data.objects.new(f"{name}{i:03d}", mesh)
+            sc.collection.objects.link(ob)
+            ob.pass_index = index
+            s = rnd.uniform(*sizes)
+            ob.scale = (s, s, s)
+            te = rnd.uniform(-15, 30)
+            a = rnd.uniform(0, 2 * math.pi)
+            up = rnd.uniform(0.35, 0.9)
+            d = Vector((math.cos(a) * math.sqrt(1 - up * up), math.sin(a) * math.sqrt(1 - up * up), up))
+            v = d * rnd.uniform(*speeds)
+            o = emitter + Vector((rnd.uniform(-0.1, 0.1), rnd.uniform(-0.1, 0.1), 0))
+            dt = f"(frame - {te:.4f})"
+            for k in range(3):
+                expr = f"{o[k]:.5f} + {v[k]:.5f} * {dt}"
+                if k == 2:
+                    expr += f" - {g / 2:.5f} * {dt} * {dt}"
+                drive(ob, "location", k, expr)
+            if name == "chunk":
+                for k in range(3):
+                    drive(ob, "rotation_euler", k, f"{rnd.uniform(-0.7, 0.7):.4f} * frame + {rnd.uniform(0, 6):.3f}")
+                if hasattr(ob, "cycles") and hasattr(ob.cycles, "motion_steps"):
+                    ob.cycles.motion_steps = 7
+    post = emitter + (cam.location - emitter) * 0.3
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=3.5, location=(post.x + 0.6, post.y, 1.75))
+    add(bpy.context.active_object, material("post", (0.7, 0.7, 0.72, 1), (0.5, 0.5, 0.55, 1), "checker", 2, 0.5), 4)
+    bpy.ops.object.shade_smooth()
+
+
+if SCENE == "particles":
+    particles()
+elif SCENE == "fan":
     # 1 a slow fan (20 degrees a frame), 2 a fast one (60 degrees a frame, its blades' paths clearly
     # curved), 4 a still post in front of the fast one's lower half
     fan("fan_slow", 1, (-2.2, 1.0, 1.7), 1.3, 20, 50, ((0.9, 0.3, 0.05, 1), (0.95, 0.85, 0.6, 1)))

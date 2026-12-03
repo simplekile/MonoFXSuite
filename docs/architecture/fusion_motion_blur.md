@@ -22,7 +22,18 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   the previous, current and next positions, `pos(t) = t (next - prev) / 2 + t^2 (next + prev) / 2`. Walking
   straight to the full-frame vectors instead tilted the path by half a frame's turn and lost to one vector on
   the arc plate (0.0094 vs 0.0083); the parabola wins (0.0059 vs 0.0083).
-- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), TileMax (20 px tiles,
+- Edge vectors (with a Depth input; 2026-12-04): Cycles (and any renderer that filters its AOVs) writes a
+  rim pixel's vector as a mix, alpha x the object's + (1 - alpha) x the background's, while the pixel holds
+  alpha of the object's light; depth is not mixed (one sample). On a 4 px spark moving 22 px a frame the rim
+  pixels read 4-12 px, so a third of the spark's light blurred short: streaks came out bright in the middle
+  and short at the ends (peak 1.3 x Cycles'). The Edge pass looks at the 3 x 3: where it holds a depth edge
+  (the farthest neighbour clearly behind the longest nearer one) and the pixel's path lies on the line between
+  the two paths (alpha 0.1-1, off it by under a quarter), the pixel takes the nearer one's path and depth. The
+  rim's background share is then blurred with the object, on its own background: invisible on sparks, a
+  little more on the torus edge (0.0032 -> 0.0035). Sparks edge 0.0285 -> 0.0220, slow fan edge 0.0086 ->
+  0.0075, sh025 f35 0.0495 / 0.0573 -> 0.0494 / 0.0572. Run twice (path, then depth) since a kernel writes
+  one image.
+- Passes (DCTL): PrepVec (paths, capped), PrepDepth (clean depth, half blur length), Edge, TileMax (20 px tiles,
   longest path), NeighbourMax (the longest path among the tiles within Max Blur whose blur reaches this tile),
   Gather. Without the reach test a fast object 200 px away set every tile around it to its direction: on the
   Blender 3D scene (frame 23) a cube beside a column walked a spinning torus's diagonal, 42 degrees off its
@@ -80,7 +91,7 @@ Mean |RGB - reference| (Vector Type Karma, Render Shutter 0.5, defaults):
 | no blur | 0.1163 | 0.1378 |
 | Fusion VectorMotionBlur, XScale 0.5 | 0.0828 | 0.0979 |
 | Fusion VectorMotionBlur, XScale 1.0 | 0.0589 | 0.0690 |
-| MonoFX Motion Blur | **0.0495** | **0.0573** |
+| MonoFX Motion Blur | **0.0494** | **0.0572** |
 
 Steps that got there (fast band): first version 0.0728 (Max Blur 64 cut a 150 px blur short, tile seams,
 grain); Max Blur 200 + samples growing with the blur 0.0663; no per-pixel sample jitter 0.0660 (grain
@@ -143,11 +154,11 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur (best) |
   |---|---|---|---|---|
   | torus inside | 0.0564 | 0.0123 | 0.0117 | 0.0126 |
-  | torus edge | 0.0031 | 0.0032 | 0.0030 | 0.0057 |
-  | sphere inside | 0.0421 | 0.0084 | 0.0084 | 0.0112 |
-  | sphere edge | 0.0119 | 0.0050 | 0.0049 | 0.0062 |
-  | cube inside | 0.0350 | 0.0041 | 0.0041 | 0.0104 |
-  | cube edge | 0.0146 | 0.0043 | 0.0043 | 0.0107 |
+  | torus edge | 0.0031 | 0.0035 | 0.0032 | 0.0057 |
+  | sphere inside | 0.0421 | 0.0083 | 0.0084 | 0.0112 |
+  | sphere edge | 0.0119 | 0.0049 | 0.0048 | 0.0062 |
+  | cube inside | 0.0350 | 0.0041 | 0.0040 | 0.0104 |
+  | cube edge | 0.0146 | 0.0040 | 0.0040 | 0.0107 |
   | column (still, in front) | 0.0001 | 0.0001 | 0.0001 | 0.0003 |
   | moving shadows on the still ground | 0.0106 | 0.0106 | 0.0106 | 0.0106 |
 
@@ -161,10 +172,10 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
   |---|---|---|---|---|
-  | slow fan inside | 0.0269 | 0.0179 | 0.0167 | 0.0290 / 0.0449 |
-  | slow fan edge | 0.0268 | 0.0086 | 0.0088 | 0.0126 / 0.0169 |
-  | fast fan inside | 0.1441 | 0.0567 | 0.0523 | 0.0660 / 0.0555 |
-  | fast fan edge | 0.0358 | 0.0154 | 0.0162 | 0.0193 / 0.0274 |
+  | slow fan inside | 0.0269 | 0.0181 | 0.0168 | 0.0290 / 0.0449 |
+  | slow fan edge | 0.0268 | 0.0075 | 0.0077 | 0.0126 / 0.0169 |
+  | fast fan inside | 0.1441 | 0.0567 | 0.0519 | 0.0660 / 0.0555 |
+  | fast fan edge | 0.0358 | 0.0151 | 0.0158 | 0.0193 / 0.0274 |
   | post (still, in front) | 0.0005 | 0.0005 | 0.0005 | 0.0037 / 0.0119 |
 
   VectorMotionBlur smears the whole fan and the post; the Fuse keeps the post sharp and the blades as
@@ -174,7 +185,24 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   renders: 22-25 % of the fan's pixels differ between the true and the vector-moved silhouette). Nothing
   there to gather from, so no reconstruction from one frame fixes it; render such props with 3D blur. A
   second neighbour-max direction for still pixels (tried 2026-12-04) moved the fast edge 0.0154 -> 0.0151
-  and was not kept.
+  and was not kept. (Table with the Edge pass.)
+- `--particles` (`blender_mb_scene.py particles`): a fountain of 400 emissive sparks (2-6 px, 25-75 px a
+  frame, strength 15) and 80 tumbling checkered chunks, thrown up from one point and falling under gravity,
+  many overlapping at different depths, in front of and behind a still post. A spark is too small to have
+  an "inside" that is not its rim, so the edge region (the area its streak covers) is the one to read; the
+  light in each region against Cycles' is printed too. Frames 12 / 20 / 28 (2026-12-04, with the Edge pass):
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
+  |---|---|---|---|---|
+  | sparks edge | 0.0766 | 0.0220 | 0.0220 | 0.0499 / 0.0943 |
+  | debris inside | 0.0442 | 0.0268 | 0.0267 | 0.0316 / 0.0627 |
+  | debris edge | 0.1480 | 0.0785 | 0.0782 | 0.0967 / 0.1443 |
+  | post (still, in front) | 0.0028 | 0.0012 | 0.0012 | 0.0023 / 0.0057 |
+
+  Light in the sparks' area: the Fuse 0.997-1.001 of Cycles', VectorMotionBlur 1.13 / 1.5 (it adds light).
+  Along a streak (46 sparks of frame 20, averaged, Cycles flat at 2.0 over the shutter): VectorMotionBlur
+  is a peak of 3.9 and 0.76 of the length, the Fuse was 2.46 in the middle and short ends before the Edge
+  pass, 2.13-2.16 after.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
