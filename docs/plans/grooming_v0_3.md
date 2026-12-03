@@ -105,6 +105,7 @@ The parameters below are proposals. Spike S2 measures them against the Houdini n
 | **Frizz** | `amplitude_cm`, `frequency`, `random_frequency`, `tip_bias` (today: grows linearly to the tip) | Today's `length_frizz` noise. The migrated effect reproduces it byte for byte |
 | **Length** (cut / extend) | `mode` (multiply / set / add / subtract, as Set Length), `method` (cut-or-extend along the strand, as today, or scale), `value`, `random_min` / `random_max`, `cull_below_cm` | Today's `length_mult` code for multiply + cut-or-extend; Guide Process › Set Length for the rest |
 | **Bend** | `angle_deg`, `axis` (world down = gravity-like at rest, a lock-relative axis, or random), `start` along the strand, `stiffness` profile | Own wrangle, rotate each segment as Guide Process's Bend / Set Direction "Rotate Each Segment" |
+| **Section shape** (the user's call, 2026-12-03; section 2b) | `shape` keys along the strand (ellipse, box, diamond, star, or a drawn shape; per preset: box `roundness`, star `points` / `inner`), `aspect`, `override_mesh` (mesh locks only) | Own wrangle on each strand's place across the lock (the spine's frame `lock_axis` / `lock_minor`, the lock's width and thickness); the made mesh (B7') reads the same section |
 
 **Later (v0.3.x or v0.4), listed so the model leaves room:**
 - **Wave**: a regular sine.
@@ -127,6 +128,47 @@ The parameters below are proposals. Spike S2 measures them against the Houdini n
 
 The stack starts after the strands have their lock's shape. That is what makes an effect mean the same thing on
 every lock, whether the lock came from the mesh or was drawn.
+
+## 2b. Section shape (the user's call, 2026-12-03)
+
+**What the artist gets.** A lock's or a group's hair is laid out in a chosen cross-section shape, so its strands
+spread across the lock by that shape. The shapes are ellipse (today's), box, diamond, star, and a shape drawn by
+hand in a small editor on the panel. The shape may change along the lock: keys along the strand, e.g. round at
+the root and flat at the tip.
+
+- **Drawn locks** use the chosen shape directly. Today they use the ellipse in `fit_to_lock`
+  (`c + a * ss * 0.5 * w + m * tt * 0.5 * th`).
+- **Mesh locks** follow their modelled card, as today, unless the artist turns on **Override mesh**. Then the
+  card's measured width and thickness along the spine stay, and the shape replaces the card's own section.
+- **The made mesh** (B7', in `grooming_v0_2.md`: the preview and export mesh built from the lock's section, an
+  oval by default; output 2 and the mesh publish) is extruded from the same resolved section, so it still
+  matches the hair. The lead's check for it stays: hair outside the made mesh near 0 on every lock.
+
+**It is an effect in the stack**, kind `section`, with scope, a painted layer, a ramp and `amount` like the others.
+- **How it works.** The effect moves each strand point across the lock. In the spine's frame at that point's
+  `u` (axis `lock_axis`, minor `lock_minor`, half sizes from the lock's width and thickness), the point's place
+  `(x, y)` is taken as a place in today's section (the ellipse, or the card's measured box for an overridden mesh
+  lock). It is mapped to the same place in the shape, the shape being the section key at `u`. The weight `w`
+  blends between today's place and the shape's: `P = lerp(P, P_shape, w)`.
+- **The mapping keeps the hair even** (spike S4): a plain radial stretch (radius x R(angle)) would make a star's
+  points as dense as its middle. The proposal maps by area: the angle is re-spaced by the shape's cumulative area,
+  then the radius by the square root of the area share. S4 measures the spread against an even scatter inside
+  the shape.
+- **Its place in the stack.** It sits at the bottom, under Clump, because clumps should gather strands already
+  laid out in the shape. Migrated scenes have no Section shape effect, so they stay byte-equal. Whether it can be
+  dragged above other effects is Q12.
+- **Per lock / group.** The panel's lock settings get a Section row (a shape chooser and the shape keys) that
+  edits the effect for that row, the way Q3 links Clump / Length / Frizz to their base effects. Q10 decides
+  whether that is one base Section effect with a per-lock resolved `section` setting, or one effect per scope.
+- **Drawn shapes.** A closed outline of 8-64 points in a unit box, drawn and edited in a small 2D editor on the
+  panel: add, move and delete points, mirror, smooth corners, and presets as a starting point. Stored once in
+  `groom_data.sections` by id and name, and used by any number of effects. Whether outlines that are not
+  star-shaped from their centre are allowed (a C or a crescent) is Q11.
+- **Along the lock.** Shape keys `[{u, shape, aspect}]`, blended between keys by resampling every key's outline
+  to one count of points and interpolating. The ramp of the effect's influence is separate: it scales `w`, not
+  which shape.
+- **The made mesh with a partial weight.** A painted layer or an `amount` under 1 leaves some strands in the old
+  section, but the mesh has one section. Q13 decides what the mesh takes.
 
 ## 3. Influence: what an effect touches and how much
 
@@ -242,7 +284,10 @@ Checks:
 
 ## 5. `groom_data` and its schema
 
-SCHEMA 8 adds one list, `effects`, bottom (first applied) to top. Everything else is unchanged.
+SCHEMA 8 adds one list, `effects`, bottom (first applied) to top, and `sections`, the drawn section shapes
+(`[{"id", "name", "points": [[x, y], ...]}]`, a closed outline in a unit box). Everything else is unchanged.
+A Section shape effect stores `params: {"keys": [{"u": 0.0, "shape": "ellipse"}, {"u": 1.0, "shape": "box", "aspect": 0.3}],
+"override_mesh": false}`, where a shape is a preset name with its parameters or `"section:<id>"`.
 
 ```json
 "effects": [
@@ -338,7 +383,8 @@ The fix follows the tilt precedent (B6' should-fix 8): **measure what was asked,
   | Length | strand length / base length against the set factor (or set length) | p95 relative error under 0.02 |
   | Clump | strands per clump and clump radius per level, against the set size; clump ids unique in the groom | radius p50 within 0.25 of the set size |
   | Bend | angle between root and tip tangents against `angle_deg` x `w` | p95 error under 5 deg |
-  | Influence | share of moved points outside the influence (w = 0 and moved over 0.01 cm) | 0 (a leak is a fault) |
+  | Section shape | at sampled `u`, strand points in the lock's frame against the key's shape scaled to the lock: share outside the shape, and share of the shape's area left without hair (grid cells) | outside p95 under 0.05 of the half size; bare cells under the even scatter's own share + 0.05 (S4 measures both) |
+| Influence | share of moved points outside the influence (w = 0 and moved over 0.01 cm) | 0 (a leak is a fault) |
   | Influence | step at an influence edge: largest point move between neighbouring strands with near-equal `w` | traced when over 2x the effect's amplitude |
   | Segments | `qc_maxang` / `qc_maxseg` on the stacked groom (curls keep enough points) | today's limits |
 
@@ -357,9 +403,9 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 | Phase | Who / model (v0.2 table) | Does | Done when |
 |---|---|---|---|
 | **0 Decide** | lead + user | The open questions below, answered and written here | every Q answered in this file |
-| **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, key digests (no field: Q4) | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it |
+| **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, key digests (no field: Q4). **S4 section shape:** the area-keeping map (even hair in a star, a box), mesh override, keys along the lock, the made mesh extruded from the same section on drawn and mesh locks | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it. S4: the map's spread measured against an even scatter in each preset shape; hair outside the made mesh near 0 on drawn and overridden mesh locks |
 | **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel in the main direction below (the user's call, 2026-12-03): 2-3 mockups of that direction at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor), Show influence, base effects as the bottom rows (Q3). The user picks one | the user's pick written here |
-| **3 Build** (parallel where files do not overlap) | Opus 5.5, high | **B1 model:** SCHEMA 8, `effects`, migration, effect mask layers, pytest. **B2 HDA:** stack in the loop (S1's mechanism), base effects byte-equal, new effects, keys, build_hda. **B3 panel:** the picked mockup, controller, adapter functions (`effects_*`), one undo step each. **B4 check:** qc_metrics effect metrics, control / fault probes. **B5 acceptance:** `accept_v03.py` | each task: pytest green, its rungs of the ladder with files, notes in `tools/fx/grooming/CLAUDE.md` |
+| **3 Build** (parallel where files do not overlap) | Opus 5.5, high | **B1 model:** SCHEMA 8, `effects`, migration, effect mask layers, pytest. **B2 HDA:** stack in the loop (S1's mechanism), base effects byte-equal, new effects, keys, build_hda. **B3 panel:** the picked mockup, controller, adapter functions (`effects_*`), one undo step each. **B4 check:** qc_metrics effect metrics, control / fault probes. **B5 acceptance:** `accept_v03.py`. The section shape is in B2 (the effect and the made mesh) and B3 (the shape chooser and the 2D shape editor in the design's mockups) | each task: pytest green, its rungs of the ladder with files, notes in `tools/fx/grooming/CLAUDE.md` |
 | **4 Self-check** | each executor | the whole ladder (unit, node, regression = byte-equal, quality, speed, persistence, interaction with real input, look) | evidence report with files; not green = not handed over |
 | **5 Independent check** | a fresh checker on another model | tries to break every "done when" item below | pass / fail per item with evidence; at most 2 fix rounds |
 | **6 Merge** | lead | reads diffs, runs pytest and `accept_v03.py` on the merged branch | push / PR / merge on the user's yes |
@@ -378,6 +424,9 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 6. Shot deform on sh020 / sh025 meets the t56 measure with a curled groom.
 7. The publish holds the effects baked in and the stack recorded. A soloed or view-only state is never published.
 8. The panel's GUI steps pass with real input at UI 1.0 and 1.5 on the secondary monitor.
+9. Section shape: each preset and a drawn shape lay a drawn lock's strands out in that shape, and an overridden
+   mesh lock's too. The spread inside the shape is even (S4's measure). Keys along the lock blend. The made mesh
+   matches the hair (hair outside it near 0). Mesh locks without the override are unchanged byte for byte.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
@@ -455,6 +504,56 @@ and collision.
 
 *Decided: A (recommended).* One rule for the panel, and both reference tools have it.
 
+## Open questions: Section shape (added 2026-12-03; recommendations, none decided yet)
+
+**Q10. How is a lock's or a group's shape stored?**
+- A. One base Section effect, with a per-lock `section` setting resolved built-in (ellipse) -> defaults -> group ->
+  lock, as Q3 does for Clump / Length / Frizz. The lock row's Section control edits it.
+- B. One Section effect per scope, made when the artist picks a shape on a lock or group row.
+
+*Recommended: A.* The chain artists already use gives group defaults and lock exceptions without one effect per
+lock (Helen has 61 locks). A painted layer or a ramp on that one effect still narrows it. The resolved setting is a
+shape reference, not a number, so `_clean_overrides` gets a typed exception for `section`.
+
+**Q11. Which drawn outlines are allowed?**
+- A. Star-shaped from the centre (every ray from the centre crosses the outline once), which the editor checks
+  and refuses otherwise.
+- B. Any simple closed outline, a C or a crescent too, mapped by a general method (mean-value coordinates or a
+  harmonic map), slower and harder to keep even.
+
+*Recommended: A.* It covers ellipse, box, diamond, star and most hand shapes. The area-keeping map is cheap and
+exact for it. B can follow if a real lock needs it.
+
+**Q12. Can Section shape move above other effects?**
+- A. No: it is pinned at the bottom of the stack, under Clump.
+- B. Yes, like any effect. Above Clump it reshapes clumps that were already made.
+
+*Recommended: A.* A section is where the strands lie before anything shapes them. Above Clump it would undo the
+clumps' look.
+
+**Q13. What does the made mesh take when the shape is only partly applied (a painted layer, a ramp, `amount` under 1)?**
+- A. The section at the lock's mean weight: today's section and the shape blended by the mean `w` of its strands.
+- B. The full shape wherever the effect reaches the lock at all.
+- C. Today's section unless every strand has `w = 1`.
+
+*Recommended: A.* It is closest to where the hair is. The check "hair outside the made mesh near 0" still holds
+with a margin S4 measures.
+
+**Q14. With Override mesh on, what sets the lock's size?**
+- A. The card's measured width and thickness along the spine (`lock_width` / `lock_thick`, with Lock width x /
+  thickness x and the per-handle width / thickness), as the made mesh uses now. Only the section's form changes.
+- B. The shape's own size, set in cm on the effect.
+
+*Recommended: A.* It keeps the lock the size the modeller made it, and the made mesh and the hair already read
+those values.
+
+**Q15. Is the Section shape in v0.3 or after the other effects?**
+- A. In v0.3, built with the stack (spike S4 next to S1-S3).
+- B. In v0.3.1, after the stack ships with the six effects.
+
+*Recommended: A.* The user asked for it with the stack, and drawn locks need it most. Its cost is small: one
+remap per point. The shape editor is new GUI work for the Design phase to size.
+
 ## Not in v0.3
 
 - Spatial fields (Q4: v0.3.x; the `field` slot stays in the model).
@@ -467,3 +566,4 @@ and collision.
 - Several characters in one shot.
 - Unreal export.
 - Sim and body collision.
+- Section outlines that are not star-shaped from their centre, if Q11 is A.
