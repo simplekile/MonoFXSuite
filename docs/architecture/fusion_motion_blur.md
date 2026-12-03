@@ -110,6 +110,21 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
 
+## Whole shot (sh025 0-45, 2026-12-03)
+
+The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:
+- Lean vector pass: the crypto_z settings with the `crypto` node bypassed, `husk_disable_lights`, every ray
+  limit 0, 4 samples, and a Python LOP keeping only the `motion*` var on the render product. Lights, AOVs,
+  hair, displacement and subdivision barely change the time (46-52 s for one frame). What does: the ROP's
+  `allframesatonce`. Without it each frame starts its own `husk`, and Karma XPU's start-up (shaders, textures)
+  is 45-90 s every time; with it the first frame takes ~97 s and the next ~13 s or less. 0-45 took 6 min (an
+  earlier run, one husk a frame, needed ~53 s a frame). With `allframesatonce` the output path keeps its frame
+  variable escaped (`mv.\$F4.exr`), else husk refuses to overwrite one file.
+- The Fuse (Vector Type Karma, Render Shutter 0.5, defaults) over 46 frames in a headless Fusion: 24 s. No NaN
+  or negatives on any frame, energy 99.9-100.25 %. Frame-to-frame second difference in the moving region
+  0.376 against the input's 0.423 (no frame above the input's); in the still region 0.0165 against 0.0149
+  (blur from the moving areas onto their neighbours). Vectors reach 330 px at frame 36: Max Blur 200 caps it.
+
 ## In the Fusion 21.2 GUI (2026-12-03, sh025 f35 test comp in the sandbox)
 
 - Fusion calls `NotifyChanged` only for inputs created with `INP_DoNotifyChanged = true` (without it a click on
