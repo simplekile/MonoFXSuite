@@ -165,6 +165,30 @@ w = opacity
 - **View.** "Show influence" colours the strands by `w` for the selected effect (Guide Process › Visualize
   Masks) in the display output only; it is in no cache key.
 
+### Panel direction (the user's call, 2026-12-03)
+
+The effects stack looks and works like Substance Painter's layer stack with filters, as v0.2a's density layers
+already do. Design varies the details within this direction, not the direction itself:
+
+- **One list of effect rows.** Each row has an eye, a name, an opacity and a drag handle. Order in the list is
+  stack order. The newest effect goes on top, as in Painter: the row on top acts last.
+- **Mask rows sit under their effect**, like a Painter layer's black mask. Each effect has its own paint / fill
+  mask rows with a blend mode and an opacity. These are the density layers' mask rows and code, reused.
+- **An add menu** on the list, like Painter's "add filter" (Curl, Kink, Frizz, Clump, Length, Bend), plus "add
+  mask" on an effect.
+- **Base effects** (Q3) are the bottom rows. The fixed **Lock tilt** row is drawn as a divider that effects can be
+  dragged past but which cannot be removed.
+- **Selecting a row** shows its parameters below the list, in the same place as Painter's properties. An
+  effect's influence (scope, ramp along the strand, field if Q4) shows there under its parameters. A selected
+  mask row shows the brush.
+- **Unlike Painter:**
+  - **No blend mode between effects.** Effects deform strands one after another, so opacity is the only control
+    between them. Blend modes exist only between mask rows.
+  - **Solo** (Houdini's) sits beside the eye.
+
+Whether this list shares a panel with the density layers (one tree, two kinds of rows) or sits in its own tab is
+left to the mockups.
+
 ## 4. Where the stack sits, and migration to the same bytes
 
 **Place in the network.** The stack runs inside the per-lock loop, replacing `clump -> strand_tilt -> length_frizz`
@@ -333,7 +357,7 @@ These are the v0.2 gates ("How the work runs"): manager, executor, checker, the 
 |---|---|---|---|
 | **0 Decide** | lead + user | The open questions below, answered and written here | every Q answered in this file |
 | **1 Spikes** (can run side by side) | Fable 5.2, high | **S1 stack mechanism:** feedback loop vs fixed slots on Helen; a migrated scene byte-equal; one added effect recooks only its locks. **S2 effects:** Curl / Kink / Clump levels / Bend prototypes, points per turn, cost per effect, QC limits measured. **S3 influence:** painted effect layer through the density mask code, ramp, field (if Q4), key digests | S1: byte-equal on 4 scenes, mechanism and cost written here. S2: each effect's parameters, cost and limits written here. S3: key rule written, one stroke recooks only the locks under it |
-| **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel: 2-3 mockups at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor, field), Show influence, how base effects look (Q3). The user picks one | the user's pick written here |
+| **2 Design** | Opus 5.5 (skill `dcc-panel-design`) | Stack panel in the main direction below (the user's call, 2026-12-03): 2-3 mockups of that direction at 400 / 760 / 1100 px, UI 1.0 / 1.5. Covers the effect list (eye, solo, drag order, scope chip), the effect's parameters, the influence section (scope, layer, ramp editor, field), Show influence, how base effects look (Q3). The user picks one | the user's pick written here |
 | **3 Build** (parallel where files do not overlap) | Opus 5.5, high | **B1 model:** SCHEMA 8, `effects`, migration, effect mask layers, pytest. **B2 HDA:** stack in the loop (S1's mechanism), base effects byte-equal, new effects, keys, build_hda. **B3 panel:** the picked mockup, controller, adapter functions (`effects_*`), one undo step each. **B4 check:** qc_metrics effect metrics, control / fault probes. **B5 acceptance:** `accept_v03.py` | each task: pytest green, its rungs of the ladder with files, notes in `tools/fx/grooming/CLAUDE.md` |
 | **4 Self-check** | each executor | the whole ladder (unit, node, regression = byte-equal, quality, speed, persistence, interaction with real input, look) | evidence report with files; not green = not handed over |
 | **5 Independent check** | a fresh checker on another model | tries to break every "done when" item below | pass / fail per item with evidence; at most 2 fix rounds |
