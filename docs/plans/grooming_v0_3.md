@@ -1497,6 +1497,28 @@ sandbox): **166 checks: 159 pass, 0 fail, 5 known, 1 not here** (`out/accept.jso
 - Undo of a paint stroke on an effect mask.
 - Downgrade (a v0.3 scene in the v0.2b tool).
 
+### B2, round 5: the 4 option cases that differed in a batch (2026-12-04, branch `claude/grooming-v03-b2f-batch-trace` from ce1e7df)
+
+Round 2 found Curl axis / phase / ramps and Bend random giving other bytes than fe9cc04 inside the 26-case option run,
+and the same bytes when run one at a time. Traced (sandbox `t109_opts.py` with a case filter, `t109_clumpid.py`;
+`out/bis*`, `out/sv_*`, `out/sw*`; hython single-threaded, Helen fresh, hair_back_05):
+- **Not state between cases.** The same command gives different bytes from run to run: curl_axis alone gave
+  `a1a272…` in five runs and `a6bf13…` in one; "length_scale_half, curl_axis" gave three different hashes in three
+  runs; the full 26-case batch on ce1e7df now gives the one-at-a-time bytes. No case leaves anything that the next one
+  reads: the strands entering the effect are bit-stable (positions and clump ids of hair_back_05 identical over 8 cold
+  cooks in 2 processes).
+- **What differs:** 1 ulp of float32 in 1 to 47 of the lock's 630,155 points (at most 1.2e-7 m, 0.000012 cm), only on
+  curled strands (~200 points each, after the Curl's resample), with the same point counts. Kink, Length, Frizz, Bend's
+  lock axes and a Curl too sparse to resample repeated their bytes in every run tried; Bend random differed once in
+  round 2 and repeated in the 4 runs of this round.
+- **Cause:** a last-bit difference in the evaluation of the Curl's (and once Bend's) own VEX from one cook to the next,
+  not data. Where exactly (the Resample of the curled strands, or the wrangles' trig on SIMD batches) is not
+  established: it shows in about one run in three and could not be pinned in the runs made.
+- **Not a defect for v0.3:** a migrated scene runs no Curl or Bend (output 1 byte-equal, rounds 1-4); a lock's cache
+  key is made from its inputs, never from its hair, so a 1-ulp difference reaches no key; v0.2b's own build differs
+  run to run on Helen far more (hairclump, up to 0.011 cm). B5's acceptance does not compare a curled groom's bytes
+  across runs (accept_v03_opts records its hashes only); a check that does must allow 1 ulp. No code change.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
