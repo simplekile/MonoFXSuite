@@ -1698,3 +1698,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The cache keeps prim `fit_blend`, `clumpid2`, `clumpid3` for grooming-check (`build_hda.CACHE_KEEP_ATTRIBS`, the
     lead's call): +0.5 MB on Helen, cook unchanged; output 1 still carries the contract only. Clump levels must get
     smaller: a level as large as the one under it gives fewer ids than it (hairclump's Clump Within Clumps).
+  - Round 2 (2026-12-04, the plan's "B2, round 2"): while a slider drags a curled lock (drag_seg), the Curl resamples at
+    `effects_net.CURL_DRAG_POINTS_PER_TURN` 6 a turn (`fx_cur` writes `fx_drag`): ticks 0.53-0.65 -> 0.21-0.29 s on
+    hair_back_05; the release grows it at 16. A committed edit on a curled lock is still 0.29-0.55 s (its full regrow;
+    a prefix cache is not built). Do not write an effect's points as one array + a point wrangle on curled strands:
+    each apply copies the strand's array per point (75-80 ms on hair_back_05), slower than setpointattrib.
+  - Solo keeps the base effects running (`grooming_fx.solo_view`): it hides the other ADDED effects, so a lock whose only
+    added effect is soloed regrows nothing (all 61 locks, 3.1 s, before).

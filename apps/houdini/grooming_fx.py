@@ -9,8 +9,8 @@ B1 contract block). The pure packing is `tools/fx/grooming/effects_net.py`.
             effects have no mask writes nothing: SCALP_REGIONS is the geometry it was.
   fx_stack  (between whorl_tag and lock_keys / groom_keys): per keyed spine the lock's resolved stack as arrays
             (effects_net.pack_lock) and `fx_key`, the effects' part of its cache key. With effects soloed (the
-            hidden view parm `fx_solo`, never published) the display runs the soloed stack and the Groom output
-            the whole one (`gfx_*`, swapped in by cook_lock_keys(groom=True)).
+            hidden view parm `fx_solo`, never published) the display runs the base effects and the soloed ones
+            (`solo_view`) and the Groom output the whole stack (`gfx_*`, swapped in by cook_lock_keys(groom=True)).
 """
 
 from __future__ import annotations
@@ -57,6 +57,16 @@ def solo_ids(node) -> tuple[int, ...]:
         if t.lstrip("-").isdigit():
             out.append(int(t))
     return tuple(sorted(set(out)))
+
+
+def solo_view(ids) -> tuple[int, ...]:
+    """The effects the display runs while `ids` are soloed: those and every base effect (the lock's own settings:
+    Section shape, Clump, Lock tilt, Length, Frizz). Solo hides the OTHER ADDED effects, so a lock whose only added
+    effect is a soloed one keeps its key and regrows nothing (t109 round 2: solo with the base effects off regrew all
+    61 Helen locks, 3.1 s). No solo: ()."""
+    if not ids:
+        return ()
+    return tuple(sorted(set(int(i) for i in ids) | set(config.EFFECT_BASE_IDS.values())))
 
 
 def set_solo(node, ids) -> None:
@@ -160,7 +170,7 @@ def cook_fx_stack(sop) -> None:
     data = read_data(top)
     unit = float(top.evalParm("unit_cm")) if top.parm("unit_cm") is not None else 1.0
     layers = _layers_of(regions)
-    solo = solo_ids(top)
+    solo = solo_view(solo_ids(top))
     outlines = data.section_outlines()
     prims = list(geo.prims())
     lids = geo.primIntAttribValues(config.ATTR_LOCK_ID) if geo.findPrimAttrib(config.ATTR_LOCK_ID) else [-1] * len(prims)
@@ -200,5 +210,5 @@ def use_groom_stack(geo) -> None:
 # automatic roots' key, so an effect edit never lays out roots again)
 KEY_SKIP_ATTRIBS = {pre + n for pre in ("", GROOM_PREFIX) for n in ("fx_n", "fx_key") + effects_net.ARRAY_ATTRIBS}
 
-__all__ = ["SOLO_PARM", "LAYER_ATTR", "legacy_of", "read_data", "solo_ids", "set_solo", "layer_digest",
+__all__ = ["SOLO_PARM", "LAYER_ATTR", "legacy_of", "read_data", "solo_ids", "solo_view", "set_solo", "layer_digest",
            "cook_fx_read", "cook_fx_stack", "lock_arrays", "use_groom_stack", "KEY_SKIP_ATTRIBS"]

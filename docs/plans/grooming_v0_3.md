@@ -938,6 +938,61 @@ the look of Curl's options and of Clump's stray / crossover (no flipbook); a til
 a v0.1 scene and the t97 / t98 hips (the plan's other scenes); multithreaded byte-equal; GUI. Not built: a clump
 level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence, reporting capped curls.
 
+### B2, round 2: curled-lock drag, Solo, sh025 (2026-12-04, branch `claude/grooming-v03-b2c-curl-solo` from 49707de)
+
+The lead's three items after the B2 merge (sandbox `tests/t109_v03_b2/`, `t109_drag.py`, `t109_prof2.py`, `out/drag_*`,
+`out/prof2*`, `out/fx_recook_r5*`, `out/eq_*_n_new.json`).
+
+**(1) An edit on a curled lock.** Traced on hair_back_05 carrying a Curl (perfMon, display cook):
+- Where the time goes: the lock's plain regrow is 0.21-0.25 s. The rest is the effects' VEX on the curled strands
+  (~3x the points): fx_length 288-376 ms, fx_kink 67-167 ms, fx_curl 54-134 ms, plus the Curl's Resample.
+- So a committed edit on that lock cannot get under 0.3 s by trimming the wrangles. Tried: each effect writing its
+  strand as one array applied by a point wrangle (as strand_smooth does). That was SLOWER (each apply 75-80 ms: a
+  curled strand's ~150 points each copy its strand's array) and was taken out.
+- Built: the slider drag preview. While the panel drags a value of a curled lock (v0.2b's drag:
+  `adapter.set_drag_preview`, DRAG_SEGMENTS points a strand, its own cache mode), the Curl resamples at
+  `effects_net.CURL_DRAG_POINTS_PER_TURN` (6) points a turn instead of 16. The release grows the lock in full.
+
+| Drag ticks on hair_back_05 (Curl + Kink + Length on it), 8 ticks, 2 runs | before (fe9cc04) | now |
+|---|---|---|
+| Kink amplitude | 0.53-0.63 s | **0.21-0.29 s** |
+| Curl radius | 0.53-0.64 s | **0.21-0.29 s** |
+| Length value | 0.53-0.65 s | **0.21-0.27 s** |
+| Bend angle on hair_bang_11 (no curl), for reference | 0.05-0.07 s | 0.05-0.06 s |
+| the release (one full cook, as v0.2b's release) | 0.61-0.69 s | 0.60-0.70 s |
+
+Every tick is under the 0.3 s limit. **Still over it:** a single committed edit (one undo step, no drag) on a curled
+lock: Kink added 0.29-0.39 s, Length added 0.44-0.55 s on hair_back_05. That is the full regrow of a lock with ~3x
+points; caching the strands after the effects under the edited one (a prefix cache) would avoid it and is not built.
+
+**(3) Solo regrows nothing it does not have to.** `grooming_fx.solo_view(ids)`: while effects are soloed, the display
+runs them AND every base effect (the lock's own settings), so solo hides the other ADDED effects only. A lock whose
+only added effect is the soloed one keeps its key. This is a change from the plan's section 3 ("only soloed effects
+run"): with the base effects off, soloing one Kink regrew all 61 Helen locks (3.1 s). Measured: solo Kink, solo Curl,
+solo off: 0 locks, 0.02-0.04 s each, output 1 unchanged. A lock that carries another added effect still regrows
+without it while the solo lasts.
+
+**(2) sh025 frame 30 with a Curl: a known fail.** The t56 measure (every 20th strand point's distance to the animated
+hair mesh, p95, frame 30 against the same groom at rest; limit 0.1 cm) gives +0.132 cm with Curl + Kink (Curl alone
++0.134, Kink alone +0.072, base +0.067). It is traced to the base groom's piece deform, as s6's fails are (v0.2b, t79
+report 9.7 / 9.13): sh025's back locks move off their own mesh with no effect at all (hair_back_13 / 14 / 01 / 16 / 04:
++0.32 to +0.57 cm p95 per lock); a curl puts their points among the groom's farthest, so they set the groom's p95.
+The deform is not changed here and the limit is not moved. sh020 passes (+0.0002 cm).
+
+**Checks:**
+- Byte-equal, output 1, single-threaded: sh020 / sh025 at rest and frame 30: the v0.2b hashes again. Helen fresh and
+  edited: hashes the v0.2b build gives. Output 1's attributes: the contract only.
+- The effects' output at rest is unchanged by the drag change. In a separate run per case, lock hair_back_05 under
+  Curl (axis, default) and Bend random is byte-identical to fe9cc04 (630,155 and 127,680 points, max 0.0 cm). The
+  26-case option run agrees with fe9cc04 on 22 cases; Curl axis / phase / ramps and Bend random differ there between
+  the builds while each build repeats its own bytes. Not traced: isolated, the same cases are identical.
+- Recook (Helen fresh, display): every edit grows exactly the locks it reaches; back to the base stack every lock's
+  bytes as before.
+- pytest: 1597 passed, 4 skipped (`tests/test_grooming_effects_net.py`: solo view, drag points).
+
+**Not tested this round:** drag ticks from the panel itself (GUI); the drag of a group of curled locks past
+DRAG_STRAND_BUDGET; Solo with masks.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

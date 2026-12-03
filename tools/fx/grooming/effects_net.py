@@ -39,6 +39,9 @@ BEND_AXES = {"down": 0, "lock_width": 1, "lock_thick": 2, "random": 3}
 # a Curl or Kink starts from the root over this length (cm): a full offset at the second point made a corner at the
 # root (S2 used 1.5 cm as the root fade)
 ROOT_FADE_CM = 1.5
+# points a turn of a Curl while a slider drags its lock (the drag preview, DRAG_SEGMENTS points a strand): the release
+# grows it at CURL_POINTS_PER_TURN. 6 draws a hexagonal helix: a preview of where the curl goes, not its look
+CURL_DRAG_POINTS_PER_TURN = 6
 
 
 def _ramp(ramp: dict | None, unit_cm: float, out: list[float]) -> tuple[float, float, float]:
@@ -108,6 +111,7 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
         p[P0 + 14] = float(config.CURL_POINTS_CAP)
         p[P0 + 15] = ROOT_FADE_CM / u
         p[P0 + 16] = fx.curl_turns_max(q) * u        # the densest turns asked: the points rule
+        p[P0 + 17] = float(CURL_DRAG_POINTS_PER_TURN)  # the same rule while a slider drags the lock
     elif k == "kink":
         p[P0] = fx.kink_noise_scale(float(q["amplitude_cm"])) / u
         p[P0 + 1] = float(q["frequency_x"]) * u

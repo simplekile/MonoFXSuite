@@ -1821,6 +1821,7 @@ int K[] = prim(1, "fx_kind", 0);
 float A[] = prim(1, "fx_p", 0);
 string S[] = prim(1, "fx_s", 0);
 i@fx_k = it < len(K) ? K[it] : 0;
+i@fx_drag = prim(1, "drag_seg", 0);      // a slider drag's preview (DRAG_SEGMENTS points): Curl resamples lighter
 float p[]; resize(p, %(stride)d);
 for (int j = 0; j < %(stride)d; j++) { int k = it * %(stride)d + j; p[j] = k < len(A) ? A[k] : 0.0; }
 f[]@fx_p = p;
@@ -1944,7 +1945,10 @@ foreach (int q; pts) { vector pp = point(0, "P", q); append(P, pp); }
 if (fx_strand_w(p, i@lock_id, @primnum, P[0], 2, var) <= 0) return;
 float L = 0;
 for (int i = 1; i < n; i++) L += distance(P[i], P[i - 1]);
-int need = int(ceil(L * p[FX_P0 + 16] * p[FX_P0 + 13] - 1e-6));
+// while a slider drags the lock (drag_seg: DRAG_SEGMENTS points a strand) the preview takes fewer points a turn; the
+// release grows it at the full rule (t109 round 2: a tick on a curled hair_back_05 took 0.35-0.49 s, limit 0.3)
+float ppt = detail(1, "fx_drag", 0) > 0 ? p[FX_P0 + 17] : p[FX_P0 + 13];
+int need = int(ceil(L * p[FX_P0 + 16] * ppt - 1e-6));
 int cap = int(p[FX_P0 + 14]) - 1;
 need = min(need, cap);
 if (need > n - 1) { i@num_segments = need; setprimgroup(0, "fx_res", @primnum, 1); }
