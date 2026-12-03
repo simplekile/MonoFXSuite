@@ -7,7 +7,7 @@
 helen_edited.hiplc (B2's: tilted, edited and drawn locks), sh020_t79.hiplc / sh025_t79.hiplc (shots, t79),
 t13_sh020.hiplc (the grooming-check scene's source, t17_make), t97_p1_edited.hiplc, t98_p1_edited.hiplc,
 t98_q1_edited.hiplc, t98_h1_counts.hiplc (v0.2b's test hips). (No Helen v004-v007 grooming scene exists in the
-sandbox: the project's v007_ref holds no MONO Grooming node.) <v0.2b suite> is the last released build (0.1.43), kept as a fixture; <fe9cc04 suite> B2's first build
+sandbox: the project's v007_ref holds no MONO Grooming node.) <v0.2b suite> is pure v0.2b, `git archive d3cd8e3` (SCHEMA 7, on main as 0a7e08f), kept as a fixture (t113 should fix 4: an earlier fixture mixed v0.3 B1's model with v0.2b's HDA); <fe9cc04 suite> B2's first build
 (the 4 option cases recorded as differing from it).
 
 Every check runs in a process of its own (accept_v03_eq / _fx / _opts / _persist / _check.py), its JSON beside
@@ -17,10 +17,13 @@ not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null 
 counted neither way; "not_here" = a line another task owns).
 
 Definitions this script makes (for the checker to judge):
-  1. "Byte-equal" on Helen: the v0.2b build is not run-stable single-threaded on Helen (B2: 3 hashes in 3 runs, in the
-     same locks; here two v0.2b runs agreed while this build's run took another of its states), so this build's output
-     1 is held to it lock by lock: every lock of each of 2 runs of this build equal to that lock in one of 5 v0.2b runs.
-     On the shots, the whole hash equal.
+  1. "Byte-equal" on Helen: the v0.2b build (pure: d3cd8e3, SCHEMA 7) is not run-stable single-threaded on Helen
+     (hairclump::2.0's spread, in locks 13 15 17 20 44 47 51 52 53 and rarely 59), so this build's output 1 is held to it
+     lock by lock. Each lock of each of 2 runs of this build passes when its bytes equal that lock in one of 10 v0.2b runs
+     of the scene, or, for a lock v0.2b is known to vary on (VARY_LOCKS), when its topology is the same and its largest
+     point move from the nearest v0.2b state is within v0.2b's own largest run-to-run move of that lock, measured over the
+     10 runs of every Helen scene (60 runs). So a green run does not depend on which old runs were drawn. Any other lock
+     must equal an old state. On the shots, the whole hash equal.
   2. An option case "does what it asks" (accept_v03_opts.py, B2's cases): it changes only the locks it reaches (the
      lock, the group, none for a mask of 0) and its own number lies within the effect's grooming-check tolerance
      (Kink amplitude 10 %, Length 2 % of the lock's median length, amount within 3 binomial standard deviations).
@@ -72,7 +75,8 @@ CURL_COOK_X, CURL_POINTS_X = 2.0, 3.0  # Q16 B at 0.16 turns/cm
 SHOT_CM = 0.1                         # t56: p95 within 0.1 cm of the rest groom's own distance
 OUTSIDE_MADE = 0.01                   # definition 3
 LEAK_CM = 0.01
-BASE_RUNS, NEW_RUNS = 5, 2            # definition 1: samples of v0.2b's own run-to-run spread on Helen
+BASE_RUNS, NEW_RUNS = 10, 2           # definition 1: v0.2b runs a Helen scene (its spread pooled over every Helen scene)
+VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)   # locks v0.2b itself varies on (B2, B5, t113); points saved
 # known misses, as recorded in the plan (B2 round 2): their bands
 KNOWN_SH025 = (0.112, 0.152)          # sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134); +-0.02
 KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit on a lock carrying a Curl (0.29-0.55 s)
@@ -158,8 +162,10 @@ def step_eq():
         jobs += [job(f"eq_{tag}_base", "accept_v03_eq.py", BASE, sc(scene), args),
                  job(f"eq_{tag}_new", "accept_v03_eq.py", SUITE, sc(scene), args)]
     for tag, scene, args in HELENS:
-        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", BASE, sc(scene), args) for i in range(1, BASE_RUNS + 1)]
-        jobs += [job(f"eq_{tag}_new" + ("" if i == 1 else str(i)), "accept_v03_eq.py", SUITE, sc(scene), args)
+        save = ("--save-locks", ",".join(str(k) for k in VARY_LOCKS))
+        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", BASE, sc(scene), args + save)
+                 for i in range(1, BASE_RUNS + 1)]
+        jobs += [job(f"eq_{tag}_new" + ("" if i == 1 else str(i)), "accept_v03_eq.py", SUITE, sc(scene), args + save)
                  for i in range(1, NEW_RUNS + 1)]
     for which, suite in (("base", BASE), ("new", SUITE)):
         jobs.append(job(f"eq_publish_sh020_{which}", "accept_v03_eq.py", suite, sc("sh020_t79.hiplc"),
@@ -172,27 +178,65 @@ def step_eq():
                                          "errors": n.get("errors") or n.get("error")}, "same SHA-1",
             "output 1 (P + GROOM_ATTRIBS + topology), single-threaded, the v0.2b build against this one",
             f"eq_{tag}_*.json")
+    import numpy as np
+
+    def pts(tag_run):
+        f = f"{OUT}/{tag_run}.npz"
+        return dict(np.load(f)) if os.path.isfile(f) else {}
+
+    # v0.2b's own run-to-run move per varying lock (cm), pooled over the runs of every Helen scene
+    spread, runs_used = {}, 0
+    for tag, _scene, _a in HELENS:
+        states = [pts(f"eq_{tag}_base{i}") for i in range(1, BASE_RUNS + 1)]
+        runs_used += sum(1 for s_ in states if s_)
+        for k in VARY_LOCKS:
+            arr = [s_[f"P{k}"] for s_ in states if f"P{k}" in s_]
+            for a_i in range(len(arr)):
+                for b_i in range(a_i + 1, len(arr)):
+                    if arr[a_i].shape == arr[b_i].shape:
+                        d = float(np.abs(arr[a_i].astype(np.float64) - arr[b_i]).max()) * 100
+                        spread[k] = max(spread.get(k, 0.0), d)
+    C.meta["definition_1"] = {"v02b_runs_a_scene": BASE_RUNS, "v02b_runs_pooled": runs_used,
+                              "v02b_spread_cm_by_lock": {str(k): round(v, 6) for k, v in sorted(spread.items())}}
+    ULP_CM = 2 * float(np.spacing(np.float32(2.0))) * 100       # 2 float32 steps at 2 m
     for tag, _scene, _a in HELENS:
         bases = [r[f"eq_{tag}_base{i}"] for i in range(1, BASE_RUNS + 1)]
-        news = [r[f"eq_{tag}_new" + ("" if i == 1 else str(i))] for i in range(1, NEW_RUNS + 1)]
-        if not all(x.get("done") for x in bases + news):
-            add(f"i1_byte_equal_{tag}", False, [(x.get("error") or "")[-300:] for x in bases + news if not x.get("done")],
-                "every run ran", evidence=f"eq_{tag}_*.json")
+        news = [(("" if i == 1 else str(i)), r[f"eq_{tag}_new" + ("" if i == 1 else str(i))]) for i in range(1, NEW_RUNS + 1)]
+        if not all(x.get("done") for x in bases + [n for _s, n in news]):
+            add(f"i1_byte_equal_{tag}", False, [(x.get("error") or "")[-300:] for x in bases + [n for _s, n in news]
+                                               if not x.get("done")], "every run ran", evidence=f"eq_{tag}_*.json")
             continue
         seen = {}
         for b in bases:
             for k, v in b["per_lock"].items():
                 seen.setdefault(k, set()).add(v)
-        off = sorted({k for n in news for k, v in n["per_lock"].items() if v not in seen.get(k, ())}, key=int)
-        spread = sorted((k for k, v in seen.items() if len(v) > 1), key=int)
-        ok = not off and all(n["strands"] == bases[0]["strands"] and set(n["per_lock"]) == set(seen) for n in news)
+        base_states = [pts(f"eq_{tag}_base{i}") for i in range(1, BASE_RUNS + 1)]
+        within, off = {}, []
+        for suffix, n in news:
+            mine = pts(f"eq_{tag}_new{suffix}")
+            for k, v in n["per_lock"].items():
+                if v in seen.get(k, ()):
+                    continue
+                ki = int(k)
+                arr = [s_[f"P{ki}"] for s_ in base_states if f"P{ki}" in s_]
+                if ki in VARY_LOCKS and f"P{ki}" in mine and arr and any(a.shape == mine[f"P{ki}"].shape for a in arr):
+                    move = min(float(np.abs(a.astype(np.float64) - mine[f"P{ki}"]).max()) * 100 for a in arr
+                               if a.shape == mine[f"P{ki}"].shape)
+                    limit = spread.get(ki, 0.0) + ULP_CM
+                    within[f"{k}{'/' + suffix if suffix else ''}"] = {"move_cm": round(move, 6), "limit_cm": round(limit, 6)}
+                    if move <= limit:
+                        continue
+                off.append(f"{k}{'/' + suffix if suffix else ''}")
+        ok = not off and all(n["strands"] == bases[0]["strands"] and set(n["per_lock"]) == set(seen) for _s, n in news)
         add(f"i1_byte_equal_{tag}", ok,
-            {"locks_matching_no_base_run": off, "v02b_runs_differ_in": spread,
-             "v02b_hashes": len({b["sha1"] for b in bases}), "new_hashes": len({n["sha1"] for n in news}),
-             "new_equals_a_base_run_whole": any(n["sha1"] == b["sha1"] for n in news for b in bases),
-             "strands": [bases[0]["strands"], news[0]["strands"]]},
-            "every lock equal to a v0.2b run (definition 1)", "single-threaded, per lock", f"eq_{tag}_*.json")
-        add(f"i1_opens_clean_{tag}", not any(n.get("errors") for n in news), [n.get("errors") for n in news],
+            {"locks_failing": off, "new_states_not_seen_but_within_v02b_spread": within,
+             "v02b_runs_differ_in": sorted((k for k, v in seen.items() if len(v) > 1), key=int),
+             "v02b_hashes": len({b["sha1"] for b in bases}), "new_hashes": len({n["sha1"] for _s, n in news}),
+             "new_equals_a_base_run_whole": any(n["sha1"] == b["sha1"] for _s, n in news for b in bases),
+             "strands": [bases[0]["strands"], news[0][1]["strands"]]},
+            "every lock an old state, or a known-varying lock within v0.2b's measured spread (definition 1)",
+            f"single-threaded, per lock, {BASE_RUNS} v0.2b runs", f"eq_{tag}_*.json")
+        add(f"i1_opens_clean_{tag}", not any(n.get("errors") for _s, n in news), [n.get("errors") for _s, n in news],
             "no node error", "the scene opened and cooked by this build", f"eq_{tag}_new*.json")
     pb, pn = r["eq_publish_sh020_base"].get("publish", {}), r["eq_publish_sh020_new"].get("publish", {})
     ok = bool(pb.get("ok") and pn.get("ok") and pb.get("groom", {}).get("sha1") == pn.get("groom", {}).get("sha1"))
@@ -252,7 +296,8 @@ def step_persist():
 def step_check():
     r = run([job("check_stack", "accept_v03_check.py", SUITE, sc("t13_sh020.hiplc"),
                  ("stack", f"{OUT}/check_work", REF), threads=0),
-             job("check_section", "accept_v03_check.py", SUITE, sc("helen_edited.hiplc"), ("section",), threads=0)])
+             job("check_section", "accept_v03_check.py", SUITE, sc("helen_edited.hiplc"), ("section",), threads=0),
+             job("check_curl_all", "accept_v03_check.py", SUITE, sc("helen_v01.hiplc"), ("curl_all",), threads=0)])
     s = r["check_stack"]
     q = s.get("qc_clean") or {}
     add("i5_base_groom_v02b_checks", bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28,
@@ -274,6 +319,20 @@ def step_check():
             "fails its effect's check", "planted: the network does other than the data", "check_stack.json")
     if s.get("error"):
         add("i5_check_stack_ran", False, s["error"][-1500:], evidence="check_stack.json")
+    ca = r["check_curl_all"]
+    if ca.get("error"):
+        add("i3_curl_all_ran", False, ca["error"][-1500:], evidence="check_curl_all.json")
+    for turns, row in (ca.get("curl_all") or {}).items():
+        judged = [c for c in row["checks"] if c.get("judged", True) and c["value"] is not None]
+        ok = (bool(judged) and all(c["pass"] for c in judged) and row["root_move_max_cm"] <= LEAK_CM
+              and row["locks_over_4x_radius"] == 0)
+        add(f"i3_curl_all_locks_{turns}", ok,
+            {"checks": [(c["check"], c["value"], c["limit"]) for c in row["checks"]],
+             "root_move_max_cm": row["root_move_max_cm"], "locks_over_4x_radius": row["locks_over_4x_radius"],
+             "worst_locks": row["worst_locks"]},
+            {"curl": "B4 limits", "roots_cm": LEAK_CM, "locks_over_4x_radius": 0},
+            "Curl r 0.5 cm on every lock of Helen fresh (t113 blocker 1; expected to fail until B2 fixes it)",
+            "check_curl_all.json")
     sec = r["check_section"]
     if sec.get("error"):
         add("i9_section_ran", False, sec["error"][-1500:], evidence="check_section.json")

@@ -332,8 +332,68 @@ def test_a_ring_made_as_the_network_makes_it_fits_exactly(qc):
     x, y = cx + rr * ca, cy + rr * sa
     _f, box = qc.section_map(x, y, R, fit=False)
     to_unit, fit = qc.section_map(x, y, R)
-    assert box > qc.SECTION_RING_FIT_MAX and fit < 1e-3
+    # fitted as the polygon it is (sides sampled), against the shape's model between rays: 0.006, well under the limit
+    assert box > qc.SECTION_RING_FIT_MAX and fit < 0.5 * qc.SECTION_RING_FIT_MAX
     ux, uy = to_unit(np.array([cx + hx, cx]), np.array([cy, cy + hy]))
-    assert np.allclose([ux[0], uy[1]], [1.0, 1.0], atol=1e-3) and np.allclose([uy[0], ux[1]], [0.0, 0.0], atol=1e-3)
+    # the size read within 0.5 % (the sides against the model between rays: 0.17 %); the box map was ~3 % short
+    assert np.allclose([ux[0], uy[1]], [1.0, 1.0], atol=5e-3) and np.allclose([uy[0], ux[1]], [0.0, 0.0], atol=5e-3)
     E = fx.key_table({"u": 0.0, "shape": "ellipse"})
     assert qc.section_map(x, y, E)[1] > 0.1                  # a star ring asked as an ellipse
+
+
+def test_clump_level_without_a_clump_is_not_judged_never_a_crash(qc):
+    """t113 should fix 5: a Clump level larger than its lock (90 cm on Helen) left no clump of 2+ strands and the report
+    crashed on formatting its None. It is said and not judged; the other levels are still judged."""
+    rows = [{"level": 1, "size_cm": 0.6, "clumps": 10, "rms_over_size_p50": 0.28, "cross_lock": 0.0},
+            {"level": 2, "size_cm": 90.0, "clumps": 61, "rms_over_size_p50": None, "nested": 1.0}]
+    checks = {c["check"]: c for c in qc.judge_clump(rows)}
+    assert checks["clump_radius_off"]["judged"] and checks["clump_radius_off"]["pass"]
+    assert "L2 (90 cm) has no clump of 2+ strands: not judged" in checks["clump_radius_off"]["why"]
+    only_gone = {c["check"]: c for c in qc.judge_clump([dict(rows[1], level=1, cross_lock=0.0)])}
+    assert only_gone["clump_radius_off"]["judged"] is False and only_gone["clump_radius_off"]["pass"] is True
+    assert "not judged" in only_gone["clump_radius_off"]["why"]
+    assert qc.judge_clump([])[2]["judged"] is False
+
+
+def test_curl_turns_on_a_bent_strand_count_only_the_curl(qc):
+    """B2's finding (2026-12-04): the sum of unsigned angles between consecutive offset directions also counted the frame
+    turning where the base strand bends in 3D, and read high on a short curl (+0.31 on this strand, limit 0.15). The
+    signed angle in the transported frame counts the curl alone: a base winding 1.5 times round a 2 cm helix (24 cm)
+    with 1.2 turns of curl reads 1.2 turns."""
+    t = np.linspace(0, 1, 300)
+    a = t * 2 * math.pi * 1.5
+    B = np.stack([0.02 * np.cos(a) - 0.02, 0.02 * np.sin(a), 0.15 * t], 1)
+    rows = []
+    for k in range(10):
+        Q, w = _helix(qc, B, 0.5, 0.05, phase=0.4 * k)
+        rows.append(qc.curl_strand(B, Q, UNIT, 0.5, 0.05, w))
+    assert max(abs(r[1]) for r in rows) < 0.05 and max(abs(r[0]) for r in rows) < 0.05
+    faults = [qc.curl_strand(B, _helix(qc, B, 0.5, 0.0625, phase=0.4 * k)[0], UNIT, 0.5, 0.05, w) for k in range(10)]
+    assert min(abs(r[1]) for r in faults) > 0.15                     # 1.25x turns still fails
+
+
+def _vertex_ring(fx, R, rays, hx=1.7, hy=0.7):
+    """A ring as B2's 1b1f1d2 makes it: one point on each of the shape's own rays (outline vertices), in the box."""
+    q = 2 * math.pi * np.asarray(rays) / len(R)
+    r = fx.r_at(R, q)
+    return hx * r * np.cos(q), hy * r * np.sin(q)
+
+
+def test_a_ring_of_outline_vertices_reads_its_shape_and_not_another(qc):
+    """Since B2's 1b1f1d2 a reshaped lock's ring holds only the shape's outline vertices (a diamond 4, a star 17). Four
+    vertices can be fitted by any shape (4 unknowns): the ring is judged as the polygon it is, sampled along its sides."""
+    from tools.fx.grooming import effects as fx
+    D = fx.key_table({"u": 0.0, "shape": "diamond"})
+    S = fx.key_table({"u": 0.0, "shape": "star", "points": 5, "inner": 0.45})
+    E = fx.key_table({"u": 0.0, "shape": "ellipse"})
+    n = len(D)
+    diamond = _vertex_ring(fx, D, [0, n // 4, n // 2, 3 * n // 4])
+    star_rays = sorted({int(round((0.25 + k / 10) % 1 * n)) for k in range(10)} | {0, n // 4, n // 2, 3 * n // 4})
+    star = _vertex_ring(fx, S, star_rays)
+    ellipse = _vertex_ring(fx, E, range(0, n, 4))           # 32 rays
+    assert qc.section_map(*diamond, D)[1] < qc.SECTION_RING_FIT_MAX
+    assert qc.section_map(*star, S)[1] < qc.SECTION_RING_FIT_MAX
+    assert qc.section_map(*ellipse, E)[1] < qc.SECTION_RING_FIT_MAX
+    assert qc.section_map(*diamond, E)[1] > qc.SECTION_RING_FIT_MAX      # a diamond made where an ellipse was asked
+    assert qc.section_map(*ellipse, D)[1] > qc.SECTION_RING_FIT_MAX      # and the other way
+    assert qc.section_map(*star, E)[1] > qc.SECTION_RING_FIT_MAX

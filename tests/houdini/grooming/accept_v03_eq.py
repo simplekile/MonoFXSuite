@@ -3,9 +3,11 @@ lock), cooked cold; from B2's sandbox t109_eq.py. Run by the build before v0.3 (
 by this one, single-threaded (HOUDINI_MAXTHREADS=1: hairclump::2.0 is not deterministic multithreaded, S1).
 
 usage: hython accept_v03_eq.py <suite> <scene.hiplc> <out.json> [--fresh] [--frame F] [--rounds K] [--save F]
-                               [--publish <dir>]
+                               [--publish <dir>] [--save-locks id,id]
 --publish  save the scene as <dir>/char_Helen/04_grooming/houdini/work/<scene name> (a copy, inside the sandbox),
            publish v001 there and digest the groom USD's curves (points, widths, curve counts) and output 2's mesh USD
+--save-locks  those locks' points (float32) and points a strand to <out>.npz (definition 1 of accept_v03.py: a lock the
+           v0.2b build itself varies on is held to its measured spread)
 """
 from __future__ import annotations
 
@@ -169,6 +171,19 @@ try:
                   "point_attribs": sorted(x.name() for x in gc.pointAttribs()),
                   "prim_attribs": sorted(x.name() for x in gc.primAttribs()),
                   "undo_cache_bytes": int(ga.undo_cache_usage(node)["bytes"])}
+    if opt("--save-locks"):
+        g = RD.geometry()
+        Pa = np.frombuffer(g.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
+        p0 = np.frombuffer(g.primIntAttribValuesAsString("t_p0"), np.int32)
+        nv = np.frombuffer(g.primIntAttribValuesAsString("t_nv"), np.int32)
+        lid = np.frombuffer(g.primIntAttribValuesAsString("lock_id"), np.int32)
+        arrays = {}
+        for k in (int(x) for x in opt("--save-locks").split(",") if x):
+            sel = np.flatnonzero(lid == k)
+            if len(sel):
+                arrays[f"P{k}"] = np.concatenate([Pa[p0[i]:p0[i] + nv[i]] for i in sel])
+                arrays[f"nv{k}"] = nv[sel]
+        np.savez_compressed(OUT[:-5] + ".npz", **arrays)
     if opt("--publish"):
         RESULT["publish"] = publish_digest(opt("--publish"))
     if opt("--save"):

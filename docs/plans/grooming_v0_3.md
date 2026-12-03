@@ -1648,6 +1648,66 @@ random 0.50-1.00x; cull the same 1,520 of 3,040). A committed Length edit on cur
 small. A prefix cache (reusing the strands under the edited effect) was not needed for this and is not built.
 
 pytest 1659 passed, 4 skipped.
+### B5b: t113's items for B5 (2026-12-04, branch `claude/grooming-v03-b5b-t113` from ab7046f; sandbox t112 `out2/`)
+
+- **Should fix 5:** `qc_metrics.judge_clump`. A Clump level with no clump of 2+ strands (e.g. 90 cm on Helen) is now "not
+  judged" with its reason, never a crash (`test_clump_level_without_a_clump_is_not_judged_never_a_crash`).
+- **Should fix 4:**
+  - accept's `--base` is now pure v0.2b: `git archive d3cd8e3` (SCHEMA 7), t112 `v02b_suite/`.
+  - Definition 1 no longer depends on which old runs were drawn. A lock passes on an old state's bytes, or (for the
+    locks v0.2b itself varies on) within v0.2b's largest run-to-run move of that lock.
+  - That spread was measured over 10 v0.2b runs of each of 7 Helen scenes (70 runs): at most 1.8e-05 cm.
+  - Result: every Helen / t97 / t98 / v0.1 scene passes, shots exact, publish USD and mesh the same SHA-1.
+- **Blocker 1 guard:** `accept_v03_check.py curl_all`, Curl r 0.5 cm on every lock, 0.05-0.4 turns/cm. It **fails as
+  expected** until B2 fixes it:
+
+| turns/cm | locks over 4x radius | roots moved (cm) | radius rel. error p95 | turns rel. error p95 | leak |
+|---|---|---|---|---|---|
+| 0.05 | 0 | 0.0 | 0.010 | **0.43** | 0 |
+| 0.08 | 14 | 21.2 | 14.0 | 0.95 | 0.29 |
+| 0.12 | 16 | 21.2 | 14.4 | 2.35 | 0.38 |
+| 0.16 | 16 | 18.9 | 14.6 | 0.87 | 0.40 |
+| 0.25 | 6 | 18.9 | 11.7 | 0.88 | 0.16 |
+| 0.4 | 2 | 12.1 | 10.6 | 0.91 | 0.07 |
+
+  Even 0.05 fails on its turns (0.43), with no strand flung.
+- **Run** (ab7046f + this branch, frame 0, quiet hours not guaranteed): 172 checks, **159 pass, 7 fail, 5 known, 1 not here**.
+  - **Fails:** the 6 curl_all cases (blocker 1), and `i4_recook_kink_move_below_tilt` at **0.316 s** (limit 0.3). That
+    step is an edit on hair_back_05 while it carries the Curl: the known curled-lock class, not re-run.
+  - **Known:** `kink_add_1lock` 0.362 s and `length_set_1lock` 0.458 s, the option cases, and sh025 +0.1316 cm, as before.
+- **Not done:** the timing steps were not re-run on a quiet machine; the curled-lock known list should name every edit on a
+  curled lock (the lead's call).
+- **Curl's turns measure (B2's finding, 2026-12-04; the limit stays 0.15).**
+  - **The cause was the measure.** `curl_strand` summed the unsigned angle between consecutive offset directions. That
+    also counts the offset frame turning where the base strand bends in 3D, and it always reads high. On a short curl
+    the bend term is a large share: 0.39 at 0.05 turns/cm in the curl_all run, with no strand wrong.
+  - **New measure:** the offset's signed angle about the strand in the base strand's transported frame
+    (`transport_frame`), unwrapped, then the end-to-end turns.
+  - **Checked:**
+    - pytest `test_curl_turns_on_a_bent_strand_count_only_the_curl`: a base winding round a 2 cm helix. The old
+      measure read +0.31 there, the new one 0.000; 1.25x turns still fails.
+    - S2 probe (t112 `curl_metric/probe_s2.*`), 15 / 15: control turns 0.000 (was 0.009); 1.2x turns 0.200, fails
+      (was 0.207); 2x radius 0.98, fails.
+    - Whole-groom Curl (curl_all) on B2's fix 348d65e (worktree at feb6381, `curl_metric/curl_all_b2fix.*`): passes
+      at every density. 0 locks flung, roots moved 0.0 cm, radius at most 0.021, turns 0.105 / 0.095 / 0.046 / 0.026 /
+      0.011 / 0.005 (worst lock) at 0.05 / 0.08 / 0.12 / 0.16 / 0.25 / 0.4 turns/cm, leak 0.
+  - `accept_v03_check.py` takes `B5_QC` (which qc_metrics.py to load), to check another build of the network with this
+    checkout's grooming-check.
+- **Section ring with outline vertices only (B2's 4dc2501, t113 nit 3).**
+  - **What changed in the network:** a reshaped lock's ring now holds only the shape's outline vertices on its own rays
+    (diamond 4, star 17, ellipse 32). Four vertices can be fitted by any shape (4 unknowns), so the ring check could no
+    longer tell a wrong shape.
+  - **Fix (the metric):** `section_map` now judges the ring as the polygon the mesh is, sampled 8 times along each side
+    (`densify_ring`) before the fit. The limit stays 0.02.
+  - **Checked:**
+    - pytest `test_a_ring_of_outline_vertices_reads_its_shape_and_not_another`, on synthetic vertex rings: right shape
+      0.0002 / 0.0015 / 0.0124 / 0.0167 (diamond / ellipse / box / star, rays rounded to the table's); wrong shapes
+      0.089-0.246.
+    - The 128-point ring test now reads 0.006 (sides against the shape's model between rays); its bound is now half
+      the limit.
+    - On B2's HDA (worktree at 5677526, contains 4dc2501; `ring_nl/section_b2.*`), Helen edited, each preset, the drawn
+      outline and keys on drawn_01 / hair_back_05 / hair_bang_11: all 18 pass. Ring at most 0.0023 (star), outside
+      0.000, bare cells over even at most +0.016 (each point at its own u).
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 

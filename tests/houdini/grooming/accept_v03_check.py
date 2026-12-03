@@ -2,6 +2,7 @@
 
 usage: hython accept_v03_check.py <suite> <scene.hiplc> <out.json> stack <work dir> <ref.usd>
        hython accept_v03_check.py <suite> <scene.hiplc> <out.json> section
+       hython accept_v03_check.py <suite> <scene.hiplc> <out.json> curl_all
 
 stack    the Helen check scene the skill's way (t17_make: <scene> is t13's sh020 scene, every parm reverted, fresh Detect
          and Split), one of each effect on its own lock (a star Section with Override mesh, Clump 2 levels, Length 0.8,
@@ -9,6 +10,10 @@ stack    the Helen check scene the skill's way (t17_make: <scene> is t13's sh020
          qc_metrics.py in full on it (a process of its own, against <ref.usd>): the v0.2b checks on the base groom and
          every effect's own; then each planted fault (the data changed on its way into the node, so the network does
          other than the data the check reads) through qc_metrics.effect_report: each must fail.
+curl_all Helen fresh (<scene> is helen_v01, made fresh here), Curl r 0.5 cm on EVERY lock at 0.05 / 0.08 / 0.12 / 0.16 /
+         0.25 / 0.4 turns/cm (t113 blocker 1: the default Curl flung strands ~19 cm on 16 locks, unseen while Curl was
+         only tried on a few locks): the Curl's own metrics (qc_metrics, every 8th strand, worst lock), the leak (every
+         strand), roots unmoved (within 0.01 cm), and per lock the p95 of a strand's largest move against 4x the radius.
 section  Helen edited (a drawn lock, drawn_01; hair_back_05 and hair_bang_11 with Override mesh): each preset, a drawn
          outline (S4's) and keys ellipse -> flat box, Section measured by qc_metrics (stack up to Section, each point
          at its own u against the made mesh's rings): outside, bare cells, ring, per lock.
@@ -33,7 +38,8 @@ import hou  # noqa: E402
 
 import accept_lib as alib  # noqa: E402
 
-QC = SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
+# B5_QC: another qc_metrics.py (checking a build of the network with this checkout's grooming-check)
+QC = os.environ.get("B5_QC") or SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
 spec = importlib.util.spec_from_file_location("qc_metrics_b5", QC)
 Q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(Q)
@@ -277,8 +283,53 @@ def run_section():
     ga.write_data(node, d0, "b5 restore")
 
 
+def run_curl_all():
+    import numpy as np
+    ga, node = alib.open_scene(SUITE, SCENE)
+    alib.fresh(ga, node)
+    hou.setFrame(0)
+    unit = float(node.evalParm("unit_cm"))
+    net = node.parent()
+    hair = net.createNode("object_merge", "b5_hair")
+    hair.parm("objpath1").set(node.path() + "/groom_cache")
+    sm = net.createNode("object_merge", "b5_spines")
+    sm.parm("objpath1").set(node.path() + "/SPINES")
+    d0 = ga.read_data(node)
+    names = {lk.id: lk.name for lk in d0.locks}
+    radius = 0.5
+    base_S, base_K, _g = Q._groom_strands(hair, unit)
+    base_by = {k: s_ for k, s_ in zip(base_K, base_S)}
+    rows = {}
+    for turns in (0.05, 0.08, 0.12, 0.16, 0.25, 0.4):
+        t = time.perf_counter()
+        d = ga.model.GroomData.from_json(d0.to_json())
+        e = d.add_effect("curl", params={"radius_cm": radius, "turns_per_cm": turns})
+        ga.write_data(node, d, f"b5 curl all {turns}")
+        S, K, _g = Q._groom_strands(hair, unit)
+        root_move, per_lock = 0.0, {}
+        for k, Qs in zip(K, S):
+            B = base_by.get(k)
+            if B is None:
+                continue
+            root_move = max(root_move, float(np.linalg.norm(Qs[0] - B[0])) * unit)
+            Bq = Q.resample_polyline(B, len(Qs))
+            per_lock.setdefault(k[0], []).append(float(np.linalg.norm(Qs - Bq, axis=1).max()) * unit)
+        p95 = {lid: float(np.percentile(v, 95)) for lid, v in per_lock.items()}
+        flung = sorted(((round(v, 2), names.get(lid, str(lid))) for lid, v in p95.items() if v > 4 * radius), reverse=True)
+        rep_ = Q.effect_report(node, ga, hair, node.node("MADE_MESH"), sm.geometry(), unit, None, data=d, only={e.id},
+                               sample=8)
+        checks = [{kk: c.get(kk) for kk in ("check", "value", "limit", "pass", "judged", "why")}
+                  for c in rep_["checks"] if not c["check"].startswith("stack ")]
+        rows[str(turns)] = {"root_move_max_cm": round(root_move, 5), "locks_over_4x_radius": len(flung),
+                            "worst_locks": flung[:8], "checks": checks, "s": round(time.perf_counter() - t, 1)}
+        R["curl_all"] = rows
+        save()
+        log(turns, rows[str(turns)]["locks_over_4x_radius"], [(c["check"], c["value"]) for c in checks])
+        ga.write_data(node, d0, "b5 back")
+
+
 try:
-    {"stack": run_stack, "section": run_section}[MODE]()
+    {"stack": run_stack, "section": run_section, "curl_all": run_curl_all}[MODE]()
     R["done"] = True
 except Exception:
     R["error"] = traceback.format_exc()

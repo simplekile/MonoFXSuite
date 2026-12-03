@@ -1224,7 +1224,8 @@ def curl_strand(B, Q, unit_cm, radius_cm, turns_per_cm, w=None, radius_ramp=None
     when Curl added points), or None when it has too little past its root fade. The helix fit of S2: the offset Q - B
     across B's tangent, at the vertices and at the segment midpoints (a coarse polygon then reads small), past 2x
     the arc length where the weight `w` (per point of Q, 0..1: opacity x ramp) reaches its full value, against
-    radius x w x radius_ramp; turns from the angle the offset sweeps against the integral of turns x turns_ramp."""
+    radius x w x radius_ramp; turns from the offset's signed angle about the strand in B's transported frame, unwrapped,
+    against the integral of turns x turns_ramp."""
     from tools.fx.grooming import effects as fx
     B = resample_polyline(B, len(Q))
     s = arc(B) * unit_cm
@@ -1244,16 +1245,22 @@ def curl_strand(B, Q, unit_cm, radius_cm, turns_per_cm, w=None, radius_ramp=None
     sv, smm = s > 2 * s_full, sm > 2 * s_full
     if sv.sum() < 4:
         return None
-    rr = lambda x: np.array([fx.ramp_at(radius_ramp, v / L, L) for v in x])  # noqa: E731
+    rr = ((lambda x: np.ones(len(x))) if radius_ramp is None      # noqa: E731
+          else (lambda x: np.array([fx.ramp_at(radius_ramp, v / L, L) for v in x])))
     want = np.concatenate([radius_cm * w[sv] * rr(s[sv]), radius_cm * wm[smm] * rr(sm[smm])])
     got = np.concatenate([np.linalg.norm(dv[sv], axis=1), np.linalg.norm(dm[smm], axis=1)]) * unit_cm
     if want.mean() <= 0:
         return None
     er_r = got.mean() / want.mean() - 1
-    v = _unit_rows(dv[sv])
-    swept = np.arccos(np.clip(np.sum(v[1:] * v[:-1], axis=1), -1, 1)).sum() / (2 * np.pi)
+    # the turns: the offset's angle about the strand, signed, in the base strand's transported frame, unwrapped. A sum of
+    # unsigned angles between consecutive offset directions also counted the frame turning where the strand bends, and
+    # always read high: on a short curl (1 turn a strand at 0.05 turns/cm) that bend term made the error (B2's finding)
+    N = transport_frame(T)
+    ph = np.unwrap(np.arctan2(np.sum(dv * np.cross(T, N), axis=1), np.sum(dv * N, axis=1))[sv])
+    swept = abs(float(ph[-1] - ph[0])) / (2 * np.pi)
     ss = s[sv]
-    tr = np.array([fx.ramp_at(turns_ramp, x / L, L) for x in 0.5 * (ss[1:] + ss[:-1])])
+    tr = (np.ones(len(ss) - 1) if turns_ramp is None
+          else np.array([fx.ramp_at(turns_ramp, x / L, L) for x in 0.5 * (ss[1:] + ss[:-1])]))
     asked = float(np.sum(turns_per_cm * tr * np.diff(ss)))
     er_t = swept / asked - 1 if asked > 0 else 0.0
     return float(er_r), float(er_t)
@@ -1507,6 +1514,18 @@ def _ring_misfit(ux, uy, R):
     return (np.hypot(ux, uy) - rr) / np.maximum(rr, 1e-9)
 
 
+RING_EDGE_SAMPLES = 8
+
+
+def densify_ring(x, y, k=RING_EDGE_SAMPLES):
+    """A closed polygon's points with k - 1 more on each side (the mesh between its vertices is straight)."""
+    if len(x) < 2:
+        return x, y
+    f = np.arange(k) / k
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    return ((x[:, None] * (1 - f) + x1[:, None] * f).ravel(), (y[:, None] * (1 - f) + y1[:, None] * f).ravel())
+
+
 def section_map(ring_x, ring_y, R, fit=True):
     """The made mesh's ring at a station, in the section's frame (x, y), against the shape R: the per-axis map onto the
     shape's unit frame (centre and half sizes: x' = (x - ox) kx, y' = (y - oy) ky) and the ring's misfit after it (rms
@@ -1514,8 +1533,11 @@ def section_map(ring_x, ring_y, R, fit=True):
     how its points are spaced. The map starts from the ring's box on the shape's box and is then fitted by least
     squares on the radii (`fit`): the network puts a ring's points at equal angles across the lock's real width and
     thickness, so on a flat lock they fall between the table's rays and miss a star's tips, and a box read from them is
-    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). Returns (map (x, y) -> unit (x, y), misfit)."""
-    rx, ry = np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float)
+    short (B2's right rings read 0.008-0.027 by box, ~0 fitted). The ring is the closed polygon the mesh is: it is
+    sampled along its edges (`RING_EDGE_SAMPLES` a side) before the fit, so a ring of a few vertices (since B2's
+    1b1f1d2 a ring holds only the shape's outline vertices: a diamond 4, a star 17) is judged by its sides too: four
+    vertices alone can be fitted by any shape. Returns (map (x, y) -> unit (x, y), misfit)."""
+    rx, ry = densify_ring(np.asarray(ring_x, dtype=float), np.asarray(ring_y, dtype=float))
     sx0, sx1, sy0, sy1 = shape_box(R)
     kx = (sx1 - sx0) / max(rx.max() - rx.min(), 1e-12)
     ky = (sy1 - sy0) / max(ry.max() - ry.min(), 1e-12)
@@ -1671,7 +1693,8 @@ def _point_w(e, Bq, unit_cm):
     from tools.fx.grooming import effects as fx
     s = arc(Bq) * unit_cm
     L = max(s[-1], 1e-9)
-    w = np.array([e.opacity * fx.ramp_at(e.ramp, x / L, L) for x in s])
+    w = (np.full(len(s), float(e.opacity)) if e.ramp is None
+         else np.array([e.opacity * fx.ramp_at(e.ramp, x / L, L) for x in s]))
     return w * smooth01(s, FX_ROOT_FADE_CM) if e.kind in ("curl", "kink") else w
 
 
@@ -1680,14 +1703,16 @@ def _unpicked(e, B, Q, unit_cm):
     return (e.amount < 1.0 or e.masked) and len(B) == len(Q) and float(moved_cm(B, Q, unit_cm).max()) <= MOVED_CM
 
 
-def effect_report(node, ga, hair_node, made_node, spines_geo, unit_cm, ref_summary=None, data=None, only=None):
+def effect_report(node, ga, hair_node, made_node, spines_geo, unit_cm, ref_summary=None, data=None, only=None,
+                  sample=1):
     """grooming-check's v0.3 part: per effect in the stack that runs on some lock (Lock tilt left to the v0.2b tilt
     checks), the groom cooked with the stack up to it and up to the one under it (effects above it off, so Section is
     measured with Clump off), strands paired by (lock_id, id), the effect's own metric on the strands it reaches and
     the leak on those it must not touch. Then today's segment checks on the whole stack. The scene's groom data is
     put back as it was (never saved). `data`: the groom data with its whole stack (main() may have written the base
     groom into the node already), else the node's. Returns {"effects": [...], "checks": [...]} or None for a groom
-    without a stack. `only`: the effect ids to measure (every one when None)."""
+    without a stack. `only`: the effect ids to measure (every one when None). `sample`: judge every n-th paired strand
+    (a whole-groom effect on Helen is 118,705 strands; the leak keeps every one)."""
     data = ga.read_data(node) if data is None else data
     if not getattr(data, "effects", None):
         return None
@@ -1717,7 +1742,7 @@ def effect_report(node, ga, hair_node, made_node, spines_geo, unit_cm, ref_summa
                    "strands_before": len(SB), "strands_after": len(SQ), "paired": int(len(ib)),
                    "locks_reached": sorted(locks[l].name for l, st in stacks.items() if e.id in st)}
             leak_pairs, per_kind = [], []
-            for i, j in zip(ib, iq):
+            for n_pair, (i, j) in enumerate(zip(ib, iq)):
                 lid = KB[i][0]
                 le = stacks.get(lid, {}).get(e.id)
                 B, Q = SB[i], SQ[j]
@@ -1728,7 +1753,7 @@ def effect_report(node, ga, hair_node, made_node, spines_geo, unit_cm, ref_summa
                 w = _point_w(le, Bq, unit_cm)
                 if (w <= 0).any():
                     leak_pairs.append((Bq if len(B) != len(Q) else B, Q, w))
-                if _unpicked(le, B, Q, unit_cm):
+                if _unpicked(le, B, Q, unit_cm) or n_pair % max(int(sample), 1):
                     continue
                 per_kind.append((lid, le, B, Q, w))
             share, n0 = leak_share(leak_pairs, unit_cm)
@@ -1879,10 +1904,23 @@ def _clump_checks(e, g, unit_cm):
     pos, _s, _l, _u, starts, _c = hair_arrays(g)
     rows = clump_levels(pos[starts] * unit_cm, np.array(g.primIntAttribValues("lock_id")), ids,
                         [lv["size"] * unit_cm for lv in levels])
-    off = max(abs(r["rms_over_size_p50"] / CLUMP_RMS_OVER_SIZE - 1) for r in rows if r["rms_over_size_p50"] is not None)
-    return [effect_check("clump_radius_off", off, " ".join(f"L{r['level']} {r['rms_over_size_p50']:.3f}" for r in rows)),
-            effect_check("clump_nested", min(r.get("nested", 1.0) for r in rows)),
-            effect_check("clump_cross_lock", rows[0]["cross_lock"])]
+    return judge_clump(rows)
+
+
+def judge_clump(rows):
+    """clump_levels rows -> the Clump checks. A level whose clumps give no root radius (no clump of 2+ strands: a level
+    as large as its lock, or of size 0) is said, not judged, and the radius check is judged on the other levels: never a
+    crash (t113 should fix 5: a 90 cm level crashed the report after the whole cook)."""
+    have = [r for r in rows if r["rms_over_size_p50"] is not None]
+    gone = [r for r in rows if r["rms_over_size_p50"] is None]
+    said = " ".join(f"L{r['level']} {r['rms_over_size_p50']:.3f}" for r in have)
+    if gone:
+        said += ("; " if said else "") + ", ".join(
+            f"L{r['level']} ({r['size_cm']:.3g} cm) has no clump of 2+ strands: not judged" for r in gone)
+    off = max((abs(r["rms_over_size_p50"] / CLUMP_RMS_OVER_SIZE - 1) for r in have), default=None)
+    return [effect_check("clump_radius_off", off, said),
+            effect_check("clump_nested", min((r.get("nested", 1.0) for r in rows), default=1.0)),
+            effect_check("clump_cross_lock", rows[0]["cross_lock"] if rows else None, "" if rows else "no level")]
 
 
 def _spine_tangents(P):
