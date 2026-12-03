@@ -960,7 +960,8 @@ check reads.
 | Frizz | amplitude 0.023, crossings 0.117 | 1.25x amplitude: 0.22 |
 | Curl | radius 0.010, turns 0.001 | 2x radius 0.98; 1.25x turns 0.25; scope leaking to hair_back_07: leak 0.073 |
 | Kink at 0.6 / 0.9 per cm (run 1) | amplitude 0.042; crossings not judged (under 4 points a period) | 1.25x amplitude: 0.197 |
-| Kink at 0.25 / 0.3 per cm (runs 2, 3) | **amplitude 0.136, FAILS** (finding below); crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: run 2 0.080 (does not fail), run 3 0.198 |
+| Kink at 0.25 / 0.3 per cm, runs 2-3 (gain x 2.18) | **amplitude 0.136, FAILS** (finding below); crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: run 2 0.080, does not fail (run 3's 0.198 came from B2's rebuild landing in the shared worktree mid-run) |
+| Kink at 0.25 / 0.3 per cm, run 4 (B2 fc7c1ee, gain by cycles) | amplitude 0.042 (median 0.958), crossings 0.043 | 1.25x amplitude: 0.198; 2x frequency: 1.02 |
 | Bend | 0.0001 deg | 40 for 30: 5.65 deg |
 | leak, every effect | 0 | |
 | stack kink_p95 / maxseg | 33.3 deg / 2.18 cm (limits 64.1 / 3.66 with v006) | |
@@ -970,7 +971,12 @@ p95 offset is 0.864 x the amplitude asked (at 0.6 / 0.9: 0.958). The x 2.18 gain
 the whole groom; a strand spanning few noise periods reaches a lower p95. Likely cause, not measured: hair_base_03's
 strands are short. So the clean groom fails Kink's own check there, and that same shortfall hides the 1.25x fault
 (1.25 x 0.864 = 1.08). The limit stays; either the gain follows the periods a strand spans, or the amplitude is
-restated (for instance the p95 over a lock's points). That is the user's / lead's call, with B2.
+restated (for instance the p95 over a lock's points). **The lead's call (2026-12-04): scale by cycles.** B2's fc7c1ee
+(`effects_net.kink_gain`, branch `claude/grooming-v03-b2d-kink-gain`) multiplies the x 2.18 by a gain of the noise
+cycles a strand spans; run 4 on it (`out/b2_clean`, `out/b2_faults.json`; earlier runs kept in `out/b2_run1-3`):
+clean 0.042, the 1.25x fault 0.198, 2x frequency 1.02. The check needed no change: it measures against the amplitude
+asked. Run 4 re-ran the full check and the control: the 28 v0.2b checks and every effect pass except Section's bare
+cells (+0.051, below), unchanged.
 
 **Finding for B2 (sent): Section's hair stops short of the outline.** Run 3 measures the section at its true size (the
 fitted ring map; the box map had stretched the hair by a share of a star's tip, and read 0.044). Star with Override mesh
