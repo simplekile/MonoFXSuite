@@ -163,7 +163,10 @@ generated EXRs in a separate headless Fusion and compares with an exact ground t
   - `nan == 0`, `neg == 0`, energy 99.5-100.5 %.
   - `still_bar.max_abs < 1e-3` (exact sharp foreground).
   - `far_background.max_abs < 1e-6`.
-  - `leading_edge.mae` and `trailing_edge.mae` each <= 0.5 x the VectorMotionBlur baseline's.
+  - On each edge band's visible part (`_visible`, the answer is in the input) mae <= 0.5 x the
+    VectorMotionBlur baseline's; on its hidden part (`_hidden`, background the square covers at frame 0,
+    only guessed) mae <= 1.2 x the baseline's (the user's pick, 2026-12-03: an 8 px checker makes any guess of
+    the revealed colour wrong, so the whole band could not be held to 0.5 x).
   - `alpha_edge`: alpha within 0-1, colour <= alpha x 1.5 + 1e-4.
   - Proxy 2: the result, upscaled 2x (nearest), against the full-size result on the square's band: mae < 0.05.
   - Two renders of frame 0 are identical (static jitter).

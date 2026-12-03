@@ -94,9 +94,7 @@ def mb_block(name, values=None, vectors=True, depth=True, image="IMG", vec_src="
 
 def baseline():
     d = plate()
-    masks = mbp.load_masks(d)
-    truth = mbp.read_exr(d / "truth.0000.exr")
-    image = mbp.read_exr(d / "image.0000.exr")
+    masks, truth, image = _plate_images(d)
     best = None
     for xs in (0.25, 0.5, 1.0):
         res = run_tools(d, f"vmb_{xs}", vmb_block("VMB", xs), ["VMB"])["VMB"]
@@ -114,7 +112,15 @@ def baseline():
 
 
 def _plate_images(d):
-    return (mbp.load_masks(d), mbp.read_exr(d / "truth.0000.exr"), mbp.read_exr(d / "image.0000.exr"))
+    """Masks, truth and input. Each edge band is also split (the user's pick, 2026-12-03): `_visible`
+    where the answer is in the input, `_hidden` where the square covers the background at frame 0 and
+    the revealed colour can only be guessed."""
+    masks = mbp.load_masks(d)
+    covered = mbp.read_exr(d / "depth.0000.exr")[..., 0] == mbp.SQ_DEPTH
+    for edge in ("leading_edge", "trailing_edge"):
+        masks[edge + "_hidden"] = masks[edge] & covered
+        masks[edge + "_visible"] = masks[edge] & ~covered
+    return masks, mbp.read_exr(d / "truth.0000.exr"), mbp.read_exr(d / "image.0000.exr")
 
 
 SMALL_VEC = '''		SMALLVEC = BetterResize {
@@ -150,6 +156,42 @@ def check_prep():
     check("prep length in blue", abs(b - 10.0) < 1e-4, f"{b}")
     still = float(np.abs(res[500, 100, :2]).max())
     check("prep background still", still == 0, f"{still}")
+
+
+def invariants(tag, res, image, m, masks):
+    check(f"{tag} no NaN", m["nan"] == 0, str(m["nan"]))
+    check(f"{tag} no negatives", m["neg"] == 0, str(m["neg"]))
+    check(f"{tag} energy 99.5-100.5 %", 0.995 <= m["energy"] <= 1.005, f"{100 * m['energy']:.3f} %")
+    check(f"{tag} still bar sharp", m["still_bar"]["max_abs"] < 1e-3, f"{m['still_bar']['max_abs']:.2e}")
+    check(f"{tag} far background unchanged", m["far_background"]["max_abs"] < 1e-6,
+          f"{m['far_background']['max_abs']:.2e}")
+    a = res[..., 3][masks["alpha_edge"]]
+    rgb = res[..., :3][masks["alpha_edge"]]
+    ok = a.min() >= -1e-6 and a.max() <= 1 + 1e-4 and (rgb <= a[:, None] * 1.5 + 1e-4).all()
+    check(f"{tag} alpha edge premultiplied", bool(ok), f"alpha {a.min():.3f}..{a.max():.3f}")
+
+
+def check_gather():
+    d = plate()
+    masks, truth, image = _plate_images(d)
+    base = json.loads((WORK / "baseline.json").read_text())["metrics"]
+    for samples in (16, 64):
+        tag = f"S{samples}"
+        res = run_tools(d, f"gather_{tag}", mb_block("MB", {"Samples": samples}), ["MB"])["MB"]
+        m = mbp.metrics(res, truth, image, masks)
+        print(tag, json.dumps({k: m[k] for k in ("energy", "leading_edge", "trailing_edge", "alpha_edge")}))
+        invariants(tag, res, image, m, masks)
+        for edge in ("leading_edge", "trailing_edge"):
+            v, h = edge + "_visible", edge + "_hidden"
+            check(f"{tag} {v} mae <= 0.5 x VectorMotionBlur", m[v]["mae"] <= 0.5 * base[v]["mae"],
+                  f"{m[v]['mae']:.4f} vs {base[v]['mae']:.4f}")
+            check(f"{tag} {h} mae <= 1.2 x VectorMotionBlur", m[h]["mae"] <= 1.2 * base[h]["mae"],
+                  f"{m[h]['mae']:.4f} vs {base[h]['mae']:.4f}")
+        if samples == 16:
+            again = run_tools(d, "gather_again", mb_block("MB", {"Samples": samples}), ["MB"])["MB"]
+            check("static jitter: two renders identical", float(np.abs(again - res).max()) == 0)
+    # Proxy is not checked here: a headless render ignores -proxy, and comp:Render{Proxy = 2} rendered
+    # full size for MonoFX DOF too. Checked by hand in the GUI (Task 7).
 
 
 def main():

@@ -87,6 +87,14 @@ MbParams = [[
 	float maxHalf;
 	int hasDepth;
 	int compOrder;
+	int tile;
+	int tilesW;
+	int tilesH;
+	int reach;
+	int samples;
+	float depthSoft;
+	float centreK;
+	int view;
 ]]
 
 MbKernels = [[
@@ -119,6 +127,132 @@ __KERNEL__ void VecViewKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ pr
 	if (x >= params->width || y >= params->height) return;
 	float4 p = _tex2DVecN(prep, x, y, 15);
 	_tex2DVec4Write(dst, x, y, to_float4(p.x, p.y, _sqrtf(p.x * p.x + p.y * p.y), 1.0f));
+}
+
+// Tile max: per tile, the longest half-vector of its pixels (R, G) and its length (B).
+__KERNEL__ void TileMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ prep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float bx = 0.0f, by = 0.0f, bl = 0.0f;
+	for (int j = 0; j < params->tile; j++) {
+		int y = ty * params->tile + j;
+		if (y >= params->height) break;
+		for (int i = 0; i < params->tile; i++) {
+			int x = tx * params->tile + i;
+			if (x >= params->width) break;
+			float4 p = _tex2DVecN(prep, x, y, 15);
+			float l = p.x * p.x + p.y * p.y;
+			if (l > bl) { bl = l; bx = p.x; by = p.y; }
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, to_float4(bx, by, _sqrtf(bl), 1.0f));
+}
+
+// Neighbour max: the longest tile max within reach, so a still pixel beside a moving object
+// knows something crosses it.
+__KERNEL__ void NeighbourMaxKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ tiles, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
+	if (tx >= params->tilesW || ty >= params->tilesH) return;
+	float4 best = to_float4(0.0f, 0.0f, 0.0f, 1.0f);
+	for (int j = -params->reach; j <= params->reach; j++) {
+		int y = ty + j;
+		if (y < 0 || y >= params->tilesH) continue;
+		for (int i = -params->reach; i <= params->reach; i++) {
+			int x = tx + i;
+			if (x < 0 || x >= params->tilesW) continue;
+			float4 t = _tex2DVecN(tiles, x, y, 15);
+			if (t.z > best.z) best = t;
+		}
+	}
+	_tex2DVec4Write(dst, tx, ty, best);
+}
+
+__DEVICE__ int mb_clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// 1 when a is in front of b (or at the same depth), 0 when clearly behind; softness relative to depth.
+__DEVICE__ float mb_front(float za, float zb, float soft) {
+	return _clampf(1.0f - (za - zb) / (soft * _fminf(za, zb)), 0.0f, 1.0f);
+}
+__DEVICE__ float mb_cone(float d, float len) { return _clampf(1.0f - d / len, 0.0f, 1.0f); }
+__DEVICE__ float mb_cyl(float d, float len) {
+	float t = _clampf((d - 0.95f * len) / (0.1f * len), 0.0f, 1.0f);
+	return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+// Static per-pixel jitter in [-0.5, 0.5]: the same every frame, so no flicker.
+__DEVICE__ float mb_hash(int x, int y) {
+	unsigned int h = (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	h = h ^ (h >> 16);
+	return (float)(h & 0xffffu) / 65535.0f - 0.5f;
+}
+
+// Gather (McGuire et al. 2012, a reconstruction filter for plausible motion blur, with the 2013
+// refinement of sampling along the pixel's own vector too when it points elsewhere).
+__KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ prep, __TEXTURE2D__ nmax, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
+	float4 pX = _tex2DVecN(prep, x, y, 15);
+	float4 n = _tex2DVecN(nmax, mb_clampi(x / params->tile, 0, params->tilesW - 1), mb_clampi(y / params->tile, 0, params->tilesH - 1), 15);
+	if (params->view == 2) { _tex2DVec4Write(dst, x, y, n); return; }
+	if (n.z < 0.5f) {
+		_tex2DVec4Write(dst, x, y, params->view == 3 ? to_float4(0.0f, 1.0f, 0.0f, 1.0f) : cX);
+		return;
+	}
+	float lenX = _sqrtf(pX.x * pX.x + pX.y * pX.y);
+	float zX = pX.z;
+	// second direction: the pixel's own, when it is long and points more than 45 degrees away
+	float ox = n.x, oy = n.y;
+	if (lenX > 0.5f && (pX.x * n.x + pX.y * n.y) < 0.7071f * lenX * n.z) {
+		ox = pX.x * n.z / lenX;
+		oy = pX.y * n.z / lenX;
+	}
+	// Weights are coverage densities: a pixel blurred over half-length L spreads its colour as 1 / (2L)
+	// per pixel of the line, and each sample stands for 2|N| / S pixels of it, so the result does not
+	// depend on the sample count. The pixel itself covers 1 pixel.
+	float lX = _fmaxf(lenX, 0.5f);
+	float wX = 1.0f / (2.0f * lX);
+	float4 sum = cX * wX;
+	float total = wX;
+	float fr = 0.0f, bk = 0.0f, same = 0.0f;
+	float4 sumF = to_float4_s(0.0f);
+	float wF = 0.0f;
+	float j = mb_hash(x, y);
+	int S = params->samples;
+	float seg = 2.0f * n.z / (float)S;
+	for (int i = 0; i < S; i++) {
+		float t = -1.0f + 2.0f * ((float)i + 0.5f + j) / (float)S;
+		float dx = (i & 1) ? ox : n.x;
+		float dy = (i & 1) ? oy : n.y;
+		float sx = (float)x + params->centreK * n.x + t * dx;
+		float sy = (float)y + params->centreK * n.y + t * dy;
+		int ix = mb_clampi((int)_floorf(sx + 0.5f), 0, params->width - 1);
+		int iy = mb_clampi((int)_floorf(sy + 0.5f), 0, params->height - 1);
+		if (ix == x && iy == y) continue;
+		float4 pY = _tex2DVecN(prep, ix, iy, 15);
+		float lenY = _fmaxf(_sqrtf(pY.x * pY.x + pY.y * pY.y), 0.5f);
+		float d = _sqrtf((float)((ix - x) * (ix - x) + (iy - y) * (iy - y)));
+		float f = mb_front(pY.z, zX, params->depthSoft);   // Y in front of (or level with) X
+		float b = mb_front(zX, pY.z, params->depthSoft);   // X in front of Y
+		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
+		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
+		float aF = seg * f * (1.0f - b) * mb_cyl(d, lenY) / (2.0f * lenY);
+		// Y level with X: their blurs mix. Y behind only: seen through X's own blur.
+		float a = seg * (f * b * mb_cyl(d, lenY) / (2.0f * lenY) + b * (1.0f - f) * mb_cyl(d, lX) / (2.0f * lX));
+		sumF += cY * aF;
+		wF += aF;
+		sum += cY * a;
+		total += a;
+		fr += f * (1.0f - b); bk += b * (1.0f - f); same += f * b;
+	}
+	if (params->view == 3) {
+		_tex2DVec4Write(dst, x, y, to_float4(fr / S, same / S, bk / S, 1.0f));
+		return;
+	}
+	// The front layer over the rest: what covers X hides X and what is behind it, by its coverage.
+	float cov = _fminf(wF, 1.0f);
+	float4 front = wF > cov ? sumF * (cov / wF) : sumF;
+	_tex2DVec4Write(dst, x, y, front + (sum / total) * (1.0f - cov));
 }
 ]]
 
@@ -262,6 +396,7 @@ local function run(req, kernel, inputs, out, params)
 end
 
 LastInfo = nil
+TILE = 20  -- tile size in pixels for tile max / neighbour max
 
 function Process(req)
 	local src = InImage:GetValue(req)
@@ -313,14 +448,29 @@ function Process(req)
 		maxHalf = math.max(0.5 * maxBlur * px, 0.0),
 		hasDepth = depth and 1 or 0,
 		compOrder = src:IsMask() and 1 or 15,
+		tile = TILE,
+		tilesW = math.ceil(src.Width / TILE),
+		tilesH = math.ceil(src.Height / TILE),
+		reach = math.max(1, math.ceil(0.5 * maxBlur * px / TILE)),
+		samples = math.floor(InSamples:GetValue(req).Value + 0.5),
+		depthSoft = InDepthSoft:GetValue(req).Value / 100,
+		centreK = (open + close) / length,
+		view = view,
 	}
 
 	local prep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local ok = run(req, "PrepKernel", { { "vectors", vectors }, { "depth", depth or vectors } }, prep, params)
-	local dst = src
+	local dst
 	if ok and view == 1 then
 		dst = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		ok = run(req, "VecViewKernel", { { "prep", prep } }, dst, params)
+	elseif ok then
+		local tiles = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local nmax = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		dst = Image({ IMG_Like = src, IMG_Depth = view == 0 and nil or 8, IMG_DeferAlloc = true })
+		ok = run(req, "TileMaxKernel", { { "prep", prep } }, tiles, params)
+			and run(req, "NeighbourMaxKernel", { { "tiles", tiles } }, nmax, params)
+			and run(req, "GatherKernel", { { "src", src }, { "prep", prep }, { "nmax", nmax } }, dst, params)
 	end
 	if not ok then dst = nil end
 	OutImage:Set(req, dst)
