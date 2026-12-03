@@ -339,8 +339,11 @@ A Section shape effect stores `params: {"keys": [{"u": 0.0, "shape": "ellipse"},
 - **Targets**, from the v0.2 ladder, measured on Helen in hython with medians of 5 cold cooks:
   - a migrated scene with no new effect: full cook within +3 % of v0.2b, and the same strand and point counts;
   - an edit of one effect: at most 0.2 s per lock it recooks, plus 0.1 s, as v0.2's stroke target;
-  - a full groom with Curl + Kink on every lock: at most 2x v0.2b's cook, points at most 3x (S2 may come back
-    with other numbers and the reason);
+  - a full groom with Curl + Kink on every lock, stated per turn density (Q16 B, the user, 2026-12-03): at Curl 0.16
+    turns/cm (r 0.5 cm, 16 points a turn) on Helen, at most 2x v0.2b's cook and at most 3x the points. Beyond that the
+    cost grows with turns x length and is recorded, not limited: measured by S2 at 0.25 turns/cm 4.65x points and
+    ~2x cook (1.93-2.08x), at 0.5 turns/cm 9.3x points. The 0.16 point is S2's estimate from those measures (points
+    scale with turns): the acceptance measures it there;
   - preview display (strand factor < 1): every effect runs, so the preview shows the look. Clump centres come
     from fewer strands in preview, as today; this difference is stated, not fixed.
 - **Memory.** The per-lock cache holds the strands after the stack; a curled groom holds more points. The node's
@@ -458,7 +461,8 @@ timings are ratios to a base cooked in the same stretch, with the load written b
 - **The plan's limit test, Curl 0.25 turns/cm (r 0.5 cm) + Kink on every lock, at 16 points a turn:** Curl + Kink took
   18.3 s in all three rounds, against bases of 8.8 / 9.5 s cooked between them (CPU 25-49 %): **1.93x and 2.08x, at
   the 2x limit, not clearly under it** (the round whose base caught a load spike, 14.6 s, is not counted); **points
-  4.65x, over the 3x limit.** At 12 points a turn: 1.51-1.69x and 3.50x points. Neither limit is changed here.
+  4.65x, over the 3x limit.** At 12 points a turn: 1.51-1.69x and 3.50x points. The user then stated the limits per
+  turn density (Q16 B): 2x cook and 3x points hold at 0.16 turns/cm; 0.25 turns/cm is recorded as measured.
 - **QC metrics on Helen** (section 9's table is updated): Curl and Bend confirmed as proposed; Kink and Clump re-based
   on what the control measures, at the same or a tighter tolerance; each fault fails (Curl 2x radius, 1.2x turns;
   Kink 1.25x and 1.5x amplitude; Bend 70 for 60). Kink's 2x frequency moved the crossing rate 0.52 -> 0.87 at today's
@@ -471,12 +475,16 @@ timings are ratios to a base cooked in the same stretch, with the load written b
   (t56), `qc_metrics.py` itself on effect grooms (the spike used a numpy copy of its strand formulas), preview,
   drawn / tilted / edited locks, medians of 5 on a quiet machine.
 
-**Q16 (for the user, from S2): the Curl limits.** Points follow turns x length, so the "3x points" limit fails for any
-real curl on Helen's long hair, and the "2x cook" limit is met only just. Options:
+**Q16 (from S2): the Curl limits. Decided: B (the user, 2026-12-03).** Points follow turns x length, so the "3x
+points" limit fails for any real curl on Helen's long hair, and the "2x cook" limit is met only just. Options:
 - A. Keep both limits as they are; Curl over 3x points warns in the panel and grooming-check reports it.
 - B. State the limits per turn density: at most 2x cook and 3x points at 0.16 turns/cm on Helen, cost growing with
   turns x length beyond (measured: 0.25 -> 4.65x points, ~2x cook; 0.5 -> 9.3x points).
 - C. Lower the points rule to 12 a turn, smoothing the base before resampling to keep corners in limit (not measured).
+
+*Decided: B.* Section 6's target and the acceptance's item 4 read the limits at 0.16 turns/cm; denser curls are
+measured and recorded with their cost, not failed. The 0.16 point is estimated from S2's measures at 0.25 and 0.5:
+the acceptance measures it.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
