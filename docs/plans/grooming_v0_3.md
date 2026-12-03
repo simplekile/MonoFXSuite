@@ -917,14 +917,26 @@ Measured against fe9cc04 (sandbox `out/eq_*_k_*.json`, `eq_helencost_*`):
   larger than the one under it gives fewer ids (sizes 2.4 / 1.2 / 0.6 cm: 131, then 25, nesting 0.96). The panel
   should say so; the network does not refuse it.
 
+**Options and influences** (sandbox `t109_opts.py`, `out/opts.json`; Helen fresh, output 1, one effect on hair_back_05
+unless said, each from the base stack): every case cooks without an error and changes only the locks it reaches.
+- Ramps: share ramp 0 up to 0.5 then 1: points before 0.5 of the strand by index move at most 0.03 cm (the ramp is by
+  arc share), past 0.6 up to 0.44 cm; a cm ramp 0 over the first 5 cm: those points move 0.0 cm.
+- Kink 0.25 cm: the median per-strand p95 move is 0.250 cm; opacity 0.5 and a fill mask of 0.5 both give 0.125 cm;
+  variation 1: 0.245 cm; amount 0.5: 52 % of the lock's strands move.
+- Scope group: exactly the group's 20 locks change. Fill mask 0, and a Multiply fill of 0 over a fill of 1: no lock.
+- Length: set 10 cm -> 9.999-10.000 cm; add / subtract 2 cm -> +1.96 / -2.04 cm (median, a cut re-spaces the points
+  along the curve); scale 0.5 -> 0.500x; random 0.5-1 -> 0.50-1.00x (median 0.75); cull below the median length ->
+  1,520 of 3,040 strands kept, the shortest at the asked length.
+- Frizz tip_bias 2 with random_frequency 0.5: at most 0.03 cm in the first 0.3 of the strand, 0.35 cm past 0.4.
+- Bend lock_width / lock_thick / random at 40 deg: tips move 24.7-25.9 cm; start 0.5 with a stiffness ramp: 0.0 cm
+  before 0.45; a negative angle cooks. Curl direction axis, phase_random 1, radius and turns ramps; Clump stray,
+  crossover, preserve length off: each cooks and moves only the lock (look not judged).
+
 **Not tested:** the publish USD and output 2 written to disk (output 1 and MADE_MESH only); undo / redo, save and
 reopen of a stack; Detect and Update regions with effects; preview display (strand factor < 1) and slider drags;
-fill masks, blend modes, group scope, `variation` and `amount` on effects other than Section; Curl `direction`
-"axis", its ramps, `phase_random`; Bend's lock axes and stiffness ramp; Length set / add / subtract, scale, random
-and cull; Clump's stray, crossover and level profiles (a level's `profile` ramp is NOT built: hairclump's profile is
-a ramp parm the network cannot drive per lock); capped curls are not reported to anyone; Show influence (no colour by
-weight); the per-clump Curl's look (no flipbook); a tilted or flipped lock with a section; a v0.1 scene and t97 /
-t98 hips (the plan's other scenes); multithreaded byte-equal; GUI.
+the look of Curl's options and of Clump's stray / crossover (no flipbook); a tilted or flipped lock with a section;
+a v0.1 scene and the t97 / t98 hips (the plan's other scenes); multithreaded byte-equal; GUI. Not built: a clump
+level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence, reporting capped curls.
 
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
