@@ -1516,6 +1516,18 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   - Decided (the user, same day): B7' adds a minimum lock thickness, a share of the lock's width (a setting, per
     lock / group like Lock thickness x, applied after it). The default is picked by the user from flipbooks of
     Helen at 0.2 / 0.3 / 0.4 (and off) in B7''s design step; grooming-check numbers before and after with it.
+  - "Why is hair_bang_09 much thicker than hair_bang_11" (the user). Same measured section (09 is narrower: 1.09
+    vs 2.19 cm at mid); 09 has 6402 strands, 11 has 210 (GROOM_REST, frame 0, `probe_slices/report6.txt`). The scene
+    copy's regions are out of date (`regions_stale` True): 09 owns 42.7 cm2 of skin, 10 43.2, 11 0.02. After
+    `split_regions` in memory (5.9 s, not saved; `report7.txt`): 09 1430 strands (9.5 cm2), 11 241 (0.97 cm2), still
+    about 6 : 1. Every bang root sits at about the same point (the parting, y 1.72). Why 11 keeps under 1 cm2 is not
+    traced: B7' looks at it (region split among locks whose roots share a spot).
+  - "Why don't locks come to a point like the mesh" (the user's two pictures, mesh vs strands). Measured
+    (`probe8.py`, `report8.txt`, frame 0): the strands follow the measured width to 90 % of the length (hair_bang_09
+    0.46 vs 0.43 cm), then stay wide: at the tip 0.35 cm against 0.15 (09), 0.70 vs 0.29 (11), 4.83 vs 1.29
+    (hair_back_05, 3.7x). Strand lengths also spread (09: 15.5-16.3 cm, p5-p95, spine 15.9), so ends stop at
+    different places. Lead's call: a defect for B7' (the tip follows the mesh's taper to its point; grooming-check
+    gets a tip-width metric), cause traced first.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
