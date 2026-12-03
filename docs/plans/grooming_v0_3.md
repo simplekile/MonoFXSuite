@@ -730,6 +730,121 @@ selected, the Effects tab dims the effects that do not reach it ("not here").
 For B3, the build: at 400 px with Edit points on, the Edit points strip takes three lines above the stack. The panel
 has to handle that case so that the stack keeps usable room.
 
+### B1 model: result and contract for B2-B4 (2026-12-03, branch `claude/grooming-v03-b1-model-e131c0`)
+
+Files: `tools/fx/grooming/effects.py` (new, pure, numpy only where tables are made), `model.py` (SCHEMA 8),
+`config.py` (block "v0.3 effects stack"); pytest `tests/test_grooming_effects.py` (22 tests); full pytest 1580 passed,
+3 skipped. No HDA, adapter, panel or `qc_metrics` change.
+
+**Two choices B1 made that the lead should confirm with the user** (both keep a migrated scene byte-equal):
+- **The `section` setting's built-in is `"auto"` (today's section), not "ellipse".** Q10 says built-in (ellipse), but
+  S4 measured that today's drawn locks fill their section BOX, not an ellipse. An ellipse built-in would reshape every
+  drawn lock of a migrated scene (t97 / t98 hips). "ellipse" is a preset the artist picks. To follow Q10's letter,
+  change `effects.section_auto()`; drawn locks then change on migration.
+- **Numbers the v0.2b node parms held stay in their units:** `clump.levels[].size` and `frizz.amplitude` in scene
+  units, `frizz.frequency` in cycles over the whole strand (`length_frizz` uses `u * frizz_freq`), so B2 passes the
+  network the same floats. New effects use cm (`_cm`, `turns_per_cm`, `frequency_x` / `_y` per cm).
+  The plan's JSON sketch (`size_cm`) is not what is stored.
+
+**Contract (field names and functions B2-B4 build on):**
+- `groom_data` schema 8: `effects` (list, bottom = first applied), `effect_id_high`, `sections`, `section_id_high`. A
+  scene of schema < 8 migrates (`model.migrate(raw, legacy)`); a newer one is refused as before.
+- An effect (`effects.Effect`, stored by `asdict`): `id`, `kind`, `name`, `on`, `base`, `opacity`, `amount`,
+  `variation`, `seed`, `scope` / `group` / `locks` (config.MASK_SCOPES, as a density layer's owner), `ramp`, `field`
+  (always None in v0.3, Q4), and `params`. `solo` and the sketch's `mask` are read and ignored. A mask is not stored
+  on the effect: it is the MaskLayer rows that name the effect as `parent`.
+- Kinds `config.EFFECT_KINDS`: section, clump, tilt, length, frizz, curl, kink, bend. Base effects
+  (`EFFECT_BASE_KINDS`, fixed ids `EFFECT_BASE_IDS`: tilt 0, clump 1, length 2, frizz 3, section 4; added effects from
+  5, ids never reused) are always there, one each, never removed. A new or migrated stack is `section, clump, tilt,
+  length, frizz` (`EFFECT_BASE_ORDER`). Section shape is pinned at index 0 (Q12). Lock tilt is always on, carries no
+  influence, and moves like any row. The Add menu kinds are `EFFECT_ADDABLE`.
+- Params per kind: `effects.default_params(kind, base)`. The stored keys are `effects.PARAM_KEYS[kind]`.
+  - clump: `levels` [{size (scene units), tightness, profile ramp}] 1-3, `blend`, `stray_amount`, `stray_rate`,
+    `preserve_length`, `crossover`.
+  - length: `mode` (multiply / set / add / subtract), `method` (cut / scale), `value`, `random_min` / `random_max`,
+    `cull_below_cm`.
+  - frizz: `amplitude` (scene units), `frequency` (over the strand), `random_frequency`, `tip_bias` (1 = today's
+    linear growth), `value`.
+  - curl: `radius_cm`, `turns_per_cm`, `direction` (strand / axis), `axis`, `phase_random`, `radius_ramp`,
+    `turns_ramp`.
+  - kink: `amplitude_cm` (the p95 offset), `frequency_x` / `frequency_y` (per cm), `limit_frequency`.
+  - bend: `angle_deg`, `axis` (down / lock_width / lock_thick / random), `start`, `stiffness` ramp.
+  - section: `value`.
+- Links: a base effect's `params` hold `"setting:<key>"` (Q3): clump `blend` -> `clump`, length `value` ->
+  `length_mult`, frizz `value` -> `frizz`, section `value` -> `section`. Only base effects link. An added effect holds
+  numbers.
+- Ramps (influence `ramp`, param ramps): `{"unit": "share" | "cm", "keys": [[u, v], ...]}`, 2-32 keys, v 0..1, or
+  None (1 all along). `effects.ramp_at(ramp, u_share, length_cm)` is linear and held past the ends, as S3's VEX.
+  `effects.influence(...)` is the product of section 3 (Q5 A).
+- Effect masks: MaskLayer kinds `config.EFFECT_MASK_KINDS` (`effect_paint`, `effect_fill`), `parent` = effect id, ids
+  from the same counter as density's (`mask_id_high`), per-point data under the same `mask_<id>_v / _a` names.
+  `GroomData.effect_masks(eid)`, `add_effect_mask`, `move_effect_mask`, `remove_mask`. `mask_layers` /
+  `density_layers` never return them. `has_layers()` does, so `grooming_masks.publish_masks` carries their paint.
+  A mask with rows blends from black (`logic.mask_stack`, reading effect_paint as paint). An effect with no rows is 1.
+  `model.PAINT_KINDS` / `FILL_KINDS` list both families.
+- Edits (each one `write_data` = one undo step, `config.UNDO_EFFECT` names):
+  - `add_effect(kind, index=None, name="", **fields)`: None = top; never under Section.
+  - `remove_effect(id)`: returns its mask ids; a base raises ValueError.
+  - `move_effect(id, index)`.
+  - `set_effect(id, **fields)`: `params` merged; cleaned as stored data.
+  - `base_effect(kind)`, `effect(id)`.
+- Per lock:
+  - `GroomData.lock_stack(lock_id, solo=())`: `effects.LockEffect` rows with the links resolved. They are what runs
+    from the data alone (`effects.runs_on`): on, opacity and amount > 0, in scope, soloed when any is. Lock tilt runs
+    only on a tilted lock and always, solo or not. Section runs where it moves strands: a drawn lock, or a mesh lock
+    with `override_mesh`, and a shape other than auto.
+  - `effects_on(lock_id)`: scope and eye only, for "not here" in the Effects tab.
+- Keys (S3): `effects.reaching(stack, layer_digests)` and `effects.lock_key(parts)`.
+  - `layer_digests` maps each masked effect id to the digest of its layer over the lock's region points (the float32
+    mask x opacity, as S3), or `""` when that layer is 0 there. It raises KeyError for a masked effect left out.
+  - `lock_key` returns `""` when nothing reaches the lock, so the key stays today's.
+  - The effect digest (`LockEffect.digest`) holds kind, resolved params, opacity, amount, variation, seed, ramp and
+    field. It does not hold name, scope or solo.
+  - The base stack reaches every lock. So a migrated scene's keys change once (section 4: one full cook after
+    opening), unless B2 leaves base-only parts out.
+- Section shape (Q10):
+  - The setting `section` lives in `overrides` / `defaults` as a dict, Q10's typed exception: `{"keys": [{"u",
+    "shape", ...}], "override_mesh": bool}`.
+  - A shape is `"auto"`, a preset with its parameters (ellipse; box `roundness`; diamond; star `points`, `inner`), or
+    `"section:<id>"`. A key may carry `aspect` (thickness / width).
+  - `GroomData.resolve(lid)` gives numbers only. `resolve_section(lid)` follows the chain. `source_of(lid,
+    "section")` works as for numbers. A key naming a missing outline reads as auto.
+  - `model.numeric(overrides)` gives the numbers alone. **B3: `controller.py` ~473 lists `o.overrides.items()` with
+    `_fmt` and `SETTING_LABELS[k]`: it must skip `section`.**
+- Drawn outlines: `GroomData.sections` [`Section(id, name, points)`], `add_section`, `set_section_points`,
+  `remove_section` (refused while named: `section_users`), `section_outlines()`. `effects.outline_problem(points)`
+  says why the editor refuses one: 8-64 points, inside the unit box, not through the centre, star-shaped (Q11).
+- Shape tables (S4): `effects.key_table` / `section_tables` / `table_at` (keys lerped, aspect lerped, None takes the
+  other side), `box_table` (today's section), `r_at`, `area`, `cum_area`, `polar_rank`, `area_map` (exact: between
+  rays R^2 is linear, one model for all of them), `scaled_table`, and `outer_envelope(R_shape, R_base=box, sy)` for
+  Q13 D. SECTION_RAYS 128 = S4's VEX.
+- Curl / Kink / Clump (S2, Q16 B):
+  - `curl_segments(length_cm, turns_per_cm, segments)` -> (segments, capped): 16 a turn, at most 400 points, and
+    capped is reported.
+  - `curl_turns_max(params)`, `curl_points_ratio(lengths, segments, turns)` (the panel's bar), `curl_over_target`
+    (0.16 turns / cm).
+  - `kink_frequency(f, segment_cm, limit)`: 1 / (2.7 x segment), "~0.5 per cm at 0.74 cm".
+  - `kink_frequency_judged` (4 points a period), `kink_noise_scale` (x 2.18).
+  - `clump_level_warns(size_cm, density)` (4 strand spacings).
+- Migration 7 -> 8 (`migrate(raw, legacy)`, `GroomData.from_json(text, legacy=None)`): the base stack with the node's
+  `clump_size` / `frizz_amp` / `frizz_freq` (`model.legacy_parms`, defaults when not given), every lock's settings
+  untouched. **B2: keep those three parms (hidden) on the HDA so an old hip's values exist to pass, and pass them
+  wherever an unmigrated `groom_data` is read for the network.** Unknown effect kinds or fields of a stored schema 8
+  stack raise `effects.NewerEffect` (a ValueError). Garbage (wrong types, NaN, missing base effects, duplicates,
+  masks of lost effects, bad outlines, bad section settings) is cleaned without raising (400 random stacks in pytest).
+- For B2 / B3, outside B1's files (found while reading, not changed):
+  - `grooming_masks._write` keeps only `kind == "paint"` layers' data when it writes `mask_layers`, so an effect's
+    paint would be dropped on the next layer write.
+  - `PaintSession` and `publish_masks`'s "painted" also test `== "paint"`.
+  - Use `model.PAINT_KINDS`.
+
+**Not tested by B1:** anything in Houdini (no hython run; byte-equal of a migrated scene is B2's; no network reads these
+fields yet); the S3 digests against the network's own key (only the rule is ported); the `amount` pick per strand
+(a VEX `rand`, left to B2: S2 used `rand(set(lock_id * 7919 + primnum, seed, 1)) < amount`); `area_map` against S4's
+VEX output (ported from `s4lib.py` and tested on its own: wedge shares within 0.004, half the points inside 1/sqrt(2));
+`polar_rank`'s golden offset per root_spread strip (B2's); the outer envelope on a real lock (S4 measured it); a panel
+reading any of this; undo of an effect edit.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
