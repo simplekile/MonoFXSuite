@@ -79,7 +79,10 @@ def test_the_two_hotkeys_are_plus_and_ctrl_a():
     hotkey of the state's "handles_more" item. B7' adds Ctrl + A (pick all, the user) the same way. Never a letter
     alone (T / R / E / Y are Houdini's)."""
     from tools.fx.grooming import points_keys as pk
-    assert SRC.count("addDefaultBinding(") == 2 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del)
+    assert SRC.count("addDefaultBinding(") == 3 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
+        "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
     assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
     assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
     assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC

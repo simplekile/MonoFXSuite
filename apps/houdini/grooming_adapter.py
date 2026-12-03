@@ -3365,6 +3365,23 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     H, gap = logic.stroke_handles(Q, unit, tol_cm)
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
+    lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
+                                                config.UNDO_SPINE["draw"])
+    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
+    if no_regions:
+        msg += "; no regions yet: Update regions gives it skin"
+    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
+            "count": int(len(H)), "message": msg}
+
+
+def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edit=None):
+    """A new drawn lock with handles H (node space, root on the skin), ONE undo step `label` that also gives it its
+    footprint (U3). `edit(lk)` sets more of it before the write (B7': a copy's tilt and per-handle width /
+    thickness). Returns (lock, names that gave skin, their ids, no regions yet)."""
+    import numpy as np
+    unit = _unit(node)
+    H = np.asarray(H, dtype=float)
+    Q0 = H[0]
     frozen = node.parm(PARM_REGIONS).evalAsGeometry()
     stale_before = (data.regions_stale, list(data.stale_why))
     sel: list[int] = []
@@ -3373,14 +3390,16 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     if frozen is not None and len(frozen.iterPoints()):
         P = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
-        sel, gave_ids = footprint_owners(P, owners, Q[0], logic.drawn_footprint_cm(width_cm) / unit)
+        sel, gave_ids = footprint_owners(P, owners, Q0, logic.drawn_footprint_cm(width_cm) / unit)
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
     # settings); named drawn_NN
     if group is None:
-        group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q[0])
+        group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q0)
     if not name:
         name = logic.lock_name(DRAWN_PREFIX, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
+    if edit is not None:
+        edit(lk)
     regions = None
     if frozen is not None and len(frozen.iterPoints()):
         regions = hou.Geometry(frozen)
@@ -3392,16 +3411,153 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
                 pts[i].setAttribValue(ATTR_OWNER_DIST, [-1.0])
         # the footprint is given: the regions are as up to date as before the draw
         data.regions_stale, data.stale_why = stale_before
-    with hou.undos.group(config.UNDO_SPINE["draw"]):
+    with hou.undos.group(label):
         if regions is not None:
             node.parm(PARM_REGIONS).set(regions)
         node.parm(config.DATA_PARM).set(data.to_json())
     gave = [data.lock(i).name for i in gave_ids if data.lock(i) is not None]
-    msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
-    if regions is None:
+    return lk, gave, gave_ids, regions is None
+
+
+# ---------------------------------------------------------------------------
+# B7' item 13 (the user, 2026-12-03): Duplicate, Copy / Paste shape, Copy / Paste lock, Remove (Del)
+# ---------------------------------------------------------------------------
+
+def lock_record(node, lock_id: int) -> dict:
+    """What Copy keeps of a lock: its handles (node space and its root frame), tilt, and its section as a drawn lock
+    has it (width / thickness at the root in cm, taper, per-handle multipliers). A lock of the mesh: its measured
+    section (lock_width / lock_thick along its spine, after its settings) as the widest of it at the root with no
+    taper and per-handle multipliers for the rest (times its own per-handle ones), so a copy keeps its profile."""
+    import numpy as np
+    data = read_data(node)
+    lk = _lock_or_raise(data, _lock_id(lock_id))
+    unit = _unit(node)
+    h = lock_handles(node, [lk.id])[lk.id]
+    K = int(h["count"])
+    rec = {"source": lk.name, "group": lk.group, "points": h["points"], "frame": h["frame"], "tilt": list(h["tilt"]),
+           "widths": list(h["width"]), "thicks": list(h["thick"]), "drawn": bool(lk.drawn)}
+    if lk.drawn:
+        rec.update(width_cm=lk.width_cm, thick_cm=lk.thick_cm, taper=lk.taper, card_widths=list(rec["widths"]),
+                   card_thicks=list(rec["thicks"]))
+        return rec
+    geo = _cooked(node, NODE_SPINES)
+    row = _spine_rows(geo).get(lk.id)
+    pr = geo.prim(row["prim"])
+    W = np.array([v.point().floatAttribValue("lock_width") for v in pr.vertices()]) * unit
+    T = np.array([v.point().floatAttribValue("lock_thick") for v in pr.vertices()]) * unit
+    S = logic.arc_lengths(row["P"])
+    S = S / max(float(S[-1]), 1e-12)
+    shares = logic.handle_shares(K) if K > 1 else np.array([0.0])
+    wk, tk = np.interp(shares, S, W), np.interp(shares, S, T)
+    lo_w, hi_w = config.DRAWN_WIDTH_RANGE_CM
+    lo_t, hi_t = config.DRAWN_THICK_RANGE_CM
+    wc = float(min(max(wk.max(), lo_w), hi_w))
+    tc = float(min(max(tk.max(), lo_t), hi_t))
+    lo, hi = config.SECTION_RANGE
+    # `widths` / `thicks` stay the lock's own edit (Paste shape); a new drawn lock gets the measured profile on top
+    # (`card_*`: what a copy needs to look like it, t100 probe_ops: pasting the profile put 0.24 on a mesh lock's root)
+    rec.update(width_cm=wc, thick_cm=tc, taper=1.0,
+               card_widths=[float(min(max(a / wc * b, lo), hi)) for a, b in zip(wk, rec["widths"])],
+               card_thicks=[float(min(max(a / tc * b, lo), hi)) for a, b in zip(tk, rec["thicks"])])
+    return rec
+
+
+def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
+    import numpy as np
+    data = read_data(node)
+    snap = _skin_snap(node)[0]
+    H = np.asarray(rec["points"], dtype=float)
+    to = np.asarray(snap(np.asarray(root, dtype=float)), dtype=float)
+    H = H - H[0] + to
+    H[0] = to
+
+    def edit(lk):
+        K = len(H)
+        lk.tilt = logic.clean_tilts(logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt"))
+                                    else [])
+        lk.widths = logic.resample_sections(rec.get("card_widths", rec.get("widths")) or [], K)
+        lk.thicks = logic.resample_sections(rec.get("card_thicks", rec.get("thicks")) or [], K)
+    group = rec.get("group") if rec.get("group") in {g.id for g in data.groups} else None
+    lk, gave, gave_ids, no_regions = _new_drawn(
+        node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
+        _in_range(rec["thick_cm"], config.DRAWN_THICK_RANGE_CM, "thickness (cm)"),
+        _in_range(rec.get("taper", 1.0), (0.0, 1.0), "taper"), group, "", label, edit)
+    msg = f"{verb} {rec.get('source', 'a lock')} as {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "")
+    if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
-    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
-            "count": int(len(H)), "message": msg}
+    return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "message": msg}
+
+
+def duplicate_lock(node, lock_id: int) -> dict:
+    """Duplicate (Ctrl + D): a new drawn lock with the source's guide, section, tilt and per-handle width / thickness,
+    its root beside the source's on the skin (1.2 x its width along the root's width axis), ONE undo step
+    "Duplicate lock" with its footprint. Returns as draw_lock."""
+    import numpy as np
+    rec = lock_record(node, lock_id)
+    unit = _unit(node)
+    h = lock_handles(node, [_lock_id(lock_id)])[_lock_id(lock_id)]
+    axis = np.asarray(h["axes"][1], dtype=float)
+    root = np.asarray(rec["points"][0], dtype=float) + axis * (1.2 * rec["width_cm"] / unit)
+    return _lock_from_record(node, rec, root, config.UNDO_SPINE["duplicate"], "Duplicated")
+
+
+def paste_lock(node, rec: dict, at) -> dict:
+    """Paste lock: a new drawn lock from a copied `lock_record`, its root at `at` (node space) put on the skin, ONE
+    undo step "Paste lock"."""
+    return _lock_from_record(node, rec, at, config.UNDO_SPINE["paste_lock"], "Pasted")
+
+
+def paste_shape(node, rec: dict, lock_ids: Iterable[int]) -> dict:
+    """Paste shape: a copied lock's edit (handles in its root frame, tilt, per-handle width / thickness) onto these
+    locks, each keeping its own root (handle 0 stays where it is), ONE undo step "Paste shape". Roots do not move:
+    regions are not touched."""
+    import numpy as np
+    data = read_data(node)
+    unit = _unit(node)
+    F = np.asarray(rec["frame"], dtype=float)
+    K = len(F)
+    rows = _measured_rows(node)
+    ids = [i for i in _lock_ids(lock_ids)]
+    hs = lock_handles(node, ids)
+    changed = []
+    for lid in ids:
+        lk = _lock_or_raise(data, lid)
+        h = hs.get(lid)
+        if h is None:
+            continue
+        H = F.copy()
+        H[0] = np.asarray(h["frame"][0], dtype=float)          # its own root
+        if lk.drawn:
+            world = logic.frame_to_world(H, np.asarray(h["origin"]), np.asarray(h["axes"]))
+            world[0] = np.asarray(lk.curve[0], dtype=float)
+            ch, _r = _store_points(lk, None, world, "points", unit, data)
+        else:
+            ch, _r = _store_points(lk, rows.get(lid), H, "frame", unit, data)
+        lk.tilt = logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt")) else []
+        lk.widths = logic.resample_sections(rec.get("widths") or [], K)
+        lk.thicks = logic.resample_sections(rec.get("thicks") or [], K)
+        changed.append(lid)
+    if changed:
+        write_data(node, data, config.UNDO_SPINE["paste_shape"])
+    return _spine_result(changed, [], data, "Pasted the shape of " + str(rec.get("source", "a lock")) + " on")
+
+
+def remove_locks(node, lock_ids: Iterable[int]) -> dict:
+    """Del: a lock of the mesh is left out of the hair (Exclude, its mesh kept), a drawn lock is deleted, ONE undo step
+    "Remove locks" (regions out of date where they change, as each does on its own)."""
+    data = read_data(node)
+    ids = _lock_ids(lock_ids)
+    drawn = [i for i in ids if data.lock(i) is not None and data.lock(i).drawn]
+    mesh = [i for i in ids if data.lock(i) is not None and not data.lock(i).drawn and not data.lock(i).excluded]
+    msgs = []
+    with hou.undos.group(config.UNDO_SPINE["remove"]):
+        if mesh:
+            set_excluded(node, mesh, True)
+            msgs.append("left out of the hair: " + ", ".join(data.lock(i).name for i in mesh))
+        if drawn:
+            msgs.append(delete_drawn_locks(node, drawn)["message"])
+    return {"locks": mesh + drawn, "excluded": mesh, "deleted": drawn,
+            "message": "; ".join(msgs) if msgs else "Remove: nothing to remove"}
 
 
 def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thick_cm: float | None = None,
@@ -3700,6 +3856,7 @@ __all__ = [
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
     "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
+    "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks",
     "draw_lock", "set_drawn", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
 ]

@@ -326,3 +326,25 @@ def test_pick_through_walks_behind_on_a_click_again():
     assert m.pick(M, (170, 170), through=True, after=1) == 2         # through: the next behind
     assert m.pick(M, (170, 170), through=True, after=2) == 3
     assert m.pick(M, (170, 170), through=True, after=3) == 1         # round to the front again
+
+
+def test_a_double_click_in_edit_edits_one_of_several_locks():
+    """B7' item 12 (the user): with several locks in Edit, a double-click on one edits it alone (its handles kept)."""
+    from tools.fx.grooming import points_keys as pk
+    p = pk.Picks([3, 5, 8], {5: [1, 2], 3: [0]})
+    assert pk.solo(p, 5) == pk.Picks([5], {5: [1, 2]})
+    assert pk.solo(p, 9) is None and pk.solo(p, None) is None
+    assert pk.solo(pk.Picks([5]), 5) is None                       # one lock: nothing to do
+
+
+def test_the_lock_operations_have_keys_and_menu_items():
+    from tools.fx.grooming import points_keys as pk
+    for key, op in (("Ctrl+D", "duplicate"), ("ctrl+c", "copy"), ("Ctrl+V", "paste_lock"),
+                    ("ctrl+shift+v", "paste_shape"), ("Del", "remove"), ("delete", "remove")):
+        assert pk.key_action(key, pk.STEP_SELECT) == op and pk.key_action(key, pk.STEP_EDIT) == op
+    for step in (pk.STEP_SELECT, pk.STEP_EDIT):
+        items = {i for i, _l, _k in pk.menu_items(step)}
+        assert {"op_" + op for op in pk.LOCK_OPS} <= items
+    assert pk.menu_fields("op_duplicate") == {"op": "duplicate"} and pk.menu_fields("op_nope") == {}
+    for name in ("duplicate", "paste_shape", "paste_lock", "remove"):
+        assert config.UNDO_SPINE[name].startswith("MONO Grooming: ")

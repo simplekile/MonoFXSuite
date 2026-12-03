@@ -66,6 +66,15 @@ MORE_HOTKEY = "Shift+="
 # as the state's hotkey of its "pick_all" menu item, as + is, so Houdini's own Ctrl + A does not run first
 ALL_KEYS = ("ctrl+a",)
 ALL_HOTKEY = "Ctrl+A"
+# B7' item 13 (the user, 2026-12-03): lock operations, each one undo step, each a state hotkey (Houdini's own Ctrl + C /
+# V / D and Del would run first): op -> (keys key_action reads, Houdini's hotkey spelling, menu label)
+LOCK_OPS = {
+    "duplicate": (("ctrl+d",), "Ctrl+D", "Duplicate lock (Ctrl + D)"),
+    "copy": (("ctrl+c",), "Ctrl+C", "Copy lock (Ctrl + C)"),
+    "paste_lock": (("ctrl+v",), "Ctrl+V", "Paste lock at the mouse (Ctrl + V)"),
+    "paste_shape": (("ctrl+shift+v",), "Ctrl+Shift+V", "Paste shape on the picked locks (Ctrl + Shift + V)"),
+    "remove": (("del", "delete"), "Del", "Remove: exclude from hair / delete a drawn lock (Del)"),
+}
 # the orientation of Houdini's xform handle on the picks (B7', the user): `points_view.ORIENTS`
 ORIENTS = ("world", "local", "normal", "view")
 ORIENT_LABELS = {"world": "World", "local": "Local", "normal": "Scalp normal", "view": "View"}
@@ -471,6 +480,14 @@ def key_pick(step: str, picks: Picks, key_string: str, shown: Iterable[int] = ()
     return Picks(shown, picks.handles)
 
 
+def solo(picks: Picks, hit: int | None):
+    """B7' item 12 (the user, 2026-12-03): a double-click in Edit with several locks on one of them edits that lock
+    alone (its picked handles kept). The picks to edit, or None (one lock, or not one of the edited)."""
+    if hit is None or int(hit) not in picks.locks or len(picks.locks) < 2:
+        return None
+    return Picks([int(hit)], {int(hit): list(picks.handles.get(int(hit), []))})
+
+
 def step_event(step: str, picks: Picks, event: str, hit: int | None = None):
     """Select <-> Edit. `event`: "enter" (Select with locks picked -> Edit them), "double" (a double-click on lock
     `hit`: in Select, Edit that lock alone; in Edit, nothing: Edit never picks another lock), "esc" (Edit -> Select
@@ -528,6 +545,9 @@ def key_action(key_string: str, step: str, auto_repeat: bool = False) -> str | N
         return "enter"
     if k in ALL_KEYS:
         return "all"
+    for op, (keys, _hot, _label) in LOCK_OPS.items():
+        if k in keys:
+            return op
     if step == STEP_EDIT:
         step_n = handle_step(k)
         if step_n:
@@ -713,6 +733,8 @@ def hud_template(tool: str, step: str = STEP_SELECT) -> dict:
             {"id": "section", "label": "Width / thickness (Ctrl: 0.1 steps)", "key": "drag a ring's grips",
              "value": ""},
             {"id": "orient", "label": "Handle orientation", "key": "right-click", "value": ""},
+            {"id": "solo", "label": "Edit one of the locks (Esc: all again)", "key": "double-click"},
+            {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
             {"id": "handles", "label": "Handles", "key": "- / +", "value": ""},
             {"type": "divider"},
             {"id": "esc", "label": "Back to picking locks", "key": "esc"},
@@ -723,6 +745,7 @@ def hud_template(tool: str, step: str = STEP_SELECT) -> dict:
         {"id": "box", "label": "Box locks", "key": "LMB drag"},
         {"id": "all", "label": "All locks / none", "key": "Ctrl + A / click empty, Esc"},
         {"id": "through", "label": "Pick through", "key": "right-click", "value": ""},
+        {"id": "ops", "label": "Duplicate / copy, paste lock / remove", "key": "Ctrl+D / Ctrl+C, V / Del"},
         {"id": "enter", "label": "Edit the picked locks", "key": "enter"},
         {"id": "double", "label": "Edit one lock", "key": "double-click"},
         {"type": "divider"},
@@ -803,7 +826,7 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     (`key_action`), so they show in labels only."""
     if step == STEP_SELECT:
         return [("pick_all", "Pick all locks (Ctrl + A)", ""), ("pick_none", "Pick no lock (Esc)", ""),
-                ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")]
+                ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")] +             [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
     items = [(f"mode_{m}", f"Handle: {MODE_LABELS[m]}", "") for m in MODES if m != "redraw"]
     items += [("redraw_next", "Redraw, next drag", "")]
     items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and thickness", "")]
@@ -811,6 +834,7 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     items += [("pick_all", "Pick all handles (Ctrl + A)", ""), ("pick_none", "Pick no handle", "")]
     items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
     items += [("pick_through", "Pick through", ""), ("select", "Back to picking locks (Esc)", "")]
+    items += [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
     return items
 
 
@@ -870,6 +894,8 @@ def menu_fields(item: str) -> dict:
         return {"reset": item[6:]}
     if item == "pick_through":
         return {"through": "toggle"}
+    if item.startswith("op_") and item[3:] in LOCK_OPS:
+        return {"op": item[3:]}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
             "pick_all": {"pick": "all"}, "pick_none": {"pick": "none"}, "edit": {"step": "enter"},
             "select": {"step": "esc"}}.get(item, {})
@@ -901,4 +927,4 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "filter_takes", "point_in_box", "segment_crosses_box", "spine_in_box", "box_locks", "box_handles",
            "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
            "menu_labels", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
-           "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS"]
+           "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo"]

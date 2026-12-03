@@ -1727,6 +1727,90 @@ def b7f_strip_width_field_and_reset_tilt():
     yield from _undo_new(before)
 
 
+@step("full", "scale")
+def b7g_double_click_one_of_several():
+    """B7' item 12: two locks in Edit, a real double-click on one edits it alone; Esc back to Select has both picked."""
+    A, B = S["A"], S["B"]
+    yield from _select_step()
+    yield from g_click(mid_hair(A), settle=700)
+    yield from g_click(mid_hair(B), mods=("shift",), settle=700)
+    yield from g_move(empty_spot())
+    yield from g_key("enter", settle=1500)
+    two = sorted(picks().locks)
+    yield from g_double(mid_hair(A), settle=1400)
+    one = sorted(picks().locks)
+    s1 = stats_now()
+    yield from g_move(empty_spot())
+    yield from g_key("esc", settle=1100)
+    back = sorted(picks().locks)
+    s2 = stats_now()
+    shot("b7g_back_to_both")
+    check("b7g_double_click_edits_one_esc_gives_both", two == sorted([A, B]) and one == [A] and s1["step"] == "edit"
+          and back == sorted([A, B]) and s2["step"] == "select", two=two, one=one, back=back, steps=[s1, s2],
+          double=S["gps"].STATS.get("double"))
+
+
+@step("full")
+def b7h_lock_operations():
+    """B7' item 13 with real keys: Ctrl+D duplicates the picked lock (picked, Edit, one step); Ctrl+C on B then Ctrl+Shift+V
+    on A pastes B's shape (A's root kept, one step); Ctrl+V over bare skin pastes a lock there (one step); Del excludes a
+    lock of the mesh (one step). Each undone after."""
+    A, B = S["A"], S["B"]
+    ga, node, lab = S["ga"], S["node"], S["config"].UNDO_SPINE
+    rows = []
+    yield from _edit_one(B)
+    yield from g_move(empty_spot())
+    before = undo_labels()
+    n0 = len(ga.read_data(node).locks)
+    yield from g_key("d", mods=("ctrl",), settle=2500)
+    new = [lk for lk in ga.read_data(node).locks if lk.drawn]
+    rows.append({"op": "Ctrl+D", "new_undo": new_labels(before), "locks": [n0, len(ga.read_data(node).locks)],
+                 "picks": repr(picks()), "step": S["pk"].STATE.step,
+                 "ok": len(ga.read_data(node).locks) == n0 + 1 and new_labels(before) == [lab["duplicate"]] and
+                 bool(new) and picks().locks == [new[-1].id] and S["pk"].STATE.step == "edit"})
+    shot("b7h_duplicate")
+    yield from _undo_new(before)
+    yield from _edit_one(B)
+    yield from g_move(empty_spot())
+    yield from g_key("c", mods=("ctrl",), settle=800)
+    frameB = np.array(ga.lock_handles(node, [B])[B]["frame"])
+    yield from _edit_one(A)
+    yield from g_move(empty_spot())
+    before = undo_labels()
+    yield from g_key("v", mods=("ctrl", "shift"), settle=2000)
+    frameA = np.array(ga.lock_handles(node, [A])[A]["frame"])
+    rows.append({"op": "Ctrl+Shift+V", "new_undo": new_labels(before),
+                 "ok": new_labels(before) == [lab["paste_shape"]] and frameA.shape == frameB.shape and
+                 float(np.abs(frameA[1:] - frameB[1:]).max()) * S["unit"] < 1e-3})
+    shot("b7h_paste_shape")
+    yield from _undo_new(before)
+    look_at([A], pad=0.06)
+    yield 600
+    sp = np.array(SPOT)
+    yield from g_move(to_global(sp), n=8)
+    yield 300
+    before = undo_labels()
+    n0 = len(ga.read_data(node).locks)
+    yield from g_key("v", mods=("ctrl",), settle=2500)
+    got = [lk for lk in ga.read_data(node).locks if lk.drawn]
+    root_off = float(np.linalg.norm(np.array(got[-1].curve[0]) - sp)) * S["unit"] if got else None
+    rows.append({"op": "Ctrl+V", "new_undo": new_labels(before), "root_off_cm": root_off,
+                 "ok": len(ga.read_data(node).locks) == n0 + 1 and new_labels(before) == [lab["paste_lock"]] and
+                 root_off is not None and root_off < 1.0})
+    shot("b7h_paste_lock")
+    yield from _undo_new(before)
+    look_at([A, B, S["C"]])
+    yield 600
+    yield from _edit_one(B)
+    yield from g_move(empty_spot())
+    before = undo_labels()
+    yield from g_key("delete", settle=1800)
+    rows.append({"op": "Del", "new_undo": new_labels(before), "excluded": ga.read_data(node).lock(B).excluded,
+                 "ok": ga.read_data(node).lock(B).excluded and new_labels(before) == [lab["remove"]]})
+    yield from _undo_new(before)
+    check("b7h_lock_operations", all(r["ok"] for r in rows), rows=rows, ops=S["gps"].STATS.get("ops", [])[-6:])
+
+
 @step("full")
 def f1_flicker():
     """Over the whole run: while the tool was on, only the state wrote focus / strands / X-ray; no two focus values

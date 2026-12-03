@@ -1602,6 +1602,18 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     times (runs resumed by steps). Display Options: Houdini itself leaves it open on Esc with no tool on (k4n); the
     tool now leaves the Esc to it (`_esc_elsewhere`), so it stays open as without the tool. Closing it is a question
     for the user.
+  - Items 12 / 13 (the user, after the first GUI run; built on f9b70ff, hython `probe/probe_ops.py`, `probe/ops2/`):
+    a double-click in Edit with several locks edits that one alone (`points_keys.solo`), Esc then gives Select with all
+    the earlier picks (one pick step). Lock operations, each ONE undo step, in the right-click menu and the HUD, each a
+    state hotkey: Duplicate Ctrl+D (`adapter.duplicate_lock`: a drawn lock with the handles, tilt and section, root
+    1.2 x its width beside the source's on the skin, its footprint given; picked, Edit), Copy Ctrl+C (`lock_record`),
+    Paste lock Ctrl+V at the skin under the mouse (`paste_lock`), Paste shape Ctrl+Shift+V on the picked locks
+    (`paste_shape`: the edit in the root frame, each root kept, no region change), Remove Del (`remove_locks`: a mesh
+    lock excluded, a drawn lock deleted). A mesh lock's copy keeps its measured profile as per-handle multipliers
+    (`card_*`); Paste shape gives the target the source's own edit only (a first build pasted the profile: 0.24 at a
+    mesh lock's root). hython, Helen fresh, frame 0: each op one step, undo returns the data, no node error; a duplicate
+    of hair_bang_11 2.26 / 2.20 / 1.65 cm wide at 0.3 / 0.5 / 0.7 against 2.11 / 2.22 / 1.40; Paste shape frame equal
+    (0.0 cm), root kept; Paste lock root 0.0000004 cm off the point. GUI steps b7g / b7h written, not run yet.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

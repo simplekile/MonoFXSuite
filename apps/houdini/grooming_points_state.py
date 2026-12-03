@@ -1069,11 +1069,89 @@ class PointsTool(object):
         except Exception:
             _note(traceback.format_exc())
 
+    def lock_op(self, op: str):
+        """B7' item 13: Duplicate / Copy / Paste lock / Paste shape / Remove on the picked locks (the lock under the
+        mouse when none is picked), each ONE undo step; a new lock (duplicate, paste) becomes the pick, in Edit."""
+        ga = _ga()
+        node = self.node
+        ids = list(self.picks.locks)
+        if not ids and self.hover and self.hover[0] in ("lock", "other"):
+            ids = [self.hover[1]]
+        c = {"kind": "op_" + op, "ids": ids}
+        STATS["ops"] = (STATS.get("ops", []) + [c])[-20:]
+        if op == "copy":
+            if not ids:
+                return _say("MONO Grooming: Copy: pick a lock first")
+            LIVE["clip"] = ga.lock_record(node, ids[0])
+            c["copied"] = LIVE["clip"]["source"]
+            return _say(f"MONO Grooming: copied {LIVE['clip']['source']} (Ctrl + V pastes it at the mouse, "
+                        "Ctrl + Shift + V its shape on the picked locks)")
+        if op in ("paste_lock", "paste_shape") and not LIVE.get("clip"):
+            return _say("MONO Grooming: nothing copied yet (Ctrl + C on a lock)")
+        if op == "paste_shape" and not ids:
+            return _say("MONO Grooming: Paste shape: pick the locks to shape")
+        if op in ("duplicate", "remove") and not ids:
+            return _say(f"MONO Grooming: {op.capitalize()}: pick a lock first")
+        at = None
+        if op == "paste_lock":
+            at = self._skin_at(LIVE.get("menu_mouse") or self.last_mouse)
+            if at is None:
+                return _say("MONO Grooming: Paste lock: point at the skin")
+        label = config.UNDO_SPINE[op]
+
+        def go():
+            with hou.undos.group(label):
+                if op == "duplicate":
+                    res = ga.duplicate_lock(node, ids[0])
+                elif op == "paste_lock":
+                    res = ga.paste_lock(node, LIVE["clip"], at)
+                elif op == "paste_shape":
+                    return ga.paste_shape(node, LIVE["clip"], ids)
+                else:
+                    res = ga.remove_locks(node, ids)
+                    keep = [i for i in self.picks.locks if i not in res.get("deleted", [])]
+                    if keep != list(self.picks.locks):
+                        ga.set_picks(node, pk.Picks(keep, {i: self.picks.handles.get(i, []) for i in keep}))
+                    return res
+                ga.set_picks(node, pk.Picks([res["id"]]))       # the new lock, picked to be moved
+                return res
+        res = self._write(op if op in config.UNDO_SPINE else "move", go, c)
+        c["result"] = res
+        if res and op in ("duplicate", "paste_lock"):
+            self.picks = ga.picks(node)
+            pk.update(lock_ids=self.picks.locks, step=pk.STEP_EDIT)
+            self._set_step_view(pk.STEP_EDIT)
+        elif res:
+            self.picks = ga.picks(node)
+            pk.update(lock_ids=self.picks.locks)
+            if not self.picks.locks and pk.STATE.step == pk.STEP_EDIT:
+                pk.update(step=pk.STEP_SELECT)
+            self._set_step_view(pk.STATE.step)
+        return res
+
+    def _skin_at(self, mouse):
+        """The skin under a viewport point (px, y up), node space, or None."""
+        if mouse is None:
+            return None
+        np = _np()
+        try:
+            vp = self.scene_viewer.curViewport()
+            d, o = vp.mapToWorld(float(mouse[0]), float(mouse[1]))
+            inv = self.xf.inverted()
+            o2 = np.array(tuple(o * inv), dtype=float)
+            d2 = np.array(tuple(d.multiplyAsDir(inv).normalized()), dtype=float)
+            hit, _n = self._skin_hit(o2, d2)
+            return hit
+        except Exception:
+            _note(traceback.format_exc())
+            return None
+
     def onMenuPreOpen(self, kwargs):
         """The menu's labels for the step (t97 nit 1: Edit said "Pick all locks"); marks the menu open, so its Esc
         closes it and does not step the tool back (should-fix 6)."""
         try:
             LIVE["menu_open"] = True
+            LIVE["menu_mouse"] = self.last_mouse       # where Paste lock puts a lock from the menu
             STATS["menu_open"] = STATS.get("menu_open", 0) + 1
             states = kwargs.get("menu_item_states")
             if states is None:
@@ -1108,6 +1186,8 @@ class PointsTool(object):
                 set_through(not pk.STATE.through)
             elif "reset" in asked:
                 self.reset_handles(asked["reset"])
+            elif "op" in asked:
+                self.lock_op(asked["op"])
             elif "step" in asked:
                 self._step_event(asked["step"])
             elif "held" in asked:
@@ -1156,6 +1236,13 @@ class PointsTool(object):
         self._place_handle_soon()
 
     def _step_event(self, event: str, hit=None) -> None:
+        if event == "esc" and pk.STATE.step == pk.STEP_EDIT and LIVE.get("solo_from"):
+            # B7' item 12: Esc from a lock edited alone: Select with every lock picked before (one pick step)
+            back = LIVE.pop("solo_from")
+            pk.update(step=pk.STEP_SELECT)
+            self._write_picks(back, "esc: the earlier picks")
+            self._set_step_view(pk.STEP_SELECT)
+            return
         step, picks = pk.step_event(pk.STATE.step, self.picks, event, hit)
         if step == pk.STEP_OFF:
             exit_tool("Esc")
@@ -1260,6 +1347,9 @@ class PointsTool(object):
             self._key_pick(key)
         elif action in ("less", "more"):
             self.step_handles(-1 if action == "less" else 1)
+        elif action in pk.LOCK_OPS:
+            LIVE["menu_mouse"] = None
+            self.lock_op(action)
         return True
 
     def _sync_handle_mode(self, key: str = "") -> None:
@@ -1440,13 +1530,22 @@ class PointsTool(object):
     def onMouseDoubleClickEvent(self, kwargs):
         """A double-click on a lock in Select edits it alone (in Edit nothing: Edit never picks another lock)."""
         try:
-            if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS or \
-                    pk.STATE.step != pk.STEP_SELECT:
+            if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             dev = kwargs["ui_event"].device()
             M, size = self._matrix()
             lid = self._lock_at(M, size, (float(dev.mouseX()), float(dev.mouseY())))
-            STATS["double"] = {"hit": lid}
+            STATS["double"] = {"hit": lid, "step": pk.STATE.step}
+            if pk.STATE.step == pk.STEP_EDIT:
+                # B7' item 12: with several locks, a double-click edits that one alone; Esc brings the others back
+                one = pk.solo(LIVE.get("solo_from") or self.picks, lid)
+                if one is None:
+                    return False
+                if not LIVE.get("solo_from"):
+                    LIVE["solo_from"] = self.picks.copy()
+                self.cur = None
+                self._write_picks(one, "double-click: one lock")
+                return True
             if lid is None:
                 return False
             self.cur = None
@@ -2261,6 +2360,13 @@ def template():
     # run first (the way + was, t96)
     keys.addCommand(every, "Pick all", "Every shown lock (Select) or every handle of the edited locks (Edit)")
     keys.addDefaultBinding(HOTKEY_CONTEXT, every, [pk.ALL_HOTKEY])
+    # B7' item 13: the lock operations, each the hotkey of its menu item (Houdini's Ctrl + C / V / D, Del ran first)
+    op_keys = {}
+    for op, (_k, hot, label) in pk.LOCK_OPS.items():
+        cmd = HOTKEY_CONTEXT + ".op_" + op
+        keys.addCommand(cmd, label, label)
+        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
+        op_keys["op_" + op] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
@@ -2270,7 +2376,7 @@ def template():
                 continue
             seen.add(item)
             menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
-                               else "")
+                               else op_keys.get(item, ""))
     t.bindMenu(menu)
     return t
 
@@ -2430,6 +2536,14 @@ def set_new_lock(width_cm: float | None = None, thick_cm: float | None = None, t
         state.queue_show()
 
 
+def lock_op(op: str):
+    """B7' item 13 from the panel or a script: Duplicate / Copy / Paste lock / Paste shape / Remove."""
+    state = running()
+    if state is None or pk.STATE.tool != pk.TOOL_POINTS:
+        return None
+    return state.lock_op(op)
+
+
 def set_orient(mode: str) -> None:
     """B7': the xform handle's orientation (World / Local / Scalp normal / View); view state of the session."""
     pk.update(orient=mode)
@@ -2519,6 +2633,7 @@ def _leave_viewer() -> None:
 
 def _end(why: str, leave_viewer: bool = True) -> None:
     """The tool off without the artist asking (another node, the node deleted, the scene cleared)."""
+    LIVE.pop("solo_from", None)
     if pk.STATE.tool not in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         return
     STATS["ended"] = (STATS["ended"] + [why])[-20:]
@@ -2532,6 +2647,7 @@ def _end(why: str, leave_viewer: bool = True) -> None:
 
 def exit_tool(why: str = "") -> None:
     """Edit points / Draw lock off: back to the tool the viewport had (Select in the record)."""
+    LIVE.pop("solo_from", None)
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         STATS["ended"] = (STATS["ended"] + [why or "exit_tool"])[-20:]
         _restore_xray()
@@ -2589,6 +2705,6 @@ def _came_back() -> None:
 
 
 __all__ = ["enter_points", "enter_draw", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on",
-           "set_orient", "set_through", "reset_handles", "set_section",
+           "set_orient", "set_through", "reset_handles", "set_section", "lock_op",
            "set_new_lock", "current_tool", "current_step", "current_picks", "running", "register", "template",
            "yield_to_paint", "paint_ended", "STATS", "STATE", "LABEL", "HANDLE"]

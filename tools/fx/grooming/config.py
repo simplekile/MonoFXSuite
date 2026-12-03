@@ -275,6 +275,10 @@ UNDO_SPINE: dict[str, str] = {
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
     "thick": "MONO Grooming: Handle thickness",         # B7': a handle's thickness x
+    "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
+    "paste_shape": "MONO Grooming: Paste shape",
+    "paste_lock": "MONO Grooming: Paste lock",
+    "remove": "MONO Grooming: Remove locks",            # Del: exclude a mesh lock, delete a drawn one
 }
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
 # handle the lock's flat cross-section turns about the spine by `Lock.tilt[k]` radians (shown in degrees), the spine
