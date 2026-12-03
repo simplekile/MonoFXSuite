@@ -167,9 +167,10 @@ the root and flat at the tip.
 - **Along the lock.** Shape keys `[{u, shape, aspect}]`, blended between keys by resampling every key's outline
   to one count of points and interpolating. The ramp of the effect's influence is separate: it scales `w`, not
   which shape.
-- **The made mesh with a partial weight.** A painted layer or an `amount` under 1 leaves some strands in the old
-  section, but the mesh has one section. The mesh takes the section blended at
-  the lock's mean weight (Q13).
+- **The made mesh with a partial weight.** A painted layer, a ramp or an `amount` under 1 leaves some strands in
+  the old section, but the mesh has one section. The mesh takes the OUTER ENVELOPE: per ray from the section's
+  centre, the larger of today's section radius and the shape's radius, so it always contains the hair (Q13 D, the
+  user's change after S4, 2026-12-03).
 
 ## 3. Influence: what an effect touches and how much
 
@@ -482,13 +483,33 @@ cells of 4 strands; drawn_1, drawn_2, back_05, base_07, bang_11):
 **Cost.** +0.61 s on 332 k points (1.8 us a point); the five locks' loop doubles. That is the prototype's per-point
 table rebuild. Per strand it should be far cheaper; **not measured**.
 
-**For the user (Q13, decided A).** The lock's mean weight does not hold the hair when w varies across strands:
+**Q13: decided D after S4, outer envelope (the user, 2026-12-03).**
+
+The lock's mean weight (A) does not hold the hair when w varies across strands:
 - amount 0.5: 4.1 % outside on hair_back_05, 17.7 % in a tenth of hair_base_07;
 - a ramp: up to 1.3 % outside, 29 % in a tenth.
 
-The weight per ring (the mean w at that u) brings the ramp back to today's level (<= 0.3 %). For amount and painted
-layers, only an outer envelope (per ray the larger of today's and the shape's radius) contains both sets of strands.
-Changing Q13 is the user's call.
+So the user changed Q13 to D (the outer envelope). Measured with it, the star at amount 0.5 / with a ramp 0 -> 1,
+3D inside test, 2 mm margin (`out/env/s4_env.json`):
+
+| made mesh | hair_back_05, past 0.2 | hair_base_07, past 0.2 / past its root fan | drawn locks, hair_bang_11 |
+|---|---|---|---|
+| lock's mean weight (A), amount 0.5 | 4.19 % | 1.29 % / 1.05 % | 0-1.06 % |
+| outer envelope (D), amount 0.5 | **0.07 %** | **0.04 % / 0.15 %** | 0 |
+| outer envelope (D), ramp | **0.00 %** | **0.04 % / 0.24 %** | 0 |
+| today (no effect, the made box) | 0.13 % | 0.04 % / 0.31 % | 0 |
+
+**How much bigger than the hair the envelope gets.** Every preset is sized to the same section box (Q14), and all of
+them lie inside today's box. So with a partial weight the envelope IS today's made box (measured 0.998-1.000 x its
+area on the five locks), and the mesh shows no sign of the shape. Its area over the shape's:
+- ellipse 1.27x;
+- box (roundness 0.2) 1.01x;
+- diamond 2.0x;
+- the drawn outline 2.21x;
+- star 5 / 0.45 3.02x.
+
+Where the strands with w = 1 lie, a share of the mesh holds no hair: for the star, up to two thirds of the section,
+between its points. Only an aspect key larger than the lock's thickness makes the envelope bigger than today's box.
 
 **For B4 (section 9's Section metric):**
 - Skip the root fan. A station cannot tell fan points after the cache (fit_u0 / fit_blend are dropped): keep the
@@ -585,7 +606,7 @@ and collision.
 
 *Decided: A (recommended).* One rule for the panel, and both reference tools have it.
 
-## Decisions: Section shape (added 2026-12-03; the user took every recommendation the same day)
+## Decisions: Section shape (added 2026-12-03; the user took every recommendation the same day, then changed Q13 to D after S4)
 
 **Q10. How is a lock's or a group's shape stored?**
 - A. One base Section effect, with a per-lock `section` setting resolved built-in (ellipse) -> defaults -> group ->
@@ -617,8 +638,16 @@ clumps' look.
 - B. The full shape wherever the effect reaches the lock at all.
 - C. Today's section unless every strand has `w = 1`.
 
-*Decided: A (recommended).* It is closest to where the hair is. The check "hair outside the made mesh near 0" still holds
-with a margin S4 measures.
+- D. The outer envelope: per ray from the section's centre, the larger of today's section radius and the shape's radius.
+
+*Decided: D (the user, 2026-12-03, after S4; it replaces A).* S4 measured A leaving hair outside the made mesh:
+- amount 0.5: 4.2 % on hair_back_05, 17.7 % in a tenth of hair_base_07;
+- a ramp: up to 1.3 %, 29 % in a tenth.
+
+D keeps it at today's level (0.07 % / 0.15 % past the root fan at amount 0.5; 0.00 % / 0.24 % with a ramp; today 0.13 %
+/ 0.31 %): the mesh always contains the hair. The cost is that the mesh does not show the shape while it is partly
+applied. Every preset lies inside today's box, so the envelope is today's box: the ellipse 1.27x, diamond 2.0x, star
+3.0x the shape's area. With w = 1 on every strand the mesh is the shape itself.
 
 **Q14. With Override mesh on, what sets the lock's size?**
 - A. The card's measured width and thickness along the spine (`lock_width` / `lock_thick`, with Lock width x /
