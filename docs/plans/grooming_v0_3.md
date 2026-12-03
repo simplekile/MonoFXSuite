@@ -105,7 +105,7 @@ The parameters below are proposals. Spike S2 measures them against the Houdini n
 | **Frizz** | `amplitude_cm`, `frequency`, `random_frequency`, `tip_bias` (today: grows linearly to the tip) | Today's `length_frizz` noise. The migrated effect reproduces it byte for byte |
 | **Length** (cut / extend) | `mode` (multiply / set / add / subtract, as Set Length), `method` (cut-or-extend along the strand, as today, or scale), `value`, `random_min` / `random_max`, `cull_below_cm` | Today's `length_mult` code for multiply + cut-or-extend; Guide Process › Set Length for the rest |
 | **Bend** | `angle_deg`, `axis` (world down = gravity-like at rest, a lock-relative axis, or random), `start` along the strand, `stiffness` profile | Own wrangle, rotate each segment as Guide Process's Bend / Set Direction "Rotate Each Segment" |
-| **Section shape** (the user's call, 2026-12-03; section 2b) | `shape` keys along the strand (ellipse, box, diamond, star, or a drawn shape; per preset: box `roundness`, star `points` / `inner`), `aspect`, `override_mesh` (mesh locks only) | Own wrangle on each strand's place across the lock (the spine's frame `lock_axis` / `lock_minor`, the lock's width and thickness); the made mesh (B7') reads the same section |
+| **Section shape** (the user's call, 2026-12-03; section 2b; Q10-Q15 decided) | `shape` keys along the strand (ellipse, box, diamond, star, or a drawn shape; per preset: box `roundness`, star `points` / `inner`), `aspect`, `override_mesh` (mesh locks only) | Own wrangle on each strand's place across the lock (the spine's frame `lock_axis` / `lock_minor`, the lock's width and thickness); the made mesh (B7') reads the same section |
 
 **Later (v0.3.x or v0.4), listed so the model leaves room:**
 - **Wave**: a regular sine.
@@ -155,20 +155,21 @@ the root and flat at the tip.
   then the radius by the square root of the area share. S4 measures the spread against an even scatter inside
   the shape.
 - **Its place in the stack.** It sits at the bottom, under Clump, because clumps should gather strands already
-  laid out in the shape. Migrated scenes have no Section shape effect, so they stay byte-equal. Whether it can be
-  dragged above other effects is Q12.
+  laid out in the shape. Migrated scenes have no Section shape effect, so they stay byte-equal. It is pinned there
+  (Q12).
 - **Per lock / group.** The panel's lock settings get a Section row (a shape chooser and the shape keys) that
-  edits the effect for that row, the way Q3 links Clump / Length / Frizz to their base effects. Q10 decides
-  whether that is one base Section effect with a per-lock resolved `section` setting, or one effect per scope.
+  edits the effect for that row, the way Q3 links Clump / Length / Frizz to their base effects. It is one
+  base Section effect with a per-lock `section` setting resolved built-in (ellipse) -> defaults -> group -> lock (Q10).
 - **Drawn shapes.** A closed outline of 8-64 points in a unit box, drawn and edited in a small 2D editor on the
   panel: add, move and delete points, mirror, smooth corners, and presets as a starting point. Stored once in
-  `groom_data.sections` by id and name, and used by any number of effects. Whether outlines that are not
-  star-shaped from their centre are allowed (a C or a crescent) is Q11.
+  `groom_data.sections` by id and name, and used by any number of effects. Only outlines star-shaped from
+  their centre (Q11): the editor refuses others.
 - **Along the lock.** Shape keys `[{u, shape, aspect}]`, blended between keys by resampling every key's outline
   to one count of points and interpolating. The ramp of the effect's influence is separate: it scales `w`, not
   which shape.
 - **The made mesh with a partial weight.** A painted layer or an `amount` under 1 leaves some strands in the old
-  section, but the mesh has one section. Q13 decides what the mesh takes.
+  section, but the mesh has one section. The mesh takes the section blended at
+  the lock's mean weight (Q13).
 
 ## 3. Influence: what an effect touches and how much
 
@@ -504,14 +505,14 @@ and collision.
 
 *Decided: A (recommended).* One rule for the panel, and both reference tools have it.
 
-## Open questions: Section shape (added 2026-12-03; recommendations, none decided yet)
+## Decisions: Section shape (added 2026-12-03; the user took every recommendation the same day)
 
 **Q10. How is a lock's or a group's shape stored?**
 - A. One base Section effect, with a per-lock `section` setting resolved built-in (ellipse) -> defaults -> group ->
   lock, as Q3 does for Clump / Length / Frizz. The lock row's Section control edits it.
 - B. One Section effect per scope, made when the artist picks a shape on a lock or group row.
 
-*Recommended: A.* The chain artists already use gives group defaults and lock exceptions without one effect per
+*Decided: A (recommended).* The chain artists already use gives group defaults and lock exceptions without one effect per
 lock (Helen has 61 locks). A painted layer or a ramp on that one effect still narrows it. The resolved setting is a
 shape reference, not a number, so `_clean_overrides` gets a typed exception for `section`.
 
@@ -521,14 +522,14 @@ shape reference, not a number, so `_clean_overrides` gets a typed exception for 
 - B. Any simple closed outline, a C or a crescent too, mapped by a general method (mean-value coordinates or a
   harmonic map), slower and harder to keep even.
 
-*Recommended: A.* It covers ellipse, box, diamond, star and most hand shapes. The area-keeping map is cheap and
+*Decided: A (recommended).* It covers ellipse, box, diamond, star and most hand shapes. The area-keeping map is cheap and
 exact for it. B can follow if a real lock needs it.
 
 **Q12. Can Section shape move above other effects?**
 - A. No: it is pinned at the bottom of the stack, under Clump.
 - B. Yes, like any effect. Above Clump it reshapes clumps that were already made.
 
-*Recommended: A.* A section is where the strands lie before anything shapes them. Above Clump it would undo the
+*Decided: A (recommended).* A section is where the strands lie before anything shapes them. Above Clump it would undo the
 clumps' look.
 
 **Q13. What does the made mesh take when the shape is only partly applied (a painted layer, a ramp, `amount` under 1)?**
@@ -536,7 +537,7 @@ clumps' look.
 - B. The full shape wherever the effect reaches the lock at all.
 - C. Today's section unless every strand has `w = 1`.
 
-*Recommended: A.* It is closest to where the hair is. The check "hair outside the made mesh near 0" still holds
+*Decided: A (recommended).* It is closest to where the hair is. The check "hair outside the made mesh near 0" still holds
 with a margin S4 measures.
 
 **Q14. With Override mesh on, what sets the lock's size?**
@@ -544,14 +545,14 @@ with a margin S4 measures.
   thickness x and the per-handle width / thickness), as the made mesh uses now. Only the section's form changes.
 - B. The shape's own size, set in cm on the effect.
 
-*Recommended: A.* It keeps the lock the size the modeller made it, and the made mesh and the hair already read
+*Decided: A (recommended).* It keeps the lock the size the modeller made it, and the made mesh and the hair already read
 those values.
 
 **Q15. Is the Section shape in v0.3 or after the other effects?**
 - A. In v0.3, built with the stack (spike S4 next to S1-S3).
 - B. In v0.3.1, after the stack ships with the six effects.
 
-*Recommended: A.* The user asked for it with the stack, and drawn locks need it most. Its cost is small: one
+*Decided: A (recommended).* The user asked for it with the stack, and drawn locks need it most. Its cost is small: one
 remap per point. The shape editor is new GUI work for the Design phase to size.
 
 ## Not in v0.3
@@ -566,4 +567,4 @@ remap per point. The shape editor is new GUI work for the Design phase to size.
 - Several characters in one shot.
 - Unreal export.
 - Sim and body collision.
-- Section outlines that are not star-shaped from their centre, if Q11 is A.
+- Section outlines that are not star-shaped from their centre (Q11).
