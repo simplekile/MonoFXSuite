@@ -1130,6 +1130,39 @@ The deform is not changed here and the limit is not moved. sh020 passes (+0.0002
 **Not tested this round:** drag ticks from the panel itself (GUI); the drag of a group of curled locks past
 DRAG_STRAND_BUDGET; Solo with masks.
 
+### B2, round 3: Kink's gain follows the cycles a strand spans (2026-12-04, branch `claude/grooming-v03-b2d-kink-gain` from 33ba7f5)
+
+B4 found Kink short of its amplitude at a low frequency (hair_base_03, 0.25 / 0.3 per cm: 0.864). The lead's call: the
+amplitude keeps its meaning and the limit stays; the gain follows how many noise cycles a strand spans. Sandbox
+`tests/t109_v03_b2/t109_kinkgain.py`, `out/kinkgain_*.npz` / `.out`.
+
+**Measured** (Helen fresh, output 1 at rest, Kink 0.25 cm on every lock, frequency_x = f, frequency_y = 1.5 f for f
+0.1-1.5 per cm, limit_frequency on; per strand B4's measure: the p95 over its points of the offset from the strand
+without the Kink, across its tangent, over 0.25 cm; c = the strand's length x the mean of its two limited frequencies):
+the median ratio follows c, not the frequency: 0.58 at 0.3 cycles, 0.72 at 0.9, 0.86 at 2-3, 0.94 at 5, 0.98 at 10,
+1.00 past 12. S2's x 2.18 is right for long strands only. Fitted: ratio(c) = 1 - 0.75 exp(-sqrt(c / 0.8)), within 2.2 %
+of the medians from 0.3 to 17 cycles.
+
+**Built:** VEX_FX_KINK multiplies the noise by `effects_net.kink_gain(c)` = 1 / ratio(c) on top of x 2.18, c per strand,
+held at 0.2 cycles or more (x 1.83 there: no runaway gain on a strand spanning almost no cycle). x 1.33 at 1 cycle,
+x 1.12 at 3, x 1.03 at 8, x 1.005 at 20. The curve's constants travel in fx_p (`KINK_GAIN_A / _B / _CYCLES_MIN`).
+
+**After** (the same runs on this build):
+- by cycles (all frequencies pooled): median ratio 0.99-1.02 in every bin from 0.2 to 25 cycles (was 0.58-1.00);
+- by frequency, whole groom: 1.001-1.012 (was 0.924-0.987);
+- B4's case, hair_base_03 (frequency_y 1.2 x frequency_x): 0.25 / 0.3 per cm 0.905 -> 1.006; 0.6 / 0.72 per cm 0.952
+  -> 0.985 (in this scene; B4 read 0.864 in its own check scene). The fault 1.25 x amplitude reads 1.23-1.27: caught;
+- per lock (locks of 30 strands or more), at 0.1 per cm 26 locks were over 0.10 off, now 1; at 0.25 and 0.6 none.
+  **The one left:** lock 26 (54 strands, all 15-16 cm) at 0.1 and 0.2 per cm: 1.100 (0.1004 off, limit 0.10). It is that
+  lock's own scatter, not the curve: at 0.6-1.5 per cm, where the gain is 1.02, it already reads 1.03-1.04. Its 54
+  strands share one length, so one gain, and the median of 54 per-strand p95s spreads about +-0.04. Not changed.
+- Output 1 of scenes without Kink: byte-equal to 33ba7f5 (sh020 / sh025 rest and frame 30, Helen fresh and edited,
+  single-threaded). pytest 1629 passed, 4 skipped.
+
+**Not tested:** Kink with variation (the gain is per strand, after variation's factor), a Kink ramp (the gain is per
+strand, the ramp per point: both multiply), frequency_y far from frequency_x (c takes their mean), Kink on a
+curled strand (the Curl's points change the segment, so the frequency limit).
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

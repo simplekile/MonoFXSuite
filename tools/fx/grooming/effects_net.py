@@ -42,6 +42,23 @@ ROOT_FADE_CM = 1.5
 # points a turn of a Curl while a slider drags its lock (the drag preview, DRAG_SEGMENTS points a strand): the release
 # grows it at CURL_POINTS_PER_TURN. 6 draws a hexagonal helix: a preview of where the curl goes, not its look
 CURL_DRAG_POINTS_PER_TURN = 6
+# Kink's gain follows the noise cycles a strand spans (the lead's call, 2026-12-04; t109 round 3): with the fixed
+# x 2.18 (effects.kink_noise_scale, S2 at 0.6 / 0.9 per cm) a strand spanning few cycles reached less of the asked
+# amplitude (the per-strand p95 offset across the strand, median over strands: 0.58 at 0.3 cycles, 0.86 at 2.5, 1.00
+# past 12; Helen, Kink 0.25 cm at 0.1-1.5 per cm). Fitted on that: ratio(c) = 1 - A exp(-sqrt(c / B)), within 2.2 % of
+# the medians from 0.3 to 17 cycles. The noise is multiplied by 1 / ratio(c) on top of x 2.18; c = the strand's length
+# x the mean of its two (limited) frequencies, held at KINK_GAIN_CYCLES_MIN or more (a strand spanning almost no
+# cycle would get a runaway gain: x 1.83 at the hold).
+KINK_GAIN_A = 0.75
+KINK_GAIN_B = 0.8
+KINK_GAIN_CYCLES_MIN = 0.2
+
+
+def kink_gain(cycles: float) -> float:
+    """The factor on Kink's noise (over effects.kink_noise_scale) for a strand spanning `cycles` noise cycles: the
+    VEX in build_hda (VEX_FX_KINK) computes the same per strand."""
+    c = max(float(cycles), KINK_GAIN_CYCLES_MIN)
+    return 1.0 / (1.0 - KINK_GAIN_A * math.exp(-math.sqrt(c / KINK_GAIN_B)))
 
 
 def _ramp(ramp: dict | None, unit_cm: float, out: list[float]) -> tuple[float, float, float]:
@@ -119,6 +136,7 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
         p[P0 + 3] = 1.0 if q["limit_frequency"] else 0.0
         p[P0 + 4] = float(config.KINK_POINTS_PER_PERIOD)
         p[P0 + 5] = ROOT_FADE_CM / u
+        p[P0 + 6], p[P0 + 7], p[P0 + 8] = KINK_GAIN_A, KINK_GAIN_B, KINK_GAIN_CYCLES_MIN   # kink_gain's curve
     elif k == "bend":
         p[P0] = math.radians(float(q["angle_deg"]))
         p[P0 + 1] = float(BEND_AXES[q["axis"]])
@@ -226,5 +244,5 @@ def reaching_stack(stack: list[fx.LockEffect], layer_digests: dict | None = None
 
 ARRAY_ATTRIBS = ("fx_kind", "fx_p", "fx_s", "fx_r", "fx_sec_u", "fx_sec_a", "fx_sec_R", "fx_sec")
 
-__all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "acts", "pack_effect", "pack_lock", "section_full",
+__all__ = ["KIND_CODES", "STRIDE", "STR_STRIDE", "P0", "ROOT_FADE_CM", "kink_gain", "acts", "pack_effect", "pack_lock", "section_full",
            "section_keys", "stack_key", "reaching_stack", "ARRAY_ATTRIBS"]

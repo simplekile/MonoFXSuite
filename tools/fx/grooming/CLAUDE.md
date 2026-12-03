@@ -1746,3 +1746,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     each apply copies the strand's array per point (75-80 ms on hair_back_05), slower than setpointattrib.
   - Solo keeps the base effects running (`grooming_fx.solo_view`): it hides the other ADDED effects, so a lock whose only
     added effect is soloed regrows nothing (all 61 locks, 3.1 s, before).
+  - Kink's gain follows the noise cycles a strand spans (round 3, the lead's call): `effects_net.kink_gain(c)` =
+    1 / (1 - 0.75 exp(-sqrt(c / 0.8))) on top of x 2.18, c = length x mean limited frequency, held at >= 0.2. Fitted on
+    Helen (0.1-1.5 per cm); the reached / asked amplitude is 0.99-1.02 at every cycle count (was 0.58 at 0.3 cycles).
