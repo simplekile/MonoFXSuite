@@ -1528,6 +1528,10 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     (hair_back_05, 3.7x). Strand lengths also spread (09: 15.5-16.3 cm, p5-p95, spine 15.9), so ends stop at
     different places. Lead's call: a defect for B7' (the tip follows the mesh's taper to its point; grooming-check
     gets a tip-width metric), cause traced first.
+  - Decided (the user, same day): a drawn lock gets a proxy card mesh made from its guide and its section (width,
+    thickness, taper, tilt, and per-handle width / thickness once B7' has them), shown in the mesh display like the
+    hair mesh's pieces and written with the groom's mesh output so it can go back to modelling. It never feeds the
+    fit (the drawn lock keeps its ellipse section; the groom stays byte-equal). Added to B7'.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
