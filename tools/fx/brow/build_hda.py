@@ -42,29 +42,26 @@ def _parm_templates():
     G = hou.ParmTemplateGroup()
     f = hou.FolderParmTemplate("brow", "Brow", folder_type=hou.folderType.Tabs)
     f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(f"{p} (AOV)" for p in PRESET_NAMES),
-                                           join_with_next=True))
-    f.addParmTemplate(hou.ButtonParmTemplate("apply_preset", "Apply Preset", script_callback="hou.phm().cb_apply_preset(kwargs)",
-                                             script_callback_language=hou.scriptLanguage.Python))
+                                           script_callback="hou.phm().cb_apply_preset(kwargs)",
+                                           script_callback_language=hou.scriptLanguage.Python,
+                                           help="Picking a preset sets every ramp and the head angles (one undo step)."))
     f.addParmTemplate(hou.IntParmTemplate("count", "Strands per Brow", 1, (180,), min=10, max=1000))
-    f.addParmTemplate(hou.IntParmTemplate("seed", "Seed", 1, (1,)))
-    f.addParmTemplate(hou.IntParmTemplate("npts", "Points per Strand", 1, (12,), min=3, max=40))
-    f.addParmTemplate(_f("unit_cm", "Centimetres per Unit", 1.0, 0.01, 100,
-                         "Scene scale: 1 for a centimetre scene, 100 for a metre scene (Helen's groom)."))
+    f.addParmTemplate(_f("length_mult", "Length", 1.0, .2, 3, "x every strand's length (the layers' Length ramps)."))
+    f.addParmTemplate(_f("lift", "Lift off Skin (deg)", 15.0, 0, 60))
+    f.addParmTemplate(_ramp("band", "Band Height",
+                            "Root band height along the brow (head left, tail right), x brow length. Outlines (input 3) replace it."))
     f.addParmTemplate(_f("roots_end", "Roots End", 1.0, .2, 1,
                          "Roots grow along this fraction of the centre curve; draw it on to the tail's tip and the tail strands follow the rest."))
-    f.addParmTemplate(_f("curve_pos", "Curve in Band", .5, 0, 1,
-                         "Where the centre curve sits across the root band: 0 bottom edge, 1 top edge (no outline inputs)."))
-    f.addParmTemplate(hou.ToggleParmTemplate("use_curve_height", "Band Height from Curve", default_value=False,
-                                             help="Use the point attribute height (scene units) on the centre curve instead of the ramp."))
-    f.addParmTemplate(_f("band_scale", "Band Height (x brow length)", .15, 0, .5))
-    f.addParmTemplate(_ramp("band", "Band Height", "Root band height along the brow (head left, tail right), x Band Height."))
     f.addParmTemplate(_f("tail_converge", "Tail Converge From (u)", .75, 0, 1,
                          "From here to the tail every strand is pulled onto the centre curve: one tail, not two."))
     f.addParmTemplate(hou.ToggleParmTemplate("limit_tips", "Limit Tips to Outline", default_value=False, join_with_next=True,
                                              help="A strand that passes a band edge by more than Tip Overshoot keeps its length and lies flatter."))
     f.addParmTemplate(_f("tip_overshoot", "Tip Overshoot", .15, 0, 1, "How far past the edge a strand may reach, x band height there.",
                          disable_when="{ limit_tips == 0 }"))
-    f.addParmTemplate(_f("lift", "Lift off Skin (deg)", 15.0, 0, 60))
+    f.addParmTemplate(_f("unit_cm", "Centimetres per Unit", 1.0, 0.01, 100,
+                         "Scene scale: 1 for a centimetre scene, 100 for a metre scene (Helen's groom)."))
+    f.addParmTemplate(hou.IntParmTemplate("seed", "Seed", 1, (1,)))
+    f.addParmTemplate(hou.IntParmTemplate("npts", "Points per Strand", 1, (12,), min=3, max=40))
     G.append(f)
     for L_, lab in (("bottom", "Bottom Layer"), ("top", "Top Layer")):
         fl = hou.FolderParmTemplate(L_, lab, folder_type=hou.folderType.Tabs)
@@ -72,18 +69,14 @@ def _parm_templates():
                                  "0: grows across (bottom) / lies parallel (top); 1: the tip lands on the curve; below 0 (top): rises."))
         fl.addParmTemplate(_ramp(f"{L_}_follow_edge", "Follow Curve at Edge",
                                  "Follow for strands at the band's edge, blended with Follow by distance from the curve."))
-        for k, lab2, sc, dflt, hlp in (("length", "Length", "length_scale", .2, "x brow length"),
-                                        ("bend", "Bend", "bend_scale", 60.0, "degrees, clockwise toward the tail, once"),
-                                        ("density", "Density", "density_scale", 2.0, "relative to the brow's average")):
-            fl.addParmTemplate(_f(f"{L_}_{sc}", f"{lab2} Scale", dflt, 0, max(dflt * 2, 1)))
-            fl.addParmTemplate(_ramp(f"{L_}_{k}", lab2, hlp))
-        fl.addParmTemplate(_ramp(f"{L_}_bendpos", "Bend Position", "0.5 bends evenly, lower bends near the root."))
+        fl.addParmTemplate(_ramp(f"{L_}_length", "Length", "x brow length (and x Length on the Brow tab)."))
+        fl.addParmTemplate(_ramp(f"{L_}_bend", "Bend", "Degrees the strand turns, toward the tail, once."))
+        fl.addParmTemplate(_ramp(f"{L_}_density", "Density", "Roots per area, relative to the brow's average."))
         G.append(fl)
     fh = hou.FolderParmTemplate("head", "Head", folder_type=hou.folderType.Tabs)
-    fh.addParmTemplate(_f("head_len", "Head Length (u)", .15, 0, .4))
-    fh.addParmTemplate(_f("head_bottom", "Head Angle Bottom (deg)", 85.0, 0, 140))
+    fh.addParmTemplate(_f("head_bottom", "Head Angle Bottom (deg)", 85.0, 0, 140,
+                          "How upright the first strands of the bottom layer stand, against the centre curve."))
     fh.addParmTemplate(_f("head_top", "Head Angle Top (deg)", 70.0, 0, 140))
-    fh.addParmTemplate(_f("head_length", "Head Strand Length (x)", 1.0, .2, 2))
     G.append(fh)
     fr = hou.FolderParmTemplate("hair", "Hair", folder_type=hou.folderType.Tabs)
     fr.addParmTemplate(hou.StringParmTemplate("hair_name", "Name", 1, ("Eyebrow",),
@@ -144,7 +137,10 @@ def build(out_path=DEFAULT_OUT):
                                  change_node_type=True, create_backup=False)
     d = hda.type().definition()
     d.setParmTemplateGroup(_parm_templates())
-    d.setIcon("SOP_hairgen")
+    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/brow::0.1?IconImage
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_brow.png"), "rb") as fh:
+        d.addSection("IconImage", fh.read())
+    d.setIcon("opdef:.?IconImage")
     d.setComment("MONO Brow v0.1, built by tools/fx/brow/build_hda.py")
     d.addSection("PythonModule", "from apps.houdini.brow_adapter import *\n")
     d.setExtraFileOption("PythonModule/IsPython", True)

@@ -25,8 +25,7 @@ from tools.fx.brow.core import Curve, generate
 __all__ = ["cook", "apply_preset", "cb_apply_preset", "on_created", "params", "PRESETS"]
 
 LAYERS = ("bottom", "top")
-SCALED = {"length": "length_scale", "bend": "bend_scale", "density": "density_scale"}   # ramp value x scale
-RAW = ("follow", "follow_edge", "bendpos")
+RAMPS = ("follow", "follow_edge", "length", "bend", "density")   # per layer; the ramps hold the real values
 PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             "tools", "fx", "brow", "presets.json")
 with open(PRESETS_FILE, encoding="utf-8") as _fh:
@@ -39,48 +38,37 @@ def _ramp_keys(node, name, scale=1.0, n=21):
 
 
 def params(node):
-    """The generator's parameter dict from the HDA's parms."""
-    P = {"curve_pos": node.evalParm("curve_pos"), "head_len": node.evalParm("head_len"),
-         "head_bottom": node.evalParm("head_bottom"), "head_top": node.evalParm("head_top"),
-         "head_length": node.evalParm("head_length"), "tail_converge": node.evalParm("tail_converge"),
+    """The generator's parameter dict from the HDA's parms (head length and curve position are fixed: core)."""
+    P = {"head_bottom": node.evalParm("head_bottom"), "head_top": node.evalParm("head_top"),
+         "tail_converge": node.evalParm("tail_converge"),
          "tip_limit": node.evalParm("tip_overshoot") if node.evalParm("limit_tips") else None}
+    lm = node.evalParm("length_mult")
     for L_ in LAYERS:
-        d = {}
-        for k in RAW:
-            d[k] = _ramp_keys(node, f"{L_}_{k}")
-        for k, sc in SCALED.items():
-            d[k] = _ramp_keys(node, f"{L_}_{k}", node.evalParm(f"{L_}_{sc}"))
-        P[L_] = d
+        P[L_] = {k: _ramp_keys(node, f"{L_}_{k}", lm if k == "length" else 1.0) for k in RAMPS}
     return P
 
 
-def _set_ramp(node, name, keys, scale=1.0):
+def _set_ramp(node, name, keys):
     keys = sorted(keys)
     node.parm(name).set(hou.Ramp([hou.rampBasis.Linear] * len(keys), [float(a) for a, _ in keys],
-                                 [float(b) / scale for _, b in keys]))
+                                 [float(b) for _, b in keys]))
 
 
 def apply_preset(node, name=None):
-    """Set the ramps and head parms from a preset (presets.json: the five AOV brows), one undo step."""
+    """Set the ramps and head angles from a preset (presets.json: the five AOV brows), one undo step."""
     name = name or node.parm("preset").evalAsString()
     P = PRESETS[name]
     with hou.undos.group(f"Brow preset {name}"):
-        for k in ("curve_pos", "head_len", "head_bottom", "head_top", "head_length"):
-            node.parm(k).set(P.get(k, node.parm(k).parmTemplate().defaultValue()[0]))
-        bs = max(b for _, b in P["band"]) * 1.25
-        node.parm("band_scale").set(round(bs, 3))
-        _set_ramp(node, "band", P["band"], bs)
+        for k in ("head_bottom", "head_top"):
+            node.parm(k).set(P[k])
+        _set_ramp(node, "band", P["band"])
         for L_ in LAYERS:
-            for k in RAW:
+            for k in RAMPS:
                 _set_ramp(node, f"{L_}_{k}", P[L_].get(k) or P[L_]["follow"])
-            for k, sc in SCALED.items():
-                keys = P[L_][k]
-                s = max(abs(b) for _, b in keys) * 1.25 or 1
-                node.parm(f"{L_}_{sc}").set(round(s, 3))
-                _set_ramp(node, f"{L_}_{k}", keys, s)
 
 
 def cb_apply_preset(kwargs):
+    """The Preset menu's callback: picking a preset applies it."""
     apply_preset(kwargs["node"])
 
 
@@ -153,10 +141,7 @@ def cook(node):
     colour = hda.parmTuple("color").eval()
     hair_name = hda.evalParm("hair_name") or "Eyebrow"
     group = hda.evalParm("group_name") or "Brow"
-    band_scale = hda.evalParm("band_scale")
     band_r = hda.parm("band").evalAsRamp()
-    use_h = hda.evalParm("use_curve_height")
-    h_attr = crv.findPointAttrib("height")
     has_n = skin.findPointAttrib("N") is not None
     pos, nor, uvw = hou.Vector3(), hou.Vector3(), hou.Vector3()
 
@@ -225,11 +210,7 @@ def cook(node):
         c2 = np.column_stack([(C3 - O) @ X, (C3 - O) @ Y]) / span
         sl2 = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c2, axis=0), axis=1))])
         root_len = float(np.interp(s_end, sl3, sl2)) if re_ < 1 else None
-        if use_h and h_attr is not None:
-            hv = np.array([v.point().attribValue("height") for v in prim.vertices()], float) / span
-            band = (lambda xs, hs: (lambda u: float(np.interp(u, xs, hs))))(c2[:, 0], hv)
-        else:
-            band = lambda u: band_r.lookup(u) * band_scale
+        band = lambda u: band_r.lookup(u)
         C = Curve(c2, band, root_len=root_len)
         T3 = B3 = None
         if outl is not None and outl.prims():
@@ -247,7 +228,7 @@ def cook(node):
         if T3 is not None or B3 is not None:
             flat = lambda Q: np.column_stack([(Q - O) @ X, (Q - O) @ Y]) / span
             us, lo, hi = _sides(C, flat(T3) if T3 is not None else None, flat(B3) if B3 is not None else None)
-            cp = P.get("curve_pos", .5)
+            cp = .5
             lo_f = (lambda u: float(np.interp(u, us, lo))) if lo is not None else (lambda u: cp * band(u))
             hi_f = (lambda u: float(np.interp(u, us, hi))) if hi is not None else (lambda u: (1 - cp) * band(u))
             C = Curve(c2, band, sides=lambda u: (lo_f(u), hi_f(u)), root_len=root_len)

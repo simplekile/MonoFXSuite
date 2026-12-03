@@ -10,7 +10,7 @@ above it the top layer. Per layer, ramps along u (head 0 -> tail 1):
   follow_edge  the same for strands at the band's edge (the two are blended by distance from the curve)
   length       strand length, x brow length
   bend         total turn of the strand, degrees, always clockwise (toward the tail), once
-  bendpos      where along the strand it bends (0.5 even, lower nearer the root)
+  bendpos      optional: where along the strand it bends (0.5, even, when absent: the AOV brows all measure ~0.5)
   density      roots per area, relative to the brow's average
 The band is either a height ramp split by curve_pos, or two outlines (top / bottom) given as the distance from
 the curve to each at every u (Curve(..., sides=...)).
@@ -18,6 +18,9 @@ From u = tail_converge on, every strand's follow is pulled to 1, so both layers 
 The head (u < head_len) fans: its strands lean from head_bottom / head_top degrees (to the curve) to the body's."""
 import math
 import numpy as np
+
+HEAD_LEN = .15      # u of the head fan: the same in all five AOV brows
+CURVE_POS = .5     # the centre curve sits in the middle of the root band (no outlines)
 
 
 def ramp(keys, u):
@@ -100,7 +103,7 @@ def arc(p0, chord_ang, length, bend, n=12, bendpos=.5):
 
 def generate(C, P, n=180, seed=1, npts=12):
     """Strands in the brow plane: list of dict(layer, u, pts (npts, 2), length)."""
-    cp = P.get('curve_pos', .5)
+    cp = P.get('curve_pos', CURVE_POS)
 
     def dens(L_, u):
         r = P.get(L_, {}).get('density')
@@ -112,7 +115,7 @@ def generate(C, P, n=180, seed=1, npts=12):
         while s < C.L:
             u = C.u_at(s); bl, ab = C.below(u, cp), C.above(u, cp)
             dmean = .5 * (dens('bottom', u) + dens('top', u))
-            head = u < P.get('head_len', 0); jv, js = (.5, .6) if head else (.25, .4)
+            head = u < P.get('head_len', HEAD_LEN); jv, js = (.5, .6) if head else (.25, .4)
             for L_, lo, hi in (('bottom', -bl, 0), ('top', 0, ab)):
                 rows = int((hi - lo) / step * dens(L_, u) / math.sqrt(dmean) + rng.random())
                 for r in range(rows):
@@ -149,13 +152,12 @@ def generate(C, P, n=180, seed=1, npts=12):
         else:
             d_tip = (1 - f) * d0 if f >= 0 else d0 - f * Ln * .7
         dd = d_tip - d0; ds = math.sqrt(max(Ln ** 2 - dd ** 2, (.3 * dd) ** 2))
-        hl = P.get('head_len', 0)
+        hl = P.get('head_len', HEAD_LEN)
         if hl > 0 and u < hl:
             vv = min(max((d0 + C.below(u, cp)) / hu, 0), 1)
             a_head = P['head_bottom'] + (P['head_top'] - P['head_bottom']) * vv
             w = (1 - max(u, 0) / hl) ** 1.5
             a = math.radians(w * a_head + (1 - w) * math.degrees(math.atan2(dd, ds)))
-            Ln *= 1 + (P.get('head_length', 1) - 1) * w
             ds, dd = Ln * math.cos(a), Ln * math.sin(a); d_tip = d0 + dd
         bpos = ramp(R.get('bendpos') or [(0, .5), (1, .5)], u)
 

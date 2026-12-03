@@ -15,7 +15,7 @@ So the brow is one centre curve with the brow's shape plus ramps along it (the u
   brow taper and the two layers meet in a herringbone.
 - Every strand bends once, toward the tail (clockwise), never kinks.
 - Two layers, bottom and top of the curve; per layer a ramp along the brow (head 0 -> last root 1) for follow,
-  length and bend (the user), then follow at the edge, bend position and density (from the measurements).
+  length and bend (the user), then follow at the edge and density (from the measurements).
 - With follow 1 a strand's tip lands on the curve (the user).
 - One tail: from Tail Converge every strand's follow is pulled to 1 (two tails came from the top layer's edge).
 - Optional top / bottom outlines draw the band (the user); a soft limit keeps tips inside them (the user picked the
@@ -30,7 +30,7 @@ brow), building strands in the curve's own space (a curve rising at the head too
 ## Inputs and output
 
 1. Skin at rest (any scene unit; set Centimetres per Unit: 100 for Helen's metre groom).
-2. Centre curves, one per brow, drawn head -> tail. Point attribute `height` (optional) can give the band height.
+2. Centre curves, one per brow, drawn head -> tail.
 3. Outlines (optional): per brow a top and / or a bottom curve, any order: a prim above its centre curve is the top.
    A subnet has four inputs, so top and bottom share one.
 4. Animated skin (optional): the same points as input 1; the brow is point-deformed by it (radius in cm).
@@ -49,10 +49,22 @@ height under it, plus Lift. Reading a faceted skin point by point put a kink at 
 "wrinkled strands" on LD's 6,435-point head, 2026-12-04): corner-to-corner change went from 4-5 to 0.3-0.4 degrees.
 Rays start one brow length off the skin with a tolerance relative to it, so a metre scene works.
 
+## Parameters (30, of which 12 ramps; trimmed by the user, 2026-12-04)
+
+Brow tab: Preset (picking one applies it), Strands per Brow, Length (x every Length ramp), Lift, Band Height ramp
+(x brow length; outlines replace it), Roots End, Tail Converge, Limit Tips / Tip Overshoot, Centimetres per Unit,
+Seed, Points per Strand. Per layer: Follow, Follow at Edge, Length, Bend, Density (ramps holding real values). Head:
+the two head angles. Hair: Name, Group, Width (cm), Width Profile, Color, Deform Radius.
+
+Taken out as redundant (43 -> 30): the bend-position ramps (all five AOV brows measure ~0.5, sd 0.06: fixed even
+bend), the band height from a curve attribute (the outlines do it), Curve in Band and Head Length (0.5 and 0.15 in
+every preset: fixed in core), the head strand length factor (folded into each preset's Length ramp at the head),
+the Apply Preset button, and one scale parm per ramp (the ramps hold their values; Length x is the one multiplier).
+
 ## Presets
 
 `tools/fx/brow/presets.json`: the five AOV brows, every ramp measured from their guides (band, follow, follow at the
-edge, length, bend, bend position, density, head fan). A preset sets ramps and head parms, not the shape: the shape
+edge, length, bend, density, head angles). A preset sets ramps and head parms, not the shape: the shape
 is the drawn curve (and outlines).
 
 ## Checks
