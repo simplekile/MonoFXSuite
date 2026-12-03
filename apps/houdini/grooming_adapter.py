@@ -32,6 +32,11 @@ from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask
     mask_rebake, mask_remove, mask_set, mask_stroke, mask_values, masks_from_publish, paint_enter, paint_exit,
     paint_layer, set_brush,
 )
+from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's effects_* functions)
+    effects_add, effects_mask_add, effects_mask_move, effects_move, effects_network, effects_outline_add,
+    effects_outline_remove, effects_outline_set, effects_remove, effects_section, effects_set, effects_solo,
+    effects_solo_ids, effects_view, effects_view_id,
+)
 from tools.fx.grooming import config, logic, model
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
@@ -3844,4 +3849,8 @@ __all__ = [
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
     "draw_lock", "set_drawn", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
+    # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
+    "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
+    "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
+    "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
 ]

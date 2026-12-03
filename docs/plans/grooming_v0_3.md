@@ -845,6 +845,73 @@ VEX output (ported from `s4lib.py` and tested on its own: wedge shares within 0.
 `polar_rank`'s golden offset per root_spread strip (B2's); the outer envelope on a real lock (S4 measured it); a panel
 reading any of this; undo of an effect edit.
 
+### B3 panel: result (2026-12-03, branch `claude/grooming-v03-b3-panel-77dc41`; sandbox `tests/t110_v03_b3/`)
+
+Mockup A built for real, with C's selection across the tabs. Files: `tools/fx/grooming/effects_panel.py` (the
+controller's mixin `EffectsMixin`, no Qt), `ui_effects.py` (the view), `apps/houdini/grooming_effects.py` (the adapter's
+`effects_*` functions, re-exported by `grooming_adapter`); hooks only in `controller.py`, `ui.py`, `layers.py`,
+`ui_spine.py`, `grooming_masks.py`. pytest `tests/test_grooming_effects_panel.py` (20 tests: the controller through the
+REAL adapter functions on a fake node, the Qt panel offscreen, the 400 px case); full pytest 1600 passed, 3 skipped.
+
+**What the artist gets:**
+- Locks / Effects tabs over the left column. Properties show the selection of either. The lock rows picked on Locks stay
+  the **reach selection** (`reach_from`) while effects are picked: the Effects tab dims what does not reach them ("not
+  here": scope or off, `GroomData.effects_on`; a mask that is 0 there is not known to the data and is not dimmed), Edit
+  points keeps them, and Section shape edits their `section` setting.
+- Stack rows (widgets in a scroll area, top acts last): eye (Alt+click solos it alone), S (solo), kind icon, name (cut
+  with "…"), dense-curl triangle, "not here", scope chip ("per lock" on a linked base effect), padlock on Section shape,
+  opacity (drag sideways = one write on release, double-click types), grip (drag reorder with an accent drop line; never
+  under Section shape). Lock tilt is the divider row and moves like any row. Mask rows under their effect (eye,
+  black / white or grey swatch, name, blend, opacity). Head: Add (menu, Section shape greyed), Add mask (paint / fill),
+  Duplicate, Up, Down, Delete; Del and F2 in the stack; right-click menu. Below 380 px (x scale) of stack the rows drop
+  the chip and the blend.
+- An effect's Properties: On and Color by influence toggles, its own parameters (Clump levels 1-3 with per level size /
+  tightness and the 4x-spacing warning, Curl with the cost bar and the amber sentence of Q16 B, Kink with its frequency
+  limit, Frizz / Length / Bend; links to the lock settings said in words), Strength and spread (Opacity / Amount /
+  Variation / Seed), Influence (Scope, Masks + Add mask, Along strand ramp in share or cm, Off).
+- Section shape: which lock rows it edits and where their shape comes from, Reset, the keys along the lock (click
+  picks, drag moves, + / − or double-click / Del), presets (Today's, Ellipse, Box with Roundness, Diamond, Star with
+  Points / Inner, Drawn), the outline editor (Drawn: drag a point, Mirror, Smooth, double-click adds, Del removes; a
+  non star-shaped outline is drawn red with the reason and not written, Q11), Aspect (or the lock's own), Override
+  mesh, and the lines for per lock (Q10), the made mesh (Q13 D) and what sizes it (Q14).
+- A mask row's Properties: Blend and Opacity, then the density layers' own mask properties (`ui_layers.layer_props`:
+  brush, Fill white / Invert / Clear, or a fill's Value). Paint (the Tool bar's) paints the selected paint mask with the
+  density brush; the scalp shows the painted layer (an effect's mask has no density result).
+- A lock's Properties: the Section row under the settings (shape in words, source; a click opens Section shape) and
+  "Effects on this lock" (each row with why it does or does not act: off, not in its scope, not soloed, opacity or
+  amount 0, today's section, a mesh lock with Override mesh off, its mask decides; a click opens it).
+- Color by gains "Influence: <effect>" while an effect is selected or shown.
+
+**Contract for B2 (names agreed by message, not yet answered when this was written):**
+- One adapter call = one undo step, `config.UNDO_EFFECT` labels: `effects_add(node, kind, index=None, name="",
+  **fields)`, `effects_remove`, `effects_move(node, id, index)` (False when unchanged), `effects_set(node, id, **fields)`
+  (False when unchanged), `effects_mask_add(node, id, "paint"|"fill", ...)`, `effects_mask_move`, `effects_section(node,
+  "defaults"|"group"|"locks", ids, spec | None, outline=None)` (an outline made in the same step is named
+  `"section:new"` in the spec), `effects_outline_add / _set / _remove`. Mask rows use `mask_set` / `mask_remove` /
+  `mask_fill` / `paint_enter`, which now take `model.PAINT_KINDS` (`grooming_masks._paint_layer`, `_write`'s kept
+  paint, `PaintSession`, `MaskData.value / coverage`, `publish_masks`).
+- **View state the network must read (stubbed):** solo = hidden string parm `effect_solo` (JSON list of ids); Color by
+  influence = hidden int parm `effect_view` (-1 none). Both set with undo off, never in `groom_data`. While the HDA has
+  no such parm the value is kept in `grooming_effects._VIEW` for the session and the panel says, in amber, that this
+  node does not run solo / draw the influence yet (`effects_network(node)` tells which parms exist).
+
+**The 400 px case:** narrow with Edit points (or Draw lock) on, the Tool bar's cells move into the strip's first line
+(`ui_spine._fold_tool_bar`) and the Tool bar's row and line hide: Edit points takes two lines above the tabs, not three
+rows. Measured offscreen at 400 x 900, UI 1: the stack shows 9 rows over Curl's Properties; the hint line hides when
+narrow.
+
+**Checks:** offscreen grabs `t110_v03_b3/grabs/` (5 states: curl, section, lock with Edit points, mask, effects with
+Edit points; 400 / 760 / 1100 x UI 1 / 1.5, 30 PNGs with inventories): 0 overflow; small targets 0 from B3, 6 the
+Locks filter's own clear icon (Qt's `QLineEditIconButton` 22 x 18, there before v0.3). The setting row's Reset got a
+24 px floor at every scale (it was 33 px at UI 1.5 against 36). Contrast: t107's 26 pairs and 9 of B3 added to the
+skill's `palette_pairs.json`: 102 of 106 pass, 4 known (DIM on an off row, as t107 said).
+
+**Not tested:** anything in Houdini (no GUI, no hython: B2's network is not merged); real input (steps written in
+`t110_v03_b3/gui_steps.md`, for after B2 with the lead's yes); undo through Houdini (the fake records one write per
+call); the influence colours and solo in the viewport (B2); recook counts per edit (B2's keys); fonts (Inter is not
+installed: grabs use Segoe UI); a live slider preview of an effect parameter (a drag writes once on release, no preview
+while dragging); dragging mask rows (Up / Down move them); the outline editor's Mirror on a point without a mirror image.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

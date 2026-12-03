@@ -1640,3 +1640,33 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     effect, a mask of a lost effect, a bad outline or section setting are cleaned without raising.
   - Section tables: one shape model for `r_at`, `area`, `cum_area` and `area_map`: between two rays R^2 is linear in
     the angle (a linear R put the map's points up to ~1 % outside its own radius).
+- v0.3 effects stack, B3 panel (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B3 panel"; sandbox
+  `tests/t110_v03_b3/`: grabs, contrast, `gui_steps.md`; pytest `tests/test_grooming_effects_panel.py`):
+  - Mockup A of t107 with C's selection across tabs. The controller's part is the mixin `effects_panel.EffectsMixin`
+    (selection kinds `effect`, `effect_mask`), the view's `ui_effects.py`, the adapter's `apps/houdini/grooming_effects.py`
+    (`effects_*`, one undo step each, `config.UNDO_EFFECT` labels; re-exported by `grooming_adapter`). All three are LF;
+    `controller.py` / `ui.py` (CRLF) only got hooks.
+  - The lock rows picked on the Locks tab stay the reach selection (`reach_from`) while an effect is picked:
+    `lock_ids_of(effect)` returns them, so Edit points' strip, F and focus keep their locks; the Effects tab dims what
+    does not reach them; Section shape edits THEIR `section` setting (nothing picked: All locks). Going back to the
+    Locks tab with an effect selected fires the tree's selection again (a click on the same row fires nothing).
+  - `ui.set_selection` with an effect kind leaves the tree alone; the controller calls it after `select_effect`, or the
+    picked stack row was never highlighted (first grab).
+  - Stack rows are widgets in a scroll area. `ui_effects.show_effects` skips the rebuild when rows, head, compact and
+    scale are what it showed (`_fx_shown`): rebuilding on every refresh left thousands of deleteLater'd widgets, which a
+    later `QTest.qWait` destroyed in one go (5,410 in 0.33 s) and starved the 150 ms busy timer of
+    `test_ctrl_z_in_the_panel_and_the_loading_line` when look / spine / layers tests ran before it.
+  - An effect's paint mask paints with the density brush: `grooming_masks` tests `model.PAINT_KINDS` (`_paint_layer`,
+    `_write`'s kept paint, `PaintSession`, `MaskData.value / coverage`, `publish_masks`); `layers.paint_needs` /
+    `_selected_layer` take the `effect_mask` selection; Paint on an effect mask switches the scalp view to the layer.
+    The mask row's Properties are `ui_layers.layer_props` with Blend / Opacity inserted under the head.
+  - Solo and Color by influence are view state on hidden parms `effect_solo` (JSON list) / `effect_view` (int, -1),
+    undo off. B2 adds the parms and reads them; without them `grooming_effects._VIEW` keeps the value and the result
+    line says in amber that the node does not run / draw it yet (`effects_network`).
+  - "Drawn" on a preset key is ONE step: `effects_section(..., outline=points)` makes the outline and names it in the
+    spec as `"section:new"`. The editor refuses a non star-shaped outline before writing (drawn red with the reason).
+  - The 400 px case: narrow with Edit points / Draw lock on, `ui_spine._fold_tool_bar` moves the Tool bar's cells into
+    the strip's first line (slots in its `_Flow`s) and hides the Tool bar row and its line (`ui._tool_line`).
+  - Qt clips a combo's text: Color by's minimum width is measured with the combo's own font + 84 px (z) when
+    "Influence: <effect>" is added (z.font("body") measured short: "Influence: Cur").
+  - Mask ids start at 0 (the base layer is -1) and Lock tilt's effect id is 0: test ids with `is not None`.

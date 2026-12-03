@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from tools.fx.grooming import config, logic, model, workspace
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
+from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
 from tools.fx.grooming import spine
 from tools.fx.grooming.spine import SpineMixin
 
@@ -158,7 +159,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(SpineMixin, LayersMixin):
+class GroomController(SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -199,6 +200,8 @@ class GroomController(SpineMixin, LayersMixin):
         self._path = self.node_path() if node is not None else ""   # said when the node is gone
         self._node_lost = False
         self.selection = (SEL_NONE, ())
+        self.reach_from = (SEL_NONE, ())    # v0.3: the lock rows the Effects tab marks reach for
+        self.section_key, self.section_point = 0, None
         self._viewport_ids = []
         self._publish_armed = None
         self.unit_cm = self._read_unit_cm()
@@ -306,6 +309,7 @@ class GroomController(SpineMixin, LayersMixin):
         self._last_json = data.to_json()
         self._data = data
         self.isolated = self._read_isolate()
+        self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
         key = self._infos_key(data)
         if key != self._infos_for:      # an eye, a display or the order measures nothing new
             try:
@@ -320,6 +324,7 @@ class GroomController(SpineMixin, LayersMixin):
         self.view.show_properties(self.properties(data))
         self.show_tools(data)
         self.spine_after_refresh(data)
+        self.show_effects(data)   # v0.3: the Effects tab
         try:
             self.view.set_regions_stale(data.regions_stale, data.stale_why)
         except TypeError:   # a view without the reasons
@@ -359,6 +364,7 @@ class GroomController(SpineMixin, LayersMixin):
             if self.paint_layer_id == ids[0]:
                 self.paint_off()
             self.selection = (SEL_NONE, ())
+        self.effects_drop_gone(data)   # v0.3: an effect or its mask deleted or undone away
 
     # ------------------------------------------------------------------
     # What the view shows
@@ -464,13 +470,17 @@ class GroomController(SpineMixin, LayersMixin):
         kind, ids = self.selection
         if kind == SEL_LAYER:
             return self.layer_properties(data)
+        if kind in EFFECT_KINDS_SEL:
+            return self.effect_properties(data)
         if kind == SEL_NONE:
             overview, attribs = self._with_geometry(self.spine_overview(data, self._overview(data)), None)
             return {"kind": SEL_NONE, "title": "", "settings": [], "measured": [],
                     "overview": overview, "attribs": attribs, "shortcuts": SHORTCUTS}
         if kind == SEL_ORPHAN:
             o = next(o for o in data.orphans if o.id == ids[0])
-            kept = ", ".join(f"{SETTING_LABELS[k]} {_fmt(v)}" for k, v in o.overrides.items()) or "none"
+            kept = ", ".join(f"{SETTING_LABELS[k]} {_fmt(v)}" for k, v in model.numeric(o.overrides).items()
+                             if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "")
+            kept = kept.lstrip(", ") or "none"
             return {"kind": kind, "title": o.name or f"lock {o.id}",
                     "subtitle": f"Missing lock from {o.group or 'no group'}: no longer in the hair mesh",
                     "settings": [], "measured": [("Kept settings", kept)],
@@ -516,9 +526,10 @@ class GroomController(SpineMixin, LayersMixin):
             details.append(("Viewport", state["note"]))
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
-        return self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
-                                       "own": own, "state": state, "settings": settings, "measured": measured,
-                                       "attribs": attribs})
+        props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
+                                        "own": own, "state": state, "settings": settings, "measured": measured,
+                                        "attribs": attribs})
+        return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:
         """The measured cells plus what the hair geometry holds (adapter.geo_stats): the real strand
@@ -1030,6 +1041,10 @@ class GroomController(SpineMixin, LayersMixin):
         return True
 
     def set_display(self, mode: str | None = None, color_by: str | None = None) -> bool:
+        if color_by == "influence":   # v0.3: Color by "Influence: <effect>" is the effects' view state
+            return self.color_by_influence()
+        if color_by is not None and self.influence_id is not None:
+            self.set_influence(None, quiet=True)
         mode = mode or self.display_mode
         color_by = color_by or self.color_by
         if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
@@ -1480,12 +1495,18 @@ class GroomController(SpineMixin, LayersMixin):
             return sorted(lk.id for lk in data.locks if lk.group == ids[0])
         if kind == SEL_LAYER:
             return self.layer_lock_ids(data, ids[0])
+        if kind in EFFECT_KINDS_SEL and self.reach_from[0] in (SEL_GROUP, SEL_LOCKS):
+            # v0.3: an effect picked keeps the lock rows selected on the Locks tab (Edit points' strip, F, focus)
+            return self.lock_ids_of(data, self.reach_from)
         return []
 
     def select(self, kind: str, ids=()) -> None:
         """The panel's selection changed: show its properties and select its locks in the viewport."""
         if kind == SEL_LAYER:
             self.select_layer(ids[0])
+            return
+        if kind in EFFECT_KINDS_SEL:   # v0.3: a row of the Effects tab; the lock rows stay the reach selection
+            self.select_effect(kind, ids)
             return
         if self.paint_layer_id is not None:   # a lock row paints nothing: Paint ends
             with self.inside_selection():   # the tree is rebuilt on the next poll, not inside its signal
@@ -1495,12 +1516,14 @@ class GroomController(SpineMixin, LayersMixin):
             ids = [i for i in ids if data.lock(i) is not None]
         self.selection = (kind, tuple(ids)) if ids or kind == SEL_DEFAULTS else (SEL_NONE, ())
         kind = self.selection[0]
+        self.note_lock_selection(*self.selection)
         if any(i not in self._infos for i in self.lock_ids_of(data, self.selection)):
             try:  # the panel opened before the node cooked: measure now
                 self._infos = {info.id: info for info in self.adapter.lock_infos(self.node)}
             except Exception:
                 pass
         self.view.show_properties(self.properties(data))
+        self.show_effects(data)   # v0.3: "not here" follows the lock rows
         if kind in (SEL_LOCKS, SEL_GROUP) or hasattr(self.adapter, "set_focus"):
             self._sync_viewport(data)   # nothing selected: every lock in its colour again
         self.spine_follow(data)   # Edit points: the handles follow the selection
@@ -1627,8 +1650,10 @@ class GroomController(SpineMixin, LayersMixin):
         known = [i for i in ids if data.lock(i) is not None]
         if known and known != self.lock_ids_of(data, self.selection):
             self.selection = (SEL_LOCKS, tuple(known))
+            self.note_lock_selection(*self.selection)
             self.view.set_selection(self.selection)
             self.view.show_properties(self.properties(data))
+            self.show_effects(data)
         if known and hasattr(self.adapter, "set_focus"):
             self._sync_viewport(data)   # a pick in the viewport: focus instead of Houdini's highlight
         if known:
@@ -1722,6 +1747,14 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_drawn_value", controller.set_drawn_value)
     ui.on("delete_drawn", controller.delete_drawn)
     ui.on("drawn_selected", controller.drawn_selected)
+    # the effects stack (v0.3): the Effects tab, an effect's properties, Section shape
+    for name in ("effects_add", "effects_duplicate", "effects_remove", "effects_move", "effects_step", "effects_set",
+                 "effects_set_param", "effects_toggle", "effects_set_scope", "effects_set_ramp", "rename_effect",
+                 "effects_solo", "effects_solo_off", "set_influence", "effects_mask_add", "effects_mask_set", "effects_mask_remove",
+                 "effects_mask_move", "section_pick", "section_set_key", "section_preset", "section_add_key",
+                 "section_remove_key", "section_override", "section_reset", "section_set_points",
+                 "section_pick_point", "section_open"):
+        ui.on(name, getattr(controller, name))
 
 
 def _adapter():
