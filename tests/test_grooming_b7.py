@@ -291,3 +291,14 @@ def test_grips_sit_on_the_tilted_ring_and_a_drag_reads_as_a_factor():
     assert math.isclose(pv.section_factor((0, 0), (10, 0), (15, 0)), 1.5)
     assert math.isclose(pv.section_factor((0, 0), (10, 0), (12.4, 0), ctrl=True), 1.2)
     assert pv.section_factor((0, 0), (10, 0), (0, 0)) == 0.05                 # never 0
+
+
+def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads():
+    """B7' item 11 (the user, 2026-12-03): output 2 "Mesh" = the hair mesh as groomed + drawn locks' cards."""
+    from tools.fx.grooming import build_hda
+    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")
+    src = open(build_hda.__file__, encoding="utf-8").read()
+    assert '"drawn_cards", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
+    # the cards reach only the mesh display and output 2, never the fit (fit_to_lock reads its own spine / cloud)
+    assert src.count("[no_cards, cards0]") == 1 and "mesh_with_cards" in src
+    assert "card_lock" in build_hda.VEX_MESH_COLOR

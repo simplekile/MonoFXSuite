@@ -1741,9 +1741,11 @@ i@any_mesh = m[0];
 i@any_guide = m[1];
 """
 
-VEX_MESH_COLOR = """// mesh display: lock of the piece from the spines, hidden (and isolated-out) locks removed
+VEX_MESH_COLOR = """// mesh display: lock of the piece from the spines, hidden (and isolated-out) locks removed; a drawn lock's proxy
+// card (B7', prim card_lock) by its lock id
 int k = point(0, "piece", primpoint(0, @primnum, 0));
-int sp = findattribval(1, "prim", "piece", k);
+int cl = hasprimattrib(0, "card_lock") ? prim(0, "card_lock", @primnum) : -1;
+int sp = cl >= 0 ? findattribval(1, "prim", "lock_id", cl) : findattribval(1, "prim", "piece", k);
 int on = sp >= 0 ? prim(1, "shown", sp) : 1;
 int m = sp >= 0 ? prim(1, "disp", sp) : chi("../display_eff");
 if (on == 0 || m != 0) { removeprim(0, @primnum, 1); return; }   // only the locks shown as mesh
@@ -1935,6 +1937,61 @@ for (int i = 0; i < len(pts); i++) {
     if (len(et) > 0) setpointattrib(0, "edit_tf", pts[i], tilt_at(et, S[i]));
 }
 """
+
+CARD_SIDES = 8      # B7' item 11: the drawn lock's proxy card is a closed tube of this many sides (its oval section)
+VEX_DRAWN_CARDS = VEX_TILT_FN + r"""// B7' item 11 (the user, 2026-12-03): each drawn lock gets a proxy card mesh built from its guide and section, for
+// the mesh display and output 2 "Mesh" (so it can go back to modelling). Input 1 SPINES: a drawn spine (prim
+// `drawn` 1) gives a tube round it, its section the oval the strands fill (fit_to_lock's ellipse: lock_width x
+// edit_wf across, lock_thick x edit_tf through, raised to the lock's minimum thickness in the middle), turned by its
+// tilt (tilt_at at each point's share), closed at both ends. Prim `card_lock` = the lock's id (-1 on the hair mesh's
+// pieces once merged), `name` its name, point `piece` -1. It never feeds the fit: nothing in the hair reads it.
+addprimattrib(0, "card_lock", -1);
+addprimattrib(0, "name", "");
+addpointattrib(0, "piece", -1);
+int N = %(sides)d;
+for (int pr = 0; pr < nprimitives(1); pr++) {
+    if (prim(1, "drawn", pr) == 0) continue;
+    int pts[] = primpoints(1, pr);
+    int n = len(pts);
+    if (n < 2) continue;
+    float tl[] = prim(1, "edit_tilt", pr);
+    float S[] = tilt_shares(1, pr);
+    float tmin = prim(1, "thick_min", pr);
+    int hw = haspointattrib(1, "edit_wf");
+    int lid = prim(1, "lock_id", pr);
+    string nm = prim(1, "name", pr);
+    int ring[]; resize(ring, n * N);
+    for (int i = 0; i < n; i++) {
+        int p = pts[i];
+        vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
+        a = normalize(a - t * dot(a, t));
+        vector b = cross(t, a);
+        float ang = len(tl) > 0 ? tilt_at(tl, S[i]) : 0.0;
+        vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
+        float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
+        float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);
+        for (int j = 0; j < N; j++) {
+            float q = 2 * M_PI * j / N;
+            int np = addpoint(0, c + a2 * (0.5 * w * cos(q)) + b2 * (0.5 * th * sin(q)));
+            setpointattrib(0, "piece", np, -1);
+            ring[i * N + j] = np;
+        }
+    }
+    for (int i = 0; i < n - 1; i++)
+        for (int j = 0; j < N; j++) {
+            int j1 = (j + 1) %% N;
+            int f = addprim(0, "poly", ring[i * N + j], ring[i * N + j1], ring[(i + 1) * N + j1], ring[(i + 1) * N + j]);
+            setprimattrib(0, "card_lock", f, lid);
+            setprimattrib(0, "name", f, nm);
+        }
+    int cap0[], cap1[];
+    for (int j = 0; j < N; j++) { append(cap0, ring[N - 1 - j]); append(cap1, ring[(n - 1) * N + j]); }
+    int f0 = addprim(0, "poly", cap0);
+    int f1 = addprim(0, "poly", cap1);
+    setprimattrib(0, "card_lock", f0, lid); setprimattrib(0, "name", f0, nm);
+    setprimattrib(0, "card_lock", f1, lid); setprimattrib(0, "name", f1, nm);
+}
+""" % {"sides": CARD_SIDES}
 
 VEX_MESH_SHOW = """// the mesh display of an edited lock: its mesh on the edited spine (MESH_CARRIED, the same points)
 if (point(1, "carried", @ptnum)) @P = point(1, "P", @ptnum);
@@ -2324,6 +2381,18 @@ def build_network(sub) -> None:
     carry_pick = _node(sub, "switch", "mesh_carry_any", [mesh_pu, carry])
     carry_pick.parm("input").setExpression(any_edit)
     mesh_carried = _node(sub, "null", "MESH_CARRIED", [carry_pick])
+    # B7' item 11: the drawn locks' proxy cards (nothing of the hair reads them) and output 2 "Mesh": the hair mesh as
+    # the groom has it (each edited lock on its edited spine) with the cards, for modelling
+    no_cards = _node(sub, "add", "no_cards")
+    cards0 = _wrangle(sub, "drawn_cards", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
+    cards = _node(sub, "switch", "drawn_cards_any", [no_cards, cards0])
+    cards.parm("input").setExpression('if(detail("../SPINES", "drawn_count", 0) > 0, 1, 0)')
+    mesh_out = _node(sub, "merge", "mesh_out_merge", [mesh_carried, cards])
+    mesh_clean = _node(sub, "attribdelete", "mesh_out_clean", [mesh_out], ptdel="pu ps ds dt dist carried",
+                       primdel="card_lock")
+    mesh_null = _node(sub, "null", "MESH_OUT", [mesh_clean])
+    out2 = _node(sub, "output", "output2", [mesh_null])
+    out2.parm("outputidx").set(2)
     # hidden locks (the panel's eye) are not cooked for display; the Groom output (and publish) cooks every lock
     guides_cut = _node(sub, "blast", "guides_keep", [spines], group="@lock_id<0", grouptype=4)
     shown = _wrangle(sub, "lock_shown", VEX_LOCK_SHOWN, PRIM, [guides_cut])
@@ -2563,8 +2632,10 @@ def build_network(sub) -> None:
     focus = _wrangle(sub, "focus", VEX_FOCUS, DETAIL, [nothing_shown])
     # an edited lock's mesh is shown on its edited spine (MESH_CARRIED); with no edit the mesh as it is
     mesh_show0 = _wrangle(sub, "mesh_show", VEX_MESH_SHOW, POINT, [pieces, mesh_carried])
-    mesh_show = _node(sub, "switch", "mesh_show_any", [pieces, mesh_show0])
-    mesh_show.parm("input").setExpression(any_edit)
+    mesh_show1 = _node(sub, "switch", "mesh_show_any", [pieces, mesh_show0])
+    mesh_show1.parm("input").setExpression(any_edit)
+    # B7' item 11: the drawn locks' proxy cards beside the hair mesh's pieces
+    mesh_show = _node(sub, "merge", "mesh_with_cards", [mesh_show1, cards])
     mesh_col0 = _wrangle(sub, "mesh_color", VEX_MESH_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                          [mesh_show, shown, focus])
     mesh_col = _node(sub, "switch", "mesh_in_use", [nothing_shown, mesh_col0])

@@ -53,7 +53,7 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
-OUTPUT_LABELS = ("Display", "Groom")
+OUTPUT_LABELS = ("Display", "Groom", "Mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn locks' cards
 # A slider drag grows the dragged locks at their real strand count, with fewer points a strand (a drag
 # tick on one Helen lock: 0.14 s, its largest 0.36 s); past this many strands (a group) a fraction of
 # them, snapped to PREVIEW_FACTOR_STEP, and the panel says which fraction

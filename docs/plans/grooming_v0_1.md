@@ -85,6 +85,10 @@ hair mesh's points, else at rest with a warning (decided 2026-11-13, t56: a File
 shot however the scene opened). The Shot deform toggle drives only output 0. Output 1 cooks only when
 something reads it, so grooming does not pay for its deform; publish reads `GROOM_REST`, always at rest.
 Downstream nodes (a File Cache for a shot, SOP Import, a ROP, Guide Process) and the publish read output 1.
+2 **Mesh** (v0.2b B7', the user 2026-12-03): the hair mesh as the groom has it (each edited lock's piece on its
+edited spine, `MESH_CARRIED`) with a proxy card for every drawn lock (an 8-sided tube of its width, thickness,
+taper, tilt and per-handle width / thickness; prim `name` its lock), at rest, for modelling. Nothing of the
+hair reads the cards: a drawn lock keeps its ellipse section and output 1 stays byte-equal.
 
 `lock_width` is the lock's width. Houdini's `width` stays the strand thickness for render. Never mix them.
 
