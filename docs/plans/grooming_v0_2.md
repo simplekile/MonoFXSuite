@@ -1534,6 +1534,45 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     fit (the drawn lock keeps its ellipse section; the groom stays byte-equal). Added to B7'.
   Next: B7' (Opus): design through dcc-panel-design for the panel parts (orientation pick, pick-through toggle,
   Reset tilt: mockups to the user), then the build with pytest and real-input GUI; independent check; PR #64 after.
+- **B7' (builder 055, Opus, branch `claude/grooming-v02b-b7-4cff45` from ae07e15; sandbox `tests/t100_b7/`, `report.md`
+  there).** pytest 1526 -> 1553 passed, 3 skipped. Heads: cfda46c (items 1-9), 68a2a57 / 2bed7ed (item 11), 460b91a
+  (the user's picks, hair_base_03).
+  - **The user's picks (2026-12-03, through the lead):** mockup **C** of t100 (`mockups/report.md`): the handle's
+    orientation and Pick through only in the viewport's right-click menu and HUD, as Houdini's own; the strip adds Reset
+    tilt (an icon beside the Tilt field) and Width x / Thickness x fields; the tilt ring's grips, the faint shape
+    highlight and Settings' "Lock thickness min" as shared. **Minimum thickness default 0.3** (from the flipbooks
+    `thick/sheets/`). hair_base_03's tip fixed in B7', tip_end limit unchanged. Real-input GUI only after asking again.
+  - Item 9, tips (traced, `probe/probe_lookup.py`, Helen copy t99, frame 0): fit_to_lock's nearest face in the
+    flattened (along x 3, across) space lay BEFORE the asked place where the mesh narrows to its tip (an edge strand at
+    hair_bang_09's tip found the face at 0.97: 0.12 cm off the spine, the mesh 0.07; hair_back_05 at 0.93: 2.94 cm,
+    mesh 0.65-1.0); strand_smooth's tip blur added 0.05-0.19 cm. Fix: a face found behind the asked place gives its
+    offset times the mesh's width here over there, never wider (`found_ratio`, `mesh_w`: the mesh's width by place along
+    the spine from the face samples, node `mesh_width`; lock_width's bands of distance along the mesh took in a cap's
+    wide far edge, hair_base_03 2.82 cm at its tip against 1.4), and strand_smooth smooths the offset as a share of the
+    lock's width. Tried and dropped: mesh_w in the smoothing too (hair_base_03 turned 0.115, hair_back_04 outside 0.349,
+    t100 qc3 / qc4); the ratio for faces ahead too (no gain). Ends spread along the lock: hairclump (clump 0 puts every
+    end at the tip; back_05 -0.78..0 cm on 80 cm): left.
+  - grooming-check gets `tip_end_wide_worst` (hair over mesh width in the last 4 % of each lock, the mesh sampled on its
+    faces: a card's one or two vertex rows there gave a width of their own), limit 1.5 (28 checks).
+  - Item 10, hair_bang_11 (traced, `probe/probe_bang11.py`): not a defect by the region rule. Past its footprint the
+    skin goes to the lock whose mesh lies nearest over it; bang_11 is an outer layer (median 4.25 cm farther from the
+    skin than the nearest bang mesh, within the 0.1 cm share on 23 prims): footprint + those, 0.98 cm2; its strands come
+    from the cross-section rule. 9 of the 20 bang locks keep only a footprint.
+  - Item 7: `Lock.widths` / `thicks` (multipliers per handle, [] none, monotone like the tilt, `logic.section_*`),
+    `adapter.set_section` (one undo step), prim arrays edit_width / edit_thick -> `edit_section` point factors edit_wf /
+    edit_tf read by fit_to_lock and mesh_carry (kept out of the keys while empty: byte-equal without). Item 8:
+    setting `thick_min`, an oval across (`logic.thick_floor`). Item 11: `drawn_cards` (an 8-sided tube of a drawn lock's
+    section) in the mesh display and on the new output 2 "Mesh" (MESH_CARRIED + cards; contract in grooming_v0_1.md);
+    output 1 byte-equal with the cards disconnected.
+  - Items 1-6 (state): a lock is hit where it is drawn (`points_view.ScreenMesh` on its carried mesh, a drawn lock's
+    ribbon; 0.29 ms a mouse move on 400 k triangles), front-most unless Pick through; box front-only by samples; Ctrl+A
+    (a state hotkey, like +), Esc / click empty none, Esc in Select with picks -> none, N / Shift + N gone; Esc in
+    another window (Display Options) is that window's (`_esc_elsewhere`); highlight of the lock's shape (white hover,
+    yellow picked); handle orientation World / Local / Scalp normal / View as the xform handle's pivot rotation; Reset
+    tilt / Reset width and thickness on the menu; width / thickness grips on the tilt ring.
+  - Groom result changed (not in production, recorded): Helen fresh at the default 0.3 against ae07e15 (grooming-check,
+    frame 0, `thick/qc5_lwsmooth`): dtip_p95 0.71 -> 0.22 cm, tip_end 1.77 -> 1.43, outside 0.273 -> 0.287, turned
+    0.077 -> 0.080, every check passes. At 0.4 lock_outside_worst failed (0.386): why 0.3.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
