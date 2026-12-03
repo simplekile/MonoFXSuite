@@ -160,6 +160,169 @@ def make_plate(out_dir, w=960, h=540, speed=(40.0, 0.0), shutter=(-0.25, 0.25), 
     return masks
 
 
+
+# --- Spin / curve / occlusion scene ------------------------------------------------------------------
+# A striped propeller spinning about its centre (30 degrees per frame) whose right tip passes behind a
+# still pillar; a striped square moving on a circle (25 degrees per frame) with another square in front
+# of it moving the other way on a line. Each object is a rigid body: a pixel's motion is that of the
+# material point it shows at frame 0, so the vectors are exact (Blender's two, and one centred vector).
+
+SPIN = dict(c=(300.0, 270.0), half=(120.0, 18.0), deg=30.0, depth=3.0, colour=(1.2, 0.5, 0.15))
+PILLAR = dict(x0=360, x1=392, depth=1.0, colour=(0.1, 0.3, 0.9))
+ARC = dict(c=(700.0, 270.0), r=140.0, deg=25.0, half=(40.0, 40.0), depth=5.0, colour=(0.3, 1.0, 0.4))
+CROSS = dict(c=(720.0, 160.0), v=(-60.0, 0.0), half=(35.0, 35.0), depth=2.0, colour=(1.0, 0.2, 0.8))
+
+
+def _rot(a, x, y):
+    ca, sa = np.cos(a), np.sin(a)
+    return ca * x - sa * y, sa * x + ca * y
+
+
+def _objects():
+    """name -> (pose(t) -> (centre x, centre y, angle rad), half extents, depth, colour). y down."""
+    def spin(t):
+        return SPIN["c"][0], SPIN["c"][1], np.radians(SPIN["deg"] * t)
+
+    def arc(t):
+        a = np.radians(-90 + ARC["deg"] * t)
+        return ARC["c"][0] + ARC["r"] * np.cos(a), ARC["c"][1] + ARC["r"] * np.sin(a), 0.0
+
+    def cross(t):
+        return CROSS["c"][0] + CROSS["v"][0] * t, CROSS["c"][1] - CROSS["v"][1] * t, 0.0
+
+    return {
+        "spin": (spin, SPIN["half"], SPIN["depth"], SPIN["colour"]),
+        "arc": (arc, ARC["half"], ARC["depth"], ARC["colour"]),
+        "cross": (cross, CROSS["half"], CROSS["depth"], CROSS["colour"]),
+    }
+
+
+def _stripes(lx, ly):
+    """Texture in the object's own frame, so a spin or a move shows inside the shape too."""
+    return 0.55 + 0.45 * ((np.floor(lx / 12) + np.floor(ly / 12)) % 2)
+
+
+def _layer(pose, half, colour, t, w, h, ss=3):
+    """Premultiplied RGB and coverage of one textured rectangle at time t, ss x ss samples a pixel."""
+    cx, cy, a = pose(t)
+    rad = float(np.hypot(*half)) + 2
+    x0, x1 = max(int(cx - rad), 0), min(int(cx + rad) + 1, w)
+    y0, y1 = max(int(cy - rad), 0), min(int(cy + rad) + 1, h)
+    rgb = np.zeros((h, w, 3))
+    cov = np.zeros((h, w))
+    if x1 <= x0 or y1 <= y0:
+        return rgb, cov
+    off = (np.arange(ss) + 0.5) / ss
+    ys = (np.arange(y0, y1)[:, None] + off[None, :]).reshape(-1)
+    xs = (np.arange(x0, x1)[:, None] + off[None, :]).reshape(-1)
+    X, Y = np.meshgrid(xs, ys)
+    lx, ly = _rot(-a, X - cx, Y - cy)
+    inside = (np.abs(lx) <= half[0]) & (np.abs(ly) <= half[1])
+    tex = np.where(inside, _stripes(lx, ly), 0.0)
+    hh, ww = y1 - y0, x1 - x0
+    cov[y0:y1, x0:x1] = inside.reshape(hh, ss, ww, ss).mean(axis=(1, 3))
+    t_ = tex.reshape(hh, ss, ww, ss).mean(axis=(1, 3))
+    rgb[y0:y1, x0:x1] = t_[..., None] * np.asarray(colour)
+    return rgb, cov
+
+
+def make_scene(out_dir, w=960, h=540, shutter=(-0.25, 0.25), samples=256):
+    out_dir = Path(out_dir)
+    yy, xx = np.mgrid[0:h, 0:w]
+    bg = np.zeros((h, w, 4))
+    bg[..., :3] = np.where(((xx // 8) + (yy // 8)) % 2 == 0, 0.2, 0.8)[..., None]
+    bg[..., 3] = 1
+    pillar = np.outer(np.ones(h), _cov(PILLAR["x0"], PILLAR["x1"], w))
+    objs = _objects()
+    order = sorted(objs, key=lambda k: -objs[k][2])  # back to front
+
+    def frame(t):
+        img = bg.copy()
+        covs = {}
+        for k in order:
+            pose, half, depth, colour = objs[k]
+            rgb, cov = _layer(pose, half, colour, t, w, h)
+            covs[k] = cov
+            img = np.concatenate([rgb, cov[..., None]], -1) + img * (1 - cov[..., None])
+        img = _over(img, pillar, PILLAR["colour"])
+        return img, covs
+
+    image, covs = frame(0.0)
+    # the front surface at frame 0: pillar, else the nearest object covering half the pixel, else background
+    depth = np.full((h, w), BG_DEPTH)
+    front = np.full((h, w), "", dtype=object)
+    for k in order:
+        m = covs[k] >= 0.5
+        depth[m] = objs[k][2]
+        front[m] = k
+    on_pillar = pillar >= 0.5
+    depth[on_pillar] = PILLAR["depth"]
+    front[on_pillar] = ""
+
+    # rigid motion of the material point each pixel shows: frame 0 -> t
+    px, py = xx + 0.5, yy + 0.5
+
+    def moved(k, t):
+        pose = objs[k][0]
+        cx0, cy0, a0 = pose(0.0)
+        lx, ly = _rot(-a0, px - cx0, py - cy0)
+        cx, cy, a = pose(t)
+        rx, ry = _rot(a, lx, ly)
+        return cx + rx - px, cy + ry - py  # y down
+
+    prev = [np.zeros((h, w)), np.zeros((h, w))]
+    nxt = [np.zeros((h, w)), np.zeros((h, w))]
+    for k in objs:
+        m = front == k
+        for store, t in ((prev, -1.0), (nxt, 1.0)):
+            dx, dy = moved(k, t)
+            store[0][m], store[1][m] = dx[m], dy[m]
+    blender = np.zeros((h, w, 4))  # R, G to the previous frame; B, A minus to the next; y up
+    blender[..., 0], blender[..., 1] = prev[0], -prev[1]
+    blender[..., 2], blender[..., 3] = -nxt[0], nxt[1]
+    centred = np.zeros((h, w, 4))  # one vector a frame, y up: what a straight-line renderer writes
+    centred[..., 0] = (nxt[0] - prev[0]) / 2
+    centred[..., 1] = -(nxt[1] - prev[1]) / 2
+    centred[..., 3] = 1
+
+    o, c = shutter
+    acc = np.zeros((h, w, 4))
+    for i in range(samples):
+        acc += frame(o + (c - o) * (i + 0.5) / samples)[0]
+    truth = acc / samples
+
+    write_exr(out_dir / "image.0000.exr", image)
+    write_exr(out_dir / "vectors.0000.exr", centred)
+    write_exr(out_dir / "vectors_blender.0000.exr", blender)
+    d4 = np.zeros((h, w, 4))
+    d4[..., :3] = depth[..., None]
+    d4[..., 3] = 1
+    write_exr(out_dir / "depth.0000.exr", d4)
+    write_exr(out_dir / "truth.0000.exr", truth)
+
+    spin_r = np.hypot(px - SPIN["c"][0], py - SPIN["c"][1])
+    near_pillar = (xx >= PILLAR["x0"] - 24) & (xx < PILLAR["x0"]) & (spin_r <= 125)
+    arc_box = np.zeros((h, w), bool)
+    for t in np.linspace(o - 0.1, c + 0.1, 9):
+        cx, cy, _ = objs["arc"][0](t)
+        arc_box |= (np.abs(px - cx) <= 60) & (np.abs(py - cy) <= 60)
+    cross_box = np.zeros((h, w), bool)
+    for t in np.linspace(o - 0.1, c + 0.1, 9):
+        cx, cy, _ = objs["cross"][0](t)
+        cross_box |= (np.abs(px - cx) <= 55) & (np.abs(py - cy) <= 55)
+    masks = {
+        "pillar": (xx >= PILLAR["x0"] + 1) & (xx <= PILLAR["x1"] - 2),
+        "spin": (spin_r <= 125) & ~(pillar > 0) & ~near_pillar,
+        "spin_behind_pillar": near_pillar,
+        "arc_only": arc_box & ~cross_box,
+        "arc_cross_overlap": arc_box & cross_box,
+        "cross_only": cross_box & ~arc_box,
+    }
+    masks["far_background"] = ~(spin_r <= 135) & ~arc_box & ~cross_box & ~(pillar > 0)
+    np.savez_compressed(out_dir / "masks.npz", **masks)
+    return masks
+
+
 def load_masks(out_dir):
     with np.load(Path(out_dir) / "masks.npz") as m:
         return {k: m[k] for k in m.files}
@@ -215,6 +378,8 @@ def write_comp(path, plate_dir, tool_block, savers, w=960, h=540):
                 if (plate_dir / "vectors_fwd.0000.exr").is_file() else "")
              + (_loader("VECK", plate_dir / "vectors_karma.0000.exr", (0, 132))
                 if (plate_dir / "vectors_karma.0000.exr").is_file() else "")
+             + (_loader("VECB", plate_dir / "vectors_blender.0000.exr", (0, 165))
+                if (plate_dir / "vectors_blender.0000.exr").is_file() else "")
              + tool_block)
     for i, (name, source, out) in enumerate(savers):
         tools += _saver(name, source, out, (220 + 110 * i, 0))

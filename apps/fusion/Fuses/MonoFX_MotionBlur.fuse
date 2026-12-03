@@ -285,8 +285,12 @@ __KERNEL__ void GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src
 		float t = -1.0f + 2.0f * ((float)i + 0.5f) / (float)S;
 		float4 p = (i & 1) ? o : n;
 		float sx, sy, seg;
-		if (t < 0.0f) { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S; }
-		else { sx = t * p.z; sy = t * p.w; seg = 2.0f * mb_len(p.z, p.w) / (float)S; }
+		// Y covers X when X = Y + a point of Y's path, so Y is looked for at X minus the path: X - f for
+		// t < 0, X - b for t > 0. On a straight path that is the path itself; on a bent one (Blender's two
+		// vectors) X + b / X + f walked the mirror of the curve (spin, 360 degree shutter: 0.0154 against
+		// one vector's 0.0138).
+		if (t < 0.0f) { sx = t * p.z; sy = t * p.w; seg = 2.0f * mb_len(p.z, p.w) / (float)S; }
+		else { sx = -t * p.x; sy = -t * p.y; seg = 2.0f * mb_len(p.x, p.y) / (float)S; }
 		int ix = mb_clampi((int)_floorf((float)x + sx + 0.5f), 0, params->width - 1);
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;

@@ -229,6 +229,59 @@ def check_karma():
     check("Karma vectors / Render Shutter == per-frame vectors", diff < 1e-5, f"max diff {diff:.2e}")
 
 
+def check_spin():
+    for tag, shutter in (("spin", (-0.25, 0.25)), ("spin_wide", (-0.5, 0.5))):
+        _check_spin(tag, shutter)
+
+
+def _check_spin(tag, shutter):
+    """Curved motion, a spin and occlusion (make_scene): a striped propeller spinning behind a still
+    pillar, a square on a circle with another square crossing in front of it. The Fuse with Blender's
+    two vectors and with one centred vector against Fusion's VectorMotionBlur (best of XScale 0.5 / 1)."""
+    d = WORK / ("plate_" + tag)
+    if not (d / "masks.npz").is_file():
+        mbp.make_scene(d, shutter=shutter)
+    sh = {"Open": shutter[0], "Close": shutter[1]}
+    masks = mbp.load_masks(d)
+    truth, image = mbp.read_exr(d / "truth.0000.exr"), mbp.read_exr(d / "image.0000.exr")
+    s = shutter[1] - shutter[0]
+    block = (mb_block("TWO", {"VectorType": 1, "Samples": 32, **sh}, vec_src="VECB")
+             + mb_block("ONE", {"VectorType": 2, "Samples": 32, **sh})
+             + vmb_block("VMB05", s) + vmb_block("VMB10", 2 * s))
+    res = run_tools(d, tag, block, ["TWO", "ONE", "VMB05", "VMB10"])
+    m = {k: mbp.metrics(v, truth, image, masks) for k, v in res.items()}
+    regions = [k for k in masks if k != "far_background" and masks[k].any()]
+    print(f"{tag}, shutter {shutter}: mean |result - truth|")
+    print("region".ljust(20) + "".join(k.rjust(10) for k in ("input", "TWO", "ONE", "VMB05", "VMB10")))
+    inp = mbp.metrics(image, truth, image, masks)
+    for r in regions:
+        print(r.ljust(20) + f"{inp[r]['mae']:10.4f}" + "".join(f"{m[k][r]['mae']:10.4f}" for k in ("TWO", "ONE", "VMB05", "VMB10")))
+    t_energy = float(truth[..., :3].sum())
+    for k in ("TWO", "ONE"):
+        mk = m[k]
+        check(f"{tag} {k} no NaN", mk["nan"] == 0, str(mk["nan"]))
+        check(f"{tag} {k} no negatives", mk["neg"] == 0, str(mk["neg"]))
+        e = float(np.nansum(res[k][..., :3])) / t_energy
+        check(f"{tag} {k} energy within 1 % of the truth", 0.99 <= e <= 1.01, f"{100 * e:.2f} %")
+        check(f"{tag} {k} still pillar stays sharp", mk["pillar"]["max_abs"] < 1e-3, f"{mk['pillar']['max_abs']:.2e}")
+        check(f"{tag} {k} far background unchanged", mk["far_background"]["max_abs"] < 1e-6,
+              f"{mk['far_background']['max_abs']:.2e}")
+    for r in regions:
+        if r == "pillar" or inp[r]["mae"] < 1e-4:  # nothing moves there (spin_wide's cross_only)
+            continue
+        best_vmb = min(m["VMB05"][r]["mae"], m["VMB10"][r]["mae"])
+        check(f"{tag} {r}: Fuse (two vectors) beats VectorMotionBlur", m["TWO"][r]["mae"] < best_vmb,
+              f"{m['TWO'][r]['mae']:.4f} vs {best_vmb:.4f}")
+        check(f"{tag} {r}: Fuse closer than the unblurred input", m["TWO"][r]["mae"] < inp[r]["mae"],
+              f"{m['TWO'][r]['mae']:.4f} vs {inp[r]['mae']:.4f}")
+    # A centred vector is the exact tangent: over a 180 degree shutter (7.5 degrees each side) the path is
+    # almost straight and both read alike; Blender's two vectors must never be worse.
+    for r in ("spin", "arc_only"):
+        check(f"{tag} {r}: two vectors no worse than one", m["TWO"][r]["mae"] <= 1.05 * m["ONE"][r]["mae"],
+              f"{m['TWO'][r]['mae']:.4f} vs {m['ONE'][r]['mae']:.4f}")
+    (WORK / f"{tag}.json").write_text(json.dumps({k: m[k] for k in m} | {"input": inp}, indent=1))
+
+
 SWEEP = {
     # the same 180 degree centred shutter in every form: the same image
     "form_houdini": {"ShutterForm": 0, "Open": -0.25, "Close": 0.25},
@@ -269,17 +322,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

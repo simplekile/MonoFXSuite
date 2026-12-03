@@ -37,6 +37,10 @@ MonoFX). Engine-style motion blur in the comp from an unblurred render, its moti
   - Samples in front of the pixel are a layer composited over the rest (`front + (1 - coverage) x rest`),
     not averaged in: the average gave a still background pixel beside the moving square 33 % of it where
     the square covers it 47.5 % of the shutter.
+  - Samples look for the pixels that cover X at X minus the path (X - f, X - b): Y covers X when X = Y +
+    a point of Y's path. On a straight centred path that is the same as walking the path; on a bent one
+    (Blender's two vectors) walking X + b / X + f followed the mirror of the curve (the spin plate, 360
+    degree shutter: 0.0154 against one vector's 0.0138; 0.0135 after).
   - A sample counts only along a path: Y covers X when X lies on Y's path, and Y is seen through X when Y lies
     on X's path (within 1 px + a quarter of the distance, about 14 degrees). Distance alone (McGuire assumes
     every pixel of a tile moves along the tile's vector) spread an object that moves along its own outline
@@ -106,6 +110,24 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 - `--sweep`: the same 180 degree centred shutter typed as Houdini, Blender, Film and Unreal gives the same
   image (difference 0); 90 / 360 degrees, opening shutter (0 / 0.5), Max Blur 8, Samples 8 / 128, Tile Jitter
   0, the Tile max and Front-back views: no NaN, inf or negatives, energy 99.5-100.5 %.
+- `--spin` (`make_scene`): a striped propeller spinning 30 degrees a frame whose tip passes behind a still
+  pillar, a striped square on a circle (25 degrees a frame) with another square crossing in front of it
+  the other way; exact rigid-body vectors (Blender's two, and one centred vector). Mean |result - truth|
+  (2026-12-03), 180 / 360 degree centred shutter:
+
+  | region | input | Fuse, Blender's two | Fuse, one centred | VectorMotionBlur (best) |
+  |---|---|---|---|---|
+  | propeller | 0.0196 / 0.0291 | 0.0081 / 0.0135 | 0.0082 / 0.0138 | 0.0145 / 0.0303 |
+  | propeller beside the pillar | 0.0158 / 0.0266 | 0.0064 / 0.0133 | 0.0061 / 0.0119 | 0.0087 / 0.0196 |
+  | square on the circle | 0.0204 / 0.0208 | 0.0051 / 0.0093 | 0.0054 / 0.0098 | 0.0162 / 0.0264 |
+  | the two squares overlapping | 0.0917 / 0.0854 | 0.0165 / 0.0233 | 0.0168 / 0.0238 | 0.0539 / 0.0732 |
+
+  The still pillar stays exact (VectorMotionBlur smears onto it: 0.0005 / 0.0011), energy 100.00 %, no NaN
+  or negatives. VectorMotionBlur blurs a propeller tip sideways where it moves up and down. At 7.5 degrees
+  each side the path is nearly straight and a centred vector (the exact tangent) does as well as two; two
+  win at 360 degrees. Beside the pillar the propeller comes out from behind it: the input does not hold
+  that part, every reading guesses it. Sampling half the path forward (X + b / X + f) guessed it better
+  there (0.0107 at 360 degrees) but lost on every region the input holds, so it was not kept.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
