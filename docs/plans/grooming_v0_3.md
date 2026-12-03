@@ -1529,6 +1529,54 @@ Report: `grooming_v0_3_t113_check.md`. **2 blockers, 5 should fix, 6 nits**; the
   B4 / B5 only curled hair_back_03 / 05 / 12. **Blocker 2: sh025 +0.1316 cm against 0.1** (known; needs a waiver or a fix).
 - Should fix: Show influence is a dead toggle; solo keeps the base effects running against the panel's and plan's words; Length edit on a curled lock 0.418 s; the fixture and definition 1; `qc_metrics` crash on a clump bigger than its lock.
 
+### B2, round 6: t113 blocker 1, the Curl "fling" (2026-12-04, branch `claude/grooming-v03-b2g-curl-fling`)
+
+t113 (`grooming_v0_3_t113_check.md`) read the default Curl (r 0.5 cm, scope All) as flinging strands on 16 of 61 Helen locks
+(hair_base_16 at 0.12 turns/cm: 90 % of strands moved a median 19 cm, roots included; curl_radius_relerr 8.14).
+
+**Cause: point order, not geometry.** Curl's points rule resamples only the strands that need more points, and the
+Resample SOP writes the points of the strands it rebuilds after all the others. On a lock where some strands were
+resampled and some were not (short ones), a strand's points were no longer one run in prim order. Every reader that
+takes a strand's points as a run (grooming-check's `hair_arrays`, "the cached strands are contiguous"; t113's probes; the
+acceptance) then paired the wrong points. Read through each strand's own vertices, nothing moved: hair_base_16 at 0.12
+turns/cm, 0 of 2,585 roots off by more than 1e-4 cm (sandbox `t109_fling2.py`). The Resample alone on the same strands
+moves no root either (`t109_resample.py`). Hence no fling at 0.05 turns/cm (no strand resampled) and few at 0.4 (nearly all).
+
+**Fix** (commit 348d65e): `fx_curl_res_order`, a Sort by vertex order right after the Resample, cooked only when the
+Resample is. Each strand is one run of points again.
+
+**Proof** (Helen fresh, the default Curl on EVERY lock, sandbox `t109_curlall.py`, `out/curlall/`):
+
+| turns / cm | points x | points strand by strand | roots moved | locks with a strand > 4 x r | curl radius relerr p95 | curl turns relerr p95 | grooming-check (with --ref) |
+|---|---|---|---|---|---|---|---|
+| 0.05 | 1.22 | yes | 0 | 0 | 0.0098 | **0.39** | FAIL on turns only |
+| 0.08 | 1.60 | yes | 0 | 0 | 0.0126 | **0.155** | FAIL on turns only |
+| 0.12 | 2.21 | yes | 0 | 0 | 0.011 | 0.079 | PASS |
+| 0.16 | 2.87 | yes | 0 | 0 | 0.0105 | 0.049 | PASS |
+| 0.25 | 4.42 | yes | 0 | 0 | 0.0101 | 0.022 | PASS |
+| 0.4 | 6.18 | yes | 0 | 0 | 0.0212 | 0.010 | PASS |
+
+- **The turns metric at a low density is grooming-check's, not the Curl's** (`t109_turns.py`, `out/turns_*.json`): it
+  sums the 3D angle between consecutive offset directions, which also counts the offset turning where the strand
+  bends, always upward; few asked turns make that a large share. On the same 5,935 strands, the offset's signed angle in
+  a frame transported along the base strand (qc_metrics' own `transport_frame`) gives median errors of -0.00002
+  (0.05), -0.00001 (0.08), -0.000005 (0.16), p95 0.042 / 0.028 / 0.009. Sent to B4 (065) with the evidence; the limit
+  stays.
+- The stack's corners and segments pass at every density (kink p95 31-39 deg against 64.1, maxseg p95 0.38-1.33 cm
+  against 3.66). Without `--ref` grooming-check falls back to 35 deg / 2 cm, which the base groom alone nearly meets
+  (33.4 deg, 2.19 cm): my first runs failed there for that reason only.
+- qc_metrics' hython segfaults at exit (shiboken) after writing its report: the reports are complete.
+
+**Cost, Q16 B** (Curl 0.16 turns/cm r 0.5 + Kink on every lock, cold output 1, medians of 5, quiet machine): **1.91x** the cook
+(4.68 -> 8.95 s; limit 2x), **2.865x** the points (limit 3x). The earlier 1.77x / 1.89x and 2.87x were the same groom with its
+points out of order; the Sort costs part of the difference.
+
+**Shot measure after the fix** (t56, frame 30): sh020 base -0.0004, Curl + Kink +0.0002 cm (pass); sh025 base +0.067, Kink
++0.072, Curl +0.134, Curl + Kink +0.132 cm, the same as before the fix (the measure does not depend on point order).
+sh025 with a Curl stays t113 blocker 2, for the user's call; untouched.
+
+pytest 1657 passed, 4 skipped.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

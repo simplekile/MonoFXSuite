@@ -2945,7 +2945,12 @@ def _effects_stack(sub, tags, skin, begin, cut):
     rule = _wrangle(sub, "fx_curl_rule", VEX_FX_CURL_RULE, PRIM, [fb, cur, cut])
     res = _node(sub, "resample", "fx_curl_resample", [rule], group="fx_res", maintainprimorder=1, dolength=0,
                 dosegs=1, segs=10, useattribs=1)
-    res_any = _node(sub, "switch", "fx_curl_res_any", [rule, res])
+    # Resample puts the points of the strands it rebuilds after all the others: with only some strands of a lock
+    # resampled, a strand's points were no longer one run in prim order, which every reader of the cached strands
+    # assumes (grooming-check's hair_arrays, the acceptance): t113 read 16 of 61 Helen locks as flung 20 cm, roots
+    # included, while every strand was right by its own vertices. Points back in vertex order, strand by strand
+    res_sorted = _node(sub, "sort", "fx_curl_res_order", [res], ptsort="vtxord")
+    res_any = _node(sub, "switch", "fx_curl_res_any", [rule, res_sorted])
     res_any.parm("input").setExpression('if(nprimsgroup("../fx_curl_rule", "fx_res") > 0, 1, 0)')
     res_clean = _node(sub, "attribdelete", "fx_curl_res_clean", [res_any], primdel="num_segments")
     res_groups = _node(sub, "groupdelete", "fx_curl_groups", [res_clean])
