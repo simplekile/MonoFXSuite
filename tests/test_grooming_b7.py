@@ -309,7 +309,7 @@ def test_the_mesh_is_published_beside_the_groom():
     usd, _tool = logic.publish_paths("D:/p/char_Helen/04_grooming/work", "char_Helen", "v3")
     assert logic.publish_mesh_path(usd, "char_Helen") == \
         "D:/p/char_Helen/04_grooming/publish/v003/char_Helen_grooming_mesh.usd"
-    assert logic.publish_mesh_path("D:\a\v001\x.usd", "a") == "D:/a/v001/a_grooming_mesh.usd"
+    assert logic.publish_mesh_path(r"D:\a\v001\x.usd", "a") == "D:/a/v001/a_grooming_mesh.usd"
     from tools.fx.grooming import build_hda
     src = open(build_hda.__file__, encoding="utf-8").read()
     assert '"PUBLISH_MESH_USD", [mesh_null]' in src and 'chs("../publish_mesh_path")' in src
