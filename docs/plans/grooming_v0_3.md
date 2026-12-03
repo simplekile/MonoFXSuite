@@ -944,8 +944,11 @@ B2's answer (fe9cc04), and what B4 changed for it:
   does.
 
 **The driver on B2's HDA** (Helen check scene, frame 0; suite = B2's worktree: run 1 at 9827cb2, run 2 at the merge
-49707de, run 3 at 33ba7f5 "v0.3 B2 round 2" with the fitted ring map; `tests/t111_v03_b4/out/b2_run1`, `b2_run2`, and
-run 3 in `out/b2_clean`, `out/b2_faults.json`). The table is run 3 unless it says otherwise. The stack: a star Section with
+49707de, run 3 at 33ba7f5 "v0.3 B2 round 2" with the fitted ring map, run 4 at fc7c1ee (Kink gain by cycles), **run 5
+at 74dd232** ("B2 round 4": `fit_u0` kept on `groom_cache`) with Section judged at each point's own u;
+`tests/t111_v03_b4/out/b2_run1` ... `b2_run4`, and run 5 in `out/b2_clean`, `out/b2_faults.json`, its control with the
+v006 reference in `out/b2_control_ref.json`). **Run 5: the full check PASSES on the clean groom, and every planted fault
+fails (11 of 11 as expected).** The table is run 5 unless it says otherwise. The stack: a star Section with
 Override mesh on hair_back_05, Clump 2 levels, Length 0.8 on hair_bang_10, Frizz 0.5 on hair_bang_11, and added Curl
 (r 0.5 cm, 0.16 turns/cm) on hair_back_03, Kink 0.25 cm on hair_base_03, Bend 30 deg down from 0.3 on hair_back_07. A
 fault changes the data on its way into the node (`probe_b2_faults.py`), so the network does other than the data the
@@ -954,14 +957,15 @@ check reads.
 | | clean | planted fault (must fail) |
 |---|---|---|
 | v0.2b, on the base groom | 28 of 28 pass | |
-| Section | outside 0.000, **bare over even 0.0509, FAILS** (finding below), ring 0.000 | ellipse made for a star: 0.10 / 0.31 / 0.20 |
+| Section | outside 0.000, bare over even 0.009 (run 3, judged by stations: 0.0509, below), ring 0.000 | ellipse made for a star: 0.105 / 0.277 / 0.20 |
 | Clump levels | L1 0.276, L2 0.272 (off 0.023), nested 1.0, across 0 | level 2 at half size: 0.50 |
 | Length | 0.0008 (worst lock hair_bang_10) | 0.88 for 0.8: 0.099 |
 | Frizz | amplitude 0.023, crossings 0.117 | 1.25x amplitude: 0.22 |
 | Curl | radius 0.010, turns 0.001 | 2x radius 0.98; 1.25x turns 0.25; scope leaking to hair_back_07: leak 0.073 |
 | Kink at 0.6 / 0.9 per cm (run 1) | amplitude 0.042; crossings not judged (under 4 points a period) | 1.25x amplitude: 0.197 |
 | Kink at 0.25 / 0.3 per cm, runs 2-3 (gain x 2.18) | **amplitude 0.136, FAILS** (finding below); crossings 0.043 | 2x frequency: 1.02; 1.25x amplitude: run 2 0.080, does not fail (run 3's 0.198 came from B2's rebuild landing in the shared worktree mid-run) |
-| Kink at 0.25 / 0.3 per cm, run 4 (B2 fc7c1ee, gain by cycles) | amplitude 0.042 (median 0.958), crossings 0.043 | 1.25x amplitude: 0.198; 2x frequency: 1.02 |
+| Kink at 0.25 / 0.3 per cm, runs 4-5 (B2 fc7c1ee on, gain by cycles) | amplitude 0.042 (median 0.958), crossings 0.043 | 1.25x amplitude: 0.198; 2x frequency: 1.02 |
+| stack kink_p95 / maxseg (run 5) | 33.3 deg / 2.18 cm against v006's 1.5x (64.1 / 3.66); the fault probe's first control read maxseg against the bare 2.0 because it ran without the reference, and passes with it | |
 | Bend | 0.0001 deg | 40 for 30: 5.65 deg |
 | leak, every effect | 0 | |
 | stack kink_p95 / maxseg | 33.3 deg / 2.18 cm (limits 64.1 / 3.66 with v006) | |
@@ -978,7 +982,14 @@ clean 0.042, the 1.25x fault 0.198, 2x frequency 1.02. The check needed no chang
 asked. Run 4 re-ran the full check and the control: the 28 v0.2b checks and every effect pass except Section's bare
 cells (+0.051, below), unchanged.
 
-**Finding for B2 (sent): Section's hair stops short of the outline.** Run 3 measures the section at its true size (the
+**Section's hair "short of the outline": the metric, resolved in run 5.** First read as a finding for B2 (below); B2
+traced it (sandbox t109 `out/secfill2.json`): judged at each point's own u, the hair fills the star evenly (the outer
+10 % of the area holds 9.6-9.9 % of the points at every u). hair_back_05 tapers steeply (width 8.0 cm at u 0.8, 5.9 at
+0.9, 1.3 at 1.0), and a station took points within 0.03 of it and judged them all against the section AT the station:
+points just past it are in much smaller sections. Now each point is judged at its own u, the network's (lerp(fit_u0, 1,
+i / (n - 1)), `fit_u0` kept on `groom_cache` by B2's 74dd232 with the lead's yes; without it, the nearest place on the
+spine, said in the report), in the spine's frame there, against the section map fitted to the rings either side of it
+and blended by u. Run 5: bare over even 0.009 (was 0.0509). The first reading, kept for the record: Run 3 measures the section at its true size (the
 fitted ring map; the box map had stretched the hair by a share of a star's tip, and read 0.044). Star with Override mesh
 on hair_back_05, stack up to Section, Clump off (`out/debug_bare.txt`), bare cells minus an even scatter's, per station:
 u 0.29 +0.008, u 0.50 +0.048, u 0.71 +0.013, u 0.90 **+0.051** (limit 0.05; S4's prototype on this lock and shape read
@@ -1008,6 +1019,8 @@ What the run on B2's HDA changed in the check (each with its cause):
   trace below), so a ring that starts at another ray, runs the other way or spaces its points unevenly reads the same. B2's rings do not start at the same ray from one ring to the next: a point-by-point lerp of two rings
   misfit 0.032 where the ring alone read 0.008. Each station therefore snaps to the nearest ring. Fitting each half of
   the section separately was worse (0.05-0.33): the ring is one affine copy of the shape.
+- **Section at each point's own u** (run 5, above): the frame and the fitted ring map where the point is, not at the
+  station; the station still picks one point a strand within 0.03.
 - **`section_ring_off`: the trace (the lead's call, 2026-12-04: no limit change before it is traced).** The limit
   stays 0.02; the cause was the metric. Run on B2's HDA at 33ba7f5 (merge "v0.3 B2 round 2"), the Helen check scene,
   frame 0 (`scripts/trace_ring.py`, `out/trace_ring.json`): Section with Override mesh on hair_back_05, hair_base_07

@@ -1541,6 +1541,7 @@ def section_map(ring_x, ring_y, R, fit=True):
     def to_unit(x, y):
         return (np.asarray(x) - ox) * kx, (np.asarray(y) - oy) * ky
     off = float(np.sqrt(np.mean(resid(p) ** 2)))
+    to_unit.params = p
     return to_unit, off
 
 
@@ -1907,9 +1908,9 @@ def _made_rings(made_node, lid, n_ring):
 def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     """Section at SECTION_STATIONS on each lock it reaches with w = 1 throughout (amount 1, no mask, no ramp, opacity
     1): the made mesh's ring gives the section's frame and size (its fit to the key's shape is itself a check), the
-    root fan is left out (the strand's `fit_blend`, else only strands rooted at the lock's start). The frame is the
-    spine's at the station (lock axis, turned by the lock's tilt, as the network turns the ring); the size and centre
-    come from the ring's box (`section_map`)."""
+    root fan is left out (the strand's `fit_blend`, else only strands rooted at the lock's start). Each point is judged
+    at its own u along the spine: the spine's frame there (lock axis, turned by the lock's tilt, as the network turns
+    the ring) and the section map fitted to the made mesh's rings either side of it (`section_map`), blended by u."""
     from tools.fx.grooming import effects as fx
     if e.amount < 1 or e.opacity < 1 or e.ramp is not None or any(le.masked for _l, le, *_r in rows):
         why = "the weight is not 1 everywhere (amount, opacity, ramp or a mask): S4 measured the spread at w = 1"
@@ -1917,6 +1918,7 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
     pos, _s, _l, _u, starts, counts = hair_arrays(g)
     lock = np.array(g.primIntAttribValues("lock_id"))
     fb = np.array(g.primFloatAttribValues("fit_blend")) if g.findPrimAttrib("fit_blend") is not None else None
+    u0 = np.array(g.primFloatAttribValues("fit_u0")) if g.findPrimAttrib("fit_u0") is not None else None
     stations, offs, notes = [], [], []
     for lid in sorted({r[0] for r in rows}):
         le = next(r[1] for r in rows if r[0] == lid)
@@ -1934,7 +1936,11 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
         X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
         strand = np.concatenate([np.full(counts[k], k) for k in sel])
         v = np.concatenate([np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
-        u = nearest_u(X, P)
+        if u0 is not None:      # the network's own u along the lock: lerp(fit_u0, 1, i / (n - 1)) by point index
+            u = np.concatenate([u0[k] + (1 - u0[k]) * np.arange(counts[k]) / max(counts[k] - 1, 1) for k in sel])
+        else:                   # without it, the nearest place on the spine
+            u = nearest_u(X, P)
+            notes.append(f"lock {lid}: no fit_u0 on the groom, u read from the nearest place on the spine")
         if fb is not None:
             keep = v >= np.repeat(fb[sel], counts[sel])
         else:
@@ -1942,26 +1948,46 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
             keep = np.repeat(root_u <= 0.05, counts[sel])
             notes.append(f"lock {lid}: no fit_blend, {int((root_u <= 0.05).sum())} strands rooted at its start")
         n = len(P)
-        for s_asked in SECTION_STATIONS:
-            # the ring nearest the station, as it is: rings do not start at the same ray, so a lerp of two rings'
-            # points is not a ring (B2's: 0.008 alone, 0.032 lerped)
-            j = int(round(s_asked * (n - 1)))
-            s0 = j / (n - 1)
-            idx = np.nonzero(keep)[0]
-            pick = idx[station_points(u[idx], strand[idx], s0)]
-            R, _asp = fx.table_at(tables, s0)
-            ring = rings[j]
-            c, _t, a, m = spine_frames(P, _spine_tangents(P), A, np.array([s0]))
-            ang = tilt_angles(list(getattr(data.lock(lid), "tilt", None) or []), np.interp(s0 * (n - 1), np.arange(n),
-                                                                                          arc_share(P)))
+        T = _spine_tangents(P)
+        tilt = list(getattr(data.lock(lid), "tilt", None) or [])
+        share = arc_share(P)
+
+        def frame_at(uu):
+            c, _t, a, m = spine_frames(P, T, A, np.atleast_1d(uu))
+            ang = tilt_angles(tilt, np.interp(np.atleast_1d(uu) * (n - 1), np.arange(n), share))
             a, m = tilted_frame(a, m, np.atleast_1d(ang))
-            c, a, m = c[0], a[0], m[0]
-            to_unit, off = section_map(*to_section(ring, c, a, m), R)
-            offs.append(off)
-            xs, ys = to_unit(*to_section(X[pick], c, a, m))
-            st = section_station(xs, ys, R) if len(pick) >= 30 else None
-            if st:
-                st.update(lock=lid, station=s0)
+            return c, a, m
+        fits = {}
+
+        def ring_fit(j):
+            """The section map fitted to ring j (in the frame at its u): (ox, oy, kx, ky), its misfit."""
+            if j not in fits:
+                c, a, m = frame_at(j / (n - 1))
+                R_j, _asp = fx.table_at(tables, j / (n - 1))
+                f, off = section_map(*to_section(rings[j], c[0], a[0], m[0]), R_j)
+                fits[j] = (f.params, off)
+            return fits[j]
+        idx = np.nonzero(keep)[0]
+        for s0 in SECTION_STATIONS:
+            pick = idx[station_points(u[idx], strand[idx], s0)]
+            if len(pick) < 30:
+                stations.append(None)
+                continue
+            # each point judged at its OWN u: the frame there and the section map blended from the rings either side
+            # (a lock tapering fast near its tip made a station slab read the points just past it small: B2's trace)
+            up = u[pick]
+            x = up * (n - 1)
+            j0 = np.minimum(np.floor(x).astype(int), n - 2)
+            f = (x - j0)[:, None]
+            prm = np.array([ring_fit(j)[0] for j in j0]) * (1 - f) + np.array([ring_fit(j + 1)[0] for j in j0]) * f
+            offs += [ring_fit(j)[1] for j in set(j0.tolist()) | set((j0 + 1).tolist())]
+            c, a, m = frame_at(up)
+            d = X[pick] - c
+            xs = (np.sum(d * a, axis=1) - prm[:, 0]) * prm[:, 2]
+            ys = (np.sum(d * m, axis=1) - prm[:, 1]) * prm[:, 3]
+            R, _asp = fx.table_at(tables, s0)
+            st = section_station(xs, ys, R)
+            st.update(lock=lid, station=s0)
             stations.append(st)
     checks = judge_section(stations, max(offs) if offs else None)
     if notes:

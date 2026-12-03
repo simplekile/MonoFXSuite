@@ -75,8 +75,9 @@ the strands it reaches, never a v0.2b limit loosened for it; the v0.2b checks ke
 - `section_outside_p95` / `section_bare_over_even` / `section_ring_off`: hair laid out in another shape than the key,
   the polar re-rank missing (bare cells +0.17), measured with Clump on (+0.145) or with the root fan in (outside 0.34 on
   hair_base_07): the check leaves out points before a strand's `fit_blend`, else keeps only strands rooted at the lock's
-  start. Its frame is the spine's at the ring nearest the station (turned by the lock's tilt); its centre and size are
-  fitted to the ring's radii (a ring of another shape fails ring_off, 0.15+). Never lerp two rings: they do not start
+  start. Each point is judged at its own u (lerp(`fit_u0`, 1, i / (n - 1)), kept on `groom_cache`): the spine's frame
+  there (turned by the lock's tilt) and the section fitted to the rings either side of it, blended by u. Judged at the
+  station instead, a steeply tapering tip read bare (hair_back_05 +0.051, own u +0.009). The fit is to the ring's radii (a ring of another shape fails ring_off, 0.15+). Never lerp two rings: they do not start
   at the same ray. Never read the size from a ring's box alone: the ring's points sit at equal angles across the real
   lock and miss a star's tips (box map 0.052 on a right ring; fitted 0.0001).
 - The checks above run on the base groom (Section off, Clump level 1): a Section on a mesh lock takes the hair off its
