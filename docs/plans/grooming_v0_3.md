@@ -2424,3 +2424,10 @@ Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
     lock with too few strands back to its floor (48 of 61 locks sit on it, note 18). A density painted down on
     purpose should win: the floor should apply only to skin the split gave a lock by accident, never against a
     painted / filled layer or a Density set low. Exclude from hair stays the way to drop a lock's hair entirely.
+33. "How do I raise the scalp's resolution to paint, and swap in another scalp?" (the user). Today: Advanced ›
+    Region subdivisions (`region_subdiv`, 0-4, x4 polygons a level; the brush paints on SCALP_FINE), then Update
+    regions; another scalp goes into input 0 "Scalp (UV)", then Update regions (Detect if the hair mesh moved too).
+    Not verified: whether painted density / effect masks survive a resolution change or a new scalp (the regions are
+    read back by position; the masks' storage is not confirmed). To do: masks carried to the new grid by position
+    (or UV) with a line saying so; the resolution reachable from the panel (Parameters or the Display menu), not
+    only Advanced.
