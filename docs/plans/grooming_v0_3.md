@@ -2054,3 +2054,6 @@ not rush, act only when told).
 23. Settings rows: the header already says "bold: set here, grey: inherited", yet every row repeats "tool default"
     (the source column). Drop the source words (the value's weight says it; where it comes from goes to the tooltip),
     and the per-row reset icon goes into the row's right-click menu (Reset to inherited / tool default).
+24. A picked lock's row swaps its colour swatch for the Edit points curve icon (the lock being edited). The user sees
+    no reason for it: the row's highlight already shows the pick, and the swatch (the lock's colour in the viewport)
+    is lost exactly when it is needed. Keep the swatch; show "being edited" some other way if at all.
