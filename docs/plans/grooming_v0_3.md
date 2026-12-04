@@ -1774,6 +1774,90 @@ pytest 1666 passed, 4 skipped.
   `accept_b5d.json`). Known: the share ramp, the 4 option cases' run-to-run states, the fe9cc04 comparison (Kink and
   Length by intent), this edit, sh025 f30 Curl + Kink +0.1316 cm.
 
+### Speed round, profile (phase 1, 2026-12-04; notes 20 and 22; branch `claude/grooming-v03-speed-profile` from 80496a1; sandbox `tests/t115_v03_speed/`)
+
+**How it was measured.** Profile only: no code changed (B2 and B3 are editing in parallel).
+- **Setup:** hython 22.0.466, head 80496a1, Helen fresh (`helen_v01` + `alib.fresh`), frame 0, display "hair" (full
+  density), Houdini's default threads (32 on this PC).
+- **Network:** `hou.perfMon` (cook and thread stats, CSV per scenario: `out/*.csv`, read by `t115_read.py` into
+  `out/read.json`). Wall time of the display cook (what the artist waits for) and of output 1. Average cores in use =
+  process CPU time / wall time. Locks regrown counted from the cache's puts.
+- **Python:** cProfile of Update regions and of a panel release (`t115_py.py`, `out/py.json`).
+- **Panel:** `GroomController` headless (`t115_prof.py`, scenario `panel`), with a counting adapter and a counting view:
+  adapter calls (reads, cooks) and view calls (rebuilds) per action.
+- One run each on a shared machine: read the numbers as +-15 %.
+
+**What it costs now:**
+
+| scenario | display (s) | output 1 (s) | cores in use | locks regrown | where the time goes |
+|---|---|---|---|---|---|
+| cold cook (two runs) | 5.7-6.1 (all) | | **4.0-4.2 of 32** | 61 | per-lock loop 4.4-4.7 s (hairgen / fit 3.4-3.7, effects 0.9-1.1); cache assemble 0.46-0.54; regions 0.23-0.32 |
+| one-lock edit, hair_back_05 (3,040 strands) | 0.264 | 0.264 | 2.7 | 1 | loop 0.2; output 1's `groom_cache` 0.249 |
+| one-lock edit, hair_bang_11 (small) | 0.064 | 0.276 | 1.4 | 1 | output 1's `groom_cache` 0.256 of 0.34 |
+| ten-lock edit (hair_back_01-10) | **1.331** | 0.300 | 3.7 | 10 | 0.13 s a lock, one after another |
+| Kink added on all locks | **3.754** | 0.272 | 4.0 | 61 | the whole loop again: hairgen / fit 1.99, effects 1.42 |
+| that Kink edited (prefix cache) | 1.133 | 0.288 | 4.2 | 61 | fx_kink 0.50; region_cut 0.40 though the strands come from the prefix cache |
+| Update regions | 3.198 (Python) | | ~2 | 0 | `logic.region_owners`: 1.49 M `_dist` calls (4.2 of 5.0 s under cProfile); region_mesh VOP 0.18 |
+| panel: pick a lock | 0.02-0.06 headless | | | | 2 data reads, 3 isolate reads, 1 display cook; 3 view calls (properties, effects, tools) |
+| panel: slider tick | 0.002-0.004 | | | | 1 read, 1 live write, no rebuild (good) |
+| panel: slider release | **0.39-0.43** headless | | | | 5 data reads, **2 display cooks**, `lock_infos` 0.17 s (6,039 per-point Python reads), a full rebuild (tree, node, properties) |
+| panel: idle poll | 0.0 | | | | nothing read (good) |
+
+The display's own assemble (`hair_packed`) is cheap (6-17 ms). Output 1's `groom_cache` re-assembles the whole groom
+(~250 ms) every time output 1 cooks, whatever changed.
+
+**Top 5 hotspots, each with a fix, its gain and its risk to output 1's bytes:**
+1. **The per-lock loop runs one lock after another:** about 4 of 32 cores on a cold cook (5.7-6.1 s); 0.13 s a lock on a
+   ten-lock edit (1.33 s); 3.75 s for an effect on all locks. Each VOP is multithreaded, but on one lock's few thousand
+   strands at a time.
+   - *Fix:* cook the locks side by side. Either a compiled For-Each block (the Python SOPs inside the loop,
+     `cache_store` and `fx_prefix_tap` / `_load`, must move out or become VEX first), or a Python batch that cooks K
+     locks at once on worker copies.
+   - *Gain:* cold ~6 s -> ~2-2.5 s (the largest lock, hair_base_07, bounds it); ten locks 1.33 -> ~0.4 s; effect on all
+     locks 3.75 -> ~1.2 s.
+   - *Risk to bytes:* medium. Each lock's strands are independent, so the result is byte-equal if the gather keeps lock
+     order. hairclump::2.0 is already not byte-stable multithreaded (S1), so verify single-threaded byte-equal plus
+     multithreaded within v0.2b's spread (accept_v03 i1).
+2. **Update regions is 3.2 s of pure Python** (`logic.region_owners`: 1.49 M distance calls through `_dist`, plus sorted /
+   sum generators).
+   - *Fix:* vectorise with numpy: the prim centres against the spines in blocks, then argmin / argsort.
+   - *Gain:* 3.2 -> ~0.3 s.
+   - *Risk:* low. A pure function, testable in pytest against today's output on Helen's data; the same float64 sums and
+     tie order give the same owners and the same bytes.
+3. **Output 1 re-assembles the whole groom on every cook** (`groom_cache`, ~250 ms; t101 measured 1.4-2.5 s on the older
+   build). In hair view it costs nothing unless something reads output 1 (publish, a shot, an object merge), but every
+   such read pays it.
+   - *Fix:* keep the merged output-1 geometry and replace only the changed locks' prims in place.
+   - *Gain:* ~0.2 s per read after an edit.
+   - *Risk:* medium. Prim and point order must stay exactly today's; check with accept_v03 i1 and the publish SHA.
+4. **Effect edits redo work below the effect.**
+   - A Kink edit on all locks loads the prefix from the cache, but `region_cut` still runs (0.40 of 1.13 s, 61 passes)
+     although only hairgen reads it.
+   - Adding an effect on top regrows the whole lock (hairgen / fit 1.99 s of 3.75 s), where an edit of that effect would
+     use the prefix cache.
+   - *Fix:* skip `region_cut` when the prefix is loaded; serve "add on top" from the same prefix cache as "edit the top".
+   - *Gain:* edit 1.13 -> ~0.7 s; add 3.75 -> ~1.2 s (with 1, lower).
+   - *Risk:* low. The prefix is the cached result itself, so the bytes are identical by construction; check with
+     accept_v03 i4 / i1.
+5. **The panel's slider release is 0.39-0.43 s on top of the cook.** It cooks the display twice, reads `lock_infos` point
+   by point in Python (0.17 s), reads the data 5 times, and rebuilds the tree and node rows although only a value
+   changed. A pick also cooks the display once (cheap when nothing changed).
+   - *Fix:* one display cook per action; `lock_infos` read in bulk (`...AttribValuesAsString`, as `_spine_rows` does);
+     after a value change, refresh properties only, without a tree rebuild.
+   - *Gain:* ~0.3 s per release.
+   - *Risk:* none to output 1 (panel only). B3's area: the note 10 flicker may share the cause.
+
+**Targets to propose to the user** (Helen, frame 0, hair view, this PC; output 1 byte-equal kept):
+- cold cook <= 3 s (now 5.7-6.1);
+- a one-lock edit in hair view <= 0.3 s, including the panel's release (now 0.06-0.26 s of cook + 0.39 s of panel);
+- a ten-lock edit <= 0.5 s (now 1.33);
+- an effect on all locks: add <= 1.5 s, edit <= 0.8 s (now 3.75 / 1.13);
+- Update regions <= 0.5 s (now 3.2);
+- the panel: one display cook per action, no tree rebuild for a value change.
+
+**Not measured:** the GUI viewport's draw of the hair (hython has no viewport); a cold cook in the GUI with the panel open;
+the shot deform per frame (t56 measured ~1.1 s); Edit points drags (B7' measured them); memory; a second machine.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
