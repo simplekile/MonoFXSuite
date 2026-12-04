@@ -1770,6 +1770,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     wrangle and `fx_length_points` places the points (v0.2b's per-strand loop was ~330 ns a point on curled strands);
     the base Length keeps v0.2b's code. In a prim wrangle over long strands, prefer per-point work in a point wrangle
     reading C++ helpers (primuvconvert, primintrinsic) to loops over the strand.
+  - Round 8: a lock with 2 effects or more keeps its strands under its top effect and after it (LockCache `under:`,
+    `fx_prefix_tap` / `fx_prefix_load`, `fx_pkey` -> lock_keys' `fx_prefix_key` / `fx_start`). An edit of the top effect,
+    or an effect added on top, runs that effect alone on them (curled hair_back_05: 0.56 -> 0.17 s, added 0.65 -> 0.25 s;
+    bit-identical to a full regrow). Edits lower in the stack still regrow the lock.
 - v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
   `tests/test_grooming_check_effects.py`): `qc_metrics.py` measures each effect against its own parameters by cooking
   output 1 with the stack up to the effect and up to the one under it (effects above off), strands paired by
