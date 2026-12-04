@@ -2431,3 +2431,59 @@ Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
     read back by position; the masks' storage is not confirmed). To do: masks carried to the new grid by position
     (or UV) with a line saying so; the resolution reachable from the panel (Parameters or the Display menu), not
     only Advanced.
+
+## Fix round after the User look (t114): plan (lead, 2026-12-04; work starts Sunday 2026-12-06, the user's call)
+
+Notes 1-33 above are the input. Built already on the lead branch (c97003a, not yet checked in a GUI): note 8 (tilt drag
+follows the view), note 7 (Section drags live in mesh view; "Live hair while dragging" menu item), note 26 (HUD
+KeyError 'locks'). Decided, not built: notes 12, 14, 16, 27, 28, 29, 30. Decided to keep: note 18 option c (today's
+strand count; the prototypes d / floors / own measured, none narrows the spread).
+
+### Picks still open (the user answers before Sunday's start; lead's recommendation first)
+
+| # | Question | Options | Lead |
+|---|---|---|---|
+| P1 | Panel layout (notes 12, 14) | A all in menus / B menus + Hair combo and view toggles kept | B |
+| P2 | Effects tab (notes 11, 27) | A grouped by scope / B flat with scope chips + "Reaching it / All" | B |
+| P3 | Edit points strip (notes 1, 16, 29) | T operation toolbar with the 4 tools first / F fixed 36 px strip | T (synthetic-event spike passed; real click not yet) |
+| P4 | HUD (note 15) | the grouped layout on the board | yes |
+| P5 | Hotkeys | L = Draw lock, B = Paint | yes |
+| P6 | Tips (note 19) | A today / B last 20 % gathers to the mesh point / C staggered / D mix | B |
+| P7 | Unpicked locks (note 17) | D made-mesh outline / C one strand in four | D |
+| P8 | Thin locks over large skin (note 18) | keep c + a "denser than its section" warning and fix hints / build "own" (note 31) | keep c + warning |
+| P9 | Density painted to 0 (note 32) | the section floor never lifts a lock against a painted / set low density | yes |
+| P10 | Speed targets (note 22) | cold <= 3 s; one-lock edit incl. panel <= 0.3 s; ten locks <= 0.5 s; effect on all: add <= 1.5 s, edit <= 0.8 s; Update regions <= 0.5 s | approve |
+| P11 | GUI runs on the secondary monitor during the round | allowed / ask each time | ask each time (the user: "GUI thì từ từ") |
+
+### Work packages (one session each; files do not overlap; order inside a package as listed)
+
+- **W1 Panel and HUD (064, Opus)** - after P1-P5:
+  1. Layout: lock tree left, Parameters | Effects tabs right (12); menu bar with every button placed (14); tools and
+     Edit points parameters in the operation toolbar, or the fixed strip (16, 29, 1); Effects tab without base
+     effects, "Show base effects" in the menu (27).
+  2. Few words (21, 23, 3, 11, 13): explanations to tooltips / a help button; no "tool default" column; resets in
+     context menus (23, 25: Reset settings / Reset shape on picked rows); no line that pushes content; On/Off without
+     contradiction.
+  3. Defects: stale names and counts (4), Houdini grey behind the stack (5, checked in the live window), selected-text
+     colours (6), solo icon (9), swatch kept on a picked row (24), flicker on pick (10, rebuilds counted), HUD layout
+     (15) incl. note 28's rows.
+  4. Grabs at 400 / 760 / 1100 x UI 1 / 1.5, contrast pairs, pytest; real-input GUI pass when the user allows.
+- **W2 Network and Edit points (063, Opus)** - after P6, P7, P9:
+  1. Tips B in fit_to_lock (19); unpicked-lock display D (17); density floor never against painted / set-low density
+     (32); the "denser than its section" warning data for W1 / W3 (18).
+  2. Handles inserted / deleted in place (28, design block "B2, note 28").
+  3. Regions update by themselves on added / deleted locks and moved roots, locally (30), with the vectorised
+     region_owners from W4.
+  4. Masks carried by position when the scalp's resolution changes or the scalp is swapped; resolution in the panel's
+     reach (33; check first how masks are stored).
+  5. Output 1 byte-equal wherever behaviour is not meant to change; accept_v03 kept green; notes and plan blocks.
+- **W3 Speed (065, Opus)** - after P10: the profile's top 5 (block "Speed round, profile"): locks cooked side by side,
+  region_owners in numpy (shared with W2.3: W3 writes the function, W2 calls it), output 1 replaces only changed
+  locks, effect edits skip unneeded work, the panel's release (one cook, bulk reads; with W1's flicker fix).
+  Byte-equal single-threaded; numbers against the targets.
+- **W4 Check (060, Sonnet, independent)** - after W1-W3 merge: every note 1-33 pass / fail with evidence, the targets,
+  regressions (accept_v03, pytest, old scenes); the GUI pass when the user allows.
+- **Then** the user's second look at v0.3, then PR and the merge to main on the user's word.
+
+Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect for lower-stack edits (known limit),
+"own" growth (note 31, unless P8 picks it), effect presets across grooms.
