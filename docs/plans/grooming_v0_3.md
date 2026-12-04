@@ -2638,3 +2638,19 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   section floor (`logic.section_cm2`: the widest Width x the widest Depth, Depth at least 30 % of Width, in
   `lock_strands`), so a Depth change updates the lock's strand count, not the regions (note 49 stays Width / root
   resize only).
+- Note 49 replaced, decided by the user (2026-12-04): the root area IS the lock's section at its root. The footprint
+  on the skin is the oval Width x Depth at the root handle, turned by the lock's tilt (today: a circle of
+  REGION_FOOTPRINT x the widest Width of the first tenth, Depth unused). Resize root (note 41) = Width / Depth at the
+  root; the viewport ring edits those two numbers. Width / Depth at the other handles change only the shape. Strand
+  count = density x the root area; the section floor (`logic.section_cm2` in `lock_strands`) goes, a lock with few
+  strands for its size gets a warning instead (P8). A change of Width / Depth at the root re-splits the skin near
+  that lock (note 30's local update), one undo step with the edit; other edits never do. Strand counts of today's
+  locks change (grooming is not in production). The table: root Width / Depth -> regions and count; Width / Depth
+  higher up -> neither; Density -> count only.
+- Note 51 (the user, 2026-12-04): Width and Depth take masks like every other effect parm, and a ramp along the lock
+  (root to tip, e.g. a curve 1 -> 0) multiplies the per-handle Width / Depth to give pointed tips. Lead's reading for
+  the design: two kinds of mask on a Section parm, (a) along the lock: a ramp over u, multiplying the handles'
+  values (today's Draw lock "Tip taper" becomes the default of that ramp), and (b) across locks / strands: painted,
+  id, random, attr. The root area follows the final value at the root (ramp at u = 0 included), so a ramp that does
+  not start at 1 resizes the root area too (said on the ramp). Goes with the pointed-tips note (P6). Not tested:
+  anything, nothing is built.
