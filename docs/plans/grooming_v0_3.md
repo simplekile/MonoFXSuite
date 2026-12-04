@@ -2064,3 +2064,7 @@ not rush, act only when told).
 26. Defect seen in the user's live Houdini (0af156c): Houdini's HUD raises KeyError 'locks' again and again
     (hudinfohandler.onHudUpdate -> panels.set, `_rowbyid[key]`): HUD values with a 'locks' key sent while the
     template on screen has no such row; the same class as B7''s KeyError 'through' (62971b9). Sent to B3 (064).
+27. Decided by the user (2026-12-04): the base effects (Section shape, Clump, Length, Frizz) are hidden from the
+    Effects tab by default; their numbers stay in Parameters / Settings per lock. The Effects tab shows only the
+    effects the artist added (shared, by scope). Lead's note for the build: a view option (e.g. in the Display or
+    Effects menu) can show them again for their on / off, masks and ramps; Lock tilt stays where it acts in the order.
