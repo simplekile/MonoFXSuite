@@ -2747,3 +2747,14 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   lambda / mu, or the blur followed by putting each ring's spread back to its section); lower the default if the
   numbers allow; grooming-check gains a "hair inside its mesh" measure so this shows as a number. Not tested:
   anything, nothing is built.
+- Note 58 (the user, 2026-12-04; second picture, Strand smoothing off): the hair is now centred in its mesh but its
+  volume still does not fill it, thinnest at the bend near the root. To MEASURE first (W2, before any fix; hython on
+  the t114 Helen copy, headless, the lock of the picture: a long bang lock with 4 handles, its name to be read from
+  the t114 scene), per ring along the lock: the source mesh's width and depth against the hair's (p5-p95 spread of
+  the strands on the ring's frame), with: (a) as today; (b) the lock's Clump 0; (c) the lock unedited against edited
+  (section only at the 4 handles, interpolated); (d) Strand smoothing 0 against 8; and the spread of the roots /
+  strands across the section (does it reach the edge or fall off toward it). Report which factor takes how much of
+  the gap, with the head and frame. Candidate fixes after the numbers: a mesh lock keeps its measured section per
+  ring (handles edit it as offsets) instead of only at its handles; the strands fill the section to its edge; Clump
+  keeps the bundle's outer spread. grooming-check's "hair inside its mesh" measure (note 57) gains "hair fills its
+  mesh". Not tested: anything, nothing is built.
