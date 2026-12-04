@@ -2149,3 +2149,66 @@ viewport draws 4x less), or D for the lightest.
 
 pytest 1669 passed, 4 skipped (on 36afc3a). Not tested: the live drag in the GUI (`_view_dirs` from a real viewport,
 the tick felt by hand), any of notes 17-19 inside the network.
+
+### B2, note 28: insert and delete a handle in place, design (2026-12-04, not built; waits for notes 17-19)
+
+The user's call (t114 note 28, through the lead): Ctrl + click on the guide inserts a handle there, Del on picked handles
+removes them; every other handle stays where it is; one undo step each; "auto" and + / - still space every handle
+evenly. Today a handle k always sits at share k / (K - 1) of the lock's length (moves, tilt, width, thickness), so
+uneven handles need their shares stored.
+
+**Model.** `Lock.shares` / `Edit.shares`: one share a handle along the lock (0 root .. 1 tip, strictly increasing),
+[] = even, k / (K - 1). Only a lock with an insert or delete stores them; `clean_shares` writes [] again when the
+shares are within 1e-6 of even. Old data has no `shares` and reads []: nothing changes, byte-equal. On a mesh lock a
+share is along the MEASURED spine (where handle k's move is measured from, `at_lengths(P, L * s_k)`), so moving
+handles never changes the shares. On a drawn lock it is along its curve, like today's k / (K - 1).
+`spine`, `tilt`, `widths`, `thicks` keep one entry a handle. Stored as the prim array `f[]@edit_share` beside
+`edit_cp` (empty = even).
+
+**Interpolation on uneven shares** (`logic`, the VEX the same rule, each checked against the other as now). Empty
+shares take today's code path unchanged, not a general formula that would equal it only to the last bit, so every
+lock without an insert stays byte-equal (the hair loop moves on a 1e-6 change).
+- Moves (mesh lock), Catmull-Rom on uneven knots: per segment the cubic Hermite with h_k = s_(k+1) - s_k and
+  slopes m_k = (D_(k+1) - D_(k-1)) / (s_(k+1) - s_(k-1)), ends clamped (m_0 = (D_1 - D_0) / (2 h_0), the same at the
+  tip). With even shares this is exactly today's uniform Catmull-Rom, so the general rule meets the old one.
+  `catmull_rom`, `handle_weights`, `edited_spine`, `resample_spine`, `measured_handles`, the viewer state's
+  `_preview_spine` and `VEX_SPINE_EDIT` (its marks `sk = L * share_k`, its x) take the shares.
+- Tilt, width, thickness: the monotone rule on uneven knots (Fritsch-Carlson): deltas per share
+  d_k = (t_(k+1) - t_k) / h_k, an interior slope 2 d_a d_b / (d_a + d_b) when both have the same sign, else 0,
+  ends d / 2, then the Hermite with h_k. Every value between two handles still lies between theirs (the slope is
+  at most 2 x either delta). `tilt_at` / `section_at` / `resample_*` and `VEX_TILT_FN` get a shares argument
+  (`tilt_at_s(tl, sh, u)`; its 10 callers pass `edit_share`).
+- A drawn lock's curve stays a uniform Catmull-Rom through its handles (`curve_points`); an insert adds a point
+  on the curve, which moves the curve slightly, measured and said like a count change's gap.
+
+**Insert at share s\*** (Ctrl + click on the picked lock's guide in Edit, the point nearest the click; s\* = the
+measured share of that point of the edited spine, so it lands where the click is even on a bent lock):
+- move: the new handle takes the move the curve has at s\* now (the stored place = where the guide is). The others
+  keep their stored places. The curve passes through the same point there; its neighbours' slopes change a little,
+  and the largest gap is measured (`insert_gap_cm`; expected well under `RESAMPLE_TOL_CM`, said when not);
+- tilt, width, thickness: the value the lock has at s\* now (`tilt_at` / `section_at` with its shares), so the hair
+  does not change there; between the new handle and its neighbours the monotone curve is redrawn through it (stays
+  between their values);
+- refused: a click within `SHARE_GAP` (0.03 of the length, or 0.5 cm, the larger) of a handle, past `HANDLES_MAX`
+  (12) handles, or on a lock not picked. The new handle is picked, the others dropped;
+- a lock with no edit gets its measured handles at the new shares (moves 0: the spine stays the measured one).
+`lk.handles` becomes the new count.
+
+**Delete** (Del in Edit with handles picked): the picked handles go, with their moves, tilts, widths and
+thicknesses; the curve then runs through the neighbours (a bend made only by that handle goes). The root and the
+tip are never removed (their handles are refused, said on the line); not below `HANDLES_MIN` (4). With no handle
+picked, Del keeps today's Remove (exclude / delete a drawn lock). `lk.handles` becomes the new count.
+
+**auto / + / -** (`set_handle_count`): even shares again. The moves are refitted from the uneven handles
+(`resample_spine` with the old shares), tilt / width / thickness resampled by share; `shares` = [].
+
+**Undo, gestures:** one `write_data` each, undo names "Insert handle" / "Remove handle" (`config.UNDO_SPINE`). In
+Edit, Ctrl + click on a picked lock's hair does nothing today, so the guide (within the handle pick radius of the
+drawn guide line, before the hair) takes it; Ctrl while dragging still snaps the tilt. 064 adds the HUD rows
+("Ctrl + click guide: insert handle", "Del: remove handles").
+
+**Checks:** pytest: [] shares give the same numbers as now (byte-equal arrays); even shares through the general rule
+within 1e-12; insert keeps the curve within the measured gap and the tilt / width at s\*; monotone on uneven knots;
+delete of root / tip refused; one undo step each. hython: the VEX against `logic` on uneven shares (accept_v02b t2
+style), Helen's groom byte-equal with no insert, an insert on hair_bang_11 and hair_back_01 (gap, hair unchanged
+away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
