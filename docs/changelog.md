@@ -2,11 +2,67 @@
 
 ## [Unreleased]
 
+### Fusion
+- **MonoFX DOF** (new Fuse, `apps/fusion/Fuses/MonoFX_DOF.fuse`): lens depth of field on the GPU from the render's depth, to replace Frischluft Depth of Field. Blur From **Physical Lens** (focus in metres or picked on the image, f-stop, focal length and sensor give each pixel's blur, with no depth curve to tune by eye) or **Manual Range** (a focal plane and blur radius on the depth as a 0-1 range, linear with black / white point, curve and invert, or disparity: a Frischluft node's numbers copy over as they are); energy is kept in linear light, and a blurred background no longer softens a sharp edge in front of it. Iris blades, rotation, roundness, aspect and a brighter border like Frischluft's (its iris values copy over as they are), or any bokeh shape from an Iris Image (in colour too, so Greyscalegorilla's CA bokeh give coloured rims); a hard-edged bokeh like a real lens, with the depth anti-aliased inside the node (no blurred depth chain needed); lens character: cat-eye bokeh toward the corners, swirly bokeh like a Helios 44 (Swirl), spherical aberration (bubble-like in front of focus, soft behind), purple / green chromatic fringes, the front bokeh upside down; an optional Highlight Boost that brightens blurred highlights only (as Frischluft's highlight intensity, for linear light); an eyedropper (Set Focus from Picker writes the focus distance, keyed when animated), Auto Units / Auto Range / Auto Max Radius buttons; CoC (log scale, shows what Max Radius clips), focus-check and Depth views (Depth shows red when Depth to Metres looks wrong), and a Bokeh Map view (behind / in front of focus) that draws the iris and how it changes toward the corners with every lens setting. Not shipped by the Setup yet: copy it into Fusion's Fuses folder and restart Fusion.
+
+## [0.1.48] - 2026-11-29
+
+### Blender
+- **Publish Crowd USD**: a new **FX** department in the MonoFX tab (picked from the `NN_fx` folder, or with the switch) publishes crowds made of Geometry Nodes schools. Select the schools, press **PUBLISH CROWD USD**: the poses are exported once and each school becomes a USD PointInstancer with its instances per frame, in `<dept>/publish/vNNN/<name>_publish.usd` with its textures. sh011's crowd comes out at 1,485 prims and 55 MB, with 756 fish at any frame; File > Export > USD made 34,022 prims with every frame's fish showing at once. The confirm box shows the schools, frame range and file, and asks before overwriting (the old file is kept as `.bak`). The open scene is left as it was.
+
+### Shared / tests
+- Crowd USD publish: tests for paths, names, axes and the composed stage (`tests/test_crowd_usd_cache.py`, hython); notes in `docs/architecture/crowd_usd_publish.md`.
+
+
+## [0.1.47] - 2026-11-23
+
+### Blender
+- **Publish Anim**: prims of a linked rig carry the names in the rig file. Blender adds `.001` to an override whose name is taken in the shot, and the anim USD came out as `/Geo_Whale_001` (sh014, sh015, sh017), which the lookdev does not bind to. A copy of a rig mesh keeps its own name.
+- **Link Rig**: a second link of the same rig in another collection gets its own namespace (`helenwhalerig2::`); it took the first one's and every object got `.001`.
+- **Remove Rig Link**: removes the rig's objects and child collections too. They stayed in the file, and the next link of the rig got `.001`. Other instances and the artist's own objects stay, and the library stays while they use its data.
+
+
+## [0.1.46] - 2026-11-22
+
+### Blender
+- **Publish Anim**: the camera USD holds the camera again. Blender 5.2.2 wrote the camera as an empty transform (sh012a v007 had no camera in Houdini); the camera keeps its usual prim path, and a camera export without a camera now fails the publish instead of passing silently.
+
 ### Houdini
+- **Mono Solaris desktop**: Houdini's Solaris layout with the MonoFX Loaders manager docked on the left (Desktop menu > Mono_Solaris); the floating manager window still opens as before.
+- **MonoFX Loader manager**: the inspector's Details section moved to the bottom, under the prim tree, so the prims start right under the loader's name.
+- **MonoFX Loader manager**: groom curves get per-shot render settings. In the inspector, a curves row's **Scheme** says the strands' shape (Linear, B-spline, Catmull-Rom) and a new **Width** column shows its width scale; both show the shot's own values in blue. Right-click curves rows (or Groom, or a selection) for **Curve shape** (B-spline and Catmull-Rom keep the roots pinned to the scalp; viewport and render alike), **Width (Karma)** (x0.5 to x3) and **Render as (Karma CPU)** (rounded, flat or oriented ribbons). Each pick is one undo step, leaves the groom cache as it is, is kept by Bake and copied by "Same overrides on the other loaders", and **Remove the shot's overrides** takes it off. Loaders from before this need the new HDA (run the Setup).
+- **MonoFX Loader**: a shot's groom now renders with the lookdev's curve shape (type, basis and pinned roots). The shot's groom cache used to hide it, so char_Helen rendered as straight segments in sh025 although her lookdev makes her hair a smooth B-spline pinned to the scalp. A cache with curves under 4 control points keeps its own shape.
+- **MonoFX Loader**: a groom cache's bounds now follow the hair. The lookdev's rest-pose bounds were kept (char_Helen's sat at the origin while her hair moved with her body), so framing the groom or a camera on it pointed at empty space.
+- **MonoFX Loader manager**: drawn at Houdini's own text size by default (it read about 1.2x bigger); right-click the list's header for the panel size (Like Houdini, Medium, Large), remembered.
+- **MonoFX Loader manager, Add assets**: picks stay when a type chip or the search hides them (the line under the cards says how many are hidden), and are cleared after Add or a drop, so a second Add no longer makes them again. Shift+click picks a range, **Clear** unpicks all, double-click adds that asset at once. Dragging a card that is not picked carries that card alone; dragging a picked card carries every pick. The cards say "in the scene" as soon as an asset is added.
+- **MonoFX Loader manager**: **+** opens Add assets at once; loading a shot's anim version moved to the shot's menu (sh025 ▾). The row's right-click menu is shorter (what changes the loader, where to find it, then Bake), with an icon on every item; the version menu is compact. The top bar's icons stay together when the window is narrow.
+- **MonoFX Loader manager**: click the dropdown arrow in a version cell (Anim / Model, Lookdev, Groom, Cloth) to pick another version from what is on disk, newest first, with its date and who saved its work file; the pick is one undo step, and with several loaders selected it sets them all. The first column is now called **Anim / Model** (it said Geo).
+- **MonoFX Loader manager**: drag assets from **Add assets** onto a Network Editor (a loader lands under the cursor), a Scene Viewer showing /stage, or the loaders list.
+- **MonoFX Loader manager**: the list stays a table at any width and scrolls sideways; right-click its header to show or hide columns. The column menus stay open while you tick columns. In the inspector, a narrower PRIM column gives its room to the last column.
+- **MonoFX Loader manager**: a camera's **Aperture** is a menu (the publish's, a set width, a set width and ratio); on the publish's aperture it shows the camera's real aperture and focal length instead of empty fields.
+- **MonoFX Loader manager**: the viewport selection is read from Houdini's idle loop, never in the middle of a cook (a read there can fail the cook with "Infinite recursion in evaluation"), and selecting prims from the tree adds no undo step.
+- **MonoFX Loader manager**: what is selected in the viewport and in the inspector's prim tree now follow each other. A prim picked in the viewport selects its row in the tree, and its loader in the list when another one was selected. Rows picked in the tree select their prims in the viewport. It follows what the viewport draws (the node with the display flag, not the selected node) and finds loaders the shot layout moved, e.g. /World/anim/actors/char_Helen.
+- **MonoFX Loader manager**: Shift+click a group's arrow in the inspector tree folds or opens it and everything under it; Ctrl+click folds or opens the whole tree.
+- **MonoFX Loader manager**: the hover in the inspector tree covers the whole row; it stopped short of the name, leaving the indentation and arrow dark. A hovered or selected row is one even band over its separators, and the show / viewport / render icons are centred in their row.
+
+
+## [0.1.45] - 2026-11-22
+
+### Houdini
+- **MonoFX Loader**: a camera keeps the aperture of its publish, so a 16:9 camera stays 16:9. Before, the loader set only the width to 36 mm and left the height, and sh011's camera came out 3.05:1. A new **Aperture** menu on the Camera section can set a width in mm and take the height from the publish's own ratio, or set a width and an aspect ratio. Only the loader's own cameras are changed.
+
+
+## [0.1.44] - 2026-11-20
+
+### Houdini
+- **MonoFX Loader**: an anim loaded with a lookdev keeps its frames. The lookdev decided the anim's timing: a lookdev that says no fps (veh_Spaceship V001) squeezed sh002's 30 fps anim into frames 0-24 while the camera ran to 30, and one at another fps stretched it.
 - **MONO Grooming** panel, density layers: the lock tree shows each owner's density layers (All locks, a group, a lock) with their paint and fill mask layers under them; **New density layer**, **New paint layer**, Move up / down and Delete sit at the tree's head (right click for a fill layer, rename, move). A density layer's row shows its value ("75", the unit in the tooltip); the bar under the tree sets D and opacity, or a mask layer's blend and opacity. Properties show the selected layer's details, values with quick picks (0, 75, 150, 300) and its owner. Every change is one undo step.
 - **MONO Grooming** Paint: **Paint** on a paint layer turns the viewport's tool into a brush like Attribute Paint: LMB paints, Ctrl+LMB the other way, F swaps, the wheel or Ctrl+Shift+drag sizes, Esc ends; each stroke is one undo step. The viewport shows the brush's values in a HUD, a bar above the viewport and the panel's Brush section show the same values (Grey 0 / 0.5 / 1, Radius, Softness, Painting / Eraser). The Scalp view shows Result, the painted Layer alone, or Roots, with a density ramp in roots per cm².
 - **MONO Grooming desktop**: Houdini's desktop **MONO_Grooming** puts the panel alone in its own pane on the left, the viewport beside it, the parameter editor over the network editor. While the panel shows, the viewport's radial menu (C) is the grooming one (Paint, Erase, Detect locks, Update regions, Isolate, X-ray and more), the user's own radial comes back after.
 - **MONO Grooming** panel looks like the MonoFX Loader: rows with an eye, the name and the value between thin column lines, hover and selection over the whole row, filled buttons (fields stay inset), icon buttons with their name in the tooltip, disabled buttons clearly dimmed, an inspector with folding Details / Values / Brush / Layer sections. Docked wide, the tree takes 40 % of the panel; its count reads whole at any width (the tree tools move under it when short).
+
+### Shared / tests
+- The MonoFX Loader and the MONO Grooming panel draw from one shared look module (`tools/fx/look.py`); new hython check for the Loader's timing with a lookdev (`accept_branch_fps.py`).
 
 
 ## [0.1.43] - 2026-11-20

@@ -511,13 +511,15 @@ def relative_publish_display(scene_path: Path, usd_path: Path) -> str:
 
 _RIGGING_DEPT_RE = re.compile(r"^\d{2}_rigging$", re.IGNORECASE)
 _MODELLING_DEPT_RE = re.compile(r"^\d{2}_modelling$", re.IGNORECASE)
+_FX_DEPT_RE = re.compile(r"^\d{2}_fx$", re.IGNORECASE)
 _PUBLISH_COLLECTION_RE = re.compile(r"[_-]publish(?![a-z])", re.IGNORECASE)
 
 
 def department_from_scene(scene_path: Optional[Path]) -> Optional[str]:
-    """``MODEL`` / ``RIG`` / ``ANIM`` from where the .blend is saved, ``None`` outside a project.
+    """``MODEL`` / ``RIG`` / ``ANIM`` / ``FX`` from where the .blend is saved, ``None`` outside a project.
 
-    ``.../01_modelling/...`` -> MODEL, ``.../02_rigging/...`` -> RIG, ``.../NN_anim/...`` -> ANIM.
+    ``.../01_modelling/...`` -> MODEL, ``.../02_rigging/...`` -> RIG, ``.../NN_anim/...`` -> ANIM,
+    ``.../NN_fx/...`` -> FX.
     """
     if scene_path is None:
         return None
@@ -528,6 +530,8 @@ def department_from_scene(scene_path: Optional[Path]) -> Optional[str]:
             return "RIG"
         if _ANIM_TASK_RE.match(seg):
             return "ANIM"
+        if _FX_DEPT_RE.match(seg):
+            return "FX"
     return None
 
 

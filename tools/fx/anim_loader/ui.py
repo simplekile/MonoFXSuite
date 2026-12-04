@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEasingCurve, QEvent, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from tools.fx import look
-from tools.fx.anim_loader import logic
+from tools.fx.anim_loader import config, logic
 from tools.fx.anim_loader.controller import ALL_PARTS, Controller, Row
 from tools.fx.auto_material.ui import (
     ACCENT,
@@ -112,6 +112,18 @@ LUCIDE.update({
                   '<path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5"/><path d="M14.121 15.121A3 3 0 1 1 9.88 10.88"/>',
     "scan": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>'
             '<path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
+    # the row menu (the user's ask, 2026-11-22: an icon on every item)
+    "arrow-left-right": '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+    "mouse-pointer-click": '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/>'
+                           '<path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1'
+                           '-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>',
+    "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/>'
+                     '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    "move-right": '<path d="M18 8 22 12 18 16"/><path d="M2 12H22"/>',
+    # groom curves (2026-11-22): render smooth, width, render as a tube / ribbon
+    "spline": '<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>',
+    "move-horizontal": '<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>',
+    "cylinder": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/>',
 })
 
 # The shared look helpers (tools/fx/look.py), under the names this module always had. The defaults are this
@@ -150,8 +162,9 @@ STYLE_MENU_SQ = STYLE_MENU.replace("border-radius: 10px", "border-radius: 0px").
 
 WINDOW_NAME = "AnimLoaderManager"
 PREFS = Path(os.environ.get("APPDATA", Path.home())) / "MonoFXSuite" / "anim_loader_prefs.json"
-# "Geo": the geometry a row reads, a shot's anim or an asset's model (the user asked why mushroom had "anim v003")
-PART_LABEL = {"anim": "Geo", "lookdev": "Lookdev", "groom": "Groom", "cloth": "Cloth"}
+# the geometry a row reads: a shot's anim, an asset's model. The list's column says both ("Anim / Model", the user's
+# pick 2026-11-22: "Geo" hid the anim version; before it, "anim v003" on a mushroom asked why); narrow, "Anim"
+PART_LABEL = {"anim": "Anim", "lookdev": "Lookdev", "groom": "Groom", "cloth": "Cloth"}
 
 
 def part_word(row, part: str) -> str:
@@ -297,7 +310,9 @@ class _Painter:
                    text.upper())
 
 
-NARROW_ROW_PX = 560  # under this width a list row puts its versions on a second line
+# the list stays a table at any width and scrolls sideways (the user's ask, 2026-11-22: a narrow window put the
+# versions on a second line and lost the columns); 0 = never the two-line row
+NARROW_ROW_PX = 0
 LIST_PAD = 6  # the list's side margins: tight to the edges (the user's ask, 2026-11-17)
 ZEBRA = "#151519"       # every other row, a step over the window (TEXT_LABEL on it 7.2:1)
 MESH_BAND = "#1a1e27"   # the inspector's meshes table header
@@ -319,7 +334,7 @@ STYLE_ICON_FLAT = (f"QPushButton {{ background: transparent; border: none; borde
                    f"QPushButton:checked {{ background: #2a2a32; }}"
                    f"QPushButton:checked:hover {{ background: #31313a; }}"
                    "QPushButton::menu-indicator { image: none; width: 0; }")
-COLUMNS = (("anim", "Geo", 76), ("lookdev", "Lookdev", 76), ("groom", "Groom", 76), ("cloth", "Cloth", 76),
+COLUMNS = (("anim", "Anim / Model", 112), ("lookdev", "Lookdev", 76), ("groom", "Groom", 76), ("cloth", "Cloth", 76),
            ("subd", "Subd", 92), ("tex", "Textures", 76))
 
 
@@ -332,6 +347,70 @@ def subd_cell(row: Row) -> tuple[str, str]:
                                                  else TEXT_LABEL)
 
 
+class _ToggleMenu(QMenu):
+    """A menu of on / off items (which columns show) that stays open while they are clicked, its checks following;
+    only a click outside or Esc closes it (the user's ask, 2026-11-22)."""
+
+    def __init__(self, parent, size: int) -> None:
+        super().__init__(parent)
+        self._size = size
+        self._toggles: list[tuple[object, object]] = []  # (action, is_on)
+
+    def add_toggle(self, text: str, is_on, flip):
+        act = self.addAction(text)
+        act.triggered.connect(lambda _=False: (flip(), self.refresh()))
+        self._toggles.append((act, is_on))
+        self.refresh()
+        return act
+
+    def refresh(self) -> None:
+        for act, is_on in self._toggles:
+            on = bool(is_on())
+            act.setIcon(_crisp_icon("check", self._size, ACCENT) if on else QIcon())
+            act.setData("shown" if on else "")
+
+    def _is_toggle(self, act) -> bool:
+        return act is not None and act.isEnabled() and any(a is act for a, _ in self._toggles)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 (Qt)
+        act = self.actionAt(event.position().toPoint())
+        if self._is_toggle(act):
+            act.trigger()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space) and self._is_toggle(
+                self.activeAction()):
+            self.activeAction().trigger()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+def _when_idle(poll):
+    """The timer's call, run from Houdini's idle loop (hdefereval), never inside a cook: Houdini handles Qt events
+    mid-cook, and a viewer / stage read on a node being cooked fails it with "Infinite recursion in evaluation"
+    (MONO Grooming's poll, `tools/fx/grooming/controller._when_idle`). One call queued at a time; outside Houdini the
+    call itself."""
+    try:
+        import hdefereval
+    except ImportError:
+        return poll
+    pending = [False]
+
+    def run_it() -> None:
+        pending[0] = False
+        poll()
+
+    def tick() -> None:
+        if not pending[0]:
+            pending[0] = True
+            hdefereval.executeDeferred(run_it)
+    return tick
+
+
 def _num(v: float) -> str:
     """A camera value for people: 35, 20.25, 0.0001, 1,000,000 (not 1e+06 or 34.99999)."""
     return f"{v:,.0f}" if abs(v) >= 1e4 else f"{v:.4g}"
@@ -342,6 +421,17 @@ def tex_cell(row: Row) -> tuple[str, str]:
     if row.weight < 1e6:
         return "\u2013", TEXT_META
     return logic.size_word(row.weight), TEXT_LABEL
+
+
+def has_versions(row: Row, part: str) -> bool:
+    """Whether a version cell gets the dropdown arrow: a loader (not an old one, not a sublayer) with that part
+    published or on the node; a camera only its anim."""
+    if row is None or row.legacy or row.kind == "layer" or (row.kind == "cam" and part != "anim"):
+        return False
+    if part != "anim" and part not in row.versions and part not in row.parts:
+        return False
+    text, _color = part_cell(row, part)
+    return text not in ("", "–")  # a version or "missing"; nothing on the node ("–"): no arrow
 
 
 def part_cell(row: Row, part: str) -> tuple[str, str]:
@@ -359,15 +449,17 @@ class _ListDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.pt = painter
         self.view = view
+        self.hidden: set[str] = set()  # columns the artist turned off (the header's right-click menu)
 
     def visible_columns(self, width: int) -> tuple:
-        """Every column: the list scrolls sideways when they do not fit (the user's ask, 2026-11-17)."""
-        return COLUMNS
+        """The columns the artist keeps on: the list scrolls sideways when they do not fit (the user's ask,
+        2026-11-17); the header's right-click menu turns them on and off (2026-11-22)."""
+        return tuple(c for c in COLUMNS if c[0] not in self.hidden)
 
     def table_width(self) -> int:
-        """The narrowest the table gets: a 160 px name column and every column beside it."""
+        """The narrowest the table gets: a 160 px name column and every column shown beside it."""
         pt = self.pt
-        return pt.px(LIST_PAD + 28 + 10 + 160) + sum(pt.px(w) + pt.px(8) for _, _, w in COLUMNS) + pt.px(LIST_PAD)
+        return pt.px(LIST_PAD + 28 + 10 + 160) + sum(pt.px(w) + pt.px(8) for _, _, w in self.visible_columns(0))             + pt.px(LIST_PAD)
 
     def columns(self, rect: QRect) -> tuple[dict[str, QRect], int]:
         """Each visible column's rect from the right edge, and where the name column ends."""
@@ -379,6 +471,22 @@ class _ListDelegate(QStyledItemDelegate):
             out[key] = QRect(x - w, rect.top(), w, rect.height())
             x -= w + pt.px(8)
         return out, x
+
+    def arrow_rect(self, cell: QRect) -> QRect:
+        """The dropdown arrow at a version cell's right edge."""
+        size = self.pt.px(14)
+        return QRect(cell.right() - size - self.pt.px(4), cell.center().y() - size // 2 + 1, size, size)
+
+    def arrow_at(self, rect: QRect, pos) -> str:
+        """The part whose dropdown arrow is under ``pos`` in a row's ``rect`` (a little room around it), else ""."""
+        cols, _ = self.columns(QRect(rect.left(), rect.top(), rect.width(), rect.height()))
+        pad = self.pt.px(4)
+        for part in ALL_PARTS:
+            if part in cols:
+                cell = QRect(cols[part].left(), rect.top(), cols[part].width(), self.pt.px(40))
+                if self.arrow_rect(cell).adjusted(-pad, -pad, pad, pad).contains(pos):
+                    return part
+        return ""
 
     def part_at(self, rect: QRect, pos) -> str:
         """The part column ("anim", "lookdev", "groom", "cloth") under ``pos`` in a row's ``rect``, else ""."""
@@ -456,22 +564,29 @@ class _ListDelegate(QStyledItemDelegate):
                 t_text, t_color = tex_cell(row)
                 self._text(p, cols["tex"], t_text, t_color, FS_SMALL, align=Qt.AlignmentFlag.AlignHCenter)
         if wide:
-            cells = [(cols[part], part) for part in ALL_PARTS]
+            cells = [(cols[part], part) for part in ALL_PARTS if part in cols]
         else:  # the versions on a second line, under the column names of the first header
             cells = [(QRect(c.left(), rect.top() + pt.px(36), c.width(), pt.px(20)), part)
                      for c, part in self.cells(rect)]
-        if unread:
+        if unread and cells:
             first = cells[0][0]
             self._text(p, QRect(first.left(), first.top(), rect.right() - pad - first.left(), first.height()),
                        "Upgrade to MonoFX Loader keeps its settings", STATUS_COLORS[AM_WARN], FS_SMALL)
-        else:
+        elif not unread:
             for r, part in cells:
                 if row.kind == "cam" and part != "anim":
                     continue
                 text, color = part_cell(row, part)
                 if selected and color == ACCENT:  # 4.5:1 on the selected fill, and on selected + hover
                     color = "#86abff" if hover else ACCENT_ON_SELECTED
-                self._text(p, r, text, color, FS_SMALL, align=Qt.AlignmentFlag.AlignHCenter)
+                arrow = self.arrow_rect(r)
+                # the text centred in what the arrow leaves, every cell alike (with or without an arrow)
+                self._text(p, r.adjusted(0, 0, -(r.right() - arrow.left()), 0), text, color, FS_SMALL,
+                           align=Qt.AlignmentFlag.AlignHCenter)
+                if has_versions(row, part):  # a click on it opens the versions (the user's ask, 2026-11-22)
+                    p.drawPixmap(arrow, _crisp_icon("chevron-down", arrow.width(),
+                                                    TEXT_LABEL if hover or selected else TEXT_META).pixmap(
+                        arrow.width()))
         p.restore()
 
     def sizeHint(self, option, index) -> QSize:
@@ -512,7 +627,12 @@ class _ColumnHeader(QWidget):
     def __init__(self, view: QListWidget, delegate: _ListDelegate, painter: _Painter) -> None:
         super().__init__(view)
         self.view, self.delegate, self.pt = view, delegate, painter
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.on_menu = None  # (global pos): the columns menu, set by the window
+        self.setToolTip("Right-click to choose the columns")
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt)
+        if self.on_menu is not None:
+            self.on_menu(event.globalPos())
 
     def place(self) -> None:
         vp = self.view.viewport()
@@ -612,7 +732,7 @@ class _GridDelegate(QStyledItemDelegate):
                 p.setFont(_font(pt.px(FS_SMALL)))
                 p.setPen(QColor(TEXT_LABEL))
                 p.drawText(QRect(x, y, w, pt.px(18)), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                           PART_LABEL[part])
+                           part_word(row, part).title())  # a card is one row: anim or model
                 p.setFont(_font(pt.px(FS_SMALL), QFont.Weight.DemiBold))
                 p.setPen(QColor(c))
                 p.drawText(QRect(x, y, w, pt.px(18)), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
@@ -647,6 +767,11 @@ class AnimLoaderManager(QWidget):
         self._poll = QTimer(self)
         self._poll.setInterval(50)
         self._poll.timeout.connect(self._collect)
+        self._vp_seen: dict | None = None  # the viewport selection last read or set
+        self._vp_poll = QTimer(self)  # Houdini has no callback for a Scene Viewer's prim selection: read it
+        self._vp_poll.setInterval(self.SELECTION_POLL_MS)
+        self._vp_poll.timeout.connect(_when_idle(self.sync_from_viewport))
+        self._vp_poll.start()
         self._thumbs = _Thumbnails(self._repaint_views)
         self._paint = _Painter(self._thumbs, scale)
         self.setStyleSheet(self.css(STYLE_WINDOW.replace("AutoMaterialWindow", WINDOW_NAME) + STYLE_MENU_SQ))
@@ -745,6 +870,9 @@ class AnimLoaderManager(QWidget):
             f"QLineEdit#filter:focus {{ border: 1px solid {ACCENT}; }}"))
         self.filter_edit.textChanged.connect(lambda _t: self._show_rows())
         t.addWidget(self.filter_edit)
+        # takes the spare width only when the crumbs go to their own row (narrow): without it Qt shared that width
+        # out between the icon buttons, which drew far apart (the user's report, 2026-11-22)
+        t.addStretch(0)
         self.viewport_button = self._icon_button("eye", "Viewport: solo, lookdev and groom in the viewport, "
                                                         "draw hulls only", STYLE_ICON_FLAT)
         self.viewport_menu = self._menu_for(self.viewport_button)
@@ -766,8 +894,11 @@ class AnimLoaderManager(QWidget):
         t.addWidget(self.refresh_button)
         refresh_key = QShortcut(QKeySequence(Qt.Key.Key_F5), self)
         refresh_key.activated.connect(self.refresh)
-        self.load_button = self._icon_button("plus", "Add: load a shot, or add assets", STYLE_ICON_FLAT)
-        self.load_menu = self._menu_for(self.load_button)
+        # + opens Add assets at once (the user's ask, 2026-11-22: no menu in between); loading a shot's version is
+        # in the shot crumb's menu
+        self.load_button = self._icon_button("plus", "Add assets: pick assets to load on Source Asset",
+                                             STYLE_ICON_FLAT)
+        self.load_button.clicked.connect(self._toggle_drawer)
         t.addWidget(self.load_button)
         left_lay.addWidget(top)
         self.nav_row, self._nav_layout = self._bar()
@@ -953,8 +1084,11 @@ class AnimLoaderManager(QWidget):
             v.setItemDelegate(delegate)
             v.setViewportMargins(0, self.px(30), 0, 0)  # room for the sticky column header
             self.column_header = _ColumnHeader(v, delegate, self._paint)
+            delegate.hidden = {k for k in self.prefs.get("list_hidden_columns", []) if k in {c[0] for c in COLUMNS}}
+            self.column_header.on_menu = lambda pos: self.list_columns_menu().exec(pos)
             v.horizontalScrollBar().valueChanged.connect(lambda _v: self.column_header.update())
         v.viewport().installEventFilter(self)  # rows / cards follow the view's own width (the splitter moves it)
+        v.setAcceptDrops(True)  # assets dragged out of Add assets (eventFilter)
         v.itemSelectionChanged.connect(lambda view=v: self._selection_changed(view))
         v.itemDoubleClicked.connect(self._select_node)
         v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1041,6 +1175,8 @@ class AnimLoaderManager(QWidget):
             self._show_subd()
         self._fill_nav()
         self._update_bar()
+        if getattr(self, "_drawer_open", False):
+            self.drawer.refresh_badges()  # an asset just added reads "in the scene"
 
     def _tooltip(self, row: Row) -> str:
         if row.legacy:
@@ -1111,6 +1247,86 @@ class AnimLoaderManager(QWidget):
         self.ctl.selection = [i.data(ROLE_ROW).node_path for i in view.selectedItems() if i.data(ROLE_ROW)]
         self._update_bar()
         self._show_subd()
+
+    SELECTION_POLL_MS = 300  # the viewport's prim selection is read this often while the window shows
+
+    def _tops(self, path: str) -> set[str]:
+        """The first names of a loader's prims under its root ("Geo", "Groom")."""
+        d = self.ctl.subd_detail(path) or {}
+        return {m.strip("/").split("/", 1)[0] for m in [*d.get("plan", {}), *d.get("curves", {})]}
+
+    def _drawn_roots(self, net: str, paths: list[str]) -> tuple[dict[str, str], dict[str, set[str]]]:
+        """{loader: where its instance root sits on the stage the viewer draws}, for the loaders of ``net`` that
+        feed the viewer's node (the display flag, not the selected node: the user's case), and their top names. A
+        shot layout moves the root (sh025: /char_Helen -> /World/anim/actors/char_Helen); a loader not found there
+        is left out."""
+        roots = self.ctl.instance_roots([p for p in paths if p.rpartition("/")[0] == net])
+        shown = self.ctl.displayed_loaders(net)
+        mine = {p: r for p, r in roots.items() if shown is None or p in shown}
+        tops = {p: self._tops(p) for p in mine}
+        return self.ctl.display_roots(net, {p: (r, sorted(tops[p])) for p, r in mine.items()}), tops
+
+    def sync_from_viewport(self, force: bool = False) -> None:
+        """Prims selected in a Scene Viewer select their rows in the inspector tree and, when they belong to other
+        loaders than the selected ones, those loaders in the list (the user's ask, 2026-11-22). View state only."""
+        if not force and (not self.isVisible() or self._pending is not None):
+            return
+        sel = self.ctl.viewport_prims()
+        if sel == self._vp_seen:
+            return
+        self._vp_seen = sel
+        paths = [r.node_path for r in self.ctl.rows() if r.kind != "layer" and not r.legacy]
+        by: dict[str, list[str]] = {}
+        for net, prims in sel.items():
+            if prims:
+                roots, tops = self._drawn_roots(net, paths)
+                by.update(logic.prims_by_loader(list(prims), roots, tops))
+        if by and not set(by) <= set(self.ctl.selection):
+            self._select_loaders(list(by))
+        if hasattr(self, "subd_panel"):
+            self.subd_panel.select_prims(by)
+
+    def _select_loaders(self, paths: list[str]) -> None:
+        """Selects these loaders in the list and the grid (one inspector update), the first one scrolled to."""
+        for view in (self.list_view, self.grid_view):
+            view.blockSignals(True)
+            first = None
+            for i in range(view.count()):
+                r = view.item(i).data(ROLE_ROW)
+                on = bool(r) and r.node_path in paths
+                view.item(i).setSelected(on)
+                if on and first is None:
+                    first = view.item(i)
+            view.blockSignals(False)
+            if first is not None and view is self.current_view():
+                view.scrollToItem(first)
+        self._selection_changed(self.current_view())
+
+    def push_viewport_selection(self, by: dict[str, list[str]], shown: list[str]) -> None:
+        """The rows picked in the inspector ({loader: patterns}) become the Scene Viewer's prim selection in each
+        shown loader's network (nothing picked there: the viewer's selection is cleared). A picked loader the
+        viewport does not draw is said on the result line."""
+        loaders = list(dict.fromkeys([*shown, *by]))
+        nets: dict[str, list[str]] = {p.rpartition("/")[0]: [] for p in loaders}
+        outside = []
+        for net in list(nets):
+            roots, _tops = self._drawn_roots(net, loaders)
+            for loader, patterns in by.items():
+                if loader.rpartition("/")[0] != net:
+                    continue
+                if loader not in roots:
+                    outside.append(loader.rsplit("/", 1)[-1])
+                    continue
+                for pattern in patterns:
+                    prim = logic.row_prim(roots[loader], pattern or "")
+                    if prim and prim not in nets[net]:
+                        nets[net].append(prim)
+        for net, prims in nets.items():
+            self.ctl.select_prims(net, prims)
+        self._vp_seen = self.ctl.viewport_prims()  # what the viewer took: no echo on the next read
+        if outside:
+            self.ctl.message = f"{', '.join(outside)} not in what the viewport draws (its display node)."
+            self._update_bar()
 
     DIALOG_IN_MS, DIALOG_OUT_MS = 160, 120  # Monos motion tokens: enter faster than exit
 
@@ -1207,7 +1423,148 @@ class AnimLoaderManager(QWidget):
             self._top_layout.insertWidget(0, self.nav_box, 1)  # first: the title label is gone
         self.nav_row.setVisible(narrow)
 
+    def list_columns_menu(self) -> QMenu:
+        """Which of the list's columns show (the user's ask, 2026-11-22, as the inspector's header): a shown column
+        has the check, a click turns it on or off, remembered per viewer. The name always shows."""
+        menu = _ToggleMenu(self, self.px(16))  # stays open while columns are toggled
+        menu.setStyleSheet(self.css(STYLE_MENU_SQ))
+        delegate = self.list_view.itemDelegate()
+        for i, (key, label, _w) in enumerate(COLUMNS):
+            if i == len(ALL_PARTS):
+                menu.addSeparator()  # the versions, then subdivision and textures
+            menu.add_toggle(label, lambda k=key: k not in delegate.hidden, lambda k=key: self._toggle_list_column(k))
+        menu.addSection("Panel size")
+        current = panel_size()
+        for key, label, _f in PANEL_SIZES:
+            act = menu.addAction(_crisp_icon("check", self.px(16), ACCENT) if key == current else QIcon(), label)
+            act.triggered.connect(lambda _=False, k=key: self.set_panel_size(k))
+        return menu
+
+    def set_panel_size(self, key: str) -> None:
+        """Remembers the size and opens the window again at it (every size is set when the window is built)."""
+        prefs = _load_prefs()
+        if prefs.get("panel_size") == key:
+            return
+        prefs["panel_size"] = key
+        _save_prefs(prefs)
+        self.prefs["panel_size"] = key
+        if self is not _WINDOW:  # a window not opened by open_manager (tests): nothing to open again
+            return
+
+        def reopen():
+            global _WINDOW
+            geo = self.geometry()
+            path = self.ctl.backend.parent_path
+            _WINDOW = None
+            self.close()
+            self.deleteLater()
+            w = open_manager(path)
+            w.move(geo.topLeft())
+        QTimer.singleShot(0, reopen)
+
+    def _toggle_list_column(self, key: str) -> None:
+        delegate = self.list_view.itemDelegate()
+        delegate.hidden ^= {key}
+        self.prefs["list_hidden_columns"] = sorted(delegate.hidden)
+        _save_prefs(self.prefs)
+        self.list_view.doItemsLayout()
+        self.list_view.viewport().update()
+        self.column_header.update()
+
+    def _version_cell(self, view, pos) -> tuple:
+        """(row, part) when ``pos`` is on a version cell's dropdown arrow, else (None, "")."""
+        item = view.itemAt(pos)
+        row = item.data(ROLE_ROW) if item is not None else None
+        delegate = view.itemDelegate()
+        if row is None or not hasattr(delegate, "arrow_at"):
+            return None, ""
+        part = delegate.arrow_at(view.visualItemRect(item), pos)  # only the cell's dropdown arrow opens it
+        return (row, part) if part and has_versions(row, part) else (None, "")
+
+    # compact (the user's ask, 2026-11-22: "gon menu version"): tighter rows at the small size, no header band
+    STYLE_MENU_COMPACT = STYLE_MENU_SQ.replace("padding: 7px 16px", "padding: 4px 14px 4px 8px").replace(
+        f"font-size: {FS_META}px", f"font-size: {FS_SMALL}px")
+
+    @staticmethod
+    def _short_date(date: str) -> str:
+        """``2026-11-17 10:00`` as 11-17 this year, else 2025-11-17."""
+        import datetime
+
+        day = date[:10]
+        return day[5:] if day[:4] == str(datetime.date.today().year) else day
+
+    def version_menu(self, row, part: str, paths: list[str]) -> QMenu:
+        """The versions of one part on disk, newest first: the date and who saved the work file on the right, the
+        current one checked, a version without this instance's file greyed; the part's publish folder last. A pick
+        sets it on ``paths`` (the clicked row, or the selection it is part of), one undo step (the user's pick,
+        2026-11-22)."""
+        word = part_word(row, part)
+        menu = QMenu(self)
+        menu.setStyleSheet(self.css(self.STYLE_MENU_COMPACT))
+        size = self.px(14)
+        others = len(paths) - 1
+        if others:  # says what a pick acts on; one row needs no title, the cell clicked says it
+            menu.addAction(f"{word.title()} of {len(paths)} loaders").setEnabled(False)
+        picks = self.ctl.version_picks(row.node_path, part)
+        if not picks:
+            menu.addAction("None published").setEnabled(False)
+        for p in picks:
+            side = (f"no {row.instance}" if not p.holds else
+                    "  ".join(x for x in (self._short_date(p.date), p.author) if x) if p.date else "missing")
+            act = menu.addAction(_crisp_icon("check", size, ACCENT) if p.current else QIcon(), f"{p.version}\t{side}")
+            act.setEnabled(p.holds)
+            act.triggered.connect(self._run(lambda v=p.version: self.ctl.set_version(paths, part, v, word)))
+        menu.addSeparator()
+        folder = menu.addAction(_crisp_icon("folder", size, TEXT_LABEL), "Open folder")
+        folder.setToolTip(f"The {word} publish folder")
+        folder.triggered.connect(lambda: self._open_part(row.node_path, part))
+        return menu
+
+    def _open_version_menu(self, view, row, part: str, paths: list[str], pos) -> None:
+        self.version_menu(row, part, paths).exec(view.viewport().mapToGlobal(pos))
+
+    @staticmethod
+    def _asset_drag_files(event) -> list[str]:
+        """The asset files a drag carries (Add assets' cards), [] for anything else."""
+        mime = event.mimeData()
+        if mime is None or not mime.hasUrls():
+            return []
+        files = [u.toLocalFile() for u in mime.urls()]
+        return files if files and all(logic.is_asset_drag(f) for f in files) else []
+
+    def drop_assets(self, files: list[str]) -> None:
+        """Assets dropped on the list: added as Add adds them (the user's ask, 2026-11-22)."""
+        by_root = logic.read_asset_drags(files)
+        names = by_root.get(self.ctl.target_root) or [n for v in by_root.values() for n in v]
+        if names:
+            self._run(lambda: self.ctl.add_assets(names))()
+
     def eventFilter(self, obj, event) -> bool:
+        views = [v for v in (getattr(self, "list_view", None), getattr(self, "grid_view", None)) if v is not None]
+        if any(obj is v.viewport() for v in views) and event.type() in (
+                QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            files = self._asset_drag_files(event)
+            if files:
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+                if event.type() == QEvent.Type.Drop:
+                    QTimer.singleShot(0, lambda f=files: self.drop_assets(f))  # after the drag has ended
+                return True
+        # a click on a version cell opens that part's version menu (the user's pick, 2026-11-22); Shift / Ctrl keep
+        # selecting rows. On a row that is part of a selection, the selection stays and the pick sets them all
+        view = getattr(self, "list_view", None)
+        if (view is not None and obj is view.viewport() and event.type() == QEvent.Type.MouseButtonPress
+                and event.button() == Qt.MouseButton.LeftButton
+                and not event.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier)):
+            pos = event.position().toPoint()
+            row, part = self._version_cell(view, pos)
+            if row is not None:
+                if row.node_path in self.ctl.selection and len(self.ctl.selection) > 1:
+                    paths = [p for p in self.ctl.selection
+                             if any(r.node_path == p and not r.legacy and r.kind != "layer" for r in self.ctl.rows())]
+                    QTimer.singleShot(0, lambda: self._open_version_menu(view, row, part, paths, pos))
+                    return True  # keep the selection
+                QTimer.singleShot(0, lambda: self._open_version_menu(view, row, part, [row.node_path], pos))
         if event.type() == QEvent.Type.Resize and obj is getattr(self, "left", None):
             self._place_nav()
         if event.type() == QEvent.Type.Resize:
@@ -1309,7 +1666,13 @@ class AnimLoaderManager(QWidget):
     def add_picked(self, names: list[str]) -> None:
         self.ctl.target_root = self._project
         self._run(lambda: self.ctl.add_assets(names))()
+        self.drawer.clear_picks()  # added: the picks are done (the user's review: a second Add made them again)
         self.close_drawer()
+
+    def add_assets_now(self, names: list[str]) -> None:
+        """Assets added from the drawer without closing it (a double-click)."""
+        self.ctl.target_root = self._project
+        self._run(lambda: self.ctl.add_assets(names))()
 
     def _fill_handoff_menu(self) -> None:
         m = self.handoff_menu
@@ -1359,15 +1722,19 @@ class AnimLoaderManager(QWidget):
             menu.exec(view.viewport().mapToGlobal(pos))
 
     def _folder_menu(self, menu: QMenu, row: Row, part: str) -> None:
-        """Open folder: the clicked column's publish folder first (the user's ask, 2026-11-20), then a submenu with
-        every part's folder (Anim / Model, Lookdev, Groom, Cloth)."""
+        """Open folder: a submenu with every part's publish folder (Anim / Model, Lookdev, Groom, Cloth), the clicked
+        column's first (the user's ask, 2026-11-20; its own item above the menu went with the shorter menu)."""
         folders = self.ctl.part_folders(row.node_path)
+        icon = _crisp_icon("folder", self.px(16), TEXT_LABEL)
         if not folders:
-            menu.addAction("Open folder", lambda: self._link(row.node_path, "folder"))
+            menu.addAction(icon, "Open folder", lambda: self._link(row.node_path, "folder"))
             return
         sub = QMenu("Open folder", menu)  # QMenu(title, parent): addMenu(title)'s submenu died with its wrapper
+        sub.setIcon(icon)
         sub.setStyleSheet(self.css(STYLE_MENU_SQ))
-        for key, (word, folder) in folders.items():
+        order = sorted(folders, key=lambda k: k != part)  # the clicked column first, the rest in column order
+        for key in order:
+            word, folder = folders[key]
             act = sub.addAction(f"{word} publish", lambda k=key: self._open_part(row.node_path, k))
             act.setToolTip(folder)
         sub.setToolTipsVisible(True)
@@ -1385,14 +1752,10 @@ class AnimLoaderManager(QWidget):
             return None
         menu = QMenu(self)
         menu.setStyleSheet(self.css(STYLE_MENU_SQ))
-        column = self.ctl.part_folders(row.node_path).get(part) if part and row.kind != "layer" else None
-        if column is not None:
-            act = menu.addAction(f"Open {column[0].lower()} publish folder",
-                                 lambda: self._open_part(row.node_path, part))
-            act.setToolTip(column[1])
-        menu.addAction("Select node", lambda: self._select_node(item))
-        menu.addSeparator()
         if row.kind == "layer":
+            menu.addAction(_crisp_icon("mouse-pointer-click", self.px(16), TEXT_LABEL), "Select node",
+                           lambda: self._select_node(item))
+            menu.addSeparator()
             sel = self.ctl.layer_paths(self.ctl.selection) if row.node_path in self.ctl.selection else []
             convertible = set(self.ctl.legacy_paths())
             paths = [p for p in (sel or [row.node_path]) if p in convertible]
@@ -1409,44 +1772,58 @@ class AnimLoaderManager(QWidget):
             menu.addSeparator()
             menu.addAction("Open folder", lambda: self._link(row.node_path, "folder"))
             return menu
+        # shorter, an icon on every item (the user's ask, 2026-11-22): what changes the loader, then where to find
+        # it, then the rare ones; Asset only when the loader does not know its asset (the node's parm pane has it)
+        icon = lambda name: _crisp_icon(name, self.px(16), TEXT_LABEL)  # noqa: E731
+        paths = self.ctl.selection if row.node_path in self.ctl.selection else [row.node_path]
+        n = f" ({len(paths)})" if len(paths) > 1 else ""
         if not row.legacy and row.behind:
             news = self.ctl.news(row.node_path)
             label = f"Update to {news[0].part} {news[0].new}" if len(news) == 1 else "Update this loader"
-            menu.addAction(label, self._run(lambda: self.ctl._update([row.node_path])))
+            menu.addAction(icon("circle-up"), label, self._run(lambda: self.ctl._update([row.node_path])))
         if not row.legacy and row.kind == "geo":
-            paths = self.ctl.selection if row.node_path in self.ctl.selection else [row.node_path]
             other = "shot" if row.asset_source else "asset"
-            n = f" ({len(paths)})" if len(paths) > 1 else ""
-            menu.addAction(f"Switch to Source {other.title()}{n}",
+            menu.addAction(icon("arrow-left-right"), f"Switch to Source {other.title()}{n}",
                            self._run(lambda: self.ctl.set_source(other, list(paths))))
         if not row.legacy and row.kind in ("geo", "cam"):
-            paths = self.ctl.selection if row.node_path in self.ctl.selection else [row.node_path]
-            n = f" ({len(paths)})" if len(paths) > 1 else ""
-            act = menu.addAction(f"Reload from disk{n}", self._run(lambda: self.ctl.reload_from_disk(list(paths))))
+            act = menu.addAction(icon("rotate-cw"), f"Reload from disk{n}",
+                                 self._run(lambda: self.ctl.reload_from_disk(list(paths))))
             act.setToolTip("Read the files again, for a publish written again into the same version")
+        target = self.ctl.target_shot
+        if not row.legacy and row.shot and target and row.shot != target:
+            menu.addAction(icon("move-right"), f"Retarget to {target}",
+                           self._run(lambda: self.ctl.retarget([row.node_path])))
+        if row.legacy:  # an old loader or a baked one: its one action
+            menu.addAction(icon("circle-up"), "Upgrade to MonoFX Loader",
+                           self._run(lambda: self.ctl.upgrade_paths([row.node_path])))
+        menu.addSeparator()
+        menu.addAction(icon("mouse-pointer-click"), "Select node", lambda: self._select_node(item))
         if not row.legacy:
-            menu.addSeparator()
+            menu.addAction(icon("scan"), "Frame in the viewport", lambda: self._link(row.node_path, "frame"))
             self._folder_menu(menu, row, part)
             if row.kind != "cam":
-                menu.addAction("Open in Monos", lambda: self._link(row.node_path, "monos"))
-            menu.addAction("Frame in the viewport", lambda: self._link(row.node_path, "frame"))
-        if row.legacy:  # an old loader or a baked one: its one action
-            menu.addAction("Upgrade to MonoFX Loader", self._run(lambda: self.ctl.upgrade_paths([row.node_path])))
-        elif row.kind in ("geo", "cam"):
-            paths = self.ctl.selection if row.node_path in self.ctl.selection else [row.node_path]
-            n = f" ({len(paths)})" if len(paths) > 1 else ""
-            menu.addAction(f"Bake to plain nodes{n}", self._run(lambda: self.ctl.bake(list(paths))))
-        target = self.ctl.target_shot
-        retarget = not row.legacy and row.shot and target and row.shot != target
-        if retarget or row.needs_asset or (not row.legacy and row.kind == "geo"):
-            menu.addSeparator()
-        if retarget:
-            menu.addAction(f"Retarget to {target}", self._run(lambda: self.ctl.retarget([row.node_path])))
-        if row.needs_asset or (not row.legacy and row.kind == "geo"):
-            sub = menu.addMenu("Asset")
+                menu.addAction(icon("external-link"), "Open in Monos", lambda: self._link(row.node_path, "monos"))
+        rare = []
+        if row.needs_asset:
+            sub = QMenu("Asset", menu)
+            sub.setIcon(icon("box"))
+            sub.setStyleSheet(self.css(STYLE_MENU_SQ))
             root = next((i.state.project_root for i in self.ctl._infos if i.path == row.node_path and i.state), "")
             for asset in getattr(self.backend, "assets", lambda r: [])(root):
                 sub.addAction(asset, self._run(lambda a=asset: self.ctl.set_asset(row.node_path, a)))
+            rare.append(sub)
+        if not row.legacy and row.kind in ("geo", "cam"):
+            rare.append((icon("package"), f"Bake to plain nodes{n}", self._run(lambda: self.ctl.bake(list(paths)))))
+        if rare:
+            menu.addSeparator()
+            for entry in rare:
+                if isinstance(entry, QMenu):
+                    menu.addMenu(entry)
+                else:
+                    menu.addAction(*entry)
+        acts = menu.actions()
+        while acts and acts[0].isSeparator():  # nothing above the first group
+            menu.removeAction(acts.pop(0))
         return menu
 
     def _projects(self) -> list[str]:
@@ -1496,6 +1873,10 @@ class AnimLoaderManager(QWidget):
         self.ctl.target_shot = shot
         self.ctl.target_root = root
         self.shot_menu.clear()
+        self.load_menu = self.shot_menu  # Load shot: the crumb's menu starts with the shot's versions
+        self._fill_load_menu()
+        if self.shots:
+            self.shot_menu.addSection("Shots")
         for name in self.shots:
             act = self.shot_menu.addAction(name)
             act.setCheckable(True)
@@ -1503,24 +1884,26 @@ class AnimLoaderManager(QWidget):
             act.triggered.connect(lambda _=False, x=name: self.pick_shot(x))
         self.shot_button.setText(f"{shot} \u25be" if shot else ("Pick a shot \u25be" if self.shots else "No shot"))
         self.shot_button.setVisible(bool(root))
-        self._fill_load_menu()
+        self.load_button.setEnabled(bool(root))
 
     def _fill_load_menu(self) -> None:
+        """The shot crumb's menu starts with Load <shot> and its anim versions, newest first."""
         root, shot = self._project, self.ctl.target_shot
         self.versions = list(reversed(logic.list_versions(logic.anim_publish_dir(Path(root), shot)))) \
             if root and shot else []
-        self.load_menu.clear()
         self.load_menu.addSection(f"Load shot {shot}" if shot else "Load shot")
         if not self.versions:
             self.load_menu.addAction(f"No anim publish in {shot}" if shot else "Pick a project first").setEnabled(False)
+        icon = _crisp_icon("circle-plus", self.px(16), TEXT_LABEL)
         for i, version in enumerate(self.versions):
-            act = self.load_menu.addAction(f"Load {shot} {version}" + (" (newest)" if i == 0 else ""))
+            act = self.load_menu.addAction(icon, f"Load {shot} {version}" + (" (newest)" if i == 0 else ""))
             act.triggered.connect(lambda _=False, v=version: self.load_version(v))
-        self.load_menu.addSeparator()
-        assets = self.load_menu.addAction("Add assets\u2026")
-        assets.setToolTip("Pick assets to load on Source Asset (newest model, groom, lookdev)")
-        assets.setEnabled(bool(root))
-        assets.triggered.connect(self.open_drawer)
+
+    def _toggle_drawer(self) -> None:
+        if getattr(self, "_drawer_open", False):
+            self.close_drawer()
+        elif self._project:
+            self.open_drawer()
 
     def pick_project(self, path: str) -> None:
         """A project from the menu, or BROWSE: Qt's folder picker; a folder anywhere inside a project finds its
@@ -1568,6 +1951,23 @@ class AnimLoaderManager(QWidget):
 _WINDOW: AnimLoaderManager | None = None
 
 
+# The panel's own size on top of Houdini's UI scale (the user's report, 2026-11-22: "quite big next to Houdini").
+# The sizes were made for a 14 px body text at scale 1; Houdini's own text is 12 px at scale 1 (18 px measured at
+# its 1.5 scale), so "Like Houdini" draws everything at 12 / 14. Remembered per viewer (prefs "panel_size").
+PANEL_SIZES = (("houdini", "Like Houdini", 12 / 14), ("medium", "Medium", 1.0), ("large", "Large", 1.15))
+
+
+def panel_size() -> str:
+    key = _load_prefs().get("panel_size", "houdini")
+    return key if key in {k for k, _l, _f in PANEL_SIZES} else "houdini"
+
+
+def panel_scale(host_scale: float) -> float:
+    """Houdini's UI scale times the panel size the viewer picked."""
+    factor = next(f for k, _l, f in PANEL_SIZES if k == panel_size())
+    return max(0.5, min(3.0, host_scale * factor))
+
+
 def open_manager(parent_path: str = "/stage") -> AnimLoaderManager:
     """Opens (or brings back) the one manager window in Houdini. ``parent_path``: the LOP network Load shot
     builds in (the node's own network when opened from a node)."""
@@ -1587,11 +1987,30 @@ def open_manager(parent_path: str = "/stage") -> AnimLoaderManager:
         except RuntimeError:  # deleted with Houdini's main window
             _WINDOW = None
     parent = hou.qt.mainWindow()
-    _WINDOW = AnimLoaderManager(HoudiniBackend(parent_path), parent, scale=max(0.5, min(3.0, hou.ui.scaledSize(1000) / 1000.0)))
+    _WINDOW = AnimLoaderManager(HoudiniBackend(parent_path), parent, scale=panel_scale(hou.ui.scaledSize(1000) / 1000.0))
     _WINDOW.setWindowFlag(Qt.WindowType.Window, True)
     _WINDOW.resize(int(1000 * _WINDOW.s), int(640 * _WINDOW.s))
     _WINDOW.show()
     return _WINDOW
+
+
+PYPANEL_NAME = "monofx_loader"  # python_panels/monofx_loader.pypanel, the pane of desktop/Mono_Solaris.desk
+DESK_NAME = "Mono_Solaris"
+
+
+def create_panel(parent_path: str = "/stage") -> AnimLoaderManager:
+    """The manager as a Python Panel (``onCreateInterface``): Houdini docks it, so no window flag and no size; each
+    pane gets its own manager, apart from ``open_manager``'s floating one, at the same panel size. Its scan thread
+    ends with the pane. A new panel size reaches a pane when it is made again."""
+    import hou
+
+    from apps.houdini.anim_loader_adapter import HoudiniBackend
+
+    panel = AnimLoaderManager(HoudiniBackend(parent_path), None,
+                              scale=panel_scale(hou.ui.scaledSize(1000) / 1000.0))
+    pool = panel._pool
+    panel.destroyed.connect(lambda *_: pool.shutdown(wait=False))
+    return panel
 
 
 # --- scene prompts: heavy shot (the user's decision, 2026-11-17), loaders behind (2026-11-19) ------------------
@@ -1835,6 +2254,9 @@ SCHEME_WORD = {"publish": "Publish", "none": "Off", "catmullClark": "Catmull-Cla
 WORD_SCHEME = {v: k for k, v in SCHEME_WORD.items()}
 ROLE_PATTERN = Qt.ItemDataRole.UserRole + 20
 ROLE_PRIM = Qt.ItemDataRole.UserRole + 21  # the prim type of a meshes-table row: "xform" (a group) or "mesh"
+ROLE_CURVE = Qt.ItemDataRole.UserRole + 25  # a groom curves row's logic.CurveChoice
+CURVE_WORD = {"linear": "Linear", "bspline": "B-spline", "catmullRom": "Catmull-Rom", "bezier": "Bezier"}
+STYLE_WORD = {"": "Rounded", "rounded": "Rounded", "flat": "Flat ribbons", "oriented": "Oriented ribbons"}
 
 
 def subd_chip(row: Row) -> str:
@@ -1892,7 +2314,7 @@ def _mesh_tree_class():
     the main list does, a delegate paints every cell (row colour, hover, lines, elided text), the branch area gets the
     row's colour and a chevron, and no ``::item`` rule is left for Houdini's style to act on."""
     from PySide6.QtCore import QSize
-    from PySide6.QtWidgets import QStyle, QTreeWidget
+    from PySide6.QtWidgets import QTreeWidget
 
     class _MeshDelegate(QStyledItemDelegate):
         def __init__(self, tree, px):
@@ -1901,15 +2323,17 @@ def _mesh_tree_class():
 
         def paint(self, painter, option, index):  # noqa: D102
             painter.save()
-            color = QColor(self.tree._row_color(index))
-            if option.state & QStyle.StateFlag.State_MouseOver:
-                color = color.lighter(125) if color.name() != BG_APP else QColor(BG_HOVER)
+            color = self.tree.row_fill(index, self.tree.is_hovered(index))  # the whole row, as its branch area
             r = option.rect
             painter.fillRect(r, color)
+            # a hovered or selected row is one band over its lines, and the row above keeps no line along it: the
+            # band ran under the separators, 2 px shorter in the cells than in the branch area (the user's report)
+            lit = self.tree.is_lit(index)
             painter.setPen(QPen(QColor(LINE), 1))
-            if index.column() not in TOGGLE_COLS:  # the toggles sit together, no lines between them
+            if index.column() not in TOGGLE_COLS and not lit:  # the toggles sit together, no lines between them
                 painter.drawLine(r.right(), r.top(), r.right(), r.bottom())
-            painter.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+            if not lit and not self.tree.is_lit(self.tree.indexBelow(index)):
+                painter.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
             fg = index.data(Qt.ItemDataRole.ForegroundRole)
             painter.setPen(fg.color() if fg is not None else QColor(TEXT_PRIMARY))
             painter.setFont(option.font)
@@ -1919,19 +2343,22 @@ def _mesh_tree_class():
             if toggle:  # the eye, viewport and render toggles (Blender's outliner)
                 name, col, own, dim = toggle
                 size = self.px(13)  # smaller than the prim icon (the user's ask)
-                cx, cy = r.center().x(), r.center().y() - self.px(2)
+                # centred in the cell (the user's report: it sat 2 px high to leave room for the dot, which fits
+                # under a centred icon)
+                x0 = r.left() + (r.width() - size) / 2
+                y0 = r.top() + (r.height() - size) / 2
                 if dim:  # under a hidden parent: it keeps its own setting for when the parent shows again
                     painter.setOpacity(0.4)
                 ratio = painter.device().devicePixelRatioF() if painter.device() else 1.0
                 pm = (_filled_pixmap(name, size, col, max(2.0, ratio)) if name in _FILLED
                       else _crisp_icon(name, size, col).pixmap(size))
-                painter.drawPixmap(cx - size // 2 + 1, cy - size // 2 + 1, pm)
+                painter.drawPixmap(QPointF(x0, y0), pm)
                 if own:  # this shot overrides it: a dot under the icon (what Remove the shot's overrides takes off)
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.setBrush(QColor(col))
                     d = self.px(4)
-                    painter.drawEllipse(cx - d // 2 + 1, cy + size // 2 + self.px(2), d, d)
+                    painter.drawEllipse(QRectF(x0 + (size - d) / 2, y0 + size + self.px(1), d, d))
                 painter.restore()
                 return
             text_rect = r.adjusted(self.px(6), 0, -self.px(6), 0)
@@ -1975,8 +2402,46 @@ def _mesh_tree_class():
             self.setItemDelegate(_MeshDelegate(self, px))
             self.setMouseTracking(True)
 
+        def on_chevron(self, index, x: int) -> bool:
+            """Whether x falls on the row's chevron: the last indentation step before its name."""
+            if not index.isValid() or not self.model().hasChildren(index):
+                return False
+            left = self.visualRect(index.siblingAtColumn(0)).left()
+            return left - self.indentation() <= x < left
+
+        def set_branch_expanded(self, index, on: bool) -> None:
+            """Opens or folds the row and every row under it."""
+            if on:
+                self.expandRecursively(index)
+                return
+            todo = [index]
+            while todo:
+                i = todo.pop()
+                todo += [self.model().index(r, 0, i) for r in range(self.model().rowCount(i))]
+                self.collapse(i)
+
+        def set_all_expanded(self, on: bool) -> None:
+            if on:
+                self.expandAll()
+            else:
+                self.collapseAll()
+
         def mousePressEvent(self, event):  # noqa: N802 (Qt)
             index = self.indexAt(event.position().toPoint())
+            mods = event.modifiers()
+            # Shift+click a chevron: that branch and everything under it; Ctrl+click: the whole tree (the user's
+            # ask, 2026-11-22); both to the state the clicked row goes to
+            if (event.button() == Qt.MouseButton.LeftButton and mods & (Qt.KeyboardModifier.ShiftModifier
+                                                                       | Qt.KeyboardModifier.ControlModifier)
+                    and self.on_chevron(index, event.position().toPoint().x())):
+                on = not self.isExpanded(index.siblingAtColumn(0))
+                if mods & Qt.KeyboardModifier.ControlModifier:
+                    self.set_all_expanded(on)
+                else:
+                    self.set_branch_expanded(index.siblingAtColumn(0), on)
+                self.scrollTo(index)
+                event.accept()
+                return
             if (event.button() == Qt.MouseButton.LeftButton and index.isValid() and index.column() in TOGGLE_COLS
                     and index.data(ROLE_TOGGLE) and self.on_toggle is not None):
                 self.on_toggle(self.itemFromIndex(index), index.column())
@@ -2000,8 +2465,47 @@ def _mesh_tree_class():
             painter.fillRect(option.rect, QColor(self._row_color(index)))
             super().drawRow(painter, option, index)
 
+        def row_fill(self, index, hovered: bool) -> QColor:
+            """The row's colour, hover included: the cells and the branch area (indentation, arrow) share it, or the
+            hover stopped short of the name (the user's report, 2026-11-22)."""
+            color = QColor(self._row_color(index))
+            if hovered:
+                color = color.lighter(125) if color.name() != BG_APP else QColor(BG_HOVER)
+            return color
+
+        _hover = None  # the hovered row's column-0 index (a QPersistentModelIndex), None: none
+
+        def is_lit(self, index) -> bool:
+            """Hovered or selected: drawn as one band, over its own lines."""
+            return index.isValid() and (self.is_hovered(index) or self.selectionModel().isSelected(index))
+
+        def selectionChanged(self, selected, deselected):  # noqa: N802 (Qt)
+            super().selectionChanged(selected, deselected)
+            self.viewport().update()  # the row above a band drops its line: Qt repaints only the rows that changed
+
+        def is_hovered(self, index) -> bool:
+            h = self._hover
+            return (h is not None and h.isValid() and index.isValid() and h.row() == index.row()
+                    and h.parent() == index.parent())
+
+        def _set_hover(self, index) -> None:
+            from PySide6.QtCore import QPersistentModelIndex
+
+            new = QPersistentModelIndex(index.siblingAtColumn(0)) if index.isValid() else None
+            if (new is None) != (self._hover is None) or (new is not None and new != self._hover):
+                self._hover = new
+                self.viewport().update()
+
+        def mouseMoveEvent(self, event):  # noqa: N802 (Qt)
+            self._set_hover(self.indexAt(event.position().toPoint()))
+            super().mouseMoveEvent(event)
+
+        def leaveEvent(self, event):  # noqa: N802 (Qt)
+            self._set_hover(self.model().index(-1, -1))
+            super().leaveEvent(event)
+
         def drawBranches(self, painter, rect, index):  # noqa: N802 (Qt)
-            painter.fillRect(rect, QColor(self._row_color(index)))
+            painter.fillRect(rect, self.row_fill(index, self.is_hovered(index)))
             if not self.model().hasChildren(index):
                 return
             painter.save()
@@ -2025,7 +2529,8 @@ def _mesh_tree_class():
     return _MeshTree
 
 
-COLS = 8  # the inspector's prim table: PRIM, FACES, FROM, SCHEME, DICE, then the eye, viewport, render toggles
+COLS = 9  # the inspector's prim table: PRIM, FACES, FROM, SCHEME, DICE, the eye, viewport, render toggles, WIDTH
+COL_WIDTH = 8  # groom curves: Karma's width scale (shown only when the tree holds curves)
 TOGGLE_COLS = {5: "eye", 6: "viewport", 7: "render"}
 
 
@@ -2040,18 +2545,30 @@ ROLE_LOADER = Qt.ItemDataRole.UserRole + 24  # the loader node a row belongs to 
 
 class _CamEdit(QWidget):
     """The camera's settings the loader holds (layout B, the user's pick 2026-11-17): parm rows, label left, fields
-    right; Enter or leaving a field sets the node's parm, one undo step each."""
+    right; Enter or leaving a field sets the node's parm, one undo step each. Aperture is the node's mode menu
+    (the user's pick, 2026-11-22: the empty, disabled fields read as missing values): under it, the camera's
+    aperture now (the publish's on Publish's); Width shows only in the modes that set it, Ratio only in
+    Width and ratio; the focal length is read from the camera."""
 
-    ROWS = (("Clipping", ("clippingRange1", "clippingRange2"), "to", "m"),
-            ("Aperture", ("horizontalAperture",), "", "mm"),
-            ("Ratio", ("aspectratiox", "aspectratioy"), ":", ""),
-            ("Guide scale", ("xn__houdiniguidescale_s3a",), "", ""))
+    MODES = ((config.CAM_APERTURE_PUBLISH, "Publish's", "Publish's aperture"),
+             (config.CAM_APERTURE_WIDTH, "Width", "Set width, keep the publish's ratio"),
+             (config.CAM_APERTURE_RATIO, "Width and ratio", "Set width and ratio"))
+    # (key, label, field names, joint, unit); a row without fields shows a value or the mode menu
+    ROWS = (("clip", "Clipping", ("clippingRange1", "clippingRange2"), "to", "m"),
+            ("mode", "Aperture", (), "", ""),
+            ("sensor", "", (), "", ""),
+            ("width", "Width", ("horizontalAperture",), "", "mm"),
+            ("ratio", "Ratio", ("aspectratiox", "aspectratioy"), ":", ""),
+            ("focal", "Focal length", (), "", ""),
+            ("guide", "Guide scale", ("xn__houdiniguidescale_s3a",), "", ""))
 
     def __init__(self, owner) -> None:
         from PySide6.QtWidgets import QGridLayout, QLineEdit
 
         super().__init__()
-        self.owner, self.path, self.fields = owner, "", {}
+        self.owner, self.path, self.fields, self.mode = owner, "", {}, ""
+        self._rows: dict[str, tuple] = {}
+        self._values: dict = {}
         grid = QGridLayout(self)
         grid.setContentsMargins(0, owner.px(2), 0, owner.px(4))
         grid.setHorizontalSpacing(owner.px(12))
@@ -2060,9 +2577,12 @@ class _CamEdit(QWidget):
         style = owner.css(f"QLineEdit {{ background: {BG_APP}; color: {TEXT_PRIMARY}; border: 2px solid #2c2c33;"
                           f" border-radius: 6px; padding: 2px 6px; font-size: {FS_SMALL}px; }}"
                           f"QLineEdit:focus {{ border-color: {ACCENT}; }}")
-        for i, (label, names, joint, unit) in enumerate(self.ROWS):
-            grid.addWidget(owner._label(label, FS_SMALL, color=TEXT_LABEL), i, 0)
-            row = QHBoxLayout()
+        for i, (key, label, names, joint, unit) in enumerate(self.ROWS):
+            lab = owner._label(label, FS_SMALL, color=TEXT_LABEL)
+            grid.addWidget(lab, i, 0)
+            box = QWidget()
+            row = QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(owner.px(6))
             for j, name in enumerate(names):
                 if j:
@@ -2076,19 +2596,79 @@ class _CamEdit(QWidget):
                 edit.editingFinished.connect(lambda n=name, lab=label, e=edit: self._set(n, lab, e))
                 self.fields[name] = edit
                 row.addWidget(edit)
+            if key == "mode":
+                self.mode_button = QPushButton()
+                self.mode_button.setObjectName("camMode")
+                self.mode_button.setAccessibleName("Aperture")
+                self.mode_button.setToolTip("The publish's camera as Blender wrote it, or a sensor width in mm with "
+                                            "the height from the publish's ratio or from Ratio")
+                self.mode_button.setMinimumWidth(owner.px(176))
+                self.mode_button.setStyleSheet(owner.css(
+                    f"QPushButton#camMode {{ background: {BG_APP}; color: {TEXT_PRIMARY}; border: 2px solid #2c2c33;"
+                    f" border-radius: 6px; padding: 3px 8px; text-align: left; font-size: {FS_SMALL}px; }}"
+                    f"QPushButton#camMode:hover {{ background: {BG_HOVER}; }}"
+                    "QPushButton#camMode::menu-indicator { image: none; width: 0; }"))
+                self.mode_button.clicked.connect(self._mode_menu)
+                row.addWidget(self.mode_button)
+            elif key in ("sensor", "focal"):
+                value = owner._label("", FS_SMALL, color=TEXT_PRIMARY if key == "focal" else TEXT_LABEL)
+                value.setObjectName(key)
+                setattr(self, f"{key}_label", value)
+                row.addWidget(value)
             if unit:
                 row.addWidget(owner._label(unit, FS_SMALL, color=TEXT_LABEL))
             row.addStretch(1)
-            grid.addLayout(row, i, 1)
+            grid.addWidget(box, i, 1)
+            self._rows[key] = (lab, box)
 
-    def load(self, path: str, values: dict) -> None:
+    def _show_row(self, key: str, on: bool) -> None:
+        for w in self._rows[key]:
+            w.setVisible(on)
+
+    def load(self, path: str, values: dict, mode: str = "", cam: dict | None = None) -> None:
+        """The node's settings (``values``: parm name -> value, the ones its mode uses), its Aperture mode and the
+        camera as the loader puts it out (``Controller.camera``: aperture, focal length)."""
         self.path = path
+        if not mode:  # an older backend: the mode from which settings it uses
+            mode = (config.CAM_APERTURE_RATIO if "aspectratiox" in values else
+                    config.CAM_APERTURE_WIDTH if "horizontalAperture" in values else config.CAM_APERTURE_PUBLISH)
+        self.mode = mode
         for name, edit in self.fields.items():
             edit.blockSignals(True)
             edit.setText(_num(values[name]).replace(",", "") if name in values else "")
             edit.setEnabled(name in values)
             edit.blockSignals(False)
         self._values = dict(values)
+        self.mode_button.setText(next((short for m, short, _ in self.MODES if m == mode), mode) + "   ▾")
+        cam = cam or {}
+        h, v = cam.get("h_aperture"), cam.get("v_aperture")
+        self.sensor_label.setText(f"{_num(h)} x {_num(v)} mm, {ratio_word(h, v)}" if h and v else "")
+        self.sensor_label.setToolTip("The camera's aperture as the loader puts it out"
+                                     + (", as published" if mode == config.CAM_APERTURE_PUBLISH else ""))
+        focal = cam.get("focal")
+        self.focal_label.setText("" if focal is None else _num(focal) + " mm"
+                                 + (", animated" if cam.get("focal_animated") else ""))
+        self._show_row("sensor", bool(h and v))
+        self._show_row("width", mode in (config.CAM_APERTURE_WIDTH, config.CAM_APERTURE_RATIO))
+        self._show_row("ratio", mode == config.CAM_APERTURE_RATIO)
+        self._show_row("focal", focal is not None)
+
+    def mode_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setStyleSheet(self.owner.css(STYLE_MENU_SQ))
+        size = self.owner.px(16)
+        for token, _short, label in self.MODES:
+            act = menu.addAction(_crisp_icon("check", size, ACCENT) if token == self.mode else QIcon(), label)
+            act.triggered.connect(lambda _=False, t=token: self._set_mode(t))
+        return menu
+
+    def _mode_menu(self) -> None:
+        self.mode_menu().exec(self.mode_button.mapToGlobal(self.mode_button.rect().bottomLeft()))
+
+    def _set_mode(self, token: str) -> None:
+        if self.path and token != self.mode:
+            path = self.path
+            self.owner._run(lambda: self.owner.ctl.set_camera_mode(path, token))()
 
     def _set(self, name: str, label: str, edit) -> None:
         try:
@@ -2100,6 +2680,15 @@ class _CamEdit(QWidget):
             self._values[name] = value
             path = self.path
             self.owner._run(lambda: self.owner.ctl.set_camera_parm(path, name, label.lower(), value))()
+
+
+def ratio_word(h: float, v: float) -> str:
+    """An aperture's ratio as people say it: 16:9, 4:3, 2.39:1."""
+    r = h / v
+    for a, b in ((16, 9), (4, 3), (3, 2), (1, 1), (21, 9), (5, 4), (2, 1)):
+        if abs(r - a / b) < 0.005:
+            return f"{a}:{b}"
+    return f"{r:.3g}:1"
 
 
 class InspectorPanel(QWidget):
@@ -2130,10 +2719,7 @@ class InspectorPanel(QWidget):
         top.addWidget(self.title)
         top.addSpacing(owner.px(6))
         self.details = _Props(owner)  # node, kind, shot / asset, versions, textures, subdivision
-        self.details_head = _Section(owner, "Details", "details", self.details)
-        top.addWidget(self.details_head)
-        top.addWidget(self.details)
-        top.addSpacing(owner.px(6))
+        self.details_head = _Section(owner, "Details", "details", self.details)  # at the bottom (see below)
         self.news = _Props(owner)  # which part, version, published, by, what changed
         self.news_head = _Section(owner, "Newer version", "news", self.news)
         top.addWidget(self.news_head)
@@ -2167,7 +2753,7 @@ class InspectorPanel(QWidget):
         self.tree = _mesh_tree_class()()
         self.tree.setObjectName("subdTree")
         self.tree.setColumnCount(COLS)
-        self.tree.setHeaderLabels(["PRIM", "FACES", "FROM", "SCHEME", "DICE", "", "", ""])
+        self.tree.setHeaderLabels(["PRIM", "FACES", "FROM", "SCHEME", "DICE", "", "", "", "WIDTH"])
         self.tree.headerItem().setTextAlignment(0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for col in range(1, COLS):
             self.tree.headerItem().setTextAlignment(col, Qt.AlignmentFlag.AlignCenter)
@@ -2175,8 +2761,13 @@ class InspectorPanel(QWidget):
                                  6: ("monitor", "Drawn in the viewport (purpose)"),
                                  7: ("camera", "Rendered by Karma (purpose)")}.items():
             self.tree.headerItem().setToolTip(col, tip)  # no icon in the header (the user's ask): the rows show them
+        self.tree.headerItem().setToolTip(3, "Meshes: the subdivision scheme. Groom curves: how Karma renders the"
+                                             " strands (linear, or smooth as B-spline / Catmull-Rom)")
+        self.tree.headerItem().setToolTip(COL_WIDTH, "Groom curves: Karma's width scale on the published widths")
         self.tree.on_toggle = self._toggle
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._quiet = 0  # > 0 while the tree is rebuilt or follows the viewport: no selection goes back to it
+        self.tree.itemSelectionChanged.connect(self._tree_selection_changed)
         self.tree.setRootIsDecorated(True)
         self.tree.setUniformRowHeights(True)
         self.tree.set_px(owner.px)
@@ -2208,7 +2799,7 @@ class InspectorPanel(QWidget):
         head.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)  # drag its edge: the name column's width
         for col in range(1, COLS):
             head.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed if col in TOGGLE_COLS
-                                      else QHeaderView.ResizeMode.ResizeToContents)
+                                      else QHeaderView.ResizeMode.Interactive)  # sized by _fit_name
         for col in TOGGLE_COLS:
             self.tree.setColumnWidth(col, TOGGLE_W(owner))
         for i, col in enumerate(sorted(TOGGLE_COLS)):  # first, before the name (the user's ask): never scrolled away
@@ -2222,9 +2813,8 @@ class InspectorPanel(QWidget):
         self._hidden_cols = {int(c) for c in _load_prefs().get("inspector_hidden_columns", [1, 2])
                              if str(c).isdigit() and 0 < int(c) < COLS}
         self._name_width = 0  # the width the artist dragged the name column to (kept across loaders)
-        head.sectionResized.connect(lambda i, _old, new: setattr(self, "_name_width", new) if i == 0
-                                    and QApplication.mouseButtons() != Qt.MouseButton.NoButton
-                                    and not getattr(self, "_filling", False) else None)
+        self._content_w: dict[int, int] = {}  # each column's width for its contents, from the last fit
+        head.sectionResized.connect(self._section_resized)
         self.tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         lay.addWidget(self.tree, 1)  # the meshes take all the room; without them the stretch below does
@@ -2233,11 +2823,27 @@ class InspectorPanel(QWidget):
         self.hint.setContentsMargins(side, 0, side, 0)
         lay.addWidget(self.hint)
         lay.addStretch(0)
+        # Details last, at the bottom of the inspector (the user's ask, 2026-11-22): the prims come right under the
+        # name; without a tree (a camera) the stretch above keeps Details at the bottom too
+        foot = QWidget()
+        bottom = QVBoxLayout(foot)
+        bottom.setContentsMargins(side, owner.px(6), side, owner.px(8))
+        bottom.setSpacing(owner.px(4))
+        bottom.addWidget(self.details_head)
+        bottom.addWidget(self.details)
+        lay.addWidget(foot)
 
     def sizeHint(self) -> QSize:
         return QSize(self.owner.px(360), self.owner.px(400))
 
     def show_row(self, row) -> None:
+        self._quiet += 1
+        try:
+            self._show_row(row)
+        finally:
+            self._quiet -= 1
+
+    def _show_row(self, row) -> None:
         from PySide6.QtWidgets import QTreeWidgetItem
 
         from tools.fx.anim_loader.logic import HEAVY_SUBD_POLYGONS, mesh_groups, subd_polygons
@@ -2324,12 +2930,14 @@ class InspectorPanel(QWidget):
         self.news.set_rows(news_rows)
         self.news_head.apply(bool(news_rows))
         cam_parms = self.owner.ctl.camera_parms(row.node_path) if row.kind == "cam" and not row.legacy else {}
-        self.cam_edit.load(row.node_path, cam_parms)
+        self.cam_edit.load(row.node_path, cam_parms, self.owner.ctl.camera_mode(row.node_path) if cam_parms else "",
+                           self.owner.ctl.camera(row.node_path) if cam_parms else None)
         self.cam_head.apply(bool(cam_parms))
         self.tree.setVisible(bool(self.path))
         self.filter.setVisible(bool(self.path))
         self.hint.setVisible(False)
-        self.tree.setToolTip("Right-click a row: subdivision, dicing, hide, render only, viewport only")
+        self.tree.setToolTip("Right-click a row: subdivision, dicing, hide, render only, viewport only.\n"
+                           "Shift+click an arrow: that group and all under it; Ctrl+click: every group")
         if not self.path:
             return
         any_dicing = self._build_tree(self.path, detail, None)
@@ -2341,6 +2949,7 @@ class InspectorPanel(QWidget):
 
         plan, faces = detail["plan"], detail["faces"]
         curves = detail.get("curves", {})
+        curve_plan = detail.get("curve_plan", {})
         shown = detail.get("shown", {})
         any_dicing = any(c.dicing for c in plan.values())
         # every level of the hierarchy, as the scene graph shows it (the user's ask: Geo > Base_grp > Body_grp >
@@ -2362,13 +2971,31 @@ class InspectorPanel(QWidget):
             return ""
 
         def add(parent, name: str, prefix: str, kids: dict, parent_from: str, parent_word: str = "") -> None:
-            if not kids and "/" + prefix in curves:  # groom curves: no subdivision
-                item = QTreeWidgetItem([name, f"{_faces_word(curves['/' + prefix])} cv", "", "\u2013", "", "", "", ""])
+            if not kids and "/" + prefix in curves:  # groom curves: Karma's basis and width, no subdivision
+                c = curve_plan.get("/" + prefix)
+                item = QTreeWidgetItem([name, f"{_faces_word(curves['/' + prefix])} cv",
+                                        "" if c is None or c.basis_source == parent_from else c.basis_source,
+                                        CURVE_WORD.get(c.basis, c.basis) if c else "\u2013", "", "", "", "",
+                                        logic.width_word(c.width) if c else ""])
                 item.setData(0, ROLE_PATTERN, prefix)
                 item.setData(0, ROLE_PRIM, "basiscurves")
+                item.setData(0, ROLE_CURVE, c)
                 item.setToolTip(0, "/" + prefix)
+                if c is not None:
+                    item.setToolTip(3, f"Karma renders it {CURVE_WORD.get(c.basis, c.basis)}"
+                                       + (" (this shot)" if c.basis_source == "shot" else
+                                          f" (as published: {CURVE_WORD.get(c.published_basis, c.published_basis)})")
+                                       + f", {STYLE_WORD.get(c.style, c.style).lower()}"
+                                       + (" (this shot)" if c.style_source == "shot" else ""))
+                    item.setToolTip(COL_WIDTH, f"Width scale {c.width:g}"
+                                               + (" (this shot)" if c.width_source == "shot" else ""))
                 for col in range(1, COLS):
                     item.setTextAlignment(col, Qt.AlignmentFlag.AlignCenter)
+                if c is not None and c.basis_source == "shot":
+                    for col in (2, 3):
+                        item.setForeground(col, QColor(ACCENT))
+                if c is not None and c.width_source == "shot":
+                    item.setForeground(COL_WIDTH, QColor(ACCENT))
                 shown_cell(item, prefix, parent_word)
             elif not kids and ("/" + prefix in plan or prefix in plan):  # a mesh
                 m = "/" + prefix if "/" + prefix in plan else prefix
@@ -2393,10 +3020,16 @@ class InspectorPanel(QWidget):
                              self._common([SCHEME_WORD.get(plan[m].scheme, plan[m].scheme) for m in meshes]),
                              self._common([f"{plan[m].dicing:g}" if plan[m].dicing else "" for m in meshes])]
                 else:  # curves only (Groom)
-                    g_from = ""
-                    cvs = sum(n for c, n in curves.items() if c.strip("/").startswith(prefix + "/"))
-                    cells = [f"{_faces_word(cvs)} cv", "", "\u2013", ""]
-                item = QTreeWidgetItem([name, *cells, "", "", ""])
+                    kids_c = [c for c in curves if c.strip("/").startswith(prefix + "/")]
+                    plans = [curve_plan[c] for c in kids_c if c in curve_plan]
+                    g_from = self._common([p.basis_source for p in plans]) if plans else ""
+                    cvs = sum(curves[c] for c in kids_c)
+                    cells = [f"{_faces_word(cvs)} cv", g_from,
+                             self._common([CURVE_WORD.get(p.basis, p.basis) for p in plans]) if plans else "\u2013",
+                             ""]
+                widths = [logic.width_word(curve_plan[c].width) for c in curves
+                          if c in curve_plan and c.strip("/").startswith(prefix + "/")]
+                item = QTreeWidgetItem([name, *cells, "", "", "", self._common(widths) if widths else ""])
                 item.setData(0, ROLE_PATTERN, prefix + "/**")
                 item.setData(0, ROLE_PRIM, "xform")
                 item.setToolTip(0, "/" + prefix)
@@ -2419,13 +3052,16 @@ class InspectorPanel(QWidget):
             add(None, k, k, sub, "")
         return any_dicing
 
-    COLUMN_NAMES = {5: "Show (eye)", 6: "Viewport", 7: "Render", 1: "Faces", 2: "From", 3: "Scheme", 4: "Dice"}
+    COLUMN_NAMES = {5: "Show (eye)", 6: "Viewport", 7: "Render", 1: "Faces", 2: "From", 3: "Scheme", 4: "Dice",
+                    COL_WIDTH: "Width (curves)"}
 
     def _apply_columns(self) -> None:
-        """The columns the artist keeps (the header's right-click menu); DICE only when some prim has dicing."""
+        """The columns the artist keeps (the header's right-click menu); DICE only when some prim has dicing, WIDTH
+        only when the tree holds groom curves."""
         for col in range(1, COLS):
             self.tree.setColumnHidden(col, col in self._hidden_cols
-                                      or (col == 4 and not getattr(self, "_any_dicing", False)))
+                                      or (col == 4 and not getattr(self, "_any_dicing", False))
+                                      or (col == COL_WIDTH and not getattr(self, "_any_curves", False)))
 
     def _columns_menu(self, pos) -> None:
         self.columns_menu().exec(self.tree.header().mapToGlobal(pos))
@@ -2433,16 +3069,12 @@ class InspectorPanel(QWidget):
     def columns_menu(self) -> QMenu:
         """Which columns show (the user's ask: Faces and From are seldom needed); the name always shows. A column
         that shows has the check; a click shows or hides it, remembered per viewer."""
-        menu = QMenu(self)
+        menu = _ToggleMenu(self, self.owner.px(16))  # stays open while columns are toggled
         menu.setStyleSheet(self.owner.css(STYLE_MENU_SQ))
-        size = self.owner.px(16)
         for i, (col, name) in enumerate(self.COLUMN_NAMES.items()):
             if i == 3:
                 menu.addSeparator()  # the toggles, then the subdivision columns
-            shown = col not in self._hidden_cols
-            act = menu.addAction(_crisp_icon("check", size, ACCENT) if shown else QIcon(), name)
-            act.setData("shown" if shown else "")
-            act.triggered.connect(lambda _=False, c=col: self._toggle_column(c))
+            menu.add_toggle(name, lambda c=col: c not in self._hidden_cols, lambda c=col: self._toggle_column(c))
         return menu
 
     def _toggle_column(self, col: int) -> None:
@@ -2477,6 +3109,7 @@ class InspectorPanel(QWidget):
 
     def _finish_tree(self, keep: dict | None, any_dicing: bool) -> None:
         self._any_dicing = any_dicing
+        self._any_curves = any(it.data(0, ROLE_PRIM) == "basiscurves" for it in self._all_items())
         self._apply_columns()
         if keep is None:
             self.tree.expandAll()
@@ -2491,6 +3124,13 @@ class InspectorPanel(QWidget):
     def show_rows(self, rows: list) -> None:
         """The selection: one loader shows its details and prims; several share one tree, a branch each (the user's
         ask), each row acting on its own loader."""
+        self._quiet += 1
+        try:
+            self._show_rows(rows)
+        finally:
+            self._quiet -= 1
+
+    def _show_rows(self, rows: list) -> None:
         rows = [r for r in rows if r is not None]
         if len(rows) <= 1:
             self.paths = [rows[0].node_path] if rows else []
@@ -2515,7 +3155,7 @@ class InspectorPanel(QWidget):
             if not detail or not detail["plan"] or r.kind in ("layer", "cam"):
                 continue
             faces = sum(detail["faces"].get(m, 0) for m in detail["plan"])
-            top = QTreeWidgetItem([r.instance, _faces_word(faces), "", "", "", "", "", ""])
+            top = QTreeWidgetItem([r.instance, _faces_word(faces), "", "", "", "", "", "", ""])
             top.setData(0, ROLE_LOADER, r.node_path)
             top.setData(0, ROLE_PATTERN, "**")  # the loader's every prim
             top.setData(0, ROLE_PRIM, "xform")
@@ -2536,20 +3176,91 @@ class InspectorPanel(QWidget):
         if has:
             self._finish_tree(keep, any_dicing)
 
+    def _tree_selection_changed(self) -> None:
+        """The artist picked rows: the Scene Viewer selects their prims (the user's ask, 2026-11-22)."""
+        if self._quiet:
+            return
+        by: dict[str, list[str]] = {}
+        for it in self.tree.selectedItems():
+            by.setdefault(it.data(0, ROLE_LOADER) or self.path, []).append(it.data(0, ROLE_PATTERN))
+        self.owner.push_viewport_selection(by, list(self.paths))
+
+    def select_prims(self, by: dict[str, list[str]]) -> None:
+        """Selects the rows of what the viewport selected ({loader: paths under its instance root}, "" its root):
+        each the deepest row at or above it, its groups opened, the first one scrolled to."""
+        rows: dict[tuple, object] = {}
+        for it in self._all_items():
+            rows[(it.data(0, ROLE_LOADER) or self.path, logic.show_target(it.data(0, ROLE_PATTERN) or ""))] = it
+        names: dict[str, set[str]] = {}
+        for loader, target in rows:
+            names.setdefault(loader, set()).add(target)
+        want = []
+        for loader, rels in by.items():
+            for rel in rels:
+                target = logic.nearest_row(rel, names.get(loader, set()))
+                if target is not None and rows[(loader, target)] not in want:
+                    want.append(rows[(loader, target)])
+        if {id(i) for i in want} == {id(i) for i in self.tree.selectedItems()}:
+            return
+        from PySide6.QtCore import QItemSelectionModel
+
+        self._quiet += 1
+        try:
+            self.tree.clearSelection()
+            for it in want:
+                it.setSelected(True)
+                parent = it.parent()
+                while parent is not None:
+                    parent.setExpanded(True)
+                    parent = parent.parent()
+            if want:
+                self.tree.setCurrentItem(want[0], 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+                self.tree.scrollToItem(want[0])
+        finally:
+            self._quiet -= 1
+
     def _fit_name(self) -> None:
-        """The name column fills what the other columns leave (never a strip of nothing on the right, never a name
-        column squeezed to nothing); dragging its edge wider keeps that width, with a sideways scroll."""
+        """The name column fills what the other columns leave, never under 170 px. Once the artist drags its edge it
+        keeps that width, narrower or wider (wider: a sideways scroll); the last column shown takes what the name
+        leaves (the user's report, 2026-11-22: a narrower PRIM left an empty strip and SCHEME stayed short)."""
         self._filling = True
-        for col in range(1, COLS):
-            if col in TOGGLE_COLS:
-                self.tree.setColumnWidth(col, TOGGLE_W(self.owner))
+        try:
+            self._content_w = {}
+            for col in range(1, COLS):
+                if col in TOGGLE_COLS:
+                    self.tree.setColumnWidth(col, TOGGLE_W(self.owner))
+                else:
+                    self.tree.resizeColumnToContents(col)
+                    self._content_w[col] = self.tree.columnWidth(col)
+            if self._name_width:
+                self.tree.setColumnWidth(0, self._name_width)
             else:
-                self.tree.resizeColumnToContents(col)
-        rest = sum(self.tree.columnWidth(c) for c in range(1, COLS) if not self.tree.isColumnHidden(c))
-        free = self.tree.viewport().width() - rest  # exactly the width: no strip, no sideways scroll
-        # names before numbers: the name keeps room for the deepest rows; FACES / FROM / SCHEME scroll sideways
-        self.tree.setColumnWidth(0, max(self.owner.px(170), free, self._name_width))
-        self._filling = False
+                rest = sum(self.tree.columnWidth(c) for c in range(1, COLS) if not self.tree.isColumnHidden(c))
+                # names before numbers: the name keeps room for the deepest rows; the rest scrolls sideways
+                self.tree.setColumnWidth(0, max(self.owner.px(170), self.tree.viewport().width() - rest))
+            self._fill_last()
+        finally:
+            self._filling = False
+
+    def _fill_last(self) -> None:
+        """The last column shown (SCHEME, or DICE when it shows) is as wide as its contents plus what the others
+        leave of the tree's width: never a strip of nothing on the right."""
+        was, self._filling = getattr(self, "_filling", False), True
+        try:
+            head = self.tree.header()
+            cols = [c for c in self._content_w if not self.tree.isColumnHidden(c)]
+            last = max(cols, key=head.visualIndex) if cols else 0
+            used = sum(self.tree.columnWidth(c) for c in range(COLS) if c != last and not self.tree.isColumnHidden(c))
+            own = self._content_w.get(last, self.tree.columnWidth(last)) if last else self.owner.px(60)
+            self.tree.setColumnWidth(last, max(own, self.tree.viewport().width() - used))
+        finally:
+            self._filling = was
+
+    def _section_resized(self, col: int, _old: int, new: int) -> None:
+        """The artist dragged the name column's edge: it keeps that width and the last column follows at once."""
+        if col == 0 and not getattr(self, "_filling", False)                 and QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._name_width = new
+            self._fill_last()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -2682,7 +3393,11 @@ class InspectorPanel(QWidget):
             n = sum(1 for _ in self._leaves(item))
             kind = item.data(0, ROLE_PRIM) or "mesh"
             pix, name = _prim_icon(kind, size), item.text(0)
-            note = f"{n} mesh{'es' if n != 1 else ''}" if kind != "mesh" else ""
+            n_curves = sum(1 for leaf in self._leaves(item) if leaf.data(0, ROLE_PRIM) == "basiscurves")
+            n -= n_curves
+            words = ([f"{n} mesh{'es' if n != 1 else ''}"] if n else []) + (
+                [f"{n_curves} curves prim{'s' if n_curves != 1 else ''}"] if n_curves else [])
+            note = ", ".join(words) if kind not in ("mesh", "basiscurves") else ""
         menu.addAction(self._menu_head(menu, pix, name, note))
         has_mesh = item.data(0, ROLE_PRIM) == "mesh" or any(
             leaf.data(0, ROLE_PRIM) == "mesh" for leaf in self._leaves(item))
@@ -2710,6 +3425,7 @@ class InspectorPanel(QWidget):
                                    value or self.MENU_DICING_PUBLISH)
             act.setToolTip("How finely Karma dices the subdivided surface at render time (1 is Karma's default)")
             act.triggered.connect(lambda _=False, v=value: self.set_dicing(pats, v))
+        self._curve_menus(menu, item, pats, icon)
         # Display (the user's ask): the row's three toggles as verbs that say what a click does
         ps = item.data(0, ROLE_SHOW)
         if ps is not None:
@@ -2736,6 +3452,88 @@ class InspectorPanel(QWidget):
             act.triggered.connect(lambda _=False: self.to_asset())
         menu.setToolTipsVisible(True)
         return menu
+
+    # groom curves (the user's pick, layout A, 2026-11-22): Karma's render-time curve settings, render only
+    MENU_CURVE_BASIS = "Curve shape"
+    MENU_CURVE_WIDTH = "Width (Karma)"
+    MENU_CURVE_STYLE = "Render as (Karma CPU)"
+    MENU_CURVE_PUBLISH = "Use the publish's"
+    WIDTH_STEPS = (0.5, 0.75, 1.25, 1.5, 2.0, 3.0)
+
+    def _curve_choices(self, item) -> list:
+        """The CurveChoice of the row, or of every curves row under it."""
+        leaves = [item] if item.data(0, ROLE_PRIM) == "basiscurves" else list(self._leaves(item))
+        return [c for c in (leaf.data(0, ROLE_CURVE) for leaf in leaves
+                            if leaf.data(0, ROLE_PRIM) == "basiscurves") if c is not None]
+
+    def _curve_menus(self, menu, item, pats: dict, icon) -> None:
+        """Basis, width and style submenus for groom curves rows; the current value of the clicked row (its curves
+        when they agree) has the check."""
+        from PySide6.QtGui import QIcon
+
+        choices = self._curve_choices(item)
+        if not choices:
+            return
+        menu.addSeparator()
+        keep = menu._keep_curves = []  # noqa: SLF001
+
+        def common(values):
+            return values[0] if values and all(v == values[0] for v in values) else None
+
+        def submenu(title, icon_name, tip):
+            sub = QMenu(title, menu)  # parented: addMenu's own submenu was deleted with its wrapper
+            sub.setIcon(icon(icon_name))
+            sub.setStyleSheet(self.owner.css(STYLE_MENU_SQ))
+            sub.setToolTipsVisible(True)
+            sub.setToolTip(tip)
+            menu.addMenu(sub)
+            keep.append(sub)  # the Python wrapper lives as long as the menu
+            return sub
+
+        def add(sub, label, on, fn, enabled=True, tip=""):
+            act = sub.addAction(icon("check", ACCENT) if on else QIcon(), label)
+            act.setEnabled(enabled)
+            if tip:
+                act.setToolTip(tip)
+            act.triggered.connect(lambda _=False: fn())
+            return act
+
+        shot_basis = all(c.basis_source == "shot" for c in choices)
+        basis = common([c.basis for c in choices]) if shot_basis else None
+        published = common([c.published_basis for c in choices])
+        sub = submenu(self.MENU_CURVE_BASIS, "spline", "How the strands run between their points, in the viewport and"
+                                                       " the render; smooth curves keep their roots pinned")
+        add(sub, self.MENU_CURVE_PUBLISH + (f" ({CURVE_WORD.get(published, published)})" if published else ""),
+            not any(c.basis_source == "shot" for c in choices), lambda: self.set_curves(pats, basis=None))
+        few = min(c.min_cvs for c in choices)
+        for value in logic.CURVE_BASES:
+            cubic = value != logic.CURVE_LINEAR
+            ok = not cubic or not few or few >= logic.CURVE_MIN_CUBIC_CVS
+            add(sub, CURVE_WORD[value], basis == value, lambda v=value: self.set_curves(pats, basis=v), ok,
+                "" if ok else f"Some curves have {few} CVs: cubic curves need {logic.CURVE_MIN_CUBIC_CVS}")
+        shot_width = all(c.width_source == "shot" for c in choices)
+        width = common([c.width for c in choices]) if shot_width else None
+        sub = submenu(self.MENU_CURVE_WIDTH, "move-horizontal", "Karma's width scale on the published widths")
+        add(sub, self.MENU_CURVE_PUBLISH, not any(c.width_source == "shot" for c in choices),
+            lambda: self.set_curves(pats, width=None))
+        for value in self.WIDTH_STEPS:
+            add(sub, logic.width_word(value), width == value, lambda v=value: self.set_curves(pats, width=v))
+        shot_style = all(c.style_source == "shot" for c in choices)
+        style = common([c.style for c in choices]) if shot_style else None
+        linear = any(c.basis == logic.CURVE_LINEAR for c in choices)
+        sub = submenu(self.MENU_CURVE_STYLE, "cylinder", "Karma XPU renders rounded curves only")
+        add(sub, self.MENU_CURVE_PUBLISH + " (rounded)", not any(c.style_source == "shot" for c in choices),
+            lambda: self.set_curves(pats, style=None))
+        for value in logic.CURVE_STYLES:
+            ok = not (value == "oriented" and linear)
+            add(sub, STYLE_WORD[value], style == value, lambda v=value: self.set_curves(pats, style=v), ok,
+                "" if ok else "Karma CPU cannot render linear curves as oriented ribbons: render them smooth first")
+
+    def set_curves(self, pats, **fields) -> None:
+        """Basis / width / style on the groom curves rows, each loader its own rules; one undo step."""
+        targets = {p: v for p, v in self._by_loader(pats).items() if p}
+        if targets:
+            self.owner._run(lambda: self.owner.ctl.set_curves_many(targets, **fields))()
 
     def other_instances(self) -> list[str]:
         """The other MonoFX Loaders of this loader's asset in the scene (what the subdivision can be copied to)."""
@@ -2844,6 +3642,97 @@ class InspectorPanel(QWidget):
 
 # --- Add drawer (layout A, the user's pick, 2026-11-17) ------------------------------------------------------
 
+DRAG_FOLDER = Path(os.environ.get("TEMP", Path.home())) / "MonoFX" / "asset_drag"
+
+
+class _AssetGrid(QListWidget):
+    """Add assets' cards (the user's review, 2026-11-22). Click picks / unpicks a card, Shift+click picks every card
+    from the last clicked one, a marquee from the empty space picks what it touches. A drag carries
+    ``<asset>.monofx_asset`` files, which a Network Editor, a Scene Viewer or the loaders list take in: from a
+    picked card, every pick (those a filter hides too); from an unpicked card, that card alone, the picks left as
+    they were (as Explorer drags a file that is not selected). Qt drags only a card picked before the press and
+    draws a marquee otherwise, so the drag starts here."""
+
+    root = ""
+    drawer = None   # the AddDrawer, which holds the picks (a filter hides some of them)
+    _press = None   # (where the left button went down, the card under it, whether it was picked then)
+    _anchor = ""    # the asset of the last plain click: Shift+click picks from it
+
+    def mimeTypes(self):  # noqa: N802 (Qt)
+        return ["text/uri-list"]
+
+    def mousePressEvent(self, event):  # noqa: N802 (Qt)
+        pos = event.position().toPoint()
+        item = self.itemAt(pos) if event.button() == Qt.MouseButton.LeftButton else None
+        if item is not None and event.modifiers() & Qt.KeyboardModifier.ShiftModifier and self._anchor:
+            self.pick_range(self._anchor, item.data(ROLE_ROW))
+            self._press = None
+            event.accept()
+            return
+        self._press = (pos, item, item.isSelected()) if item is not None else None
+        super().mousePressEvent(event)
+        if item is not None:
+            self._anchor = item.data(ROLE_ROW)
+
+    def pick_range(self, a: str, b: str) -> None:
+        """Picks every shown card from ``a`` to ``b`` (in the grid's order)."""
+        names = [self.item(i).data(ROLE_ROW) for i in range(self.count())]
+        if b not in names:
+            return
+        i, j = sorted((names.index(a) if a in names else names.index(b), names.index(b)))
+        for k in range(i, j + 1):
+            self.item(k).setSelected(True)
+
+    def mouseMoveEvent(self, event):  # noqa: N802 (Qt)
+        press = self._press
+        if press is not None and event.buttons() & Qt.MouseButton.LeftButton and \
+                (event.position().toPoint() - press[0]).manhattanLength() >= QApplication.startDragDistance():
+            self._press = None
+            self._drag_was_picked = press[2]
+            self.start_asset_drag(press[1])
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802 (Qt)
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+    def drag_names(self, item, was_picked: bool) -> list[str]:
+        """What a drag from ``item`` carries: every pick from a picked card, else that card alone."""
+        if was_picked:
+            return self.drawer.picked() if self.drawer is not None else [i.data(ROLE_ROW) for i in self.selectedItems()]
+        return [item.data(ROLE_ROW)]
+
+    def start_asset_drag(self, item) -> None:
+        from PySide6.QtGui import QDrag
+
+        was_picked = getattr(self, "_drag_was_picked", item.isSelected())
+        if not was_picked and item.isSelected():
+            item.setSelected(False)  # Qt picked it on the press; a drag of an unpicked card leaves the picks alone
+        data = self._mime(self.drag_names(item, was_picked))
+        if not data.hasUrls():
+            return
+        drag = QDrag(self)
+        drag.setMimeData(data)
+        size = max(24, self.iconSize().width() // 2)
+        drag.setPixmap(item.icon().pixmap(size, size * self.iconSize().height() // max(1, self.iconSize().width())))
+        done = drag.exec(Qt.DropAction.CopyAction)
+        self.setState(QAbstractItemView.State.NoState)  # the release went to the drop: no marquee left behind
+        if was_picked and done != Qt.DropAction.IgnoreAction and self.drawer is not None:
+            self.drawer.clear_picks()  # placed: the picks are done, as after Add
+
+    def _mime(self, names: list[str]):
+        from PySide6.QtCore import QMimeData, QUrl
+
+        data = QMimeData()
+        if names and self.root:
+            data.setUrls([QUrl.fromLocalFile(f) for f in logic.write_asset_drags(DRAG_FOLDER, self.root, names)])
+        return data
+
+    def mimeData(self, items):  # noqa: N802 (Qt)
+        return self._mime([i.data(ROLE_ROW) for i in items if i.data(ROLE_ROW)])
+
+
 class AddDrawer(QWidget):
     """Assets of the project beside the list: type chips with counts, search, "with a model only", thumbnails;
     pick several (click toggles), Add N makes a MonoFX Loader on Source Asset for each, wired into assets_merge in
@@ -2856,6 +3745,7 @@ class AddDrawer(QWidget):
         self.owner = owner
         self.root = ""
         self.group = ""
+        self._picks: list[str] = []  # the picked assets in pick order, those a chip or the search hides too
         self.setObjectName("addDrawer")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(owner.px(14), owner.px(12), owner.px(14), owner.px(10))
@@ -2892,8 +3782,11 @@ class AddDrawer(QWidget):
         self.model_only.toggled.connect(lambda _on: (self.fill_groups(), self.fill()))
         self.model_only.setMinimumHeight(owner.px(24))
         lay.addWidget(self.model_only)
-        self.list = QListWidget()
+        self.list = _AssetGrid()
         self.list.setObjectName("assetGrid")
+        self.list.setDragEnabled(True)  # drag cards to a Network Editor, a Scene Viewer or the loaders list
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.list.setDefaultDropAction(Qt.DropAction.CopyAction)
         self.list.setViewMode(QListView.ViewMode.IconMode)
         self.list.setResizeMode(QListView.ResizeMode.Adjust)
         self.list.setMovement(QListView.Movement.Static)
@@ -2910,11 +3803,20 @@ class AddDrawer(QWidget):
             f"QListWidget#assetGrid::item:selected {{ background: {SELECTED}; border: 1px solid {ACCENT_LINE};"
             f" color: {TEXT_PRIMARY}; }}"
             f"QListWidget#assetGrid::item:selected:hover {{ background: {look.SELECTED_HOVER_LOADER}; border: 1px solid {ACCENT}; }}"))
-        self.list.itemSelectionChanged.connect(self._picked_changed)
+        self.list.drawer = self
+        self.list.itemSelectionChanged.connect(self._selection_changed)
+        self.list.itemDoubleClicked.connect(self._add_one)
         lay.addWidget(self.list, 1)
         foot = QHBoxLayout()
         self.count = owner._label("", FS_META, color=TEXT_LABEL)
+        self.count.setWordWrap(True)
         foot.addWidget(self.count, 1)
+        self.clear_link = QPushButton("Clear")
+        self.clear_link.setStyleSheet(owner.css(STYLE_LINK))
+        self.clear_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clear_link.setToolTip("Unpick every asset (those the filter hides too)")
+        self.clear_link.clicked.connect(self.clear_picks)
+        foot.addWidget(self.clear_link)
         self.add_button = owner._button("Add", STYLE_PRIMARY)
         self.add_button.setToolTip("A MonoFX Loader on Source Asset for each picked asset (newest model, groom, "
                                    "lookdev), wired into assets_merge. One undo step.")
@@ -2964,17 +3866,36 @@ class AddDrawer(QWidget):
         self.fill_groups()
         self.fill()
 
+    def _in_scene(self) -> set[str]:
+        return {r.asset for r in self.owner.ctl.rows() if r.asset_source}
+
+    @staticmethod
+    def _card_text(name: str, versions: tuple, in_scene: set[str]) -> str:
+        sub = "in the scene, adds another" if name in in_scene else (
+            f"UV {versions[0] or '\u2013'}, LD {versions[1] or '\u2013'}")
+        return f"{name}\n{sub}"
+
+    def refresh_badges(self) -> None:
+        """The cards' second line again (an asset just added reads "in the scene"), without filling the grid
+        again: its scroll and picks stay."""
+        in_scene = self._in_scene()
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            versions = item.data(ROLE_HEADER)
+            if versions is not None:
+                item.setText(self._card_text(item.data(ROLE_ROW), versions, in_scene))
+
     def fill(self) -> None:
         from PySide6.QtGui import QIcon, QPixmap
 
-        keep = set(self.picked())
+        self.list.blockSignals(True)  # the picks stay what they are while the cards are made again
         self.list.clear()
-        in_scene = {r.asset for r in self.owner.ctl.rows() if r.asset_source}
+        self.list.root = self.root
+        in_scene = self._in_scene()
         w, h = self.owner.px(self.THUMB[0]), self.owner.px(self.THUMB[1])
         for it in logic.asset_catalog(self.root, self.group, self.search.text(), self.model_only.isChecked()):
-            sub = "in the scene, adds another" if it.name in in_scene else (
-                f"UV {it.model or '\u2013'}, LD {it.lookdev or '\u2013'}")
-            item = QListWidgetItem(f"{it.name}\n{sub}")
+            item = QListWidgetItem(self._card_text(it.name, (it.model, it.lookdev), in_scene))
+            item.setData(ROLE_HEADER, (it.model, it.lookdev))
             pix = QPixmap(it.thumb) if it.thumb else QPixmap()
             if pix.isNull():
                 pix = QPixmap(w, h)
@@ -2984,19 +3905,53 @@ class AddDrawer(QWidget):
             item.setData(ROLE_ROW, it.name)
             item.setToolTip(f"{it.name} ({logic.group_label(it.group)})")
             self.list.addItem(item)
-            if it.name in keep:
+            if it.name in self._picks:
                 item.setSelected(True)
-        if self.list.count() == 0:
-            self.count.setText("No assets match." if self.root else "Pick a project first.")
+        self.list.blockSignals(False)
         self._picked_changed()
 
     def picked(self) -> list[str]:
-        return [i.data(ROLE_ROW) for i in self.list.selectedItems()]
+        """Every picked asset, those a chip or the search hides too (the user's review: a filter dropped them)."""
+        return list(self._picks)
+
+    def _shown(self) -> dict[str, object]:
+        return {self.list.item(i).data(ROLE_ROW): self.list.item(i) for i in range(self.list.count())}
+
+    def _selection_changed(self) -> None:
+        """The shown cards' picks into the drawer's; the hidden ones stay picked."""
+        shown = self._shown()
+        on = {n for n, it in shown.items() if it.isSelected()}
+        self._picks = [n for n in self._picks if n not in shown or n in on] + \
+            [n for n in shown if n in on and n not in self._picks]
+        self._picked_changed()
+
+    def clear_picks(self) -> None:
+        self._picks = []
+        self.list.blockSignals(True)
+        self.list.clearSelection()
+        self.list.blockSignals(False)
+        self._picked_changed()
+
+    def _add_one(self, item) -> None:
+        """Double-click: that asset now, the drawer stays open and the other picks as they were."""
+        name = item.data(ROLE_ROW)
+        self._picks = [n for n in self._picks if n != name]
+        self.list.blockSignals(True)
+        item.setSelected(False)
+        self.list.blockSignals(False)
+        self._picked_changed()
+        self.owner.add_assets_now([name])
 
     def _picked_changed(self) -> None:
-        n = len(self.picked())
+        n = len(self._picks)
+        hidden = n - sum(1 for name in self._shown() if name in self._picks)
         self.add_button.setText(f"Add {n}" if n else "Add")
         self.add_button.setEnabled(n > 0)
-        if self.list.count():
-            self.count.setText(f"{n} picked, Source Asset, newest versions" if n
-                               else f"{self.list.count()} assets, click to pick")
+        self.clear_link.setVisible(n > 0)
+        if n:
+            self.count.setText(f"{n} picked" + (f", {hidden} hidden by the filter" if hidden else "")
+                               + ", Source Asset, newest versions")
+        elif self.list.count():
+            self.count.setText(f"{self.list.count()} assets: click to pick, drag to place, double-click to add")
+        else:
+            self.count.setText("No assets match." if self.root else "Pick a project first.")

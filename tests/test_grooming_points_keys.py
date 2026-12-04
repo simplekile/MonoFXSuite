@@ -364,7 +364,14 @@ def test_hud_rows_per_step():
     sel, edit = pk.hud_template("points", pk.STEP_SELECT), pk.hud_template("points", pk.STEP_EDIT)
     keys = {r.get("id"): r.get("key") for r in sel["rows"]}
     assert keys["enter"] == "enter" and keys["double"] == "double-click" and keys["esc"] == "esc"
-    assert keys["all"] == "Ctrl + A / click empty, Esc"
+    assert keys["all"] == "Ctrl+A" and keys["none"] == "LMB"
+    # t106 nit 4: a key column holds Houdini's key names only (words it does not know were spread over lines)
+    known = {"LMB", "LMB drag", "Ctrl+A", "esc", "enter", "double-click", "right-click", "- / +", "mousewheel",
+             "Ctrl+Shift+V", "Ctrl+D / Ctrl+C, V / Del", "LMB from the skin",
+                 "U"}  # v0.3: Section mode's key
+    for t in (sel, pk.hud_template("points", pk.STEP_EDIT)):
+        for r in t["rows"]:
+            assert "key" not in r or r["key"] in known, r
     ekeys = {r.get("id"): r.get("key") for r in edit["rows"]}
     assert "tilt" in ekeys and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
     assert pk.hud_template("points") == sel

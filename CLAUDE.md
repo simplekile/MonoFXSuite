@@ -206,6 +206,21 @@
   depsgraph, so that Subdivision is switched off in the viewport for the export (cage points, no double
   subdivision) and back on in `_restore_frame`; if it cannot be switched off the points stay subdivided
   and the scheme is `none`. Check in Blender: `tests/blender/accept_anim_usd_subdiv.py`.
+- Anim USD prim names (2026-11-23): the last part comes from the rig file (`override_library.reference.name`,
+  `_rig_source_name`), not the shot's object name: lookdev binds to the rig's names and Blender adds `.001` to an
+  override whose name is taken (sh015: `/Geo_Whale_001`). Never just cut `.NNN`: rigs have real ones
+  (`Geo_Pants.001`). Siblings that share one source (a copied mesh): one keeps it, the others keep their shot name
+  (`sibling_prim_segments`). The namespace of merged instances (`/helenwhalerig2/...`) still comes from the shot.
+- A rig namespace is picked against the whole file, and Remove Rig Link deletes the whole override hierarchy
+  (`hierarchy_root`): both left name clashes that became `.001`. The library goes only when no local data uses it.
+  Check in Blender: `tests/blender/accept_rig_instances.py`.
+- Anim camera USD (`anim_usd_cache_camera_writer`, 2026-11-22): Blender 5.2.2's `wm.usd_export` with
+  `export_animation` and `merge_parent_xform=True` writes the camera object as a bare Xform and no Camera prim
+  (sh012a v007: Houdini had no camera; the same add-on on v006's file failed too). The writer exports with
+  `merge_parent_xform=False` and `usd_camera_fold.fold_cameras` moves the Camera child's attributes onto its
+  object's Xform, so the camera keeps the path lighting scenes name (`/cam_<shot>_root/.../cam_<shot>`). Only a
+  Camera without xformOps is folded (a second run changes nothing). An export with no Camera prim fails the publish.
+  Check: hython `tests/test_usd_camera_fold.py` (pytest skips it without pxr).
 - `draw()` never writes scene properties (Blender 5.2 raises "Writing to ID classes in this context is not
   allowed"): `_summarize_publish_plan(..., sync=False)` from draw, sync only in `invoke`.
 
@@ -275,6 +290,11 @@
   before working on the grooming tool, its adapter, its HDA build or the `grooming-check` skill, and add
   new grooming notes there, not here.
 
+## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
+
+- FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in
+  `docs/architecture/crowd_usd_publish.md`.
+
 ## Mono Anim Loader 2.2 (Houdini, `tools/fx/anim_loader/` + `apps/houdini/anim_loader_adapter.py`)
 
 - Spec and decisions: `docs/plans/anim_loader_v2_2.md` (spikes S1/S2 in its section 6); plan
@@ -297,6 +317,11 @@
   `startnewlayer` + Python LOP, no manifest): Graft Stages flattens its branch into one layer, where the first
   frame's samples beat a clip, and a same-layer anim beats a cloth clip. That gives motion blur; a cache without
   time samples falls back to Sublayer `$F` (no blur, said on the node).
+- The branch's time codes per second are the anim / geometry file's (the last `mx_layer_N` set), by the Configure
+  Layer `branch_fps` after `branch_layers` (a Python expression with hou + pxr only, so bakes keep it). A Sublayer LOP
+  takes its strongest layer's, the lookdev's: veh_Spaceship lookdev V001 authors none (USD's fallback 24), so sh002
+  v004's 30 fps anim came out on 0-24 against a camera on 0-30. Check: hython
+  `tests/houdini/anim_loader/accept_branch_fps.py <fake_project> <out>` (fails with v0.1.43's HDA).
 - The node is **MonoFX Loader**, type `monofx::loader::1.0` in `otls/monofx_loader.hdalc` (the user's call, 2026-11-17:
   it must not read "anim loader"; Tab > MonoFX names it `monofx_loader`). `build_hda.py` with no argument builds it
   and the same node as `mono_anim_loader::2.2` (`otls/mono_anim_loader.hdalc`) so scenes saved with 2.2 open; the
@@ -402,10 +427,75 @@
   function of that name broke every groom loader). Remove the shot's overrides clears subdivision and show rules;
   Same overrides copies both; a change keeps the table's scroll, selection and folds. A camera has "On the loader":
   clipping, aperture, ratio, guide scale as parm fields (Enter sets the parm, one undo step).
+- Camera aperture (2026-11-22, `config.P_CAM_APERTURE`, the `cam_aperture` Python LOP): the loader keeps the publish's
+  aperture by default. Blender's `wm.usd_export` writes the camera's real sensor (sh011: 20.955 x 11.787 mm, 16:9,
+  as `sh011_anim_v003.blend` has it; sh025: 36 x 20.25), so nothing is forced. Up to v0.1.44 `camera_edit` set the
+  width alone (Horizontal Aperture, 36 mm by default) and left the height: sh011 came out 36 x 11.787 (3.05:1). The
+  Aperture menu can set a width in mm with the height from the publish camera's own ratio (never a hard-coded 16:9),
+  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's. `cam_aperture`
+  sits before `camera_edit`: `cam_x100` scales its input's last modified prims, which a Python LOP does not set.
+  `camera_edit` sets clipping and guide scale only. The inspector shows Aperture / Ratio only in a mode that uses
+  them. Check: hython `tests/houdini/anim_loader/accept_camera_aperture.py <out>`.
 - The HDA's PythonModule is `from apps.houdini.anim_loader_adapter import *`, which takes only `__all__`: every
   `hou.phm().<name>` in `build_hda.py` must be in it (v0.1.36's Reload button raised AttributeError, cb_reload was
   missing; `tests/test_anim_loader_hda_callbacks.py` checks it). A button is tested by `parm.pressButton()` in hython,
   not by calling the adapter's function.
+- Selection follows between the Scene Viewer and the inspector tree (the user's ask, 2026-11-22): the manager reads
+  each LOP viewer's `currentSceneGraphSelection()` on a timer (`SELECTION_POLL_MS`, no Houdini callback for it;
+  `adapter.viewport_prims`) run from Houdini's idle loop (`ui._when_idle`, hdefereval: a read mid-cook fails the
+  cook, as Grooming's poll did); the tree's pick sets the viewer's selection with undo off. The viewer draws its network's viewer / display node's stage, not the selected node's
+  (the user's case: display on one node, another selected), so only loaders feeding that node take part
+  (`adapter.displayed_loaders`), and each loader's root is looked up on that stage (`logic.drawn_roots`, a walk to
+  depth 6 cached per cook): the shot layout moves it (sh025: /char_Helen drawn at /World/anim/actors/char_Helen);
+  not found, or in more than one place, the loader is left out. env_Envi's sample has the display flag on the
+  original set (`mer_lights`), not on `monofx_envi` where the loaders go. A picked prim goes to the loader whose
+  drawn root holds it (`logic.prims_by_loader`; Prim Name off: by its top prims) and selects the deepest row at or
+  above it (`logic.nearest_row`); prims of other loaders than the selected ones select those loaders in the list
+  first. Rows picked in the tree set the viewer's selection in their loader's network (`adapter.select_prims`,
+  `logic.row_prim`; prims not on the drawn stage are dropped, a picked loader not drawn is said on the result line);
+  a viewer showing another network is left alone. A rebuild of the tree or a sync from the viewport sends nothing
+  back (`InspectorPanel._quiet`). View state: no undo step.
+- Inspector tree folds (the user's ask, 2026-11-22): Shift+click a group's arrow folds or opens it and every group
+  under it, Ctrl+click every group of the tree, to the state the clicked row goes to (`_MeshTree.on_chevron`: the
+  last indentation step before the name). A plain click is Qt's own.
+- Manager versions (the user's picks, 2026-11-22): the first column is "Anim / Model" (narrow / cards: the row's
+  word, `part_word`). A click on a version cell's dropdown arrow (`arrow_rect`, drawn only where the cell shows a
+  version or "missing", `has_versions`; the rest of the cell selects as before) opens that part's versions on disk (`logic.version_picks`: newest
+  first, `VERSION_PICK_LIMIT` 15, date of the folder, Monos work-file author, greyed when it does not hold this
+  instance's file); a pick runs `adapter.set_part_version` (the parm, then the node's own `cb_parm_changed`, one
+  undo step). A click on a row that is part of a selection keeps the selection and sets them all. Shift / Ctrl
+  clicks still select. ~50 ms on sh025, read on the click.
+- The list never switches to its two-line narrow row (`NARROW_ROW_PX` 0): it scrolls sideways (the user's ask).
+  Right-click its header: which columns show (`list_hidden_columns` in the prefs). Column menus (`_ToggleMenu`)
+  stay open while toggled; a click outside or Esc closes them.
+- Inspector tree columns: PRIM fills by default; dragged, it keeps that width (narrower too) and the last column
+  shown takes what is left (`_fill_last`, live while dragging); the content columns are Interactive, sized by
+  `_fit_name`.
+- Camera section: Aperture is the node's `mx_cam_aperture` menu (`adapter.cam_mode` / `set_cam_mode`); the line
+  under it is the camera's aperture as the loader puts it out (`Controller.camera`), Width shows only in the width
+  modes, Ratio only in "Set width and ratio", Focal length read-only.
+- Panel size (the user's report, 2026-11-22: big next to Houdini): `open_manager` scales by Houdini's UI scale
+  times `PANEL_SIZES` (prefs `panel_size`): "Like Houdini" (default) 12 / 14, since Houdini's text is 12 px at
+  scale 1 (18 px measured at 1.5) and the panel's body text was made at 14; Medium is the size before. Picked from
+  the list header's right-click menu; the window opens again at the new size.
+- Add assets drawer (the user's review, 2026-11-22): the picks live in the drawer (`AddDrawer._picks`), not in
+  the grid's selection, so a chip or the search never drops one ("N picked, M hidden by the filter"); Add and a
+  drop that lands clear them. Shift+click picks a range from the last clicked card, Clear unpicks all, a
+  double-click adds that asset and keeps the drawer open. A drag from an unpicked card carries it alone (Qt picked
+  it on the press: unpicked again), from a picked card every pick. `refresh_badges` rewrites the cards' second line
+  after each scan, without filling the grid again (scroll and picks stay).
+- Manager menus (2026-11-22): + opens Add assets (no menu); the shot crumb's menu starts with Load <shot> and its
+  versions, then the shots. The row menu: Update / Switch source / Reload / Retarget, then Select node / Frame /
+  Open folder (the clicked column's part first) / Open in Monos, then Asset (only when the loader needs one) and
+  Bake; an icon on every item. The version menu has no header band (one only for several loaders), dates without
+  this year (`_short_date`), rows at the small size (`STYLE_MENU_COMPACT`). The top bar has a stretch after the
+  Filter field: with the crumbs on their own row Qt otherwise spread the icon buttons over the bar.
+- Add assets drag (the user's ask, 2026-11-22): a card drag carries `<asset>.monofx_asset` files (JSON root + asset,
+  in `%TEMP%/MonoFX/asset_drag`, `logic.write_asset_drags`): Houdini gives a drop only a file list. `drag_drop
+  .handle_drop` sends them to `adapter.drop_assets` before anything else (even with drops off: never opened as a
+  scene): over a Network Editor of a LOP network, loaders at the cursor (`add_assets(at=...)`); over a Scene Viewer
+  showing one, placed as Add places them; the loaders list takes them too. Checked with the hook called in Houdini
+  (loader at the cursor, one undo step); a real mouse drag from the drawer into Houdini's panes is not yet checked.
 - Hide Prims is off the parm pane (the user's ask, 2026-11-19): `mx_hide_enable` / `mx_hide_pattern` stay as hidden
   parms, so the hair driver is still hidden by default and scenes keep what they had; the inspector's eye shows it.
   Configure Primitive authors that visibility as a time sample at the current frame (its toggle is an expression):
@@ -505,6 +595,11 @@
   from a stronger layer does not do it, in one layer it beats the clip too and the groom lost its points; a default in a
   stronger layer beats a clip as well. Check: hython `tests/houdini/anim_loader/accept_groom_graft.py` (a time-sampled
   copy of the fake project, its lookdev given samples on the groom, through Merge and Graft; fails with v0.1.36's HDA).
+  `groom_unanimate` also erases the groom's `extent` with clips or a `$F` sublayer (2026-11-22): Helen's lookdev V009
+  authors its rest-pose extent on /Groom/<name> (near the origin) and the cache authors none, so the bounds stayed
+  there while the points moved with the body at (82, 31, 327); a camera framed on the bounds saw sky. Without an
+  extent USD and Hydra compute bounds from the points. A `$F` cache that authors its own extent keeps it. The same
+  check covers it (a rest extent in the fake lookdev; fails with the HDA before this).
 - Subdivision per mesh (the user's decision, 2026-11-17; `logic.subd_plan`, `adapter.author_subd` from the
   `render_only` Python LOP): a shot rule on the loader (hidden `mx_subd_rules`, JSON `pattern` from `/<instance>`,
   `scheme` publish / none / catmullClark, `dicing`; a later rule wins) > lookdev publish > anim publish > `none`.
@@ -512,6 +607,41 @@
   `GR_OSDSubdSurfaceVK`; Helen alone 12.5 GB with a plain Sublayer, 2.5 GB with `none`). Opinions are read from
   the publish files themselves with `TraverseAll` (lookdev holds overs): Graft Stages flattens and writes the
   fallback as a value. Dicing is `primvars:karma:object:dicingquality` (render only).
+- Groom curves per shot (the user's pick of three mockups, layout A, 2026-11-22; `logic.curve_plan`,
+  `adapter.author_curves` from the same `render_only` Python LOP): BasisCurves have no subdivisionScheme or dicing, so
+  a shot sets on each curves prim its Curve shape (the prim's own type / basis / wrap, see below; Bezier left out: it
+  needs 4 + 3N CVs and Helen's 9 / 33-CV strands break it; cubic needs 4 CVs, the menu greys it below that) and two
+  Karma primvars, constant: `width_scale` (float, x the published widths) and `curve_style` (0 flat, 1 rounded =
+  Karma's default, 2 oriented; Karma XPU renders rounded only, Karma CPU no oriented linear curves). The cache's
+  points / widths (value clips) are left alone; the clips carry none of these, so a default beats nothing (sh025:
+  values reach `beauty_pass`, points keep 46 samples). Rules: hidden
+  `mx_curve_rules`, JSON `pattern` (as subdivision) + `basis` / `width` / `style`, a later rule wins field by field
+  (`set_curve_rules`: KEEP keeps a field, None takes it off, an empty rule goes). What the publish says: the groom
+  file's type / basis (`groom_curve_facts`, first frame) under the lookdev's (`lookdev_curve_opinions`, Karma
+  primvars too). The lookdev's curve shape wins (the user's call, 2026-11-22): `groom_topology` copies the cache
+  above the lookdev and used to hide it (sh025 rendered Helen linear although V009 says cubic B-spline pinned; Karma
+  close-ups showed "as published" = linear), so it now takes type / basis / wrap off its copy wherever the lookdev
+  authors them, except a cubic lookdev over a cache with a curve under 4 CVs (Karma drops those). `pinned` matters:
+  a non-periodic B-spline starts at (P0 + 4 P1 + P2) / 6, which leaves Helen's Hair_Back roots ~2 cm (max 2.8) off
+  the scalp; pinned starts at P0. A shot's Curve shape is the curves' own type / basis / wrap (cubic + pinned for
+  B-spline / Catmull-Rom, linear + non-periodic for Linear; `adapter.karma_curve_values`, "token" values), with
+  Karma's curve_basis set back to 0: the Karma override smooths but never pins, wrap pinned or not (one-strand husk
+  test, Karma CPU and XPU, 2026-11-22). So the viewport shows the shot's shape too.
+  Inspector:
+  a curves row's SCHEME is its basis, FROM its source, WIDTH (col 8, `COL_WIDTH`, shown only when the tree has curves)
+  its scale; the curves rows' menu has Curve shape / Width (Karma) / Render as (Karma CPU). Clear overrides, Same
+  overrides on the other loaders and Bake (`BAKED_SUBD_CODE`'s `CURVES`) include them. No viewport thinning: Houdini GL
+  has no "draw a fraction of the curves" setting, and a per-frame proxy copy was turned down (the user's call); the
+  viewport toggle and the lookdev's proxy meshes keep the viewport light. Check: hython
+  `tests/houdini/anim_loader/accept_curve_rules.py <fake_project> <out>` (10 checks); sh025's char_Helen was checked
+  the same way and in the GUI (sandbox copy `sh025_curves_041.hiplc`, groom set to v004: it pointed at a v900 not on
+  disk). Seeing curves in the viewport (2026-11-22): Houdini 22's VK viewport in **MatCap** shading draws no
+  BasisCurves at all, and the stock SolarisLookDev desk opens its viewer in MatCap; the sh025 copies were saved with
+  that desk, so Helen looked bald and framing a groom prim missed. Smooth shading (the Solaris desk) draws them, and
+  framing /<instance>/Groom lands on the hair. Helen's lookdev also gives every groom curve `purpose = render`: in the
+  viewport they show only with each curve row's viewport toggle on (the Groom row's alone does not reach them).
+  Viewport check: published shape = smooth arcs, Linear = straight segments, as in Karma. A viewer inside a
+  ContextViewer is found by `adapter.scene_viewers`, not `hou.ui.paneTabOfType`; script it with flipbooks.
 - Manager › Subdivision column (the user's pick of three mockups, 2026-11-17: beside List / Grid, under them when
   narrower than 760 px): the selected loader's anim meshes by group (`logic.mesh_groups`, first two path levels),
   faces, where the scheme comes from (shot / lookdev / publish / default; on a mesh only when it differs from its
@@ -561,6 +691,13 @@
   Show in Viewport is one button strip `mx_viewport` (bit 1 lookdev, 2 groom; it replaced PR #21's two toggles).
   Measured: `button_icon` draws label + icon (not a button), a one-icon strip does not draw, `script_action` shows
   on every row, and joined rows wider than checkbox + field overflow a docked pane: none of them is used.
+- Desktop **Mono_Solaris** (`desktop/Mono_Solaris.desk`, 2026-11-22): Houdini 22's own `Solaris.desk` (its
+  `/stage/motionblur/` paths made `/stage/`) with a left pane of 24 % holding only the Python Panel `monofx_loader`
+  (`python_panels/monofx_loader.pypanel` -> `ui.create_panel("/stage")`, a manager of its own per pane, the narrow
+  stacked layout at ~450-900 px). The floating `open_manager` window is unchanged and apart from it. Both folders
+  are at the suite root (package `hpath`) and the installer already ships them (`tests/test_mono_solaris_desk.py`).
+  To rebuild it from a newer Solaris desk: wrap SideFX's `root { ... }` in `split 0.24 H` after the loader's
+  `tabs`, keep its pane settings, add `pythonpanel -s on -t off -n monofx_loader panetab20`.
 - Manager window (`ui.py` view, `controller.py` no Qt, `HoudiniBackend` in the adapter): List and Grid (the
   user's pick), Monos asset thumbnails (`thumbnail.user.png`, else `.meta/thumb_lookdev.user.png`, else the
   newest `.meta/thumb_*.user.png`), Load shot finds existing loaders by user data `monofx_anim_loader`
@@ -585,6 +722,12 @@
   List rows / grid cards are laid out again on their view's own resize (the splitter moves it, not the window).
   Shelf tool "Anim Loaders". Checks: `tests/test_anim_loader_*.py`, hython `tests/houdini/anim_loader/accept_*.py`
   on the fake project from `tools/fx/anim_loader/dev/make_fake_shot.py`.
+
+## MonoFX DOF (Fusion Fuse, `apps/fusion/Fuses/MonoFX_DOF.fuse`)
+
+- Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
+  `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
+  headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 

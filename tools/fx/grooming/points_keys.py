@@ -767,8 +767,12 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None) ->
             {"id": "mode", "label": MODE_ROW, "value": ""},
             {"id": "pick", "label": "Pick handle (Shift adds, Ctrl removes)", "key": "LMB"},
             {"id": "box", "label": "Box handles", "key": "LMB drag"},
-            {"id": "all", "label": "All handles / none", "key": "Ctrl + A / click empty"},
-            {"id": "tilt", "label": "Tilt, width, thickness", "key": "U: Section", "value": ""},
+            # keys in Houdini's own words only: a word it does not know ("click empty", "drag the ring") was drawn
+            # with "+" between words, over two or three lines (t106 nit 4); the gesture goes in the label
+            {"id": "all", "label": "All handles", "key": "Ctrl+A"},
+            {"id": "none", "label": "No handle: click empty space", "key": "LMB"},
+            # v0.3: tilt, width and thickness are dragged in Section mode (U), not on the rings here
+            {"id": "tilt", "label": "Tilt, width, thickness: Section mode", "key": "U", "value": ""},
             {"id": "orient", "label": "Handle orientation", "key": "right-click", "value": ""},
             {"id": "solo", "label": "Edit one of the locks (Esc: all again)", "key": "double-click"},
             {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
@@ -780,7 +784,8 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None) ->
         {"id": "locks", "label": "Picked locks", "value": ""},
         {"id": "pick", "label": "Pick lock (Shift adds, Ctrl removes)", "key": "LMB"},
         {"id": "box", "label": "Box locks", "key": "LMB drag"},
-        {"id": "all", "label": "All locks / none", "key": "Ctrl + A / click empty, Esc"},
+        {"id": "all", "label": "All locks", "key": "Ctrl+A"},
+        {"id": "none", "label": "No lock: click empty space (or Esc)", "key": "LMB"},
         {"id": "through", "label": "Pick through", "key": "right-click", "value": ""},
         {"id": "ops", "label": "Duplicate / copy, paste lock / remove", "key": "Ctrl+D / Ctrl+C, V / Del"},
         {"id": "enter", "label": "Edit the picked locks", "key": "enter"},
