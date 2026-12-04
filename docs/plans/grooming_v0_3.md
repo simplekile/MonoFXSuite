@@ -2563,3 +2563,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   lock) wherever it shows (Settings, the presets strip, tooltips, the made-mesh line). W1.
   Changed by the user (2026-12-04): the name is "Measured" (the section measured from the card when the lock is
   converted, stored in the lock; see grooming_v0_4.md), not "From mesh".
+- Note 43, decided by the user (2026-12-04): the eye column shows the row's state and is its switch.
+  - An excluded lock shows a "ban" icon instead of the eye; a click on it includes the lock again (back to the eye),
+    one undo step, regions updated as for any exclude (note 30).
+  - Under isolate (note 40) the isolated row shows the focus icon; a click on it ends isolate (every eye back as it
+    was); the other rows' eyes stay dim and take no click.
+  - Tooltips say what a click does. W1.
