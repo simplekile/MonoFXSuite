@@ -1989,3 +1989,9 @@ not rush, act only when told).
     "Dimmed: what does not reach <lock>" line reads as having no effect when nothing is dimmed. Ideas to weigh when
     worked on: filter the list to the picked lock / group, group rows by scope, a clearer word than "per lock" (all
     locks, numbers from Settings), and pointing to the lock's own "Effects on this lock".
+12. Decided by the user (2026-12-04), to build only when the user says so; it changes Design A: the Effects tab moves
+    next to the Parameters (the properties column on the right), not next to Locks. The left side keeps the lock
+    tree. Click a lock or group in the tree: the right side shows its Parameters or its Effects, whichever tab is
+    open. A lock (or group) that has effects gets an icon in the tree. Lead's reading, to confirm then: the Effects
+    tab lists the effects that reach the picked lock / group, and an effect added there is scoped to it; the base
+    effects (per-lock numbers) stay in Parameters / Settings.
