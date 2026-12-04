@@ -2584,3 +2584,7 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Corrected by the user: ONE automatic mask per layer, not two. A Territory layer starts with "Auto: split" (the
   automatic ownership); a Density layer starts with "Auto: density" (each lock's Density over its skin). The lead's
   two-per-layer reading above is withdrawn.
+- Note 46, decided by the user (2026-12-04, the user's own tree sketch): every row has the two layers from the start,
+  not added by the artist: `Territory (auto) > Base (auto)` and `Density (auto) > Base (auto)`. Painted / fill layers go
+  above Base; Base can be turned off or lowered. Lead's proposal, to confirm: present on All locks, groups and locks;
+  folded by default (61 locks x 4 rows would flood the tree); a small marker on rows whose layers were changed by hand.
