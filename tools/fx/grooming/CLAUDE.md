@@ -1736,6 +1736,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     state runs (t110 `section_mode/hotkeys.txt`); digits are NOT free (1-5, 7, 9 select modes run first), so typed values
     stay in the panel's strip fields. In Section, `_sync_handle_mode` changes the mode only on T / R / E: the hidden
     handle keeps its old setting, which any other key read back.
+  - User look note 8 (plan "B2, user look round"): a section drag's tilt sign follows the view, per picked handle at the
+    drag's start (`points_view.section_tilt_sign`: the side of the section the viewer watches, the side facing the
+    eye or the top end-on, moves the way the mouse goes). A fixed + turned it the wrong way from the tip side and
+    side-on. Proof without a GUI: sandbox t109 `t109_tiltsign.py` (set_tilt + the made mesh projected by a camera).
+  - Note 7: a section drag is live like T / R / E (`_live_section` -> `_live_write`, shared with `_live_mesh`): undo
+    off, at most every LIVE_MESH_S, in a view of meshes only, or anywhere with the state menu's "Live hair while
+    dragging" (`pk.STATE.live_hair`, off). Tilt adds and width multiplies, so each tick starts from the data before
+    the drag (`relative=True`), and the release puts it back before its one undo step. A tick costs the write
+    (6.5 ms) plus the whole groom's cook, not the lock's: guide 34 ms, mesh 60 ms (`made_mesh` is ONE detail wrangle
+    over all 61 locks, 25 ms), hair 57-125 ms on Helen (t109 `t109_livetick.py`, perfMon).
   - After B2's merge: solo is `grooming_fx.set_solo` (no stub); Show influence is still a stub. The Clump Properties
     warn when a level is not smaller than the one it nests in (`EffectsMixin.clump_size_warnings`, B2's t109 numbers),
     and "Effects on this lock" uses `effects_net.acts` for "its numbers move nothing here".

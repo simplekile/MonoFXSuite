@@ -2081,3 +2081,233 @@ not rush, act only when told).
     from Houdini's free keys. The viewer's left tool bar is Houdini's own and takes no added buttons. The panel then
     loses its tool row (note 2 falls away). Depends on the toolbar refreshing after a viewport pick (B3's GUI spike);
     if not, radial menu + hotkeys, and a small icon row in the panel.
+
+### B2, user look round: notes 8, 7, 19, 18, 17 (2026-12-04, branch `claude/grooming-v03-b2i-user-look` from 80496a1; sandbox t109)
+
+**Note 8, built (0907651).** A section drag's tilt sign follows the view: per picked handle, at the drag's start,
+`points_view.section_tilt_sign(tangent, look, up, right)`: the side of the section the viewer watches (the side facing
+the eye, or the top when the lock is seen end-on) moves the way the mouse goes. Proven through `set_tilt` and the made
+mesh projected by a camera (`t109_tiltsign.py`, hair_bang_11, 20 deg drag right):
+
+| view | now | fixed + (before) |
+|---|---|---|
+| from the root side | ring turns clockwise (-20 deg) | the same |
+| from the tip side | clockwise (-20 deg) | counter-clockwise: the defect |
+| side-on | the near side moves right | moves left |
+
+One view stays ambiguous (end-on from below, about 8.5 deg off the axis): the rule picks a side there.
+
+**Note 7, built (36afc3a).** Section drags (tilt, width, thickness) are live in a mesh view like T / R / E
+(`_live_section` -> `_live_write`, which `_live_mesh` now uses too); each tick starts from the data before the drag
+(tilt adds, width multiplies). The state menu's "Live hair while dragging" (off by default) makes ticks cook in a hair
+view too. Checked through the state's own methods on a stand-in state (`t109_livesec.py`): each tick equals one write
+of its value (0 apart), the release is one undo step equal to one write, an undo gives the data before; Live hair off
+in a hair view writes nothing while dragging. Tick cost, Helen, all threads (`t109_livetick.py`, median of 10):
+
+| display | hair_bang_11 | hair_back_01 |
+|---|---|---|
+| write alone | 6.5 ms | 6.5 ms |
+| guide | 34 ms | 34 ms |
+| mesh | 61 ms | 60 ms |
+| hair preview | 50 ms | 65 ms |
+| hair | 57 ms | 116-128 ms |
+
+The cook is the whole groom's, not the lock's (perfMon, mesh view): `made_mesh` is one detail wrangle over all 61 locks
+(25 ms a tick), `lock_keys` 8 ms, `fx_stack` 6 ms. Making `made_mesh` per lock would take the mesh tick to ~35 ms; not
+built (a speed-round item, note 22).
+
+**Note 19, measured; the user's pick needed (limit unchanged).** `t109_tips.py` (Helen fresh, 61 locks). Every strand
+runs the lock's full length (where strands end, p10 of u = 1.00 on every lock), and the spine stops 0.4-1.6 cm short of
+the mesh's own point, where the mesh is still wide (hair_back_08: 3.9 cm). So the hair follows the mesh and stops on a
+flat line: a blunt cut. Candidates made as post-processes of today's strands (to judge before any network change),
+flipbooks `out/tips/look/sheet_<lock>.png` (mesh, A, B, C, D; flat and turned 50 deg) for hair_back_08 / _05,
+hair_base_03, hair_bang_04 / _11:
+
+| median over locks (p90) | A today | B point | C stagger | D mild |
+|---|---|---|---|---|
+| strand ends to the mesh's point / mid width | 0.14 (0.35) | 0.02 (0.05) | 1.05 (1.57) | 0.36 (0.49) |
+| spread of the ends / mid width | 0.20 (0.45) | 0.03 (0.07) | 0.92 (1.63) | 0.28 (0.43) |
+| where strands end, p10 of u | 1.00 | 1.00 | 0.80 | 0.96 |
+| tip_end (worst) | 0.82 (1.45) | 0.41 (0.69) | 0.39 (0.85) | 0.69 (1.21) |
+
+B: the last 20 % of each strand gathers to the mesh's point (85 % of the way at the end); C: each strand cut to
+1 - 0.25 r^2 of its length (r its end's distance from the lock's centre line, + 0..4 % random), the edges end first;
+D: B at 55 % with C at 0.15. In the pictures A ends flat where the mesh comes to a point, B follows the point, C
+frays at the edges, D tapers part-way. To build the pick: B in `fit_to_lock` (the place at u -> 1 pulled to the mesh's
+point), C as a per-strand length in the Length step; output 1 changes for every lock either way.
+
+**Note 18, prototyped; the user's pick needed.** `t109_density.py` edits the two count lines of `region_frame` and
+`groom_region_frame` (the Groom output's own loop) in this session only:
+
+| rule (density x) | strands | per cm2 of mid section p5 / p50 / p95 | p95 / p5 | per cm2 of skin, p5 | locks under 100 / cm2 of skin | cold cook |
+|---|---|---|---|---|---|---|
+| c today: max(skin, section) | 118,705 | 181 / 367 / 3,664 | 20.3 | 150 | 0 | 12.8 s |
+| a section (as drawn locks) | 52,820 | 170 / 227 / 367 | 2.2 | 10 | 27 | 11.4 s |
+| b max(section, sqrt(skin x section)) | 70,693 | 181 / 320 / 888 | 4.9 | 37 | 25 | 11.7 s |
+
+The densest today (per cm2 of mid section): hair_bang_10 4,960 (1,561 strands on 10.4 cm2 of skin, 0.32 cm2 of section)
+-> b 922 (290) -> a 188 (59); hair_base_21 3,240 (7,397) -> b 817 (1,866) -> a 227 (518). The thinnest (hair_back_06 / _18,
+156) stay. The cost: a takes roots off the skin under big regions, and the scalp shows through on the crown and the
+back in `out/dens/look/sheet_density_1.png` / `_2.png` (scalp drawn as lines); b looks close to today with a third
+fewer strands. Cook time barely moves (Detect + regions dominate a cold cook).
+
+**Note 17, cost measured; the look needs a GUI flipbook.** The unpicked locks are packed copies (grey, Alpha 0.15) that
+keep each strand's `width`, which the viewport draws inside a packed prim as a flat band of one width: hundreds of strands
+make a sheet. `t109_ghost.py` (hair_bang_11 picked, the other 60 locks):
+
+| look of the unpicked locks | points sent | prims | making the copies |
+|---|---|---|---|
+| A today (width kept) | 4,176,746 | 118,464 | 0.80 s (once a colour, then cached) |
+| B 1 px lines (width dropped) | 4,176,746 | 118,464 | 0.83 s |
+| C one strand in four, lines, Alpha 0.25 | 1,044,838 | 29,635 | 0.40 s |
+| D the made mesh's outline only | 93,120 | 23,160 | 2.1 s in Python (a SOP would be ms) |
+
+The headless GL ROP does not draw the viewport's see-through pass (B came out opaque), so its pictures
+(`out/ghost/look/sheet_ghost_fringe.png`) cannot judge A-C; D reads lightest even there, the picked lock standing out.
+A viewport flipbook in a GUI Houdini (no input) is needed before the pick. Proposal: C (a quarter of the points, so the
+viewport draws 4x less), or D for the lightest.
+
+pytest 1669 passed, 4 skipped (on 36afc3a). Not tested: the live drag in the GUI (`_view_dirs` from a real viewport,
+the tick felt by hand), any of notes 17-19 inside the network.
+
+### B2, note 28: insert and delete a handle in place, design (2026-12-04, not built; waits for notes 17-19)
+
+The user's call (t114 note 28, through the lead): Ctrl + click on the guide inserts a handle there, Del on picked handles
+removes them; every other handle stays where it is; one undo step each; "auto" and + / - still space every handle
+evenly. Today a handle k always sits at share k / (K - 1) of the lock's length (moves, tilt, width, thickness), so
+uneven handles need their shares stored.
+
+**Model.** `Lock.shares` / `Edit.shares`: one share a handle along the lock (0 root .. 1 tip, strictly increasing),
+[] = even, k / (K - 1). Only a lock with an insert or delete stores them; `clean_shares` writes [] again when the
+shares are within 1e-6 of even. Old data has no `shares` and reads []: nothing changes, byte-equal. On a mesh lock a
+share is along the MEASURED spine (where handle k's move is measured from, `at_lengths(P, L * s_k)`), so moving
+handles never changes the shares. On a drawn lock it is along its curve, like today's k / (K - 1).
+`spine`, `tilt`, `widths`, `thicks` keep one entry a handle. Stored as the prim array `f[]@edit_share` beside
+`edit_cp` (empty = even).
+
+**Interpolation on uneven shares** (`logic`, the VEX the same rule, each checked against the other as now). Empty
+shares take today's code path unchanged, not a general formula that would equal it only to the last bit, so every
+lock without an insert stays byte-equal (the hair loop moves on a 1e-6 change).
+- Moves (mesh lock), Catmull-Rom on uneven knots: per segment the cubic Hermite with h_k = s_(k+1) - s_k and
+  slopes m_k = (D_(k+1) - D_(k-1)) / (s_(k+1) - s_(k-1)), ends clamped (m_0 = (D_1 - D_0) / (2 h_0), the same at the
+  tip). With even shares this is exactly today's uniform Catmull-Rom, so the general rule meets the old one.
+  `catmull_rom`, `handle_weights`, `edited_spine`, `resample_spine`, `measured_handles`, the viewer state's
+  `_preview_spine` and `VEX_SPINE_EDIT` (its marks `sk = L * share_k`, its x) take the shares.
+- Tilt, width, thickness: the monotone rule on uneven knots (Fritsch-Carlson): deltas per share
+  d_k = (t_(k+1) - t_k) / h_k, an interior slope 2 d_a d_b / (d_a + d_b) when both have the same sign, else 0,
+  ends d / 2, then the Hermite with h_k. Every value between two handles still lies between theirs (the slope is
+  at most 2 x either delta). `tilt_at` / `section_at` / `resample_*` and `VEX_TILT_FN` get a shares argument
+  (`tilt_at_s(tl, sh, u)`; its 10 callers pass `edit_share`).
+- A drawn lock's curve stays a uniform Catmull-Rom through its handles (`curve_points`); an insert adds a point
+  on the curve, which moves the curve slightly, measured and said like a count change's gap.
+
+**Insert at share s\*** (Ctrl + click on the picked lock's guide in Edit, the point nearest the click; s\* = the
+measured share of that point of the edited spine, so it lands where the click is even on a bent lock):
+- move: the new handle takes the move the curve has at s\* now (the stored place = where the guide is). The others
+  keep their stored places. The curve passes through the same point there; its neighbours' slopes change a little,
+  and the largest gap is measured (`insert_gap_cm`; expected well under `RESAMPLE_TOL_CM`, said when not);
+- tilt, width, thickness: the value the lock has at s\* now (`tilt_at` / `section_at` with its shares), so the hair
+  does not change there; between the new handle and its neighbours the monotone curve is redrawn through it (stays
+  between their values);
+- refused: a click within `SHARE_GAP` (0.03 of the length, or 0.5 cm, the larger) of a handle, past `HANDLES_MAX`
+  (12) handles, or on a lock not picked. The new handle is picked, the others dropped;
+- a lock with no edit gets its measured handles at the new shares (moves 0: the spine stays the measured one).
+`lk.handles` becomes the new count.
+
+**Delete** (Del in Edit with handles picked): the picked handles go, with their moves, tilts, widths and
+thicknesses; the curve then runs through the neighbours (a bend made only by that handle goes). The root and the
+tip are never removed (their handles are refused, said on the line); not below `HANDLES_MIN` (4). With no handle
+picked, Del keeps today's Remove (exclude / delete a drawn lock). `lk.handles` becomes the new count.
+
+**auto / + / -** (`set_handle_count`): even shares again. The moves are refitted from the uneven handles
+(`resample_spine` with the old shares), tilt / width / thickness resampled by share; `shares` = [].
+
+**Undo, gestures:** one `write_data` each, undo names "Insert handle" / "Remove handle" (`config.UNDO_SPINE`). In
+Edit, Ctrl + click on a picked lock's hair does nothing today, so the guide (within the handle pick radius of the
+drawn guide line, before the hair) takes it; Ctrl while dragging still snaps the tilt. 064 adds the HUD rows
+("Ctrl + click guide: insert handle", "Del: remove handles").
+
+**Checks:** pytest: [] shares give the same numbers as now (byte-equal arrays); even shares through the general rule
+within 1e-12; insert keeps the curve within the measured gap and the tilt / width at s\*; monotone on uneven knots;
+delete of root / tip refused; one undo step each. hython: the VEX against `logic` on uneven shares (accept_v02b t2
+style), Helen's groom byte-equal with no insert, an insert on hair_bang_11 and hair_back_01 (gap, hair unchanged
+away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
+
+Lead (2026-12-04): the design matches the user's ask; delete drops the handle's bend and leaves the neighbours (as
+deleting a curve point in other DCCs). Built after notes 17-19; 064 adds the HUD rows.
+
+### B2, note 18 option d: shared skin split by section (2026-12-04, prototype only, nothing in the HDA)
+
+The user's call: drop a / b; prototype d. The density stays on the skin, and only the division of shared skin changes:
+each owner gets its section's part of a shared skin prim, where today each gets 1 / share. Section here is the
+floor's own measure, widest band x max(thickness, 0.3 width). Single-owner skin stays as today. The prototype edits
+region_prims, region_frame, region_join and region_density (and the Groom output's copies) in this hython session
+only. Sandbox `t109_density_d.py`, `t109_dens_patch.py`; sheet `out/dens/look/sheet_density_d.png` (c | d | ds,
+the five views of the density sheets).
+
+Two more variants show what d is made of: ds is d with skin counted as stacked when a lock's mesh lies within
+1.0 cm of the nearest (today 0.1 cm), and dn is d without the section floor.
+
+| | c today | d | ds | dn |
+|---|---|---|---|---|
+| strands | 118,705 | 117,887 | 111,925 | 99,926 |
+| shared skin prims (of 24,320) | 9,626 | 9,626 | 21,114 | 9,626 |
+| per cm² of mid section p5 / 50 / 95 | 181 / 367 / 3,664 | 181 / 378 / 3,597 | 211 / 651 / 1,705 | 27 / 369 / 3,597 |
+| spread p95 / p5 | 20.3 | 19.9 | 8.1 | 133 |
+| per cm² of each lock's skin min / p5 | 149.9 / 150 | 150 / 150 | 150 / 150 | 149.9 / 150 |
+| 1 cm patches thinner than today by 5 % (of 576) | - | 138 | 359 | 197 |
+| ... of the 150 patches today at 150/cm² or more | - | 37 (12 now under 150, lowest 133) | 93 (58 under, lowest 0) | 89 (30 under) |
+| roots off their lock's skin (of 6,000 sampled) | 78 | 99 | 84 | 79 |
+| own mesh over 1 cm farther than the nearest lock's | 232 | 264 | 313 | 228 |
+| cold cook | 13.0 s | 12.8 s | 12.6 s | 12.3 s |
+
+- Density x the whole scalp is 150 x 636.4 cm² = 95,462 strands. Today's 118,705 is that plus 23,243 from the
+  section floor: 48 of 61 locks are on the floor. So the floor, not the skin split, sets most counts.
+- d hardly moves the spread (19.9 against 20.3). Today's shared skin is mostly overlapping footprints, and the
+  spread comes from locks whose widest band is much larger than their middle. The floor measures the widest band,
+  the spread the mid section.
+- d keeps every lock's skin at 150/cm² or more. In the 1 cm patches it still thins some skin against today. A
+  shared prim's density is the owners' weighted sum, and d weights it toward the large-section locks, whose density
+  is the floor's lowest. 12 patches that had 150 or more go under, the lowest to 133.
+- Roots stay on their own lock's skin about as today (99 against 78 of 6,000 off it, at the prim borders).
+- ds is the one that evens the spread (8.1), but it takes skin far from roots under floating mesh. Those roots move
+  to the lock's start (root_far), so 359 patches get thinner and some go bare.
+- The sheet shows no difference between c and d. The patch densities are measured on the final roots, which today
+  are already under 150 in 294 patches (roots moved to the starts, thin under floating mesh on purpose).
+
+Not tested: density layers (mask_read's `share` in VEX_MASK_* still divides by count), drawn locks, the GUI.
+
+### B2, note 18: the section floor on the mid or mean section (2026-12-04, prototype only, nothing in the HDA)
+
+The lead dropped d and ds and asked for two floors. Skin is divided as today; only region_frame's `section` changes
+(and its Groom-output copy): (1) the spine's middle point, (2) the mean along the length, each band weighted by its
+length. Sandbox `t109_density_d.py` (variants f1 / f2), sheet `out/dens/look/sheet_density_floor.png` (c | (1) | (2)),
+flare close-ups `out/dens/flare/look/sheet_hair_back_{16,08,20}.png` (mesh | c | f1 | f2).
+
+| | c today (widest band) | (1) mid | (2) mean |
+|---|---|---|---|
+| strands | 118,705 | 112,014 | 107,252 |
+| per cm² of mid section p5 / 50 / 95, spread | 181 / 367 / 3,664, 20.3 | 171 / 307 / 3,664, 21.4 | 112 / 296 / 3,664, 32.7 |
+| per cm² of mean section p5 / 50 / 95, spread | 240 / 356 / 4,446, 18.6 | 205 / 330 / 4,446, 21.7 | 150 / 276 / 4,446, 29.6 |
+| per cm² of the widest band min / p5 / p50 | 163 / 175 / 328 | 127 / 145 / 282 | 82 / 106 / 213 |
+| per cm² of each lock's skin min / p5 | 149.9 / 150 | 149.9 / 150 | 149.9 / 150 |
+| 1 cm patches thinner than today by 5 % (of 576), lowest ratio | - | 45, 0.51 | 63, 0.49 |
+| roots off their lock's skin (of 6,000) | 78 | 96 | 122 |
+| cold cook | 13.0-16.3 s | 14.1 s | 14.7 s |
+
+- The spread's high end is not the floor. The p95 locks (hair_bang_09 / 10 / 19 / 20, hair_base_20 / 21) own
+  10-56 cm² of skin under a thin lock, and their counts are density x skin (hair_bang_10: 10.4 cm² of skin, 0.33 cm²
+  of section, 1,561 strands, 4,960 per cm² of mid section). A floor only lifts the low end, so neither floor moves p95,
+  and both lower p5: the spread gets worse (21.4, 32.7).
+- hair_bang_09 / 10 and hair_back_05 do not taper (widest band 1.0-1.2 x the middle); every floor leaves them as
+  today. The locks that flare are hair_back_16 / 08 (8.8 cm at 0.85 of the length, 1.76 x the middle) and
+  hair_back_20 / 04 (1.24 x). Their strands halve with (1): back_16 2,992 -> 1,500, back_20 3,224 -> 1,533. The flat
+  close-ups show the flare going from solid to streaked in both (1) and (2).
+- Lower floors give back thin skin only where today's floor put extra roots: the lock's skin returns to 150 / cm², so
+  45 / 63 patches are thinner than today but none under the set density by count.
+- Density layers: VEX_MASK_* (`share` in the apart test) and `grooming_masks` divide a shared prim by its owner count,
+  the same split as today's region_frame, so they stay right as long as the skin division stays as today. The floor
+  reaches them through `apart_ld` (the lock's density), so any floor change carries over. Under d (split by section) they
+  would have needed the same weights.
+
+Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
