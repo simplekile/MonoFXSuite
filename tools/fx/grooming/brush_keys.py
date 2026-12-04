@@ -28,6 +28,10 @@ GREY_PICKS = tuple(config.MASK_VALUE_PICKS)
 BAR = (("radius_cm", "radius", "Radius"), ("soft", "soft", "Softness"), ("value", "grey", "Grey"),
        ("erase", "eraser", "Eraser"))
 PARM_TO_FIELD = {parm: field for field, parm, _label in BAR}
+BAR_HELP = {"radius": "The brush's radius, cm (the mouse wheel, or Ctrl + Shift + drag)",
+            "soft": "The soft share of the radius: 0 a hard edge, 1 soft from the centre",
+            "grey": "The value painted into the mask: 1 white (the layer applies), 0 black (it does not)",
+            "eraser": "Take the layer's paint away (F swaps)"}
 
 SWAP = "swap"           # menu item and hotkey: paint <-> erase
 SWAP_KEY = "f"
@@ -69,37 +73,73 @@ def mode_name(erase: bool) -> str:
     return "Erase" if erase else "Paint"
 
 
-def hud_template() -> dict:
-    """The HUD's rows (set once on entering the state; `hud_values` fills them)."""
-    return {
-        "title": "MONO Grooming", "desc": "Paint mask", "icon": "SOP_paint",
-        "rows": [
-            {"id": "layer", "label": "Layer", "value": ""},
-            {"id": "mode", "label": "Mode", "key": SWAP_KEY.upper(), "value": "Paint"},
-            {"id": "mode_g", "type": "choicegraph", "count": 2},
-            {"id": "radius", "label": "Radius", "key": "mousewheel", "value": ""},
-            {"id": "radius_g", "type": "bargraph", "value": 0.0},
-            {"id": "radius_drag", "label": "Radius, by drag", "key": DRAG_KEY},
-            {"id": "soft", "label": "Softness", "value": ""},
-            {"id": "grey", "label": "Grey", "value": ""},
-            {"type": "divider"},
-            {"id": "lmb", "label": "Paint", "key": LMB},
-            {"id": "ctrl_lmb", "label": "Erase", "key": CTRL_LMB},
-            {"id": "rmb", "label": "Radius, grey, mode", "key": "RMB"},
-            {"id": "esc", "label": "Leave Paint", "key": "esc"},
-        ],
-    }
+VIEWS = ("layer", "density", "roots")       # W1 (note 35): Paint opens on Layer; Result second
+VIEW_WORDS = {"layer": "Layer", "density": "Result", "roots": "Roots"}
+VIEW_KEY = "RMB"                             # the right-click menu: the next view (no letter key: V is taken)
+# note 35: the Result legend in the viewport, the colour of each stop and its share of the Density of All locks
+LEGEND = (("black", 0.0), ("blue", 0.5), ("green", 1.0), ("yellow", 2.0), ("orange", 8.0), ("white", 48.0))
+
+
+def hud_template(view: str = "layer") -> dict:
+    """The HUD's rows (set on entering the state and when the scalp's view changes; `hud_values` fills them). Grouped
+    as Edit points' (note 15): the layer and what the scalp shows (with Result's legend and unit, note 35), the brush,
+    the strokes, Esc."""
+    shown = [{"id": "layer", "label": "Layer", "value": ""},
+             {"id": "view", "label": "Scalp shows", "key": VIEW_KEY, "value": ""}]
+    if view == "density":
+        shown += [{"id": "unit", "label": "Strands / cm²", "value": ""}]
+        shown += [{"id": "leg_" + name, "label": name.capitalize(), "value": ""} for name, _f in LEGEND]
+    elif view == "layer":
+        shown += [{"id": "leg_layer", "label": "White 1, black 0", "value": ""}]
+    rows = shown + [{"type": "divider"},
+                    {"id": "mode", "label": "Mode", "key": SWAP_KEY.upper(), "value": "Paint"},
+                    {"id": "mode_g", "type": "choicegraph", "count": 2},
+                    {"id": "radius", "label": "Radius", "key": "mousewheel", "value": ""},
+                    {"id": "radius_g", "type": "bargraph", "value": 0.0},
+                    {"id": "radius_drag", "label": "Radius, by drag", "key": DRAG_KEY},
+                    {"id": "soft", "label": "Softness", "value": ""},
+                    {"id": "grey", "label": "Grey", "value": ""},
+                    {"type": "divider"},
+                    {"id": "lmb", "label": "Paint", "key": LMB},
+                    {"id": "ctrl_lmb", "label": "Erase", "key": CTRL_LMB},
+                    {"id": "rmb", "label": "Radius, grey, mode", "key": "RMB"},
+                    {"type": "divider"},
+                    {"id": "esc", "label": "Leave Paint", "key": "esc"}]
+    return {"title": "MONO Grooming", "desc": "Paint mask", "icon": "SOP_paint", "rows": rows}
+
+
+def legend_values(reference: float) -> dict:
+    """Result's legend: each colour's density, strands / cm2 (the stops x the Density of All locks)."""
+    ref = max(_finite(reference, 0.0), 0.0)
+    out = {}
+    for name, f in LEGEND:
+        v = f * ref
+        out["leg_" + name] = (f"{v:,.0f}" if v >= 10 or v == 0 else f"{v:.1f}") + (" and more" if f == LEGEND[-1][1]
+                                                                                    else "")
+    return out
+
+
+def next_view(view: str) -> str:
+    return VIEWS[(VIEWS.index(view) + 1) % len(VIEWS)] if view in VIEWS else VIEWS[0]
 
 
 def radius_text(radius_cm: float) -> str:
     return f"{float(radius_cm):.2f} cm"
 
 
-def hud_values(brush: dict, layer_name: str = "") -> dict:
-    """The HUD's values for these brush settings (strings, as hudInfo takes them; graphs 0..1 / an index)."""
+def hud_values(brush: dict, layer_name: str = "", reference: float | None = None) -> dict:
+    """The HUD's values for these brush settings (strings, as hudInfo takes them; graphs 0..1 / an index), for the
+    rows of `hud_template(brush["view"])` (the legend only in Result, with the Density of All locks `reference`)."""
     erase = bool(brush.get("erase"))
     radius = clamp_radius(brush.get("radius_cm", config.BRUSH_RADIUS_CM))
-    return {
+    view = brush.get("view", "layer")
+    shown = {"view": VIEW_WORDS.get(view, view)}
+    if view == "density":
+        shown["unit"] = "the colours below"
+        shown.update(legend_values(reference if reference is not None else 0.0))
+    elif view == "layer":
+        shown["leg_layer"] = "dark: not painted"
+    return {**shown,
         "layer": layer_name,
         "mode": mode_name(erase),
         "mode_g": 1 if erase else 0,
@@ -136,7 +176,7 @@ def field_change(parm: str, value, brush: dict) -> dict:
 
 def menu_items() -> list[tuple[str, str, str]]:
     """The right-click menu: (submenu or "", item id, label), in order."""
-    items = [("", SWAP, "Paint / Erase")]
+    items = [("", SWAP, "Paint / Erase"), ("", "next_view", "Scalp shows: next (Layer, Result, Roots)")]
     items += [("Radius", "radius_down", "Smaller (/ 1.25)"), ("Radius", "radius_up", "Larger (x 1.25)")]
     items += [("Radius", f"radius_{r:g}", radius_text(r)) for r in RADIUS_PICKS_CM]
     items += [("Grey", f"grey_{g:g}", f"{g:g}") for g in GREY_PICKS]
@@ -148,6 +188,8 @@ def menu_fields(item: str, brush: dict) -> dict:
     radius = clamp_radius(brush.get("radius_cm", config.BRUSH_RADIUS_CM))
     if item == SWAP:
         return {"erase": not bool(brush.get("erase"))}
+    if item == "next_view":
+        return {"view": next_view(brush.get("view", "layer"))}
     if item == "radius_down":
         return {"radius_cm": clamp_radius(radius / 1.25)}
     if item == "radius_up":
@@ -161,6 +203,6 @@ def menu_fields(item: str, brush: dict) -> dict:
     return {}
 
 
-__all__ = ["BAR", "PARM_TO_FIELD", "SWAP", "SWAP_KEY", "WHEEL_STEP", "DRAG_DOUBLE_PX", "RADIUS_PICKS_CM",
+__all__ = ["VIEWS", "VIEW_WORDS", "VIEW_KEY", "LEGEND", "legend_values", "next_view", "BAR", "PARM_TO_FIELD", "SWAP", "SWAP_KEY", "WHEEL_STEP", "DRAG_DOUBLE_PX", "RADIUS_PICKS_CM",
            "GREY_PICKS", "clamp_radius", "wheel_radius", "drag_radius", "mode_name", "hud_template", "hud_values",
            "radius_text", "bar_values", "field_change", "menu_items", "menu_fields"]

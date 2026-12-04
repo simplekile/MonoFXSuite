@@ -86,9 +86,10 @@ def test_the_hud_names_the_mode_and_has_section_rows() -> None:
     sec = pk.hud_template(pk.TOOL_POINTS, pk.STEP_EDIT, "section")
     ids = [r.get("id") for r in sec["rows"]]
     assert sec["desc"] == "Edit points: Section"
-    assert {"mode", "tilt", "width", "thick", "falloff", "typed"} <= set(ids)
-    assert next(r for r in edit["rows"] if r.get("id") == "mode")["label"] == pk.MODE_ROW
-    assert "U section" in pk.MODE_ROW
+    assert {"mode", "mode_g", "tilt", "tilt_snap", "width", "thick", "falloff"} <= set(ids)
+    assert "typed" not in ids      # note 15: the panel's Tilt field is not a viewport key (it is in the toolbar now)
+    mode = next(r for r in edit["rows"] if r.get("id") == "mode")
+    assert mode["label"] == pk.MODE_ROW and mode["key"] == "T / R / E / U"
     # the T / R / E rows no longer list ring and grip drags (hidden there): one row says U
     assert not any("ring" in r.get("key", "") for r in edit["rows"])
     rec = pk.ToolRecord()

@@ -1032,7 +1032,7 @@ class PointsTool(object):
     # ---- the HUD, the bar and the status line (one source: points_keys.STATE) ----
     def _hud_template(self) -> None:
         try:
-            template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode)
+            template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
@@ -1078,30 +1078,46 @@ class PointsTool(object):
         except Exception:
             _note(traceback.format_exc())
         STATS["hud"] = values
-        bar = pk.bar_values(rec, info)
-        visible = pk.bar_visible(rec.tool)
-        STATS["bar"] = bar
-        put = getattr(self.scene_viewer, "_setCurrentStateParm", None)
-        for name, value in bar.items():
-            if name == "drag_mode":
-                continue                  # the mode is Houdini's handle's now (T / R / E), not a bar parm
-            if self.parms is not None:
-                try:
-                    if self.parms[name]["value"] != value:
-                        self.parms[name]["value"] = value
-                    if self.parms[name].get("visible") != visible[name]:
-                        self.parms[name]["visible"] = visible[name]
-                except (KeyError, TypeError, AttributeError):
-                    pass
-            if put is not None and self.scene_viewer.currentState() == STATE:
-                try:
-                    put(name, repr(float(value)) if isinstance(value, float) else str(int(value)))
-                except hou.Error:
-                    pass
+        self._show_toolbar(rec, info)
         text = pk.status_text(rec, len(rec.lock_ids))
         if text:
             try:
                 hou.ui.setStatusMessage(text, hou.severityType.Message)
+            except hou.Error:
+                pass
+
+    def _show_toolbar(self, rec, info: dict) -> None:
+        """W1 (P3 T): the operation toolbar from the tool record and the panel's strip (one source with the panel):
+        values, which fields show for this tool / step, and which wait for picked handles. Written as text with
+        `_setCurrentStateParm` (t115 spike: the toolbar shows it at once; the state_parms dict alone does not reach
+        it); writing it calls no `onParmChangeEvent`."""
+        from apps.houdini import grooming_workspace as gw
+        strip = gw.toolbar_strip() if rec.tool == pk.TOOL_POINTS else {}
+        values = pk.toolbar_values(rec, strip, info)
+        visible = pk.toolbar_visible(rec.tool, rec.step, bool(rec.lock_ids))
+        enabled = pk.toolbar_enabled(strip)
+        self.toolbar_shown = values
+        STATS["bar"] = values
+        put = getattr(self.scene_viewer, "_setCurrentStateParm", None)
+        ours = self.scene_viewer.currentState() == STATE
+        for name in pk.TOOLBAR_PARMS:
+            value = values.get(name)
+            if self.parms is not None:
+                try:
+                    p = self.parms[name]
+                    if p.get("visible") != visible[name]:
+                        p["visible"] = visible[name]
+                    if name in enabled and p.get("enable") != enabled[name]:
+                        p["enable"] = enabled[name]
+                    if value is not None and name != "tool" and p["value"] != value:
+                        p["value"] = value
+                except (KeyError, TypeError, AttributeError):
+                    pass
+            if value is None or put is None or not ours:
+                continue
+            text = str(pk.TOOLS.index(value)) if name == "tool" else pk.toolbar_text(value)
+            try:
+                put(name, text)
             except hou.Error:
                 pass
 
@@ -1118,8 +1134,24 @@ class PointsTool(object):
             _note(traceback.format_exc())
 
     def onParmChangeEvent(self, kwargs):
+        """The operation toolbar: Pick through, Handles and the next lock's fields are the state's own; the tools and
+        the handle fields call the panel's controller (`grooming_workspace.toolbar`), as its buttons did."""
         try:
-            asked = pk.field_change(kwargs["parm_name"], kwargs["parm_value"], pk.STATE)
+            name, value = kwargs["parm_name"], kwargs["parm_value"]
+            STATS["toolbar"] = (STATS.get("toolbar", []) + [(name, value)])[-20:]
+            if name == "through":
+                on = bool(value) if not isinstance(value, str) else value.strip().lower() in ("1", "on", "true")
+                if on != pk.STATE.through:
+                    set_through(on)
+                return
+            calls = pk.toolbar_change(name, value, getattr(self, "toolbar_shown", None) or {})
+            if calls:
+                from apps.houdini import grooming_workspace as gw
+                for call in calls:
+                    gw.toolbar(*call)
+                self.queue_show()
+                return
+            asked = pk.field_change(name, value, pk.STATE)
             if "handles" in asked:
                 ids = list(self.order)
                 if ids and any(self.locks[i]["count_set"] != asked["handles"] for i in ids):
@@ -1127,6 +1159,8 @@ class PointsTool(object):
             elif asked and "mode" not in asked:
                 pk.update(**asked)
                 self.queue_show()
+            else:
+                self.queue_show()          # a refused value: the toolbar shows what is true again
         except Exception:
             _note(traceback.format_exc())
 
@@ -1236,6 +1270,12 @@ class PointsTool(object):
         try:
             item = kwargs["menu_item"]
             STATS["menu"] = (STATS.get("menu", []) + [item])[-20:]
+            if item.startswith("tool_") and self.cur is None and self.hdrag is None:
+                # L / B (P5): the same as the toolbar's tool strip; again on the tool in hand ends it
+                from apps.houdini import grooming_workspace as gw
+                tool = item[5:]
+                gw.toolbar("set_tool", pk.TOOL_SELECT if pk.STATE.tool == tool else tool)
+                return
             if self.cur is not None or self.hdrag is not None or pk.STATE.tool != pk.TOOL_POINTS:
                 return
             asked = pk.menu_fields(item)
@@ -2647,6 +2687,32 @@ def _restore_xray() -> None:
 # registered once a session (as the node type's state), driven by the functions below (the panel's interface)
 # ---------------------------------------------------------------------------
 
+def bind_toolbar(t) -> None:
+    """W1 (P3 T): the operation toolbar of `points_keys.TOOLBAR`, the four tools first (an icon strip), then the tool's
+    parameters; Paint's state binds the same tool strip first (`grooming_paint_state`)."""
+    defaults = pk.toolbar_values(pk.STATE)
+    T = hou.parmTemplateType
+    for parm, kind, label, help_, _where in pk.TOOLBAR:
+        if kind == "tools":
+            t.bindParameter(T.Menu, name=parm, label=label, help=help_, menu_as_button_strip=True, hide_label=True,
+                            default_value=pk.TOOL_SELECT, menu_items=[tuple(i) for i in pk.TOOL_ITEMS])
+        elif kind == "toggle":
+            t.bindParameter(T.Toggle, name=parm, label=label, help=help_, default_value=bool(defaults[parm]))
+        elif kind == "int":
+            t.bindParameter(T.Int, name=parm, label=label, help=help_, min_limit=0, max_limit=config.HANDLES_MAX,
+                            default_value=int(defaults[parm]))
+        elif kind == "float":
+            lo, hi = {"width": (pk.WIDTH_MIN_CM, 10.0), "thickness": (pk.THICK_MIN_CM, 5.0),
+                      "taper": (0.0, 1.0)}[parm]
+            t.bindParameter(T.Float, name=parm, label=label, help=help_, min_limit=lo, max_limit=hi,
+                            default_value=float(defaults[parm]))
+        elif kind == "text":
+            t.bindParameter(T.String, name=parm, label=label, help=help_, default_value=str(defaults[parm]))
+        elif kind == "button":
+            t.bindParameter(T.Button, name=parm, label=label, help=help_,
+                            button_icon={"reset_tilt": "BUTTONS_reload", "reset_shape": "BUTTONS_reload"}.get(parm))
+
+
 def template():
     """The state's template: named after the node type, so it is the node's own state (Enter in the viewport,
     `enterCurrentNodeState`), with Houdini's xform handle bound dynamically."""
@@ -2654,16 +2720,7 @@ def template():
     t.bindFactory(PointsTool)
     t.bindIcon("SOP_edit")
     t.bindHandle("xform", HANDLE, cache_previous_parms=True)
-    defaults = pk.bar_values(pk.STATE)
-    t.bindParameter(hou.parmTemplateType.Int, name="handles", label="Handles", min_limit=0,
-                    max_limit=config.HANDLES_MAX, default_value=0,
-                    help="0 = auto (one every 8 cm); - / + in the viewport")
-    t.bindParameter(hou.parmTemplateType.Float, name="width", label="Width", min_limit=pk.WIDTH_MIN_CM,
-                    max_limit=10.0, default_value=defaults["width"], help="The next lock's width, cm (wheel)")
-    t.bindParameter(hou.parmTemplateType.Float, name="thickness", label="Thickness", min_limit=pk.THICK_MIN_CM,
-                    max_limit=5.0, default_value=defaults["thickness"], help="The next lock's thickness, cm")
-    t.bindParameter(hou.parmTemplateType.Float, name="taper", label="Tip taper", min_limit=0.0, max_limit=1.0,
-                    default_value=defaults["taper"], help="0 = blunt, 1 = pointed")
+    bind_toolbar(t)
     # the right-click menu: no letter hotkeys (keys come through onKeyTransitEvent), no handle modes (Houdini's own
     # handle menu and T / R / E have them). One exception, "+" (Shift + =): Houdini's viewport binds it to "Turn On
     # Viewport Subdivision", which ran before the state saw the key (t96, real keys); as the hotkey of the state's
@@ -2695,6 +2752,14 @@ def template():
         keys.addCommand(cmd, label, label)
         keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
         op_keys[item] = cmd
+    # W1 (P5, the user 2026-12-05): L = Draw lock, B = Paint, each the hotkey of a menu item (free viewport keys)
+    for tool, hot in pk.TOOL_KEYS.items():
+        item = "tool_" + tool
+        cmd = HOTKEY_CONTEXT + "." + item
+        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
+        keys.addCommand(cmd, label, label + " (MONO Grooming)")
+        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
+        op_keys[item] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
@@ -2705,6 +2770,10 @@ def template():
             seen.add(item)
             menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
                                else op_keys.get(item, ""))
+    menu.addSeparator()
+    for tool in pk.TOOL_KEYS:
+        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
+        menu.addActionItem("tool_" + tool, f"{label} ({pk.TOOL_KEYS[tool]})", hotkey=op_keys["tool_" + tool])
     t.bindMenu(menu)
     return t
 
