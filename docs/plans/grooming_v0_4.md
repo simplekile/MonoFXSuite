@@ -57,6 +57,17 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   be the one the tool exported. Reading animated joints instead is a later option (lighter files, crowds). Roots
   follow the animated scalp as decided above.
 
+- **Matching the animated made mesh to the locks: by a UV map of its own** (the user, 2026-12-04). Each made mesh
+  carries a UV map `groom_id` that only matching uses (apart from the texturing UVs), each lock in its own cell of a
+  grid, cells never overlapping; inside a cell u runs around the tube and v along it, so a point's UV says its lock,
+  its ring and its place on the ring. The shot matches point by point through it, so a rig or anim that renames,
+  regroups, joins tubes into one mesh or reorders points still matches. A `lock_id` attribute rides along as a
+  fallback. What still breaks, and is reported per lock (that lock stays at rest): a changed point count of a tube,
+  a re-unwrapped `groom_id`, two locks on the same cell (a lock copied or mirrored in Blender with its UVs). Anim USD
+  caches points only by default, so either the hair mesh's anim publish writes UV maps (the Include row) or the
+  match is made once on the rig publish and stored as a point-order table; to decide with a test. To check first:
+  Blender 5.2 keeps a second UV map and a custom attribute through rigging and the USD export.
+
 ## Order (the user, 2026-12-04)
 
 1. PR #64 (v0.2b) merged to main, then a release.
