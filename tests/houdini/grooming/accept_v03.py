@@ -80,6 +80,10 @@ VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)   # locks v0.2b itself var
 # known misses, as recorded in the plan (B2 round 2): their bands
 KNOWN_SH025 = (0.112, 0.152)          # sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134); +-0.02
 KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit on a lock carrying a Curl (0.29-0.55 s)
+# a committed change LOWER in a curled lock's stack regrows the lock (plan, "Lead's call after B2 round 8", d9cdb34: a
+# known limit of v0.3, 0.46-0.55 s; the prefix cache serves top-effect edits only). Still measured against the limit, so
+# a regression past the recorded band shows as a fail
+KNOWN_CURLED_LOWER = {"kink_move_below_tilt": 0.55}
 KNOWN_OPTS = {"curl_axis", "curl_phase_random_1", "curl_radius_ramp_turns_ramp", "bend_random"}
 # the cases whose effect is a Kink: B2 round 3 (fc7c1ee, the gain by cycles, the lead's call) changed their bytes on purpose
 KINK_CASES = {"ramp_share_0_until_half", "ramp_cm_0_first_5cm", "amount_half", "kink_full", "opacity_half", "variation_1",
@@ -370,6 +374,15 @@ def step_fx():
         back = set(row.get("changed_to_seen", []))
         # every grown lock changed; a lock that changed without growing went back to bytes it had before (the cache)
         exact = grown <= changed and (changed - grown) <= back if not name.startswith("solo") else not changed
+        if name in KNOWN_CURLED_LOWER and not row["within"]:
+            known = row["display_s"] <= KNOWN_CURLED_LOWER[name]
+            add(f"i4_recook_{name}", None if known else False, row,
+                {"limit_s": row["limit_s"], "known_up_to_s": KNOWN_CURLED_LOWER[name]},
+                "KNOWN (plan, Lead's call after B2 round 8, d9cdb34): a change lower in a curled lock's stack regrows "
+                "the lock; over the recorded band it fails", "fx_recook.json")
+            add(f"i4_recook_{name}_locks", exact, {"grown": sorted(grown), "changed": sorted(changed)},
+                "grown = changed (or back to a cached state)", evidence="fx_recook.json")
+            continue
         if name in KNOWN_CURLED_EDIT and not row["within"]:
             add(f"i4_recook_{name}", None, row, row["limit_s"],
                 "KNOWN (B2 round 2): a committed edit on a lock carrying a Curl, 0.29-0.55 s; the slider drag is under "

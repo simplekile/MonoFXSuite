@@ -1762,6 +1762,18 @@ pytest 1666 passed, 4 skipped.
   - **Known:** the 4 option cases that vary run to run; the fe9cc04 comparison (Kink + Length by intent, plus those 4);
     the share ramp (reported, not graded); sh025 f30 Curl + Kink +0.1316 cm.
 
+### B5e: the lower-in-stack edit on a curled lock is known (2026-12-04, branch `claude/grooming-v03-b5e-known` from 0af156c)
+
+- `i4_recook_kink_move_below_tilt` (0.340 s against 0.3, B5d's one fail) moves the Kink under Lock tilt on curled
+  hair_back_05: a change lower in a curled lock's stack, which regrows the lock. That is the class "Lead's call after B2
+  round 8" (d9cdb34) records as a known limit of v0.3.
+- accept_v03 now lists it as KNOWN (`KNOWN_CURLED_LOWER`). The limit stays 0.3 s and the step is still measured: over
+  the recorded band (0.55 s) it fails again, so a regression shows. Its locks half (grown = changed) is graded as before.
+- Re-graded on 0af156c from B5d's sub-results (between b605588 and 0af156c only the plan and accept_v03's grading
+  changed): **171 checks, 165 pass, 0 fail, 5 known, 1 not here** (t112 `out4/accept.json`; B5d's grading kept as
+  `accept_b5d.json`). Known: the share ramp, the 4 option cases' run-to-run states, the fe9cc04 comparison (Kink and
+  Length by intent), this edit, sh025 f30 Curl + Kink +0.1316 cm.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
