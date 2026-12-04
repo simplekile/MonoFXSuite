@@ -2215,3 +2215,44 @@ away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
 
 Lead (2026-12-04): the design matches the user's ask; delete drops the handle's bend and leaves the neighbours (as
 deleting a curve point in other DCCs). Built after notes 17-19; 064 adds the HUD rows.
+
+### B2, note 18 option d: shared skin split by section (2026-12-04, prototype only, nothing in the HDA)
+
+The user's call: drop a / b; prototype d. The density stays on the skin, and only the division of shared skin changes:
+each owner gets its section's part of a shared skin prim, where today each gets 1 / share. Section here is the
+floor's own measure, widest band x max(thickness, 0.3 width). Single-owner skin stays as today. The prototype edits
+region_prims, region_frame, region_join and region_density (and the Groom output's copies) in this hython session
+only. Sandbox `t109_density_d.py`, `t109_dens_patch.py`; sheet `out/dens/look/sheet_density_d.png` (c | d | ds,
+the five views of the density sheets).
+
+Two more variants show what d is made of: ds is d with skin counted as stacked when a lock's mesh lies within
+1.0 cm of the nearest (today 0.1 cm), and dn is d without the section floor.
+
+| | c today | d | ds | dn |
+|---|---|---|---|---|
+| strands | 118,705 | 117,887 | 111,925 | 99,926 |
+| shared skin prims (of 24,320) | 9,626 | 9,626 | 21,114 | 9,626 |
+| per cm² of mid section p5 / 50 / 95 | 181 / 367 / 3,664 | 181 / 378 / 3,597 | 211 / 651 / 1,705 | 27 / 369 / 3,597 |
+| spread p95 / p5 | 20.3 | 19.9 | 8.1 | 133 |
+| per cm² of each lock's skin min / p5 | 149.9 / 150 | 150 / 150 | 150 / 150 | 149.9 / 150 |
+| 1 cm patches thinner than today by 5 % (of 576) | - | 138 | 359 | 197 |
+| ... of the 150 patches today at 150/cm² or more | - | 37 (12 now under 150, lowest 133) | 93 (58 under, lowest 0) | 89 (30 under) |
+| roots off their lock's skin (of 6,000 sampled) | 78 | 99 | 84 | 79 |
+| own mesh over 1 cm farther than the nearest lock's | 232 | 264 | 313 | 228 |
+| cold cook | 13.0 s | 12.8 s | 12.6 s | 12.3 s |
+
+- Density x the whole scalp is 150 x 636.4 cm² = 95,462 strands. Today's 118,705 is that plus 23,243 from the
+  section floor: 48 of 61 locks are on the floor. So the floor, not the skin split, sets most counts.
+- d hardly moves the spread (19.9 against 20.3). Today's shared skin is mostly overlapping footprints, and the
+  spread comes from locks whose widest band is much larger than their middle. The floor measures the widest band,
+  the spread the mid section.
+- d keeps every lock's skin at 150/cm² or more. In the 1 cm patches it still thins some skin against today. A
+  shared prim's density is the owners' weighted sum, and d weights it toward the large-section locks, whose density
+  is the floor's lowest. 12 patches that had 150 or more go under, the lowest to 133.
+- Roots stay on their own lock's skin about as today (99 against 78 of 6,000 off it, at the prim borders).
+- ds is the one that evens the spread (8.1), but it takes skin far from roots under floating mesh. Those roots move
+  to the lock's start (root_far), so 359 patches get thinner and some go bare.
+- The sheet shows no difference between c and d. The patch densities are measured on the final roots, which today
+  are already under 150 in 294 patches (roots moved to the starts, thin under floating mesh on purpose).
+
+Not tested: density layers (mask_read's `share` in VEX_MASK_* still divides by count), drawn locks, the GUI.
