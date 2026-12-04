@@ -2010,3 +2010,9 @@ not rush, act only when told).
     then "click + empty  All handles / none"); the panel-only action ("panel: + Tilt + field") sits among viewport
     keys. A grouped layout (what you edit and its state first, then the gestures of this mode, then picking, then
     Esc), one action a row, within what Houdini's HUD templates allow.
+16. The user asks to move the Edit points strip (lock and handle, Section, handle count / auto / - +, tilt, width x,
+    thickness x, Reset shape) into the viewport. Lead's proposal: Houdini's operation toolbar at the top of the
+    viewport, where Houdini's own tools keep their tool parameters (a Python viewer state can show parameters
+    there); the panel loses the strip, which also ends note 1's jumping. HUD sliders are the other way, for a few
+    values only. Before building: a spike on what the operation toolbar can show (number fields, buttons, menus;
+    "x1" / degree formatting not sure), then a mockup for the user.
