@@ -2632,3 +2632,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   names E + drag (the lock scaled about its root) and reads as a uniform size, so the lead recommends "Depth"
   (Width x Depth of the section). Open: the user picks. A rename keeps old scenes (the stored field and parm names
   migrate). Not tested: anything, nothing is built.
+  Decided by the user (2026-12-04): the lock's section Thickness is renamed **Depth** (Width x Depth). Depth does not
+  touch the skin split: the footprint is REGION_FOOTPRINT x the widest Width of the first tenth
+  (`grooming_adapter`, `logic.drawn_footprint_cm`), Width only. Depth does change the strand count through the
+  section floor (`logic.section_cm2`: the widest Width x the widest Depth, Depth at least 30 % of Width, in
+  `lock_strands`), so a Depth change updates the lock's strand count, not the regions (note 49 stays Width / root
+  resize only).
