@@ -2035,3 +2035,8 @@ not rush, act only when told).
     limit 1.5 (set from the builder's own run; Helen 1.43) still lets a tip be ~1.4x the mesh's width there, which
     reads as blunt. Lead's reading, to trace when worked on: the tip's spread against the mesh's own point per lock,
     strand lengths ending at different places, and a target the user judges by eye (flipbooks of a few tips).
+20. "Are many things slow because of too many loops?" (the user). What is known, not yet profiled: the per-lock
+    For-Each runs the locks one after another and a cook used 20-36 % of 32 threads (t101); a one-lock edit at full
+    density pays 1.4-2.5 s for merging the whole groom, not for the lock (t101); the panel's poll and rebuilds
+    (note 10's flicker) may run more often than needed. To do when told: a profile with Houdini's Performance
+    Monitor (cook time per node, per lock iteration) and of the panel (rebuilds per pick), then fix the largest.
