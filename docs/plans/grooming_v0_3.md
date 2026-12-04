@@ -2607,3 +2607,11 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
     in the tool's HUD.
   - Maybe later, ask first: Extend (click past a lock's tip to add handles), Mirror a lock to the other side.
   Not tested: anything, nothing is built.
+- Note 48 (the user, 2026-12-04): move a whole lock so it slides across the skin. Today Edit points has Duplicate
+  (Ctrl+D), Copy / Paste lock (Ctrl+C / Ctrl+V at the mouse), Paste shape (Ctrl+Shift+V) and Del, but no command
+  that moves a whole lock over the skin (the lead found none in the code). Recorded only, not decided. Lead's
+  proposal for the v0.3.1 design round: in Edit points, a Move lock gesture (e.g. G, or a drag on the root ring) that
+  slides the picked locks' roots over the skin under the mouse, each lock keeping its shape in its root frame
+  (as Paste shape does), live, one undo step; several picked locks move together and keep their spacing; regions
+  update locally when it ends (note 30). Goes with the Root areas view (note 41).
+  Not tested: anything, nothing is built.
