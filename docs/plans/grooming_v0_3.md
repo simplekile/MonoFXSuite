@@ -2801,3 +2801,13 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   fraction / max strands (one viewport budget). Old scenes: the node value becomes All locks' value, nothing
   changes. Each per-lock value is in the lock's cache key, so changing one lock regrows that lock only. Not tested:
   anything, nothing is built.
+- Note 62, decided by the user (2026-12-04): shading as a viewport preview first. Today there is no shading: the
+  viewport colour is an identification colour per lock or group (`VEX_HAIR_COLOR`, prim Cd), never exported; the
+  material is lookdev's in Solaris (Helen binds `M_Grm_Hair_Back` on `/Groom/Hair_Back`). To do: a Display colour
+  choice "Shading" beside By lock / By group, read from the same data later exports will use: colour / melanin
+  layers in the Skin cell (painted or a texture on the scalp) and along-lock ramps and per-strand random in the Guide
+  cell, inherited All locks > group > lock; not exported yet (turning on primvar export later is a switch, nothing
+  rebuilt). Colour stays out of the strands' cache (as today), so a colour change regrows nothing; the cost of
+  lighting / a soft highlight on Helen's 4 M points to measure. Its help says it only approximates Karma. Rendering
+  from these values (primvars for Karma's hair shader) is a later step, asked first. Not tested: anything, nothing
+  is built.
