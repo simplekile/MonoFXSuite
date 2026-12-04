@@ -2774,3 +2774,8 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
      `test_anim_loader_hda_callbacks.py`).
   4. Advanced gets sub-groups (Preview, Roots, Strands, Spine, Regions) so it is not one long list.
   Not tested: anything, nothing is built.
+  Note 54, the panel in Anim, decided by the user (2026-12-04): no page of its own. One panel with an Output tab
+  beside the others (the tab strip of note 55): export toggles, attributes, prune and widening, grooming-check,
+  Publish; it opens in Rest too. Switching to Anim brings the Output tab to the front; back to Rest returns to the tab
+  used before. In Anim the editing parts (Groom, effects, layers) stay readable but dimmed; starting an editing tool
+  switches to Rest (above). The lock tree stays as it is in both modes (export toggles are per lock).
