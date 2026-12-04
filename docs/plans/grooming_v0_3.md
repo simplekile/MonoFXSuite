@@ -2569,3 +2569,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   - Under isolate (note 40) the isolated row shows the focus icon; a click on it ends isolate (every eye back as it
     was); the other rows' eyes stay dim and take no click.
   - Tooltips say what a click does. W1.
+- Note 44, decided by the user (2026-12-04), replaces note 31 ("each lock grows on its own" is dropped): a Territory
+  layer in the Skin slot (note 39). The automatic split stays the base; on top, painting with a lock picked gives that
+  skin to the lock (taken from its owner), erasing gives it back to the automatic split; on shared skin a painted
+  weight sets each lock's part instead of an even split; a lock's territory can be locked against others. Shown with
+  the Root areas view (note 41), strand counts update as you paint. Note 30's automatic update keeps painted
+  territory and re-splits only the automatic part. Part of v0.3.1 (Skin | Guide).
