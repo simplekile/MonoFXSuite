@@ -2758,3 +2758,19 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   ring (handles edit it as offsets) instead of only at its handles; the strands fill the section to its edge; Clump
   keeps the bundle's outer spread. grooming-check's "hair inside its mesh" measure (note 57) gains "hair fills its
   mesh". Not tested: anything, nothing is built.
+- Note 59 (the user, 2026-12-04; picture: Preview fraction's tooltip "Could not find help for MONO Grooming"): a plan
+  for help. Today (rough count in `build_hda.py` at this head): of ~55 parm templates, ~32 have no `help=`; about half
+  are hidden state parms (ids, flags), the rest are shown (Preview fraction, Preview max strands, Spine segments,
+  Root blend, Centimetres per unit, Strand width, Detect, Split regions, Publish, Display, Color by...). The HDA has
+  no Help section, so F1 finds nothing. Lead's plan (one block, in W1 with the panel words; text only, no behaviour
+  change):
+  1. Every shown parm gets a `help=`: what it does in the artist's words, its unit, what raising / lowering it does,
+     its cost when it has one (e.g. "Preview fraction: share of each lock's strands drawn while editing; 1 draws all,
+     slower"). Hidden state parms say "internal" only.
+  2. A Help section (Houdini wiki markup) built by `build_hda.py` from the same strings, so F1 opens a page: what the
+     node is, its inputs and outputs, the workflow (Detect, edit, effects, Publish), then every folder's parms with
+     their help; one source, never two texts to keep in step.
+  3. A test that fails when a shown parm has no help or the Help section lacks one (like
+     `test_anim_loader_hda_callbacks.py`).
+  4. Advanced gets sub-groups (Preview, Roots, Strands, Spine, Regions) so it is not one long list.
+  Not tested: anything, nothing is built.
