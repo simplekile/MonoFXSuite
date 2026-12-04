@@ -2212,3 +2212,6 @@ within 1e-12; insert keeps the curve within the measured gap and the tilt / widt
 delete of root / tip refused; one undo step each. hython: the VEX against `logic` on uneven shares (accept_v02b t2
 style), Helen's groom byte-equal with no insert, an insert on hair_bang_11 and hair_back_01 (gap, hair unchanged
 away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
+
+Lead (2026-12-04): the design matches the user's ask; delete drops the handle's bend and leaves the neighbours (as
+deleting a curve point in other DCCs). Built after notes 17-19; 064 adds the HUD rows.
