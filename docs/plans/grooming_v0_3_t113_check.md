@@ -202,3 +202,46 @@ It matters only to a byte compare (which must allow 1 ulp), not to a key (keys a
 - The cause of blocker 1 (not traced). Blocker 1's effect on sh025 (blocker 2's Curl) was not re-measured.
 - qc_capture flipbooks (the per-effect influence views are not built).
 - A pure v0.2b `qc_metrics` against v0.3 Helen fresh beyond the 28 checks listed.
+
+---
+
+## Round 2 (2026-12-04, head dc835da, headless only)
+
+Verdict: **blocker 1 is fixed, every should fix and nit is fixed or answered, no regression found.** Two small items
+remain (below). Evidence is in the sandbox `t113_v03_check/` (`out_r2`, `out_r2fx`, `pf_r2`, `pg2_r2`, `pd_r2`,
+`qc_r2`, `qcv_r2`, `qce`, `qcg`, `ab`, `rc3`, `solo`, `pa_r2`, `plant_r2.py`, `plant_ring_r2.py`). My pure v0.2b fixture
+(`v02b_suite`, `git archive d3cd8e3`) was used as `--base`, so the baseline is mine, not the lead's.
+
+Counts: pytest 1665 passed, 4 skipped. `accept_v03` in full (172 checks): 164 pass, 3 false, 4 null, 1 not_here (GUI).
+The 3 false: `known_option_cases_vs_fe9cc04` (item 1) and two recook timings (item 2). Nulls: 4 known recorded misses
+(recook kink_add / length_set on a curled lock, ramp_share option, sh025 Curl 0.13 cm).
+
+| Item | Result | My evidence |
+|---|---|---|
+| Blocker 1, Curl | **fixed** | Probe F (Curl on every lock of Helen fresh, 9 densities 0.05-0.4 turns/cm): locks over 4x radius **0 at every density** (round 1: 12-16 at 0.08-0.4, up to 20.7 cm). Probe G2 on hair_base_16 / 07: 0 strands over 2 cm (round 1: flung). `qcv` a/b/c/d and my `qc/stack.hiplc` through qc_metrics: all Curl checks pass (variant a radius 8.14 -> 0.010, turns 0.63 -> 0.028). accept's new `i3_curl_all_locks_*`: 6 of 6 pass (radius 0.010-0.021, turns 0.005-0.105, roots move 0). |
+| Byte-equal vs pure v0.2b | holds | All 20 `i1_*` pass (Helen fresh / edited / as saved, t97 / t98 hips, sh020 / sh025 rest and f30, both publish USDs). The Sort after Resample changes nothing a v0.2b scene reaches. |
+| Blocker 2, sh025 | waived (user), unchanged | 0.1316 / 0.1338 cm against 0.1; still the same, v0.4 must meet it. |
+| Should fix 1, Show influence | fixed | Row menu, Properties toggle and Color by entry are behind `config.SHOW_INFLUENCE = False`; `set_influence` returns False; pytest covers it. Not seen in a GUI (no real input this round). |
+| Should fix 2, solo wording | fixed, matches the build | Probe `solo/`: Curl + Kink on hair_back_05, a base Length x0.5 on every lock; solo Curl regrows only lock 5 (the other 60 keep their key, so base effects run) and its strands are the same state as Kink off (a cache hit, so nothing regrew). Wording in panel, tooltip, row notes and docstrings all say the same. |
+| Should fix 3, Length on a curled lock | improved, **0.29 s not reproduced** | Interleaved A/B on one machine state (3 runs each, `ab/`): committed Length on hair_back_05 (Curl, Kink on it) **old 0.54-0.61 s, new 0.39-0.44 s** (-28 %). Other steps equal (clump3 0.28 / 0.27, frizz 0.11 / 0.11, bend 0.15 / 0.15). That day's machine was ~1.3x slower than round 1, so the quiet-machine equivalent is ~0.30-0.33 s: at the limit, not clearly under it. Length results unchanged (accept `length_*` option cases pass their own measure). |
+| Should fix 4, fixture, definition 1 | fixed | Fixture is pure d3cd8e3; the Helen compare is lock by lock with v0.2b's measured spread (10 runs a scene); passes for all five Helen scenes on both runs. |
+| Should fix 5, Clump | fixed | Oversized level 90 cm + 0.3 cm (`qce`): no crash, level 1 judged and fails (0.96), level 2 judged. Two oversized levels (`qcg`): "L2 (50 cm) has no clump of 2+ strands: not judged", the other level still judged and failing. A broken Clump (no clumps formed) is not hidden: it reads as a radius error, not "not judged". Panel warning pytest passes (90 cm warns, the default level does not). |
+| Nits 1-5 | fixed / answered | Probe A (edge cases) same as round 1 except timing. Nit 3 (rings): below. Nit 4 kept by the lead's call. |
+
+### Regressions looked for
+
+- **Lighter made-mesh rings.** `pd_r2` (star w=1, amount 0.5 / 0.2, ramp; hair_back_05 / bang_11 / base_07): outside share 0-0.04 % (today's v0.2b-style mesh 0.75 %), worst 0.2 cm at amount 0.2. Round 1's star on hair_back_05 (0.31 %) is now 0 %. Output 2 prims 6,146 -> 818 (star w=1) and 1,010 (partly applied).
+- **Section ring judged as a polygon, planted wrong shapes.** `plant_ring_r2.py`, rings built with the net's own rays (diamond 4, ellipse 32, box 25, star 17 / 20) against each asked shape: right pair **0.0002-0.0023** (limit 0.02); every wrong pair **0.074-0.39**, the closest being ellipse made for a box (0.074) and star inner 0.45 made for 0.6 (0.096): 3.7x the limit at least. A 4-vertex diamond is judged by its sides, not fitted by anything.
+- **Curl turns as a signed angle, planted faults.** `plant_r2.py` (synthetic helix on a straight, a bent and a wavy base): correct reads radius -0.03..-0.05, turns 0.000; **radius 2x reads +0.90..0.94; turns 1.2x +0.20, 0.8x -0.20; no curl -1.0**. All fail 0.15. On the bent strand the correct curl now reads 0.000 (the old unsigned sum counted the bend). **Not caught: the wrong handedness** (turns the other way reads 0.000). It was not caught before either (the sum was unsigned); the plan sets no handedness, so a note, not a defect.
+- **Cost of the fix.** The Sort adds ~0.04 s to a Curl edit (curl_add_3locks 0.52 -> 0.57 s, limit 0.7). Kink added on a curled lock 0.39-0.44 s against old 0.36-0.42 (same noise band).
+- Edge cases (NaN, negative, huge values, orphan, all effects on, tilted lock + Section): same points and same errors as round 1.
+
+### Still open (small)
+
+1. `known_option_cases_vs_fe9cc04` is red: 4 Length option cases (`length_add_2cm`, `length_random_0.5_1`, `length_set_10cm_cut`, `length_subtract_2cm`) differ in bytes from B2's first build, as does `bend_random` / `curl_radius_ramp_turns_ramp` (recorded). The Length change moved every added Length's points, so these are expected; the accept script's list of recorded differences needs the 4 Length cases (their own measures pass).
+2. Recook timings that miss 0.3 s on this machine in the quiet single-job run (`rc3`, 3 runs): kink_move_below_tilt 0.31-0.36, clump3_add 0.27-0.32, kink_alone 0.28-0.35, length_alone 0.27-0.34. The old build reads the same (A/B), so this is machine load, not a regression; the same cases passed on the quiet machine of round 1.
+
+### Not tested in round 2
+
+- GUI (no real input, the lead said headless): Show influence is gone by code and pytest only; the solo wording by code, pytest and the probe, not on screen.
+- Multithreaded byte-equal; the panel's warning for an oversized Clump level on screen; a Curl with a ramp on turns on every lock; sh025 Curl after the Sort (still 0.13 cm; waived).
