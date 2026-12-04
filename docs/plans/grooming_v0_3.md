@@ -2738,3 +2738,12 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
     see how far a lock moved; with locks selected, only theirs. A second choice of the same row keeps today's
     "carried by edits" view (Source mesh: Off / As wired / Carried by edits); `mesh_modelled` moves there from
     Advanced, old scenes keep their value. Not tested: anything, nothing is built.
+- Note 57 (the user, 2026-12-04; picture of a long bang lock with 4 handles, hair thinner than its mesh and pulled to
+  the inside of the bend, widest miss at the bend near the root): the user found the cause is Strand smoothing
+  (Advanced > `strand_smooth`, default 8 blur passes on each strand's offset from its lock's spine, after a spike
+  filter). A plain blur shrinks: the strands lose spread and move to the inside of a bend. Lead's proposal for W2
+  (network), to check with numbers first (mesh section against hair section along the lock, Helen, with and without
+  smoothing): keep the spike filter; replace the blur by a smoothing that does not shrink (Taubin's two-step
+  lambda / mu, or the blur followed by putting each ring's spread back to its section); lower the default if the
+  numbers allow; grooming-check gains a "hair inside its mesh" measure so this shows as a number. Not tested:
+  anything, nothing is built.
