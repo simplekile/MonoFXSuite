@@ -2551,3 +2551,10 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Decided by the user (2026-12-04): under isolate the eyes take no click (refused, tooltip says isolate is on). The
   isolated row's eye becomes a focus icon; every other row's eye goes dim. Ending isolate puts every eye back as it
   was.
+- Note 41, the user's idea (2026-12-04): a display of every lock's root area on the skin, so the artist tunes locks
+  that do not fight over density: while editing roots, avoid other locks, rearrange root places, or resize a root.
+  Lead's reading for the design: a Display view "Root areas" colouring the skin by owning lock, overlaps (shared
+  skin) marked, bare skin marked, the picked lock's area outlined; it stays on during Edit points and updates live
+  as a root moves (with note 30's local update). Resizing a root is new: a per-lock root-area size (today the
+  footprint is fixed at 0.5 x the widest band of the lock's first tenth), set by a viewport gesture on the root (a
+  ring to drag) and a field, one undo step, regions updated locally. Goes with the Skin slot of note 39.
