@@ -1968,3 +1968,9 @@ not rush, act only when told).
 6. Selected text in a number field is darker than the field's text, so it is hard to read (the Density field "150",
    selected: dark digits on the blue selection). The field's selection colours (selection-background-color /
    selection-color) need a pair that reads; add it to the contrast check's pairs.
+7. The user asks for an option to update live while dragging (screenshot: Mesh display, Section mode with its grips).
+   Today (read in the v0.3 build): a T / R / E handle drag in a mesh-only view updates the made mesh live
+   (`grooming_points_state._live_mesh`, every `LIVE_MESH_S` 0.03 s, one undo step on release); a Section-mode drag
+   (tilt, width, thickness) shows only the value at the cursor and applies on release; a view that draws hair never
+   updates during a drag. To decide when worked on: Section mode live in mesh view, and an option for hair (e.g. at
+   preview density).
