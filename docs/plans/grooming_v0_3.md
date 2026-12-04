@@ -2789,3 +2789,15 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   and the fill at 0 / 0.5 / 1. Candidate fix: keep the rank's even spread but break the shared lines, a jitter
   inside each rank's cell plus a golden-ratio offset per strip (stratified), or the polar re-rank of B2's section
   map for every lock; then 1 stays the default. Not tested: anything, nothing is built.
+- Note 61, decided by the user (2026-12-04): Advanced parms go into the tree with today's inheritance, All locks >
+  group > lock (All locks holds the node's value as the default, a group or a lock overrides it, the source shown as
+  today: tool default / All locks / group / mixed). Today every Advanced parm is node-wide; only the base and added
+  effects are per lock. Per lock, in the Guide cell, maskable like the effects: Strand smoothing, Cross-section
+  spread, Root pull to mesh, Root reach, Floating mesh, Start fill, Whorl fill, Root convergence (and at start),
+  Surface along weight, Round section, Root blend, Strand segment, Made mesh section, Strand width (note 50). Lead's
+  note: the ones that cannot differ per lock stay node-wide in Advanced, each saying why in its help (note 59):
+  Centimetres per unit and Rest frame (one scene), Region subdivisions and Root tolerance (one shared skin split),
+  Measure samples / Spine segments / Spine smoothing (Detect's measure, to check: may be per lock too), Preview
+  fraction / max strands (one viewport budget). Old scenes: the node value becomes All locks' value, nothing
+  changes. Each per-lock value is in the lock's cache key, so changing one lock regrows that lock only. Not tested:
+  anything, nothing is built.
