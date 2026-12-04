@@ -2532,3 +2532,8 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   network). Size: a design round with mockups, then model + network + panel; likely its own part (v0.3.1 or folded
   into v0.4's planning), not Sunday's fix round. Lock width / thickness / Twist become effects in the Effect slot so
   they can be masked.
+  - The user's alternative (2026-12-04): the two slots are Scalp and Guide. Scalp = where and how much hair grows
+    (density layers with masks and filters, the regions, roots); Guide = how it looks (the lock's shape from Edit
+    points, and every effect incl. length / thickness / width / twist with their masks: paint, id, random, attribute,
+    ramp, bound to parameters). Lead: mock up both splits (Density | Effect and Scalp | Guide) side by side in the
+    v0.3.1 design round; make clear a slot says what is changed, not where a mask is painted.
