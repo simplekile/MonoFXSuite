@@ -2518,3 +2518,17 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
      drawn locks, lock edits and masks; a line asks modelling for the hair mesh at the same scale.
   4. One undo step. Tests: a remeshed Helen scalp (same shape), a scaled one (0.9 / 1.1), an animated scalp of the new
      count; roots-to-skin, mask match, regions match.
+- Note 38 (2026-12-04): masks live in two places (density layers in the lock tree, effect masks in the Effects tab)
+  and Lock width / thickness / Twist have none. Superseded in direction by note 39.
+- Note 39, the user's design direction (2026-12-04), like Substance Painter's material / mask slots:
+  - Each row (all locks, a group, a lock) carries two slots, Density and Effect. Picking a slot opens its own layer
+    stack.
+  - Density slot: density layers; each layer has masks, and filters on a mask (blur, levels, ...).
+  - Effect slot: effect layers (Curl, Frizz, Length, thickness, ...); each with masks whose sources are hand paint,
+    by id (lock / group / clump), random, an attribute, ...; a mask is bound to the parameter of the effect it drives
+    (e.g. Curl's radius), not only to the effect's overall amount.
+  Lead's reading, to confirm with the user before design: it changes Design A / notes 11, 12, 27 and 38 (slots per row
+  instead of one Effects tab), adds mask sources and filters (the network) and per-parameter bindings (model and
+  network). Size: a design round with mockups, then model + network + panel; likely its own part (v0.3.1 or folded
+  into v0.4's planning), not Sunday's fix round. Lock width / thickness / Twist become effects in the Effect slot so
+  they can be masked.
