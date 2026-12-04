@@ -2493,3 +2493,6 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   on the density layer instead of a paint layer under it; the Paint strip's view on Result / Roots instead of
   Layer; a stroke outside the isolated lock's skin. If none, a defect (Paint's display under isolate is not covered
   by any test). Either way the panel must make it obvious which layer is painted and what the scalp shows: W1 / W2.
+  Follow-up (the user): the mask showed only after clicking Result again on the Paint strip. A defect: entering Paint
+  (here under isolate) does not apply the strip's selected view to the scalp until it is clicked. On entering Paint the
+  scalp must show the selected view at once. W2 (the paint state) with W1 (the strip).
