@@ -2016,3 +2016,9 @@ not rush, act only when told).
     there); the panel loses the strip, which also ends note 1's jumping. HUD sliders are the other way, for a few
     values only. Before building: a spike on what the operation toolbar can show (number fields, buttons, menus;
     "x1" / degree formatting not sure), then a mockup for the user.
+17. "Why are some locks dense and some thin, and locks sliced lengthwise?" (the user's screenshot, Hair display).
+    Lead's reading: the t114 copy's regions are out of date (t99 measured hair_bang_09 6,402 strands against
+    hair_bang_11 210; 1,430 after Update regions); the locks not picked are drawn as packed see-through bands of one
+    width (Houdini ignores curve width in packed prims), so they read as solid flat sheets; only the picked lock is
+    real strands (X shows all as strands). The user to retry with Update regions and X. The band look that reads
+    as the groom itself is a display issue to resolve (say it is a light preview, or draw it differently).
