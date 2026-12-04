@@ -1984,3 +1984,8 @@ not rush, act only when told).
     in Section mode). Very unpleasant. To trace when worked on: which redraws run on a pick (the poll, the
     properties rebuild with "Effects on this lock", the Section strip, the state's pick write and its parm
     callback) and whether they loop; measure the number of rebuilds per pick in the live window.
+11. The Effects tab is hard to read (the user did not see how it works): what "per lock" means on the base effects,
+    and that every effect of every lock sits in one list (Q1: one stack per node, each effect with a scope). The
+    "Dimmed: what does not reach <lock>" line reads as having no effect when nothing is dimmed. Ideas to weigh when
+    worked on: filter the list to the picked lock / group, group rows by scope, a clearer word than "per lock" (all
+    locks, numbers from Settings), and pointing to the lock's own "Effects on this lock".
