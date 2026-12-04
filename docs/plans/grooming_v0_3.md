@@ -2891,3 +2891,30 @@ merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (
   (53), Output controls (54), Info-panel layout (55), Advanced per lock (61), shading preview (62).
 - v0.4: the conversion that measures each card into its lock ("Measured", note 42), bones, the shot reading the made mesh.
 - Still open from v0.4's order: a release after PR #64 (the last tag is v0.1.48, 2026-11-29, before #64 merged).
+
+### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
+
+Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
+branch, so the other can carry on. Newest first.
+
+- **2026-12-05, second account (lead: session "Kiểm tra session đang có", worktree
+  `.claude/worktrees/grooming-v03-s2-effects-451738`, branch `claude/check-co-ss-nao-4527c7`, used only to run things).**
+  Everything below was committed in the lead worktree `C:/Users/DTA PC/AppData/Local/Temp/claude/f1bb0e721b230d2d/
+  1ad0ae4b-64b4-45a2-a3fb-a14fe1b023e3/scratchpad/v03lead2` (branch `claude/grooming-v03-lead`); nothing pushed.
+  - 506a319, 2e1bdd1: the block "Fix round: picks answered and packages rescoped" above (P1-P11, order, packages).
+  - 38d6c1e: `origin/main` (0a7e08f, v0.2b's B8' and t106 fixes, the Fusion DOF and loader work) merged into the lead
+    branch. The local `main` ref is stale (1801025): merge or compare against `origin/main`. Conflicts resolved:
+    `points_keys.hud_template` (main's Houdini key words; v0.3's tilt row became "Tilt, width, thickness: Section
+    mode" on key U, and `test_grooming_points_keys` lists U as known); `build_hda.py` made-mesh VEX (main's vertex uv
+    with v0.3's `NL` ring count, caps too); `tools/fx/grooming/CLAUDE.md` (main's B8' notes replace the two older
+    bullets, then v0.3's); `otls/mono_grooming.hdalc` rebuilt with hython from the merged code. pytest 1749 passed.
+    accept_v03 on 38d6c1e: sandbox `tests/t112_v03_b5/out5/` (`run5.sh`), result in the next entry.
+  - Sessions started from this account (2026-12-05), each in its own worktree, branched from the lead at 2e1bdd1
+    (before the merge; each merges the lead's head before it hands back), no push, a plan block each when done:
+    - `067 · UI · Sửa panel và HUD Grooming W1`: package W1, branch `claude/grooming-v03-w1-panel*`.
+    - `068 · DCC · Tăng tốc Grooming W3`: package W3 steps 1-4, branch `claude/grooming-v03-w3-speed*`.
+    - `069 · DCC · Đo tóc hụt mesh Grooming W2A`: W2 phase A (measure only), branch `claude/grooming-v03-w2a-measure*`,
+      sandbox `tests/t116_w2a_measure/`.
+    The app adds a suffix to each branch name: `git branch --list "claude/grooming-v03-w*"` finds them.
+  - Still to do by the lead: merge W1 / W3 / W2A when they report; start W2 phase B after W3 merges; W3 step 5 after
+    W1; W4 after all; a release after PR #64 (v0.4's order).
