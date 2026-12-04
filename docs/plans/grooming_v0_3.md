@@ -2588,3 +2588,7 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   not added by the artist: `Territory (auto) > Base (auto)` and `Density (auto) > Base (auto)`. Painted / fill layers go
   above Base; Base can be turned off or lowered. Lead's proposal, to confirm: present on All locks, groups and locks;
   folded by default (61 locks x 4 rows would flood the tree); a small marker on rows whose layers were changed by hand.
+  Changed by the user (2026-12-04): like Substance Painter, each row shows its slots as small cells on the row (e.g.
+  Territory, Density, and Guide per note 39); a click on a cell opens that slot's layers under the row (only that slot's),
+  a second click closes it. Nothing is folded / unfolded by a chevron for these layers; a cell whose layers were changed
+  by hand shows it on the cell. Replaces the lead's "folded by default" proposal above.
