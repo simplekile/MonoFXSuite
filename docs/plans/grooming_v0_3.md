@@ -2051,3 +2051,6 @@ not rush, act only when told).
     panel), fix the three largest (e.g. locks cooked side by side in the For-Each instead of one after another, no
     whole-groom merge when one lock changes, the panel redrawing only what changed), with targets the user agrees
     first (e.g. a one-lock edit in hair view under 0.3 s, a cold cook under 8 s) and output 1 byte-equal kept.
+23. Settings rows: the header already says "bold: set here, grey: inherited", yet every row repeats "tool default"
+    (the source column). Drop the source words (the value's weight says it; where it comes from goes to the tooltip),
+    and the per-row reset icon goes into the row's right-click menu (Reset to inherited / tool default).
