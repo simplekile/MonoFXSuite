@@ -2004,3 +2004,9 @@ not rush, act only when told).
     (File, Display, ...), and the buttons scattered over the panel, the footer's included, are gathered into its
     menus. Lead's note for then: list every button the panel has today and where it would go, as a mockup for the
     user (dcc-panel-design), before building.
+15. The viewport HUD of Edit points (Section mode) needs a clearer layout (the user's screenshot). Lead's reading of it,
+    to confirm when worked on: state rows (Editing, Picked handles, the handle mode with all four keys crammed in
+    one label, Falloff, Handles) and key rows are mixed in one list; one action spans two rows ("Ctrl + A" alone,
+    then "click + empty  All handles / none"); the panel-only action ("panel: + Tilt + field") sits among viewport
+    keys. A grouped layout (what you edit and its state first, then the gestures of this mode, then picking, then
+    Esc), one action a row, within what Houdini's HUD templates allow.
