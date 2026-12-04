@@ -2407,3 +2407,9 @@ Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
     rows for. `tests/test_grooming_hud_send.py` holds every record (tool x step x mode) against every template
     that can be on screen (each of this state's, Paint's, none), every row with a value against the record's
     values, and the state's source to that one path. Not checked in a GUI Houdini.
+30. Decided by the user (2026-12-04): the skin split (regions) updates by itself, only when a lock is added (drawn,
+    duplicated, pasted, Detect) or deleted, or a root moves; never on other edits. No Update regions button to
+    remember. Lead's notes for the build: update only the skin near the changed roots (the locks whose footprints
+    touch it), so a change stays local and fast; Update regions stays in the File menu for a full re-split. Goes with
+    the speed round's item 2 (`logic.region_owners` vectorised, 3.2 -> ~0.3 s). One undo step together with the
+    edit that caused it.
