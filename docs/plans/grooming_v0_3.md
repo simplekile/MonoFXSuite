@@ -2595,3 +2595,15 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Corrected by the user: a row has exactly TWO cells, Skin and Guide. Clicking Skin opens the Skin layers under the
   row (Territory (auto) > Base (auto), Density (auto) > Base (auto), colour layers, the artist's layers); clicking Guide
   opens the Guide layers (the shape and the effects). Not a cell per layer type.
+
+- Note 47 (the user, 2026-12-04): the only way to make a lock by hand is Draw lock (a freehand drag from the skin,
+  fitted to at most 12 handles within 0.25 cm); there is no pen tool or other tool that is easier to control.
+  Recorded only, not decided. Lead's proposal for the v0.3.1 design round (mockups first, the user picks):
+  - Pen lock (new tool beside Draw lock): the first click on the skin is the root, each next click places one handle
+    (on the view plane through the last handle; Shift: along the skin normal), Backspace removes the last handle,
+    Enter / double-click / right-click ends, Esc cancels. The lock shows live with its width; handles are exactly
+    where clicked, no fitting.
+  - Draw lock keeps the freehand drag and gains a Smooth amount and a handle count (fewer handles = a calmer lock)
+    in the tool's HUD.
+  - Maybe later, ask first: Extend (click past a lock's tip to add handles), Mirror a lock to the other side.
+  Not tested: anything, nothing is built.
