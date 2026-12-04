@@ -2142,8 +2142,9 @@ make a sheet. `t109_ghost.py` (hair_bang_11 picked, the other 60 locks):
 | C one strand in four, lines, Alpha 0.25 | 1,044,838 | 29,635 | 0.40 s |
 | D the made mesh's outline only | 93,120 | 23,160 | 2.1 s in Python (a SOP would be ms) |
 
-The headless GL ROP does not draw the viewport's see-through pass (B came out opaque), so these pictures cannot judge
-the look; a viewport flipbook in a GUI Houdini (no input) is needed first. Proposal: C (a quarter of the points, so the
+The headless GL ROP does not draw the viewport's see-through pass (B came out opaque), so its pictures
+(`out/ghost/look/sheet_ghost_fringe.png`) cannot judge A-C; D reads lightest even there, the picked lock standing out.
+A viewport flipbook in a GUI Houdini (no input) is needed before the pick. Proposal: C (a quarter of the points, so the
 viewport draws 4x less), or D for the lightest.
 
 pytest 1669 passed, 4 skipped (on 36afc3a). Not tested: the live drag in the GUI (`_view_dirs` from a real viewport,
