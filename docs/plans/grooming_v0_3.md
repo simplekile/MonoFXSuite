@@ -1974,3 +1974,7 @@ not rush, act only when told).
    (tilt, width, thickness) shows only the value at the cursor and applies on release; a view that draws hair never
    updates during a drag. To decide when worked on: Section mode live in mesh view, and an option for hair (e.g. at
    preview density).
+8. Section mode: a drag to the right turns the section to the left on screen (screenshot: "Tilt +70 deg" after a
+   drag right). A defect: the drag's direction must match the turn the viewer sees. Lead's reading, to check: the
+   sign is fixed (+ for right) while the turn's look depends on whether the camera looks along the lock from root
+   to tip or the other way; the sign should follow the view (the spine's tangent against the view direction).
