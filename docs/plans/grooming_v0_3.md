@@ -2507,3 +2507,14 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   smoother for painting and regions. Measure roots-to-skin (must stay ~0), masks and regions carried across the change
   (note 33), cook / Update regions cost at 1-2 levels, and an old scene's result (bilinear kept for scenes saved
   before, so they open unchanged, unless the user says otherwise). W2.
+- Note 37, decided by the user (2026-12-04): a "swap scalp" workflow. Today (read, not tested): regions read back by
+  position, roots re-snapped to the new skin, masks' storage unconfirmed (note 33), the animated scalp must keep the
+  rest scalp's point count, drawn locks stay in scene space; a scaled scalp leaves the hair mesh, drawn locks and masks
+  off. To build (W2):
+  1. Detect a changed scalp input and say so in one line (topology / size changed).
+  2. Carry regions and masks to the new scalp, by UV when both share one, else by closest position; report where the
+     transfer is poor.
+  3. A "Fit to the new scalp" action: the transform (move / rotate / scale) from the old scalp to the new one, applied to
+     drawn locks, lock edits and masks; a line asks modelling for the hair mesh at the same scale.
+  4. One undo step. Tests: a remeshed Helen scalp (same shape), a scaled one (0.9 / 1.1), an animated scalp of the new
+     count; roots-to-skin, mask match, regions match.
