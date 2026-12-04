@@ -2068,3 +2068,10 @@ not rush, act only when told).
     Effects tab by default; their numbers stay in Parameters / Settings per lock. The Effects tab shows only the
     effects the artist added (shared, by scope). Lead's note for the build: a view option (e.g. in the Display or
     Effects menu) can show them again for their on / off, masks and ramps; Lock tilt stays where it acts in the order.
+28. Decided by the user (2026-12-04): handles can be inserted and deleted in place. Today + / - re-space every handle
+    evenly (handle k at share k / (K - 1); the shape, tilt and width / thickness are resampled), so tuned handles move
+    and no control point can be added at a bend. Build: Ctrl + click on the guide inserts a handle there; Del on a
+    picked handle removes it; the other handles stay where they are (non-uniform shares stored per lock); one undo
+    step each. "auto" and + / - keep re-spacing from scratch. The model (shares per handle), the network's
+    interpolation (tilt's monotone rule and the moves' Catmull-Rom on non-uniform knots), the state and the panel
+    all change; migration keeps today's even shares byte-equal.
