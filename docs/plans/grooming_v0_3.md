@@ -2667,3 +2667,16 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
     by mistake; Rest says nothing.
   - One undo step as today; the panel's message line stays for the result.
   Not tested: anything, nothing is built.
+- Note 53 (the user, 2026-12-04): copy and reorder masks, effects and layers freely. Today (code at 42366a9+):
+  effects have Duplicate (masks NOT copied), Up / Down and drag in the stack; masks have move and remove, no copy;
+  paint layers have reorder (`layers.move_layer`), no copy; nothing copies between rows, scopes or nodes. Lead's
+  proposal, the same rules for all three (effect, mask, layer) in both cells (Skin, Guide):
+  - Duplicate (Ctrl+D) copies everything under it: an effect with its masks, a layer with its painted values.
+  - Copy / Paste (Ctrl+C / Ctrl+V, and the right-click menu) to another place in the same row, another row (lock,
+    group, All locks) or another MONO Grooming node; Paste goes above the selected item. A mask pastes onto any
+    parm that takes one; a painted mask keeps its values on the skin (same scalp), and on another scalp goes
+    through the transfer of note 33.
+  - Reorder by drag anywhere, Ctrl+drag copies; Up / Down stay for keys.
+  - Several selected move or copy together; each action is one undo step; auto items (Territory / Density Base)
+    copy as plain layers, never as a second auto one.
+  Not tested: anything, nothing is built.
