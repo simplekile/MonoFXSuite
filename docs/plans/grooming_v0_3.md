@@ -1947,3 +1947,8 @@ not rush, act only when told).
    keep a fixed height, so the layout does not jump.
 2. The Tool bar (Select / Edit points / Draw lock / Paint): icon-only buttons with a tooltip; the active tool does
    not expand to show its label. 2 px between the buttons.
+3. Many parts of the panel push the main content down when they appear (e.g. an effect turned off shows the amber
+   line "Off: the groom grows as if it were not there" above the On button, and everything under it moves). Lines
+   that come and go must not reflow the panel (reserved space, or shown where nothing moves). Lead's reading, to
+   confirm when this is worked on: in the same picture the button reads "On" next to a crossed-out eye while the
+   effect is off, which reads as a contradiction.
