@@ -36,6 +36,12 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   - **An end joint per deform chain in USD / FBX** (`hair_bang_05_end.l`): joints there are points with no tail,
     so without it the last segment's length and direction are lost (Blender's FBX "Add Leaf Bones" does the same).
     No skin weight, no `c_` control. Opened in Blender it is dropped and the last bone's tail takes its place.
+- **Every lock becomes self-contained after Detect** (the user, 2026-12-04): a conversion step measures each mesh
+  lock's card once (width, thickness, twist and the section's outline along the lock) and stores it in the lock, which
+  then no longer depends on the modelled card (a drawn-lock-like lock with its own guide and section). The Section
+  default is "Measured" (that stored section, editable like any shape); strands spread in it as S4's map does. The
+  modelled cards are not needed downstream (the made mesh serves rig / anim, decided above); the earlier objection to
+  converting locks (losing the hair's shot motion) no longer holds because the shot reads the animated made mesh.
 - **When bones are made** (the user, 2026-12-04): no separate "generate bones" button. **Publish** makes the
   hair rig (USD + FBX) with the groom and the made mesh, every version. The first publish builds each lock's chain
   from its guide at rest and freezes names and counts; later publishes re-place the bones on the edited guides at

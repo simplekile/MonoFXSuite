@@ -2561,3 +2561,5 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
 - Note 42 (2026-12-04): the Section setting's value "Today's" (the section as before Section shape: strands on the
   mesh card's surface, a drawn lock's ellipse) means nothing to the user. Rename it "From mesh" ("Ellipse" on a drawn
   lock) wherever it shows (Settings, the presets strip, tooltips, the made-mesh line). W1.
+  Changed by the user (2026-12-04): the name is "Measured" (the section measured from the card when the lock is
+  converted, stored in the lock; see grooming_v0_4.md), not "From mesh".
