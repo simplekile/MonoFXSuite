@@ -2487,3 +2487,9 @@ strand count; the prototypes d / floors / own measured, none narrows the spread)
 
 Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect for lower-stack edits (known limit),
 "own" growth (note 31, unless P8 picks it), effect presets across grooms.
+
+- Note 34 (2026-12-04, added after the plan): the user isolated a lock, made a density layer and painted, and the
+  scalp showed no mask (screenshot: scalp green with its wireframe, the lock's strands). To check first: painting
+  on the density layer instead of a paint layer under it; the Paint strip's view on Result / Roots instead of
+  Layer; a stroke outside the isolated lock's skin. If none, a defect (Paint's display under isolate is not covered
+  by any test). Either way the panel must make it obvious which layer is painted and what the scalp shows: W1 / W2.
