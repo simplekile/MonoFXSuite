@@ -84,6 +84,10 @@ KNOWN_OPTS = {"curl_axis", "curl_phase_random_1", "curl_radius_ramp_turns_ramp",
 # the cases whose effect is a Kink: B2 round 3 (fc7c1ee, the gain by cycles, the lead's call) changed their bytes on purpose
 KINK_CASES = {"ramp_share_0_until_half", "ramp_cm_0_first_5cm", "amount_half", "kink_full", "opacity_half", "variation_1",
               "scope_group", "fill_mask_half"}
+# changed references: an added Length's points are placed by its strand factor and primuvconvert since B2 round 7 (t113
+# nit 4: the v0.2b cut-or-extend loop was 0.21-0.30 s on a curled lock), so these cases' bytes differ from fe9cc04 while
+# their own numbers pass (i3_option_*). Every other Length case must still match fe9cc04's bytes
+LENGTH_CASES = {"length_add_2cm", "length_random_0.5_1", "length_set_10cm_cut", "length_subtract_2cm"}
 
 C = lib.Checks(OUT, meta={"suite": SUITE, "commit": COMMIT, "work": WORK, "base": BASE, "b2": B2, "ref": REF,
                           "started": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": sys.argv[1:], "frame": 0})
@@ -494,12 +498,13 @@ def step_opts():
         "every case equal in two runs of this build (the 4 recorded cases: KNOWN)",
         "single-threaded; KNOWN (B2 round 2, untraced): Curl axis / phase / ramps and Bend random sometimes take "
         "another state run to run", "opts_new1.json, opts_new2.json")
-    unexpected = sorted(set(vs_b2) - KNOWN_OPTS - KINK_CASES)
+    unexpected = sorted(set(vs_b2) - KNOWN_OPTS - KINK_CASES - LENGTH_CASES)
     add("known_option_cases_vs_fe9cc04", None if not unexpected else False,
         {"differ_from_fe9cc04": vs_b2, "kink_cases_by_intent": sorted(set(vs_b2) & KINK_CASES),
+         "length_cases_by_intent": sorted(set(vs_b2) & LENGTH_CASES),
          "recorded_4": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
-        "only the Kink cases (round 3's gain) and the 4 recorded",
-        "KNOWN: B2's first build against this one", "opts_new1.json, opts_fe9cc04.json")
+        "only the Kink cases (round 3's gain), the 4 Length cases (round 7's placement) and the 4 recorded",
+        "KNOWN: B2's first build against this one; changed references with their causes", "opts_new1.json, opts_fe9cc04.json")
 
 
 NOT_HERE = {

@@ -1741,6 +1741,27 @@ ADDED on top finds the state after the old top (it is its prefix). A lock with o
 
 pytest 1666 passed, 4 skipped.
 
+### B5d: accept_v03 on b605588, Length changed references (2026-12-04, branch `claude/grooming-v03-b5d-length` from b605588; sandbox t112 `out4/`)
+
+- **Changed references (the lead's call):** four Length option cases differ in bytes from fe9cc04 and are now expected
+  (`LENGTH_CASES`): length_add_2cm, length_random_0.5_1, length_set_10cm_cut and length_subtract_2cm. Their own numbers
+  pass.
+  - Cause: B2 round 7. An added Length now sets its strand factor (`fx_lm`) and places each point with `primuvconvert`,
+    instead of v0.2b's cut-or-extend loop.
+  - Every other case is still held to fe9cc04's bytes, Length's scale and cull cases included.
+- **Run** (b605588 + this change, pure v0.2b fixture d3cd8e3, frame 0; `ALLDONE exit 0`): **170 checks, 164 pass, 1 fail,
+  4 known, 1 not here.** (The earlier run3 on 87a734b stopped at 08:03 with no error and no end line, killed from outside.)
+  - All 20 byte-equal items pass (definition 1 over 10 v0.2b runs a scene).
+  - The 6 whole-groom Curl cases now pass (B2's 348d65e + B4's signed turns): 0 locks flung, roots 0.0 cm, turns at
+    most 0.105, radius at most 0.021, leak 0.
+  - Committed edits on the curled lock now pass with the prefix cache: Kink added 0.192 s, Length 0.171 s.
+  - Q16 B cost 1.947x cook (base median 6.29 s this run, 5.6 s in B5's), 2.87x points; a migrated scene 1.008x.
+  - **Fail:** `i4_recook_kink_move_below_tilt`, **0.340 s** (limit 0.3). It moves the Kink on hair_back_05 under Lock
+    tilt while that lock carries a Curl. A move is not a top-effect edit, so round 8's prefix cache does not apply and
+    the curled lock regrows in full. For B2 / the lead: limit not moved.
+  - **Known:** the 4 option cases that vary run to run; the fe9cc04 comparison (Kink + Length by intent, plus those 4);
+    the share ramp (reported, not graded); sh025 f30 Curl + Kink +0.1316 cm.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**
