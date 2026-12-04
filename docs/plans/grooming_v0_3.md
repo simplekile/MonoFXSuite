@@ -1980,3 +1980,7 @@ not rush, act only when told).
    to tip or the other way; the sign should follow the view (the spine's tangent against the view direction).
 9. The solo button of each effect row has no icon: an empty square beside the eye (the mockup showed "S").
    It needs an icon (and its tooltip), checked in the live window.
+10. Picking one lock makes the panel flicker, repeatedly (screenshot: Locks tab, hair_bang_11 picked, Edit points
+    in Section mode). Very unpleasant. To trace when worked on: which redraws run on a pick (the poll, the
+    properties rebuild with "Effects on this lock", the Section strip, the state's pick write and its parm
+    callback) and whether they loop; measure the number of rebuilds per pick in the live window.
