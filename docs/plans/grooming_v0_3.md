@@ -2061,3 +2061,6 @@ not rush, act only when told).
     Confirm match, Flip root, Exclude from hair, colour, Delete missing lock). For locks with their own settings (the
     dot on the right) or an edited shape, the menu needs Reset settings (back to the group / tool default) and
     Reset shape, acting on every picked row, one undo step. Goes with note 23 (resets move into context menus).
+26. Defect seen in the user's live Houdini (0af156c): Houdini's HUD raises KeyError 'locks' again and again
+    (hudinfohandler.onHudUpdate -> panels.set, `_rowbyid[key]`): HUD values with a 'locks' key sent while the
+    template on screen has no such row; the same class as B7''s KeyError 'through' (62971b9). Sent to B3 (064).
