@@ -2699,3 +2699,18 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   live mask (auto, random, id, attr...) into painted values, exactly as it looks at that moment; it no longer
   updates and can be painted on. With several masks or layers selected, Flatten merges them into one painted mask,
   their order and blends applied. One undo step.
+- Note 54, decided by the user (2026-12-04), with note 52: Anim mode is for looking and checking, not grooming:
+  play / scrub, check penetration and roots on the skin, grooming-check, Publish. Edit points, Draw lock and Paint
+  switch to Rest when started (said on the HUD); panel values still apply on release as today. Both modes (Rest
+  too) get the output controls, to tune each shot:
+  - Which parts go out: per lock / group / All locks, an export toggle apart from the eye (hidden in the viewport is
+    not the same as left out of the export).
+  - Which attributes go out: a list of the groom's attributes, each ticked or not, the contract's required ones
+    locked on (said why).
+  - Prune: keep a fraction of the strands (by a stable per-strand id, the same strands every frame), and
+    optionally widen the kept ones to keep the coverage (strand thickness x sqrt(1 / kept), note 50); shown live
+    with the strand / point count and the file size estimate.
+  Lead's notes for the design: these are output settings, not groom edits, so they sit in their own Output section
+  and never change the groom itself; per shot they are stored with the shot's publish settings (where, decided with
+  v0.4's shot flow); the publish record lists what was left out, pruned and widened. Not tested: anything, nothing
+  is built.
