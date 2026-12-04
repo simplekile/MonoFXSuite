@@ -1995,3 +1995,7 @@ not rush, act only when told).
     open. A lock (or group) that has effects gets an icon in the tree. Lead's reading, to confirm then: the Effects
     tab lists the effects that reach the picked lock / group, and an effect added there is scoped to it; the base
     effects (per-lock numbers) stay in Parameters / Settings.
+13. "per lock" on the Automatic density row of the lock tree (v0.2a: the base density layer, each lock's own Density
+    under every painted layer, locked) does not say anything to the user; the sentence is only in the tooltip
+    (`ui_layers.py:79`, cut from "each lock's D..." earlier). The same word on the base effects (note 11). Find a
+    clearer form (e.g. "from Density", or nothing but the tooltip) when worked on.
