@@ -2537,3 +2537,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
     points, and every effect incl. length / thickness / width / twist with their masks: paint, id, random, attribute,
     ramp, bound to parameters). Lead: mock up both splits (Density | Effect and Scalp | Guide) side by side in the
     v0.3.1 design round; make clear a slot says what is changed, not where a mask is painted.
+  - Decided by the user (2026-12-04): the two slots are **Skin | Guide** ("Skin", not "Scalp"). The Skin slot holds
+    density layers and **colour layers**: hand-painted colour or a texture on the skin, carried to each strand from its
+    root (and along it where a layer says so) as the hair's colour attribute for lookdev / render. Colour layers and
+    melanin were on the "later" list since v0.2; they come in with the slots. To settle in the design round: the
+    attribute names and space (Cd, melanin / pheomelanin for Karma's hair shader), root-to-tip gradients, texture UVs
+    from the scalp's UV, publish of the attribute.
