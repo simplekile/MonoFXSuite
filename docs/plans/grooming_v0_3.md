@@ -2654,3 +2654,16 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   id, random, attr. The root area follows the final value at the root (ramp at u = 0 included), so a ramp that does
   not start at 1 resizes the root area too (said on the ramp). Goes with the pointed-tips note (P6). Not tested:
   anything, nothing is built.
+- Note 52 (the user, 2026-12-04): make the anim / rest button clear. Today (`ui.py` `_deform_btn`): one icon-only
+  checkable button ("move-3d") in the display row, hidden unless an animated hair mesh is wired in, its meaning only
+  in a long tooltip; the state shows as a pressed icon and a line on the message bar. Lead's proposal, for W1 (panel /
+  HUD), to confirm with a mockup:
+  - A two-part switch with words, `Rest | Anim`, the state that is on filled (an exception to icons-only: the state
+    must read at a glance).
+  - Always shown on a node with Shot inputs: with no animated hair mesh wired, Anim is greyed, its tooltip says what
+    to wire (input 3, and input 4 for drawn locks); when the anim cannot drive the groom (`deform_problem`), Anim is
+    greyed with the reason.
+  - While Anim is on, the viewport HUD says so ("Anim, frame N: each edit deforms again") so nobody grooms in Anim
+    by mistake; Rest says nothing.
+  - One undo step as today; the panel's message line stays for the result.
+  Not tested: anything, nothing is built.
