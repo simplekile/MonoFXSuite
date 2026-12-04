@@ -2419,3 +2419,8 @@ Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
     stack); editing one lock never changes another's count. A fill step gives skin no lock covers to the nearest
     lock. Measure on Helen against today: density per cm2 of section (spread), bare skin, total strands, cook; sheets
     in the usual views, then the user picks.
+32. "Can't density be removed completely?" (the user). Lead's reading, to confirm: the Automatic layer is locked (each
+    lock's Density, not deletable), and painting a layer to D = 0 still leaves hair because the section floor lifts a
+    lock with too few strands back to its floor (48 of 61 locks sit on it, note 18). A density painted down on
+    purpose should win: the floor should apply only to skin the split gave a lock by accident, never against a
+    painted / filled layer or a Density set low. Exclude from hair stays the way to drop a lock's hair entirely.
