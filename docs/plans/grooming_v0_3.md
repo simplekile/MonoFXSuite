@@ -2543,3 +2543,8 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
     melanin were on the "later" list since v0.2; they come in with the slots. To settle in the design round: the
     attribute names and space (Cd, melanin / pheomelanin for Karma's hair shader), root-to-tip gradients, texture UVs
     from the scalp's UV, publish of the attribute.
+- Note 40 (2026-12-04, defect): while a lock is isolated the eyes still take clicks; the icon does not change and the
+  viewport does not change, yet the rows go dim (screenshot: hair_bang group under isolate, Density 2 / Fill 1 /
+  Paint 2 and the locks). Three states disagree. Fix (W1): under isolate an eye click either does what it shows
+  (icon, dim and viewport after isolate ends, said in its tooltip) or is refused with a tooltip; rows dim only for
+  what the viewport really hides. Check density / mask layer eyes too.
