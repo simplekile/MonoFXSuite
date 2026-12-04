@@ -1978,3 +1978,5 @@ not rush, act only when told).
    drag right). A defect: the drag's direction must match the turn the viewer sees. Lead's reading, to check: the
    sign is fixed (+ for right) while the turn's look depends on whether the camera looks along the lock from root
    to tip or the other way; the sign should follow the view (the spine's tangent against the view direction).
+9. The solo button of each effect row has no icon: an empty square beside the eye (the mockup showed "S").
+   It needs an icon (and its tooltip), checked in the live window.
