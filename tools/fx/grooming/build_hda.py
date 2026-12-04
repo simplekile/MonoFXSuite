@@ -1818,8 +1818,15 @@ function vector[] fx_frame(vector T[]; vector a0) {
 
 VEX_FX_CUR = r"""// this pass of the stack (feedback For-Each, input 0 its metadata, input 1 the lock's spine): the effect's record on
 // the detail, read by the effect's nodes (VEX: fx_p / fx_r; hscript: fx_s<k>, fx_levels, fx_stray_*)
-int it = detail(0, "iteration", 0);
+// a lock whose strands under its top effect were loaded (fx_start = fx_n - 1) runs only that effect
+int start = prim(1, "fx_start", 0);
+int it = detail(0, "iteration", 0) + start;
 int K[] = prim(1, "fx_kind", 0);
+// fx_prefix_tap keeps the strands (a lock with 2 effects or more): 1 after the pass under the top effect (a lock grown
+// in full), the next edit of the top effect starts there; 2 after the top effect, under the lock's full key, so an
+// effect ADDED on top finds the strands under it
+string pk = prim(1, "fx_prefix_key", 0);
+i@fx_tap = pk == "" ? 0 : it == len(K) - 1 ? 2 : (start == 0 && it == len(K) - 2) ? 1 : 0;
 float A[] = prim(1, "fx_p", 0);
 string S[] = prim(1, "fx_s", 0);
 i@fx_k = it < len(K) ? K[it] : 0;
@@ -2970,10 +2977,17 @@ def _effects_stack(sub, tags, skin, begin, cut):
     """The lock's effects stack (v0.3, S1's mechanism): a For-Each in feedback mode, fx_n passes (the lock's spine,
     grooming_fx.cook_fx_stack), a Switch by the pass's kind (fx_cur) that cooks only that effect's nodes. A lock
     with no effect to run skips the loop (fx_any). Returns the node after the stack."""
-    fb = _node(sub, "block_begin", "fx_begin", [tags])
+    # round 8: the lock's strands under its top effect from the cache when only that effect changed (lock_keys'
+    # fx_start): nothing upstream of the stack cooks (a Switch cooks the input it takes)
+    load = _node(sub, "python", "fx_prefix_load", [begin])
+    load.parm("python").set("from apps.houdini import grooming_adapter\n"
+                            "grooming_adapter.cook_prefix_load(hou.pwd())\n")
+    src = _node(sub, "switch", "fx_src", [tags, load])
+    src.parm("input").setExpression('if(prim("../foreach_begin", 0, "fx_start", 0) > 0, 1, 0)')
+    fb = _node(sub, "block_begin", "fx_begin", [src])
     fb.parm("method").set("feedback")
     fb.parm("blockpath").set("../fx_end")
-    meta = _node(sub, "block_begin", "fx_meta", [tags])
+    meta = _node(sub, "block_begin", "fx_meta", [src])
     meta.parm("method").set("metadata")
     meta.parm("blockpath").set("../fx_end")
     cur = _wrangle(sub, "fx_cur", VEX_FX_CUR, DETAIL, [meta, begin])
@@ -3017,12 +3031,18 @@ def _effects_stack(sub, tags, skin, begin, cut):
     bend = _wrangle(sub, "fx_bend", VEX_FX_BEND, PRIM, [fb, cur, cut, begin])
     sw = _node(sub, "switch", "fx_switch", [fb, sec_out, l3, tilt, length, frizz, curl, kink, bend])
     sw.parm("input").setExpression('detail("../fx_cur", "fx_k", 0)')
-    end = _node(sub, "block_end", "fx_end", [sw])
+    # after the pass under the top effect: keep the strands there (round 8)
+    tap = _node(sub, "python", "fx_prefix_tap", [sw, begin, cur])
+    tap.parm("python").set("from apps.houdini import grooming_adapter\n"
+                           "grooming_adapter.cook_prefix_tap(hou.pwd())\n")
+    tapped = _node(sub, "switch", "fx_tap_any", [sw, tap])
+    tapped.parm("input").setExpression('if(detail("../fx_cur", "fx_tap", 0) > 0, 1, 0)')
+    end = _node(sub, "block_end", "fx_end", [tapped])
     end.parm("blockpath").set("../fx_begin")
     end.parm("templatepath").set("../fx_begin")
     end.parm("method").set("feedback")
     end.parm("itermethod").set("count")
-    end.parm("iterations").setExpression('prim("../foreach_begin", 0, "fx_n", 0)')
+    end.parm("iterations").setExpression('prim("../foreach_begin", 0, "fx_n", 0) - prim("../foreach_begin", 0, "fx_start", 0)')
     out = _node(sub, "switch", "fx_any", [tags, end])
     out.parm("input").setExpression('if(prim("../foreach_begin", 0, "fx_n", 0) > 0, 1, 0)')
     return out

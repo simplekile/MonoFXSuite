@@ -305,3 +305,28 @@ def test_an_added_length_places_its_points_in_parallel_and_the_base_one_keeps_v0
     assert "if (p[9] < 0.5) {" in src and "f@fx_lm = lm;" in src and "PRIMUV_UNITLEN_TO_UNIT" in src
     assert '_wrangle(sub, "fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])' in src
     assert net.SLOT_BASE == 9 < net.P0
+
+
+def test_the_strands_under_the_top_effect_are_keyed_and_reused():
+    """B2 round 8 (t113 should fix 3): a lock with 2 effects or more gets the digest of its stack without the top effect;
+    lock_keys turns it into the prefix key and fx_start; the loop loads the prefix and runs the top effect alone."""
+    d = _data()
+    row, key = grooming_fx.lock_arrays(d, 1, 100.0, {})
+    assert row["fx_pkey"] == ""                                 # one effect (the base Clump): nothing to keep
+    d.add_effect("curl")
+    row1, _ = grooming_fx.lock_arrays(d, 1, 100.0, {})
+    assert row1["fx_pkey"] == net.stack_key(d.lock_stack(1)[:1])   # the stack under the Curl: the Clump
+    e = d.add_effect("length", params={"value": 0.7})
+    row2, k2 = grooming_fx.lock_arrays(d, 1, 100.0, {})
+    d.set_effect(e.id, params={"value": 0.6})
+    row3, k3 = grooming_fx.lock_arrays(d, 1, 100.0, {})
+    assert k3 != k2 and row3["fx_pkey"] == row2["fx_pkey"] != ""  # an edit of the top effect keeps the prefix
+    assert {"fx_pkey", "fx_prefix_key", "fx_start"} <= grooming_fx.KEY_SKIP_ATTRIBS
+    from apps.houdini import grooming_adapter as ga
+    assert ga.PREFIX_MODE == "under:" and callable(ga.cook_prefix_tap) and callable(ga.cook_prefix_load)
+    src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
+    for frag in ('"fx_prefix_load", [begin]', '"fx_src", [tags, load]', '"fx_prefix_tap", [sw, begin, cur]',
+                 '"fx_tap_any", [sw, tap]',
+                 'i@fx_tap = pk == "" ? 0 : it == len(K) - 1 ? 2 : (start == 0 && it == len(K) - 2) ? 1 : 0;',
+                 '"fx_n", 0) - prim("../foreach_begin", 0, "fx_start", 0)'):
+        assert frag in src, frag
