@@ -1945,3 +1945,5 @@ not rush, act only when told).
 
 1. The Edit points strip ("20 locks", handles auto (10 to 12), - / +, tilt, width x, thickness x, Reset shape) must
    keep a fixed height, so the layout does not jump.
+2. The Tool bar (Select / Edit points / Draw lock / Paint): icon-only buttons with a tooltip; the active tool does
+   not expand to show its label. 2 px between the buttons.
