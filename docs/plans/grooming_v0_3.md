@@ -1897,3 +1897,10 @@ remap per point. The shape editor is new GUI work for the Design phase to size.
   made mesh, roots follow the animated scalp, `grooming_v0_4.md`) and must meet it.
 - Fix round assigned by the lead: B2 (063) blocker 1, should fix 3, nits 3 / 4; B3 (064) should fix 2, the panel half
   of 5, nits 1 / 2 / 5, the hidden toggle; B4/B5 (065) should fix 4, the qc half of 5, a whole-groom Curl acceptance case.
+
+### Lead's call after B2 round 8 (2026-12-04)
+
+- A committed edit of an effect LOWER in a curled lock's stack (e.g. Curl radius under a Kink) still regrows the lock:
+  0.46-0.55 s (limit 0.3; the build before is the same). The drag stays under 0.3 s (Curl's 6-points-a-turn preview);
+  only the release regrows. Recorded as a known limit of v0.3; a cache per effect (more memory) is the way, not built.
+  The user was asked and said to go on ("tiep"); the lead took the recommended option.
