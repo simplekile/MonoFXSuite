@@ -2256,3 +2256,38 @@ Two more variants show what d is made of: ds is d with skin counted as stacked w
   are already under 150 in 294 patches (roots moved to the starts, thin under floating mesh on purpose).
 
 Not tested: density layers (mask_read's `share` in VEX_MASK_* still divides by count), drawn locks, the GUI.
+
+### B2, note 18: the section floor on the mid or mean section (2026-12-04, prototype only, nothing in the HDA)
+
+The lead dropped d and ds and asked for two floors. Skin is divided as today; only region_frame's `section` changes
+(and its Groom-output copy): (1) the spine's middle point, (2) the mean along the length, each band weighted by its
+length. Sandbox `t109_density_d.py` (variants f1 / f2), sheet `out/dens/look/sheet_density_floor.png` (c | (1) | (2)),
+flare close-ups `out/dens/flare/look/sheet_hair_back_{16,08,20}.png` (mesh | c | f1 | f2).
+
+| | c today (widest band) | (1) mid | (2) mean |
+|---|---|---|---|
+| strands | 118,705 | 112,014 | 107,252 |
+| per cm² of mid section p5 / 50 / 95, spread | 181 / 367 / 3,664, 20.3 | 171 / 307 / 3,664, 21.4 | 112 / 296 / 3,664, 32.7 |
+| per cm² of mean section p5 / 50 / 95, spread | 240 / 356 / 4,446, 18.6 | 205 / 330 / 4,446, 21.7 | 150 / 276 / 4,446, 29.6 |
+| per cm² of the widest band min / p5 / p50 | 163 / 175 / 328 | 127 / 145 / 282 | 82 / 106 / 213 |
+| per cm² of each lock's skin min / p5 | 149.9 / 150 | 149.9 / 150 | 149.9 / 150 |
+| 1 cm patches thinner than today by 5 % (of 576), lowest ratio | - | 45, 0.51 | 63, 0.49 |
+| roots off their lock's skin (of 6,000) | 78 | 96 | 122 |
+| cold cook | 13.0-16.3 s | 14.1 s | 14.7 s |
+
+- The spread's high end is not the floor. The p95 locks (hair_bang_09 / 10 / 19 / 20, hair_base_20 / 21) own
+  10-56 cm² of skin under a thin lock, and their counts are density x skin (hair_bang_10: 10.4 cm² of skin, 0.33 cm²
+  of section, 1,561 strands, 4,960 per cm² of mid section). A floor only lifts the low end, so neither floor moves p95,
+  and both lower p5: the spread gets worse (21.4, 32.7).
+- hair_bang_09 / 10 and hair_back_05 do not taper (widest band 1.0-1.2 x the middle); every floor leaves them as
+  today. The locks that flare are hair_back_16 / 08 (8.8 cm at 0.85 of the length, 1.76 x the middle) and
+  hair_back_20 / 04 (1.24 x). Their strands halve with (1): back_16 2,992 -> 1,500, back_20 3,224 -> 1,533. The flat
+  close-ups show the flare going from solid to streaked in both (1) and (2).
+- Lower floors give back thin skin only where today's floor put extra roots: the lock's skin returns to 150 / cm², so
+  45 / 63 patches are thinner than today but none under the set density by count.
+- Density layers: VEX_MASK_* (`share` in the apart test) and `grooming_masks` divide a shared prim by its owner count,
+  the same split as today's region_frame, so they stay right as long as the skin division stays as today. The floor
+  reaches them through `apart_ld` (the lock's density), so any floor change carries over. Under d (split by section) they
+  would have needed the same weights.
+
+Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
