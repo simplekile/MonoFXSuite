@@ -2040,3 +2040,14 @@ not rush, act only when told).
     density pays 1.4-2.5 s for merging the whole groom, not for the lock (t101); the panel's poll and rebuilds
     (note 10's flicker) may run more often than needed. To do when told: a profile with Houdini's Performance
     Monitor (cook time per node, per lock iteration) and of the panel (rebuilds per pick), then fix the largest.
+21. Too many words: the effect properties read like a scientific report (the user's screenshot, Section shape: the
+    kind line, the Off note, "Editing / Comes from", the preset's sentence, "Sized by the lock: ...", the per-lock
+    and made-mesh sentences under LOCKS, the scope's sentence, "none: everywhere in its scope"). Explanations go
+    into tooltips or a help button; the panel keeps labels and values. Applies to the whole panel (note 3's lines
+    too). In the same picture the effect shows "Off: the groom grows as if it were not there" next to an "On"
+    button with a crossed eye (note 3's contradiction again).
+22. Lead's proposal after notes 18-20 (the user: "it sounds like nothing is optimised"): a speed round before v0.4.
+    Profile first (Houdini's Performance Monitor on Helen: cold cook, a one-lock edit, ten locks, a pick in the
+    panel), fix the three largest (e.g. locks cooked side by side in the For-Each instead of one after another, no
+    whole-groom merge when one lock changes, the panel redrawing only what changed), with targets the user agrees
+    first (e.g. a one-lock edit in hair view under 0.3 s, a cold cook under 8 s) and output 1 byte-equal kept.
