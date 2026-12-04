@@ -2688,3 +2688,10 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   folder layer: inside it. A drop that cannot be (a Guide effect into a Skin cell, a base effect a second time, an
   auto layer as auto) shows the no-drop cursor and does nothing. A move out of a group's scope into a lock is said on
   the line ("now only on hair_bang_09"). One undo step per drop.
+  Note 53, auto masks, decided by the user (2026-12-04; replaces "auto items copy as plain layers" above): "auto" is a
+  mask source that reads the row it sits in, not a fixed copy. A layer copied from hair_bang_01 to hair_bang_02 keeps
+  its auto mask live and it becomes hair_bang_02's own auto (its split / its density); on a group it is the group's
+  (its locks' union). Copied within the same row it is that row's auto again (two layers may read it, e.g. with
+  different blends). The row's own Territory (auto) / Density (auto) > Base (auto) stay one each and cannot be
+  deleted; copies are ordinary layers whose mask happens to be "auto". No bake is needed; a frozen copy, if wanted,
+  is a separate "Bake to paint" command on the layer.
