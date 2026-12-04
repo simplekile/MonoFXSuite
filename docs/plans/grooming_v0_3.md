@@ -2728,3 +2728,13 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   - Switches drawn as small sliders, not checkboxes.
   Keep MonoFX's own rules (px fonts through the roles, one accent, contrast check, skill dcc-panel-design): the
   reference gives the layout, not the colours one by one. Not tested: anything, nothing is built.
+- Note 56, decided by the user (2026-12-04): show the scalp and the source hair mesh to compare, outside Paint.
+  Today the scalp shows only while painting, and Advanced > "Show modelled mesh" (`mesh_modelled`) swaps the Mesh
+  display to the modelled mesh carried by each lock's edits, in place of the made mesh, never beside it and never
+  as wired. To do (W1, Display Options; view only, no undo step, never in an output):
+  - Scalp: an overlay on / off, light grey shaded, at any time.
+  - Source mesh (the user's name; "modelled mesh" is renamed "source mesh" everywhere it is shown): an overlay of
+    input 2's hair mesh as wired, as a ghost (wireframe or see-through, with an opacity), over today's display, to
+    see how far a lock moved; with locks selected, only theirs. A second choice of the same row keeps today's
+    "carried by edits" view (Source mesh: Off / As wired / Carried by edits); `mesh_modelled` moves there from
+    Advanced, old scenes keep their value. Not tested: anything, nothing is built.
