@@ -823,6 +823,21 @@ def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None =
             "handles": handles_text([r.get("count", 0) for r in rows], [r.get("count_set") for r in rows])}
 
 
+def hud_ids(template: dict | None) -> set:
+    """The ids a HUD template has rows for (Houdini raises KeyError for a value of any other id)."""
+    return {r["id"] for r in (template or {}).get("rows", ()) if "id" in r}
+
+
+def hud_send(on_screen: dict | None, rec: ToolRecord, values: dict) -> tuple[dict | None, dict]:
+    """What to send the HUD for `values` (note 26): (the template to send first, or None when the one `on_screen` is
+    already the record's), and the values kept to that template's ids. The record's tool / step / mode can change
+    without a template switch (the panel, Draw lock ending, an undo); Houdini then raised KeyError 'locks' on every
+    update ('through' in B7'), so the template follows the record here, whoever changed it."""
+    want = hud_template(rec.tool, rec.step, rec.mode)
+    ids = hud_ids(want)
+    return (None if want == on_screen else want), {k: v for k, v in values.items() if k in ids}
+
+
 def falloff_text(n: int) -> str:
     return "off" if not n else f"{int(n)} handle{'s' if int(n) != 1 else ''} each side"
 

@@ -2061,3 +2061,15 @@ not rush, act only when told).
     Confirm match, Flip root, Exclude from hair, colour, Delete missing lock). For locks with their own settings (the
     dot on the right) or an edited shape, the menu needs Reset settings (back to the group / tool default) and
     Reset shape, acting on every picked row, one undo step. Goes with note 23 (resets move into context menus).
+26. Houdini's HUD raised KeyError 'locks' again and again in the user's live session (v0.3 build 0af156c:
+    `hudinfohandler.onHudUpdate` -> `panels.set`, `self._rowbyid[key]`). The state sent values for rows the
+    template on screen did not have: the record's tool / step / mode (`points_keys.STATE`) can change without the
+    state switching its template (the panel, Draw lock ending, an undo, Paint's rows left up), and `show()` filtered
+    the values by the template the RECORD asked for, not the one on screen (B7''s 'through' at Esc, fixed one call
+    site at a time in 62971b9). Which action the user took is not known. Fixed for every path in B3 (064,
+    2026-12-04): the state remembers the template it put up (`_hud_sent`; None on entering, since Paint may have
+    put its own rows up), and `show()`, the only sender of values, goes through `points_keys.hud_send`: the
+    record's template goes up first when it is not the one on screen, then only the values that template has
+    rows for. `tests/test_grooming_hud_send.py` holds every record (tool x step x mode) against every template
+    that can be on screen (each of this state's, Paint's, none), every row with a value against the record's
+    values, and the state's source to that one path. Not checked in a GUI Houdini.
