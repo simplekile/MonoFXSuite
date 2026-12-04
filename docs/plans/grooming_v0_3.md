@@ -2548,3 +2548,6 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Paint 2 and the locks). Three states disagree. Fix (W1): under isolate an eye click either does what it shows
   (icon, dim and viewport after isolate ends, said in its tooltip) or is refused with a tooltip; rows dim only for
   what the viewport really hides. Check density / mask layer eyes too.
+  Decided by the user (2026-12-04): under isolate the eyes take no click (refused, tooltip says isolate is on). The
+  isolated row's eye becomes a focus icon; every other row's eye goes dim. Ending isolate puts every eye back as it
+  was.
