@@ -2057,3 +2057,7 @@ not rush, act only when told).
 24. A picked lock's row swaps its colour swatch for the Edit points curve icon (the lock being edited). The user sees
     no reason for it: the row's highlight already shows the pick, and the swatch (the lock's colour in the viewport)
     is lost exactly when it is needed. Keep the swatch; show "being edited" some other way if at all.
+25. The lock rows' right-click menu has no reset (read in the t114 build, `ui._row_menu`: Hide / Show, Isolate, Frame,
+    Confirm match, Flip root, Exclude from hair, colour, Delete missing lock). For locks with their own settings (the
+    dot on the right) or an edited shape, the menu needs Reset settings (back to the group / tool default) and
+    Reset shape, acting on every picked row, one undo step. Goes with note 23 (resets move into context menus).
