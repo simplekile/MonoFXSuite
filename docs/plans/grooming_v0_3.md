@@ -1965,3 +1965,6 @@ not rush, act only when told).
    whatever their palette says (seen before on the loader's mesh tree, `tools/fx/grooming/CLAUDE.md` / root notes):
    the fix there was an objectName on the view's style rule and a delegate that paints every cell. Check in the live
    window, not offscreen (offscreen grabs do not show Houdini's grey).
+6. Selected text in a number field is darker than the field's text, so it is hard to read (the Density field "150",
+   selected: dark digits on the blue selection). The field's selection colours (selection-background-color /
+   selection-color) need a pair that reads; add it to the contrast check's pairs.
