@@ -2022,3 +2022,11 @@ not rush, act only when told).
     width (Houdini ignores curve width in packed prims), so they read as solid flat sheets; only the picked lock is
     real strands (X shows all as strands). The user to retry with Update regions and X. The band look that reads
     as the groom itself is a display issue to resolve (say it is a light preview, or draw it differently).
+18. After Update regions and X the user still sees dense and thin locks. Measured (hython, the t114 suite 0af156c, Helen
+    copy, frame 0, after `split_regions`; `tests/t114_v03_user_look/probe/density.json`): strands per cm2 of the
+    lock's own mid section (width x thickness x 0.785) run from 156 (hair_back_06 / _18, 842 strands on 4.56 x
+    1.51 cm) and ~181 (hair_bang_01 / _11 / _14 / _18) to 4,595-4,960 (hair_bang_09 / _10, 1,430-1,561 strands on
+    1.09 x 0.36 cm); p5 / p50 / p95 181 / 367 / 3,664, a 30x spread. Cause: a lock's strand count is density x the
+    skin its region gets (the split gives skin to the mesh lying nearest over it), not its own size, so stacked
+    outer locks get little skin and narrow inner locks a lot. Design question for the user when worked on: grow a
+    lock's strands from its section (as drawn locks already do: density x cross-section), or blend skin and section.
