@@ -2615,3 +2615,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   (as Paste shape does), live, one undo step; several picked locks move together and keep their spacing; regions
   update locally when it ends (note 30). Goes with the Root areas view (note 41).
   Not tested: anything, nothing is built.
+- Note 49, decided by the user (2026-12-04), adds to notes 30 and 41: a change of a lock's root size also updates the
+  skin split. Today the footprint is 0.5 x the widest band of the lock's first tenth, so a width change resizes it,
+  but the regions stay as they were until the next add / delete / root move or File > Update regions (note 30's
+  triggers). New triggers: a width change that changes the footprint (the first tenth's widest band) and the root
+  resize of note 41. Each updates only the skin near that lock (note 30's local update), one undo step together with
+  the edit. Other edits still never re-split. Not tested: anything, nothing is built.
