@@ -2695,3 +2695,7 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   different blends). The row's own Territory (auto) / Density (auto) > Base (auto) stay one each and cannot be
   deleted; copies are ordinary layers whose mask happens to be "auto". No bake is needed; a frozen copy, if wanted,
   is a separate "Bake to paint" command on the layer.
+  Note 53, Flatten, decided by the user (2026-12-04; renames "Bake to paint" above): Flatten turns the selected
+  live mask (auto, random, id, attr...) into painted values, exactly as it looks at that moment; it no longer
+  updates and can be painted on. With several masks or layers selected, Flatten merges them into one painted mask,
+  their order and blends applied. One undo step.
