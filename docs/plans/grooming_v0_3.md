@@ -2779,3 +2779,13 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Publish; it opens in Rest too. Switching to Anim brings the Output tab to the front; back to Rest returns to the tab
   used before. In Anim the editing parts (Groom, effects, layers) stay readable but dimmed; starting an editing tool
   switches to Rest (above). The lock tree stays as it is in both modes (export toggles are per lock).
+- Note 60 (the user, 2026-12-04): lowering Advanced > Cross-section spread (`cross_spread`, default 1) removes the
+  lengthwise slices (note 17). Lead's reading of the code (`build_hda.py`, the VEX before `cross_spread` is read):
+  the strands are sorted by u0 into sqrt(n) strips; inside a strip each strand's place across the width is its
+  x rank and across the thickness its y rank, written as (r + 0.5) / m. Every strip gives the same m values, so all
+  along the lock the strands sit on the same m lines across the width: the slices. At 0 the place is the raw root
+  offset, no lines, but strands bunch in the middle, so the hair fills less of its mesh (ties with note 58). To
+  MEASURE first in W2 (with note 58): the slices (count of distinct s values along the lock, a cross-section picture)
+  and the fill at 0 / 0.5 / 1. Candidate fix: keep the rank's even spread but break the shared lines, a jitter
+  inside each rank's cell plus a golden-ratio offset per strip (stratified), or the polar re-rank of B2's section
+  map for every lock; then 1 stays the default. Not tested: anything, nothing is built.
