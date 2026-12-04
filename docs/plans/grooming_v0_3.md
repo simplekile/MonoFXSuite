@@ -2680,3 +2680,11 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   - Several selected move or copy together; each action is one undo step; auto items (Territory / Density Base)
     copy as plain layers, never as a second auto one.
   Not tested: anything, nothing is built.
+  Note 53, drop targets (the user asked 2026-12-04; lead's proposal, to confirm with the mockup): a drag moves, Ctrl
+  + drag copies, the same everywhere. Dropped on another row (lock, group, All locks): the item goes into that
+  row's cell of the same kind (a Guide effect into its Guide, a Skin layer into its Skin), at the top, and that row's
+  cell opens to show it. Dropped between items of an open cell: at that place. A mask dropped on an effect: onto
+  that effect (a small menu at the drop picks the parm when it has several maskable ones). A layer dropped on a
+  folder layer: inside it. A drop that cannot be (a Guide effect into a Skin cell, a base effect a second time, an
+  auto layer as auto) shows the no-drop cursor and does nothing. A move out of a group's scope into a lock is said on
+  the line ("now only on hair_bang_09"). One undo step per drop.
