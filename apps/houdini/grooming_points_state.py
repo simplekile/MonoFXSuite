@@ -382,6 +382,7 @@ class PointsTool(object):
         self.pivot_rotate = (0.0, 0.0, 0.0)
         self.section_preview = None  # B7': (which, factor) while a grip is dragged
         self.hl_cache: dict = {}    # B7': lock id -> its highlight geometry
+        self._hud_sent = None       # note 26: the HUD template this state last put up (None: not known)
 
     # ---- entering and leaving ----
     def onEnter(self, kwargs):
@@ -492,6 +493,7 @@ class PointsTool(object):
         self._check_projection()
         if pk.STATE.tool == pk.TOOL_POINTS:
             self._apply_view()
+        self._hud_sent = None               # another state (Paint) may have put its own rows up (note 26)
         self._hud_template()
         self.show()
         self._place_handle_soon()
@@ -1030,7 +1032,9 @@ class PointsTool(object):
     # ---- the HUD, the bar and the status line (one source: points_keys.STATE) ----
     def _hud_template(self) -> None:
         try:
-            self.scene_viewer.hudInfo(template=pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode))
+            template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode)
+            self.scene_viewer.hudInfo(template=template)
+            self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
             _note(traceback.format_exc())
 
@@ -1063,9 +1067,13 @@ class PointsTool(object):
             shown = self.tilt_preview * (next(iter(self.tilt_signs.values())) if self.tilt_signs else 1.0)
             values["tilt"] = "+" + pk.deg_text(shown) if shown >= 0 else pk.deg_text(shown)
         # only the rows the HUD shows now (the template follows the step and the handle mode, v0.3 Section)
-        shown = {r["id"] for r in pk.hud_template(rec.tool, rec.step, rec.mode)["rows"] if "id" in r}
-        values = {k: v for k, v in values.items() if k in shown}
+        # (note 26: the record's tool / step / mode may have moved without a template switch, by the panel, Draw lock
+        # ending or an undo; Houdini raised KeyError 'locks' on every update: that template goes up first)
+        template, values = pk.hud_send(self._hud_sent, rec, values)
         try:
+            if template is not None:
+                self.scene_viewer.hudInfo(template=template)
+                self._hud_sent = template
             self.scene_viewer.hudInfo(values=values)
         except Exception:
             _note(traceback.format_exc())
