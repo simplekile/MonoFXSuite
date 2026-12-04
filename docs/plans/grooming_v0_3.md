@@ -2496,3 +2496,8 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Follow-up (the user): the mask showed only after clicking Result again on the Paint strip. A defect: entering Paint
   (here under isolate) does not apply the strip's selected view to the scalp until it is clicked. On entering Paint the
   scalp must show the selected view at once. W2 (the paint state) with W1 (the strip).
+- Note 35 (2026-12-04): painting 0-1 shows a many-coloured scalp (the user's screenshot, Paint on Result): Result is
+  the final density in strands per cm2 over all layers (dark blue to green, yellow, white), not the 0-1 mask; the
+  blocky stroke is the coarse fine scalp (one value a prim; note 33). Reads as wrong. To do (W1 / W2): Paint opens on
+  Layer (the mask being painted, grey 0-1); Result is the second view; the colour legend and unit sit in the viewport
+  while Result is shown.
