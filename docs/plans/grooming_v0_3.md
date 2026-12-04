@@ -2413,3 +2413,9 @@ Not tested: density layers on (none in the Helen test), drawn locks, the GUI.
     touch it), so a change stays local and fast; Update regions stays in the File menu for a full re-split. Goes with
     the speed round's item 2 (`logic.region_owners` vectorised, 3.2 -> ~0.3 s). One undo step together with the
     edit that caused it.
+31. Asked by the user (2026-12-04), to prototype: "each lock grows on its own", as a node option beside today's shared
+    skin. Each lock's roots come from its own footprint on the scalp (its root area under its mesh, as drawn locks
+    already do); strands = density x that footprint; stacked locks each grow their share (denser where layers
+    stack); editing one lock never changes another's count. A fill step gives skin no lock covers to the nearest
+    lock. Measure on Helen against today: density per cm2 of section (spread), bare skin, total strands, cook; sheets
+    in the usual views, then the user picks.
