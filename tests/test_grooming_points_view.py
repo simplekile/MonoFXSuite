@@ -139,6 +139,62 @@ def test_tilt_sign_matches_the_ring_on_screen():
     assert turned == pytest.approx(math.degrees(0.3), abs=1e-6)
 
 
+def _rot(v, axis, ang):
+    k = np.asarray(axis, float) / np.linalg.norm(axis)
+    v = np.asarray(v, float)
+    return v * math.cos(ang) + np.cross(k, v) * math.sin(ang) + k * np.dot(k, v) * (1 - math.cos(ang))
+
+
+def _drag_right_turn(t, a, c=(0.0, 0.0, -10.0), deg=10.0):
+    """What a Section drag to the right does on screen (camera(): looking down -z, x right, y up): the section's points
+    c + R a and c + R (t x a) turned about t by +deg x the sign. Returns (the dial angle of the turn on screen, the
+    screen x moves of the section's points)."""
+    M = camera()
+    c = np.asarray(c, float)
+    t = np.asarray(t, float) / np.linalg.norm(t)
+    a = np.asarray(a, float) - t * np.dot(a, t)
+    a /= np.linalg.norm(a)
+    b = np.cross(t, a)
+    sign = pv.section_tilt_sign(t, [0, 0, -1.0], [0, 1.0, 0], [1.0, 0, 0])
+    ang = math.radians(deg) * sign
+    ring = [a * math.cos(q) + b * math.sin(q) for q in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
+    before = pv.project([c + o for o in ring], M)[0]
+    after = pv.project([c + _rot(o, t, ang) for o in ring], M)[0]
+    cs = pv.project([c], M)[0][0]
+    return pv.dial_degrees(cs, before[0], after[0]), [(after[i][0] - before[i][0], o) for i, o in enumerate(ring)]
+
+
+def test_a_section_drag_to_the_right_turns_the_section_right_from_every_side():
+    """v0.3 user look, note 8: a Section drag right turned the section LEFT on screen when the camera looked at the lock
+    from its tip. Now the part of the section the viewer watches follows the mouse."""
+    # end-on, from the root (the tangent points away from the eye) and from the tip (it points at the eye): a drag
+    # right turns the section clockwise on screen, the ring dial's own sense for the same gesture
+    for t in ([0, 0, -1.0], [0, 0, 1.0]):
+        dial, _ = _drag_right_turn(t, [1.0, 0, 0])
+        assert dial == pytest.approx(-10.0, abs=0.5), t
+    # side-on, the lock hanging down (the tangent points down the screen) or pointing up: the section's side
+    # facing the eye (+z, the camera at the origin) moves right
+    for t in ([0, -1.0, 0], [0, 1.0, 0]):
+        _, moves = _drag_right_turn(t, [1.0, 0, 0])
+        near = max(moves, key=lambda m: m[1][2])
+        assert near[0] > 0, t
+    # three-quarter views: the watched part (toward the eye, then up) still goes right
+    for t in ([0, -1.0, -1.0], [0, -1.0, 1.0], [0.3, -1.0, 0.5], [-0.3, 0.6, -0.8]):
+        t = np.asarray(t) / np.linalg.norm(t)
+        o = np.array([0, 0, 1.0]) + pv.SECTION_SIGN_UP * np.array([0, 1.0, 0])
+        o = o - t * np.dot(o, t)
+        o /= np.linalg.norm(o)
+        _, moves = _drag_right_turn(t, o)
+        assert moves[0][0] > 0, t
+    # every view of a lock hanging down (the common case), from 0 to 180 deg about it: the near side follows the mouse
+    for q in np.linspace(0, math.pi, 13):
+        t = np.array([0.3 * math.sin(q), -1.0, -0.3 * math.cos(q)])
+        _, moves = _drag_right_turn(t, [1.0, 0, 0])
+        assert max(moves, key=lambda m: m[1][2])[0] > -1e-6, q
+    # a lock lying across the screen: no right or left, the sign stays +
+    assert pv.section_tilt_sign([1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0], [1.0, 0, 0]) == 1.0
+
+
 def test_unwrap_carries_past_half_a_turn():
     assert pv.unwrap_degrees(170.0, -170.0) == pytest.approx(190.0)
     assert pv.unwrap_degrees(-170.0, 170.0) == pytest.approx(-190.0)

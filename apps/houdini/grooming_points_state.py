@@ -355,6 +355,7 @@ class PointsTool(object):
         self.hdrag = None           # Houdini's xform handle drag
         self.preview: dict = {}     # lock id -> (K, 3) handles shown while a gesture runs
         self.tilt_preview = 0.0     # radians added to the picked handles' rings while the ring is dragged
+        self.tilt_signs = {}        # v0.3 note 8: per picked handle, the sign a Section drag's tilt takes (the view)
         self.hover = None           # ("lock", id) / ("handle", (id, k)) / ("ring", (id, k)) / ("other", id)
         self.writing = False
         self.stale = False
@@ -716,7 +717,7 @@ class PointsTool(object):
         radius_px = RING_PX * config.HANDLE_PX * _ui_scale() / 2.0
         for (i, k), c, size in zip(pairs, centres, px):
             t, a = self._frame_at(i, k)
-            tilt = self._tilt(i, k) + self.tilt_preview
+            tilt = self._tilt(i, k) + self.tilt_preview * self.tilt_signs.get((i, k), 1.0)
             r = float(size) * radius_px
             out[(i, k)] = (pv.ring_points(c, t, a, r, tilt), pv.tick_points(c, t, a, r, tilt))
         return out
@@ -1058,8 +1059,9 @@ class PointsTool(object):
             values[self.cur["which"]] = f"x{float(self.cur.get('value', 1.0)):.2f}"
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.cur is not None and \
                 self.cur.get("kind") in ("tilt", "sdrag") and self.cur.get("which", "tilt") == "tilt":
-            values["tilt"] = "+" + pk.deg_text(self.tilt_preview) if self.tilt_preview >= 0 else \
-                pk.deg_text(self.tilt_preview)
+            # the turn the first picked handle gets (a Section drag's sign follows the view, note 8)
+            shown = self.tilt_preview * (next(iter(self.tilt_signs.values())) if self.tilt_signs else 1.0)
+            values["tilt"] = "+" + pk.deg_text(shown) if shown >= 0 else pk.deg_text(shown)
         # only the rows the HUD shows now (the template follows the step and the handle mode, v0.3 Section)
         shown = {r["id"] for r in pk.hud_template(rec.tool, rec.step, rec.mode)["rows"] if "id" in r}
         values = {k: v for k, v in values.items() if k in shown}
@@ -1810,8 +1812,31 @@ class PointsTool(object):
                 pairs = [(i, kk) for i, kk in new.handle_list() if i in self.locks]
         which, _v = pk.section_drag(0.0, c["shift"], c["ctrl"], _ui_scale())
         c.update(kind="sdrag", which=which, value=0.0 if which == "tilt" else 1.0, pairs=pairs)
+        # v0.3 note 8: the tilt's sign follows the view, per handle (its tangent against the camera), so the part of
+        # the section the viewer watches turns the way the mouse goes, from the root side, the tip side or side-on
+        c["view"] = self._view_dirs()
+        self.tilt_signs = {(i, k): self._section_sign(i, k, c["view"]) for i, k in pairs} if which == "tilt" else {}
         if not pairs:
             _say("MONO Grooming: pick handles first (click a disc, Ctrl + A all)")
+
+    def _view_dirs(self):
+        """(look, up, right) of the viewport's camera in the node's space (from its centre pixel: perspective or not)."""
+        np = _np()
+        vp = self.scene_viewer.curViewport()
+        w, h = vp.size()[2], vp.size()[3]
+        inv = self.xf.inverted()
+
+        def at(x, y):
+            d, o = vp.mapToWorld(x, y)
+            return np.array(tuple((o + d).__mul__(inv))), np.array(tuple(d.multiplyAsDir(inv)))
+        c, look = at(w * 0.5, h * 0.5)
+        r, _ = at(w * 0.5 + 100.0, h * 0.5)
+        u, _ = at(w * 0.5, h * 0.5 + 100.0)
+        return look, u - c, r - c
+
+    def _section_sign(self, lid, k, view) -> float:
+        t, _a = self._frame_at(lid, k)
+        return pv.section_tilt_sign(t, *view) if view is not None else 1.0
 
     def _nearest_edited(self, mouse, M):
         np = _np()
@@ -1860,7 +1885,8 @@ class PointsTool(object):
             else:
                 self.section_preview = (which, value)
             self.ring_key = None
-            self._show_tip_now(pk.section_tag(which, value, len(c["pairs"]), pk.STATE.falloff))
+            shown = value * next(iter(self.tilt_signs.values())) if which == "tilt" and self.tilt_signs else value
+            self._show_tip_now(pk.section_tag(which, shown, len(c["pairs"]), pk.STATE.falloff))
             self._redraw_viewport()
             self.queue_show()
         elif kind == "section":
@@ -2001,6 +2027,7 @@ class PointsTool(object):
         finally:
             self.preview = {}
             self.tilt_preview = 0.0
+            self.tilt_signs = {}
             self.section_preview = None
             self.box = None
             self._draw_box()
@@ -2096,10 +2123,12 @@ class PointsTool(object):
         by: dict = {}
         for (i, k), w in weights.items():
             if which == "tilt":
-                by.setdefault(i, {})[k] = math.radians(value) * w
+                sign = self.tilt_signs.get((i, k)) or self._section_sign(i, k, c.get("view"))
+                by.setdefault(i, {})[k] = math.radians(value) * w * sign
             else:
                 by.setdefault(i, {})[k] = value ** w
         c.update(weights={f"{i},{k}": round(w, 3) for (i, k), w in weights.items()}, degrees=value)
+        c["signs"] = {f"{i},{k}": s for (i, k), s in self.tilt_signs.items()}
 
         def go():
             with hou.undos.group(config.UNDO_SPINE["tilt" if which == "tilt" else which]):
@@ -2842,6 +2871,7 @@ def escape() -> None:
                      "press_px": c.get("press_px"), "t0": c.get("t0", time.perf_counter())}
         state.preview = {}
         state.tilt_preview = 0.0
+        state.tilt_signs = {}
         state.section_preview = None
         state.box = None
         state._draw_box()
