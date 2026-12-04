@@ -1709,6 +1709,38 @@ pytest 1659 passed, 4 skipped.
       outline and keys on drawn_01 / hair_back_05 / hair_bang_11: all 18 pass. Ring at most 0.0023 (star), outside
       0.000, bare cells over even at most +0.016 (each point at its own u).
 
+### B2, round 8: an edit of the top effect without regrowing the lock (2026-12-04, branch `claude/grooming-v03-b2h-len-speed` from 87a734b, commit 7f73bde)
+
+t113 round 2 read round 7's Length change at 0.39-0.44 s on its machine (-28 %), so not clearly under 0.3 s. Measured
+here first (sandbox `t109_lenab.py`, `out/lenab*`; no other Houdini running; Helen fresh, frame 0, display Hair; Curl
+on hair_back_05 / hair_bang_11 / hair_base_07 and a Kink on hair_back_05, then a Length on hair_back_05 added and
+edited 9 times, each a committed edit; median of 10): A (8d90d3b, before round 7) 0.727 / 0.750 s, B (87a734b) 0.544 /
+0.550 s. The same -27 % and far over the limit: the Kink above the Curl runs on the curled strands too, and a committed
+edit regrew the whole lock.
+
+**Built:** a lock with 2 effects or more keeps its strands as they stand under its top effect and after it (LockCache
+slot `under:` + the hair's mode, `fx_prefix_tap` in the effects loop, put_derived, two states a lock). `fx_stack`
+gives each lock the digest of its stack without the top effect (`fx_pkey`), `lock_keys` its key (`fx_prefix_key`) and,
+when the lock's full key misses but that key is held, `fx_start` = fx_n - 1. The loop then takes the strands from
+`fx_prefix_load` instead of `strand_tags` (a Switch: nothing upstream cooks) and runs the top effect alone. An effect
+ADDED on top finds the state after the old top (it is its prefix). A lock with only base effects stores nothing extra.
+
+| median of 10 (two runs) | B (87a734b) | now |
+|---|---|---|
+| edits of the top Length | 0.560 / 0.585 s | **0.167 / 0.171 s** |
+| the Length added on top (the first of the 10) | 0.63-0.66 s | **0.249 / 0.253 s** |
+
+- The hair from a hit equals the lock grown in full (the cache dropped, cooked cold): 630,155 points, 0 ulp apart.
+- Output 1 byte-equal against 87a734b on sh020 / sh025 (rest, frame 30) and Helen fresh / edited; the undo cache
+  grows 0-1.4 MB there (Helen edited's tilted locks store their states).
+- Recook (Helen fresh): each edit grows the locks it reaches; Length added on the curled lock 0.16 s, Kink added 0.185 s.
+- The tap costs 2 ms a full regrow (perfMon).
+- **Not covered:** an edit LOWER in a curled lock's stack (the Curl's radius under a Kink) regrows it in full:
+  0.46-0.55 s on hair_back_05 in both builds, over 0.3 s. Moving an effect is the same (Kink below Lock tilt 0.27-0.39 s
+  across runs). Keeping a state per effect would cover it at more memory; not built.
+
+pytest 1666 passed, 4 skipped.
+
 ## Decisions (the user, 2026-12-03: every recommendation taken)
 
 **Q1. One stack for the whole groom, or one per group / lock?**

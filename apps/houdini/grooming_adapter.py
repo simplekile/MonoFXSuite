@@ -108,7 +108,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-8"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-9"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -2059,6 +2059,10 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     lock_ids, excluded = column(config.ATTR_LOCK_ID, -1), column("excluded", 0)
     fx_keys = (list(geo.primStringAttribValues("fx_key")) if geo.findPrimAttrib("fx_key") is not None
                else [""] * n_prims)
+    fx_pkeys = (list(geo.primStringAttribValues("fx_pkey")) if geo.findPrimAttrib("fx_pkey") is not None
+                else [""] * n_prims)
+    fx_ns = list(geo.primIntAttribValues("fx_n")) if geo.findPrimAttrib("fx_n") is not None else [0] * n_prims
+    prefix_keys, starts = [], []
     disps, pieces = column("disp", -1), column("piece", -1)
     # each spine's points, from one read of the vertices (prim.points() per lock was 16 ms of every cook)
     vertex_prim, vertex_point = grooming_masks._vertex_tables(geo)
@@ -2135,18 +2139,29 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         msets.append(mset)
         madds.append(float(mask_adds[lid]) if mset >= 0 and lid < len(mask_adds) else 0.0)
         parts.append(mask_hashes[lid] if mset >= 0 else "")
+        # v0.3 round 8: the key of the lock's strands under its top effect (the same parts, the stack without it)
+        pkey = lock_key(parts + [("fx", fx_pkeys[row])]) if fx_pkeys[row] else ""
         # v0.3: the effects that reach the lock (grooming_fx.cook_fx_stack; "" when none does: the key as before)
         if fx_keys[row]:
             parts.append(("fx", fx_keys[row]))
         key = lock_key(parts)
         keys.append(key)
-        flags.append(int(cache.has(sid, lid, lock_mode, key)))
+        held = cache.has(sid, lid, lock_mode, key)
+        flags.append(int(held))
+        # an edit of the top effect: its strands under it are kept, so the loop loads them and runs that effect alone
+        prefix_keys.append(pkey)
+        starts.append(fx_ns[row] - 1 if pkey and not held and cache.has(sid, lid, PREFIX_MODE + lock_mode, pkey)
+                      else 0)
     geo.setPrimStringAttribValues("cache_key", keys)
     geo.setPrimStringAttribValues("cache_mode", modes)
     geo.setPrimFloatAttribValues("strand_factor", factors)
     geo.setPrimIntAttribValues("do_capture", captures)
     geo.setPrimIntAttribValues("drag_seg", drags)
     geo.setPrimIntAttribValues("cached", flags)
+    geo.addAttrib(hou.attribType.Prim, "fx_prefix_key", "")
+    geo.setPrimStringAttribValues("fx_prefix_key", prefix_keys)
+    geo.addAttrib(hou.attribType.Prim, "fx_start", 0)
+    geo.setPrimIntAttribValues("fx_start", starts)
     # density layers: the lock's scope set (mask_skin reads mask_keep_<set> / mask_add_<set>; -1: no layer
     # covers it, the v0.1 nodes alone) and the strands its second scatter lays out
     geo.addAttrib(hou.attribType.Prim, "mask_set", -1)
@@ -2162,6 +2177,47 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
 
 
 AUTO_MODE = "auto:"      # LockCache slot (+ the hair's mode) of a lock's automatic roots, before the layers
+PREFIX_MODE = "under:"   # LockCache slot (+ the hair's mode) of a lock's strands under its top effect (v0.3 round 8)
+
+
+def _prefix_slot(sop, spine_input: int):
+    """(node session id, lock id, slot, key) of the strands under the top effect of the lock a loop node works on."""
+    spine = sop.inputs()[spine_input].geometry().prims()
+    if not spine:
+        return None
+    p = spine[0]
+    return (sop.parent().sessionId(), p.intAttribValue(config.ATTR_LOCK_ID),
+            PREFIX_MODE + p.stringAttribValue("cache_mode"), p.stringAttribValue("fx_prefix_key"))
+
+
+def cook_prefix_tap(sop) -> None:
+    """Python SOP "fx_prefix_tap" in the effects loop, cooked only where fx_cur's `fx_tap` says (a lock with 2 effects
+    or more): 1, after the pass under the top effect, keeps the strands there under the lock's prefix key; 2, after the
+    top effect, keeps them under the lock's full key, which is the prefix key of an effect added on top. Two states a
+    lock (those), the rest of the slot dropped. Passes the strands on unchanged. Inputs: the pass's strands, the lock's
+    keyed spine, fx_cur."""
+    slot = _prefix_slot(sop, 1)
+    if slot is None or not slot[3]:
+        return
+    which = sop.inputs()[2].geometry().attribValue("fx_tap")
+    spine = sop.inputs()[1].geometry().prims()[0]
+    full = spine.stringAttribValue("cache_key")
+    key = full if which == 2 else slot[3]
+    cache = hair_cache()
+    cache.put_derived(slot[0], slot[1], slot[2], key, sop.geometry().freeze(read_only=True))
+    cache.keep_only(slot[0], slot[1], slot[2], (slot[3], full))
+
+
+def cook_prefix_load(sop) -> None:
+    """Python SOP "fx_prefix_load": the lock's strands under its top effect, from the cache (`lock_keys` saw them
+    there: fx_start > 0). Input 0 is the lock's keyed spine."""
+    slot = _prefix_slot(sop, 0)
+    geo = sop.geometry()
+    geo.clear()
+    got = hair_cache().get(*slot) if slot is not None else None
+    if got is None:
+        raise hou.NodeError("the lock's strands under its top effect are not in the cache")
+    geo.merge(got)
 
 
 def _auto_slot(sop):

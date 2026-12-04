@@ -142,7 +142,11 @@ def lock_arrays(data: model.GroomData, lock_id: int, unit_cm: float, layers: dic
     stack = [e for e in data.lock_stack(lock_id, solo) if effects_net.acts(e)]
     digests = {e.id: layers.get(e.id, {}).get(lock_id, "") for e in stack if e.masked}
     reach = effects_net.reaching_stack(stack, digests)
-    return effects_net.pack_lock(reach, unit_cm, outlines), effects_net.stack_key(stack, digests)
+    row = effects_net.pack_lock(reach, unit_cm, outlines)
+    # the stack under the top effect (B2 round 8): with 2 effects or more its strands are kept (LockCache "under:"), so
+    # an edit of the top effect loads them and runs that effect alone
+    row["fx_pkey"] = effects_net.stack_key(reach[:-1], digests) if len(reach) >= 2 else ""
+    return row, effects_net.stack_key(stack, digests)
 
 
 def _set_arrays(geo, prims, rows: list[dict], keys: list[str], prefix: str = "") -> None:
@@ -154,6 +158,7 @@ def _set_arrays(geo, prims, rows: list[dict], keys: list[str], prefix: str = "")
     geo.addArrayAttrib(hou.attribType.Prim, prefix + "fx_s", hou.attribData.String)
     geo.addAttrib(hou.attribType.Prim, prefix + "fx_n", 0)
     geo.addAttrib(hou.attribType.Prim, prefix + "fx_key", "")
+    geo.addAttrib(hou.attribType.Prim, prefix + "fx_pkey", "")
     for pr, row in zip(prims, rows):
         for name in floats:
             pr.setAttribValue(prefix + name, row[name])
@@ -162,6 +167,7 @@ def _set_arrays(geo, prims, rows: list[dict], keys: list[str], prefix: str = "")
         pr.setAttribValue(prefix + "fx_s", row["fx_s"])
     geo.setPrimIntAttribValues(prefix + "fx_n", [r["fx_n"] for r in rows])
     geo.setPrimStringAttribValues(prefix + "fx_key", keys)
+    geo.setPrimStringAttribValues(prefix + "fx_pkey", [r.get("fx_pkey", "") for r in rows])
 
 
 def cook_fx_stack(sop) -> None:
@@ -195,7 +201,7 @@ def use_groom_stack(geo) -> None:
     """In groom_keys: the Groom output runs the whole stack (gfx_*), whatever is soloed for the view."""
     if geo.findPrimAttrib(GROOM_PREFIX + "fx_n") is None:
         return
-    for name in ("fx_n", "fx_key"):
+    for name in ("fx_n", "fx_key", "fx_pkey"):
         a = geo.findPrimAttrib(GROOM_PREFIX + name)
         vals = geo.primIntAttribValues(a.name()) if name == "fx_n" else geo.primStringAttribValues(a.name())
         if name == "fx_n":
@@ -210,7 +216,8 @@ def use_groom_stack(geo) -> None:
 
 # what fx_stack adds to the spines: never digested as attributes (the key takes `fx_key` itself, after the lock's
 # automatic roots' key, so an effect edit never lays out roots again)
-KEY_SKIP_ATTRIBS = {pre + n for pre in ("", GROOM_PREFIX) for n in ("fx_n", "fx_key") + effects_net.ARRAY_ATTRIBS}
+KEY_SKIP_ATTRIBS = {pre + n for pre in ("", GROOM_PREFIX) for n in ("fx_n", "fx_key", "fx_pkey")
+                    + effects_net.ARRAY_ATTRIBS} | {"fx_prefix_key", "fx_start"}
 
 __all__ = ["SOLO_PARM", "LAYER_ATTR", "legacy_of", "read_data", "solo_ids", "solo_view", "set_solo", "layer_digest",
            "cook_fx_read", "cook_fx_stack", "lock_arrays", "use_groom_stack", "KEY_SKIP_ATTRIBS"]
