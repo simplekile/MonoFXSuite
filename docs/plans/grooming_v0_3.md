@@ -2621,3 +2621,14 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   triggers). New triggers: a width change that changes the footprint (the first tenth's widest band) and the root
   resize of note 41. Each updates only the skin near that lock (note 30's local update), one undo step together with
   the edit. Other edits still never re-split. Not tested: anything, nothing is built.
+- Note 50, decided by the user (2026-12-04): strand thickness goes in the Guide cell. Today it is one value for the
+  whole node (Advanced > Strand width, default 0.0001 units = 0.1 mm on Helen at 100 cm a unit, fed to hairgen's
+  thickness), no per-lock value, no root-to-tip taper, no mask. To design in v0.3.1: a strand width at the root and
+  at the tip with a taper ramp; the node value stays the default and a lock may set its own; maskable like every
+  other parm (painted, id, random, attr), e.g. finer baby hairs at the hairline. It touches neither the skin split
+  nor density, so it is not in the Skin cell.
+  The name "Thickness" goes to the strands (the user): the lock's section Thickness (`Lock.thicks`, per handle,
+  the oval's second axis beside Width) gets a new name. The user offered "Scale"; the lead's note: "Scale" already
+  names E + drag (the lock scaled about its root) and reads as a uniform size, so the lead recommends "Depth"
+  (Width x Depth of the section). Open: the user picks. A rename keeps old scenes (the stored field and parm names
+  migrate). Not tested: anything, nothing is built.
