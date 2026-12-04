@@ -2575,3 +2575,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   weight sets each lock's part instead of an even split; a lock's territory can be locked against others. Shown with
   the Root areas view (note 41), strand counts update as you paint. Note 30's automatic update keeps painted
   territory and re-splits only the automatic part. Part of v0.3.1 (Skin | Guide).
+- Note 45, decided by the user (2026-12-04): a new Territory or Density layer starts with two mask layers inside it
+  that hold its automatic masks, so the automatic part is visible and editable like any layer: the artist can turn one
+  off, lower its opacity, or paint a layer over it. Purpose: clarity (nothing hidden behind "Automatic"). Lead's
+  reading of the two, to confirm in the v0.3.1 design round: Territory = "Auto: split" (the automatic ownership)
+  and "Auto: root areas" (each lock's footprint); Density = "Auto: lock density" (each lock's Density setting over its
+  skin) and "Auto: coverage" (where the layer's scope has skin at all).
