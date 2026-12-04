@@ -125,7 +125,12 @@ def test_the_state_hides_houdinis_handle_in_section_and_the_rings_elsewhere() ->
 
 def test_section_drag_is_one_undo_step_with_the_falloff_and_the_pick() -> None:
     rel = _method("PointsTool", "_section_release")
-    assert "hou.undos.group(" in rel and "falloff_weights" in rel and "_write_picks" in rel
+    by = _method("PointsTool", "_section_by")
+    assert "hou.undos.group(" in rel and "falloff_weights" in by and "self._section_by(c, value)" in rel
+    assert "_write_picks" in rel
+    # v0.3 note 7: the drag is live (made mesh in a mesh view, hair with Live hair); the release first puts the data
+    # from before the drag back, so its write is the one undo step and the live ticks leave nothing behind
+    assert rel.index("self._live_back(c)") < rel.index("hou.undos.group(")
     assert "set_tilt(self.node, by, add=True)" in rel and "set_section(self.node, by, which, mul=True)" in rel
     press = _method("PointsTool", "_press")
     assert "return self._section_mode()" in press              # Section: empty space is ours (no handle there)
@@ -150,6 +155,33 @@ def test_the_strip_has_a_section_cell_that_asks_the_state(app, prefs) -> None:  
         assert ("set_mode", ("section",)) in calls[n:]
     finally:
         ui.close()
+
+
+
+def test_a_section_drag_is_live_like_the_handle_note_7() -> None:
+    """v0.3 note 7: a Section drag (tilt, width, thickness) writes each tick with undo off and cooks, as T / R / E do,
+    in a view of meshes only or anywhere with Live hair on; each tick starts from the data before the drag (the tilt
+    is added, the width multiplied: ticks must not pile up)."""
+    drag = _method("PointsTool", "_drag")
+    assert "self._live_section(c)" in drag[drag.index('kind == "sdrag"'):drag.index('kind == "section"')]
+    live = _method("PointsTool", "_live_section")
+    assert "set_tilt(self.node, by, add=True), relative=True" in live
+    assert "set_section(self.node, by, which, mul=True), relative=True" in live
+    w = _method("PointsTool", "_live_write")
+    assert "hou.undos.disabler()" in w and w.index('parm.set(rec["data0"])') < w.index("                write()")
+    assert "pk.STATE.live_hair or" in w and "LIVE_MESH_S" in w
+    assert "self._live_write(" in _method("PointsTool", "_live_mesh")
+
+
+def test_live_hair_is_a_menu_toggle_of_the_tool_record() -> None:
+    rec = pk.ToolRecord()
+    assert rec.live_hair is False and "live_hair" in rec.as_dict()
+    pk.update(rec, live_hair=1)
+    assert rec.live_hair is True
+    assert "live_hair" in {i for i, _t, _k in pk.menu_items(pk.STEP_EDIT)}
+    assert pk.menu_fields("live_hair") == {"live_hair": "toggle"}
+    act = _method("PointsTool", "onMenuAction")
+    assert "pk.update(live_hair=not pk.STATE.live_hair)" in act
 
 
 from test_grooming_controller import app, prefs  # noqa: E402,F401  (pytest fixtures)

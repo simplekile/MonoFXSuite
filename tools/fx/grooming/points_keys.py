@@ -132,7 +132,7 @@ class ToolRecord:
     """The tool in hand, one source for the state, its bar and HUD, and the panel."""
 
     FIELDS = ("tool", "step", "mode", "lock_ids", "width_cm", "thick_cm", "taper", "held", "message", "node", "orient",
-              "through", "falloff")
+              "through", "falloff", "live_hair")
 
     def __init__(self) -> None:
         self.tool = TOOL_SELECT
@@ -148,6 +148,7 @@ class ToolRecord:
         self.orient = "world"      # B7': Houdini's xform handle orientation (ORIENTS), view state of the session
         self.through = False       # B7': pick through (False: only the locks in front, Houdini's Select Visible Only)
         self.falloff = 0           # v0.3: Section mode's falloff, neighbouring handles a drag reaches (view state)
+        self.live_hair = False     # v0.3 note 7: a drag cooks the hair live too, not only in a view of meshes
 
     def as_dict(self) -> dict:
         return {f: (list(getattr(self, f)) if f == "lock_ids" else getattr(self, f)) for f in self.FIELDS}
@@ -198,7 +199,7 @@ def normal_fields(fields: dict, rec: ToolRecord | None = None) -> dict:
             if value not in ORIENTS:
                 raise ValueError(f"orientation {value!r}")
             out[name] = value
-        elif name == "through":
+        elif name in ("through", "live_hair"):
             out[name] = bool(value)
         elif name == "falloff":
             out[name] = int(clamp(value, 0, FALLOFF_MAX, rec.falloff))
@@ -924,7 +925,8 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     items += [(f"orient_{o}", f"Orientation: {ORIENT_LABELS[o]}", "") for o in ORIENTS]
     items += [("pick_all", "Pick all handles (Ctrl + A)", ""), ("pick_none", "Pick no handle", "")]
     items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
-    items += [("pick_through", "Pick through", ""), ("select", "Back to picking locks (Esc)", "")]
+    items += [("pick_through", "Pick through", ""), ("live_hair", "Live hair while dragging", ""),
+              ("select", "Back to picking locks (Esc)", "")]
     items += [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
     return items
 
@@ -987,6 +989,8 @@ def menu_fields(item: str) -> dict:
         return {"falloff": -1 if item == "falloff_less" else 1}
     if item == "pick_through":
         return {"through": "toggle"}
+    if item == "live_hair":
+        return {"live_hair": "toggle"}
     if item.startswith("op_") and item[3:] in LOCK_OPS:
         return {"op": item[3:]}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
