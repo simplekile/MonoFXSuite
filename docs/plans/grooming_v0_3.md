@@ -2581,3 +2581,6 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   reading of the two, to confirm in the v0.3.1 design round: Territory = "Auto: split" (the automatic ownership)
   and "Auto: root areas" (each lock's footprint); Density = "Auto: lock density" (each lock's Density setting over its
   skin) and "Auto: coverage" (where the layer's scope has skin at all).
+  Corrected by the user: ONE automatic mask per layer, not two. A Territory layer starts with "Auto: split" (the
+  automatic ownership); a Density layer starts with "Auto: density" (each lock's Density over its skin). The lead's
+  two-per-layer reading above is withdrawn.
