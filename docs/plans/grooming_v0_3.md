@@ -2030,3 +2030,8 @@ not rush, act only when told).
     skin its region gets (the split gives skin to the mesh lying nearest over it), not its own size, so stacked
     outer locks get little skin and narrow inner locks a lot. Design question for the user when worked on: grow a
     lock's strands from its section (as drawn locks already do: density x cross-section), or blend skin and section.
+19. The locks still do not come to a point (the user's screenshot, Hair display: the strands' tips spread wide where the
+    mesh ends in a point). B7' fixed the tip lookup (dtip p95 0.71 -> 0.22 cm) and added `tip_end_wide_worst`, but its
+    limit 1.5 (set from the builder's own run; Helen 1.43) still lets a tip be ~1.4x the mesh's width there, which
+    reads as blunt. Lead's reading, to trace when worked on: the tip's spread against the mesh's own point per lock,
+    strand lengths ending at different places, and a target the user judges by eye (flipbooks of a few tips).
