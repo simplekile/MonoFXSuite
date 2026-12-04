@@ -1937,3 +1937,11 @@ remap per point. The shape editor is new GUI work for the Design phase to size.
   0.46-0.55 s (limit 0.3; the build before is the same). The drag stays under 0.3 s (Curl's 6-points-a-turn preview);
   only the release regrows. Recorded as a known limit of v0.3; a cache per effect (more memory) is the way, not built.
   The user was asked and said to go on ("tiep"); the lead took the recommended option.
+
+### User look of v0.3 (t114, 2026-12-04; GUI Houdini on 0af156c, Helen copy, sandbox `tests/t114_v03_user_look/`)
+
+The user's notes, recorded only: nothing is built until the user says so (the user's words: note the feedback, do
+not rush, act only when told).
+
+1. The Edit points strip ("20 locks", handles auto (10 to 12), - / +, tilt, width x, thickness x, Reset shape) must
+   keep a fixed height, so the layout does not jump.
