@@ -2075,3 +2075,9 @@ not rush, act only when told).
     step each. "auto" and + / - keep re-spacing from scratch. The model (shares per handle), the network's
     interpolation (tilt's monotone rule and the moves' Catmull-Rom on non-uniform knots), the state and the panel
     all change; migration keeps today's even shares byte-equal.
+29. The user asks to put the tool buttons (Select / Edit points / Draw lock / Paint) in the viewport too. Lead's
+    proposal: an icon strip at the start of Houdini's operation toolbar (B3's spike: icon strips are possible), then the
+    picked tool's parameters (note 16, option T); the radial menu gets all four tools; hotkeys for Draw lock and Paint
+    from Houdini's free keys. The viewer's left tool bar is Houdini's own and takes no added buttons. The panel then
+    loses its tool row (note 2 falls away). Depends on the toolbar refreshing after a viewport pick (B3's GUI spike);
+    if not, radial menu + hotkeys, and a small icon row in the panel.
