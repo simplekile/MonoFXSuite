@@ -1952,3 +1952,11 @@ not rush, act only when told).
    that come and go must not reflow the panel (reserved space, or shown where nothing moves). Lead's reading, to
    confirm when this is worked on: in the same picture the button reads "On" next to a crossed-out eye while the
    effect is off, which reads as a contradiction.
+4. The panel's spacing is inconsistent (the user's screenshot: Effects tab, Edit points in Section mode, hair_bang_01
+   picked, about 1060 px wide). Lead's reading of the same picture, to confirm when this is worked on:
+   - margins and gaps differ between the header, the Tool bar, the strip, the Locks / Effects tabs, the effect list
+     (rows flush to the left edge) and the properties column (padded);
+   - the strip is cut at the right edge ("Rese..." for Reset shape) at this width;
+   - the stack's note says "Dimmed: what does not reach hair_bang_11" while the lock shown is hair_bang_01 (a stale
+     name, a defect to check);
+   - the properties say "Effects 1 reach it" while the list shows Length, Clump and Section shape undimmed.
