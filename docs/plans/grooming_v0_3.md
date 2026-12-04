@@ -2714,3 +2714,17 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   and never change the groom itself; per shot they are stored with the shot's publish settings (where, decided with
   v0.4's shot flow); the publish record lists what was left out, pruned and widened. Not tested: anything, nothing
   is built.
+- Note 55 (the user, 2026-12-04): lay out the parm panel like Houdini 22's node Info panel, which reads easily
+  (picture: sandbox `tests/t114_v03_user_look/ref/houdini_node_info.png`, the Info of /obj/Helen_grooming/
+  mono_grooming). What to take from it, lead's reading for W1 / the v0.3.1 mockups:
+  - A header: node icon, path in small text, the name large, the type line under it; a few icon buttons on the right.
+  - Section tabs as a strip (Display / Groom / Mesh), the one on filled.
+  - Numbers in a grid: a right-aligned label column, then values in aligned columns (Center / Size / Min / Max x
+    X Y Z), no boxes around the values.
+  - Folding sections whose title carries the count and a category colour ("7 Primitive Attributes"), body in two
+    columns of chips: a small toggle, the name, a dot, the type word, a badge for the kind (Pos, Color).
+  - Facts as label over value pairs in three columns (Last Cook Time / Total Cooks / Memory), the small grey second
+    line for a detail ("24 days ago").
+  - Switches drawn as small sliders, not checkboxes.
+  Keep MonoFX's own rules (px fonts through the roles, one accent, contrast check, skill dcc-panel-design): the
+  reference gives the layout, not the colours one by one. Not tested: anything, nothing is built.
