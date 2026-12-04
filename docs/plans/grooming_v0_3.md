@@ -1960,3 +1960,8 @@ not rush, act only when told).
    - the stack's note says "Dimmed: what does not reach hair_bang_11" while the lock shown is hair_bang_01 (a stale
      name, a defect to check);
    - the properties say "Effects 1 reach it" while the list shows Length, Clump and Section shape undimmed.
+5. Do not use Houdini's background: the effect stack's list shows Houdini's own grey behind its rows and below
+   them, not the panel's palette (the user's screenshot, Effects tab). Houdini's style paints item views grey
+   whatever their palette says (seen before on the loader's mesh tree, `tools/fx/grooming/CLAUDE.md` / root notes):
+   the fix there was an objectName on the view's style rule and a delegate that paints every cell. Check in the live
+   window, not offscreen (offscreen grabs do not show Houdini's grey).
