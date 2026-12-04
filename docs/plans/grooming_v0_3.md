@@ -1999,3 +1999,8 @@ not rush, act only when told).
     under every painted layer, locked) does not say anything to the user; the sentence is only in the tooltip
     (`ui_layers.py:79`, cut from "each lock's D..." earlier). The same word on the base effects (note 11). Find a
     clearer form (e.g. "from Density", or nothing but the tooltip) when worked on.
+14. Decided by the user (2026-12-04), to build only when told: the top row (node path, asset, Hair / Mesh display,
+    Color by, the icon buttons for deform, isolate, X-ray, settings) becomes a menu bar like an application's
+    (File, Display, ...), and the buttons scattered over the panel, the footer's included, are gathered into its
+    menus. Lead's note for then: list every button the panel has today and where it would go, as a mockup for the
+    user (dcc-panel-design), before building.
