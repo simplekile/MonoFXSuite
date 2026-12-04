@@ -2815,65 +2815,79 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
 ## Fix round: picks answered and packages rescoped (the user, 2026-12-05; lead moved to the user's other account)
 
 The user answered P1-P11 on 2026-12-05 and asked to start the round now instead of Sunday. Notes 34-62 came after
-the work packages above were written; the packages below replace W1-W3 above (W4 stays as written). Sessions are
-new ones in the user's other Claude account: they cannot reach sessions 060-066, so each brief says everything.
+the work packages above were written; the packages below replace W1-W3 above (W4 stays as written, plus the GUI
+check of notes 7, 8, 26 built on c97003a). Sessions are new ones in the user's other Claude account: they cannot reach
+sessions 060-066, so each brief says everything. The "files do not overlap" above was wrong: W2 and W3 both change
+`build_hda.py` (the per-lock loop) and `logic.py` (`region_owners`), and W3's panel release changes `ui.py` like W1.
 
 ### Picks
 
 | # | Answer |
 |---|---|
 | P1 | B: a menu bar like an application's; the Hair / Mesh combo and the view toggles (isolate, X-ray, deform) stay on the bar |
-| P2 | Dropped: effects go in the Guide cell of each row (notes 39, 46), not in an Effects tab; that is the v0.3.1 design round |
+| P2 | Dropped: effects go in the Guide cell of each row (notes 39, 46), not in an Effects tab; that is the v0.3.1 design round (notes 12, 27 with it) |
 | P3 | T: Houdini's operation toolbar, the four tools first (Select / Edit points / Draw lock / Paint), then the tool's parameters |
 | P4 | Yes: the grouped HUD layout on the board, note 28's rows included |
 | P5 | Yes: L = Draw lock, B = Paint |
-| P6 | Not B. The user's ask: take the width from the lock's own cross-sections. A mesh lock keeps the section measured per ring of its card (handles edit it as offsets, note 58's candidate); a drawn lock gets a root-to-tip ramp on Width / Depth (note 51, today's Tip taper its default). First measure (notes 57, 58, 60) what makes the hair miss its mesh, then fix. |
+| P6 | Not B. The user's ask: take the width from the lock's own cross-sections. That is v0.4's conversion (each mesh lock's card measured once and stored, Section "Measured"), done once there. This round: measure what makes the hair miss its mesh (notes 57, 58, 60) and fix that (smoothing that does not shrink, cross_spread without shared lines), and a root-to-tip ramp on Width / Depth for drawn locks (note 51, today's Tip taper its default). |
 | P7 | D: an unpicked lock is drawn as its made mesh's outline; the picked lock as real strands |
 | P8 | Settled by note 49 (replaced): the section floor goes; a lock with few strands for its root area gets a warning |
 | P9 | Settled by note 49 (replaced): no floor, so nothing lifts a painted or set-low density |
 | P10 | Approved: cold <= 3 s; one-lock edit incl. panel <= 0.3 s; ten locks <= 0.5 s; effect on all: add <= 1.5 s, edit <= 0.8 s; Update regions <= 0.5 s |
 | P11 | Ask the user each time before opening a Houdini GUI (secondary monitor); headless hython otherwise |
+| Renames | Thickness -> Depth now (note 50: W2 renames the stored field and parm with migration, W1 the panel words after W2 merges). "Today's" -> "Measured" (note 42) waits for v0.4's conversion, which gives the word its meaning. |
 
-### Work packages (replace W1-W3 above; each from `claude/grooming-v03-lead` at its head when started)
+### Order (the user, 2026-12-05)
+
+Now, side by side: W1, W3 (without its panel-release step), W2 phase A (measure only, no code change). After W3
+merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (after W2 B). Then W4.
+
+### Work packages (replace W1-W3 above; each branches from `claude/grooming-v03-lead` at its head when started)
 
 - **W1 Panel and HUD** (`ui.py`, `ui_look.py`, the viewer state's HUD and toolbar code; in `build_hda.py` only the
   `help=` strings and the Help section). Only what survives the Skin | Guide redesign: no change to the lock tree's
   rows or the Effects tab.
-  1. Menu bar (P1, note 14): list every button the panel has and where it goes, as a mockup (dcc-panel-design), then build.
+  1. Menu bar (P1, note 14): list every button the panel has and where it goes, as a mockup (dcc-panel-design), the user
+     picks, then build.
   2. Operation toolbar (P3, notes 1, 2, 16, 29): the four tools, then the picked tool's parameters; the panel loses the
      Edit points strip and its tool row; radial menu with the four tools; hotkeys L / B (P5).
   3. HUD (P4, note 15, note 28's rows).
   4. Eyes (notes 40, 43): ban icon for an excluded lock, focus icon under isolate, other eyes dim and refuse clicks.
   5. Paint display (notes 34, 35, with W2's paint state): Paint opens on Layer (grey 0-1), Result second with legend
      and unit in the viewport.
-  6. Anim / rest button (note 52), mockup first.
-  7. Few words (notes 3, 11, 13, 21, 23), resets in context menus (23, 25), defects 4, 5, 6, 9, 10, 24; "Today's"
-     section renamed "Measured" (note 42).
-  8. Help (note 59): every shown parm's `help=`, the Help section from the same strings, the test.
-  9. Grabs at 400 / 760 / 1100 x UI 1 / 1.5, contrast pairs, pytest; a real-input GUI pass only when the user allows (P11).
+  6. Rest | Anim switch (note 52, mockup first); Edit points, Draw lock and Paint switch to Rest when started, said on the
+     HUD (note 54's first part; its Output controls are v0.3.1).
+  7. Display overlays (note 56): Scalp on / off; Source mesh Off / As wired / Carried by edits ("modelled mesh" renamed
+     "source mesh"; `mesh_modelled` moves there, old scenes keep their value).
+  8. Few words (notes 3, 11, 13, 21, 23), resets in context menus (23, 25), defects 4, 5, 6, 9, 10, 24.
+  9. Help (note 59): every shown parm's `help=`, the Help section from the same strings, the test.
+  10. Grabs at 400 / 760 / 1100 x UI 1 / 1.5, contrast pairs, pytest; a real-input GUI pass only when the user allows (P11).
 - **W2 Strands and skin** (`build_hda.py` network VEX / Python, `logic.py`, `model.py`, `grooming_adapter.py`).
-  1. Measure first, headless on the t114 Helen copy (notes 57, 58, 60): per ring of the long bang lock, mesh width /
-     depth against the hair's p5-p95 spread, with smoothing 0 / 8, Clump 0, cross_spread 0 / 0.5 / 1, edited against
-     unedited; the slices count. Report which factor takes how much of the gap.
-  2. Then P6: section per ring from the card for mesh locks, the Width / Depth ramp for drawn locks (note 51, ramp
-     only, not the mask system); smoothing that does not shrink (note 57); cross_spread without shared lines (note 60);
-     grooming-check gains "hair inside its mesh" and "hair fills its mesh"; tips judged against the mesh's point.
-  3. P7 display D; note 49 (replaced): root area = Width x Depth at the root, turned by tilt; section floor removed;
-     the warning data for W1.
-  4. Handles inserted / deleted in place (note 28); regions update locally on add / delete / root move / root Width or
-     Depth change (notes 30, 49) with W3's vectorised region_owners.
-  5. Paint state (note 34): entering Paint applies the strip's view at once.
-  6. Masks carried when the scalp changes (note 33), Catmull-Clark fine scalp (note 36), swap scalp (note 37): last;
-     if W2 runs long these go to a session of their own after W2 merges.
-  7. Output 1 byte-equal wherever behaviour is not meant to change (strand counts change by note 49: grooming is not in
-     production); accept_v03 green; a plan block with the numbers.
-- **W3 Speed** (as written above, P10's targets). W3 writes the numpy region_owners, W2 calls it; W3's panel-release
-  work touches `ui.py` only where W1 does not (one cook, bulk reads), else it waits for W1's merge.
-- **W4 Check**: as written above, after W1-W3 merge.
+  - Phase A, now, measure only (headless hython on the t114 Helen copy, sandbox; no change to the suite): notes 57, 58,
+    60 per ring of the long bang lock with 4 handles: mesh width / depth against the hair's p5-p95 spread, with
+    smoothing 0 / 8, Clump 0, cross_spread 0 / 0.5 / 1, edited against unedited; the count of slices; tips against the
+    mesh's point (note 19). Report which factor takes how much of the gap, a plan block with the numbers.
+  - Phase B, after W3 merges:
+    1. The fixes phase A points to: smoothing that does not shrink (57), cross_spread without shared lines (60), the
+       Width / Depth ramp along drawn locks (51, ramp only, not the mask system); grooming-check gains "hair inside
+       its mesh" and "hair fills its mesh".
+    2. P7 display D; note 49 (replaced): root area = Width x Depth at the root, turned by tilt; section floor removed;
+       the warning data for W1; Thickness -> Depth rename with migration (note 50).
+    3. Handles inserted / deleted in place (note 28); regions update locally on add / delete / root move / root Width or
+       Depth change (notes 30, 49) with W3's vectorised `region_owners`.
+    4. Paint state (note 34): entering Paint applies the strip's view at once.
+    5. Masks carried when the scalp changes (note 33), Catmull-Clark fine scalp (note 36), swap scalp (note 37): last;
+       if W2 runs long these go to a session of their own after W2 merges.
+    6. Output 1 byte-equal wherever behaviour is not meant to change (strand counts change by note 49: grooming is not
+       in production); accept_v03 green; a plan block.
+- **W3 Speed** (as written above, P10's targets): steps 1-4 now; step 5 (the panel's release) after W1 merges. W3 writes
+  the numpy `region_owners`, W2 calls it.
+- **W4 Check**: as written above, after W1-W3 merge; adds the GUI check of notes 7, 8, 26 (built on c97003a).
 
-### Not in this round: the v0.3.1 design round
+### Not in this round
 
-Skin | Guide cells (notes 39, 44, 45, 46), Root areas view (41), Pen lock (47), Move lock (48), strand width per lock
-(50), masks on Width / Depth across locks (51 b), copy / reorder (53), Info-panel layout and Output tab (54, 55),
-Advanced per lock (61), shading preview (62), the Thickness -> Depth rename (50; touches model, HDA and panel at
-once, so it goes with the redesign).
+- v0.3.1 design round: Skin | Guide cells (notes 39, 44, 45, 46, with 12 and 27), Root areas view (41), Pen lock (47),
+  Move lock (48), strand width per lock (50), masks on Width / Depth across locks (51 b), copy / reorder / Flatten
+  (53), Output controls (54), Info-panel layout (55), Advanced per lock (61), shading preview (62).
+- v0.4: the conversion that measures each card into its lock ("Measured", note 42), bones, the shot reading the made mesh.
+- Still open from v0.4's order: a release after PR #64 (the last tag is v0.1.48, 2026-11-29, before #64 merged).
