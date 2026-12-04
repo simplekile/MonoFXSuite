@@ -2592,3 +2592,6 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   Territory, Density, and Guide per note 39); a click on a cell opens that slot's layers under the row (only that slot's),
   a second click closes it. Nothing is folded / unfolded by a chevron for these layers; a cell whose layers were changed
   by hand shows it on the cell. Replaces the lead's "folded by default" proposal above.
+  Corrected by the user: a row has exactly TWO cells, Skin and Guide. Clicking Skin opens the Skin layers under the
+  row (Territory (auto) > Base (auto), Density (auto) > Base (auto), colour layers, the artist's layers); clicking Guide
+  opens the Guide layers (the shape and the effects). Not a cell per layer type.
