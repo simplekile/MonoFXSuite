@@ -2501,3 +2501,9 @@ Not in this round: Show influence (v0.3.1, note S1 of t113), a cache per effect 
   blocky stroke is the coarse fine scalp (one value a prim; note 33). Reads as wrong. To do (W1 / W2): Paint opens on
   Layer (the mask being painted, grey 0-1); Result is the second view; the colour legend and unit sit in the viewport
   while Result is shown.
+- Note 36, decided by the user (2026-12-04): the fine scalp's subdivision gets a choice, Catmull-Clark (default) or
+  Bilinear (today). Catmull-Clark points are projected back onto the input scalp's surface (closest point, with its
+  normal / UV), so roots stay on the real skin and the animated scalp still carries them; only the grid gets
+  smoother for painting and regions. Measure roots-to-skin (must stay ~0), masks and regions carried across the change
+  (note 33), cook / Update regions cost at 1-2 levels, and an old scene's result (bilinear kept for scenes saved
+  before, so they open unchanged, unless the user says otherwise). W2.
