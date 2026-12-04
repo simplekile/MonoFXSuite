@@ -2061,3 +2061,90 @@ not rush, act only when told).
     Confirm match, Flip root, Exclude from hair, colour, Delete missing lock). For locks with their own settings (the
     dot on the right) or an edited shape, the menu needs Reset settings (back to the group / tool default) and
     Reset shape, acting on every picked row, one undo step. Goes with note 23 (resets move into context menus).
+
+### B2, user look round: notes 8, 7, 19, 18, 17 (2026-12-04, branch `claude/grooming-v03-b2i-user-look` from 80496a1; sandbox t109)
+
+**Note 8, built (0907651).** A section drag's tilt sign follows the view: per picked handle, at the drag's start,
+`points_view.section_tilt_sign(tangent, look, up, right)`: the side of the section the viewer watches (the side facing
+the eye, or the top when the lock is seen end-on) moves the way the mouse goes. Proven through `set_tilt` and the made
+mesh projected by a camera (`t109_tiltsign.py`, hair_bang_11, 20 deg drag right):
+
+| view | now | fixed + (before) |
+|---|---|---|
+| from the root side | ring turns clockwise (-20 deg) | the same |
+| from the tip side | clockwise (-20 deg) | counter-clockwise: the defect |
+| side-on | the near side moves right | moves left |
+
+One view stays ambiguous (end-on from below, about 8.5 deg off the axis): the rule picks a side there.
+
+**Note 7, built (36afc3a).** Section drags (tilt, width, thickness) are live in a mesh view like T / R / E
+(`_live_section` -> `_live_write`, which `_live_mesh` now uses too); each tick starts from the data before the drag
+(tilt adds, width multiplies). The state menu's "Live hair while dragging" (off by default) makes ticks cook in a hair
+view too. Checked through the state's own methods on a stand-in state (`t109_livesec.py`): each tick equals one write
+of its value (0 apart), the release is one undo step equal to one write, an undo gives the data before; Live hair off
+in a hair view writes nothing while dragging. Tick cost, Helen, all threads (`t109_livetick.py`, median of 10):
+
+| display | hair_bang_11 | hair_back_01 |
+|---|---|---|
+| write alone | 6.5 ms | 6.5 ms |
+| guide | 34 ms | 34 ms |
+| mesh | 61 ms | 60 ms |
+| hair preview | 50 ms | 65 ms |
+| hair | 57 ms | 116-128 ms |
+
+The cook is the whole groom's, not the lock's (perfMon, mesh view): `made_mesh` is one detail wrangle over all 61 locks
+(25 ms a tick), `lock_keys` 8 ms, `fx_stack` 6 ms. Making `made_mesh` per lock would take the mesh tick to ~35 ms; not
+built (a speed-round item, note 22).
+
+**Note 19, measured; the user's pick needed (limit unchanged).** `t109_tips.py` (Helen fresh, 61 locks). Every strand
+runs the lock's full length (where strands end, p10 of u = 1.00 on every lock), and the spine stops 0.4-1.6 cm short of
+the mesh's own point, where the mesh is still wide (hair_back_08: 3.9 cm). So the hair follows the mesh and stops on a
+flat line: a blunt cut. Candidates made as post-processes of today's strands (to judge before any network change),
+flipbooks `out/tips/look/sheet_<lock>.png` (mesh, A, B, C, D; flat and turned 50 deg) for hair_back_08 / _05,
+hair_base_03, hair_bang_04 / _11:
+
+| median over locks (p90) | A today | B point | C stagger | D mild |
+|---|---|---|---|---|
+| strand ends to the mesh's point / mid width | 0.14 (0.35) | 0.02 (0.05) | 1.05 (1.57) | 0.36 (0.49) |
+| spread of the ends / mid width | 0.20 (0.45) | 0.03 (0.07) | 0.92 (1.63) | 0.28 (0.43) |
+| where strands end, p10 of u | 1.00 | 1.00 | 0.80 | 0.96 |
+| tip_end (worst) | 0.82 (1.45) | 0.41 (0.69) | 0.39 (0.85) | 0.69 (1.21) |
+
+B: the last 20 % of each strand gathers to the mesh's point (85 % of the way at the end); C: each strand cut to
+1 - 0.25 r^2 of its length (r its end's distance from the lock's centre line, + 0..4 % random), the edges end first;
+D: B at 55 % with C at 0.15. In the pictures A ends flat where the mesh comes to a point, B follows the point, C
+frays at the edges, D tapers part-way. To build the pick: B in `fit_to_lock` (the place at u -> 1 pulled to the mesh's
+point), C as a per-strand length in the Length step; output 1 changes for every lock either way.
+
+**Note 18, prototyped; the user's pick needed.** `t109_density.py` edits the two count lines of `region_frame` and
+`groom_region_frame` (the Groom output's own loop) in this session only:
+
+| rule (density x) | strands | per cm2 of mid section p5 / p50 / p95 | p95 / p5 | per cm2 of skin, p5 | locks under 100 / cm2 of skin | cold cook |
+|---|---|---|---|---|---|---|
+| c today: max(skin, section) | 118,705 | 181 / 367 / 3,664 | 20.3 | 150 | 0 | 12.8 s |
+| a section (as drawn locks) | 52,820 | 170 / 227 / 367 | 2.2 | 10 | 27 | 11.4 s |
+| b max(section, sqrt(skin x section)) | 70,693 | 181 / 320 / 888 | 4.9 | 37 | 25 | 11.7 s |
+
+The densest today (per cm2 of mid section): hair_bang_10 4,960 (1,561 strands on 10.4 cm2 of skin, 0.32 cm2 of section)
+-> b 922 (290) -> a 188 (59); hair_base_21 3,240 (7,397) -> b 817 (1,866) -> a 227 (518). The thinnest (hair_back_06 / _18,
+156) stay. The cost: a takes roots off the skin under big regions, and the scalp shows through on the crown and the
+back in `out/dens/look/sheet_density_1.png` / `_2.png` (scalp drawn as lines); b looks close to today with a third
+fewer strands. Cook time barely moves (Detect + regions dominate a cold cook).
+
+**Note 17, cost measured; the look needs a GUI flipbook.** The unpicked locks are packed copies (grey, Alpha 0.15) that
+keep each strand's `width`, which the viewport draws inside a packed prim as a flat band of one width: hundreds of strands
+make a sheet. `t109_ghost.py` (hair_bang_11 picked, the other 60 locks):
+
+| look of the unpicked locks | points sent | prims | making the copies |
+|---|---|---|---|
+| A today (width kept) | 4,176,746 | 118,464 | 0.80 s (once a colour, then cached) |
+| B 1 px lines (width dropped) | 4,176,746 | 118,464 | 0.83 s |
+| C one strand in four, lines, Alpha 0.25 | 1,044,838 | 29,635 | 0.40 s |
+| D the made mesh's outline only | 93,120 | 23,160 | 2.1 s in Python (a SOP would be ms) |
+
+The headless GL ROP does not draw the viewport's see-through pass (B came out opaque), so these pictures cannot judge
+the look; a viewport flipbook in a GUI Houdini (no input) is needed first. Proposal: C (a quarter of the points, so the
+viewport draws 4x less), or D for the lightest.
+
+pytest 1669 passed, 4 skipped (on 36afc3a). Not tested: the live drag in the GUI (`_view_dirs` from a real viewport,
+the tick felt by hand), any of notes 17-19 inside the network.
