@@ -2897,7 +2897,9 @@ merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (
 Measure only, no change to the suite. Headless hython on a copy of t114's Helen scene (`work/helen_v01.hiplc`), the HDA
 of 2e1bdd1. Scripts: `measure.py` (variants, prototypes as patches on the inner wrangles), `plot_rings.py`,
 `table.py`; results `out2/measure_<mode>_<variant>.json`, the full table `out2/table.md`, pictures `out2/look/`
-(`out/` is a first run with a wrong ring cut: do not use).
+(`out/` is a first run with a wrong ring cut: do not use). Re-measured on the lead's 68964fb (origin/main's
+B8' made mesh, HDA rebuilt), merged into this branch: `out3/`, every value within 0.02 of `out2/` (the numbers
+below; 14 of 84 rows identical), so the conclusions hold on the code phase B changes.
 
 - **Which lock.** t114's saved scene holds no edits, pick or user data, so note 57's lock could not be read from it.
   Taken: the long 4-handle bangs with a bend near the root, `hair_bang_02` (23.9 cm, 68 deg at u 0.04, primary) and
@@ -2981,6 +2983,8 @@ mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-05, W2A session (069):** branch `claude/grooming-v03-w2a-measure-23c640`: c92576a (block "W2 phase A:
+  measurements"), 3739917 (68964fb merged), the commit after it (re-measured on 68964fb, `out3/`). No push.
 - **2026-12-05, second account (lead: session "Kiểm tra session đang có", worktree
   `.claude/worktrees/grooming-v03-s2-effects-451738`, branch `claude/check-co-ss-nao-4527c7`, used only to run things).**
   Everything below was committed in the lead worktree `C:/Users/DTA PC/AppData/Local/Temp/claude/f1bb0e721b230d2d/
