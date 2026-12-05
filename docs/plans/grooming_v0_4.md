@@ -68,6 +68,15 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   match is made once on the rig publish and stored as a point-order table; to decide with a test. To check first:
   Blender 5.2 keeps a second UV map and a custom attribute through rigging and the USD export.
 
+- **Spike before the shot flow: cache or Houdini Procedural: Hair** (the user, 2026-12-05). Today there is no shot cache
+  step: a stock File Cache on output 1 (bgeo.sc ~20 MB, ~1.1 s a frame), while the MonoFX Loader already reads per-frame
+  USD caches at `02_fx/groom/publish/vNNN/<instance>/<shot>_groom.####.usd` as value clips. Lead's baseline: a "Cache
+  shot" button in the Output tab writing exactly there (with `publish_meta.json`, the anim publish's frame range,
+  background or farm). Compare on Helen sh025: (a) that full cache; (b) Houdini Procedural: Hair (LOP) deforming the
+  rest groom by the animated skin at render time; (c) a per-frame cache of the guides only, the full hair grown at
+  render. Measure disk per frame, render time, match against (a) (our locks follow the made mesh / bones, not the
+  skin; our effects and sections are not stock hairgen), motion blur, viewport, the farm. Then pick the shot flow.
+
 ## Order (the user, 2026-12-04)
 
 1. PR #64 (v0.2b) merged to main, then a release.
