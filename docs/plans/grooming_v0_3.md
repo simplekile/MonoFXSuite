@@ -2897,6 +2897,29 @@ merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-05 ~07:30, second account, stopping (the user: "write the handoff, then stop everything").** All its
+  sessions and hython runs are stopped; nothing pushed. State to pick up from:
+  - Lead `claude/grooming-v03-lead` at 68964fb (origin/main merged in 38d6c1e). pytest 1749 passed. accept_v03 on
+    38d6c1e (sandbox `tests/t112_v03_b5/out5/`, `run5.sh`): 170 of 171, one FAIL `i4_recook_kink_alone_1lock`, a
+    timing: display 0.328 s against 0.3 s (0.271 s on b605588's run out4), grown = changed, so the result is right.
+    Unknown whether B8' slowed it or the machine was busy (W2A ran hython at the same time). A rerun of the fx step
+    alone on an idle machine (`run5b.sh --only fx`, out5b) was stopped by the user before it finished: rerun it first.
+  - W1 (`067`, branch `claude/grooming-v03-w1-panel-00cd7c`, worktree `.claude/worktrees/grooming-v03-s4-section-9068af`,
+    clean): stopped by the account's usage limit. Done: ce734d7 operation toolbar, grouped HUD, Paint opens on Layer;
+    0624a43 menu bar, Rest | Anim, tools go to Rest, Display overlays, Reset settings; 4586fd0 radial Select entry,
+    eyes (ban, focus under isolate, refused dim eyes). Not done: few words / defects (item 8), Help (item 9), grabs,
+    contrast, pytest, its plan block; it has NOT merged the lead's 68964fb yet (the HUD key words of B8' conflict with
+    its HUD work in `points_keys.hud_template`). The mockup-first items (menu bar, Rest | Anim) were built without a
+    recorded user pick: check with the user before merging.
+  - W3 (`068`, branch `claude/grooming-v03-w3-speed-dde0d4`, worktree `.claude/worktrees/grooming-v03-w3-speed-dde0d4`,
+    clean): stopped by the usage limit after 7433bc1 (`region_owners` in numpy, output 1 splices changed locks). Not
+    done: locks cooked side by side, effect edits skipping work, the numbers against P10, its plan block; has NOT
+    merged 68964fb. Step 5 waits for W1.
+  - W2A (`069`, branch `claude/grooming-v03-w2a-measure-23c640`): done. c92576a measurements, 3739917 merge of
+    68964fb, 5f73c64 re-measured within 0.02 and its handoff line. Ready to merge into the lead; its block in this
+    file holds the numbers W2 phase B starts from.
+  - Next for the lead: rerun the fx step; merge W2A; resume W1 and W3 (each merges 68964fb first); W2 phase B after W3.
+
 - **2026-12-05, second account (lead: session "Kiểm tra session đang có", worktree
   `.claude/worktrees/grooming-v03-s2-effects-451738`, branch `claude/check-co-ss-nao-4527c7`, used only to run things).**
   Everything below was committed in the lead worktree `C:/Users/DTA PC/AppData/Local/Temp/claude/f1bb0e721b230d2d/
