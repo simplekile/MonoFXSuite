@@ -2983,6 +2983,17 @@ mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
+  spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
+  `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
+  (sandbox `tests/t112_v03_b5/out5c/`, `run5c.sh --only fx`): 38 PASS, 1 KNOWN (`i6_shot_sh025_curl_kink`, as
+  before), 0 FAIL; `i4_recook_kink_alone_1lock` display 0.218 s against 0.3 s, grown = changed. So out5's 0.328 s was
+  the busy machine, not B8'. Sessions of this account: `070 · UI · Tiếp W1 panel và HUD Grooming` (W1 items 8-10,
+  branch `claude/grooming-v03-w1-panel-b*`), `071 · DCC · Tiếp W3 tăng tốc Grooming` (W3 steps 1-4, branch
+  `claude/grooming-v03-w3-speed-b*`), `072 · DCC · W2B sửa sợi tóc Grooming` (W2 phase B part 1: items that do not
+  touch the per-lock loop or `region_owners`, branch `claude/grooming-v03-w2b-strands*`; part 2, notes 49 / 28 / 30
+  / 33 / 36 / 37, after W3 merges). 060, 063, 064, 065 archived (the user's yes).
+
 - **2026-12-05 ~07:30, second account, stopping (the user: "write the handoff, then stop everything").** All its
   sessions and hython runs are stopped; nothing pushed. State to pick up from:
   - Lead `claude/grooming-v03-lead` at 68964fb (origin/main merged in 38d6c1e). pytest 1749 passed. accept_v03 on
