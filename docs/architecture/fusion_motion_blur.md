@@ -326,6 +326,32 @@ second DOF alone), no NaN or negatives, energy 99.92-100.75 % of the input; seco
 region 0.347 against the input's 0.423 (DOF alone 0.382, Motion Blur alone 0.372), still region 0.0161 against
 0.0149. Not checked: the GUI with both on a playing sequence beyond frame 35.
 
+## Fusion's own 3D: particles, camera on an S through them (2026-12-06)
+
+A Fusion comp (sandbox `fusion3d/particles_s_cam.comp`): 1500 round particles (pEmitter NGon, static) in a 10 x 6 x
+26 box, a camera flying through it on an S (X = 2.5 sin(2 pi t / 47), Z 10 -> -10 over 48 frames, yawing along its
+path), Renderer3D (software, 960 x 540) with Z, Vector and Back Vector. Truth: the same Renderer3D with Motion Blur
+on (Quality 128, 180 degrees, Center Bias 0).
+- Fusion's conventions (measured): `velX / velY` = the motion to the next frame, pixels, y up; `rvelX / rvelY` = the
+  motion to the previous frame (opposite sign); Z = minus the distance, -1e30 where nothing was hit. Its motion
+  blur is centred on the frame: Houdini open / close -0.25 / 0.25 fits (frames 12, 30: 0.0187), 0 / 0.5 and
+  -0.5 / 0 do not (0.082, 0.085). Frame 0 has no previous frame: its back vectors are garbage, leave it out.
+- In a comp: Copy Aux (Vector), Copy Aux (Back Vector) -> Custom Tool `(r1-r2)/2`, `(g1-g2)/2` = the centred vector
+  for Generic XY; Copy Aux (Z) -> Custom Tool `-r1` = depth. Both Copy Aux at float32.
+- Frames 6 / 12 / 18 / 24 / 30 / 36 / 42, mean |result - truth| where something is drawn:
+
+| | lit area | whole frame | energy |
+|---|---|---|---|
+| input (no blur) | 0.1208 | 0.0462 | 93.1-101.3 % |
+| Fusion VectorMotionBlur 0.5 | 0.0573 | 0.0235 | 98.7-125.1 % |
+| **MonoFX, Generic XY (centred)** | **0.0325** | **0.0133** | 93.2-101.1 % |
+| MonoFX, Blender type (back, -forward) | 0.0334 | 0.0137 | 92.4-99.8 % |
+
+  The streaks keep their length and light where VectorMotionBlur's come out short and up to 25 % too bright. The
+  curve of the S is too slow within a frame for the two-vector parabola to help. Worst frame 24 (0.0725): a
+  particle 0.23 units from the lens grows and leaves the frame during the shutter; a 2D vector moves it but cannot
+  scale it, so its blur is a smear where the truth is a large faint disc. No NaN or negatives.
+
 ## Whole shot (sh025 0-45, 2026-12-03)
 
 The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:
