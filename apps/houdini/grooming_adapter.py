@@ -841,13 +841,15 @@ def lock_infos(node) -> list[LockInfo]:
                 drawn_prims.append(prim)
             elif after.findPrimAttrib(config.ATTR_EDITED) is not None and prim.intAttribValue(config.ATTR_EDITED):
                 edited_at[lid] = (tuple(prim.attribValue("root")), prim.floatAttribValue("length"))
-    for prim in list(geo.iterPrims()) + drawn_prims:
+    # W3: each spine's points read in bulk (prim.points() and a floatAttribValue per point were 0.1 s of every
+    # panel release); the same float values in the same (vertex) order
+    measured = _spine_point_values(geo)
+    drawn_vals = _spine_point_values(after) if drawn_prims else []
+    for prim, table in [(p, measured) for p in geo.iterPrims()] + [(p, drawn_vals) for p in drawn_prims]:
         lid = prim.intAttribValue(config.ATTR_LOCK_ID)
         if lid < 0:
             continue
-        pts = prim.points()
-        widths = [p.floatAttribValue(config.ATTR_LOCK_WIDTH) for p in pts]
-        thicks = [p.floatAttribValue(config.ATTR_LOCK_THICK) for p in pts]
+        widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
         # the widest band anywhere: same rule as the HDA's region_frame
         section = logic.section_cm2(max(widths, default=0.0), max(thicks, default=0.0), node.evalParm("unit_cm"))
@@ -863,7 +865,7 @@ def lock_infos(node) -> list[LockInfo]:
             id=lid, name=prim.stringAttribValue(config.ATTR_NAME), group=prim.stringAttribValue(config.ATTR_GROUP),
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
-            twist=pts[-1].floatAttribValue(config.ATTR_LOCK_TWIST) if pts else 0.0,
+            twist=twists[-1] if twists else 0.0,
             strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
             auto_strands=int(round(strands)),
         ))
@@ -882,6 +884,27 @@ def lock_infos(node) -> list[LockInfo]:
                 infos[k] = replace(info, strands=n, layer_strands=int(round(add)), keep_share=float(keep),
                                    mask_share=n / max(rows[lid]["strands"], 1e-9), layered=True)
     return sorted(infos, key=lambda i: i.id)
+
+
+def _spine_point_values(g) -> list[tuple[list, list, list]]:
+    """Per prim of a spine geometry: its points' lock width, thickness and twist in vertex order (what
+    prim.points() and floatAttribValue give, read in bulk); 0.0 where an attribute is missing."""
+    n_prims = g.intrinsicValue("primitivecount")
+    if not n_prims:
+        return []
+    import numpy as np
+    vertex_prim, vertex_point = grooming_masks._vertex_tables(g)
+    order = np.argsort(vertex_prim, kind="stable")
+    per_prim = np.split(vertex_point[order], np.cumsum(np.bincount(vertex_prim, minlength=n_prims))[:-1])
+    cols = []
+    for name in (config.ATTR_LOCK_WIDTH, config.ATTR_LOCK_THICK, config.ATTR_LOCK_TWIST):
+        cols.append(g.pointFloatAttribValues(name) if g.findPointAttrib(name) is not None
+                    else (0.0,) * g.intrinsicValue("pointcount"))
+    out = []
+    for pts in per_prim:
+        idx = pts.tolist()
+        out.append(tuple([col[i] for i in idx] for col in cols))
+    return out
 
 
 def _pieces(node) -> tuple[list[MeshPiece], list[str]]:
