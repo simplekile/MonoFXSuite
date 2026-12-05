@@ -2002,7 +2002,7 @@ class GroomingUI(QWidget):
         self._view_lay.setDirection(QBoxLayout.Direction.LeftToRight)
         self._action_lay.setDirection(QBoxLayout.Direction.LeftToRight)   # icons, version, Publish fit one line
         self._props_lay.setContentsMargins(z.px(14 if narrow else 22), z.px(14), z.px(12 if narrow else 18), z.px(14))
-        self._asset_label.setVisible(self.width() >= z.px(1000))   # the node path gets the room first
+        self._asset_label.setVisible(self.width() >= z.px(1000))   # narrow: the view controls get the room first
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
         if getattr(self, "_fx_data", None) and self._fx_data[1]:
@@ -2127,12 +2127,10 @@ class GroomingUI(QWidget):
         self.setWindowTitle(f"{config.WINDOW_TITLE}: {path}" if path else config.WINDOW_TITLE)
 
     def _show_node_label(self) -> None:
-        """The node's path, or only its parent and name when narrow (the tooltip has the path)."""
+        """No path on the bar (the user, note 63): "No node" only when none is open. The label keeps its stretch,
+        so the view controls stay right; the path is in its tooltip and the window title."""
         path = getattr(self, "_node_path", "")
-        if not path:
-            self._node_label.setText("No node")
-            return
-        self._node_label.setText("/".join(path.split("/")[-2:]) if self._narrow else path)
+        self._node_label.setText("" if path else "No node")
 
     def show_tree(self, rows: list[dict]) -> None:
         self._filling = True
