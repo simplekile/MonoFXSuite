@@ -305,7 +305,7 @@ def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads
     src = _build_src()
     assert '"made_mesh", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
     # item 14: the made mesh reaches only the mesh display, output 2 and the state's picking, never the fit
-    assert src.count("[no_cards, spines]") == 1 and '"mesh_view", [made, modelled]' in src
+    assert src.count("[no_cards, spines]") == 1 and '"mesh_view", [made_view, modelled]' in src
     assert 'hasprimattrib(0, "card_lock")' in src
 
 
@@ -348,3 +348,34 @@ def test_the_lock_operations_have_keys_and_menu_items():
     assert pk.menu_fields("op_duplicate") == {"op": "duplicate"} and pk.menu_fields("op_nope") == {}
     for name in ("duplicate", "paste_shape", "paste_lock", "remove"):
         assert config.UNDO_SPINE[name].startswith("MONO Grooming: ")
+
+
+def test_a_copys_message_names_three_locks_then_counts():
+    """t106 nit 2: a copy of a copy listed the 28 locks it took skin from."""
+    assert logic.names_text(["a", "b"]) == "a, b"
+    assert logic.names_text(["a", "b", "c"]) == "a, b, c"
+    assert logic.names_text([f"l{i}" for i in range(28)]) == "l0, l1, l2 and 25 more"
+    import os
+    src = open(os.path.join(os.path.dirname(config.__file__), "..", "..", "..", "apps", "houdini", "grooming_adapter.py"),
+               encoding="utf-8").read()
+    assert "skin from {logic.names_text(gave)}" in src
+
+
+def test_the_mesh_display_merges_one_set_of_attributes():
+    """t106 should fix 1: a drawn lock in the mesh display warned "mis-match of attributes" (card_drawn, card_lock,
+    uv, piece, name) on mesh_with_cards and display / display_fast; measured clean in hython (t107 probe_warn)."""
+    src = _build_src()
+    assert '"mesh_card_attrs", "i@card_lock = -1; i@card_drawn = 0;"' in src
+    assert '"mesh_no_uv", [pieces_cards], vtxdel="uv"' in src and '"mesh_with_cards", [pieces_nouv, drawn_cards]' in src
+    assert '"mesh_display_attribs", [mesh_col0], ptdel="piece"' in src
+    assert '"display", [mesh_noname, guide_col, hair_col]' in src
+
+
+def test_the_mesh_output_carries_normals_and_uv():
+    """t106 nit 6: output 2 and the mesh publish have vertex N (a Normal SOP) and uv (made in the VEX); the display
+    draws the made mesh without uv."""
+    src = _build_src()
+    assert 'addvertexattrib(0, "uv", {0, 0, 0});' in src and 'setvertexattrib(0, "uv", f, 3, set(u0, v1, 0));' in src
+    assert '"normal", "mesh_out_normals", [mesh_clean]' in src and '"MESH_OUT", [mesh_normals]' in src
+    assert '"made_mesh_view", [made], vtxdel="uv"' in src and '"mesh_view", [made_view, modelled]' in src
+    assert 'ptdel="pu ps ds dt dist carried"' not in src

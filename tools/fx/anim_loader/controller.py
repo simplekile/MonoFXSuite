@@ -30,6 +30,7 @@ class LoaderInfo:
     layer: Any = None  # a Sublayer / Reference file reading a publish (logic.PublishRef); its node is no loader
     baked: bool = False  # a loader baked to plain nodes: Upgrade restores it
     show: Any = None  # {"rules", "hide_on", "hide", "viewport"}: what the worker needs for the SHOWN column
+    curve_rules: str = ""  # the shot's groom curve rules (logic.parse_curve_rules)
 
 
 @dataclass(frozen=True)
@@ -259,6 +260,23 @@ class Controller:
             lines += self.backend.update(rest, ALL_PARTS)
         self.message = "; ".join(lines) if lines else "Already up to date."
 
+    def version_picks(self, path: str, part: str) -> list:
+        """The versions of a part on disk for the manager's version menu (logic.VersionPick), newest first."""
+        fn = getattr(self.backend, "version_picks", None)
+        return fn(path, part) if fn else []
+
+    def set_version(self, paths: list[str], part: str, version: str, word: str) -> None:
+        """Sets one part's version on these loaders (one undo step); the result line says what moved and what not."""
+        moved, left = self.backend.set_part_version(list(paths), part, version)
+        if moved:
+            self.message = (moved[0].split(": ", 1)[0] + f": {word} {version}." if len(moved) == 1
+                            else f"{_plural(len(moved), 'loader')} on {word} {version}.")
+        else:
+            self.message = f"Already on {word} {version}." if not left else ""
+        if left:
+            self.message = (self.message + " " if self.message else "") + "Left: " + "; ".join(left) + "."
+        self.details = "\n".join(moved + left)
+
     def update_all(self) -> None:
         self._update(self.behind_paths())
 
@@ -430,6 +448,34 @@ class Controller:
     def frame(self, path: str) -> None:
         self.message = "" if self.backend.frame(path) else "No Scene Viewer to frame it in."
 
+    # the viewport's prim selection and the inspector tree follow each other (view state, no undo)
+    def viewport_prims(self) -> dict[str, tuple[str, ...]]:
+        """{LOP network: prims selected in a Scene Viewer showing it}; {} without a viewer (or a backend without)."""
+        fn = getattr(self.backend, "viewport_prims", None)
+        return fn() if fn else {}
+
+    def instance_roots(self, paths: list[str]) -> dict[str, str]:
+        """{loader: its instance root, "/<Prim Name>" or "" with Prim Name off}; loaders with none are left out."""
+        fn = getattr(self.backend, "instance_roots", None)
+        return fn(list(paths)) if fn else {}
+
+    def displayed_loaders(self, network: str) -> set[str] | None:
+        """The nodes the network's viewer draws the stage of (its display node and the inputs above it); None: no
+        filter (a backend without, or no display node)."""
+        fn = getattr(self.backend, "displayed_loaders", None)
+        found = fn(network) if fn else None
+        return None if found is None else set(found)
+
+    def display_roots(self, network: str, loaders: dict[str, tuple[str, list[str]]]) -> dict[str, str]:
+        """{loader: where its instance root sits on the stage the network's viewer draws}; without a backend for
+        it, the roots as they are."""
+        fn = getattr(self.backend, "display_roots", None)
+        return fn(network, loaders) if fn else {p: r for p, (r, _t) in loaders.items()}
+
+    def select_prims(self, network: str, prims: list[str]) -> bool:
+        fn = getattr(self.backend, "select_prims", None)
+        return bool(fn and fn(network, list(prims)))
+
     def open_folder(self, path: str) -> None:
         self.message = "" if self.backend.open_folder(path) else "No folder for this loader."
 
@@ -492,6 +538,42 @@ class Controller:
             parts.append(f"dicing {dicing:g}" if dicing is not None else "dicing cleared")
         self.message = f"{path.rsplit('/', 1)[-1]}: {', '.join(parts)} on {what} (shot override)."
 
+    CURVE_WORDS = {"linear": "linear", "bspline": "B-spline", "catmullRom": "Catmull-Rom", "flat": "flat ribbons",
+                   "rounded": "rounded", "oriented": "oriented ribbons"}
+
+    def set_curves(self, path: str, patterns: list[str], basis: Any = KEEP, width: Any = KEEP,
+                   style: Any = KEEP) -> None:
+        """The shot's Karma curve settings on those groom curves rows; a field left out keeps its value, None takes
+        it off (the publish decides again)."""
+        self.set_curves_many({path: patterns}, basis=basis, width=width, style=style)
+
+    def set_curves_many(self, by_loader: dict[str, list[str]], basis: Any = KEEP, width: Any = KEEP,
+                        style: Any = KEEP) -> None:
+        """One menu pick over rows of one or several loaders: one undo step when the backend can."""
+        many = getattr(self.backend, "set_curves_many", None)
+        one = getattr(self.backend, "set_curves", None)
+        if many is not None:
+            ok = many(by_loader, basis=basis, width=width, style=style)
+        elif one is not None:
+            ok = all(one(p, pats, basis=basis, width=width, style=style) is not False
+                     for p, pats in by_loader.items())
+        else:
+            ok = False
+        if ok is False:
+            self.message = "This loader has no curve settings: Upgrade it in the manager first."
+            return
+        patterns = [p for pats in by_loader.values() for p in pats]
+        parts = []
+        if basis is not KEEP:
+            parts.append(f"rendered {self.CURVE_WORDS[basis]}" if basis else "the publish's curve basis")
+        if width is not KEEP:
+            parts.append(f"width ×{width:g}" if width else "the publish's width")
+        if style is not KEEP:
+            parts.append(f"as {self.CURVE_WORDS[style]}" if style else "Karma's default style")
+        names = ", ".join(p.removesuffix("/**").rsplit("/", 1)[-1] for p in patterns[:3])
+        more = f" +{len(patterns) - 3}" if len(patterns) > 3 else ""
+        self.message = f"{names}{more}: {', '.join(parts)} (shot override, Karma)."
+
     def clear_subd(self, path: str, patterns: list[str] | None) -> None:
         """The shot's overrides of those rows, subdivision and what they show alike."""
         clear = getattr(self.backend, "clear_overrides", None)
@@ -522,6 +604,18 @@ class Controller:
     def camera_parms(self, path: str) -> dict:
         fn = getattr(self.backend, "cam_parms", None)
         return fn(path) if fn else {}
+
+    def camera_mode(self, path: str) -> str:
+        """The loader's Aperture mode (config.CAM_APERTURE_*), "" when the backend cannot say."""
+        fn = getattr(self.backend, "cam_mode", None)
+        return fn(path) if fn else ""
+
+    def set_camera_mode(self, path: str, token: str) -> None:
+        ok = self.backend.set_cam_mode(path, token)
+        words = {"publish": "the publish's aperture", "width": "a set width, the publish's ratio",
+                 "ratio": "a set width and ratio"}
+        self.message = (f"{path.rsplit('/', 1)[-1]}: aperture from {words.get(token, token)}." if ok
+                        else "That setting is not on the node.")
 
     def set_camera_parm(self, path: str, name: str, label: str, value: float) -> None:
         ok = self.backend.set_cam_parm(path, name, value)

@@ -1034,6 +1034,146 @@ def clear_subd_rules(rules: list[dict], patterns: list[str] | None) -> list[dict
     return [] if patterns is None else [r for r in rules if r["pattern"] not in patterns]
 
 
+# --- groom curves per shot (the user's pick, layout A, 2026-11-22) ------------------------------------------------
+# BasisCurves have no subdivisionScheme and no dicing. What a lighter sets per shot, on each curves prim (the cache's
+# points and widths, value clips, are left alone):
+#   basis  the curves' own type / basis / wrap: B-spline or Catmull-Rom = cubic, pinned (the root stays on the scalp),
+#          linear = linear, non-periodic; viewport and render alike. Not Karma's curve_basis override: it smooths
+#          but never pins (one-strand test, Karma CPU and XPU), and Helen's B-spline roots sat ~2 cm off her scalp.
+#          Cubic needs 4+ CVs a curve. Bezier (4 + 3N CVs) is left out: Helen's 9 / 33-CV strands break it.
+#   width  primvars:karma:object:width_scale   a multiplier on the published widths
+#   style  primvars:karma:object:curve_style   Render Curves As: rounded (Karma's default), flat or oriented ribbons;
+#                                              Karma XPU renders rounded only, Karma CPU no oriented linear curves.
+# Rules are JSON on the loader (mx_curve_rules), patterns as for subdivision (from /<instance>, no leading "/");
+# a later rule wins field by field. The same wording as subdivision: "publish" = what the files say.
+CURVE_LINEAR, CURVE_BSPLINE, CURVE_CATMULL, CURVE_BEZIER = "linear", "bspline", "catmullRom", "bezier"
+CURVE_BASES = (CURVE_LINEAR, CURVE_BSPLINE, CURVE_CATMULL)  # what a rule may set
+CURVE_BASIS_KARMA = {CURVE_LINEAR: 1, CURVE_BEZIER: 2, CURVE_BSPLINE: 3, CURVE_CATMULL: 4}  # Karma's menu order
+KARMA_CURVE_BASIS = {v: k for k, v in CURVE_BASIS_KARMA.items()}
+CURVE_STYLES = ("flat", "rounded", "oriented")  # Karma's menu order 0, 1, 2 (3 = USD's default behaviour)
+CURVE_STYLE_KARMA = {s: i for i, s in enumerate(CURVE_STYLES)}
+CURVE_PRIMVARS = {"basis": "karma:object:curve_basis", "width": "karma:object:width_scale",
+                  "style": "karma:object:curve_style"}
+CURVE_MIN_CUBIC_CVS = 4
+
+
+@dataclass(frozen=True)
+class CurveChoice:
+    """How Karma renders one groom curves prim: its basis, width scale and style, and where each comes from."""
+
+    basis: str             # linear | bspline | catmullRom | bezier
+    basis_source: str      # "shot" | "lookdev" | "publish"
+    width: float = 1.0
+    width_source: str = "publish"
+    style: str = ""        # "" = Karma's default (rounded)
+    style_source: str = ""
+    min_cvs: int = 0       # the fewest CVs a curve of the prim has (cubic needs 4)
+    published_basis: str = CURVE_LINEAR
+
+
+def parse_curve_rules(text: str) -> list[dict]:
+    """The loader's JSON curve rules, keeping only well-formed fields: {"pattern", "basis", "width", "style"}."""
+    import json
+
+    try:
+        raw = json.loads(text) if text else []
+    except ValueError:
+        return []
+    rules = []
+    for r in raw if isinstance(raw, list) else []:
+        if not isinstance(r, dict) or not isinstance(r.get("pattern"), str) or not r["pattern"].strip():
+            continue
+        rule: dict = {"pattern": r["pattern"].strip().strip("/")}
+        if r.get("basis") in CURVE_BASES:
+            rule["basis"] = r["basis"]
+        if isinstance(r.get("width"), (int, float)) and not isinstance(r.get("width"), bool) and r["width"] > 0:
+            rule["width"] = float(r["width"])
+        if r.get("style") in CURVE_STYLES:
+            rule["style"] = r["style"]
+        if len(rule) > 1:
+            rules.append(rule)
+    return rules
+
+
+def curve_overrides(path: str, rules: list[dict]) -> dict:
+    """What the shot's rules set on one curves prim (path under the instance, ``/Groom/<name>``): a later rule wins
+    field by field."""
+    rel = path.strip("/")
+    out: dict = {}
+    for r in rules:
+        if _pattern_re(r["pattern"]).match(rel):
+            out.update({k: v for k, v in r.items() if k != "pattern"})
+    return out
+
+
+def _published_basis(facts: dict) -> str:
+    karma = facts.get("curve_basis")
+    if karma in KARMA_CURVE_BASIS:
+        return KARMA_CURVE_BASIS[karma]
+    if facts.get("type") == "cubic":
+        return facts.get("basis") or CURVE_BEZIER  # USD's fallback basis
+    return CURVE_LINEAR
+
+
+def curve_plan(curves: dict[str, dict], lookdev: dict[str, dict], rules: list[dict]) -> dict[str, CurveChoice]:
+    """Basis, width and style of each groom curves prim: the shot's rule > lookdev > the groom file. ``curves`` holds
+    the groom's facts per prim ({"type", "basis", "min_cvs", and Karma's "curve_basis" / "width_scale" /
+    "curve_style" when authored}), ``lookdev`` what the lookdev authors on the same paths.
+    The lookdev's type / basis win over the cache's (the user's call, 2026-11-22; groom_topology takes the cache's
+    off), except a cubic lookdev over a cache with a curve under 4 CVs: the cache's stay, or Karma drops them."""
+    plan = {}
+    for path, facts in curves.items():
+        look = lookdev.get(path, {})
+        if look.get("type") == "cubic" and 0 < int(facts.get("min_cvs") or 0) < CURVE_MIN_CUBIC_CVS:
+            look = {k: v for k, v in look.items() if k not in ("type", "basis")}
+        merged = {**facts, **{k: v for k, v in look.items() if v is not None}}
+        src = "lookdev" if any(k in look for k in ("type", "basis", "curve_basis")) else "publish"
+        published = _published_basis(merged)
+        width = merged.get("width_scale")
+        style = merged.get("curve_style")
+        choice = {"basis": published, "basis_source": src,
+                  "width": float(width) if isinstance(width, (int, float)) and width > 0 else 1.0,
+                  "width_source": "lookdev" if "width_scale" in look else "publish",
+                  "style": CURVE_STYLES[style] if isinstance(style, int) and 0 <= style < 3 else "",
+                  "style_source": ("lookdev" if "curve_style" in look else "publish") if style is not None else "",
+                  "min_cvs": int(facts.get("min_cvs") or 0), "published_basis": published}
+        shot = curve_overrides(path, rules)
+        if "basis" in shot:
+            choice.update(basis=shot["basis"], basis_source="shot")
+        if "width" in shot:
+            choice.update(width=shot["width"], width_source="shot")
+        if "style" in shot:
+            choice.update(style=shot["style"], style_source="shot")
+        plan[path] = CurveChoice(**choice)
+    return plan
+
+
+def set_curve_rules(rules: list[dict], patterns: list[str], basis=KEEP, width=KEEP, style=KEEP) -> list[dict]:
+    """Rules with one rule per pattern, put last so it wins. A field left KEEP keeps the pattern's value, None takes
+    it off (the publish decides again); a rule left with no field is dropped."""
+    old = {r["pattern"]: r for r in rules}
+    keep = [r for r in rules if r["pattern"] not in patterns]
+    for p in patterns:
+        rule = dict(old.get(p, {"pattern": p}))
+        for name, value in (("basis", basis), ("width", width), ("style", style)):
+            if value is KEEP:
+                continue
+            if value is None:
+                rule.pop(name, None)
+            else:
+                rule[name] = float(value) if name == "width" else value
+        if len(rule) > 1:
+            keep.append(rule)
+    return keep
+
+
+clear_curve_rules = clear_subd_rules  # the same shape: rules without those patterns (None: none at all)
+
+
+def width_word(width: float) -> str:
+    return f"×{width:g}"
+
+
 # --- what each prim shows: visibility and purpose, apart (the user's ask, 2026-11-17: three toggles as Blender's
 # outliner, inheritance as Houdini / USD) ------------------------------------------------------------------------
 # A rule names one prim under the instance and sets either or both:
@@ -1573,3 +1713,184 @@ def free_spots(start: tuple[float, float], count: int, taken: list[tuple[float, 
             return spots
         x += clear[0]
     return spots
+
+
+# --- selection between the viewport and the inspector tree (the user's ask, 2026-11-22) ---------------------------
+def row_prim(root: str, pattern: str) -> str:
+    """The stage prim of an inspector row: ``root`` is the loader's instance root ("/char_Helen", or "" with Prim
+    Name off), ``pattern`` the row's (a mesh "Geo/Body", a group "Geo/**", the loader's own row "**"). The loader's
+    own row with Prim Name off names no one prim: ""."""
+    rel = show_target(pattern)
+    if rel == ROOT:
+        return root
+    return f"{root}/{rel}"
+
+
+def prims_by_loader(prims: list[str], roots: dict[str, str], tops: dict[str, set[str]]) -> dict[str, list[str]]:
+    """Viewport prims to {loader: paths under its instance root} ("" = the root itself). A prim belongs to the
+    loader whose root holds it, the longest root first; a loader with Prim Name off (root "") holds the prims under
+    its own top prims (``tops``: the first names of its prims, "Geo", "Groom"). A prim of no loader is left out;
+    an instance proxy's index ("/x/y[3]") is dropped."""
+    order = sorted(roots, key=lambda p: -len(roots[p] or ""))
+    out: dict[str, list[str]] = {}
+    for prim in prims:
+        prim = prim.split("[", 1)[0].rstrip("/")
+        for loader in order:
+            root = roots[loader] or ""
+            if root:
+                if prim != root and not prim.startswith(root + "/"):
+                    continue
+                rel = prim[len(root):].strip("/")
+            else:
+                rel = prim.strip("/")
+                if not rel or rel.split("/", 1)[0] not in tops.get(loader, set()):
+                    continue
+            if rel not in out.setdefault(loader, []):
+                out[loader].append(rel)
+            break
+    return out
+
+
+def nearest_row(rel: str, rows: set[str]) -> str | None:
+    """The deepest row at or above ``rel`` (a viewport pick can name a prim the tree does not list, a subset under a
+    mesh); ``rows`` are the rows' own prims (``show_target`` of their patterns). None: nothing above it."""
+    parts = rel.strip("/").split("/") if rel.strip("/") else []
+    while parts:
+        if "/".join(parts) in rows:
+            return "/".join(parts)
+        parts.pop()
+    return ROOT if ROOT in rows else None
+
+
+DRAWN_ROOT_DEPTH = 6  # how deep the drawn stage is searched for a loader's root (/World/anim/actors/char_Helen: 4)
+
+
+def drawn_roots(prims: dict[str, set[str]], loaders: dict[str, tuple[str, list[str]]]) -> dict[str, str]:
+    """Where each loader's instance root sits on the stage the viewer draws. ``prims``: {path: names of its
+    children} of the drawn stage down to ``DRAWN_ROOT_DEPTH``; ``loaders``: {loader: (root, top names)}. A root
+    stays where it is when the stage has it, else it is the one prim of its name holding its top prims (a shot
+    layout grafts /char_Helen to /World/anim/actors/char_Helen). With Prim Name off (root "") it is the one prim
+    holding all its top prims ("" for the stage's own root). Not found, or more than one place: left out."""
+    out: dict[str, str] = {}
+    for loader, (root, tops) in loaders.items():
+        need = set(tops)
+        if root:
+            if root in prims:
+                out[loader] = root
+                continue
+            name = root.rsplit("/", 1)[-1]
+            found = [p for p, kids in prims.items() if p.rsplit("/", 1)[-1] == name and need <= kids]
+        else:
+            found = [p for p, kids in prims.items() if need and need <= kids]  # "" (the stage root) among them
+        if len(found) == 1:
+            out[loader] = found[0]
+    return out
+
+
+# --- picking a part's version from the manager (the user's pick, 2026-11-22: click a version cell) ----------------
+@dataclass(frozen=True)
+class VersionPick:
+    """One version of a part on disk, for the manager's version menu."""
+
+    version: str
+    date: str = ""       # the version folder's date
+    author: str = ""     # who saved its Monos work file, "" when unknown
+    holds: bool = True   # holds this instance's file (a groom / cloth cache of another instance does not)
+    current: bool = False
+
+
+VERSION_PICK_LIMIT = 15  # the newest few; older ones stay on the node's parm menu
+
+
+def version_picks(state: LoaderState, part: str, limit: int = VERSION_PICK_LIMIT) -> list[VersionPick]:
+    """The versions of ``part`` ("anim" = the shot's anim, or the asset's model on Source Asset; "lookdev", "groom",
+    "cloth") on disk, newest first, the node's own among them even when it is gone from disk."""
+    if not state.project_root:
+        return []
+    root = Path(state.project_root)
+    who: tuple[Path, str] | None = None
+    if part == "anim":
+        if is_asset(state):
+            asset_dir = _asset_dir(root, state)
+            if asset_dir is None:
+                return []
+            pub, current = model_publish_dir(asset_dir), state.model_version
+            found = _anim_versions(root, state)
+            who = (asset_dir, PART_DEPARTMENT["model"])
+        else:
+            if not state.shot:
+                return []
+            pub, current = anim_publish_dir(root, state.shot), state.anim_version
+            found = _anim_versions(root, state) if state.anim_file else []
+            who = (root / "02_shots" / state.shot, PART_DEPARTMENT["anim"])
+        versions = list_versions(pub)
+        holds_all = False
+    else:
+        if not _applies(state, part) or state.asset is None:
+            return []
+        asset_dir = _asset_dir(root, state)
+        if part == "lookdev":
+            pub = asset_dir / "05_lookdev" / "publish" if asset_dir else None
+        elif is_asset(state):
+            pub = groom_publish_dir(asset_dir) if asset_dir else None
+        else:
+            pub = fx_publish_dir(root, state.shot, part)
+        if pub is None:
+            return []
+        current = state.versions.get(part, "")
+        versions = _part_versions(root, state, part)
+        found = (_found_versions(root, state, part, _geo_count(root, state))
+                 if (state.anim_file or is_asset(state)) else [])
+        holds_all = part == "lookdev"  # a lookdev is the asset's: every version applies
+        if asset_dir is not None and part in PART_DEPARTMENT and (part == "lookdev" or is_asset(state)):
+            who = (asset_dir, PART_DEPARTMENT[part])
+    newest = sorted(versions, key=_vnum, reverse=True)[:limit]
+    if current and current not in newest:
+        newest = sorted([*newest, current], key=_vnum, reverse=True)
+    out = []
+    for v in newest:
+        author = work_author(who[0], who[1], v) if who else None
+        out.append(VersionPick(v, _folder_date(pub / v) if v in versions else "", author[0] if author else "",
+                               holds_all or v in found or not found, v == current))
+    return out
+
+
+# --- dragging assets out of Add assets (the user's ask, 2026-11-22) -----------------------------------------------
+# A drag carries one small file per asset: Houdini hands a drop on a Network Editor or a Scene Viewer to
+# scripts/externaldragdrop.py as a list of files, nothing else, so the file names what to load.
+ASSET_DRAG_EXT = ".monofx_asset"
+
+
+def is_asset_drag(path: str) -> bool:
+    return str(path).lower().endswith(ASSET_DRAG_EXT)
+
+
+def write_asset_drags(folder: Path, root: str, names: list[str]) -> list[str]:
+    """One ``<asset>.monofx_asset`` per asset in ``folder`` (JSON: project root, asset); their paths."""
+    import json
+
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name in names:
+        f = folder / f"{name}{ASSET_DRAG_EXT}"
+        f.write_text(json.dumps({"root": str(root), "asset": name}), encoding="utf-8")
+        out.append(f.as_posix())
+    return out
+
+
+def read_asset_drags(paths: list[str]) -> dict[str, list[str]]:
+    """{project root: asset names} of the drag files among ``paths``, in their order; unreadable ones are left out."""
+    import json
+
+    out: dict[str, list[str]] = {}
+    for path in paths:
+        if not is_asset_drag(path):
+            continue
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        root, asset = str(data.get("root", "")), str(data.get("asset", ""))
+        if root and asset and asset not in out.setdefault(root, []):
+            out[root].append(asset)
+    return out

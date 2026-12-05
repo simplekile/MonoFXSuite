@@ -73,6 +73,25 @@ if path and pairs:
                     spec.typeName = "Xform"
                 spec = layer.GetPrimAtPath(spec.path.GetParentPath())
             Sdf.CopySpec(src, a, layer, c)
+        # The lookdev's curve shape wins (the user's call, 2026-11-22): this copy sits above the lookdev, and the
+        # cache's own type / basis / wrap (Helen's: linear) hid the lookdev's (cubic B-spline pinned). Each one the
+        # lookdev authors is taken off the copy. Not when the lookdev makes it cubic and a curve has under 4 CVs:
+        # Karma would drop those curves.
+        below = hou.pwd().inputs()[0].stage() if hou.pwd().inputs() else None
+        for a, c in pairs:
+            spec = layer.GetPrimAtPath(c)
+            prim = below.GetPrimAtPath(c) if below is not None and spec is not None else None
+            if not prim:
+                continue
+            counts = spec.attributes["curveVertexCounts"].default if "curveVertexCounts" in spec.attributes else None
+            few = bool(counts) and min(counts) < 4
+            look_type = prim.GetAttribute("type")
+            if few and look_type and look_type.HasAuthoredValue() and look_type.Get() == "cubic":
+                continue
+            for name in ("type", "basis", "wrap"):
+                attr = prim.GetAttribute(name)
+                if attr and attr.HasAuthoredValue() and name in spec.attributes:
+                    spec.RemoveProperty(spec.attributes[name])
         if hda.evalParm("@MODE@") == "clip":
             # The clips give every animated value: take the copied frame's own values off (time samples and the
             # default) so nothing in this layer can beat a clip. A Graft Stages after the loader (the shot layout's
@@ -102,9 +121,14 @@ if path and pairs:
 # groom lost its points). So: every time sample on the groom's prims, and the default of each attribute the cache
 # animates, erased; an attribute the cache does not have at all keeps its value as a default (a lookdev-only primvar),
 # counts, type, basis, bindings stay.
+# The extent goes too, with clips or a $F sublayer (2026-11-22): the lookdev's is its rest pose (Helen's V009 authors
+# one on /Groom/<name>, near the origin) and the cache authors none, so the groom's bounds stayed at the origin while
+# its points moved with the body at (82, 31, 327): a camera framed on the bounds saw nothing. Without an extent USD
+# and Hydra compute the bounds from the points. A cache with its own extent keeps it (from the clip / frame file).
 GROOM_UNANIMATE_CODE = '''from pxr import Sdf
 hda = hou.pwd().parent()
-if hda.evalParm("@MODE@") == "clip":
+mode = hda.evalParm("@MODE@")
+if mode in ("clip", "sublayer"):
     layer = hou.pwd().editableLayer()
     inst = hda.evalParm("mx_instance_name")
     _use = hda.parm("mx_use_prim")
@@ -119,8 +143,19 @@ if hda.evalParm("@MODE@") == "clip":
         attrs = list(spec.attributes) if spec else []
         return {x.name for x in attrs}, {x.name for x in attrs if cache.GetNumTimeSamplesForPath(x.path)}
 
+    def drop_extent(spec, has):
+        attr = spec.attributes["extent"] if "extent" in spec.attributes else None
+        if attr is not None and (mode == "clip" or "extent" not in has):
+            for t in list(layer.ListTimeSamplesForPath(attr.path)):
+                layer.EraseTimeSample(attr.path, t)
+            attr.ClearDefaultValue()
+        for child in spec.nameChildren:
+            drop_extent(child, has)
+
     def unanimate(spec, has, animated):
         for attr in spec.attributes:
+            if attr.name == "extent":
+                continue  # drop_extent's
             samples = list(layer.ListTimeSamplesForPath(attr.path))
             keep = layer.QueryTimeSample(attr.path, samples[0]) if samples and attr.name not in has else None
             for t in samples:
@@ -135,7 +170,10 @@ if hda.evalParm("@MODE@") == "clip":
     for a, c in pairs:
         spec = layer.GetPrimAtPath(root + c) if root is not None else None
         if spec is not None:
-            unanimate(spec, *cache_attrs(a))
+            has, animated = cache_attrs(a)
+            drop_extent(spec, has)
+            if mode == "clip":
+                unanimate(spec, has, animated)
 '''.replace("@MODE@", config.P_FX["groom"]["mode"]).replace("@TOPO@", config.P_GROOM_TOPO)
 
 # Heavy parts render only (the user's call, 2026-11-17: Helen's lookdev pulls 956 EXR UDIM tiles, 2.1 GB, and the
@@ -155,6 +193,8 @@ if root is not None:
     # Subdivision per mesh: shot rule > lookdev > anim > none (adapter.author_subd, logic.subd_plan)
     from apps.houdini import anim_loader_adapter
     anim_loader_adapter.author_subd(hda, stage)
+    # Groom curves: Karma's curve basis / width scale / style from the shot's rules (adapter.author_curves)
+    anim_loader_adapter.author_curves(hda, stage)
 for top in instance_prims(stage):
     for prim in Usd.PrimRange(top):
         if not look_vp:
@@ -174,6 +214,22 @@ stage = hou.pwd().editableStage()
 from apps.houdini import anim_loader_adapter
 anim_loader_adapter.author_show(hda, stage)
 '''
+
+# Time codes per second of the branch = the anim / geometry file's, the last layer slot set (adapter: lookdev, fx,
+# then the anim). A Sublayer LOP takes the strongest layer's, the lookdev's: V001 of veh_Spaceship authors none, so
+# the branch read USD's fallback 24 and a 30 fps anim was squeezed into 0-24 (sh002 v004). 0 = the file says
+# nothing: Houdini's own rule. Python with hou and pxr only, so a baked loader keeps it.
+BRANCH_FPS_EXPR = '''from pxr import Sdf
+node = hou.pwd().parent()
+files = [node.evalParm(n) for n in (%s) if node.parm(n) is not None]
+files = [f for f in files if f]
+layer = Sdf.Layer.FindOrOpen(files[-1]) if files else None
+if layer is None:
+    return 0
+if layer.HasTimeCodesPerSecond():
+    return layer.timeCodesPerSecond
+return layer.framesPerSecond if layer.HasFramesPerSecond() else 0
+''' % ", ".join(repr(n) for n in config.P_LAYERS)
 
 PYTHON_MODULE = "from apps.houdini.anim_loader_adapter import *\n"
 ON_CREATED = "from apps.houdini import anim_loader_adapter\nanim_loader_adapter.on_created(kwargs['node'])\n"
@@ -196,12 +252,49 @@ def _node(parent, kind, name, inputs=(), **parms):
     return n
 
 
+# Camera aperture (config.P_CAM_APERTURE): nothing on the publish's own (default); else the loader's width in mm and
+# the height from the publish camera's own ratio, or from the loader's ratio. Only the cameras of the loaded file:
+# input 0's cameras pass through untouched. USD lens values are tenths of a scene unit.
+CAM_APERTURE_CODE = '''hda = hou.pwd().parent()
+mode = hda.parm("@MODE@")
+mode = mode.evalAsString() if mode is not None else "@PUBLISH@"  # a menu: its token, not its index
+path = hda.evalParm("@PATH@")
+if mode != "@PUBLISH@" and path:
+    from pxr import Sdf, Usd, UsdGeom
+    src = Sdf.Layer.FindOrOpen(path)
+    stage = hou.pwd().editableStage()
+    cams = []
+    if src is not None:
+        src.Traverse(Sdf.Path.absoluteRootPath, lambda p: cams.append(p) if p.IsPrimPath()
+                     and src.GetPrimAtPath(p).typeName == "Camera" else None)
+    tenths = 1.0 / (100.0 * UsdGeom.GetStageMetersPerUnit(stage))
+    width = hda.evalParm("horizontalAperture") * tenths
+    for p in cams:
+        prim = stage.GetPrimAtPath(p)
+        if not prim or not prim.IsA(UsdGeom.Camera):
+            continue
+        cam = UsdGeom.Camera(prim)
+        if mode == "@RATIO@":
+            rx, ry = hda.evalParm("aspectratiox"), hda.evalParm("aspectratioy")
+        else:
+            t = Usd.TimeCode.EarliestTime()
+            rx, ry = cam.GetHorizontalApertureAttr().Get(t), cam.GetVerticalApertureAttr().Get(t)
+        cam.GetHorizontalApertureAttr().Set(width)
+        if rx and ry and rx > 0 and ry > 0:
+            cam.GetVerticalApertureAttr().Set(width * ry / rx)
+'''.replace("@MODE@", config.P_CAM_APERTURE).replace("@PATH@", config.P_ANIM_PATH).replace(
+    "@PUBLISH@", config.CAM_APERTURE_PUBLISH).replace("@RATIO@", config.CAM_APERTURE_RATIO)
+
+
 def build_network(sub) -> None:
     src = sub.indirectInputs()[0]
     layers = _node(sub, "sublayer", "branch_layers", num_files=len(config.P_LAYERS))
     for i, name in enumerate(config.P_LAYERS, start=1):
         layers.parm(f"filepath{i}").set(f'`chs("../{name}")`')
-    topo = _node(sub, "pythonscript", "groom_topology", (layers,), python=GROOM_TOPO_CODE)
+    fps = _node(sub, "configurelayer", "branch_fps", (layers,))
+    fps.parm("timepersecond").setExpression(BRANCH_FPS_EXPR, hou.exprLanguage.Python)
+    fps.parm("settimepersecond").setExpression('ch("timepersecond") > 0', hou.exprLanguage.Hscript)
+    topo = _node(sub, "pythonscript", "groom_topology", (fps,), python=GROOM_TOPO_CODE)
     ptg = topo.parmTemplateGroup()
     ptg.append(hou.StringParmTemplate("groom_file", "Groom File", 1))
     topo.setParmTemplateGroup(ptg)
@@ -225,17 +318,20 @@ def build_network(sub) -> None:
     # camera: 2.1's chain (cam_Loader -> transform1 -> camera_edit1 -> transform4), on top of input 0
     cam = _node(sub, "sublayer", "cam_layer", (src,), filepath1=f'`chs("../{config.P_ANIM_PATH}")`')
     cam_scale = _node(sub, "xform", "cam_scale", (cam,), usexformcommonapi=0, scale='=ch("../scale2")')
-    edit = _node(sub, "camera", "camera_edit", (cam_scale,), primpattern="%type:Camera", createprims=0)
-    keep = ("horizontalAperture", "clippingRange", "houdiniguidescale")
+    # before camera_edit: cam_x100 works on its input's last modified prims, which a Camera LOP sets to the cameras
+    # and a Python LOP does not (the camera lost its x100 scale with cam_aperture last)
+    aperture = _node(sub, "pythonscript", "cam_aperture", (cam_scale,), python=CAM_APERTURE_CODE)
+    edit = _node(sub, "camera", "camera_edit", (aperture,), primpattern="%type:Camera", createprims=0)
+    # clipping and guide scale only: the aperture is cam_aperture's (2.1 set the width alone here, 36 mm by default,
+    # and left the height, so a 16:9 publish came out 3.05:1); nothing else is touched (transform, lens, focus)
+    keep = ("clippingRange", "houdiniguidescale")
     for p in edit.parms():
         if p.name().endswith("_control") and not any(k in p.name() for k in keep):
             try:
                 p.set("none")
             except hou.OperationFailed:
                 pass
-    edit.parm("aperture").set("setratio")
-    for name in ("horizontalAperture", "clippingRange1", "clippingRange2", "aspectratiox", "aspectratioy",
-                 "xn__houdiniguidescale_s3a"):
+    for name in ("clippingRange1", "clippingRange2", "xn__houdiniguidescale_s3a"):
         edit.parm(name).setExpression(f'ch("../{name}")', hou.exprLanguage.Hscript)
     cam_x100 = _node(sub, "xform", "cam_x100", (edit,), xforminworldspace=0, usexformcommonapi=0, scale=100.0)
 
@@ -411,10 +507,20 @@ def _parm_templates() -> hou.ParmTemplateGroup:
 
     cam = T.FolderParmTemplate("f_cam", "Camera", folder_type=T.folderType.Simple)
     cam.setConditional(T.parmCondType.HideWhen, cam_only)
-    cam.addParmTemplate(T.FloatParmTemplate("horizontalAperture", "Horizontal Aperture", 1, default_value=(36.0,),
-                                            min=1, max=100))
-    cam.addParmTemplate(T.FloatParmTemplate("aspectratio", "Aspect Ratio", 2, default_value=(16.0, 9.0),
-                                            naming_scheme=T.parmNamingScheme.XYZW))
+    # The publish's aperture by default: Blender writes its camera's real sensor (sh011: 20.955 x 11.787 mm, 16:9)
+    ap = config.P_CAM_APERTURE
+    cam.addParmTemplate(T.MenuParmTemplate(
+        ap, "Aperture", (config.CAM_APERTURE_PUBLISH, config.CAM_APERTURE_WIDTH, config.CAM_APERTURE_RATIO),
+        ("Publish's aperture", "Set width, keep the publish's ratio", "Set width and ratio"), default_value=0,
+        help="The publish's camera as Blender wrote it, or a sensor width in mm with the height from the publish's "
+             "ratio or from Aspect Ratio."))
+    width = T.FloatParmTemplate("horizontalAperture", "Horizontal Aperture", 1, default_value=(36.0,), min=1, max=100)
+    width.setConditional(T.parmCondType.HideWhen, f'{{ {ap} == "{config.CAM_APERTURE_PUBLISH}" }}')
+    cam.addParmTemplate(width)
+    ratio = T.FloatParmTemplate("aspectratio", "Aspect Ratio", 2, default_value=(16.0, 9.0),
+                                naming_scheme=T.parmNamingScheme.XYZW)
+    ratio.setConditional(T.parmCondType.HideWhen, f'{{ {ap} != "{config.CAM_APERTURE_RATIO}" }}')
+    cam.addParmTemplate(ratio)
     # Base1 names (clippingRange1 / 2), as in 2.1 and as the inner camera reads them; the default XYZW named them
     # clippingRangex / y and the clipping never reached the camera
     cam.addParmTemplate(T.FloatParmTemplate("clippingRange", "Clipping Range", 2, default_value=(0.0001, 1e6),
@@ -447,6 +553,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
         T.StringParmTemplate("mx_groom_asset", "Groom Asset (2.1)", 1),
         T.StringParmTemplate("mx_cloth_asset", "Cloth Asset (2.1)", 1),
         T.StringParmTemplate(config.P_SUBD_RULES, "Subdivision Rules", 1),
+        T.StringParmTemplate(config.P_CURVE_RULES, "Curve Rules", 1),
         T.StringParmTemplate(config.P_SHOW_RULES, "Show Rules", 1),
         T.StringParmTemplate(config.P_GROOM_TOPO, "Groom Topology File", 1),
         *[T.StringParmTemplate(n, n, 1) for n in config.P_LAYERS],
