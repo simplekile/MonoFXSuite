@@ -2983,6 +2983,17 @@ mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
+  spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
+  `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
+  (sandbox `tests/t112_v03_b5/out5c/`, `run5c.sh --only fx`): 38 PASS, 1 KNOWN (`i6_shot_sh025_curl_kink`, as
+  before), 0 FAIL; `i4_recook_kink_alone_1lock` display 0.218 s against 0.3 s, grown = changed. So out5's 0.328 s was
+  the busy machine, not B8'. Sessions of this account: `070 · UI · Tiếp W1 panel và HUD Grooming` (W1 items 8-10,
+  branch `claude/grooming-v03-w1-panel-b*`), `071 · DCC · Tiếp W3 tăng tốc Grooming` (W3 steps 1-4, branch
+  `claude/grooming-v03-w3-speed-b*`), `072 · DCC · W2B sửa sợi tóc Grooming` (W2 phase B part 1: items that do not
+  touch the per-lock loop or `region_owners`, branch `claude/grooming-v03-w2b-strands*`; part 2, notes 49 / 28 / 30
+  / 33 / 36 / 37, after W3 merges). 060, 063, 064, 065 archived (the user's yes).
+
 - **2026-12-05 ~07:30, second account, stopping (the user: "write the handoff, then stop everything").** All its
   sessions and hython runs are stopped; nothing pushed. State to pick up from:
   - Lead `claude/grooming-v03-lead` at 68964fb (origin/main merged in 38d6c1e). pytest 1749 passed. accept_v03 on
@@ -3030,6 +3041,43 @@ branch, so the other can carry on. Newest first.
   - Still to do by the lead: merge W1 / W3 / W2A when they report; start W2 phase B after W3 merges; W3 step 5 after
     W1; W4 after all; a release after PR #64 (v0.4's order).
 
+### B2, note 31: "own", each lock grows on its own skin (2026-12-04, prototype only, nothing in the HDA)
+
+The user wants an option beside today's shared skin, which stays: each lock grows like a hand groom with one Hair
+Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet_density_own.png` (c | own).
+- Footprint: today's `REGION_FOOTPRINT` disc (0.5 x the widest band of the lock's first tenth, round its root on the
+  skin). It is the rule drawn locks and Update regions already use and freeze, so no new projection is needed.
+  The mesh's projected root band would fit flat locks better (the disc is too large across the thickness), but it
+  would be a new step. Every lock covering a skin prim grows it at the full density (share 1: region_frame, join,
+  density and the layers' VEX).
+- Fill: skin no footprint covers goes to one lock only, the one whose mesh lies nearest over it (today's rule
+  without the 0.1 cm stacking share, `REGION_MESH_SHARE_CM` 0). The section floor stays (note 18: keep c).
+
+| | c today | own |
+|---|---|---|
+| strands | 118,705 | 130,466 (+9.9 %) |
+| shared skin prims (of 24,320) | 9,626 | 2,410 (footprints overlapping) |
+| per cm² of mid section p5 / 50 / 95, spread | 181 / 367 / 3,664, 20.3 | 181 / 430 / 3,822, 21.1 |
+| per cm² of mean section p5 / 50 / 95, spread | 240 / 356 / 4,446, 18.6 | 264 / 422 / 4,638, 17.6 |
+| 1 cm patches with no roots (of 576) | 132 | 141 |
+| patches at 150/cm² or more | 150 | 148 |
+| patches thinner / thicker than today by 5 % | - | 147 / 175 (ratio p5 0.50, p95 1.58) |
+| roots off their lock's skin (of 6,000) | 78 | 103 |
+| own mesh over 1 cm farther than the nearest lock's | 232 | 264 |
+| cold cook | 13.0 s | 14.8 s |
+
+- Correction to note 18 d's notes: most of today's 9,626 shared prims come from the 0.1 cm stacking share past
+  the footprints, not from footprints overlapping (2,410 are footprints).
+- The gain goes to locks whose footprints overlap: hair_back_05 3,040 -> 3,998, back_01 2,514 -> 3,603, back_13
+  2,298 -> 3,486, back_06 / 18 842 -> ~1,420. No lock loses more than 1 %.
+- The 132 bare patches of today are skin whose roots start their lock elsewhere (under floating mesh, root_far)
+  and skin at the scalp's edges. own adds 9, where the fill now has one owner whose mesh floats. The fill covers every
+  prim (no prim without an owner), but its roots can still move to the lock's start.
+- Editing one lock never changes another's count through a footprint. Fill skin can still move between two locks on
+  Update regions when a mesh moves (it goes to the nearest mesh).
+- On the sheet, today and own look the same from these views.
+- To build: `grooming_masks` divides layers by the owner count in Python (the region keys, the layers' add): own
+  needs share 1 there too. Not tested: layers on, drawn locks, the GUI.
 
 ## W3 result (partial, 2026-12-05, branch claude/grooming-v03-w3-speed-dde0d4)
 
