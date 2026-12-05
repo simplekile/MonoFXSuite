@@ -58,6 +58,11 @@ OUTPUT_LABELS = ("Display", "Groom", "Mesh")   # B7' item 11: output 2, the hair
 # tick on one Helen lock: 0.14 s, its largest 0.36 s); past this many strands (a group) a fraction of
 # them, snapped to PREVIEW_FACTOR_STEP, and the panel says which fraction
 DRAG_STRAND_BUDGET = 10_000
+# W3: the compiled per-lock loop (build_hda._compile_loop). Python cannot run inside it, so what it loads from the
+# cache comes in packed, tagged `feed` (loop_feed), and what it keeps leaves it packed, tagged `emit` (loop_store)
+LOOP_FEED = {"auto": 1, "under": 2}         # the lock's automatic roots; its strands under its top effect
+LOOP_EMIT = {"strands": 0, "auto": 1, "thin": 2, "under": 3, "top": 4}
+FX_NO_EFFECT_KEY = "none"     # the effects part of the prefix key of a lock of one effect: its strands before any effect
 DRAG_SEGMENTS = 12
 # Focus (the panel's selection): the selected locks keep their colour, the others are drawn see-through
 GHOST_ALPHA = 0.15            # per strand: a lock is thousands of strands deep, so it adds up; 0.04-0.12

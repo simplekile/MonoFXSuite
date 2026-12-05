@@ -623,8 +623,8 @@ def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     src = build_hda.VEX_STRAND_TILT_APPLY
     assert src.count("tilt_strand(") == 2      # defined once, called once
     assert "if (len(tl0) == 0) return;" in src  # no tilt: nothing written
-    body = inspect.getsource(build_hda._effects_stack)
-    assert '"strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin]' in body
+    body = inspect.getsource(build_hda._fx_pass)      # W3: one pass of the stack, its nodes
+    assert 'w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])' in body
     order = config.EFFECT_BASE_ORDER
     assert order.index("clump") < order.index("tilt") < order.index("length") < order.index("frizz")
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT

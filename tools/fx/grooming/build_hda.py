@@ -1844,6 +1844,12 @@ f@fx_preserve = p[%(p0)d + 4];
 f@fx_crossover = p[%(p0)d + 5];
 """ % {"stride": FX_STRIDE, "nstr": FX_STR, "p0": FX_P0}
 
+# W3: the top effect's pass, run apart from the loop over the passes under it (`_effects_stack`): the pass is the last
+# of the stack, whatever was loaded (fx_start)
+VEX_FX_CUR_TOP = VEX_FX_CUR.replace('int it = detail(0, "iteration", 0) + start;',
+                                    'int KN[] = prim(1, "fx_kind", 0); int it = len(KN) - 1;')
+assert VEX_FX_CUR_TOP != VEX_FX_CUR
+
 VEX_FX_CLUMP = VEX_FX_LIB + r"""// Clump (hairclump::2.0 per level after this): each strand's blend = the effect's blend (the base: the lock's clump
 // setting, as strand_tags wrote it) x its weight x variation
 float p[] = detail(1, "fx_p");
@@ -2962,12 +2968,13 @@ def _node(parent, kind, name, inputs=(), **parms):
     return n
 
 
-def _hairclump(sub, name, inputs, level: int):
+def _hairclump(sub, name, inputs, level: int, cur_name: str = "fx_cur"):
     """One clump level (S2: hairclump::2.0 per level, Clump Within Clumps on the level above's id). Size and
     tightness come from fx_cur as text (the doubles the v0.2b parm gave hairclump: a float32 attribute is not the
     same number); stray, crossover and preserve length from its floats. Level 0 is v0.2b's clump."""
     c = _node(sub, "hairclump::2.0", name, inputs)
-    cur = "../fx_cur"
+    _bake_hairclump(c)
+    cur = "../" + cur_name
     c.parm("clumpsize").setExpression('atof(details("%s", "fx_s%d"))' % (cur, level))
     c.parm("tightness").setExpression('atof(details("%s", "fx_s%d"))' % (cur, 3 + level))
     # the strand's blend (fx_clump_blend: the lock's clump x its weight) is hairclump's blend: its tightness alone
@@ -2986,17 +2993,86 @@ def _hairclump(sub, name, inputs, level: int):
     return c
 
 
-def _effects_stack(sub, tags, skin, begin, cut):
-    """The lock's effects stack (v0.3, S1's mechanism): a For-Each in feedback mode, fx_n passes (the lock's spine,
-    grooming_fx.cook_fx_stack), a Switch by the pass's kind (fx_cur) that cooks only that effect's nodes. A lock
-    with no effect to run skips the loop (fx_any). Returns the node after the stack."""
+def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
+    """One pass of the effects stack (S1): every effect's nodes on the strands `fb`, a Switch by the pass's kind
+    (`cur`'s fx_k) that cooks only that effect's nodes. Nodes are named as v0.3 named them with `prefix` "" (the
+    loop over the passes under the top effect), else `prefix` + the name without "fx_" (the top pass, W3).
+    Returns (the Switch, every node made)."""
+    made = []
+
+    def nm(name):
+        if not prefix:
+            return name
+        return prefix + (name[3:] if name.startswith("fx_") else name)
+
+    def w(name, code, cls, inputs):
+        n = _wrangle(sub, nm(name), code, cls, inputs)
+        made.append(n)
+        return n
+
+    def nd(kind, name, inputs, **parms):
+        n = _node(sub, kind, nm(name), inputs, **parms)
+        made.append(n)
+        return n
+
+    # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
+    rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut])
+    sec = w("fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
+    sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
+    # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
+    blend = w("fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])
+    c1 = _hairclump(sub, nm("clump"), [blend, skin], 0, cur.name())
+    c2 = _hairclump(sub, nm("fx_clump2"), [c1, skin], 1, cur.name())
+    made += [c1, c2]
+    l2 = nd("switch", "fx_clump_l2", [c1, c2])
+    l2.parm("input").setExpression('if(detail("../%s", "fx_levels", 0) >= 2, 1, 0)' % cur.name())
+    c3 = _hairclump(sub, nm("fx_clump3"), [l2, skin], 2, cur.name())
+    made.append(c3)
+    l3 = nd("switch", "fx_clump_l3", [l2, c3])
+    l3.parm("input").setExpression('if(detail("../%s", "fx_levels", 0) >= 3, 1, 0)' % cur.name())
+    # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
+    tilt = w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])
+    # 4 Length, 5 Frizz: v0.2b's length_frizz in two (P is float32 between them: the same bytes)
+    length_f = w("fx_length", VEX_FX_LENGTH, PRIM, [fb, cur, cut])
+    length_p = w("fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])
+    length = nd("attribdelete", "fx_length_done", [length_p], primdel="fx_lm fx_lscale")
+    frizz = w("fx_frizz", VEX_FX_FRIZZ, PRIM, [fb, cur, cut])
+    # 6 Curl: points (16 a turn) on the strands it reaches, then the helix
+    rule = w("fx_curl_rule", VEX_FX_CURL_RULE, PRIM, [fb, cur, cut])
+    res = nd("resample", "fx_curl_resample", [rule], group="fx_res", maintainprimorder=1, dolength=0,
+             dosegs=1, segs=10, useattribs=1)
+    # Resample puts the points of the strands it rebuilds after all the others: with only some strands of a lock
+    # resampled, a strand's points were no longer one run in prim order, which every reader of the cached strands
+    # assumes (grooming-check's hair_arrays, the acceptance): t113 read 16 of 61 Helen locks as flung 20 cm, roots
+    # included, while every strand was right by its own vertices. Points back in vertex order, strand by strand
+    res_sorted = nd("sort", "fx_curl_res_order", [res], ptsort="vtxord")
+    res_any = nd("switch", "fx_curl_res_any", [rule, res_sorted])
+    res_any.parm("input").setExpression('if(nprimsgroup("../%s", "fx_res") > 0, 1, 0)' % rule.name())
+    res_clean = nd("attribdelete", "fx_curl_res_clean", [res_any], primdel="num_segments")
+    res_groups = nd("groupdelete", "fx_curl_groups", [res_clean])
+    res_groups.parm("group1").set("fx_res")
+    curl = w("fx_curl", VEX_FX_CURL, PRIM, [res_groups, cur, cut])
+    # 7 Kink, 8 Bend
+    kink = w("fx_kink", VEX_FX_KINK, PRIM, [fb, cur, cut])
+    bend = w("fx_bend", VEX_FX_BEND, PRIM, [fb, cur, cut, begin])
+    sw = nd("switch", "fx_switch", [fb, sec_out, l3, tilt, length, frizz, curl, kink, bend])
+    sw.parm("input").setExpression('detail("../%s", "fx_k", 0)' % cur.name())
+    return sw, made
+
+
+def _effects_stack(sub, tags, skin, begin, cut, feed_in):
+    """The lock's effects stack (v0.3, S1's mechanism; W3 split it in two): a For-Each in feedback mode over the
+    passes UNDER the top effect (fx_n - 1 of them, grooming_fx.cook_fx_stack), then the top effect's pass on its own
+    (fx_top_*). Each pass runs only its effect's nodes (`_fx_pass`). A lock with no effect skips both (fx_any).
+    Python cannot run inside the compiled per-lock loop, so the strands under the top effect (round 8's
+    fx_prefix_tap) are the loop's output and the strands after the top effect are the top pass's: both leave the
+    lock's loop packed (`_lock_loop`'s emissions) and `loop_store` keeps them.
+    Returns (the stack's output, the strands under the top effect, after it, [(the loop's end, its nodes)])."""
     # round 8: the lock's strands under its top effect from the cache when only that effect changed (lock_keys'
-    # fx_start): nothing upstream of the stack cooks (a Switch cooks the input it takes)
-    load = _node(sub, "python", "fx_prefix_load", [begin])
-    load.parm("python").set("from apps.houdini import grooming_adapter\n"
-                            "grooming_adapter.cook_prefix_load(hou.pwd())\n")
+    # fx_load; W3: also a lock of one effect, its strands before any effect): nothing upstream of the stack cooks
+    load = _feed_take(sub, "fx_prefix_load", feed_in, begin, config.LOOP_FEED["under"])
     src = _node(sub, "switch", "fx_src", [tags, load])
-    src.parm("input").setExpression('if(prim("../foreach_begin", 0, "fx_start", 0) > 0, 1, 0)')
+    src.parm("input").setExpression('prim("../foreach_begin", 0, "fx_load", 0)')
     fb = _node(sub, "block_begin", "fx_begin", [src])
     fb.parm("method").set("feedback")
     fb.parm("blockpath").set("../fx_end")
@@ -3004,61 +3080,211 @@ def _effects_stack(sub, tags, skin, begin, cut):
     meta.parm("method").set("metadata")
     meta.parm("blockpath").set("../fx_end")
     cur = _wrangle(sub, "fx_cur", VEX_FX_CUR, DETAIL, [meta, begin])
-    # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
-    rank = _wrangle(sub, "fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut])
-    sec = _wrangle(sub, "fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
-    sec_out = _node(sub, "attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
-    # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
-    blend = _wrangle(sub, "fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])
-    c1 = _hairclump(sub, "clump", [blend, skin], 0)
-    c2 = _hairclump(sub, "fx_clump2", [c1, skin], 1)
-    l2 = _node(sub, "switch", "fx_clump_l2", [c1, c2])
-    l2.parm("input").setExpression('if(detail("../fx_cur", "fx_levels", 0) >= 2, 1, 0)')
-    c3 = _hairclump(sub, "fx_clump3", [l2, skin], 2)
-    l3 = _node(sub, "switch", "fx_clump_l3", [l2, c3])
-    l3.parm("input").setExpression('if(detail("../fx_cur", "fx_levels", 0) >= 3, 1, 0)')
-    # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
-    tilt = _wrangle(sub, "strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])
-    # 4 Length, 5 Frizz: v0.2b's length_frizz in two (P is float32 between them: the same bytes)
-    length_f = _wrangle(sub, "fx_length", VEX_FX_LENGTH, PRIM, [fb, cur, cut])
-    length_p = _wrangle(sub, "fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])
-    length = _node(sub, "attribdelete", "fx_length_done", [length_p], primdel="fx_lm fx_lscale")
-    frizz = _wrangle(sub, "fx_frizz", VEX_FX_FRIZZ, PRIM, [fb, cur, cut])
-    # 6 Curl: points (16 a turn) on the strands it reaches, then the helix
-    rule = _wrangle(sub, "fx_curl_rule", VEX_FX_CURL_RULE, PRIM, [fb, cur, cut])
-    res = _node(sub, "resample", "fx_curl_resample", [rule], group="fx_res", maintainprimorder=1, dolength=0,
-                dosegs=1, segs=10, useattribs=1)
-    # Resample puts the points of the strands it rebuilds after all the others: with only some strands of a lock
-    # resampled, a strand's points were no longer one run in prim order, which every reader of the cached strands
-    # assumes (grooming-check's hair_arrays, the acceptance): t113 read 16 of 61 Helen locks as flung 20 cm, roots
-    # included, while every strand was right by its own vertices. Points back in vertex order, strand by strand
-    res_sorted = _node(sub, "sort", "fx_curl_res_order", [res], ptsort="vtxord")
-    res_any = _node(sub, "switch", "fx_curl_res_any", [rule, res_sorted])
-    res_any.parm("input").setExpression('if(nprimsgroup("../fx_curl_rule", "fx_res") > 0, 1, 0)')
-    res_clean = _node(sub, "attribdelete", "fx_curl_res_clean", [res_any], primdel="num_segments")
-    res_groups = _node(sub, "groupdelete", "fx_curl_groups", [res_clean])
-    res_groups.parm("group1").set("fx_res")
-    curl = _wrangle(sub, "fx_curl", VEX_FX_CURL, PRIM, [res_groups, cur, cut])
-    # 7 Kink, 8 Bend
-    kink = _wrangle(sub, "fx_kink", VEX_FX_KINK, PRIM, [fb, cur, cut])
-    bend = _wrangle(sub, "fx_bend", VEX_FX_BEND, PRIM, [fb, cur, cut, begin])
-    sw = _node(sub, "switch", "fx_switch", [fb, sec_out, l3, tilt, length, frizz, curl, kink, bend])
-    sw.parm("input").setExpression('detail("../fx_cur", "fx_k", 0)')
-    # after the pass under the top effect: keep the strands there (round 8)
-    tap = _node(sub, "python", "fx_prefix_tap", [sw, begin, cur])
-    tap.parm("python").set("from apps.houdini import grooming_adapter\n"
-                           "grooming_adapter.cook_prefix_tap(hou.pwd())\n")
-    tapped = _node(sub, "switch", "fx_tap_any", [sw, tap])
-    tapped.parm("input").setExpression('if(detail("../fx_cur", "fx_tap", 0) > 0, 1, 0)')
-    end = _node(sub, "block_end", "fx_end", [tapped])
+    sw, made = _fx_pass(sub, "", fb, cur, cut, skin, begin)
+    end = _node(sub, "block_end", "fx_end", [sw])
     end.parm("blockpath").set("../fx_begin")
     end.parm("templatepath").set("../fx_begin")
     end.parm("method").set("feedback")
     end.parm("itermethod").set("count")
-    end.parm("iterations").setExpression('prim("../foreach_begin", 0, "fx_n", 0) - prim("../foreach_begin", 0, "fx_start", 0)')
-    out = _node(sub, "switch", "fx_any", [tags, end])
+    # every pass under the top one; none when its strands came from the cache (fx_start = fx_n - 1)
+    end.parm("iterations").setExpression('max(prim("../foreach_begin", 0, "fx_n", 0) - 1 - '
+                                         'prim("../foreach_begin", 0, "fx_start", 0), 0)')
+    # the top effect: one pass, no loop (fx_top_cur reads the pass from the stack's length, not an iteration)
+    top_meta = _node(sub, "add", "fx_top_meta")
+    top_cur = _wrangle(sub, "fx_top_cur", VEX_FX_CUR_TOP, DETAIL, [top_meta, begin])
+    top_sw, _top_made = _fx_pass(sub, "fx_top_", end, top_cur, cut, skin, begin)
+    out = _node(sub, "switch", "fx_any", [tags, top_sw])
     out.parm("input").setExpression('if(prim("../foreach_begin", 0, "fx_n", 0) > 0, 1, 0)')
+    return out, end, top_sw, [(end, [cur] + made)]
+
+
+# ---- W3: the per-lock loop compiled ("Multithread when compiled": 4 of 32 cores before) ----
+# What a compiled block takes (SideFX's rules, met on Helen in t118): no Python SOP inside (the cache's loads and
+# stores happen before the loop, `loop_feed`, and after it, `loop_store`); every input from outside through a
+# Compile Begin and a Fetch Input block begin; geometry read by an expression only through a spare input
+# (`prim(-1, ...)`, `_spare_refs`); no node that is not compilable on a path the compile pass walks (it walks every
+# input of a Switch, so hairgen's and hairclump's unused branches are cut: `_bake_hairgen`). A compiled Switch
+# cooks the input it takes only, as an uncompiled one does.
+
+# hairgen::2.0's switches as they always evaluate in the loop (t118 `helen_expr.out`: its parms are the loop's,
+# its input the lock's region cut without N, restN, rnml, a third input or textures); the branches not taken hold
+# Python SOPs (check_source_points, create_attrib_lists) and read nodes by path, which a compiled block refuses
+HAIRGEN_SWITCHES = {"switch2": 1, "use_furdirection_attrib_else_use_N": 0, "SWITCH_PER_POINT9": 0,
+                    "SWITCH_USE_ANIM_SKIN_OR_ANIM_POINTS": 0, "create_rest": 1, "copy_rnml_to_N": 0,
+                    "copy_restN_to_N": 0, "switch3": 1, "switch7": 0, "SWITCH_PER_POINT1": 0,
+                    "switch_texture_sampling": 0, "extrude_and_blend": 0}
+HAIRCLUMP_SWITCHES = {"switch5": 0}     # the uv check: clump_skin carries uv, so the skin goes straight in
+
+
+def _bake_switches(node, switches: dict) -> None:
+    """Unlock an HDA instance and fix the named inner switches to the input they always take, the others
+    disconnected (the compile pass walks every input of a Switch)."""
+    node.allowEditingOfContents()
+    for name, idx in switches.items():
+        s = node.node(name)
+        p = s.parm("input")
+        p.deleteAllKeyframes()
+        # by connection, not inputs(): an input from the HDA's own input is an indirect input, not a node
+        conns = {c.inputIndex(): (c.inputItem(), c.outputIndex()) for c in s.inputConnections()}
+        src = conns.get(idx)
+        for i in sorted(conns, reverse=True):
+            s.setInput(i, None)
+        if src is not None:
+            s.setInput(0, src[0], src[1])
+        p.set(0)
+
+
+def _bake_hairgen(hg) -> None:
+    _bake_switches(hg, HAIRGEN_SWITCHES)
+    core = hg.node("hairgencore")
+    core.parm("createrestrootattrib").deleteAllKeyframes()
+    core.parm("createrestrootattrib").set(0)
+    scatter = hg.node("scatter2")
+    scatter.parm("usedensityattrib").deleteAllKeyframes()
+    scatter.parm("usedensityattrib").set(1)        # the region carries `density` (region_density, mask_skin)
+
+
+def _bake_hairclump(c) -> None:
+    _bake_switches(c, HAIRCLUMP_SWITCHES)
+
+
+def _spare_input(n, k: int, path: str) -> None:
+    name = "spare_input%d" % k
+    if n.parm(name) is None:
+        n.addSpareParmTuple(hou.StringParmTemplate(name, "Spare Input %d" % k, 1,
+                                                   string_type=hou.stringParmType.NodeReference,
+                                                   tags={"opfilter": "!!SOP!!", "oprelative": "."}))
+    n.parm(name).set(path)
+
+
+_GEO_REF = None
+
+
+def _spare_refs(n, resolve) -> None:
+    """Every geometry read by path in `n`'s expressions and backtick strings (`prim("../foreach_begin", ...)`) made a
+    read of a spare input (`prim(-1, ...)`): a compiled block takes no path. `resolve(name)` gives the node the
+    read goes to (the same node, or the Fetch Input that brings it into the block)."""
+    import re
+    global _GEO_REF
+    if _GEO_REF is None:
+        _GEO_REF = re.compile(r'\b(prim|prims|point|points|vertex|detail|details|nprims|npoints|nprimsgroup'
+                              r'|npointsgroup|haspointattrib|hasprimattrib|hasdetailattrib|hasvertexattrib)'
+                              r'(\s*\(\s*)"\.\./([A-Za-z0-9_]+)"')
+    targets = []
+
+    def to_input(m):
+        t = resolve(m.group(3))
+        if t not in targets:
+            targets.append(t)
+        return "%s%s-%d" % (m.group(1), m.group(2), targets.index(t) + 1)
+
+    for p in n.parms():
+        if p.name().startswith("spare_input") or p.name() == "snippet":
+            continue
+        try:
+            expr = p.expression()
+        except hou.OperationFailed:
+            expr = None
+        if expr is not None:
+            new = _GEO_REF.sub(to_input, expr)
+            if new != expr:
+                p.setExpression(new, p.expressionLanguage())
+        elif p.parmTemplate().type() == hou.parmTemplateType.String:
+            raw = p.unexpandedString()
+            if "`" in raw:
+                new = _GEO_REF.sub(to_input, raw)
+                if new != raw:
+                    p.set(new)
+    for k, t in enumerate(targets):
+        _spare_input(n, k, n.relativePathTo(t))
+
+
+def _feed_take(sub, name, feed_in, begin, kind: int):
+    """What `loop_feed` packed for this lock of this kind (its automatic roots, its strands under the top effect),
+    unpacked as the cache held it."""
+    take = _wrangle(sub, name + "_pick", 'int lid = prim(1, "lock_id", 0);\n'
+                                         'if (i@lock_id != lid || i@feed != %d) removeprim(0, @primnum, 1);\n' % kind,
+                    PRIM, [feed_in, begin])
+    out = _node(sub, "unpack", name, [take])
+    out.parm("transfer_attributes").set("")
     return out
+
+
+def _emit(sub, name, src, kind: int, begin):
+    """`src` packed, tagged with the lock and what it is (config.LOOP_EMIT), for `loop_store`."""
+    pack = _node(sub, "pack", name + "_pack", [src])
+    return _wrangle(sub, name, 'int lid = prim(1, "lock_id", 0);\ni@lock_id = lid;\ni@emit = %d;\n' % kind, PRIM,
+                    [pack, begin])
+
+
+def _gate(sub, name, none, src, cond: str):
+    """`src` where `cond` (hscript) holds, else nothing; `src` cooks only then."""
+    sw = _node(sub, "switch", name, [none, src])
+    sw.parm("input").setExpression("if(%s, 1, 0)" % cond)
+    return sw
+
+
+def _compile_loop(sub, body, begin, end, inner, cb_name="loop_compile"):
+    """The per-lock loop made a compiled block: `body` the nodes inside the For-Each (`begin` .. `end`), `inner`
+    [(an inner loop's end, its nodes)]. Inputs from outside a block come in through a Fetch Input (block begin,
+    method input), from outside the compiled block also through a Compile Begin; geometry read by path in an
+    expression becomes a spare input. Returns the Compile End."""
+    ce = _node(sub, "compile_end", cb_name + "_end", [end])
+    path_ce = "../" + ce.name()
+    begins = {}
+
+    def compile_begin(src):
+        if src not in begins:
+            cb = _node(sub, "compile_begin", "%s_in_%s" % (cb_name, src.name()), [src])
+            cb.parm("blockpath").set(path_ce)
+            begins[src] = cb
+        return begins[src]
+
+    def fetcher(prefix, block_end, members, entry):
+        made = {}
+
+        def fetch(src):
+            if src in members or src in entry:
+                return src
+            if src not in made:
+                f = _node(sub, "block_begin", "%s_in_%s" % (prefix, src.name()), [src])
+                f.parm("method").set("input")
+                f.parm("blockpath").set("../" + block_end.name())
+                made[src] = f
+            return made[src]
+        return fetch, made
+
+    # the inner loops first: their fetches are nodes of the per-lock block
+    outer = set(body)
+    for iend, nodes in inner:
+        members = set(nodes)
+        ibegins = {n for n in sub.children() if n.type().name() == "block_begin"
+                   and n.parm("blockpath").eval() == "../" + iend.name()}
+        fetch, made = fetcher(iend.name().replace("_end", ""), iend, members, ibegins)
+        for n in nodes:
+            for i, src in enumerate(n.inputs()):
+                if src is not None:
+                    n.setInput(i, fetch(src))
+        for n in nodes:
+            _spare_refs(n, lambda nm, fetch=fetch: fetch(sub.node(nm)))
+        outer |= set(made.values())
+    entry = {n for n in sub.children() if n.type().name() == "block_begin"
+             and n.parm("blockpath").eval() == "../" + end.name()}
+    fetch, made = fetcher("loop", end, outer, entry)
+    for n in list(outer):
+        if n.type().name() == "block_begin" and n.parm("method").evalAsString() == "input":
+            continue
+        for i, src in enumerate(n.inputs()):
+            if src is not None and src not in outer and src not in entry:
+                n.setInput(i, fetch(src))
+    for n in outer | {end}:
+        _spare_refs(n, lambda nm: fetch(sub.node(nm)))
+    for f in list(made.values()) + sorted(entry, key=lambda x: x.name()):
+        src = f.inputs()[0] if f.inputs() else None
+        if src is not None and src not in outer:
+            f.setInput(0, compile_begin(src))
+    end.parm("multithread").set(1)
+    return ce
 
 
 DETAIL, PRIM, POINT = 0, 1, 2
@@ -3240,9 +3466,14 @@ def build_network(sub) -> None:
     section("Hair cache keys")
 
     # ---- hairgen per lock ----
+    # W3: the loop is a compiled block (`_compile_loop`), its locks cooked side by side. What it loads from the cache
+    # comes in packed (loop_feed); what it keeps leaves it packed (the emissions below) and loop_store keeps it
+    feed = _node(sub, "python", "loop_feed", [to_cook])
+    feed.parm("python").set("from apps.houdini import grooming_adapter\n"
+                            "grooming_adapter.cook_loop_feed(hou.pwd())\n")
+    body_from = set(sub.children())
     begin = _node(sub, "block_begin", "foreach_begin", [to_cook], method=1, blockpath="../foreach_end")
-    scalp_in = _node(sub, "block_begin", "foreach_scalp", [regions], method=3, blockpath="../foreach_end")
-    cut = _wrangle(sub, "region_cut", VEX_REGION_CUT, PRIM, [scalp_in, begin])
+    cut = _wrangle(sub, "region_cut", VEX_REGION_CUT, PRIM, [regions, begin])
     frame0 = _wrangle(sub, "region_frame", VEX_REGION_FRAME, DETAIL, [cut, begin])
     # the root steps read the mesh as modelled (mesh_pu), not MESH_CARRIED: an edit with the root handle in place
     # moves no root (the plan, After 037b's recheck)
@@ -3270,6 +3501,7 @@ def build_network(sub) -> None:
         'max(1, rint(detail("../region_frame", "lock_strands", 0) * prim("../foreach_begin", 0, "strand_factor", 0)) '
         '+ detail("../region_frame", "whorl_n", 0) + detail("../region_start", "start_x", 0))')
     hairgen.parm("thickness").setExpression('ch("../strand_width")')
+    _bake_hairgen(hairgen)
     pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, frame, begin, mesh_pu])
     # density layers (v0.2a), only for a lock a layer covers (the switches read its mask_set; the others go
     # through the v0.1 nodes alone). The automatic roots are grown as without layers and each is kept by
@@ -3286,23 +3518,16 @@ def build_network(sub) -> None:
     # The thinning order is lazy with "Fit lookup per lock" off too (the user, 2026-11-15): made eagerly it
     # cost 2.48 s of the cold cook (display 1.16 x v0.1's, t67); lazily, with the toggle off, a lock's first
     # stroke may go over the stroke limit by 0.05-0.09 s, once per lock (a known, stated cost)
-    auto_store = _node(sub, "python", "auto_store", [pick, begin])
-    auto_store.parm("python").set("from apps.houdini import grooming_adapter\n"
-                                  "grooming_adapter.cook_auto_store(hou.pwd())\n")
-    auto_load = _node(sub, "python", "auto_load", [begin])
-    auto_load.parm("python").set("from apps.houdini import grooming_adapter\n"
-                                 "grooming_adapter.cook_auto_load(hou.pwd())\n")
-    auto = _node(sub, "switch", "auto_roots", [auto_store, auto_load])
+    # (W3: kept by loop_store from the loop's emission "auto", loaded from loop_feed)
+    auto_load = _feed_take(sub, "auto_load", feed, begin, config.LOOP_FEED["auto"])
+    auto = _node(sub, "switch", "auto_roots", [pick, auto_load])
     auto.parm("input").setExpression('if(prim("../foreach_begin", 0, "auto_cached", 0) >= 1, 1, 0)')
     # the order the automatic roots go in when a layer thins them (thin_u) is made only for a lock a layer
     # covers, the first time, and kept with its automatic roots (the same cache entry, now with thin_u:
     # auto_cached 2). Made for every lock on every cook it was 4.5 s of Helen's cold cook (a single-threaded
     # detail wrangle, 38 us a root), with or without layers: the display's cold cook was 1.13 x v0.1's
     thin_order = _wrangle(sub, "thin_order", VEX_THIN_ORDER, DETAIL, [auto])
-    thin_store = _node(sub, "python", "thin_store", [thin_order, begin])
-    thin_store.parm("python").set("from apps.houdini import grooming_adapter\n"
-                                  "grooming_adapter.cook_auto_store(hou.pwd())\n")
-    auto_thin = _node(sub, "switch", "auto_thin", [thin_store, auto])
+    auto_thin = _node(sub, "switch", "auto_thin", [thin_order, auto])
     auto_thin.parm("input").setExpression('if(prim("../foreach_begin", 0, "auto_cached", 0) >= 2, 1, 0)')
     hairgen_b = _node(sub, "hairgen::2.0", "hairgen_layers", [mask_skin], useguides=0, growunguided=1,
                       useinitdirattrib=0, unguidedlength=0.01)
@@ -3315,6 +3540,7 @@ def build_network(sub) -> None:
                    '* prim("../foreach_begin", 0, "strand_factor", 0))')
     hairgen_b.parm("count").setExpression('max(1, %s)' % layer_count)
     hairgen_b.parm("thickness").setExpression('ch("../strand_width")')
+    _bake_hairgen(hairgen_b)
     mask_tag = _wrangle(sub, "mask_tag", VEX_MASK_TAG, PRIM, [hairgen_b])
     no_layer_roots = _node(sub, "add", "no_layer_roots")
     layer_roots = _node(sub, "switch", "layer_roots", [no_layer_roots, mask_tag])
@@ -3362,7 +3588,7 @@ def build_network(sub) -> None:
                           [rdens])
     # v0.3: the effects stack (S1's feedback loop over the lock's resolved stack; _effects_stack) in place of v0.2b's
     # clump -> strand_tilt -> length_frizz, which a migrated scene's base effects run with the same numbers
-    stack_out = _effects_stack(sub, tags, clump_skin, begin, cut)
+    stack_out, tap_under, tap_top, inner = _effects_stack(sub, tags, clump_skin, begin, cut, feed)
     hair_out = _wrangle(sub, "hair_attribs", VEX_HAIR_OUT, PRIM, [stack_out])
     # what hairgen, fit_to_lock and hairclump needed only inside the loop: dropped before the cache, so the
     # cache (and the display, deform, publish after it) keep P, width, lock_id, name, group, clump_id, id.
@@ -3382,25 +3608,45 @@ def build_network(sub) -> None:
     masked.parm("input").setExpression('if(prim("../foreach_begin", 0, "mask_set", 0) >= 0, 1, 0)')
     has_region = _node(sub, "switch", "has_region", [nothing, masked])
     has_region.parm("input").setExpression('if(nprims("../region_cut") > 0, 1, 0)')
-    # with the shot deform on, each lock is captured to the rest hair mesh here, once, and kept with its
-    # strands: a capture of all 4 M points (and the merge it waits for) cost 3-9 s on every hide or show
-    lock_capture = _node(sub, "pointdeform", "lock_capture", [has_region, in_hair], mode="capture")
-    lock_capture.parm("radius").setExpression('ch("../deform_radius")')
-    captured = _node(sub, "switch", "captured", [has_region, lock_capture])
-    # per lock (lock_keys): only while Shot deform runs (the capture held ~800 B a point in the cache);
-    # the first Deform on regrows the groom once
-    captured.parm("input").setExpression('prim("../foreach_begin", 0, "do_capture", 0)')
-    store = _node(sub, "python", "cache_store", [captured, begin])
-    store.parm("python").set("from apps.houdini import grooming_adapter\n"
-                             "grooming_adapter.cook_cache_store(hou.pwd())\n")
-    end = _node(sub, "block_end", "foreach_end", [store], itermethod=1, method=1, useattrib=1,
+    # what the loop keeps, packed for loop_store (W3; the cache's stores were Python SOPs inside the loop, which a
+    # compiled block refuses), each only where the store it replaces cooked: the automatic roots where they were
+    # grown, their thinning order where it was made (auto_cached), the strands under and after the top effect for
+    # a lock of 2 effects or more (round 8's fx_prefix_tap), and the lock's strands always (cache_store). No output
+    # captures in the loop any more (B6, t65): lock_capture / captured are gone
+    B = '"../foreach_begin", 0, '
+    cut_any = 'nprims("../region_cut") > 0'
+    e_auto = _gate(sub, "emit_auto_on", nothing, _emit(sub, "emit_auto", pick, config.LOOP_EMIT["auto"], begin),
+                   '%s && prim(%s"auto_cached", 0) == 0 && (prim(%s"mask_set", 0) >= 0 || prim(%s"fx_n", 0) == 0 '
+                   '|| prim(%s"fx_load", 0) == 0)' % (cut_any, B, B, B, B))
+    e_thin = _gate(sub, "emit_thin_on", nothing, _emit(sub, "emit_thin", thin_order, config.LOOP_EMIT["thin"], begin),
+                   '%s && prim(%s"mask_set", 0) >= 0 && prim(%s"auto_cached", 0) < 2' % (cut_any, B, B))
+
+    def tap(name, src, kind, cond):
+        packed = _emit(sub, name, src, kind, begin)
+        roots = _gate(sub, name + "_roots", nothing, packed, 'nprims("../roots_out") > 0')
+        layered = _node(sub, "switch", name + "_masked", [packed, roots])
+        layered.parm("input").setExpression('if(prim(%s"mask_set", 0) >= 0, 1, 0)' % B)
+        return _gate(sub, name + "_on", nothing, layered, cond)
+
+    has_stack = '%s && prim(%s"fx_n", 0) > 0 && strlen(prims("../foreach_begin", 0, "fx_prefix_key")) > 0' % (cut_any, B)
+    e_under = tap("emit_under", tap_under, config.LOOP_EMIT["under"],
+                  '%s && prim(%s"fx_load", 0) == 0' % (has_stack, B))
+    e_top = tap("emit_top", tap_top, config.LOOP_EMIT["top"], has_stack)
+    e_hair = _emit(sub, "emit_strands", has_region, config.LOOP_EMIT["strands"], begin)
+    lock_out = _node(sub, "merge", "lock_out", [e_auto, e_thin, e_under, e_top, e_hair])
+    end = _node(sub, "block_end", "foreach_end", [lock_out], itermethod=1, method=1, useattrib=1,
                 attrib="lock_id", blockpath="../foreach_begin", templatepath="../foreach_begin")
     end.parm("class").set(0)
+    body = set(sub.children()) - body_from - {begin, end}
+    loop_end = _compile_loop(sub, body, begin, end, inner)
+    store = _node(sub, "python", "loop_store", [loop_end, to_cook])
+    store.parm("python").set("from apps.houdini import grooming_adapter\n"
+                             "grooming_adapter.cook_loop_store(hou.pwd())\n")
     section("Hair per lock (for each lock_id): hairgen, fit, clump, length, frizz")
     loop = sections[-1][1]   # copied for the Groom output (_build_groom)
 
     # ---- every lock that grows, from the cache ----
-    merged = _node(sub, "python", "hair_cache", [end, keys])
+    merged = _node(sub, "python", "hair_cache", [store, keys])
     merged.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_hair_cache(hou.pwd())\n")
     hair = _node(sub, "null", "HAIR", [merged])
@@ -3466,7 +3712,7 @@ def build_network(sub) -> None:
     # (cook_hair_packed), coloured per packed prim. An edit or a hide then changes one or no packed prim
     # and the viewport keeps the others; the merged strands above are for publish and the deform only.
     # The locks in `strand_ids` are drawn as strands after the packed prims (their width ramp shows).
-    packed = _node(sub, "python", "hair_packed", [end, keys])
+    packed = _node(sub, "python", "hair_packed", [store, keys])
     packed.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_hair_packed(hou.pwd())\n")
     # packed prims carry their colour inside (cook_hair_packed, see-through ones too); this colours the
@@ -3554,7 +3800,7 @@ def build_network(sub) -> None:
     output.setDisplayFlag(True)
     output.setRenderFlag(True)
     section("Shot deform")
-    _build_groom(sub, keys, loop, begin, end, anim_hair, pub_clean, in_scalp, anim_scalp, pieces)
+    _build_groom(sub, keys, loop, to_cook, store, anim_hair, pub_clean, in_scalp, anim_scalp, pieces)
     section("Groom (output 1): every lock, full hair, whatever the view")
     _layout_sections(sub, sections)
 
@@ -3661,7 +3907,7 @@ def _deform_drawn(sub, prefix: str, captured, mesh_def, in_scalp, anim_scalp):
     return pick
 
 
-def _build_groom(sub, keys, loop, begin, end, anim_hair, pub_clean, in_scalp, anim_scalp, pieces) -> None:
+def _build_groom(sub, keys, loop, disp_to_cook, store, anim_hair, pub_clean, in_scalp, anim_scalp, pieces) -> None:
     """Output 1 "Groom": the groom itself, never what the view shows. Every lock that is not excluded
     (hidden, isolated out, out of focus too), full density, only the contract attributes, at rest or
     deformed by the animated hair mesh while Shot deform is on.
@@ -3676,8 +3922,11 @@ def _build_groom(sub, keys, loop, begin, end, anim_hair, pub_clean, in_scalp, an
                              "grooming_adapter.cook_lock_keys(hou.pwd(), groom=True)\n")
     to_cook = _node(sub, "blast", "groom_to_cook", [gkeys], group="@grows==0 @cached==1", grouptype=4)
     copies = _copy_loop(sub, loop, "groom_", to_cook)
-    copies[begin].setInput(0, to_cook)
-    merged = _node(sub, "python", "groom_cache", [copies[end], gkeys])
+    for c in copies.values():                   # the loop's own copy reads the groom's locks (W3: several nodes)
+        for i, src in enumerate(c.inputs()):
+            if src == disp_to_cook:
+                c.setInput(i, to_cook)
+    merged = _node(sub, "python", "groom_cache", [copies[store], gkeys])
     merged.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_hair_cache(hou.pwd())\n")
     # the contract only
