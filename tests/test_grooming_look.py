@@ -142,7 +142,7 @@ def test_status_column_takes_its_widest_words_for_every_row(app, prefs) -> None:
     room = tree.viewport().width() - tree.header().sectionSize(U.COL_EYE)
     assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, int(room * 0.4)))
     auto = ui._rows[(SEL_LAYER, -1)].data(U.COL_NAME, U.ROLE_ROW)
-    assert auto["parts"][0][0] == "per lock"                     # it was cut to "each lock's D…"
+    assert auto["parts"] == []          # W1 (note 13): no words ("per lock" said nothing); the tooltip has them
     ui.close()
 
 

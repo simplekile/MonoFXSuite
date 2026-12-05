@@ -164,6 +164,9 @@ LUCIDE.setdefault("check", '<path d="M20 6 9 17l-5-5"/>')
 
 # Surfaces: the settings (main work) on the window colour, tree and bars one step up, a clear line between
 PANE = "#17171b"
+# selected text in a field (note 6): ACCENT at 0.4 over BG_RAISED, made opaque so the pair is measurable; with
+# TEXT_PRIMARY as the selected text (Houdini's palette gave dark digits on the blue). palette_pairs.json lists it.
+FIELD_SELECTION = "#334677"
 SEPARATOR = "#2e2e36"
 ROW_LINE = "#1d1d22"
 SELECTED = "#273352"      # the accent at 24 % over PANE, opaque: Houdini paints the tree's own background
@@ -367,7 +370,8 @@ def _sheet(z: Sz) -> str:
 
     QLineEdit {{
         padding: {p(4)}px {p(7)}px; border: {b}px solid #2e2e36; border-radius: {p(6)}px; background: {BG_RAISED};
-        color: {TEXT_PRIMARY}; font-size: {p(16)}px; selection-background-color: {_rgba(ACCENT, 0.4)};
+        color: {TEXT_PRIMARY}; font-size: {p(16)}px; selection-background-color: {FIELD_SELECTION};
+        selection-color: {TEXT_PRIMARY};
     }}
     QLineEdit:focus {{ border: {b}px solid {ACCENT}; }}
     QLineEdit[inherited="true"] {{ color: {TEXT_LABEL}; }}
@@ -1174,8 +1178,8 @@ class _LayerTree(QTreeWidget):
 # Settings
 # ---------------------------------------------------------------------------
 class _SettingRow(QWidget):
-    """One setting on one line: name, slider, value, where an inherited value comes from, Reset (shown
-    only when the value is set at this level). Fires *on_set(key, value)* once per change: a drag writes
+    """One setting on one line: name, slider, value; bold when set at this level, grey when inherited (W1, note 23:
+    where it comes from is the tooltip, Reset is the row's right-click menu, no words or icon per row). Fires *on_set(key, value)* once per change: a drag writes
     on release, so it is one undo step; while dragging, *on_preview(key, value)* at most every
     PREVIEW_MS so the viewport follows the slider (no undo step); *on_reset(key)*."""
 
@@ -1232,15 +1236,15 @@ class _SettingRow(QWidget):
 
         source = s["source"]
         name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
-        width = z.px(64 if compact else 92)
-        shown = "" if own and source != "mixed" else name_of
-        self.source = _label(QFontMetrics(z.font("small")).elidedText(shown, Qt.TextElideMode.ElideRight, width),
-                             "small")
-        self.source.setFixedWidth(width)
-        self.source.setToolTip(("Inherited from " + name_of + ". " if shown and source != "mixed" else "")
-                               + "Each value comes from the lock, else its group, else All locks, else the"
-                               " tool's own default. A value set here shows bold, with Reset")
-        lay.addWidget(self.source)
+        self.own, self.source_name, self._on_reset = own, name_of, on_reset
+        where = ("The picked locks differ. " if source == "mixed" else "Set here. " if own
+                 else f"Inherited from {name_of}. ")
+        self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
+                      " default." + (" Right click: Reset" if own else ""))
+        self.field.setToolTip(self.where)
+        name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
 
         # All locks / a group: do the levels below follow this value, or set their own?
         below = s.get("below")
@@ -1264,19 +1268,21 @@ class _SettingRow(QWidget):
             self.below.setToolTip(tip)
             lay.addWidget(self.below)
 
-        self.reset = QToolButton()
-        self.reset.setProperty("flat", True)
-        self.reset.setIcon(_lucide_icon("rotate-ccw", z.px(15), TEXT_LABEL))
-        self.reset.setIconSize(QSize(z.px(15), z.px(15)))
-        self.reset.setFixedSize(max(24, z.px(28)), max(24, z.px(28)))   # 24 px target at every scale (t110)
-        self.reset.setToolTip("Reset: take the value from the level below again")
-        self.reset.clicked.connect(lambda: on_reset(self.key))
-        policy = self.reset.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)  # the columns stay lined up row to row
-        self.reset.setSizePolicy(policy)
-        lay.addWidget(self.reset)
-        self.reset.setVisible(own)  # only once it has a parent: shown alone it is a window that flashes
-        # up on every rebuild and takes the mouse from a slider being dragged
+        self._z = z
+
+    def reset_actions(self) -> list[tuple[str, Callable[[], None]]]:
+        """The row's right-click resets (note 23): only a value set at this level has one."""
+        if not self.own:
+            return []
+        return [("Reset to inherited", lambda: self._on_reset(self.key))]
+
+    def _menu(self, pos) -> None:
+        menu = QMenu(self)
+        for text, fn in self.reset_actions():
+            menu.addAction(_lucide_icon("rotate-ccw", self._z.px(15)), text).triggered.connect(fn)
+        if menu.isEmpty():
+            menu.addAction(f"Inherited from {self.source_name}").setEnabled(False)
+        menu.exec(self.mapToGlobal(pos))
 
     def _to_steps(self, value: float) -> int:
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
@@ -1602,7 +1608,7 @@ class GroomingUI(QWidget):
         bar.setObjectName("ViewBar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._view_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, bar)
-        self._view_lay.setContentsMargins(14, 6, 10, 6)
+        self._view_lay.setContentsMargins(16, 6, 10, 6)   # W1 (defect 4): the top bar's left edge
         self._view_lay.setSpacing(6)
         self._view_box = QWidget()
         box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._view_box)
@@ -2386,9 +2392,10 @@ class GroomingUI(QWidget):
             head.addWidget(_label("SETTINGS", "caps"))
             own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(props.get("own", ""), "")
             if own and not self._narrow:   # narrow: the source column's tooltip says it
-                below = "" if props.get("own") == "lock" else ", last column: levels below"
+                below = "" if props.get("own") == "lock" else ". The last column: levels below that set their own"
                 # wraps: on one line it asked for 401 px and pushed the whole pane past its column (t86 (f) 1)
-                hint = _label(f"bold: set here, grey: inherited{below}", "small")
+                hint = _label("bold: set here, grey: inherited", "small")
+                hint.setToolTip(f"Right click a row to reset it{below}")
                 hint.setWordWrap(True)
                 hint.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 head.addWidget(hint, 1)

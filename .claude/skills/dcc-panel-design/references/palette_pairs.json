@@ -109,6 +109,9 @@
     {"label": "v0.3 effects (B3): Painting mask icon ACCENT on SELECTED", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
     {"label": "v0.3 effects (B3): Refused outline TEXT_ERROR on BG_RAISED", "fg": "#fca5a5", "bg": "#18181d", "kind": "text"},
     {"label": "v0.3 effects (B3): 'not here' TEXT_LABEL on SELECTED", "fg": "#a3a3ae", "bg": "#273352", "kind": "text"},
-    {"label": "v0.3 effects (B3): Picked key ring ACCENT on PANE", "fg": "#5b8cff", "bg": "#17171b", "kind": "ui"}
+    {"label": "v0.3 effects (B3): Picked key ring ACCENT on PANE", "fg": "#5b8cff", "bg": "#17171b", "kind": "ui"},
+    {"label": "v0.3 W1 (note 6): selected text TEXT_PRIMARY on FIELD_SELECTION", "fg": "#ededf0", "bg": "#334677", "kind": "text"},
+    {"label": "v0.3 W1 (defect 9): Solo icon TEXT_LABEL on PANE", "fg": "#a3a3ae", "bg": "#17171b", "kind": "ui"},
+    {"label": "v0.3 W1 (defect 9): Solo icon checked ACCENT on CHECKED", "fg": "#5b8cff", "bg": "#1f2a45", "kind": "ui"}
   ]
 }

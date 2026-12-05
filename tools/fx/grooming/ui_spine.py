@@ -655,9 +655,8 @@ def install_keys(ui) -> None:
 # Rows, Properties, the tree's trash and the right-click menu
 # ---------------------------------------------------------------------------
 def row_icon(ui, row: dict):
-    """The control-points icon in the accent on a row whose handles show (Edit points on it), else None."""
-    if row.get("editing"):
-        return U_fixed_icon("spline", ui.z.px(14), ACCENT)
+    """None: a row keeps its colour swatch while Edit points is on it (W1, note 24: the swatch is the lock's colour in
+    the viewport, needed exactly then; the row's highlight and the HUD's Editing row already say which lock)."""
     return None
 
 

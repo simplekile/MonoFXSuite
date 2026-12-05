@@ -443,9 +443,10 @@ def test_the_real_record_reaches_the_panel_and_paint_ends_the_shape_tool(env) ->
     keys.reset()
 
 
-def test_a_row_picked_in_edit_points_rebuilds_the_tree_only_on_the_next_poll(env) -> None:
+def test_a_row_picked_in_edit_points_never_rebuilds_the_tree(env) -> None:
     """select() runs inside Qt's selection signal of the tree: a rebuild there deleted the item Qt was selecting
-    and Houdini crashed (t82 gui3)."""
+    and Houdini crashed (t82 gui3). W1 (defect 10, note 24): no rebuild on the next poll either: the rows no longer
+    draw an "editing" icon, and the rebuilds made the panel flicker on every pick."""
     adapter, view, c = env
     c.select_locks([1])
     c.set_tool(S.TOOL_POINTS)
@@ -455,9 +456,8 @@ def test_a_row_picked_in_edit_points_rebuilds_the_tree_only_on_the_next_poll(env
     c.select("locks", (2,))
     assert built == [] and adapter.points_state.calls[-1] == ("set_locks", ([2],))
     c.poll()
-    assert len(built) == 1 and any(r.get("editing") for r in _flat(built[0]))
     c.poll()
-    assert len(built) == 1
+    assert built == []
 
 
 def _flat(rows):
@@ -930,7 +930,8 @@ def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
     c.select(ctl.SEL_GROUP, ("back",))
     app.processEvents()
     hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("bold: set here"))
-    assert hint.text() == "bold: set here, grey: inherited, last column: levels below"
+    assert hint.text() == "bold: set here, grey: inherited"    # W1 (note 21): the rest is its tooltip
+    assert "The last column: levels below" in hint.toolTip()
     assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
     ui.close()
 

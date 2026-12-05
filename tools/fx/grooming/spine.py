@@ -908,10 +908,10 @@ class SpineMixin:
         self._state_call("set_locks", ids)
         if why:
             self.view.set_message(why)
-        # the rows' "editing" marks: on the next poll, never here. This runs inside Qt's selection signal of the
-        # tree (a click on a row), and rebuilding the tree there deleted the item Qt was selecting: Houdini
-        # crashed in QTreeWidgetItem::setSelected (t82 gui3, a row picked while Edit points was on)
-        self._rows_dirty = True
+        # W1 (defect 10, the flicker on a pick): no tree rebuild here or on the next poll. The rows drew an "editing"
+        # icon (note 24 dropped it), so every pick rebuilt the tree on the next poll, then again with the properties
+        # when the state's picks came back (`poll_spine`). Never a rebuild inside Qt's selection signal either:
+        # it deleted the item Qt was selecting (t82 gui3 crash)
         self.show_tools(data)
 
     def tool_reset(self) -> None:
@@ -1269,13 +1269,14 @@ class SpineMixin:
         if was == TOOL_POINTS and self.tool != TOOL_POINTS:
             self._picks_seen = None
             self._view_back()                     # the state gave the view back
-        if self._follow_picks():
-            changed = True
+        picks = self._follow_picks()       # a pick: its selection and properties when the locks changed, no more
         if changed:
             if self.node is not None and self.node_alive():
                 self._show_tool_change()
             else:
                 self.show_tools()
+        elif picks:
+            self.show_tools()   # W1 (defect 10): the handles / tilt of the picks; no tree or properties rebuild
 
     def _adopt_state_tool(self, mod: Any) -> bool:
         """Edit points / Draw lock started in the viewport, not from the Tool bar (Enter over the node, a

@@ -26,7 +26,8 @@ import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
+from PySide6.QtGui import (QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPen, QPolygonF,
+                           QShortcut)
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea,
                                QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -83,6 +84,9 @@ ICONS = {
                 ' 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0'
                 ' 0-3-3.02z"/>',
     "fx-fill": '<path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/>',
+    # solo (W1, defect 9: the "S" text drew an empty square in Houdini): Lucide's headphones, the usual solo glyph
+    "fx-solo": '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1'
+               'a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
     "fx-reset": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
 }
 for _k, _v in ICONS.items():
@@ -173,10 +177,12 @@ def sheet(z) -> str:
     QWidget#GroomingWindow QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
     QWidget#GroomingWindow QWidget#FxList {{ background: {U.PANE}; }}
     QWidget#GroomingWindow QScrollArea#FxScroll {{ background: {U.PANE}; border: none; }}
+    QWidget#GroomingWindow QWidget#FxViewport {{ background: {U.PANE}; }}
+    QWidget#GroomingWindow QWidget#FxStatus {{ background: transparent; }}
     QWidget#GroomingWindow QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
         border-radius: {p(5)}px; padding: 0px {p(6)}px; font-size: {p(13)}px; font-weight: 600; }}
-    QWidget#GroomingWindow QToolButton#FxSolo {{ background: transparent; border: none; color: {TEXT_LABEL};
-        font-size: {p(13)}px; font-weight: 600; padding: 0px; border-radius: {p(5)}px; }}
+    QWidget#GroomingWindow QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
+        border-radius: {p(5)}px; }}
     QWidget#GroomingWindow QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
     QWidget#GroomingWindow QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
     QWidget#GroomingWindow QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
@@ -188,7 +194,6 @@ def sheet(z) -> str:
     QWidget#GroomingWindow QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
     QWidget#GroomingWindow QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
         font-weight: 600; }}
-    QWidget#GroomingWindow QWidget#FxSoloBar {{ background: {K.CHECKED}; border-radius: {p(6)}px; }}
 """
 
 
@@ -293,7 +298,7 @@ def _build_pane(ui) -> QWidget:
     pane.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     pane.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
     outer = QVBoxLayout(pane)
-    outer.setContentsMargins(8, 8, 0, 0)
+    outer.setContentsMargins(8, 10, 0, 0)   # W1 (defect 4): the Locks pane's margins (ui.py TreePane)
     outer.setSpacing(4)
     head = QWidget()
     hl = QHBoxLayout(head)
@@ -324,37 +329,46 @@ def _build_pane(ui) -> QWidget:
         hl.addWidget(b)
     ui._fx_tools = {"add": add, "mask": mask, "copy": dup, "up": up, "down": down, "delete": delete}
     outer.addWidget(head)
-    # what the dimming is about, and solo (view state)
-    ui._fx_reach = U._label("", "small")
-    ui._fx_reach.setWordWrap(True)
-    ui._fx_reach.setContentsMargins(z.px(2), 0, z.px(8), 0)
-    outer.addWidget(ui._fx_reach)
-    solo = QWidget()
-    solo.setObjectName("FxSoloBar")
-    solo.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    sl = QHBoxLayout(solo)
-    sl.setContentsMargins(z.px(10), z.px(3), z.px(4), z.px(3))
-    ui._fx_solo_label = U._label("", "small", TEXT_PRIMARY)
-    ui._fx_solo_label.setWordWrap(True)
-    sl.addWidget(ui._fx_solo_label, stretch=1)
+    # what the dimming is about, and solo (view state): ONE line of fixed height, there all the time (W1, note 3:
+    # the reach line and the solo bar came and went and moved the list under the mouse); empty when nothing applies
+    status = QWidget()
+    status.setObjectName("FxStatus")
+    status.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    status.setFixedHeight(max(24, z.px(26)))
+    sl = QHBoxLayout(status)
+    sl.setContentsMargins(z.px(2), 0, z.px(8), 0)
+    sl.setSpacing(z.px(6))
+    ui._fx_reach = U._FitLabel("small")
+    ui._fx_reach.set_forms("", "")
+    sl.addWidget(ui._fx_reach, stretch=1)
     off = QToolButton()
     off.setProperty("flat", True)
     off.setText("Solo off")
     off.setToolTip("Every effect that is on runs again")
-    off.setMinimumHeight(max(24, z.px(26)))
+    off.setFixedHeight(max(24, z.px(26)))
     off.clicked.connect(lambda: ui._fire("effects_solo_off"))
+    policy = off.sizePolicy()
+    policy.setRetainSizeWhenHidden(True)
+    off.setSizePolicy(policy)
     sl.addWidget(off)
-    solo.setVisible(False)
-    ui._fx_solo_bar = solo
-    sh = QHBoxLayout()
-    sh.setContentsMargins(0, 0, 8, 0)
-    sh.addWidget(solo)
-    outer.addLayout(sh)
+    ui._fx_solo_bar = off
+    outer.addWidget(status)
     scroll = QScrollArea()
     scroll.setObjectName("FxScroll")
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    # W1, defect 5: Houdini's grey showed behind and under the rows. The scroll area's viewport is a widget of its own
+    # that no rule named: it gets an objectName, a styled background and the palette's colour too
+    vp = scroll.viewport()
+    vp.setObjectName("FxViewport")
+    vp.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    vp.setAutoFillBackground(True)
+    pal = vp.palette()
+    pal.setColor(QPalette.ColorRole.Window, QColor(U.PANE))
+    pal.setColor(QPalette.ColorRole.Base, QColor(U.PANE))
+    vp.setPalette(pal)
+    scroll.setToolTip(HINT)   # W1 (note 21): the hint under the list is this tooltip now
     lst = QWidget()
     lst.setObjectName("FxList")
     lst.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -369,11 +383,7 @@ def _build_pane(ui) -> QWidget:
     drop.setFixedHeight(2)
     drop.hide()
     ui._fx_scroll, ui._fx_list, ui._fx_list_lay, ui._fx_drop_line = scroll, lst, ll, drop
-    hint = U._label(HINT, "small")
-    hint.setWordWrap(True)
-    hint.setContentsMargins(z.px(2), z.px(4), z.px(8), z.px(8))
-    outer.addWidget(hint)
-    ui._fx_hint = hint
+    outer.addSpacing(z.px(8))
     ui._fx_rows: dict[tuple, QFrame] = {}
     ui._fx_order: list[int] = []
     ui._fx_data: tuple[list, dict] = ([], {})
@@ -562,9 +572,10 @@ def _effect_row(ui, r: dict, selected: bool, compact: bool) -> _Row:
     h.addWidget(eye)
     s = QToolButton()
     s.setObjectName("FxSolo")
-    s.setText("S")
     s.setCheckable(True)
     s.setChecked(bool(r.get("solo")))
+    s.setIcon(K._crisp_icon("fx-solo", z.px(15), ACCENT if r.get("solo") else TEXT_LABEL))
+    s.setIconSize(QSize(z.px(15), z.px(15)))
     s.setFixedSize(max(24, z.px(28)), max(24, z.px(28)))
     s.setToolTip("Solo: while any effect is soloed the other added effects stop; the base effects (Clump, Length,"
                  " Frizz, Section shape, Lock tilt) always run. View only: not saved, never published")
@@ -739,12 +750,22 @@ def _head_state(ui, head: dict) -> None:
     t["down"].setEnabled(bool(head.get("can_down")))
     t["delete"].setEnabled(bool(head.get("can_delete")))
     reach = head.get("reach_name", "")
-    ui._fx_reach.setText(f"Dimmed: what does not reach {reach} (Locks tab)" if reach else "")
-    ui._fx_reach.setVisible(bool(reach))
-    ui._fx_solo_bar.setVisible(bool(head.get("solo")))
-    ui._fx_solo_label.setText("Solo: other added effects stop, base effects run. View only, not saved")
+    rows = (getattr(ui, "_fx_data", None) or ([], {}))[0]
+    dimmed = sum(1 for r in rows if r.get("reach") is False)
+    solo = bool(head.get("solo"))
+    # W1 (notes 3, 11): the line says something only when it applies: the dimming only when a row is dimmed
+    if solo:
+        text, short = "Solo: view only", "Solo"
+        tip = "Solo: other added effects stop, base effects run. View only, not saved"
+    elif reach and dimmed:
+        text, short = f"Dimmed: not on {reach}", "Dimmed"
+        tip = f"The dimmed effects do not reach {reach} (the lock rows picked on the Locks tab)"
+    else:
+        text = short = tip = ""
+    ui._fx_reach.set_forms(text, short)
+    ui._fx_reach.parentWidget().setToolTip(tip)   # the label's own tooltip is _FitLabel's (the full form)
+    ui._fx_solo_bar.setVisible(solo)
     set_counts(ui, effects=head.get("count", len(ui._fx_order)))
-    ui._fx_hint.setVisible(not ui._narrow)     # narrow: the rows' tooltips say it, the stack keeps the room
 
 
 def set_selection(ui, selection: tuple[str, tuple]) -> None:
@@ -1569,6 +1590,7 @@ def _head(ui, props: dict) -> None:
     lay.addWidget(holder)
     sub = U._label(props.get("subtitle", ""), "meta")
     sub.setWordWrap(True)
+    sub.setToolTip(props.get("subtitle_tip", ""))
     lay.addWidget(sub)
 
 
@@ -1587,8 +1609,9 @@ def effect_props(ui, props: dict) -> None:
     ah = QHBoxLayout(acts)
     ah.setContentsMargins(0, z.px(8), 0, 0)
     ah.setSpacing(z.px(6))
-    ah.addWidget(_toggle(ui, "On", bool(props.get("on")), "The effect on / off (its eye in the stack)",
-                         lambda _on: ui._fire("effects_toggle", eid), icon="eye" if props.get("on") else "eye-off"))
+    on = bool(props.get("on"))   # W1 (notes 3, 21): the word follows the eye ("On" beside a crossed eye read wrong)
+    ah.addWidget(_toggle(ui, "On" if on else "Off", on, props.get("on_tip") or "The effect on / off (its eye in the"
+                         " stack)", lambda _on: ui._fire("effects_toggle", eid), icon="eye" if on else "eye-off"))
     if config.SHOW_INFLUENCE:          # hidden until v0.3.1 (the user, 2026-12-04)
         ah.addWidget(_toggle(ui, "Color by influence", bool(props.get("influence_on")),
                              "The viewport's strands coloured by this effect's weight (white 1, dark 0). View only",
@@ -1618,16 +1641,17 @@ def _influence(ui, eid: int, inf: dict) -> None:
     scope = _combo(ui, list(enumerate(inf["owners"])), inf["owner_index"],
                    lambda i: ui._fire("effects_set_scope", eid, int(i)),
                    "Which locks it acts on: All locks, a group, the selected locks or one lock")
-    lay.addWidget(_row(ui, "Scope", scope))
-    if inf.get("base_linked"):
-        lay.addWidget(_line_note(ui, "Its value is set per lock (Locks › Settings); Scope, Masks and the ramp still"
-                                     " narrow where it acts."))
+    scope_tip = ("Which locks it acts on: All locks, a group, the selected locks or one lock"
+                 + (". Its value is set per lock (Locks › Settings); Scope, Masks and the ramp still narrow where it"
+                    " acts" if inf.get("base_linked") else ""))
+    lay.addWidget(_row(ui, "Scope", scope, scope_tip))   # W1 (note 21): the sentence is the tooltip
     mw = QWidget()
     mh = QHBoxLayout(mw)
     mh.setContentsMargins(0, 0, 0, 0)
     mh.setSpacing(z.px(8))
     words = U._label(inf["masks"], "small", TEXT_PRIMARY if inf.get("has_masks") else None)
     words.setWordWrap(True)
+    words.setToolTip(inf.get("masks_tip", ""))
     mh.addWidget(words, 1)
     add = QToolButton()
     add.setText("  Add mask")
@@ -1687,12 +1711,14 @@ def section_props(ui, eid: int, s: dict) -> None:
     U = _ui()
     z, lay = ui.z, ui._props_lay
     compact = ui._compact()
-    rows = [("Editing", s["target_name"] + ("" if s["target"] != "defaults" else ", every lock without its own")),
-            ("Comes from", "set here" if s["own"] else s["source"])]
-    if s.get("mixed"):
-        rows.append(("Selected", "the locks differ: an edit sets them all"))
+    # W1 (note 21): one row, the value's weight is not needed here; where it comes from is the tooltip
+    rows = [("Editing", s["target_name"] + (", mixed" if s.get("mixed") else ""))]
     lay.addSpacing(z.px(8))
-    lay.addWidget(_props_rows(ui, rows))
+    box = _props_rows(ui, rows)
+    box.setToolTip(("Every lock without its own. " if s["target"] == "defaults" else "")
+                   + ("Set here" if s["own"] else f"Comes from {s['source']}")
+                   + (". The locks differ: an edit sets them all" if s.get("mixed") else ""))
+    lay.addWidget(box)
     reset = None
     if s["own"]:
         reset = QToolButton()
@@ -1807,8 +1833,9 @@ def section_props(ui, eid: int, s: dict) -> None:
         w.setLayout(h)
         h.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(w)
-    lay.addWidget(_line_note(ui, s["size_text"]))
-    lay.addWidget(_caps(ui, "Locks"))
+    locks_caps = _caps(ui, "Locks")
+    locks_caps.setToolTip("\n".join((s["size_text"], s["levels_text"], s["mesh_text"])))   # W1 (note 21)
+    lay.addWidget(locks_caps)
     lay.addWidget(ui_line())
     tg = QWidget()
     th = QHBoxLayout(tg)
@@ -1819,8 +1846,6 @@ def section_props(ui, eid: int, s: dict) -> None:
                          lambda on: ui._fire("section_override", bool(on))))
     th.addStretch(1)
     lay.addWidget(tg)
-    lay.addWidget(_line_note(ui, s["levels_text"]))
-    lay.addWidget(_line_note(ui, s["mesh_text"]))
 
 
 def _wrap(label: QLabel) -> QLabel:
