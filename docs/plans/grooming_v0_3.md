@@ -3246,3 +3246,21 @@ accept_v03's i1 byte-equal checks (Helen fresh, edited, v0.1 as saved, sh020 / s
 headless controller's, not a frame drawn; output 1 multithreaded byte-equality (only within accept's spread); drawn
 locks' `lock_infos` (same code path, not run on a drawn lock); a shot with Shot deform on; scenes with density layers
 beyond accept's; memory under a long undo chain.
+
+
+### W3 merged (lead, 2026-12-06; the user: "Gộp W3")
+
+- 963dfe4: W3 (session 071, branch `claude/grooming-v03-w3-speed-b-d680bc` at b7ed8c3) merged; its block "W3 result"
+  holds the numbers. P10 met except Update regions (0.80 s against 0.5) and the one-lock edit with the panel (median
+  0.300 s, 2 of 5 over). Update regions goes to W2 phase B part 2: the local re-split of notes 30 / 49 recomputes only
+  the skin near the changed lock, so the full re-split stops being on the artist's path (File > Update regions only).
+  The one-lock edit is to re-measure after part 2.
+- Reference of `i4_cost_curl_kink_cook` corrected (the user's yes with the merge): `config.CURL_TARGET_COOK_X` says
+  "at most 2 x v0.2b's cook", but the check divided by the same build's no-effect cook. W3 made that base 4x faster
+  (the per-lock loop side by side) while the two Python cache merges stay single-threaded, so the ratio rose to 2.34
+  although the curl cook itself fell 10.96 -> 3.58 s. The check now divides by the v0.2b suite's cold cook of output 1
+  (`fx_fullcook_base*`, the same Helen fresh scene), falling back to the old base when that step did not run. On W3's
+  own run (`tests/t118_w3/acc3`): 3.582 / 5.94 = 0.603, limit 2.0 unchanged.
+- Cache memory rose 378 -> 669 MB on Helen fresh (two prefix states per lock with effects): under the 2 GB default,
+  fewer undo steps kept. Not tested by W3: GUI, multi-threaded byte equality, drawn locks in `lock_infos`, a shot with
+  Deform on.
