@@ -134,6 +134,7 @@ LUCIDE.update({
     "git-merge": '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
     "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
     "waves": '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+    "ban": '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',   # W1: an excluded lock's eye
     "focus": '<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
     "type": '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>',
     "badge-check": '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
@@ -1036,7 +1037,15 @@ class _LayerTree(QTreeWidget):
                 return
             if row and row["kind"] in (SEL_GROUP, SEL_LOCKS):
                 kind, ids = self._ui._targets(row)
-                if event.modifiers() & Qt.KeyboardModifier.AltModifier:   # only these shown (again: all)
+                does = row.get("eye_does", "eye")
+                if does == "include":              # W1 (note 40): one undo step for the rows picked with it
+                    self._ui._fire("set_excluded", [i for i in ids if i is not None], False)
+                elif does == "end_isolate":         # W1 (note 43)
+                    self._ui._fire("isolate_off")
+                elif does == "refuse":
+                    self._ui.set_message("Isolate is on: end it (I, or click an isolated row's focus icon) to"
+                                         " change eyes")
+                elif event.modifiers() & Qt.KeyboardModifier.AltModifier:   # only these shown (again: all)
                     self._ui._fire("solo_visible", kind, ids)
                 else:
                     self._ui._fire("set_visible", kind, ids, not row.get("visible", True))
@@ -2253,22 +2262,36 @@ class GroomingUI(QWidget):
             # The eye's shape says what the viewport draws (open = drawn, crossed = not drawn); its tone says
             # why: normal = this row's own eye, faint = its group or isolate decided, accent = drawn because
             # it is isolated. A click always changes the row's own eye; the tooltip says what that is.
+            # W1 (notes 40, 43): an excluded lock shows a ban (a click includes it again); under isolate the
+            # isolated rows show the focus icon (a click ends isolate) and the other eyes are dimmed and refuse
+            # clicks. Every tooltip says what a click does.
             visible = row.get("visible", True)
             own = "its own eye: shown" if visible else "its own eye: hidden"
-            if row.get("isolated_in"):
-                icon, color = "eye", TEXT_LABEL
-                tip = f"Drawn: isolated ({own}). Click to change its own eye"
+            isolating = bool(row.get("isolated_in") or row.get("isolated_out"))
+            row["eye_does"] = "eye"
+            if kind == SEL_LOCKS and row.get("excluded") and not isolating:
+                icon, color = "ban", TEXT_LABEL
+                tip = "Left out of the hair. Click to include it again"
+                row["eye_does"] = "include"
+            elif row.get("isolated_in"):
+                icon, color = "focus", TEXT_LABEL
+                tip = "Isolated. Click to end isolate (I)"
+                row["eye_does"] = "end_isolate"
             elif row.get("isolated_out"):
-                icon, color = "eye-off", FAINT
-                tip = f"Not drawn while isolating ({own}). Click to change its own eye"
+                icon, color = ("eye" if visible else "eye-off"), FAINT
+                tip = f"Not drawn while isolating ({own}). End isolate (I) to change eyes"
+                row["eye_does"] = "refuse"
             elif by_group:
                 icon, color = "eye-off", FAINT
                 tip = f"Hidden by its group ({own}). Click to change its own eye"
             else:
                 icon, color = ("eye", TEXT_LABEL) if visible else ("eye-off", TEXT_LABEL)
                 tip = "Shown: click to hide" if visible else "Hidden: click to show"
-            tip += ". Alt+click: show only this (again: the others back as they were)"
-            item.setData(COL_EYE, ROLE_ICON, _eye_icon(icon == "eye", z.px(16), color))
+            if row["eye_does"] == "eye":
+                tip += ". Alt+click: show only this (again: the others back as they were)"
+            item.setData(COL_NAME, ROLE_ROW, row)
+            item.setData(COL_EYE, ROLE_ICON, _lucide_icon(icon, z.px(16), color) if icon in ("ban", "focus")
+                         else _eye_icon(icon == "eye", z.px(16), color))
             item.setData(COL_EYE, ROLE_EYE, (icon, color, z.px(16)))
             item.setData(COL_EYE, ROLE_QUIET, False)   # always drawn: the most used control in the tree
             item.setToolTip(COL_EYE, tip)

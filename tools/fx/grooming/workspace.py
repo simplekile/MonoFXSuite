@@ -28,10 +28,10 @@ RADIAL_BY_HAND = ("Radial menu: Houdini did not let the panel switch it; pick MO
 # (id, label, icon, where on the menu; "display/<where>" sits in the Display submenu)
 ENTRIES: tuple[tuple[str, str, str, str], ...] = (
     ("paint", "Paint", "SOP_paint", "top"),
-    ("erase", "Erase", "SOP_paint", "top_right"),
+    ("select", "Select", "SOP_xform", "top_right"),       # W1: the four tools (Update regions: File menu)
     ("points", "Edit points", "SOP_edit", "top_left"),
     ("draw", "Draw lock", "SOP_curve", "right"),
-    ("update_regions", "Update regions", "SOP_hairgen", "bottom_right"),
+    ("erase", "Erase", "SOP_paint", "bottom_right"),
     ("detect", "Detect locks", "SOP_hairgen", "bottom"),
     ("isolate", "Isolate selected locks", "VIEW_visualization_isolate", "bottom_left"),
     ("guide", "Guides", "SOP_guidegroom", "display/top_left"),
@@ -41,7 +41,7 @@ ENTRIES: tuple[tuple[str, str, str, str], ...] = (
 )
 DISPLAY_AT = "left"
 DISPLAYS = ("guide", "hair_preview", "hair")
-TOGGLES = ("paint", "erase", "scalp_xray", "guide", "hair_preview", "hair", "points", "draw")   # shown with a check mark
+TOGGLES = ("paint", "erase", "scalp_xray", "guide", "hair_preview", "hair", "select", "points", "draw")   # shown with a check mark
 
 
 def entry_ids() -> list[str]:
@@ -62,6 +62,8 @@ def run(controller: Any, entry: str) -> bool:
         return bool(controller.toggle_paint())
     if entry in ("points", "draw"):
         return bool(controller.toggle_tool(entry))
+    if entry == "select":
+        return bool(controller.set_tool("select"))
     if entry == "erase":
         # the panel's Eraser sits on a paint layer's Properties: the radial one asks for the same (t73)
         needs = getattr(controller, "paint_needs", None)
@@ -89,7 +91,7 @@ def checked(controller: Any, entry: str) -> bool:
         return False
     if entry == "paint":
         return getattr(controller, "paint_layer_id", None) is not None
-    if entry in ("points", "draw"):
+    if entry in ("select", "points", "draw"):
         now = getattr(controller, "tool_now", None)
         return bool(now is not None and now() == entry)
     if entry in ("erase", "scalp_xray"):

@@ -1071,7 +1071,7 @@ def test_eye_shape_says_drawn_tone_says_why(app, prefs) -> None:
     c.select_locks([3])
     c.toggle_isolate()                     # isolate a lock whose own eye is off: it is drawn
     app.processEvents()
-    assert eye(3).startswith("Drawn: isolated (its own eye: hidden)")
+    assert eye(3).startswith("Isolated. Click to end isolate")   # W1 (note 43): the focus icon
     assert eye(1).startswith("Not drawn while isolating (its own eye: shown)")
     assert ui._isolate_btn.isChecked()
     ui.close()
