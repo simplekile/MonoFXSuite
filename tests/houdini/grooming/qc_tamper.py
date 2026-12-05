@@ -24,7 +24,7 @@ from apps.houdini import grooming_adapter as ga  # noqa: E402
 from tools.fx.grooming import config, model  # noqa: E402
 
 INFO = {"drop": DROP, "lock": WANT, "cut": []}
-_store = ga.cook_cache_store
+_store = ga.store_lock_hair     # W3: the one store of a lock's strands (loop_store)
 _target = {"id": None}
 
 
@@ -47,14 +47,14 @@ def pick(top):
     return _target["id"]
 
 
-def tampered(sop):
-    spine = sop.inputs()[1].geometry().prims()
-    if spine and spine[0].intAttribValue("lock_id") == pick(sop.parent()):
-        geo = sop.geometry()
+def tampered(sop, spine, hair):
+    if spine.intAttribValue("lock_id") == pick(sop.parent()):
+        geo = hou.Geometry()
+        geo.merge(hair)
         prims = geo.prims()
         cut = [p for i, p in enumerate(prims) if (i * 0.6180339887) % 1.0 < abs(DROP)]
         INFO["cut"].append({"strands": len(prims), "removed" if DROP >= 0 else "added": len(cut),
-                            "mode": spine[0].stringAttribValue("cache_mode")})
+                            "mode": spine.stringAttribValue("cache_mode")})
         if DROP >= 0:
             geo.deletePrims(cut)
         else:                                   # a negative share: that many strands too many (copies of its own)
@@ -64,10 +64,11 @@ def tampered(sop):
             more.deletePrims([p for p in more.prims() if p.number() not in chosen])
             geo.merge(more)
         json.dump(INFO, open(OUT + "/qc_tamper.json", "w"), indent=1, default=str)   # qc_metrics exits by itself
-    _store(sop)
+        hair = geo
+    _store(sop, spine, hair)
 
 
-ga.cook_cache_store = tampered
+ga.store_lock_hair = tampered
 qc = SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
 skip = {"--drop", str(sys.argv[sys.argv.index("--drop") + 1]), "--lock", WANT}
 sys.argv = [qc, SUITE, HIP, OUT] + [a for a in sys.argv[4:] if a not in skip]

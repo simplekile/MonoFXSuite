@@ -1818,7 +1818,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the base Length keeps v0.2b's code. In a prim wrangle over long strands, prefer per-point work in a point wrangle
     reading C++ helpers (primuvconvert, primintrinsic) to loops over the strand.
   - Round 8: a lock with 2 effects or more keeps its strands under its top effect and after it (LockCache `under:`,
-    `fx_prefix_tap` / `fx_prefix_load`, `fx_pkey` -> lock_keys' `fx_prefix_key` / `fx_start`). An edit of the top effect,
+    `fx_prefix_tap` / `fx_prefix_load` (since W3: the loop's emissions and `loop_feed`), `fx_pkey` -> lock_keys' `fx_prefix_key` / `fx_start`). An edit of the top effect,
     or an effect added on top, runs that effect alone on them (curled hair_back_05: 0.56 -> 0.17 s, added 0.65 -> 0.25 s;
     bit-identical to a full regrow). Edits lower in the stack still regrow the lock.
 - v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
@@ -1853,3 +1853,30 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`help_section`, F1). A new parm needs an entry (the build stops with KeyError otherwise): a shown one in the
     artist's words (what it does, unit, raise / lower, cost), a hidden one starting "Internal: ".
     `tests/test_grooming_parm_help.py` checks it without Houdini (a stub hou).
+- v0.3 W3 speed (2026-12-06; plan block "W3 result"; sandbox `tests/t118_w3/`): the per-lock loop is a COMPILED
+  block (`_compile_loop`, For-Each `multithread` 1): locks cook side by side (Helen, cold 5.75 -> 1.41 s, ten locks 1.42 -> 0.38 s, an effect on all locks ~1.1 ->
+  0.2 s; one lock gains nothing).
+  - What a compiled block refuses, and how the loop meets it: no Python SOP inside (the cache's loads are packed
+    before the loop by `loop_feed` / `cook_loop_feed` and taken per lock by `_feed_take`; what the loop keeps leaves
+    it packed, tagged `emit` (`_emit`, `config.LOOP_EMIT`: strands, auto, thin, under, top) and `loop_store` /
+    `cook_loop_store` puts it in the LockCache in the old order); every input from outside comes through a Compile
+    Begin (`loop_compile_in_<src>`) and a Fetch Input block begin (`loop_in_<src>`, inner loops `fx_in_<src>`);
+    geometry read by path in an expression (`prim("../x", ...)`) becomes a spare input (`_spare_refs`, `prim(-1, ...)`);
+    hairgen's and hairclump's switches are baked to the branch the loop always takes (`HAIRGEN_SWITCHES`,
+    `HAIRCLUMP_SWITCHES`, `_bake_switches`): the compile pass walks every input of a Switch and their unused branches
+    hold Python SOPs. A compiled Switch still cooks only the input it takes. If an artist-facing parm ever feeds one of
+    those switches, the table must follow it.
+  - hou.Node wrappers: compare with `==`, never `is` (`_build_groom`'s rewire missed every input and output 1 cooked
+    the display's locks: GROOM_REST after a display cook 2.4 s instead of 0.23).
+  - The effects stack: a feedback loop over the passes UNDER the top effect, then the top effect's pass alone
+    (`fx_top_*`, `VEX_FX_CUR_TOP` reads the pass from `fx_kind`'s length). Every lock with an effect (one effect too)
+    keeps its strands under the top effect and after it (`under:` slot, `fx_pkey` = `FX_NO_EFFECT_KEY` for one
+    effect), so adding an effect on top runs that effect alone. `lock_keys`' `fx_load` says the prefix is loaded
+    (`fx_start` alone cannot for a one-effect lock). Cost: the live cache on Helen fresh 378 -> 669 MB (both prefix
+    states of every lock).
+  - `_splice_merge`: an attribute another lock brought into the merge is skipped for changed parts that lack it.
+  - `lock_infos` reads spine points in bulk (`_spine_point_values`): the panel's release 0.39 -> 0.30 s.
+  - Bytes: output 1 single-threaded (`HOUDINI_MAXTHREADS=1`) is byte-equal to the lead's 99915bc single-threaded
+    (digest 10f8bf127f4df0e7); multithreaded the lead itself differs 2.2e-5 from single-threaded (hairclump), so
+    compare multithreaded runs with a tolerance.
+  - The HDA file is 2.4 x larger (184 -> 435 KB): hairgen / hairclump inside the loop are unlocked to bake them.

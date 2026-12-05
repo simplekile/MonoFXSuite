@@ -3159,3 +3159,90 @@ Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet
   user picks, then the panel is rebuilt on the modules. Not decided: whether W1 merges first for its functions.
   Decided by the user (2026-12-06): W1 merged first for its functions (35de500), the path dropped (89ece91); the
   component inventory, modules and redesign are put off until after the product ships (not in this round).
+
+## W3 result (partial, 2026-12-05, branch claude/grooming-v03-w3-speed-dde0d4)
+
+Done (headless hython, Helen t114 copy, sandbox t116_w3_speed):
+- Step 2: `logic.region_owners` in numpy (`_region_owners_numpy`, `MeshNear`; the Python one kept as reference,
+  equal on 60 random seeds and Helen). Python 3.12 `sum` is Neumaier and MSVC `pow(x, 2)` is not `x*x`: `_dist_rows`
+  matches both. Update regions 3.0-3.2 s -> 0.74-0.87 s (target 0.5 s; left: region_mesh recook 0.18 s, `_mesh_near`
+  0.14 s, per-point writes 0.15 s). Frozen split sha1 equal to before.
+- Step 3: `cook_hair_cache` splices: up to `SPLICE_MAX_LOCKS` (6) changed locks with the same schema and topology
+  are written over a copy of the last merge (`_splice_merge`, `_MERGE_LAYOUT`). Output 1 after a one-lock edit
+  0.25 s -> 0.07-0.09 s, digest equal to a fresh merge (1, 1 and 10 locks).
+Not done: step 4 (skip `region_cut` when no effect on the lock reads a painted layer: every read of input 2 goes
+through `fx_strand_w`, only when `p[SLOT_MASK] >= 0`; a per-lock flag from `cook_fx_stack` + a switch on the fx
+wrangles' input 2), step 1 (parallel loop: a compiled For-Each is blocked by hairgen's Python SOPs; separate chains
+do not cook in parallel), the byte-equal eq runs, the bench against P10, accept_v03.
+
+## W3 result (2026-12-06, branch claude/grooming-v03-w3-speed-b-d680bc, head 985358f)
+
+Steps 1-5 done (steps 2-3 were the partial block above, 7433bc1). Headless hython 22.0.466, Helen (`helen_v01` +
+`alib.fresh`), frame 0, display Hair (full), Houdini's default threads (32), sandbox `tests/t118_w3/`.
+
+**What changed**
+- Step 1, locks side by side: the per-lock For-Each is a compiled block (`build_hda._compile_loop`, `multithread` 1).
+  Python cannot run inside one, so the cache's loads go before the loop (`loop_feed`, packed per lock and kind,
+  `config.LOOP_FEED`) and what the loop keeps leaves it packed and tagged (`config.LOOP_EMIT`) for `loop_store`, which
+  stores in the old order (`put` stays the one store of a lock's hair: `store_lock_hair`, which qc_tamper / qc_fault
+  wrap now). Outside inputs come through Compile Begin + Fetch Input; geometry read by path in an expression becomes a
+  spare input; hairgen's and hairclump's switches are baked to the branch the loop always takes (their other branches
+  hold Python SOPs). Output 1's copy of the loop is compiled the same way.
+- Step 4, effect edits skip work: the effects stack is a feedback loop under the top effect, then the top effect's pass
+  alone (`fx_top_*`). A lock of ONE effect now keeps its strands before it too (`fx_pkey` = `config.FX_NO_EFFECT_KEY`;
+  `lock_keys` writes `fx_load`, since `fx_start` alone cannot tell for one effect), so an effect added on top of the base
+  stack runs alone on every lock. Not done: skipping `region_cut` while the prefix is loaded (the whole compiled loop
+  is 0.17-0.20 s on an all-lock effect edit; little left to gain).
+- Step 5, the panel's release: `lock_infos` reads each spine's points in bulk (0.12-0.19 -> 0.036 s; the same values,
+  checked on Helen's 61 locks). The release cooks the display once; its second `cook_display` (Focus) costs 0.0 s.
+- Fix found by accept: `_splice_merge` (7433bc1) failed output 1 when a changed lock lacked an attribute another lock
+  brought into the merge (an added Length on one lock, after a Length on another). Such an attribute is skipped for
+  those parts; the splice equals a fresh merge at every step of accept's recook sequence (`probe/w3_lenerr.py`).
+- `region_owners`' signature is unchanged.
+
+**Numbers against P10** (`probe/w3_bench.py`, `bench/w3.json` and `bench/base.json`; 5 repeats, min / median / max;
+no other hython running, checked by tasklist before and inside each run; base = the lead's 99915bc, `base_suite`)
+
+| P10 target | W3 985358f | lead 99915bc | |
+|---|---|---|---|
+| cold <= 3 s (second cold cook in the process) | 1.39 / 1.41 / 1.65 s | 5.70 / 5.75 / 6.38 s | met |
+| cold, first cook after opening the scene | 4.37 s | 6.62 s | over 3 s: includes Houdini's first VEX compile of the HDA |
+| one-lock edit incl. panel <= 0.3 s (headless release, hair_back_05) | 0.247 / 0.300 / 0.315 s | 0.361 / 0.393 / 0.429 s | at the line: median 0.300, 2 of 5 over |
+| one-lock edit, display cook only (hair_back_05 / hair_bang_11) | 0.237 / 0.064 s (median) | 0.253 / 0.068 s | one lock: no gain from side by side |
+| ten locks <= 0.5 s | 0.349 / 0.381 / 0.399 s | 1.31 / 1.42 / 1.48 s | met |
+| effect on all locks, add <= 1.5 s (Kink) | 0.182 / 0.204 / 0.428 s | 0.98 / 1.04 / 3.92 s | met |
+| effect on all locks, edit <= 0.8 s | 0.184 / 0.197 / 0.235 s | 1.02 / 1.18 / 1.21 s | met |
+| Update regions <= 0.5 s | 0.77 / 0.80 / 0.85 s | 2.31 / 2.34 / 2.47 s | NOT met |
+
+- "Cold" is the bench's (and t115's) cold: the node's LockCache dropped and every `*keys` Python SOP forced, which
+  cooks the display loop through `disp_capture_keys`. Output 1 read after each edit: 0.1-0.33 s.
+- One lock: hair_back_05's own regrow is ~0.18 s of the 0.24 s cook (its frizz is a lock setting, so the lock grows
+  again from hairgen); compiling does nothing for a single lock. The release is that cook + `lock_infos` 0.036 s +
+  ~0.02 s of panel work.
+- Update regions: unchanged since the partial block (region_mesh recook ~0.18 s, `_mesh_near` ~0.14 s, per-point writes
+  ~0.15 s are what is left). A follow-up if the target holds.
+- Memory: the live cache is larger, since every lock with an effect keeps its strands under and after its top effect
+  (two prefix states a lock): after the bench's cold cooks 1.08 GB live (lead 0.92 GB), and on Helen fresh 669 MB
+  (lead 378 MB). All inside the default "Undo cache, GB" of 2; fewer undo states fit.
+
+**Bytes**: output 1 single-threaded (`HOUDINI_MAXTHREADS=1`) is byte-equal to the lead's 99915bc single-threaded on
+Helen fresh (digest 10f8bf127f4df0e7, P 309015fa1bee61ea; also after the W1 merge). The lead itself is not byte-stable:
+two single-threaded runs differ up to 1.8e-7, multithreaded runs differ 2.2e-5 from single-threaded (hairclump).
+accept_v03's i1 byte-equal checks (Helen fresh, edited, v0.1 as saved, sh020 / sh025) pass.
+
+**accept_v03** on 985358f (`acc3/`): 167 PASS, 4 KNOWN, 1 FAIL.
+- FAIL `i4_cost_curl_kink_cook`: cook_x 2.34 against 2.0 (Curl 0.16 turns/cm + Kink on every lock, cold output 1,
+  median of 5: base 1.53 s, curl+kink 3.58 s; the lead's out5c: 5.50 / 10.96 s, 1.99). The limit was NOT moved.
+  Cause, traced (`probe/w3_curlcost.py`): side by side made the base 4 x faster, but the two merges of the per-lock
+  cache (`hair_cache` and `groom_cache`, Python `hou.Geometry.merge`, single-threaded, 0.71 s each for 12 M points;
+  Houdini's Merge verb is the same speed) grow with the points (x 2.87) while the loop grows x 1.7. The test's cold
+  forces `disp_capture_keys`, so the display's merge is in both of its numbers. Against v0.2b's cook, which the config
+  comment names as the reference (`CURL_TARGET_COOK_X`: "x v0.2b's cook"), curl+kink is 0.65 x the lead's base cook.
+  For the lead: keep the test's definition (then the merges must go multithreaded or away), or grade it against
+  v0.2b's cook as the comment says.
+- The 4 KNOWN are the lead's own (i3 ramp, i3 repeat bytes, option cases vs fe9cc04, i6 sh025 curl+kink).
+
+**Not tested**: the GUI (headless only: no Houdini GUI without the user's yes), so the panel's release is the
+headless controller's, not a frame drawn; output 1 multithreaded byte-equality (only within accept's spread); drawn
+locks' `lock_infos` (same code path, not run on a drawn lock); a shot with Shot deform on; scenes with density layers
+beyond accept's; memory under a long undo chain.

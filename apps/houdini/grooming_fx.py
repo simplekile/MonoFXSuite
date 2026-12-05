@@ -145,7 +145,9 @@ def lock_arrays(data: model.GroomData, lock_id: int, unit_cm: float, layers: dic
     row = effects_net.pack_lock(reach, unit_cm, outlines)
     # the stack under the top effect (B2 round 8): with 2 effects or more its strands are kept (LockCache "under:"), so
     # an edit of the top effect loads them and runs that effect alone
-    row["fx_pkey"] = effects_net.stack_key(reach[:-1], digests) if len(reach) >= 2 else ""
+    # W3: one effect has one too, the strands before any effect (config.FX_NO_EFFECT_KEY): adding the first effect on top
+    # of the base Clump, or editing it, then loads them instead of growing the lock again
+    row["fx_pkey"] = (effects_net.stack_key(reach[:-1], digests) or config.FX_NO_EFFECT_KEY) if reach else ""
     return row, effects_net.stack_key(stack, digests)
 
 
@@ -217,7 +219,7 @@ def use_groom_stack(geo) -> None:
 # what fx_stack adds to the spines: never digested as attributes (the key takes `fx_key` itself, after the lock's
 # automatic roots' key, so an effect edit never lays out roots again)
 KEY_SKIP_ATTRIBS = {pre + n for pre in ("", GROOM_PREFIX) for n in ("fx_n", "fx_key", "fx_pkey")
-                    + effects_net.ARRAY_ATTRIBS} | {"fx_prefix_key", "fx_start"}
+                    + effects_net.ARRAY_ATTRIBS} | {"fx_prefix_key", "fx_start", "fx_load"}
 
 __all__ = ["SOLO_PARM", "LAYER_ATTR", "legacy_of", "read_data", "solo_ids", "solo_view", "set_solo", "layer_digest",
            "cook_fx_read", "cook_fx_stack", "lock_arrays", "use_groom_stack", "KEY_SKIP_ATTRIBS"]
