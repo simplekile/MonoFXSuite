@@ -304,6 +304,28 @@ another tool: both had a DCTL kernel named `GatherKernel`, Fusion keeps compiled
 Motion Blur's gather ran DOF's. Its kernels are now `MonoFXMB_*`; `tests/test_fusion_motion_blur_fuse.py`
 fails if a kernel name is shared with another Fuse in `apps/fusion/Fuses`. A new Fuse needs its own prefix.
 
+### On sh025 (2026-12-06)
+
+sh025's camera is 35 mm on a 36 mm aperture with no depth of field authored; its transform is scaled x 100, so
+hitPz x 100 is metres (MonoFX DOF Depth to Metres 100). Lens for the test: focus 0.70 m (Helen's face), f/5.6.
+No renderer truth with both: the reference is MonoFX DOF on Karma's 3D motion blur render of f35 (same lens).
+Mean |result - reference| (sandbox `mbdof_shot/f35.py`):
+
+| | moving | fast | in focus (+-5 %) | whole |
+|---|---|---|---|---|
+| input (no blur) | 0.1208 | 0.1425 | 0.1083 | 0.0777 |
+| MonoFX DOF alone | 0.0875 | 0.1037 | 0.0960 | 0.0561 |
+| VectorMotionBlur 0.5 -> MonoFX DOF | 0.0695 | 0.0821 | 0.0735 | 0.0445 |
+| **Motion Blur -> DOF** | **0.0421** | **0.0487** | **0.0517** | **0.0270** |
+| DOF -> Motion Blur | 0.0418 | 0.0484 | 0.0502 | 0.0268 |
+
+On large, soft-edged motion (a fist, hair) the order hardly matters; on small bright particles it does (above),
+so Motion Blur first stays the rule. At f/2.8 focused on the fist (0.673 m) the same order (MB -> DOF 0.0238,
+DOF -> MB 0.0242 whole). Whole shot 0-45, Motion Blur -> DOF in one headless Fusion: 46 frames in 34 s (with a
+second DOF alone), no NaN or negatives, energy 99.92-100.75 % of the input; second difference in the moving
+region 0.347 against the input's 0.423 (DOF alone 0.382, Motion Blur alone 0.372), still region 0.0161 against
+0.0149. Not checked: the GUI with both on a playing sequence beyond frame 35.
+
 ## Whole shot (sh025 0-45, 2026-12-03)
 
 The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:
@@ -341,4 +363,4 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
 ## Not checked yet
 - Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).
 - Karma on the 3D scene (only Blender's vectors were checked against a 3D truth there).
-- Motion Blur with MonoFX DOF on a shot (only the Blender particle scene so far), and in the GUI.
+- Motion Blur with MonoFX DOF on a shot with a lens of its own (sh025 has none: a lens was picked for the test).
