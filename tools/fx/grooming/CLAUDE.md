@@ -1854,7 +1854,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     artist's words (what it does, unit, raise / lower, cost), a hidden one starting "Internal: ".
     `tests/test_grooming_parm_help.py` checks it without Houdini (a stub hou).
 - v0.3 W3 speed (2026-12-06; plan block "W3 result"; sandbox `tests/t118_w3/`): the per-lock loop is a COMPILED
-  block (`_compile_loop`, For-Each `multithread` 1): locks cook side by side (cold 5.3 -> ~3 s on Helen).
+  block (`_compile_loop`, For-Each `multithread` 1): locks cook side by side (Helen, cold 5.75 -> 1.41 s, ten locks 1.42 -> 0.38 s, an effect on all locks ~1.1 ->
+  0.2 s; one lock gains nothing).
   - What a compiled block refuses, and how the loop meets it: no Python SOP inside (the cache's loads are packed
     before the loop by `loop_feed` / `cook_loop_feed` and taken per lock by `_feed_take`; what the loop keeps leaves
     it packed, tagged `emit` (`_emit`, `config.LOOP_EMIT`: strands, auto, thin, under, top) and `loop_store` /
@@ -1873,6 +1874,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     effect), so adding an effect on top runs that effect alone. `lock_keys`' `fx_load` says the prefix is loaded
     (`fx_start` alone cannot for a one-effect lock). Cost: the live cache on Helen fresh 378 -> 669 MB (both prefix
     states of every lock).
+  - `_splice_merge`: an attribute another lock brought into the merge is skipped for changed parts that lack it.
+  - `lock_infos` reads spine points in bulk (`_spine_point_values`): the panel's release 0.39 -> 0.30 s.
   - Bytes: output 1 single-threaded (`HOUDINI_MAXTHREADS=1`) is byte-equal to the lead's 99915bc single-threaded
     (digest 10f8bf127f4df0e7); multithreaded the lead itself differs 2.2e-5 from single-threaded (hairclump), so
     compare multithreaded runs with a tolerance.
