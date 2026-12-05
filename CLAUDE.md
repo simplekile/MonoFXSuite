@@ -295,6 +295,11 @@
 - Its own HDA `mono::brow::0.1`, not part of MONO Grooming (the user's decision, 2026-12-04). Spec
   `docs/plans/brow_v0_1.md`, notes `tools/fx/brow/CLAUDE.md`.
 
+## MONO Lash (Houdini, `tools/fx/lash/` + `apps/houdini/lash_adapter.py`)
+
+- Its own HDA `mono::lash::0.1` (`otls/mono_lash.hdalc`), both lids in one node, presets measured from the five
+  AOV characters. Spec `docs/plans/lash_v0_1.md`, notes `tools/fx/lash/CLAUDE.md`.
+
 ## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
 
 - FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in

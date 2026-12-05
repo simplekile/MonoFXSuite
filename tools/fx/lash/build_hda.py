@@ -58,7 +58,7 @@ def _parm_templates():
     f.addParmTemplate(_f("unit_cm", "Centimetres per Unit", 1.0, 0.01, 100,
                          "Scene scale: 1 for a centimetre scene, 100 for a metre scene (Helen's groom)."))
     f.addParmTemplate(hou.IntParmTemplate("seed", "Seed", 1, (1,)))
-    f.addParmTemplate(hou.IntParmTemplate("npts", "Points per Strand", 1, (10,), min=3, max=40))
+    f.addParmTemplate(hou.IntParmTemplate("npts", "Points per Strand", 1, (12,), min=3, max=40))
     G.append(f)
     for pre, lab in (("up", "Upper Lid"), ("dn", "Lower Lid")):
         fl = hou.FolderParmTemplate(pre, lab, folder_type=hou.folderType.Tabs)

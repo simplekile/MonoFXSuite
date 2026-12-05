@@ -82,6 +82,6 @@ Replacing the YN-copy brow branch in Helen's shot groom files (and a Karma rende
 way (the earlier `browlash_proto` had lashes); a VEX port (the Python SOP cooks Helen in ~0.6 s at rest, and a shot
 only point-deforms); a panel; publish of the brow alone (it goes out with the groom).
 
-The eyelash HDA (MONO Lash, when built) has its icon picked already (the user, 2026-12-04):
-`tools/fx/brow/icons/mono_lash.png`, embedded like the brow's (an `IconImage` section, `setIcon("opdef:.?IconImage")`;
+The eyelash HDA (MONO Lash, built 2026-12-06, `docs/plans/lash_v0_1.md`) uses the icon the user picked 2026-12-04:
+`tools/fx/lash/icons/mono_lash.png`, embedded like the brow's (an `IconImage` section, `setIcon("opdef:.?IconImage")`;
 outside the HDA it is `opdef:/<namespace>::Sop/<name>::<version>?IconImage`).

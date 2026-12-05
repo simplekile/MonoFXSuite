@@ -135,6 +135,7 @@ def cook(node):
         "Cd": geo.addAttrib(hou.attribType.Prim, "Cd", (1.0, 1.0, 1.0)),
         "lid": geo.addAttrib(hou.attribType.Prim, "lash_lid", 0),
         "lash_u": geo.addAttrib(hou.attribType.Prim, "lash_u", 0.0),
+        "turned": geo.addAttrib(hou.attribType.Prim, "lash_turned", 0.0),
         "width": geo.addAttrib(hou.attribType.Point, "width", 0.0),
         "rest": geo.addAttrib(hou.attribType.Point, "rest", (0.0, 0.0, 0.0)),
         "tightness": geo.addAttrib(hou.attribType.Point, "tightness", 0.0),
@@ -207,6 +208,7 @@ def cook(node):
                 pl.setAttribValue(A["Cd"], tuple(colour))
                 pl.setAttribValue(A["lid"], li)
                 pl.setAttribValue(A["lash_u"], st["u"])
+                pl.setAttribValue(A["turned"], st["turned"])
                 sid += 1
             clump_base += max([st["clump"] for st in S], default=-1) + 1
     if stuck:
