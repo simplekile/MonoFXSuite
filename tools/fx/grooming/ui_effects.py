@@ -334,7 +334,7 @@ def _build_pane(ui) -> QWidget:
     status = QWidget()
     status.setObjectName("FxStatus")
     status.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    status.setFixedHeight(max(24, z.px(26)))
+    status.setFixedHeight(max(24, z.px(30)))   # Solo off's 24 px target at every scale
     sl = QHBoxLayout(status)
     sl.setContentsMargins(z.px(2), 0, z.px(8), 0)
     sl.setSpacing(z.px(6))
@@ -345,7 +345,7 @@ def _build_pane(ui) -> QWidget:
     off.setProperty("flat", True)
     off.setText("Solo off")
     off.setToolTip("Every effect that is on runs again")
-    off.setFixedHeight(max(24, z.px(26)))
+    off.setFixedHeight(max(24, z.px(28)))
     off.clicked.connect(lambda: ui._fire("effects_solo_off"))
     policy = off.sizePolicy()
     policy.setRetainSizeWhenHidden(True)
@@ -1908,7 +1908,8 @@ def lock_extras(ui, props: dict) -> None:
         b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         b.setProperty("toggle", True)
         b.setMinimumHeight(max(24, z.px(28)))
-        b.setToolTip(sec["tip"])
+        # W1 (note 23): no source column; where the shape comes from is the tooltip, bold says "set here"
+        b.setToolTip(sec["tip"] + (f". From {sec['source']}" if sec.get("source") else ". Set here"))
         b.setAccessibleName("Section shape")
         if sec.get("own"):
             f = b.font()
@@ -1921,10 +1922,6 @@ def lock_extras(ui, props: dict) -> None:
         hh.setSpacing(z.px(10))
         hh.addWidget(b)
         hh.addStretch(1)
-        src = U._label(sec["source"], "small")
-        src.setFixedWidth(z.px(64 if ui._compact() else 92))
-        src.setToolTip("Where the shape comes from: the lock, its group, All locks or the tool's own (today's)")
-        hh.addWidget(src)
         lay.addWidget(_row(ui, "Section", holder, "The cross-section shape of the strands (Section shape effect)"))
     here = props.get("effects_here")
     if here:

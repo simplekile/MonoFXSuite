@@ -389,6 +389,11 @@ def _sheet(z: Sz) -> str:
         selection-background-color: {_rgba(ACCENT, 0.22)}; padding: {p(4)}px; font-size: {p(16)}px;
     }}
 
+    QMenuBar#MenuBar {{ background: transparent; color: {TEXT_PRIMARY}; font-size: {p(15)}px; border: none; }}
+    QMenuBar#MenuBar::item {{ background: transparent; color: {TEXT_PRIMARY}; padding: {p(4)}px {p(8)}px;
+                              border-radius: {p(5)}px; }}
+    QMenuBar#MenuBar::item:selected {{ background: {BG_HOVER}; }}
+    QMenuBar#MenuBar::item:pressed {{ background: {_rgba(ACCENT, 0.22)}; }}
     QMenu {{ background: {BG_RAISED}; color: {TEXT_PRIMARY}; border: 1px solid #34343c; padding: {p(4)}px; }}
     QMenu::item {{ padding: {p(7)}px {p(18)}px {p(7)}px {p(30)}px; font-size: {p(16)}px; }}
     QMenu::item:selected {{ background: {_rgba(ACCENT, 0.22)}; }}

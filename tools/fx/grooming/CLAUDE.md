@@ -1836,3 +1836,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   v0.2b runs, never one. A recook step that brings a lock back to an earlier state takes it from the cache (changed, not
   grown). The publish needs the scene inside a `04_grooming` folder: copy it into the sandbox first. publish.json lists
   the effects (`effects_record`); the publish warning names a soloed effect.
+- v0.3 fix round, W1 panel and HUD (2026-12-06; plan block "W1 Panel and HUD: result"):
+  - The panel keeps labels and values; explanations are tooltips (notes 3, 21). A line that comes and goes must not
+    move what is under it: the Effects tab's reach and solo share one status line of fixed height (`FxStatus`); an
+    effect's On button reads On / Off with the eye's state, "not soloed" sits in the subtitle.
+  - Resets live in right-click menus (notes 23, 25): a setting row has no source words or reset icon (bold / grey says
+    it, the tooltip says where the value comes from, `_SettingRow.reset_actions`); a lock row's menu has Reset settings
+    and Reset shape for every picked row.
+  - A picked lock keeps its colour swatch while Edit points is on it (note 24), and nothing rebuilds the tree for an
+    "editing" mark: a pick in Edit points refreshes the tools only (`poll_spine`), which was the flicker of note 10.
+  - The Effects tab's reach follows the selection whenever it is lock rows (`_sync_reach`): picks made in the viewport
+    or Edit points set the selection without `note_lock_selection`.
+  - HUD keys: W1's grouped rows (note 15) in Houdini's own key names (B8'): a modifier or a gesture goes in the label
+    ("Width x: hold Shift", key "LMB drag"); `test_hud_rows_per_step` holds every template to known names.
+  - Parm help (note 59): `build_hda.PARM_HELP` is the one source of every template's help and of the Help section
+    (`help_section`, F1). A new parm needs an entry (the build stops with KeyError otherwise): a shown one in the
+    artist's words (what it does, unit, raise / lower, cost), a hidden one starting "Internal: ".
+    `tests/test_grooming_parm_help.py` checks it without Houdini (a stub hou).
