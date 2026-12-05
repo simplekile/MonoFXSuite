@@ -196,6 +196,10 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.paint_off()
         self.tool_reset()   # Edit points / Draw lock belonged to the old node
         self.focus_off()
+        o = getattr(self, "overlays", None)
+        if self.node is not None and o and (o["scalp"] or o["source"] != "off"):
+            self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it
+            self._draw_overlays()
         self.node = node
         self._path = self.node_path() if node is not None else ""   # said when the node is gone
         self._node_lost = False
@@ -211,8 +215,19 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                 self.display_mode, self.color_by = state(node)
             except Exception:
                 pass
+        self.overlays = {"scalp": False, "source": "off"}
+        defaults = getattr(self.adapter, "overlay_defaults", None)
+        if defaults is not None and node is not None:
+            try:
+                self.overlays.update(defaults(node))
+            except Exception:
+                pass
         self.refresh()
         self.view.set_display_state(self.display_mode, self.color_by)
+        if hasattr(self.view, "set_overlays"):
+            self.view.set_overlays(dict(self.overlays))
+        if node is not None and (self.overlays["scalp"] or self.overlays["source"] != "off"):
+            self._draw_overlays()
         if hasattr(self.view, "set_deform_state"):
             self.view.set_deform_state(*self.deform_state())
         self.refresh_publish_version()
@@ -325,6 +340,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.show_tools(data)
         self.spine_after_refresh(data)
         self.show_effects(data)   # v0.3: the Effects tab
+        if getattr(self, "overlays", {}).get("source") == "carried":
+            self._draw_overlays()     # the carried mesh follows each edit
         try:
             self.view.set_regions_stale(data.regions_stale, data.stale_why)
         except TypeError:   # a view without the reasons
@@ -808,6 +825,23 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             self.view.set_message(f"{SETTING_LABELS[key]} reset on {self._label_target()}")
         return ok
 
+    def reset_settings(self) -> bool:
+        """W1 (note 25): a row menu's Reset settings: every override of every picked row goes (the values come from
+        the level below again), one undo step."""
+        def change(data: model.GroomData):
+            _own, levels = self._own_level(data)
+            hit = [lv for lv in levels if any(k in lv for k in SETTING_LABELS)]
+            if not hit:
+                return False
+            for lv in hit:
+                for k in [k for k in lv if k in SETTING_LABELS]:
+                    del lv[k]
+
+        target = self._label_target()
+        ok = self._edit(f"{UNDO_PREFIX}reset settings on {target}", change)
+        self.view.set_message(f"Settings reset on {target}" if ok else f"{target} has no settings of its own")
+        return bool(ok)
+
     def _label_target(self) -> str:
         try:
             return self._selection_name(self.data())
@@ -1089,10 +1123,64 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                 " (the animated hair mesh needs the rest hair mesh's points, in the same order)"
             self.view.set_message(problem + ": the hair stays at rest" + why, error=True)
             return True
-        self.view.set_message("Deform on: the hair follows the animated hair mesh. Every lock is drawn as strands, "
-                              "the others are only dimmed (not see-through), each edit deforms it again"
-                              if on else "Shot deform off: the hair stays at rest, edits are fast")
+        text = self.anim_words() if on else "Rest: the hair stays at rest, edits are fast"
+        self.view.set_message(text)
+        prompt = getattr(self.adapter, "viewport_prompt", None)
+        if prompt is not None:   # W1 (note 52): the viewport says it too, while Anim is on
+            try:
+                prompt(text if on else "")
+            except Exception:
+                pass
         return True
+
+    OVERLAY_WORDS = {"off": "Source mesh off", "wired": "Source mesh as wired",
+                     "carried": "Source mesh carried by the edits"}
+
+    def set_overlay(self, name: str, value) -> bool:
+        """W1 (note 56): Display > Scalp (on / off) and Source mesh (off / wired / carried), drawn over the groom.
+        View only: no undo step, nothing in the node's output."""
+        if name == "scalp":
+            value = bool(value)
+        elif name != "source" or value not in self.OVERLAY_WORDS:
+            raise ValueError(f"{name}={value!r}")
+        if self.node is None:
+            return False
+        self.overlays = {**getattr(self, "overlays", {"scalp": False, "source": "off"}), name: value}
+        if hasattr(self.view, "set_overlays"):
+            self.view.set_overlays(dict(self.overlays))
+        if not self._draw_overlays():
+            return False
+        self.view.set_message(("Scalp shown" if value else "Scalp hidden") if name == "scalp"
+                              else self.OVERLAY_WORDS[value])
+        return True
+
+    def _draw_overlays(self) -> bool:
+        call = getattr(self.adapter, "set_overlays", None)
+        if call is None or self.node is None:
+            return False
+        o = getattr(self, "overlays", {"scalp": False, "source": "off"})
+        return self._run("Display", lambda: call(self.node, o["scalp"], o["source"]) or True) is not None
+
+    def show_help(self) -> bool:
+        """Help > the node's help page (W1, note 59: the parm help and the Help section are made from the same words)."""
+        call = getattr(self.adapter, "show_help", None)
+        if call is None or self.node is None:
+            self.view.set_message("Help: pick a MONO Grooming node first" if call is not None else
+                                  "Help needs Houdini")
+            return False
+        return self._run("Help", lambda: call(self.node) or True) is not None
+
+    def anim_words(self) -> str:
+        """W1 (note 52): what Anim means, with the frame shown: each edit deforms the groom again."""
+        read = getattr(self.adapter, "current_frame", None)
+        try:
+            frame = f" frame {float(read()):g}" if read is not None else ""
+        except Exception:
+            frame = ""
+        return (f"Anim,{frame}: the hair follows the animated hair mesh and each edit deforms it again;"
+                " every lock is drawn as strands, the others only dimmed") if frame else (
+                "Anim: the hair follows the animated hair mesh and each edit deforms it again; every lock is"
+                " drawn as strands, the others only dimmed")
 
     def _deform_problem(self) -> str:
         """Why the deform does not run ("" when it does, or with an older adapter)."""
@@ -1698,6 +1786,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_value", controller.set_value)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)
+    ui.on("reset_settings", controller.reset_settings)   # W1 (note 25): the row menu's Reset settings
     ui.on("set_visible", controller.set_visible)
     ui.on("set_row_display", controller.set_row_display)
     ui.on("set_group_color", controller.set_group_color)
@@ -1722,6 +1811,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_xray", controller.set_xray)
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
+    ui.on("set_overlay", controller.set_overlay)
+    ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh
     ui.on("set_excluded", controller.set_excluded)
     ui.on("can_drop", controller.plan_drop)
     ui.on("drop", controller.drop)
