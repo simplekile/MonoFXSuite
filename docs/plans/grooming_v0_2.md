@@ -1667,6 +1667,75 @@ of the product was changed. Numbers are Helen's, hython unless said.**
     in mesh-only view, one undo step, Esc puts the data back. Live ticks (Helen, frame 0, 1 lock): median 0.061 s at
     UI 1.0 (19 ticks, moved 1.07 cm), 0.059 s at 1.5 (24 ticks, 1.17 cm); 0.048 s in the first GUI measure, the
     difference while the lead's S1 / S2 hython spikes ran (not traced further: under the 0.1 s limit).
+- **t106: independent check of B7' (checker, Sonnet, head d645b87, 2026-12-03; `docs/plans/grooming_v0_2b_t106_check.md`,
+  sandbox `tests/t106_b7_check/`).** 0 blockers, 4 should fix, 9 nits. pytest 1558 passed. grooming-check on Helen fresh
+  28 / 28, the only limit change since 40d170e is the new `tip_end_wide_worst`. Real-input GUI (UI 1.0 and 1.5): picking
+  (front only, Pick through, Ctrl+A, click empty / Esc), Esc closing Display Options, Reset tilt, the lock operations
+  and their undo chain pass; Move / Rotate / Scale drags in Local, Scalp normal and View equal Houdini's Transform SOP on
+  the handle's parms to 0.00002 cm, undo exact. Should fix: (1) a node warning (`mesh_with_cards` / `display_fast`
+  attribute mismatch) with a drawn lock in the mesh display makes `accept_v02b` `n1` fail at head; (2) the HUD's handle
+  mode reads "rotate" after T / E drags in the non-World orientations; (3) r1 / r2 stay red: the causes are true (tip
+  fix moved `dtip_p95`, the 0.3 floor moved `lock_outside_worst` 0.241 -> 0.287) but the references were not
+  re-baselined; (4) `tools/fx/grooming/CLAUDE.md` and `grooming_v0_1.md` still describe output 2 as MESH_CARRIED + cards
+  and lack the made mesh, lock operations, double-click focus and Esc closing Display Options. Not tested: rotate about
+  a chosen ring in a rotated frame, the live mesh drag and grips (not rerun), UI 1.25.
+- **B8': t106's fixes (builder 055, branch `claude/grooming-v02b-b7-4cff45` fast-forwarded to 1a7e255; fixes in
+  7e087ed, 2026-12-03 / 04; sandbox `tests/t107_b8/`).** The lead's call: should fix 1-4 and nits 2, 4, 6, 8, 9; nits
+  1, 3, 5, 7 left as they are. Helen, frame 0, unless said.
+  - (1) The node warning. Cause: the mesh display merges MESH_CARRIED's pieces (no `card_drawn` / `card_lock`, a vertex
+    `uv`) with the drawn locks' cards (those prim attributes, no `uv`), and `mesh_col` / `display` merge it with parts
+    that have neither. Each merge now gets one set of attributes: the pieces get `card_lock` -1 / `card_drawn` 0
+    (`mesh_card_attrs`) and lose `uv` before `mesh_with_cards`; the made mesh loses `uv` for the view (`made_mesh_view`);
+    `mesh_display_attribs` drops `piece`, `card_drawn`, `card_lock` before the display merges, `mesh_display_noname`
+    drops `name*` for `display` only (`display_fast`'s packed hair carries `name`). `mesh_out_clean` lost a point delete
+    that warned "no match". hython probe (`probe/warn5`): no warning or error on the node with a drawn lock, mesh view
+    with Show modelled mesh off and on. `n1` now also gathers the node's warnings in both mesh views.
+  - (2) HUD mode after T / E drags. Cause: in Local, Scalp normal and View Houdini's handle lists `rx ry rz` among the
+    parms of a move or scale drag (the frame is rotated), and `handle_mode` took any rotate parm as a rotate. Now the
+    mode is the handle's own setting read at the drag's start (`_settings_mode`, `pv.mode_from_settings`) and, without
+    one, `handle_mode` orders scale > move > rotate (`pv.drag_mode`). Pytest
+    `test_a_move_or_scale_in_a_rotated_frame_is_not_a_rotate`; GUI step `b8a_hud_mode_in_rotated_frames` (T and E drags
+    in Local / Scalp normal / View: the mode, the HUD's mode row, one undo step) written, not run.
+  - (3) r1 / r2 re-baselined against the intended change: the reference is now the build at 1a7e255 (B7' with t106,
+    `--groom-base` = a git archive of it, `--groom-base-commit`, 20 samples in `<base>_samples/`), not ed7d0de. Cause
+    of the move, as t106 traced it: B7''s tip fix (`dtip_p95` 0.71 -> 0.217) and the 0.3 thickness floor
+    (`lock_outside_worst` 0.241 -> 0.287). r1 becomes `r1_no_edit_is_the_reference_groom` (every point within the
+    reference build's own spread over its 20 samples); r2 `r2_qc_numbers_are_the_references` against the reference
+    build's own `qc_report.json` (`--qc-ref`, made by its own accept_v02b `--only r2`). Without the new arguments both
+    run as before (ed7d0de / t55). m1's `data_sha1_base` reads the same reference. `accept_v02a` r3b still compares
+    with t55 and is not changed.
+  - (4) Docs: `tools/fx/grooming/CLAUDE.md` (the made mesh and output 2, the merge rule above, picking on MADE_MESH,
+    Esc closing Display Options first, the HUD mode and key-column rules, double-click solo, the lock operations) and
+    the v0.1 contract's output 2 and publish lines (the made mesh of every lock, `uv`, `N`; section oval / box / flat).
+  - Nit 2: the duplicate / paste message names three locks that gave skin, then "and N more" (`logic.names_text`);
+    Draw's message keeps every name (n2 checks each giver is named). Nit 4: the HUD's key column says only Houdini key
+    names (`Ctrl+A`, `LMB`, `LMB drag`), the words moved to the labels; a pytest holds the Select and Edit rows to
+    known key names. Nit 6: output 2 carries vertex `N` (a Normal SOP, `mesh_out_normals`) and the made mesh `uv`
+    (`VEX_DRAWN_CARDS`: u across, v along; caps on a disc round (0.5, 0.5)); the publish writes them as `normals` and
+    `primvars:st`: v007 in the sandbox, 62 Mesh prims, 24,304 points = output 2, every prim with both (`probe/pub`).
+    Nits 8 / 9: `n1` and `e5` start from `view_start()` (Show modelled mesh off, display Hair), GUI k4 starts by
+    editing one lock (`_edit_one`), so neither reads the state a check before left.
+  - pytest (whole repo, 7e087ed): 1562 passed, 3 skipped. accept_v02b in full on 7e087ed (`accept_full2/`, 2278 s,
+    Helen frame 0, sh020 / sh025 as listed): 43 pass, among them r1 (20 samples of 1a7e255), r2 (28 numbers, none
+    different), n1, e5 and x1 (4.735 s against 4.57, 1.04); t6, s2 known; two failed and were traced:
+    - n2 (undo did not bring data and regions back): the test's own fault. n1's new mesh-view loop set
+      `mesh_modelled` and the display as undo steps, so n2's one undo took back a view change, not the Draw. The view
+      changes in `view_start` and that loop now run in `hou.undos.disabler()`. Rerun `--only n,s6` (`accept_ns6/`):
+      n1-n4 pass.
+    - s6: sh020's run of this build segfaulted inside Houdini (GA merge under a Measure SOP verb) while cooking the
+      edited hair_bang_02, two other sessions' hython jobs running beside it; in the rerun it ran to the end. Its
+      numbers are B7''s (`t100_b7/accept_final`) to the last digit: sh020 0 folds (v0.1 19), length against the piece
+      35 lock-frames over (v0.1 64), roots 74 (v0.1 78), frame to frame 40; sh025 0 folds (v0.1 12), length 6 (30),
+      roots 69 (36), joint turn worst 27.2 deg; edited cases 280 / 108, none failing. It fails as recorded.
+  - Real-input GUI (the user's "Chạy đi" through the lead, 2026-12-04; Houdini 22.0.466, secondary monitor, head
+    6d95b97; sandbox `t107_b8/gui/b8_100`, `b8_100b`, `b8_150`): k1, m4 to set up, k4 and b8a at UI 1.0 and 1.5. Every
+    check passes: k4 D opens Display Options, Esc closes it first, the next Esc steps back (from one lock edited, nit
+    9's start); b8a T reads Move and E reads Scale in the state and the HUD after a centre drag in Local, Scalp normal
+    and View, one undo step each. b8a's first try at 1.0 aborted before sending anything (Fusion took the foreground,
+    `real_input`'s guard); rerun alone it passed.
+  - Not tested: the HUD's new key text read on screen (no step reads the HUD's key column back); the mesh's normals /
+    `st` in another DCC. Left: two "no match" warnings inside the publish
+    (`publish_clean`, `groom_attribs`), from v0.1, not B7'.
 - **After 037b's recheck (t84 second round), the manager's decisions**:
   - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
     sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test

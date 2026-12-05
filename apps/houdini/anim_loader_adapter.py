@@ -657,6 +657,36 @@ def update(nodes: list, parts: tuple[str, ...] = ("anim", "lookdev", "groom", "c
     return lines
 
 
+def set_part_version(nodes: list, part: str, version: str) -> tuple[list[str], list[str]]:
+    """Sets ``part`` ("anim": the anim, or the model on Source Asset; "lookdev", "groom", "cloth") to ``version`` on
+    each MonoFX Loader, as the node's own version menu does (its parm callback runs: a model version keeps the
+    picked file when it has it); one undo step. A loader without that version on disk is left as it is.
+    Returns (what moved, what was left and why)."""
+    from apps.houdini.solaris_adapter import undo_group
+
+    moved, left = [], []
+    with undo_group(f"Set {part} {version}"):
+        for node in nodes:
+            if node.type().name() != config.HDA_TYPE:
+                left.append(f"{node.name()}: Upgrade first")
+                continue
+            state = read_state(node)
+            asset = logic.is_asset(state)
+            name = (config.P_MODEL_VERSION if asset else config.P_ANIM_VERSION) if part == "anim" \
+                else config.P_VERSION[part]
+            if _s(node, name) == version:
+                continue
+            if version not in {p.version for p in logic.version_picks(state, part, limit=10_000)}:
+                left.append(f"{node.name()}: no {part} {version}")
+                continue
+            old = _s(node, name)
+            _set(node, name, version)
+            cb_parm_changed({"node": node, "parm_name": name})
+            word = ("model" if asset else "anim") if part == "anim" else part
+            moved.append(f"{node.name()}: {word} {old or '-'} -> {version}")
+    return moved, left
+
+
 def retarget(nodes: list, shot: str) -> tuple[list[str], list[str]]:
     """Loaders copied from another shot, moved to ``shot`` (``logic.retarget_state``); one undo step.
     (what moved, what was left and why). Never a second loader for an instance the shot already has. A shot merge
@@ -800,7 +830,7 @@ def _set_status_bar(text: str) -> None:
 ASSETS_MERGE = "assets"  # MERGE_USER_DATA of the Merge LOP the Add drawer wires its loaders into
 
 
-def add_assets(parent, root: str, names: list[str]) -> LoadResult:
+def add_assets(parent, root: str, names: list[str], at: tuple[float, float] | None = None) -> LoadResult:
     """A MonoFX Loader on Source Asset per asset (newest versions, once), wired into the shot layout's merges, else
     this network's ``assets_merge`` (made on first use, never wired further). An asset already in this network gets
     another instance, prim ``<asset>_inst02``... (set dressing places one asset several times). One undo step."""
@@ -808,7 +838,8 @@ def add_assets(parent, root: str, names: list[str]) -> LoadResult:
 
     result = LoadResult()
     taken = {_s(n, config.P_INSTANCE) for n in parent.children() if n.type().name() == config.HDA_TYPE}
-    start, where = _add_anchor(parent)  # read before anything is made: the artist's selection and view
+    # read before anything is made: the artist's selection and view; a drop puts them where it was let go
+    start, where = (at, "where they were dropped") if at is not None else _add_anchor(parent)
     had = {n.path() for n in parent.children()}
     made = []
     with undo_group(f"Add {len(names)} asset{'s' if len(names) != 1 else ''}"), manual_update():
@@ -856,6 +887,56 @@ def _network_editor(parent):
         return None
     current = [t for t in tabs if t.isCurrentTab()]
     return (current or tabs or [None])[0]
+
+
+def drop_assets(files: list[str]) -> bool:
+    """Assets dragged out of Add assets and let go over Houdini (``externaldragdrop`` -> ``drag_drop``): over a
+    Network Editor showing a LOP network, a MonoFX Loader per asset at the cursor; over a Scene Viewer showing one,
+    the same in that network, placed as Add places them. Anywhere else a status-bar line says where to drop. True:
+    the drop is handled (never handed to Houdini, which would open the file as a scene). One undo step."""
+    by_root = logic.read_asset_drags(files)
+    if not by_root:
+        return _drop_note("nothing to load in that drag", warn=True)
+    try:
+        pane = hou.ui.paneTabUnderCursor()
+    except Exception:
+        pane = None
+    if pane is not None and pane.type() == getattr(hou.paneTabType, "ContextViewer", None):
+        try:
+            pane = pane.sceneViewer() or pane
+        except (AttributeError, hou.OperationFailed):
+            pass
+    kind = pane.type() if pane is not None else None
+    parent = pane.pwd() if kind in (hou.paneTabType.NetworkEditor, hou.paneTabType.SceneViewer) else None
+    if parent is None or parent.childTypeCategory() != hou.lopNodeTypeCategory():
+        return _drop_note("drop assets on a Network Editor or a Scene Viewer showing a LOP network (/stage)",
+                          warn=True)
+    at = None
+    if kind == hou.paneTabType.NetworkEditor:
+        p = pane.cursorPosition()
+        at = (p[0], p[1])
+    made, kept = [], []
+    for root, names in by_root.items():
+        r = add_assets(parent, root, names, at)
+        made += r.created
+        kept += r.kept
+    try:
+        from tools.fx.anim_loader.ui import refresh_manager
+
+        refresh_manager()
+    except Exception:
+        pass
+    words = f"added {', '.join(made)} to {parent.path()}" if made else "nothing added"
+    return _drop_note(words + (f"; {', '.join(kept)} already there" if kept else ""))
+
+
+def _drop_note(message: str, warn: bool = False) -> bool:
+    try:
+        hou.ui.setStatusMessage(f"MonoFX: {message}",
+                                severity=hou.severityType.Warning if warn else hou.severityType.Message)
+    except Exception:
+        print(f"MonoFX: {message}")
+    return True
 
 
 def _add_anchor(parent) -> tuple[tuple[float, float] | None, str]:
@@ -1331,7 +1412,19 @@ vp = hda.evalParm("mx_viewport")
 look_vp, groom_vp = vp & 1, vp & 2
 # Subdivision per mesh, baked from the MonoFX Loader (shot rule > lookdev > anim > none): mesh -> (scheme, dicing)
 PLAN = %s
+# The shot's Karma curve settings per groom curves prim, baked: path -> {primvar: (type, value)}
+CURVES = %s
 if root is not None:
+    for path, values in CURVES.items():
+        prim = stage.GetPrimAtPath(root + path)
+        if not prim:
+            continue
+        for name, (kind, value) in values.items():
+            if kind == "token":  # the curves' own type / basis / wrap
+                prim.CreateAttribute(name, Sdf.ValueTypeNames.Token, False, Sdf.VariabilityUniform).Set(value)
+            else:
+                UsdGeom.PrimvarsAPI(prim).CreatePrimvar(name, Sdf.ValueTypeNames.Int if kind == "int" else
+                                                        Sdf.ValueTypeNames.Float, UsdGeom.Tokens.constant).Set(value)
     for mesh, (scheme, dicing) in PLAN.items():
         prim = stage.GetPrimAtPath(root + mesh)
         if not prim:
@@ -1444,7 +1537,9 @@ def bake_loaders(paths: list[str]) -> tuple[list[str], list[str]]:
             subd = by_name.get("render_only")
             if subd is not None:
                 data = {m: (c.scheme, c.dicing) for m, c in plan.items()}
-                subd.parm("python").set(BAKED_SUBD_CODE % repr(data))
+                rules = logic.parse_curve_rules(_s(node, config.P_CURVE_RULES))
+                curves = {c: karma_curve_values(logic.curve_overrides(c, rules)) for c in node_curve_plan(node)}
+                subd.parm("python").set(BAKED_SUBD_CODE % (repr(data), repr({c: v for c, v in curves.items() if v})))
             show = by_name.get("show_rules")
             if show is not None:
                 show.parm("python").set(BAKED_SHOW_CODE % repr(logic.parse_show_rules(_s(node, config.P_SHOW_RULES))))
@@ -1533,7 +1628,8 @@ class HoudiniBackend:
             readable = kind in (config.HDA_TYPE, config.OLD_TYPE)  # 2.2 has the same parms: its state is real
             out.append(LoaderInfo(n.path(), read_state(n) if readable else None, legacy, n.name(),
                                   _s(n, config.P_SUBD_RULES) if readable else "",
-                                  show=_show_settings(n) if readable else None))
+                                  show=_show_settings(n) if readable else None,
+                                  curve_rules=_s(n, config.P_CURVE_RULES) if readable else ""))
         for n in find_baked():  # baked loaders: Upgrade restores them
             out.append(LoaderInfo(n.path(), None, True, n.name(), "", None, True))
         for node, i, ref in find_publish_layers():  # Sublayer / Reference LOPs reading a publish
@@ -1568,10 +1664,10 @@ class HoudiniBackend:
             look = r.lookdev if st.enabled.get("lookdev") else ""
             geo = geometry_file(r.anim, look, logic.is_asset(st))
             plan, faces = plan_for(geo, look, i.subd_rules)
-            groom = logic.first_frame_path(r.groom, r.frames.get("groom", (None,))[0]) \
-                if st.enabled.get("groom") and r.groom else ""
+            groom = _groom_file(st)
             curves = groom_curve_counts(groom)
             out[i.path] = {"plan": plan, "faces": faces, "curves": curves,
+                           "curve_plan": curve_plan_for(groom, look, getattr(i, "curve_rules", "")),
                            "shown": shown_for(list(plan), list(curves), geo, look, getattr(i, "show", None))}
         return out
 
@@ -1593,6 +1689,36 @@ class HoudiniBackend:
         left = logic.clear_subd_rules(rules, patterns)
         with undo_group(f"Clear subdivision {node.name()}"):
             node.parm(config.P_SUBD_RULES).set(json.dumps(left) if left else "")
+
+    @staticmethod
+    def set_curves(path, patterns, basis=logic.KEEP, width=logic.KEEP, style=logic.KEEP):
+        """The shot's groom curve rules for those patterns (logic.set_curve_rules); one undo step."""
+        from apps.houdini.solaris_adapter import undo_group
+
+        node = hou.node(path)
+        if node is None or node.parm(config.P_CURVE_RULES) is None:
+            return False
+        rules = logic.parse_curve_rules(_s(node, config.P_CURVE_RULES))
+        left = logic.set_curve_rules(rules, list(patterns), basis=basis, width=width, style=style)
+        with undo_group(f"Groom curves {node.name()}"):
+            node.parm(config.P_CURVE_RULES).set(json.dumps(left) if left else "")
+        return True
+
+    @staticmethod
+    def set_curves_many(by_loader, basis=logic.KEEP, width=logic.KEEP, style=logic.KEEP):
+        """One menu pick over rows of several loaders; one undo step. False when a loader has no curve rules."""
+        from apps.houdini.solaris_adapter import undo_group
+
+        nodes = {p: hou.node(p) for p in by_loader}
+        if any(n is None or n.parm(config.P_CURVE_RULES) is None for n in nodes.values()):
+            return False
+        with undo_group("Groom curves"):
+            for path, patterns in by_loader.items():
+                node = nodes[path]
+                rules = logic.parse_curve_rules(_s(node, config.P_CURVE_RULES))
+                left = logic.set_curve_rules(rules, list(patterns), basis=basis, width=width, style=style)
+                node.parm(config.P_CURVE_RULES).set(json.dumps(left) if left else "")
+        return True
 
     @staticmethod
     def set_show(path, edits):
@@ -1627,9 +1753,12 @@ class HoudiniBackend:
         subd = logic.clear_subd_rules(logic.parse_subd_rules(_s(node, config.P_SUBD_RULES)), patterns)
         show = logic.parse_show_rules(_s(node, config.P_SHOW_RULES))
         show = logic.clear_show_rules(show, patterns)
+        curves = logic.clear_curve_rules(logic.parse_curve_rules(_s(node, config.P_CURVE_RULES)), patterns)
         with undo_group(f"Clear overrides {node.name()}"):
             node.parm(config.P_SUBD_RULES).set(json.dumps(subd) if subd else "")
             node.parm(config.P_SHOW_RULES).set(json.dumps(show) if show else "")
+            if node.parm(config.P_CURVE_RULES) is not None:
+                node.parm(config.P_CURVE_RULES).set(json.dumps(curves) if curves else "")
 
     @staticmethod
     def subd_to_asset(path):
@@ -1638,13 +1767,15 @@ class HoudiniBackend:
 
         src = hou.node(path)
         asset = _s(src, config.P_ASSET)
-        subd, show = _s(src, config.P_SUBD_RULES), _s(src, config.P_SHOW_RULES)
+        subd, show, curves = _s(src, config.P_SUBD_RULES), _s(src, config.P_SHOW_RULES), _s(src, config.P_CURVE_RULES)
         others = [n for n in find_loaders() if n.type().name() == config.HDA_TYPE and n.path() != path
                   and asset and _s(n, config.P_ASSET) == asset]
         with undo_group(f"Overrides to every {asset}"):
             for n in others:
                 n.parm(config.P_SUBD_RULES).set(subd)
                 n.parm(config.P_SHOW_RULES).set(show)
+                if n.parm(config.P_CURVE_RULES) is not None:
+                    n.parm(config.P_CURVE_RULES).set(curves)
         return len(others)
 
     @staticmethod
@@ -1654,6 +1785,14 @@ class HoudiniBackend:
     @staticmethod
     def set_cam_parm(path, name, value):
         return set_cam_parm(path, name, value)
+
+    @staticmethod
+    def cam_mode(path):
+        return cam_mode(path)
+
+    @staticmethod
+    def set_cam_mode(path, token):
+        return set_cam_mode(path, token)
 
     @staticmethod
     def thumbnail(state) -> str:
@@ -1666,6 +1805,17 @@ class HoudiniBackend:
     @staticmethod
     def update(paths, parts):
         return update([hou.node(p) for p in paths if hou.node(p)], tuple(parts))
+
+    @staticmethod
+    def version_picks(path, part):
+        node = hou.node(path)
+        if node is None or node.type().name() not in (config.HDA_TYPE, config.OLD_TYPE):
+            return []
+        return logic.version_picks(read_state(node), part)
+
+    @staticmethod
+    def set_part_version(paths, part, version):
+        return set_part_version([hou.node(p) for p in paths if hou.node(p)], part, version)
 
     def load_shot(self, root, shot, version):
         r = load_shot(hou.node(self.parent_path), root, shot, version)
@@ -1741,6 +1891,32 @@ class HoudiniBackend:
     @staticmethod
     def frame(path):
         return frame(path)
+
+    @staticmethod
+    def viewport_prims():
+        return viewport_prims()
+
+    @staticmethod
+    def instance_roots(paths):
+        out = {}
+        for p in paths:
+            node = hou.node(p)
+            root = instance_root(node) if node is not None and node.parm(config.P_INSTANCE) is not None else None
+            if root is not None:
+                out[p] = root
+        return out
+
+    @staticmethod
+    def select_prims(network, prims):
+        return select_prims(network, prims)
+
+    @staticmethod
+    def displayed_loaders(network):
+        return displayed_loaders(network)
+
+    @staticmethod
+    def display_roots(network, loaders):
+        return display_roots(network, loaders)
 
     @staticmethod
     def open_folder(path):
@@ -1931,9 +2107,10 @@ def show_opinions(path: str) -> dict[str, dict]:
     return _SHOW_CACHE[key]
 
 
-def groom_curve_counts(path: str) -> dict[str, int]:  # not groom_curves (the cache's own paths, refresh)
-    """{path under the instance ("/Groom/<name>"): control points} of the groom file's curves (its first frame for a
-    sequence), where the loader puts them (logic.groom_targets)."""
+def groom_curve_facts(path: str) -> dict[str, dict]:
+    """{path under the instance ("/Groom/<name>"): {"cvs", "curves", "min_cvs", "type", "basis", and Karma's
+    "curve_basis" / "width_scale" / "curve_style" when authored}} of the groom file's curves (its first frame for a
+    sequence), where the loader puts them (logic.groom_targets). Cached by modification time."""
     import os
 
     from pxr import Usd, UsdGeom
@@ -1943,15 +2120,137 @@ def groom_curve_counts(path: str) -> dict[str, int]:  # not groom_curves (the ca
     key = (path, os.path.getmtime(path))
     if key not in _CURVES_CACHE:
         stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
-        counts = {}
+        facts = {}
         for prim in stage.TraverseAll():
             if prim.IsA(UsdGeom.BasisCurves):
-                pts = UsdGeom.BasisCurves(prim).GetPointsAttr()
+                c = UsdGeom.BasisCurves(prim)
+                pts = c.GetPointsAttr()
                 v = pts.Get(Usd.TimeCode.EarliestTime()) if pts.GetNumTimeSamples() else pts.Get()
-                counts[prim.GetPath().pathString] = len(v) if v is not None else 0
+                counts = c.GetCurveVertexCountsAttr().Get(Usd.TimeCode.EarliestTime())
+                f = {"cvs": len(v) if v is not None else 0, "curves": len(counts) if counts is not None else 0,
+                     "min_cvs": min(counts) if counts is not None and len(counts) else 0,
+                     "type": str(c.GetTypeAttr().Get() or "cubic"), "basis": str(c.GetBasisAttr().Get() or "")}
+                f.update(_karma_curve_values(prim))
+                facts[prim.GetPath().pathString] = f
         _CURVES_CACHE.clear() if len(_CURVES_CACHE) > 32 else None
-        _CURVES_CACHE[key] = {dst: counts[src] for src, dst in logic.groom_targets(list(counts))}
+        _CURVES_CACHE[key] = {dst: facts[src] for src, dst in logic.groom_targets(list(facts))}
     return _CURVES_CACHE[key]
+
+
+def groom_curve_counts(path: str) -> dict[str, int]:  # not groom_curves (the cache's own paths, refresh)
+    """{path under the instance ("/Groom/<name>"): control points} of the groom file's curves."""
+    return {k: f["cvs"] for k, f in groom_curve_facts(path).items()}
+
+
+_KARMA_CURVE_KEYS = {"primvars:" + v: k for k, v in (("curve_basis", logic.CURVE_PRIMVARS["basis"]),
+                                                       ("width_scale", logic.CURVE_PRIMVARS["width"]),
+                                                       ("curve_style", logic.CURVE_PRIMVARS["style"]))}
+
+
+def _karma_curve_values(prim) -> dict:
+    out = {}
+    for name, key in _KARMA_CURVE_KEYS.items():
+        attr = prim.GetAttribute(name)
+        if attr and attr.HasAuthoredValue():
+            out[key] = attr.Get()
+    return out
+
+
+_LOOK_CURVES_CACHE: dict = {}
+
+
+def lookdev_curve_opinions(path: str) -> dict[str, dict]:
+    """{prim path: {"type", "basis", Karma's curve values}} the lookdev authors on curves prims (overs too: Helen's
+    lookdev sets type, basis and widths on /Groom/<name>). Cached by modification time."""
+    import os
+
+    from pxr import Usd, UsdGeom
+
+    if not path or not os.path.isfile(path):
+        return {}
+    key = (path, os.path.getmtime(path))
+    if key not in _LOOK_CURVES_CACHE:
+        stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
+        out = {}
+        for prim in stage.TraverseAll():
+            if not (prim.IsA(UsdGeom.BasisCurves) or not prim.GetTypeName()):
+                continue
+            ops = _karma_curve_values(prim)
+            for name in ("type", "basis"):
+                attr = prim.GetAttribute(name)
+                if attr and attr.HasAuthoredValue():
+                    ops[name] = str(attr.Get())
+            if ops:
+                out[prim.GetPath().pathString] = ops
+        _LOOK_CURVES_CACHE.clear() if len(_LOOK_CURVES_CACHE) > 32 else None
+        _LOOK_CURVES_CACHE[key] = out
+    return _LOOK_CURVES_CACHE[key]
+
+
+def curve_plan_for(groom: str, lookdev: str, rules_text: str) -> dict:
+    """The groom curves' plan (logic.curve_plan) from the publish files (no hou: the manager's worker thread)."""
+    return logic.curve_plan(groom_curve_facts(groom), lookdev_curve_opinions(lookdev),
+                            logic.parse_curve_rules(rules_text))
+
+
+def _groom_file(state) -> str:
+    """The groom file a loader reads its curves from (the first frame of a cache), "" without a groom."""
+    if state is None or not state.enabled.get("groom"):
+        return ""
+    r = logic.resolve(state)
+    return logic.first_frame_path(r.groom, r.frames.get("groom", (None,))[0]) if r.groom else ""
+
+
+def node_curve_plan(node) -> dict:
+    """A loader's groom curves plan, as the manager shows it."""
+    look = _s(node, config.P_PATH["lookdev"]) if node.evalParm(config.P_ENABLE["lookdev"]) else ""
+    return curve_plan_for(_groom_file(read_state(node)), look, _s(node, config.P_CURVE_RULES))
+
+
+def karma_curve_values(overrides: dict) -> dict[str, tuple[str, object]]:
+    """{name: (value type, value)} that a shot's curve overrides author: "token" values are the curves' own USD
+    type / basis / wrap, the rest constant primvars (Karma, render only).
+    The basis is the USD shape, not Karma's curve_basis override (the user's ask, 2026-11-22: pin the roots): with
+    the override Karma smooths a linear curve but never pins it, wrap pinned or not, and a B-spline root sat ~2 cm off
+    Helen's scalp; a cubic curve with wrap pinned starts at its root (Karma CPU and XPU, one-strand test). Karma's
+    override goes back to geometry default (0) so a lookdev's cannot undo the shot's pick."""
+    out = {}
+    if "basis" in overrides:
+        smooth = overrides["basis"] != logic.CURVE_LINEAR
+        out["type"] = ("token", "cubic" if smooth else "linear")
+        if smooth:
+            out["basis"] = ("token", overrides["basis"])
+        out["wrap"] = ("token", "pinned" if smooth else "nonperiodic")
+        out[logic.CURVE_PRIMVARS["basis"]] = ("int", 0)
+    if "width" in overrides:
+        out[logic.CURVE_PRIMVARS["width"]] = ("float", float(overrides["width"]))
+    if "style" in overrides:
+        out[logic.CURVE_PRIMVARS["style"]] = ("int", logic.CURVE_STYLE_KARMA[overrides["style"]])
+    return out
+
+
+def author_curves(node, stage) -> None:
+    """Called by the HDA's render_only Python LOP: the curve shape (type / basis / wrap), Karma's width scale and
+    style on every groom curves prim a shot rule names (on the stage's active layer: the cache's clips carry none)."""
+    from pxr import Sdf, Usd, UsdGeom
+
+    rules = logic.parse_curve_rules(_s(node, config.P_CURVE_RULES))
+    root = instance_root(node)
+    if not rules or root is None:
+        return
+    types = {"int": Sdf.ValueTypeNames.Int, "float": Sdf.ValueTypeNames.Float}
+    for top in instance_paths(node):
+        start = stage.GetPrimAtPath(top)
+        for prim in Usd.PrimRange(start) if start else ():
+            if not prim.IsA(UsdGeom.BasisCurves):
+                continue
+            values = karma_curve_values(logic.curve_overrides(prim.GetPath().pathString[len(root):], rules))
+            api = UsdGeom.PrimvarsAPI(prim)
+            for name, (kind, value) in values.items():
+                if kind == "token":
+                    prim.CreateAttribute(name, Sdf.ValueTypeNames.Token, False, Sdf.VariabilityUniform).Set(value)
+                else:
+                    api.CreatePrimvar(name, types[kind], UsdGeom.Tokens.constant).Set(value)
 
 
 def shown_for(meshes: list[str], curves: list[str], anim: str, lookdev: str, show: dict | None) -> dict:
@@ -1992,8 +2291,42 @@ CAM_PARMS = ("clippingRange1", "clippingRange2", "horizontalAperture", "aspectra
 
 
 def cam_parms(path: str) -> dict[str, float]:
+    """The settings the camera uses now: aperture / ratio only when the node's Aperture mode sets them (on the
+    publish's aperture they do nothing, so the inspector leaves those fields empty and off)."""
     node = hou.node(path)
-    return {n: node.parm(n).eval() for n in CAM_PARMS if node is not None and node.parm(n) is not None}
+    if node is None:
+        return {}
+    mode = node.parm(config.P_CAM_APERTURE)
+    mode = mode.evalAsString() if mode is not None else config.CAM_APERTURE_WIDTH  # older node: it set the width
+    unused = set()
+    if mode == config.CAM_APERTURE_PUBLISH:
+        unused = {"horizontalAperture", "aspectratiox", "aspectratioy"}
+    elif mode == config.CAM_APERTURE_WIDTH:
+        unused = {"aspectratiox", "aspectratioy"}
+    return {n: node.parm(n).eval() for n in CAM_PARMS if n not in unused and node.parm(n) is not None}
+
+
+def cam_mode(path: str) -> str:
+    """The loader's Aperture mode; an older node without the menu set the width (config.CAM_APERTURE_WIDTH)."""
+    node = hou.node(path)
+    parm = node.parm(config.P_CAM_APERTURE) if node is not None else None
+    if node is None:
+        return ""
+    return parm.evalAsString() if parm is not None else config.CAM_APERTURE_WIDTH
+
+
+def set_cam_mode(path: str, token: str) -> bool:
+    """The loader's Aperture mode (publish / width / ratio); one undo step."""
+    from apps.houdini.solaris_adapter import undo_group
+
+    node = hou.node(path)
+    parm = node.parm(config.P_CAM_APERTURE) if node is not None else None
+    if parm is None or token not in (config.CAM_APERTURE_PUBLISH, config.CAM_APERTURE_WIDTH,
+                                     config.CAM_APERTURE_RATIO):
+        return False
+    with undo_group(f"Camera aperture {node.name()}"):
+        parm.set(token)
+    return True
 
 
 def set_cam_parm(path: str, name: str, value: float) -> bool:
@@ -2118,6 +2451,110 @@ def scene_viewers() -> list:
             if viewer is not None:
                 out.append(viewer)
     return out
+
+
+def viewport_prims() -> dict[str, tuple[str, ...]]:
+    """{LOP network path: the prims selected in the first Scene Viewer showing it}. The manager reads it on a timer
+    (Houdini has no callback for a viewer's scene graph selection); {} without a UI."""
+    if not hou.isUIAvailable():
+        return {}
+    out: dict[str, tuple[str, ...]] = {}
+    for pane in _stage_viewers():
+        try:
+            net = pane.pwd().path()
+            if net not in out:
+                out[net] = tuple(pane.currentSceneGraphSelection() or ())
+        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+            continue
+    return out
+
+
+def _viewer_node(network: str):
+    """The LOP whose stage the viewer draws: the network's viewer node (the display flag, or a node shown in its
+    place), not the selected node (the user's case: display on one node, another selected)."""
+    net = hou.node(network)
+    for name in ("viewerNode", "displayNode"):
+        fn = getattr(net, name, None) if net is not None else None
+        try:
+            node = fn() if fn else None
+        except hou.OperationFailed:
+            node = None
+        if node is not None:
+            return node
+    return None
+
+
+def displayed_loaders(network: str) -> list[str] | None:
+    """The nodes the viewer's stage is cooked from (its viewer node and every input above it): a loader outside them
+    is not in what the viewport draws. None: no viewer node (nothing to filter by)."""
+    node = _viewer_node(network)
+    if node is None:
+        return None
+    return [node.path(), *(n.path() for n in node.inputAncestors())]
+
+
+_DRAWN: dict = {}  # (viewer node, its cook count) -> {prim path: child names}: one walk of the stage per cook
+
+
+def _drawn_prims(node) -> dict[str, set[str]]:
+    """{path: its children's names} of the node's stage down to ``logic.DRAWN_ROOT_DEPTH`` ("" the stage root);
+    gprims are not walked into."""
+    from pxr import UsdGeom
+
+    key = (node.path(), node.cookCount())
+    if key in _DRAWN:
+        return _DRAWN[key]
+    out: dict[str, set[str]] = {}
+    try:
+        stage = node.stage()
+    except hou.OperationFailed:
+        stage = None
+    if stage is not None:
+        todo = [(stage.GetPseudoRoot(), "", 0)]
+        while todo:
+            prim, path, depth = todo.pop()
+            kids = prim.GetChildren()
+            out[path] = {k.GetName() for k in kids}
+            if depth < logic.DRAWN_ROOT_DEPTH:
+                todo += [(k, k.GetPath().pathString, depth + 1) for k in kids if not k.IsA(UsdGeom.Gprim)]
+    _DRAWN.clear()
+    _DRAWN[key] = out
+    return out
+
+
+def display_roots(network: str, loaders: dict) -> dict[str, str]:
+    """{loader: where its instance root sits on the stage the network's viewer draws} (``logic.drawn_roots``)."""
+    node = _viewer_node(network)
+    if node is None:
+        return {p: r for p, (r, _t) in loaders.items()}
+    return logic.drawn_roots(_drawn_prims(node), loaders)
+
+
+def select_prims(network: str, prims: list[str]) -> bool:
+    """Selects these prims in every Scene Viewer showing ``network`` (an empty list clears its selection); a viewer
+    showing another network is left alone, and prims the viewer's stage does not hold are dropped (a node after the
+    loader moved or pruned them). View state: no undo step."""
+    if not hou.isUIAvailable():
+        return False
+    node = _viewer_node(network)
+    try:
+        stage = node.stage() if node is not None else None
+    except hou.OperationFailed:
+        stage = None
+    if stage is not None:
+        prims = [p for p in prims if stage.GetPrimAtPath(p)]
+    done = False
+    for pane in _stage_viewers():
+        try:
+            if pane.pwd().path() != network:
+                continue
+            if tuple(pane.currentSceneGraphSelection() or ()) != tuple(prims):
+                with hou.undos.disabler():  # view state: Ctrl+Z undoes the artist's edit, not this selection
+                    pane.setCurrentSceneGraphSelection(list(prims))
+            done = True
+        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+            continue
+    return done
 
 
 def _stage_viewers() -> list:
