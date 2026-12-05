@@ -3078,3 +3078,12 @@ Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet
 - On the sheet, today and own look the same from these views.
 - To build: `grooming_masks` divides layers by the owner count in Python (the region keys, the layers' add): own
   needs share 1 there too. Not tested: layers on, drawn locks, the GUI.
+
+- Note 63 (the user, 2026-12-06, on W1's grabs of the menu bar and Rest | Anim): drop the node path from the top bar.
+  The interface components in general look ugly, "AI-made", tacky. The user's idea: list which kinds of components the
+  interface has, make each a module, then redesign them. Lead's reading: an inventory of the grooming panel's
+  component kinds (bars and menus, icon / text / segmented buttons, combos, fields and sliders, ramps, tree rows and
+  cells, chips and badges, sections and tabs, HUD rows, tooltips, the message line), one module per kind on top of
+  `tools/fx/look.py` (shared with the MonoFX Loader: a change there is pixel-checked on both), 2-3 design directions as
+  mockups through the skill dcc-panel-design (Houdini 22's own look and the Info panel of note 55 as references), the
+  user picks, then the panel is rebuilt on the modules. Not decided: whether W1 merges first for its functions.
