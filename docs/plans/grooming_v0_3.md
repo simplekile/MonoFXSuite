@@ -2892,6 +2892,92 @@ merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (
 - v0.4: the conversion that measures each card into its lock ("Measured", note 42), bones, the shot reading the made mesh.
 - Still open from v0.4's order: a release after PR #64 (the last tag is v0.1.48, 2026-11-29, before #64 merged).
 
+### W2 phase A: measurements (2026-12-05, branch `claude/grooming-v03-w2a-measure-23c640`, sandbox `tests/t116_w2a_measure/`)
+
+Measure only, no change to the suite. Headless hython on a copy of t114's Helen scene (`work/helen_v01.hiplc`), the HDA
+of 2e1bdd1. Scripts: `measure.py` (variants, prototypes as patches on the inner wrangles), `plot_rings.py`,
+`table.py`; results `out2/measure_<mode>_<variant>.json`, the full table `out2/table.md`, pictures `out2/look/`
+(`out/` is a first run with a wrong ring cut: do not use). Re-measured on the lead's 68964fb (origin/main's
+B8' made mesh, HDA rebuilt), merged into this branch: `out3/`, every value within 0.02 of `out2/` (the numbers
+below; 14 of 84 rows identical), so the conclusions hold on the code phase B changes.
+
+- **Which lock.** t114's saved scene holds no edits, pick or user data, so note 57's lock could not be read from it.
+  Taken: the long 4-handle bangs with a bend near the root, `hair_bang_02` (23.9 cm, 68 deg at u 0.04, primary) and
+  `hair_bang_12` (22.8 cm, 78 deg at u 0.08); then `hair_bang_11` (17.6 cm, short), `hair_base_08` (24.6 cm, curled
+  cap), `hair_back_08` (77.5 cm, long) and a drawn lock `drawn_test` (drawn along bang_12's spine, defaults 2.0 x
+  0.6 cm, taper 0.3; measured in its own run: drawing it took skin from 22 locks). The saved scene is old
+  (root_pull 0.85, lookup_per_piece 0); values as saved.
+- **Method.** Rings at spine points 2..46 step 2. Each strand is cut with the ring's plane (one point per strand,
+  within 1.5 x the width); the source mesh's faces within 0.08 cm of the plane and +-3 spine points. A card mesh is a
+  shell, so the hair's p5-p95 width / depth is compared with an even fill of the section's convex hull (`fill_w`,
+  `fill_d`: 1.0 = as wide as an even fill; `reach_w` = p0-p100 against the hull). `edge` = density in the outer
+  fifth against the middle; `inside` = share of strand points inside the made mesh; `off_in` = hair centroid's offset
+  from the section's centre toward the inside of the bend, cm; `lines` = share of strands on a shared x line
+  (clusters by local spacing; an even random scatter reads ~0.11); tips = end spread / mid width and the ends' p90
+  distance to the mesh's own tip point. Root u < 0.15, body 0.15-0.85, tip > 0.85.
+
+Factors (fill_w body; off_in root mean cm; lines body; tip end spread / mid width):
+
+| variant | bang_02 | bang_12 | bang_11 | base_08 | back_08 | drawn |
+|---|---|---|---|---|---|---|
+| A today | 1.10; 0.71; 0.22; 0.20 | 1.06; 0.67; 0.43; 0.26 | 1.17; 0.16; 0.91; 0.12 | 1.05; 0.35; 0.40; 0.28 | 1.12; 0.68; 0.23; 0.73 | 1.13; 0.26; 0.32; 0.36 |
+| B clump 0 | 1.18; 0.72; 0.44 | 1.14; 0.68; 0.82 | = A | 1.13; 0.36; 0.63 | 1.16; 0.68; 0.44 | 1.12; 0.26; 0.98 |
+| C edited / L lookup per lock | = A (<= 0.01) | = A | = A | = A | = A | = A |
+| D smoothing 0 | 1.11; 0.36; 0.22 | 1.07; 0.27; 0.41 | 1.18; 0.06; 0.91 | 1.06; 0.10; 0.53 | 1.15; 0.28; 0.24 | 1.14; 0.02; 0.34 |
+| R0 root relax off | 1.10; 0.41 | 1.06; 0.34 | 1.17; 0.04 | 1.06; 0.12 | 1.12; 0.33 | - |
+| RT Taubin root relax | 1.10; 0.41 | 1.06; 0.35 | 1.17; 0.05 | 1.06; 0.12 | 1.12; 0.32 | - |
+| O0 offset blur off | 1.11; 0.69 | 1.07; 0.64 | 1.18; 0.15 | 1.06; 0.34 | 1.14; 0.65 | - |
+| E0 cross 0 | 0.72; -; 0.14 | 1.03; -; 0.12 | 1.10; -; 0.15 | 0.96; -; 0.13 | 0.75; -; 0.15 | 0.87; -; 0.12 |
+| E5 cross 0.5 | 0.89; -; 0.13 | 0.99; -; 0.10 | 1.11; -; 0.14 | 1.01; -; 0.12 | 0.87; -; 0.14 | 0.95; -; 0.12 |
+| S stratified ranks | 1.10; -; 0.13 | 1.14; -; 0.14 | 1.12; -; 0.12 | 1.06; -; 0.13 | 1.12; -; 0.14 | - |
+| SR = S + RT | 1.10; 0.42; 0.12 | 1.14; 0.35; 0.13 | 1.12; 0.05; 0.13 | 1.06; 0.13; 0.13 | 1.12; 0.33; 0.14 | - |
+| SRB = SR + clump 0 | 1.17; 0.42; 0.12 | 1.18; 0.35; 0.12 | 1.12; 0.05; 0.13 | 1.14; 0.14; 0.12 | 1.17; 0.33; 0.15 | - |
+
+What the numbers say:
+
+1. **The body is not thinner than the mesh.** Today p5-p95 is 1.05-1.17 of an even fill, the full reach ~1.0
+   (0.97-1.04), the outer fifth over-full (edge 1.3-1.6: ranks spread evenly in x over a lens-shaped section). Strands
+   do reach the section's edge. The thin look of note 57 is not width.
+2. **The root is where the hair leaves the mesh**, on locks bent near the root: the hair sits toward the inside of the
+   bend, 0.67-0.71 cm on bang_02 / bang_12 / back_08 (bang_12's root depth fill 0.60). Smoothing takes about half
+   (D: 0.36 / 0.27 / 0.28), and of smoothing's part the root relax takes 80-90 % (R0 0.41 / 0.34 / 0.33; the offset
+   blur alone, O0, 0.02-0.03). Taubin's shrink-free step (lambda 0.5, mu -0.53) is as good as turning the relax off
+   (RT = R0 within 0.01). The other ~0.35 cm on bang_02 / bang_12 / back_08 stays with every smoothing variant:
+   another cause (root convergence / fit blend near the root), not found here.
+3. **Edits and lookup per lock change nothing** (C, L within 0.01): edits are multipliers on the measured per-ring
+   section. Note 58's hypothesis (c) is out.
+4. **Clump** narrows the body 3-8 % (B raises fill_w: bang_02 1.10 -> 1.18) and hides half the slices (lines rise
+   with clump 0: bang_02 0.22 -> 0.44, bang_12 0.43 -> 0.82, drawn 0.32 -> 0.98). No effect on bang_11.
+5. **Slices (note 60) are the shared rank lines.** Today's lines share is 0.22-0.91 (bang_11 0.91: 20 clusters for
+   sqrt n 15.5). Cross-section spread 0 / 0.5 removes them (0.10-0.15) but loses width (bang_02 0.72 / 0.89,
+   back_08 0.75 / 0.87, drawn 0.87 / 0.95). Stratified ranks (each strip's ranks jittered within their cell,
+   `rk = (r + rand) / m * 2 - 1`, x and y apart) remove them (0.12-0.14) at full width, and still do with clump 0
+   (SRB 0.12-0.15).
+6. **Tips (note 19).** End spread / mid width: bangs 0.12-0.26, base_08 0.28, back_08 0.73, drawn 0.36 (its taper 0.3).
+   Ends to the mesh's point, p90: bangs 0.31-0.85 cm, base_08 1.5 cm, back_08 4.1 cm. The mesh's point lies
+   0.24-1.6 cm past the spine's end, and at the last ring (u 0.96) the hair is as wide as the mesh (back_08 5.7 vs
+   5.8 cm): the strands stop where the card is still wide. No variant here changes that; the fix is v0.4's measured
+   sections (P6). A drawn lock's tip is its taper.
+7. **back_08** is pulled inward up to 1.9 cm at u 0.88 in every variant: another cause, not found here.
+
+Candidate fixes the numbers support (phase B):
+
+- **Root relax without shrinking**: Taubin (lambda 0.5 / mu -0.53) in `strand_smooth`'s root relax; halves the root
+  offset, keeps the offset blur and the median as they are.
+- **Stratified ranks, cross_spread kept at 1**: jitter within each rank cell in `root_spread`; removes the slices at
+  full width. Cross-section spread below 1 is not the fix (it loses 3-35 % of width).
+- **Clump stays**: it narrows little and blurs the lines; with stratified ranks it is no longer needed for that.
+- **A Width / Depth ramp for drawn locks** (to 0 at the tip): today's taper 0.3 leaves the tip at 0.36 of the width.
+- Not supported by the numbers: a wider section or edits (the body already fills the mesh).
+
+Not tested here: whether the Taubin relax still removes the first-joint corner the relax was written for (phase B
+checks it first); the look in the GUI; the remaining ~0.35 cm root offset; back_08's pull near the tip.
+
+Pictures (rows = variants, columns = rings; grey = the source mesh at the ring, dashed = its hull, blue = the made
+mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, D, RT, S, SR),
+`sections_mesh_hair_bang_12.png`, `sections_mesh_hair_bang_11.png` (A, B, E0, E5, S, SR),
+`sections_mesh_hair_base_08.png`, `sections_mesh_hair_back_08.png`, `sections_drawn_drawn_test.png`.
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
@@ -2920,6 +3006,8 @@ branch, so the other can carry on. Newest first.
     file holds the numbers W2 phase B starts from.
   - Next for the lead: rerun the fx step; merge W2A; resume W1 and W3 (each merges 68964fb first); W2 phase B after W3.
 
+- **2026-12-05, W2A session (069):** branch `claude/grooming-v03-w2a-measure-23c640`: c92576a (block "W2 phase A:
+  measurements"), 3739917 (68964fb merged), the commit after it (re-measured on 68964fb, `out3/`). No push.
 - **2026-12-05, second account (lead: session "Kiểm tra session đang có", worktree
   `.claude/worktrees/grooming-v03-s2-effects-451738`, branch `claude/check-co-ss-nao-4527c7`, used only to run things).**
   Everything below was committed in the lead worktree `C:/Users/DTA PC/AppData/Local/Temp/claude/f1bb0e721b230d2d/
