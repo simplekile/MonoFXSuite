@@ -3157,3 +3157,5 @@ Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet
   `tools/fx/look.py` (shared with the MonoFX Loader: a change there is pixel-checked on both), 2-3 design directions as
   mockups through the skill dcc-panel-design (Houdini 22's own look and the Info panel of note 55 as references), the
   user picks, then the panel is rebuilt on the modules. Not decided: whether W1 merges first for its functions.
+  Decided by the user (2026-12-06): W1 merged first for its functions (35de500), the path dropped (89ece91); the
+  component inventory, modules and redesign are put off until after the product ships (not in this round).
