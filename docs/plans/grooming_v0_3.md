@@ -3029,3 +3029,41 @@ branch, so the other can carry on. Newest first.
     The app adds a suffix to each branch name: `git branch --list "claude/grooming-v03-w*"` finds them.
   - Still to do by the lead: merge W1 / W3 / W2A when they report; start W2 phase B after W3 merges; W3 step 5 after
     W1; W4 after all; a release after PR #64 (v0.4's order).
+
+### B2, note 31: "own", each lock grows on its own skin (2026-12-04, prototype only, nothing in the HDA)
+
+The user wants an option beside today's shared skin, which stays: each lock grows like a hand groom with one Hair
+Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet_density_own.png` (c | own).
+- Footprint: today's `REGION_FOOTPRINT` disc (0.5 x the widest band of the lock's first tenth, round its root on the
+  skin). It is the rule drawn locks and Update regions already use and freeze, so no new projection is needed.
+  The mesh's projected root band would fit flat locks better (the disc is too large across the thickness), but it
+  would be a new step. Every lock covering a skin prim grows it at the full density (share 1: region_frame, join,
+  density and the layers' VEX).
+- Fill: skin no footprint covers goes to one lock only, the one whose mesh lies nearest over it (today's rule
+  without the 0.1 cm stacking share, `REGION_MESH_SHARE_CM` 0). The section floor stays (note 18: keep c).
+
+| | c today | own |
+|---|---|---|
+| strands | 118,705 | 130,466 (+9.9 %) |
+| shared skin prims (of 24,320) | 9,626 | 2,410 (footprints overlapping) |
+| per cm² of mid section p5 / 50 / 95, spread | 181 / 367 / 3,664, 20.3 | 181 / 430 / 3,822, 21.1 |
+| per cm² of mean section p5 / 50 / 95, spread | 240 / 356 / 4,446, 18.6 | 264 / 422 / 4,638, 17.6 |
+| 1 cm patches with no roots (of 576) | 132 | 141 |
+| patches at 150/cm² or more | 150 | 148 |
+| patches thinner / thicker than today by 5 % | - | 147 / 175 (ratio p5 0.50, p95 1.58) |
+| roots off their lock's skin (of 6,000) | 78 | 103 |
+| own mesh over 1 cm farther than the nearest lock's | 232 | 264 |
+| cold cook | 13.0 s | 14.8 s |
+
+- Correction to note 18 d's notes: most of today's 9,626 shared prims come from the 0.1 cm stacking share past
+  the footprints, not from footprints overlapping (2,410 are footprints).
+- The gain goes to locks whose footprints overlap: hair_back_05 3,040 -> 3,998, back_01 2,514 -> 3,603, back_13
+  2,298 -> 3,486, back_06 / 18 842 -> ~1,420. No lock loses more than 1 %.
+- The 132 bare patches of today are skin whose roots start their lock elsewhere (under floating mesh, root_far)
+  and skin at the scalp's edges. own adds 9, where the fill now has one owner whose mesh floats. The fill covers every
+  prim (no prim without an owner), but its roots can still move to the lock's start.
+- Editing one lock never changes another's count through a footprint. Fill skin can still move between two locks on
+  Update regions when a mesh moves (it goes to the nearest mesh).
+- On the sheet, today and own look the same from these views.
+- To build: `grooming_masks` divides layers by the owner count in Python (the region keys, the layers' add): own
+  needs share 1 there too. Not tested: layers on, drawn locks, the GUI.
