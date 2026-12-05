@@ -2916,6 +2916,14 @@ def set_locks(lock_ids) -> None:
         state._set_step(pk.STEP_SELECT)
 
 
+def set_rest_note(text: str) -> None:
+    """W1 (note 54): why the tool put the node in Rest ("" = it was there already), a HUD row while the tool is on."""
+    pk.update(rest_note=str(text or ""))
+    state = running()
+    if state is not None:
+        state.queue_show()
+
+
 def set_xray_on(on: bool) -> None:
     """The panel's X-ray toggle, for Select's view rule (Edit forces Strong whatever it says)."""
     LIVE["xray_on"] = bool(on)
@@ -3104,7 +3112,7 @@ def _came_back() -> None:
         _note(traceback.format_exc())
 
 
-__all__ = ["enter_points", "enter_draw", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on",
+__all__ = ["enter_points", "enter_draw", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on", "set_rest_note",
            "set_orient", "set_through", "reset_handles", "set_section", "lock_op",
            "set_new_lock", "current_tool", "current_step", "current_picks", "running", "register", "template",
            "yield_to_paint", "paint_ended", "STATS", "STATE", "LABEL", "HANDLE"]

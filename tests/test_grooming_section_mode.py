@@ -140,8 +140,11 @@ def test_section_drag_is_one_undo_step_with_the_falloff_and_the_pick() -> None:
 
 
 # ---- the panel ----
-def test_the_strip_has_a_section_cell_that_asks_the_state(app, prefs) -> None:   # noqa: F811
+def test_toggle_section_asks_the_state(app, prefs) -> None:   # noqa: F811
+    """W1: Section is the operation toolbar's toggle now (points_keys.TOOLBAR); the panel's event still asks the state."""
     from test_grooming_effects_panel import _panel
+    from tools.fx.grooming import points_keys as pk
+    assert "section" in pk.TOOLBAR_PARMS
     adapter, ui, c = _panel(app, width=1100)
     try:
         c.select_locks([1])
@@ -149,7 +152,6 @@ def test_the_strip_has_a_section_cell_that_asks_the_state(app, prefs) -> None:  
         c.set_tool(S.TOOL_POINTS)
         for _ in range(3):
             app.processEvents()
-        assert ui._section_cell.isVisible() and "U" in ui._section_cell.toolTip()
         calls = adapter.points_state.calls
         n = len(calls)
         ui._fire("toggle_section")

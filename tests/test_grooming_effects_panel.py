@@ -502,28 +502,27 @@ def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
         ui.close()
 
 
-def test_panel_at_400_folds_the_tool_bar_into_the_edit_points_strip(app, prefs) -> None:
-    adapter, ui, c = _panel(app, width=400)
-    try:
-        c.select_locks([1])
-        ui.set_selection(c.selection)
-        c.set_tool(S.TOOL_POINTS)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._narrow
-        assert not ui._tool_bar.isVisible() and not ui._tool_line.isVisible()
-        assert ui._tool_seg.parent() is not None and ui._tool_seg.isVisible()
-        c.set_tool(S.TOOL_SELECT)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._tool_bar.isVisible()
-        ui.resize(1100, 900)
-        c.set_tool(S.TOOL_POINTS)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._tool_bar.isVisible()            # wide: the Tool bar keeps its own row
-    finally:
-        ui.close()
+def test_panel_never_shows_the_tool_bar_or_the_strip(app, prefs) -> None:
+    """W1 (P1 B): the tools run from the viewport's operation toolbar; the panel's Tool bar row and Edit points strip
+    are gone at every width, the Tools menu says which tool is on."""
+    from tools.fx.grooming import ui_menubar as MB
+    for width in (400, 1100):
+        adapter, ui, c = _panel(app, width=width)
+        try:
+            c.select_locks([1])
+            ui.set_selection(c.selection)
+            c.set_tool(S.TOOL_POINTS)
+            for _ in range(3):
+                app.processEvents()
+            assert not ui._tool_bar.isVisible() and not ui._tool_line.isVisible() and not ui._tool_strip.isVisible()
+            on = [a.text().split("\t")[0] for a in MB.fill(ui, "Tools").actions() if a.isChecked()]
+            assert on == ["Edit points"]
+            c.set_tool(S.TOOL_SELECT)
+            for _ in range(3):
+                app.processEvents()
+            assert not ui._tool_bar.isVisible()
+        finally:
+            ui.close()
 
 
 def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:

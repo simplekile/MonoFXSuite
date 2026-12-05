@@ -75,6 +75,9 @@ TAPER_TIP = "Tip taper: the share of the width and thickness left at the tip; 0 
 AT_REST_TIP = "At rest in a shot: no Animated scalp wired into input 4 (drawn locks follow it)"
 NOT_INSTALLED = ("the control points' viewer state is not installed in this Houdini: Reset, Handles and the drawn"
                  " lock's values still work from the panel")
+REST_NOTE = "switched from Anim for editing"   # the HUD row while a tool is on (note 54)
+REST_SAID = "Rest: switched from Anim for editing. "
+
 
 SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Enter", "Edit points on the selected locks; again: edit the picked locks' handles"),
@@ -722,6 +725,7 @@ class SpineMixin:
             return done
         if getattr(self, "paint_layer_id", None) is not None:
             self.paint_off()
+        rested = self.to_rest()     # W1 (note 54): the tools edit the rest groom
         if self.tool in (TOOL_POINTS, TOOL_DRAW):
             self._end_shape_tool(quiet=True)
         self._hook_keys()
@@ -750,8 +754,24 @@ class SpineMixin:
                     " selected; Esc ends")
         if not installed:
             text += f" ({NOT_INSTALLED})"
-        self.view.set_message(text)
+        self._state_call("set_rest_note", REST_NOTE if rested else "")
+        self.view.set_message((REST_SAID + text) if rested else text)
         self._show_tool_change(data)
+        return True
+
+    def to_rest(self) -> bool:
+        """W1 (note 54): Edit points, Draw lock and Paint edit the rest groom, so a node on Anim goes to Rest when one
+        starts (the viewport's HUD and the result line say so). True when it was on Anim."""
+        read = getattr(self, "deform_state", None)
+        if read is None or not read()[1]:
+            return False
+        call = getattr(self.adapter, "set_shot_deform", None)
+        if call is None or self.node is None:
+            return False
+        if self._run("Rest", lambda: call(self.node, False) or True) is None:
+            return False
+        if hasattr(self.view, "set_deform_state"):
+            self.view.set_deform_state(*read())
         return True
 
     def toggle_tool(self, tool: str) -> bool:

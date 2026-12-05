@@ -197,7 +197,7 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert name and tip and tip.startswith(name), (name, tip)
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
-    for want in ("Settings", "Dock", "Deform", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
+    for want in ("Settings", "Dock", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
                  "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
         assert want in names, want
     assert ui._publish_btn.text().strip() == "Publish"

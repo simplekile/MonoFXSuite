@@ -478,6 +478,8 @@ def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
 def show_tools(ui, cells: list[dict], strip: dict) -> None:
     """What the controller says: the cells (one on, Paint dimmed with its reason) and the strip of the tool in hand."""
     ui._tool_state = (cells, strip)
+    if getattr(ui, "_menu_bar", None) is not None:   # W1: the viewport's toolbar runs the tools, the panel's Tools menu
+        return                                       # reads `_tool_state`; the bar and the strip stay hidden
     narrow = bool(ui._narrow)
     z = ui.z
     for c in cells:

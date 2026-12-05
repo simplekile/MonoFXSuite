@@ -104,6 +104,8 @@ from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
 from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_effects as E
+from tools.fx.grooming import ui_menubar as MB
+from tools.fx.grooming import spine as S
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
@@ -1355,10 +1357,14 @@ class GroomingUI(QWidget):
         # while painting, what the scalp shows and the legend, across the window: in the left column (the mockup)
         # the legend's numbers and its caption collided at 760 px
         # v0.2b: the Tool bar (Select / Edit points / Draw lock / Paint) and the strip of the tool in hand (ui_spine)
+        # W1 (P1 B): the tools run from the viewport's operation toolbar now; the Tool bar and the Edit points strip
+        # are kept built (their state feeds the Tools menu) but never shown
         root.addWidget(SP.build_tool_bar(self))
-        self._tool_line = _line()     # hidden with the Tool bar when narrow Edit points folds it into its strip
+        self._tool_line = _line()
         root.addWidget(self._tool_line)
         root.addWidget(SP.build_tool_strip(self))
+        for hidden in (self._tool_bar, self._tool_line, self._tool_strip):
+            hidden.setVisible(False)
         root.addWidget(L.build_paint_strip(self))
         # the left column: the Scalp strip (while painting) over the tree; Properties beside it run from the top
         # bar to the action bar (the Loader's full-height inspector), under it when narrow
@@ -1394,6 +1400,13 @@ class GroomingUI(QWidget):
         isolate = QShortcut(QKeySequence("I"), self)
         isolate.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         isolate.activated.connect(lambda: self._fire("isolate"))
+        for seq, tool in (("L", S.TOOL_DRAW), ("B", S.TOOL_PAINT)):   # W1: the viewport's keys in the panel too
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(lambda t=tool: self._fire("toggle_tool", t))
+        helpkey = QShortcut(QKeySequence("F1"), self)
+        helpkey.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        helpkey.activated.connect(lambda: self._fire("help"))
         leave = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         leave.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         leave.activated.connect(lambda: self._fire("escape"))
@@ -1523,6 +1536,9 @@ class GroomingUI(QWidget):
         self._top_lay = lay
         self._hda_label = QLabel()
         lay.addWidget(self._hda_label)
+        self._overlays = {"scalp": False, "source": "off"}
+        self._menu_bar = MB.build_menu_bar(self)
+        lay.addWidget(self._menu_bar)
         self._node_label = _label("No node", "name")
         self._node_label.setMinimumWidth(1)
         self._node_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1561,11 +1577,12 @@ class GroomingUI(QWidget):
             lambda: self.show_settings(self._ask("settings_info") or {}))
         self._settings_btn.setMenu(menu)
         self._settings_menus = {"font": fonts, "xray": xray}
+        self._settings_btn.setVisible(False)    # W1: File holds the settings now
         lay.addWidget(self._settings_btn)
         self._dock_btn = self._icon_button("panel-right", "Dock: put the panel in a Houdini pane tab (drag the tab out"
                                                           " to float it again)")
         self._dock_btn.clicked.connect(lambda: self._fire("dock"))
-        self._dock_btn.setVisible(not self._docked)
+        self._dock_btn.setVisible(False)         # W1: File > Dock
         lay.addWidget(self._dock_btn)
         self._node_path = ""
         return bar
@@ -1604,19 +1621,16 @@ class GroomingUI(QWidget):
         self._color_combo.currentIndexChanged.connect(
             lambda _i: None if self._filling else self._fire("set_display", None, self._color_combo.currentData()))
         shown.addWidget(self._color_combo)
+        self._color_combo.setVisible(False)      # W1: Display > Color by (the combo stays the menu's model)
         for combo in (self._display_combo, self._color_combo):   # they give way first when narrow
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(7)
             combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         toggles = QHBoxLayout()
         toggles.setSpacing(2)
-        self._deform_btn = self._icon_button(
-            "move-3d", "Deform: by the animated hair mesh wired into input 3 (Point Deform), as in the shot. Off while"
-            " grooming: every edit would deform 4 M points (~1 s), every lock is drawn as strands and X-ray only dims"
-            " the others", checkable=True)
-        self._deform_btn.clicked.connect(lambda on: self._fire("set_shot_deform", on))
-        self._deform_btn.setVisible(False)
+        self._deform_btn = MB.build_rest_anim(self)   # W1 (note 52, mockup A): Rest | Anim
         toggles.addWidget(self._deform_btn)
+        toggles.addSpacing(6)
         self._isolate_btn = self._icon_button(
             "focus", "Isolate: show the selected locks or group alone (I). I on other locks isolates them instead;"
             " Esc or I again shows everything. Eyes stay as they are", checkable=True)
@@ -2571,10 +2585,12 @@ class GroomingUI(QWidget):
         E.set_influence_choice(self, name, on)
 
     def set_deform_state(self, wired: bool, on: bool) -> None:
-        """The Deform toggle: shown only when an animated hair mesh is wired in."""
-        self._deform_btn.setVisible(bool(wired))
-        self._deform_btn.setChecked(bool(on))
-        self._recolor_icon(self._deform_btn, ACCENT if on else TEXT_LABEL)
+        """Rest | Anim (W1, note 52): Anim greyed while no animated hair mesh is wired in."""
+        MB.set_rest_anim(self, wired, on)
+
+    def set_overlays(self, overlays: dict) -> None:
+        """Display > Scalp and Source mesh as the controller has them (W1, note 56)."""
+        self._overlays = {"scalp": bool(overlays.get("scalp")), "source": overlays.get("source", "off")}
 
     def set_publish_version(self, version: str, note: str) -> None:
         """The proposed version; when there is none the field says to type one and why (tooltip)."""
@@ -2697,12 +2713,17 @@ class GroomingUI(QWidget):
         item = self._tree.itemAt(pos)
         if item is None:
             return
+        menu = self._menu()
+        self._fill_row_menu(item, menu)
+        if not menu.isEmpty():
+            menu.exec(self._tree.viewport().mapToGlobal(pos))
+
+    def _fill_row_menu(self, item, menu) -> None:
+        """A row's menu: its right click, and the menu bar's Locks menu for the current row."""
         z = self.z
         row = item.data(COL_NAME, ROLE_ROW)
-        menu = self._menu()
         if row["kind"] == SEL_LAYER:
             L.layer_menu(self, row, menu)
-            menu.exec(self._tree.viewport().mapToGlobal(pos))
             return
         if row["kind"] in (SEL_GROUP, SEL_LOCKS):
             kind, ids = self._targets(row)
@@ -2714,6 +2735,9 @@ class GroomingUI(QWidget):
             menu.addAction(_lucide_icon("scan-search", z.px(15)), "Frame    F").triggered.connect(
                 lambda: self._fire("frame"))
             self._display_menu(row, menu.addMenu(_lucide_icon("monitor", z.px(15)), "Display"))
+            # W1 (notes 23, 25): the resets live here, on every picked row at once (one undo step)
+            menu.addAction(_lucide_icon("rotate-ccw", z.px(15)), "Reset settings").triggered.connect(
+                lambda: (self._fire("select", kind, tuple(ids)), self._fire("reset_settings")))
         if row["kind"] == SEL_LOCKS:
             unsure = [r["id"] for r in self._selected_rows() if r["kind"] == SEL_LOCKS
                       and ({"unsure", "new"} & set(r["badges"]))] or \
@@ -2752,8 +2776,6 @@ class GroomingUI(QWidget):
             if row["kind"] == SEL_ORPHAN:
                 menu.addAction(_lucide_icon("trash", z.px(15)), "Delete missing lock").triggered.connect(
                     lambda: self._fire("delete_orphan", row["id"]))
-        if not menu.isEmpty():
-            menu.exec(self._tree.viewport().mapToGlobal(pos))
 
 
 __all__ = ["GroomingUI", "Sz", "UI_SIZES", "houdini_scale", "load_prefs", "save_prefs"]

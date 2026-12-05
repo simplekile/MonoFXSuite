@@ -551,6 +551,7 @@ class LayersMixin:
         put = getattr(self.adapter, "set_brush", None)
         if put is not None and self.paint_layer_id is None and self.brush_state().get("view") != "layer":
             put(view="layer")      # W1 (notes 34, 35): Paint opens on Layer, set before the brush shows the scalp
+        rested = self.to_rest() if hasattr(self, "to_rest") else False   # W1 (note 54): Paint edits the rest groom
         ok = self._run("Paint", lambda: bool(enter(self.node, layer.id)))
         if not ok:
             exit_ = getattr(self.adapter, "paint_exit", None)
@@ -565,7 +566,8 @@ class LayersMixin:
         self.paint_layer_id = layer.id
         self._show_paint()
         if not quiet:
-            self.view.set_message(f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
+            self.view.set_message(("Rest: switched from Anim for editing. " if rested else "") +
+                                  f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
                                   " Ctrl+Shift+drag sizes, Esc ends (the viewport's hints list every key;"
                                   " Shift+F1 hides them). Each stroke is one undo step")
         return True
