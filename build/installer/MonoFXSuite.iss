@@ -35,6 +35,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "blenderaddon"; Description: "Install the MonoFX Blender add-on into Blender 5.0 or newer on this PC (close Blender first)"
+Name: "fusionfuses"; Description: "Install the MonoFX Fuses (MonoFX DOF) into Fusion Studio (restart Fusion to load them)"; Check: IsFusionPresent
 
 [Files]
 ; Source = repo root (chạy ISCC từ repo root)
@@ -61,6 +62,9 @@ Source: "..\..\radialmenu\*"; DestDir: "{app}\radialmenu"; Flags: ignoreversion 
 Source: "..\..\python_panels\*"; DestDir: "{app}\python_panels"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Blender add-on, staged here and copied into each Blender's scripts\addons after install (InstallBlenderAddon).
 Source: "..\..\tools\fx\monofx_pipeline_blender\monofx_pipeline_blender\*"; DestDir: "{app}\blender\monofx_pipeline_blender"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__,*.pyc"; Tasks: blenderaddon
+; Fusion Studio loads Fuses from UserData:Fuses (%APPDATA%\Blackmagic Design\Fusion\Fuses), only when it starts.
+; Every .fuse of the suite goes there; uninstall removes them.
+Source: "..\..\apps\fusion\Fuses\*.fuse"; DestDir: "{userappdata}\Blackmagic Design\Fusion\Fuses"; Flags: ignoreversion; Tasks: fusionfuses
 ; MonoStudio version detection (optional): if MonoStudio is installed, drop VERSION into its tools folder.
 Source: "..\..\VERSION"; DestDir: "{code:GetMonoStudioToolsSuiteDir}"; Flags: ignoreversion; Check: ShouldInstallMonoStudioVersion
 ; Monos (Settings > Add-ons > Studio tools) reads the installed version from
@@ -241,6 +245,26 @@ end;
 function IsMonosPresent: Boolean;
 begin
   Result := DirExists(ExpandConstant('{localappdata}\Monos'));
+end;
+
+{ Fusion Studio is installed (Program Files\Blackmagic Design\Fusion NN) or has run (its user data folder). }
+function IsFusionPresent: Boolean;
+var
+  fr: TFindRec;
+begin
+  Result := DirExists(ExpandConstant('{userappdata}\Blackmagic Design\Fusion'));
+  if Result then Exit;
+  if FindFirst(ExpandConstant('{commonpf64}\Blackmagic Design\Fusion *'), fr) then
+  begin
+    try
+      repeat
+        if ((fr.Attributes and 16) <> 0) and FileExists(ExpandConstant('{commonpf64}\Blackmagic Design\') + fr.Name + '\Fusion.exe') then
+          Result := True;
+      until Result or not FindNext(fr);
+    finally
+      FindClose(fr);
+    end;
+  end;
 end;
 
 procedure InitializeWizard;

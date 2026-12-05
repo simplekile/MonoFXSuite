@@ -728,6 +728,8 @@
 - Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
   `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
+- The Setup (task `fusionfuses`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
+  `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 

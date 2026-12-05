@@ -103,8 +103,11 @@ white is near either way (a `DOF_disp` image in Linear gives the same CoC as Dis
 
 ## Install
 
-Copy the `.fuse` into a `Fuses:` folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`) and restart
-Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
+The Setup's task `fusionfuses` (2026-12-06, shown when Fusion Studio is installed or has run:
+`IsFusionPresent`) copies every `apps/fusion/Fuses/*.fuse` into `UserData:Fuses`
+(`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them. DaVinci Resolve's Fusion page reads
+its own folder (`%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses`) and gets nothing: the
+Fuse is not checked in Resolve. By hand: copy the `.fuse` there and restart Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
 after that, the tool's Reload button picks up edits.
 
 ## Checked (sh030 comp v003, 2026-12-02)
