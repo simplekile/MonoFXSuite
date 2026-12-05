@@ -290,6 +290,11 @@
   before working on the grooming tool, its adapter, its HDA build or the `grooming-check` skill, and add
   new grooming notes there, not here.
 
+## MONO Brow (Houdini, `tools/fx/brow/` + `apps/houdini/brow_adapter.py`)
+
+- Its own HDA `mono::brow::0.1`, not part of MONO Grooming (the user's decision, 2026-12-04). Spec
+  `docs/plans/brow_v0_1.md`, notes `tools/fx/brow/CLAUDE.md`.
+
 ## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
 
 - FX department's Publish Crowd USD writes a PointInstancer, never File > Export: decision and rules in
