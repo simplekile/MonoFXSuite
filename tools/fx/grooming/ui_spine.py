@@ -375,7 +375,7 @@ def build_tool_strip(ui) -> QWidget:
         f.setProperty("strip", True)
         f.setObjectName("WidthField" if which == "width" else "ThickField")
         f.setAlignment(Qt.AlignmentFlag.AlignRight)
-        f.setAccessibleName("Width, times" if which == "width" else "Thickness, times")
+        f.setAccessibleName("Width, times" if which == "width" else "Depth, times")
         f.editingFinished.connect(lambda w=which, fld=f: _section_typed(ui, w, fld))
         _gives_focus_back(f)
         pal = f.palette()

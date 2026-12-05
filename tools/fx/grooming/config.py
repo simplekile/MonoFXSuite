@@ -280,7 +280,7 @@ UNDO_SPINE: dict[str, str] = {
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
-    "thick": "MONO Grooming: Handle thickness",         # B7': a handle's thickness x
+    "thick": "MONO Grooming: Handle depth",         # B7': a handle's thickness x
     "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",

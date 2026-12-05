@@ -3337,7 +3337,7 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
     if changed:
         write_data(node, data, config.UNDO_SPINE[which])
     names = [data.lock(i).name for i in changed]
-    word = "Width" if which == "width" else "Thickness"
+    word = "Width" if which == "width" else "Depth"
     return {"locks": changed, "message": f"{word}: {', '.join(names)}" if names else f"{word}: nothing changed"}
 
 
@@ -3447,7 +3447,7 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     data = read_data(node)
     unit = _unit(node)
     width_cm = _in_range(width_cm, config.DRAWN_WIDTH_RANGE_CM, "width (cm)")
-    thick_cm = _in_range(thick_cm, config.DRAWN_THICK_RANGE_CM, "thickness (cm)")
+    thick_cm = _in_range(thick_cm, config.DRAWN_THICK_RANGE_CM, "depth (cm)")
     taper = _in_range(taper, (0.0, 1.0), "taper")
     tol_cm = _in_range(tol_cm, config.STROKE_TOL_RANGE_CM, "tolerance (cm)")
     if name is not None and not isinstance(name, str):
@@ -3677,7 +3677,7 @@ def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thic
     data = read_data(node)
     changed = []
     for v, rng, what in ((width_cm, config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
-                         (thick_cm, config.DRAWN_THICK_RANGE_CM, "thickness (cm)")):
+                         (thick_cm, config.DRAWN_THICK_RANGE_CM, "depth (cm)")):
         if v is not None:
             _in_range(v, rng, what)                   # every value checked before any lock changes
     if taper is not None:
@@ -3690,7 +3690,7 @@ def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thic
         if width_cm is not None:
             lk.width_cm = _in_range(width_cm, config.DRAWN_WIDTH_RANGE_CM, "width (cm)")
         if thick_cm is not None:
-            lk.depth_cm = _in_range(thick_cm, config.DRAWN_THICK_RANGE_CM, "thickness (cm)")
+            lk.depth_cm = _in_range(thick_cm, config.DRAWN_THICK_RANGE_CM, "depth (cm)")
         if taper is not None:
             lk.taper = _in_range(taper, (0.0, 1.0), "taper")
         if (lk.width_cm, lk.depth_cm, lk.taper) != before:

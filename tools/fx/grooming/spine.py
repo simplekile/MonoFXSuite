@@ -49,7 +49,7 @@ TOOL_WORDS: dict[str, tuple[str, str, str]] = {
     TOOL_PAINT: ("Paint", "brush", "Paint: the selected paint layer's mask in the viewport (Esc ends)"),
 }
 SECTION_TIP = ("Section (U): Houdini's handle hides; drag anywhere to tilt the picked handles (Ctrl: 15 deg), Shift +"
-               " drag width, Ctrl + Shift + drag thickness, [ / ] falloff to neighbouring handles. T / R / E: back to"
+               " drag width, Ctrl + Shift + drag depth, [ / ] falloff to neighbouring handles. T / R / E: back to"
                " Houdini's handle")
 REDRAW_TIP = ("Redraw: the next drag on a handle draws the lock's curve again from there (one drag; again turns it"
               " off)")
@@ -60,9 +60,9 @@ TILT_NONE_TIP = "Tilt: pick a handle in the viewport first (Edit points, then En
 RESET_TILT_TIP = "Reset tilt: the picked handles back to 0° (one undo step; right-click a handle: Reset tilt)"
 WIDTH_TIP = ("Width × at the picked handles: the lock's width there, times this (1 = as measured, after Lock width ×);"
              " between handles it blends as the tilt does. One undo step")
-THICK_TIP = ("Thickness × at the picked handles: the lock's thickness there, times this (1 = as measured, after Lock"
-             " thickness ×). One undo step")
-SECTION_NONE_TIP = "Width / thickness ×: pick a handle in the viewport first (Edit points, then Enter)"
+THICK_TIP = ("Depth × at the picked handles: the lock's depth there, times this (1 = as measured, after Lock"
+             " depth ×). One undo step")
+SECTION_NONE_TIP = "Width / depth ×: pick a handle in the viewport first (Edit points, then Enter)"
 ORIENT_TIP = ("Handle orientation (Houdini's xform handle): World, Local to the lock at the handle (along, across, "
               "through), Scalp normal at the lock's root, View")
 THROUGH_TIP = ("Pick through: a click or box also takes locks hidden behind others. Off (default): only the locks in "
@@ -71,7 +71,7 @@ SELECT_A_LOCK = "Select a lock"
 HANDLES_TIP = (f"Handles: how many control points a lock shows. auto = one every {config.HANDLE_SPACING_CM:g} cm,"
                f" {config.HANDLES_MIN} to {config.HANDLES_MAX}. Minus / plus removes or adds one handle on each"
                " selected lock (− / + keys)")
-TAPER_TIP = "Tip taper: the share of the width and thickness left at the tip; 0 = blunt, 1 = pointed"
+TAPER_TIP = "Tip taper: the share of the width and depth left at the tip; 0 = blunt, 1 = pointed"
 AT_REST_TIP = "At rest in a shot: no Animated scalp wired into input 4 (drawn locks follow it)"
 NOT_INSTALLED = ("the control points' viewer state is not installed in this Houdini: Reset, Handles and the drawn"
                  " lock's values still work from the panel")
@@ -89,7 +89,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
 )
 
 DRAWN_RANGES: dict[str, tuple[float, float]] = {"width_cm": (0.1, 10.0), "thick_cm": (0.05, 5.0), "taper": (0.0, 1.0)}
-DRAWN_LABELS: dict[str, str] = {"width_cm": "Width", "thick_cm": "Thickness", "taper": "Tip taper"}
+DRAWN_LABELS: dict[str, str] = {"width_cm": "Width", "thick_cm": "Depth", "taper": "Tip taper"}
 DRAWN_UNITS: dict[str, str] = {"width_cm": "cm", "thick_cm": "cm", "taper": ""}
 # the panel and the adapter still name the depth `thick_cm` (kwargs kept for W1); the stored field is `depth_cm`
 LOCK_FIELD: dict[str, str] = {"thick_cm": "depth_cm"}
@@ -995,7 +995,7 @@ class SpineMixin:
         if self.node is None:
             return False
         x = parse_x(value)
-        word = "Width" if which == "width" else "Thickness"
+        word = "Width" if which == "width" else "Depth"
         if x is None:
             lo, hi = config.SECTION_RANGE
             self.view.set_message(f"{word} ×: a number from {lo:g} to {hi:g}", error=True)

@@ -42,18 +42,18 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "depth_min": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
-# the lock's measured cross-section is "Lock width" / "Lock thickness", never plain Width / Thickness.
+# the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
 SETTING_LABELS: dict[str, str] = {
     "density": "Density",
     "width_mult": "Lock width ×",
-    "depth_mult": "Lock thickness ×",
+    "depth_mult": "Lock depth ×",
     "twist_add": "Twist +",
     "clump": "Clump",
     "length_mult": "Length ×",
     "frizz": "Frizz",
     "root_skin": "Root to skin",
     "join_limit": "Latest join",
-    "depth_min": "Lock thickness min",
+    "depth_min": "Lock depth min",
 }
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
@@ -62,7 +62,7 @@ SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
     "density": "Strands per cm² of skin (Hair Generate › Density); stacked locks share it",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
-    "depth_mult": "Multiplies the lock's measured thickness (the ribbon's depth). Not Hair Generate's strand "
+    "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
     "twist_add": "Degrees added to the lock's measured twist along its length",
     "clump": "Hair Clump › Blend: 0 no clumping, 1 strands fully gathered into clumps",
@@ -74,7 +74,7 @@ SETTING_TIPS: dict[str, str] = {
     "join_limit": "How far along the lock a strand may join it. A strand rooted past this share of the lock's "
                   "length grows from the lock's root instead, so a lock hanging free past the skin it lies on "
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
-    "depth_min": "The lock is at least this share of its width thick, after Lock thickness ×: a flat ribbon gets "
+    "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
 }
 
@@ -657,13 +657,13 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         u = self.unit_cm
         if len(infos) == 1 and kind == SEL_LOCKS:
             i = infos[0]
-            return [("Lock width", _cm(i.width * u)), ("Lock thickness", _cm(i.thick * u)),
+            return [("Lock width", _cm(i.width * u)), ("Lock depth", _cm(i.thick * u)),
                     ("Length", _cm(i.length * u)), ("Twist", f"{math.degrees(i.twist):.0f}°"),
                     ("Strands", f"{i.strands:,}"), ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(
                         i.floating_cm2)
         n = len(infos)
         return [("Lock width, mean", _cm(sum(i.width for i in infos) / n * u)),
-                ("Lock thickness, mean", _cm(sum(i.thick for i in infos) / n * u)),
+                ("Lock depth, mean", _cm(sum(i.thick for i in infos) / n * u)),
                 ("Length, mean", _cm(sum(i.length for i in infos) / n * u)),
                 ("Locks", f"{n}"),
                 ("Strands", f"{sum(i.strands for i in infos):,}"),

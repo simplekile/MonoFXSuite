@@ -3831,7 +3831,7 @@ PARM_HELP: dict[str, str] = {
                      "raw surface lookup (jagged on low-res meshes); higher: smoother strands, slightly slower.",
     "measure_samples": "Points spread over each lock's mesh to measure its cross-sections. Low-res meshes otherwise "
                        "give a few points a band and a wrong width. Higher: steadier widths, a slower Detect.",
-    "spine_smooth": "Blur passes along each lock's spine and its width, thickness and axes. 0 keeps the raw band "
+    "spine_smooth": "Blur passes along each lock's spine and its width, depth and axes. 0 keeps the raw band "
                     "measure, which zigzags; higher: smoother, but a sharp bend rounds off.",
     "rest_frame": "The frame at which the scalp and the rest hair mesh (inputs 1 and 2) are read; only the animated "
                   "inputs follow time. Set it to the frame the groom was modelled on.",

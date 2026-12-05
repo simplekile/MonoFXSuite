@@ -106,7 +106,7 @@ STEPS_MAX = 200.0
 
 # the state bar: (record field, state parm name, label, tool it shows for)
 BAR = (("mode", "drag_mode", "Drag", TOOL_POINTS), ("handles", "handles", "Handles", TOOL_POINTS),
-       ("width_cm", "width", "Width", TOOL_DRAW), ("thick_cm", "thickness", "Thickness", TOOL_DRAW),
+       ("width_cm", "width", "Width", TOOL_DRAW), ("thick_cm", "thickness", "Depth", TOOL_DRAW),
        ("taper", "taper", "Tip taper", TOOL_DRAW))
 HANDLES_AUTO = 0        # the bar's Handles 0 = auto (by length)
 
@@ -770,7 +770,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
     if tool == TOOL_DRAW:
         return {"title": "MONO Grooming", "desc": "Draw lock", "icon": "SOP_curve", "rows": _rows(
             rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
-                    {"id": "thickness", "label": "Thickness", "value": ""},
+                    {"id": "thickness", "label": "Depth", "value": ""},
                     {"id": "taper", "label": "Tip taper", "value": ""}],
             [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}],
             [{"id": "last", "label": "Last", "value": ""}],
@@ -798,7 +798,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
                 [{"id": "tilt", "label": "Tilt", "key": "LMB drag", "value": ""},
                  {"id": "tilt_snap", "label": "Tilt in 15 deg steps: hold Ctrl", "key": "LMB drag"},
                  {"id": "width", "label": "Width \u00d7: hold Shift", "key": "LMB drag", "value": ""},
-                 {"id": "thick", "label": "Thickness \u00d7: hold Ctrl+Shift", "key": "LMB drag", "value": ""}] + in_place,
+                 {"id": "thick", "label": "Depth \u00d7: hold Ctrl+Shift", "key": "LMB drag", "value": ""}] + in_place,
                 picking, esc)}
         return {"title": "MONO Grooming", "desc": "Edit points", "icon": "SOP_edit", "rows": _rows(
             state + [{"id": "orient", "label": "Orientation", "key": "right-click", "value": ""},
@@ -807,7 +807,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
              {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
              {"id": "solo", "label": "Edit one of the locks", "key": "double-click"},
              # v0.3: tilt, width and thickness are dragged in Section mode (U), not on the rings here
-             {"id": "section", "label": "Tilt, width, thickness: Section mode", "key": "U"}] + in_place,
+             {"id": "section", "label": "Tilt, width, depth: Section mode", "key": "U"}] + in_place,
             picking + [{"id": "box", "label": "Box", "key": "LMB drag"}], esc)}
     return {"title": "MONO Grooming", "desc": "Edit points: pick locks", "icon": "SOP_edit", "rows": _rows(
         rest + [{"id": "locks", "label": "Picked locks", "value": ""},
@@ -901,7 +901,7 @@ def section_tag(which: str, value: float, n_picked: int = 0, falloff: int = 0) -
         v = round(_finite(value, 0.0), 1)
         head = f"Tilt {'+' if v > 0 else ''}{v:g} deg"
     else:
-        head = f"{'Width' if which == 'width' else 'Thickness'} x{_finite(value, 1.0):.2f}"
+        head = f"{'Width' if which == 'width' else 'Depth'} x{_finite(value, 1.0):.2f}"
     more = []
     if n_picked > 1:
         more.append(f"{int(n_picked)} handles")
@@ -977,7 +977,7 @@ TOOLBAR = (
      "On: a click or box picks the locks behind the front ones too. Off: only what you see (Houdini's Select Visible"
      " Only)", {"points/select"}),
     ("section", "toggle", "Section",
-     "Section mode (U): drag anywhere to tilt the picked handles, Shift + drag width, Ctrl + Shift + drag thickness."
+     "Section mode (U): drag anywhere to tilt the picked handles, Shift + drag width, Ctrl + Shift + drag depth."
      " Off: Houdini's handle moves, rotates or scales them (T / R / E)", {"points/edit"}),
     ("redraw", "toggle", "Redraw",
      "The next drag on a handle redraws the lock from there (once, then back to the handle's mode)", {"points/edit"}),
@@ -991,13 +991,13 @@ TOOLBAR = (
     ("reset_tilt", "button", "Reset tilt", "The picked handles back to no tilt, one undo step", {"points/edit"}),
     ("width_x", "text", "Width \u00d7",
      "The picked handles' width, times the measured one (1 = as measured)", {"points/edit"}),
-    ("thick_x", "text", "Thickness \u00d7",
-     "The picked handles' thickness, times the measured one (1 = as measured)", {"points/edit"}),
+    ("thick_x", "text", "Depth \u00d7",
+     "The picked handles' depth, times the measured one (1 = as measured)", {"points/edit"}),
     ("reset_shape", "button", "Reset shape",
      "The edited locks back to their measured spine (a drawn lock: the curve as drawn), one undo step",
      {"points/edit"}),
     ("width", "float", "Width", "The next lock's width, cm (the mouse wheel too)", {"draw"}),
-    ("thickness", "float", "Thickness", "The next lock's thickness, cm", {"draw"}),
+    ("thickness", "float", "Depth", "The next lock's depth, cm", {"draw"}),
     ("taper", "float", "Tip taper", "The next lock's tip: 0 blunt, 1 pointed", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
@@ -1100,7 +1100,7 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
              for m in MODES if m != "redraw"]
     items += [("redraw_next", "Redraw, next drag", "")]
     items += [("falloff_less", "Falloff: one handle fewer ([)", ""), ("falloff_more", "Falloff: one handle more (])", "")]
-    items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and thickness", "")]
+    items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and depth", "")]
     items += [(f"orient_{o}", f"Orientation: {ORIENT_LABELS[o]}", "") for o in ORIENTS]
     items += [("pick_all", "Pick all handles (Ctrl + A)", ""), ("pick_none", "Pick no handle", "")]
     items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
@@ -1182,7 +1182,7 @@ def status_text(rec: ToolRecord, n_locks: int) -> str:
     if rec.tool == TOOL_POINTS:
         if rec.step == STEP_EDIT and rec.mode == SECTION_MODE:
             return ("MONO Grooming: Edit points, Section. Drag anywhere to tilt the picked handles (Ctrl: 15 deg), "
-                    "Shift + drag width, Ctrl + Shift + drag thickness; [ / ] falloff; T / R / E: Houdini's handle")
+                    "Shift + drag width, Ctrl + Shift + drag depth; [ / ] falloff; T / R / E: Houdini's handle")
         if rec.step == STEP_EDIT:
             return ("MONO Grooming: Edit points. Pick handles and drag them (T / R / E: move, rotate, scale); "
                     "U: Section, tilt and width; - / + handles; Esc picks other locks")
