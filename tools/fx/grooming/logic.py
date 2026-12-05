@@ -1169,13 +1169,64 @@ def drawn_footprint_cm(width_cm: float) -> float:
     return config.REGION_FOOTPRINT * max(float(width_cm), 0.0)
 
 
-def drawn_profile(curveu, width_cm: float, thick_cm: float, taper: float = config.DRAWN_TAPER_DEFAULT):
-    """A drawn lock's width and thickness (cm) along it: the set values at the root, `taper` of them at the tip,
-    falling as 1 - (1 - taper) u^2 (the spike's drawn lock)."""
+def drawn_profile(curveu, width_cm: float, depth_cm: float, taper: float = config.DRAWN_TAPER_DEFAULT,
+                  width_ramp=None, depth_ramp=None):
+    """A drawn lock's width and depth (cm) along it: the set values at the root times its Width / Depth ramp
+    (`ramp_at`, W2B note 51); without a ramp `taper` of them at the tip, falling as 1 - (1 - taper) u^2 (the
+    spike's drawn lock, today's Tip taper: byte-equal to before the ramps)."""
     np = _np()
     u = np.clip(np.asarray(curveu, dtype=float), 0.0, 1.0)
     prof = 1 - (1 - min(1.0, max(0.0, float(taper)))) * u ** 2
-    return width_cm * prof, thick_cm * prof
+    pw = ramp_at(width_ramp, u) if width_ramp else prof
+    pd = ramp_at(depth_ramp, u) if depth_ramp else prof
+    return width_cm * pw, depth_cm * pd
+
+
+def clean_ramp(keys) -> list[list[float]]:
+    """A Width / Depth ramp as stored: [[u, value], ...] sorted by u, u in 0..1, value in config.RAMP_VALUE_RANGE,
+    2 to config.RAMP_KEYS_MAX keys. Raises ValueError for anything else (a NaN, a bool, a u outside 0..1); an empty
+    list or None is no ramp ([])."""
+    if keys is None:
+        return []
+    if isinstance(keys, (str, bytes, dict)):
+        raise ValueError(f"a ramp is a list of [u, value] keys, not {keys!r}")
+    rows = list(keys)
+    if not rows:
+        return []
+    if not 2 <= len(rows) <= config.RAMP_KEYS_MAX:
+        raise ValueError(f"a ramp needs 2 to {config.RAMP_KEYS_MAX} keys, not {len(rows)}")
+    lo, hi = config.RAMP_VALUE_RANGE
+    out = []
+    for row in rows:
+        if isinstance(row, (str, bytes, dict)) or len(row) != 2:
+            raise ValueError(f"a ramp key is [u, value], not {row!r}")
+        pair = []
+        for v in row:
+            if isinstance(v, (bool, str, bytes)):
+                raise ValueError(f"a ramp key that is not a number: {row!r}")
+            f = float(v)
+            if not math.isfinite(f):
+                raise ValueError(f"a ramp key that is not finite: {row!r}")
+            pair.append(f)
+        if not 0.0 <= pair[0] <= 1.0:
+            raise ValueError(f"a ramp key's u {pair[0]:g} outside 0 .. 1")
+        if not lo <= pair[1] <= hi:
+            raise ValueError(f"a ramp value {pair[1]:g} outside {lo:g} .. {hi:g}")
+        out.append(pair)
+    return sorted(out, key=lambda r: r[0])
+
+
+def ramp_at(keys, u):
+    """A ramp's value at `u` (array): linear between keys, the end values held past the first and last key."""
+    np = _np()
+    k = np.asarray(keys, dtype=float).reshape(-1, 2)
+    return np.interp(np.asarray(u, dtype=float), k[:, 0], k[:, 1])
+
+
+def taper_keys(taper: float, n: int = config.RAMP_TAPER_KEYS) -> list[list[float]]:
+    """Today's Tip taper curve 1 - (1 - taper) u^2 as `n` ramp keys (what a ramp editor starts from)."""
+    t = min(1.0, max(0.0, float(taper)))
+    return [[i / (n - 1), 1 - (1 - t) * (i / (n - 1)) ** 2] for i in range(n)]
 
 
 def flat_handles(handles) -> list[float]:

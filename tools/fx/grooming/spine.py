@@ -88,6 +88,8 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
 DRAWN_RANGES: dict[str, tuple[float, float]] = {"width_cm": (0.1, 10.0), "thick_cm": (0.05, 5.0), "taper": (0.0, 1.0)}
 DRAWN_LABELS: dict[str, str] = {"width_cm": "Width", "thick_cm": "Thickness", "taper": "Tip taper"}
 DRAWN_UNITS: dict[str, str] = {"width_cm": "cm", "thick_cm": "cm", "taper": ""}
+# the panel and the adapter still name the depth `thick_cm` (kwargs kept for W1); the stored field is `depth_cm`
+LOCK_FIELD: dict[str, str] = {"thick_cm": "depth_cm"}
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +259,7 @@ def picked_section(data: model.GroomData, handles: list[tuple[int, int]], counts
         n = counts.get(lid, 0)
         if lk is None or not 0 <= k < n:
             continue
-        got = logic.lock_sections(lk.widths if which == "width" else lk.thicks, n)
+        got = logic.lock_sections(lk.widths if which == "width" else lk.depths, n)
         vals.append(round(float(got[k]), 2))
     if not vals:
         return {"n": 0, "text": "", "mixed": False, "x": None}
@@ -675,8 +677,9 @@ class SpineMixin:
         if kind == "locks" and drawn and len(drawn) == len(locks):
             values = {}
             for key in ("width_cm", "thick_cm", "taper"):
-                got = {round(float(getattr(lk, key)), 4) for lk in drawn}
-                values[key] = {"value": float(getattr(drawn[0], key)), "mixed": len(got) > 1,
+                attr = LOCK_FIELD.get(key, key)        # the panel's key -> the Lock's field (W2B: thick_cm -> depth_cm)
+                got = {round(float(getattr(lk, attr)), 4) for lk in drawn}
+                values[key] = {"value": float(getattr(drawn[0], attr)), "mixed": len(got) > 1,
                                "range": DRAWN_RANGES[key], "label": DRAWN_LABELS[key], "unit": DRAWN_UNITS[key]}
             props["drawn_shape"] = {"ids": [lk.id for lk in drawn], "values": values,
                                     "note": "the next lock takes these" if self.tool_now() == TOOL_DRAW else ""}

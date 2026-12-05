@@ -1169,7 +1169,7 @@ def test_labels_name_the_lock_not_the_strand_and_twist_is_in_degrees(env) -> Non
     adapter, view, c = env
     c.select_locks([1])
     rows = {s["key"]: s for s in view.props["settings"]}
-    assert rows["width_mult"]["label"] == "Lock width ×" and rows["thick_mult"]["label"] == "Lock thickness ×"
+    assert rows["width_mult"]["label"] == "Lock width ×" and rows["depth_mult"]["label"] == "Lock thickness ×"
     assert rows["twist_add"]["unit"] == "°" and abs(rows["twist_add"]["scale"] - 180 / math.pi) < 1e-9
     assert "Hair Clump" in rows["clump"]["tip"]
     c.set_value("twist_add", math.radians(30))

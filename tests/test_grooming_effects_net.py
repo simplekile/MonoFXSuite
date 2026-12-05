@@ -23,7 +23,7 @@ def _data():
 
 def test_a_migrated_stack_passes_the_v02b_numbers():
     """The base effects carry the node parms' values and the lock's settings, as the v0.2b nodes read them."""
-    d = model.GroomData.from_json(model.GroomData(asset="t").to_json().replace('"schema": 8', '"schema": 7'),
+    d = model.GroomData.from_json(model.GroomData(asset="t").to_json().replace('"schema": 9', '"schema": 7'),
                                   legacy={"clump_size": 0.0075, "frizz_amp": 0.003, "frizz_freq": 9.5})
     d.groups = _data().groups
     d.locks = _data().locks

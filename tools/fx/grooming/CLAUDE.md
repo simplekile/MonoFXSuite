@@ -608,7 +608,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The density view counts real roots: `display_roots` reads the per-lock cache (the display's full hair,
     else output 1's), `root_density` sums roots and skin area in the same 3 x 3 x 3 boxes of 0.5 cm cells
     (right on curved skin, edges and Helen's sliver band; it adds up to the strand count within 1 %).
-    Entering Paint never cooks for it (`reroot(cook=False)`); choosing the view by hand does. While the
+    Entering Paint counts as choosing the view (v0.3 W2B, note 34: `reroot(cook=True)` for the density / roots
+    views; before, entering showed the last count until the view was clicked again). While the
     button is down the view shows the counted density x factor now / factor then.
   - The acceptance (`accept_v02a.py`, rewritten in t63 for density layers): s* stroke speed, u* undo chains and the
     cache's memory, d* a layer of D painted white, black and the eraser, a tiny mask, grey masks and opacity, a soft
@@ -1836,3 +1837,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   v0.2b runs, never one. A recook step that brings a lock back to an earlier state takes it from the cache (changed, not
   grown). The publish needs the scene inside a `04_grooming` folder: copy it into the sandbox first. publish.json lists
   the effects (`effects_record`); the publish warning names a soloed effect.
+- v0.3 W2 phase B part 1 (2026-12-06; plan block "W2 phase B part 1", sandbox `tests/t119_w2b/`):
+  - Root relax: Taubin (lambda 0.5 / mu -0.53) was tried and NOT kept. It halves the root's pull to the inside of a
+    bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
+    kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
+    smoothing change on grooming-check's per-lock kink, not on the first joints.
+  - `root_spread` ranks are stratified (`(r + rand) / m`, x and y apart, seed = prim number and strip): the lengthwise
+    slices (note 60) go, fill unchanged. Output 1 moves (p99 0.38 cm); `CACHE_NET_VERSION` root-spread-7.
+  - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
+    them everywhere they lived). Still "thick": the panel's words (W1), the adapter's `thick_cm=` kwargs and the
+    panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps it), and the network's `lock_thick` attribute.
+  - Drawn locks: `width_ramp` / `depth_ramp` ([[u, value]], `logic.clean_ramp`; [] = the Tip taper, byte-equal);
+    adapter `drawn_ramp` / `set_drawn_ramp`. No editor yet (W1).
+  - Display D (P7): with focus, an unpicked lock draws as its made mesh's outline (`made_outline_*` -> input 2 of
+    `hair_packed`, `_outline_fragments`); the Pack SOP needs `transfer_attributes="name"` and `packedfragments=0` to
+    give PackedGeometry the Python SOP can embed.
+  - Entering Paint recounts for the density / roots views (`reroot(cook=True)` in `onEnter`, note 34).
+  - grooming-check: `mesh_fill` + five checks (`lock_inside_worst`, `lock_fill_w_low/high`, `lock_fill_d_low/high`).

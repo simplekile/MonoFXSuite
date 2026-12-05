@@ -42,7 +42,8 @@ def _helix(qc, B, radius_cm, turns_per_cm, fade_cm=1.5, phase=0.3):
 # ---- the v0.2b checks are untouched --------------------------------------------------------------------------------
 
 def test_v02b_limits_are_untouched(qc):
-    assert len(qc.LIMITS) == 28
+    w2b = ("lock_inside_worst", "lock_fill_w_low", "lock_fill_w_high", "lock_fill_d_low", "lock_fill_d_high")   # W2B: hair inside / filling its mesh
+    assert len(qc.LIMITS) == 28 + len(w2b) and set(w2b) <= set(qc.LIMITS)
     assert qc.LIMITS["kink_p95_deg"]["abs"] == 35.0 and qc.LIMITS["maxseg_p95_cm"]["abs"] == 2.0
     assert not set(qc.EFFECT_LIMITS) & set(qc.LIMITS)
 

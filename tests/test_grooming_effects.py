@@ -47,7 +47,7 @@ def kinds(d):
 
 def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     d = GroomData()
-    assert SCHEMA == 8 and kinds(d) == BASE_ORDER
+    assert SCHEMA == 9 and kinds(d) == BASE_ORDER
     assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 1, 0, 2, 3]
     assert {e.kind: e.params for e in d.effects} == {
         "section": {"value": "setting:section"}, "tilt": {},
@@ -65,9 +65,9 @@ def test_migration_7_to_8_makes_the_base_effects_and_each_lock_resolves_the_valu
     raw = json.loads(json.dumps(SEVEN))
     new = migrate(raw, {"clump_size": 0.004, "frizz_amp": 0.002, "frizz_freq": 11.0})
     assert "effects" not in raw and raw["schema"] == 7                      # the input is not changed
-    assert new["schema"] == 8 and [e["kind"] for e in new["effects"]] == BASE_ORDER
+    assert new["schema"] == 9 and [e["kind"] for e in new["effects"]] == BASE_ORDER
     d = GroomData.from_json(json.dumps(SEVEN), legacy={"clump_size": 0.004, "frizz_amp": 0.002, "frizz_freq": 11.0})
-    assert d.schema == 8 and kinds(d) == BASE_ORDER
+    assert d.schema == 9 and kinds(d) == BASE_ORDER
     # today's order: Clump, Lock tilt, then Length and Frizz
     assert kinds(d)[1:] == ["clump", "tilt", "length", "frizz"]
     for lk in d.locks:
@@ -94,7 +94,7 @@ def test_a_v01_scene_goes_through_every_step_to_the_base_stack():
     old = {"schema": 1, "asset": "char_Helen", "groups": [{"id": "g", "name": "g"}],
            "locks": [{"id": 1, "name": "g_01", "group": "g", "overrides": {"clump": 0.4}}], "id_high": 1}
     d = GroomData.from_json(json.dumps(old))
-    assert d.schema == 8 and kinds(d) == BASE_ORDER and d.lock_stack(1)[0].params["blend"] == 0.4
+    assert d.schema == 9 and kinds(d) == BASE_ORDER and d.lock_stack(1)[0].params["blend"] == 0.4
 
 
 def test_schema_8_round_trips_through_json():
@@ -109,7 +109,7 @@ def test_schema_8_round_trips_through_json():
     text = d.to_json()
     again = GroomData.from_json(text)
     assert again == d and again.to_json() == text
-    assert json.loads(text)["schema"] == 8
+    assert json.loads(text)["schema"] == 9
 
 
 def test_a_newer_builds_kind_or_field_is_refused_never_dropped():
@@ -123,7 +123,7 @@ def test_a_newer_builds_kind_or_field_is_refused_never_dropped():
     d = GroomData.from_json(json.dumps({"schema": 8, "effects": [{"id": 7, "kind": "kink", "solo": True, "mask": [3]}]}))
     assert d.effect(7) is not None and "solo" not in json.loads(d.to_json())["effects"][-1]
     with pytest.raises(ValueError, match="newer than this tool"):
-        GroomData.from_json(json.dumps({"schema": 9}))
+        GroomData.from_json(json.dumps({"schema": 10}))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
