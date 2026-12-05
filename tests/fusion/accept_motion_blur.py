@@ -503,8 +503,9 @@ def check_lens():
     """A disc that is behind the camera at the next frame (motion_blur_plate.make_lens_plate): its motion to
     the next frame is projected through the image centre, so the parabola through the two vectors walks the
     wrong way (Fusion 3D S-camera test, frame 24: 0.0838 against 0.1307 unblurred). Under perspective the
-    path is a straight line run unevenly; the two vectors give its depth ratio. A turn far from the lens
-    (both vectors the same way, not through the centre) keeps the parabola."""
+    path is a straight line run unevenly; the two vectors give its depth ratio, and so its growth: the disc
+    has one vector for all its pixels (a sprite), so each pixel moves away from its centre found from its
+    outline. A turn far from the lens (both vectors the same way, not through the centre) keeps the parabola."""
     d = WORK / "plate_lens"
     if not (d / "masks.npz").is_file():
         mbp.make_lens_plate(d)
@@ -519,9 +520,9 @@ def check_lens():
     check("lens no NaN or negatives", bool(np.isfinite(res).all() and (res[..., :4] >= -1e-6).all()))
 
 
-# measured 2026-12-06: lens 0.0944 before the perspective path, 0.0750 after; the same disc on its exact
-# path at its frame-0 size scores 0.0676 (the rest is its growth, which one vector a sprite cannot carry)
-LENS_LIMIT, TURN_LIMIT = 0.080, 0.0035
+# measured 2026-12-06: lens 0.0944 before the perspective path, 0.0750 with it, 0.0472 with the card's growth
+# (the disc on its exact path at its frame-0 size scores 0.0676)
+LENS_LIMIT, TURN_LIMIT = 0.055, 0.0035
 
 
 def check_sweep():

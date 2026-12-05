@@ -366,6 +366,20 @@ on (Quality 128, 180 degrees, Center Bias 0).
   0.0316. Synthetic check `accept_motion_blur.py --lens`: 0.0944 -> 0.0750, where the same disc on its exact path
   at its frame-0 size scores 0.0676: what is left is its growth. For Fusion's own 3D, feed Blender type, a Custom
   Tool giving R, G = rvelX, rvelY and B, A = -velX, -velY; the one centred vector cannot be mended.
+- Growth (2026-12-06): the same k gives the size over the shutter, 1 / (1 + k t) of the size at the frame. A
+  sprite has one vector for all its pixels, so on that path each pixel also moves away from the card's centre by
+  (1 / (1 + k t) - 1) x its offset. The centre: 16 rays from the pixel walk while the vector stays the same, and a
+  circle (Kasa least squares) is fitted to where they stop, then again without the points more than 15 % off it
+  (another particle drawn over the card stops a ray short). A ray leaving the frame gives no point, so a card cut
+  by the frame edge (frame 24's top-left particle) still finds its centre. Real geometry has its own vector at
+  each pixel: the rays stop at once and the offset is about 0, so its growth (already in its vectors) is not
+  added twice. Measured: `--lens` 0.0750 -> 0.0472 (under the 0.0676 of a path without growth); frame 24 0.0711
+  -> 0.0608, 0.0512 with Max Blur 600 (at 200 the long paths of the particles at the lens are cut short, the
+  corner one most); seven frames 0.0316 -> 0.0299. Left: a faint ring at the card's frame-0 outline (the gather
+  treats pixels inside and outside the card at the frame differently), and the card stays brighter at its middle
+  than the truth's faint disc (the blur keeps the frame's light, while the growing card spreads more light over
+  the shutter). Only where a point is behind the camera at the next or previous frame: a card closing on the lens
+  without crossing it is not grown.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 

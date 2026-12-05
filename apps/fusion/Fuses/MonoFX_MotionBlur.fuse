@@ -118,11 +118,68 @@ __DEVICE__ float mb_span(float4 v, __CONSTANTREF__ MbParams *params) {
 
 __DEVICE__ float mb_clean(float v) { return (v == v && _fabs(v) < 1e6f) ? v : 0.0f; }
 
+// A sprite (a particle drawn as a camera-facing card: Fusion's Renderer3D, Karma sprites) carries one vector for
+// all its pixels, so its growth towards the lens is in no channel. The pixels with the same vector as (x, y)
+// make the sprite: 16 rays from the pixel walk to its outline, and a circle fitted to where they stop gives the
+// centre (a round card exactly, an n-gon or square near enough). A ray that leaves the frame gives no point, so
+// a card cut by the frame edge still finds its centre outside it. Another particle drawn over the card stops a
+// ray short: points far off the first circle are dropped and it is fitted again. Returns the pixel's offset
+// from the centre in .x, .y and 1 in .z when found. Real geometry has a vector of its own at every pixel: the
+// rays stop at once, the circle is the pixel itself and the offset is about 0.
+__DEVICE__ float4 mb_fit_circle(float *px, float *py, int n, float cx, float cy, float rad, int useRad) {
+	// Kasa fit: x^2 + y^2 + D x + E y + F = 0, least squares, over the points within 15 % of (cx, cy, rad)
+	float a11 = 0.0f, a12 = 0.0f, a13 = 0.0f, a22 = 0.0f, a23 = 0.0f, a33 = 0.0f, b1 = 0.0f, b2 = 0.0f, b3 = 0.0f;
+	int m = 0;
+	for (int i = 0; i < n; i++) {
+		float x = px[i], y = py[i];
+		if (useRad && _fabs(mb_len(x - cx, y - cy) - rad) > 0.15f * rad + 1.0f) continue;
+		float z = -(x * x + y * y);
+		a11 += x * x; a12 += x * y; a13 += x; a22 += y * y; a23 += y; a33 += 1.0f;
+		b1 += x * z; b2 += y * z; b3 += z;
+		m++;
+	}
+	float det = a11 * (a22 * a33 - a23 * a23) - a12 * (a12 * a33 - a23 * a13) + a13 * (a12 * a23 - a22 * a13);
+	if (m < 4 || _fabs(det) < 1e-3f) return to_float4_s(0.0f);
+	float D = (b1 * (a22 * a33 - a23 * a23) - a12 * (b2 * a33 - a23 * b3) + a13 * (b2 * a23 - a22 * b3)) / det;
+	float E = (a11 * (b2 * a33 - a23 * b3) - b1 * (a12 * a33 - a23 * a13) + a13 * (a12 * b3 - b2 * a13)) / det;
+	float F = (a11 * (a22 * b3 - b2 * a23) - a12 * (a12 * b3 - b2 * a13) + b1 * (a12 * a23 - a22 * a13)) / det;
+	float ccx = -0.5f * D, ccy = -0.5f * E, r2 = ccx * ccx + ccy * ccy - F;
+	if (!(r2 > 0.0f)) return to_float4_s(0.0f);
+	return to_float4(ccx, ccy, _sqrtf(r2), 1.0f);
+}
+
+__DEVICE__ float4 mb_sprite_offset(__TEXTURE2D__ vectors, int x, int y, float4 v0, __CONSTANTREF__ MbParams *params) {
+	float tol = 0.5f + 0.01f * (_fabs(v0.x) + _fabs(v0.y) + _fabs(v0.z) + _fabs(v0.w));
+	float qx[16], qy[16];
+	int n = 0;
+	for (int k = 0; k < 16; k++) {
+		float a = 3.14159265f * (float)k / 8.0f;
+		float ux = _cosf(a), uy = _sinf(a);
+		int s = 1, out = 0;
+		for (s = 1; s <= 1024; s++) {
+			int xx = (int)_floorf((float)x + 0.5f + ux * (float)s);
+			int yy = (int)_floorf((float)y + 0.5f + uy * (float)s);
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) { out = 1; break; }
+			float4 v = _tex2DVecN(vectors, xx, yy, 15);
+			if (_fabs(v.x - v0.x) + _fabs(v.y - v0.y) + _fabs(v.z - v0.z) + _fabs(v.w - v0.w) > tol) break;
+		}
+		if (out || s > 1024) continue;
+		qx[n] = ux * ((float)s - 0.5f); qy[n] = uy * ((float)s - 0.5f);
+		n++;
+	}
+	float4 c = mb_fit_circle(qx, qy, n, 0.0f, 0.0f, 0.0f, 0);
+	if (c.w > 0.0f) c = mb_fit_circle(qx, qy, n, c.x, c.y, c.z, 1);
+	// the pixel lies inside its own card: a centre farther than the radius is a failed fit
+	if (!(c.w > 0.0f) || mb_len(c.x, c.y) > c.z) return to_float4_s(0.0f);
+	return to_float4(-c.x, -c.y, 1.0f, 0.0f);
+}
+
 // Prep: the path (bx, by, fx, fy) of every pixel, capped at Max Blur.
 __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float4 v = _tex2DVecN(vectors, x, y, 15);
+	float4 raw = v;
 	float px = mb_clean(v.x) * params->scaleX, py = mb_clean(v.y) * params->scaleY;
 	float nx = px, ny = py, sb = params->open, sf = params->close;
 	if (params->vecType == 1) {
@@ -156,7 +213,10 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 					float tb = crossN ? sb : -sb, tf = crossN ? sf : -sf;
 					float gb = tb * (1.0f + k) / _fmaxf(1.0f + k * tb, 0.05f);
 					float gf = tf * (1.0f + k) / _fmaxf(1.0f + k * tf, 0.05f);
-					v = to_float4(gb * dx, gb * dy, gf * dx, gf * dy);
+					// its size goes as 1 / depth: 1 / (1 + k t) of the size at the frame, about the sprite's centre
+					float4 off = mb_sprite_offset(vectors, x, y, raw, params);
+					float eb = 1.0f / _fmaxf(1.0f + k * tb, 0.05f) - 1.0f, ef = 1.0f / _fmaxf(1.0f + k * tf, 0.05f) - 1.0f;
+					v = to_float4(gb * dx + eb * off.x, gb * dy + eb * off.y, gf * dx + ef * off.x, gf * dy + ef * off.y);
 				}
 			}
 		}
