@@ -1,0 +1,160 @@
+"""
+Build the MONO Lash SOP HDA (`mono::lash::0.1`) from code into `otls/mono_lash.hdalc`.
+
+    hython tools/fx/lash/build_hda.py [output.hdalc]
+
+Inputs: 1 skin (rest), 2 lid curves (optional: per eye an upper and a lower curve, or one closed loop, drawn either
+way; without them the Lid Edges parm picks the edges on the skin), 3 animated skin (optional: same points as input 1;
+the lashes are point-deformed by it).
+Network: Normal (smooth point N on the skin) -> Python SOP `generate` (apps.houdini.lash_adapter.cook) ->
+Switch (Point Deform by input 3 when it is connected) -> output. Spec: docs/plans/lash_v0_1.md.
+Only `hou`; no Houdini GUI needed. Indie licence -> .hdalc.
+"""
+import glob
+import os
+import sys
+
+import hou
+
+SUITE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+DEFAULT_OUT = os.path.join(SUITE, "otls", "mono_lash.hdalc")
+HDA_TYPE = "mono::lash::0.1"
+HDA_LABEL = "MONO Lash"
+INPUT_LABELS = ("Skin (rest)", "Lid Curves (optional: upper + lower per eye, or a closed loop)",
+                "Animated Skin (optional)")
+PRESET_NAMES = ("YN", "LD", "Su", "ShaJia", "ALS")
+
+
+def _ramp(name, label, help_):
+    t = hou.RampParmTemplate(name, label, hou.rampParmType.Float, default_value=2, default_basis=hou.rampBasis.Linear)
+    t.setHelp(help_)
+    return t
+
+
+def _f(name, label, default, lo=None, hi=None, help_="", **kw):
+    t = hou.FloatParmTemplate(name, label, 1, (default,), min=0 if lo is None else lo, max=1 if hi is None else hi, **kw)
+    if help_:
+        t.setHelp(help_)
+    return t
+
+
+def _parm_templates():
+    G = hou.ParmTemplateGroup()
+    f = hou.FolderParmTemplate("lashes", "Lashes", folder_type=hou.folderType.Tabs)
+    f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(f"{p} (AOV)" for p in PRESET_NAMES),
+                                           script_callback="hou.phm().cb_apply_preset(kwargs)",
+                                           script_callback_language=hou.scriptLanguage.Python,
+                                           help="Picking a preset sets both lids' ramps and values (one undo step)."))
+    f.addParmTemplate(hou.StringParmTemplate(
+        "lid_edges", "Lid Edges", 1, ("",),
+        help="Without lid curves (input 2): the skin's edges where the lids meet the eye, an edge group or a "
+             "pattern such as 'p12-13 p13-14'. Per eye one closed loop, or an upper and a lower chain."))
+    f.addParmTemplate(_f("length_mult", "Length", 1.0, .2, 3, "x every lash's length (the lids' Length ramps)."))
+    f.addParmTemplate(_f("jitter", "Jitter (deg)", 6.0, 0, 30, "Random turn of each lash (elevation, fan), with "
+                         "+-10 % curl and +-8 % length when above 0."))
+    f.addParmTemplate(hou.ToggleParmTemplate("keep_off_skin", "Keep off Skin", default_value=True,
+                                             help="A lash that passes through the skin turns toward the eye about the "
+                                                  "lid, 4 degrees at a time, up to 60."))
+    f.addParmTemplate(_f("unit_cm", "Centimetres per Unit", 1.0, 0.01, 100,
+                         "Scene scale: 1 for a centimetre scene, 100 for a metre scene (Helen's groom)."))
+    f.addParmTemplate(hou.IntParmTemplate("seed", "Seed", 1, (1,)))
+    f.addParmTemplate(hou.IntParmTemplate("npts", "Points per Strand", 1, (12,), min=3, max=40))
+    G.append(f)
+    for pre, lab in (("up", "Upper Lid"), ("dn", "Lower Lid")):
+        fl = hou.FolderParmTemplate(pre, lab, folder_type=hou.folderType.Tabs)
+        fl.addParmTemplate(hou.IntParmTemplate(f"{pre}_count", "Count", 1, (150 if pre == "up" else 70,), min=0, max=600,
+                                               help="Lashes on this lid of each eye; 0: none."))
+        fl.addParmTemplate(_f(f"{pre}_start", "Start", 0.05, 0, 1, "First lash along the lid (0 inner corner, 1 outer).",
+                              join_with_next=True))
+        fl.addParmTemplate(_f(f"{pre}_end", "End", 1.0, 0, 1, "Last lash along the lid."))
+        fl.addParmTemplate(_ramp(f"{pre}_length", "Length", "x the eye's width (corner to corner), from the first "
+                                 "lash (left) to the last (right)."))
+        fl.addParmTemplate(_ramp(f"{pre}_elevation", "Elevation",
+                                 "Degrees the root leaves the lid: 0 straight out of the eye, + away from the eye "
+                                 "(up on the upper lid, down on the lower), - toward it."))
+        fl.addParmTemplate(_ramp(f"{pre}_curl", "Curl", "Degrees the lash turns away from the eye, root to tip, evenly."))
+        fl.addParmTemplate(_ramp(f"{pre}_fan", "Fan", "Degrees the lash turns toward the outer corner."))
+        fl.addParmTemplate(_ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average."))
+        fl.addParmTemplate(hou.IntParmTemplate(f"{pre}_clumps", "Clumps", 1, (20,), min=0, max=120,
+                                               help="Groups of lashes along the lid whose tips gather; 0: none."))
+        fl.addParmTemplate(_f(f"{pre}_clump_amount", "Clump Amount", .5, 0, 1,
+                              "How far tips are pulled to their clump's middle lash (nothing at the root)."))
+        fl.addParmTemplate(_f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."))
+        G.append(fl)
+    fr = hou.FolderParmTemplate("hair", "Hair", folder_type=hou.folderType.Tabs)
+    fr.addParmTemplate(hou.StringParmTemplate("hair_name", "Name", 1, ("Eyelash",),
+                                              help="Prim attribute name: the groom prim the lookdev binds its material to."))
+    fr.addParmTemplate(hou.StringParmTemplate("group_name", "Group", 1, ("Lash",)))
+    fr.addParmTemplate(_ramp("width_profile", "Width Profile", "Width along the lash, root (left) to tip, x Width."))
+    fr.addParmTemplate(hou.FloatParmTemplate("color", "Color", 3, (.05, .04, .035), naming_scheme=hou.parmNamingScheme.RGBA,
+                                             look=hou.parmLook.ColorSquare))
+    fr.addParmTemplate(_f("deform_radius_cm", "Deform Radius (cm)", .5, 0, 5, "Point Deform radius when input 3 is connected."))
+    G.append(fr)
+    return G
+
+
+def build_network(sub):
+    ind = sub.indirectInputs()
+    nrm = sub.createNode("normal", "skin_point_normals")
+    nrm.setInput(0, ind[0])
+    nrm.parm("type").set(0)
+    nrm.parm("cuspangle").set(180)
+    gen = sub.createNode("python", "generate")
+    gen.setInput(0, nrm)
+    gen.setInput(1, ind[1])
+    gen.parm("python").set("from apps.houdini import lash_adapter\nlash_adapter.cook(hou.pwd())\n")
+    pdf = sub.createNode("pointdeform", "deform_by_animated_skin")
+    pdf.setInput(0, gen)
+    pdf.setInput(1, ind[0])
+    pdf.setInput(2, ind[2])
+    if pdf.parm("radius"):
+        pdf.parm("radius").setExpression('ch("../deform_radius_cm") / ch("../unit_cm")')
+    sw = sub.createNode("switch", "animated_skin_connected")
+    sw.setInput(0, gen)
+    sw.setInput(1, pdf)
+    sw.parm("input").setExpression('if(strcmp(opinputpath("..", 2), "") == 0, 0, 1)')
+    out = sub.createNode("output", "output0")
+    out.setInput(0, sw)
+    out.setDisplayFlag(True)
+    out.setRenderFlag(True)
+    sub.layoutChildren()
+
+
+def build(out_path=DEFAULT_OUT):
+    out_path = os.path.abspath(out_path).replace("\\", "/")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    backup_dir = os.path.join(os.path.dirname(out_path), "backup")
+    had = set(glob.glob(os.path.join(backup_dir, "*")))
+    if os.path.exists(out_path):
+        hou.hda.uninstallFile(out_path)
+        os.remove(out_path)
+    geo = hou.node("/obj").createNode("geo", "mono_lash_build")
+    sub = geo.createNode("subnet", "mono_lash")
+    for i, label in enumerate(INPUT_LABELS):
+        sub.parm(f"label{i + 1}").set(label)
+    build_network(sub)
+    hda = sub.createDigitalAsset(name=HDA_TYPE, hda_file_name=out_path, description=HDA_LABEL, min_num_inputs=1,
+                                 max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
+                                 change_node_type=True, create_backup=False)
+    d = hda.type().definition()
+    d.setParmTemplateGroup(_parm_templates())
+    # the node icon is embedded (no icon folder to ship); outside the HDA it is opdef:/mono::Sop/lash::0.1?IconImage
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_lash.png"), "rb") as fh:
+        d.addSection("IconImage", fh.read())
+    d.setIcon("opdef:.?IconImage")
+    d.setComment("MONO Lash v0.1, built by tools/fx/lash/build_hda.py")
+    d.addSection("PythonModule", "from apps.houdini.lash_adapter import *\n")
+    d.setExtraFileOption("PythonModule/IsPython", True)
+    d.addSection("OnCreated", 'kwargs["node"].hdaModule().on_created(kwargs["node"])\n')
+    d.setExtraFileOption("OnCreated/IsPython", True)
+    d.save(out_path, hda, create_backup=False)
+    geo.destroy()
+    for f in set(glob.glob(os.path.join(backup_dir, "*"))) - had:
+        os.remove(f)
+    if os.path.isdir(backup_dir) and not os.listdir(backup_dir):
+        os.rmdir(backup_dir)
+    return out_path
+
+
+if __name__ == "__main__":
+    print("saved", build(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_OUT))
