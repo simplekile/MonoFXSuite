@@ -160,7 +160,11 @@
   `%LOCALAPPDATA%\Monos\install_path.txt`, then `%LOCALAPPDATA%\Monos\tools\MonoFXSuite\VERSION`; the
   installer writes the last one (always writable, removed on uninstall). The old `MonoStudio\install_path.txt`
   path is kept for MonoStudio.
-- Task `blenderaddon` installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
+- Components (the user's ask, 2026-12-06): `houdini`, `blender`, `fusion`, all in the `full` type; every `[Files]`
+  line names its component except the VERSION stamps (`tests/test_installer_components.py`). The Houdini version page
+  comes after the components page and shows only with `houdini`; `{app}` stays the Houdini prefs folder either way.
+  `fusion` copies `apps/fusion/Fuses/*.fuse` into `%APPDATA%\Blackmagic Design\Fusion\Fuses` (Fusion Studio only).
+- Component `blender` (staged in `{tmp}`, it was the task `blenderaddon`) installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
   (`blender -b --python-exit-code 3 --python-expr "assert addon_utils.enable(...); save_userpref()"`, no
   `--factory-startup`, which would save factory prefs over the user's). It stays a legacy add-on in
   `%APPDATA%\Blender Foundation\Blender\X.Y\scripts\addons`: as an extension its module would become

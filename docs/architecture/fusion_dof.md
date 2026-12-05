@@ -103,7 +103,8 @@ white is near either way (a `DOF_disp` image in Linear gives the same CoC as Dis
 
 ## Install
 
-Copy the `.fuse` into a `Fuses:` folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`) and restart
+The Setup's **Fusion** component copies `apps/fusion/Fuses/*.fuse` into Fusion Studio's user `Fuses:` folder
+(`%APPDATA%\Blackmagic Design\Fusion\Fuses`; uninstall removes them). By hand: copy the `.fuse` there. Then restart
 Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
 after that, the tool's Reload button picks up edits.
 
