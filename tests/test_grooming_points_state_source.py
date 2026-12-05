@@ -82,7 +82,9 @@ def test_the_two_hotkeys_are_plus_and_ctrl_a():
     from tools.fx.grooming import points_keys as pk
     # B7' item 13: and one in the loop over the lock operations (Ctrl + D / C / V, Ctrl + Shift + V, Del); v0.3: one in
     # the loop over Section's keys
-    assert SRC.count("addDefaultBinding(") == 4 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    # W1 (P5): one more loop, L = Draw lock and B = Paint
+    assert pk.TOOL_KEYS == {"draw": "L", "paint": "B"}
+    assert SRC.count("addDefaultBinding(") == 5 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
     assert (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == ("U", "[", "]")
     assert "pk.SECTION_HOTKEY" in SRC and "pk.FALLOFF_LESS_HOTKEY" in SRC and "pk.FALLOFF_MORE_HOTKEY" in SRC
     assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
@@ -166,3 +168,16 @@ def test_step_change_sets_the_hud_rows_before_their_values():
     src = _method("PointsTool", "_step_event")
     for call in re.finditer(r"self\._write_picks\(", src):
         assert src.rfind("self._hud_template()", 0, call.start()) > src.rfind("pk.update(step=", 0, call.start())
+
+
+def test_the_toolbar_is_bound_from_points_keys_and_calls_the_panel():
+    """W1 (P3 T): every toolbar parm comes from `points_keys.TOOLBAR`; changes go to the panel's controller through
+    `grooming_workspace.toolbar` (the radial menu's way); the values are written with `_setCurrentStateParm`."""
+    tpl = _function("template")
+    assert "bind_toolbar(t)" in tpl and "bindParameter" not in tpl
+    bind = _function("bind_toolbar")
+    assert "pk.TOOLBAR" in bind and "menu_as_button_strip=True" in bind
+    changed = _method("PointsTool", "onParmChangeEvent")
+    assert "pk.toolbar_change(" in changed and "gw.toolbar(*call)" in changed
+    shown = _method("PointsTool", "_show_toolbar")
+    assert "_setCurrentStateParm" in shown and "pk.toolbar_visible(" in shown and "pk.toolbar_enabled(" in shown

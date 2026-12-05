@@ -75,6 +75,9 @@ TAPER_TIP = "Tip taper: the share of the width and thickness left at the tip; 0 
 AT_REST_TIP = "At rest in a shot: no Animated scalp wired into input 4 (drawn locks follow it)"
 NOT_INSTALLED = ("the control points' viewer state is not installed in this Houdini: Reset, Handles and the drawn"
                  " lock's values still work from the panel")
+REST_NOTE = "switched from Anim for editing"   # the HUD row while a tool is on (note 54)
+REST_SAID = "Rest: switched from Anim for editing. "
+
 
 SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Enter", "Edit points on the selected locks; again: edit the picked locks' handles"),
@@ -725,6 +728,7 @@ class SpineMixin:
             return done
         if getattr(self, "paint_layer_id", None) is not None:
             self.paint_off()
+        rested = self.to_rest()     # W1 (note 54): the tools edit the rest groom
         if self.tool in (TOOL_POINTS, TOOL_DRAW):
             self._end_shape_tool(quiet=True)
         self._hook_keys()
@@ -753,8 +757,24 @@ class SpineMixin:
                     " selected; Esc ends")
         if not installed:
             text += f" ({NOT_INSTALLED})"
-        self.view.set_message(text)
+        self._state_call("set_rest_note", REST_NOTE if rested else "")
+        self.view.set_message((REST_SAID + text) if rested else text)
         self._show_tool_change(data)
+        return True
+
+    def to_rest(self) -> bool:
+        """W1 (note 54): Edit points, Draw lock and Paint edit the rest groom, so a node on Anim goes to Rest when one
+        starts (the viewport's HUD and the result line say so). True when it was on Anim."""
+        read = getattr(self, "deform_state", None)
+        if read is None or not read()[1]:
+            return False
+        call = getattr(self.adapter, "set_shot_deform", None)
+        if call is None or self.node is None:
+            return False
+        if self._run("Rest", lambda: call(self.node, False) or True) is None:
+            return False
+        if hasattr(self.view, "set_deform_state"):
+            self.view.set_deform_state(*read())
         return True
 
     def toggle_tool(self, tool: str) -> bool:
@@ -891,10 +911,10 @@ class SpineMixin:
         self._state_call("set_locks", ids)
         if why:
             self.view.set_message(why)
-        # the rows' "editing" marks: on the next poll, never here. This runs inside Qt's selection signal of the
-        # tree (a click on a row), and rebuilding the tree there deleted the item Qt was selecting: Houdini
-        # crashed in QTreeWidgetItem::setSelected (t82 gui3, a row picked while Edit points was on)
-        self._rows_dirty = True
+        # W1 (defect 10, the flicker on a pick): no tree rebuild here or on the next poll. The rows drew an "editing"
+        # icon (note 24 dropped it), so every pick rebuilt the tree on the next poll, then again with the properties
+        # when the state's picks came back (`poll_spine`). Never a rebuild inside Qt's selection signal either:
+        # it deleted the item Qt was selecting (t82 gui3 crash)
         self.show_tools(data)
 
     def tool_reset(self) -> None:
@@ -1252,13 +1272,14 @@ class SpineMixin:
         if was == TOOL_POINTS and self.tool != TOOL_POINTS:
             self._picks_seen = None
             self._view_back()                     # the state gave the view back
-        if self._follow_picks():
-            changed = True
+        picks = self._follow_picks()       # a pick: its selection and properties when the locks changed, no more
         if changed:
             if self.node is not None and self.node_alive():
                 self._show_tool_change()
             else:
                 self.show_tools()
+        elif picks:
+            self.show_tools()   # W1 (defect 10): the handles / tilt of the picks; no tree or properties rebuild
 
     def _adopt_state_tool(self, mod: Any) -> bool:
         """Edit points / Draw lock started in the viewport, not from the Tool bar (Enter over the node, a

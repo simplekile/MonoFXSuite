@@ -161,7 +161,7 @@ BRUSH_FACING_DEG = 75.0
 #             the layers' density); before any hair is known, the density asked
 #   "layer"   the painted layer alone: its value (white 1, black 0) where it has coverage, dark elsewhere
 #   "roots"   a dot at every root of the full groom on a plain scalp
-MASK_VIEWS: tuple[str, ...] = ("density", "layer", "roots")
+MASK_VIEWS: tuple[str, ...] = ("layer", "density", "roots")
 ROOT_DENSITY_CELL_CM = 0.5     # roots and skin are counted in boxes of 3 cells of this size across
 PAINT_STATE = "mono_grooming_mask_paint"   # the Python viewer state (apps/houdini/grooming_paint_state.py)
 UNDO_CACHE_PARM = "undo_cache_gb"   # how much hair the per-lock cache may hold (GB): what undo finds without a recook

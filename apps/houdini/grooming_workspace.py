@@ -120,6 +120,42 @@ def _said(c, call):
             del view.set_message           # the class's own method again
 
 
+# ---------------------------------------------------------------------------
+# The operation toolbar (W1, P3 T): the viewer states' bar calls the panel's controller, as the radial menu does
+# ---------------------------------------------------------------------------
+
+TOOLBAR_CALLS = ("set_tool", "toggle_section", "toggle_redraw", "handles_auto", "reset_tilt", "reset_shape",
+                 "set_tilt_deg", "set_section_x")
+
+
+def toolbar(name: str, *args) -> bool:
+    """A toolbar change (`points_keys.toolbar_change` gives `name` and `args`): the controller's own function, the one
+    the panel's button called before the toolbar replaced it. Never raises: a failure goes to the status line."""
+    if name not in TOOLBAR_CALLS:
+        raise KeyError(name)
+    try:
+        c = controller()
+        if c is None:
+            _status(ws.NO_NODE, error=True)
+            return False
+        return bool(_said(c, lambda: getattr(c, name)(*args)))
+    except Exception as e:
+        _kept()["errors"] = (_kept()["errors"] + [traceback.format_exc()])[-10:]
+        _status(f"MONO Grooming: {name} failed: {e}", error=True)
+        return False
+
+
+def toolbar_strip() -> dict:
+    """What the panel shows for the tool in hand (`controller.tool_strip`), for the toolbar's values; {} without an
+    open panel (the toolbar then shows the tool record alone)."""
+    try:
+        panels = _panels()
+        c = (([c for ui, c in panels if _visible(ui)] or [c for _ui, c in panels]) or [None])[-1]
+        return dict(c.tool_strip()) if c is not None and getattr(c, "node", None) is not None else {}
+    except Exception:
+        return {}
+
+
 def checked(entry: str) -> bool:
     """The radial menu's check mark of a toggle entry; never raises (Houdini evaluates it on opening)."""
     try:
@@ -205,5 +241,5 @@ def leave_workspace() -> bool:
     return hou.ui.curDesktop().name() == before
 
 
-__all__ = ["radial", "checked", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
+__all__ = ["radial", "checked", "toolbar", "toolbar_strip", "TOOLBAR_CALLS", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
            "leave_workspace", "StatusView"]

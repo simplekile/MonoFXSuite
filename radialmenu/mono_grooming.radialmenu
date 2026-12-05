@@ -28,13 +28,13 @@
 		[
 			"script",
 			"label",
-			"Erase",
+			"Select",
 			"icon",
-			"SOP_paint",
+			"SOP_xform",
 			"check",
-			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('erase')",
+			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('select')",
 			"script",
-			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('erase')"
+			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('select')"
 		],
 		"top_left",
 		[
@@ -64,11 +64,13 @@
 		[
 			"script",
 			"label",
-			"Update regions",
+			"Erase",
 			"icon",
-			"SOP_hairgen",
+			"SOP_paint",
+			"check",
+			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('erase')",
 			"script",
-			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('update_regions')"
+			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('erase')"
 		],
 		"bottom",
 		[

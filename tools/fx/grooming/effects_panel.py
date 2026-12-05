@@ -143,16 +143,25 @@ class EffectsMixin:
     # ------------------------------------------------------------------
     # The stack's rows
     # ------------------------------------------------------------------
+    def _sync_reach(self) -> tuple[str, tuple]:
+        """The lock rows the reach is about: the selection while it is lock rows (a pick in the viewport or Edit points
+        sets it without `note_lock_selection`, and the line named the lock picked before: W1, defect 4), else the
+        lock rows last selected (an effect picked keeps them)."""
+        kind, ids = getattr(self, "selection", ("none", ()))
+        if kind in ("group", "locks") and (kind, tuple(ids)) != self.reach_from:
+            self.reach_from = (kind, tuple(ids))
+        return self.reach_from
+
     def _reach_locks(self, data: model.GroomData) -> list[int] | None:
         """The locks the Effects tab marks reach for (the lock rows last selected), None for none / All locks."""
-        kind, ids = self.reach_from
+        kind, ids = self._sync_reach()
         if kind not in ("group", "locks"):
             return None
         locks = self.lock_ids_of(data, (kind, ids))
         return [i for i in locks if data.lock(i) is not None] or None
 
     def reach_name(self, data: model.GroomData) -> str:
-        kind, ids = self.reach_from
+        kind, ids = self._sync_reach()
         if kind == "group":
             g = data.group(ids[0])
             return (g.name if g else ids[0]) or "group"
@@ -172,7 +181,8 @@ class EffectsMixin:
             label = {"clump": "Clump", "length_mult": "Length ×", "frizz": "Frizz", "section": "Section"}.get(
                 setting, setting)
             where = "" if e.scope == "all" else f"; only {self._scope_words(data, e)}"
-            return "per lock", f"Its value is each lock's {label} setting (Locks › Settings){where}"
+            # W1 (note 11): "per lock" said nothing; the numbers come from each lock's Settings
+            return "Settings", f"Its value is each lock's {label} setting (Locks › Settings){where}"
         return self._scope_short(data, e), f"Acts on {self._scope_words(data, e)}"
 
     @staticmethod
@@ -544,11 +554,12 @@ class EffectsMixin:
             index = len(owners) - 1
         masks = data.effect_masks(e.id)
         words = ", ".join(f"{m.name} ({MODE_LABELS.get(m.mode, m.mode).lower()}, {_pct(m.opacity)})"
-                          for m in reversed(masks)) if masks else "none: everywhere in its scope"
+                          for m in reversed(masks)) if masks else "none"
         lengths = [i.length * self.unit_cm for i in self._infos.values()]
         span = max(lengths) if lengths else RAMP_SPAN_CM
         return {"owners": [label for label, _o in owners], "owner_values": [o for _l, o in owners],
                 "owner_index": index, "masks": words, "has_masks": bool(masks), "ramp": e.ramp,
+                "masks_tip": "No mask: it acts everywhere in its scope" if not masks else "",
                 "span_cm": float(math.ceil(span)), "base_linked": bool(e.base and e.links())}
 
     def effect_properties(self, data: model.GroomData) -> dict:
@@ -563,10 +574,12 @@ class EffectsMixin:
                                  "subtitle": f"{word} ({'base effect' if e.base else 'effect'})", "on": e.on,
                                  "base": e.base, "settings": [], "measured": []}
         if e.kind == "tilt":
-            props["subtitle"] = "Fixed row: each lock's tilt (Edit points)"
-            props["notes"] = ["Lock tilt turns each tilted lock's strands as Edit points' Tilt asks. It cannot be"
-                              " removed or turned off; drag effects above or below it: below it they act before the"
-                              " turn (as Clump does), above it after."]
+            # W1 (note 21): labels and values on the panel, the explanation in the subtitle's tooltip
+            props["subtitle"] = "Fixed row: each lock's tilt"
+            props["subtitle_tip"] = ("Lock tilt turns each tilted lock's strands as Edit points' Tilt asks. It cannot"
+                                     " be removed or turned off; drag effects above or below it: below it they act"
+                                     " before the turn (as Clump does), above it after.")
+            props["notes"] = []
             return props
         props["params"] = self._kind_params(data, e)
         props["spread"] = self._spread(e)
@@ -574,12 +587,14 @@ class EffectsMixin:
         if e.kind == "section":
             props["section"] = self.section_properties(data)
         solo = set(self.solo_ids)
-        notes = []
-        if not e.on:
-            notes.append("Off: the groom grows as if it were not there (its eye in the stack)")
+        # W1 (notes 3, 21): no line comes and goes above the On button (it moved the panel); the button says On /
+        # Off with the eye's state, the subtitle says "not soloed", the sentences are tooltips
+        props["notes"] = []
+        props["on_tip"] = ("On: click to turn it off" if e.on else
+                           "Off: the groom grows as if it were not there. Click to turn it on")
         if _soloed_out(e, solo):
-            notes.append(f"Not soloed: {SOLO_RULE} (view only)")
-        props["notes"] = notes
+            props["subtitle"] += ", not soloed"
+            props["subtitle_tip"] = f"Not soloed: {SOLO_RULE} (view only)"
         props["influence_on"] = self.influence_id == e.id
         return props
 
@@ -770,7 +785,9 @@ class EffectsMixin:
                 rows.append({"id": e.id, "effect": e.kind, "name": e.name or config.EFFECT_LABELS[e.kind],
                              "runs": runs, "why": why})
             props["effects_here"] = rows
-            n = sum(r["runs"] for r in rows if r["effect"] != "tilt")
+            # the count the Effects tab's dimming shows (W1, defect 4: "1 reach it" beside three undimmed rows)
+            live = [i for i in lock_ids if data.lock(i) is not None]
+            n = sum(1 for e in data.effects if e.kind != "tilt" and self._reaches(data, e, live))
             props.setdefault("details", []).append(("Effects", f"{n} reach {'it' if len(lock_ids) == 1 else 'them'}"))
         return props
 

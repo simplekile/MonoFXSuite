@@ -478,6 +478,8 @@ def _new_lock_typed(ui, key: str, field: QLineEdit) -> None:
 def show_tools(ui, cells: list[dict], strip: dict) -> None:
     """What the controller says: the cells (one on, Paint dimmed with its reason) and the strip of the tool in hand."""
     ui._tool_state = (cells, strip)
+    if getattr(ui, "_menu_bar", None) is not None:   # W1: the viewport's toolbar runs the tools, the panel's Tools menu
+        return                                       # reads `_tool_state`; the bar and the strip stay hidden
     narrow = bool(ui._narrow)
     z = ui.z
     for c in cells:
@@ -653,9 +655,8 @@ def install_keys(ui) -> None:
 # Rows, Properties, the tree's trash and the right-click menu
 # ---------------------------------------------------------------------------
 def row_icon(ui, row: dict):
-    """The control-points icon in the accent on a row whose handles show (Edit points on it), else None."""
-    if row.get("editing"):
-        return U_fixed_icon("spline", ui.z.px(14), ACCENT)
+    """None: a row keeps its colour swatch while Edit points is on it (W1, note 24: the swatch is the lock's colour in
+    the viewport, needed exactly then; the row's highlight and the HUD's Editing row already say which lock)."""
     return None
 
 

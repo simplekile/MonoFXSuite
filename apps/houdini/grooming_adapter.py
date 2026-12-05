@@ -3816,6 +3816,90 @@ def scalp_wired(node) -> bool:
     return len(node.inputs()) > 3 and node.inputs()[3] is not None
 
 
+OVERLAY_SOURCES = ("off", "wired", "carried")   # W1 (note 56): Display > Source mesh
+_OVERLAYS: dict = {}   # node path -> the drawables of its overlays (view only: never in the node's output, no undo)
+_SCALP_GREY = (0.78, 0.78, 0.8)
+_SOURCE_GREY = (0.55, 0.55, 0.6)
+
+
+def _overlay_geo(source, grey) -> "hou.Geometry":
+    geo = hou.Geometry()
+    geo.merge(source)
+    if geo.findPointAttrib("Cd") is None:
+        geo.addAttrib(hou.attribType.Point, "Cd", grey)
+    geo.setPointFloatAttribValues("Cd", tuple(grey) * len(geo.iterPoints()))
+    return geo
+
+
+def overlay_defaults(node) -> dict:
+    """What a node opens with: a scene saved with Advanced's Show modelled mesh on shows the source mesh carried by
+    the edits (W1, note 56: the setting moved to Display > Source mesh, old scenes keep it)."""
+    p = node.parm("mesh_modelled")
+    return {"scalp": False, "source": "carried" if p is not None and p.eval() else "off"}
+
+
+def set_overlays(node, scalp: bool, source: str) -> None:
+    """W1 (note 56): the scalp (light grey, shaded) and the source hair mesh (Off / As wired = input 2 / Carried by
+    edits = each edited lock's piece on its edited spine) drawn over the groom in every Scene Viewer. View only: the
+    node's output, its parms and the undo stack never see them. Called again after a cook to follow the edits."""
+    for d in _OVERLAYS.pop(node.path(), []):
+        try:
+            d.show(False)
+            d.enable(False)
+        except hou.Error:
+            pass
+    if source not in OVERLAY_SOURCES:
+        raise ValueError(source)
+    ins = node.inputs()
+    geos = []
+    if scalp and ins and ins[0] is not None:
+        geos.append(("scalp", ins[0].geometry(), _SCALP_GREY, hou.drawableDisplayMode.CurrentViewportMode))
+    if source == "wired" and len(ins) > 1 and ins[1] is not None:
+        geos.append(("source", ins[1].geometry(), _SOURCE_GREY, hou.drawableDisplayMode.WireframeMode))
+    elif source == "carried":
+        inner = _inner(node, NODE_MESH_CARRIED)
+        if inner is not None:
+            geos.append(("source", inner.geometry(), _SOURCE_GREY, hou.drawableDisplayMode.WireframeMode))
+    if not geos or not hou.isUIAvailable():
+        return
+    parent = node.parent()
+    xform = parent.worldTransform() if hasattr(parent, "worldTransform") else hou.hmath.identityTransform()
+    made = []
+    for k, pane in enumerate(p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer):
+        for name, geo, grey, mode in geos:
+            if geo is None:
+                continue
+            d = hou.SimpleDrawable(pane, _overlay_geo(geo, grey), f"mono_grooming_{name}_{k}")
+            d.setDisplayMode(mode)
+            d.setTransform(xform)
+            if name == "source":
+                d.setUseWireframeColor(True)
+                d.setWireframeColor(hou.Color(grey))
+            d.enable(True)
+            d.show(True)
+            made.append(d)
+    _OVERLAYS[node.path()] = made
+
+
+def show_help(node) -> None:
+    """The node's help page in Houdini's help browser (W1, note 59)."""
+    hou.ui.displayNodeHelp(node.type())
+
+
+def viewport_prompt(text: str) -> None:
+    """W1 (note 52): the Scene Viewers' prompt line says `text` ("" clears it). A viewer state that runs sets its own."""
+    for pane in hou.ui.paneTabs():
+        if pane.type() != hou.paneTabType.SceneViewer:
+            continue
+        try:
+            if text:
+                pane.setPromptMessage(text)
+            else:
+                pane.clearPromptMessage()
+        except hou.Error:
+            pass
+
+
 def current_frame() -> float:
     """The frame Houdini is at: what the panel keeps a per-frame message by."""
     _require_hou()
@@ -3993,7 +4077,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

@@ -948,12 +948,13 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
     assert rows["clump"].field.text() == "" and rows["clump"].field.placeholderText() == "mixed"
     assert rows["density"].field.text() == "150"
-    assert rows["density"].reset.isHidden()  # inherited: no reset
+    assert rows["density"].reset_actions() == []  # inherited: no reset
     c.select_locks([2])
     app.processEvents()
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
-    assert not rows["clump"].reset.isHidden() and rows["clump"].source.text() == ""
-    assert "Inherited from tool default" in rows["density"].source.toolTip()
+    # W1 (note 23): no source words or reset icon on the row; Reset is the row's right-click menu, the source a tooltip
+    assert [t for t, _fn in rows["clump"].reset_actions()] == ["Reset to inherited"]
+    assert "Inherited from tool default" in rows["density"].field.toolTip()
     # A drag: many value changes while the handle is down, one write on release
     slider = rows["frizz"].slider
     slider.setSliderDown(True)
@@ -963,6 +964,10 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     slider.setSliderDown(False)
     slider.sliderReleased.emit()
     assert len(adapter.writes) == 1
+    app.processEvents()
+    rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
+    rows["clump"].reset_actions()[0][1]()       # the right-click's Reset: one write
+    assert len(adapter.writes) == 2 and "reset Clump" in adapter.writes[-1]
     ui.close()
 
 
@@ -1071,7 +1076,7 @@ def test_eye_shape_says_drawn_tone_says_why(app, prefs) -> None:
     c.select_locks([3])
     c.toggle_isolate()                     # isolate a lock whose own eye is off: it is drawn
     app.processEvents()
-    assert eye(3).startswith("Drawn: isolated (its own eye: hidden)")
+    assert eye(3).startswith("Isolated. Click to end isolate")   # W1 (note 43): the focus icon
     assert eye(1).startswith("Not drawn while isolating (its own eye: shown)")
     assert ui._isolate_btn.isChecked()
     ui.close()

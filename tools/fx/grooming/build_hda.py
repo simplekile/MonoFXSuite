@@ -3763,6 +3763,214 @@ def _layout_sections(sub, sections) -> None:
         x += max(xs) - min(xs) + 5.0
 
 
+# ---------------------------------------------------------------------------
+# Parameter help (W1, note 59): one table, the source of every parm's help (the tooltip and the parm pane's "?")
+# and of the node's Help section (F1, Help > MONO Grooming). Shown parms say what they do, in what unit, what
+# raising / lowering does and what it costs; hidden parms say "Internal" (the panel or the viewer state sets them).
+# `tests/test_grooming_parm_help.py` fails when a shown parm has none.
+# ---------------------------------------------------------------------------
+INTERNAL = "Internal: "
+PARM_HELP: dict[str, str] = {
+    # -- the node's top
+    "display_mode": "What the viewport draws. Mesh: each lock's made mesh (fast, no hair grown). Guides: one curve "
+                    "a lock. Hair preview: a share of the strands (Advanced > Preview fraction), for working. Hair: "
+                    "every strand, as published (the slowest: millions of points on a full head).",
+    "play_display": "A lighter display while the timeline plays with Shot deform on, back to Display when it stops. "
+                    "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
+                    "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
+                    "playing.",
+    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). View only: it "
+                "changes nothing in the groom or what is published.",
+    "detect": "Finds the locks in the hair mesh (input 2): every connected piece becomes a lock with its root, spine "
+              "and cross-sections. Locks already there keep their settings; a lock that moved or changed is matched "
+              "by its root and shape. Takes a few seconds on a full head. One undo step.",
+    "split_regions": "Shares the scalp out between the locks: each lock grows its strands from its own region, the "
+                     "skin under it. Run it after Detect, after moving locks or roots, or when the viewport says the "
+                     "regions are out of date. A few seconds; one undo step.",
+    "publish_version": "The version the next Publish writes, as vNNN. Empty: the scene file's _vNNN, else the next "
+                       "free version in the publish folder.",
+    "publish": "Writes the groom (output 1) and the hair mesh as groomed (output 2) as USD into the asset's grooming "
+               "publish folder, at Publish version, at full density whatever the viewport shows. Takes as long as a "
+               "full Hair cook.",
+    # -- Advanced
+    "preview_fraction": "Share of each lock's strands Hair preview draws (0 to 1). Higher: closer to the final look, "
+                        "slower to cook and draw; lower: faster. Hair and Publish always use every strand.",
+    "preview_max": "Most strands Hair preview draws in all, whatever Preview fraction asks (0: no limit). Raise it on "
+                   "a fast machine; lower it when the viewport stalls.",
+    "surface_along_weight": "When a strand looks up the hair mesh's surface, how much a mesh point's place along the "
+                            "lock counts against its place across. Higher: strands keep to their own length band "
+                            "(fewer jumps between folds); lower: they snap to the nearest surface. No cost.",
+    "cross_spread": "Where a strand sits across its lock (0 to 1). 0: where its root fell in the region, so strands "
+                    "bunch in the middle; 1: its rank there, an even spread that keeps neighbouring roots together. "
+                    "No cost.",
+    "root_pull": "Pulls roots toward the mesh's own root (0 to 1). 0: roots stay where they were scattered over the "
+                 "lock's region, at the density set; 1: all gathered under the mesh root, denser than set, with bare "
+                 "scalp between locks. No cost.",
+    "root_reach_cm": "In cm. A root farther than this from where it joins its lock is brought this close. 0: no "
+                     "limit, roots stay where scattered. Lower it to stop long strands crossing bare skin.",
+    "root_far_cm": "In cm. Skin whose lock's mesh floats more than this above it roots its strands round the lock's "
+                   "root instead, as a hand groom does: no hair crossing the gap, that skin left thin. 0: never. "
+                   "Lower: more locks gather at their roots.",
+    "start_target": "Extra strands rooted round each lock's root, on top of its count, until the first 3/10 of the "
+                    "lock holds this times the mesh's share there. 0: none. Higher: fuller roots, more strands to "
+                    "cook.",
+    "whorl_fill": "Extra strands of a lock that starts at a whorl, rooted at the whorl, in times what its first 3/10 "
+                  "holds at its density: how tightly the whorl is packed. Higher: a denser whorl, more strands.",
+    "root_converge": "How long a strand takes to gather from its root into the lock's shape, in times its root's "
+                     "distance from the mesh root (at least Root blend of the lock, at most half of it). Higher: a "
+                     "softer, longer gather; lower: strands snap into the lock right at the root. No cost.",
+    "root_converge_start": "Root convergence of the strands that start the lock (rooted round its root); the others, "
+                           "joining along it, take Root convergence. Lower: a tighter root.",
+    "strand_segment_cm": "In cm. The longest segment a strand may have: long locks get more points, never fewer "
+                         "than 32. Lower: smoother curls and bends, more points to cook and publish; higher: lighter.",
+    "mesh_sides": "The section of each lock's made mesh (the Mesh display and output 2): a flat ribbon, a box or an "
+                  "oval tube. More sides: rounder, more polygons.",
+    "mesh_modelled": "The Mesh display shows the hair mesh as modelled (each edited lock carried) instead of the "
+                     "made mesh, to compare them (the panel's Display > Source mesh). View only.",
+    "strand_smooth": "Blur passes on each strand's offset from its lock's spine, after a spike filter. 0 keeps the "
+                     "raw surface lookup (jagged on low-res meshes); higher: smoother strands, slightly slower.",
+    "measure_samples": "Points spread over each lock's mesh to measure its cross-sections. Low-res meshes otherwise "
+                       "give a few points a band and a wrong width. Higher: steadier widths, a slower Detect.",
+    "spine_smooth": "Blur passes along each lock's spine and its width, thickness and axes. 0 keeps the raw band "
+                    "measure, which zigzags; higher: smoother, but a sharp bend rounds off.",
+    "rest_frame": "The frame at which the scalp and the rest hair mesh (inputs 1 and 2) are read; only the animated "
+                  "inputs follow time. Set it to the frame the groom was modelled on.",
+    "region_subdiv": "Subdivisions of the scalp before Update regions (each x4 polygons), so even a thin lock gets a "
+                     "region of several polygons. Higher: finer regions, a slower Update regions.",
+    "spine_points": "Bands each lock's spine is measured in. Higher: follows tight bends, slower Detect and cook; "
+                    "lower: lighter, smoother spines.",
+    "root_tolerance": "Share of a mesh piece's distance-to-scalp range taken as its root (0 to 0.3). Raise it when "
+                      "Detect puts a root too far from the skin.",
+    "round_section": "Below this flatness a cross-section keeps the previous band's axis, so a round lock does not "
+                     "show false twist. Higher: fewer twists on near-round locks.",
+    "root_blend": "Share of each strand's length over which it leaves its root and joins the lock's shape (the "
+                  "least Root convergence gives). Higher: a softer root.",
+    "unit_cm": "Centimetres in one scene unit (100: metres). Every cm value of the tool goes through it; set it to "
+               "the scene's scale.",
+    "strand_width": "Width of each strand in scene units (0.0001 m = 0.1 mm), written to the groom and the "
+                    "publish. Viewport and render only; no cook cost.",
+    "shot_deform": "Off (the default, and how a scene opens): the hair stays at rest even with an animated hair mesh "
+                   "wired in, so an edit does not deform the whole groom. On: the hair follows the animation (inputs "
+                   "3 and 4), which costs a deform of every strand each frame.",
+    "deform_radius": "In scene units. How far the Mesh and Guides displays look for the animated mesh's points "
+                     "when they follow the animation. Hair uses its own lock. Higher: smoother, slower.",
+    "lookup_per_piece": "Each lock looks its strands up on its own mesh piece: a third less to cook per lock. Off: "
+                        "the whole hair mesh at once, as v0.1 did. Roots and strand counts are the same; strand "
+                        "points move a little (Helen: half of them, most under 0.01 mm). A scene saved before this "
+                        "parm opens with it off.",
+    config.UNDO_CACHE_PARM: "In GB. Memory the node may use to keep the hair of earlier states (strokes, edits), "
+                            "so undo and redo show them at once. When full the oldest are dropped: an undo past them "
+                            "still gives the right hair, grown again. Higher: more instant undos, more RAM.",
+    config.UNDO_DEFORM_PARM: "In GB. With Shot deform on, memory on top of the undo cache for the deformed hair of "
+                             "earlier strokes. Each is the whole deformed groom. When full an undo past them deforms "
+                             "the groom again. Nothing is held with Shot deform off.",
+    # -- hidden: set by the panel, the viewer state or an expression
+    "display_eff": INTERNAL + "the display the network draws: Display, or While playing during playback.",
+    "playing": INTERNAL + "on while the timeline plays (set by the adapter, undo off).",
+    "surface_neighbours": INTERNAL + "unused; kept so older scenes load without a warning.",
+    "clump_size": INTERNAL + "v0.2's Clump size; the base Clump effect holds it now (migrated).",
+    "frizz_amp": INTERNAL + "v0.2's Frizz amplitude; the base Frizz effect holds it now (migrated).",
+    "frizz_freq": INTERNAL + "v0.2's Frizz frequency; the base Frizz effect holds it now (migrated).",
+    "anim_wired": INTERNAL + "1 while an animated hair mesh is wired into input 3.",
+    "scalp_wired": INTERNAL + "1 while an animated scalp is wired into input 4.",
+    "deform_active": INTERNAL + "Shot deform on and an animated hair mesh wired in.",
+    config.DATA_PARM: INTERNAL + "the groom (locks, groups, settings, layers, effects) as JSON; the panel writes it.",
+    "regions": INTERNAL + "the scalp shared out between the locks (Update regions).",
+    config.MASK_PARM: INTERNAL + "what is painted on the mask layers, per scalp point.",
+    "publish_path": INTERNAL + "the groom's last publish file.",
+    "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
+    "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
+    "preview_ids": INTERNAL + "locks drawn light while a slider drags (view state).",
+    "strand_ids": INTERNAL + "locks drawn as strands (view state).",
+    "focus_ids": INTERNAL + "locks in focus, the others see-through (view state).",
+    "fx_solo": INTERNAL + "the soloed effects (view state, never published).",
+    config.PICKS_PARM: INTERNAL + "Edit points' picks (each pick is an undo step; cooks nothing).",
+    "xray_opacity": INTERNAL + "X-ray opacity per strand of locks out of focus.",
+    "drag_factor": INTERNAL + "share of strands drawn on locks being dragged.",
+    "cook_all": INTERNAL + "unused; kept so older scenes load without a warning.",
+}
+
+HELP_INTRO = '''= MONO Grooming =
+
+#type: node
+#context: sop
+#internal: {type}
+#icon: SOP/hairgen
+#tags: hair, groom, monofx
+
+"""Grows hair from a modelled hair mesh: each lock of the mesh becomes strands rooted on the scalp."""
+
+== Overview ==
+
+The node reads a scalp with UVs and a hair mesh modelled as locks (cards or tubes). Detect locks finds each lock,
+Update regions shares the scalp out between them, and every lock grows its strands from its own region, shaped
+like its mesh. The MONO Grooming panel edits the groom: lock settings, groups, density layers, the effects stack,
+Edit points, Draw lock and Paint. Everything the panel sets is stored on this node and undoes with Ctrl+Z.
+
+@inputs
+
+{inputs}
+
+@outputs
+
+{outputs}
+
+@parameters
+
+'''
+
+INPUT_HELP = (
+    "The scalp the hair grows from, with UVs. Read at Rest frame.",
+    "The hair mesh as modelled, one connected piece a lock. Read at Rest frame.",
+    "Optional: the same hair mesh animated (same point count), for Shot deform.",
+    "Optional: the scalp animated, so drawn locks follow it in a shot.",
+)
+OUTPUT_HELP = (
+    "What the viewport shows (Display): mesh, guides, hair preview or hair.",
+    "The groom at full density: every strand, as Publish writes it.",
+    "Each lock's made mesh and the drawn locks' cards (the hair mesh as groomed).",
+)
+
+
+def _walk(templates, folder: str = ""):
+    """(template, folder label) of every parm template, folders' children in order; folders themselves skipped."""
+    for t in templates:
+        kids = getattr(t, "parmTemplates", None)
+        if t.type() == hou.parmTemplateType.Folder and kids is not None:
+            yield from _walk(kids(), t.label())
+        else:
+            yield t, folder
+
+
+def _apply_help(ptg) -> None:
+    """Every template's help from PARM_HELP (a KeyError names a parm without help: the build stops)."""
+    for t, _folder in list(_walk(ptg.entries())):
+        text = PARM_HELP[t.name()]
+        if t.isHidden() != text.startswith(INTERNAL):
+            raise ValueError(f"{t.name()}: a shown parm needs artist help, a hidden one 'Internal: ...'")
+        t.setHelp(text)
+        ptg.replace(t.name(), t)
+
+
+def help_section(ptg=None) -> str:
+    """The node's Help section (Houdini wiki markup) from the same words as the parms' help: the overview, inputs,
+    outputs, and every shown parm in the pane's order under its label (folders as subheadings)."""
+    ptg = ptg if ptg is not None else _parm_templates()
+    out = [HELP_INTRO.format(
+        type=config.HDA_TYPE,
+        inputs="\n\n".join(f"{label}:\n    {text}" for label, text in zip(INPUT_LABELS, INPUT_HELP)),
+        outputs="\n\n".join(f"{label}:\n    {text}" for label, text in zip(config.OUTPUT_LABELS, OUTPUT_HELP)))]
+    folder_now = ""
+    for t, folder in _walk(ptg.entries()):
+        if t.isHidden():
+            continue
+        if folder != folder_now:
+            out.append(f"== {folder} ==\n\n")
+            folder_now = folder
+        out.append(f"{t.label()}:\n    #id: {t.name()}\n\n    {PARM_HELP[t.name()]}\n\n")
+    return "".join(out)
+
+
 def _parm_templates() -> hou.ParmTemplateGroup:
     ptg = hou.ParmTemplateGroup()
     cb = 'from apps.houdini import grooming_adapter; grooming_adapter.on_button(kwargs["node"], "{}")'
@@ -3771,10 +3979,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
         menu_labels=("Mesh", "Guides", "Hair preview", "Hair"), default_value=2))
     ptg.append(hou.MenuParmTemplate(
         "play_display", "While playing", menu_items=config.PLAY_DISPLAY,
-        menu_labels=("Same as Display", "Guides", "Hair preview"), default_value=2,
-        help="Lighter display while the timeline plays with Shot deform on (hair full deforms 4 M points, "
-             "~1 s a frame on Helen); back to Display on stop. Never heavier than Display. With Shot deform "
-             "off nothing cooks while playing, so the display stays as it is"))
+        menu_labels=("Same as Display", "Guides", "Hair preview"), default_value=2))
     # what the network draws: Display, or While playing during playback with the deform (`playing`, set
     # by the adapter's playbar callback with undo off, only while the deform is on)
     eff = hou.IntParmTemplate("display_eff", "Display in use", 1, default_expression=(
@@ -3794,8 +3999,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     ptg.append(detect)
     ptg.append(hou.ButtonParmTemplate("split_regions", "Update regions", script_callback=cb.format("split_regions"),
                                       script_callback_language=hou.scriptLanguage.Python))
-    pub_v = hou.StringParmTemplate("publish_version", "Publish version", 1,
-                                   help="Empty: the scene's _vNNN, or the next free version")
+    pub_v = hou.StringParmTemplate("publish_version", "Publish version", 1)
     pub_v.setJoinWithNext(True)
     ptg.append(pub_v)
     ptg.append(hou.ButtonParmTemplate("publish", "Publish", script_callback=cb.format("publish"),
@@ -3807,92 +4011,48 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     adv.addParmTemplate(hou.IntParmTemplate("preview_max", "Preview max strands", 1,
                                             default_value=(config.PREVIEW_MAX_STRANDS,), min=0, max=100000))
     adv.addParmTemplate(hou.FloatParmTemplate("surface_along_weight", "Surface along weight", 1,
-                                              default_value=(3.0,), min=0.1, max=20.0,
-                                              help="How much a mesh point's position along the lock counts "
-                                                   "against its position across, when a strand looks up the "
-                                                   "mesh surface"))
+                                              default_value=(3.0,), min=0.1, max=20.0))
     gone = hou.IntParmTemplate("surface_neighbours", "Surface neighbours (unused)", 1, default_value=(1,))
     gone.hide(True)   # kept so scenes saved before the face lookup load without a warning
     adv.addParmTemplate(gone)
     adv.addParmTemplate(hou.FloatParmTemplate("cross_spread", "Cross-section spread", 1, default_value=(1.0,),
-                                              min=0.0, max=1.0,
-                                              help="0: a strand's place across the lock is where its root fell in "
-                                                   "the region (bunches in the middle); 1: its rank there, an even "
-                                                   "spread that keeps neighbouring roots together"))
+                                              min=0.0, max=1.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_pull", "Root pull to mesh", 1, default_value=(0.0,),
-                                              min=0.0, max=1.0,
-                                              help="0: roots stay where hairgen scattered them over the lock's "
-                                                   "region, at the density set; 1: all under the mesh root "
-                                                   "(denser than set, scalp between locks bare)"))
+                                              min=0.0, max=1.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_reach_cm", "Root reach (cm)", 1, default_value=(0.0,),
-                                              min=0.0, max=20.0,
-                                              help="Roots farther than this from where they join their lock are "
-                                                   "brought this close (0: no limit, roots stay where scattered)"))
+                                              min=0.0, max=20.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_far_cm", "Floating mesh (cm)", 1,
-                                              default_value=(config.ROOT_FAR_CM,), min=0.0, max=10.0,
-                                              help="Skin with its lock's mesh more than this above it (fading over "
-                                                   "50 % either side) roots its strands round the lock's root, as a "
-                                                   "hand groom does: no hair crossing the gap, that skin thin "
-                                                   "(0: never)"))
+                                              default_value=(config.ROOT_FAR_CM,), min=0.0, max=10.0))
     adv.addParmTemplate(hou.FloatParmTemplate("start_target", "Start fill", 1,
-                                              default_value=(config.START_TARGET,), min=0.0, max=1.5,
-                                              help="Extra strands rooted round each lock's root, on top of its count, "
-                                                   "until the hair in its first 3/10 is this x the mesh's share there "
-                                                   "(0: none; the lock's own roots stay even over its region)"))
+                                              default_value=(config.START_TARGET,), min=0.0, max=1.5))
     adv.addParmTemplate(hou.FloatParmTemplate("whorl_fill", "Whorl fill", 1,
-                                              default_value=(config.WHORL_FILL,), min=0.0, max=10.0,
-                                              help="Extra strands of a lock starting at a whorl, rooted at the whorl, "
-                                                   "in times what its first 3/10's cross-section holds at the density: "
-                                                   "how dense the whorl is packed"))
+                                              default_value=(config.WHORL_FILL,), min=0.0, max=10.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_converge", "Root convergence", 1,
-                                              default_value=(config.ROOT_CONVERGE,), min=0.0, max=10.0,
-                                              help="How long a strand takes to gather from its root into the "
-                                                   "lock's shape, in times its root's distance from the mesh "
-                                                   "root (at least Root blend of the lock, at most half of it)"))
+                                              default_value=(config.ROOT_CONVERGE,), min=0.0, max=10.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_converge_start", "Root convergence at start", 1,
-                                              default_value=(config.ROOT_CONVERGE_START,), min=0.0, max=10.0,
-                                              help="Root convergence of the strands that start the lock (rooted round "
-                                                   "its root); the others, joining along it, take Root convergence"))
+                                              default_value=(config.ROOT_CONVERGE_START,), min=0.0, max=10.0))
     adv.addParmTemplate(hou.FloatParmTemplate("strand_segment_cm", "Strand segment (cm)", 1, default_value=(2.0,),
-                                              min=0.5, max=10.0,
-                                              help="Longest segment of a strand: long locks get more points, "
-                                                   "never fewer than 32"))
+                                              min=0.5, max=10.0))
     # B7' item 14: the made mesh's section (2 a flat ribbon, 8 an oval tube) and the modelled mesh for comparison
     adv.addParmTemplate(hou.MenuParmTemplate("mesh_sides", "Made mesh section", ("2", "4", "8"),
-                                             ("Flat ribbon", "Box", "Oval tube"), default_value=2, help="The mesh display and output 2: each lock's mesh made "
-                                             "from its spine and section as its hair is grown"))
-    adv.addParmTemplate(hou.ToggleParmTemplate("mesh_modelled", "Show modelled mesh", default_value=False,
-                                               help="The mesh display shows the hair mesh as modelled (each edited lock "
-                                               "carried) instead of the made mesh, for comparison. The view only"))
+                                             ("Flat ribbon", "Box", "Oval tube"), default_value=2))
+    adv.addParmTemplate(hou.ToggleParmTemplate("mesh_modelled", "Show modelled mesh", default_value=False))
     adv.addParmTemplate(hou.IntParmTemplate("strand_smooth", "Strand smoothing", 1, default_value=(8,),
-                                            min=0, max=30,
-                                            help="Blur passes on each strand's offset from its lock's spine, after "
-                                                 "a spike filter. 0 keeps the raw surface lookup"))
+                                            min=0, max=30))
     adv.addParmTemplate(hou.IntParmTemplate("measure_samples", "Measure samples", 1, default_value=(4000,),
-                                            min=0, max=20000,
-                                            help="Points spread over each lock's mesh to measure its cross-sections; "
-                                                 "low-res meshes otherwise give a few points a band and a wrong width"))
+                                            min=0, max=20000))
     adv.addParmTemplate(hou.IntParmTemplate("spine_smooth", "Spine smoothing", 1, default_value=(18,),
-                                            min=0, max=50,
-                                            help="Blur passes along each lock's spine and its width, thickness "
-                                                 "and axes. 0 keeps the raw band measure, which zigzags"))
+                                            min=0, max=50))
     adv.addParmTemplate(hou.FloatParmTemplate("rest_frame", "Rest frame", 1, default_value=(1.0,),
-                                              min=-100.0, max=1000.0,
-                                              help="Frame at which the scalp and the rest hair mesh (inputs "
-                                                   "1-2) are read; only the animated hair mesh follows time"))
+                                              min=-100.0, max=1000.0))
     adv.addParmTemplate(hou.IntParmTemplate("region_subdiv", "Region subdivisions", 1,
-                                            default_value=(config.REGION_SUBDIV,), min=0, max=4,
-                                            help="Bilinear subdivisions of the scalp before Update regions "
-                                                 "(x4 polygons each), so a lock's footprint covers several"))
+                                            default_value=(config.REGION_SUBDIV,), min=0, max=4))
     adv.addParmTemplate(hou.IntParmTemplate("spine_points", "Spine segments", 1, default_value=(48,),
                                             min=3, max=100, min_is_strict=True))
     adv.addParmTemplate(hou.FloatParmTemplate("root_tolerance", "Root tolerance", 1, default_value=(0.03,),
-                                              min=0.0, max=0.3,
-                                              help="Share of a piece's distance-to-scalp range taken as its root"))
+                                              min=0.0, max=0.3))
     adv.addParmTemplate(hou.FloatParmTemplate("round_section", "Round section", 1, default_value=(0.15,),
-                                              min=0.0, max=1.0,
-                                              help="Below this anisotropy a cross-section keeps the previous "
-                                                   "band's axis, so a round lock does not show false twist"))
+                                              min=0.0, max=1.0))
     adv.addParmTemplate(hou.FloatParmTemplate("root_blend", "Root blend", 1, default_value=(0.05,),
                                               min=0.0, max=1.0))
     adv.addParmTemplate(hou.FloatParmTemplate("unit_cm", "Centimetres per unit", 1, default_value=(100.0,),
@@ -3912,10 +4072,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     _legacy.hide(True)   # v0.3: the base effects hold it; an older scene's value migrates (B1)
     adv.addParmTemplate(_legacy)
     adv.addParmTemplate(hou.ToggleParmTemplate(
-        "shot_deform", "Shot deform", default_value=False,
-        help="Off (the default, and how a scene opens): the hair stays at rest even with an animated hair mesh"
-             " wired in, so an edit does not deform 4 M points and the panel's focus and strands work. On: it"
-             " follows the animation"))
+        "shot_deform", "Shot deform", default_value=False))
     wired = hou.IntParmTemplate("anim_wired", "Animated hair mesh wired in", 1, default_expression=(
         'strcmp(opinputpath(".", 2), "") != 0',), default_expression_language=(hou.scriptLanguage.Hscript,))
     wired.hide(True)
@@ -3934,26 +4091,15 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     adv.addParmTemplate(hou.ToggleParmTemplate(
         "lookup_per_piece", "Fit lookup per lock", default_value=True,
         script_callback='from apps.houdini import grooming_adapter; grooming_adapter.on_lookup_changed(kwargs["node"])',
-        script_callback_language=hou.scriptLanguage.Python,
-        help="Each lock looks its strands up on its own mesh piece: a third less to cook per lock. Off: the "
-             "whole hair mesh at once, as v0.1 did. On and off give the same roots and strand counts; strand "
-             "points move between them (on the Helen test scene about half of them, most by under 0.01 mm, "
-             "the farthest by 5 to 10 mm). A scene saved before this parm existed opens with it off."))
+        script_callback_language=hou.scriptLanguage.Python))
     # how much hair the per-lock cache may hold: the states an undo or redo returns to without a recook.
     # Saved with the hip; not in any lock's cache key (changing it regrows nothing)
     adv.addParmTemplate(hou.FloatParmTemplate(
         config.UNDO_CACHE_PARM, "Undo cache, GB", 1, default_value=(config.UNDO_CACHE_GB,), min=0.0, max=64.0,
-        min_is_strict=True,
-        help="Memory the node may use to keep the hair of earlier states (strokes, edits), so undo and redo "
-             "show them at once. When full the oldest states are dropped: an undo past them still gives the "
-             "right hair, it is grown again. What the node shows now is always kept."))
+        min_is_strict=True))
     adv.addParmTemplate(hou.FloatParmTemplate(
         config.UNDO_DEFORM_PARM, "Deformed undo, GB", 1, default_value=(config.UNDO_DEFORM_GB,), min=0.0, max=64.0,
-        min_is_strict=True,
-        help="With Shot deform on, memory the node may use on top of the undo cache to keep the deformed hair of "
-             "earlier strokes, so undo and redo show them at once. Each is the whole deformed groom. When full "
-             "the oldest are dropped: an undo past them deforms the groom again (no hair is grown again). "
-             "Nothing is held with Shot deform off."))
+        min_is_strict=True))
     ptg.append(adv)
 
     data = hou.StringParmTemplate(config.DATA_PARM, "Groom data", 1, tags={"editor": "1"})
@@ -4005,6 +4151,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     cook_all = hou.ToggleParmTemplate("cook_all", "Cook every lock (unused)", default_value=False)
     cook_all.hide(True)
     ptg.append(cook_all)
+    _apply_help(ptg)   # W1 (note 59): every parm's help from PARM_HELP
     return ptg
 
 
@@ -4050,6 +4197,7 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     ds.setContents(text[:at] + labels + "\n" + text[at:])
     definition.setIcon("SOP_hairgen")
     definition.setComment("MONO Grooming v0.1, built by tools/fx/grooming/build_hda.py")
+    definition.addSection("Help", help_section())   # before the On* sections; W1 (note 59): F1 opens it; the parms' help words
     definition.addSection("OnLoaded", ON_LOADED)
     definition.setExtraFileOption("OnLoaded/IsPython", True)
     definition.addSection("OnUpdated", ON_UPDATED)

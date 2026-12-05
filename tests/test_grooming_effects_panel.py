@@ -146,7 +146,7 @@ def test_a_new_stack_shows_the_base_rows_top_first_with_lock_tilt_as_a_divider(e
     rows, head = view.effects
     assert [r.get("effect") for r in rows] == ["frizz", "length", "tilt", "clump", "section"]
     assert rows[2]["kind"] == "divider"
-    assert rows[-1]["pinned"] and all(r.get("chip") == "per lock" for r in rows if r["kind"] == SEL_EFFECT)
+    assert rows[-1]["pinned"] and all(r.get("chip") == "Settings" for r in rows if r["kind"] == SEL_EFFECT)
     assert head["count"] == 4 and head["addable"][0][0] == "clump"
 
 
@@ -291,10 +291,13 @@ def test_solo_and_color_by_influence_are_view_state_never_written(env) -> None:
     assert not _row(view, config.EFFECT_BASE_IDS["clump"])["soloed_out"]
     assert view.messages[-1][0].startswith("Solo: Curl; the other added effects stop, the base effects run.")
     c.select(SEL_EFFECT, (other,))
-    assert any(t.startswith("Not soloed: while an effect is soloed the other added effects stop; the base effects"
-                            " always run") for t in c.properties()["notes"])
+    # W1 (notes 3, 21): no note line above the On button; the subtitle says it, the sentence is its tooltip
+    props = c.properties()
+    assert props["notes"] == [] and props["subtitle"].endswith(", not soloed")
+    assert props["subtitle_tip"].startswith("Not soloed: while an effect is soloed the other added effects stop; the"
+                                            " base effects always run")
     c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["clump"],))
-    assert not any(t.startswith("Not soloed") for t in c.properties()["notes"])
+    assert "not soloed" not in c.properties()["subtitle"]
     assert "does not run solo yet" in view.messages[-1][0]       # no fx_solo parm here (B2's grooming_fx)
     c.select(SEL_EFFECT, (eid,))
     assert c.set_display(None, "influence") and c.influence_id == eid
@@ -392,7 +395,8 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     assert why["Frizz"] == "off" and runs["Clump"]
     assert why["Lock tilt"] == "not tilted"
     assert why["Length"] == "its numbers move nothing here"      # Length x1: B2's network neither runs nor keys it
-    assert ("Effects", "1 reach it") in props["details"]
+    # the count the Effects tab's dimming shows (W1, defect 4): Clump, Length and Section shape are in scope and on
+    assert ("Effects", "3 reach it") in props["details"]
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
     assert c.properties()["section"]["target_name"] == "fringe_01" and eid
@@ -502,28 +506,27 @@ def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
         ui.close()
 
 
-def test_panel_at_400_folds_the_tool_bar_into_the_edit_points_strip(app, prefs) -> None:
-    adapter, ui, c = _panel(app, width=400)
-    try:
-        c.select_locks([1])
-        ui.set_selection(c.selection)
-        c.set_tool(S.TOOL_POINTS)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._narrow
-        assert not ui._tool_bar.isVisible() and not ui._tool_line.isVisible()
-        assert ui._tool_seg.parent() is not None and ui._tool_seg.isVisible()
-        c.set_tool(S.TOOL_SELECT)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._tool_bar.isVisible()
-        ui.resize(1100, 900)
-        c.set_tool(S.TOOL_POINTS)
-        for _ in range(3):
-            app.processEvents()
-        assert ui._tool_bar.isVisible()            # wide: the Tool bar keeps its own row
-    finally:
-        ui.close()
+def test_panel_never_shows_the_tool_bar_or_the_strip(app, prefs) -> None:
+    """W1 (P1 B): the tools run from the viewport's operation toolbar; the panel's Tool bar row and Edit points strip
+    are gone at every width, the Tools menu says which tool is on."""
+    from tools.fx.grooming import ui_menubar as MB
+    for width in (400, 1100):
+        adapter, ui, c = _panel(app, width=width)
+        try:
+            c.select_locks([1])
+            ui.set_selection(c.selection)
+            c.set_tool(S.TOOL_POINTS)
+            for _ in range(3):
+                app.processEvents()
+            assert not ui._tool_bar.isVisible() and not ui._tool_line.isVisible() and not ui._tool_strip.isVisible()
+            on = [a.text().split("\t")[0] for a in MB.fill(ui, "Tools").actions() if a.isChecked()]
+            assert on == ["Edit points"]
+            c.set_tool(S.TOOL_SELECT)
+            for _ in range(3):
+                app.processEvents()
+            assert not ui._tool_bar.isVisible()
+        finally:
+            ui.close()
 
 
 def test_clump_levels_that_do_not_get_smaller_are_said_not_refused(env) -> None:

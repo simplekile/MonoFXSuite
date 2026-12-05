@@ -2978,11 +2978,92 @@ mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, 
 `sections_mesh_hair_bang_12.png`, `sections_mesh_hair_bang_11.png` (A, B, E0, E5, S, SR),
 `sections_mesh_hair_base_08.png`, `sections_mesh_hair_back_08.png`, `sections_drawn_drawn_test.png`.
 
+### W1 Panel and HUD: result (2026-12-06, branch `claude/grooming-v03-w1-panel-b-a4cba3` from 4586fd0; sandbox `tests/t117_w1/`)
+
+Resumed from the other account's branch `claude/grooming-v03-w1-panel-00cd7c` (ce734d7, 0624a43, 4586fd0: items 1-7).
+Commits: 213058a merge of the lead (99915bc), aee1fe1 item 8, dd014ba item 9, then item 10 (grabs fixes, this block).
+
+- **Merge of the lead** (213058a): the conflict in `points_keys.hud_template` kept W1's grouped rows (note 15) with
+  B8''s Houdini key names: modifiers and gestures moved into the labels ("Width x: hold Shift", key `LMB drag`;
+  "None: click empty space", key `LMB`; `right-click`, `Ctrl+A`, `Ctrl+D`, `Ctrl+C / Ctrl+V`, `Del`), and the v0.3 row
+  "Tilt, width, thickness: Section mode" on key U stays in Edit points. `test_hud_rows_per_step` now holds every
+  template (Select, Edit, Section, Draw, note 28's two rows) to the known key names.
+- **Item 8** (aee1fe1):
+  - notes 3, 21: an effect's properties lose the Off / Not soloed lines above the On button (the button reads Off with
+    the crossed eye; "not soloed" is in the subtitle); Lock tilt's paragraph, the Scope sentence of a base effect,
+    Masks' "none: everywhere in its scope", Section shape's "Editing / Comes from" rows and its three sentences under
+    LOCKS are tooltips now. The Effects tab's reach line and solo bar are one status line of fixed height.
+  - notes 11, 13: "per lock" is gone (the base effects' chip reads "Settings"; the Automatic density row has no words);
+    "Dimmed: not on <lock>" shows only while a row is dimmed; the list's hint is its tooltip.
+  - note 23: setting rows have no source column and no reset icon; Reset is the row's right-click menu ("Reset to
+    inherited", only on a value set at that level); the SETTINGS hint is "bold: set here, grey: inherited". The Section
+    row lost its source column too. Note 25 was already built in 0624a43 (Reset settings, Reset shape in the row menu).
+  - defect 4: the reach follows the selection (`_sync_reach`): a pick in the viewport or Edit points set the selection
+    without telling the reach, so the line named the lock picked before. "Effects N reach it" counts what the list
+    leaves undimmed (it counted only effects that run: 1 against 3 undimmed rows). Locks / Effects panes 8, 10 px and
+    the top / view bars 16 px on the left. The strip cut at the right ("Rese...") went with the strip (P3).
+  - defect 5: the effect list's scroll viewport has an objectName (`FxViewport`), a styled PANE background and the
+    palette's colour.
+  - defect 6: selected text in a field is TEXT_PRIMARY on an opaque `FIELD_SELECTION` #334677 (ACCENT 0.4 over
+    BG_RAISED): 7.87:1, in `palette_pairs.json`.
+  - defect 9: Solo is an icon (Lucide headphones), ACCENT when on.
+  - defect 10: per pick in Edit points the panel rebuilt the tree on the next poll (for the "editing" icon) and again
+    with the properties when the state's picks came back. Now a pick refreshes the tools only. Offscreen, fake adapter,
+    one pick + 10 polls: before show_tree 1, set_selection 1, show_properties 1; after show_tree 0, set_selection 0,
+    show_properties 1 (the pick itself). The second rebuild (the state's picks coming back) is not simulated by the
+    fake adapter.
+  - note 24: a picked lock keeps its colour swatch while Edit points is on it.
+  - `tests/test_grooming_controller.py` back to CRLF (4586fd0 had made it LF).
+- **Item 9** (dd014ba): `build_hda.PARM_HELP` is the one source of every parm template's help (the 25 inline `help=`
+  moved into it) and of the node's Help section (`help_section`, Houdini wiki: overview, inputs, outputs, the shown
+  parms in pane order, Advanced as a heading). Shown parms: what it does, unit, raise / lower, cost; hidden: "Internal:".
+  A parm without an entry stops the build (KeyError); a shown parm with "Internal" words, or a hidden one without,
+  raises ValueError. `tests/test_grooming_parm_help.py` (4 tests, a stub hou) checks both and the Help text. hython
+  22.0.466: 60 templates, 37 shown, 0 without help, Help section 10,150 characters, a node's `cross_spread` help reads
+  the new words. No network change.
+- **Item 10**:
+  - Grabs (`grab_offscreen.py`, factory `tests/t117_w1/t117_factory.py` on t110's Helen dump and v0.3 stack) at 400 /
+    760 / 1100 px x scale 1 / 1.5, six states: `grabs/lock`, `curl`, `off` (an effect off: no line above Off),
+    `section`, `solo` (the status line), `points` (Edit points on a lock). 36 grabs, 0 overflow. One small target:
+    Qt's own clear button in the Locks filter field (22 x 18, `QLineEditIconButton`) in `lock` and `points`.
+  - The grabs found two misses, fixed in the item 10 commit: the menu bar had no style rule (Qt's light default bar
+    behind File ... Help), now `QMenuBar#MenuBar` on PANE with hover / pressed fills; Solo off was 35 px high at scale
+    1.5 (36 needed), now 28 px x scale in a 30 px x scale line.
+  - The menu bar and Rest | Anim for the user's look (built without a recorded pick from mockups):
+    `grabs/menus/top_bar_s1.png`, `top_bar_s1.5.png`, `rest_anim_s1*.png`, and each menu `menu_<name>_s1*.png` with
+    its items in `menu_<name>_s1*.txt`.
+  - Contrast: `contrast_check.py` 105 of 109 pass, the 4 known; new pairs FIELD_SELECTION (7.87), Solo icon on PANE
+    (7.16), Solo on on CHECKED (4.50).
+  - pytest, full suite on the item 10 code: 1763 passed, 12 skipped (66.8 s).
+  - `otls/mono_grooming.hdalc` rebuilt with hython from dd014ba (the build only adds help; item 10 changed no
+    build_hda code).
+- **Not tested**: no Houdini GUI was opened (P11: not asked). So not checked in the live window: Houdini's grey
+  behind the effect list (defect 5), the HUD's key column as drawn, the flicker (defect 10) with the real state
+  writing its picks back, the menu bar as Houdini's style draws it, F1 opening the Help page, and items 1-7 of
+  ce734d7 / 0624a43 / 4586fd0 (operation toolbar, radial menu, eyes, Rest | Anim, overlays). accept_v03 was not run.
+  The help words were written from the code and these notes; the user has not read them.
+- **Not done here**: Thickness -> Depth words (wait for W2 phase B); the Effects tab's place and filtering (notes 11,
+  12, 27: v0.3.1's Skin | Guide round).
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
+  spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
+  `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
+  (sandbox `tests/t112_v03_b5/out5c/`, `run5c.sh --only fx`): 38 PASS, 1 KNOWN (`i6_shot_sh025_curl_kink`, as
+  before), 0 FAIL; `i4_recook_kink_alone_1lock` display 0.218 s against 0.3 s, grown = changed. So out5's 0.328 s was
+  the busy machine, not B8'. Sessions of this account: `070 · UI · Tiếp W1 panel và HUD Grooming` (W1 items 8-10,
+  branch `claude/grooming-v03-w1-panel-b*`), `071 · DCC · Tiếp W3 tăng tốc Grooming` (W3 steps 1-4, branch
+  `claude/grooming-v03-w3-speed-b*`), `072 · DCC · W2B sửa sợi tóc Grooming` (W2 phase B part 1: items that do not
+  touch the per-lock loop or `region_owners`, branch `claude/grooming-v03-w2b-strands*`; part 2, notes 49 / 28 / 30
+  / 33 / 36 / 37, after W3 merges). 060, 063, 064, 065 archived (the user's yes).
+
+- **2026-12-06, first account, W1 resumed (session from the lead 044):** branch `claude/grooming-v03-w1-panel-b-a4cba3`
+  (from 4586fd0): the lead's 99915bc merged (213058a), items 8-10 done (aee1fe1, dd014ba, then the item 10 commit);
+  block "W1 Panel and HUD: result" above. No push. The menu bar and Rest | Anim wait for the user's look of the grabs.
 - **2026-12-05 ~07:30, second account, stopping (the user: "write the handoff, then stop everything").** All its
   sessions and hython runs are stopped; nothing pushed. State to pick up from:
   - Lead `claude/grooming-v03-lead` at 68964fb (origin/main merged in 38d6c1e). pytest 1749 passed. accept_v03 on
@@ -3029,3 +3110,52 @@ branch, so the other can carry on. Newest first.
     The app adds a suffix to each branch name: `git branch --list "claude/grooming-v03-w*"` finds them.
   - Still to do by the lead: merge W1 / W3 / W2A when they report; start W2 phase B after W3 merges; W3 step 5 after
     W1; W4 after all; a release after PR #64 (v0.4's order).
+
+### B2, note 31: "own", each lock grows on its own skin (2026-12-04, prototype only, nothing in the HDA)
+
+The user wants an option beside today's shared skin, which stays: each lock grows like a hand groom with one Hair
+Generate per lock. Prototype `t109_density_d.py own`, sheet `out/dens/look/sheet_density_own.png` (c | own).
+- Footprint: today's `REGION_FOOTPRINT` disc (0.5 x the widest band of the lock's first tenth, round its root on the
+  skin). It is the rule drawn locks and Update regions already use and freeze, so no new projection is needed.
+  The mesh's projected root band would fit flat locks better (the disc is too large across the thickness), but it
+  would be a new step. Every lock covering a skin prim grows it at the full density (share 1: region_frame, join,
+  density and the layers' VEX).
+- Fill: skin no footprint covers goes to one lock only, the one whose mesh lies nearest over it (today's rule
+  without the 0.1 cm stacking share, `REGION_MESH_SHARE_CM` 0). The section floor stays (note 18: keep c).
+
+| | c today | own |
+|---|---|---|
+| strands | 118,705 | 130,466 (+9.9 %) |
+| shared skin prims (of 24,320) | 9,626 | 2,410 (footprints overlapping) |
+| per cm² of mid section p5 / 50 / 95, spread | 181 / 367 / 3,664, 20.3 | 181 / 430 / 3,822, 21.1 |
+| per cm² of mean section p5 / 50 / 95, spread | 240 / 356 / 4,446, 18.6 | 264 / 422 / 4,638, 17.6 |
+| 1 cm patches with no roots (of 576) | 132 | 141 |
+| patches at 150/cm² or more | 150 | 148 |
+| patches thinner / thicker than today by 5 % | - | 147 / 175 (ratio p5 0.50, p95 1.58) |
+| roots off their lock's skin (of 6,000) | 78 | 103 |
+| own mesh over 1 cm farther than the nearest lock's | 232 | 264 |
+| cold cook | 13.0 s | 14.8 s |
+
+- Correction to note 18 d's notes: most of today's 9,626 shared prims come from the 0.1 cm stacking share past
+  the footprints, not from footprints overlapping (2,410 are footprints).
+- The gain goes to locks whose footprints overlap: hair_back_05 3,040 -> 3,998, back_01 2,514 -> 3,603, back_13
+  2,298 -> 3,486, back_06 / 18 842 -> ~1,420. No lock loses more than 1 %.
+- The 132 bare patches of today are skin whose roots start their lock elsewhere (under floating mesh, root_far)
+  and skin at the scalp's edges. own adds 9, where the fill now has one owner whose mesh floats. The fill covers every
+  prim (no prim without an owner), but its roots can still move to the lock's start.
+- Editing one lock never changes another's count through a footprint. Fill skin can still move between two locks on
+  Update regions when a mesh moves (it goes to the nearest mesh).
+- On the sheet, today and own look the same from these views.
+- To build: `grooming_masks` divides layers by the owner count in Python (the region keys, the layers' add): own
+  needs share 1 there too. Not tested: layers on, drawn locks, the GUI.
+
+- Note 63 (the user, 2026-12-06, on W1's grabs of the menu bar and Rest | Anim): drop the node path from the top bar.
+  The interface components in general look ugly, "AI-made", tacky. The user's idea: list which kinds of components the
+  interface has, make each a module, then redesign them. Lead's reading: an inventory of the grooming panel's
+  component kinds (bars and menus, icon / text / segmented buttons, combos, fields and sliders, ramps, tree rows and
+  cells, chips and badges, sections and tabs, HUD rows, tooltips, the message line), one module per kind on top of
+  `tools/fx/look.py` (shared with the MonoFX Loader: a change there is pixel-checked on both), 2-3 design directions as
+  mockups through the skill dcc-panel-design (Houdini 22's own look and the Info panel of note 55 as references), the
+  user picks, then the panel is rebuilt on the modules. Not decided: whether W1 merges first for its functions.
+  Decided by the user (2026-12-06): W1 merged first for its functions (35de500), the path dropped (89ece91); the
+  component inventory, modules and redesign are put off until after the product ships (not in this round).

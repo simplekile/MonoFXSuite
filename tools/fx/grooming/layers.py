@@ -28,7 +28,8 @@ MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add"
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
                               "base": "Automatic"}
-VIEW_LABELS: dict[str, str] = {"density": "Result", "layer": "Layer", "roots": "Roots"}
+# W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
+VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
 DENSITY_RANGE = (0.0, 400.0)       # the slider's span; a typed value up to config.MASK_DENSITY_MAX stays
 RADIUS_RANGE = (0.1, 5.0)          # cm
@@ -547,6 +548,10 @@ class LayersMixin:
             # while painting the panel shows Hair preview: the brush draws on the skin under the hair
             self._display_before_paint = "hair"
             self.set_display("hair_preview")
+        put = getattr(self.adapter, "set_brush", None)
+        if put is not None and self.paint_layer_id is None and self.brush_state().get("view") != "layer":
+            put(view="layer")      # W1 (notes 34, 35): Paint opens on Layer, set before the brush shows the scalp
+        rested = self.to_rest() if hasattr(self, "to_rest") else False   # W1 (note 54): Paint edits the rest groom
         ok = self._run("Paint", lambda: bool(enter(self.node, layer.id)))
         if not ok:
             exit_ = getattr(self.adapter, "paint_exit", None)
@@ -559,14 +564,10 @@ class LayersMixin:
                 self.view.set_message("Paint needs a Scene Viewer showing this node", error=True)
             return False
         self.paint_layer_id = layer.id
-        if layer.kind != "paint" and self.brush_state().get("view") == "density":
-            # v0.3: an effect's mask has no density result to show: the scalp shows the painted layer
-            put = getattr(self.adapter, "set_brush", None)
-            if put is not None:
-                put(view="layer")
         self._show_paint()
         if not quiet:
-            self.view.set_message(f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
+            self.view.set_message(("Rest: switched from Anim for editing. " if rested else "") +
+                                  f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
                                   " Ctrl+Shift+drag sizes, Esc ends (the viewport's hints list every key;"
                                   " Shift+F1 hides them). Each stroke is one undo step")
         return True
@@ -622,7 +623,7 @@ class LayersMixin:
     def brush_state(self) -> dict:
         read = getattr(self.adapter, "brush", None)
         state = {"radius_cm": config.BRUSH_RADIUS_CM, "value": config.BRUSH_VALUE, "soft": config.BRUSH_SOFT,
-                 "erase": False, "xray": False, "view": "density"}
+                 "erase": False, "xray": False, "view": "layer"}
         if read is not None:
             try:
                 state.update(read())
