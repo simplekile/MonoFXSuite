@@ -364,13 +364,31 @@ def test_hud_rows_per_step():
     sel, edit = pk.hud_template("points", pk.STEP_SELECT), pk.hud_template("points", pk.STEP_EDIT)
     keys = {r.get("id"): r.get("key") for r in sel["rows"]}
     assert keys["enter"] == "enter" and keys["double"] == "double-click" and keys["esc"] == "esc"
-    assert keys["all"] == "Ctrl + A" and keys["none"] == "click empty"   # note 15: one action a row
+    assert keys["all"] == "Ctrl+A" and keys["none"] == "LMB"   # note 15: one action a row
+    # t106 nit 4: a key column holds Houdini's key names only (words it does not know were spread over lines);
+    # every template of the state, W1's grouped rows included
+    known = {"LMB", "LMB drag", "Ctrl+A", "esc", "enter", "double-click", "right-click", "- / +", "mousewheel",
+             "Ctrl+Shift+V", "Ctrl+D", "Ctrl+C / Ctrl+V", "Del", "[ / ]", "T / R / E / U",
+             "U",  # v0.3: Section mode's key
+             "L", "B"}  # P5: Draw lock, Paint
+    templates = [sel, edit, pk.hud_template("points", pk.STEP_EDIT, pk.SECTION_MODE), pk.hud_template("draw")]
+    for t in templates:
+        for r in t["rows"]:
+            assert "key" not in r or r["key"] in known, r
+    old = pk.HANDLES_IN_PLACE
+    try:
+        pk.HANDLES_IN_PLACE = True
+        for r in pk.hud_template("points", pk.STEP_EDIT)["rows"]:
+            assert "key" not in r or r["key"] in known, r
+    finally:
+        pk.HANDLES_IN_PLACE = old
+    assert {r.get("id"): r.get("key") for r in edit["rows"]}["section"] == "U"
     ekeys = {r.get("id"): r.get("key") for r in edit["rows"]}
     assert ekeys["mode"] == "T / R / E / U" and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
     assert pk.hud_template("points") == sel
     draw = pk.hud_template("draw")
     labels = [r.get("label") for r in draw["rows"] if "label" in r]
-    for want in ("Draw a lock", "Width", "Thickness", "Tip taper", "Done"):
+    for want in ("Draw a lock from the skin", "Width", "Thickness", "Tip taper", "Done"):
         assert want in labels
     for t in (sel, edit, draw):
         own = [r["id"] for r in t["rows"] if "id" in r]
@@ -507,7 +525,7 @@ def test_hud_rows_of_note_28_only_once_the_state_does_them(monkeypatch):
     monkeypatch.setattr(pk, "HANDLES_IN_PLACE", True)
     assert {"insert", "delete"} <= ids()
     move = {r.get("id"): r.get("key") for r in pk.hud_template("points", pk.STEP_EDIT, "move")["rows"]}
-    assert move["insert"] == "Ctrl + click guide" and move["delete"] == "del"
+    assert move["insert"] == "LMB" and move["delete"] == "Del"   # B8': Houdini key names only
 
 
 def test_hud_says_rest_while_a_tool_put_the_node_in_rest(rec):

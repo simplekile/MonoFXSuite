@@ -772,7 +772,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
             rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
                     {"id": "thickness", "label": "Thickness", "value": ""},
                     {"id": "taper", "label": "Tip taper", "value": ""}],
-            [{"id": "draw", "label": "Draw a lock", "key": "LMB drag from the skin"}],
+            [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}],
             [{"id": "last", "label": "Last", "value": ""}],
             [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
              {"id": "esc", "label": "Done", "key": "esc"}])}
@@ -783,43 +783,45 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
             {"id": "mode", "label": MODE_ROW, "key": MODE_KEYS_TEXT, "value": ""},
             {"id": "mode_g", "type": "choicegraph", "count": len(HUD_MODES)},
         ]
-        in_place = ([{"id": "insert", "label": "Insert a handle", "key": "Ctrl + click guide"},
-                     {"id": "delete", "label": "Remove the picked handles", "key": "del"}]
+        in_place = ([{"id": "insert", "label": "Insert a handle: Ctrl + click the guide", "key": "LMB"},
+                     {"id": "delete", "label": "Remove the picked handles", "key": "Del"}]
                     if HANDLES_IN_PLACE else [])
         picking = [{"id": "pick", "label": "Pick a handle", "key": "LMB"},
-                   {"id": "pick_add", "label": "Add / remove", "key": "Shift / Ctrl + LMB"},
-                   {"id": "all", "label": "All handles", "key": "Ctrl + A"},
-                   {"id": "none", "label": "None", "key": "click empty"}]
+                   {"id": "pick_add", "label": "Add (Shift) / remove (Ctrl)", "key": "LMB"},
+                   {"id": "all", "label": "All handles", "key": "Ctrl+A"},
+                   {"id": "none", "label": "None: click empty space", "key": "LMB"}]
         esc = [{"id": "esc", "label": "Back to picking locks", "key": "esc"}]
         if mode == SECTION_MODE:
             return {"title": "MONO Grooming", "desc": "Edit points: Section", "icon": "SOP_edit", "rows": _rows(
                 state + [{"id": "handles", "label": "Handles", "key": "- / +", "value": ""},
                          {"id": "falloff", "label": "Falloff", "key": "[ / ]", "value": ""}],
-                [{"id": "tilt", "label": "Tilt", "key": "drag", "value": ""},
-                 {"id": "tilt_snap", "label": "Tilt in 15 deg steps", "key": "Ctrl + drag"},
-                 {"id": "width", "label": "Width \u00d7", "key": "Shift + drag", "value": ""},
-                 {"id": "thick", "label": "Thickness \u00d7", "key": "Ctrl + Shift + drag", "value": ""}] + in_place,
+                [{"id": "tilt", "label": "Tilt", "key": "LMB drag", "value": ""},
+                 {"id": "tilt_snap", "label": "Tilt in 15 deg steps: hold Ctrl", "key": "LMB drag"},
+                 {"id": "width", "label": "Width \u00d7: hold Shift", "key": "LMB drag", "value": ""},
+                 {"id": "thick", "label": "Thickness \u00d7: hold Ctrl+Shift", "key": "LMB drag", "value": ""}] + in_place,
                 picking, esc)}
         return {"title": "MONO Grooming", "desc": "Edit points", "icon": "SOP_edit", "rows": _rows(
-            state + [{"id": "orient", "label": "Orientation", "key": "RMB", "value": ""},
+            state + [{"id": "orient", "label": "Orientation", "key": "right-click", "value": ""},
                      {"id": "handles", "label": "Handles", "key": "- / +", "value": ""}],
-            [{"id": "move", "label": "Move the picked", "key": "drag handle"},
-             {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl + Shift + V"},
-             {"id": "solo", "label": "Edit one of the locks", "key": "double-click"}] + in_place,
+            [{"id": "move", "label": "Move the picked: drag a handle", "key": "LMB drag"},
+             {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
+             {"id": "solo", "label": "Edit one of the locks", "key": "double-click"},
+             # v0.3: tilt, width and thickness are dragged in Section mode (U), not on the rings here
+             {"id": "section", "label": "Tilt, width, thickness: Section mode", "key": "U"}] + in_place,
             picking + [{"id": "box", "label": "Box", "key": "LMB drag"}], esc)}
     return {"title": "MONO Grooming", "desc": "Edit points: pick locks", "icon": "SOP_edit", "rows": _rows(
         rest + [{"id": "locks", "label": "Picked locks", "value": ""},
-                {"id": "through", "label": "Pick through", "key": "RMB", "value": ""}],
+                {"id": "through", "label": "Pick through", "key": "right-click", "value": ""}],
         [{"id": "enter", "label": "Edit the picked", "key": "enter"},
          {"id": "double", "label": "Edit one lock", "key": "double-click"},
-         {"id": "dup", "label": "Duplicate", "key": "Ctrl + D"},
-         {"id": "copy", "label": "Copy / paste lock", "key": "Ctrl + C / V"},
-         {"id": "remove", "label": "Remove", "key": "del"}],
+         {"id": "dup", "label": "Duplicate", "key": "Ctrl+D"},
+         {"id": "copy", "label": "Copy / paste lock", "key": "Ctrl+C / Ctrl+V"},
+         {"id": "remove", "label": "Remove", "key": "Del"}],
         [{"id": "pick", "label": "Pick a lock", "key": "LMB"},
-         {"id": "pick_add", "label": "Add / remove", "key": "Shift / Ctrl + LMB"},
+         {"id": "pick_add", "label": "Add (Shift) / remove (Ctrl)", "key": "LMB"},
          {"id": "box", "label": "Box", "key": "LMB drag"},
-         {"id": "all", "label": "All locks", "key": "Ctrl + A"},
-         {"id": "none", "label": "None", "key": "click empty"}],
+         {"id": "all", "label": "All locks", "key": "Ctrl+A"},
+         {"id": "none", "label": "None: click empty space", "key": "LMB"}],
         _tools_rows() + [{"id": "esc", "label": "Done", "key": "esc"}])}
 
 

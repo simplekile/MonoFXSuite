@@ -2502,7 +2502,19 @@ class PointsTool(object):
         self.hdrag = {"t0": time.perf_counter(), "base": {i: self.locks[i]["world"].copy() for i in self.order},
                       "pairs": pairs, "events": 0, "mods": [], "worlds": None, "committed": False,
                       "pivot": None if self.pivot_world is None else self.pivot_world.copy(),
-                      "cooks0": self.node.cookCount()}
+                      "cooks0": self.node.cookCount(), "set_mode": self._settings_mode()}
+
+    def _settings_mode(self):
+        """The mode Houdini's handle is in now (its translate / rotate / scale settings), None when unreadable."""
+        if self.handle is None:
+            return None
+        got = {}
+        for name in ("translate", "rotate", "scale"):
+            try:
+                got[name] = self.handle.settingValue(name)
+            except Exception:
+                got[name] = None
+        return pv.mode_from_settings(got)
 
     def _handle_matrix(self, parms, pivot):
         """The handle's transform (world space, row vectors) about OUR pivot (the one placed; t91 S2: the handle's
@@ -2544,7 +2556,7 @@ class PointsTool(object):
             h["mods"] = sorted(set(h["mods"]) | set(mods))
             reason = kwargs["ui_event"].reason() if kwargs.get("ui_event") is not None else None
             Mn, Mw = self._handle_matrix(parms, h["pivot"])
-            mode = pv.handle_mode(h["mods"])
+            mode = pv.drag_mode(h.get("set_mode"), h["mods"])
             if mode and mode != pk.STATE.mode:
                 pk.update(mode=mode)
                 self.queue_show()
@@ -2574,7 +2586,7 @@ class PointsTool(object):
         self._live_back(h)
         if not h["worlds"]:
             return                          # the empty begin / end of an M press, or a drag back to the start
-        mode = pv.handle_mode(h["mods"]) or "move"
+        mode = pv.drag_mode(h.get("set_mode"), h["mods"]) or "move"
         worlds = {i: w for i, w in h["worlds"].items()}
         before = list(hou.undos.undoLabels())[:1]
         h["result"] = self._write(mode, lambda: self._set_points(worlds, mode), h)

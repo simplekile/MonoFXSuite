@@ -85,10 +85,12 @@ hair mesh's points, else at rest with a warning (decided 2026-11-13, t56: a File
 shot however the scene opened). The Shot deform toggle drives only output 0. Output 1 cooks only when
 something reads it, so grooming does not pay for its deform; publish reads `GROOM_REST`, always at rest.
 Downstream nodes (a File Cache for a shot, SOP Import, a ROP, Guide Process) and the publish read output 1.
-2 **Mesh** (v0.2b B7', the user 2026-12-03): the hair mesh as the groom has it (each edited lock's piece on its
-edited spine, `MESH_CARRIED`) with a proxy card for every drawn lock (an 8-sided tube of its width, thickness,
-taper, tilt and per-handle width / thickness; prim `name` its lock), at rest, for modelling. Nothing of the
-hair reads the cards: a drawn lock keeps its ellipse section and output 1 stays byte-equal.
+2 **Mesh** (v0.2b B7', the user 2026-12-03; item 14 since 0843c08): the MADE MESH, every lock (a drawn lock's
+proxy card among them) built from its edited spine and section as its hair is grown (the measured section joined
+with the mesh's extents, Lock width / thickness x, per-handle width / thickness, minimum thickness, twist, tilt;
+Advanced > Made mesh section: oval by default, box, flat), prim `name` its lock, vertex `uv` and `N`, at rest, for
+modelling (`MESH_OUT` reads `MADE_MESH`). The mesh as modelled is shown by Show modelled mesh, not output. Nothing
+of the hair reads it: output 1 stays byte-equal.
 
 `lock_width` is the lock's width. Houdini's `width` stays the strand thickness for render. Never mix them.
 
@@ -187,9 +189,9 @@ try later (publish animated guides only, deform the rest strands at render time)
 - Publish never overwrites silently. Version default = the `_vNNN` of the scene name; when that version
   already exists, or is lower than the newest publish, the panel proposes the next free version.
   File name fixed: `char_<name>_grooming_publish.usd`; tool data goes to `vNNN/_grooming/`.
-  v0.2b B7' (the user, 2026-12-03): beside it `char_<name>_grooming_mesh.usd`, output 2 "Mesh" (the hair mesh as
-  groomed and the drawn locks' proxy cards, one Mesh prim per `name` under `/groom_mesh`), for modelling; publish.json
-  `mesh_usd` names it.
+  v0.2b B7' (the user, 2026-12-03): beside it `char_<name>_grooming_mesh.usd`, output 2 "Mesh" (the made mesh of
+  every lock, drawn locks' cards among them, one Mesh prim per `name` under `/groom_mesh`, with normals and `st`),
+  for modelling; publish.json `mesh_usd` names it.
 - Nothing writes outside the scene's project (paths come from `$HIP`), and tests never write into
   `D:/Dropbox/Job/...`. Houdini tests use the sandbox copy `E:/01 Dev/sandbox/claude/grooming/project_helen`
   read-only; each part writes only under its own `E:/01 Dev/sandbox/claude/grooming/tests/<folder>/`.
