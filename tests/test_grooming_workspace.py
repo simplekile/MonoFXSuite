@@ -145,7 +145,7 @@ BUTTONS = {
     "hair_preview": lambda b: ("set_display", ("hair_preview", None), {}),
     "hair": lambda b: ("set_display", ("hair", None), {}),
     "isolate": lambda b: ("isolate", (), {}),
-    "update_regions": lambda b: ("split_regions", (), {}),
+    "select": lambda b: ("set_tool", ("select",), {}),
     "detect": lambda b: ("detect", (), {}),
     "points": lambda b: ("toggle_tool", ("points",), {}),
     "draw": lambda b: ("toggle_tool", ("draw",), {}),
@@ -168,6 +168,9 @@ def test_every_radial_entry_leaves_the_node_as_its_panel_button(entry) -> None:
             c.select(SEL_LAYER, (ids["crown"],))
         elif entry in ("isolate", "points"):
             c.select(ctl.SEL_LOCKS, (1, 2))
+        elif entry == "select":                      # Select ends the tool in hand (W1)
+            c.select(ctl.SEL_LOCKS, (1, 2))
+            c.set_tool("draw")
         if how == "radial":
             ws.run(c, entry)
         else:
@@ -177,6 +180,9 @@ def test_every_radial_entry_leaves_the_node_as_its_panel_button(entry) -> None:
             ui.fire(event, *args, **kwargs)
         results.append(_state(adapter, c))
     assert results[0] == results[1]
+    if entry == "select":        # it ended Draw lock: back where a fresh panel starts
+        assert results[0][-1] == "select"
+        return
     assert results[0] != _state(*(lambda a, v, c, i: (a, c))(*_panel_env()))   # and it did something
 
 

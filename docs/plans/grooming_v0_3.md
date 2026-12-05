@@ -2978,6 +2978,73 @@ mesh, red = one dot per strand): `out2/look/sections_mesh_hair_bang_02.png` (A, 
 `sections_mesh_hair_bang_12.png`, `sections_mesh_hair_bang_11.png` (A, B, E0, E5, S, SR),
 `sections_mesh_hair_base_08.png`, `sections_mesh_hair_back_08.png`, `sections_drawn_drawn_test.png`.
 
+### W1 Panel and HUD: result (2026-12-06, branch `claude/grooming-v03-w1-panel-b-a4cba3` from 4586fd0; sandbox `tests/t117_w1/`)
+
+Resumed from the other account's branch `claude/grooming-v03-w1-panel-00cd7c` (ce734d7, 0624a43, 4586fd0: items 1-7).
+Commits: 213058a merge of the lead (99915bc), aee1fe1 item 8, dd014ba item 9, then item 10 (grabs fixes, this block).
+
+- **Merge of the lead** (213058a): the conflict in `points_keys.hud_template` kept W1's grouped rows (note 15) with
+  B8''s Houdini key names: modifiers and gestures moved into the labels ("Width x: hold Shift", key `LMB drag`;
+  "None: click empty space", key `LMB`; `right-click`, `Ctrl+A`, `Ctrl+D`, `Ctrl+C / Ctrl+V`, `Del`), and the v0.3 row
+  "Tilt, width, thickness: Section mode" on key U stays in Edit points. `test_hud_rows_per_step` now holds every
+  template (Select, Edit, Section, Draw, note 28's two rows) to the known key names.
+- **Item 8** (aee1fe1):
+  - notes 3, 21: an effect's properties lose the Off / Not soloed lines above the On button (the button reads Off with
+    the crossed eye; "not soloed" is in the subtitle); Lock tilt's paragraph, the Scope sentence of a base effect,
+    Masks' "none: everywhere in its scope", Section shape's "Editing / Comes from" rows and its three sentences under
+    LOCKS are tooltips now. The Effects tab's reach line and solo bar are one status line of fixed height.
+  - notes 11, 13: "per lock" is gone (the base effects' chip reads "Settings"; the Automatic density row has no words);
+    "Dimmed: not on <lock>" shows only while a row is dimmed; the list's hint is its tooltip.
+  - note 23: setting rows have no source column and no reset icon; Reset is the row's right-click menu ("Reset to
+    inherited", only on a value set at that level); the SETTINGS hint is "bold: set here, grey: inherited". The Section
+    row lost its source column too. Note 25 was already built in 0624a43 (Reset settings, Reset shape in the row menu).
+  - defect 4: the reach follows the selection (`_sync_reach`): a pick in the viewport or Edit points set the selection
+    without telling the reach, so the line named the lock picked before. "Effects N reach it" counts what the list
+    leaves undimmed (it counted only effects that run: 1 against 3 undimmed rows). Locks / Effects panes 8, 10 px and
+    the top / view bars 16 px on the left. The strip cut at the right ("Rese...") went with the strip (P3).
+  - defect 5: the effect list's scroll viewport has an objectName (`FxViewport`), a styled PANE background and the
+    palette's colour.
+  - defect 6: selected text in a field is TEXT_PRIMARY on an opaque `FIELD_SELECTION` #334677 (ACCENT 0.4 over
+    BG_RAISED): 7.87:1, in `palette_pairs.json`.
+  - defect 9: Solo is an icon (Lucide headphones), ACCENT when on.
+  - defect 10: per pick in Edit points the panel rebuilt the tree on the next poll (for the "editing" icon) and again
+    with the properties when the state's picks came back. Now a pick refreshes the tools only. Offscreen, fake adapter,
+    one pick + 10 polls: before show_tree 1, set_selection 1, show_properties 1; after show_tree 0, set_selection 0,
+    show_properties 1 (the pick itself). The second rebuild (the state's picks coming back) is not simulated by the
+    fake adapter.
+  - note 24: a picked lock keeps its colour swatch while Edit points is on it.
+  - `tests/test_grooming_controller.py` back to CRLF (4586fd0 had made it LF).
+- **Item 9** (dd014ba): `build_hda.PARM_HELP` is the one source of every parm template's help (the 25 inline `help=`
+  moved into it) and of the node's Help section (`help_section`, Houdini wiki: overview, inputs, outputs, the shown
+  parms in pane order, Advanced as a heading). Shown parms: what it does, unit, raise / lower, cost; hidden: "Internal:".
+  A parm without an entry stops the build (KeyError); a shown parm with "Internal" words, or a hidden one without,
+  raises ValueError. `tests/test_grooming_parm_help.py` (4 tests, a stub hou) checks both and the Help text. hython
+  22.0.466: 60 templates, 37 shown, 0 without help, Help section 10,150 characters, a node's `cross_spread` help reads
+  the new words. No network change.
+- **Item 10**:
+  - Grabs (`grab_offscreen.py`, factory `tests/t117_w1/t117_factory.py` on t110's Helen dump and v0.3 stack) at 400 /
+    760 / 1100 px x scale 1 / 1.5, six states: `grabs/lock`, `curl`, `off` (an effect off: no line above Off),
+    `section`, `solo` (the status line), `points` (Edit points on a lock). 36 grabs, 0 overflow. One small target:
+    Qt's own clear button in the Locks filter field (22 x 18, `QLineEditIconButton`) in `lock` and `points`.
+  - The grabs found two misses, fixed in the item 10 commit: the menu bar had no style rule (Qt's light default bar
+    behind File ... Help), now `QMenuBar#MenuBar` on PANE with hover / pressed fills; Solo off was 35 px high at scale
+    1.5 (36 needed), now 28 px x scale in a 30 px x scale line.
+  - The menu bar and Rest | Anim for the user's look (built without a recorded pick from mockups):
+    `grabs/menus/top_bar_s1.png`, `top_bar_s1.5.png`, `rest_anim_s1*.png`, and each menu `menu_<name>_s1*.png` with
+    its items in `menu_<name>_s1*.txt`.
+  - Contrast: `contrast_check.py` 105 of 109 pass, the 4 known; new pairs FIELD_SELECTION (7.87), Solo icon on PANE
+    (7.16), Solo on on CHECKED (4.50).
+  - pytest, full suite on the item 10 code: 1763 passed, 12 skipped (66.8 s).
+  - `otls/mono_grooming.hdalc` rebuilt with hython from dd014ba (the build only adds help; item 10 changed no
+    build_hda code).
+- **Not tested**: no Houdini GUI was opened (P11: not asked). So not checked in the live window: Houdini's grey
+  behind the effect list (defect 5), the HUD's key column as drawn, the flicker (defect 10) with the real state
+  writing its picks back, the menu bar as Houdini's style draws it, F1 opening the Help page, and items 1-7 of
+  ce734d7 / 0624a43 / 4586fd0 (operation toolbar, radial menu, eyes, Rest | Anim, overlays). accept_v03 was not run.
+  The help words were written from the code and these notes; the user has not read them.
+- **Not done here**: Thickness -> Depth words (wait for W2 phase B); the Effects tab's place and filtering (notes 11,
+  12, 27: v0.3.1's Skin | Guide round).
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
@@ -2994,6 +3061,9 @@ branch, so the other can carry on. Newest first.
   touch the per-lock loop or `region_owners`, branch `claude/grooming-v03-w2b-strands*`; part 2, notes 49 / 28 / 30
   / 33 / 36 / 37, after W3 merges). 060, 063, 064, 065 archived (the user's yes).
 
+- **2026-12-06, first account, W1 resumed (session from the lead 044):** branch `claude/grooming-v03-w1-panel-b-a4cba3`
+  (from 4586fd0): the lead's 99915bc merged (213058a), items 8-10 done (aee1fe1, dd014ba, then the item 10 commit);
+  block "W1 Panel and HUD: result" above. No push. The menu bar and Rest | Anim wait for the user's look of the grabs.
 - **2026-12-05 ~07:30, second account, stopping (the user: "write the handoff, then stop everything").** All its
   sessions and hython runs are stopped; nothing pushed. State to pick up from:
   - Lead `claude/grooming-v03-lead` at 68964fb (origin/main merged in 38d6c1e). pytest 1749 passed. accept_v03 on

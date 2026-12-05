@@ -76,7 +76,7 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
         parts.append(("painting", TEXT_PRIMARY))   # the word in the text colour: ACCENT on SELECTED is 3.95:1
     kind = row["layer"]
     if kind == "base":
-        parts.append(("per lock", TEXT_LABEL))   # the tooltip has the sentence (it was cut to "each lock's D…")
+        pass   # no words (W1, note 13: "per lock" said nothing to the user); the row's tooltip has the sentence
     elif kind == "density":
         # the value alone (the column is narrow: "40.4 /c…" was cut); the unit is in the cell's tooltip
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")

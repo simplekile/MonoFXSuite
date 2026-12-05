@@ -768,7 +768,7 @@ def test_view_colours_density_and_one_layer_alone():
     assert one[0] == pytest.approx(logic.LAYER_UNPAINTED)
     with pytest.raises(ValueError):
         ga.set_brush(view="wireframe")
-    assert config.MASK_VIEWS == ("density", "layer", "roots")
+    assert config.MASK_VIEWS == ("layer", "density", "roots")   # W1 (notes 34, 35): Layer first
 
 
 def test_strand_roots_are_each_strands_first_point():

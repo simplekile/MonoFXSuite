@@ -142,7 +142,7 @@ def test_status_column_takes_its_widest_words_for_every_row(app, prefs) -> None:
     room = tree.viewport().width() - tree.header().sectionSize(U.COL_EYE)
     assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, int(room * 0.4)))
     auto = ui._rows[(SEL_LAYER, -1)].data(U.COL_NAME, U.ROLE_ROW)
-    assert auto["parts"][0][0] == "per lock"                     # it was cut to "each lock's D…"
+    assert auto["parts"] == []          # W1 (note 13): no words ("per lock" said nothing); the tooltip has them
     ui.close()
 
 
@@ -197,7 +197,7 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert name and tip and tip.startswith(name), (name, tip)
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
-    for want in ("Settings", "Dock", "Deform", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
+    for want in ("Settings", "Dock", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
                  "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
         assert want in names, want
     assert ui._publish_btn.text().strip() == "Publish"

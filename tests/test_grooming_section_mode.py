@@ -86,9 +86,10 @@ def test_the_hud_names_the_mode_and_has_section_rows() -> None:
     sec = pk.hud_template(pk.TOOL_POINTS, pk.STEP_EDIT, "section")
     ids = [r.get("id") for r in sec["rows"]]
     assert sec["desc"] == "Edit points: Section"
-    assert {"mode", "tilt", "width", "thick", "falloff", "typed"} <= set(ids)
-    assert next(r for r in edit["rows"] if r.get("id") == "mode")["label"] == pk.MODE_ROW
-    assert "U section" in pk.MODE_ROW
+    assert {"mode", "mode_g", "tilt", "tilt_snap", "width", "thick", "falloff"} <= set(ids)
+    assert "typed" not in ids      # note 15: the panel's Tilt field is not a viewport key (it is in the toolbar now)
+    mode = next(r for r in edit["rows"] if r.get("id") == "mode")
+    assert mode["label"] == pk.MODE_ROW and mode["key"] == "T / R / E / U"
     # the T / R / E rows no longer list ring and grip drags (hidden there): one row says U
     assert not any("ring" in r.get("key", "") for r in edit["rows"])
     rec = pk.ToolRecord()
@@ -139,8 +140,11 @@ def test_section_drag_is_one_undo_step_with_the_falloff_and_the_pick() -> None:
 
 
 # ---- the panel ----
-def test_the_strip_has_a_section_cell_that_asks_the_state(app, prefs) -> None:   # noqa: F811
+def test_toggle_section_asks_the_state(app, prefs) -> None:   # noqa: F811
+    """W1: Section is the operation toolbar's toggle now (points_keys.TOOLBAR); the panel's event still asks the state."""
     from test_grooming_effects_panel import _panel
+    from tools.fx.grooming import points_keys as pk
+    assert "section" in pk.TOOLBAR_PARMS
     adapter, ui, c = _panel(app, width=1100)
     try:
         c.select_locks([1])
@@ -148,7 +152,6 @@ def test_the_strip_has_a_section_cell_that_asks_the_state(app, prefs) -> None:  
         c.set_tool(S.TOOL_POINTS)
         for _ in range(3):
             app.processEvents()
-        assert ui._section_cell.isVisible() and "U" in ui._section_cell.toolTip()
         calls = adapter.points_state.calls
         n = len(calls)
         ui._fire("toggle_section")

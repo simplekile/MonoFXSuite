@@ -1390,7 +1390,7 @@ def mask_rebake(node) -> bool:
 # shows the new values (a change made in the panel does not call it back: no loop)
 HOOKS: dict[str, Any] = {"stroke": None, "exit": None, "brush": None}
 BRUSH: dict[str, Any] = {"radius_cm": config.BRUSH_RADIUS_CM, "value": config.BRUSH_VALUE,
-                         "soft": config.BRUSH_SOFT, "erase": False, "xray": False, "view": "density"}
+                         "soft": config.BRUSH_SOFT, "erase": False, "xray": False, "view": "layer"}
 PAINT: dict[str, Any] = {"node": None, "layer": None}    # node path and layer id while Paint is on
 
 

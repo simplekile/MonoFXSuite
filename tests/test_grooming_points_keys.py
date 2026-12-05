@@ -364,20 +364,31 @@ def test_hud_rows_per_step():
     sel, edit = pk.hud_template("points", pk.STEP_SELECT), pk.hud_template("points", pk.STEP_EDIT)
     keys = {r.get("id"): r.get("key") for r in sel["rows"]}
     assert keys["enter"] == "enter" and keys["double"] == "double-click" and keys["esc"] == "esc"
-    assert keys["all"] == "Ctrl+A" and keys["none"] == "LMB"
-    # t106 nit 4: a key column holds Houdini's key names only (words it does not know were spread over lines)
+    assert keys["all"] == "Ctrl+A" and keys["none"] == "LMB"   # note 15: one action a row
+    # t106 nit 4: a key column holds Houdini's key names only (words it does not know were spread over lines);
+    # every template of the state, W1's grouped rows included
     known = {"LMB", "LMB drag", "Ctrl+A", "esc", "enter", "double-click", "right-click", "- / +", "mousewheel",
-             "Ctrl+Shift+V", "Ctrl+D / Ctrl+C, V / Del", "LMB from the skin",
-                 "U"}  # v0.3: Section mode's key
-    for t in (sel, pk.hud_template("points", pk.STEP_EDIT)):
+             "Ctrl+Shift+V", "Ctrl+D", "Ctrl+C / Ctrl+V", "Del", "[ / ]", "T / R / E / U",
+             "U",  # v0.3: Section mode's key
+             "L", "B"}  # P5: Draw lock, Paint
+    templates = [sel, edit, pk.hud_template("points", pk.STEP_EDIT, pk.SECTION_MODE), pk.hud_template("draw")]
+    for t in templates:
         for r in t["rows"]:
             assert "key" not in r or r["key"] in known, r
+    old = pk.HANDLES_IN_PLACE
+    try:
+        pk.HANDLES_IN_PLACE = True
+        for r in pk.hud_template("points", pk.STEP_EDIT)["rows"]:
+            assert "key" not in r or r["key"] in known, r
+    finally:
+        pk.HANDLES_IN_PLACE = old
+    assert {r.get("id"): r.get("key") for r in edit["rows"]}["section"] == "U"
     ekeys = {r.get("id"): r.get("key") for r in edit["rows"]}
-    assert "tilt" in ekeys and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
+    assert ekeys["mode"] == "T / R / E / U" and ekeys["handles"] == "- / +" and ekeys["esc"] == "esc"
     assert pk.hud_template("points") == sel
     draw = pk.hud_template("draw")
     labels = [r.get("label") for r in draw["rows"] if "label" in r]
-    for want in ("Draw", "Width", "Thickness", "Tip taper", "Done"):
+    for want in ("Draw a lock from the skin", "Width", "Thickness", "Tip taper", "Done"):
         assert want in labels
     for t in (sel, edit, draw):
         own = [r["id"] for r in t["rows"] if "id" in r]
@@ -470,3 +481,60 @@ def test_mode_keys_are_houdinis_t_r_e():
     assert pk.mode_key("t") == "move" and pk.mode_key("R") == "rotate" and pk.mode_key("e") == "scale"
     for other in ("y", "m", "n", "shift+t", "", None):
         assert pk.mode_key(other) is None
+
+
+# ---- W1 (note 15, P4): the grouped HUD ----
+
+def _groups(rows):
+    out, cur = [], []
+    for r in rows:
+        if r.get("type") == "divider":
+            out.append(cur)
+            cur = []
+        else:
+            cur.append(r)
+    return out + [cur]
+
+
+def test_hud_is_grouped_state_gestures_picking_esc():
+    for args in (("points", pk.STEP_SELECT), ("points", pk.STEP_EDIT, "move"), ("points", pk.STEP_EDIT, "section"),
+                 ("draw",)):
+        t = pk.hud_template(*args)
+        groups = _groups(t["rows"])
+        assert all(groups), f"no empty group, no two dividers in a row: {args}"
+        assert groups[-1][-1]["id"] == "esc", "Esc is the last row"
+        for r in t["rows"]:
+            # one action a row: no "a / b" of two actions in one label, no panel-only row
+            assert "panel" not in r.get("key", ""), r
+            assert ", Esc" not in r.get("key", ""), r
+        ids = [r["id"] for r in t["rows"] if "id" in r]
+        assert len(ids) == len(set(ids))
+    edit = pk.hud_template("points", pk.STEP_EDIT, "section")
+    first = _groups(edit["rows"])[0]
+    assert [r["id"] for r in first][:2] == ["locks", "picked"], "what you edit comes first"
+    assert any(r.get("type") == "choicegraph" and r["id"] == "mode_g" for r in first)
+    sel = pk.hud_template("points", pk.STEP_SELECT)
+    keys = {r.get("id"): r.get("key") for r in sel["rows"]}
+    assert keys["to_draw"] == "L" and keys["to_paint"] == "B"      # P5
+
+
+def test_hud_rows_of_note_28_only_once_the_state_does_them(monkeypatch):
+    ids = lambda: {r.get("id") for r in pk.hud_template("points", pk.STEP_EDIT, "section")["rows"]}   # noqa: E731
+    monkeypatch.setattr(pk, "HANDLES_IN_PLACE", False)
+    assert not {"insert", "delete"} & ids()
+    monkeypatch.setattr(pk, "HANDLES_IN_PLACE", True)
+    assert {"insert", "delete"} <= ids()
+    move = {r.get("id"): r.get("key") for r in pk.hud_template("points", pk.STEP_EDIT, "move")["rows"]}
+    assert move["insert"] == "LMB" and move["delete"] == "Del"   # B8': Houdini key names only
+
+
+def test_hud_says_rest_while_a_tool_put_the_node_in_rest(rec):
+    pk.update(rec, tool="points", step=pk.STEP_EDIT, lock_ids=[1])
+    assert "rest" not in pk.hud_ids(pk.hud_template(rec.tool, rec.step, rec.mode, rec.rest_note))
+    pk.update(rec, rest_note="switched from Anim")
+    t = pk.hud_template(rec.tool, rec.step, rec.mode, rec.rest_note)
+    assert t["rows"][0]["id"] == "rest"
+    send, kept = pk.hud_send(None, rec, pk.hud_values(rec, {1: {"name": "a", "count": 4, "count_set": None}}))
+    assert send == t and kept["rest"] == "switched from Anim" and kept["mode_g"] == 0
+    pk.reset(rec)
+    assert rec.rest_note == ""
