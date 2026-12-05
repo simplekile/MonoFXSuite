@@ -1859,11 +1859,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
     kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
     smoothing change on grooming-check's per-lock kink, not on the first joints.
-  - `root_spread` ranks are stratified (`(r + rand) / m`, x and y apart, seed = prim number and strip): the lengthwise
-    slices (note 60) go, fill unchanged. Output 1 moves (p99 0.38 cm); `CACHE_NET_VERSION` root-spread-7.
+  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay). Stratified ranks (`(r + rand) / m`,
+    or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
+    `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
+    drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
+    placement, so a rank change passes or fails by seed. Not kept; the lead decides (plan block, item 2).
   - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
-    them everywhere they lived). Still "thick": the panel's words (W1), the adapter's `thick_cm=` kwargs and the
-    panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps it), and the network's `lock_thick` attribute.
+    them everywhere they lived). The words read Depth (a strand's Thickness keeps its word). Still "thick" as code
+    names: the adapter's `thick_cm=` kwargs and the panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps
+    it), and the network's `lock_thick` attribute. `CACHE_NET_VERSION` gets `-depth-1` (the network reads the new
+    prim names).
   - Drawn locks: `width_ramp` / `depth_ramp` ([[u, value]], `logic.clean_ramp`; [] = the Tip taper, byte-equal);
     adapter `drawn_ramp` / `set_drawn_ramp`. No editor yet (W1).
   - Display D (P7): with focus, an unpicked lock draws as its made mesh's outline (`made_outline_*` -> input 2 of

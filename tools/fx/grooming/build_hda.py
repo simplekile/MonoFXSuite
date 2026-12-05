@@ -1492,16 +1492,16 @@ for (int j = 0; j < ns; j++) {
     for (int k = k0; k < k1; k++) { append(ids, ou[k]); append(xs, x[ou[k]]); append(ys, y[ou[k]]); }
     int m = len(ids);
     int ox[] = argsort(xs), oy[] = argsort(ys);
-    // W2B (note 60): each rank at a random place inside its cell, x and y apart (stratified). (r + 0.5) / m gave
-    // every strip the same m places, so all along the lock the strands sat on m shared lines: lengthwise slices
-    // (share of strands on a shared line 0.22-0.91 on Helen's bangs, 0.12-0.14 stratified, an even scatter ~0.11).
-    // The seed is the strand's prim number and strip: the same every cook, no frame in it.
+    // Each strip's m ranks at (r + 0.5) / m: every strip the same m places, so along the lock the strands sit on m
+    // shared lines (note 60: lengthwise slices, 0.22-0.91 of the strands on a shared line on Helen's bangs, an even
+    // scatter ~0.11). W2B tried ranks at a random place inside each cell (0.12-0.14) and half of it (0.15-0.30): both
+    // move the back locks' tips past the 0.30 lock_outside limit for some seeds (0.299-0.323 against 0.294 here) and
+    // section_bare_over_even on drawn_01's diamond (to 0.052): not used (plan "W2 phase B part 1", item 2).
     for (int r = 0; r < m; r++) {
         int px = ids[ox[r]], py = ids[oy[r]];
-        float rkx = (float(r) + rand(set(px, j, 11.3))) / m * 2 - 1;
-        float rky = (float(r) + rand(set(py, j, 23.7))) / m * 2 - 1;
-        setprimattrib(0, "fit_s", px, lerp(clamp(x[px], -1, 1), rkx, spread));
-        setprimattrib(0, "fit_t", py, lerp(clamp(y[py], -1, 1), rky, spread));
+        float rk = (float(r) + 0.5) / m * 2 - 1;
+        setprimattrib(0, "fit_s", px, lerp(clamp(x[px], -1, 1), rk, spread));
+        setprimattrib(0, "fit_t", py, lerp(clamp(y[py], -1, 1), rk, spread));
     }
 }
 """
