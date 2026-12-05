@@ -89,3 +89,14 @@ def test_bokeh_map_view():
     body = kern[kern.index("void BokehMapKernel"):kern.index("void GatherKernel")]
     for name in ("params->swirl", "params->catEye", "params->flipFront", "params->ca", "mfx_kw("):
         assert name in body, name
+
+
+def test_installer_ships_the_fuses():
+    # The Setup copies every Fuse of the suite into Fusion Studio's UserData:Fuses, behind the Fusion
+    # component, listed only when Fusion is on the PC.
+    iss = (FUSE.parents[3] / "build" / "installer" / "MonoFXSuite.iss").read_text(encoding="utf-8-sig")
+    assert (r'Source: "..\..\apps\fusion\Fuses\*.fuse"; '
+            r'DestDir: "{userappdata}\Blackmagic Design\Fusion\Fuses"') in iss
+    assert re.search(r'Name: "fusion";[^\n]*Check: IsFusionPresent', iss)
+    assert "function IsFusionPresent: Boolean;" in iss
+    assert re.search(r'Fusion\\Fuses"; Flags: ignoreversion; Components: fusion\s*$', iss, re.M)

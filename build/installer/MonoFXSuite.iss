@@ -41,7 +41,8 @@ Name: "custom"; Description: "Pick what to install"; Flags: iscustom
 [Components]
 Name: "houdini"; Description: "Houdini tools (Auto Material, MonoFX Loader, Grooming, Drag & Drop, shelf)"; Types: full custom
 Name: "blender"; Description: "Blender add-on, into every Blender 5.0 or newer on this PC (close Blender first)"; Types: full custom
-Name: "fusion"; Description: "Fusion Studio Fuses: MonoFX DOF (restart Fusion afterwards)"; Types: full custom
+; Fusion is listed only when Fusion Studio is installed or has run on this PC (IsFusionPresent).
+Name: "fusion"; Description: "Fusion Studio Fuses: MonoFX DOF (restart Fusion afterwards)"; Types: full custom; Check: IsFusionPresent
 
 [Files]
 ; Source = repo root (chạy ISCC từ repo root)
@@ -250,6 +251,26 @@ end;
 function IsMonosPresent: Boolean;
 begin
   Result := DirExists(ExpandConstant('{localappdata}\Monos'));
+end;
+
+{ Fusion Studio is installed (Program Files\Blackmagic Design\Fusion NN) or has run (its user data folder). }
+function IsFusionPresent: Boolean;
+var
+  fr: TFindRec;
+begin
+  Result := DirExists(ExpandConstant('{userappdata}\Blackmagic Design\Fusion'));
+  if Result then Exit;
+  if FindFirst(ExpandConstant('{commonpf64}\Blackmagic Design\Fusion *'), fr) then
+  begin
+    try
+      repeat
+        if ((fr.Attributes and 16) <> 0) and FileExists(ExpandConstant('{commonpf64}\Blackmagic Design\') + fr.Name + '\Fusion.exe') then
+          Result := True;
+      until Result or not FindNext(fr);
+    finally
+      FindClose(fr);
+    end;
+  end;
 end;
 
 procedure InitializeWizard;

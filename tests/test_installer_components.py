@@ -25,6 +25,7 @@ def test_three_components_all_in_full() -> None:
     assert names == ["houdini", "blender", "fusion"]
     for ln in comps:
         assert "Types: full custom" in ln
+    assert comps[2].endswith("Check: IsFusionPresent")     # Fusion only listed where Fusion is
 
 
 def test_no_blender_task_left() -> None:

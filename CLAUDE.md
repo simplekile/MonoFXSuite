@@ -163,7 +163,8 @@
 - Components (the user's ask, 2026-12-06): `houdini`, `blender`, `fusion`, all in the `full` type; every `[Files]`
   line names its component except the VERSION stamps (`tests/test_installer_components.py`). The Houdini version page
   comes after the components page and shows only with `houdini`; `{app}` stays the Houdini prefs folder either way.
-  `fusion` copies `apps/fusion/Fuses/*.fuse` into `%APPDATA%\Blackmagic Design\Fusion\Fuses` (Fusion Studio only).
+  `fusion` (only listed when Fusion Studio is installed or has run, `IsFusionPresent`; it replaced the task
+  `fusionfuses`) copies `apps/fusion/Fuses/*.fuse` into `%APPDATA%\Blackmagic Design\Fusion\Fuses` (Fusion Studio only).
 - Component `blender` (staged in `{tmp}`, it was the task `blenderaddon`) installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
   (`blender -b --python-exit-code 3 --python-expr "assert addon_utils.enable(...); save_userpref()"`, no
   `--factory-startup`, which would save factory prefs over the user's). It stays a legacy add-on in
@@ -732,6 +733,8 @@
 - Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
   `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
+- The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
+  `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 
