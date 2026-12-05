@@ -351,6 +351,21 @@ on (Quality 128, 180 degrees, Center Bias 0).
   curve of the S is too slow within a frame for the two-vector parabola to help. Worst frame 24 (0.0725): a
   particle 0.23 units from the lens grows and leaves the frame during the shutter; a 2D vector moves it but cannot
   scale it, so its blur is a smear where the truth is a large faint disc. No NaN or negatives.
+- Frame 24 looked into (2026-12-06): the two near particles (0.23 and 0.35 units from the lens, the camera closing
+  0.43 a frame) are BEHIND the camera at the next frame. Their motion to the next frame is that point projected
+  through the image centre: it lands on the far side of the centre and points the same way as the motion to the
+  previous frame. The centred vector `(fwd - back) / 2` and Blender's parabola then walk the wrong way (the
+  particle at the lower right went up-left, where it really flies out to the lower right). Each sprite also has
+  one vector for all its pixels and a flat depth: its growth is in no channel.
+- Fix (Blender type only, the Fuse's PrepVec): when the two vectors point the same way and exactly one of them lands
+  across the image centre, the path is the perspective line `pos(t) = t (1 + k) / (1 + k t) d` (d the vector to
+  the frame across the centre, k = -(|d| + q) / (|d| - q), q the other vector along d): a straight line, run faster
+  towards the lens. A turn (both vectors the same way, landing on the pixel's own side: the S turns, frames 13,
+  15, 37...; a bounce) keeps the parabola. A centre is the image's: an off-centre crop or lens shift breaks it.
+  Measured: frame 24 0.0838 -> 0.0711 (0.0631 with Max Blur 400: the path is long), the seven frames 0.0334 ->
+  0.0316. Synthetic check `accept_motion_blur.py --lens`: 0.0944 -> 0.0750, where the same disc on its exact path
+  at its frame-0 size scores 0.0676: what is left is its growth. For Fusion's own 3D, feed Blender type, a Custom
+  Tool giving R, G = rvelX, rvelY and B, A = -velX, -velY; the one centred vector cannot be mended.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 

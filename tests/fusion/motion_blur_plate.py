@@ -162,6 +162,72 @@ def make_plate(out_dir, w=960, h=540, speed=(40.0, 0.0), shutter=(-0.25, 0.25), 
 
 
 
+# --- Lens plate: a disc flying past the camera ---------------------------------------------------------
+# A camera-facing disc (one vector for all its pixels, like a particle sprite) 0.35 units in front of a
+# 600 px lens, closing 0.43 units a frame: at the next frame it is behind the camera, so its motion to the
+# next frame is projected through the image centre (Fusion's Renderer3D, frame 24 of the S-camera test).
+# Over the shutter it grows and speeds up. A second disc turns at this frame (its motion to the previous and
+# to the next frame point the same way, as at the turns of the S), far from the lens: the parabola is right
+# there. Blender's 4 channels; truth = the mean over the shutter.
+
+LENS = dict(f=600.0, X=0.12, Y=0.06, z0=0.35, speed=0.43, r=0.05, colour=(1.4, 1.1, 0.4))
+TURN = dict(c=(200.0, 400.0), vx=10.0, ay=30.0, r=30.0, depth=3.0, colour=(0.3, 0.6, 1.4))
+
+
+def _lens_pose(t, w, h):
+    z = LENS["z0"] - LENS["speed"] * t
+    return (w / 2 + LENS["f"] * LENS["X"] / z, h / 2 - LENS["f"] * LENS["Y"] / z, LENS["f"] * LENS["r"] / z)
+
+
+def _turn_pose(t):
+    return TURN["c"][0] + TURN["vx"] * t, TURN["c"][1] - TURN["ay"] * t * t, TURN["r"]
+
+
+def _disc_cov(cx, cy, r, w, h, ss=3):
+    yy, xx = np.mgrid[0:h * ss, 0:w * ss]
+    inside = (((xx + 0.5) / ss - cx) ** 2 + ((yy + 0.5) / ss - cy) ** 2) <= r * r
+    return inside.reshape(h, ss, w, ss).mean((1, 3))
+
+
+def make_lens_plate(out_dir, w=960, h=540, shutter=(-0.25, 0.25), samples=128):
+    out_dir = Path(out_dir)
+
+    def frame(t):
+        img = np.zeros((h, w, 4))
+        lens = _disc_cov(*_lens_pose(t, w, h), w, h) if LENS["z0"] - LENS["speed"] * t > 0.02 else 0 * img[..., 0]
+        turn = _disc_cov(*_turn_pose(t), w, h)
+        img = _over(img, turn, TURN["colour"])
+        return _over(img, lens, LENS["colour"]), lens, turn
+
+    image, lens0, turn0 = frame(0.0)
+    on_lens, on_turn = lens0 >= 0.5, (turn0 >= 0.5) & (lens0 < 0.5)
+    vec = np.zeros((h, w, 4))
+    for on, pose in ((on_lens, lambda t: _lens_pose(t, w, h)), (on_turn, _turn_pose)):
+        c0, cp, cn = np.array(pose(0.0)[:2]), np.array(pose(-1.0)[:2]), np.array(pose(1.0)[:2])
+        prev, nxt = cp - c0, cn - c0  # y down
+        for k, val in ((0, prev[0]), (1, -prev[1]), (2, -nxt[0]), (3, nxt[1])):
+            vec[..., k] = np.where(on, val, vec[..., k])
+    depth = np.where(on_lens, LENS["z0"], np.where(on_turn, TURN["depth"], 0.0))
+    o, c = shutter
+    acc = np.zeros((h, w, 4))
+    for i in range(samples):
+        acc += frame(o + (c - o) * (i + 0.5) / samples)[0]
+    write_exr(out_dir / "image.0000.exr", image)
+    write_exr(out_dir / "vectors.0000.exr", vec)
+    write_exr(out_dir / "depth.0000.exr", np.stack([depth, depth, depth, np.ones_like(depth)], -1))
+    write_exr(out_dir / "truth.0000.exr", acc / samples)
+    yy, xx = np.mgrid[0:h, 0:w]
+    masks = {}
+    for name, pose in (("lens", lambda t: _lens_pose(t, w, h)), ("turn", _turn_pose)):
+        m = np.zeros((h, w), bool)
+        for t in np.linspace(o, c, 9):
+            x, y, r = pose(t)
+            m |= (np.abs(xx - x) <= r + 20) & (np.abs(yy - y) <= r + 20)
+        masks[name] = m
+    np.savez_compressed(out_dir / "masks.npz", **masks)
+    return masks
+
+
 # --- Spin / curve / occlusion scene ------------------------------------------------------------------
 # A striped propeller spinning about its centre (30 degrees per frame) whose right tip passes behind a
 # still pillar; a striped square moving on a circle (25 degrees per frame) with another square in front

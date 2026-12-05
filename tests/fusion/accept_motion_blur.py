@@ -499,6 +499,31 @@ SWEEP = {
 }
 
 
+def check_lens():
+    """A disc that is behind the camera at the next frame (motion_blur_plate.make_lens_plate): its motion to
+    the next frame is projected through the image centre, so the parabola through the two vectors walks the
+    wrong way (Fusion 3D S-camera test, frame 24: 0.0838 against 0.1307 unblurred). Under perspective the
+    path is a straight line run unevenly; the two vectors give its depth ratio. A turn far from the lens
+    (both vectors the same way, not through the centre) keeps the parabola."""
+    d = WORK / "plate_lens"
+    if not (d / "masks.npz").is_file():
+        mbp.make_lens_plate(d)
+    masks = mbp.load_masks(d)
+    truth, image = mbp.read_exr(d / "truth.0000.exr"), mbp.read_exr(d / "image.0000.exr")
+    res = run_tools(d, "lens", mb_block("TWO", {"VectorType": 1, "Open": -0.25, "Close": 0.25}), ["TWO"])["TWO"]
+    for name, limit in (("lens", LENS_LIMIT), ("turn", TURN_LIMIT)):
+        m = masks[name]
+        err = float(np.abs(np.nan_to_num(res[..., :4]) - truth[..., :4])[m].mean())
+        base = float(np.abs(image[..., :4] - truth[..., :4])[m].mean())
+        check(f"lens {name}: error under {limit}", err < limit, f"{err:.4f}, unblurred {base:.4f}")
+    check("lens no NaN or negatives", bool(np.isfinite(res).all() and (res[..., :4] >= -1e-6).all()))
+
+
+# measured 2026-12-06: lens 0.0944 before the perspective path, 0.0750 after; the same disc on its exact
+# path at its frame-0 size scores 0.0676 (the rest is its growth, which one vector a sprite cannot carry)
+LENS_LIMIT, TURN_LIMIT = 0.080, 0.0035
+
+
 def check_sweep():
     d = plate()
     masks, truth, image = _plate_images(d)
@@ -520,17 +545,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep or args.lens:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

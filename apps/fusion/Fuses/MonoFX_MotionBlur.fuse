@@ -136,6 +136,30 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 		float vx = 0.5f * (nx - px), vy = 0.5f * (ny - py);
 		float ax = 0.5f * (nx + px), ay = 0.5f * (ny + py);
 		v = to_float4(sb * vx + sb * sb * ax, sb * vy + sb * sb * ay, sf * vx + sf * sf * ax, sf * vy + sf * sf * ay);
+		// A point behind the camera at the next (or previous) frame is projected through the image centre:
+		// both vectors then point the same way and the one to that frame lands across the centre (Fusion 3D
+		// S-camera test, frame 24: a particle 0.35 units from the lens). The parabola then walks the wrong
+		// way. Under perspective, with the camera moving straight, the path is a straight line run unevenly:
+		// pos(t) = t (1 + k) / (1 + k t) d, d the vector to the far frame, k the depth change per frame
+		// over the depth, from the two vectors. A turn (both vectors the same way, not across the centre)
+		// keeps the parabola.
+		float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
+		if (px * nx + py * ny > 0.0f) {
+			int crossN = cx * (cx + nx) + cy * (cy + ny) < 0.0f;
+			int crossP = cx * (cx + px) + cy * (cy + py) < 0.0f;
+			if (crossN != crossP) {
+				float dx = crossN ? nx : px, dy = crossN ? ny : py;
+				float len = mb_len(dx, dy);
+				float q = (px * nx + py * ny) / _fmaxf(len, 1e-6f);
+				if (len > q) {
+					float k = -(len + q) / (len - q);
+					float tb = crossN ? sb : -sb, tf = crossN ? sf : -sf;
+					float gb = tb * (1.0f + k) / _fmaxf(1.0f + k * tb, 0.05f);
+					float gf = tf * (1.0f + k) / _fmaxf(1.0f + k * tf, 0.05f);
+					v = to_float4(gb * dx, gb * dy, gf * dx, gf * dy);
+				}
+			}
+		}
 	} else {
 		v = to_float4(sb * px, sb * py, sf * px, sf * py);
 	}
