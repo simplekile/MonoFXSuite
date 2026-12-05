@@ -781,3 +781,42 @@ def test_region_owners_on_a_few_points_gives_no_lock_a_point_it_does_not_reach()
     kw = dict(radii={1: 0.05, 2: 0.05, 3: 0.05}, groups_of={1: "", 2: "", 3: ""}, point_groups=["", ""])
     assert logic.region_owners(pts, roots, **kw, every_lock=False) == [[1], [1]]
     assert sorted(x for o in logic.region_owners(pts, roots, **kw) for x in o) == [1, 1, 2, 3]
+
+
+# ---- W3: region_owners in numpy gives the reference's owners exactly ----
+
+def _random_split_case(seed):
+    import random
+    rnd = random.Random(seed)
+    n, locks = rnd.randint(1, 400), rnd.randint(1, 25)
+    groups = ["a", "b", "c"][: rnd.randint(1, 3)]
+    grid = 0.01   # points and roots on a grid: distance ties happen
+    pts = [tuple(rnd.randint(0, 20) * grid for _ in range(3)) for _ in range(n)]
+    roots = {lid: tuple(rnd.randint(0, 20) * grid for _ in range(3)) for lid in rnd.sample(range(1, 90), locks)}
+    radii = {lid: rnd.choice([0.0, -1.0, 0.02, 0.05, 0.1]) for lid in roots if rnd.random() > 0.1}
+    groups_of = {lid: rnd.choice(groups) for lid in roots}
+    pg = [rnd.choice(groups + ["none"]) for _ in range(n)]
+    near = [[(rnd.randint(0, 6) * 0.005, rnd.choice(list(roots) + [999])) for _ in range(rnd.randint(0, 6))]
+            for _ in range(n)]
+    return pts, roots, radii, groups_of, pg, near, rnd.choice([0.0, 0.005, 0.01])
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_region_owners_numpy_equals_the_reference(seed):
+    pts, roots, radii, groups_of, pg, near, share = _random_split_case(seed)
+    for mesh in (None, near):
+        for every in (True, False):
+            want = logic._region_owners_python(pts, roots, radii, groups_of, pg, mesh, share, every)
+            got = logic.region_owners(pts, roots, radii, groups_of, pg, mesh, share, every)
+            assert got == want
+            if mesh is not None:
+                got2 = logic.region_owners(pts, roots, radii, groups_of, pg, logic.MeshNear.from_lists(mesh), share, every)
+                assert got2 == want
+
+
+def test_mesh_near_reads_like_its_lists():
+    rows = [[(0.1, 3), (0.2, 4)], [], [(0.5, 1)]]
+    mn = logic.MeshNear.from_lists(rows)
+    assert len(mn) == 3 and [mn[i] for i in range(3)] == rows
+    sub = mn.take([2, 0])
+    assert [sub[i] for i in range(2)] == [rows[2], rows[0]]

@@ -2891,3 +2891,18 @@ merges: W2 phase B. After W1 merges: W3's panel-release step, W1's Depth words (
   (53), Output controls (54), Info-panel layout (55), Advanced per lock (61), shading preview (62).
 - v0.4: the conversion that measures each card into its lock ("Measured", note 42), bones, the shot reading the made mesh.
 - Still open from v0.4's order: a release after PR #64 (the last tag is v0.1.48, 2026-11-29, before #64 merged).
+
+## W3 result (partial, 2026-12-05, branch claude/grooming-v03-w3-speed-dde0d4)
+
+Done (headless hython, Helen t114 copy, sandbox t116_w3_speed):
+- Step 2: `logic.region_owners` in numpy (`_region_owners_numpy`, `MeshNear`; the Python one kept as reference,
+  equal on 60 random seeds and Helen). Python 3.12 `sum` is Neumaier and MSVC `pow(x, 2)` is not `x*x`: `_dist_rows`
+  matches both. Update regions 3.0-3.2 s -> 0.74-0.87 s (target 0.5 s; left: region_mesh recook 0.18 s, `_mesh_near`
+  0.14 s, per-point writes 0.15 s). Frozen split sha1 equal to before.
+- Step 3: `cook_hair_cache` splices: up to `SPLICE_MAX_LOCKS` (6) changed locks with the same schema and topology
+  are written over a copy of the last merge (`_splice_merge`, `_MERGE_LAYOUT`). Output 1 after a one-lock edit
+  0.25 s -> 0.07-0.09 s, digest equal to a fresh merge (1, 1 and 10 locks).
+Not done: step 4 (skip `region_cut` when no effect on the lock reads a painted layer: every read of input 2 goes
+through `fx_strand_w`, only when `p[SLOT_MASK] >= 0`; a per-lock flag from `cook_fx_stack` + a switch on the fx
+wrangles' input 2), step 1 (parallel loop: a compiled For-Each is blocked by hairgen's Python SOPs; separate chains
+do not cook in parallel), the byte-equal eq runs, the bench against P10, accept_v03.

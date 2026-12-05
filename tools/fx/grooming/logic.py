@@ -301,12 +301,180 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     scalp, and 59 % of roots spread at the set density sat over 1 cm from their own lock's mesh (under a
     neighbour's). Every lock of a group that has points gets at least its nearest point (`every_lock`;
     False for a few points of the scalp only, a deleted drawn lock's skin given back: there it would hand every
-    lock one of them). Lists are sorted by distance (nearest first).
+    lock one of them). Lists are sorted by distance (nearest first), a tie by lock id.
+
+    W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
+    written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
+    root), the same tie order. Helen's fine scalp: 3.2 s -> well under 0.1 s. `mesh_near` may also be a `MeshNear`
+    (flat arrays, what the adapter reads from `region_mesh` in bulk).
     """
     if mesh_near is not None and len(mesh_near) != len(scalp_points):
         raise ValueError(f"{len(scalp_points)} scalp points but {len(mesh_near)} mesh distance lists")
     if len(scalp_points) != len(point_groups):
         raise ValueError(f"{len(scalp_points)} scalp points but {len(point_groups)} point groups")
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        return _region_owners_python(scalp_points, roots, radii, groups_of, point_groups,
+                                     None if mesh_near is None else list(mesh_near), mesh_share, every_lock)
+    return _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock)
+
+
+class MeshNear:
+    """Per scalp point, (distance, lock) to each lock's hair mesh, as flat arrays: `start[i]:start[i + 1]` of `dist` /
+    `lock` are point i's entries, in the order `region_mesh` wrote them. Reads like the list of lists it replaces
+    (`len`, `[i]` -> [(d, lock), ...]) for callers that walk it point by point."""
+
+    def __init__(self, dist, lock, counts):
+        import numpy as np
+        self.dist = np.asarray(dist, dtype=np.float64).reshape(-1)
+        self.lock = np.asarray(lock, dtype=np.int64).reshape(-1)
+        counts = np.asarray(counts, dtype=np.int64).reshape(-1)
+        self.start = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
+        if int(self.start[-1]) != len(self.dist) or len(self.dist) != len(self.lock):
+            raise ValueError("MeshNear: counts do not add up to the entries")
+
+    @classmethod
+    def from_lists(cls, mesh_near):
+        import numpy as np
+        counts = [len(x) for x in mesh_near]
+        dist = np.fromiter((d for row in mesh_near for d, _l in row), np.float64, sum(counts))
+        lock = np.fromiter((lid for row in mesh_near for _d, lid in row), np.int64, sum(counts))
+        return cls(dist, lock, counts)
+
+    def __len__(self):
+        return len(self.start) - 1
+
+    def __getitem__(self, i):
+        a, b = int(self.start[i]), int(self.start[i + 1])
+        return [(float(d), int(lid)) for d, lid in zip(self.dist[a:b], self.lock[a:b])]
+
+    def take(self, idx):
+        """The entries of points `idx`, in that order (a MeshNear of len(idx))."""
+        import numpy as np
+        idx = np.asarray(idx, dtype=np.int64)
+        counts = self.start[idx + 1] - self.start[idx]
+        sel = np.concatenate([np.arange(self.start[i], self.start[i + 1]) for i in idx]) if len(idx) else \
+            np.zeros(0, np.int64)
+        return MeshNear(self.dist[sel], self.lock[sel], counts)
+
+
+def _dist_rows(np, p, r):
+    """`_dist` of every point of `p` (n, 3) to every root of `r` (k, 3), (n, k), bit for bit Python's floats:
+    `(x - y) ** 2` is the C library's pow (MSVC's is not always x * x: ~1 in 2,000 differ by an ulp; numpy's power
+    with an ARRAY exponent calls it too, a scalar 2 takes numpy's square), and `sum` adds floats with Neumaier's
+    compensation since Python 3.12 (a plain sum differed by an ulp, which flips a footprint test or a tie)."""
+    import sys
+    sq = []
+    for a in range(3):
+        diff = p[:, None, a] - r[None, :, a]
+        sq.append(np.power(diff, np.full(diff.shape, 2.0)))
+    if sys.version_info < (3, 12):
+        return np.sqrt((sq[0] + sq[1]) + sq[2])
+    # CPython's float sum from 0: t = f + x; c += (f - t) + x if |f| >= |x| else (x - t) + f; result f + c
+    f = sq[0].copy()            # 0 + x0 is exact, c stays 0
+    c = np.zeros_like(f)
+    for x in sq[1:]:
+        t = f + x
+        c += np.where(np.abs(f) >= np.abs(x), (f - t) + x, (x - t) + f)
+        f = t
+    f = np.where((c != 0) & np.isfinite(c), f + c, f)
+    return np.sqrt(f)
+
+
+def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock):
+    import numpy as np
+
+    n = len(scalp_points)
+    pts = np.asarray(scalp_points, dtype=np.float64).reshape(-1, 3)
+    grp = np.asarray(list(point_groups), dtype=object)
+    by_group = _locks_by_group(roots, groups_of)
+    out: list[list[int]] = [[] for _ in range(n)]
+    decided = np.zeros(n, dtype=bool)
+    nearest_of: dict[int, int] = {}            # lock -> its nearest point (the first on a tie)
+    near_root = np.full(n, -1, dtype=np.int64)  # per point the nearest root of its group (lowest id on a tie)
+    for g, ids in by_group.items():
+        rows = np.nonzero(grp == g)[0]
+        if not len(rows):
+            continue
+        ids_arr = np.asarray(ids, dtype=np.int64)            # sorted ascending (_locks_by_group)
+        r = np.asarray([roots[i] for i in ids], dtype=np.float64)
+        rad = np.asarray([max(radii.get(i, 0.0), 0.0) for i in ids], dtype=np.float64)
+        best_d = np.full(len(ids), np.inf)
+        best_i = np.zeros(len(ids), dtype=np.int64)
+        for start in range(0, len(rows), 4096):
+            chunk = rows[start:start + 4096]
+            d = _dist_rows(np, pts[chunk], r)
+            # nearest point per lock: strictly smaller wins, so the first point on a tie (chunks in point order)
+            cmin = d.argmin(axis=0)
+            cd = d[cmin, np.arange(len(ids))]
+            better = cd < best_d
+            best_d[better] = cd[better]
+            best_i[better] = chunk[cmin[better]]
+            # nearest root per point: argmin keeps the first column, the lowest lock id (min((d, lid)))
+            near_root[chunk] = ids_arr[d.argmin(axis=1)]
+            inside = d <= rad[None, :]
+            rr, cc = np.nonzero(inside)
+            if len(rr):
+                # per point sorted by (distance, lock id): lexsort's last key is the primary one
+                order = np.lexsort((ids_arr[cc], d[rr, cc], rr))
+                rr, ll = rr[order], ids_arr[cc][order].tolist()
+                bounds = np.nonzero(np.r_[True, rr[1:] != rr[:-1], True])[0].tolist()
+                at = chunk[rr].tolist()
+                for a, b in zip(bounds[:-1], bounds[1:]):
+                    out[at[a]] = ll[a:b]
+                decided[chunk[rr]] = True
+        for j, lid in enumerate(ids):
+            if np.isfinite(best_d[j]):
+                nearest_of[lid] = int(best_i[j])
+    # the lock whose mesh lies nearest over the point (layers within mesh_share share), for points no footprint covers
+    if mesh_near is not None:
+        mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
+        if len(mn.dist):
+            pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
+            # an entry counts when its lock has a root and lies in the point's group: groups as numbers, locks looked
+            # up among the sorted root ids
+            names = sorted({str(x) for x in grp.tolist()} | {groups_of.get(lid, "") for lid in roots})
+            code = {g: i for i, g in enumerate(names)}
+            pt_code = np.fromiter((code[str(x)] for x in grp.tolist()), np.int64, n)
+            rid = np.asarray(sorted(roots), dtype=np.int64)
+            rcode = np.asarray([code[groups_of.get(lid, "")] for lid in rid.tolist()], dtype=np.int64)
+            open_ = np.nonzero(~decided[pt_of])[0]          # entries of points no footprint covers
+            e_pt, e_d, e_l = pt_of[open_], mn.dist[open_], mn.lock[open_]
+            if len(rid):
+                at = np.minimum(np.searchsorted(rid, e_l), len(rid) - 1)
+                keep = (rid[at] == e_l) & (rcode[at] == pt_code[e_pt])
+            else:
+                keep = np.zeros(len(e_l), dtype=bool)
+            e_pt, e_d, e_l = e_pt[keep], e_d[keep], e_l[keep]
+            if len(e_pt):
+                # entries are grouped by point (pt_of ascending): each point's nearest mesh, then only the entries
+                # within mesh_share of it are sorted by (distance, lock id) (sorting all ~800 k took 0.2 s)
+                starts = np.nonzero(np.r_[True, e_pt[1:] != e_pt[:-1]])[0]
+                dmin = np.minimum.reduceat(e_d, starts)
+                sel = e_d <= np.repeat(dmin, np.diff(np.r_[starts, len(e_pt)])) + max(mesh_share, 0.0)
+                e_pt, e_d, e_l = e_pt[sel], e_d[sel], e_l[sel]
+                order = np.lexsort((e_l, e_d, e_pt))           # by point, then (distance, lock id)
+                e_pt, e_l = e_pt[order], e_l[order]
+                bounds = np.nonzero(np.r_[True, e_pt[1:] != e_pt[:-1], True])[0].tolist()
+                at, ll = e_pt.tolist(), e_l.tolist()
+                for a, b in zip(bounds[:-1], bounds[1:]):
+                    out[at[a]] = ll[a:b]
+                decided[e_pt] = True
+    rest = np.nonzero(~decided & (near_root >= 0))[0]
+    for i in rest.tolist():
+        out[i] = [int(near_root[i])]
+    covered = {lid for owners in out for lid in owners}
+    for lid, i in (nearest_of.items() if every_lock else ()):
+        if lid not in covered:
+            out[i].append(lid)
+    return out
+
+
+def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, mesh_near=None, mesh_share=0.0,
+                          every_lock=True) -> list[list[int]]:
+    """`region_owners` as first written, point by point (the reference the numpy version is held to, and the
+    fallback without numpy)."""
     by_group = _locks_by_group(roots, groups_of)
     out: list[list[int]] = []
     nearest_of: dict[int, tuple[float, int]] = {}   # lock -> (distance, point) of its nearest point
