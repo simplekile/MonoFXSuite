@@ -43,6 +43,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
   A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
   band (`region_candidates(territory=)`): Helen bang_03 at 1.5 / 3, 10,578 / 24,320 prims, 0.74 / 1.01 s (0.44 s at 1).
+- The band above 1 is measured along the skin (the user's pick, 2026-12-06): a walk over the fine scalp's prims that
+  share a point (`logic.Adjacency`, built by the adapter, `_scalp_adjacency`), from the piece of the territory that holds
+  the root oval (`band_geodesic`, the lead's (a)); a prim outside the territory stays the lock's only while a chain of its
+  own prims links it to that piece (`_detached`, `_settle`). bang_03's mesh lies over a forehead patch 4.8-12.7 cm from
+  its root (269 prims, its own at 1): kept, never grown from. A straight line took prims across the part.
+- Below 1 (the user's pick (a), 2026-12-06): the lock competes as at 1, then gives up, from its edge inwards, the prims
+  whose depth (distance to the nearest prim it does not own) is at most (1 - Influence) x its deepest prim's depth, never
+  its root oval (`_shrink_given`). A band in cm was tried first: Helen's fringe territories are about 1 cm deep, so 10 cm
+  emptied them by 0.88. The split at 1 (`stats["first"]`, `_LAST_SPLIT[11]`) is what a local update starts from; then
+  only the prims given up are split again. Helen 0 -> 1: bang_03 93 / 169 / 441 / 1,072 / 1,728 / 2,021 / 2,033, base_20
+  284 -> 8,829; local update 0.48-0.59 s.
 - deform_capture reads its rest hair through `deform_capture_piece` (a constant prim attribute `mx_deform_piece`
   as its Piece Attribute, Pre-Separate off): SideFX's Point Deform cooks its inner attribpromote1 on the Piece
   Attribute even when it is empty and warned "Output attribute name not legal." on every cook. One piece: the same
