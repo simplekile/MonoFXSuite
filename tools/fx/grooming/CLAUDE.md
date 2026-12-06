@@ -1103,6 +1103,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Overlap set splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
   - `config.REGION_WEIGHT_OVALS` stays: with it off bang_02's skin thins (0.207 -> 0.285) and ~400 prims move among
     other locks, though bang_08 (the reason it was kept) is inside its mesh either way.
+- v0.3 W2B note 49 Influence layers (2026-12-06; plan block "Influence layers built by 072"): layer kind
+  `influence` (`config.MASK_PARENT_KINDS` with density), owner + paint / fill children over white; its result multiplies
+  each lock's Influence per prim (`grooming_masks.influence_by_prim` -> `influence_mask`), never inside the lock's oval.
+  Density code reads kind `density` only: a new density reader must not take `parent_layers()`. Every layer write
+  re-splits the locks under an Influence layer locally (`_influence_update`). Dab centres for a test come from the
+  regions geometry's points (24,320 on Helen), not the fine scalp's (24,501).
 - v0.2b lock redraw, B2 network and adapter (2026-11-20; sandbox `tests/t79_redraw_network/`, `report.md` there;
   acceptance `tests/houdini/grooming/accept_v02b.py` + `_sub.py` / `_shot.py` / `_lib.py`, pytest
   `tests/test_grooming_adapter_spines.py`):

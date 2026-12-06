@@ -3579,3 +3579,26 @@ beyond accept's; memory under a long undo chain.
   0.331" until the Overlap mode, which gives stacked fringe layers back their shared skin (bang_08 lost 24 prims
   shared with bang_20). config.REGION_WEIGHT_OVALS = 10 stays internal until then (without it 610 prims change
   owner and bang_08 reads outside 0.99).
+- Influence layers built by 072 (note 49 mask, the user's pick (a), 2026-12-06; commit 83b583d; pytest
+  `tests/test_grooming_influence_layer.py`; sandbox `tests/t119_w2b/infl.py`, headless):
+  - A row of the density layers list of its own kind `influence` (`config.MASK_PARENT_KINDS`): an owner (All locks /
+    group / locks) like a density layer, paint / fill child layers stored per scalp point, one order shared with the
+    density layers. Panel: "New influence layer" (menus, tree tool), a target icon, "x Influence" on the row,
+    Properties show Opacity and a note. Density code reads kind `density` only (`density_order`, `layers_for_view`,
+    `density_layers`), so Paint's Result view and every count stay density.
+  - Result (`MaskData.influence_of`): the child layers over white (`logic.mask_stack` from 1), then 1 - opacity x
+    (1 - mask). Per prim the mean of its corners; per lock the product of the layers on and reaching it
+    (`grooming_masks.influence_by_prim`), fed to the split as `influence_mask` (parm x mask). Ovals are decided before
+    it is read, so it never acts inside a lock's own oval. `_LAST_SPLIT[9]` keeps it; `_changed_since` adds locks
+    whose mask changed.
+  - Every layer write (`grooming_masks._write`: stroke, fill, add, delete, move, on / off, opacity, owner) runs the
+    local region update for the locks under any Influence layer, in the same undo step.
+  - Helen (`work/helen_v01_ov.hiplc`, Compete): a group layer on hair_bang, unpainted: 0 owners change (local 0.65 s,
+    1,654 points, the 20 bang locks). A layer of hair_bang_08 alone, 2 cm black dab at its owned point farthest from its
+    root: bang_08 127 -> 108 points (1,113 -> 996 strands), bang_10 and bang_20 take them; local = full split. Black
+    over the whole bang_08 region: 127 -> 3 points, its oval. A black fill on the group layer: every bang lock keeps its
+    oval, none goes empty; local = full. Undo (5 steps) back to the split before, byte-equal owners and strands.
+    Black on a group layer moves nothing where only that group's locks compete: every one is multiplied by the same
+    factor.
+  - The local update covers all locks under any Influence layer, not only the layer that changed (0.64 s on Helen).
+  - Not tested: the panel (GUI), painting it in the viewer state, an Influence layer with a lock in Overlap.
