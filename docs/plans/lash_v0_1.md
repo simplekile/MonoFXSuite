@@ -79,7 +79,8 @@ and the node warns about strands still crossing. Lower lashes curling into the c
 1. Skin at rest (any scene unit; Centimetres per Unit: 100 for Helen's metre groom).
 2. Lid curves (optional): per eye an upper and a lower curve, or one closed loop, drawn either way. Without them,
    Lid Edges (Lashes tab): an edge group or a pattern (`p12-13 p13-14`) on the skin, the edges where the lid meets
-   the eye; chained, then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
+   the eye, picked with the arrow button beside the field (Houdini's group select, edges of input 1); chained,
+   then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
 3. Animated skin (optional): same points as input 1; the lashes are point-deformed by it.
 
 Output: open polylines with the groom's hair attributes: prim `name` (default `Eyelash`), `group`, `side` (L / R),

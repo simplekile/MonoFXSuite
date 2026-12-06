@@ -53,10 +53,18 @@ def _parm_templates():
                                            script_callback="hou.phm().cb_apply_preset(kwargs)",
                                            script_callback_language=hou.scriptLanguage.Python,
                                            help="Picking a preset sets both lids' ramps and values (one undo step)."))
-    f.addParmTemplate(hou.StringParmTemplate(
+    le = hou.StringParmTemplate(
         "lid_edges", "Lid Edges", 1, ("",),
         help="Without lid curves (input 2): the skin's edges where the lids meet the eye, an edge group or a "
-             "pattern such as 'p12-13 p13-14'. Per eye one closed loop, or an upper and a lower chain."))
+             "pattern such as 'p12-13 p13-14'. Per eye one closed loop, or an upper and a lower chain. The arrow "
+             "button picks them in the viewport, on input 1 (Enter to finish).")
+    # the select button of Houdini's own group parms (Blast's tags), set to edges of input 1
+    le.setTags({"script_action": "import soputils\nkwargs['geometrytype'] = (hou.geometryType.Edges,)\n"
+                                 "kwargs['inputindex'] = 0\nsoputils.selectGroupParm(kwargs)",
+                "script_action_help": "Select the lid edge loops in the viewport (input 1's edges).\n"
+                                      "Shift-click to turn on Select Groups.",
+                "script_action_icon": "BUTTONS_reselect"})
+    f.addParmTemplate(le)
     f.addParmTemplate(_f("length_mult", "Length", 1.0, .2, 3, "x every lash's length (the lids' Length ramps)."))
     f.addParmTemplate(_f("jitter", "Jitter (deg)", 6.0, 0, 30, "Random turn of each lash (elevation, fan), with "
                          "+-10 % curl and +-8 % length when above 0."))

@@ -7,7 +7,9 @@
 - One node, both lids (Upper / Lower tabs, parms `up_*` / `dn_*`). Ramps have no defaults in a parm template: a new
   node gets the YN preset and the width profile from `on_created`.
 - Lids: input 2 curves (per eye an upper and a lower line, or one closed loop, drawn either way), else Lid Edges (an
-  edge group or pattern on the skin), chained by `core.chains`. `core.eyes_from_lines` sorts them: the side from
+  edge group or pattern on the skin; its arrow button is Blast's group select, tags `script_action*` with
+  `geometrytype` Edges), chained by `core.chains`. Per eye one closed loop or two open chains (paired by their
+  nearest ends, need not meet at the corners); three chains on one eye pair wrongly. `core.eyes_from_lines` sorts them: the side from
   the sign of x (a face looking down +z, left eye at +x), corners at the extremes in x, upper = the higher line.
 - The frame's forward is `f0`, the normal of the eye opening's best-fit plane (both lids), on the skin normal's
   side. It tilts ~25 deg below +z on real heads: measure and set elevations against it, never against +z.
