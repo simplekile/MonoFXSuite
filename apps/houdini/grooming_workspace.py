@@ -156,6 +156,63 @@ def toolbar_strip() -> dict:
         return {}
 
 
+# ---------------------------------------------------------------------------
+# L / B from Select too (P5, the user 2026-12-06): the shelf tools config/Hotkeys binds in the Scene Viewer
+# ---------------------------------------------------------------------------
+
+def _scene_viewer():
+    """The Scene Viewer under the cursor, else the first one."""
+    try:
+        pane = hou.ui.paneTabUnderCursor()
+        if pane is not None and pane.type() == hou.paneTabType.SceneViewer:
+            return pane
+        return hou.ui.paneTabOfType(hou.paneTabType.SceneViewer)
+    except Exception:
+        return None
+
+
+def hotkey_target():
+    """(node, in a SOP network): the MONO Grooming node L / B act on in the viewer's network, selected first, else
+    the displayed one (`workspace.hotkey_target`), else None."""
+    from apps.houdini import grooming_adapter as ga
+    nt = ga._node_type()
+    viewer = _scene_viewer()
+    net = viewer.pwd() if viewer is not None else None
+    sop = net is not None and net.childTypeCategory() == hou.sopNodeTypeCategory()
+    if nt is None:
+        return None, sop
+    selected = [n for n in hou.selectedNodes() if n.type() == nt]
+    here = [n for n in selected if net is not None and n.parent() == net]
+    shown = net.displayNode() if sop else None
+    displayed = shown if shown is not None and shown.type() == nt else None
+    return ws.hotkey_target(here or selected, displayed), sop
+
+
+def hotkey(entry: str) -> bool:
+    """L / B outside Edit points (the shelf tools `workspace.HOTKEYS` assigns): the radial menu's Draw lock / Paint on
+    the selected or displayed MONO Grooming node. None there: nothing happens (outside a SOP network not even a
+    message: the key does nothing there either without us). Never raises."""
+    try:
+        node, sop = hotkey_target()
+        if node is None:
+            if sop:
+                _status(ws.NO_TARGET)
+            return False
+        c = controller()
+        if c is None or getattr(c, "node", None) is None or c.node.path() != node.path():
+            if c is not None and not isinstance(getattr(c, "view", None), StatusView):
+                c.set_node(node)            # the panel moves to the node the key acts on
+            else:
+                from tools.fx.grooming import controller as ctl
+                c = ctl.GroomController(ctl._adapter(), StatusView())
+                c.set_node(node)
+        return bool(_said(c, lambda: ws.run(c, entry)))
+    except Exception as e:
+        _kept()["errors"] = (_kept()["errors"] + [traceback.format_exc()])[-10:]
+        _status(f"MONO Grooming: {entry} failed: {e}", error=True)
+        return False
+
+
 def checked(entry: str) -> bool:
     """The radial menu's check mark of a toggle entry; never raises (Houdini evaluates it on opening)."""
     try:

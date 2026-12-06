@@ -3240,6 +3240,8 @@ branch, so the other can carry on. Newest first.
 - **2026-12-06, 072 for W4's findings:** branch `claude/grooming-v03-w4-fixes` (from fb93776): the outline kept by
   what the made mesh reads (`made_outline_keep`), back_18 and L / B traced; block "W4 findings answered by 072" at
   the end. No push.
+- **2026-12-06, 072 for P5 L / B from Select:** branch `claude/grooming-v03-lb-hotkeys` (from 39131c5): suite
+  `config/Hotkeys` default bindings of two shelf tools; block "P5 L / B from Select too" at the end. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3816,3 +3818,45 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 - **Item 5, first cook 5.7 s:** known from W3, not touched.
 - accept_v03 `--eq-base` (n49_base_6a3ce12) on this branch (`out_accept6/`): 171 checks, 165 PASS, 5 KNOWN (the same as W4's run on cc4d80d: i5 v0.2b checks, i3 ramp share, i3 option bytes, i4 kink below tilt, i6 sh025 curl + kink), 0 FAIL; option_cases_vs_eq_base passes. pytest 1923 passed, 12 skipped (`-n auto`).
 - Not tested: the panel GUI with the keep (viewer drawing of the kept outlines), real L / B presses.
+
+### P5 L / B from Select too (072, 2026-12-06, branch `claude/grooming-v03-lb-hotkeys` from 39131c5; sandbox `tests/t119_w2b/`)
+
+- **Decision (the user, 2026-12-06, "Ok tiếp" to "Yes, add a hotkey", through the lead):** L starts Draw lock and B
+  starts Paint also from Houdini's Select / sopview, while a MONO Grooming node is selected or displayed in the Scene
+  Viewer's network; bound with Houdini's own hotkeys, shipped with the suite, no change to the user's prefs, no L / B
+  taken from other contexts.
+- **Built:**
+  - `config/Hotkeys/HotkeyActions.json` + `HotkeyDefaultBindings.json` at the suite root (package hpath; the installer
+    already ships `config\*`). They declare `h.pane.gview.tool:monofx_grooming_draw_lock` (L) and
+    `...:monofx_grooming_paint` (B) in the Scene Viewer's context only. Houdini merges them with SideFX's defaults
+    (F3 still changes the pick style, h6). A user's own binding wins over a default. A key bound deeper still wins
+    there: the Edit SOP's L slide / B brush, the view state's B, the points state's own L / B (`tool_draw` /
+    `tool_paint`; so in Draw lock a second L stays on Draw lock).
+  - Two shelf tools in `toolbar/MonoFX.shelf`, not on the shelf tab, in the viewer's SOP Tab menu (MONO Grooming
+    submenu), each calling `grooming_workspace.hotkey("draw" | "paint")`.
+  - `hotkey()`: the selected MONO Grooming node in the viewer's network, else the displayed one. It moves the open
+    panel to that node, or makes a controller without a panel (`StatusView`, messages to the status line), then
+    runs the radial menu's entry (`workspace.run`). No node in a SOP network: the status line says how to use the
+    keys; outside a SOP network nothing. Never raises.
+  - B needs a paint layer selected in the panel, as the radial menu's Paint does; without one it says so on the
+    status line and changes nothing.
+- **Found:** a key assigned at runtime with `hou.hotkeys.addAssignment` to a shelf tool's `h.pane.gview.tool:` command
+  is listed and reported as a conflict, but pressing it never runs the tool. The same happened for SideFX's
+  sop_box on J (GUI runs lb1-lb11). Only the shipped default bindings fire (lb12). So nothing is assigned at runtime
+  and nothing is saved.
+- **Checks:**
+  - pytest `tests/test_grooming_hotkeys.py` (9): bindings in h.pane.gview only with keys L / B, each action
+    declared, the installer ships config, the shelf tools are off the tab and in the viewer's SOP context, and
+    hotkey()'s no-node and failure paths. Full pytest 1932 passed, 12 skipped.
+  - GUI, real key presses (SendInput) on the secondary monitor with gui.lock, own pref dir, helen_v01 read-only,
+    `tests/houdini/grooming/accept_lb_hotkeys_gui.py`, run lb14: 7/7.
+    - h0: bound from the suite, no keymap overrides file written.
+    - h1: L from Select draws.
+    - h2: B without a paint layer says why.
+    - h3: the panel with a paint layer selected, B -> Paint, B again -> off.
+    - h4: L with the node only displayed.
+    - h5: another SOP network, no change and the hint.
+    - h6: F3 still works.
+- **Not tested:** the Edit SOP's own L / B and the view state's B with these bindings present (they are deeper
+  contexts, so by Houdini's rule they win, not pressed); a user keymap that binds L / B in the Scene Viewer itself;
+  UI scale 150; Houdini versions other than 22.0.466.

@@ -2016,3 +2016,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   A frizz edit with a lock in focus recooked every lock's made mesh before (~55 ms a release). The pack must not be
   wired as an input: a Python SOP cooks every input first. A new attribute the made mesh reads only needs a quoted
   name in its VEX. Check: hython `tests/houdini/grooming/accept_outline_keep.py`.
+- L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
+  tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
+  `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
+  `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.

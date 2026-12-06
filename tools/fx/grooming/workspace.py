@@ -44,6 +44,36 @@ DISPLAYS = ("guide", "hair_preview", "hair")
 TOGGLES = ("paint", "erase", "scalp_xray", "guide", "hair_preview", "hair", "select", "points", "draw")   # shown with a check mark
 
 
+# P5 from Select too (the user, 2026-12-06: "Yes, add a hotkey"): L = Draw lock, B = Paint also outside the node's own
+# viewer state, while a MONO Grooming node is selected or displayed. Houdini's own hotkeys, shipped with the suite:
+# config/Hotkeys/HotkeyActions.json + HotkeyDefaultBindings.json (on HOUDINI_PATH, merged with SideFX's defaults) bind
+# each key in the Scene Viewer's context to a shelf tool (toolbar/MonoFX.shelf, not on the shelf tab). Nothing goes into
+# the user's keymap; a binding of the user's own wins, and so does a key bound deeper: the Edit SOP's L / B, the view
+# state's B, Edit points' own L / B (its menu items). Keys assigned at runtime with hou.hotkeys.addAssignment to a
+# shelf tool's command are listed but never run the tool (GUI runs lb1-lb11, also for SideFX's sop_box).
+HOTKEY_CONTEXT = "h.pane.gview"
+# (radial entry the key runs, key, shelf tool, label)
+HOTKEYS: tuple[tuple[str, str, str, str], ...] = (
+    ("draw", "L", "monofx_grooming_draw_lock", "Draw lock"),
+    ("paint", "B", "monofx_grooming_paint", "Paint"),
+)
+NO_TARGET = "MONO Grooming: L / B start Draw lock / Paint with a MONO Grooming node selected or displayed"
+
+
+def hotkey_symbol(tool: str, context: str = HOTKEY_CONTEXT) -> str:
+    """The hotkey command Houdini gives a shelf tool in a pane's context (as SideFX's own
+    `h.pane.gview.tool:lop_makedisplaynodecurrent`)."""
+    return f"{context}.tool:{tool}"
+
+
+def hotkey_target(selected: list, displayed: Any) -> Any:
+    """The node L / B act on: the first selected MONO Grooming node, else the displayed one, else None (both are
+    given already filtered to MONO Grooming nodes)."""
+    if selected:
+        return selected[0]
+    return displayed
+
+
 def entry_ids() -> list[str]:
     return [e[0] for e in ENTRIES]
 
