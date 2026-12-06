@@ -114,10 +114,24 @@ def test_weighted_split_gives_the_open_skin_by_oval_distance_over_influence():
 def test_oval_distance_is_one_on_the_oval():
     o = Oval((1, 0, 0), (0, 0, 1), 0.4, 0.1)
     assert logic.oval_distance((0.4, 0, 0), (0, 0, 0), o) == pytest.approx(1.0)
-    assert logic.oval_distance((0, 0.3, 0.1), (0, 0, 0), o) == pytest.approx(1.0)      # the normal part is not counted
+    assert logic.oval_distance((0, 0.0, 0.1), (0, 0, 0), o) == pytest.approx(1.0)
+    # t119: the normal part counts, over the larger half (an ellipsoid, not a cylinder through the head)
+    assert logic.oval_distance((0, 0.3, 0.1), (0, 0, 0), o) == pytest.approx(1.25)
     assert logic.oval_distance((1, 0, 0), (0, 0, 0), Oval((1, 0, 0), (0, 0, 1), 0.0, 0.1)) == math.inf
     assert logic.oval_distance((0.3, 0.4, 0), (0, 0, 0), 0.5) == pytest.approx(1.0)
     assert logic.oval_distance((0.3, 0.4, 0), (0, 0, 0), 0.0) == math.inf
+
+
+def test_an_oval_does_not_cover_skin_behind_it_along_its_normal():
+    """t119 (drawn_01 on Helen's forehead took skin at the back of the head beside hair_back_18, 14 cm behind it
+    along its normal: the oval was a cylinder). A point on the far side is not inside; one on the oval is."""
+    o = Oval((1, 0, 0), (0, 0, 1), 0.01, 0.003)
+    assert not logic.footprint_covers((0.0, -0.14, 0.0), (0, 0, 0), o)
+    assert logic.footprint_covers((0.005, 0.0, 0.001), (0, 0, 0), o)
+    got = logic.region_owners([(0.0, -0.14, 0.0)], {1: (0.0, 0.0, 0.0), 2: (0.0, -0.145, 0.0)},
+                              {1: o, 2: Oval((1, 0, 0), (0, 0, 1), 0.01, 0.01)}, {1: "g", 2: "g"}, ["g"],
+                              every_lock=False)
+    assert got == [[2]]
 
 
 def test_influence_zero_takes_only_the_oval_and_all_zero_leaves_the_open_skin_bare():

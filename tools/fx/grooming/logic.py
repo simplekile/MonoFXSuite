@@ -293,6 +293,18 @@ class Oval(NamedTuple):
     sb: float
 
 
+def _oval_z(d, fp: Oval):
+    """The part of d = p - root along the oval's normal (a x b), over its larger half: an oval is the middle of an
+    ellipsoid with that third half, not a cylinder through the head (t119: a drawn lock's oval on the forehead covered
+    skin at the back of the head, 14 cm behind it along its normal). `d` one vector or (n, 3) rows."""
+    a, b = fp.a, fp.b
+    n = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    s = max(fp.sa, fp.sb)
+    if hasattr(d, "ndim") and d.ndim == 2:
+        return (d[:, 0] * n[0] + d[:, 1] * n[1] + d[:, 2] * n[2]) / s
+    return (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / s
+
+
 def root_oval(axis, tangent, normal, tilt: float, width: float, depth: float) -> Oval:
     """The root area of a lock (note 49): its section at the root, Width x Depth, laid on the skin. `axis` is the
     spine's lock_axis at the root (across the width), `tangent` the spine's direction there, `normal` the skin's; the
@@ -330,7 +342,8 @@ def oval_distance(p, root, fp) -> float:
         d = (p[0] - root[0], p[1] - root[1], p[2] - root[2])
         x = (d[0] * fp.a[0] + d[1] * fp.a[1] + d[2] * fp.a[2]) / fp.sa
         y = (d[0] * fp.b[0] + d[1] * fp.b[1] + d[2] * fp.b[2]) / fp.sb
-        return math.sqrt(x * x + y * y)
+        z = _oval_z(d, fp)
+        return math.sqrt(x * x + y * y + z * z)
     r = float(fp)
     return _dist(p, root) / r if r > 0 else math.inf
 
@@ -349,7 +362,8 @@ def footprint_covers(p, root, fp) -> bool:
         d = (p[0] - root[0], p[1] - root[1], p[2] - root[2])
         x = (d[0] * fp.a[0] + d[1] * fp.a[1] + d[2] * fp.a[2]) / fp.sa
         y = (d[0] * fp.b[0] + d[1] * fp.b[1] + d[2] * fp.b[2]) / fp.sb
-        return x * x + y * y <= 1.0
+        z = _oval_z(d, fp)
+        return x * x + y * y + z * z <= 1.0
     return _dist(p, root) <= max(float(fp), 0.0)
 
 
@@ -547,7 +561,8 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                             dd = pts[chunk] - r[j]
                             x = (dd[:, 0] * f.a[0] + dd[:, 1] * f.a[1] + dd[:, 2] * f.a[2]) / f.sa
                             y = (dd[:, 0] * f.b[0] + dd[:, 1] * f.b[1] + dd[:, 2] * f.b[2]) / f.sb
-                            dov[:, j] = np.sqrt(x * x + y * y)
+                            z = _oval_z(dd, f)
+                            dov[:, j] = np.sqrt(x * x + y * y + z * z)
                     elif rad[j] > 0:
                         dov[:, j] = d[:, j] / rad[j]
                 eff = np.repeat(infl[None, :], len(chunk), axis=0)
@@ -579,7 +594,8 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                     dd = pts[chunk] - r[j]
                     x = (dd[:, 0] * f.a[0] + dd[:, 1] * f.a[1] + dd[:, 2] * f.a[2]) / f.sa
                     y = (dd[:, 0] * f.b[0] + dd[:, 1] * f.b[1] + dd[:, 2] * f.b[2]) / f.sb
-                    inside[:, j] = x * x + y * y <= 1.0
+                    z = _oval_z(dd, f)
+                    inside[:, j] = x * x + y * y + z * z <= 1.0
             if inr is not None:
                 inside &= inr
             rr, cc = np.nonzero(inside)
@@ -817,7 +833,8 @@ def _oval_distance_rows(P, root, fp):
             dd = P - r
             x = (dd[:, 0] * fp.a[0] + dd[:, 1] * fp.a[1] + dd[:, 2] * fp.a[2]) / fp.sa
             y = (dd[:, 0] * fp.b[0] + dd[:, 1] * fp.b[1] + dd[:, 2] * fp.b[2]) / fp.sb
-            out = np.sqrt(x * x + y * y)
+            z = _oval_z(dd, fp)
+            out = np.sqrt(x * x + y * y + z * z)
     elif float(fp) > 0:
         out = _dist_rows(np, P, r[None, :])[:, 0] / float(fp)
     return out
@@ -878,7 +895,8 @@ def overlap_owners(owners, scalp_points, roots, radii, groups_of, point_groups, 
                 dd = pts - r
                 x = (dd @ np.asarray(fp.a, dtype=np.float64)) / fp.sa
                 y = (dd @ np.asarray(fp.b, dtype=np.float64)) / fp.sb
-                inside = x * x + y * y <= 1.0
+                z = _oval_z(dd, fp)
+                inside = x * x + y * y + z * z <= 1.0
             else:
                 inside = np.zeros(n, dtype=bool)
         else:

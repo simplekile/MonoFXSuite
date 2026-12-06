@@ -474,6 +474,9 @@ def run_section():
     drawn = [lk.id for lk in d.locks if lk.drawn]
     mesh = [names[n] for n in ("hair_back_05", "hair_bang_11") if n in names]
     R["drawn"], R["mesh"] = drawn, mesh
+    # t119: the scene's stored split predates note 49 (10,010 of 24,320 points differ from this build's), so the first
+    # write split it all again and every lock changed: today's section and the way back are on this build's own split
+    ga.split_regions(node)
     cook(cold=True)
     base = per_lock()
     R["today_outside"] = outside(drawn + mesh)

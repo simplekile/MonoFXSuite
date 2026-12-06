@@ -665,7 +665,8 @@ else if (hasprimattrib(0, "owner_w")) {
 """
 
 VEX_REGION_MESH = """// per scalp prim of SCALP_FINE: how far each lock's hair mesh (same group) lies from its centroid,
-// for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it)
+// for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it); a drawn
+// lock (no piece) by its spine and width
 vector c = 0;
 int pts[] = primpoints(0, @primnum);
 foreach (int p; pts) c += point(0, "P", p);
@@ -678,8 +679,19 @@ for (int sp = 0; sp < nprimitives(2); sp++) {
     string lg = prim(2, "group", sp);
     if (g != "" && lg != g) continue;
     int hp; vector uv;
-    float d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv);
-    if (hp < 0) continue;
+    float d;
+    if (prim(2, "drawn", sp)) {
+        // note 49: a drawn lock has no piece; its mesh is the card round its spine (made_mesh): the distance to the
+        // spine less half the lock's width there (edit_wf: a handle's width), 0 inside
+        d = xyzdist(2, itoa(sp), c, hp, uv);
+        if (hp < 0) continue;
+        float w = primuv(2, "lock_width", sp, uv);
+        if (haspointattrib(2, "edit_wf")) w *= primuv(2, "edit_wf", sp, uv);
+        d = max(d - 0.5 * w, 0.0);
+    } else {
+        d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv);
+        if (hp < 0) continue;
+    }
     append(ids, lid); append(ds, d);
 }
 i[]@mesh_lock = ids; f[]@mesh_dist = ds;
@@ -786,8 +798,8 @@ int fp_out(int g; vector p) {
     if (sa <= 0 || sb <= 0) return 1;
     vector c = detail(g, "fp_c"), fa = detail(g, "fp_a"), fb = detail(g, "fp_b");
     vector d = p - c;
-    float x = dot(d, fa) / sa, y = dot(d, fb) / sb;
-    return x * x + y * y > 1;
+    float x = dot(d, fa) / sa, y = dot(d, fb) / sb, z = dot(d, cross(fa, fb)) / max(sa, sb);   // logic._oval_z
+    return x * x + y * y + z * z > 1;
 }
 """
 
