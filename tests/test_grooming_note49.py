@@ -399,3 +399,17 @@ def test_local_region_update_equals_the_full_split():
         assert local == full, (trial, what)
         checked += st["points"] < len(pts)
     assert checked > 20      # the local update really skipped points in many trials
+
+
+def test_past_reach_equals_the_exact_distance_test():
+    """t119 speed: region_candidates' reach test takes numpy's distance away from the limit and the exact one near
+    it: the same answer as `_dist_rows(...) > lim` everywhere, ties on the limit included."""
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(7)
+    p = rng.uniform(-0.15, 0.15, (3000, 3))
+    r = rng.uniform(-0.1, 0.1, (9, 3))
+    exact = logic._dist_rows(np, p, r)
+    lims = np.r_[exact[:9, :].diagonal(), 0.0][:9]          # each limit is a point's own distance: a tie on it
+    assert np.array_equal(logic._past_reach(np, p, r, lims), exact > lims[None, :])
+    lims = rng.uniform(0.05, 0.25, 9)
+    assert np.array_equal(logic._past_reach(np, p, r, lims), exact > lims[None, :])

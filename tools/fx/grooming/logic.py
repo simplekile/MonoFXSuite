@@ -685,6 +685,43 @@ def _mesh_matrix(mesh_near, n: int, col: dict[int, int]):
     return MD
 
 
+def _past_reach(np, p, r, lims):
+    """(n, k) bool: `_dist_rows(np, p, r) > lims` bit for bit, the exact (slow) distance only near each limit: a plain
+    numpy distance is within a few ulps of it, so away from the limit the answer is the same (t119: region_candidates
+    spent ~0.08 s a call on exact distances to most roots of the head)."""
+    diff = p[:, None, :] - r[None, :, :]
+    fast = np.sqrt((diff * diff).sum(axis=2))
+    lim = np.asarray(lims, dtype=np.float64)[None, :]
+    out = fast > lim
+    near = np.abs(fast - lim) <= 1e-9 * np.maximum(np.abs(lim), 1.0)
+    if near.any():
+        ii, jj = np.nonzero(near)
+        for j in np.unique(jj).tolist():
+            at = ii[jj == j]
+            out[at, j] = _dist_rows(np, p[at], r[j:j + 1])[:, 0] > lim[0, j]
+    return out
+
+
+def _same_split_inputs(mesh_a, mesh_b, *pairs) -> bool:
+    """Whether two MeshNear (or their lists) hold the same entries and each pair of dicts is equal (region_candidates:
+    the mesh before is the mesh now, so its pass marks nothing new)."""
+    import numpy as np
+    try:
+        a = mesh_a if isinstance(mesh_a, MeshNear) else MeshNear.from_lists(mesh_a)
+        b = mesh_b if isinstance(mesh_b, MeshNear) else MeshNear.from_lists(mesh_b)
+        if not (np.array_equal(a.start, b.start) and np.array_equal(a.lock, b.lock) and np.array_equal(a.dist, b.dist)):
+            return False
+        for x, y in pairs:
+            if x is y:
+                continue
+            if set(x) != set(y) or any(tuple(np.ravel(x[k])) != tuple(np.ravel(y[k])) if x[k] is not None
+                                       and y[k] is not None else x[k] != y[k] for k in x):
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, old_owners, reach=None,
                       mesh_near=None, mesh_old=None, groups_old=None, mesh_tol: float = 0.0, influence=None,
                       influence_mask=None, nearest=None, roots_old=None, reach_old=None):
@@ -738,8 +775,8 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
             for R, RT, G in sides:
                 rows = np.nonzero(grp == G.get(lid, ""))[0]
                 if len(rows):
-                    d = _dist_rows(np, pts[rows], np.asarray([R[lid]], dtype=np.float64))[:, 0]
-                    m[rows[d <= float(RT[lid])]] = True
+                    past = _past_reach(np, pts[rows], np.asarray([R[lid]], dtype=np.float64), [float(RT[lid])])[:, 0]
+                    m[rows[~past]] = True
             disc[lid] = m
 
     def mark(lid, sel):
@@ -760,8 +797,11 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
             continue
         d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
         mark(lid, rows[np.isfinite(d) & (d <= 1.0 + 1e-9)])
+    # the mesh before is the mesh now (an Influence or reach edit of other locks): its pass marks nothing new
+    old_same = mesh_old is not None and mesh_near is not None and _same_split_inputs(
+        mesh_near, mesh_old, (groups_of, gmap0), (roots, roots0), (reach_now, reach0))
     for mesh, gmap, R, RT in ((mesh_near, groups_of, roots, reach_now), (mesh_old, gmap0, roots0, reach0)):
-        if mesh is None:
+        if mesh is None or (old_same and mesh is mesh_old):
             continue
         ids = sorted(gmap)
         col = {lid: k for k, lid in enumerate(ids)}
@@ -785,9 +825,10 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
                             ks.append(k)
                 if ks:
                     sub = sub.copy()
-                    d = _dist_rows(np, pts[rows], np.asarray([R[ids[cols[k]]] for k in ks], dtype=np.float64))
+                    past = _past_reach(np, pts[rows], np.asarray([R[ids[cols[k]]] for k in ks], dtype=np.float64),
+                                       [float(RT[ids[cols[k]]]) for k in ks])
                     for j, k in enumerate(ks):
-                        sub[d[:, j] > float(RT[ids[cols[k]]]), k] = np.inf
+                        sub[past[:, j], k] = np.inf
             dmin = sub.min(axis=1)
             for k, lid in enumerate(ids[c] for c in cols):
                 if lid in changed:
