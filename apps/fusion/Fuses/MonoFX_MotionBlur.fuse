@@ -171,7 +171,32 @@ __DEVICE__ float4 mb_sprite_offset(__TEXTURE2D__ vectors, int x, int y, float4 v
 	if (c.w > 0.0f) c = mb_fit_circle(qx, qy, n, c.x, c.y, c.z, 1);
 	// the pixel lies inside its own card: a centre farther than the radius is a failed fit
 	if (!(c.w > 0.0f) || mb_len(c.x, c.y) > c.z) return to_float4_s(0.0f);
-	return to_float4(-c.x, -c.y, 1.0f, 0.0f);
+	return to_float4(-c.x, -c.y, 1.0f, c.z);
+}
+
+// Blender's two vectors (p to the previous frame, n to the next) of a point behind the camera at one of those
+// frames: both point the same way and exactly the one to that frame lands across the image centre. 1 when it
+// is the next frame, 2 the previous, 0 neither (a turn keeps both on the pixel's side).
+__DEVICE__ int mb_crossing(float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
+	if (params->vecType != 1 || px * nx + py * ny <= 0.0f) return 0;
+	float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
+	int crossN = cx * (cx + nx) + cy * (cy + ny) < 0.0f;
+	int crossP = cx * (cx + px) + cy * (cy + py) < 0.0f;
+	if (crossN == crossP) return 0;
+	float dx = crossN ? nx : px, dy = crossN ? ny : py;
+	float len = mb_len(dx, dy);
+	if (len <= (px * nx + py * ny) / _fmaxf(len, 1e-6f)) return 0;
+	return crossN ? 1 : 2;
+}
+
+// Its growth rate: the size at shutter time t is 1 / (1 + K t) of the size at the frame. 0 for no such point.
+__DEVICE__ float mb_card_k(float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
+	int cross = mb_crossing(px, py, nx, ny, x, y, params);
+	if (!cross) return 0.0f;
+	float dx = cross == 1 ? nx : px, dy = cross == 1 ? ny : py;
+	float len = mb_len(dx, dy), q = (px * nx + py * ny) / _fmaxf(len, 1e-6f);
+	float k = -(len + q) / (len - q);
+	return cross == 1 ? k : -k;
 }
 
 // Prep: the path (bx, by, fx, fy) of every pixel, capped at Max Blur.
@@ -200,15 +225,14 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 		// pos(t) = t (1 + k) / (1 + k t) d, d the vector to the far frame, k the depth change per frame
 		// over the depth, from the two vectors. A turn (both vectors the same way, not across the centre)
 		// keeps the parabola.
-		float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
-		if (px * nx + py * ny > 0.0f) {
-			int crossN = cx * (cx + nx) + cy * (cy + ny) < 0.0f;
-			int crossP = cx * (cx + px) + cy * (cy + py) < 0.0f;
-			if (crossN != crossP) {
+		int cross = mb_crossing(px, py, nx, ny, x, y, params);
+		if (cross) {
+			int crossN = cross == 1;
+			{
 				float dx = crossN ? nx : px, dy = crossN ? ny : py;
 				float len = mb_len(dx, dy);
 				float q = (px * nx + py * ny) / _fmaxf(len, 1e-6f);
-				if (len > q) {
+				{
 					float k = -(len + q) / (len - q);
 					float tb = crossN ? sb : -sb, tf = crossN ? sf : -sf;
 					float gb = tb * (1.0f + k) / _fmaxf(1.0f + k * tb, 0.05f);
@@ -253,12 +277,15 @@ __KERNEL__ void MonoFXMB_VecMeanKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 		}
 	}
 	m = n > 0 ? m / (float)n : _tex2DVecN(vec, x, y, 15);
-	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? m : to_float4(zc, 0.5f * mb_span(m, params), 0.0f, 1.0f));
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? m : to_float4(zc, 0.5f * mb_span(m, params), dX.z, dX.w));
 }
 
 // Prep: a clean depth (R) and each pixel's half blur length (G). Depth 0, NaN, inf or >= 1e5
 // (Karma's far clip 1e6) is far (1e9); no depth input: 1 everywhere.
-__KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D_WRITE__ dst) {
+// B = the growth rate K (mb_card_k) of a point flying past the lens, 0 elsewhere: the gather lays it over what is
+// behind like a front layer, even over its own neighbours, and lets each of its pixels grow as the card does.
+// A = how far inside its card the pixel lies, 1 - offset / radius (1 elsewhere).
+__KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ vec, __TEXTURE2D__ depth, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
 	float z = 1.0f;
@@ -267,7 +294,15 @@ __KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEX
 		if (!(z > 0.0f) || z >= 1.0e5f) z = 1.0e9f;
 	}
 	float half = 0.5f * mb_span(_tex2DVecN(vec, x, y, 15), params);
-	_tex2DVec4Write(dst, x, y, to_float4(z, half, 0.0f, 1.0f));
+	float4 r = _tex2DVecN(vectors, x, y, 15);
+	float card = mb_card_k(mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
+		-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, x, y, params);
+	float inside = 1.0f;
+	if (card != 0.0f) {
+		float4 off = mb_sprite_offset(vectors, x, y, r, params);
+		inside = off.z > 0.0f ? _clampf(1.0f - mb_len(off.x, off.y) / _fmaxf(off.w, 1.0f), 0.0f, 1.0f) : 0.0f;
+	}
+	_tex2DVec4Write(dst, x, y, to_float4(z, half, card, inside));
 }
 
 __DEVICE__ float mb_dot4(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
@@ -289,7 +324,7 @@ __KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 	float4 pX = _tex2DVecN(vec, x, y, 15);
 	float4 dX = _tex2DVecN(dep, x, y, 15);
 	float4 pF = pX, pB = pX;
-	float zF = dX.x, zB = dX.x, lF = mb_span(pX, params), lX = lF;
+	float zF = dX.x, zB = dX.x, lF = mb_span(pX, params), lX = lF, cardF = dX.z, insideF = dX.w;
 	float4 cX = _tex2DVecN(src, x, y, params->compOrder);
 	float4 cF = cX, cB = cX;
 	for (int j = -1; j <= 1; j++) {
@@ -299,7 +334,7 @@ __KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 			float4 p = _tex2DVecN(vec, xx, yy, 15);
 			float z = _tex2DVecN(dep, xx, yy, 15).x;
 			float l = mb_span(p, params);
-			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; cF = _tex2DVecN(src, xx, yy, params->compOrder); }
+			if (z <= dX.x * (1.0f + params->depthSoft) && l > lF) { lF = l; pF = p; zF = z; cF = _tex2DVecN(src, xx, yy, params->compOrder); cardF = _tex2DVecN(dep, xx, yy, 15).z; insideF = _tex2DVecN(dep, xx, yy, 15).w; }
 			if (z > zB) { zB = z; pB = p; }
 		}
 	}
@@ -334,7 +369,7 @@ __KERNEL__ void MonoFXMB_EdgeKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 			}
 			if (rim) {
 				outV = pF;
-				outD = to_float4(zF, 0.5f * lF, 0.0f, 1.0f);
+				outD = to_float4(zF, 0.5f * lF, cardF, insideF);
 			}
 		}
 	}
@@ -550,6 +585,17 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	float fr = 0.0f, bk = 0.0f, same = 0.0f;
 	float4 sumF = to_float4_s(0.0f);
 	float wF = 0.0f;
+	// A card flying past the lens (B of the depth): it, and the same card's pixels reaching it, cover it as a
+	// front layer over what is revealed behind. Mixed as level neighbours inside its outline at the frame and
+	// laid over the background outside it, the card showed that outline as a ring (Fusion 3D frame 24, the
+	// lens plate: 10 % too bright just inside, 15 % too dark just outside on the side it flies to).
+	// Deep inside the card the level mix is right (it is normalised) and the front estimate falls short where
+	// the tile's sample line is not the pixel's own path: the two are blended by how far inside the card the
+	// pixel lies, the front estimate alone at its outline.
+	int cardX = dX.z != 0.0f;
+	float4 sumO = sum, sumFO = sumF;
+	float totalO = total, wFO = wF;
+	if (cardX) { sumF = cX * wX; wF = wX; sum = to_float4_s(0.0f); total = 0.0f; }
 	// at least Samples, and about one per 2 px of the path for long blurs (at most 128): a long blur with
 	// few samples left grain along its edges (sh025 f35, blurs of 150 px)
 	int kX = mb_nearest(vX.z - vX.x, vX.w - vX.y, P0, P1, P2, P3, P4, K);
@@ -589,17 +635,31 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
 		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
-		float aF = seg * f * (1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
+		int cardXY = cardX && dY.z != 0.0f;
+		// a card's pixel grows with it: at shutter time tau it covers 1 / (1 + K tau)^2 pixels, not 1
+		float grow = 1.0f;
+		if (dY.z != 0.0f) {
+			// t < 0 looks for Y at X - f: X is where Y is at shutter close, |t| of the way (and t > 0, X - b: open)
+			float tau = t < 0.0f ? -t * params->close : t * params->open;
+			float g = 1.0f / _fmaxf(1.0f + dY.z * tau, 0.05f);
+			grow = g * g;
+		}
+		float aF = seg * grow * f * (cardXY ? 1.0f : 1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
 		// Y level with X: their blurs mix. Y behind only: seen through X's own blur.
 		// What X's blur reveals behind it is the background over the shutter: a Y behind that moves faster
 		// than X is there only part of the time (deep particles f18: a spark disc behind a tumbling cube
 		// showed at full brightness inside the cube's edge, where Cycles shows the cube).
 		float reveal = _fminf(1.0f, (lX + 1.0f) / (lY + 1.0f));
-		float a = seg * (f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + reveal * b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
+		float a = seg * ((cardXY ? 0.0f : f * b * onY * mb_cyl(d, lY) / (2.0f * lY)) + reveal * b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
 		sumF += cY * aF;
 		wF += aF;
 		sum += cY * a;
 		total += a;
+		if (cardX) {
+			float aFO = seg * grow * f * (1.0f - b) * onY * mb_cyl(d, lY) / (2.0f * lY);
+			float aO = seg * (grow * f * b * onY * mb_cyl(d, lY) / (2.0f * lY) + reveal * b * (1.0f - f) * onX * mb_cyl(d, lX) / (2.0f * lX));
+			sumFO += cY * aFO; wFO += aFO; sumO += cY * aO; totalO += aO;
+		}
 		fr += f * (1.0f - b); bk += b * (1.0f - f); same += f * b;
 	}
 	if (params->view == 3) {
@@ -608,7 +668,16 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	// The front layer over the rest: what covers X hides X and what is behind it, by its coverage.
 	float cov = _fminf(wF, 1.0f);
 	float4 front = wF > cov ? sumF * (cov / wF) : sumF;
-	return front + (sum / total) * (1.0f - cov);
+	float4 res = front + (total > 0.0f ? sum / total : to_float4_s(0.0f)) * (1.0f - cov);
+	if (cardX) {
+		float covO = _fminf(wFO, 1.0f);
+		float4 frontO = wFO > covO ? sumFO * (covO / wFO) : sumFO;
+		float4 old = frontO + (sumO / totalO) * (1.0f - covO);
+		float w = _clampf(dX.w / 0.5f, 0.0f, 1.0f);
+		w = w * w * (3.0f - 2.0f * w);
+		res = res * (1.0f - w) + old * w;
+	}
+	return res;
 }
 
 // Tiles differ in the paths they walk (neighbour max, directions, sample count), so the result of one tile
@@ -915,7 +984,7 @@ function Process(req)
 	local vec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local dep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 	local ok = run(req, "MonoFXMB_PrepVecKernel", { { "vectors", vectors } }, vec, params)
-		and run(req, "MonoFXMB_PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors } }, dep, params)
+		and run(req, "MonoFXMB_PrepDepthKernel", { { "vec", vec }, { "depth", depth or vectors }, { "vectors", vectors } }, dep, params)
 	if ok and depth then
 		local vec2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local dep2 = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })

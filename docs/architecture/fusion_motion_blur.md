@@ -375,11 +375,21 @@ on (Quality 128, 180 degrees, Center Bias 0).
   each pixel: the rays stop at once and the offset is about 0, so its growth (already in its vectors) is not
   added twice. Measured: `--lens` 0.0750 -> 0.0472 (under the 0.0676 of a path without growth); frame 24 0.0711
   -> 0.0608, 0.0512 with Max Blur 600 (at 200 the long paths of the particles at the lens are cut short, the
-  corner one most); seven frames 0.0316 -> 0.0299. Left: a faint ring at the card's frame-0 outline (the gather
-  treats pixels inside and outside the card at the frame differently), and the card stays brighter at its middle
-  than the truth's faint disc (the blur keeps the frame's light, while the growing card spreads more light over
-  the shutter). Only where a point is behind the camera at the next or previous frame: a card closing on the lens
-  without crossing it is not grown.
+  corner one most); seven frames 0.0316 -> 0.0299. Only where a point is behind the camera at the next or
+  previous frame: a card closing on the lens without crossing it is not grown.
+- The ring at the card's frame-0 outline (2026-12-06): inside it the gather mixed the card's pixels as level
+  neighbours (a normalised mean), outside it laid them over the background as a front layer (a coverage sum):
+  two estimates that met with a step (lens plate, the side it flies to: 10 % too bright just inside, 15 % too
+  dark just outside). The depth texture now carries the card in B (its growth rate K, 0 elsewhere) and how far
+  inside its card the pixel lies in A (1 - offset / radius, from the same circle fit), kept through the Edge and
+  mean passes. A card pixel is covered by itself and its card's pixels as a front layer over what is revealed
+  behind, like the pixels outside, and every card sample counts 1 / (1 + K tau)^2 pixels (a card's pixel grows
+  with it; without it the card came out 20 % too dark). Deep inside the card that front estimate falls short
+  (the tile's sample line is not the pixel's own path), and the old level mix is right there: the two are blended
+  by A (smoothstep over 0-0.5), the front one alone at the outline. Lens plate 0.0472 -> 0.0385, profile across
+  the outline smooth; frame 24 0.0608 (the same), 0.055 with Max Blur 600 (0.0512 before: the overlapping small
+  particles); seven frames 0.0297. Left: a thin dark line along the card's motion through its centre, and a 1-2
+  px band just outside the card's sides that the growth does not reach.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
