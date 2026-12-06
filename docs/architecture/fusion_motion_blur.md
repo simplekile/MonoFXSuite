@@ -567,6 +567,32 @@ on (Quality 128, 180 degrees, Center Bias 0).
   | f23 | 0.0275 | 0.0273 |
   | Eleven frames, mean | 0.0234 | 0.0231 |
 
+- **Particles seen through a card's soft edge** (`MonoFXMB_BehindKernel`, 2026-12-06). CardClean splits what
+  shows through the edge into its right half. At those pixels the vectors and depth are the card's, so it was left
+  out: f18's pink card hid the small particles behind its edge, which the 3D blur shows through it as faint
+  streaks. The ring 110-135 px from the card's centre held 18 % of f18's error, 0.067 a pixel.
+  A small particle seen through the edge usually reaches past it. Before the gather, a ray walks out from the
+  card's centre, straight and at 15 and 30 degrees to either side, up to 48 px. The first pixel it meets that
+  passes all of these lends its path and depth:
+  - past the card;
+  - farther than the card;
+  - no card itself;
+  - covered (alpha 0.3 or more);
+  - of the same colour as what shows through, within 50 %.
+
+  The pixel is then that particle, at the colour seen through the edge, and the card's layer goes over it. When
+  the ray meets nothing (behind another card, which that card's layer draws, or only empty background), the pixel
+  is left out as before. One ray tore particles into pieces. RGBA images only.
+
+  | Frame | Before | After |
+  |---|---|---|
+  | f18 | 0.0230 | 0.0208 (ring 0.067 -> 0.039) |
+  | f23 | 0.0273 | 0.0255 |
+  | f24 | 0.0342 | 0.0309 |
+  | Eleven frames, mean | 0.0231 | 0.0225 |
+
+  Left: some particles seen through the edge come out rounder and more dotted than the 3D blur's streaks.
+
 ## Whole shot (sh025 0-45, 2026-12-03)
 
 The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-vector pass rendered alone:

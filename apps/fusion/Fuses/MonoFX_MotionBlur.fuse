@@ -854,6 +854,50 @@ __DEVICE__ float4 mb_card_radial(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	return to_float4_s(0.0f);
 }
 
+// What shows through a drawn card's soft edge, handed to the gather with a motion of its own. CardClean splits it
+// off (its right half), but at those pixels the vectors and depth are the card's, so it was left out: Fusion 3D
+// f18's pink card hid the small particles behind its edge, which the 3D blur shows faintly through it as streaks.
+// A small particle seen through the edge usually reaches past it: walking out from the card's centre, the first
+// pixel past the card that is farther than it, no card itself, covered and of the same colour (within 50 %) lends
+// its path and depth. The pixel then is that particle, at the colour seen through the edge, and the card's layer
+// goes over it. Nothing found (behind another card, only empty background out there): left out as before.
+// edgePass 0 writes the colour, 1 the path, 2 the depth.
+__KERNEL__ void MonoFXMB_BehindKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ cclean, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ vec, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	if (x >= params->width || y >= params->height) return;
+	float4 col = _tex2DVecN(src, x, y, params->compOrder), path = _tex2DVecN(vec, x, y, 15), d0 = _tex2DVecN(dep, x, y, 15);
+	float4 c = _tex2DVecN(card, x, y, 15);
+	float4 b = _tex2DVecN(cclean, x + params->width, y, 15);
+	if (d0.z != 0.0f && c.w > 0.0f && b.w > 0.02f) {
+		float ox = (float)x + 0.5f - c.x, oy = (float)y + 0.5f - c.y, r = mb_len(ox, oy);
+		float bs = (b.x + b.y + b.z) / b.w;
+		int found = 0;
+		// straight out, then 15 and 30 degrees to either side (a particle seen through the edge often reaches out
+		// beside the pixel's own ray: one ray tore particles into pieces)
+		for (int j = 0; j < 5 && !found && r > 1.0f; j++) {
+			float ang = 0.2618f * (float)((j + 1) / 2) * ((j & 1) ? 1.0f : -1.0f);
+			float ux = (ox * _cosf(ang) - oy * _sinf(ang)) / r, uy = (ox * _sinf(ang) + oy * _cosf(ang)) / r;
+			for (int s = 1; s <= 48; s++) {
+				int sx = (int)_floorf((float)x + 0.5f + ux * (float)s), sy = (int)_floorf((float)y + 0.5f + uy * (float)s);
+				if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) break;
+				float4 dY = _tex2DVecN(dep, sx, sy, 15);
+				if (mb_same_card_z(d0.z, d0.x, dY.z, dY.x)) continue;
+				if (dY.z != 0.0f || dY.x <= d0.x) break;
+				float4 v = _tex2DVecN(src, sx, sy, params->compOrder);
+				if (v.w < 0.3f) continue;
+				float ex = v.x / v.w - b.x / b.w, ey = v.y / v.w - b.y / b.w, ez = v.z / v.w - b.z / b.w;
+				if (_fabs(ex) + _fabs(ey) + _fabs(ez) > 0.5f * _fmaxf(bs, 1e-3f)) continue;
+				col = b;
+				path = _tex2DVecN(vec, sx, sy, 15);
+				d0 = to_float4(dY.x, dY.y, 0.0f, 1.0f);
+				found = 1;
+				break;
+			}
+		}
+	}
+	_tex2DVec4Write(dst, x, y, params->edgePass == 0 ? col : (params->edgePass == 1 ? path : d0));
+}
+
 // The card of card pixel (ix, iy) as seen at X over the shutter, premultiplied. (A kernel of its own: the
 // gather already takes 7 textures, and with 3 more the last read nothing.)
 __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ vectors, __TEXTURE2D__ grow, int x, int y, int ix, int iy) {
@@ -1490,7 +1534,22 @@ function Process(req)
 		local cclean = Image({ IMG_Like = src, IMG_Width = 2 * src.Width, IMG_Depth = 8, IMG_DeferAlloc = true })
 		ok = ok and run(req, "MonoFXMB_CardCleanKernel", { { "src", src }, { "card", card }, { "dep", dep } }, cclean, params)
 		ok = ok and run(req, "MonoFXMB_CardLayerKernel", { { "src", cclean }, { "card", card }, { "dep", dep }, { "ncard", ncard }, { "ncard2", ncard2 }, { "vectors", vectors }, { "grow", grow } }, clayer, params)
-		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax },
+		-- what shows through a drawn card's soft edge, with a borrowed motion (BehindKernel); RGBA images only
+		local gsrc, gvec, gdep = src, vec, dep
+		if ok and params.compOrder == 15 then
+			gsrc = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+			gvec = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+			gdep = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
+			local bin = { { "src", src }, { "cclean", cclean }, { "card", card }, { "dep", dep }, { "vec", vec } }
+			params.edgePass = 0
+			ok = run(req, "MonoFXMB_BehindKernel", bin, gsrc, params)
+			params.edgePass = 1
+			ok = ok and run(req, "MonoFXMB_BehindKernel", bin, gvec, params)
+			params.edgePass = 2
+			ok = ok and run(req, "MonoFXMB_BehindKernel", bin, gdep, params)
+			params.edgePass = 0
+		end
+		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", gsrc }, { "vec", gvec }, { "dep", gdep }, { "nmax", nmax },
 			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] }, { "clayer", clayer } }, dst, params)
 	end
 	if not ok then dst = nil end
