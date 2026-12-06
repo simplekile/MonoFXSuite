@@ -3298,3 +3298,11 @@ beyond accept's; memory under a long undo chain.
   and is bare only where every lock is 0; 0.5 / 2 move the boundary toward / away from the lock (equal ovals 6 radii
   apart: 3 / 3, A = 0.5 -> 2 from A, A = 2 -> 4 from A). Density 0 = bare; Influence 0 = handed to the neighbour.
   Order: the parm with note 49, then notes 28 / 30 (local update), then the mask (painting it re-splits regions).
+- Measured (072, side branch 884301d, re-split Helen, frame 0, headless): oval-shaped Influence alone lets the back
+  caps (ovals 3-4 cm) take most open skin: back 40,310 -> 82,770 strands, fringe 18,948 -> 6,697, base 59,447 ->
+  10,463; every new grooming-check fail is a lock owning skin away from its mesh (bang_12 10.2 cm2 on a 1.25 cm2 oval),
+  whose roots then cross 8-9 cm to join the mesh. Ranks c and b, re-judged on the re-split scene against the lead
+  (0.322), fail at some seeds: the lead's ranks stay.
+- Decided (the user, same day): a mesh limit on top of Influence. A lock takes open skin only where its own mesh lies
+  over it (the lead's mesh_near test); among those, the least d / influence wins. Skin no mesh covers falls back to
+  the lead's rule. Region groups for Helen: not now.
