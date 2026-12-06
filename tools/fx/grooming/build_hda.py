@@ -3354,7 +3354,10 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     text = ds.contents()
     at = text.index("    parm {")
     ds.setContents(text[:at] + labels + "\n" + text[at:])
-    definition.setIcon("SOP_hairgen")
+    # the node's own icon, embedded so it needs no icon folder (tools/fx/grooming/icons)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_grooming.png"), "rb") as f:
+        definition.addSection("IconImage", f.read())
+    definition.setIcon("opdef:.?IconImage")
     definition.setComment("MONO Grooming v0.1, built by tools/fx/grooming/build_hda.py")
     definition.addSection("OnLoaded", ON_LOADED)
     definition.setExtraFileOption("OnLoaded/IsPython", True)
