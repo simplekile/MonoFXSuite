@@ -3483,3 +3483,9 @@ beyond accept's; memory under a long undo chain.
   from a lock's root is never that lock's (Compete, Overlap or fallback); not scaled by Influence. Default above
   Helen's farthest owned skin, so Helen is unchanged; it also bounds the local region update. Replaces the
   oval-sizes limit.
+- lock_outside (lead, same day, from 072's dab1173): KNOWN, limit unchanged at 0.30. The lead's own split reads 0.322
+  after Update regions (the 0.294 every rank variant was held to belonged to Helen's old saved split); note 49 with
+  the start-root fix (root_pick on the whole skin round the root, c98ef4a) reads 0.331. Held to "not worse than
+  0.331" until the Overlap mode, which gives stacked fringe layers back their shared skin (bang_08 lost 24 prims
+  shared with bang_20). config.REGION_WEIGHT_OVALS = 10 stays internal until then (without it 610 prims change
+  owner and bang_08 reads outside 0.99).
