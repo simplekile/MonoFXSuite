@@ -42,7 +42,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh limit or its root oval (`logic.band_territory`, always measured on the whole scalp: a partial split passes it).
   Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
   A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
-  band (`region_candidates(territory=)`): Helen bang_03 at 1.5 / 3, 10,578 / 24,320 prims, 0.74 / 1.01 s (0.44 s at 1).
+  band (`region_candidates(territory=)`). KNOWN, the update's time above 1 (2285d37, Helen bang_03, medians of 5, idle;
+  the lock's own value changed / a lock of its group changed): 1: 0.44 s (455 points); 1.5: 0.74 / 0.73 s (10,578);
+  2: 0.79 / 0.89 s (13,270); 3: 1.01 / 0.88 s (24,320). Past 0.74-1.0 s only at 3, by 0.01 s. 1.05 and 1.25 not timed.
 - The band above 1 is measured along the skin (the user's pick, 2026-12-06): a walk over the fine scalp's prims that
   share a point (`logic.Adjacency`, built by the adapter, `_scalp_adjacency`), from the piece of the territory that holds
   the root oval (`band_geodesic`, the lead's (a)); a prim outside the territory stays the lock's only while a chain of its
