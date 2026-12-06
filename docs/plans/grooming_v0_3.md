@@ -4099,3 +4099,22 @@ above.
       The shots and the publish compare against one.
     - Not traced: which node varies, and why only locks 1 / 59. Not a KNOWN yet (the lead's call). It is a determinism
       regression of 6975190 until traced.
+
+### Run-to-run difference of 6975190: bisected to spine_smooth, not fixed (072, 2026-12-06 18:37, stopped at the lead's 18:45 limit)
+
+- Probe `tests/t119_w2b/probe_det/nodes.py`: sh020_t79, 6975190's HDA installed, single-threaded. It hashes every
+  inner SOP's point, prim and detail attributes.
+- 7 runs: the first node whose hash differs is `spine_smooth`, in 1 run of 7. Its input `spine_resample` and every
+  node before it are equal in all 7. So the node itself gives a different output from the same input. 170 nodes
+  after it follow, down to `fx_curl` and the hair on locks 1 / 59.
+- An earlier probe that hashed point attributes only, without installing the HDA, saw only `fx_curl` vary. That
+  reading was wrong, and is superseded by this one.
+- Why it shows only now: `spine_smooth` changed in 6975190. It got the flatness weights, and its blurs run in place,
+  with no array copy a pass. 983a657 gave the same sh020 hash in 4 of 4 runs.
+- In this session's earlier timing runs, the in-place version and the array-copy version of the fix differed by up to
+  1.2e-7 in `lock_axis`. That is likely the same variance, then read as float noise.
+- Not traced: which line, whether it is the in-place loops or the weighting, and why only locks 1 / 59 change
+  downstream. Not fixed. Next step:
+  - Go back to the array-copy loops (the first version, 4.74 ms) and compare against the in-place one.
+  - Repeat >= 10 runs of each, with `probe_det/nodes.py` read at `spine_smooth` only, which is cheap.
+  - Then check that sh020 publishes 10 / 10 and sh025 f30 5 / 5 give the same hash, and re-take the eq-base.
