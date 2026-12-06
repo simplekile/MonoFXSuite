@@ -3306,3 +3306,9 @@ beyond accept's; memory under a long undo chain.
 - Decided (the user, same day): a mesh limit on top of Influence. A lock takes open skin only where its own mesh lies
   over it (the lead's mesh_near test); among those, the least d / influence wins. Skin no mesh covers falls back to
   the lead's rule. Region groups for Helen: not now.
+- Influence Mode (the user, same day): Compete (default) or Overlap, inherited All locks > group > lock. An Overlap
+  lock does not compete: it also grows on skin others own, wherever its mesh lies over the skin, d / influence is
+  within the Influence limit (the far cutoff is its reach here) and its Influence mask is not 0. A shared point's
+  density is split by effective influence (1 + 1 = half each; 1 + 0.5 = 2/3 and 1/3), so the total stays the
+  density. Groups get overlap through inheritance (e.g. the fringe group over base at the forehead). Order in W2B:
+  mesh limit, notes 28 / 30, Influence mask, Overlap.
