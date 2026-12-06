@@ -4470,3 +4470,64 @@ scrub field per number, switches, facts as value over label, almost no borders; 
 the rest in the right-click menu); C, toolbox with one control height (13 px, 22 px controls, label inside the number
 field, two columns of fields when wide, a tab strip Settings / Measured / Effects). Not decided: the user picks one (or
 parts of several); then the modules are built and the panel rebuilt on them after v0.3 merges (072's panel edits).
+
+### Note 63: colours follow Houdini's theme (the user, 2026-12-06, via 042; session 076)
+
+A requirement for every direction, not an option: the panel's base colours and accent come from Houdini's own UI at
+run time, so a user's theme (dark, light, a custom one) carries through. Status colours stay ours. Sandbox
+`tests/t125_ui_design/theme/` (GUI probes on their own pref dir, under gui.lock, secondary monitor, `save=False`, the
+user's Houdini and prefs untouched) and `mockups/theme_tokens.py` (the derivation, a prototype of `kit/tokens.py`).
+
+**What Houdini 22.0.466 gives** (measured):
+
+| Call | Where | Returns |
+| --- | --- | --- |
+| `hou.qt.styleSheet()`, `hou.ui.qtStyleSheet()` | GUI | "" (length 0). Nothing to read. |
+| `hou.ui.colorFromName(n)`, `hou.qt.getColor(n)` | GUI only (`hou.ui` / `hou.qt` absent in hython) | the OLD .hcs scheme: 792 of UIDark.hcs's 793 names resolve (BackColor #2d2d2d, TextColor #dddddd, ListEntrySelected #b98620 ...). Under another new-UI theme only `SelectedTextBG` follows (Blue: #4e78fd); the rest stay. The new UI's `pluto_*` tokens (`config/Themes/PlutoThemeDefaults.json`, 51) resolve 0 of 51, with or without the prefix. Not usable as the theme. |
+| `hou.ui.currentColorScheme()` | GUI | deprecated (old UI), "Houdini Dark" whatever the theme. |
+| `hou.ui.setApplicationTheme(name, save=True)` | GUI | switches the new-UI theme; `name` is a theme's id or name in `config/Themes/default.theme.json` ("Default", "Blue", "Polar Bear", "Rams", "AV-98 Ingram"), NOT the menu's "Polar Bear Light (Experimental)" ("Light (Experimental)" is its category): ValueError "No theme named ...". `save=False` previews without the preference. Lookup in `hutil.qt.pluto.themes.globalThemeManager()` (`appThemeChanged` signal: a panel can follow a theme change live). |
+| `QApplication.palette()` | GUI | **follows the theme** (Window, WindowText, Base, AlternateBase, Text, Button, ButtonText, Highlight, HighlightedText, Mid, Dark, Light, PlaceholderText, ToolTipBase); a widget parented under the main window has the same. This is the source. |
+
+Palettes read (role: Default / Blue / Polar Bear / Rams / AV-98 Ingram): Window #2d2d2d / #2d2d2d / #c8c7c3 / #c3c8c7 /
+#e3e3e3; WindowText #dddddd / #dddddd / #1c1c1b / #1b1c1c / #313131; Base #434343 / #434343 / #acaca8 / #a8adab /
+#c7c7c7; Dark #282828 / #282828 / #b7b7b2 / #b3b8b6 / #d2d2d2; Button #474e62 / #4a4f57 / #959eb6 / #9d9f9f / #afbaca;
+Highlight #fdba00 / #4e78fd / #5581b9 / #acb9d7 / #fccd00; HighlightedText #271900 / #ffffff / #ffffff / #081024 /
+#2e2300. PlaceholderText is #ffffff in every light theme (unusable); light themes are "Experimental" in H22.
+
+**Token rule** (`theme_tokens.tokens`, one function from the palette to every token; nothing else knows a hex):
+app = Window, pane = Dark, field = Base, button = Button, accent fill = Highlight, text on it = HighlightedText (black or
+white when that is under 4.5:1: Blue's white on #4e78fd is 3.87), text = WindowText; the rest are mixes (labels
+WindowText 28 % toward Window, meta 42 %, disabled 60 %, selection = pane 24 % toward Highlight, hover = pane 7 % toward
+the text, lines = Dark 22 % toward black ...). Then every colour that carries meaning is GUARDED: moved in 2 % steps
+toward the text colour (or black / white) until it has 4.5:1 (text) or 3:1 (marks) on each surface it sits on
+(`ensure`). Light themes need it: Rams' Highlight #acb9d7 is 1.02:1 on its pane, so the accent as a mark (icon on,
+underline, ramp line) becomes #596070 while the Publish fill keeps Houdini's #acb9d7; AV-98 Ingram's #fccd00 -> #886f00.
+Status colours: ours (ok #3ecf8e, update #5b8cff, new #a78bfa, warn #f5b14c, error #f87171) on a dark theme, a dark
+set of the same hues on a light one (#0b7a4b, #2453c9, #6a3fd0, #9a5800, #b8322f), each guarded on app / pane /
+selection the same way (Polar Bear: ok #09643e, warn #814a00). Contrast: 40 pairs a theme, 40 of 40 pass on all six
+(fallback, Default, Blue, Polar Bear, Rams, AV-98 Ingram; `contrast_themes.txt`); before the guard Default failed 6,
+Polar Bear 21.
+
+**Fallback**: outside Houdini (tests, offscreen grabs, the Loader's standalone use) the tokens are today's palette
+(BG_APP #111113, PANE #17171b, ACCENT #5b8cff ...), unchanged, so offscreen grabs and the existing tests keep their
+pixels. In Houdini the panel reads the palette once when built and again on `appThemeChanged`.
+
+**Open, for the user**: Houdini's default accent is amber (#fdba00), the hue of our warn / pinned status (#f5b14c,
+both 40-45 deg). "Status colours mean status only" then clashes in the Default theme: a selected row and a warning
+read alike. Options: (a) warn keeps its colour and always carries its triangle icon and word (shape, not colour,
+says warn); (b) under an accent within 30 deg of warn, warn turns orange-red (#ff8a3d); (c) the panel keeps our blue
+accent and follows only Houdini's neutrals. The mockups show (a).
+
+**Mockups**: `mockups/index.html?theme=default` and `?theme=polar` (`png/default/`, `png/polar/`, the same 33 shots a
+theme), Houdini's own window in each `theme/out_probe3/window_t0.png`, `theme/out_probe4/window_Polar_Bear.png`. The
+HUD is Houdini's drawing and follows its theme by itself.
+
+**What `tools/fx/look.py` hard-codes that the Loader also uses** (a token object must replace these, pixel-checked on
+both tools): PRESSED #26262d, FLAT_HOVER #1f1f25, FLAT_PRESSED #2c2c34, CHECKED #1f2a45, CHECKED_HOVER #22305a,
+CHECKED_PRESSED #1c2850, PRIMARY_PRESSED #2f5bd8, SELECTED_HOVER_LOADER #2e3c5f (Loader `ui.py` 322-333, 532, 3805),
+SELECTED_HOVER #2c395b (grooming), and TEXT_LABEL / TEXT_PRIMARY for `PropsBase`, `SectionBase`, `crisp_icon`. The
+palette itself is imported BY VALUE (`from tools.fx.auto_material.ui import ...`) in 8 files (anim_loader/ui.py,
+auto_material/controller.py, grooming ui.py, ui_effects.py, ui_layers.py, ui_look.py, ui_spine.py, look.py), and the
+style sheets are built from those names at import time. So a theme cannot be swapped by changing module constants:
+`kit/tokens.py` returns a `Tokens` object read when a panel builds its sheet (and rebuilt on a theme change); the
+constants stay as the fallback values. The Loader keeps the fallback until it moves to the kit (its pixels unchanged).
