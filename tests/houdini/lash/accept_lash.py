@@ -103,6 +103,7 @@ def build(scale=1.0, unit_cm=1.0, curves=True, animate=None):
 lash, sk = build()
 geo = lash.geometry()
 check(not lash.errors(), f"cooks from lid curves {lash.errors()}")
+check(lash.evalParm("status") == "" and not geo.findGlobalAttrib("lash_warnings"), f"empty Status, no warning attribute left {lash.evalParm('status')!r}")
 prims = geo.prims()
 cnt = {}
 for p in prims:
@@ -200,8 +201,8 @@ half.parm("snippet").set("if (@P.x < 0) removeprim(0, @primnum, 1);")
 bl.setInput(0, half)
 bg = bl.geometry()
 sides = {p.attribValue("side") for p in bg.prims()}
-check(not bl.errors() and sides == {"L"} and any("No lashes on eye R" in w for w in bl.warnings() + bl.node("generate").warnings()),
-      f"skin of one eye: lashes on that eye only, a warning for the other ({sides}, {bl.node("generate").warnings()})")
+check(not bl.errors() and sides == {"L"} and "No lashes on eye R" in bl.evalParm("status"),
+      f"skin of one eye: lashes on that eye only, Status says why the other has none ({sides}, {bl.evalParm('status')!r})")
 
 print("ALL OK" if not FAIL else f"{len(FAIL)} FAILED")
 sys.exit(1 if FAIL else 0)

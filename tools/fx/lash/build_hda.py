@@ -40,6 +40,14 @@ def _f(name, label, default, lo=None, hi=None, help_="", **kw):
 
 def _parm_templates():
     G = hou.ParmTemplateGroup()
+    # what the cook warns about (no skin under an eye's lids, lashes still through the skin), shown only then: a
+    # warning inside the locked HDA never reaches this node
+    st = hou.StringParmTemplate("status", "Status", 1, default_expression=('details("./generate", "lash_warnings")',),
+                                default_expression_language=(hou.scriptLanguage.Hscript,),
+                                help="Warnings of the last cook. Read only.")
+    st.setConditional(hou.parmCondType.HideWhen, '{ status == "" }')
+    st.setConditional(hou.parmCondType.DisableWhen, "{ npts >= 0 }")
+    G.append(st)
     f = hou.FolderParmTemplate("lashes", "Lashes", folder_type=hou.folderType.Tabs)
     f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(f"{p} (AOV)" for p in PRESET_NAMES),
                                            script_callback="hou.phm().cb_apply_preset(kwargs)",
@@ -123,8 +131,13 @@ def build_network(sub):
     sw.setInput(0, gen)
     sw.setInput(1, pdf)
     sw.parm("input").setExpression('if(strcmp(opinputpath("..", 2), "") == 0, 0, 1)')
+    # the cook's warnings travel as a detail attribute: the Status parm reads it off `generate` (a warning inside a
+    # locked HDA never reaches the asset node, nor does an Error SOP's); the output drops it
+    dl = sub.createNode("attribdelete", "drop_warning_attrib")
+    dl.setInput(0, sw)
+    dl.parm("dtldel").set("lash_warnings")
     out = sub.createNode("output", "output0")
-    out.setInput(0, sw)
+    out.setInput(0, dl)
     out.setDisplayFlag(True)
     out.setRenderFlag(True)
     sub.layoutChildren()

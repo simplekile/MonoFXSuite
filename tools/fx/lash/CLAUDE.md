@@ -31,10 +31,14 @@
 - An eye whose lid lines lie farther than `SKIN_GAP` (0.1 x its width, median) from the skin gets no lashes and a
   warning: with the skin blasted down to one eye and both eyes' curves in, every root of the other eye landed on the
   one nearest skin point left, a tuft at that eye's inner corner (the user's Su test, 2026-12-06).
+- Warnings: a warning inside the locked HDA never reaches the MONO Lash node (`node.warnings()` stays empty; an Error
+  SOP inside does not pass it up either, checked in Houdini 22.0.466). `cook` writes them to the detail attribute
+  `lash_warnings`; the top parm Status (`details("./generate", ...)`, hidden while empty, greyed) shows them, and
+  `drop_warning_attrib` takes the attribute off the output.
 - Nearest skin point: `hou.Geometry.nearestPrim` tests every prim (4.4 ms a call on a 16,000-face head: 5.9 of
   Su's 6.3 s cook). `lash_adapter.lid_skin` keeps a copy of the skin near the lids (prim attrib `orig`) and each root
   is looked up once (a root never moves: keep_off, strays and the pull turn about it): 0.35-0.5 s, the same output.
   `hou.Geometry.intersect` is accelerated (~4 us), keep using it.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
-  PYTHONPATH; 19 checks on a synthetic face).
+  PYTHONPATH; 20 checks on a synthetic face).

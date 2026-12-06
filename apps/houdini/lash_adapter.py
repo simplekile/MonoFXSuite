@@ -28,6 +28,7 @@ PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 with open(PRESETS_FILE, encoding="utf-8") as _fh:
     PRESETS = json.load(_fh)
 WIDTH_PROFILE = [(0.0, .6), (.15, 1.0), (.7, .7), (1.0, .08)]   # thick near the root, a fine tip
+WARN_ATTRIB = "lash_warnings"   # detail string: the cook's warnings, shown in the HDA's Status parm
 SKIN_GAP = .1      # an eye whose lid lines lie farther than this from the skin (x eye width, median) gets no lashes
 NEAR_REACH = .25   # skin kept for the nearest-point search: this far from the lid lines, x the largest lid's extent
 
@@ -257,8 +258,15 @@ def cook(node):
                 pl.setAttribValue(A["turned"], st["turned"])
                 sid += 1
             clump_base += max([st["clump"] for st in S], default=-1) + 1
+    warn = []
     if bare:
-        node.addWarning("No lashes on eye " + ", ".join(bare) + ": its lid lines are that far from the skin (input 1). "
-                        "Keep the skin under both eyes' lids, or give only this eye's lid curves.")
+        warn.append("No lashes on eye " + ", ".join(bare) + ": its lid lines are that far from the skin (input 1). "
+                    "Keep the skin under both eyes' lids, or give only this eye's lid curves.")
     if stuck:
-        node.addWarning(f"{stuck} lashes still pass through the skin after turning {KEEP_OFF_MAX:.0f} deg off it.")
+        warn.append(f"{stuck} lashes still pass through the skin after turning {KEEP_OFF_MAX:.0f} deg off it.")
+    # a warning added here stays on this inner node (a locked HDA passes none up): the HDA's Status parm reads this
+    # detail attribute, and the output drops it
+    geo.addAttrib(hou.attribType.Global, WARN_ATTRIB, "")
+    geo.setGlobalAttribValue(WARN_ATTRIB, " ".join(warn))
+    for w in warn:
+        node.addWarning(w)
