@@ -3489,3 +3489,7 @@ beyond accept's; memory under a long undo chain.
   0.331" until the Overlap mode, which gives stacked fringe layers back their shared skin (bang_08 lost 24 prims
   shared with bang_20). config.REGION_WEIGHT_OVALS = 10 stays internal until then (without it 610 prims change
   owner and bang_08 reads outside 0.99).
+- Influence mask placement (the user, same day): option (a), a row of a new kind "Influence" in the density layers
+  list, with an owner (All locks / group / locks), the same brush and paint / fill child layers, stored per scalp
+  point; its 0-1 result multiplies Influence for every lock under the owner (unpainted 1, never inside a lock's own
+  oval); not counted in density; "Add influence layer" in the panel; painting it runs the local region update.
