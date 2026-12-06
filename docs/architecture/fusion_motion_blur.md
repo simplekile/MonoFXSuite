@@ -489,6 +489,26 @@ on (Quality 128, 180 degrees, Center Bias 0).
 
   The rays are gone. The particles seen through the pink card's edge are left out of the result; in Fusion's
   3D blur they show faintly through it.
+- **Faint rays and dotted lines left at the card's rim** (2026-12-06), from three causes:
+  - **Two cards with one growth rate.** The pink and orange cards fly past the lens side by side, and their K
+    (-1.3257 and -1.3234) differ by less than the 1e-3 tolerance. Recognised by K alone, each card's pixels
+    counted as the other's in the layer, in the clean pass and when the gather left them out. A card is now its
+    K and its depth (within 2 %): `mb_same_card_z`. The depth of a card sits in the card texture's alpha and in the
+    B, A of the layer's right half.
+  - **Particles of nearly the card's colour.** The clean pass's 10 % colour limit let a pale pink particle over the
+    card's edge through (0.18 against 0.183). It is now 3 %.
+  - **The rim past the soft edge.** The edge pass hands the card's depth and K to a ring of pixels round it
+    (r 134-135 on f18). The card has faded out there, and what shows is what lies behind: the orange card and
+    particles, alpha up to 1. Grown, each of those pixels drew a dotted ray. A rim pixel (past the card's radius
+    minus 2 px) whose colour is not the card's 3 px further in is now left out. A hard edge's rim is the card's
+    colour, so it stays (lens plate 0.0006).
+
+  f18 0.0277 -> 0.0275, f24 0.036 -> 0.0356, eleven frames 0.0239 -> 0.0237.
+
+  Left: the card's halo is narrower and dimmer than in Fusion's 3D blur (f18: up to 0.045 darker over its left
+  side). The growth comes from the vectors (k -1.33), but the card's depth from frame to frame (1.23, 0.766, 0.283)
+  says k -1.71. The S camera turns, so a point's screen motion is not the straight line in camera space the
+  perspective path assumes. A sprite carries one vector for all its pixels, so nothing else tells how fast it grows.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 

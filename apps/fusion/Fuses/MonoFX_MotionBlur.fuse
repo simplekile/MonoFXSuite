@@ -574,7 +574,7 @@ __DEVICE__ int mb_same_tile(__TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__
 // Blur. So the card pixel over X at time t is found backwards, Y = C + (X - C - g d) / (1 + e), and the card's
 // colour over the shutter is the mean of what it shows at X over time: exact for the card, its growth and its
 // soft edge, and free of the gather's sampling along a few directions per tile, which a card's fan of paths
-// (every angle at once) broke into streaks at its back and top (lens plate). Card: per pixel (Cx, Cy, R, 1).
+// (every angle at once) broke into streaks at its back and top (lens plate). Card: per pixel (Cx, Cy, R, depth).
 __KERNEL__ void MonoFXMB_CardKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ dep, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(x, y);
 	if (x >= params->width || y >= params->height) return;
@@ -585,14 +585,19 @@ __KERNEL__ void MonoFXMB_CardKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 	if (mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 			-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, x, y, params) != 0.0f) {
 		float4 off = mb_sprite_offset(vectors, x, y, r, params);
-		if (off.z > 0.0f) out = to_float4((float)x + 0.5f - off.x, (float)y + 0.5f - off.y, off.w, 1.0f);
+		if (off.z > 0.0f) out = to_float4((float)x + 0.5f - off.x, (float)y + 0.5f - off.y, off.w, _fmaxf(_tex2DVecN(dep, x, y, 15).x, 1e-6f));
 	}
 	_tex2DVec4Write(dst, x, y, out);
 }
 
 // a pixel of the card drawn apart: the same growth rate (every pixel of a card has its vector)
 __DEVICE__ int mb_same_card(float skipK, float k) { return skipK != 0.0f && _fabs(k - skipK) <= 1e-3f * _fabs(skipK); }
-__DEVICE__ int mb_skip_card(float4 skip, float k) { return mb_same_card(skip.x, k) || mb_same_card(skip.y, k); }
+// and the same depth: two cards flying past the lens side by side grow alike (Fusion 3D f18: the pink card's K -1.3257,
+// the orange one's -1.3234), and with the growth rate alone each was drawn, cleaned and left out as part of the other
+__DEVICE__ int mb_same_card_z(float skipK, float z, float k, float zY) {
+	return mb_same_card(skipK, k) && _fabs(zY - z) <= 0.02f * _fmaxf(_fabs(z), 1e-4f);
+}
+__DEVICE__ int mb_skip_card(float4 skip, float k, float z) { return mb_same_card_z(skip.x, skip.z, k, z) || mb_same_card_z(skip.y, skip.w, k, z); }
 
 // The motion of the card of pixel (ix, iy): 0 if it is no card, else its crossing (1 or 2) with d (the vector to the
 // frame behind the camera) and k (its depth ratio, as in PrepVec). At shutter time t its centre sits at
@@ -620,13 +625,14 @@ __KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXT
 	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
 	if (tx >= params->tilesW || ty >= params->tilesH) return;
 	float4 best = to_float4_s(0.0f);
-	float firstK = 0.0f;
+	float firstK = 0.0f, firstZ = 0.0f;
 	if (params->dirPass == 2) {
 		float4 f = _tex2DVecN(first, tx, ty, 15);
 		float fdx, fdy, fk;
 		int fc = f.w > 0.0f ? mb_card_motion(params, vectors, (int)f.x, (int)f.y, &fdx, &fdy, &fk) : 0;
 		if (!fc) { _tex2DVec4Write(dst, tx, ty, best); return; }
 		firstK = fc == 1 ? fk : -fk;
+		firstZ = _tex2DVecN(card, (int)f.x, (int)f.y, 15).w;
 	}
 	if (params->dirPass == 0) {
 		for (int j = 0; j < params->tile; j++) {
@@ -649,7 +655,7 @@ __KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXT
 				float4 c = _tex2DVecN(card, (int)t.x, (int)t.y, 15);
 				float dx = 0.0f, dy = 0.0f, k = 0.0f;
 				int cross = mb_card_motion(params, vectors, (int)t.x, (int)t.y, &dx, &dy, &k);
-				if (!cross || mb_same_card(firstK, cross == 1 ? k : -k)) continue;
+				if (!cross || mb_same_card_z(firstK, firstZ, cross == 1 ? k : -k, c.w)) continue;
 				float tb = cross == 1 ? params->open : -params->open, tf = cross == 1 ? params->close : -params->close;
 				// the centre runs along d between its places at open and close (through C at the frame); the card
 				// is at most (1 + e) x its radius on the way
@@ -684,8 +690,16 @@ __KERNEL__ void MonoFXMB_CardCleanKernel(__CONSTANTREF__ MbParams *params, __TEX
 	int x = right ? xo - params->width : xo;
 	float4 own = _tex2DVecN(src, x, y, params->compOrder);
 	float4 c = _tex2DVecN(card, x, y, 15);
-	float k = _tex2DVecN(dep, x, y, 15).z;
+	float4 d0 = _tex2DVecN(dep, x, y, 15);
+	float k = d0.z, z = d0.x;
 	float4 out = own;
+	// a card pixel without a centre of its own (its sprite fit failed, ~1 % of f18's pink card): a neighbour's
+	for (int j = 0; j < 25 && c.w <= 0.0f && k != 0.0f; j++) {
+		int nx = x + j % 5 - 2, ny = y + j / 5 - 2;
+		if (nx < 0 || ny < 0 || nx >= params->width || ny >= params->height) continue;
+		float4 dn = _tex2DVecN(dep, nx, ny, 15);
+		if (mb_same_card_z(k, z, dn.z, dn.x)) c = _tex2DVecN(card, nx, ny, 15);
+	}
 	if (c.w > 0.0f && k != 0.0f) {
 		float ox = (float)x + 0.5f - c.x, oy = (float)y + 0.5f - c.y, r = mb_len(ox, oy);
 		float4 best = own;
@@ -693,7 +707,8 @@ __KERNEL__ void MonoFXMB_CardCleanKernel(__CONSTANTREF__ MbParams *params, __TEX
 			float a = 6.2831853f * (float)i / 32.0f;
 			int sx = (int)_floorf(c.x + r * _cosf(a)), sy = (int)_floorf(c.y + r * _sinf(a));
 			if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) continue;
-			if (!mb_same_card(k, _tex2DVecN(dep, sx, sy, 15).z)) continue;
+			float4 ds = _tex2DVecN(dep, sx, sy, 15);
+			if (!mb_same_card_z(k, z, ds.z, ds.x)) continue;
 			float4 v = _tex2DVecN(src, sx, sy, params->compOrder);
 			if (v.w < best.w) best = v;
 		}
@@ -702,7 +717,23 @@ __KERNEL__ void MonoFXMB_CardCleanKernel(__CONSTANTREF__ MbParams *params, __TEX
 		if (best.w < own.w - 0.02f && best.w > 1e-3f && own.w > 1e-3f) {
 			float ux = own.x / own.w - best.x / best.w, uy = own.y / own.w - best.y / best.w, uz = own.z / own.w - best.z / best.w;
 			float ref = _fmaxf((best.x + best.y + best.z) / best.w, 1e-3f);
-			if ((_fabs(ux) + _fabs(uy) + _fabs(uz)) > 0.1f * ref) out = best;
+			if ((_fabs(ux) + _fabs(uy) + _fabs(uz)) > 0.03f * ref) out = best;
+		}
+		// The rim the edge pass adds round the card (its depth and K handed out) lies past the card's soft edge,
+		// where the card has all but faded: what shows there is what is behind, all round (f18: the orange card and
+		// particles at r 134-135, alpha up to 1), and grown each pixel drew a dotted ray. A rim pixel whose colour is
+		// not the card's 3 px further in is left out. A hard edge's rim (the lens plate) is the card's colour.
+		if (r > c.z - 2.0f && out.w > 1e-3f && r > 4.0f) {
+			int ix = (int)_floorf(c.x + ox * (r - 3.0f) / r), iy = (int)_floorf(c.y + oy * (r - 3.0f) / r);
+			if (ix >= 0 && iy >= 0 && ix < params->width && iy < params->height) {
+				float4 di = _tex2DVecN(dep, ix, iy, 15);
+				float4 v = _tex2DVecN(src, ix, iy, params->compOrder);
+				if (mb_same_card_z(k, z, di.z, di.x) && v.w > 1e-3f) {
+					float ux = out.x / out.w - v.x / v.w, uy = out.y / out.w - v.y / v.w, uz = out.z / out.w - v.z / v.w;
+					float ref = _fmaxf((v.x + v.y + v.z) / v.w, 1e-3f);
+					if ((_fabs(ux) + _fabs(uy) + _fabs(uz)) > 0.03f * ref) out = to_float4_s(0.0f);
+				}
+			}
 		}
 	}
 	if (right) out = out.w < own.w && out.w < 0.98f ? (own - out) / (1.0f - out.w) : to_float4_s(0.0f);
@@ -717,7 +748,7 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 	int cross = mb_card_motion(params, vectors, ix, iy, &dx, &dy, &k);
 	if (!cross || c0.w <= 0.0f) return to_float4_s(0.0f);
 	float len = mb_len(dx, dy);
-	float cardK = cross == 1 ? k : -k;
+	float cardK = cross == 1 ? k : -k, cardZ = _tex2DVecN(dep, ix, iy, 15).x;
 	float sb = params->open, sf = params->close;
 	float tb = cross == 1 ? sb : -sb, tf = cross == 1 ? sf : -sf;
 	float gb = tb * (1.0f + k) / _fmaxf(1.0f + k * tb, 0.05f), gf = tf * (1.0f + k) / _fmaxf(1.0f + k * tf, 0.05f);
@@ -753,11 +784,12 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 			if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) continue;
 			// a pixel of this card, by the same test the gather leaves it out with (its growth rate, rim pixels
 			// included): by its own centre fit, a card cut by the frame's edge drew nothing and vanished
-			float kY = _tex2DVecN(dep, sx, sy, 15).z;
+			float4 dY = _tex2DVecN(dep, sx, sy, 15);
+			float kY = dY.z;
 			float w = ((c & 1) ? fx : 1.0f - fx) * ((c >> 1) ? fy : 1.0f - fy);
 			// src is CardClean's (RGBA order): left the card's own colour, right what a card's soft edge lets
 			// through, which inside this card's outline is this card seen through another one's edge
-			if (mb_same_card(cardK, kY)) acc += _tex2DVecN(src, sx, sy, 15) * w;
+			if (mb_same_card_z(cardK, cardZ, kY, dY.x)) acc += _tex2DVecN(src, sx, sy, 15) * w;
 			else if (kY != 0.0f && mb_len((float)sx + 0.5f - c0.x, (float)sy + 0.5f - c0.y) <= c0.z)
 				acc += _tex2DVecN(src, sx + params->width, sy, 15) * w;
 		}
@@ -766,7 +798,7 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 }
 
 // Twice the frame's width: left the layer (premultiplied, alpha + 2 where a card is drawn), right the growth rates K
-// of the (up to two) cards drawn there (R, G), so the gather leaves out only that card's pixels: one card is drawn per tile (the
+// of the (up to two) cards drawn there (R, G) and their depths (B, A), so the gather leaves out only that card's pixels: one card is drawn per tile (the
 // largest), and leaving out every card's pixels lost the smaller ones beside it (Fusion 3D f18, f24: 6-9 % dark).
 __KERNEL__ void MonoFXMB_CardLayerKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ ncard, __TEXTURE2D__ ncard2, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(xo, y);
@@ -780,10 +812,12 @@ __KERNEL__ void MonoFXMB_CardLayerKernel(__CONSTANTREF__ MbParams *params, __TEX
 		float4 r = _tex2DVecN(vectors, (int)nc.x, (int)nc.y, 15);
 		out.x = mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 			-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, (int)nc.x, (int)nc.y, params);
+		out.z = _tex2DVecN(dep, (int)nc.x, (int)nc.y, 15).x;
 		if (nc2.w > 0.0f) {
 			r = _tex2DVecN(vectors, (int)nc2.x, (int)nc2.y, 15);
 			out.y = mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 				-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, (int)nc2.x, (int)nc2.y, params);
+			out.w = _tex2DVecN(dep, (int)nc2.x, (int)nc2.y, 15).x;
 		}
 	} else if (nc.w > 0.0f) {
 		out = mb_card_layer(params, src, card, dep, vectors, x, y, (int)nc.x, (int)nc.y);
@@ -817,7 +851,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	// colour left out (it is in the layer). With the card's depth and path, the particles behind it were smeared
 	// along the card's motion as "revealed by its blur", taken sharp from the unblurred image (Fusion 3D f23: a
 	// yellow shard and pink marks inside the big card).
-	int skipX = mb_skip_card(skip, dX.z);
+	int skipX = mb_skip_card(skip, dX.z, dX.x);
 	if (skipX) { zX = 1.0e9f; lX = 0.5f; vX = to_float4_s(0.0f); dX.y = 0.0f; dX.z = 0.0f; }
 	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
 	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
@@ -887,7 +921,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;
 		float4 dY = _tex2DVecN(dep, ix, iy, 15);
-		if (mb_skip_card(skip, dY.z)) continue;
+		if (mb_skip_card(skip, dY.z, dY.x)) continue;
 		float4 vY = _tex2DVecN(vec, ix, iy, 15);
 		float lY = _fmaxf(dY.y, 0.5f);
 		float ox_ = (float)(x - ix), oy_ = (float)(y - iy);
