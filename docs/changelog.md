@@ -10,7 +10,7 @@
 - **MONO Lash** shows its warnings (an eye left without lashes, lashes still through the skin) in a Status line at the top of its parameters; before, they stayed on a node inside it where nobody saw them.
 - **MONO Lash** Upper and Lower Lid tabs are split into Placement, Length, Elevation, Curl, Fan and Clumps. Length and Curl have a value the ramp multiplies (one knob for longer or curlier lashes); Elevation and Fan have Min and Max with the ramp between them. Presets give the same lashes; nodes made before keep theirs.
 - **MONO Lash** Lid Edges has the arrow button of Houdini's group fields: click it, pick the lid edge loops on the head in the viewport, Enter. No need to turn the edges into curves first.
-- **MONO Lash** presets ShaJia and ALS fixed: ShaJia's upper lashes lay flat along the inner half of the lid and its lower ones curled backward at the outer corner; ALS's lower lid was 4-5 big tufts in its outer half, now 40 lashes in small clumps from where its lashes start.
+- **MONO Lash** presets ShaJia and ALS fixed: ShaJia is measured again on its head's lash-line edge loop (its upper lashes lay flat along the inner half of the lid and its lower ones curled backward at the outer corner); ALS's lower lid was 4-5 big tufts in its outer half, now 40 lashes in small clumps from where its lashes start.
 - **MONO Lash** Width Ramp per lid (Placement): lashes get finer toward the corners. Presets thin them to 0.6 of Width at the corners; nodes made before keep one width along the lid.
 
 ### Fusion

@@ -187,18 +187,27 @@ folder `lash_edge_loops/` with the scripts (`loops.py`, `ringvar.py`, `gen_rings
 ## ShaJia and ALS presets fixed (the user's report, 2026-12-06)
 
 - ShaJia, read from cards: its upper lid's inner half (u' < 0.5) was misread, the ramps jumped at u' 0.4-0.5
-  (elevation -45 to +29, curl -32 to 65, fan 54 to -25: the inner half lay flat along the lid). That half now takes
-  the mean shape of YN, LD, Su and ALS, scaled (length, curl) or moved (elevation, fan) to meet ShaJia's own value at
-  u' 0.5; u' >= 0.5 stays as measured. Its lower curl went negative toward the outer corner (-30): the others' shape
-  at its inner half's mean (~14 deg). Still not measured on a lid loop.
+  (elevation -45 to +29, curl -32 to 65, fan 54 to -25: the inner half lay flat along the lid), and its lower curl
+  went to -30 at the outer corner. Its lid line then was the 86-point loop round the whole eye region: the loop
+  search picked the loop nearest the old line fitted through the roots, not the roots. Measured again (2026-12-07,
+  the user's ask) on ring 6 of the 36-point loops round its left eye (`loops_ShaJia.json`), the loop nearest its card
+  roots (mean gap 0.30 upper, 0.15 lower, eye width 4.4) on which Keep off Skin turns 19 of 120 upper lashes by 8 deg
+  on average and no lower one (rings 3 / 8 / 9: 55 / 39 / 61 upper; ring 4: 15 by 36 deg). Upper from the card
+  `up_eyelash` (27 lashes, u 0.03-1.00): length 0.03 / 0.17 / 0.11 x width, elevation 59 / 46 / 61, curl 16 / 74 / 51
+  (the innermost two too short to read a curl: the next key's), fan about 0, more lashes past u 0.8. The second card
+  `up_eyelash2` (17 lashes at u 0.68-0.78, curl -9) is the tangle at the outer corner and is left out. Lower: 5 of
+  the 14 read strands are lashes (the rest under 0.03 x width, the card's edge), all at u 0.63-0.68: their length
+  0.12, elevation 7, curl 57, spread over the old u 0.56-0.82, density flat. Counts stay 120 / 40 (the cards show 44
+  / 14). Low confidence still: cards, few lashes.
 - ALS: Start / End came from its XGen guides (upper from u 0.10, lower 0.35), Density and the lower lid's clumps
   from its strand mesh, whose 26 lower lashes all sit at u 0.61-1.0 and upper ones from 0.26: the lower lid made
   4-5 V-shaped tufts in its outer half. The rendered lashes follow the guides, so Density now starts at the first
   lash (upper 0.45, 0.7 over the first quarter; lower 0.6 rising to 1.1, 0.8 at the outer end) and the lower lid
   has 40 lashes, Clumped 0.6, Clump Size 3, Variation 1, Clump Amount 0.8 (the ALS rows above and in "Clumps v0.2"
   are the mesh's).
-- Pictures: `preset_ShaJia_on_Su.png`, `preset_ALS_on_Su.png` (before), `presets_fixed_on_Su.png` (after), in the
-  side-session notes folder `lash_edge_loops/`.
+- Pictures: `preset_ShaJia_on_Su.png`, `preset_ALS_on_Su.png` (before), `presets_fixed_on_Su.png` (after), and every
+  preset on its own head beside its reference, front and side, `presets_vs_ref_<char>.png` (script
+  `all_presets_pic.py`), in the side-session notes folder `lash_edge_loops/`.
 
 ## Decisions (the user, 2026-12-06)
 
