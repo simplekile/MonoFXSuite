@@ -37,7 +37,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh, else nearest root).
   Above Influence 1 (effective, x its mask) a lock passes the mesh limit too, by the same d / Influence (the user's
   pick 1 after the L1-L5 repro, 2026-12-06: from 0.15 to 3 Influence moved nothing around a fringe lock); at 1 and
-  below the split is as before to the bit. It is a step at 1: bang_03 2,033 at 1, 10,628 at 1.05.
+  below the split is as before to the bit. Past its own mesh it grows by distance (the user's pick, 2026-12-06): only
+  within (Influence - 1) x `config.INFLUENCE_BAND_CM` (10 cm, straight line) of its territory, the skin it holds by the
+  mesh limit or its root oval (`logic.band_territory`, always measured on the whole scalp: a partial split passes it).
+  Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
+  A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
+  band (`region_candidates(territory=)`): Helen bang_03 at 1.5 / 3, 10,578 / 24,320 prims, 0.74 / 1.01 s (0.44 s at 1).
+- deform_capture reads its rest hair through `deform_capture_piece` (a constant prim attribute `mx_deform_piece`
+  as its Piece Attribute, Pre-Separate off): SideFX's Point Deform cooks its inner attribpromote1 on the Piece
+  Attribute even when it is empty and warned "Output attribute name not legal." on every cook. One piece: the same
+  capture.
   Max reach (`max_reach_cm`, the user's pick of cm, 2026-12-06; inherited like Influence, default 25): skin farther
   than it from a lock's root, in a straight line, is never that lock's by any rule (oval, weighted, the mesh limit's
   nearest mesh, fallback, every_lock); Influence does not scale it. It never cuts the lock's own root oval
