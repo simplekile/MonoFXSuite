@@ -4233,3 +4233,16 @@ Asked with 075's repro numbers (block above); every recommendation taken:
 4. **Narrowed view is said.** While the panel narrows the strands to the picked locks, the viewport (HUD) says
    so, with the key to show all.
 L1 (HUD KeyError 'locks') stays open: not reproduced in 6 real cycles; needs the user's exact steps.
+### Standing warning "pick_skin_bare: no match for *" removed (072, 2026-12-06, the lead's ask after 075's L1-L5 repro)
+
+- Cause: `pick_skin_bare` was an Attribute Delete with Detail `*` on SCALP_FINE, inside the compiled per-lock loop.
+  The skin has no detail attributes, and in a compiled block a pattern that matches nothing warns. So every cook
+  carried the warning on `loop_compile_end`, as saved: "Invalid attribute specification: no match for *", once a lock.
+  A plain cook outside a compiled block does not warn.
+- Fix: a detail wrangle (`VEX_DETAIL_BARE`) removes every detail attribute it finds. Having none is no warning.
+- Checks:
+  - helen_v01 cooks with no warning from it.
+  - Byte-equal against `det_base_d6a4948` (single-threaded, `probe_det/bare_eq/`): helen_v01, helen_edited, sh020 rest
+    and sh025 f30. Cold cook times are the same within 0.3 s.
+  - pytest passes.
+- Left: `deform_capture/attribpromote1` warns "Output attribute name not legal." on helen_v01. Not looked at.
