@@ -4402,6 +4402,11 @@ The user changed the earlier "after the product ships" ("hay sửa UI luôn"). T
 session 076 (inventory, one module per component kind on `tools/fx/look.py`, 2-3 directions as mockups, the user
 picks), with no change to product code. The rebuild of the panel on the modules waits until v0.3 merges, so it does
 not collide with 072's panel edits.
+- The user's pick (2026-12-07, "vậy tham khảo giao diện houdini 22 đi"): the panel follows Houdini 22's own UI.
+  Direction A (parameter pane: right-aligned labels, field then slider, checkboxes, folding section bars, joined
+  button strips) is the base. 076 refines it against real Houdini 22 grabs (parameter pane, Scene Graph Tree / data
+  tree, menus, toolbars, HUD) in the Default and Polar Bear themes before the rebuild. Directions B and C are dropped.
+  The warn colour against Houdini's amber accent is still the user's to pick; the mockups keep (a), icon and word.
 
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
