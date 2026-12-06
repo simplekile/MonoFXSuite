@@ -2320,6 +2320,24 @@ away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
 Lead (2026-12-04): the design matches the user's ask; delete drops the handle's bend and leaves the neighbours (as
 deleting a curve point in other DCCs). Built after notes 17-19; 064 adds the HUD rows.
 
+Built by 072 (2026-12-06, branch `claude/grooming-v03-w2b-note49-wip`; sandbox `tests/t119_w2b/`, headless):
+- As designed: `Lock.shares` / prim array `edit_share`; [] takes the old code path (logic and VEX), so a groom with no
+  insert is the same. Insert / delete in `logic`, `insert_handle` / `remove_handles` / `handle_share_at` in the
+  adapter, one undo step each; auto, + / - and a count change space the handles evenly again. Viewer state: Ctrl +
+  click on a picked lock's guide in Edit, Del with handles picked (Del with none keeps Remove lock).
+- Found while checking: `edit_share` exists on every spine once one lock has shares, and as a key attribute it
+  recooked every lock on the first insert (other locks moved 0.0016 cm, the loop's run-to-run noise). It is now in a
+  lock's cache key only when not empty, like `edit_tilt`: the other locks byte-equal.
+- Helen (`accept_note28.py`, the note 49 split): no insert, output 1 against three runs of the build before (dab1173):
+  0.0062 cm, equal to that build's own spread between its runs (0.0062 cm), so no change of ours shows. hair_bang_11
+  bent (tip 2 cm), a handle halfway between handles 1 and 2: spine = logic within 2e-5 cm, the guide moved 0.016 cm
+  at most, other locks byte-equal, one undo step, undo restores it; removing it again gives the hair byte-equal to
+  before. hair_back_01 tilted with a handle width, a handle between 2 and 3: the network's width factor = logic within
+  2e-7; VEX `tilt_at_s` = logic within 5e-6 on 4-12 uneven handles. Refusals (root, tip, near a handle, under 4
+  handles) write nothing. pytest `tests/test_grooming_note28.py` (38).
+- Not tested: Ctrl + click and Del in the GUI (needs the lead's OK); 064 adds the HUD rows. Not done: insert on the
+  drawn lock was checked in pytest only.
+
 ### B2, note 18 option d: shared skin split by section (2026-12-04, prototype only, nothing in the HDA)
 
 The user's call: drop a / b; prototype d. The density stays on the skin, and only the division of shared skin changes:

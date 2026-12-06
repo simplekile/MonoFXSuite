@@ -121,6 +121,17 @@ def _handles(raw) -> int | None:
     return min(config.HANDLES_MAX, max(config.HANDLES_MIN, int(raw)))
 
 
+def _shares(raw) -> list[float]:
+    """Stored handle shares (note 28) as `logic.clean_shares` reads them; anything not valid drops the list (even
+    handles, as before): old data without `shares` reads [] and the groom is the same."""
+    if raw is None or isinstance(raw, (str, bytes, dict)):
+        return []
+    try:
+        return logic.clean_shares(list(raw))
+    except (TypeError, ValueError):
+        return []
+
+
 def _tilts(raw) -> list[float]:
     """Stored tilts (radians, one a handle) as floats. Anything that is not a list of finite numbers drops the
     whole list (it cannot be guessed which handle a value was), and tilts all within config.TILT_STILL are no
@@ -256,6 +267,9 @@ class Lock:
     # B7': width / thickness multipliers per handle (1 = as measured after the lock's settings); [] = none
     widths: list[float] = field(default_factory=list)
     depths: list[float] = field(default_factory=list)
+    # note 28: the handles' shares along the lock when an insert / delete left them uneven (0 root .. 1 tip, one a
+    # handle); [] = even, k / (K - 1). Along the measured spine on a lock of the mesh, along its curve on a drawn one
+    shares: list[float] = field(default_factory=list)
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -290,9 +304,10 @@ class Lock:
         as drawn (its root, length and direction with it); the tilt goes to 0 ([]) on both. False when there was no
         edit."""
         if not self.edited:
-            self.tilt, self.widths, self.depths = [], [], []
-            return False
-        self.tilt, self.widths, self.depths = [], [], []
+            had = bool(self.shares)          # note 28: uneven handles on the measured spine go even again
+            self.tilt, self.widths, self.depths, self.shares = [], [], [], []
+            return had
+        self.tilt, self.widths, self.depths, self.shares = [], [], [], []
         if self.drawn:
             if len(self.drawn_curve) > 0:
                 self.curve = list(self.drawn_curve)
@@ -316,6 +331,7 @@ class Orphan:
     tilt: list[float] = field(default_factory=list)     # its tilts (radians, one a handle), kept with the edit
     widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
     depths: list[float] = field(default_factory=list)
+    shares: list[float] = field(default_factory=list)   # note 28: its handles' shares, kept with the edit
 
     @property
     def tilted(self) -> bool:
@@ -332,7 +348,7 @@ class Orphan:
         kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
                    excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
-                   widths=list(lk.widths), depths=list(lk.depths))
+                   widths=list(lk.widths), depths=list(lk.depths), shares=list(lk.shares))
 
 
 @dataclass
@@ -634,6 +650,7 @@ class GroomData:
             # without wiped the target's edit); the edit goes over whole (a tilt-only orphan leaves no spine)
             lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
             lk.widths, lk.depths = list(orphan.widths), list(orphan.depths)
+            lk.shares = list(orphan.shares)
         lk.match = "ok"
         self.orphans.remove(orphan)
         self.reassign_effect_lock(orphan_id, lock_id)
@@ -1048,6 +1065,7 @@ class GroomData:
                     width_ramp=_ramp(lk.get("width_ramp")), depth_ramp=_ramp(lk.get("depth_ramp")),
                     tilt=_tilts(lk.get("tilt")),
                     widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
+                    shares=_shares(lk.get("shares")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -1056,7 +1074,8 @@ class GroomData:
                        overrides=_clean_overrides(o.get("overrides")),
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
                        spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
-                       widths=_sections(o.get("widths")), depths=_sections(o.get("depths")))
+                       widths=_sections(o.get("widths")), depths=_sections(o.get("depths")),
+                       shares=_shares(o.get("shares")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),

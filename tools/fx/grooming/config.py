@@ -209,6 +209,13 @@ STROKE_TOL_CM = 0.25
 # expected to stay within this. Fewer handles than the edit was made with may not hold it (a local bend needs
 # handles close together): the function returns the distance so the caller can say so
 RESAMPLE_TOL_CM = 0.25
+# Note 28 (the user, t114): Ctrl + click on a picked lock's guide inserts a handle there, Del removes picked ones; the
+# others stay where they are. A click within SHARE_GAP of the lock's length (or SHARE_GAP_CM, the larger) of a handle
+# inserts nothing. Uneven handles store their shares (`Lock.shares`, prim array ATTR_EDIT_SHARE); shares within
+# SHARES_EVEN_EPS of k / (K - 1) are stored as [] (even, the groom byte-equal)
+SHARE_GAP = 0.03
+SHARE_GAP_CM = 0.5
+SHARES_EVEN_EPS = 1e-6
 # A stored root at the root frame's origin (within this, scene units) was never moved: it stays the measured root
 # (the spike's VEX rule); a moved root goes onto the skin (U5)
 ROOT_MOVED_EPS = 1e-7
@@ -265,6 +272,8 @@ ATTR_EDITED = "edited"
 # the redesign's tilt (B2'): `logic.flat_tilts` as a prim float array beside edit_cp ([] = no tilt: the turn is
 # skipped, and lock_keys leaves an empty one out of the key, so an untilted lock's key is what it was)
 ATTR_EDIT_TILT = "edit_tilt"
+# note 28: the shares of a lock's handles along it when they are uneven (`logic.flat_shares`; absent or [] = even)
+ATTR_EDIT_SHARE = "edit_share"
 # the Python viewer state of Edit points / Draw lock: the node's OWN state since the redesign (B3', the user
 # 2026-11-30: a nodeless state cannot bind Houdini's xform handle, t91 S2), so it is named after the node type
 POINTS_STATE = HDA_TYPE
@@ -296,6 +305,8 @@ UNDO_SPINE: dict[str, str] = {
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
     "thick": "MONO Grooming: Handle depth",         # B7': a handle's thickness x
+    "insert": "MONO Grooming: Insert handle",           # note 28 (Ctrl + click on the guide)
+    "remove_handles": "MONO Grooming: Remove handle",   # note 28 (Del with handles picked)
     "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",

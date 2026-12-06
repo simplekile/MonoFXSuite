@@ -1639,6 +1639,28 @@ float tilt_at(float tl[]; float u) {
     return (2 * f3 - 3 * f2 + 1) * tl[k] + (f3 - 2 * f2 + f) * tilt_slope(tl, k)
          + (-2 * f3 + 3 * f2) * tl[k + 1] + (f3 - f2) * tilt_slope(tl, k + 1);
 }
+// note 28: handles at their own shares sh (prim array edit_share, one a handle); none (or another count) = even, tilt_at
+// above unchanged. The same monotone rule on the deltas per share, the Hermite on each segment's own length
+// (logic.tilt_at with knots)
+float tilt_slope_s(float tl[]; float sh[]; int k) {
+    int K = len(tl);
+    if (K < 2) return 0;
+    if (k <= 0) return (tl[1] - tl[0]) / (sh[1] - sh[0]) * 0.5;
+    if (k >= K - 1) return (tl[K - 1] - tl[K - 2]) / (sh[K - 1] - sh[K - 2]) * 0.5;
+    float a = (tl[k] - tl[k - 1]) / (sh[k] - sh[k - 1]), b = (tl[k + 1] - tl[k]) / (sh[k + 1] - sh[k]);
+    return a * b > 0 ? 2 * a * b / (a + b) : 0;
+}
+float tilt_at_s(float tl[]; float sh[]; float u) {
+    int K = len(tl);
+    if (K < 2 || len(sh) != K) return tilt_at(tl, u);
+    float x = clamp(u, 0, 1);
+    int k = 0;
+    while (k < K - 2 && sh[k + 1] <= x) k++;
+    float h = sh[k + 1] - sh[k];
+    float f = (x - sh[k]) / h, f2 = f * f, f3 = f2 * f;
+    return (2 * f3 - 3 * f2 + 1) * tl[k] + (f3 - 2 * f2 + f) * h * tilt_slope_s(tl, sh, k)
+         + (-2 * f3 + 3 * f2) * tl[k + 1] + (f3 - f2) * h * tilt_slope_s(tl, sh, k + 1);
+}
 // arc length share along a spine polyline of each of its points (primuv's u is uniform by vertex: the point at
 // parameter u lies on segment floor(u (n - 1)), so its share is the linear mix of its segment ends' shares)
 function float[] tilt_shares(int geo; int pr) {
@@ -1678,6 +1700,7 @@ VEX_STRAND_TILT = r"""
 function vector[] tilt_strand(vector P[]; float u0; float ub) {
     float tl[] = prim(1, "edit_tilt", 0);
     if (len(tl) == 0) return P;
+    float sh[] = prim(1, "edit_share", 0);
     int n = len(P);
     if (n < 2) return P;
     float S[] = tilt_shares(1, 0);
@@ -1685,7 +1708,7 @@ function vector[] tilt_strand(vector P[]; float u0; float ub) {
     for (int i = 1; i < n; i++) {
         float v = float(i) / (n - 1);
         float pu = lerp(u0, 1, v);
-        float ang = tilt_at(tl, tilt_share(S, pu)) * smooth(0, ub, v);
+        float ang = tilt_at_s(tl, sh, tilt_share(S, pu)) * smooth(0, ub, v);
         if (ang == 0) continue;
         vector c = primuv(1, "P", 0, set(pu, 0, 0));
         vector t = normalize(primuv(1, "tangentu", 0, set(pu, 0, 0)));
@@ -2492,6 +2515,9 @@ i@edited = len(f[]@edit_tilt) > 0 || len(ew_) > 0 || len(et_) > 0;
 float cp[] = f[]@edit_cp;
 int K = len(cp) / 3;
 if (K < 2) return;
+// note 28: handles at their own shares (prim(), not f[]@: binding would make the attribute on every spine)
+float sh[] = prim(0, "edit_share", @primnum);
+int uneven = len(sh) == K;
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
@@ -2510,7 +2536,7 @@ vector m0 = cross(t0, a0);
 vector D[]; resize(D, K);
 int j = 0;
 for (int k = 0; k < K; k++) {
-    float sk = L * k / (K - 1);
+    float sk = uneven ? L * sh[k] : L * k / (K - 1);
     while (j < n - 2 && S[j + 1] < sk) j++;
     float f = clamp((sk - S[j]) / max(S[j + 1] - S[j], 1e-12), 0, 1);
     vector mk = lerp(P[j], P[j + 1], f);
@@ -2528,7 +2554,25 @@ float dmax = 0;
 foreach (vector dk; D) dmax = max(dmax, length(dk));
 if (dmax <= %(still)s) return;
 vector N[]; resize(N, n);
+// note 28, uneven shares: the cubic Hermite on each segment's own length, slopes (D[k+1] - D[k-1]) / (s[k+1] - s[k-1]),
+// ends clamped (logic.catmull_rom_at with knots; even shares give today's uniform Catmull-Rom below, bit for bit)
+vector M[]; resize(M, K);
+if (uneven) {
+    M[0] = (D[1] - D[0]) / (2 * (sh[1] - sh[0]));
+    M[K - 1] = (D[K - 1] - D[K - 2]) / (2 * (sh[K - 1] - sh[K - 2]));
+    for (int k = 1; k < K - 1; k++) M[k] = (D[k + 1] - D[k - 1]) / (sh[k + 1] - sh[k - 1]);
+}
+int kk = 0;
 for (int i = 0; i < n; i++) {
+    if (uneven) {
+        float u = clamp(S[i] / L, 0, 1);
+        while (kk < K - 2 && sh[kk + 1] <= u) kk++;
+        float h = sh[kk + 1] - sh[kk];
+        float f = (u - sh[kk]) / h, f2 = f * f, f3 = f2 * f;
+        N[i] = P[i] + (2 * f3 - 3 * f2 + 1) * D[kk] + (f3 - 2 * f2 + f) * h * M[kk] + (-2 * f3 + 3 * f2) * D[kk + 1]
+             + (f3 - f2) * h * M[kk + 1];
+        continue;
+    }
     float x = S[i] / L * (K - 1);
     int k = min(int(floor(x)), K - 2);
     float f = x - k;
@@ -2595,7 +2639,8 @@ v@P = c1 + t1 * dot(d, t0) + a1 * (dot(d, a0) * fw) + m1 * (dot(d, m0) * ft);
 // the piece (VEX_PIECE_U reads MESH_CARRIED) see the turned cross-section
 float tl[] = prim(2, "edit_tilt", s1);
 if (len(tl) > 0) {
-    float ang = tilt_at(tl, tilt_share(tilt_shares(2, s1), uv.x));
+    float sh[] = prim(2, "edit_share", s1);
+    float ang = tilt_at_s(tl, sh, tilt_share(tilt_shares(2, s1), uv.x));
     if (ang != 0) v@P = c1 + qrotate(quaternion(ang, t1), v@P - c1);
 }
 i@carried = 1;
@@ -2613,9 +2658,10 @@ addpointattrib(0, "edit_wf", 1.0);
 addpointattrib(0, "edit_tf", 1.0);
 int pts[] = primpoints(0, @primnum);
 float S[] = tilt_shares(0, @primnum);
+float sh[] = prim(0, "edit_share", @primnum);
 for (int i = 0; i < len(pts); i++) {
-    if (len(ew) > 0) setpointattrib(0, "edit_wf", pts[i], tilt_at(ew, S[i]));
-    if (len(et) > 0) setpointattrib(0, "edit_tf", pts[i], tilt_at(et, S[i]));
+    if (len(ew) > 0) setpointattrib(0, "edit_wf", pts[i], tilt_at_s(ew, sh, S[i]));
+    if (len(et) > 0) setpointattrib(0, "edit_tf", pts[i], tilt_at_s(et, sh, S[i]));
 }
 """
 
@@ -2674,6 +2720,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     int n = len(pts);
     if (n < 2) continue;
     float tl[] = prim(1, "edit_tilt", pr);
+    float sh_[] = prim(1, "edit_share", pr);
     float S[] = tilt_shares(1, pr);
     float tmin = prim(1, "depth_min", pr);
     int hw = haspointattrib(1, "edit_wf");
@@ -2701,7 +2748,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
         a = normalize(a - t * dot(a, t));
         vector b = cross(t, a);
-        float ang = len(tl) > 0 ? tilt_at(tl, S[i]) : 0.0;
+        float ang = len(tl) > 0 ? tilt_at_s(tl, sh_, S[i]) : 0.0;
         vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
         float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
         float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);

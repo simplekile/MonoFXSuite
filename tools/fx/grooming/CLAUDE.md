@@ -1066,6 +1066,31 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Measured on the fixture (sandbox `tests/t77_redraw_model/numbers.json`): re-sampling 5 -> 8 -> 5 moves the
     edited spine 0.017-0.058 cm, but 0.22 cm for the 89.6 cm lock turned 25 deg (its tip 34 cm away): near the
     0.25 cm tolerance; fewer handles than the edit was made with can miss a local bend (the caller says so).
+- v0.3 W2B note 28, handles inserted / deleted in place (2026-12-06; design and numbers in the plan block "B2, note
+  28"; pytest `tests/test_grooming_note28.py`, hython `tests/houdini/grooming/accept_note28.py`):
+  - `Lock.shares` (also on `Orphan`, copy records, publish import): one share a handle, 0 root .. 1 tip, only when an
+    insert / delete left them uneven; [] = even, k / (K - 1) (`logic.clean_shares` writes [] within
+    `SHARES_EVEN_EPS`). Along the MEASURED spine on a lock of the mesh, along its curve on a drawn lock (where its
+    tilts / sections sit; its curve stays a uniform Catmull-Rom through its handles). Prim array `edit_share`,
+    written only while some lock has shares, read with `prim()` (a `f[]@` binding would add it to every spine) and,
+    like `edit_tilt`, in a lock's cache key only when not empty: the first insert recooked every lock otherwise
+    (0.0016 cm of run-to-run noise on locks nothing changed).
+  - Empty shares take the old code path unchanged (`catmull_rom_at` -> `catmull_rom`, `tilt_at` without knots,
+    VEX `tilt_at_s` -> `tilt_at`, `spine_edit`'s `uneven` branch off), so a groom without an insert is the same.
+    Uneven: the Hermite on each segment's own length (moves: Catmull-Rom slopes; tilt / width / depth: the monotone
+    slopes on deltas per share). Callers pass `knots=lk.shares`: `measured_handles`, `edited_spine`,
+    `resample_spine` (old knots; the new handles are even), `resample_tilts` / `_sections`, the viewer state's
+    `_preview_spine`.
+  - `logic.insert_handle` / `insert_drawn_handle`: the new handle takes the curve's move, tilt, width and depth at
+    that share (the guide passes the same point; `gap_cm` = how far the rest of the spine moved). Refused within
+    `share_gap` (`SHARE_GAP` 0.03 of the length or `SHARE_GAP_CM` 0.5, the larger), at the ends, past HANDLES_MAX.
+    `delete_handles`: never the root or tip, never below HANDLES_MIN; the neighbours keep their places. An unedited
+    lock stays unedited (spine [], measured handles at the new shares). `lk.handles` becomes the new count.
+  - Adapter: `insert_handle(node, lid, share | point)` (`handle_share_at`: the guide point nearest a click, its share
+    along the measured spine), `remove_handles(node, {lid: [k]})`, one undo step each ("Insert handle" / "Remove
+    handle"). `set_handle_count` (auto, + / -) and a count change through `set_points` space evenly again
+    (`_recount`). Viewer state: Ctrl + click on a picked lock's guide in Edit inserts (`points_view.nearest_spine_point`),
+    Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
 - v0.2b lock redraw, B2 network and adapter (2026-11-20; sandbox `tests/t79_redraw_network/`, `report.md` there;
   acceptance `tests/houdini/grooming/accept_v02b.py` + `_sub.py` / `_shot.py` / `_lib.py`, pytest
   `tests/test_grooming_adapter_spines.py`):

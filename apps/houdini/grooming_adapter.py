@@ -102,6 +102,8 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      "auto_key", "auto_cached",
                      config.ATTR_EDIT_TILT,                 # in the key only when not empty (cook_lock_keys)
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
+                     config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
+                                                            # lock has uneven handles)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
@@ -593,6 +595,16 @@ def edit_tilt_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[lis
     for lid in lock_ids:
         lk = data.lock(lid) if lid >= 0 else None
         out.append(logic.flat_tilts(lk.tilt) if lk is not None else [])
+    return out
+
+
+def edit_share_values(data: model.GroomData, lock_ids: Sequence[int]) -> list[list[float]]:
+    """Pure (note 28): per spine prim (lock id or -1) the handles' own shares as the flat array
+    `config.ATTR_EDIT_SHARE` (`logic.flat_shares`), [] for even handles: the network then takes k / (K - 1)."""
+    out = []
+    for lid in lock_ids:
+        lk = data.lock(lid) if lid >= 0 else None
+        out.append(logic.flat_shares(lk.shares) if lk is not None else [])
     return out
 
 
@@ -1953,6 +1965,12 @@ def cook_assign(sop) -> None:
         for prim, values in zip(geo.prims(), rows):
             if values:
                 prim.setAttribValue(attr, values)
+    # note 28: uneven handles' shares, only while some lock has them (no attribute: the groom as before, byte-equal)
+    if any(lk.shares for lk in data.locks):
+        attr = geo.addArrayAttrib(hou.attribType.Prim, config.ATTR_EDIT_SHARE, hou.attribData.Float, 1)
+        for prim, values in zip(geo.prims(), edit_share_values(data, ids)):
+            if values:
+                prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
     missing = ids.count(-1)
     if missing:
@@ -2388,7 +2406,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
     sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
-    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK):
+    for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE):
         at = geo.findPrimAttrib(name)
         if at is not None:
             sections.append((name, [tuple(p.attribValue(at)) for p in geo.iterPrims()]))
@@ -3436,7 +3454,8 @@ def _handles_now(lk: model.Lock, row: dict | None, unit: float):
         H = logic._arr(lk.spine)
     else:
         length_cm = float(logic.arc_lengths(row["P"])[-1]) * unit
-        H = logic.measured_handles(row["P"], row["tangent"], row["axis"], logic.handle_count(length_cm, lk.handles))
+        K = len(lk.shares) if lk.shares else logic.handle_count(length_cm, lk.handles)
+        H = logic.measured_handles(row["P"], row["tangent"], row["axis"], K, lk.shares)
     return H, origin, R
 
 
@@ -3488,7 +3507,8 @@ def lock_handles(node, lock_ids: Sequence[int] | None = None) -> dict[int, dict]
             "length_cm": length_cm, "default_count": logic.handle_count(length_cm), "count_set": lk.handles,
             "tilt": [float(t) for t in logic.lock_tilts(lk.tilt, len(H))], "tilted": bool(lk.tilted),
             "width": [float(v) for v in logic.lock_sections(lk.widths, len(H))],
-            "thick": [float(v) for v in logic.lock_sections(lk.depths, len(H))], "sectioned": bool(lk.sectioned)}
+            "thick": [float(v) for v in logic.lock_sections(lk.depths, len(H))], "sectioned": bool(lk.sectioned),
+            "shares": [float(v) for v in logic.lock_shares(lk.shares, len(H))], "uneven": bool(lk.shares)}
     return out
 
 
@@ -3542,9 +3562,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
             new[0] = old[0]
         if len(old) == len(new) and float(np.abs(old - new).max()) <= config.SPINE_STILL:
             return False, False
-        if lk.tilt and len(lk.tilt) != len(new):
-            lk.tilt = logic.resample_tilts(lk.tilt, len(new))     # kept by share (redraw, another count)
-        _resample_sections(lk, len(new))
+        _recount(lk, len(new))                                     # kept by share (redraw, another count)
         lk.curve = [tuple(map(float, p)) for p in new]
         lk.root = lk.curve[0]
         lk.length = float(logic.arc_lengths(new)[-1])
@@ -3566,9 +3584,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
     if lk.spine == new or (len(H_now) == len(H) and float(np.abs(H - H_now).max()) <= config.SPINE_STILL):
         return False, False
     lk.spine = new
-    if lk.tilt and len(lk.tilt) != len(new):
-        lk.tilt = logic.resample_tilts(lk.tilt, len(new))         # kept by share (redraw, another count)
-    _resample_sections(lk, len(new))
+    _recount(lk, len(new))                                         # kept by share (redraw, another count)
     if root_moved:
         data.mark_stale(f"{lk.name}: a root moved", [lk.id])
     return True, root_moved
@@ -3704,30 +3720,27 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
         if lk.drawn:
             length_cm = float(logic.arc_lengths(logic.curve_points(lk.curve))[-1]) * unit
             K = logic.handle_count(length_cm, count)
-            if K == len(lk.curve) and lk.handles == count:
+            if K == len(lk.curve) and lk.handles == count and not lk.shares:
                 continue
             new, gaps[lk.id] = logic.drawn_handle_count(lk.curve, K, unit)      # t80 N6: the public refit
             lk.curve = [tuple(map(float, p)) for p in new]
-            if lk.tilt:
-                lk.tilt = logic.resample_tilts(lk.tilt, K)
-            _resample_sections(lk, K)
+            _recount(lk, K, force=True)                     # note 28: even handles again
         else:
             row = rows.get(lk.id)
             if row is None:
                 continue
             length_cm = float(logic.arc_lengths(row["P"])[-1]) * unit
             K = logic.handle_count(length_cm, count)
-            if lk.spine and K != len(lk.spine):
-                new, gap = logic.resample_spine(row["P"], row["tangent"], row["axis"], lk.spine, K, unit)
+            if lk.spine and (K != len(lk.spine) or lk.shares):
+                # note 28: uneven handles are refitted onto even ones, the old shares read where the moves were
+                new, gap = logic.resample_spine(row["P"], row["tangent"], row["axis"], lk.spine, K, unit, lk.shares)
                 lk.spine = [tuple(map(float, p)) for p in new]
                 gaps[lk.id] = gap
-            elif lk.handles == count:
+            elif lk.handles == count and not lk.shares:
                 continue
             else:
                 gaps[lk.id] = 0.0
-            if lk.tilt and len(lk.tilt) != K:
-                lk.tilt = logic.resample_tilts(lk.tilt, K)          # the tilts by share on the new handles
-            _resample_sections(lk, K)
+            _recount(lk, K, force=bool(lk.shares))          # the tilts by share on the new handles
         lk.handles = None if count is None else int(count)
         changed.append(lk.id)
     if changed:
@@ -3739,6 +3752,113 @@ def set_handle_count(node, lock_ids: Iterable[int], count: int | None) -> dict:
             f"{data.lock(i).name} {g:.2f} cm" for i, g in sorted(far.items())) + " (fewer handles cannot hold the edit)"
     res["gap_cm"] = gaps
     return res
+
+
+def handle_share_at(node, lock_id: int, point) -> float:
+    """Note 28: the share along a lock at the point of its guide (the spine after the edit) nearest `point` (node
+    space): a lock of the mesh along its MEASURED spine (the edit keeps each point's place along it), a drawn lock
+    along its curve. Where a Ctrl + click inserts a handle."""
+    import numpy as np
+    lid = _lock_id(lock_id)
+    data = read_data(node)
+    lk = _lock_or_raise(data, lid)
+    after = _spine_rows(_cooked(node, NODE_SPINES))
+    if lid not in after:
+        raise KeyError(f"lock {lid} has no spine (not detected)")
+    N = np.asarray(after[lid]["P"], dtype=float)
+    q = _finite(point, "point").reshape(-1)[:3]
+    a, b = N[:-1], N[1:]
+    ab = b - a
+    t = np.clip(((q - a) * ab).sum(1) / np.maximum((ab ** 2).sum(1), 1e-18), 0.0, 1.0)
+    d = np.linalg.norm(a + t[:, None] * ab - q, axis=1)
+    i = int(np.argmin(d))
+    if lk.drawn:
+        S = logic.arc_lengths(N)
+    else:
+        row = _measured_rows(node).get(lid)
+        if row is None or len(row["P"]) != len(N):
+            raise KeyError(f"lock {lid} has no measured spine")
+        S = logic.arc_lengths(row["P"])
+    L = max(float(S[-1]), 1e-12)
+    return float((S[i] + t[i] * (S[i + 1] - S[i])) / L)
+
+
+def insert_handle(node, lock_id: int, share: float | None = None, point=None) -> dict:
+    """Note 28: a handle inserted on a lock at `share` of its length (or at the guide point nearest `point`, node
+    space), ONE undo step "Insert handle". Every other handle keeps its place; the new one takes the curve's place,
+    tilt, width and thickness there (`logic.insert_handle`). Refused (ValueError, nothing written) at the root or tip,
+    within `logic.share_gap` of a handle, past config.HANDLES_MAX. Returns {"locks", "index", "gap_cm", "message"}."""
+    lid = _lock_id(lock_id)
+    if share is None:
+        if point is None:
+            raise ValueError("insert at a share or a point")
+        share = handle_share_at(node, lid, point)
+    share = float(_finite(share, "share").reshape(-1)[0])
+    data = read_data(node)
+    lk = _lock_or_raise(data, lid)
+    unit = _unit(node)
+    if lk.drawn:
+        ch = logic.insert_drawn_handle(lk.curve, lk.shares, share, unit, lk.tilt, lk.widths, lk.depths)
+        lk.curve = [tuple(map(float, p)) for p in ch.spine]
+    else:
+        row = _measured_rows(node).get(lid)
+        if row is None:
+            raise KeyError(f"lock {lid} has no spine (not detected)")
+        H, _o, _R = _handles_now(lk, row, unit)
+        ch = logic.insert_handle(row["P"], row["tangent"], row["axis"], H, lk.shares, share, unit, bool(lk.spine),
+                                 lk.tilt, lk.widths, lk.depths)
+        lk.spine = ch.spine
+    lk.shares, lk.tilt, lk.widths, lk.depths = ch.shares, ch.tilt, ch.widths, ch.depths
+    lk.handles = int(len(lk.curve) if lk.drawn else len(H) + 1)
+    write_data(node, data, config.UNDO_SPINE["insert"])
+    msg = f"Inserted a handle on {lk.name} ({lk.handles} handles)"
+    if ch.gap_cm > config.RESAMPLE_TOL_CM:
+        msg += f"; the guide moved {ch.gap_cm:.2f} cm"
+    return {"locks": [lid], "index": ch.index, "gap_cm": ch.gap_cm, "message": msg}
+
+
+def remove_handles(node, picks: dict) -> dict:
+    """Note 28: the picked handles removed, {lock id: [handle k, ...]}, ONE undo step "Remove handle": with their
+    moves, tilts, widths and thicknesses; the curve runs through the neighbours, which keep their places. The root and
+    tip stay, and a lock keeps config.HANDLES_MIN (ValueError, nothing written). Returns {"locks", "message"}."""
+    given: dict[int, list[int]] = {}
+    for key, ks in dict(picks).items():
+        lid = _lock_id(key)
+        if lid in given:
+            raise ValueError(f"lock {lid} given twice")
+        given[lid] = [int(k) for k in ks]
+    data = read_data(node)
+    unit = _unit(node)
+    rows = None
+    changes = {}
+    for lid, ks in given.items():
+        lk = _lock_or_raise(data, lid)
+        try:
+            if lk.drawn:
+                ch = logic.delete_drawn_handles(lk.curve, lk.shares, ks, lk.tilt, lk.widths, lk.depths)
+                K = len(lk.curve)
+            else:
+                rows = _measured_rows(node) if rows is None else rows
+                row = rows.get(lid)
+                if row is None:
+                    raise KeyError(f"lock {lid} has no spine (not detected)")
+                H, _o, _R = _handles_now(lk, row, unit)
+                ch = logic.delete_handles(H, lk.shares, ks, bool(lk.spine), lk.tilt, lk.widths, lk.depths)
+                K = len(H)
+        except ValueError as e:
+            raise ValueError(f"{lk.name}: {e}") from None
+        changes[lid] = (ch, K)
+    for lid, (ch, K) in changes.items():
+        lk = data.lock(lid)
+        if lk.drawn:
+            lk.curve = [tuple(map(float, p)) for p in ch.spine]
+        else:
+            lk.spine = ch.spine
+        lk.shares, lk.tilt, lk.widths, lk.depths = ch.shares, ch.tilt, ch.widths, ch.depths
+        lk.handles = int(K - len(set(given[lid])))
+    write_data(node, data, config.UNDO_SPINE["remove_handles"])
+    names = [data.lock(i).name for i in changes]
+    return {"locks": list(changes), "message": f"Removed handles: {', '.join(names)}"}
 
 
 def set_tilt(node, tilts: dict, add: bool = False) -> dict:
@@ -3793,12 +3913,30 @@ def set_tilt(node, tilts: dict, add: bool = False) -> dict:
     return {"locks": changed, "message": f"Tilted: {', '.join(names)}" if names else "Tilted: nothing changed"}
 
 
-def _resample_sections(lk: model.Lock, K: int) -> None:
-    """B7': a lock's width / thickness multipliers on K handles, kept by share like its tilts."""
-    if lk.widths and len(lk.widths) != K:
-        lk.widths = logic.resample_sections(lk.widths, K)
-    if lk.depths and len(lk.depths) != K:
-        lk.depths = logic.resample_sections(lk.depths, K)
+def _resample_sections(lk: model.Lock, K: int, knots=None) -> None:
+    """B7': a lock's width / thickness multipliers on K handles, kept by share like its tilts (`knots`: the old
+    handles' own shares, note 28)."""
+    if lk.widths and (len(lk.widths) != K or knots):
+        lk.widths = logic.resample_sections(lk.widths, K, knots)
+    if lk.depths and (len(lk.depths) != K or knots):
+        lk.depths = logic.resample_sections(lk.depths, K, knots)
+
+
+def _recount(lk: model.Lock, K: int, force: bool = False) -> None:
+    """A lock's tilts and per-handle sections on K even handles, read by share from what it has (its own shares,
+    note 28, when it has them). Only when the count changes, or `force` (handles spaced evenly again); then the
+    lock's shares go ([] = even)."""
+    if not force and (not lk.shares or len(lk.shares) == K) and (
+            not lk.tilt or len(lk.tilt) == K) and (not lk.widths or len(lk.widths) == K) and (
+            not lk.depths or len(lk.depths) == K):
+        return
+    if lk.shares and len(lk.shares) == K and not force:
+        return
+    knots = lk.shares or None
+    if lk.tilt and (len(lk.tilt) != K or knots):
+        lk.tilt = logic.resample_tilts(lk.tilt, K, knots)
+    _resample_sections(lk, K, knots)
+    lk.shares = []
 
 
 def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
@@ -4057,7 +4195,8 @@ def lock_record(node, lock_id: int) -> dict:
     h = lock_handles(node, [lk.id])[lk.id]
     K = int(h["count"])
     rec = {"source": lk.name, "group": lk.group, "points": h["points"], "frame": h["frame"], "tilt": list(h["tilt"]),
-           "widths": list(h["width"]), "depths": list(h["thick"]), "drawn": bool(lk.drawn)}
+           "widths": list(h["width"]), "depths": list(h["thick"]), "drawn": bool(lk.drawn),
+           "shares": list(lk.shares)}
     if lk.drawn:
         rec.update(width_cm=lk.width_cm, depth_cm=lk.depth_cm, taper=lk.taper, width_ramp=list(lk.width_ramp),
                    depth_ramp=list(lk.depth_ramp), card_widths=list(rec["widths"]),
@@ -4085,6 +4224,14 @@ def lock_record(node, lock_id: int) -> dict:
     return rec
 
 
+def _rec_shares(rec: dict, K: int) -> list[float]:
+    """A copied lock's handle shares (note 28) for K handles; [] (even) when it had none or they do not fit."""
+    try:
+        return logic.clean_shares(rec.get("shares") or [], K)
+    except ValueError:
+        return []
+
+
 def _rec_get(rec: dict, key: str, old: str, default=None):
     """A copied lock record's field, by its name before the Thickness -> Depth rename (W2B) when it has that one."""
     return rec[key] if key in rec else rec.get(old, default)
@@ -4108,6 +4255,7 @@ def _lock_from_record(node, rec: dict, root, label: str, verb: str) -> dict:
         lk.depth_ramp = logic.clean_ramp(rec.get("depth_ramp"))
         lk.depths = logic.resample_sections(_rec_get(rec, "card_depths", "card_thicks",
                                                      _rec_get(rec, "depths", "thicks")) or [], K)
+        lk.shares = _rec_shares(rec, K)
     group = rec.get("group") if rec.get("group") in {g.id for g in data.groups} else None
     lk, gave, gave_ids, no_regions = _new_drawn(
         node, data, H, _in_range(rec["width_cm"], config.DRAWN_WIDTH_RANGE_CM, "width (cm)"),
@@ -4167,6 +4315,7 @@ def paste_shape(node, rec: dict, lock_ids: Iterable[int]) -> dict:
         lk.tilt = logic.resample_tilts(rec.get("tilt") or [], K) if logic.tilted(rec.get("tilt")) else []
         lk.widths = logic.resample_sections(rec.get("widths") or [], K)
         lk.depths = logic.resample_sections(_rec_get(rec, "depths", "thicks") or [], K)
+        lk.shares = _rec_shares(rec, K)
         changed.append(lid)
     if changed:
         write_data(node, data, config.UNDO_SPINE["paste_shape"])
@@ -4458,7 +4607,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 # the same drawn lock is here already: the publish's tilt still comes in, as a mesh lock's does
                 # (t97 should-fix 2: it was dropped silently); a publish without one keeps the scene's
                 if p.tilt and list(p.tilt) != list(same.tilt):
-                    same.tilt = list(p.tilt)
+                    same.tilt, same.shares = list(p.tilt), list(p.shares)
                     got["edited"].append(p.name)
                 continue
             lk = replace(p, curve=list(p.curve), overrides=dict(p.overrides), spine=[], tilt=list(p.tilt))
@@ -4475,6 +4624,7 @@ def spines_from_publish(data: model.GroomData, published: model.GroomData) -> tu
                 got["not_found"].append(p.name)
                 continue
             lk.spine, lk.handles, lk.tilt = list(p.spine), p.handles, list(p.tilt)
+            lk.shares = list(p.shares)          # note 28: uneven handles go with the edit
             if p.edited:
                 got["edited"].append(p.name)
     if got["drawn"] or got["edited"]:
@@ -4525,6 +4675,7 @@ def cook_drawn_locks(sop) -> None:
         if geo.findPrimAttrib(name) is None:
             geo.addAttrib(hou.attribType.Prim, name, default)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
+    share_attr = geo.findPrimAttrib(config.ATTR_EDIT_SHARE)
     section_attrs = {name: geo.findPrimAttrib(name) for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK)}
     for name, default in (("curveu", 0.0), ("tangentu", (0.0, 0.0, 0.0)), ("lock_axis", (0.0, 0.0, 0.0)),
                           ("lock_minor", (0.0, 0.0, 0.0)), ("lock_width", 0.0), ("lock_thick", 0.0),
@@ -4570,6 +4721,8 @@ def cook_drawn_locks(sop) -> None:
             flat = logic.flat_sections(values)
             if flat and section_attrs[name] is not None:
                 poly.setAttribValue(section_attrs[name], flat)     # B7': as a mesh lock's (edit_section)
+        if lk.shares and share_attr is not None:
+            poly.setAttribValue(share_attr, logic.flat_shares(lk.shares))   # note 28: where its tilts / sections sit
 
 
 def radial_on() -> bool:
@@ -4597,7 +4750,8 @@ __all__ = [
     "mask_stroke", "mask_problem", "mask_rebake", "set_brush", "brush", "paint_enter", "paint_exit", "paint_layer",
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)
-    "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "redraw_lock",
+    "lock_handles", "lock_spines", "set_points", "reset_points", "rotate_points", "scale_points", "set_handle_count", "insert_handle", "remove_handles",
+    "handle_share_at", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
     "draw_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",

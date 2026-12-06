@@ -1535,11 +1535,45 @@ def catmull_rom(D, x):
                   + (-p0 + 3 * p1 - 3 * p2 + p3) * f ** 3)
 
 
-def handle_weights(shares, K: int):
-    """(len(shares), K): row i holds how much each handle's move adds at share `shares[i]` of the length (the
-    Catmull-Rom of `catmull_rom` written as a matrix: moves at the points = weights @ D)."""
+def uneven(knots, K: int) -> bool:
+    """Note 28: `knots` are a lock's own stored shares for its K handles (not [], not another count)."""
+    return knots is not None and K >= 2 and len(knots) == K
+
+
+def catmull_rom_at(D, u, knots=None):
+    """The moves' curve through the rows of D (K, ...) at shares `u` (0 root .. 1 tip, clamped) of the lock. Handles
+    at even shares ([] / None `knots`) take today's `catmull_rom` unchanged (bit for bit: the hair loop moves on a
+    1e-6 change). Uneven `knots` (note 28): per segment the cubic Hermite with h_k = s_(k+1) - s_k and slopes
+    m_k = (D_(k+1) - D_(k-1)) / (s_(k+1) - s_(k-1)), ends clamped (m_0 = (D_1 - D_0) / (2 h_0), the same at the tip),
+    which is the uniform Catmull-Rom when the knots are even."""
     np = _np()
-    return catmull_rom(np.eye(K), np.asarray(shares, dtype=float) * (K - 1))
+    D = np.asarray(D, dtype=float)
+    K = len(D)
+    if not uneven(knots, K):
+        return catmull_rom(D, np.asarray(u, dtype=float) * (K - 1))
+    s = np.asarray(knots, dtype=float)
+    u = np.clip(np.asarray(u, dtype=float), 0.0, 1.0)
+    h = np.diff(s)
+    m = np.empty_like(D)
+    m[0] = (D[1] - D[0]) / (2.0 * h[0])
+    m[-1] = (D[-1] - D[-2]) / (2.0 * h[-1])
+    if K > 2:
+        m[1:-1] = (D[2:] - D[:-2]) / (s[2:] - s[:-2]).reshape((-1,) + (1,) * (D.ndim - 1))
+    k = np.clip(np.searchsorted(s, u, side="right") - 1, 0, K - 2)
+    hk = h[k]
+    f = ((u - s[k]) / hk)
+    shape = (-1,) + (1,) * (D.ndim - 1)
+    f, hk = f.reshape(shape), hk.reshape(shape)
+    f2, f3 = f * f, f * f * f
+    return ((2 * f3 - 3 * f2 + 1) * D[k] + (f3 - 2 * f2 + f) * hk * m[k] + (-2 * f3 + 3 * f2) * D[k + 1]
+            + (f3 - f2) * hk * m[k + 1])
+
+
+def handle_weights(shares, K: int, knots=None):
+    """(len(shares), K): row i holds how much each handle's move adds at share `shares[i]` of the length (the
+    Catmull-Rom of `catmull_rom_at` written as a matrix: moves at the points = weights @ D)."""
+    np = _np()
+    return catmull_rom_at(np.eye(K), np.asarray(shares, dtype=float), knots)
 
 
 def handle_shares(K: int):
@@ -1547,11 +1581,57 @@ def handle_shares(K: int):
     return _np().linspace(0.0, 1.0, K)
 
 
-def measured_handles(P, T, A, K: int):
-    """The measured spine's K handles in its root frame: what "no edit" stores (moves nothing)."""
+def lock_shares(knots, K: int):
+    """The shares of a lock's K handles: its stored ones (note 28), else even, k / (K - 1)."""
+    np = _np()
+    return np.asarray(knots, dtype=float) if uneven(knots, K) else handle_shares(K)
+
+
+def clean_shares(values, K: int | None = None) -> list[float]:
+    """Shares as stored (note 28): floats from 0 (root) to 1 (tip), strictly increasing; [] when they are within
+    config.SHARES_EVEN_EPS of even (the lock as before, byte-equal). ValueError for anything else (fewer than 2, not
+    finite, not increasing, not 0 .. 1, another count than K)."""
+    out = []
+    for v in (values if values is not None else ()):
+        if isinstance(v, (bool, str, bytes)):
+            raise ValueError(f"a handle share that is not a number: {v!r}")
+        f = float(v)
+        if not math.isfinite(f):
+            raise ValueError(f"a handle share that is not a finite number: {v!r}")
+        out.append(f)
+    if not out:
+        return []
+    if K is not None and len(out) != int(K):
+        raise ValueError(f"{len(out)} handle shares for {K} handles")
+    if len(out) < 2 or abs(out[0]) > 1e-9 or abs(out[-1] - 1.0) > 1e-9:
+        raise ValueError("handle shares run from 0 (root) to 1 (tip)")
+    if any(b <= a for a, b in zip(out, out[1:])):
+        raise ValueError("handle shares must increase")
+    out[0], out[-1] = 0.0, 1.0
+    even = handle_shares(len(out))
+    if max(abs(a - b) for a, b in zip(out, even)) <= config.SHARES_EVEN_EPS:
+        return []
+    return out
+
+
+def flat_shares(values) -> list[float]:
+    """Shares as the prim float array the network stores beside `edit_cp` ([] = even)."""
+    return [float(v) for v in values] if values else []
+
+
+def share_gap(length_cm: float) -> float:
+    """How close (a share of the lock) to a handle an insert is refused: config.SHARE_GAP, or SHARE_GAP_CM on a
+    short lock, the larger."""
+    L = float(length_cm)
+    return max(config.SHARE_GAP, config.SHARE_GAP_CM / L if L > 0 else 1.0)
+
+
+def measured_handles(P, T, A, K: int, knots=None):
+    """The measured spine's K handles in its root frame: what "no edit" stores (moves nothing), at `knots` when the
+    lock has its own (note 28)."""
     S = arc_lengths(P)
     origin, R = root_frame(P, T, A)
-    out = world_to_frame(at_lengths(P, S[-1] * handle_shares(K)), origin, R)
+    out = world_to_frame(at_lengths(P, S[-1] * lock_shares(knots, K)), origin, R)
     out[0] = 0.0
     return out
 
@@ -1606,11 +1686,12 @@ def _turn(v, old, new):
     return np.where(s > 1e-12, out, v)
 
 
-def edited_spine(P, T, A, handles, snap_root=None) -> EditedSpine:
+def edited_spine(P, T, A, handles, snap_root=None, knots=None) -> EditedSpine:
     """The spike's rule (module notes above): the measured spine P with tangents T and width axes A (scene
     units), bent by `handles` (K places in its root frame; fewer than 2 = no edit). `snap_root(world_point) ->
     world_point` puts a moved root on the skin (the network's scalp lookup); without it the root stays where it
-    was stored. A root stored at the frame's origin is the measured root, never snapped."""
+    was stored. A root stored at the frame's origin is the measured root, never snapped. `knots`: the handles' own
+    shares (note 28), [] / None = even."""
     np = _np()
     P, T, A = _arr(P), _arr(T), _arr(A)
     H = _arr(handles)
@@ -1625,12 +1706,12 @@ def edited_spine(P, T, A, handles, snap_root=None) -> EditedSpine:
     S = arc_lengths(P)
     L = max(S[-1], 1e-9)
     origin, R = root_frame(P, T, A)
-    marks = at_lengths(P, L * handle_shares(K))
+    marks = at_lengths(P, L * lock_shares(knots, K))
     places = frame_to_world(H, origin, R)
     if snap_root is not None and root_moved(H):
         places[0] = np.asarray(snap_root(places[0]), dtype=float)
     D = places - marks
-    N = P + catmull_rom(D, S / L * (K - 1))
+    N = P + catmull_rom_at(D, S / L, knots)
     tn = _unit(N[np.minimum(np.arange(n) + 1, n - 1)] - N[np.maximum(np.arange(n) - 1, 0)])
     told = _unit(T)
     a = _turn(_unit(A - told * np.sum(A * told, axis=1, keepdims=True)), told, tn)
@@ -1656,13 +1737,14 @@ def curve_gap(X, C) -> float:
     return float(max(_poly_dist(X, C).max(), _poly_dist(C, X).max()))
 
 
-def resample_spine(P, T, A, handles, K: int, unit_cm: float):
+def resample_spine(P, T, A, handles, K: int, unit_cm: float, knots=None):
     """An edit given another handle count (U1: changing the number on an edited lock keeps its shape): the K new
     handles' moves are fitted (least squares over the spine's points, root and tip moves kept exactly) to the
     moves the old handles give, so the edited spine stays where it was. Returns (new handles in the root frame,
     how far the new edited spine lies from the old one at most, cm). No edit -> ([], 0). The root handle is kept
     as stored (a root not moved stays at the origin). Going down in count may not hold a local bend (expect
-    more than config.RESAMPLE_TOL_CM then; the caller says so)."""
+    more than config.RESAMPLE_TOL_CM then; the caller says so). `knots`: the old handles' own shares (note 28); the
+    new handles are always even."""
     np = _np()
     H = _arr(handles)
     if len(H) < 2:
@@ -1675,8 +1757,8 @@ def resample_spine(P, T, A, handles, K: int, unit_cm: float):
     L = max(S[-1], 1e-9)
     shares = S / L
     origin, R = root_frame(P, T, A)
-    D_old = frame_to_world(H, origin, R) - at_lengths(P, L * handle_shares(len(H)))
-    moves = handle_weights(shares, len(H)) @ D_old
+    D_old = frame_to_world(H, origin, R) - at_lengths(P, L * lock_shares(knots, len(H)))
+    moves = handle_weights(shares, len(H), knots) @ D_old
     W = handle_weights(shares, K)
     D = np.zeros((K, 3))
     D[0], D[-1] = D_old[0], D_old[-1]
@@ -1685,8 +1767,173 @@ def resample_spine(P, T, A, handles, K: int, unit_cm: float):
         D[1:-1] = np.linalg.lstsq(W[:, 1:-1], rhs, rcond=None)[0]
     new = world_to_frame(at_lengths(P, L * handle_shares(K)) + D, origin, R)
     new[0] = H[0]
-    gap = float(np.linalg.norm(edited_spine(P, T, A, new).P - edited_spine(P, T, A, H).P, axis=1).max())
+    gap = float(np.linalg.norm(edited_spine(P, T, A, new).P - edited_spine(P, T, A, H, knots=knots).P, axis=1).max())
     return new, gap * float(unit_cm)
+
+
+# ---------------------------------------------------------------------------
+# Note 28 (the user, t114; design docs/plans/grooming_v0_3.md "B2, note 28"): a handle inserted where the artist
+# Ctrl + clicks the guide, picked handles removed with Del; every other handle keeps its place. Uneven handles keep
+# their shares (`Lock.shares`); "auto" and + / - space them evenly again (`resample_spine` with the old shares).
+# ---------------------------------------------------------------------------
+
+@dataclass
+class HandleChange:
+    """What an insert or delete stores on a lock: `spine` (root frame; [] = still the measured spine), `shares`
+    ([] = even), `tilt` / `widths` / `depths` (one a handle, [] = none), `index` (the inserted handle; -1 for a
+    delete), `gap_cm` (how far the lock's spine moved away from the new handle: an insert keeps it in place)."""
+    spine: list
+    shares: list
+    tilt: list
+    widths: list
+    depths: list
+    index: int
+    gap_cm: float = 0.0
+
+
+def _per_handle(values, K: int, knots, still) -> list[float]:
+    """A lock's tilts / multipliers as K values at its handles ([] stays []): stored for another count, resampled."""
+    if not still(values):
+        return []
+    if len(values) == K:
+        return [float(v) for v in values]
+    return [float(v) for v in tilt_at([float(v) for v in values], lock_shares(knots, K), None)]
+
+
+def _insert_refused(knots, K: int, share: float, length_cm: float) -> int:
+    """The index the new handle takes at `share`, or ValueError saying why none is inserted."""
+    np = _np()
+    s = float(share)
+    if not math.isfinite(s) or not 0.0 < s < 1.0:
+        raise ValueError("insert a handle between the root and the tip")
+    if K >= config.HANDLES_MAX:
+        raise ValueError(f"a lock has at most {config.HANDLES_MAX} handles")
+    sh = lock_shares(knots, K)
+    if float(np.abs(sh - s).min()) < share_gap(length_cm):
+        raise ValueError("too close to a handle")
+    return int(np.searchsorted(sh, s))
+
+
+def insert_handle(P, T, A, handles, knots, share: float, unit_cm: float, stored: bool = True, tilt=(), widths=(),
+                  depths=()) -> HandleChange:
+    """A handle inserted at `share` of a lock of the mesh (its measured spine P, T, A; `handles` its K handles now in
+    the root frame, `knots` their own shares or []; `stored` False = the lock has no spine edit, its handles are the
+    measured ones). The new handle takes the move the lock's curve has there now, so the guide passes through the same
+    point; tilt / width / thickness take the lock's value there. Refused (ValueError) at the root or tip, within
+    `share_gap` of a handle, past config.HANDLES_MAX."""
+    np = _np()
+    P, T, A = _arr(P), _arr(T), _arr(A)
+    H = _arr(handles)
+    K = len(H)
+    S = arc_lengths(P)
+    L = max(S[-1], 1e-9)
+    j = _insert_refused(knots, K, share, L * float(unit_cm))
+    old = lock_shares(knots, K)
+    s = float(share)
+    shares = np.insert(old, j, s)
+    origin, R = root_frame(P, T, A)
+    if stored:
+        D = frame_to_world(H, origin, R) - at_lengths(P, L * old)
+        d = catmull_rom_at(D, [s], knots)[0]
+        place = world_to_frame((at_lengths(P, [L * s])[0] + d)[None], origin, R)[0]
+        newH = np.insert(H, j, place, axis=0)
+        gap = float(np.linalg.norm(edited_spine(P, T, A, newH, knots=shares).P
+                                   - edited_spine(P, T, A, H, knots=knots).P, axis=1).max()) * float(unit_cm)
+        spine = [tuple(map(float, p)) for p in newH]
+    else:
+        spine, gap = [], 0.0
+
+    def ins(values, still):
+        got = _per_handle(values, K, knots, still)
+        if not got:
+            return []
+        at = float(tilt_at(got, [s], knots)[0])
+        return got[:j] + [at] + got[j:]
+    return HandleChange(spine, clean_shares(shares.tolist()), clean_tilts(ins(tilt, tilted)),
+                        clean_sections(ins(widths, sectioned)), clean_sections(ins(depths, sectioned)), j, gap)
+
+
+def _delete_refused(K: int, ks) -> list[int]:
+    out = sorted({int(k) for k in ks})
+    if not out:
+        raise ValueError("pick the handles to remove")
+    if any(k < 0 or k >= K for k in out):
+        raise ValueError(f"a handle outside the lock's {K}")
+    if out[0] == 0 or out[-1] == K - 1:
+        raise ValueError("the root and the tip handles stay")
+    if K - len(out) < config.HANDLES_MIN:
+        raise ValueError(f"a lock keeps at least {config.HANDLES_MIN} handles")
+    return out
+
+
+def delete_handles(handles, knots, ks, stored: bool = True, tilt=(), widths=(), depths=()) -> HandleChange:
+    """Handles `ks` removed from a lock of the mesh with K handles (`handles` in the root frame, `knots` their own
+    shares or []), with their moves, tilts, widths and thicknesses: the curve then runs through the neighbours, which
+    keep their places. Refused (ValueError) for the root or tip, or below config.HANDLES_MIN."""
+    np = _np()
+    H = _arr(handles)
+    K = len(H)
+    out = _delete_refused(K, ks)
+    keep = [k for k in range(K) if k not in set(out)]
+    shares = lock_shares(knots, K)[keep]
+
+    def cut(values, still):
+        got = _per_handle(values, K, knots, still)
+        return [got[k] for k in keep] if got else []
+    spine = [tuple(map(float, H[k])) for k in keep] if stored else []
+    return HandleChange(spine, clean_shares(shares.tolist()), clean_tilts(cut(tilt, tilted)),
+                        clean_sections(cut(widths, sectioned)), clean_sections(cut(depths, sectioned)), -1, 0.0)
+
+
+def drawn_handle_places(curve):
+    """The share along a drawn lock's curve (`curve_points`) at which each of its handles lies."""
+    np = _np()
+    C = curve_points(curve)
+    S = arc_lengths(C)
+    idx = np.arange(len(_arr(curve))) * config.CURVE_SAMPLES
+    return S[idx] / max(S[-1], 1e-12)
+
+
+def insert_drawn_handle(curve, knots, share: float, unit_cm: float, tilt=(), widths=(), depths=()) -> HandleChange:
+    """A handle inserted at `share` of a drawn lock's curve (its arc length): a point on the curve there, between
+    the handles it lies between. The curve stays a uniform Catmull-Rom through its handles, so it moves a little
+    (`gap_cm`). The tilt / width / thickness shares (`knots`, even = k / (K - 1)) take the new handle at the same
+    place between its two neighbours' shares; its values are the lock's there."""
+    np = _np()
+    Cv = _arr(curve)
+    K = len(Cv)
+    C = curve_points(Cv)
+    Lc = arc_lengths(C)[-1]
+    sig = drawn_handle_places(Cv)
+    s = float(share)
+    if not math.isfinite(s) or not 0.0 < s < 1.0:
+        raise ValueError("insert a handle between the root and the tip")
+    if K >= config.HANDLES_MAX:
+        raise ValueError(f"a lock has at most {config.HANDLES_MAX} handles")
+    if float(np.abs(sig - s).min()) < share_gap(Lc * float(unit_cm)):
+        raise ValueError("too close to a handle")
+    j = int(np.searchsorted(sig, s))
+    old = lock_shares(knots, K)
+    st = old[j - 1] + (s - sig[j - 1]) / (sig[j] - sig[j - 1]) * (old[j] - old[j - 1])
+    point = at_lengths(C, [Lc * s])[0]
+    new = np.insert(Cv, j, point, axis=0)
+    gap = curve_gap(curve_points(new), C) * float(unit_cm)
+
+    def ins(values, still):
+        got = _per_handle(values, K, knots, still)
+        if not got:
+            return []
+        return got[:j] + [float(tilt_at(got, [st], knots)[0])] + got[j:]
+    return HandleChange([tuple(map(float, p)) for p in new], clean_shares(np.insert(old, j, st).tolist()),
+                        clean_tilts(ins(tilt, tilted)), clean_sections(ins(widths, sectioned)),
+                        clean_sections(ins(depths, sectioned)), j, gap)
+
+
+def delete_drawn_handles(curve, knots, ks, tilt=(), widths=(), depths=()) -> HandleChange:
+    """Handles `ks` removed from a drawn lock's curve (the root and tip stay, at least config.HANDLES_MIN)."""
+    Cv = _arr(curve)
+    ch = delete_handles(Cv, knots, ks, True, tilt, widths, depths)
+    return ch
 
 
 def rotate_about_root(points, axis, degrees: float):
@@ -1902,8 +2149,9 @@ def tilted(tilts) -> bool:
     return any(abs(float(t)) > config.TILT_STILL for t in (tilts if tilts is not None else ()))
 
 
-def tilt_slopes(tilts):
-    """The monotone Hermite's slope at each handle (radians per handle step), see the notes above."""
+def tilt_slopes(tilts, knots=None):
+    """The monotone Hermite's slope at each handle (radians per handle step), see the notes above. Uneven `knots`
+    (note 28): the same rule on the deltas per share, d_k = (t_(k+1) - t_k) / h_k, slopes per share."""
     np = _np()
     t = np.asarray(tilts, dtype=float).reshape(-1)
     K = len(t)
@@ -1911,6 +2159,8 @@ def tilt_slopes(tilts):
     if K < 2:
         return m
     d = np.diff(t)
+    if uneven(knots, K):
+        d = d / np.diff(np.asarray(knots, dtype=float))
     m[0], m[-1] = d[0] / 2.0, d[-1] / 2.0
     if K > 2:
         a, b = d[:-1], d[1:]
@@ -1919,9 +2169,11 @@ def tilt_slopes(tilts):
     return m
 
 
-def tilt_at(tilts, u):
+def tilt_at(tilts, u, knots=None):
     """The tilt (radians) at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
-    handles' tilts (notes above). No tilt ([]) is 0 everywhere; one value is that value everywhere."""
+    handles' tilts (notes above). No tilt ([]) is 0 everywhere; one value is that value everywhere. Uneven `knots`
+    (note 28): the handles at those shares, the Hermite on each segment's own length; even ones take the code below
+    unchanged."""
     np = _np()
     u = np.clip(np.asarray(u, dtype=float), 0.0, 1.0)
     t = np.asarray(tilts if tilts is not None else (), dtype=float).reshape(-1)
@@ -1930,6 +2182,15 @@ def tilt_at(tilts, u):
         return np.zeros_like(u)
     if K == 1:
         return np.full_like(u, t[0])
+    if uneven(knots, K):
+        s = np.asarray(knots, dtype=float)
+        m = tilt_slopes(t, s)
+        k = np.clip(np.searchsorted(s, u, side="right") - 1, 0, K - 2)
+        h = s[k + 1] - s[k]
+        f = (u - s[k]) / h
+        f2, f3 = f * f, f * f * f
+        return ((2 * f3 - 3 * f2 + 1) * t[k] + (f3 - 2 * f2 + f) * h * m[k] + (-2 * f3 + 3 * f2) * t[k + 1]
+                + (f3 - f2) * h * m[k + 1])
     m = tilt_slopes(t)
     x = u * (K - 1)
     k = np.minimum(np.floor(x).astype(int), K - 2)
@@ -1955,18 +2216,19 @@ def _tilt_number(v) -> float:
     return f
 
 
-def resample_tilts(tilts, K: int) -> list[float]:
+def resample_tilts(tilts, K: int, knots=None) -> list[float]:
     """A lock's tilts on K handles: the monotone curve through the old ones (`tilt_at`) read at the new handles'
     shares k / (K - 1). For a handle count change (U1) and for a redraw, which keeps the tilts by share along the
-    new curve (the user). No tilt stays []; K handles at the same shares give the same values."""
+    new curve (the user). No tilt stays []; K handles at the same shares give the same values. `knots`: the old
+    handles' own shares (note 28); the new ones are even."""
     K = int(K)
     if K < 1:
         raise ValueError("a lock needs at least 1 handle for a tilt")
     if not tilted(tilts):
         return []
-    if len(tilts) == K:
+    if len(tilts) == K and not uneven(knots, len(tilts)):
         return [float(t) for t in tilts]
-    return clean_tilts(tilt_at(tilts, handle_shares(K) if K > 1 else [0.0]).tolist())
+    return clean_tilts(tilt_at(tilts, handle_shares(K) if K > 1 else [0.0], knots).tolist())
 
 
 def lock_tilts(tilts, K: int):
@@ -2038,26 +2300,26 @@ def clean_sections(values) -> list[float]:
     return out if sectioned(out) else []
 
 
-def section_at(values, u):
+def section_at(values, u, knots=None):
     """The multiplier at shares `u` (0 root .. 1 tip, clamped) of the lock: the monotone interpolation of the
-    handles' multipliers (`tilt_at` on them). None ([]) is 1 everywhere."""
+    handles' multipliers (`tilt_at` on them, with the handles' own `knots` when uneven). None ([]) is 1 everywhere."""
     np = _np()
     u = np.asarray(u, dtype=float)
     if not sectioned(values):
         return np.ones_like(np.clip(u, 0.0, 1.0))
-    return tilt_at([float(v) for v in values], u)
+    return tilt_at([float(v) for v in values], u, knots)
 
 
-def resample_sections(values, K: int) -> list[float]:
+def resample_sections(values, K: int, knots=None) -> list[float]:
     """A lock's multipliers on K handles (a handle count change, a redraw by share), as `resample_tilts`."""
     K = int(K)
     if K < 1:
         raise ValueError("a lock needs at least 1 handle for a width / thickness")
     if not sectioned(values):
         return []
-    if len(values) == K:
+    if len(values) == K and not uneven(knots, len(values)):
         return [float(v) for v in values]
-    got = section_at(values, handle_shares(K) if K > 1 else [0.0]).tolist()
+    got = section_at(values, handle_shares(K) if K > 1 else [0.0], knots).tolist()
     lo, hi = config.SECTION_RANGE
     return clean_sections([min(max(v, lo), hi) for v in got])
 

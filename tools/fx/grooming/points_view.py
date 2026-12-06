@@ -116,6 +116,30 @@ def nearest_spine(spines: dict, M, mouse, limit: float, size=None):
     return int(owner[j]), float(d[j])
 
 
+def nearest_spine_point(spines: dict, M, mouse, limit: float, size=None):
+    """Note 28: as `nearest_spine`, with the point of that spine nearest the mouse on screen, back in model space
+    (the segment's ends mixed by the screen place, enough for a click): (lock id, point, px) or (None, None, inf)."""
+    ids = [i for i in sorted(spines) if len(spines[i]) >= 2]
+    if not ids:
+        return None, None, math.inf
+    P = np.concatenate([np.asarray(spines[i], dtype=float) for i in ids])
+    owner = np.concatenate([np.full(len(spines[i]), i) for i in ids])
+    s, w, _z = project(P, M)
+    ok = in_front(w, s, size)
+    keep = (owner[:-1] == owner[1:]) & ok[:-1] & ok[1:]
+    if not keep.any():
+        return None, None, math.inf
+    d = segment_distance(s[:-1], s[1:], mouse)
+    d[~keep] = np.inf
+    j = int(np.argmin(d))
+    if d[j] > limit:
+        return None, None, math.inf
+    a, b = s[j], s[j + 1]
+    ab = b - a
+    t = float(np.clip(np.dot(np.asarray(mouse, dtype=float) - a, ab) / max(float(np.dot(ab, ab)), 1e-12), 0.0, 1.0))
+    return int(owner[j]), P[j] * (1 - t) + P[j + 1] * t, float(d[j])
+
+
 def screen_spines(spines: dict, M, size=None) -> dict:
     """{id: [screen point or None]} for `points_keys.box_locks` (None for a point behind the eye, which breaks the
     line)."""

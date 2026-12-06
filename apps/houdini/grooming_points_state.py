@@ -626,7 +626,8 @@ class PointsTool(object):
                                    "count_set": h["count_set"], "edited": h["edited"], "drawn": h["drawn"],
                                    "root_moved": h["root_moved"], "length_cm": h["length_cm"],
                                    "tilt": list(h.get("tilt") or []), "width": list(h.get("width") or []),
-                                   "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid))}
+                                   "thick": list(h.get("thick") or []), "name": self.names.get(lid, str(lid)),
+                                   "shares": list(h.get("shares") or []) if h.get("uneven") else []}
             self.order = [i for i in want if i in self.locks]
             counts = {i: self.locks[i]["count"] for i in self.order}
             fitted = self.picks.fit({i: counts.get(i, 0) for i in self.picks.locks})
@@ -866,8 +867,9 @@ class PointsTool(object):
         K = len(world)
         if K < 2 or S[-1] <= 0:
             return M
-        at = logic.at_lengths(M, np.linspace(0.0, S[-1], K))
-        return M + logic.catmull_rom(world - at, S / S[-1] * (K - 1))
+        knots = lk.get("shares") or None                     # note 28: uneven handles at their own shares
+        at = logic.at_lengths(M, S[-1] * logic.lock_shares(knots, K))
+        return M + logic.catmull_rom_at(world - at, S / S[-1], knots)
 
     @staticmethod
     def _lines(polylines, closed: bool = False, colours=None):
@@ -1185,6 +1187,8 @@ class PointsTool(object):
             return _say("MONO Grooming: nothing copied yet (Ctrl + C on a lock)")
         if op == "paste_shape" and not ids:
             return _say("MONO Grooming: Paste shape: pick the locks to shape")
+        if op == "remove" and self._remove_picked_handles(c):
+            return None
         if op in ("duplicate", "remove") and not ids:
             return _say(f"MONO Grooming: {op.capitalize()}: pick a lock first")
         at = None
@@ -2123,6 +2127,8 @@ class PointsTool(object):
         if rec.step == pk.STEP_EDIT and self._gizmo_near(M, (mx, my)):
             STATS["clicks"].append({"gizmo": True, "at": (mx, my)})
             return                          # a click on Houdini's handle, which did not take it
+        if rec.step == pk.STEP_EDIT and ctrl and not shift and self.order and self._insert_at(M, size, (mx, my), c):
+            return                          # note 28: Ctrl + click on a picked lock's guide inserts a handle there
         hit = self._lock_at(M, size, (mx, my), click=True)
         new, message = pk.click_lock(rec.step, self.picks, hit, shift, ctrl)
         STATS["clicks"].append({"hit": hit, "through": bool(pk.STATE.through), "step": rec.step, "shift": shift,
@@ -2133,6 +2139,35 @@ class PointsTool(object):
             _say("MONO Grooming: " + message)
             self._show_tip_now(f"{self.names.get(hit, '')}\n{message}".strip())
         self._write_picks(new, "click")
+
+    def _insert_at(self, M, size, mouse, c) -> bool:
+        """Note 28: a handle inserted where a picked lock's guide is nearest the mouse (within HAIR_PICK_PX); the new
+        handle picked, the others dropped. False when no guide is that near (the click goes on as a pick)."""
+        W = self.worlds()
+        lines = {i: self._preview_spine(self.locks[i], W[i]) for i in self.order}
+        lid, point, _d = pv.nearest_spine_point(lines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
+        if lid is None:
+            return False
+        ga = _ga()
+        node = self.node
+        res = self._write("insert", lambda: ga.insert_handle(node, lid, point=[float(x) for x in point]), c)
+        STATS["clicks"].append({"insert": [lid, None if res is None else res.get("index")]})
+        if res:
+            self._write_picks(pk.Picks(list(self.picks.locks), {lid: [int(res["index"])]}), "insert a handle")
+        return True
+
+    def _remove_picked_handles(self, c) -> bool:
+        """Note 28: Del in Edit with handles picked removes them (the root and tip stay); False when no handle is
+        picked (Del then removes the picked locks as before)."""
+        picked = {i: [k for k in ks] for i, ks in self.picks.handles.items() if ks and i in self.picks.locks}
+        if pk.STATE.step != pk.STEP_EDIT or not picked:
+            return False
+        ga = _ga()
+        node = self.node
+        res = self._write("remove_handles", lambda: ga.remove_handles(node, picked), c)
+        if res:
+            self._write_picks(pk.Picks(list(self.picks.locks)), "remove handles")
+        return True
 
     def _show_tip_now(self, text: str) -> None:
         try:
