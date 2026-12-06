@@ -909,8 +909,8 @@ def test_compact_rows_follow_the_selection_shown(app, prefs) -> None:
 
     def slider() -> int:
         from tools.fx.grooming.ui import _SettingRow
-        rows = [r for r in ui._props_widget.findChildren(_SettingRow) if not r.isHidden()]
-        return rows[-1].slider.minimumWidth()
+        rows = [r for r in ui._props_widget.findChildren(_SettingRow) if not r.isHidden() and r.slider is not None]
+        return rows[-1].slider.minimumWidth()       # Influence mode, last, is a menu
 
     c.select(ctl.SEL_LOCKS, (3,))
     app.processEvents()

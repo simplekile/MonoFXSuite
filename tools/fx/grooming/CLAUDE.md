@@ -1092,7 +1092,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`_recount`). Viewer state: Ctrl + click on a picked lock's guide in Edit inserts (`points_view.nearest_spine_point`),
     Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
 - v0.3 W2B note 49 Influence Mode Overlap (2026-12-06; numbers in the plan block "Note 49", "Overlap built by 072"):
-  - Setting `influence_mode` (0 Compete, >= 0.5 Overlap). Compete runs without the Overlap locks
+  - Setting `influence_mode` (0 Compete, >= 0.5 Overlap; a Compete / Overlap menu in the panel, `controller.SETTING_CHOICES`,
+    which writes 0 / 1 and reads an old slider value as the split does, the user 2026-12-06). Compete runs without the Overlap locks
     (`grooming_adapter._compete_parts`), then `logic.overlap_owners` adds them where their oval or their mesh (the
     mesh limit's test: within REGION_MESH_OVER_CM of the nearest in-reach mesh of the group) lies, within Max reach.
     Never "listed in region_mesh": every lock of the group is listed at every prim.

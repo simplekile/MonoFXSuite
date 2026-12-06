@@ -3242,6 +3242,8 @@ branch, so the other can carry on. Newest first.
   the end. No push.
 - **2026-12-06, 072 for P5 L / B from Select:** branch `claude/grooming-v03-lb-hotkeys` (from 39131c5): suite
   `config/Hotkeys` default bindings of two shelf tools; block "P5 L / B from Select too" at the end. No push.
+- **2026-12-06, 072, Influence mode menu:** branch `claude/grooming-v03-influence-menu` (from 859792b): Compete /
+  Overlap menu; block "Influence mode as a menu" at the end. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3860,3 +3862,36 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 - **Not tested:** the Edit SOP's own L / B and the view state's B with these bindings present (they are deeper
   contexts, so by Houdini's rule they win, not pressed); a user keymap that binds L / B in the Scene Viewer itself;
   UI scale 150; Houdini versions other than 22.0.466.
+
+### Influence mode as a menu (072, 2026-12-06, branch `claude/grooming-v03-influence-menu` from 859792b)
+
+- **Decision (the user, 2026-12-06, "Ok", through the lead):** Influence mode is a Compete / Overlap menu, not a 0-1
+  slider, on a lock, a group and All locks. Old scenes read the same.
+- **Built:**
+  - `controller.SETTING_CHOICES` (`influence_mode`: 0 Compete, 1 Overlap) with `choice_index`. A stored value reads
+    as the nearest item, a tie as the later one, so 0.5 and up is Overlap, the same rule as the split
+    (`grooming_adapter`, `influence_mode >= 0.5`). A scene saved with the slider (0.3, 0.7) shows and splits as before.
+    A pick writes 0 or 1, one undo step.
+  - `ui._SettingRow` draws a menu (`_Combo`) in place of slider + field for a setting with choices. It is bold when
+    set at that level and grey when inherited, Reset is still the right-click menu, and the "N set own" note stays.
+  - Several locks show "mixed" (grey) only when they read as different items: 0.7 and 1 are both Overlap. Picking an
+    item sets them all and removes "mixed".
+  - Messages say the word: "Influence mode = Overlap on ...", a move to another group ("Compete → Overlap"), and a
+    missing lock's kept settings. A side effect: the move message now shows Twist + in degrees, as the panel does
+    (it showed radians).
+  - The data, the HDA and the split are unchanged. No reference changes.
+- **Checks:**
+  - pytest 1935 passed, 12 skipped. New: old values read as the split reads them; the menu on a lock, a group and
+    All locks (one write, stored 1, then Reset offered); an old 0.7 shows Overlap; 0.7 with 1 is not mixed;
+    "mixed", then a pick writes 0 to both.
+  - `test_compact_rows_follow_the_selection_shown` now measures the last row that has a slider.
+  - Offscreen grabs (`.claude/skills/dcc-panel-design/scripts/grab_offscreen.py`, factory
+    `tests/t119_w2b/panel_mode/mode_factory.py`, Helen-sized fake data): lock (Overlap set here), group (Compete
+    inherited, "↓1"), mixed, All locks; 400 / 760 / 1100 px at scale 1 and 1.5, plus 400 px at 1900 px tall to see
+    the row. Output in `panel_mode/out/`.
+    - 0 overflow.
+    - One small hit target in every grab: the filter field's clear icon (`QLineEditIconButton` 22 x 18), not this
+      change.
+- **Seen, not changed:** at 400 px the compact setting label is 1-2 px short of "Influence mode", and at 400 px,
+  scale 1.5, of "Lock depth min". This was already so with the slider.
+- **Not tested:** the menu in GUI Houdini (only offscreen, and with fake data).

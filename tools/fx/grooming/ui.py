@@ -121,6 +121,7 @@ from tools.fx.grooming.controller import (
     SEL_LOCKS,
     SEL_NONE,
     SEL_ORPHAN,
+    choice_index,
 )
 
 LUCIDE.update({
@@ -376,6 +377,8 @@ def _sheet(z: Sz) -> str:
     QLineEdit:focus {{ border: {b}px solid {ACCENT}; }}
     QLineEdit[inherited="true"] {{ color: {TEXT_LABEL}; }}
     QLineEdit[inherited="false"] {{ font-weight: 600; }}
+    QComboBox[inherited="true"] {{ color: {TEXT_LABEL}; }}
+    QComboBox[inherited="false"] {{ font-weight: 600; }}
 
     QComboBox {{
         padding: {p(5)}px {p(28)}px {p(5)}px {p(10)}px; border: {b}px solid #34343c; border-radius: {p(7)}px;
@@ -1221,23 +1224,39 @@ class _SettingRow(QWidget):
             name.setToolTip(s["tip"])
         lay.addWidget(name)
 
-        self.slider = _Slider()
-        self.slider.setRange(0, SLIDER_STEPS)
-        self.slider.setProperty("mixed", self._mixed)
-        self.slider.setValue(self._to_steps(self._value))
-        self.slider.setMinimumWidth(z.px(40 if compact else 80))
-        self.slider.valueChanged.connect(self._on_slider)
-        self.slider.sliderReleased.connect(self._commit_slider)
-        lay.addWidget(self.slider, stretch=1)
+        self.slider = self.field = self.combo = None
+        if s.get("choices"):
+            # a menu (Influence mode: Compete / Overlap, the user 2026-12-06): one pick writes the item's value
+            self.combo = _Combo()
+            self.combo.setMinimumContentsLength(6)
+            self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            if self._mixed:
+                self.combo.addItem("mixed", None)
+            for value, word in s["choices"]:
+                self.combo.addItem(word, float(value))
+            self.combo.setCurrentIndex(0 if self._mixed else choice_index(self.key, float(s["value"])))
+            self.combo.setProperty("inherited", not own or self._mixed)   # "mixed" grey, as the field's placeholder
+            self.combo.setAccessibleName(s["label"])
+            self.combo.currentIndexChanged.connect(self._on_choice)
+            lay.addWidget(self.combo, stretch=1)
+        else:
+            self.slider = _Slider()
+            self.slider.setRange(0, SLIDER_STEPS)
+            self.slider.setProperty("mixed", self._mixed)
+            self.slider.setValue(self._to_steps(self._value))
+            self.slider.setMinimumWidth(z.px(40 if compact else 80))
+            self.slider.valueChanged.connect(self._on_slider)
+            self.slider.sliderReleased.connect(self._commit_slider)
+            lay.addWidget(self.slider, stretch=1)
 
-        self.field = QLineEdit()
-        self.field.setFixedWidth(z.px(58 if compact else 70))
-        self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.field.setProperty("inherited", not own)
-        self.field.setPlaceholderText("mixed")
-        self.field.setText("" if self._mixed else _fmt(self._value))
-        self.field.editingFinished.connect(self._on_field)
-        lay.addWidget(self.field)
+            self.field = QLineEdit()
+            self.field.setFixedWidth(z.px(58 if compact else 70))
+            self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
+            self.field.setProperty("inherited", not own)
+            self.field.setPlaceholderText("mixed")
+            self.field.setText("" if self._mixed else _fmt(self._value))
+            self.field.editingFinished.connect(self._on_field)
+            lay.addWidget(self.field)
 
         source = s["source"]
         name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
@@ -1246,7 +1265,7 @@ class _SettingRow(QWidget):
                  else f"Inherited from {name_of}. ")
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
-        self.field.setToolTip(self.where)
+        (self.combo or self.field).setToolTip(self.where)
         name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
@@ -1323,6 +1342,19 @@ class _SettingRow(QWidget):
             self.field.setText("" if self._mixed else _fmt(self._value))
             return
         self._commit(value)
+
+    def _on_choice(self, _index: int) -> None:
+        value = self.combo.currentData()
+        if value is None:            # "mixed": nothing picked yet
+            return
+        if self._mixed:                  # the pick made them one value: "mixed" goes, without a second signal
+            self.combo.blockSignals(True)
+            self.combo.removeItem(0)
+            self.combo.blockSignals(False)
+            self.combo.setProperty("inherited", False)
+            self.combo.style().unpolish(self.combo)
+            self.combo.style().polish(self.combo)
+        self._commit(float(value) * self._scale)
 
     def _commit(self, value: float) -> None:
         value = round(float(value), 4)

@@ -1434,3 +1434,77 @@ def test_publish_warns_while_an_effect_is_soloed_then_second_click_goes(env) -> 
     assert c.publish("v009") is None and adapter.published_version == "untouched"
     assert "1 effect soloed (Kink)" in view.publish_warning and "whole stack is published" in view.publish_warning
     assert c.publish("v009") is not None and adapter.published_version == "v009"
+
+
+def test_influence_mode_reads_old_slider_values_as_the_split_does() -> None:
+    # the user, 2026-12-06: Compete / Overlap; a scene saved with the 0-1 slider reads as the split reads it
+    # (adapter: Overlap from 0.5)
+    assert [w for _v, w in ctl.SETTING_CHOICES["influence_mode"]] == ["Compete", "Overlap"]
+    for value, word in ((0.0, "Compete"), (0.3, "Compete"), (0.49, "Compete"), (0.5, "Overlap"), (0.8, "Overlap"),
+                        (1.0, "Overlap"), (2.0, "Overlap"), (-1.0, "Compete")):
+        assert ctl.SETTING_CHOICES["influence_mode"][ctl.choice_index("influence_mode", value)][1] == word, value
+
+
+def _mode_row(ui):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # the rows of the selection before go first
+    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "influence_mode")
+
+
+def test_influence_mode_is_a_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+    adapter, ui, c = _panel(app)
+    for select, read in ((lambda: c.select_locks([1]), lambda d: d.lock(1).overrides),
+                         (lambda: c.select(ctl.SEL_GROUP, ["back"]), lambda d: d.group("back").overrides),
+                         (lambda: c.select(ctl.SEL_DEFAULTS), lambda d: d.defaults)):
+        select()
+        app.processEvents()
+        row = _mode_row(ui)
+        assert row.slider is None and row.field is None
+        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Compete", "Overlap"]
+        assert row.combo.currentText() == "Compete"
+        n = len(adapter.writes)
+        row.combo.setCurrentIndex(1)                      # one pick: one undo step, stored as 1
+        assert len(adapter.writes) == n + 1
+        assert read(adapter.read_data(None))["influence_mode"] == 1.0
+        app.processEvents()
+        row = _mode_row(ui)
+        assert row.combo.currentText() == "Overlap" and row.reset_actions()
+    ui.close()
+
+
+def test_influence_mode_menu_shows_an_old_value_and_mixed_locks(app, prefs) -> None:
+    adapter, ui, c = _panel(app)
+    d = adapter.read_data(None)
+    d.lock(1).overrides["influence_mode"] = 0.7               # saved with the slider
+    adapter.write_data(None, d, "old scene")
+    c.select_locks([1])
+    app.processEvents()
+    assert _mode_row(ui).combo.currentText() == "Overlap"
+    d = adapter.read_data(None)
+    d.lock(2).overrides["influence_mode"] = 1.0
+    adapter.write_data(None, d, "lock 2 Overlap")
+    c.select_locks([1, 2])
+    app.processEvents()
+    row = _mode_row(ui)
+    assert not row._mixed and row.combo.currentText() == "Overlap"      # 0.7 and 1: both Overlap
+    d = adapter.read_data(None)
+    del d.lock(2).overrides["influence_mode"]
+    adapter.write_data(None, d, "lock 2 back")
+    c.select_locks([1])
+    app.processEvents()
+    c.select_locks([1, 2])
+    app.processEvents()
+    row = _mode_row(ui)
+    assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["mixed", "Compete", "Overlap"]
+    assert row.combo.currentText() == "mixed"
+    n = len(adapter.writes)
+    row.combo.setCurrentIndex(1)                              # Compete for both: one write, "mixed" gone
+    assert len(adapter.writes) == n + 1
+    after = adapter.read_data(None)
+    assert after.lock(1).overrides["influence_mode"] == 0.0 and after.lock(2).overrides["influence_mode"] == 0.0
+    ui.close()
+

@@ -61,6 +61,28 @@ SETTING_LABELS: dict[str, str] = {
     "max_reach_cm": "Max reach",
     "influence_mode": "Influence mode",
 }
+# Settings that are a menu, not a slider (the user, 2026-12-06: Influence mode as Compete / Overlap): (stored
+# value, word) per item. A stored value between items reads as the nearest one, a tie as the later one: Influence
+# mode 0.5 and up is Overlap, as the split reads it (adapter: `influence_mode >= 0.5`), so scenes saved with the
+# 0-1 slider read the same.
+SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {
+    "influence_mode": ((0.0, "Compete"), (1.0, "Overlap")),
+}
+
+
+def choice_index(key: str, value: float) -> int:
+    """The menu item a stored value reads as (`SETTING_CHOICES`)."""
+    items = SETTING_CHOICES[key]
+    return min(range(len(items)), key=lambda i: (abs(float(value) - items[i][0]), -items[i][0]))
+
+
+def setting_text(key: str, value: float) -> str:
+    """A setting's stored value as the panel says it: a menu's word (Compete / Overlap), else the number."""
+    if key in SETTING_CHOICES:
+        return SETTING_CHOICES[key][choice_index(key, value)][1]
+    return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
+
+
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
@@ -91,7 +113,7 @@ SETTING_TIPS: dict[str, str] = {
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
                     "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
                     "Update regions to apply",
-    "influence_mode": "0 Compete: the lock takes its skin from its neighbours. 1 Overlap: it also grows on skin "
+    "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
                       "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
                       "over another (a fringe over the base). Update regions to apply",
@@ -494,7 +516,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             return model.BUILTIN_DEFAULTS[key], "builtin", False
         values = [(data.resolve(i)[key], data.source_of(i, key)) for i in ids if data.lock(i) is not None]
         value, source = values[0]
-        mixed = any(v != value for v, _s in values[1:])
+        same = (lambda a, b: choice_index(key, a) == choice_index(key, b)) if key in SETTING_CHOICES             else (lambda a, b: a == b)      # a menu: 0.7 and 1 are both Overlap, not "mixed"
+        mixed = any(not same(v, value) for v, _s in values[1:])
         if any(s != source for _v, s in values[1:]):
             source = "mixed"
         return value, source, mixed
@@ -514,7 +537,7 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                     "overview": overview, "attribs": attribs, "shortcuts": SHORTCUTS}
         if kind == SEL_ORPHAN:
             o = next(o for o in data.orphans if o.id == ids[0])
-            kept = ", ".join(f"{SETTING_LABELS[k]} {_fmt(v)}" for k, v in model.numeric(o.overrides).items()
+            kept = ", ".join(f"{SETTING_LABELS[k]} {setting_text(k, v)}" for k, v in model.numeric(o.overrides).items()
                              if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "")
             kept = kept.lstrip(", ") or "none"
             return {"kind": kind, "title": o.name or f"lock {o.id}",
@@ -530,7 +553,7 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
-                "tip": SETTING_TIPS.get(key, ""),
+                "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key),
             })
         if kind == SEL_DEFAULTS:
             title, subtitle = ALL_LOCKS, f"{len(data.locks)} locks, a group or a lock can set its own value"
@@ -821,12 +844,10 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         data_name = self._label_target()
         ok = self._edit(f"{UNDO_PREFIX}{SETTING_LABELS[key]} on {data_name}", change)
         if ok:
-            shown = float(value) * SETTING_SCALE.get(key, 1.0)
-            degrees = "°" if key == "twist_add" else ""
             below = self._below(self.data(), key)
             keep = (below["groups"] + below["locks"]) if below else []
             note = (f"; {_names(keep)} keep their own (Reset there to follow)" if keep else "")
-            self.view.set_message(f"{SETTING_LABELS[key]} = {_fmt(shown)}{degrees} on {holder['name']}{note}")
+            self.view.set_message(f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}")
         return ok
 
     def reset_value(self, key: str) -> bool:
@@ -1588,8 +1609,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                     olds = {before[i][key] for i in ids}
                     new = {data.resolve(i)[key] for i in ids}
                     if olds != new:
-                        was = _fmt(next(iter(olds))) if len(olds) == 1 else "mixed"
-                        now = _fmt(next(iter(new))) if len(new) == 1 else "mixed"
+                        was = setting_text(key, next(iter(olds))) if len(olds) == 1 else "mixed"
+                        now = setting_text(key, next(iter(new))) if len(new) == 1 else "mixed"
                         diffs.append(f"{SETTING_LABELS[key]} {was} → {now}")
                 text += ("; from the new group: " + ", ".join(diffs)) if diffs else "; settings unchanged"
                 text += "; regions out of date"
@@ -1996,6 +2017,6 @@ def _dock(ui: Any) -> None:
 
 
 __all__ = [
-    "GroomController", "SELECTION_POLL_MS", "SETTING_RANGES", "SETTING_LABELS",
+    "GroomController", "SELECTION_POLL_MS", "SETTING_RANGES", "SETTING_CHOICES", "choice_index", "SETTING_LABELS",
     "bind", "create_panel", "run", "lock_color", "report_text", "live_panels",
 ]
