@@ -1,0 +1,30 @@
+# MONO Lash notes
+
+- Spec, measurements and decisions: `docs/plans/lash_v0_1.md`. Core `tools/fx/lash/core.py` (numpy, no hou), Houdini
+  side `apps/houdini/lash_adapter.py`, HDA built by `tools/fx/lash/build_hda.py` into `otls/mono_lash.hdalc`
+  (PythonModule `from apps.houdini.lash_adapter import *`: every callback the HDA names is in `__all__`). Icon
+  `icons/mono_lash.png`, embedded as an `IconImage` section.
+- One node, both lids (Upper / Lower tabs, parms `up_*` / `dn_*`). Ramps have no defaults in a parm template: a new
+  node gets the YN preset and the width profile from `on_created`.
+- Lids: input 2 curves (per eye an upper and a lower line, or one closed loop, drawn either way), else Lid Edges (an
+  edge group or pattern on the skin), chained by `core.chains`. `core.eyes_from_lines` sorts them: the side from
+  the sign of x (a face looking down +z, left eye at +x), corners at the extremes in x, upper = the higher line.
+- The frame's forward is `f0`, the normal of the eye opening's best-fit plane (both lids), on the skin normal's
+  side. It tilts ~25 deg below +z on real heads: measure and set elevations against it, never against +z.
+- Ramps read u' 0..1 from the first lash (Start) to the last (End). Length is x the eye's width (corner to corner),
+  so presets carry over to any head size and unit; widths are in cm, divided by Centimetres per Unit.
+- Keep off Skin: a strand that crosses the skin (`hou.Geometry.intersect` per segment, past its first hundredth)
+  turns about the lid tangent toward the eye, 4 deg steps up to 60; prim `lash_turned` records the degrees and the
+  node warns about strands still crossing. Strands are never bent or cut by it.
+- Clumps (v0.2, spec section "Clumps v0.2"): Clumped share, uneven sizes (gamma around Clump Size, Variation),
+  clumps and single lashes shuffled along the lid, strays only on single lashes. Order in `generate_lid`: groups,
+  strays, Keep off Skin, pull, Keep off Skin again for pulled strands that cross (Keep off after the pull broke LD's
+  clumps apart). Clump draws come after the strands: roots and shapes never change with clump settings.
+- Lid input is the lash-line edge loop of the head (the anterior lid margin), not the wet line or a ring inside it:
+  lashes rooted on those go into the lid skin and Keep off Skin turns them forward (short, crooked from the front).
+  Presets are measured on those loops (spec section "Measured on the lid edge loops"); test on the same loops,
+  never on a line fitted through reference roots (they float off the skin).
+- Curl presets are measured x 15/14: a 16-point resample reads ~7 % less turn; default Points per Strand 12.
+- A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
+- Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
+  PYTHONPATH; 18 checks on a synthetic face).

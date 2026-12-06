@@ -33,34 +33,44 @@ PrivilegesRequired=lowest
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "blenderaddon"; Description: "Install the MonoFX Blender add-on into Blender 5.0 or newer on this PC (close Blender first)"
+; What to install: one box each for Houdini, Blender and Fusion (Setup remembers the last choice).
+[Types]
+Name: "full"; Description: "Houdini, Blender and Fusion"
+Name: "custom"; Description: "Pick what to install"; Flags: iscustom
+
+[Components]
+Name: "houdini"; Description: "Houdini tools (Auto Material, MonoFX Loader, Grooming, Drag & Drop, shelf)"; Types: full custom
+Name: "blender"; Description: "Blender add-on, into every Blender 5.0 or newer on this PC (close Blender first)"; Types: full custom
+; Fusion is listed only when Fusion Studio is installed or has run on this PC (IsFusionPresent).
+Name: "fusion"; Description: "Fusion Studio Fuses: MonoFX DOF (restart Fusion afterwards)"; Types: full custom; Check: IsFusionPresent
 
 [Files]
 ; Source = repo root (chạy ISCC từ repo root)
-Source: "..\..\packages\monofx_pipeline_common\src\*"; DestDir: "{app}\packages\monofx_pipeline_common\src"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Blender add-on ships as a separate ZIP (build.ps1) — do not install into Houdini monofx.
-Source: "..\..\apps\*"; DestDir: "{app}\apps"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "blender,blender\*"
-Source: "..\..\core\*"; DestDir: "{app}\core"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "fx\monofx_pipeline_blender,fx\monofx_pipeline_blender\*"
+Source: "..\..\packages\monofx_pipeline_common\src\*"; DestDir: "{app}\packages\monofx_pipeline_common\src"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+; apps\blender and apps\fusion are not Houdini code: they stay out of the Houdini monofx folder.
+Source: "..\..\apps\*"; DestDir: "{app}\apps"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "blender,blender\*,fusion,fusion\*"; Components: houdini
+Source: "..\..\core\*"; DestDir: "{app}\core"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+Source: "..\..\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "fx\monofx_pipeline_blender,fx\monofx_pipeline_blender\*"; Components: houdini
 ; Houdini loads packages from Documents\houdiniXX.X\packages. We extract the package json to {tmp}
 ; and copy it to each selected Houdini version in ssPostInstall.
-Source: "..\..\packages\monofx.json"; DestDir: "{tmp}"; DestName: "monofx.json"; Flags: ignoreversion deleteafterinstall
-Source: "..\..\toolbar\*"; DestDir: "{app}\toolbar"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\packages\monofx.json"; DestDir: "{tmp}"; DestName: "monofx.json"; Flags: ignoreversion deleteafterinstall; Components: houdini
+Source: "..\..\toolbar\*"; DestDir: "{app}\toolbar"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+Source: "..\..\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+Source: "..\..\config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
 Source: "..\..\VERSION"; DestDir: "{app}"; Flags: ignoreversion
 ; Houdini reads OPmenu.xml from the root of each HOUDINI_PATH folder (MonoFX node menu)
-Source: "..\..\OPmenu.xml"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\OPmenu.xml"; DestDir: "{app}"; Flags: ignoreversion; Components: houdini
 ; Houdini reads OPcustomize from each HOUDINI_PATH folder (hides the old Anim Loader 2.2 from Tab)
-Source: "..\..\OPcustomize"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\otls\*"; DestDir: "{app}\otls"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\OPcustomize"; DestDir: "{app}"; Flags: ignoreversion; Components: houdini
+Source: "..\..\otls\*"; DestDir: "{app}\otls"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
 ; MONO Grooming workspace: Houdini reads desktop/, radialmenu/ and python_panels/ from each HOUDINI_PATH folder
-Source: "..\..\desktop\*"; DestDir: "{app}\desktop"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\radialmenu\*"; DestDir: "{app}\radialmenu"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\python_panels\*"; DestDir: "{app}\python_panels"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Blender add-on, staged here and copied into each Blender's scripts\addons after install (InstallBlenderAddon).
-Source: "..\..\tools\fx\monofx_pipeline_blender\monofx_pipeline_blender\*"; DestDir: "{app}\blender\monofx_pipeline_blender"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__,*.pyc"; Tasks: blenderaddon
+Source: "..\..\desktop\*"; DestDir: "{app}\desktop"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+Source: "..\..\radialmenu\*"; DestDir: "{app}\radialmenu"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+Source: "..\..\python_panels\*"; DestDir: "{app}\python_panels"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: houdini
+; Blender add-on, staged in {tmp} and copied into each Blender's scripts\addons after install (InstallBlenderAddon).
+Source: "..\..\tools\fx\monofx_pipeline_blender\monofx_pipeline_blender\*"; DestDir: "{tmp}\blender\monofx_pipeline_blender"; Flags: ignoreversion recursesubdirs createallsubdirs deleteafterinstall; Excludes: "__pycache__,*.pyc"; Components: blender
+; Fusion Studio reads Fuses from Fuses: (%APPDATA%\Blackmagic Design\Fusion\Fuses) when it starts; uninstall removes them.
+Source: "..\..\apps\fusion\Fuses\*.fuse"; DestDir: "{userappdata}\Blackmagic Design\Fusion\Fuses"; Flags: ignoreversion; Components: fusion
 ; MonoStudio version detection (optional): if MonoStudio is installed, drop VERSION into its tools folder.
 Source: "..\..\VERSION"; DestDir: "{code:GetMonoStudioToolsSuiteDir}"; Flags: ignoreversion; Check: ShouldInstallMonoStudioVersion
 ; Monos (Settings > Add-ons > Studio tools) reads the installed version from
@@ -243,6 +253,26 @@ begin
   Result := DirExists(ExpandConstant('{localappdata}\Monos'));
 end;
 
+{ Fusion Studio is installed (Program Files\Blackmagic Design\Fusion NN) or has run (its user data folder). }
+function IsFusionPresent: Boolean;
+var
+  fr: TFindRec;
+begin
+  Result := DirExists(ExpandConstant('{userappdata}\Blackmagic Design\Fusion'));
+  if Result then Exit;
+  if FindFirst(ExpandConstant('{commonpf64}\Blackmagic Design\Fusion *'), fr) then
+  begin
+    try
+      repeat
+        if ((fr.Attributes and 16) <> 0) and FileExists(ExpandConstant('{commonpf64}\Blackmagic Design\') + fr.Name + '\Fusion.exe') then
+          Result := True;
+      until Result or not FindNext(fr);
+    finally
+      FindClose(fr);
+    end;
+  end;
+end;
+
 procedure InitializeWizard;
 var
   Page: TWizardPage;
@@ -283,7 +313,7 @@ begin
     _sort_houdini_dir_names_desc(names);
 
   { Custom page: choose Houdini version folder }
-  Page := CreateCustomPage(wpWelcome, 'Houdini version', 'Choose which Houdini user folder to install into (Modeler-style).');
+  Page := CreateCustomPage(wpSelectComponents, 'Houdini version', 'Choose which Houdini user folder to install into (Modeler-style).');
   HoudiniVersionPageID := Page.ID;
 
   HoudiniVersionNames := names;
@@ -322,8 +352,9 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  { We choose the install folder via the Houdini version page }
-  Result := (PageID = wpSelectDir);
+  { We choose the install folder via the Houdini version page, shown only when Houdini is ticked }
+  Result := (PageID = wpSelectDir) or
+    ((PageID = HoudiniVersionPageID) and not WizardIsComponentSelected('houdini'));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -333,6 +364,13 @@ var
   anyChecked: Boolean;
 begin
   Result := True;
+  if (CurPageID = wpSelectComponents) and not (WizardIsComponentSelected('houdini') or
+    WizardIsComponentSelected('blender') or WizardIsComponentSelected('fusion')) then
+  begin
+    SuppressibleMsgBox('Select at least one of Houdini, Blender or Fusion.', mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
   if CurPageID = HoudiniVersionPageID then
   begin
     anyChecked := False;
@@ -506,7 +544,7 @@ var
 begin
   failed := '';
   done := '';
-  src := ExpandConstant('{app}\blender\') + BlenderAddonModule;
+  src := ExpandConstant('{tmp}\blender\') + BlenderAddonModule;
   if not DirExists(src) then
   begin
     Log('Blender add-on: nothing staged at ' + src);
@@ -577,6 +615,8 @@ begin
 
     for i := 0 to GetArrayLength(HoudiniVersionChecks) - 1 do
     begin
+      if not WizardIsComponentSelected('houdini') then
+        Break;
       if (HoudiniVersionChecks[i] = nil) or (not HoudiniVersionChecks[i].Checked) then
         Continue;
 
@@ -604,7 +644,7 @@ begin
       CopyShelfForInstalledPref(targetPref, srcMonofx);
     end;
 
-    if WizardIsTaskSelected('blenderaddon') then
+    if WizardIsComponentSelected('blender') then
       InstallBlenderAddon;
 
     DetectedHoudiniVersions := DetectHoudiniVersions;

@@ -103,8 +103,11 @@ white is near either way (a `DOF_disp` image in Linear gives the same CoC as Dis
 
 ## Install
 
-Copy the `.fuse` into a `Fuses:` folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`) and restart
-Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
+The Setup's **Fusion** component (2026-12-06, listed when Fusion Studio is installed or has run:
+`IsFusionPresent`) copies every `apps/fusion/Fuses/*.fuse` into `UserData:Fuses`
+(`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them. DaVinci Resolve's Fusion page reads
+its own folder (`%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses`) and gets nothing: the
+Fuse is not checked in Resolve. By hand: copy the `.fuse` there and restart Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
 after that, the tool's Reload button picks up edits.
 
 ## Checked (sh030 comp v003, 2026-12-02)
@@ -264,7 +267,10 @@ which clamped the first test's depth to 1):
 - The geometry is a copy of GatherKernel's (swirl, cat-eye offsets, flip, polygon): a change to one goes into
   the other. Checked in Fusion 21.2: plain 7 blades, Cat Eye 0.7, Swirl 1, everything on behind / in front
   (magenta rims behind, green in front, the bubble profile in front); the shapes match the Swirl plate's.
-  Not checked with an Iris Image.
+  With an Iris Image (2026-12-03): GSG sim05 alone and with Cat Eye 0.6 + Swirl 0.7, fres03ca with Iris Image
+  Colour behind and in front of focus: the image's own shape, its bright crescent in the same direction and its
+  colour rings stay; a real render of the point-light plate with the same settings gives the same shape,
+  orientation and crescent at each point as the map.
 
 ## Focal sweep 125 -> 255 (sh030, frames 0-25, 2026-12-03)
 

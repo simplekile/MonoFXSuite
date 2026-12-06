@@ -10,6 +10,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Contract for v0.1: `docs/plans/grooming_v0_1.md` (scope, data model, geometry attributes, processing
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).
+- Node icon (the user's pick, 2026-12-04, made with Codex CLI): `icons/mono_grooming.png`, embedded by the build as
+  the HDA section `IconImage` (`setIcon("opdef:.?IconImage")`), so it needs no icon folder. Outside the HDA (the
+  shelf) it is `opdef:/mono::Sop/grooming::0.1?IconImage`: a namespaced type puts its namespace BEFORE the category;
+  `opdef:/Sop/mono::grooming::0.1?...` is "Invalid file name". MONO Brow / Lash use the same family and rule.
 - What the user set lives as JSON in the node's hidden `groom_data` parm (`model.GroomData`): a parm, so
   edits are undoable and saved with the hip. Measured lock shape lives on the geometry, never in the JSON.
   Settings resolve built-in â†’ `defaults` â†’ group â†’ lock.
