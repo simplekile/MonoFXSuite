@@ -360,6 +360,10 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     False for a few points of the scalp only, a deleted drawn lock's skin given back: there it would hand every
     lock one of them). Lists are sorted by distance (nearest first), a tie by lock id.
 
+    Note 49 (lead, 2026-12-06): Update regions passes no `mesh_near` with root ovals: skin no oval covers goes to the
+    nearest root, never to a mesh lying over it from far away (Helen's crown went to a fringe lock whose root was 21 cm
+    away). `mesh_near` stays for the rule before note 49.
+
     W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
     written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
     root), the same tie order. Helen's fine scalp: 3.2 s -> well under 0.1 s. `mesh_near` may also be a `MeshNear`

@@ -1232,14 +1232,16 @@ def _split(node, data, only=None):
     # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
     # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen)
     mesh_near = _mesh_near(near)
-    share = config.REGION_MESH_SHARE_CM / max(float(node.evalParm("unit_cm")), 1e-6)
+    # note 49 (lead, 2026-12-06): skin no root oval covers goes to the nearest root of its group, never to the lock
+    # whose mesh lies nearest over it (Helen: the crown's skin 6 cm from hair_back_19's root went to hair_bang_13,
+    # whose mesh was the nearest at 10.9 cm and whose root was 21 cm away). The mesh distances are still returned.
     if only is not None:
         idx = list(only)
         sub = mesh_near.take(idx)
         owners = logic.region_owners([centroids[i] for i in idx], roots, radii, groups_of,
-                                     [prim_groups[i] for i in idx], sub, share, every_lock=False)
+                                     [prim_groups[i] for i in idx], None, 0.0, every_lock=False)
         return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, mesh_near, share)
+    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, None, 0.0)
     return centroids, owners, mesh_near, roots
 
 
