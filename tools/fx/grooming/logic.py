@@ -419,7 +419,11 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     (the layers stacked over that skin); among those the least score wins. Where none of them can (no mesh lies over,
     or their influence is 0 / past the limit) the rule before note 49 decides: the nearest mesh of a lock of influence
     > 0 (layers within `mesh_share` share), else its nearest root, else bare. `stats["mesh_fallback"]` counts those
-    points.
+    points. Above Influence 1 (the user's pick 1 after the L1-L5 repro, 2026-12-06: Influence did nothing around a
+    fringe lock, where its own mesh is the only one passing) a lock is a candidate past the mesh limit too, on skin
+    under a neighbour's mesh, by the same least d / Influence and within its reach and `oval_max`: where its effective
+    influence (x its mask) is over 1. At 1 and below the mesh limit is as before, so a scene whose every Influence is
+    <= 1 splits the same to the bit.
 
     W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
     written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
@@ -572,7 +576,8 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                 if use_mesh:    # a lock past its reach is no mesh there either
                     mc = np.where(inr, MD[chunk][:, [col[i] for i in ids]], np.inf)
                     dmin = mc.min(axis=1)
-                    ok &= np.isfinite(mc) & (mc <= dmin[:, None] + mesh_over) & (mc <= mesh_over_max)
+                    gate = np.isfinite(mc) & (mc <= dmin[:, None] + mesh_over) & (mc <= mesh_over_max)
+                    ok &= gate | (eff > 1.0)    # past the mesh limit above Influence 1 (pick 1, 2026-12-06)
                 w = np.where(ok, dov / np.where(eff > 0, eff, 1.0), np.inf)
                 best = w.argmin(axis=1)
                 win = np.isfinite(w[np.arange(len(chunk)), best])
@@ -734,7 +739,7 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
       new or deleted: the side it has), every point the rules below take for it is kept to within that reach of its
       root, now or before: past it the lock takes no part in the split (`region_owners`' reach);
     - the points a changed lock (as it is now) can claim: inside its root oval, and with the mesh limit where its
-      mesh passes it (below); without the mesh limit, its whole group;
+      mesh passes it (below); without the mesh limit, or at an Influence over 1 (past the mesh limit), its whole group;
     - where a changed lock's mesh lies, now or before (`mesh_old`, groups `groups_old`), within `mesh_tol` of the
       nearest mesh of the point's group: it moves the nearest mesh, so which locks pass the mesh limit, and the
       fallback;
@@ -792,7 +797,7 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
         rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
         if not len(rows):
             continue
-        if not mesh_limited:
+        if not mesh_limited or max(float(influence.get(lid, 0.0)), 0.0) > 1.0:   # above 1: past the mesh limit
             mark(lid, rows)
             continue
         d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
@@ -1095,8 +1100,8 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
                     inf_ = inf_ * float(influence_mask[lid][i])
                 effs[lid] = inf_
                 dov = oval_distance(p, roots[lid], radii.get(lid, 0.0))
-                mesh_ok = mesh_near is None or (lid in ents and ents[lid] <= dmin + mesh_over
-                                                 and ents[lid] <= mesh_over_max)
+                mesh_ok = mesh_near is None or inf_ > 1.0 or (lid in ents and ents[lid] <= dmin + mesh_over
+                                                               and ents[lid] <= mesh_over_max)
                 if inf_ > 0 and math.isfinite(dov) and dov <= oval_max and mesh_ok:
                     far.append((dov / inf_, lid))
             if far:

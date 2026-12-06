@@ -109,7 +109,8 @@ SETTING_TIPS: dict[str, str] = {
                  "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
                  "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
                  "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
-                 "leaves bare skin). Max reach still applies. Update regions to apply",
+                 "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
+                 "neighbour's hair. Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
                     "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
                     "Update regions to apply",
