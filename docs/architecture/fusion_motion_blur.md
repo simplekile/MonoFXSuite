@@ -397,6 +397,27 @@ on (Quality 128, 180 degrees, Center Bias 0).
   0.0385 -> 0.0312; frame 24 0.0643 at Max Blur 200 (0.0608 before: the whole card is now cut short alike, a
   shorter but clean blur), 0.053 at 600 (0.055); seven frames 0.0302. Left: short faint streaks at the card's
   back and top edges (tile sampling), and a 1-2 px band just outside its sides.
+- The card drawn apart (2026-12-06): the streaks and side band came from the gather itself. A card's paths fan
+  out at every angle, and a tile walks a few directions, so pixels between them got too few samples. Now the
+  largest card reaching each tile is drawn exactly, as its own layer (`MonoFXMB_CardLayerKernel`). For each
+  shutter time, the card pixel that lies over X is found backwards, Y = C + (X - C - g d) / (1 + e), where C is
+  the card's centre and d, g, e are as in PrepVec, all scaled alike by Max Blur. The layer takes the bilinear mean
+  over 32-256 times (one per ~1.5 px of the card's sweep; 64 left rings at the far edge). The layer goes over the
+  gather, which leaves out that card's pixels. Lens plate 0.0312 -> 0.0100, with no streaks or band; frame 24
+  0.0643 -> 0.0543 (energy 0.919 -> 0.958); frames with no card unchanged.
+  Three traps found along the way:
+  - Each card's centre fit (`MonoFXMB_CardKernel`) uses the pixel's own vector, not depth's B. The edge pass
+    gives a card's K to the rim pixels around it, and the background vectors of those rim pixels gave a bogus
+    centre with the largest radius, so the layer drew nothing.
+  - The gather leaves out only the drawn card. The layer image is twice the frame's width, with the drawn card's
+    K on the right. Leaving out every card's pixels lost the smaller cards in the same tile (f18 and f24, 6-9 %
+    dark).
+  - The layer and the gather decide which pixels belong to the card the same way: the pixel's K (`mb_same_card`).
+    A card cut by the frame's edge has its centre fit off by more than 2 px per pixel, so it drew nothing and
+    vanished.
+  The layer got a kernel of its own: the gather already takes 7 textures, and with 3 more the last one read 0.
+  Left: Max Blur still cuts a card right at the lens short (raise it for such shots). Only the largest card per
+  tile is drawn apart; smaller cards beside it keep the gather.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
