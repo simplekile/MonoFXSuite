@@ -3801,9 +3801,9 @@ state live all through); `r1` read the display and was wrong (see below), `r3` h
 | Case | Reproduced | First step that goes wrong | Error text |
 |---|---|---|---|
 | L1 Enter on the node, then a panel edit | NO (6 cycles: 3 in r2, 3 in r4) | - | none: `stderr` 0 `KeyError`, one `PointsTool` instance, the HUD template sent has the `locks` row after Enter, after the pick and after the edit |
-| L2 bang_11 Influence 0 / 0.3 / 1 / 2 | YES, no difference | 0.3 | 0.3, 1, 2 and 3 give the same 249 strands (display) and 26 region prims as the default; only 0 acts (188 -> 49 strands, 26 -> 3 prims) |
+| L2 bang_11 Influence 0 / 0.3 / 1 / 2 | YES, no difference | 0.3 | 0.3, 1, 2 and 3 give the same 188 strands (GROOM_REST) and 26 region prims as the default 1; only 0 acts (188 -> 49 strands, 26 -> 3 prims) |
 | L3 bang_03 Influence 1 -> 0, 4 rounds of 6 steps | NO for "all hair vanished" or a red badge | 0 (the end of the slider) | no error or warning change in 24 steps; 0.7 / 0.4 / 0.15 change nothing, 0 takes the lock from 2,033 to 93 strands |
-| L4 base_20 Max reach 25 -> 1 | the edited lock yes, other locks NO | 5 cm | other locks grow, none disappears |
+| L4 base_20 Max reach 25 -> 1 | the edited lock shrinks (by design); "other locks disappear" NO | 5 cm | other locks grow, none disappears |
 | L5 bang_03 Overlap | YES, the lock loses hair | the mode pick itself | bang_03 2,033 -> 1,267 strands (-38 %) |
 
 What the panel wrote: every drag wrote the lock level only (`levels`: `locks {hair_base_20: 9.91}`, groups {}, defaults None;
@@ -3819,7 +3819,7 @@ viewport after a pick is different: the panel narrows the strands to the picked 
 what the user saw. The lock never loses all strands: at 1 cm it keeps its oval (9 prims, 269 strands).
 
 **L5**: bang_03 goes into Overlap and keeps 294 prims (277 before) but all of them shared (exclusive 171 -> 0): Compete runs without
-it, its own skin goes to the neighbours (bang_05 103 -> 449, base_20 +274, bang_20 +183), then it is added over the top and every
+it, its own skin goes to the neighbours (bang_05 103 -> 449, base_20 +261, bang_20 +183), then it is added over the top and every
 shared prim carries `owner_w` weights, so the lock's density halves on skin that was its alone. Net: its strands fall by a third while the
 neighbours gain. By the plan's text ("a shared point's density is split by effective influence ... the total stays the density")
 this is the built behaviour; it is not what "Overlap: it also grows on skin others own" says to an artist. Design question for the user.
