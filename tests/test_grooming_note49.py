@@ -331,27 +331,27 @@ def test_above_influence_one_the_lock_grows_by_distance_from_its_territory():
         assert own1(3.0, None) == xs                      # no band: d / Influence alone (7.0: 14 / 3 < 6)
 
 
-def test_below_influence_one_the_lock_gives_up_a_band_from_its_edge():
-    """The user's pick "Influence below 1 shrinks by the same band" (2026-12-06): the lock competes as at 1, then gives
-    up its skin within (1 - Influence) x band of its territory's edge (never its own root oval); its neighbours take
-    it by the usual rule. At 1 (and with no band) the split is as before."""
+def test_below_influence_one_the_lock_gives_up_a_share_of_its_depth():
+    """The user's pick (a) (2026-12-06): the lock competes as at 1, then gives up, from its edge inwards, the skin whose
+    depth (distance to the nearest point it does not own) is at most (1 - Influence) x its deepest point's depth, never
+    its own root oval; its neighbours take it by the usual rule. At 1 (and with `shrink` off) the split is as before."""
     roots = {1: (0.0, 0.0, 0.0), 2: (10.0, 0.0, 0.0)}
     ovals = {lid: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5) for lid in roots}
     groups = {1: "g", 2: "g"}
     xs = [k * 0.25 for k in range(41)]
     pts = [(x, 0.0, 0.0) for x in xs]
     for f in (logic._region_owners_numpy, logic._region_owners_python):
-        def own1(i1, band):
+        def own1(i1, shrink):
             got = f(pts, roots, ovals, groups, ["g"] * len(pts), None, 0.0, False, {1: i1, 2: 1.0}, None, None, 0.0,
-                    math.inf, None, math.inf, None, None, band)
+                    math.inf, None, math.inf, None, None, shrink)
             return [x for x, o in zip(xs, got) if o == [1]]
-        at1 = own1(1.0, None)
-        assert at1 == [x for x in xs if x <= 5.0] == own1(1.0, 4.0)
-        assert own1(0.5, 4.0) == [x for x in xs if x < 3.25]      # 2 from the edge (5.25) given up
-        assert own1(0.0, 4.0) == [x for x in xs if x < 1.25]      # 4 from it
-        assert own1(0.0, 100.0) == [0.0, 0.25, 0.5]               # never its root oval
-        counts = [len(own1(i, 4.0)) for i in (0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0)]
-        assert counts == sorted(counts) and max(b - a for a, b in zip(counts, counts[1:])) <= 4, counts
+        at1 = own1(1.0, False)
+        assert at1 == [x for x in xs if x <= 5.0] == own1(1.0, True)
+        # deepest: 0 at 5.25 from the first point it does not own; 0.5 gives up depths up to 2.625
+        assert own1(0.5, True) == [x for x in xs if x <= 2.5]
+        assert own1(0.0, True) == [0.0, 0.25, 0.5]                 # all but its root oval
+        counts = [len(own1(i, True)) for i in (0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0)]
+        assert counts == sorted(counts) and max(b - a for a, b in zip(counts, counts[1:])) <= 6, counts
 
 
 def test_influence_moves_a_fringe_lock_s_skin_monotonically():
@@ -444,7 +444,7 @@ def test_mesh_limit_numpy_matches_the_reference():
                                        infl, lim, mask, over, omax, sa)
         om = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
         pb = rng.choice([None, 0.0, rng.uniform(0.05, 1.0)])     # pick 1 band
-        sk = rng.choice([None, rng.uniform(0.05, 1.0)])          # Influence below 1 shrinks by the same band
+        sk = rng.choice([False, True])          # Influence below 1 gives up a share of the lock's depth
         a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), share, every,
                                        infl, lim, mask, over, omax, sa := {}, om, pb, None, sk)
         b = logic._region_owners_python(pts, roots, fps, groups, pg, near, share, every, infl, lim, mask, over, omax,
@@ -481,8 +481,9 @@ def test_local_region_update_equals_the_full_split():
         roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
         kw["oval_max"] = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
         kw["past_band"] = rng.choice([None, rng.uniform(0.05, 1.0)])      # pick 1's band
-        kw["shrink_band"] = rng.choice([None, rng.uniform(0.05, 1.0)])    # Influence below 1 shrinks by the band
-        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, reach=lim, **kw)
+        kw["shrink"] = rng.choice([False, True])      # Influence below 1 gives up a share of the lock's depth
+        st0 = {}
+        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, reach=lim, stats=st0, **kw)
         r2, f2, i2, l2, g2, near2 = dict(roots), dict(fps), dict(infl), dict(lim), dict(groups), [list(x) for x in near]
         what = rng.choice(["move", "resize", "add", "delete", "group", "mesh", "reach", "influence"])
         lid = rng.choice(sorted(roots))
@@ -515,9 +516,17 @@ def test_local_region_update_equals_the_full_split():
         near_old = logic._nearest_points(pts, pg, roots, groups, reach=lim) if trial % 2 else None
         local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, reach=l2,
                                           mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old,
-                                          roots_old=roots, reach_old=lim, influence_old=infl, **kw)
+                                          roots_old=roots, reach_old=lim, first_old=st0.get("first"), **kw)
         assert local == full, (trial, what)
         checked += st["points"] < len(pts)
+        if kw["shrink"] and lid in i2:   # the slider dragged on, from the local split's own record
+            i3 = dict(i2)
+            i3[lid] = rng.choice([0.0, rng.uniform(0.0, 1.0), 1.0, rng.uniform(1.0, 3.0)])
+            moved = set() if i2[lid] < 1.0 and i3[lid] < 1.0 else {lid}     # under 1 only: the first split stays
+            again = logic.region_owners_local(pts, r2, f2, g2, pg, local, moved, near2, influence=i3, reach=l2,
+                                              mesh_old=near2, groups_old=g2, stats={}, nearest_old=st["nearest"],
+                                              roots_old=r2, reach_old=l2, first_old=st["first"], **kw)
+            assert again == logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i3, reach=l2, **kw), trial
     assert checked > 20      # the local update really skipped points in many trials
 
 

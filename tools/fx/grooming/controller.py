@@ -111,8 +111,8 @@ SETTING_TIPS: dict[str, str] = {
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
     "influence": "How far the lock's skin reaches past where the plain split puts its edge (skin goes to the lock "
                  "it is nearest to in sizes of its root area: Width × Depth at the root, turned by the tilt). 1: "
-                 "the plain split. Below 1 the lock gives up a band of (1 - Influence) x 10 cm at its edge to its "
-                 "neighbours (0.9: 1 cm, 0.5: 5 cm, 0: 10 cm), never its own root area. Up to 1 the lock takes only "
+                 "the plain split. Below 1 the lock gives up skin from its edge inwards to its neighbours: the "
+                 "outer (1 - Influence) of its depth (0.5: the outer half, 0: all but its own root area). Up to 1 the lock takes only "
                  "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
                  "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
