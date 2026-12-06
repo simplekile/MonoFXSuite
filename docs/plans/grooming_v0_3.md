@@ -3602,3 +3602,21 @@ beyond accept's; memory under a long undo chain.
     factor.
   - The local update covers all locks under any Influence layer, not only the layer that changed (0.64 s on Helen).
   - Not tested: the panel (GUI), painting it in the viewer state, an Influence layer with a lock in Overlap.
+- Local region update re-timed by 072 (2026-12-06, 6a297d2, `tests/t119_w2b/n30_phase.py` on `work/helen_v01_n30.hiplc`,
+  no other hython running; 5 edits x 2: Influence on bang_01 / base_10 / back_05 / bang_10, Max reach on base_17):
+  - write_data 0.50-0.54 s (local, 45-731 points). P10's 0.5 s is met on 2 of 10, missed by up to 0.04 s. The
+    0.64-0.86 s before were taken while accept runs shared the machine.
+  - Per call, inclusive: `_split_parts` 0.34-0.37 s, of it the `region_mesh` recook 0.17-0.18 s and `_mesh_near`
+    0.12-0.13 s; the rest of `_split_parts` 0.04-0.06 s (`_prim_centres` 0.025, `_roots_on_skin` 0.02, frames).
+    `region_owners_local` 0.13-0.16 s (grows little with the points: 45 -> 731 gives 0.125 -> 0.137). `_write_split`
+    0.013-0.05 s, everything else < 0.02 s (`_changed_since`, `_same_scalp`, whorls, parm sets).
+  - So besides the recook and the mesh distances, `region_owners_local` is the one part worth a speed round (it builds
+    the in-reach mesh matrix for the whole group, not only for the local points). The groom's own recook after it
+    (strands regrown, not the split) is 1.0-1.7 s, outside P10.
+- accept_v03 on ae1c795 (merged head, sandbox `out_accept3/`): 145 PASS, 22 FAIL. The same FAILs, numbers equal, on
+  dab1173 (`out_accept_dab/`, opts and fx steps only), so they come from note 49's own split / root area before note 28
+  and Overlap: output 1 has 3,485,692 points against v0.2b's 4,184,699 (i1 byte-equal x 11, the publish SHA, i4's
+  points), i9 made mesh lock 62 outside 0.16 (limit 0.01), i9 mesh lock without override, i3 bend_start_half_stiffness
+  moves 0.085 cm before 0.45, known_option_cases, i5 v0.2b checks, i6 curl_kink 0.103 (limit 0.1). Not loosened, not
+  re-referenced: note 49 is not for merge until these are decided (the lead's call). The eq / persist / check steps
+  were not run on dab1173.
