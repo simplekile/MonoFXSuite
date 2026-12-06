@@ -3240,6 +3240,11 @@ accept_v03's i1 byte-equal checks (Helen fresh, edited, v0.1 as saved, sh020 / s
   comment names as the reference (`CURL_TARGET_COOK_X`: "x v0.2b's cook"), curl+kink is 0.65 x the lead's base cook.
   For the lead: keep the test's definition (then the merges must go multithreaded or away), or grade it against
   v0.2b's cook as the comment says.
+- Decided (the user, 2026-12-06): graded against v0.2b's cook. `accept_v03.py` now divides curl+kink's median by
+  v0.2b's cold cook of output 1 on the same scene (`fx_fullcook_base*`, already run by the same step); points against
+  v0.2b's points too; limits unchanged (2.0 / 3.0), this build's own ratio kept in the evidence. Re-graded from acc3's
+  timings (`acc4/`, `--only fx`, no job re-run, since 072's accept was timing): cook_x 0.603 (3.58 / 5.94 s), points_x
+  2.865, both PASS; the fx step 40 checks, 0 FAIL, 2 KNOWN. So accept_v03 on 985358f: 168 PASS, 4 KNOWN, 0 FAIL.
 - The 4 KNOWN are the lead's own (i3 ramp, i3 repeat bytes, option cases vs fe9cc04, i6 sh025 curl+kink).
 
 **Not tested**: the GUI (headless only: no Houdini GUI without the user's yes), so the panel's release is the
@@ -3259,7 +3264,7 @@ beyond accept's; memory under a long undo chain.
   "at most 2 x v0.2b's cook", but the check divided by the same build's no-effect cook. W3 made that base 4x faster
   (the per-lock loop side by side) while the two Python cache merges stay single-threaded, so the ratio rose to 2.34
   although the curl cook itself fell 10.96 -> 3.58 s. The check now divides by the v0.2b suite's cold cook of output 1
-  (`fx_fullcook_base*`, the same Helen fresh scene), falling back to the old base when that step did not run. On W3's
+  (`fx_fullcook_base*`, the same Helen fresh scene); points against v0.2b's points too (071's 2f7ff31, taken in the merge). On W3's
   own run (`tests/t118_w3/acc3`): 3.582 / 5.94 = 0.603, limit 2.0 unchanged.
 - Cache memory rose 378 -> 669 MB on Helen fresh (two prefix states per lock with effects): under the 2 GB default,
   fewer undo steps kept. Not tested by W3: GUI, multi-threaded byte equality, drawn locks in `lock_infos`, a shot with
