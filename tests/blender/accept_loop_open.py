@@ -351,8 +351,38 @@ def test_addon_wiring() -> None:
     check("publish not refused after Remove", "Loop Open" not in msg, msg)
 
 
+def test_review_fixes() -> None:
+    fresh()
+    ob = sphere("Rev")
+    stray = bpy.data.objects.new("Stray", None)
+    bpy.context.scene.collection.objects.link(stray)
+    stray.location = (5.0, 5.0, 5.0)
+    ring = ring_near_top(ob, 4)
+    select_only(ob, ring)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    stray.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.monofx_loop_open_build(rig_name="Stray")
+    piv = bpy.data.objects.get("LoopRig_Stray_pivot")
+    check("review: a selected empty is not the pivot", piv is not None and piv.location.length < 0.05,
+          piv.location if piv else None)
+
+    bpy.context.view_layer.objects.active = ob
+    curve = bpy.data.objects.get("LoopRig_Stray_curve")
+    bpy.data.objects.remove(curve, do_unlink=True)
+    try:
+        bpy.ops.object.monofx_loop_open_remove(rig="Stray")
+    except RuntimeError as e:
+        print("INFO", e)
+    check("review: Remove works after the curve was deleted by hand",
+          loop_open.find_rigs(ob) == [] and "mfx_lo_Stray_t" not in ob.data.attributes,
+          loop_open.find_rigs(ob))
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
+test_review_fixes()
 
 test_node_group()
 test_speed()

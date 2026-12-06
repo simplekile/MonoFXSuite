@@ -175,8 +175,14 @@ class MONOFX_OT_loop_open_build(Operator):
             return {"CANCELLED"}
         ring_pts = pos[_rings(bm, fr.order)]
 
+        # The eyeball: another selected mesh that is not part of a rig.
         eyeball = next(
-            (o for o in context.selected_objects if o is not ob), None
+            (
+                o
+                for o in context.selected_objects
+                if o is not ob and o.type == "MESH" and not o.name.startswith("LoopRig_")
+            ),
+            None,
         )
         if eyeball is not None:
             pivot = np.array(ob.matrix_world.inverted() @ eyeball.matrix_world.translation)
@@ -411,10 +417,17 @@ class MONOFX_OT_loop_open_remove(_RigOp, Operator):
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context: Context) -> set[str]:
-        ob, rig, curve = self._rig(context)
-        if curve is None:
+        ob = context.active_object
+        rig = self.rig or (find_rigs(ob) or [""])[0]
+        if rig not in find_rigs(ob):
+            self.report({"ERROR"}, f"No Loop Open rig {rig!r} on {ob.name}")
             return {"CANCELLED"}
-        for coll in list(curve.users_collection):
+        curve = _curve(ob, rig)  # None when deleted by hand: the rest still goes
+        colls = list(curve.users_collection) if curve is not None else []
+        named = bpy.data.collections.get(f"LoopRig_{ob.name}_{rig}")
+        if named is not None and named not in colls:
+            colls.append(named)
+        for coll in colls:
             if coll.name.startswith("LoopRig_"):
                 for o in list(coll.objects):
                     data = o.data
