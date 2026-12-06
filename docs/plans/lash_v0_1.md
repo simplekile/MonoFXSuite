@@ -184,6 +184,22 @@ folder `lash_edge_loops/` with the scripts (`loops.py`, `ringvar.py`, `gen_rings
 `merge_loop.py`, `loop_pic.py`). Left over: tips of a clump gather tighter than the reference's (0.05-0.18 against
 0.29-0.36); which loop is the lash line is picked by the artist, the node does not find it.
 
+## ShaJia and ALS presets fixed (the user's report, 2026-12-06)
+
+- ShaJia, read from cards: its upper lid's inner half (u' < 0.5) was misread, the ramps jumped at u' 0.4-0.5
+  (elevation -45 to +29, curl -32 to 65, fan 54 to -25: the inner half lay flat along the lid). That half now takes
+  the mean shape of YN, LD, Su and ALS, scaled (length, curl) or moved (elevation, fan) to meet ShaJia's own value at
+  u' 0.5; u' >= 0.5 stays as measured. Its lower curl went negative toward the outer corner (-30): the others' shape
+  at its inner half's mean (~14 deg). Still not measured on a lid loop.
+- ALS: Start / End came from its XGen guides (upper from u 0.10, lower 0.35), Density and the lower lid's clumps
+  from its strand mesh, whose 26 lower lashes all sit at u 0.61-1.0 and upper ones from 0.26: the lower lid made
+  4-5 V-shaped tufts in its outer half. The rendered lashes follow the guides, so Density now starts at the first
+  lash (upper 0.45, 0.7 over the first quarter; lower 0.6 rising to 1.1, 0.8 at the outer end) and the lower lid
+  has 40 lashes, Clumped 0.6, Clump Size 3, Variation 1, Clump Amount 0.8 (the ALS rows above and in "Clumps v0.2"
+  are the mesh's).
+- Pictures: `preset_ShaJia_on_Su.png`, `preset_ALS_on_Su.png` (before), `presets_fixed_on_Su.png` (after), in the
+  side-session notes folder `lash_edge_loops/`.
+
 ## Decisions (the user, 2026-12-06)
 
 1. Lids: drawn curves or edges picked on the skin (input 2, or Lid Edges); not found from the face mesh.
