@@ -4407,6 +4407,8 @@ not collide with 072's panel edits.
   button strips) is the base. 076 refines it against real Houdini 22 grabs (parameter pane, Scene Graph Tree / data
   tree, menus, toolbars, HUD) in the Default and Polar Bear themes before the rebuild. Directions B and C are dropped.
   The warn colour against Houdini's amber accent is still the user's to pick; the mockups keep (a), icon and word.
+  The lock tree follows Solaris' Scene Graph Tree too (the user, 2026-12-07: "tham khảo cả scene graph tree bên
+  solaris"): rows, indentation, prim icons, visibility / activation columns and their inherited look, header, filter.
 
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
