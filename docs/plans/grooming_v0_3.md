@@ -3286,3 +3286,9 @@ beyond accept's; memory under a long undo chain.
   Update regions reads lock_outside 0.322 (fail) and skin_thin 0.235 (fail). Ranks are re-judged against the lead on
   the re-split scene; the outside reference is set on note 49's split once it works.
 - Notes 33 / 36 / 37 moved to session 074 (branch from W2B a82e755), 072 keeps note 49 and notes 28 / 30.
+- Refined the same day (the user): the parm is **Influence** (default 1, min 0, inherited All locks > group > lock);
+  **territory** stays the word for the skin a lock ends up owning. Reach follows the oval: the distance is measured in
+  the root oval's frame (Width and Depth axes, turned by tilt), each axis divided by its half-axis, so d <= 1 is the
+  oval; score = d / Influence, the least score owns the point. Influence is a pull against the neighbours, not a
+  radius: a lock alone takes all open skin around it. A far cutoff (advanced, default wide enough to leave Helen
+  unchanged) leaves skin bare where every lock's d is past it.
