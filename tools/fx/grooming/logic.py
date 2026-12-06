@@ -394,7 +394,7 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
                   mesh_over: float = 0.0, mesh_over_max: float = math.inf,
                   stats: dict | None = None, oval_max: float = math.inf,
                   past_band: float | None = None, territory: dict | None = None,
-                  shrink: bool = False) -> list[list[int]]:
+                  shrink: bool = False, adjacency: Adjacency | None = None) -> list[list[int]]:
     """Locks growing hair at each scalp point: every lock of the point's group whose footprint covers
     it (`footprint_covers`: distance to its root <= its radius, or inside its root `Oval`, note 49), else the lock of the group
     whose MESH lies nearest over it (`mesh_near`: per point, (distance, lock) to each lock's hair mesh;
@@ -452,6 +452,10 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     never inside its own root oval; that skin is split again by the same rules without it (`_shrink_split`). False:
     the rule before (d / Influence below 1 too, 0 only the oval). With `stats`, `stats["first"]`: the owners before
     any lock gives skin up and before `every_lock` (what `region_owners_local` starts from next time).
+    `adjacency` (`Adjacency`, with `past_band` and `shrink`; the user's pick "Influence growth stays connected,
+    measured along the skin", 2026-12-06: bang_03 took a forehead patch 10-15 cm from its root strip): the band above 1
+    is a walk over the prims that touch (`band_geodesic`), not a straight line, and a lock keeps only the prims a chain
+    of its own links to its territory; the others are split again without it (`_settle`).
 
     W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
     written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
@@ -464,6 +468,10 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
         raise ValueError(f"{len(scalp_points)} scalp points but {len(point_groups)} point groups")
     if shrink and stats is not None:
         stats["keep_first"] = True
+    if (adjacency is not None and territory is None and past_band is not None and influence is not None
+            and mesh_near is not None):
+        territory = band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency,
+                                  past_band, reach, mesh_over, mesh_over_max, influence_mask)
     try:
         import numpy  # noqa: F401
     except ImportError:
@@ -538,10 +546,13 @@ def _dist_rows(np, p, r):
     return np.sqrt(f)
 
 
-def _shrinks(roots, influence, influence_mask, shrink) -> bool:
-    """Some lock's effective influence is under 1 somewhere, and `shrink` is on (`region_owners`)."""
+def _shrinks(roots, influence, influence_mask, shrink, territory=None) -> bool:
+    """`shrink` is on (`region_owners`) and some lock's effective influence is under 1 somewhere, or some lock grows
+    along the skin (a `GeoBand` territory: its prims must stay linked)."""
     if not shrink or influence is None:
         return False
+    if any(isinstance(T, GeoBand) for T in (territory or {}).values()):
+        return True
     for lid in roots:
         v = max(float(influence.get(lid, 0.0)), 0.0)
         if v < 1.0:
@@ -708,14 +719,11 @@ def _shrink_split(core, use_np, scalp_points, roots, radii, groups_of, point_gro
     st1: dict = {}
     first = core(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, False, infl1, reach,
                  mask1 or None, mesh_over, mesh_over_max, st1, oval_max, past_band, territory)
-    out = [list(o) for o in first]
     given = _shrink_given(use_np, scalp_points, roots, radii, groups_of, point_groups, first, influence,
                           influence_mask)
     st2: dict = {}
-    for i, own in _shrink_again(core, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share,
-                                infl1, mask1, reach, mesh_over, mesh_over_max, oval_max, past_band, territory, given,
-                                st2).items():
-        out[i] = list(own)
+    out = _settle(core, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1, reach,
+                  mesh_over, mesh_over_max, oval_max, past_band, territory, first, given, st2)
     if every_lock:
         covered = {lid for own in out for lid in own}
         for lid, i in _nearest_points(scalp_points, point_groups, roots, groups_of, None, reach).items():
@@ -728,7 +736,7 @@ def _shrink_split(core, use_np, scalp_points, roots, radii, groups_of, point_gro
 
 
 def band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach=None,
-                   mesh_over=0.0, mesh_over_max=math.inf) -> dict:
+                   mesh_over=0.0, mesh_over_max=math.inf, as_index=False) -> dict:
     """Pick 1's band (the user's "grow by distance", 2026-12-06): per lock above Influence 1 (the parm, not its mask),
     its territory over the whole scalp, an (m, 3) float64 array: the points of its group within its reach where it
     passes the mesh limit (its mesh within `mesh_over` of the nearest mesh of the locks there, and within
@@ -764,7 +772,157 @@ def band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_nea
                 t |= _inside_rows(np, pts[chunk], r[j], radii.get(ids[j], 0.0), d[:, j]) & inr[:, j]
                 tm[j][start:start + len(chunk)] = t
         for j in js:
-            out[ids[j]] = pts[rows[tm[j]]]
+            out[ids[j]] = rows[tm[j]] if as_index else pts[rows[tm[j]]]
+    return out
+
+
+class Adjacency:
+    """The scalp's prims that touch (share a point), as CSR arrays over the prims in order, and each link's length
+    (the straight distance between the two prims' centres): the skin a lock's extra growth walks over (the user's pick
+    "Influence growth stays connected, measured along the skin", 2026-12-06)."""
+
+    def __init__(self, n, pairs, points):
+        import numpy as np
+        pr = np.asarray(pairs, dtype=np.int64).reshape(-1, 2)
+        pr = np.unique(np.concatenate([pr, pr[:, ::-1]]), axis=0) if len(pr) else pr
+        pr = pr[pr[:, 0] != pr[:, 1]]
+        P = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        self.n = int(n)
+        self.indptr = np.concatenate([[0], np.cumsum(np.bincount(pr[:, 0], minlength=self.n))]).astype(np.int64)
+        self.indices = pr[:, 1].copy()
+        w = np.sqrt(((P[pr[:, 0]] - P[pr[:, 1]]) ** 2).sum(axis=1)) if len(pr) else np.zeros(0)
+        self._nb = [None] * self.n
+        ip, ix, wl = self.indptr.tolist(), self.indices.tolist(), w.tolist()
+        for i in range(self.n):
+            self._nb[i] = list(zip(ix[ip[i]:ip[i + 1]], wl[ip[i]:ip[i + 1]]))
+
+    def neighbours(self, i):
+        """[(prim, length), ...] of prim `i`."""
+        return self._nb[i]
+
+
+class GeoBand(NamedTuple):
+    """A lock's territory (`band_territory`) for its growth above Influence 1, measured along the skin: `coords` its
+    points (an (m, 3) array: `region_candidates` takes a straight-line band from it, never wider than this one),
+    `seeds` their prim numbers on the whole scalp, `dist` the walk from them over `adj` per point (a coordinate tuple),
+    only where it is within the lock's largest band. `seeds` is the piece of the territory (prims linked over `adj`)
+    that holds the root oval (the lead's (a), 2026-12-06: bang_03's mesh lies over a forehead patch 5-13 cm from its
+    root, its own at 1; it keeps it but grows only from its root's piece); `held` the whole territory, never given up."""
+    coords: object
+    seeds: frozenset
+    dist: dict
+    adj: Adjacency
+    held: frozenset = frozenset()
+
+    def at(self, p) -> float:
+        return self.dist.get(tuple(float(x) for x in p), math.inf)
+
+    def within(self, P, lims):
+        import numpy as np
+        return np.asarray([self.at(q) <= float(l) for q, l in zip(P.tolist(), np.asarray(lims).tolist())], dtype=bool)
+
+
+def band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency, past_band,
+                  reach=None, mesh_over=0.0, mesh_over_max=math.inf, influence_mask=None) -> dict:
+    """`band_territory` as `GeoBand`s: per lock above Influence 1, the walk over `adjacency` (prims of its group only)
+    from its territory, up to (its largest effective influence - 1) x `past_band`."""
+    import heapq
+    import numpy as np
+    idx = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach, mesh_over,
+                         mesh_over_max, as_index=True)
+    pts = np.asarray(scalp_points, dtype=np.float64).reshape(-1, 3)
+    keys = [tuple(p) for p in pts.tolist()]
+    grp = list(point_groups)
+    out = {}
+    for lid, terr in idx.items():
+        terr_l = [int(i) for i in np.asarray(terr).tolist()]
+        tset = set(terr_l)
+        fp = radii.get(lid, 0.0)
+        start = [i for i in terr_l if footprint_covers(scalp_points[i], roots[lid], fp)]
+        if not start and terr_l:      # an oval on no prim: the territory prim nearest the root
+            dd = [_dist(scalp_points[i], roots[lid]) for i in terr_l]
+            start = [terr_l[dd.index(min(dd))]]
+        piece = set(start)
+        stack = list(start)
+        while stack:
+            i = stack.pop()
+            for j, _w in adjacency.neighbours(i):
+                if j in tset and j not in piece:
+                    piece.add(j)
+                    stack.append(j)
+        seeds = sorted(piece)
+        v = max(float(influence.get(lid, 0.0)), 0.0)
+        m = None if influence_mask is None else influence_mask.get(lid)
+        top = v * max((float(x) for x in m), default=1.0) if m is not None else v
+        cut = (top - 1.0) * past_band
+        g = groups_of.get(lid, "")
+        seeds_l = [int(i) for i in np.asarray(seeds).tolist()]
+        dist = {i: 0.0 for i in seeds_l}
+        heap = [(0.0, i) for i in sorted(seeds_l)]
+        while heap:
+            d, i = heapq.heappop(heap)
+            if d > dist.get(i, math.inf):
+                continue
+            for j, w in adjacency.neighbours(i):
+                nd = d + w
+                if nd <= cut and grp[j] == g and nd < dist.get(j, math.inf):
+                    dist[j] = nd
+                    heapq.heappush(heap, (nd, j))
+        byc: dict = {}
+        for i, d in dist.items():
+            k = keys[i]
+            byc[k] = min(d, byc.get(k, math.inf))
+        out[lid] = GeoBand(pts[terr_l], frozenset(seeds_l), byc, adjacency, frozenset(terr_l))
+    return out
+
+
+def _detached(out, territory) -> dict:
+    """{prim: locks}: per lock with a `GeoBand`, the prims it holds in `out` outside its territory that no chain of its
+    prims (over the adjacency) links to its root's piece of the territory (the user's pick, 2026-12-06: bang_03 took a forehead patch 10-15 cm away)."""
+    res: dict[int, set] = {}
+    for lid, T in sorted((territory or {}).items()):
+        if not isinstance(T, GeoBand):
+            continue
+        owned = {i for i, o in enumerate(out) if lid in o}
+        if not owned:
+            continue
+        reached = set(T.seeds & owned)
+        stack = sorted(reached)
+        while stack:
+            i = stack.pop()
+            for j, _w in T.adj.neighbours(i):
+                if j in owned and j not in reached:
+                    reached.add(j)
+                    stack.append(j)
+        for i in owned - reached - T.held:
+            res.setdefault(i, set()).add(lid)
+    return res
+
+
+def _settle(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1, reach,
+            mesh_over, mesh_over_max, oval_max, past_band, territory, first, given, stats=None):
+    """From the first split (`first`): the points given up (`given`, {point: locks}) split again without those locks;
+    then, while some lock above 1 holds prims not linked to its territory (`_detached`), those are given up too and
+    split again, the locks that gave each up left out for good. Returns the owners (before `every_lock`)."""
+    out = [list(o) for o in first]
+    excl = {i: set(v) for i, v in given.items()}
+    todo = dict(excl)
+    nfb = 0
+    for _round in range(256):
+        st: dict = {}
+        for i, own in _shrink_again(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share,
+                                    infl1, mask1, reach, mesh_over, mesh_over_max, oval_max, past_band, territory, todo,
+                                    st).items():
+            out[i] = list(own)
+        nfb += st.get("mesh_fallback", 0)
+        rel = _detached(out, territory)
+        if not rel:
+            break
+        for i, ls in rel.items():
+            excl.setdefault(i, set()).update(ls)
+        todo = {i: excl[i] for i in rel}
+    if stats is not None:
+        stats["mesh_fallback"] = stats.get("mesh_fallback", 0) + nfb
     return out
 
 
@@ -826,7 +984,7 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                          influence=None, reach=None, influence_mask=None, mesh_over=0.0,
                          mesh_over_max=math.inf, stats=None, oval_max=math.inf, past_band=None, territory=None,
                          shrink=False):
-    if _shrinks(roots, influence, influence_mask, shrink):
+    if _shrinks(roots, influence, influence_mask, shrink, territory):
         return _shrink_split(_region_owners_numpy, True, scalp_points, roots, radii, groups_of, point_groups, mesh_near,
                              mesh_share, every_lock, influence, reach, influence_mask, mesh_over, mesh_over_max, stats,
                              oval_max, past_band, territory, shrink)
@@ -909,7 +1067,9 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                         band = np.zeros_like(past)
                         for j, T in terr.items():
                             need = np.nonzero(past[:, j] & ~gate[:, j] & ok[:, j])[0]
-                            if len(need):
+                            if len(need) and isinstance(T, GeoBand):     # along the skin
+                                band[need, j] = T.within(pts[chunk[need]], (eff[need, j] - 1.0) * past_band)
+                            elif len(need):
                                 band[need, j] = _within_of_set(np, pts[chunk[need]], T,
                                                                (eff[need, j] - 1.0) * past_band)
                         past = band
@@ -1144,6 +1304,8 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
         wider: a superset is safe) or inside its root oval"""
         lim = (max(float(influence.get(lid, 0.0)), 0.0) - 1.0) * past_band
         T = territory.get(lid)
+        if isinstance(T, GeoBand):         # along the skin: never past the straight-line band
+            T = T.coords
         sel = np.zeros(len(rows), dtype=bool)
         if T is not None and len(T):
             P = pts[rows]
@@ -1376,7 +1538,7 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
                         mesh_share=0.0, influence=None, reach=None, influence_mask=None, mesh_over=0.0,
                         mesh_over_max=math.inf, mesh_old=None, groups_old=None, stats=None, nearest_old=None,
                         roots_old=None, reach_old=None, oval_max=math.inf, past_band=None, shrink=False,
-                        first_old=None):
+                        first_old=None, adjacency=None):
     """Note 30: `region_owners(..., every_lock=True)` on the whole scalp, computed only at `region_candidates`'
     points; every other point keeps `old_owners` (the split before the change). Same answer as the full split.
     `stats["points"]`: how many points were split again; `stats["idx"]`: the points whose owners may have changed.
@@ -1386,15 +1548,21 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
     `shrink` (`region_owners`, the user's pick (a), 2026-12-06): the first split (every influence under 1 raised to 1)
     is updated locally from `first_old` (`stats["first"]` of the last call); then each lock under 1 gives its skin up
     again from it (its depth needs its whole territory) and only the points given up are split again: a point given up
-    had that lock as an owner, so the others' owners elsewhere do not change. Without `first_old`: the full split."""
+    had that lock as an owner, so the others' owners elsewhere do not change. Without `first_old`: the full split.
+    `adjacency` (`region_owners`): the band along the skin, and prims not linked to their lock's territory split again
+    (`_settle`, from the whole first split, as the full split does)."""
     nearest = _nearest_points(scalp_points, point_groups, roots, groups_of,
                               None if nearest_old is None else {k: v for k, v in nearest_old.items()
                                                                 if k not in set(changed)},
                               reach if influence is not None else None)
     terr = None
     if past_band is not None and influence is not None and mesh_near is not None:   # pick 1's band, whole scalp
-        terr = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach,
-                              mesh_over, mesh_over_max)
+        if adjacency is not None:
+            terr = band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency,
+                                 past_band, reach, mesh_over, mesh_over_max, influence_mask)
+        else:
+            terr = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach,
+                                  mesh_over, mesh_over_max)
     shrinking = shrink and influence is not None
     if shrinking and first_old is None:
         st: dict = {}
@@ -1440,11 +1608,9 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
             return region_owners(pts, r, rad, gof, pg, mesh, share, every_lock=every, influence=inf, reach=rch,
                                  influence_mask=msk, mesh_over=over, mesh_over_max=over_max, stats=st_,
                                  oval_max=omax, past_band=band, territory=ter)
-        again = _shrink_again(split, scalp_points, roots, radii, groups_of, point_groups, mn, mesh_share, infl1,
-                              mask1, reach, mesh_over, mesh_over_max, oval_max, past_band, terr, given)
-        for i, own in again.items():
-            out[i] = list(own)
-        split_again += len(again)
+        out = _settle(split, scalp_points, roots, radii, groups_of, point_groups, mn, mesh_share, infl1, mask1, reach,
+                      mesh_over, mesh_over_max, oval_max, past_band, terr, first, given)
+        split_again += sum(1 for a, b in zip(out, first) if a != b)
     covered = {lid for own in out for lid in own}
     for lid, i in nearest.items():
         if lid not in covered:
@@ -1502,7 +1668,7 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
                           shrink=False) -> list[list[int]]:
     """`region_owners` as first written, point by point (the reference the numpy version is held to, and the
     fallback without numpy)."""
-    if _shrinks(roots, influence, influence_mask, shrink):
+    if _shrinks(roots, influence, influence_mask, shrink, territory):
         return _shrink_split(_region_owners_python, False, scalp_points, roots, radii, groups_of, point_groups,
                              mesh_near, mesh_share, every_lock, influence, reach, influence_mask, mesh_over,
                              mesh_over_max, stats, oval_max, past_band, territory, shrink)
@@ -1513,7 +1679,8 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
     big = set() if influence is None or mesh_near is None or past_band is None else \
         {lid for lid in roots if max(float(influence.get(lid, 0.0)), 0.0) > 1.0}
     if territory is not None:        # every lock it holds (a split made at Influence 1 below 1 too: _shrink_split)
-        terr = {lid: [tuple(q) for q in pts_] for lid, pts_ in territory.items()}
+        terr = {lid: (pts_ if isinstance(pts_, GeoBand) else [tuple(q) for q in pts_])
+                for lid, pts_ in territory.items()}
     elif big:
         for i, (p, g) in enumerate(zip(scalp_points, point_groups)):
             here = set()
@@ -1568,8 +1735,9 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
                 mesh_ok = mesh_near is None or (lid in ents and ents[lid] <= dmin + mesh_over
                                                  and ents[lid] <= mesh_over_max)
                 if not mesh_ok and inf_ > 1.0:      # pick 1: past the mesh limit, within its band
-                    mesh_ok = past_band is None or min((_dist(p, q) for q in terr.get(lid, ())),
-                                                       default=math.inf) <= (inf_ - 1.0) * past_band
+                    T = terr.get(lid, ())
+                    mesh_ok = past_band is None or (T.at(p) if isinstance(T, GeoBand) else min(
+                        (_dist(p, q) for q in T), default=math.inf)) <= (inf_ - 1.0) * past_band
                 if inf_ > 0 and math.isfinite(dov) and dov <= oval_max and mesh_ok:
                     far.append((dov / inf_, lid))
             if far:

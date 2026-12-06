@@ -1196,7 +1196,7 @@ def update_regions(node, data: model.GroomData, changed) -> dict:
             mesh_over_max=parts["over_max"], influence_mask=parts["influence_mask"], mesh_old=last[1],
             groups_old=last[2], stats=st, nearest_old=last[7], roots_old=last[3], reach_old=last[6],
             oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"], shrink=True,
-            first_old=last[11])
+            first_old=last[11], adjacency=parts["adjacency"])
         owners = _with_overlap(parts, compete)
         _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"), compete=compete,
                      first=st.get("first"))
@@ -1225,7 +1225,7 @@ def _owners_full(parts) -> tuple[list[list[int]], list[list[int]]]:
                                   mesh_over=parts["over"], mesh_over_max=parts["over_max"],
                                   influence_mask=parts["influence_mask"], stats=st,
                                   oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"],
-                                  shrink=True)
+                                  shrink=True, adjacency=parts["adjacency"])
     owners = _with_overlap(parts, compete, st)
     _split.stats = st
     return owners, compete
@@ -1385,6 +1385,41 @@ def _new_frozen(centroids, owners, mesh_near):
 
 
 
+_ADJACENCY: dict = {}     # the last scalp's touching prims: (prim count, vertex tables' hash) -> logic.Adjacency
+
+
+def _scalp_adjacency(scalp, centroids):
+    """The fine scalp's prims that share a point (`logic.Adjacency`, links as long as their centres lie apart): the
+    skin a lock grows over above Influence 1 (the user's pick "Influence growth stays connected, measured along the
+    skin", 2026-12-06). Kept for the same scalp (its vertex tables unchanged)."""
+    import hashlib
+    import numpy as np
+    n = len(centroids)
+    if not n:
+        return None
+    vprim, vpoint = grooming_masks._vertex_tables(scalp)
+    key = (n, hashlib.sha1(vprim.tobytes() + vpoint.tobytes()).hexdigest())
+    got = _ADJACENCY.get("key") == key and _ADJACENCY.get("adj")
+    if got and np.array_equal(_ADJACENCY["centroids"], np.asarray(centroids, dtype=np.float64)):
+        return got
+    order = np.lexsort((vprim, vpoint))
+    vp, vr = vpoint[order], vprim[order]
+    pairs = []
+    start = np.concatenate([[0], np.nonzero(np.diff(vp))[0] + 1, [len(vp)]])
+    size = np.diff(start)
+    for k in range(2, int(size.max()) + 1 if len(size) else 0):
+        # every pair of prims meeting at a point with exactly k prims
+        at = start[:-1][size == k]
+        for a in range(k):
+            for b in range(a + 1, k):
+                pairs.append(np.stack([vr[at + a], vr[at + b]], axis=1))
+    pairs = np.concatenate(pairs) if pairs else np.zeros((0, 2), dtype=np.int64)
+    adj = logic.Adjacency(n, pairs, centroids)
+    _ADJACENCY.clear()
+    _ADJACENCY.update(key=key, adj=adj, centroids=np.asarray(centroids, dtype=np.float64))
+    return adj
+
+
 def _prim_centres(scalp, has_group: bool):
     """Per prim of a polygon geometry its centre (the mean of its points, summed in vertex order as the per-prim
     loop it replaces did) and the `group` of its first point, read in bulk (the loop made ~250 k hou calls on Helen's
@@ -1489,6 +1524,7 @@ def _split_parts(node, data, influence_mask=None) -> dict:
         frames[lid] = _root_frame(spines, prim)
     has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
     centroids, prim_groups = _prim_centres(scalp, has_group)
+    adjacency = _scalp_adjacency(scalp, centroids)
     if influence_mask is None and any(m.on for m in data.influence_layers()):
         # note 49 Influence layers (the user's pick (a), 2026-12-06): per lock under one, Influence x their result
         vprim, vpoint = grooming_masks._vertex_tables(scalp)
@@ -1535,6 +1571,7 @@ def _split_parts(node, data, influence_mask=None) -> dict:
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii,
             "groups_of": groups_of, "influence": influence, "reach": reach, "mesh_near": mesh_near,
             "share": share, "over": over, "over_max": over_max, "band": band, "influence_mask": influence_mask,
+            "adjacency": adjacency,
             "overlap": frozenset(overlap)}
 
 
@@ -1558,12 +1595,13 @@ def _split(node, data, only=None, influence_mask=None):
                                                mesh_near, p["influence"], p["reach"], p["over"], p["over_max"])
         sub = mesh_near.take(idx)
         sub_mask = None if influence_mask is None else {k: [v[i] for i in idx] for k, v in influence_mask.items()}
-        if logic._shrinks(p["roots"], p["influence"], p["influence_mask"], True):
-            # a lock under Influence 1 gives up a band measured from its edge on the whole scalp: split it all
+        if (logic._shrinks(p["roots"], p["influence"], p["influence_mask"], True)
+                or any(float(v) > 1.0 for v in p["influence"].values())):
+            # a lock under Influence 1 gives skin up by its depth, a lock above 1 keeps its growth linked: whole scalp
             kw.pop("territory")
             whole = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"],
                                         p["mesh_near"], p["share"], every_lock=False,
-                                        influence_mask=p["influence_mask"], **kw)
+                                        influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
             owners = [whole[i] for i in idx]
         else:
             owners = logic.region_owners([centroids[i] for i in idx], p["roots"], p["radii"], p["groups_of"],
@@ -1577,7 +1615,7 @@ def _split(node, data, only=None, influence_mask=None):
                                           mesh_over_max=full["over_max"])
         return [centroids[i] for i in idx], owners, sub, roots
     owners = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"], p["mesh_near"],
-                                 p["share"], influence_mask=p["influence_mask"], **kw)
+                                 p["share"], influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
     owners = _with_overlap(full, owners, stats)
     return centroids, owners, mesh_near, roots
 
