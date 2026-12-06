@@ -50,7 +50,8 @@ def _arg(name, default=""):
 WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref")
 # item 1's reference build (lead, 2026-12-06): note 49 changes the split and root area on purpose, so byte-equal is
 # held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
-# that reads `--base` (v0.2b's cook times) keeps it
+# that reads `--base` (v0.2b's cook times) keeps it. Re-taken on 6975190 (072, 2026-12-06): the v0.3 twist fix
+# (spine_smooth weighted by band flatness) moves twisting locks' frames, so the bytes moved, counts did not
 EQ_BASE = _arg("--eq-base", BASE)
 # the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's territory), else fe9cc04
 OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
@@ -89,9 +90,8 @@ VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)   # locks v0.2b itself var
 # (Curl +0.104), the same cause and locks (hair_back_13 / 14 move off their mesh in the base groom; a curl makes them
 # the farthest points); the band follows the value, so its top drops from 0.152 to 0.122
 KNOWN_SH025 = (0.082, 0.122)
-# lock_outside (lead, 8b03f03, 2026-12-06): KNOWN, the limit stays 0.30; held to "not worse than 0.331", the note 49
-# split's reading, until the Overlap mode gives stacked fringe layers their shared skin back
-KNOWN_LOCK_OUTSIDE = 0.331
+# lock_outside: no longer KNOWN (v0.3 twist fix, 6975190: spine_smooth weighted by band flatness; the stack scene's
+# 0.319, KNOWN up to 0.331 since 8b03f03, now passes the 0.30 limit itself)
 KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit on a lock carrying a Curl (0.29-0.55 s)
 # a committed change LOWER in a curled lock's stack regrows the lock (plan, "Lead's call after B2 round 8", d9cdb34: a
 # known limit of v0.3, 0.46-0.55 s; the prefix cache serves top-effect edits only). Still measured against the limit, so
@@ -322,13 +322,11 @@ def step_check():
     s = r["check_stack"]
     q = s.get("qc_clean") or {}
     fv = q.get("v02b_failed_values") or {}
-    lo_known = (bool(q) and q.get("v02b_failed") == ["lock_outside_worst"] and q.get("v02b_count", 0) >= 28
-                and fv.get("lock_outside_worst") is not None and fv["lock_outside_worst"] <= KNOWN_LOCK_OUTSIDE)
     add("i5_base_groom_v02b_checks",
-        None if lo_known else (bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28),
+        bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28,
         {"failed": q.get("v02b_failed"), "values": fv, "count": q.get("v02b_count"), "stack": q.get("stack")},
-        {"limits": "unchanged", "lock_outside_known_up_to": KNOWN_LOCK_OUTSIDE},
-        "every v0.2b check passes, limits unchanged; KNOWN (lead, 8b03f03): lock_outside alone, not worse than 0.331",
+        {"limits": "unchanged"},
+        "every v0.2b check passes, limits unchanged (lock_outside's KNOWN gone with the v0.3 twist fix, 6975190)",
         "check_stack.json, check_work/qc_clean/qc_report.json")
     for c in q.get("effect_checks") or []:
         if c.get("judged") is False:

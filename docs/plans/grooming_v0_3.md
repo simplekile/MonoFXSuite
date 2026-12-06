@@ -3659,7 +3659,8 @@ beyond accept's; memory under a long undo chain.
     from fe9cc04 in all 26 for the same cause (99,928 strands against 118,705); against the snapshot only the recorded
     run-to-run `curl_phase_random_1` differs (KNOWN). `--base` (v0.2b) stays for the cook-time checks; i4 grades only the time (x 0.247, points
     reported beside it).
-  - **KNOWN, graded (6a3ce12), limits unchanged:** i5 v0.2b checks fail only on lock_outside_worst, 0.319 on the stack
+  - **KNOWN, graded (6a3ce12), limits unchanged:** (i5's lock_outside KNOWN gone with 6975190, the v0.3 twist fix: it
+    passes 0.30 itself; `KNOWN_LOCK_OUTSIDE` removed) i5 v0.2b checks fail only on lock_outside_worst, 0.319 on the stack
     scene (hair_back_04; back_20 0.317), held to the lead's "not worse than 0.331" (`KNOWN_LOCK_OUTSIDE`). i6 sh025
     Curl + Kink +0.102 (Curl +0.104, limit 0.1): the same cause and locks as the recorded +0.132 (hair_back_13 / 14);
     band re-recorded about it, (0.082, 0.122) (`KNOWN_SH025`).
@@ -3698,7 +3699,8 @@ beyond accept's; memory under a long undo chain.
   350 -> 295 (back_20), while the strands went 1,087 -> 558 and 1,302 -> 769. The 0.331 KNOWN was measured on a split
   that held that skin; the honest reading of these locks' own hair is 0.405 (the stack scene accept grades: 0.319).
   Limit 0.30 kept; whether to re-record the KNOWN is the lead's call. No code changed.
-- lock_outside on plain helen_v01 (lead, after 072's a0cf27a): KNOWN re-recorded at <= 0.405 for that scene (back_04;
+- lock_outside on plain helen_v01 (lead, after 072's a0cf27a): **gone with 6975190** (v0.3 twist fix: 0.208, under 0.30; the
+  follow-up below was traced and fixed). Was: KNOWN re-recorded at <= 0.405 for that scene (back_04;
   back_20 0.383), limit 0.30 unchanged; accept's stack scene still reads 0.319 under the 0.331 KNOWN. Cause: the oval
   fix (82c1b58) took back_04's far-side skin (45 of 121 points, 14.8-15.8 cm from its root, its mesh 13.8-15 cm
   away), whose strands lay inside the section and diluted the share; the strands outside at tenth 8 fell
@@ -3903,7 +3905,8 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 
 ### back_04 / back_20 leave their Section at tenths 7-8: traced (072, 2026-12-06, branch `claude/grooming-v03-influence-menu`; sandbox `tests/t119_w2b/probe_b0420/`)
 
-The v0.3.1 KNOWN, lock_outside on plain helen_v01: 0.405 (hair_back_04) and 0.383 (hair_back_20). Headless, the
+The v0.3.1 KNOWN (gone: fixed in v0.3 by 6975190, block "back_04 / back_20 twist fixed"), lock_outside on plain
+helen_v01: 0.405 (hair_back_04) and 0.383 (hair_back_20). Headless, the
 scene re-split by the head (`out/b04/helen_v01_head.hiplc`), this branch's HDA. No code changed.
 
 - **What "outside" is here:** all of it is along the mesh's thin axis, none along the wide one (`outside.py`).
@@ -4066,3 +4069,33 @@ above.
 - pytest 1935 passed, 12 skipped.
 - Not tested: the GUI (a viewer drawing of the frames); scenes other than helen_v01 and accept_v03's set; the bang_17
   fill_d rise per tenth.
+
+### Eq-base snapshot re-taken on 6975190 (072, 2026-12-06, the lead's ask; sandbox `tests/t119_w2b/`)
+
+- **New snapshot:** `tests/t119_w2b/twist_base_6975190` (`git archive 6975190`; same file list as the old one plus
+  `config/Hotkeys`, same HDA bytes as the commit). **Old snapshot:** `tests/t119_w2b/n49_base_6a3ce12` (note 49's
+  merge-ready head), kept.
+  - Cause of the change: spine_smooth weighted by band flatness (6975190) moves the frames of twisting locks. So the
+    i1 bytes, the sh020 publishes and the option cases change, while strand and point counts stay the same (95,467
+    strands, 3,280,793 publish points, 12,200 mesh points).
+- **KNOWNs removed:**
+  - v0.3.1 lock_outside on helen_v01 (back_04 0.405): now 0.208.
+  - i5's lock_outside (0.319 under `KNOWN_LOCK_OUTSIDE` 0.331): `KNOWN_LOCK_OUTSIDE` is taken out of `accept_v03.py`,
+    and i5 is now plain pass / fail.
+  - i4 `kink_move_below_tilt` stays KNOWN (0.55 s band). It passed in out_accept7 because of machine load, not the fix.
+- **accept_v03 `--eq-base twist_base_6975190` on 6975190 + this commit's test change (`out_accept8/`):** 170 checks:
+  164 PASS, 2 KNOWN, 3 FAIL. i8 not here (GUI).
+  - KNOWN: i3 ramp_share, i6 sh025 curl + kink (+0.102). i5 now PASSes as a plain check.
+  - **The 3 FAILs are new: run-to-run output on locks 1 and 59.** `i1_byte_equal_sh025_f30` and the two sh020
+    publishes (hair and made mesh).
+    - In each, the snapshot's single run differs from this checkout on locks 1 and 59 only.
+    - Re-run by hand (`out_accept8/rerun/`, single-threaded, the same scene):
+      - sh025 f30: snapshot 2 / 2 and this checkout 2 / 2 give the same SHA-1.
+      - sh020: the snapshot gives 2fd56e8f in 4 of 5 runs and 21b2a728 in 1. The odd run differs on locks 1 and 59,
+        and its publish is exactly out_accept8's failing base (876c0396 / 02a61681).
+      - The pre-fix code (983a657) gave 6a412230 in 4 of 4 runs.
+    - Reading, not proven: the old 72-pass blur hid an ulp-level difference upstream of the frame. A flat band now
+      keeps its own angle, so it can show. The Helen scenes pass because their check compares against 10 base runs.
+      The shots and the publish compare against one.
+    - Not traced: which node varies, and why only locks 1 / 59. Not a KNOWN yet (the lead's call). It is a determinism
+      regression of 6975190 until traced.
