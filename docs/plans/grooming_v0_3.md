@@ -4416,6 +4416,17 @@ not collide with 072's panel edits.
   Painter's layout; rows, toggles, cells, icons and colours are drawn in Houdini 22's grammar. Display lives in the
   viewport's menu bar / view bar as Houdini does (checked items, Rest | Anim as a joined strip). 076 mocks the Skin |
   Guide cells and their layer stacks in A2's look; they are built in the v0.3.1 design round.
+- The user's pick of layout (2026-12-07, "A5"; sheets `t125_ui_design/sheet/sheet_a5_{default,polar}.png`, 076's
+  7dfb791): one Layers panel, no separate Locks list. A4 copied Painter's Texture Set list above its Layers; the user
+  asked why locks were a table of their own and proposed instead that a lock IS a layer row and Skin | Guide are its two
+  cells, as a Painter layer's content and mask thumbnails. So: All locks and groups are folders, each lock a row (eye,
+  chevron, [Skin][Guide], name, strand count, exclude; no blend / opacity on a lock row). The picked cell is outlined and
+  Properties shows it; a lock's chevron opens the picked cell's stack as indented sub-rows (effects with A4's filter /
+  mask tags, blend and opacity; masks under their effect), and picking the other cell swaps them. Groups and All locks
+  carry the same two cells. The stack toolbar acts on the picked cell and names it; a filter field and Collapse all sit
+  on top (62 locks with two open run past the panel at 1100 px). Under 320 px the strand count goes to the tooltip.
+  Properties, menu bar, view bar and action bar stay as A4. Contrast 24 / 25 in all six themes (the known row
+  hairline). Built after v0.3 merges.
 
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
