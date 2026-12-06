@@ -4423,3 +4423,8 @@ prim neighbours (connected), and the band (Influence - 1) x INFLUENCE_BAND_CM is
 the scalp's prim adjacency), not a straight line. A prim is taken only if a chain of prims the lock takes links it to
 the lock's own territory. Below 1 (giving up a share of depth from the edge) is unchanged. Proof: 075's owner maps show
 no detached patch at any value, and a root close-up shows no strand crossing another lock's skin near its root.
+- Lead's call on 072's question (2026-12-07), within the user's pick: option (a). At Influence 1, bang_03 already owns 2
+  connected pieces: its root oval (8 prims) and the skin under its own mesh 4.8-12.7 cm from the root (269 prims, the
+  mesh limit). Above 1 the lock grows only from the piece that holds its root oval. The far mesh-limit piece stays
+  exactly as at 1 and does not grow, so Influence 1 stays byte-equal. Whether a lock should keep a mesh-limit piece
+  that does not touch its root at all is a separate question for the user, to be shown on 075's maps at Influence 1.
