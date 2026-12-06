@@ -4446,3 +4446,21 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   does not touch the root oval stays the lock's at Influence 1 and does not grow above 1 (rule (a)). 075's map
   (`t122_w4/lcase/vis2/pieces.png`): bang_02, 03, 07, 08, 11, 19, 20 have such pieces; bang_19 (411 prims) and bang_20
   (377) have no piece touching the root. Influence 1 stays byte-equal; no new eq-base.
+
+### Curl and Bend made deterministic across processes (072, 2026-12-07; branch `claude/grooming-v03-curl-det` from ea490df)
+
+- **Cause:** `i3_options_repeat_their_bytes` was KNOWN in some accept runs (10, 12, 14) and passed in others (11, 13). It
+  compares two runs of one build. curl_axis / curl_phase_random_1 (accept10: all four listed cases) took one of two or
+  three byte states per hython process: 1-3 of 753,989 points of hair_back_05 one float32 ulp apart, the same topology.
+  It flipped with `HOUDINI_MAXTHREADS=1` and with `PYTHONHASHSEED` fixed (`tests/t119_w2b/rep_opts/r1-r16`). Same
+  cause as spine_smooth (d6a4948): VEX's sin / cos are 1 ulp off in some processes.
+- **Fix (ffeb23c):** `det_cossin` moved to `VEX_DET_COSSIN` (spine_smooth's VEX text unchanged, checked). Curl's helix
+  (`cos(th)` / `sin(th)`) and Bend's rotation (`rotate()`, as Rodrigues) use it; both effects' random axis
+  (`sample_direction_uniform`) is its own mapping on it, with VEX's convention (z = 1 - 2 u.y, phase 2 pi u.x, checked
+  in hython). Bend "down" keeps `acos` / `exp`: it never flipped.
+- **Bytes moved (eq-base changes):** curl cases by at most 1.3e-7 scene units, bend cases at most 1.8e-6 (a few chained
+  ulps), against ea490df (`rep_opts/r1`, `r30`, `b_old` / `b_new`). New eq-base: `tests/t119_w2b/det_base_ffeb23c`
+  (git archive ffeb23c, HDA bytes the same). `det_base_d6a4948` is kept.
+- **Proof:** 8 hython processes (`rep_opts/r41-r48`): one hash each for curl_axis, curl_phase_random_1,
+  curl_radius_ramp_turns_ramp, bend_lock_width, bend_lock_thick, bend_random, bend_start_half_stiffness, bend_negative.
+  pytest 1951 passed. `KNOWN_OPTS` in accept_v03 is left as it was (the lead's call).
