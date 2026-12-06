@@ -29,7 +29,7 @@ import numpy as np  # noqa: E402
 from apps.houdini import grooming_adapter as ga  # noqa: E402
 
 INFO = {"fault": FAULT, "lock": LOCK, "done": []}
-_store = ga.cook_cache_store
+_store = ga.store_lock_hair     # W3: the one store of a lock's strands (loop_store)
 
 
 def _lock_id(top):
@@ -39,10 +39,10 @@ def _lock_id(top):
     return -2
 
 
-def faulty(sop):
-    spine = sop.inputs()[1].geometry().prims()
-    if spine and spine[0].intAttribValue("lock_id") == _lock_id(sop.parent()):
-        geo = sop.geometry()
+def faulty(sop, spine, hair):
+    if spine.intAttribValue("lock_id") == _lock_id(sop.parent()):
+        geo = hou.Geometry()
+        geo.merge(hair)
         unit = float(sop.parent().evalParm("unit_cm"))
         P = np.array(geo.pointFloatAttribValues("P")).reshape(-1, 3)
         prims = geo.prims()
@@ -75,12 +75,13 @@ def faulty(sop):
             moved = len(prims)
         geo.setPointFloatAttribValues("P", P.reshape(-1).tolist())
         INFO["done"].append({"strands": len(prims), "changed": moved,
-                             "mode": spine[0].stringAttribValue("cache_mode")})
+                             "mode": spine.stringAttribValue("cache_mode")})
         json.dump(INFO, open(OUT + "/qc_fault.json", "w"), indent=1, default=str)
-    _store(sop)
+        hair = geo
+    _store(sop, spine, hair)
 
 
-ga.cook_cache_store = faulty
+ga.store_lock_hair = faulty
 qc = SUITE + "/.claude/skills/grooming-check/scripts/qc_metrics.py"
 skip = {"--fault", FAULT, "--lock", LOCK}
 sys.argv = [qc, SUITE, HIP, OUT] + [a for a in sys.argv[4:] if a not in skip]

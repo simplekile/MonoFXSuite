@@ -211,7 +211,7 @@ def test_key_skip_and_solo_parm():
 def test_the_loop_runs_the_stack():
     pytest.importorskip("hou")         # build_hda needs hou
     from tools.fx.grooming import build_hda
-    body = inspect.getsource(build_hda._effects_stack)
+    body = inspect.getsource(build_hda._effects_stack) + inspect.getsource(build_hda._fx_pass)
     for name in ("fx_begin", "fx_meta", "fx_cur", "fx_switch", "fx_end", "fx_any", "strand_tilt", "fx_length",
                  "fx_frizz", "fx_curl", "fx_kink", "fx_bend", "fx_section"):
         assert '"%s"' % name in body, name
@@ -267,8 +267,8 @@ def test_a_partial_curl_resample_keeps_each_strand_one_run_of_points():
     """t113's blocker: Resample appends the strands it rebuilds, so with some strands of a lock resampled and others
     not, points were out of strand order and every contiguous reader saw strands flung 20 cm. Sorted by vertex order."""
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
-    assert '_node(sub, "sort", "fx_curl_res_order", [res], ptsort="vtxord")' in src
-    assert '_node(sub, "switch", "fx_curl_res_any", [rule, res_sorted])' in src
+    assert 'nd("sort", "fx_curl_res_order", [res], ptsort="vtxord")' in src       # W3: _fx_pass's node maker
+    assert 'nd("switch", "fx_curl_res_any", [rule, res_sorted])' in src
 
 
 def test_a_reshaped_locks_made_mesh_keeps_only_the_rays_its_shape_needs():
@@ -303,16 +303,18 @@ def test_an_added_length_places_its_points_in_parallel_and_the_base_one_keeps_v0
     assert [r[net.SLOT_BASE] for r in rows] == [1.0, 0.0]
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
     assert "if (p[9] < 0.5) {" in src and "f@fx_lm = lm;" in src and "PRIMUV_UNITLEN_TO_UNIT" in src
-    assert '_wrangle(sub, "fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])' in src
+    assert 'w("fx_length_points", VEX_FX_LENGTH_POINTS, POINT, [length_f])' in src
     assert net.SLOT_BASE == 9 < net.P0
 
 
 def test_the_strands_under_the_top_effect_are_keyed_and_reused():
     """B2 round 8 (t113 should fix 3): a lock with 2 effects or more gets the digest of its stack without the top effect;
-    lock_keys turns it into the prefix key and fx_start; the loop loads the prefix and runs the top effect alone."""
+    lock_keys turns it into the prefix key, fx_start and fx_load; the loop loads the prefix and runs the top effect
+    alone. W3: a lock of one effect too (its strands before any effect), so adding the first effect on top of the base
+    Clump loads them; the loads and stores are outside the compiled loop (loop_feed, the emissions, loop_store)."""
     d = _data()
     row, key = grooming_fx.lock_arrays(d, 1, 100.0, {})
-    assert row["fx_pkey"] == ""                                 # one effect (the base Clump): nothing to keep
+    assert row["fx_pkey"] == config.FX_NO_EFFECT_KEY            # one effect (the base Clump): its strands before it
     d.add_effect("curl")
     row1, _ = grooming_fx.lock_arrays(d, 1, 100.0, {})
     assert row1["fx_pkey"] == net.stack_key(d.lock_stack(1)[:1])   # the stack under the Curl: the Clump
@@ -321,12 +323,21 @@ def test_the_strands_under_the_top_effect_are_keyed_and_reused():
     d.set_effect(e.id, params={"value": 0.6})
     row3, k3 = grooming_fx.lock_arrays(d, 1, 100.0, {})
     assert k3 != k2 and row3["fx_pkey"] == row2["fx_pkey"] != ""  # an edit of the top effect keeps the prefix
-    assert {"fx_pkey", "fx_prefix_key", "fx_start"} <= grooming_fx.KEY_SKIP_ATTRIBS
+    assert {"fx_pkey", "fx_prefix_key", "fx_start", "fx_load"} <= grooming_fx.KEY_SKIP_ATTRIBS
     from apps.houdini import grooming_adapter as ga
-    assert ga.PREFIX_MODE == "under:" and callable(ga.cook_prefix_tap) and callable(ga.cook_prefix_load)
+    assert ga.PREFIX_MODE == "under:" and callable(ga.cook_loop_feed) and callable(ga.cook_loop_store)
     src = open(inspect.getsourcefile(net).replace("effects_net.py", "build_hda.py"), encoding="utf-8").read()
-    for frag in ('"fx_prefix_load", [begin]', '"fx_src", [tags, load]', '"fx_prefix_tap", [sw, begin, cur]',
-                 '"fx_tap_any", [sw, tap]',
-                 'i@fx_tap = pk == "" ? 0 : it == len(K) - 1 ? 2 : (start == 0 && it == len(K) - 2) ? 1 : 0;',
-                 '"fx_n", 0) - prim("../foreach_begin", 0, "fx_start", 0)'):
+    for frag in ('_feed_take(sub, "fx_prefix_load", feed_in, begin, config.LOOP_FEED["under"])',
+                 '"fx_src", [tags, load]', 'prim("../foreach_begin", 0, "fx_load", 0)',
+                 'max(prim("../foreach_begin", 0, "fx_n", 0) - 1 - ',
+                 'tap("emit_under", tap_under, config.LOOP_EMIT["under"]',
+                 'tap("emit_top", tap_top, config.LOOP_EMIT["top"], has_stack)',
+                 '_compile_loop(sub, body, begin, end, inner)'):
         assert frag in src, frag
+
+
+def test_loop_feed_and_emissions_name_the_same_kinds():
+    """W3: what loop_feed packs and loop_store keeps is told apart by small numbers shared through config."""
+    assert set(config.LOOP_FEED.values()) == {1, 2}
+    assert sorted(config.LOOP_EMIT.values()) == [0, 1, 2, 3, 4] and config.LOOP_EMIT["strands"] == 0
+    assert config.FX_NO_EFFECT_KEY

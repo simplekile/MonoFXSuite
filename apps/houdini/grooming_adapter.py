@@ -841,13 +841,15 @@ def lock_infos(node) -> list[LockInfo]:
                 drawn_prims.append(prim)
             elif after.findPrimAttrib(config.ATTR_EDITED) is not None and prim.intAttribValue(config.ATTR_EDITED):
                 edited_at[lid] = (tuple(prim.attribValue("root")), prim.floatAttribValue("length"))
-    for prim in list(geo.iterPrims()) + drawn_prims:
+    # W3: each spine's points read in bulk (prim.points() and a floatAttribValue per point were 0.1 s of every
+    # panel release); the same float values in the same (vertex) order
+    measured = _spine_point_values(geo)
+    drawn_vals = _spine_point_values(after) if drawn_prims else []
+    for prim, table in [(p, measured) for p in geo.iterPrims()] + [(p, drawn_vals) for p in drawn_prims]:
         lid = prim.intAttribValue(config.ATTR_LOCK_ID)
         if lid < 0:
             continue
-        pts = prim.points()
-        widths = [p.floatAttribValue(config.ATTR_LOCK_WIDTH) for p in pts]
-        thicks = [p.floatAttribValue(config.ATTR_LOCK_THICK) for p in pts]
+        widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
         # the widest band anywhere: same rule as the HDA's region_frame
         section = logic.section_cm2(max(widths, default=0.0), max(thicks, default=0.0), node.evalParm("unit_cm"))
@@ -863,7 +865,7 @@ def lock_infos(node) -> list[LockInfo]:
             id=lid, name=prim.stringAttribValue(config.ATTR_NAME), group=prim.stringAttribValue(config.ATTR_GROUP),
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
-            twist=pts[-1].floatAttribValue(config.ATTR_LOCK_TWIST) if pts else 0.0,
+            twist=twists[-1] if twists else 0.0,
             strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
             auto_strands=int(round(strands)),
         ))
@@ -882,6 +884,27 @@ def lock_infos(node) -> list[LockInfo]:
                 infos[k] = replace(info, strands=n, layer_strands=int(round(add)), keep_share=float(keep),
                                    mask_share=n / max(rows[lid]["strands"], 1e-9), layered=True)
     return sorted(infos, key=lambda i: i.id)
+
+
+def _spine_point_values(g) -> list[tuple[list, list, list]]:
+    """Per prim of a spine geometry: its points' lock width, thickness and twist in vertex order (what
+    prim.points() and floatAttribValue give, read in bulk); 0.0 where an attribute is missing."""
+    n_prims = g.intrinsicValue("primitivecount")
+    if not n_prims:
+        return []
+    import numpy as np
+    vertex_prim, vertex_point = grooming_masks._vertex_tables(g)
+    order = np.argsort(vertex_prim, kind="stable")
+    per_prim = np.split(vertex_point[order], np.cumsum(np.bincount(vertex_prim, minlength=n_prims))[:-1])
+    cols = []
+    for name in (config.ATTR_LOCK_WIDTH, config.ATTR_LOCK_THICK, config.ATTR_LOCK_TWIST):
+        cols.append(g.pointFloatAttribValues(name) if g.findPointAttrib(name) is not None
+                    else (0.0,) * g.intrinsicValue("pointcount"))
+    out = []
+    for pts in per_prim:
+        idx = pts.tolist()
+        out.append(tuple([col[i] for i in idx] for col in cols))
+    return out
 
 
 def _pieces(node) -> tuple[list[MeshPiece], list[str]]:
@@ -1049,11 +1072,13 @@ def split_regions(node) -> None:
     # how high each owner's mesh lies over the prim (scene units, -1 unknown): the panel's "thin under
     # floating mesh" reads it without cooking region_mesh on every edit
     frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
-    for pt, own, nm in zip(frozen.points(), owners, mesh_near):
+    # W3: the owners' mesh distances in bulk, the single owner in one call; the two arrays still a call a point (hou
+    # has no bulk setter for array attributes)
+    dists = owner_dists(owners, mesh_near)
+    frozen.setPointIntAttribValues(config.ATTR_LOCK_OWNER, [own[0] if own else config.NO_OWNER for own in owners])
+    for pt, own, od in zip(frozen.points(), owners, dists):
         pt.setAttribValue(ATTR_LOCK_OWNERS, own)
-        pt.setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-        dist_of = {lid: d for d, lid in nm}
-        pt.setAttribValue(ATTR_OWNER_DIST, [float(dist_of.get(lid, -1.0)) for lid in own])
+        pt.setAttribValue(ATTR_OWNER_DIST, od)
     data.clear_stale()
     with hou.undos.group(UNDO_PREFIX + "Update regions"):
         node.parm(PARM_REGIONS).set(frozen)
@@ -1097,6 +1122,59 @@ def _prim_centres(scalp, has_group: bool):
     return centroids, groups
 
 
+def _mesh_near(near) -> "logic.MeshNear":
+    """`region_mesh`'s per-prim (mesh_dist, mesh_lock) lists as one logic.MeshNear, read in bulk."""
+    import itertools
+    import numpy as np
+    dists = near.primFloatListAttribValues("mesh_dist")
+    locks = near.primIntListAttribValues("mesh_lock")
+    counts = np.fromiter((min(len(d), len(k)) for d, k in zip(dists, locks)), np.int64, len(dists))
+    if len(dists) and int(counts.min()) == int(counts.max()) == len(dists[0]) == len(locks[0])             and all(len(d) == len(k) for d, k in zip(dists, locks)):
+        # every prim lists every lock (Helen: 61 each): one 2D array, no generator over 1.5 M entries
+        return logic.MeshNear(np.asarray(dists, np.float64).reshape(-1), np.asarray(locks, np.int64).reshape(-1), counts)
+    if all(len(d) == len(k) for d, k in zip(dists, locks)):
+        n = int(counts.sum())
+        d = np.fromiter(itertools.chain.from_iterable(dists), np.float64, n)
+        k = np.fromiter(itertools.chain.from_iterable(locks), np.int64, n)
+    else:   # zip's rule: the shorter list of a prim decides
+        d = np.fromiter((x for dd, kk in zip(dists, locks) for x in dd[:len(kk)]), np.float64, int(counts.sum()))
+        k = np.fromiter((x for dd, kk in zip(dists, locks) for x in kk[:len(dd)]), np.int64, int(counts.sum()))
+    return logic.MeshNear(d, k, counts)
+
+
+def owner_dists(owners, mesh_near) -> list[list[float]]:
+    """Per point, each owner's mesh distance from `mesh_near` (-1 where the owner is not listed; a lock listed twice:
+    its last entry, as the dict it replaces kept), in bulk."""
+    import numpy as np
+    mn = mesh_near if isinstance(mesh_near, logic.MeshNear) else logic.MeshNear.from_lists(mesh_near)
+    n = len(owners)
+    if not n:
+        return []
+    pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
+    span = int(max(int(mn.lock.max()) if len(mn.lock) else 0,
+                   max((max(o) for o in owners if o), default=0))) + 2
+    keys = pt_of * span + (mn.lock + 1)
+    if len(keys) < 2 or bool(np.all(keys[1:] > keys[:-1])):
+        uk, ud = keys, mn.dist          # region_mesh lists each lock once, in order: already sorted and unique
+    else:
+        # the last entry of each (point, lock): unique on the reversed keys keeps the first seen there
+        uk, first = np.unique(keys[::-1], return_index=True)
+        ud = mn.dist[::-1][first]
+    counts = [len(o) for o in owners]
+    q_pt = np.repeat(np.arange(n, dtype=np.int64), counts)
+    q_l = np.fromiter((lid for o in owners for lid in o), np.int64, sum(counts))
+    q = q_pt * span + (q_l + 1)
+    at = np.searchsorted(uk, q)
+    at_c = np.minimum(at, max(len(uk) - 1, 0))
+    hit = (at < len(uk)) & (uk[at_c] == q) if len(uk) else np.zeros(len(q), bool)
+    vals = np.where(hit, ud[at_c] if len(uk) else 0.0, -1.0).tolist()
+    out, a = [], 0
+    for c in counts:
+        out.append([float(v) for v in vals[a:a + c]])
+        a += c
+    return out
+
+
 def _split(node, data, only=None):
     """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
     owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
@@ -1138,16 +1216,16 @@ def _split(node, data, only=None):
     else:  # scalp without regions: every prim may grow any lock
         groups_of = {lid: "" for lid in roots}
     near = _cooked(node, NODE_REGION_MESH)
-    # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel)
-    mesh_near = [list(zip(d, k)) for d, k in zip(near.primFloatListAttribValues("mesh_dist"),
-                                                  near.primIntListAttribValues("mesh_lock"))]
+    # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
+    # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen)
+    mesh_near = _mesh_near(near)
     share = config.REGION_MESH_SHARE_CM / max(float(node.evalParm("unit_cm")), 1e-6)
     if only is not None:
         idx = list(only)
+        sub = mesh_near.take(idx)
         owners = logic.region_owners([centroids[i] for i in idx], roots, radii, groups_of,
-                                     [prim_groups[i] for i in idx], [mesh_near[i] for i in idx], share,
-                                     every_lock=False)
-        return [centroids[i] for i in idx], owners, [mesh_near[i] for i in idx], roots
+                                     [prim_groups[i] for i in idx], sub, share, every_lock=False)
+        return [centroids[i] for i in idx], owners, sub, roots
     owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, mesh_near, share)
     return centroids, owners, mesh_near, roots
 
@@ -2062,7 +2140,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     fx_pkeys = (list(geo.primStringAttribValues("fx_pkey")) if geo.findPrimAttrib("fx_pkey") is not None
                 else [""] * n_prims)
     fx_ns = list(geo.primIntAttribValues("fx_n")) if geo.findPrimAttrib("fx_n") is not None else [0] * n_prims
-    prefix_keys, starts = [], []
+    prefix_keys, starts, loads = [], [], []
     disps, pieces = column("disp", -1), column("piece", -1)
     # each spine's points, from one read of the vertices (prim.points() per lock was 16 ms of every cook)
     vertex_prim, vertex_point = grooming_masks._vertex_tables(geo)
@@ -2076,6 +2154,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     for nid in cache.nodes():           # nodes deleted, or from a scene loaded before
         if hou.nodeBySessionId(nid) is None:
             cache.drop_node(nid)
+            _drop_merge_layout(nid)
     sid = top.sessionId()
     cache.begin(sid)                    # what this cook touches is in use: never dropped to make room
     if not groom and not deforming:
@@ -2084,6 +2163,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         # of Helen's limit gone for good once Shot deform had been on
         cache.drop(sid, MERGED_LOCK, DEFORMED_MODE + "hair")
         cache.drop(sid, MERGED_LOCK, MERGED_MODE + "hair_cache")
+        _drop_merge_layout(sid, MERGED_MODE + "hair_cache")
     cache.set_limit(sid, undo_cache_limit(top))
     has_disp = geo.findPrimAttrib("disp") is not None
     preview_mode = config.DISPLAY_MODES.index("hair_preview")
@@ -2150,8 +2230,11 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         flags.append(int(held))
         # an edit of the top effect: its strands under it are kept, so the loop loads them and runs that effect alone
         prefix_keys.append(pkey)
-        starts.append(fx_ns[row] - 1 if pkey and not held and cache.has(sid, lid, PREFIX_MODE + lock_mode, pkey)
-                      else 0)
+        # W3: a lock of one effect has a prefix too (its strands before any effect), so fx_start (the passes skipped)
+        # alone does not say whether the prefix is loaded: fx_load does
+        load = bool(pkey) and not held and cache.has(sid, lid, PREFIX_MODE + lock_mode, pkey)
+        loads.append(int(load))
+        starts.append(fx_ns[row] - 1 if load else 0)
     geo.setPrimStringAttribValues("cache_key", keys)
     geo.setPrimStringAttribValues("cache_mode", modes)
     geo.setPrimFloatAttribValues("strand_factor", factors)
@@ -2162,6 +2245,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     geo.setPrimStringAttribValues("fx_prefix_key", prefix_keys)
     geo.addAttrib(hou.attribType.Prim, "fx_start", 0)
     geo.setPrimIntAttribValues("fx_start", starts)
+    geo.addAttrib(hou.attribType.Prim, "fx_load", 0)
+    geo.setPrimIntAttribValues("fx_load", loads)
     # density layers: the lock's scope set (mask_skin reads mask_keep_<set> / mask_add_<set>; -1: no layer
     # covers it, the v0.1 nodes alone) and the strands its second scatter lays out
     geo.addAttrib(hou.attribType.Prim, "mask_set", -1)
@@ -2180,94 +2265,87 @@ AUTO_MODE = "auto:"      # LockCache slot (+ the hair's mode) of a lock's automa
 PREFIX_MODE = "under:"   # LockCache slot (+ the hair's mode) of a lock's strands under its top effect (v0.3 round 8)
 
 
-def _prefix_slot(sop, spine_input: int):
-    """(node session id, lock id, slot, key) of the strands under the top effect of the lock a loop node works on."""
-    spine = sop.inputs()[spine_input].geometry().prims()
-    if not spine:
-        return None
-    p = spine[0]
-    return (sop.parent().sessionId(), p.intAttribValue(config.ATTR_LOCK_ID),
-            PREFIX_MODE + p.stringAttribValue("cache_mode"), p.stringAttribValue("fx_prefix_key"))
-
-
-def cook_prefix_tap(sop) -> None:
-    """Python SOP "fx_prefix_tap" in the effects loop, cooked only where fx_cur's `fx_tap` says (a lock with 2 effects
-    or more): 1, after the pass under the top effect, keeps the strands there under the lock's prefix key; 2, after the
-    top effect, keeps them under the lock's full key, which is the prefix key of an effect added on top. Two states a
-    lock (those), the rest of the slot dropped. Passes the strands on unchanged. Inputs: the pass's strands, the lock's
-    keyed spine, fx_cur."""
-    slot = _prefix_slot(sop, 1)
-    if slot is None or not slot[3]:
+def cook_loop_feed(sop) -> None:
+    """Python SOP "loop_feed" before the per-lock loop (W3: a compiled block runs no Python): for every lock to cook
+    whose automatic roots (`auto_cached`) or strands under its top effect (`fx_load`) `lock_keys` found in the
+    cache, one packed prim holding them, tagged `lock_id` and `feed` (config.LOOP_FEED); the loop takes its own
+    (`build_hda._feed_take`). Input 0 is the keyed spines of the locks to cook."""
+    geo = sop.geometry()
+    geo.clear()
+    spines = sop.inputs()[0].geometry()
+    if spines is None or spines.findPrimAttrib("auto_key") is None:
         return
-    which = sop.inputs()[2].geometry().attribValue("fx_tap")
-    spine = sop.inputs()[1].geometry().prims()[0]
-    full = spine.stringAttribValue("cache_key")
-    key = full if which == 2 else slot[3]
+    geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, 0)
+    geo.addAttrib(hou.attribType.Prim, "feed", 0)
     cache = hair_cache()
-    cache.put_derived(slot[0], slot[1], slot[2], key, sop.geometry().freeze(read_only=True))
-    cache.keep_only(slot[0], slot[1], slot[2], (slot[3], full))
+    sid = sop.parent().sessionId()
+    for p in spines.iterPrims():
+        lid = p.intAttribValue(config.ATTR_LOCK_ID)
+        mode = p.stringAttribValue("cache_mode")
+        want = []
+        if p.intAttribValue("auto_cached") >= 1:
+            want.append((config.LOOP_FEED["auto"], AUTO_MODE + mode, p.stringAttribValue("auto_key"),
+                         "the lock's automatic roots"))
+        if p.intAttribValue("fx_load"):
+            want.append((config.LOOP_FEED["under"], PREFIX_MODE + mode, p.stringAttribValue("fx_prefix_key"),
+                         "the lock's strands under its top effect"))
+        for kind, slot, key, what in want:
+            got = cache.get(sid, lid, slot, key)
+            if got is None:
+                raise hou.NodeError(what + " are not in the cache")
+            packed = geo.createPacked("PackedGeometry")
+            packed.setEmbeddedGeometry(got)
+            packed.setAttribValue(config.ATTR_LOCK_ID, lid)
+            packed.setAttribValue("feed", kind)
 
 
-def cook_prefix_load(sop) -> None:
-    """Python SOP "fx_prefix_load": the lock's strands under its top effect, from the cache (`lock_keys` saw them
-    there: fx_start > 0). Input 0 is the lock's keyed spine."""
-    slot = _prefix_slot(sop, 0)
+def store_lock_hair(sop, spine, hair) -> None:
+    """Keep one lock's strands as the per-lock loop grew them (`hair`, a geometry) under its key: the one `put` of
+    a lock's hair (tests wrap `put` to count hair grown; qc_tamper / qc_fault wrap this). `spine` is the lock's
+    keyed spine prim; `sop` the node that stores (loop_store)."""
+    hair_cache().put(sop.parent().sessionId(), spine.intAttribValue(config.ATTR_LOCK_ID),
+                     spine.stringAttribValue("cache_mode"), spine.stringAttribValue("cache_key"),
+                     hair.freeze(read_only=True))
+
+
+def cook_loop_store(sop) -> None:
+    """Python SOP "loop_store" after the per-lock loop (W3): what each lock's pass left packed (config.LOOP_EMIT), kept
+    in the cache as the Python SOPs inside the loop kept it before: its automatic roots (auto_store, then thin_store
+    with their thinning order: one state a lock), its strands under and after its top effect (fx_prefix_tap: those
+    two states a lock), its strands (cache_store), in that order a lock and the locks in the loop's order. Outputs
+    nothing (the merge is hair_cache's). Input 0 the loop, input 1 the keyed spines of the locks it cooked."""
     geo = sop.geometry()
+    out = sop.inputs()[0].geometry()
+    keyed = sop.inputs()[1].geometry()
     geo.clear()
-    got = hair_cache().get(*slot) if slot is not None else None
-    if got is None:
-        raise hou.NodeError("the lock's strands under its top effect are not in the cache")
-    geo.merge(got)
-
-
-def _auto_slot(sop):
-    """(node session id, lock id, slot, key) of the automatic roots of the lock a loop node works on."""
-    spine = sop.inputs()[-1].geometry().prims()
-    if not spine:
-        return None
-    p = spine[0]
-    return (sop.parent().sessionId(), p.intAttribValue(config.ATTR_LOCK_ID),
-            AUTO_MODE + p.stringAttribValue("cache_mode"), p.stringAttribValue("auto_key"))
-
-
-def cook_auto_store(sop) -> None:
-    """Python SOP "auto_store" in the per-lock loop, after root_pick: keep the lock's automatic roots
-    (hairgen's scatter with the roots root_pick relocated) under its key without layers, and pass them on
-    unchanged. One state a lock: a stroke changes no automatic root, an edit of the lock replaces them.
-    Input 0 root_pick, input 1 the lock's keyed spine. "thin_store" is the same call after thin_order: the
-    entry is replaced by the roots with `thin_u` (only for a lock a layer covers, the first time)."""
-    slot = _auto_slot(sop)
-    if slot is None or not slot[3]:
+    if out is None or keyed is None or out.findPrimAttrib("emit") is None:
         return
+    spines = {p.intAttribValue(config.ATTR_LOCK_ID): p for p in keyed.iterPrims()}
     cache = hair_cache()
-    cache.put_derived(*slot, sop.geometry().freeze(read_only=True))
-    cache.keep_only(slot[0], slot[1], slot[2], (slot[3],))
-
-
-def cook_auto_load(sop) -> None:
-    """Python SOP "auto_load": the lock's automatic roots from the cache (`lock_keys` saw them there:
-    `auto_cached`). Input 0 is the lock's keyed spine."""
-    slot = _auto_slot(sop)
-    geo = sop.geometry()
-    geo.clear()
-    got = hair_cache().get(*slot) if slot is not None else None
-    if got is None:
-        raise hou.NodeError("the lock's automatic roots are not in the cache")
-    geo.merge(got)
-
-
-def cook_cache_store(sop) -> None:
-    """Python SOP "cache_store", last node of the per-lock loop: keep this lock's strands under its
-    key, then output nothing (the merge is hair_cache's, so the strands are copied once)."""
-    geo = sop.geometry()
-    spine = sop.inputs()[1].geometry()
-    prims = spine.prims()
-    if prims:
-        p = prims[0]
-        hair_cache().put(sop.parent().sessionId(), p.intAttribValue(config.ATTR_LOCK_ID),
-                         p.stringAttribValue("cache_mode"), p.stringAttribValue("cache_key"),
-                         geo.freeze(read_only=True))
-    geo.clear()
+    sid = sop.parent().sessionId()
+    emit = config.LOOP_EMIT
+    for prim in out.iterPrims():
+        spine = spines.get(prim.intAttribValue(config.ATTR_LOCK_ID))
+        if spine is None:
+            continue
+        kind = prim.intAttribValue("emit")
+        hair = prim.getEmbeddedGeometry()
+        lid = spine.intAttribValue(config.ATTR_LOCK_ID)
+        mode = spine.stringAttribValue("cache_mode")
+        if kind == emit["strands"]:
+            store_lock_hair(sop, spine, hair)
+        elif kind in (emit["auto"], emit["thin"]):
+            akey = spine.stringAttribValue("auto_key")
+            if akey:
+                cache.put_derived(sid, lid, AUTO_MODE + mode, akey, hair.freeze(read_only=True))
+                cache.keep_only(sid, lid, AUTO_MODE + mode, (akey,))
+        elif kind in (emit["under"], emit["top"]):
+            pkey = spine.stringAttribValue("fx_prefix_key")
+            full = spine.stringAttribValue("cache_key")
+            if pkey:
+                key = full if kind == emit["top"] else pkey
+                cache.put_derived(sid, lid, PREFIX_MODE + mode, key, hair.freeze(read_only=True))
+                cache.keep_only(sid, lid, PREFIX_MODE + mode, (pkey, full))
 
 
 def _cached_hair(sop, with_prim: bool = False):
@@ -2355,13 +2433,159 @@ def cook_hair_cache(sop) -> None:
     sid = sop.parent().sessionId()
     whole = cache.get(sid, MERGED_LOCK, which, key)
     if whole is None:
-        merged = hou.Geometry()
-        for _lid, _name, g, _p in parts:
-            merged.merge(g)
-        whole = merged.freeze(read_only=True)
+        items = [(lid, p.stringAttribValue("cache_mode"), p.stringAttribValue("cache_key"))
+                 for lid, _name, _g, p in parts]
+        geos = [g for _lid, _name, g, _p in parts]
+        # W3: a few locks changed with the same strands and points (an effect or a look edit): the last
+        # merge with those locks' values written over (0.03-0.06 s on Helen against 0.25 s); else merge all
+        whole = _splice_merge(cache, sid, which, items, geos)
+        if whole is None:
+            merged = hou.Geometry()
+            for g in geos:
+                merged.merge(g)
+            whole = merged.freeze(read_only=True)
         cache.drop(sid, MERGED_LOCK, which)
         cache.put_derived(sid, MERGED_LOCK, which, key, whole)
+        _MERGE_LAYOUT[(sid, which)] = (key, items, geos)
     geo.merge(whole)
+
+
+# W3: what each node's last merge (hair_cache / groom_cache) was made of: (key, [(lock, mode, cache key)], the
+# frozen parts in order). The next merge with a few locks changed writes their values over a copy of it.
+_MERGE_LAYOUT: dict = {}
+SPLICE_MAX_LOCKS = 6                 # more changed locks than this: merging every lock is as fast (10: 0.36 s)
+_SPLICE_TYPES = {
+    "Float32": (hou.numericData.Float32, "<f4"), "Float64": (hou.numericData.Float64, "<f8"),
+    "Int32": (hou.numericData.Int32, "<i4"), "Int64": (hou.numericData.Int64, "<i8"),
+} if hou is not None else {}
+
+
+def _drop_merge_layout(sid: int, which: str | None = None) -> None:
+    for k in [k for k in _MERGE_LAYOUT if k[0] == sid and (which is None or k[1] == which)]:
+        del _MERGE_LAYOUT[k]
+
+
+def _part_schema(g):
+    """What a part's merge depends on beyond its values: its attributes (class, name, type, size, default),
+    groups and detail values. Two parts with the same schema and topology merge into the same layout."""
+    out = []
+    for cls, attribs in (("pt", g.pointAttribs()), ("prim", g.primAttribs()), ("vtx", g.vertexAttribs()),
+                         ("det", g.globalAttribs())):
+        for a in attribs:
+            numeric = a.dataType() in (hou.attribData.Float, hou.attribData.Int)
+            out.append((cls, a.name(), str(a.dataType()), str(a.numericDataType()) if numeric else "",
+                        a.size(), a.isArrayType(), a.qualifier(), repr(a.defaultValue())))
+    out.append(("groups", tuple(x.name() for x in g.pointGroups()), tuple(x.name() for x in g.primGroups()),
+                tuple(x.name() for x in g.edgeGroups()), tuple(x.name() for x in g.vertexGroups())))
+    out.append(("det_values", tuple(repr(g.attribValue(a.name())) for a in g.globalAttribs())))
+    return out
+
+
+def _part_topology(g):
+    """Counts, and each prim's type, closed flag, vertex count and first point: strands whose points run in
+    prim order (what the per-lock loop makes) have the same topology when these are equal."""
+    sig = [g.intrinsicValue("pointcount"), g.intrinsicValue("vertexcount"), g.intrinsicValue("primitivecount")]
+    for p in g.iterPrims():
+        n = p.numVertices()
+        sig.append((p.type(), n, p.vertex(0).point().number() if n else -1,
+                    p.intrinsicValue("closed") if n else 0))
+    return sig
+
+
+def _splice_merge(cache, sid: int, which: str, items: list, geos: list):
+    """The merge of these parts made from the last one (`_MERGE_LAYOUT`), when the locks are the same in the
+    same order and each changed part has the same topology and attributes as the one it replaces; None when
+    it cannot be (then everything is merged). The result is the same geometry as a fresh merge: the same
+    prims, points and vertices in the same order and every attribute value, the changed parts' values
+    written over their ranges."""
+    rec = _MERGE_LAYOUT.get((sid, which))
+    if rec is None or hou is None:
+        return None
+    import numpy as np
+    old_key, old_items, old_geos = rec
+    if len(old_items) != len(items) or any(a[0] != b[0] for a, b in zip(old_items, items)):
+        return None
+    changed = [i for i, (a, b) in enumerate(zip(old_items, items)) if a != b or old_geos[i] is not geos[i]]
+    if not changed or len(changed) > SPLICE_MAX_LOCKS:
+        return None
+    last = cache.get(sid, MERGED_LOCK, which, old_key)
+    if last is None:
+        return None
+    for i in changed:
+        if _part_schema(old_geos[i]) != _part_schema(geos[i]) or \
+                _part_topology(old_geos[i]) != _part_topology(geos[i]):
+            return None
+    if any(a.isArrayType() for attribs in (last.pointAttribs(), last.primAttribs(), last.vertexAttribs())
+           for a in attribs):
+        return None
+    # where each part starts in the merge
+    starts = {"pt": [0], "prim": [0], "vtx": [0]}
+    for g in old_geos:
+        starts["pt"].append(starts["pt"][-1] + g.intrinsicValue("pointcount"))
+        starts["prim"].append(starts["prim"][-1] + g.intrinsicValue("primitivecount"))
+        starts["vtx"].append(starts["vtx"][-1] + g.intrinsicValue("vertexcount"))
+    out = hou.Geometry()
+    out.merge(last)
+    for cls, attribs, get_f, set_f, get_i, set_i, get_s, set_s in (
+            ("pt", out.pointAttribs(), out.pointFloatAttribValuesAsString, out.setPointFloatAttribValuesFromString,
+             out.pointIntAttribValuesAsString, out.setPointIntAttribValuesFromString,
+             out.pointStringAttribValues, out.setPointStringAttribValues),
+            ("prim", out.primAttribs(), out.primFloatAttribValuesAsString, out.setPrimFloatAttribValuesFromString,
+             out.primIntAttribValuesAsString, out.setPrimIntAttribValuesFromString,
+             out.primStringAttribValues, out.setPrimStringAttribValues),
+            ("vtx", out.vertexAttribs(), out.vertexFloatAttribValuesAsString,
+             out.setVertexFloatAttribValuesFromString, out.vertexIntAttribValuesAsString,
+             out.setVertexIntAttribValuesFromString, out.vertexStringAttribValues,
+             out.setVertexStringAttribValues)):
+        st = starts[cls]
+        find = {"pt": "findPointAttrib", "prim": "findPrimAttrib", "vtx": "findVertexAttrib"}[cls]
+        for a in attribs:
+            name = a.name()
+            kind = a.dataType()
+            # an attribute another lock brought into the merge: the changed parts lack it as their old parts
+            # did (same schema), so their range holds the attribute's default before and after (t118: an
+            # added Length's attribute on one lock, a second Length on another)
+            has = [i for i in changed if getattr(geos[i], find)(name) is not None]
+            if not has:
+                continue
+            if kind == hou.attribData.String:
+                news = {i: _part_values(geos[i], cls, name, None) for i in has}
+                if all(news[i] == _part_values(old_geos[i], cls, name, None) for i in has):
+                    continue
+                vals = list(get_s(name))
+                for i in has:
+                    vals[st[i]:st[i + 1]] = news[i]
+                set_s(name, vals)
+                continue
+            if kind not in (hou.attribData.Float, hou.attribData.Int):
+                return None
+            spec = _SPLICE_TYPES.get(str(a.numericDataType()).split(".")[-1])
+            if spec is None:
+                return None
+            ntype, dtype = spec
+            news = {i: _part_values(geos[i], cls, name, ntype) for i in has}
+            if all(news[i] == _part_values(old_geos[i], cls, name, ntype) for i in has):
+                continue
+            getter, setter = (get_f, set_f) if kind == hou.attribData.Float else (get_i, set_i)
+            arr = np.frombuffer(getter(name, ntype), dtype=dtype).copy()
+            size = a.size()
+            for i in has:
+                arr[st[i] * size:st[i + 1] * size] = np.frombuffer(news[i], dtype=dtype)
+            setter(name, arr.tobytes(), ntype)
+    return out.freeze(read_only=True)
+
+
+def _part_values(g, cls: str, name: str, ntype):
+    """One attribute's values of a part: bytes in `ntype` (numeric) or a tuple of strings (ntype None)."""
+    if ntype is None:
+        return {"pt": g.pointStringAttribValues, "prim": g.primStringAttribValues,
+                "vtx": g.vertexStringAttribValues}[cls](name)
+    a = {"pt": g.findPointAttrib, "prim": g.findPrimAttrib, "vtx": g.findVertexAttrib}[cls](name)
+    if a.dataType() == hou.attribData.Float:
+        return {"pt": g.pointFloatAttribValuesAsString, "prim": g.primFloatAttribValuesAsString,
+                "vtx": g.vertexFloatAttribValuesAsString}[cls](name, ntype)
+    return {"pt": g.pointIntAttribValuesAsString, "prim": g.primIntAttribValuesAsString,
+            "vtx": g.vertexIntAttribValuesAsString}[cls](name, ntype)
 
 
 def _display_copy(g):
@@ -3786,8 +4010,7 @@ def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
             pts[i].setAttribValue(ATTR_LOCK_OWNERS, list(own))
             pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
             if has_dist:
-                dist_of = {lid: d for d, lid in nm}
-                pts[i].setAttribValue(ATTR_OWNER_DIST, [float(dist_of.get(lid, -1.0)) for lid in own])
+                pts[i].setAttribValue(ATTR_OWNER_DIST, owner_dists([list(own)], [nm])[0])
             took.update(own)
         data.regions_stale, data.stale_why = stale_before      # the skin is given back: as up to date as before
     with hou.undos.group(config.UNDO_SPINE["delete"]):
