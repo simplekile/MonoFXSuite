@@ -270,6 +270,26 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
+def test_max_reach_only_on_all_locks_under_advanced(env) -> None:
+    """The user's pick (2026-12-06): Max reach leaves the lock and group rows; All locks keeps it under Advanced,
+    default 25 cm. A value a lock or group saved before is still read by the split."""
+    adapter, view, c = env
+    c.select(ctl.SEL_DEFAULTS)
+    assert [s["key"] for s in view.props["advanced"]] == ["max_reach_cm"]
+    assert view.props["advanced"][0]["value"] == 25.0
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
+    c.set_value("max_reach_cm", 30.0)
+    assert adapter.read_data(None).defaults == {"max_reach_cm": 30.0}
+    data = adapter.read_data(None)
+    data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
+    adapter.write_data(None, data, "older build")
+    for select in (lambda: c.select_locks([2]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
+        select()
+        assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]] and not view.props["advanced"]
+    assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
+    assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
+
+
 def test_tree_rows_badges_and_orphans(env) -> None:
     _adapter, view, _c = env
     kinds = [r["kind"] for r in view.tree]
@@ -908,7 +928,8 @@ def test_panel_smoke(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
 
     rows = ui._props_widget.findChildren(_SettingRow)
-    assert [r.key for r in rows] == list(ctl.SETTING_RANGES)
+    # Max reach only on All locks, under Advanced (the user's pick, 2026-12-06)
+    assert [r.key for r in rows] == [k for k in ctl.SETTING_RANGES if k not in ctl.ADVANCED_SETTINGS]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
     assert "density" in adapter.read_data(None).lock(2).overrides

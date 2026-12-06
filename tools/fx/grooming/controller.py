@@ -84,6 +84,10 @@ def setting_text(key: str, value: float) -> str:
     return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
+# Settings only All locks shows, under Advanced (the user's pick, 2026-12-06: Max reach is a safety net for skin no
+# mesh covers, shrinking one lock is Influence's job). A value a lock or group saved before is still read by the
+# split, only no longer shown or edited on its row.
+ADVANCED_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
@@ -113,9 +117,9 @@ SETTING_TIPS: dict[str, str] = {
                  "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
                  "neighbour's hair, within (Influence - 1) x 10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach "
                  "still applies. Update regions to apply",
-    "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
-                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it, and "
-                    "it never cuts the lock's own root area. "
+    "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
+                    "Influence says: skin farther than every lock's reach grows no hair. A safety net for skin no hair "
+                    "mesh lies over; to shrink one lock, lower its Influence. It never cuts a lock's own root area. "
                     "Update regions to apply",
     "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
@@ -549,10 +553,12 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                     "settings": [], "measured": [("Kept settings", kept)],
                     "targets": [(lk.id, lk.name, lk.match) for lk in data.locks]}
         own, levels = self._own_level(data)
-        settings = []
+        settings, advanced = [], []
         for key in model.SETTING_KEYS:
+            if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS:
+                continue
             value, source, mixed = self._value_and_source(data, key)
-            settings.append({
+            (advanced if key in ADVANCED_SETTINGS else settings).append({
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
@@ -590,8 +596,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
-                                        "own": own, "state": state, "settings": settings, "measured": measured,
-                                        "attribs": attribs})
+                                        "own": own, "state": state, "settings": settings, "advanced": advanced,
+                                        "measured": measured, "attribs": attribs})
         return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:
