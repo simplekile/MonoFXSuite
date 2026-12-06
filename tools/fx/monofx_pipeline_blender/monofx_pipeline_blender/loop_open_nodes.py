@@ -48,7 +48,7 @@ def socket_identifiers(ng: bpy.types.NodeTree) -> dict[str, str]:
     }
 
 
-def _input_slot(mod: bpy.types.Modifier, name: str):
+def input_slot(mod: bpy.types.Modifier, name: str):
     ident = socket_identifiers(mod.node_group)[name]
     props = getattr(mod, "properties", None)
     if props is not None:  # Blender 5.2: mod.properties.inputs.<Socket_N>.value
@@ -57,7 +57,7 @@ def _input_slot(mod: bpy.types.Modifier, name: str):
 
 
 def set_input(mod: bpy.types.Modifier, name: str, value) -> None:
-    slot, ident = _input_slot(mod, name)
+    slot, ident = input_slot(mod, name)
     if slot is not None:
         slot.value = value
     else:  # older Blender: id properties on the modifier
@@ -65,7 +65,7 @@ def set_input(mod: bpy.types.Modifier, name: str, value) -> None:
 
 
 def get_input(mod: bpy.types.Modifier, name: str):
-    slot, ident = _input_slot(mod, name)
+    slot, ident = input_slot(mod, name)
     return slot.value if slot is not None else mod.get(ident)
 
 

@@ -191,7 +191,7 @@ def close_positions(
     return out
 
 
-def _unique(base: str, existing: set[str]) -> str:
+def unique_name(base: str, existing: set[str]) -> str:
     if base not in existing:
         return base
     n = 1
@@ -202,9 +202,9 @@ def _unique(base: str, existing: set[str]) -> str:
 
 def default_rig_name(center_x: float, existing: set[str]) -> str:
     side = "L" if center_x > 1e-4 else "R" if center_x < -1e-4 else "C"
-    return _unique(f"Loop_{side}", existing)
+    return unique_name(f"Loop_{side}", existing)
 
 
 def shape_key_name(rig: str, state: str, existing: set[str]) -> str:
     suffix = state if state in ("close", "open") else "shape"
-    return _unique(f"{rig}_{suffix}", existing)
+    return unique_name(f"{rig}_{suffix}", existing)

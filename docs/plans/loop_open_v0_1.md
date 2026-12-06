@@ -117,7 +117,7 @@ Loop Open
   Open: every control back to its rest place (stored on the empty as a custom prop at Build). One undo step each.
 - Save shape key: name defaults to `<rig>_close` after Close, `<rig>_open` after Open, `<rig>_shape` otherwise.
   Adds Basis if the mesh has no shape keys; other shape keys' values are set to 0 for the save and put back, so
-  the key holds only this rig's change. Uses `object.modifier_apply_as_shapekey(keep_modifier=True)`; the new key's
+  the key holds only this rig's change. The key is the mesh evaluated with only this rig on (other modifiers and keys off for the read): Blender's Apply as Shape Key refuses a Geometry Nodes modifier ("Only deforming modifiers can be applied to shapes"). The new key's
   value is 0. A name already used asks to replace or adds `.001` (Blender's own rule: adds `.001`).
 - Remove (x): deletes the curve, empties, collection, modifier and the two attributes; leaves shape keys.
 
