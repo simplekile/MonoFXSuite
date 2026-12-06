@@ -979,19 +979,25 @@ def overlap_owners(owners, scalp_points, roots, radii, groups_of, point_groups, 
     return out
 
 
-def owner_weights(owners, overlap, influence=None, influence_mask=None):
+def owner_weights(owners, overlap, influence=None, influence_mask=None, compete=None):
     """Note 49 Overlap: how a point's density is divided among its owners where an Overlap lock is one of them, by
     effective influence (Influence x mask there; 1 + 1: half each, 1 + 0.5: 2/3 and 1/3; all 0: evenly). Per point
     the weights in the order of its owners, [] where no Overlap lock owns it (the network divides evenly there, as
-    before). None when no point has an Overlap owner (nothing to store: the groom as before)."""
+    before). None when no point has an Overlap owner (nothing to store: the groom as before).
+    `compete` (the user's pick 2 after the L1-L5 repro, 2026-12-06): the Compete owners per point, made with the
+    Overlap locks taking their own skin like any lock. A point whose owners are its Compete owners weighs as Compete
+    ([]: an Overlap lock alone on its own skin grows there at full density); only where an Overlap lock was added over
+    other owners is the density split by influence. None if every point is so."""
     ov = set(int(i) for i in overlap)
     if not ov or not any(o in ov for own in owners for o in own):
         return None
     out = []
+    added = False
     for i, own in enumerate(owners):
-        if not any(o in ov for o in own):
+        if not any(o in ov for o in own) or (compete is not None and sorted(own) == sorted(compete[i])):
             out.append([])
             continue
+        added = True
         w = []
         for o in own:
             f = 1.0 if influence is None else max(float(influence.get(o, 1.0)), 0.0)
@@ -1001,7 +1007,7 @@ def owner_weights(owners, overlap, influence=None, influence_mask=None):
         if sum(w) <= 0:
             w = [1.0] * len(own)
         out.append(w)
-    return out
+    return out if added else None
 
 
 def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old_owners, changed, mesh_near=None,

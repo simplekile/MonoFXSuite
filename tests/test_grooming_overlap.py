@@ -82,6 +82,18 @@ def test_weights_by_effective_influence():
     assert logic.owner_weights([[1], [2]], {3}) is None
 
 
+def test_an_overlap_lock_keeps_its_own_compete_skin_at_full_density():
+    """The user's pick 2 after the L1-L5 repro (2026-12-06): skin an Overlap lock owns in the Compete split stays its
+    own at full density (weighs as Compete); only skin it is added on over other owners is split by influence."""
+    compete = [[3], [3], [1], [2], [1, 2]]
+    owners = [[3], [3], [1, 3], [2], [1, 2]]          # lock 3 added over lock 1 at point 2
+    w = logic.owner_weights(owners, {3}, influence={1: 1.0, 2: 1.0, 3: 0.5}, compete=compete)
+    assert w == [[], [], [1.0, 0.5], [], []]
+    assert logic.owner_weights(compete, {3}, influence={3: 0.5}, compete=compete) is None   # added nowhere
+    # before pick 2 (no Compete owners given) an Overlap lock's points weigh by influence everywhere
+    assert logic.owner_weights(owners, {3}, influence={1: 1.0, 2: 1.0, 3: 0.5})[0] == [0.5]
+
+
 def test_listed_is_not_over_the_mesh_limit_decides():
     """region_mesh lists every lock of the group at every point: only a mesh within mesh_over of the nearest counts."""
     own = _compete({1, 2})
