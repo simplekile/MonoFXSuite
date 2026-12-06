@@ -4369,3 +4369,12 @@ Commits: 9f88fd2 band, 0f335d9 attribpromote1, c116697 narrow local update, 18df
   helen_v01 with a lock above 1.
 - **Left:** `attribute1` warns "Invalid attribute specification: no match for * ^width ^lock_id ..." on every cook (075,
   as saved). Not looked at.
+
+### KNOWN: local update above Influence 1 is 0.74-1.0 s (the user accepted, 2026-12-06; lead 044)
+
+P10's 0.5 s local update holds while every lock's Influence is <= 1 (0.44 s, Helen helen_v01, write_data, median of 5,
+idle machine, lead 9934c00 = 072's 7e454b1). With a lock above 1 the update must re-split that lock's territory plus its
+band ((Influence - 1) x INFLUENCE_BAND_CM) plus its oval, clipped to reach: bang_03 at 1.5 / 2 / 3 covers 10,578 /
+13,270 / 24,320 of Helen's 24,320 prims, measured 0.74 / 0.79 / 1.01 s (a neighbour's edit 0.73 / 0.89 / 0.88 s).
+About 0.44 s of it is `_split_parts`, paid by every update. Before 072's narrowing (c116697) it was 3-4 s. The user
+accepted this as a recorded limit ("Accept, record it"); the target is not loosened for Influence <= 1.
