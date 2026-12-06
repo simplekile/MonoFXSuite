@@ -266,7 +266,11 @@ class MaskPaint(object):
                                          params={"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "radius": 2.0,
                                                  "style": hou.drawableGeometryPointStyle.LinearCircle})
         self.dots.setTransform(self.xform)
-        self.reroot(cook=False)       # entering never cooks: what the cache holds, or the density asked
+        # W2B (note 34): entering applies the strip's view at once, as choosing it by hand does. Entering
+        # switches the display to Hair preview, so without a cook the density / roots view showed the last
+        # count (or nothing, for locks isolated out) until the view was clicked again. The cost: growing the
+        # locks the cache misses, once (their full hair, output 1's keys); the layer view never cooks.
+        self.reroot(cook=gm.BRUSH["view"] in ("density", "roots"))
         self.recolour()
         self.view_shown = gm.BRUSH["view"]
         gm.BRUSH.pop("count_roots", None)

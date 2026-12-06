@@ -380,7 +380,7 @@ VEX_APPLY_SETTINGS = """// measured shape x settings: width_mult, thick_mult, + 
 int pr = pointprims(0, @ptnum)[0];
 float u = f@curveu;
 f@lock_width *= prim(0, "width_mult", pr);
-f@lock_thick *= prim(0, "thick_mult", pr);
+f@lock_thick *= prim(0, "depth_mult", pr);
 float add = prim(0, "twist_add", pr) * u;
 f@lock_twist += add;
 vector t = v@tangentu;
@@ -1229,14 +1229,14 @@ VEX_SURFACE_CLOUD = """// the mesh points as a cloud in (along, across) space, f
 @P = set(f@pu * chf("../surface_along_weight"), f@ps, i@piece * %(gap)s + (f@dt < 0 ? %(sheet)s : 0));
 """ % {"gap": PIECE_GAP, "sheet": SHEET_GAP}
 
-_FIT_PARAMS = """float wm = prim(1, "width_mult", 0), tm = prim(1, "thick_mult", 0);
+_FIT_PARAMS = """float wm = prim(1, "width_mult", 0), tm = prim(1, "depth_mult", 0);
 if (wm <= 0) wm = 1;
 if (tm <= 0) tm = 1;
 float aw = chf("../surface_along_weight");
 float pz = prim(1, "piece", 0) * %(gap)s;
 float cm = 1.0 / max(chf("../unit_cm"), 1e-6);
 int fl = prim(1, "root_flip", 0);
-float tmin = prim(1, "thick_min", 0);        // B7' minimum thickness, a share of the width (0: off)
+float tmin = prim(1, "depth_min", 0);        // B7' minimum thickness, a share of the width (0: off)
 """
 
 _FIT_PLACE = """// B7' (t100, item 9): where the mesh narrows to its tip the nearest face in the flattened (along x weight, across)
@@ -1492,6 +1492,11 @@ for (int j = 0; j < ns; j++) {
     for (int k = k0; k < k1; k++) { append(ids, ou[k]); append(xs, x[ou[k]]); append(ys, y[ou[k]]); }
     int m = len(ids);
     int ox[] = argsort(xs), oy[] = argsort(ys);
+    // Each strip's m ranks at (r + 0.5) / m: every strip the same m places, so along the lock the strands sit on m
+    // shared lines (note 60: lengthwise slices, 0.22-0.91 of the strands on a shared line on Helen's bangs, an even
+    // scatter ~0.11). W2B tried ranks at a random place inside each cell (0.12-0.14) and half of it (0.15-0.30): both
+    // move the back locks' tips past the 0.30 lock_outside limit for some seeds (0.299-0.323 against 0.294 here) and
+    // section_bare_over_even on drawn_01's diamond (to 0.052): not used (plan "W2 phase B part 1", item 2).
     for (int r = 0; r < m; r++) {
         int px = ids[ox[r]], py = ids[oy[r]];
         float rk = (float(r) + 0.5) / m * 2 - 1;
@@ -1698,6 +1703,10 @@ for (int i = 0; i < n; i++) P[i] = i == 0 ? P0[0] : S[i] + M[i] * WN[i];
 // sharpest corner of most strands (Helen: 5 % of points in the first 5 % bent over 60 deg). The first
 // fifth of the strand is relaxed in place, root held, fading out along it (a hard stop made its own
 // corner where the relaxed part met the rest), so the strand leaves the scalp on a curve.
+// The blur shrinks: it pulls the first fifth towards the inside of a bend (hair_bang_02 / _12 / back_08 0.67-0.71
+// cm off the section's centre at the root, W2 phase A). Taubin's two steps (lambda 0.5 / mu -0.53) halve that but
+// keep a corner where the relax fades on the floating base caps (hair_base_01 kink p95 33 -> 72 deg at 4x the
+// passes, 70-106 at 1x-16x, at 0.06-0.19 of the strand): not used (W2B, plan "W2 phase B part 1").
 int nr = max(4, int(ceil(n * 0.2)));
 for (int k = 0; k < it * 2; k++) {
     vector Q[] = P;
@@ -2158,13 +2167,13 @@ function float[] sec_box(int sp; float uu; int drawn_lk) {
     vector uv = set(uu, 0, 0);
     float fw = 1, ft = 1;
     if (haspointattrib(sp, "edit_wf")) { fw = primuv(sp, "edit_wf", 0, uv); ft = primuv(sp, "edit_tf", 0, uv); }
-    float tmin = prim(sp, "thick_min", 0);
+    float tmin = prim(sp, "depth_min", 0);
     float w = primuv(sp, "lock_width", 0, uv) * fw, th = max(primuv(sp, "lock_thick", 0, uv) * ft, tmin * w);
     float x0 = -0.5 * w, x1 = 0.5 * w, y0 = -0.5 * th, y1 = 0.5 * th;
     if (haspointattrib(sp, "mesh_alo") && !drawn_lk) {
         float elo = primuv(sp, "mesh_alo", 0, uv), ehi = primuv(sp, "mesh_ahi", 0, uv);
         if (ehi > elo) {
-            float wm_ = prim(sp, "width_mult", 0), tm_ = prim(sp, "thick_mult", 0);
+            float wm_ = prim(sp, "width_mult", 0), tm_ = prim(sp, "depth_mult", 0);
             if (wm_ <= 0) wm_ = 1;
             if (tm_ <= 0) tm_ = 1;
             x0 = min(x0, elo * wm_ * fw); x1 = max(x1, ehi * wm_ * fw);
@@ -2314,6 +2323,18 @@ if (sp >= 0) {
 }
 v@Cd = c;
 """
+
+VEX_OUTLINE_COLOR = """// P7 D: a made mesh face's outline as the display draws a lock out of focus: the lock's colour towards the
+// ghost grey, the X-ray strength as Alpha (drawn inside a packed prim only, so cook_hair_packed embeds it); no uv
+int sp = findattribval(1, "prim", "lock_id", i@card_lock);
+vector c = {0.25, 0.25, 0.25};
+if (sp >= 0) {
+    vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
+    c = chi("../color_by") == 0 ? lc : gc;
+}
+v@Cd = lerp(c, %(tint)s, %(mix)s);
+f@Alpha = chf("../xray_opacity");
+""" % {"tint": "{%s, %s, %s}" % config.GHOST_TINT, "mix": config.GHOST_MIX}
 
 VEX_FOCUS = """// the panel's selection (focus_ids): the other locks are drawn see-through (ghost_* wrangles)
 string toks[] = split(chs("../focus_ids"));
@@ -2575,10 +2596,10 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (n < 2) continue;
     float tl[] = prim(1, "edit_tilt", pr);
     float S[] = tilt_shares(1, pr);
-    float tmin = prim(1, "thick_min", pr);
+    float tmin = prim(1, "depth_min", pr);
     int hw = haspointattrib(1, "edit_wf");
     int has_ext = haspointattrib(1, "mesh_alo");
-    float wm_ = prim(1, "width_mult", pr), tm_ = prim(1, "thick_mult", pr);
+    float wm_ = prim(1, "width_mult", pr), tm_ = prim(1, "depth_mult", pr);
     if (wm_ <= 0) wm_ = 1;
     if (tm_ <= 0) tm_ = 1;
     int lid = prim(1, "lock_id", pr);
@@ -3712,7 +3733,17 @@ def build_network(sub) -> None:
     # (cook_hair_packed), coloured per packed prim. An edit or a hide then changes one or no packed prim
     # and the viewport keeps the others; the merged strands above are for publish and the deform only.
     # The locks in `strand_ids` are drawn as strands after the packed prims (their width ramp shows).
-    packed = _node(sub, "python", "hair_packed", [store, keys])
+    # P7 D (the user's pick, 2026-12-05): a lock out of focus is drawn as its made mesh's outline (each face's edges,
+    # the ghost colour and X-ray alpha), one packed fragment a lock by name; cook_hair_packed embeds it as it is.
+    # Only while something is in focus (the switch): with no focus nothing reads MADE_MESH here
+    outline_lines = _node(sub, "ends", "made_outline_lines", [made_view], closeu=5)  # unroll, shared points
+    outline_col = _wrangle(sub, "made_outline_color", VEX_OUTLINE_COLOR, PRIM, [outline_lines, spines])
+    outline_pack = _node(sub, "pack", "made_outline_pack", [outline_col], packbyname=1, nameattribute="name",
+                         packedfragments=0, transfer_attributes="name")
+    no_outline = _node(sub, "add", "no_outline")
+    outline_in = _node(sub, "switch", "outline_in_use", [no_outline, outline_pack])
+    outline_in.parm("input").setExpression('if(strlen(chs("../focus_ids")) > 0, 1, 0)')
+    packed = _node(sub, "python", "hair_packed", [store, keys, outline_in])
     packed.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_hair_packed(hou.pwd())\n")
     # packed prims carry their colour inside (cook_hair_packed, see-through ones too); this colours the
@@ -4049,7 +4080,7 @@ PARM_HELP: dict[str, str] = {
                      "raw surface lookup (jagged on low-res meshes); higher: smoother strands, slightly slower.",
     "measure_samples": "Points spread over each lock's mesh to measure its cross-sections. Low-res meshes otherwise "
                        "give a few points a band and a wrong width. Higher: steadier widths, a slower Detect.",
-    "spine_smooth": "Blur passes along each lock's spine and its width, thickness and axes. 0 keeps the raw band "
+    "spine_smooth": "Blur passes along each lock's spine and its width, depth and axes. 0 keeps the raw band "
                     "measure, which zigzags; higher: smoother, but a sharp bend rounds off.",
     "rest_frame": "The frame at which the scalp and the rest hair mesh (inputs 1 and 2) are read; only the animated "
                   "inputs follow time. Set it to the frame the groom was modelled on.",

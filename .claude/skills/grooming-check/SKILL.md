@@ -40,6 +40,12 @@ check added only then, `latest_skin_uncovered` (no hair point of any lock within
 a camera sees; at most 0.05). With no lock
 under 1 the checks and numbers are the ones before.
 
+**Hair inside / filling its mesh (v0.3 W2B, 2026-12-06).** Five checks on every lock with a mesh (`mesh_fill`, W2 phase
+A's rings): `lock_inside_worst` (share of the hair inside its mesh's cross-section, at least 0.45),
+`lock_fill_w_low` / `_high` (hair p5-p95 across the width over an even fill of the section, body, 0.80 .. 1.35) and
+`lock_fill_d_low` / `_high` (the same in depth, 0.50 .. 1.50). Limits and their causes: `references/checks.md` and the
+plan's "W2 phase B part 1". The report's `mesh_fill` lists the lowest and the farthest locks.
+
 **Effects stack (v0.3, 2026-12-03; plan `docs/plans/grooming_v0_3.md` section 9 and block B4).** When the groom's
 stack does more than the migrated v0.2b stack (`stack_reasons`: an added effect on, Clump with 2-3 levels, Length or
 Frizz set away from neutral on some lock, a Section shape that runs), every check above runs on the BASE groom (v0.2b's

@@ -68,7 +68,7 @@ def test_the_value_at_the_cursor() -> None:
     assert pk.section_tag("tilt", 35.0) == "Tilt +35 deg"
     assert pk.section_tag("tilt", -12.5, 3, 2) == "Tilt -12.5 deg  (3 handles, falloff 2)"
     assert pk.section_tag("width", 1.3) == "Width x1.30"
-    assert pk.section_tag("thick", 0.5) == "Thickness x0.50"
+    assert pk.section_tag("thick", 0.5) == "Depth x0.50"
 
 
 # ---- the record, the HUD, the menu ----

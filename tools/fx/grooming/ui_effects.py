@@ -1291,7 +1291,7 @@ class _Outline(QWidget):
         p.save()
         p.translate(r.left() + z.px(18), r.top() + z.px(8))
         p.rotate(90)
-        p.drawText(QRectF(0, 0, z.px(90), z.px(16)), Qt.AlignmentFlag.AlignLeft, "thickness")
+        p.drawText(QRectF(0, 0, z.px(90), z.px(16)), Qt.AlignmentFlag.AlignLeft, "depth")
         p.restore()
         if self.problem:
             p.setPen(QColor(_ui().TEXT_ERROR))
@@ -1817,14 +1817,14 @@ def section_props(ui, eid: int, s: dict) -> None:
     lay.addWidget(ed)
     aspect = key.get("aspect")
     lay.addWidget(_ParamRow(ui, {"label": "Aspect", "value": 1.0 if aspect is None else aspect, "range": (0.05, 3.0),
-                                 "tip": "Thickness over width at this key; unset: the lock's own"},
+                                 "tip": "Depth over width at this key; unset: the lock's own"},
                             lambda v: ui._fire("section_set_key", k, aspect=v)))
     if aspect is not None:
         own = QToolButton()
         own.setText("Use the lock's own")
         own.setProperty("flat", True)
         own.setMinimumHeight(max(24, z.px(26)))
-        own.setToolTip("No aspect at this key: the lock's measured thickness over width")
+        own.setToolTip("No aspect at this key: the lock's measured depth over width")
         own.clicked.connect(lambda: ui._fire("section_set_key", k, aspect=None))
         h = QHBoxLayout()
         h.addStretch(1)
@@ -1841,7 +1841,7 @@ def section_props(ui, eid: int, s: dict) -> None:
     th = QHBoxLayout(tg)
     th.setContentsMargins(z.px(4), z.px(4), z.px(4), 0)
     th.addWidget(_toggle(ui, "Override mesh", bool(s["override_mesh"]),
-                         "Mesh locks: the shape replaces the card's own section; its width and thickness stay the"
+                         "Mesh locks: the shape replaces the card's own section; its width and depth stay the"
                          " card's (Q14). Drawn locks always take the shape",
                          lambda on: ui._fire("section_override", bool(on))))
     th.addStretch(1)

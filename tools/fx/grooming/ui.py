@@ -32,7 +32,7 @@ Before t74 the zones were:
 Below NARROW_PX wide (a docked panel) the tree sits above the settings and the bars wrap.
 
 Names follow Houdini: Hair Generate's Thickness (and `width`) is one strand's, so the lock's measured
-cross-section is "Lock width" / "Lock thickness"; Color (US spelling, as Houdini writes it).
+cross-section is "Lock width" / "Lock depth" (W2B: depth, never a second "thickness"); Color (US spelling, as Houdini writes it).
 
 Colour: one accent (Publish, the selection, a drop target, a toggle that is on); status colours only for status (unsure, new,
 regions out of date, errors); everything else neutral. Size: every px goes through `Sz`, which is
@@ -2383,7 +2383,7 @@ class GroomingUI(QWidget):
         if props.get("state"):
             lay.addWidget(self._action_row(props["state"]))
             lay.addSpacing(z.px(14))
-        SP.drawn_section(self, props)   # a drawn lock: Width, Thickness, Tip taper, Delete lock
+        SP.drawn_section(self, props)   # a drawn lock: Width, Depth, Tip taper, Delete lock
         if kind == SEL_ORPHAN:
             self._orphan_actions(props)
         if props.get("measured"):

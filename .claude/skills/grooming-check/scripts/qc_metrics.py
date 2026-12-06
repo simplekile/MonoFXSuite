@@ -210,6 +210,27 @@ LIMITS = {
                                        "shots show no crossing hair",
                            "why": "hair beyond its lock's cross-section by 2 mm in one tenth (3-9): strands crossing the gap "
                                   "between the skin and a lock floating over it, in bundles (spike, fuzzy patch, standing strands)"},
+    # v0.3 W2B: hair inside and filling its mesh (`mesh_fill`, phase A's rings). Measured on Helen (t119, the scene as
+    # saved, 61 locks), the lead 99915bc / W2B: inside worst 0.514 / 0.540 (hair_base_15: its first ring, u 0.05, holds
+    # 0 % - the strands rise from the footprint to a cap floating over the skin), p5 0.57 / 0.61; fill_w 0.90-1.20 /
+    # 0.93-1.20; fill_d 0.64-1.29 / 0.62-1.28 (low: thin caps, hair_bang_08 / hair_base_19; high: back ribbons)
+    "lock_inside_worst": {"abs": None, "min": 0.45, "ref_x": None, "v006": None,
+                          "why": "share of a lock's hair inside its mesh's cross-section (convex hull + 0.02 cm), mean over "
+                                 "its rings, worst lock: hair beside its mesh. 0.45 sits 0.06 under Helen's worst (the root "
+                                 "rings of floating caps hold no hair by design); a lock half outside its mesh fails"},
+    "lock_fill_w_low": {"abs": None, "min": 0.80, "ref_x": None, "v006": None,
+                        "why": "hair p5-p95 across the width over an even fill of the mesh section, body (0.15-0.9), "
+                               "lowest lock: hair bunched narrower than its mesh (Helen 0.90; lock_width_ratio_worst 0.7 "
+                               "is the same idea on the hair's mass)"},
+    "lock_fill_w_high": {"abs": None, "max": 1.35, "ref_x": None, "v006": None,
+                         "why": "the same, highest lock: hair spread wider than its mesh (Helen 1.20; phase A's Clump 0 "
+                                "1.18: clumping is not what keeps it in)"},
+    "lock_fill_d_low": {"abs": None, "min": 0.50, "ref_x": None, "v006": None,
+                        "why": "the same in depth, lowest lock: a flat sheet of hair in a thick mesh (Helen 0.62: thin "
+                               "caps whose mesh is thicker than Lock thickness min lets the hair be)"},
+    "lock_fill_d_high": {"abs": None, "max": 1.50, "ref_x": None, "v006": None,
+                         "why": "the same in depth, highest lock: hair thicker than its mesh (Helen 1.29, back ribbons "
+                                "whose mesh is thinner than depth_min x width)"},
     # the skin between locks (whorl roots and start extras, packed on purpose, left out)
     "skin_thin_share": {"abs": 0.05, "ref_x": None, "v006": 0.75,
                         "stricter": "the user: keep the skin at the set density where a lock lies within reach "
@@ -1060,7 +1081,8 @@ def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids,
             st = {}
             for station in DRAWN_STATIONS:
                 band = np.abs(u - station) <= 0.025
-                wset, tset = logic.drawn_profile([station], lk.width_cm, lk.thick_cm, lk.taper)
+                wset, tset = logic.drawn_profile([station], lk.width_cm, lk.depth_cm, lk.taper,
+                                                  lk.width_ramp, lk.depth_ramp)
                 if band.sum() < 10:
                     st[str(station)] = None
                     continue
@@ -1078,6 +1100,176 @@ def drawn_report(node, ga, hgeo, pos, starts, counts, lock_of_strand, drawn_ids,
             ratios = [v["width_ratio"] for v in st.values() if v]
             row["width_off_worst"] = round(max(abs(r - 1) for r in ratios), 4) if len(ratios) == len(st) else 1.0
         out.append(row)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.3 W2B: hair inside its mesh and hair filling its mesh (phase A's ring measure, t116 `measure.py`, ported as it was:
+# plan `docs/plans/grooming_v0_3.md` "W2 phase A" for the method, "W2 phase B part 1" for the limits and their causes).
+# At every other spine point of a mesh lock (rings 2, 4 ... of its 48), the plane across the spine's tangent; frame:
+# lock_axis across the width, tangent x axis the depth. Every strand crossing the plane within 1.5 ring widths of the
+# spine gives one point (the crossing nearest the spine, on its segment); the mesh gives its face samples within
+# 0.08 cm of the plane whose nearest spine point is within 3 of the ring's. Per ring:
+#   inside   share of the hair inside the mesh section's convex hull grown by 0.02 cm
+#   fill_w   hair p5-p95 across the width over the same of an even fill of that hull (1 = spreads like an even fill)
+#   fill_d   the same in depth
+# Per lock: inside = mean over its rings; fill_w / fill_d = mean over the body rings (0.15 <= u <= 0.9).
+# ---------------------------------------------------------------------------------------------------------------------
+
+FILL_RING_STEP = 2            # every other spine point, from the second (phase A: rings 2..46 of 48)
+FILL_PLANE_CM = 0.08          # mesh samples this near the ring's plane
+FILL_GROW_CM = 0.02           # the hull grown by this before a hair point counts as outside
+FILL_RING_REACH = 1.5         # strand crossings within this many ring widths of the spine
+FILL_MESH_MIN = 40            # fewer mesh samples on a ring: the ring is not judged
+FILL_HAIR_MIN = 16            # fewer strands crossing a ring: the ring is not judged
+FILL_EVEN_N = 6000            # points of the even fill a ring
+FILL_BODY = (0.15, 0.9)       # the body rings (root and tip zones apart, as phase A)
+FILL_FACE_SAMPLES = 60000     # face samples a piece (phase A's density: 4000 left rings under FILL_MESH_MIN)
+
+
+def hull2d(pts):
+    """Convex hull (monotone chain) of 2D points (n, 2), counter-clockwise, as an (k, 2) array."""
+    p = sorted(map(tuple, np.asarray(pts, dtype=float)))
+    if len(p) < 3:
+        return np.array(p, dtype=float).reshape(-1, 2)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for q in p:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], q) <= 0:
+            lower.pop()
+        lower.append(q)
+    for q in reversed(p):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], q) <= 0:
+            upper.pop()
+        upper.append(q)
+    return np.array(lower[:-1] + upper[:-1], dtype=float)
+
+
+def in_hull(H, x, y, grow=0.0):
+    """Points (x, y) inside the convex polygon H (ccw), grown by `grow` (the same units)."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    ok = np.ones(len(x), bool)
+    for k in range(len(H)):
+        a, b = H[k], H[(k + 1) % len(H)]
+        e = b - a
+        nrm = np.array([e[1], -e[0]]) / max(float(np.hypot(*e)), 1e-12)     # outward for ccw
+        ok &= (x - a[0]) * nrm[0] + (y - a[1]) * nrm[1] <= grow
+    return ok
+
+
+def even_fill(H, n=FILL_EVEN_N, seed=116):
+    """n points uniform inside the convex polygon H (rejection from its box)."""
+    rng = np.random.default_rng(seed)
+    lo, hi = H.min(0), H.max(0)
+    got, have = [], 0
+    while have < n:
+        q = rng.uniform(lo, hi, (4 * n, 2))
+        q = q[in_hull(H, q[:, 0], q[:, 1])]
+        got.append(q)
+        have += len(q)
+    q = np.concatenate(got)[:n]
+    return q[:, 0], q[:, 1]
+
+
+def ring_fill(hx, hy, mx, my, grow):
+    """One ring: hair points (hx, hy) against the mesh section's samples (mx, my), all in the ring's frame and one
+    unit. Returns inside, fill_w, fill_d (see the block's head), or None when the mesh gives no section."""
+    H = hull2d(np.stack([mx, my], 1))
+    if len(H) < 3:
+        return None
+    ex, ey = even_fill(H)
+    pc = np.percentile
+    ew, ed = pc(ex, 95) - pc(ex, 5), pc(ey, 95) - pc(ey, 5)
+    return {"inside": float(np.mean(in_hull(H, hx, hy, grow))),
+            "fill_w": float((pc(hx, 95) - pc(hx, 5)) / max(ew, 1e-9)),
+            "fill_d": float((pc(hy, 95) - pc(hy, 5)) / max(ed, 1e-9))}
+
+
+def plane_crossings(hp, starts_l, counts_l, c, t_, reach):
+    """One point a strand where it crosses the plane (c, t_), the crossing nearest c within `reach`; hp holds the
+    lock's strands one after another (starts_l / counts_l into it)."""
+    d = (hp - c) @ t_
+    a, b = d[:-1], d[1:]
+    same = np.ones(len(hp) - 1, bool)
+    ends = starts_l + counts_l - 1
+    same[ends[:-1]] = False          # no segment from a strand's last point to the next strand's root
+    cand = np.nonzero(same & (a * b <= 0) & (a != b))[0]
+    f = a[cand] / (a[cand] - b[cand])
+    X = hp[cand] + (hp[cand + 1] - hp[cand]) * f[:, None]
+    r = np.linalg.norm(X - c, axis=1)
+    keep = r <= reach
+    cand, X, r = cand[keep], X[keep], r[keep]
+    sid = np.searchsorted(starts_l, cand, side="right") - 1
+    order = np.lexsort((r, sid))
+    sid, X = sid[order], X[order]
+    first = np.concatenate([[True], sid[1:] != sid[:-1]]) if len(sid) else np.zeros(0, bool)
+    return X[first]
+
+
+def lock_fill(hp, starts_l, counts_l, P, A, W, TH, mesh, unit_cm):
+    """Rings of one lock: hp its strands' points (one after another), P / A / W / TH its spine's points, lock_axis,
+    lock_width, lock_thick, mesh its face samples (scene units). Returns {inside, fill_w, fill_d, rings, worst_inside}
+    or None when no ring could be judged."""
+    if len(mesh) < FILL_MESH_MIN or len(P) < 4:
+        return None
+    T = np.gradient(P, axis=0)
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-12)
+    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    cu = np.concatenate([[0.0], np.cumsum(seg)]) / max(float(seg.sum()), 1e-12)
+    mid = nearest(mesh, P)
+    rows = []
+    for i in range(FILL_RING_STEP, len(P) - 1, FILL_RING_STEP):
+        c, t_ = P[i], T[i]
+        a = A[i] - (A[i] @ t_) * t_
+        a /= max(float(np.linalg.norm(a)), 1e-12)
+        m = np.cross(t_, a)
+        wref = max(float(W[i]), float(TH[i]), 1e-6)
+        X = plane_crossings(hp, starts_l, counts_l, c, t_, FILL_RING_REACH * wref)
+        if len(X) < FILL_HAIR_MIN:
+            continue
+        near = (np.abs((mesh - c) @ t_) <= FILL_PLANE_CM / unit_cm) & (np.abs(mid - i) <= 3)
+        mm = mesh[near]
+        if len(mm) < FILL_MESH_MIN:
+            continue
+        r = ring_fill((X - c) @ a, (X - c) @ m, (mm - c) @ a, (mm - c) @ m, FILL_GROW_CM / unit_cm)
+        if r is not None:
+            rows.append(dict(r, u=float(cu[i])))
+    if not rows:
+        return None
+    body = [r for r in rows if FILL_BODY[0] <= r["u"] <= FILL_BODY[1]] or rows
+    worst = min(rows, key=lambda r: r["inside"])
+    return {"inside": float(np.mean([r["inside"] for r in rows])),
+            "fill_w": float(np.mean([r["fill_w"] for r in body])),
+            "fill_d": float(np.mean([r["fill_d"] for r in body])),
+            "rings": len(rows), "worst_inside": [round(worst["inside"], 3), round(worst["u"], 3)]}
+
+
+def mesh_fill(pos, starts, counts, lock_of_strand, sg, faces, unit_cm, skip=frozenset()):
+    """lock id -> lock_fill(...) for every lock of SPINES `sg` with a mesh piece (drawn locks and `skip` left out).
+    `faces` = face_samples(mesh, per_piece=FILL_FACE_SAMPLES)."""
+    fpos, fpiece = faces
+    out = {}
+    for pr in sg.prims():
+        lid = int(pr.attribValue("lock_id"))
+        piece = int(pr.attribValue("piece"))
+        if lid in skip or piece < 0:
+            continue
+        sel = np.nonzero(lock_of_strand == lid)[0]
+        if not len(sel):
+            continue
+        pts = pr.points()
+        P = np.array([q.position() for q in pts])
+        A = np.array([q.attribValue("lock_axis") for q in pts])
+        W = np.array([q.attribValue("lock_width") for q in pts])
+        TH = np.array([q.attribValue("lock_thick") for q in pts])
+        idx = np.concatenate([np.arange(starts[s], starts[s] + counts[s]) for s in sel])
+        cl = counts[sel]
+        sl = np.concatenate([[0], np.cumsum(cl)[:-1]])
+        r = lock_fill(pos[idx], sl, cl, P, A, W, TH, fpos[fpiece == piece], unit_cm)
+        if r is not None:
+            out[lid] = r
     return out
 
 
@@ -2244,6 +2436,31 @@ def main():
     shape = shape_along(pos, lock, u, mesh_pos, mesh_piece, spine_arrays(sg), unit_cm=unit_cm, tilts=tilts,
                         blend=blend, faces=face_samples(pg))
     log(f"roots, width profile, folds: {time.time() - t:.1f}s")
+    t = time.time()
+    fill = mesh_fill(pos, starts, counts, lock_of_strand, sg, face_samples(pg, per_piece=FILL_FACE_SAMPLES), unit_cm,
+                     skip=drawn_ids)
+    for r in locks:
+        f = fill.get(r["lock_id"])
+        if f:
+            r.update({"inside": round(f["inside"], 4), "fill_w": round(f["fill_w"], 4),
+                      "fill_d": round(f["fill_d"], 4), "inside_worst_ring": f["worst_inside"]})
+    fl = [r for r in locks if "inside" in r]
+    s["lock_inside_worst"] = min((r["inside"] for r in fl), default=1.0)
+    s["lock_fill_w_low"] = min((r["fill_w"] for r in fl), default=1.0)
+    s["lock_fill_w_high"] = max((r["fill_w"] for r in fl), default=1.0)
+    s["lock_fill_d_low"] = min((r["fill_d"] for r in fl), default=1.0)
+    s["lock_fill_d_high"] = max((r["fill_d"] for r in fl), default=1.0)
+    report["mesh_fill"] = {
+        "locks_judged": len(fl), "locks_not_judged": sorted(r["name"] for r in locks
+                                                            if "inside" not in r and not r.get("drawn")),
+        "inside_p": [round(float(v), 3) for v in np.percentile([r["inside"] for r in fl], [5, 50])] if fl else [],
+        "lowest_inside": [{"name": r["name"], "inside": r["inside"], "worst_ring": r["inside_worst_ring"]}
+                          for r in sorted(fl, key=lambda r: r["inside"])[:8]],
+        "fill_w_extremes": [{"name": r["name"], "fill_w": r["fill_w"]}
+                            for r in sorted(fl, key=lambda r: abs(r["fill_w"] - 1), reverse=True)[:8]],
+        "fill_d_extremes": [{"name": r["name"], "fill_d": r["fill_d"]}
+                            for r in sorted(fl, key=lambda r: abs(r["fill_d"] - 1), reverse=True)[:8]]}
+    log(f"mesh fill: {time.time() - t:.1f}s")
     for r in locks:
         d, sh = dens.get(r["lock_id"]), shape.get(r["lock_id"])
         if d:

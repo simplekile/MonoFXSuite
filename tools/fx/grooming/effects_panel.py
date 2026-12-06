@@ -473,7 +473,7 @@ class EffectsMixin:
         elif e.kind == "bend":
             out.append(self._choice("axis", "Toward", p["axis"],
                                     [("down", "World down (at rest)"), ("lock_width", "Lock width axis"),
-                                     ("lock_thick", "Lock thickness axis"), ("random", "Random")]))
+                                     ("lock_thick", "Lock depth axis"), ("random", "Random")]))
             out.append(self._slider("angle_deg", "Angle", p["angle_deg"], (-180.0, 180.0), "°"))
             out.append(self._slider("start", "Start", p["start"], (0.0, 1.0), "",
                                     "Share of the strand from the root where the bend starts"))
@@ -731,8 +731,8 @@ class EffectsMixin:
             "levels_text": "Per lock (Locks › Settings › Section): " + ", ".join(levels) + ".",
             "mesh_text": ("Made mesh and a drawn lock's card (Mesh display, output 2): this shape where every strand"
                           " takes it fully, else the outer envelope (today's box)."),
-            "size_text": ("Sized by the lock: Lock width ×, Lock thickness ×, Lock thickness min and each handle's"
-                          " Width × / Thickness × (Edit points)."),
+            "size_text": ("Sized by the lock: Lock width ×, Lock depth ×, Lock depth min and each handle's"
+                          " Width × / Depth × (Edit points)."),
             "words": section_words(spec, outlines),
         }
 

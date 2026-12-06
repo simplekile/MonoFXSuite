@@ -388,7 +388,7 @@ def test_hud_rows_per_step():
     assert pk.hud_template("points") == sel
     draw = pk.hud_template("draw")
     labels = [r.get("label") for r in draw["rows"] if "label" in r]
-    for want in ("Draw a lock from the skin", "Width", "Thickness", "Tip taper", "Done"):
+    for want in ("Draw a lock from the skin", "Width", "Depth", "Tip taper", "Done"):
         assert want in labels
     for t in (sel, edit, draw):
         own = [r["id"] for r in t["rows"] if "id" in r]

@@ -29,7 +29,7 @@ def _data() -> GroomData:
                             Lock(id=3, name="back_01", group="back"),
                             Lock(id=4, name="back_02", group="back")])
     data.locks.append(Lock(id=5, name="drawn_01", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.6, taper=0.3))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.6, taper=0.3))
     data.id_high = 5
     return data
 
@@ -77,7 +77,7 @@ class SpineAdapter(LayerAdapter):
         for i in ids:
             lk = data.lock(i)
             lk.width_cm = width_cm if width_cm is not None else lk.width_cm
-            lk.thick_cm = thick_cm if thick_cm is not None else lk.thick_cm
+            lk.depth_cm = thick_cm if thick_cm is not None else lk.depth_cm
             lk.taper = taper if taper is not None else lk.taper
         self._step(("drawn", tuple(ids)), data)
         return {"locks": list(ids), "roots_moved": [], "message": "Drawn lock: " + ", ".join(
@@ -633,7 +633,7 @@ def test_a_lock_drawn_while_draw_lock_is_on_becomes_the_selection(env) -> None:
     c._on_state_write(adapter.node, {"id": 6, "gave": ["back_01", "back_02"]})
     data = adapter.read_data(None)
     data.locks.append(Lock(id=6, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.6))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.6))
     adapter.text = data.to_json()
     c.poll()
     assert c.selection == ("locks", (6,)) and c.tool == S.TOOL_DRAW
@@ -838,7 +838,7 @@ def _helen(adapter) -> None:
     data.lock(8).overrides = {"clump": 0.6}
     moved = [(0.0, 0.0, 0.0), (0.0, 0.07, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.09)]
     data.locks.append(Lock(id=901, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=moved,
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.8, taper=0.5))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.8, taper=0.5))
     data.id_high = 901
     adapter.text = data.to_json()
 
@@ -991,7 +991,7 @@ class PicksAdapter(SpineAdapter):
         for lid, ks in values.items():
             lk = data.lock(lid)
             count = logic.lock_handle_count(lk, self.LENGTHS.get(lid, 10.0))
-            name = "widths" if which == "width" else "thicks"
+            name = "widths" if which == "width" else "depths"
             setattr(lk, name, logic.set_sections(getattr(lk, name), count, ks, mul=mul))
         self.sections = getattr(self, "sections", []) + [(dict(values), which, mul)]
         self._step(("section", which, tuple(sorted(values))), data)

@@ -14,25 +14,29 @@ from typing import Any
 
 from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
+from tools.fx.grooming import logic
 
-SCHEMA = 8      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
                 # 8 (v0.3): the effects stack `effects`, drawn section outlines `sections`, the `section` setting
+                # 9 (v0.3 W2B, note 50): Thickness -> Depth: `depth_cm`, `depths`, settings `depth_mult` /
+                # `depth_min` (were `thick_cm`, `thicks`, `thick_mult`, `thick_min`); a drawn lock's `width_ramp` /
+                # `depth_ramp` (note 51, absent = its Tip taper)
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
     "density": 150.0,     # strands per cm2
     "width_mult": 1.0,    # x measured lock width
-    "thick_mult": 1.0,    # x measured lock thickness
+    "depth_mult": 1.0,    # x measured lock thickness
     "twist_add": 0.0,     # + measured twist, radians
     "clump": 0.2,         # 0..1
     "length_mult": 1.0,   # x measured length
     "frizz": 0.0,         # 0..1
     "root_skin": 3.0,     # cm of the spine bent down to the skin, only where the root floats (ROOT_GAP_CM)
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
-    "thick_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
+    "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
@@ -140,6 +144,14 @@ def _tilted(tilts) -> bool:
     return any(abs(float(t)) > config.TILT_STILL for t in tilts)
 
 
+def _ramp(raw) -> list[list[float]]:
+    """A stored Width / Depth ramp (`logic.clean_ramp`); one it refuses reads as no ramp (the Tip taper)."""
+    try:
+        return logic.clean_ramp(raw)
+    except (TypeError, ValueError):
+        return []
+
+
 def _sections(raw) -> list[float]:
     """Stored width / thickness multipliers (one a handle, B7'). Anything that is not a list of finite numbers within
     config.SECTION_RANGE drops the whole list, and values all within config.SECTION_STILL of 1 are none ([])."""
@@ -229,12 +241,16 @@ class Lock:
     # is "edited". Absent on load = the curve (no schema step)
     drawn_curve: list[Point] = field(default_factory=list)
     width_cm: float = 0.0
-    thick_cm: float = 0.0
+    depth_cm: float = 0.0
     taper: float = config.DRAWN_TAPER_DEFAULT
+    # W2B (note 51): a drawn lock's Width / Depth ramp root to tip, [[u, value], ...] (`logic.clean_ramp`); [] = the
+    # Tip taper's curve (`logic.drawn_profile`)
+    width_ramp: list[list[float]] = field(default_factory=list)
+    depth_ramp: list[list[float]] = field(default_factory=list)
     tilt: list[float] = field(default_factory=list)     # radians, one a handle; [] = no tilt
     # B7': width / thickness multipliers per handle (1 = as measured after the lock's settings); [] = none
     widths: list[float] = field(default_factory=list)
-    thicks: list[float] = field(default_factory=list)
+    depths: list[float] = field(default_factory=list)
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -252,7 +268,7 @@ class Lock:
     @property
     def sectioned(self) -> bool:
         """A handle's width or thickness is off 1 (B7')."""
-        return _sectioned(self.widths) or _sectioned(self.thicks)
+        return _sectioned(self.widths) or _sectioned(self.depths)
 
     @property
     def edited(self) -> bool:
@@ -269,9 +285,9 @@ class Lock:
         as drawn (its root, length and direction with it); the tilt goes to 0 ([]) on both. False when there was no
         edit."""
         if not self.edited:
-            self.tilt, self.widths, self.thicks = [], [], []
+            self.tilt, self.widths, self.depths = [], [], []
             return False
-        self.tilt, self.widths, self.thicks = [], [], []
+        self.tilt, self.widths, self.depths = [], [], []
         if self.drawn:
             if len(self.drawn_curve) > 0:
                 self.curve = list(self.drawn_curve)
@@ -294,7 +310,7 @@ class Orphan:
     handles: int | None = None
     tilt: list[float] = field(default_factory=list)     # its tilts (radians, one a handle), kept with the edit
     widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
-    thicks: list[float] = field(default_factory=list)
+    depths: list[float] = field(default_factory=list)
 
     @property
     def tilted(self) -> bool:
@@ -302,7 +318,7 @@ class Orphan:
 
     @property
     def sectioned(self) -> bool:
-        return _sectioned(self.widths) or _sectioned(self.thicks)
+        return _sectioned(self.widths) or _sectioned(self.depths)
 
     @classmethod
     def from_lock(cls, lk: "Lock") -> "Orphan":
@@ -311,7 +327,7 @@ class Orphan:
         kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
                    excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
-                   widths=list(lk.widths), thicks=list(lk.thicks))
+                   widths=list(lk.widths), depths=list(lk.depths))
 
 
 @dataclass
@@ -598,7 +614,7 @@ class GroomData:
             # fit the lock that takes its place. Only an orphan WITH an edit replaces the lock's (t80 N5: one
             # without wiped the target's edit); the edit goes over whole (a tilt-only orphan leaves no spine)
             lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
-            lk.widths, lk.thicks = list(orphan.widths), list(orphan.thicks)
+            lk.widths, lk.depths = list(orphan.widths), list(orphan.depths)
         lk.match = "ok"
         self.orphans.remove(orphan)
         self.reassign_effect_lock(orphan_id, lock_id)
@@ -624,7 +640,7 @@ class GroomData:
         return moved
 
     # ---- drawn locks (v0.2b) ----
-    def add_drawn_lock(self, group: str, curve, width_cm: float, thick_cm: float,
+    def add_drawn_lock(self, group: str, curve, width_cm: float, depth_cm: float,
                        taper: float = config.DRAWN_TAPER_DEFAULT, name: str = "") -> Lock:
         """A lock drawn on the skin: a new id (never one a lock had), `curve` its control points in rest scene
         space, root first. Its `root`, `length` and `direction` are the curve's, so the panel can show it before
@@ -635,8 +651,8 @@ class GroomData:
             raise ValueError("a drawn lock needs a curve of at least 2 finite points")
         if not sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) > 0 or math.dist(pts[0], pts[-1]) <= 0:
             raise ValueError("a drawn lock needs a curve of some length")
-        if not (0 < width_cm < math.inf and 0 < thick_cm < math.inf):
-            raise ValueError("a drawn lock needs a width and a thickness over 0")
+        if not (0 < width_cm < math.inf and 0 < depth_cm < math.inf):
+            raise ValueError("a drawn lock needs a width and a depth over 0")
         lock_id = self.next_lock_id()
         if not name:
             from tools.fx.grooming import logic
@@ -646,7 +662,7 @@ class GroomData:
         direction = tuple((b - a) / span for a, b in zip(pts[0], pts[-1])) if span > 0 else None
         lk = Lock(id=lock_id, name=name, group=group, source=config.SOURCE_DRAWN, root=pts[0], length=length,
                   direction=direction, curve=pts, drawn_curve=list(pts), width_cm=float(width_cm),  # type: ignore[arg-type]
-                  thick_cm=float(thick_cm),
+                  depth_cm=float(depth_cm),
                   taper=min(1.0, max(0.0, float(taper))))
         self.locks.append(lk)
         self.note_ids()
@@ -1008,10 +1024,11 @@ class GroomData:
                     spine=_points(lk.get("spine")), handles=_handles(lk.get("handles")),
                     curve=_points(lk.get("curve")), drawn_curve=_points(lk.get("drawn_curve")),
                     width_cm=max(0.0, _number(lk.get("width_cm"), 0.0)),
-                    thick_cm=max(0.0, _number(lk.get("thick_cm"), 0.0)),
+                    depth_cm=max(0.0, _number(lk.get("depth_cm"), 0.0)),
                     taper=min(1.0, max(0.0, _number(lk.get("taper"), config.DRAWN_TAPER_DEFAULT))),
+                    width_ramp=_ramp(lk.get("width_ramp")), depth_ramp=_ramp(lk.get("depth_ramp")),
                     tilt=_tilts(lk.get("tilt")),
-                    widths=_sections(lk.get("widths")), thicks=_sections(lk.get("thicks")),
+                    widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -1020,7 +1037,7 @@ class GroomData:
                        overrides=_clean_overrides(o.get("overrides")),
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
                        spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
-                       widths=_sections(o.get("widths")), thicks=_sections(o.get("thicks")))
+                       widths=_sections(o.get("widths")), depths=_sections(o.get("depths")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),
@@ -1090,6 +1107,48 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         raw["sections"] = []
         raw["section_id_high"] = -1
         raw["schema"] = 8
+    if int(raw.get("schema", 8)) < 9:
+        # 8 -> 9 (v0.3 W2B, note 50): the lock's section Thickness is called Depth (Width x Depth). Only names
+        # change, every value comes over as it was; the JSON on the node is rewritten only by the next edit
+        raw = _thick_to_depth(raw)
+        raw["schema"] = 9
+    return raw
+
+
+_DEPTH_RENAMES = {"thick_cm": "depth_cm", "thicks": "depths"}
+_DEPTH_SETTINGS = {"thick_mult": "depth_mult", "thick_min": "depth_min"}
+
+
+def _renamed(d: Any, names: dict[str, str]) -> Any:
+    """A copy of dict `d` with keys renamed by `names` (a new name already there wins); anything else as it is."""
+    if not isinstance(d, dict):
+        return d
+    out = {}
+    for k, v in d.items():
+        new = names.get(k, k)
+        if new != k and new in d:
+            continue
+        out[new] = v
+    return out
+
+
+def _thick_to_depth(raw: dict[str, Any]) -> dict[str, Any]:
+    """Schema 8 JSON with the Thickness names (`thick_cm`, `thicks`, settings `thick_mult` / `thick_min`) as Depth."""
+    raw = dict(raw)
+    raw["defaults"] = _renamed(raw.get("defaults"), _DEPTH_SETTINGS)
+    for key in ("groups", "locks", "orphans"):
+        rows = []
+        for row in _rows(raw.get(key)):
+            if isinstance(row, dict):
+                row = _renamed(row, _DEPTH_RENAMES)
+                row["overrides"] = _renamed(row.get("overrides"), _DEPTH_SETTINGS)
+                if row["overrides"] is None:
+                    del row["overrides"]
+            rows.append(row)
+        if key in raw:
+            raw[key] = rows
+    if raw["defaults"] is None:
+        del raw["defaults"]
     return raw
 
 

@@ -1600,7 +1600,7 @@ class PointsTool(object):
             lid, k, which, _sign = key
             got = self.locks[lid].get(which) or []
             x = float(got[k]) if k < len(got) else 1.0
-            word = "Width" if which == "width" else "Thickness"
+            word = "Width" if which == "width" else "Depth"
             return (f"{self.locks[lid]['name']}, {word.lower()} x{x:g}\nDrag out to widen, in to thin the picked "
                     f"handles' {word.lower()}; Ctrl: steps of 0.1")
         if kind == "ring":
@@ -2278,12 +2278,12 @@ class PointsTool(object):
             res = self._write("tilt", lambda: _ga().set_tilt(self.node, by), c)
         else:
             def go():
-                with hou.undos.group("MONO Grooming: Reset width and thickness"):
+                with hou.undos.group("MONO Grooming: Reset width and depth"):
                     a = _ga().set_section(self.node, by, "width")
                     b = _ga().set_section(self.node, by, "thick")
                 return {"locks": sorted(set(a["locks"]) | set(b["locks"])),
-                        "message": "Width and thickness back to x1" if a["locks"] or b["locks"]
-                        else "Width and thickness: nothing changed"}
+                        "message": "Width and depth back to x1" if a["locks"] or b["locks"]
+                        else "Width and depth: nothing changed"}
             res = self._write("width", go, c)
         c["result"] = res
         STATS["drags"].append(c)

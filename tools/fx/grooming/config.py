@@ -215,6 +215,12 @@ DRAWN_ROOT_FADE = 0.25
 DRAWN_WIDTH_CM = 2.0           # the panel's first values for a new drawn lock (spike t76 Q5's test lock)
 DRAWN_THICK_CM = 0.6
 DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip
+# A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
+# multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
+# taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).
+RAMP_VALUE_RANGE = (0.0, 2.0)
+RAMP_KEYS_MAX = 32
+RAMP_TAPER_KEYS = 9            # keys a ramp editor starts from when the lock has only its taper
 # Limits of what an edit may ask for (t84 B-2: a scale of 1e9 crashed the cook, a width of 1e6 cm or a stroke
 # 1e6 cm off the skin ran for minutes). Past them the adapter raises ValueError naming the limit and writes nothing.
 # Chosen from what an artist can mean, with room (Helen: locks 12.6-89.6 cm, a drawn lock 2 x 0.6 cm):
@@ -279,7 +285,7 @@ UNDO_SPINE: dict[str, str] = {
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
-    "thick": "MONO Grooming: Handle thickness",         # B7': a handle's thickness x
+    "thick": "MONO Grooming: Handle depth",         # B7': a handle's thickness x
     "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",

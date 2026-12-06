@@ -608,7 +608,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The density view counts real roots: `display_roots` reads the per-lock cache (the display's full hair,
     else output 1's), `root_density` sums roots and skin area in the same 3 x 3 x 3 boxes of 0.5 cm cells
     (right on curved skin, edges and Helen's sliver band; it adds up to the strand count within 1 %).
-    Entering Paint never cooks for it (`reroot(cook=False)`); choosing the view by hand does. While the
+    Entering Paint counts as choosing the view (v0.3 W2B, note 34: `reroot(cook=True)` for the density / roots
+    views; before, entering showed the last count until the view was clicked again). While the
     button is down the view shows the counted density x factor now / factor then.
   - The acceptance (`accept_v02a.py`, rewritten in t63 for density layers): s* stroke speed, u* undo chains and the
     cache's memory, d* a layer of D painted white, black and the eraser, a tiny mask, grey masks and opacity, a soft
@@ -1853,6 +1854,29 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`help_section`, F1). A new parm needs an entry (the build stops with KeyError otherwise): a shown one in the
     artist's words (what it does, unit, raise / lower, cost), a hidden one starting "Internal: ".
     `tests/test_grooming_parm_help.py` checks it without Houdini (a stub hou).
+- v0.3 W2 phase B part 1 (2026-12-06; plan block "W2 phase B part 1", sandbox `tests/t119_w2b/`):
+  - Root relax: Taubin (lambda 0.5 / mu -0.53) was tried and NOT kept. It halves the root's pull to the inside of a
+    bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
+    kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
+    smoothing change on grooming-check's per-lock kink, not on the first joints.
+  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay). Stratified ranks (`(r + rand) / m`,
+    or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
+    `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
+    drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
+    placement, so a rank change passes or fails by seed (end ranks held, or the width axis only: 0.300-0.328 over 3
+    seeds each). Not kept; the user decides (plan block, item 2).
+  - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
+    them everywhere they lived). The words read Depth (a strand's Thickness keeps its word). Still "thick" as code
+    names: the adapter's `thick_cm=` kwargs and the panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps
+    it), and the network's `lock_thick` attribute. `CACHE_NET_VERSION` gets `-depth-1` (the network reads the new
+    prim names).
+  - Drawn locks: `width_ramp` / `depth_ramp` ([[u, value]], `logic.clean_ramp`; [] = the Tip taper, byte-equal);
+    adapter `drawn_ramp` / `set_drawn_ramp`. No editor yet (W1).
+  - Display D (P7): with focus, an unpicked lock draws as its made mesh's outline (`made_outline_*` -> input 2 of
+    `hair_packed`, `_outline_fragments`); the Pack SOP needs `transfer_attributes="name"` and `packedfragments=0` to
+    give PackedGeometry the Python SOP can embed.
+  - Entering Paint recounts for the density / roots views (`reroot(cook=True)` in `onEnter`, note 34).
+  - grooming-check: `mesh_fill` + five checks (`lock_inside_worst`, `lock_fill_w_low/high`, `lock_fill_d_low/high`).
 - v0.3 W3 speed (2026-12-06; plan block "W3 result"; sandbox `tests/t118_w3/`): the per-lock loop is a COMPILED
   block (`_compile_loop`, For-Each `multithread` 1): locks cook side by side (Helen, cold 5.75 -> 1.41 s, ten locks 1.42 -> 0.38 s, an effect on all locks ~1.1 ->
   0.2 s; one lock gains nothing).
