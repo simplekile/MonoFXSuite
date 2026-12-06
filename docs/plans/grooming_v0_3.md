@@ -3246,6 +3246,9 @@ branch, so the other can carry on. Newest first.
   Overlap menu; block "Influence mode as a menu" at the end. No push.
 - **2026-12-06, 072, back_04 / back_20 traced:** same branch, docs only: `spine_smooth` spreads a sharp real mesh
   twist; block "back_04 / back_20 leave their Section" at the end, proposed fix for v0.3.1. No push.
+- **2026-12-06, 072, back_04 / back_20 twist fixed:** branch `claude/grooming-v03-twist-flat` (from 983a657):
+  `spine_smooth` blurs the frame's angle by band flatness (`lock_flat`). helen_v01 lock_outside 0.405 -> 0.208, so the
+  KNOWN is gone. The eq-base byte-equal checks move by design. Block "back_04 / back_20 twist fixed" at the end. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3983,3 +3986,83 @@ about one local update in eight is over 0.5 s. The first cook after opening a sc
 (the earlier 5.7 s was load); it is still over the 3 s cold target, as W3 already recorded. The lead's one-lock path costs
 about 0.03 s more than W3's and the full Update regions about 0.12 s more. Not tested here: the GUI path (real panel,
 viewer redraw), where the panel adds Qt time to the release; these are headless controller calls.
+
+### back_04 / back_20 twist fixed: the frame's angle blurred by how flat each band is (072, 2026-12-06, branch `claude/grooming-v03-twist-flat` from 983a657; sandbox `tests/t119_w2b/`)
+
+The user picked "Sửa luôn" (fix it in v0.3) for the fix proposed in the block "back_04 / back_20 leave their Section"
+above.
+
+- **Code** (`build_hda.py`, HDA rebuilt):
+  - `spine_build` writes each band's anisotropy as the spine point attribute `lock_flat`. It already computed it for
+    `round_section`; the value is written before that check, so a round band records its own low value.
+  - `spine_smooth` blurs the doubled angle two ways:
+    - a long blur weighted by flatness squared (72 passes of [1 2 1], as before), so a round band takes its flat
+      neighbours' angle;
+    - a light plain blur (18 passes, a quarter).
+  - It then mixes them by `smooth(0.6, 0.85, lock_flat)`: from anisotropy 0.85 a band keeps the light blur alone.
+    back_04's turn reads 0.47 / 0.71 at its round bands and 0.89-0.99 on the flat bands around them.
+  - A lock without `lock_flat` (a SPINES written before) takes the long blur alone, as before.
+  - The centroid blur and the width / thickness blur are unchanged in value. The spines' centres are identical:
+    max |dP| 0.0 over 61 locks.
+  - Speed: every blur in the node now runs in place, with no array copy a pass.
+    - `spine_smooth` cook on helen_v01: base 983a657 3.55 ms, this branch 3.83-3.88 ms (median of 42 cooks each,
+      3 rounds alternated; perfMon, `probe_twistfix/spine.py`). That is ~0.3 ms more, not equal; the first version
+      cost 4.74 ms.
+    - `spine_smooth` does not cook on a one-lock panel edit: frizz, width_mult and edit_tilt edits of hair_back_05 in
+      focus cook `spine_edit` / `spine_flip` only (`probe_twistfix/release.py`). So P10's one-lock panel release
+      (0.280 s median / 0.300 s max idle) does not see it. It cooks on a split, Update regions and the first cook.
+- **Proof on helen_v01:** re-split by each checkout, then grooming-check (`twist_qc.sh`; `out/twist/qc_base`,
+  `qc_fix`).
+
+  | measure | 983a657 | this branch | limit |
+  |---|---|---|---|
+  | hair_back_04 lock_outside (worst tenth) | 0.405 (t8) | 0.176 (t7) | 0.30 |
+  | hair_back_20 lock_outside | 0.383 (t8) | 0.208 (t7) | 0.30 |
+  | lock_outside_worst (Helen) | 0.405 back_04, FAIL | 0.208 back_20, PASS | 0.30 |
+  | back_04 kink_p95 / zigzag_p95 | 10.57 deg / 0.0227 | 11.70 / 0.0227 | |
+  | back_20 kink_p95 / zigzag_p95 | 10.57 / 0.0227 | 12.00 / 0.0227 | |
+  | back_04 / back_20 tip_center_off | 0.060 / 0.055 | 0.068 / 0.059 | 0.5 |
+  | kink_p95_deg (all) | 33.50 | 33.72 | 35 |
+  | lock_kink_p95_worst_deg | 45.64 | 45.73 | 50 |
+
+  - **The KNOWN is gone.** lock_outside on plain helen_v01 (KNOWN <= 0.405, v0.3.1) now passes the 0.30 limit
+    itself.
+  - Centre wobble: none. The spine centre is the same to the bit, so its second difference is too (back_04 0.00231).
+  - The frame turns faster where the mesh does: back_04's largest axis step between spine points goes from 8.3 to
+    19.3 deg (back_20 8.3 -> 19.7). The mesh turns ~110 deg over four points there, so this is the frame following it.
+    The hair's kink on those locks rises 1.1-1.4 deg, zigzag not at all.
+  - Every other lock's frame moved less: 26 of 61 locks by over 5 deg somewhere, median 4.2 deg. The largest are
+    back_04 / back_20 / base_11 (~21 deg), then back_13 12, back_01 12, base_09 10.
+- **References that moved (grooming-check on helen_v01's re-split), all inside their limits but one KNOWN gone:**
+  - lock_outside_worst 0.405 -> 0.208 (FAIL -> PASS): the fix.
+  - lock_fill_d_high 1.307 -> 1.426 (limit 1.5), hair_bang_17. Its frame moved 5.6 deg; the hair's depth over the
+    mesh's grows where the ribbon now follows flat bands' own angles. Not traced further.
+  - lock_dmax_p95_worst_cm 2.60 -> 2.23; per lock, base_11's kink 38.0 -> 41.5 (its frame moved 21 deg).
+  - Others within 0.02: maxseg, uncovered, width ratios, start share, tip widths, inside, fill_w.
+  - The fails before the fix are unchanged in kind: maxseg_p95 2.12 (2.0), root_clumped 0.571 -> 0.555,
+    root_spacing_low 0.289 -> 0.307, skin_thin_share 0.158, lock_skin_thin_worst 0.287 -> 0.284.
+- accept_v03 `--eq-base` (`n49_base_6a3ce12`) on this branch (`out_accept7/`): 170 checks: 154 PASS, 2 KNOWN, 14 FAIL, i8
+  not here (GUI).
+  - The 14 FAILs are all byte-equality checks against the n49 snapshot. They are the fix itself, not loosened:
+    - the i1 byte-equal scenes (sh020 / sh025 rest and f30, helen fresh / edited / v01 as saved, t97 / t98);
+    - the two sh020 publishes, hair and made mesh;
+    - `option_cases_vs_eq_base`.
+  - The frame changes every lock's hair and made mesh a little, and the made mesh reads `lock_axis`. The counts are
+    the same: 95,467 strands, 3,280,793 publish points, 12,200 mesh points.
+  - The only code between the snapshot's equal run (W4 on cc4d80d, `out_accept6/` on fb93776: 0 FAIL) and this
+    branch is this diff to spine_build / spine_smooth.
+  - The n49 eq-base snapshot has to be taken again on this code when it merges; that is the lead's call, not done here.
+  - KNOWN that are gone:
+    - `i5_base_groom_v02b_checks`: lock_outside 0.319 on accept's stack scene, KNOWN <= 0.331. It now passes, with no
+      v0.2b check failing.
+    - `i4_recook_kink_move_below_tilt`: display 0.280 s against 0.3 (0.309 before). That is load, not this fix:
+      spine_smooth does not cook there.
+    - `i3_options_repeat_their_bytes`: it passed this run. It is known to flip from run to run (untraced), so this
+      proves nothing.
+  - KNOWN that stay, with the same causes: `i3_option_ramp_share_0_until_half`, and `i6_shot_sh025_curl_kink`
+    (frame p95 0.8357 -> 0.8345 cm).
+  - i6 sh025 base frame p95 0.5388 -> 0.5360 cm. Every other check is within its earlier spread; the full diff is in
+    `out_accept7/accept.json` against `out_accept6/`.
+- pytest 1935 passed, 12 skipped.
+- Not tested: the GUI (a viewer drawing of the frames); scenes other than helen_v01 and accept_v03's set; the bang_17
+  fill_d rise per tenth.

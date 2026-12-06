@@ -237,6 +237,7 @@ for (int i = 0; i < np; i++) {
     sxx[j] += x * x; syy[j] += y * y; sxy[j] += x * y;
 }
 float TH[]; resize(TH, npc * M);
+float AN[]; resize(AN, npc * M);     // each band's flatness (0 round, 1 flat): spine_smooth weights the axis by it
 vector A[], B[]; resize(A, npc * M); resize(B, npc * M);
 for (int k = 0; k < npc; k++) {
     for (int j = 1; j < M; j++) {
@@ -244,6 +245,7 @@ for (int k = 0; k < npc; k++) {
         float th = 0.5 * atan2(2 * sxy[q], sxx[q] - syy[q]);
         // a round cross-section has no major axis: keep the previous band's angle there
         float aniso = sqrt(pow(sxx[q] - syy[q], 2) + 4 * sxy[q] * sxy[q]) / max(sxx[q] + syy[q], 1e-20);
+        AN[q] = aniso;
         if (j > 1 && aniso < chf("../round_section")) th = TH[q - 1];
         if (j > 1) {
             float prev = TH[q - 1];
@@ -253,6 +255,7 @@ for (int k = 0; k < npc; k++) {
         TH[q] = th;
     }
     TH[k * M] = TH[k * M + 1];
+    AN[k * M] = AN[k * M + 1];
     for (int j = 0; j < M; j++) {
         int q = k * M + j;
         A[q] = cos(TH[q]) * F1[q] + sin(TH[q]) * F2[q];
@@ -286,6 +289,7 @@ for (int k = 0; k < npc; k++) {
         setpointattrib(0, "lock_twist", pt, TH[q] - TH[k * M + 1]);
         setpointattrib(0, "lock_axis", pt, A[q]);
         setpointattrib(0, "lock_minor", pt, B[q]);
+        setpointattrib(0, "lock_flat", pt, AN[qq]);
     }
     setprimattrib(0, "piece", pr, k);
     setprimattrib(0, "mesh_name", pr, names[k]);
@@ -369,6 +373,7 @@ addpointattrib(0, "lock_thick", 0.0);
 addpointattrib(0, "lock_twist", 0.0);
 addpointattrib(0, "lock_axis", {0, 0, 0});
 addpointattrib(0, "lock_minor", {0, 0, 0});
+addpointattrib(0, "lock_flat", 1.0);
 addprimattrib(0, "piece", 0);
 addprimattrib(0, "mesh_name", "");
 addprimattrib(0, "root", {0, 0, 0});
@@ -1201,10 +1206,9 @@ int pts[] = primpoints(0, @primnum);
 int n = len(pts), it = chi("../spine_smooth");
 if (n < 3 || it <= 0) return;
 vector P[]; foreach (int p; pts) { vector v = point(0, "P", p); append(P, v); }
-for (int k = 0; k < it; k++) {
-    vector W[] = P;
-    for (int i = 1; i < n - 1; i++) W[i] = lerp(P[i], (P[i - 1] + P[i + 1]) * 0.5, 0.5);
-    P = W;
+for (int k = 0; k < it; k++) {             // in place, the left neighbour carried (no array copy a pass)
+    vector pv = P[0];
+    for (int i = 1; i < n - 1; i++) { vector cur = P[i]; P[i] = lerp(cur, (pv + P[i + 1]) * 0.5, 0.5); pv = cur; }
 }
 for (int i = 1; i < n - 1; i++) setpointattrib(0, "P", pts[i], P[i]);
 for (int i = 0; i < n; i++)        // Resample's tangentu is from before the blur; later nodes project on it
@@ -1214,9 +1218,8 @@ foreach (string a; fl) {
     if (!haspointattrib(0, a)) continue;
     float V[]; foreach (int p; pts) { float v = point(0, a, p); append(V, v); }
     for (int k = 0; k < it; k++) {
-        float W[] = V;
-        for (int i = 1; i < n - 1; i++) W[i] = lerp(V[i], (V[i - 1] + V[i + 1]) * 0.5, 0.5);
-        V = W;
+        float pv = V[0];
+        for (int i = 1; i < n - 1; i++) { float cur = V[i]; V[i] = lerp(cur, (pv + V[i + 1]) * 0.5, 0.5); pv = cur; }
     }
     for (int i = 1; i < n - 1; i++) setpointattrib(0, a, pts[i], V[i]);
 }
@@ -1224,7 +1227,11 @@ foreach (string a; fl) {
 // and is near random where the band is round: Helen's crown caps turned 40-145 deg between
 // neighbours, and every mesh offset measured in that frame put a corner in the strands. The axis
 // becomes an angle around the spine from a frame carried along it (parallel transport), doubled so
-// a sign flip is no turn, unwrapped, smoothed over a long stretch, and the frame is rebuilt.
+// a sign flip is no turn, unwrapped, smoothed, and the frame is rebuilt. Smoothed by how flat each band is
+// (lock_flat, spine_build's anisotropy; v0.3, the user 2026-12-06): a round band takes its flat neighbours'
+// angle (a blur weighted by flatness, the long one as before), a flat band keeps its own, blurred lightly (a
+// quarter of the passes) against band noise. One even long blur spread a real 110 deg twist of hair_back_04's
+// mesh over ~20 spine points and turned its hair up to 50 deg off the mesh (lock_outside 0.405).
 if (!haspointattrib(0, "lock_axis")) return;
 vector T[]; resize(T, n);
 for (int i = 0; i < n; i++) T[i] = normalize(P[min(i + 1, n - 1)] - P[max(i - 1, 0)]);
@@ -1236,21 +1243,50 @@ for (int i = 1; i < n; i++) {
     R[i] = normalize(r);
 }
 float th[]; resize(th, n);
+float fw[]; resize(fw, n);
+int hasflat = haspointattrib(0, "lock_flat");
 for (int i = 0; i < n; i++) {
     vector ax = point(0, "lock_axis", pts[i]);
     vector side = cross(T[i], R[i]);
     th[i] = 2 * atan2(dot(ax, side), dot(ax, R[i]));       // doubled: axis and -axis are one line
+    float f = hasflat ? point(0, "lock_flat", pts[i]) : 1.0;
+    fw[i] = f;
 }
 for (int i = 1; i < n; i++) {
     while (th[i] - th[i - 1] > M_PI) th[i] -= 2 * M_PI;
     while (th[i] - th[i - 1] < -M_PI) th[i] += 2 * M_PI;
 }
-for (int k = 0; k < it * 4; k++) {
-    float W[] = th;
-    for (int i = 1; i < n - 1; i++) W[i] = (th[i - 1] + 2 * th[i] + th[i + 1]) * 0.25;
-    W[0] = (2 * th[0] + th[1]) / 3.0; W[n - 1] = (2 * th[n - 1] + th[n - 2]) / 3.0;
-    th = W;
+// long blur, weighted by flatness (a round band counts little), and a light plain one
+// (angle x weight, weight) as one vector2, blurred in place (no array copy a pass: spine_smooth costs what it did)
+// A blur whose result no band uses is skipped: most locks are flat all along (only the light one), a lock
+// without lock_flat or with no flat band takes only the long one.
+// a band keeps its own angle from anisotropy 0.6 (back_04's turn: 0.47 / 0.71 round, 0.89-0.99 flat around it)
+float keep[]; resize(keep, n);
+int anyround = 0, anyflat = 0;
+for (int i = 0; i < n; i++) {
+    keep[i] = hasflat ? smooth(0.6, 0.85, fw[i]) : 0.0;     // 1: a flat band keeps its own
+    if (keep[i] < 1) anyround = 1;
+    if (keep[i] > 0) anyflat = 1;
 }
+vector2 nd[]; resize(nd, n);
+for (int i = 0; i < n; i++) { float w = max(fw[i] * fw[i], 1e-4); nd[i] = set(th[i] * w, w); }
+float lt[] = th;
+for (int k = 0; k < it * 4; k++) {
+    if (anyround) {
+        vector2 prev = nd[0];
+        nd[0] = (2 * nd[0] + nd[1]) / 3.0;
+        for (int i = 1; i < n - 1; i++) { vector2 cur = nd[i]; nd[i] = (prev + 2 * cur + nd[i + 1]) * 0.25; prev = cur; }
+        nd[n - 1] = (2 * nd[n - 1] + prev) / 3.0;
+    }
+    if (anyflat && k < it) {
+        float pl = lt[0];
+        lt[0] = (2 * lt[0] + lt[1]) / 3.0;
+        for (int i = 1; i < n - 1; i++) { float cur = lt[i]; lt[i] = (pl + 2 * cur + lt[i + 1]) * 0.25; pl = cur; }
+        lt[n - 1] = (2 * lt[n - 1] + pl) / 3.0;
+    }
+}
+for (int i = 0; i < n; i++)
+    th[i] = keep[i] >= 1 ? lt[i] : lerp(nd[i].x / max(nd[i].y, 1e-12), lt[i], keep[i]);
 for (int i = 0; i < n; i++) {
     float h = th[i] * 0.5;
     vector ax = normalize(R[i] * cos(h) + cross(T[i], R[i]) * sin(h));

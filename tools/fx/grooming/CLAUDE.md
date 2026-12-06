@@ -235,6 +235,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   cross-section per band; per band a 2D principal-axis fit in a parallel-transported frame gives width,
   thickness and twist (a near-round band keeps the previous axis). Lock ids reach the network by the
   root Detect stored (`assign_pieces`), so Detect must run after the hair mesh changes.
+- `spine_smooth` blurs the frame's angle by how flat each band is (`lock_flat`, spine_build's anisotropy; v0.3,
+  the user 2026-12-06): a round band (under ~0.6) takes its flat neighbours' angle through the long blur, a flat band
+  (0.85 up) keeps its own with a light blur (a quarter of the passes). One even long blur spread a real 110 deg mesh
+  twist over ~20 spine points and put hair_back_04 / back_20's hair on the mesh's thin axis (lock_outside 0.405 /
+  0.383 -> 0.176 / 0.208). The centroid blur is unchanged. Its blurs run in place (no array copy a pass); the node
+  still costs ~0.3 ms more (3.55 -> 3.85 ms on helen_v01) and does not cook on a one-lock panel edit.
 - Hair QC also measures roots against density, the skin between locks, the width profile along each lock
   against its mesh, the hair's share at each lock's start, folds, hair turned off its lock and hair outside
   its lock (grooming-check). Decided (the user, 2026-11-13, plan "Root spread"; was the OPEN `root_pull`
