@@ -30,6 +30,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   number; it records its rule (detail `region_rule`, `config.REGION_RULE` 3), and a scene split by an older
   rule opens with regions out of date and the reason (`mark_old_regions` in OnLoaded): existing scenes
   need Update regions.
+- Note 49 / 30 (the user, 2026-12-04 / 06; branch `claude/grooming-v03-w2b-note49-wip`) replace parts of the rule above:
+  the footprint is the root oval (Width x Depth at the root handle turned by the tilt, `logic.root_oval`); skin no
+  oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only,
+  `influence_max` caps d) among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the
+  share) of the nearest mesh there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh,
+  else nearest root). Without the mesh limit, crown skin went to fringe locks 21 cm away whose roots then crossed
+  over to their mesh (lock_dmax 9.4 cm). Regions update by themselves (note 30): `data.mark_stale(why, ids)` on add
+  / delete / root move / flip / exclude / root Width or Depth / group move, then `write_data` calls `update_regions`
+  in the same undo step: `logic.region_owners_local` splits again only `region_candidates` (old prims of the
+  changed locks, their Influence reach, where their mesh is or was near the nearest mesh, every lock's nearest
+  point) and gives the full split's owners (pytest: random trials; hython `t119_w2b/n30_local.py` on Helen: every
+  edit equal to a full split). Changed = the named locks plus every lock whose root, oval, group, Influence or
+  mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
+  the mesh limit reads). The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
+  `region_token`): the first edit in a session, after an undo, or on another scalp is a full split. Detect is a
+  full split. Influence or other settings alone do not split (not a trigger, the user's table).
 - Strands per lock = density x max(its share of the scalp, its own cross-section) (`logic.lock_strands`,
   same rule in the HDA's `region_frame`): fringe locks whose roots converge on one spot still get hair
   matching their mesh. In VEX, type every `prim()` read used in arithmetic (`float a = prim(...)`):

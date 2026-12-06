@@ -54,6 +54,7 @@ NODE_SCALP_FINE = "SCALP_FINE"       # scalp after the bilinear subdivision used
 NODE_SCALP_REGIONS = "SCALP_REGIONS" # scalp prims with lock_owners (shared when stacked), share, density, area_cm2
 ATTR_OWNER_DIST = "owner_dist"
 ATTR_LOCK_OWNERS = "lock_owners"     # int array: every lock growing hair on a scalp prim
+ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
 NODE_GROOM_REST = "GROOM_REST"       # output 1 "Groom" before the shot deform: every lock, full, contract attribs
@@ -555,7 +556,7 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
     if stale:
         n_new = sum(m.status == "new" for m in report.matches)
         parts = ([f"{n_new} new"] if n_new else []) + ([f"{len(report.orphaned)} missing"] if report.orphaned else [])
-        out.mark_stale("Detect locks: " + (", ".join(parts) if parts else "roots or lengths moved"))
+        out.mark_stale("Detect locks: " + (", ".join(parts) if parts else "roots or lengths moved"), model.ALL_LOCKS)
     if not out.orphans:
         # "new" asks for a decision only while a missing lock's settings could go to it: with none
         # missing, every lock Detect found is simply the groom
@@ -778,9 +779,13 @@ def read_data(node) -> model.GroomData:
 
 
 def write_data(node, data: model.GroomData, label: str) -> None:
-    """Store `groom_data`; one undo step named `label`."""
+    """Store `groom_data`; one undo step named `label`. When the edit named locks whose root, root oval, group or
+    mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step."""
+    pending = data.pending_split(take=True)
     with hou.undos.group(label):
         node.parm(config.DATA_PARM).set(data.to_json())
+        if pending:
+            update_regions(node, data, pending)
 
 
 def undo(node, redo: bool = False) -> str:
@@ -1080,17 +1085,154 @@ def split_regions(node) -> None:
     share), else the nearest lock; stacked locks share. Frozen as one point per prim with `lock_owners`
     (int array) and the detail `region_rule` (config.REGION_RULE)."""
     data = read_data(node)
-    centroids, owners, mesh_near, roots = _split(node, data)
-    frozen = hou.Geometry()
-    frozen.addAttrib(hou.attribType.Global, ATTR_REGION_RULE, 0)
-    frozen.setGlobalAttribValue(ATTR_REGION_RULE, config.REGION_RULE)
-    # whorls: locks whose roots converge on one spot get extra roots packed there (build_hda root_spread)
+    parts = _split_parts(node, data)
+    owners = _owners_full(parts)
+    with hou.undos.group(UNDO_PREFIX + "Update regions"):
+        _write_split(node, data, parts, owners, None)
+    roots, centroids = parts["roots"], parts["centroids"]
+    grown = {lid for own in owners for lid in own}
+    shared = sum(1 for own in owners if len(own) > 1)
+    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(roots)} locks, {len(centroids)} skin"
+            f" prims, {shared} shared")
+
+
+_LAST_SPLIT: dict[int, tuple] = {}   # node session id -> (region_token, mesh distances, lock groups) of the split
+
+
+def update_regions(node, data: model.GroomData, changed) -> dict:
+    """Note 30 (the user, 2026-12-04): after locks were added, deleted, or had their root, root oval (Width / Depth
+    at the root), group or mesh changed, split again only the skin those changes can reach
+    (`logic.region_owners_local`: the same owners as a full split). A full split when the change is every lock
+    (Detect), when the scalp's prim count changed, or when this session has not split this node yet (the mesh
+    distances before the change are kept only in memory). Nothing when there is no split yet or it was made with
+    an older rule (Update regions stays the way to those). Call inside the edit's undo group; writes the regions
+    and the data. Returns {"mode": "local" | "full" | "none", "points": prims split again, "s": seconds}."""
+    import time
+    t0 = time.perf_counter()
+    parm = node.parm(PARM_REGIONS)
+    frozen = parm.evalAsGeometry() if parm is not None else None
+    if frozen is None or not len(frozen.iterPoints()):
+        return {"mode": "none", "points": 0, "s": 0.0}
+    if frozen.findGlobalAttrib(ATTR_REGION_RULE) is None or frozen.attribValue(ATTR_REGION_RULE) != config.REGION_RULE:
+        return {"mode": "none", "points": 0, "s": 0.0}
+    parts = _split_parts(node, data)
+    n = len(parts["centroids"])
+    token = frozen.attribValue(ATTR_REGION_TOKEN) if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) else ""
+    last = _LAST_SPLIT.get(node.sessionId())
+    if changed == model.ALL_LOCKS or len(frozen.iterPoints()) != n or not token or last is None or last[0] != token:
+        owners = _owners_full(parts)
+        _write_split(node, data, parts, owners, None)
+        out = {"mode": "full", "points": n}
+    else:
+        old = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+        st: dict = {}
+        # every lock whose split inputs differ from the last split's, named or not (a Width edit higher up reshapes
+        # the lock's mesh, which the mesh limit reads; a tilt at the root turns its oval): the local split stays the
+        # full split's answer
+        moved = set(changed) | _changed_since(last, parts)
+        owners = logic.region_owners_local(
+            parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"], parts["prim_groups"],
+            [list(o) for o in old], moved, parts["mesh_near"], parts["share"], influence=parts["influence"],
+            influence_max=parts["influence_max"], mesh_over=parts["over"], mesh_over_max=parts["over_max"],
+            influence_mask=parts["influence_mask"], mesh_old=last[1], groups_old=last[2], stats=st,
+            nearest_old=last[7])
+        _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"))
+        out = {"mode": "local", "points": st.get("points", 0), "locks": sorted(moved)}
+    out["s"] = round(time.perf_counter() - t0, 3)
+    update_regions.last = out
+    return out
+
+
+def _owners_full(parts) -> list[list[int]]:
+    st: dict = {}
+    owners = logic.region_owners(parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
+                                 parts["prim_groups"], parts["mesh_near"], parts["share"],
+                                 influence=parts["influence"], influence_max=parts["influence_max"],
+                                 mesh_over=parts["over"], mesh_over_max=parts["over_max"],
+                                 influence_mask=parts["influence_mask"], stats=st)
+    _split.stats = st
+    return owners
+
+
+def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None) -> None:
+    """Freeze `owners` as the regions parm and clear `regions_stale` (in the caller's undo group). `idx` None: a
+    new frozen geometry; else only those points of `frozen` (a copy) are written again."""
+    import uuid
+    roots, centroids, mesh_near = parts["roots"], parts["centroids"], parts["mesh_near"]
     uc = max(float(node.evalParm("unit_cm")), 1e-6)
     whorl = logic.whorls(roots, config.WHORL_RADIUS_CM / uc, config.WHORL_MIN_LOCKS)
-    frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_LOCKS, hou.attribData.Int)
-    frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_CENTRES, hou.attribData.Float)
+    token = uuid.uuid4().hex
+    if idx is None:
+        frozen = _new_frozen(centroids, owners, mesh_near)
+    else:
+        frozen = hou.Geometry(frozen)
+        if frozen.findPointAttrib(ATTR_OWNER_DIST) is None:
+            frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
+        sub = [owners[i] for i in idx]
+        dists = owner_dists(sub, mesh_near.take(list(idx)))
+        pts = frozen.points()
+        old = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+        for i, own, od in zip(idx, sub, dists):
+            pts[i].setAttribValue(ATTR_OWNER_DIST, od)
+            if list(old[i]) != own:
+                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
+                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
+        # every_lock's additions may sit outside idx only where the old split had them too: compare all points
+        in_idx = set(idx)
+        for i, own in enumerate(owners):
+            if i not in in_idx and list(old[i]) != own:
+                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
+                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
+    frozen.setGlobalAttribValue(ATTR_REGION_RULE, config.REGION_RULE)
     frozen.setGlobalAttribValue(ATTR_WHORL_LOCKS, sorted(whorl))
     frozen.setGlobalAttribValue(ATTR_WHORL_CENTRES, [v for lid in sorted(whorl) for v in whorl[lid]])
+    if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) is None:
+        frozen.addAttrib(hou.attribType.Global, ATTR_REGION_TOKEN, "")
+    frozen.setGlobalAttribValue(ATTR_REGION_TOKEN, token)
+    data.clear_stale()
+    data.pending_split(take=True)
+    node.parm(PARM_REGIONS).set(frozen)
+    node.parm(config.DATA_PARM).set(data.to_json())
+    if nearest is None:
+        nearest = logic._nearest_points(centroids, parts["prim_groups"], roots, parts["groups_of"])
+    _LAST_SPLIT[node.sessionId()] = (token, mesh_near, dict(parts["groups_of"]), dict(roots), dict(parts["radii"]),
+                                     dict(parts["influence"]), dict(parts["influence_max"]), dict(nearest))
+
+
+def _changed_since(last, parts) -> set[int]:
+    """Locks whose root, root oval, group, Influence, its limit or mesh distances differ from the split `last`
+    (`_LAST_SPLIT`), added and removed ones included."""
+    import numpy as np
+    _tok, mesh0, groups0, roots0, radii0, infl0, lim0, _near = last
+    out: set[int] = set(roots0) ^ set(parts["roots"])
+    for lid in set(roots0) & set(parts["roots"]):
+        if (roots0[lid] != parts["roots"][lid] or radii0.get(lid) != parts["radii"].get(lid)
+                or groups0.get(lid) != parts["groups_of"].get(lid) or infl0.get(lid) != parts["influence"].get(lid)
+                or lim0.get(lid) != parts["influence_max"].get(lid)):
+            out.add(lid)
+    m1 = parts["mesh_near"]
+    if (len(mesh0.start) == len(m1.start) and np.array_equal(mesh0.start, m1.start)
+            and np.array_equal(mesh0.lock, m1.lock)):
+        diff = mesh0.dist != m1.dist
+        out.update(int(x) for x in np.unique(m1.lock[diff]).tolist())
+    else:
+        ids = sorted(set(mesh0.lock.tolist()) | set(m1.lock.tolist()))
+        col = {lid: k for k, lid in enumerate(ids)}
+        n0, n1 = len(mesh0.start) - 1, len(m1.start) - 1
+        if n0 != n1:
+            return out | set(ids)
+        a, b = logic._mesh_matrix(mesh0, n0, col), logic._mesh_matrix(m1, n1, col)
+        same = (a == b) | (~np.isfinite(a) & ~np.isfinite(b))
+        out.update(ids[k] for k in np.nonzero(~same.all(axis=0))[0].tolist())
+    return out
+
+
+def _new_frozen(centroids, owners, mesh_near):
+    frozen = hou.Geometry()
+    frozen.addAttrib(hou.attribType.Global, ATTR_REGION_RULE, 0)
+    # whorls: locks whose roots converge on one spot get extra roots packed there (build_hda root_spread)
+    frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_LOCKS, hou.attribData.Int)
+    frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_CENTRES, hou.attribData.Float)
     frozen.createPoints(centroids)
     frozen.addArrayAttrib(hou.attribType.Point, ATTR_LOCK_OWNERS, hou.attribData.Int)
     frozen.addAttrib(hou.attribType.Point, config.ATTR_LOCK_OWNER, config.NO_OWNER)
@@ -1104,14 +1246,7 @@ def split_regions(node) -> None:
     for pt, own, od in zip(frozen.points(), owners, dists):
         pt.setAttribValue(ATTR_LOCK_OWNERS, own)
         pt.setAttribValue(ATTR_OWNER_DIST, od)
-    data.clear_stale()
-    with hou.undos.group(UNDO_PREFIX + "Update regions"):
-        node.parm(PARM_REGIONS).set(frozen)
-        node.parm(config.DATA_PARM).set(data.to_json())
-    grown = {lid for own in owners for lid in own}
-    shared = sum(1 for own in owners if len(own) > 1)
-    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(roots)} locks, {len(centroids)} skin"
-            f" prims, {shared} shared")
+    return frozen
 
 
 
@@ -1200,11 +1335,10 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
     return out
 
 
-def _split(node, data, only=None, influence_mask=None):
-    """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
-    owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
-    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots.
-    `influence_mask`: per lock id, a factor per scalp prim (note 49: Influence = parm x mask; none yet feeds it)."""
+def _split_parts(node, data, influence_mask=None) -> dict:
+    """What the split rule reads, from the spines as cooked (locks not in `data` left out): prim centres and groups,
+    the locks' roots on the skin, root ovals, groups, Influence and its limit, each prim's mesh distances
+    (logic.MeshNear) and the mesh tolerances in scene units."""
     spines = _cooked(node, NODE_SPINES)        # v0.2b: after the edit (a moved root) and with the drawn locks
     scalp = _cooked(node, NODE_SCALP_FINE)
     roots: dict[int, tuple[float, float, float]] = {}
@@ -1248,21 +1382,32 @@ def _split(node, data, only=None, influence_mask=None):
     share = config.REGION_MESH_SHARE_CM / uc
     over = config.REGION_MESH_OVER_CM / uc
     over_max = config.REGION_MESH_OVER_MAX_CM / uc
+    return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii,
+            "groups_of": groups_of, "influence": influence, "influence_max": influence_max, "mesh_near": mesh_near,
+            "share": share, "over": over, "over_max": over_max, "influence_mask": influence_mask}
+
+
+def _split(node, data, only=None, influence_mask=None):
+    """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
+    owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
+    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots.
+    `influence_mask`: per lock id, a factor per scalp prim (note 49: Influence = parm x mask; none yet feeds it)."""
+    p = _split_parts(node, data, influence_mask)
+    centroids, mesh_near, roots = p["centroids"], p["mesh_near"], p["roots"]
     stats: dict = {}
     _split.stats = stats
+    kw = dict(influence=p["influence"], influence_max=p["influence_max"], mesh_over=p["over"],
+              mesh_over_max=p["over_max"], stats=stats)
     if only is not None:
         idx = list(only)
         sub = mesh_near.take(idx)
-        owners = logic.region_owners([centroids[i] for i in idx], roots, radii, groups_of,
-                                     [prim_groups[i] for i in idx], sub, share, every_lock=False,
-                                     influence=influence, influence_max=influence_max,
+        owners = logic.region_owners([centroids[i] for i in idx], roots, p["radii"], p["groups_of"],
+                                     [p["prim_groups"][i] for i in idx], sub, p["share"], every_lock=False,
                                      influence_mask=None if influence_mask is None else
-                                     {k: [v[i] for i in idx] for k, v in influence_mask.items()},
-                                     mesh_over=over, mesh_over_max=over_max, stats=stats)
+                                     {k: [v[i] for i in idx] for k, v in influence_mask.items()}, **kw)
         return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, mesh_near, share,
-                                 influence=influence, influence_max=influence_max, influence_mask=influence_mask,
-                                 mesh_over=over, mesh_over_max=over_max, stats=stats)
+    owners = logic.region_owners(centroids, roots, p["radii"], p["groups_of"], p["prim_groups"], mesh_near, p["share"],
+                                 influence_mask=influence_mask, **kw)
     return centroids, owners, mesh_near, roots
 
 
@@ -1461,16 +1606,17 @@ def strand_ids(node) -> list[int]:
 def _set_lock_flag(node, lock_ids: Iterable[int], field_name: str, value: bool, label: str) -> int:
     data = read_data(node)
     want = set(int(i) for i in lock_ids)
-    names = []
+    names, ids = [], []
     for lk in data.locks:
         if lk.id in want and getattr(lk, field_name) != bool(value):
             setattr(lk, field_name, bool(value))
             names.append(lk.name or f"lock {lk.id}")
+            ids.append(lk.id)
     changed = len(names)
     if changed:
-        # the lock's root moves, or it stops taking scalp: regions are out of date, never re-split silently
+        # the lock's root moves, or it stops taking scalp: the regions near it are split again (note 30)
         who = names[0] if changed == 1 else f"{changed} locks"
-        data.mark_stale(f"{who}: {label.lower()}")
+        data.mark_stale(f"{who}: {label.lower()}", ids)
         write_data(node, data, UNDO_PREFIX + label)
     return changed
 
@@ -3331,7 +3477,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
         span = new[-1] - new[0]
         lk.direction = tuple(float(c) for c in span / max(np.linalg.norm(span), 1e-12))
         if root_moved:
-            data.mark_stale(f"{lk.name}: a root moved")
+            data.mark_stale(f"{lk.name}: a root moved", [lk.id])
         return True, root_moved
     H_now, origin, R = _handles_now(lk, row, unit)
     H = pts if space == "frame" else logic.world_to_frame(pts, origin, R)
@@ -3350,7 +3496,7 @@ def _store_points(lk: model.Lock, row: dict | None, points, space: str, unit: fl
         lk.tilt = logic.resample_tilts(lk.tilt, len(new))         # kept by share (redraw, another count)
     _resample_sections(lk, len(new))
     if root_moved:
-        data.mark_stale(f"{lk.name}: a root moved")
+        data.mark_stale(f"{lk.name}: a root moved", [lk.id])
     return True, root_moved
 
 
@@ -3408,7 +3554,7 @@ def reset_points(node, lock_ids: Iterable[int]) -> dict:
         (not lk.drawn and logic.root_moved(lk.spine)))]
     done = logic.reset_locks(data.locks, ids)
     for lid in moved:
-        data.mark_stale(f"{data.lock(lid).name}: a root moved")
+        data.mark_stale(f"{data.lock(lid).name}: a root moved", [lid])
     if done:
         write_data(node, data, config.UNDO_SPINE["reset"])
     return _spine_result(done, moved, data, "Reset")
@@ -3629,6 +3775,9 @@ def set_section(node, values: dict, which: str, mul: bool = False) -> dict:
         if new != list(getattr(lk, field_name)):
             setattr(lk, field_name, new)
             changed.append(lid)
+            if 0 in given[lid]:
+                # note 49: Width / Depth at the root handle is the root oval: the skin near it is split again
+                data.mark_stale(f"{lk.name}: root {'width' if which == 'width' else 'depth'} changed", [lid])
     if changed:
         write_data(node, data, config.UNDO_SPINE[which])
     names = [data.lock(i).name for i in changed]
@@ -3771,8 +3920,8 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
 
 
 def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edit=None):
-    """A new drawn lock with handles H (node space, root on the skin), ONE undo step `label` that also gives it its
-    footprint (U3). `edit(lk)` sets more of it before the write (B7': a copy's tilt and per-handle width /
+    """A new drawn lock with handles H (node space, root on the skin), ONE undo step `label` that also splits the
+    skin near it again (note 30; before: its footprint only, U3). `edit(lk)` sets more of it before the write (B7': a copy's tilt and per-handle width /
     thickness). Returns (lock, names that gave skin, their ids, no regions yet)."""
     import numpy as np
     unit = _unit(node)
@@ -3796,23 +3945,26 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
     if edit is not None:
         edit(lk)
-    regions = None
-    if frozen is not None and len(frozen.iterPoints()):
-        regions = hou.Geometry(frozen)
-        pts = regions.points()
-        for i in sel:
-            pts[i].setAttribValue(ATTR_LOCK_OWNERS, [lk.id])
-            pts[i].setAttribValue(config.ATTR_LOCK_OWNER, lk.id)
-            if regions.findPointAttrib(ATTR_OWNER_DIST) is not None:
-                pts[i].setAttribValue(ATTR_OWNER_DIST, [-1.0])
-        # the footprint is given: the regions are as up to date as before the draw
-        data.regions_stale, data.stale_why = stale_before
+    data.pending_split(take=True)
+    has_regions = frozen is not None and len(frozen.iterPoints()) > 0
     with hou.undos.group(label):
-        if regions is not None:
-            node.parm(PARM_REGIONS).set(regions)
         node.parm(config.DATA_PARM).set(data.to_json())
+        res = update_regions(node, data, {lk.id}) if has_regions else {"mode": "none"}
+        if res["mode"] == "none":
+            data.regions_stale, data.stale_why = stale_before
+            node.parm(config.DATA_PARM).set(data.to_json())
+    if res["mode"] != "none":
+        # note 30: the new lock takes skin by the split rule (its oval, then Influence where its mesh lies over the
+        # skin), the skin near it split again; who gave skin = the locks that left a prim it now holds
+        after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
+        gave_set: set[int] = set()
+        if len(after) == len(owners):
+            for a_, b_ in zip(owners, after):
+                if lk.id in b_:
+                    gave_set.update(set(a_) - set(b_))
+        gave_ids = sorted(gave_set)
     gave = [data.lock(i).name for i in gave_ids if data.lock(i) is not None]
-    return lk, gave, gave_ids, regions is None
+    return lk, gave, gave_ids, not has_regions
 
 
 # ---------------------------------------------------------------------------
@@ -3991,7 +4143,7 @@ def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thic
         if (lk.width_cm, lk.depth_cm, lk.taper) != before:
             changed.append(lk.id)
             if lk.width_cm != before[0]:
-                data.mark_stale(f"{lk.name}: width changed")
+                data.mark_stale(f"{lk.name}: width changed", [lk.id])
     if changed:
         write_data(node, data, config.UNDO_SPINE["drawn"])
     return _spine_result(changed, [], data, "Drawn lock")
@@ -4047,8 +4199,8 @@ def give_back(owners: Sequence[Sequence[int]], gone: set[int]) -> tuple[list[int
 
 def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
     """Delete drawn locks, ONE undo step "Delete drawn lock" that also gives their skin back (the user,
-    2026-11-20): a region point they shared keeps its other owners, one they owned alone goes to the locks the
-    rule of Update regions gives it (`_split` on those points only, the deleted locks left out). Their ids are
+    2026-11-20): the regions are split again where their going can change them (note 30, `update_regions`: the
+    owners a full split would give, computed only there). Their ids are
     never used again. Returns {"locks", "took": [names of the locks that took skin], "took_ids", "message"}."""
     data = read_data(node)
     names = []
@@ -4062,32 +4214,24 @@ def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
                 done.append(lk.id)
     if not done:
         return {"locks": [], "took": [], "took_ids": [], "message": "Deleted: no drawn lock among these"}
-    frozen = node.parm(PARM_REGIONS).evalAsGeometry()
-    regions = None
+    parm = node.parm(PARM_REGIONS)
+    frozen = parm.evalAsGeometry() if parm is not None else None
+    before = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS) if frozen is not None and len(frozen.iterPoints())         else None
     took: set[int] = set()
-    if frozen is not None and len(frozen.iterPoints()):
-        regions = hou.Geometry(frozen)
-        freed, kept = give_back(regions.pointIntListAttribValues(ATTR_LOCK_OWNERS), set(done))
-        new_owners, near = [], []
-        if freed:
-            _c, new_owners, near, _r = _split(node, data, only=freed)
-        pts = regions.points()
-        has_dist = regions.findPointAttrib(ATTR_OWNER_DIST) is not None
-        for i, own in enumerate(kept):
-            if own != list(pts[i].intListAttribValue(ATTR_LOCK_OWNERS)):
-                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
-                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-        for i, own, nm in zip(freed, new_owners, near):
-            pts[i].setAttribValue(ATTR_LOCK_OWNERS, list(own))
-            pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-            if has_dist:
-                pts[i].setAttribValue(ATTR_OWNER_DIST, owner_dists([list(own)], [nm])[0])
-            took.update(own)
-        data.regions_stale, data.stale_why = stale_before      # the skin is given back: as up to date as before
+    data.pending_split(take=True)
     with hou.undos.group(config.UNDO_SPINE["delete"]):
-        if regions is not None:
-            node.parm(PARM_REGIONS).set(regions)
         node.parm(config.DATA_PARM).set(data.to_json())
+        # note 30: the skin they held, and only what their going can change, split again (the full split's owners)
+        res = update_regions(node, data, set(done)) if before is not None else {"mode": "none"}
+        if res["mode"] == "none":
+            data.regions_stale, data.stale_why = stale_before
+            node.parm(config.DATA_PARM).set(data.to_json())
+    if before is not None and res["mode"] != "none":
+        after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
+        if len(after) == len(before):
+            for a, b in zip(before, after):
+                took.update(set(b) - set(a))
+    regions = before
     took_names = sorted(data.lock(i).name for i in took if data.lock(i) is not None)
     msg = f"Deleted {', '.join(names)}" + (f"; its skin to {', '.join(took_names)}" if took_names else "")
     if regions is None:

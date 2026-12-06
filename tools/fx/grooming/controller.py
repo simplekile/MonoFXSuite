@@ -1575,7 +1575,7 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             text = f"Moved {self._count(SEL_LOCKS, ids)} to {where_to}" if changed_group else \
                 f"Reordered {self._count(SEL_LOCKS, ids)}"
             if changed_group:
-                data.mark_stale(f"{self._count(SEL_LOCKS, ids)} moved to {where_to}")
+                data.mark_stale(f"{self._count(SEL_LOCKS, ids)} moved to {where_to}", ids)
                 diffs = []
                 for key in model.SETTING_KEYS:
                     olds = {before[i][key] for i in ids}

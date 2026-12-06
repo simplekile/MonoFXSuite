@@ -276,3 +276,64 @@ def test_mesh_limit_numpy_matches_the_reference():
         b = logic._region_owners_python(pts, roots, fps, groups, pg, near, share, every, infl, lim, mask, over, omax,
                                         sb)
         assert a == b and sa == sb, trial
+
+
+def _random_split(rng, n_locks=7, n_pts=80):
+    k = rng.randint(1, n_locks)
+    roots = {i: (rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.2, 0.2)) for i in range(1, k + 1)}
+    fps = {}
+    for i in roots:
+        if rng.random() < 0.2:
+            fps[i] = rng.choice([0.0, rng.uniform(0.05, 0.3)])
+            continue
+        a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
+        fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
+    infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
+    lim = {i: rng.choice([rng.uniform(1.0, 8.0), 30.0]) for i in roots}
+    groups = {i: rng.choice("gh") for i in roots}
+    n = rng.randint(1, n_pts)
+    pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
+    pg = [rng.choice("ghx") for _ in range(n)]
+    near = [[(rng.uniform(0, 1.5), lid) for lid in roots if rng.random() < 0.8] for _ in range(n)]
+    return roots, fps, infl, lim, groups, pts, pg, near
+
+
+def test_local_region_update_equals_the_full_split():
+    """Note 30: after a lock is moved, resized, added or deleted, the local update gives the full split's owners."""
+    rng = random.Random(30)
+    kw = dict(mesh_share=0.1, mesh_over=0.1)
+    checked = 0
+    for trial in range(150):
+        roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
+        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, influence_max=lim, **kw)
+        r2, f2, i2, l2, g2, near2 = dict(roots), dict(fps), dict(infl), dict(lim), dict(groups), [list(x) for x in near]
+        what = rng.choice(["move", "resize", "add", "delete", "group", "mesh"])
+        lid = rng.choice(sorted(roots))
+        if what == "move":
+            r2[lid] = (rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0)
+        elif what == "resize":
+            f2[lid] = Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), rng.uniform(0.01, 0.6), rng.uniform(0.01, 0.4))
+        elif what == "add":
+            lid = max(roots) + 1
+            r2[lid] = (rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0)
+            f2[lid] = Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), rng.uniform(0.01, 0.3), rng.uniform(0.01, 0.3))
+            i2[lid], l2[lid], g2[lid] = rng.uniform(0.2, 3.0), rng.uniform(1.0, 8.0), rng.choice("gh")
+            for row in near2:
+                if rng.random() < 0.8:
+                    row.append((rng.uniform(0, 1.5), lid))
+        elif what == "delete":
+            for dct in (r2, f2, i2, l2):
+                del dct[lid]
+            near2 = [[e for e in row if e[1] != lid] for row in near2]
+        elif what == "group":
+            g2[lid] = "h" if groups[lid] == "g" else "g"
+        else:   # a drawn lock reshaped: its mesh moves
+            near2 = [[(rng.uniform(0, 1.5), l) if l == lid else (d, l) for d, l in row] for row in near2]
+        full = logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i2, influence_max=l2, **kw)
+        st = {}
+        near_old = logic._nearest_points(pts, pg, roots, groups) if trial % 2 else None
+        local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, influence_max=l2,
+                                          mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old, **kw)
+        assert local == full, (trial, what)
+        checked += st["points"] < len(pts)
+    assert checked > 20      # the local update really skipped points in many trials

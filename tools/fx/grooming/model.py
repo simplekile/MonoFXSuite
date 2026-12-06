@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
@@ -462,6 +462,7 @@ def _clean_sections(raw) -> list[Section]:
 
 
 STALE_WHY_KEPT = 6   # reasons the panel lists for regions out of date
+ALL_LOCKS = "all"   # note 30: mark_stale(ids=ALL_LOCKS): every lock changed (Detect), a full split
 
 
 @dataclass
@@ -486,11 +487,24 @@ class GroomData:
     schema: int = SCHEMA
 
     # ---- regions out of date ----
-    def mark_stale(self, why: str) -> None:
-        """Regions out of date because of *why* ("hair_back_03 root flipped"); the last few are kept."""
+    def mark_stale(self, why: str, ids: Iterable[int] | str | None = None) -> None:
+        """Regions out of date because of *why* ("hair_back_03 root flipped"); the last few are kept. `ids` (note 30):
+        the locks whose root, root oval, group or mesh changed, or ALL_LOCKS; the adapter's write then updates the
+        regions near them in the same undo step (`pending_split`, never stored in the JSON)."""
         self.regions_stale = True
         if why and why not in self.stale_why:
             self.stale_why = (self.stale_why + [why])[-STALE_WHY_KEPT:]
+        if ids is None:
+            return
+        have = self.__dict__.get("_pending_split")
+        if ids == ALL_LOCKS or have == ALL_LOCKS:
+            self.__dict__["_pending_split"] = ALL_LOCKS
+        else:
+            self.__dict__["_pending_split"] = set(have or ()) | {int(i) for i in ids}
+
+    def pending_split(self, take: bool = False):
+        """The locks `mark_stale` named since the data was read (a set, ALL_LOCKS, or None); `take` clears it."""
+        return self.__dict__.pop("_pending_split", None) if take else self.__dict__.get("_pending_split")
 
     def clear_stale(self) -> None:
         self.regions_stale = False
@@ -670,7 +684,7 @@ class GroomData:
                   taper=min(1.0, max(0.0, float(taper))))
         self.locks.append(lk)
         self.note_ids()
-        self.mark_stale(f"{name} drawn")
+        self.mark_stale(f"{name} drawn", [lock_id])
         return lk
 
     def remove_drawn_lock(self, lock_id: int) -> bool:
@@ -686,7 +700,7 @@ class GroomData:
         for e in self.effects:
             if lock_id in e.locks:
                 e.locks = [i for i in e.locks if i != lock_id]
-        self.mark_stale(f"{lk.name} deleted")
+        self.mark_stale(f"{lk.name} deleted", [lock_id])
         return True
 
     def edited_locks(self) -> list[int]:
