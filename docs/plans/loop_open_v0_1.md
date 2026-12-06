@@ -37,7 +37,7 @@ tool during modelling.
 
 - **A. Geometry Nodes reading a curve.** A Bezier curve follows the loop, empties hooked to its points are the
   controls; a Geometry Nodes modifier moves each loop vertex with the curve and the rings around it by falloff.
-  Smooth shape, the falloff radius changes live, the shape key comes from Blender's Apply as Shape Key. Cost: a
+  Smooth shape, the falloff radius changes live, the shape key is the mesh evaluated with the rig. Cost: a
   node group built from Python; speed on dense meshes must be measured.
 - B. Armature with generated weights: simpler, but the loop kinks between bones and a new radius means new weights.
 - C. Lattice / hooks on vertices: a lattice does not follow a curved loop, hooks per vertex give no smooth shape.
@@ -87,7 +87,7 @@ tool during modelling.
   (`lock_location`) so they slide only in the plane.
 - The modifier sits above Mirror, so Mirror copies the shape to the other side. A vertex on the plane keeps its
   mirror-axis coordinate (that component of its displacement is 0), so the seam never opens.
-- The shape key is made on the half mesh (Apply as Shape Key of the first modifier) and Mirror applies to it, so
+- The shape key is made on the half mesh (the mesh with only the rig on, before Mirror) and Mirror applies to it, so
   on a half mesh one key closes both eyes. L / R keys are made after Mirror is applied (outside this tool, v0.1).
 - A closed loop on a half mesh (an eye) works as on a full mesh.
 
@@ -99,7 +99,7 @@ tool during modelling.
   weight from the **distance along the surface** to the loop (Shortest Edge Paths with the loop as end vertices,
   edge cost = length), smoothstep to 0 at Radius. Default Radius = 0.5 x the loop's width (corner to corner).
   Distance along the surface keeps the other lip and the nose still (anti-goal 3).
-- Topology never changes (needed by Apply as Shape Key).
+- Topology never changes (the key copies the evaluated vertices one to one).
 
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 

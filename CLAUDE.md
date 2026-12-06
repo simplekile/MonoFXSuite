@@ -262,6 +262,14 @@
 - Checks: `tests/test_publish_check_launch.py`; hython `tests/houdini/anim_loader/accept_publish_preview.py <out>` (fake
   project + two UV publishes, 18 checks).
 
+## Loop Open (Blender add-on, `loop_open.py`, `loop_open_logic.py`, `loop_open_nodes.py`)
+
+- Model > Shape tab: a curve rig on a selected edge loop (eye, mouth) opens / closes it and saves the shape as a
+  shape key; nothing of the rig is published (a model publish refuses while one is on). Spec and decisions:
+  `docs/plans/loop_open_v0_1.md`. Blender 5.2 refuses Apply as Shape Key for a Geometry Nodes modifier and keeps
+  Nodes modifier inputs in `mod.properties.inputs.<Socket_N>.value` (`loop_open_nodes.set_input`). Check:
+  `tests/blender/accept_loop_open.py` (Blender `-b`).
+
 ## Blender add-on tab and rig publish (`department.py`, `rig_publish.py`)
 
 - The MonoFX tab shows one department's panel (the user's pick, 2026-11-19: the tab held too much):

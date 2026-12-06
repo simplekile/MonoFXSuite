@@ -323,9 +323,36 @@ def test_half_mouth() -> None:
     check("half mouth: the lips moved", np.linalg.norm(co - base, axis=1)[arc].max() > 0.02)
 
 
-for cls in loop_open.classes:
-    bpy.utils.register_class(cls)
-loop_open.register_props()
+def test_addon_wiring() -> None:
+    from monofx_pipeline_blender import preferences
+
+    items = preferences.MonoFXPipelinePreferences.bl_rna.properties["ui_model_tab"].enum_items
+    check("tab: Model has Shape", "SHAPE" in [i.identifier for i in items])
+    check("tab: build operator registered", hasattr(bpy.ops.mesh, "monofx_loop_open_build")
+          and bpy.ops.mesh.monofx_loop_open_build.get_rna_type() is not None)
+
+    fresh()
+    ob = sphere("Pub")
+    build(ob, ring_near_top(ob, 4))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    try:
+        res = bpy.ops.wm.mono_fx_usd_publish("EXEC_DEFAULT")
+        msg = str(res)
+    except RuntimeError as e:
+        msg = str(e)
+    check("publish refused with a rig", "Remove the Loop Open rig on Pub" in msg, msg)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.monofx_loop_open_remove()
+    try:
+        res = bpy.ops.wm.mono_fx_usd_publish("EXEC_DEFAULT")
+        msg = str(res)
+    except RuntimeError as e:
+        msg = str(e)
+    check("publish not refused after Remove", "Loop Open" not in msg, msg)
+
+
+monofx_pipeline_blender.register()
+test_addon_wiring()
 
 test_node_group()
 test_speed()
