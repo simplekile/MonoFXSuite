@@ -109,6 +109,10 @@ REGION_MESH_OVER_MAX_CM = float("inf")
 # Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
 # prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
 REGION_WEIGHT_OVALS = 10.0
+# pick 1 (the user's "grow by distance", 2026-12-06): above Influence 1 a lock takes skin past its own mesh only within
+# (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
+# Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
+INFLUENCE_BAND_CM = 10.0
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
