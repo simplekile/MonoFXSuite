@@ -4217,3 +4217,19 @@ Harness notes: r1 counted the display, which the panel narrows to the picked loc
 is the harness's, not the product's. Not tested: the Influence layers and group-level Overlap in the panel, Update regions on the
 user's own scene (`t123_user_look`, not opened), UI scale 1.5 for these cases, spine_smooth's run-to-run difference (072's task).
 Files: `E:/01 Dev/sandbox/claude/grooming/tests/t122_w4/lcase/` (`r2`, `r4`: `rows.json` per step, `accept_gui_log.jsonl`, `shots/`).
+
+### The user's picks after the L1-L5 repro (2026-12-06, 20:xx; lead 044)
+
+Asked with 075's repro numbers (block above); every recommendation taken:
+1. **Influence past the mesh limit.** At Influence 1 the mesh limit stays as built (a lock takes open skin only under
+   its own mesh). Above 1 the lock may also take skin under a neighbour's mesh, by the same least d / Influence,
+   within its Max reach. Below 1 it shrinks as now. This fixes the slider doing nothing from 0.15 to 3 around a
+   fringe lock.
+2. **Overlap keeps its own footprint at full density.** An Overlap lock keeps the skin it owns in Compete at its
+   full density; only skin it adds over neighbours is shared and split by influence. Before: its own skin was
+   halved too, so bang_03 went 2,033 -> 1,267 strands.
+3. **Max reach floor = the lock's oval.** Max reach never cuts the lock's own root oval; a slider value below the
+   oval's radius keeps the oval.
+4. **Narrowed view is said.** While the panel narrows the strands to the picked locks, the viewport (HUD) says
+   so, with the key to show all.
+L1 (HUD KeyError 'locks') stays open: not reproduced in 6 real cycles; needs the user's exact steps.
