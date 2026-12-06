@@ -4378,3 +4378,10 @@ band ((Influence - 1) x INFLUENCE_BAND_CM) plus its oval, clipped to reach: bang
 13,270 / 24,320 of Helen's 24,320 prims, measured 0.74 / 0.79 / 1.01 s (a neighbour's edit 0.73 / 0.89 / 0.88 s).
 About 0.44 s of it is `_split_parts`, paid by every update. Before 072's narrowing (c116697) it was 3-4 s. The user
 accepted this as a recorded limit ("Accept, record it"); the target is not loosened for Influence <= 1.
+
+### The user's pick: Max reach only on All locks, under Advanced (2026-12-06; lead 044)
+
+Max reach leaves the lock and group rows of the panel; it stays as one All locks setting under Advanced, default 25 cm,
+as a safety net for skin no mesh covers (the fallback rule), where crown skin once went to fringe locks 21 cm away.
+Shrinking one lock is Influence's job. Values already saved on a lock or group are still read by the split (no scene
+changes), but are no longer shown or edited in the panel. The floor at the lock's oval (pick 3) stays.
