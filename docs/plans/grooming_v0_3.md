@@ -4246,3 +4246,56 @@ L1 (HUD KeyError 'locks') stays open: not reproduced in 6 real cycles; needs the
     and sh025 f30. Cold cook times are the same within 0.3 s.
   - pytest passes.
 - Left: `deform_capture/attribpromote1` warns "Output attribute name not legal." on helen_v01. Not looked at.
+
+### The user's picks 1-4 built (072, 2026-12-06; branch `claude/grooming-v03-l-picks` from 88de8d7; sandbox `tests/t119_w2b/probe_picks/`)
+
+Commits: eca20e2 pick 1, 4bc005b pick 3, 98a4811 pick 2, b8c3245 pick 4, then this block. Headless numbers are on a copy of
+`work_v03/helen_v01.hiplc` through `write_data` (the panel's local update), `probe_picks/sweep.py`. Local == full at every step, no
+lock empties, no node errors. 075 re-ran its L2-L5 GUI driver on b8c3245's tree (real panel input, UI 1.0 and 1.5,
+`t122_w4/lcase/{n100,n150,off100,off150}`): the same counts, 0 errors, 0 KeyError.
+
+1. **Influence past the mesh limit** (`logic.region_owners`, numpy and reference; `region_candidates` marks the changed lock's group
+   above 1). Above effective Influence 1 a lock passes the mesh limit, scored by the same d / Influence, within reach and
+   REGION_WEIGHT_OVALS; at 1 and below nothing changes.
+
+   | Influence | 0 | 0.15 | 0.3 | 0.5 | 1 | 1.05 | 1.5 | 2 | 3 |
+   |---|---|---|---|---|---|---|---|---|---|
+   | hair_bang_11 strands, 64b480c | 49 | 188 | 188 | 188 | 188 | | 188 | 188 | 188 |
+   | hair_bang_11 strands, pick 1 | 49 | 188 | 188 | 188 | 188 | 891 | 1,123 | 1,337 | 1,670 |
+   | hair_bang_03 strands, 64b480c | 93 | 2,033 | 2,033 | 2,033 | 2,033 | | 2,084 | 2,084 | 2,084 |
+   | hair_bang_03 strands, pick 1 | 93 | 2,033 | 2,033 | 2,033 | 2,033 | 10,628 | 12,198 | 12,942 | 13,314 |
+
+   Never decreasing as Influence grows, but **a step at 1**: just above it the lock competes on even terms under every neighbour's
+   mesh (bang_03 at 1.05: bang_19 4,049 -> 1,107). 075 hit it by hand at UI 1.5 (a drag meant for 1 landed above: 10,364). Tried in
+   the sandbox only, not built: off its own mesh a lock scored d / (Influence - 1). It still steps at 1.05 (bang_11 473, bang_03
+   8,725: it then takes the fallback skin no lock passed) and grows slower after. **Open: design call for the user.**
+2. **Overlap keeps its own skin** (`_owners_full` / local update: Compete with every lock; `owner_weights(compete=)`; Compete owners kept
+   in `_LAST_SPLIT[10]`). bang_03 to Overlap: 2,033 -> **2,149** strands (294 prims; it was 1,267). Local updates with it in Overlap
+   (Influence 0.5 / 2 / 1 on bang_03 and bang_05) equal the full split.
+3. **Max reach floor = root oval** (`logic.reach_floor` in `_split_parts`). hair_base_20 at 25 / 10 / 5 / 2 / 1 cm: 8,829 / 7,094 /
+   2,597 / 347 / **284** strands (64b480c: 269 at 1 cm; prims 9 -> 12). No lock empties, before or after.
+4. **Narrowed view is said** (`points_keys.narrowed_text`, `Controller._say_in_viewport`). The Scene Viewer's prompt line says
+   "Strands of hair_base_20 only, the other 60 locks as outlines. Show all: Esc or X in the panel" while the panel narrows the
+   strands. It is cleared when every lock is drawn, and it shares the line with the Anim prompt. Edit points' pick step has a HUD
+   row "Strands: picked only: click empty space for all" / "every lock". Seen by 075 at UI 1.0 and 1.5. No panel pixel changed, so
+   there are no offscreen grabs and no contrast pairs.
+
+- **Proof:**
+  - pytest: 1941 passed, 12 skipped.
+  - accept_v03 `--eq-base det_base_d6a4948` on the rebased head (`out_accept10/`): 170 checks, 0 FAIL, 2 KNOWN (the two i3 option
+    KNOWNs as before). **No reference moved.** Every scene in the set has Influence <= 1, no Overlap and a 25 cm reach.
+  - grooming-check on helen_v01 re-split (`out/twist/qc_lead88` against `qc_picks`): all 111 values equal but the cook time. The 5
+    standing FAILs are unchanged: maxseg_p95 2.12, root_clumped 0.555, root_spacing_low 0.307, skin_thin_share 0.158,
+    lock_skin_thin_worst 0.284.
+- **Not tested:**
+  - pressing Esc / X to clear the prompt in the GUI (pytest covers it);
+  - Influence layers with Influence > 1;
+  - group-level Overlap;
+  - scenes other than helen_v01 and accept's set with these settings changed.
+- **deform_capture/attribpromote1** ("Output attribute name not legal"):
+  - The cause is SideFX's Point Deform itself. Its switchif `pre_scatter_pieces1` cooks its input 0, `attribpromote1` (which
+    promotes `chs("../pieceattrib")`), to test its conditions, so every Point Deform whose Piece Attribute is empty warns there. A
+    fresh pointdeform on a sphere + grid does too, and turning Pre-Separate Pieces off does not change it.
+  - Neither `deform_capture` nor the grooming node carries it; only inner-node scans see it.
+  - Not fixed: the only way out (a constant piece attribute) turns on the capture wrangle's per-piece code path. That is the
+    lead's call.
