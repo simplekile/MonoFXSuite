@@ -4408,6 +4408,7 @@ not collide with 072's panel edits.
 Replaces the band below 1 in the pick above. 072's build of the 10 cm band (6a814e3) emptied the Helen fringe locks by
 about 0.88: their Compete territories are thin (bang_03's deepest prim is 1.2 cm from its edge, bang_11's 0.64 cm), so
 0 to 0.88 did nothing (bang_03 93 strands from 0 to 0.75, 262 at 0.9, 2,033 at 1). Lead's error in the spec. Picked
-(option a): below 1 a lock gives up the skin whose depth (distance to the nearest prim it does not own) is greater than
-Influence x its deepest prim's depth. So 0.5 keeps the outer half of its depth, and 0 keeps only its root oval.
+(option a): below 1 a lock gives up, from its edge inwards, the skin whose depth (distance to the nearest prim it does
+not own) is less than (1 - Influence) x its deepest prim's depth, never its root oval. So 0.5 gives up the outer half
+of its depth and keeps the inner half, and 0 keeps only its root oval.
 Above 1 the 10 cm band (INFLUENCE_BAND_CM) stays as built.
