@@ -668,6 +668,47 @@ __KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXT
 	_tex2DVec4Write(dst, tx, ty, best);
 }
 
+// A card's own colour at its pixels. A sprite's soft edge lets through what is behind it (black, a particle,
+// another card), different all round the card; grown, each edge pixel became a ray of its own colour (Fusion 3D f18:
+// orange, yellow and dark rays round the pink card at the lens). The soft edge is the same all round a sprite, so of
+// the card's pixels at the same distance from its centre, the one that lets least through (the lowest alpha) holds
+// least of what is behind: the card is drawn with it. A pixel with no lower one round it (inside the card, every
+// alpha 1) keeps its own colour. Twice the frame's width: left the card's colour, right what the soft edge let
+// through, as seen without the card ((own - card) / (1 - card alpha)): a card behind it, seen through that edge, is
+// drawn with it (CardLayer). Left out, the orange card under the pink one's edge went dark (f18 0.0279 -> 0.036);
+// given to the gather, it and the particles there showed sharp (no motion of their own is known there).
+__KERNEL__ void MonoFXMB_CardCleanKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D_WRITE__ dst) {
+	DEFINE_KERNEL_ITERATORS_XY(xo, y);
+	if (xo >= 2 * params->width || y >= params->height) return;
+	int right = xo >= params->width;
+	int x = right ? xo - params->width : xo;
+	float4 own = _tex2DVecN(src, x, y, params->compOrder);
+	float4 c = _tex2DVecN(card, x, y, 15);
+	float k = _tex2DVecN(dep, x, y, 15).z;
+	float4 out = own;
+	if (c.w > 0.0f && k != 0.0f) {
+		float ox = (float)x + 0.5f - c.x, oy = (float)y + 0.5f - c.y, r = mb_len(ox, oy);
+		float4 best = own;
+		for (int i = 0; i < 32; i++) {
+			float a = 6.2831853f * (float)i / 32.0f;
+			int sx = (int)_floorf(c.x + r * _cosf(a)), sy = (int)_floorf(c.y + r * _sinf(a));
+			if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) continue;
+			if (!mb_same_card(k, _tex2DVecN(dep, sx, sy, 15).z)) continue;
+			float4 v = _tex2DVecN(src, sx, sy, params->compOrder);
+			if (v.w < best.w) best = v;
+		}
+		// only where the colour differs, not just the coverage: a hard edge's pixels at the same distance cover it
+		// differently on the pixel grid, and the least covered darkened the whole rim (lens plate 0.0006 -> 0.0031)
+		if (best.w < own.w - 0.02f && best.w > 1e-3f && own.w > 1e-3f) {
+			float ux = own.x / own.w - best.x / best.w, uy = own.y / own.w - best.y / best.w, uz = own.z / own.w - best.z / best.w;
+			float ref = _fmaxf((best.x + best.y + best.z) / best.w, 1e-3f);
+			if ((_fabs(ux) + _fabs(uy) + _fabs(uz)) > 0.1f * ref) out = best;
+		}
+	}
+	if (right) out = out.w < own.w && out.w < 0.98f ? (own - out) / (1.0f - out.w) : to_float4_s(0.0f);
+	_tex2DVec4Write(dst, xo, y, out);
+}
+
 // The card of card pixel (ix, iy) as seen at X over the shutter, premultiplied. (A kernel of its own: the
 // gather already takes 7 textures, and with 3 more the last read nothing.)
 __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ vectors, int x, int y, int ix, int iy) {
@@ -712,9 +753,13 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 			if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) continue;
 			// a pixel of this card, by the same test the gather leaves it out with (its growth rate, rim pixels
 			// included): by its own centre fit, a card cut by the frame's edge drew nothing and vanished
-			if (!mb_same_card(cardK, _tex2DVecN(dep, sx, sy, 15).z)) continue;
+			float kY = _tex2DVecN(dep, sx, sy, 15).z;
 			float w = ((c & 1) ? fx : 1.0f - fx) * ((c >> 1) ? fy : 1.0f - fy);
-			acc += _tex2DVecN(src, sx, sy, params->compOrder) * w;
+			// src is CardClean's (RGBA order): left the card's own colour, right what a card's soft edge lets
+			// through, which inside this card's outline is this card seen through another one's edge
+			if (mb_same_card(cardK, kY)) acc += _tex2DVecN(src, sx, sy, 15) * w;
+			else if (kY != 0.0f && mb_len((float)sx + 0.5f - c0.x, (float)sy + 0.5f - c0.y) <= c0.z)
+				acc += _tex2DVecN(src, sx + params->width, sy, 15) * w;
 		}
 	}
 	return acc / (float)N;
@@ -1266,7 +1311,9 @@ function Process(req)
 		params.dirPass = 2
 		ok = ok and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", ctile }, { "vectors", vectors }, { "first", ncard } }, ncard2, params)
 		local clayer = Image({ IMG_Like = src, IMG_Width = 2 * src.Width, IMG_Depth = 8, IMG_DeferAlloc = true })
-		ok = ok and run(req, "MonoFXMB_CardLayerKernel", { { "src", src }, { "card", card }, { "dep", dep }, { "ncard", ncard }, { "ncard2", ncard2 }, { "vectors", vectors } }, clayer, params)
+		local cclean = Image({ IMG_Like = src, IMG_Width = 2 * src.Width, IMG_Depth = 8, IMG_DeferAlloc = true })
+		ok = ok and run(req, "MonoFXMB_CardCleanKernel", { { "src", src }, { "card", card }, { "dep", dep } }, cclean, params)
+		ok = ok and run(req, "MonoFXMB_CardLayerKernel", { { "src", cclean }, { "card", card }, { "dep", dep }, { "ncard", ncard }, { "ncard2", ncard2 }, { "vectors", vectors } }, clayer, params)
 		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax },
 			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] }, { "clayer", clayer } }, dst, params)
 	end

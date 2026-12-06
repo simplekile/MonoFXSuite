@@ -465,10 +465,30 @@ on (Quality 128, 180 degrees, Center Bias 0).
   - Recognising card pixels by their own vector instead of depth's K: the lens plate went from 0.0006 to 0.0015,
     because it loses the card's soft rim.
 
-  Left: in this plate Fusion's renderer draws particles over a card while their depth is behind it (f23: depths
-  1.99 and 3.57 over a card at 0.26), and their pixels carry the card's vectors. The card layer grows them with
-  the card, as rays round f18's pink card, where Fusion's 3D blur keeps them small. A half-transparent card in
-  any renderer would do the same: what shows through it grows with it.
+- **A card's soft edge without what shows through it** (`MonoFXMB_CardCleanKernel`, 2026-12-06). f18's pink
+  card has a soft edge about 20 px wide (alpha 0.67 to 0.45 from radius 118 to 132). What lies behind shows
+  through it: black, particles, the orange card. Those pixels carry the card's depth and vectors, so the card
+  layer grew each of them with the card, and they became orange, yellow and dark rays. At one radius the colour
+  varied with a standard deviation of 0.15 to 0.29.
+  A sprite's soft edge is the same all round, so of the card's pixels at the same distance from its centre (32
+  angles), the one with the lowest alpha holds the least of what is behind it. The card is drawn with that
+  pixel. The swap happens only where the colour (unpremultiplied) differs by more than 10 %, not where only the
+  coverage does. Without that limit, the pixel grid's uneven coverage of a hard edge darkened the lens plate's
+  rim (0.0006 to 0.0031).
+  What showed through goes into a second half, `(own - card) / (1 - card alpha)`. Inside another drawn card's
+  outline it is that card, seen through this one's edge: the orange card under the pink one is drawn from it.
+  Left out, that area went dark (f18 0.036). Given to the gather instead, the orange card and the particles
+  there came out sharp, because no motion of their own is known at those pixels.
+
+  | Frame | Before | After |
+  |---|---|---|
+  | f18 | 0.0279 | 0.0277 |
+  | f23 | 0.0273 | 0.0272 |
+  | f24 | 0.0364 | 0.036 |
+  | lens plate | 0.0006 | 0.0006 |
+
+  The rays are gone. The particles seen through the pink card's edge are left out of the result; in Fusion's
+  3D blur they show faintly through it.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
