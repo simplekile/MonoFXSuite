@@ -3235,6 +3235,8 @@ branch, so the other can carry on. Newest first.
   (part 1 done, the lead's 45f592b merged, block "W2 phase B part 1" above); note 49 on its own branch
   `claude/grooming-v03-w2b-note49-wip` (ccb6c72, QC regressions, not for merge). Ranks and note 49 wait for the user's
   call through the lead. No push.
+  Later the same day: note 49 merge-ready on that branch (code 6a3ce12, notes 28 / 30, Overlap, Influence layers, W2C
+  carried; block "Note 49 made merge-ready" in the note 49 section); merging is the lead's. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3620,3 +3622,51 @@ beyond accept's; memory under a long undo chain.
   moves 0.085 cm before 0.45, known_option_cases, i5 v0.2b checks, i6 curl_kink 0.103 (limit 0.1). Not loosened, not
   re-referenced: note 49 is not for merge until these are decided (the lead's call). The eq / persist / check steps
   were not run on dab1173.
+- Note 49 made merge-ready by 072 (2026-12-06, head 6a3ce12, the lead's triage of accept_v03's 22 FAILs):
+  - **Bug, fixed (82c1b58): a root oval was a cylinder through the head.** The oval test measured only the two axes
+    in the root's tangent plane (Width, Depth turned by tilt), not the normal, so a lock owned every skin point whose
+    projection fell in its oval, also on the far side of the scalp. Lock 62 (drawn_01) owned skin beside hair_back_18,
+    14 cm away (i9 made-mesh lock outside 0.16, limit 0.01). Now the normal part counts as a third axis
+    (`logic._oval_z`: dot(d, a x b) / the larger half-axis; VEX `fp_out` the same): outside 0.0 in every case, no
+    mesh lock without its override (i9 passes), i3 bend_start moves 0.0 cm before 0.45 (it read 0.085: the stray
+    skin's roots bent the start). pytest `test_an_oval_does_not_cover_skin_behind_it_along_its_normal`; the old test
+    that held the normal part not to count was the bug and was changed with it.
+  - **Bug, fixed (82c1b58): drawn locks' cards for the mesh limit.** `region_mesh` measured a drawn lock against its
+    spine point alone; now the distance to the spine minus half the lock's width there (lock_width x edit_wf), as a
+    made lock's card. The accept fixture scenes hold splits from before note 49 (10,010-20,598 of 24,320 points
+    differ): the first write re-splits everything, so accept_v03_fx splits before its cold cook.
+  - **Re-referenced (the lead's call): i1 byte-equal x 11, the publish SHA and the option cases' lock bytes.** Cause: note 49 changes every lock's
+    territory by design (root oval + Influence + mesh limit), so output 1 is no longer v0.2b's: Helen fresh 4,184,699
+    -> 3,449,564 points (3,485,692 on ae1c795, before the oval fix). New reference: this head's own output, a
+    snapshot of 6a3ce12 (`accept_v03.py --eq-base`, sandbox `tests/t119_w2b/n49_base_6a3ce12`); any later change must be
+    byte-equal to it. The option cases (`option_cases_vs_eq_base`, was `known_option_cases_vs_fe9cc04`) differed
+    from fe9cc04 in all 26 for the same cause (99,928 strands against 118,705); against the snapshot only the recorded
+    run-to-run `curl_phase_random_1` differs (KNOWN). `--base` (v0.2b) stays for the cook-time checks; i4 grades only the time (x 0.247, points
+    reported beside it).
+  - **KNOWN, graded (6a3ce12), limits unchanged:** i5 v0.2b checks fail only on lock_outside_worst, 0.319 on the stack
+    scene (hair_back_04; back_20 0.317), held to the lead's "not worse than 0.331" (`KNOWN_LOCK_OUTSIDE`). i6 sh025
+    Curl + Kink +0.102 (Curl +0.104, limit 0.1): the same cause and locks as the recorded +0.132 (hair_back_13 / 14);
+    band re-recorded about it, (0.082, 0.122) (`KNOWN_SH025`).
+  - Found, not changed: on `work/helen_v01_ov.hiplc` (the Overlap scene) lock_outside reads 0.405, hair_back_04,
+    whose strands halved (1,087 -> 558) when the oval fix took its far-side skin; skin_thin 0.287 there. Not the
+    scene accept grades; told to the lead with the numbers.
+  - **Overlap on Helen (sandbox `out/ov2`):** bang_04 / 05 / 12 / 13 and bang_08 (over bang_20) in Overlap; points
+    they share 7 / 5 / 7 / 7 / 134; strands bang_08 1,113 -> 750, bang_20 3,788 -> 3,943, bang_10 1,566 -> 1,772,
+    total 99,928. The local update equals the full split (44-127 points), undo exact. REGION_WEIGHT_OVALS stays:
+    with it off 473 / 440 points change owner and kink and width_mid get worse; tip_center 1.16 -> 0.23 cm,
+    tip_width 5.5 -> 0.52, dmax 1.16 -> 1.06 with Overlap.
+  - **W2C carry (074's, now 072's):** `accept_w2c_scalp.py` 25/25 on this head on `work_v03/helen_v01.hiplc` and on
+    the Overlap scene; `owner_weight` goes with `lock_owners` onto a remeshed scalp (36,624 points, 668 with weights,
+    0 lists of another length) and a scaled one (145 with weights), regions keep `owner_w`.
+  - **xdist-only failure, fixed (088d219):** `test_the_strand_turn_runs_after_the_smoothing_and_the_clump` imported
+    `build_hda` with whatever `hou` an earlier test of the same worker left in `sys.modules`; a module-level
+    `_build_hda()` now sets the fake `hou` itself. 1,919 passed, 12 skipped, serial and `-n auto`.
+  - **Speed (7135290):** `region_owners_local` 0.200 -> 0.095 s a call: the reach tests use a numpy distance and the
+    exact `_dist_rows` only within 1e-9 of the limit (`_past_reach`, pytest equal on every point), and the pass over
+    the meshes before is skipped when its inputs did not change (`_same_split_inputs`). Local update ~0.50-0.55 s
+    with other work on the machine (P10's 0.5 s met at idle, not under load).
+  - accept_v03 on 6a3ce12 (`out_accept5/`): 170 checks, 167 PASS, KNOWN i3 ramp_share (reported, as before), i5 and i6 above, and one FAIL,
+    the option cases against fe9cc04, re-referenced as said (re-run `--only opts`, `out_accept5_opts/`: 0 FAIL, KNOWN
+    `curl_phase_random_1`). i1 x 11 and both publish SHAs equal to the snapshot; i4 x 0.247 (4.50 -> 1.11 s).
+  - Not tested: the panel (GUI), painting in the viewer state, Influence and Overlap on one lock, Overlap set on a
+    group, Overlap on a drawn lock's delete path (`_split(only=...)`).

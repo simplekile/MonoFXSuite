@@ -52,6 +52,9 @@ WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref"
 # held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
 # that reads `--base` (v0.2b's cook times) keeps it
 EQ_BASE = _arg("--eq-base", BASE)
+# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's territory), else fe9cc04
+OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
+OPTS_REF_TAG = "opts_eq_base" if _arg("--eq-base") else "opts_fe9cc04"
 ONLY = [x for x in _arg("--only").split(",") if x]
 JOBS = int(_arg("--jobs", "3"))
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
@@ -490,10 +493,10 @@ def step_fx():
 def step_opts():
     r = run([job("opts_new1", "accept_v03_opts.py", SUITE, sc("helen_v01.hiplc")),
              job("opts_new2", "accept_v03_opts.py", SUITE, sc("helen_v01.hiplc")),
-             job("opts_fe9cc04", "accept_v03_opts.py", B2, sc("helen_v01.hiplc"))], JOBS)
+             job(OPTS_REF_TAG, "accept_v03_opts.py", OPTS_REF, sc("helen_v01.hiplc"))], JOBS)
     c = (r["opts_new1"].get("cases") or {})
     c2 = (r["opts_new2"].get("cases") or {})
-    cb = (r["opts_fe9cc04"].get("cases") or {})
+    cb = (r[OPTS_REF_TAG].get("cases") or {})
     one = [5]
 
     def ok_locks(v, want_locks):
@@ -543,6 +546,15 @@ def step_opts():
         "every case equal in two runs of this build (the 4 recorded cases: KNOWN)",
         "single-threaded; KNOWN (B2 round 2, untraced): Curl axis / phase / ramps and Bend random sometimes take "
         "another state run to run", "opts_new1.json, opts_new2.json")
+    if OPTS_REF_TAG == "opts_eq_base":
+        # note 49 re-reference: every case's lock differs from fe9cc04 (99,928 strands against 118,705: note 49's split),
+        # so the cases are held to the --eq-base build's bytes; only the 4 recorded run-to-run cases may differ
+        unexpected = sorted(set(vs_b2) - KNOWN_OPTS)
+        add("option_cases_vs_eq_base", False if unexpected else (None if vs_b2 else True),
+            {"differ_from_eq_base": vs_b2, "recorded_4": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
+            "every case's lock byte-equal to the --eq-base build (the 4 recorded run-to-run cases: KNOWN)",
+            "note 49 re-reference (fe9cc04 is before note 49's split)", f"opts_new1.json, {OPTS_REF_TAG}.json")
+        return
     unexpected = sorted(set(vs_b2) - KNOWN_OPTS - KINK_CASES - LENGTH_CASES)
     add("known_option_cases_vs_fe9cc04", None if not unexpected else False,
         {"differ_from_fe9cc04": vs_b2, "kink_cases_by_intent": sorted(set(vs_b2) & KINK_CASES),
