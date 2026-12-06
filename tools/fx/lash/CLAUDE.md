@@ -25,6 +25,10 @@
   Presets are measured on those loops (spec section "Measured on the lid edge loops"); test on the same loops,
   never on a line fitted through reference roots (they float off the skin).
 - Curl presets are measured x 15/14: a 16-point resample reads ~7 % less turn; default Points per Strand 12.
+- Nearest skin point: `hou.Geometry.nearestPrim` tests every prim (4.4 ms a call on a 16,000-face head: 5.9 of
+  Su's 6.3 s cook). `lash_adapter.lid_skin` keeps a copy of the skin near the lids (prim attrib `orig`) and each root
+  is looked up once (a root never moves: keep_off, strays and the pull turn about it): 0.35-0.5 s, the same output.
+  `hou.Geometry.intersect` is accelerated (~4 us), keep using it.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
   PYTHONPATH; 18 checks on a synthetic face).

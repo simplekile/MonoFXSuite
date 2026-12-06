@@ -28,6 +28,7 @@ PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 with open(PRESETS_FILE, encoding="utf-8") as _fh:
     PRESETS = json.load(_fh)
 WIDTH_PROFILE = [(0.0, .6), (.15, 1.0), (.7, .7), (1.0, .08)]   # thick near the root, a fine tip
+NEAR_REACH = .25   # skin kept for the nearest-point search: this far from the lid lines, x the largest lid's extent
 
 
 def _ramp_keys(node, name, n=21):
@@ -96,6 +97,25 @@ def lid_lines(skin, curves, edge_pattern):
     return [(np.array([pos[i] for i in path], float), closed) for path, closed in chains(pairs)]
 
 
+def lid_skin(skin, lines, reach=NEAR_REACH):
+    """A copy of the skin's prims near the lids, prim attribute `orig` = the prim's number on the skin, and the
+    distance kept. hou.Geometry.nearestPrim tests every prim (4.4 ms a call on a 16,000-face head, 94 % of a cook);
+    on the lid's surroundings it finds the same prim ~10x faster."""
+    L = np.vstack([ln for ln, _closed in lines])
+    R = reach * max(float(np.ptp(ln, axis=0).max()) for ln, _closed in lines)
+    P = np.array(skin.pointFloatAttribValues("P")).reshape(-1, 3)
+    d = np.full(len(P), np.inf)
+    for q in L:
+        d = np.minimum(d, ((P - q) ** 2).sum(1))
+    sub = hou.Geometry()
+    sub.merge(skin)
+    sub.addAttrib(hou.attribType.Prim, "orig", 0)
+    sub.setPrimIntAttribValues("orig", list(range(len(sub.prims()))))
+    pts = sub.points()
+    sub.deletePoints([pts[i] for i in np.where(d > R * R)[0]])
+    return sub, R
+
+
 def cook(node):
     """Python SOP `generate`: input 0 skin (with smooth point N), 1 lid curves (optional)."""
     hda = node.parent()
@@ -144,12 +164,27 @@ def cook(node):
     }
     geo.addAttrib(hou.attribType.Global, "gl_shadeopencurves", 1)
 
+    near_skin, near_r = lid_skin(skin, lines)
+    near_cache = {}
+
     def nearest(p):
-        prim, u, v, _d = skin.nearestPrim(hou.Vector3(p))
-        return prim, u, v, np.array(prim.attribValueAtInterior("P", u, v))
+        """(prim number on the skin, u, v, closest skin point); a strand's root never moves once made (keep_off,
+        strays and the pull turn or pull about it), so each root is looked up once"""
+        key = tuple(np.round(np.asarray(p, float), 9))
+        hit = near_cache.get(key)
+        if hit is None:
+            prim, u, v, _d = near_skin.nearestPrim(hou.Vector3(p))
+            if prim is not None:
+                hit = (prim.attribValue("orig"), u, v, np.array(prim.attribValueAtInterior("P", u, v)))
+            if prim is None or np.linalg.norm(hit[3] - p) > .5 * near_r:     # far from the lids: the whole skin
+                prim, u, v, _d = skin.nearestPrim(hou.Vector3(p))
+                hit = (prim.number(), u, v, np.array(prim.attribValueAtInterior("P", u, v)))
+            near_cache[key] = hit
+        return hit
 
     def skin_n(p):
-        prim, u, v, _q = nearest(p)
+        pn, u, v, _q = nearest(p)
+        prim = skin.prim(pn)
         n_ = np.array(prim.attribValueAtInterior("N", u, v)) if has_n else np.array(prim.normal())
         return n_ / max(np.linalg.norm(n_), 1e-9)
 
@@ -188,7 +223,7 @@ def cook(node):
             for st in S:
                 stuck += st["crossing"]
                 pts = st["pts"]
-                sprim, su, sv, root = nearest(pts[0])
+                spn, su, sv, root = nearest(pts[0])
                 pts = pts + (root - pts[0])              # the root on the skin, the strand moved with it
                 t = np.linspace(0, 1, len(pts))
                 pl = geo.createPolygon(is_closed=False)
@@ -203,7 +238,7 @@ def cook(node):
                 pl.setAttribValue(A["id"], sid)
                 pl.setAttribValue(A["clumpid"], clump_base + st["clump"])
                 pl.setAttribValue(A["clump_id"], clump_base + st["clump"])
-                pl.setAttribValue(A["skinprim"], sprim.number())
+                pl.setAttribValue(A["skinprim"], spn)
                 pl.setAttribValue(A["skinprimuv"], (float(su), float(sv), 0.0))
                 pl.setAttribValue(A["restroot"], tuple(root))
                 pl.setAttribValue(A["Cd"], tuple(colour))
