@@ -4646,3 +4646,35 @@ Code Pro) and the icons. Mockup only, no product code. Sandbox `tests/t125_ui_de
   shows its triangle icon and its word, so shape says "warn" where Houdini's amber accent looks alike. A4 already does
   (the Curl note); the kit's warn line / chip must render icon + word, never colour alone. Closes the open item in the
   A2 and A3 blocks above.
+
+### Note 63: A5, each lock a layer row, Skin | Guide its two cells (the user, via 042, 2026-12-07; session 076)
+
+The user's direction after A4: no separate Locks list. A lock is a Painter layer row and Skin / Guide are that row's two
+cells, as Painter's content and mask thumbnails. Drawn only, no product code. Sandbox `tests/t125_ui_design/`:
+`mockups/a5.html` (`render_a5.py` -> `png_a5/{default,polar}/`: states guide / skin / two at 400 / 760 / 1100 px s1,
+guide at 400 / 1100 s1.5; parts `part_layers_{guide,skin,two}`), sheets `sheet/sheet_a5_default.png`,
+`sheet/sheet_a5_polar.png` (`sheet/sheet_a5.html`, `make_sheet_a5.py`: each A5 view beside the matching A4 view),
+contrast `contrast_a5.txt` (`mockups/pairs_a5.py`).
+
+- **One Layers panel**: All locks is the outer folder, groups are folders, a lock is a row: eye, chevron, [Skin cell]
+  [Guide cell], name, strand count, grows hair (Houdini's activation icon, A4's exclude). No blend or opacity on a
+  lock row. Skin cell = the lock's skin swatch (tint, density dots, a territory patch in the lock's colour); Guide
+  cell = its strand icon. Groups and All locks carry the same cells and their own stacks.
+- **Picked cell**: a click picks a cell, outlined (A4's rule, Houdini's highlight, now guarded 3:1 on view, viewAlt and
+  the selection since the cell sits on any row); Properties shows it. A lock's chevron opens the picked cell's stack
+  only, as indented sub-rows with a 2 px guide line in the pick colour at the left; switching cells swaps the
+  sub-rows. Sub-rows are A4's: content / mask thumbnails (22 px), filter / mask tags, blend and opacity, masks under
+  their effect, folders.
+- **Groups** (drawn this way, open to the user's view): the chevron folds the group's locks; its stack opens from a
+  click on a cell and sits above its locks (state 2, hair_back on Skin).
+- **Several open**: each lock keeps its own open cell; only one is picked. Another lock's open cell keeps a 1 px outline
+  and guide line in the meta colour (state 3: hair_back_02 Skin open, hair_back_05 Guide picked).
+- **Top**: a Filter locks field and Collapse all, then Painter's toolbar acting on the picked cell's stack, with its
+  target written after it ("on hair_back_05 › Guide"). Properties, menu bar, view bar, action bar and Publish as A4.
+- **Narrow**: under 320 px of layout width (400 px at UI 1.5) the strand count goes to the tooltip and levels indent
+  8 px, else names were cut to "hai…".
+- **Contrast** (25 pairs a theme, six themes): all pass but the known row hairline. Found on the way: Houdini's
+  `iconTint` is white on the light themes (1.3-1.7:1 on the rows), so A2-A4's chevrons and the search icon nearly
+  vanished in Polar Bear, Rams and Ingram; A5 guards chevrons 3:1 on every row colour (`--chev`) and draws the search
+  icon in the placeholder colour (meta guarded 4.5:1 on the field). The kit needs the same guard for every icon that
+  takes `iconTint` on a view.
