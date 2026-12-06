@@ -31,6 +31,7 @@ except ImportError:
     hou = None  # type: ignore[assignment]
 
 from tools.fx.grooming import config, logic, model
+from tools.fx.grooming import scalp as scalp_mod
 
 NODE_SCALP_FINE = "SCALP_FINE"
 UNDO_PREFIX = "MONO Grooming: "
@@ -40,7 +41,12 @@ ATTR_HASH_OF = "mask_hash_of"     # detail string array by lock id: digest of ke
 ATTR_ADD_OF = "mask_add_of"       # detail float array by lock id: strands the layers ask on its skin
 ATTR_KEEP_OF = "mask_keep_of"     # detail float array by lock id: expected share of its automatic roots kept
 ATTR_SETS = "mask_sets"           # detail int: number of scope sets (0: no layer is on)
-MOVED_TEXT = "Mask layers were painted on another scalp: moved over by UV, check them"
+MOVED_TEXT = scalp_mod.carried_text("uv", 0.0)   # the usual case: another Region subdivisions, same UV
+
+
+def moved_text(by: str, far: float) -> str:
+    """The line for layers carried from another scalp grid (notes 33 / 37): how, and the share that is a guess."""
+    return scalp_mod.carried_text(by or "uv", far)
 _ATTR_RE = re.compile(r"^mask_(\d+)_([va])$")
 
 
@@ -232,6 +238,11 @@ class MaskData:
         self.v: dict[int, Any] = {}
         self.a: dict[int, Any] = {}
         self.moved = False
+        self.moved_by = ""      # "uv" | "position" when moved (notes 33 / 37)
+        self.far = 0.0          # share of points carried from far off (a guess)
+
+    def moved_text(self) -> str:
+        return moved_text(self.moved_by, self.far) if self.moved else ""
 
     def ensure(self, layer_id: int, value: float = 1.0) -> None:
         """Arrays for a paint layer about to be painted."""
@@ -444,6 +455,46 @@ def _nearest(to_positions, from_positions):
     return src
 
 
+_MAPS: dict[bytes, tuple] = {}      # digest of both grids -> scalp_map's answer; the last few
+
+
+def scalp_map(to_P, to_uv, from_P, from_uv, unit_cm: float):
+    """How values stored per point of one scalp grid (`from_*`) are carried to another (`to_*`), notes 33 / 37: per
+    `to` point the `from` point it takes, by UV when both grids share one (`scalp_mod.uv_shared`: found by UV, the points
+    land where a move / turn / uniform scale of the old scalp puts them), else by the closest position. Returns (src
+    indices, "uv" | "position", far share: points whose source lies over `scalp_mod.FAR_CM` off (position) or off the
+    fitted place (UV), a guess). Kept by the two grids."""
+    np = _np()
+    a = np.ascontiguousarray(to_P, np.float32).reshape(-1, 3)
+    b = np.ascontiguousarray(from_P, np.float32).reshape(-1, 3)
+    ua = None if to_uv is None else np.ascontiguousarray(to_uv, np.float32)
+    ub = None if from_uv is None else np.ascontiguousarray(from_uv, np.float32)
+    key = hashlib.blake2b(a.tobytes() + b"|" + b.tobytes() + b"|" + (ua.tobytes() if ua is not None else b"-")
+                          + b"|" + (ub.tobytes() if ub is not None else b"-") + repr(float(unit_cm)).encode(),
+                          digest_size=16).digest()
+    hit = _MAPS.get(key)
+    if hit is not None:
+        return hit
+    unit = float(unit_cm)
+    by_pos = _nearest(a, b)
+    dpos = np.linalg.norm(a.astype(np.float64) - b[by_pos].astype(np.float64), axis=1)
+    out = None
+    if ua is not None and ub is not None and len(a) and len(b):
+        by_uv = _nearest(ua, ub)
+        gap = float(np.percentile(dpos, 90)) if len(dpos) else 0.0
+        shared, _p90 = scalp_mod.uv_shared(a, b[by_uv], gap, unit)
+        if shared:
+            s, R, t, _rms = scalp_mod.fit(b[by_uv], a)
+            res = np.linalg.norm(a - scalp_mod.apply(s, R, t, b[by_uv]), axis=1) * unit
+            out = (by_uv, "uv", scalp_mod.far_share(res, max(scalp_mod.FAR_CM, 3.0 * gap * unit)))
+    if out is None:
+        out = (by_pos, "position", scalp_mod.far_share(dpos * unit, scalp_mod.FAR_CM))
+    while len(_MAPS) >= 4:
+        del _MAPS[next(iter(_MAPS))]
+    _MAPS[key] = out
+    return out
+
+
 _BASE: dict[int, tuple[bytes, Any]] = {}     # node session id -> (digest of P, points with P and uv)
 
 
@@ -495,9 +546,8 @@ def read_masks(node, scalp=None, stored=None) -> MaskData:
     sP = _points(stored)
     src = None
     if sn != md.n or not (np.array_equal(sP, md.P) or np.allclose(sP, md.P, atol=1e-6)):
-        uv_new = _point_uv(scalp)
-        uv_old = _point_uv(stored)
-        src = _nearest(uv_new, uv_old) if uv_new is not None and uv_old is not None else _nearest(md.P, sP)
+        unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 1.0
+        src, md.moved_by, md.far = scalp_map(md.P, _point_uv(scalp), sP, _point_uv(stored), unit)
         md.moved = True
     for layer_id, parts in have.items():
         a = np.frombuffer(stored.pointFloatAttribValuesAsString(config.MASK_COVER_ATTR % layer_id), np.float32)
@@ -662,7 +712,7 @@ def cook_mask_read(sop) -> None:
     np = _np()
     md = read_masks(top, scalp=geo, stored=stored)
     if md.moved:
-        sop.addWarning(MOVED_TEXT)
+        sop.addWarning(md.moved_text())
     sets, set_of = logic.mask_scope_sets(data.masks, [(lk.id, lk.group) for lk in data.locks])
     by_id = {m.id: m for m in data.masks}
     tables = _region_tables(top, geo)
@@ -1367,7 +1417,7 @@ def mask_problem(node) -> str:
     parm = node.parm(config.MASK_PARM)
     if parm is None or parm.evalAsGeometry() is None:
         return ""
-    return MOVED_TEXT if read_masks(node).moved else ""
+    return read_masks(node).moved_text()
 
 
 def mask_rebake(node) -> bool:

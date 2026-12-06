@@ -732,6 +732,33 @@ class LayersMixin:
             self.view.show_settings(self.settings_info())
         return True
 
+    # ------------------------------------------------------------------
+    # The scalp's grid (W2C, notes 33 / 36) and a new scalp (note 37)
+    # ------------------------------------------------------------------
+    def scalp_grid(self) -> dict:
+        """What the Display menu's Scalp grid shows: {"level", "method", "levels", "methods", "labels", "points",
+        "text"}; {} when this adapter cannot say."""
+        read = getattr(self.adapter, "grid_info", None)
+        if read is None or self.node is None:
+            return {}
+        try:
+            return read(self.node) or {}
+        except Exception:
+            return {}
+
+    def set_scalp_grid(self, level: int | None = None, method: str | None = None) -> bool:
+        """The fine scalp's level (Region subdivisions) and / or smoothing, one undo step; the line says how masks and
+        regions were carried to the new grid."""
+        put = self._call("set_grid")
+        if put is None or self.node is None:
+            return False
+        info = self._run(f"{config.HDA_LABEL}: Scalp grid", lambda: put(self.node, level=level, method=method))
+        if info is None:
+            return False
+        self.refresh()
+        self.view.set_message(info.get("message") or info.get("text", "Scalp grid changed"))
+        return True
+
     def load_notes(self) -> None:
         """Opening a node: what the artist should know about it, on the message line (never a dialog)."""
         notes = []
