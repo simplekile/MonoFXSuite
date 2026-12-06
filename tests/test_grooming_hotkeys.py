@@ -106,3 +106,35 @@ def test_a_failure_is_said_and_kept_never_raised(gw):
     assert mod.hotkey("draw") is False
     assert said and "draw failed: no viewer" in said[-1]
     assert "RuntimeError" in mod._kept()["errors"][-1]
+
+
+def test_a_radial_paint_with_no_paint_layer_says_why_on_the_status_line(gw, monkeypatch):
+    """075's item 5: the reason goes to Houdini's status line too, again once the radial menu has closed."""
+    from tools.fx.grooming.layers import PAINT_NEEDS
+    mod, said = gw
+    later = []
+    monkeypatch.setitem(sys.modules, "hdefereval", types.SimpleNamespace(executeDeferred=later.append))
+    panel = []
+
+    class View:
+        def set_message(self, text, error=False):
+            panel.append((text, error))
+
+    class C:
+        node = object()
+        paint_layer_id = None
+        view = View()
+
+        def toggle_paint(self):
+            self.view.set_message(PAINT_NEEDS, error=True)
+            return False
+
+    c = C()
+    mod.controller = lambda: c
+    assert mod.radial("paint") is False
+    assert panel == [(PAINT_NEEDS, True)]
+    assert said == ["MONO Grooming: " + PAINT_NEEDS]
+    assert len(later) == 1
+    later[0]()
+    assert said[-1] == said[0] and len(said) == 2
+    assert "set_message" not in vars(c.view)        # the view's own method again

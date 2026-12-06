@@ -270,6 +270,26 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
+def test_max_reach_only_on_all_locks_under_advanced(env) -> None:
+    """The user's pick (2026-12-06): Max reach leaves the lock and group rows; All locks keeps it under Advanced,
+    default 25 cm. A value a lock or group saved before is still read by the split."""
+    adapter, view, c = env
+    c.select(ctl.SEL_DEFAULTS)
+    assert [s["key"] for s in view.props["advanced"]] == ["max_reach_cm"]
+    assert view.props["advanced"][0]["value"] == 25.0
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
+    c.set_value("max_reach_cm", 30.0)
+    assert adapter.read_data(None).defaults == {"max_reach_cm": 30.0}
+    data = adapter.read_data(None)
+    data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
+    adapter.write_data(None, data, "older build")
+    for select in (lambda: c.select_locks([2]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
+        select()
+        assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]] and not view.props["advanced"]
+    assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
+    assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
+
+
 def test_tree_rows_badges_and_orphans(env) -> None:
     _adapter, view, _c = env
     kinds = [r["kind"] for r in view.tree]
@@ -597,6 +617,26 @@ def test_root_flip_and_exclude_reach_the_adapter_and_show_on_rows(env) -> None:
     assert not c.set_excluded([], True)          # nothing selected: nothing written
 
 
+def test_exclude_says_whether_the_regions_were_updated(env) -> None:
+    """075's check: Exclude always read "Regions are out of date" although the regions near the lock were split
+    again; on a split made by an older rule the reason is that rule, not the lock's."""
+    adapter, view, c = env
+    real = adapter._flag
+
+    def updated(ids, field, value, why=None):
+        n = real(ids, field, value)
+        data = adapter.read_data(adapter.node)
+        data.regions_stale, data.stale_why = (why is not None), ([why] if why else [])
+        adapter.write_data(adapter.node, data, field)
+        return n
+    adapter._flag = updated
+    assert c.set_excluded([1], True)
+    assert view.messages[-1][0].endswith("Regions updated")
+    adapter._flag = lambda ids, f, v: updated(ids, f, v, "Regions were split by an older rule: Update regions")
+    assert c.set_excluded([1], False)
+    assert view.messages[-1][0].endswith("Regions were split by an older rule: Update regions")
+
+
 def test_slider_drag_follows_live_and_is_one_undo_step(env) -> None:
     adapter, view, c = env
     adapter.deform = (True, False)             # Anim off: the drag is live
@@ -908,7 +948,8 @@ def test_panel_smoke(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
 
     rows = ui._props_widget.findChildren(_SettingRow)
-    assert [r.key for r in rows] == list(ctl.SETTING_RANGES)
+    # Max reach only on All locks, under Advanced (the user's pick, 2026-12-06)
+    assert [r.key for r in rows] == [k for k in ctl.SETTING_RANGES if k not in ctl.ADVANCED_SETTINGS]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
     assert "density" in adapter.read_data(None).lock(2).overrides

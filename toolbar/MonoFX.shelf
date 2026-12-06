@@ -320,7 +320,7 @@ else:
 ]]></script>
   </tool>
 
-  <tool name="monofx_grooming" label="Grooming" icon="SOP_hairgen">
+  <tool name="monofx_grooming" label="Grooming" icon="opdef:/mono::Sop/grooming::0.1?IconImage">
     <helpText><![CDATA[MONO Grooming: open the panel on the selected MONO Grooming node, else the first in the scene, else a new one.]]></helpText>
     <script scriptType="python"><![CDATA[
 import os, sys

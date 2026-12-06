@@ -160,7 +160,12 @@
   `%LOCALAPPDATA%\Monos\install_path.txt`, then `%LOCALAPPDATA%\Monos\tools\MonoFXSuite\VERSION`; the
   installer writes the last one (always writable, removed on uninstall). The old `MonoStudio\install_path.txt`
   path is kept for MonoStudio.
-- Task `blenderaddon` installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
+- Components (the user's ask, 2026-12-06): `houdini`, `blender`, `fusion`, all in the `full` type; every `[Files]`
+  line names its component except the VERSION stamps (`tests/test_installer_components.py`). The Houdini version page
+  comes after the components page and shows only with `houdini`; `{app}` stays the Houdini prefs folder either way.
+  `fusion` (only listed when Fusion Studio is installed or has run, `IsFusionPresent`; it replaced the task
+  `fusionfuses`) copies `apps/fusion/Fuses/*.fuse` into `%APPDATA%\Blackmagic Design\Fusion\Fuses` (Fusion Studio only).
+- Component `blender` (staged in `{tmp}`, it was the task `blenderaddon`) installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
   (`blender -b --python-exit-code 3 --python-expr "assert addon_utils.enable(...); save_userpref()"`, no
   `--factory-startup`, which would save factory prefs over the user's). It stays a legacy add-on in
   `%APPDATA%\Blender Foundation\Blender\X.Y\scripts\addons`: as an extension its module would become
@@ -289,6 +294,16 @@
 - Notes live in `tools/fx/grooming/CLAUDE.md`, the contract in `docs/plans/grooming_v0_1.md`. Read both
   before working on the grooming tool, its adapter, its HDA build or the `grooming-check` skill, and add
   new grooming notes there, not here.
+
+## MONO Brow (Houdini, `tools/fx/brow/` + `apps/houdini/brow_adapter.py`)
+
+- Its own HDA `mono::brow::0.1`, not part of MONO Grooming (the user's decision, 2026-12-04). Spec
+  `docs/plans/brow_v0_1.md`, notes `tools/fx/brow/CLAUDE.md`.
+
+## MONO Lash (Houdini, `tools/fx/lash/` + `apps/houdini/lash_adapter.py`)
+
+- Its own HDA `mono::lash::0.1` (`otls/mono_lash.hdalc`), both lids in one node, presets measured from the five
+  AOV characters. Spec `docs/plans/lash_v0_1.md`, notes `tools/fx/lash/CLAUDE.md`.
 
 ## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
 
@@ -728,6 +743,8 @@
 - Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
   `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
+- The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
+  `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 

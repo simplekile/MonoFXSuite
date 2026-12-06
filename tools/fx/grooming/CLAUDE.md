@@ -10,6 +10,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Contract for v0.1: `docs/plans/grooming_v0_1.md` (scope, data model, geometry attributes, processing
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).
+- Node icon (the user's pick, 2026-12-04, made with Codex CLI): `icons/mono_grooming.png`, embedded by the build as
+  the HDA section `IconImage` (`setIcon("opdef:.?IconImage")`), so it needs no icon folder. Outside the HDA (the
+  shelf) it is `opdef:/mono::Sop/grooming::0.1?IconImage`: a namespaced type puts its namespace BEFORE the category;
+  `opdef:/Sop/mono::grooming::0.1?...` is "Invalid file name". MONO Brow / Lash use the same family and rule.
 - What the user set lives as JSON in the node's hidden `groom_data` parm (`model.GroomData`): a parm, so
   edits are undoable and saved with the hip. Measured lock shape lives on the geometry, never in the JSON.
   Settings resolve built-in â†’ `defaults` â†’ group â†’ lock.
@@ -42,7 +46,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh limit or its root oval (`logic.band_territory`, always measured on the whole scalp: a partial split passes it).
   Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
   A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
-  band (`region_candidates(territory=)`): Helen bang_03 at 1.5 / 3, 10,578 / 24,320 prims, 0.74 / 1.01 s (0.44 s at 1).
+  band (`region_candidates(territory=)`). KNOWN, the update's time above 1 (2285d37, Helen bang_03, medians of 5, idle;
+  the lock's own value changed / a lock of its group changed): 1: 0.44 s (455 points); 1.5: 0.74 / 0.73 s (10,578);
+  2: 0.79 / 0.89 s (13,270); 3: 1.01 / 0.88 s (24,320). Past 0.74-1.0 s only at 3, by 0.01 s. 1.05 and 1.25 not timed.
+- The band above 1 is measured along the skin (the user's pick, 2026-12-06): a walk over the fine scalp's prims that
+  share a point (`logic.Adjacency`, built by the adapter, `_scalp_adjacency`), from the piece of the territory that holds
+  the root oval (`band_geodesic`, the lead's (a)); a prim outside the territory stays the lock's only while a chain of its
+  own prims links it to that piece (`_detached`, `_settle`). bang_03's mesh lies over a forehead patch 4.8-12.7 cm from
+  its root (269 prims, its own at 1): kept, never grown from. A straight line took prims across the part.
+- Below 1 (the user's pick (a), 2026-12-06): the lock competes as at 1, then gives up, from its edge inwards, the prims
+  whose depth (distance to the nearest prim it does not own) is at most (1 - Influence) x its deepest prim's depth, never
+  its root oval (`_shrink_given`). A band in cm was tried first: Helen's fringe territories are about 1 cm deep, so 10 cm
+  emptied them by 0.88. The split at 1 (`stats["first"]`, `_LAST_SPLIT[11]`) is what a local update starts from; then
+  only the prims given up are split again. Helen 0 -> 1: bang_03 93 / 169 / 441 / 1,072 / 1,728 / 2,021 / 2,033, base_20
+  284 -> 8,829; local update 0.48-0.59 s.
 - deform_capture reads its rest hair through `deform_capture_piece` (a constant prim attribute `mx_deform_piece`
   as its Piece Attribute, Pre-Separate off): SideFX's Point Deform cooks its inner attribpromote1 on the Piece
   Attribute even when it is empty and warned "Output attribute name not legal." on every cook. One piece: the same
@@ -775,6 +792,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     memory and not a packed display), `LockCache.keep_bytes` dropping the oldest; states of another frame are
     dropped; with the deform off `lock_keys` drops them and the display's merge). The mesh and guide parts are deformed apart (`deform_mesh_guide`), the hair is coloured
     after the deform (`hair_color_deformed`). Toggling Shot deform no longer regrows the groom.
+  - KNOWN (075's W4 item 6, 2026-12-07): the first Anim of a session takes ~5 s and the viewport draws nothing
+    meanwhile ("Cooking: Shot deform"): it is cook time, not a stall. hython on helen_v01 (61 locks, 3.32 M points,
+    from Rest, warm): first Anim 5.21 s, of which `disp_capture_lock` 3.23 s (61 cooks, one capture a lock, kept),
+    `piece_samples` 0.58, `piece_fit` 0.22, `disp_capture_all` 0.20, `hair_cache` 0.20, the shot USD unpack 0.16;
+    Rest 0.03 s; Anim again at another frame 0.86-0.88 s; the next frame 0.37-0.54 s. Faster needs the capture
+    made cheaper or ahead of time, not a display change.
   - grooming-check under layers (B7): a painted lock's count is held to max(0.15, 2 / sqrt(expected)), written
     on the 0.15 scale (`density_limit`; an unpainted lock: 0.15 as before, so the no-layer numbers do not
     move); the start share weighs each automatic strand by 1 / keep where it is rooted and leaves the layers'

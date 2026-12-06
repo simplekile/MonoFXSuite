@@ -1205,13 +1205,7 @@ string names[] = detailintrinsic(0, "detailattributes");
 foreach (string a; names) removedetailattrib(0, a);
 """
 
-VEX_SPINE_SMOOTH = """// blur along the spine: each inner point moves halfway to its neighbours' average, the ends stay
-// (Attribute Blur pins every point of an open curve: all of them are on its border)
-// cos / sin of an angle by + and * only. VEX's sin() gave a value 1 ulp off for the very same argument in some runs (6
-// of 40 single-threaded cooks of sh020, two spine points; every value before it the same), and one ulp in lock_axis
-// moved locks 1 / 59's hair and the publish's bytes. Arithmetic was the same in every run. Quadrant by rint, then
-// Taylor to r^12 on |r| <= pi/4 (error under float's).
-function vector2 det_cossin(float a) {
+VEX_DET_COSSIN = r"""function vector2 det_cossin(float a) {
     float k = rint(a / (M_PI * 0.5));
     float r = a - k * (M_PI * 0.5);
     float r2 = r * r;
@@ -1226,7 +1220,15 @@ function vector2 det_cossin(float a) {
     if (q == 2) return set(-cs, -sn);
     return set(sn, -cs);
 }
-int pts[] = primpoints(0, @primnum);
+"""
+
+VEX_SPINE_SMOOTH = r"""// blur along the spine: each inner point moves halfway to its neighbours' average, the ends stay
+// (Attribute Blur pins every point of an open curve: all of them are on its border)
+// cos / sin of an angle by + and * only. VEX's sin() gave a value 1 ulp off for the very same argument in some runs (6
+// of 40 single-threaded cooks of sh020, two spine points; every value before it the same), and one ulp in lock_axis
+// moved locks 1 / 59's hair and the publish's bytes. Arithmetic was the same in every run. Quadrant by rint, then
+// Taylor to r^12 on |r| <= pi/4 (error under float's).
+""" + VEX_DET_COSSIN + r"""int pts[] = primpoints(0, @primnum);
 int n = len(pts), it = chi("../spine_smooth");
 if (n < 3 || it <= 0) return;
 vector P[]; foreach (int p; pts) { vector v = point(0, "P", p); append(P, v); }
@@ -2205,10 +2207,13 @@ need = min(need, cap);
 if (need > n - 1) { i@num_segments = need; setprimgroup(0, "fx_res", @primnum, 1); }
 """
 
-VEX_FX_CURL = VEX_FX_LIB + r"""// Curl (S2): a helix around the strand in a rotation-minimising frame, root faded in. Per clump (S2: a phase per
+VEX_FX_CURL = VEX_FX_LIB + VEX_DET_COSSIN + r"""// Curl (S2): a helix around the strand in a rotation-minimising frame, root faded in. Per clump (S2: a phase per
 // strand reads as fuzz): the frame's first axis and the phase come from the strand's clump (its finest level), so a
 // clump's strands curl together into a ringlet; phase_random scatters each strand's phase. direction "axis": the
-// frame's first axis is the fixed axis across the strand. Radius and turns ramps along the strand
+// frame's first axis is the fixed axis across the strand. Radius and turns ramps along the strand.
+// cos / sin by det_cossin (+ and * only) and the random axis by its own uniform-sphere mapping on it, not VEX's cos() /
+// sin() / sample_direction_uniform(): they gave a value 1 ulp off in some processes, so curl_axis / curl_phase_random
+// took one of two or three byte states run to run (072's trace, 2026-12-07; spine_smooth's same cause, d6a4948)
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 3) return;
@@ -2229,7 +2234,12 @@ else if (hasprimattrib(0, "clumpid")) cid = prim(0, "clumpid", @primnum);
 float ckey = i@lock_id * 7919.0 + cid * 3.17 + 0.5;
 vector a0;
 if (p[FX_P0 + 2] > 0.5) a0 = set(p[FX_P0 + 3], p[FX_P0 + 4], p[FX_P0 + 5]);
-else a0 = sample_direction_uniform(set(fx_rand(ckey, p[3], 7.0), fx_rand(ckey, p[3], 8.0)));
+else {
+    float uz = 1.0 - 2.0 * fx_rand(ckey, p[3], 8.0);           // sample_direction_uniform(u): z = 1 - 2 u.y,
+    vector2 cs0 = det_cossin(2 * M_PI * fx_rand(ckey, p[3], 7.0));  // phase 2 pi u.x (checked in hython)
+    float rxy = sqrt(max(0.0, 1.0 - uz * uz));
+    a0 = set(rxy * cs0.x, rxy * cs0.y, uz);
+}
 vector N[] = fx_frame(T, a0);
 float ph = 2 * M_PI * fx_rand(ckey, p[3], 3.0);
 if (p[FX_P0 + 6] > 0) ph += p[FX_P0 + 6] * 2 * M_PI * fx_rand(i@lock_id * 7919.0 + @primnum, p[3], 4.0);
@@ -2241,7 +2251,8 @@ for (int i = 1; i < n; i++) {
     float rr = fx_ramp(R, p[FX_P0 + 7], p[FX_P0 + 8], p[FX_P0 + 9], s[i], L);
     float wi = w * fx_ramp(R, p[5], p[6], p[7], s[i], L) * smooth(0.0, p[FX_P0 + 15], s[i]);
     vector B = cross(T[i], N[i]);
-    setpointattrib(0, "P", pts[i], P[i] + rad * rr * wi * (cos(th) * N[i] + sin(th) * B));
+    vector2 cs = det_cossin(th);
+    setpointattrib(0, "P", pts[i], P[i] + rad * rr * wi * (cs.x * N[i] + cs.y * B));
 }
 """
 
@@ -2279,7 +2290,7 @@ for (int i = 1; i < n; i++) {
 }
 """
 
-VEX_FX_BEND = VEX_FX_LIB + r"""// Bend (S2), segment lengths kept: past `start`, each segment turns by angle x its place (or the stiffness ramp).
+VEX_FX_BEND = VEX_FX_LIB + VEX_DET_COSSIN + r"""// Bend (S2), segment lengths kept: past `start`, each segment turns by angle x its place (or the stiffness ramp).
 // down: about its own axis toward world down, softly (it nears down, never passes it: a hard stop hung the lock flat);
 // lock_width / lock_thick: about the lock's width / thickness axis at the strand's join (input 3, the spine);
 // random: about one random axis across the strand
@@ -2310,7 +2321,12 @@ if (mode == 1 || mode == 2) {
     ax = mode == 1 ? a : cross(t, a);
 } else if (mode == 3) {
     float key = i@lock_id * 7919.0 + @primnum;
-    vector d = sample_direction_uniform(set(fx_rand(key, p[3], 9.0), fx_rand(key, p[3], 10.0)));
+    // sample_direction_uniform(u) (z = 1 - 2 u.y, phase 2 pi u.x) by det_cossin: as Curl, VEX's sin / cos took 1 ulp
+    // off in some processes (bend_random: two byte states run to run, 072's trace 2026-12-07)
+    float uz = 1.0 - 2.0 * fx_rand(key, p[3], 10.0);
+    vector2 cs0 = det_cossin(2 * M_PI * fx_rand(key, p[3], 9.0));
+    float rxy = sqrt(max(0.0, 1.0 - uz * uz));
+    vector d = set(rxy * cs0.x, rxy * cs0.y, uz);
     ax = d - t0 * dot(d, t0);
 }
 if (mode != 0) {
@@ -2332,9 +2348,8 @@ for (int i = k; i < n - 1; i++) {
         float to = acos(clamp(dot(normalize(d), down), -1.0, 1.0));
         if (th > 0) th = to * (1 - exp(-th / max(to, 1e-6)));
     }
-    matrix3 m = ident();
-    rotate(m, th, a);
-    Q[i + 1] = Q[i] + d * m;
+    vector2 cs = det_cossin(th);                 // rotate(m, th, a) as Rodrigues on det_cossin (+ and * only)
+    Q[i + 1] = Q[i] + d * cs.x + cross(a, d) * cs.y + a * dot(a, d) * (1.0 - cs.x);
 }
 for (int i = k + 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
 """
@@ -4745,7 +4760,10 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     text = ds.contents()
     at = text.index("    parm {")
     ds.setContents(text[:at] + labels + "\n" + text[at:])
-    definition.setIcon("SOP_hairgen")
+    # the node's own icon, embedded so it needs no icon folder (tools/fx/grooming/icons)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_grooming.png"), "rb") as f:
+        definition.addSection("IconImage", f.read())
+    definition.setIcon("opdef:.?IconImage")
     definition.setComment("MONO Grooming v0.1, built by tools/fx/grooming/build_hda.py")
     definition.addSection("Help", help_section())   # before the On* sections; W1 (note 59): F1 opens it; the parms' help words
     definition.addSection("OnLoaded", ON_LOADED)

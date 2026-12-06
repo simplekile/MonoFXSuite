@@ -97,7 +97,10 @@ KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit 
 # known limit of v0.3, 0.46-0.55 s; the prefix cache serves top-effect edits only). Still measured against the limit, so
 # a regression past the recorded band shows as a fail
 KNOWN_CURLED_LOWER = {"kink_move_below_tilt": 0.55}
-KNOWN_OPTS = {"curl_axis", "curl_phase_random_1", "curl_radius_ramp_turns_ramp", "bend_random"}
+# the option cases that may take another state run to run: none since ffeb23c (072's trace, 2026-12-07: Curl / Bend
+# went through VEX sin / cos, 1 ulp off in some processes; now det_cossin, 8 of 8 processes one hash a case). A case
+# goes back here only with its traced cause
+KNOWN_OPTS: set = set()
 # the cases whose effect is a Kink: B2 round 3 (fc7c1ee, the gain by cycles, the lead's call) changed their bytes on purpose
 KINK_CASES = {"ramp_share_0_until_half", "ramp_cm_0_first_5cm", "amount_half", "kink_full", "opacity_half", "variation_1",
               "scope_group", "fill_mask_half"}
@@ -537,20 +540,18 @@ def step_opts():
             "0.5); the leak with a ramp is graded on i5_clean_curl*_effect_leak_share (exact arc share)", "opts_new1.json")
     repeat = sorted(k for k in c if c[k].get("sha1_lock") != c2.get(k, {}).get("sha1_lock"))
     vs_b2 = sorted(k for k in c if c[k].get("sha1_lock") != cb.get(k, {}).get("sha1_lock"))
-    # traced in B5 (t112 trace/): the 4 recorded cases are not a difference between builds; in some runs of either build
-    # they take another state (here 1 run of 5: the other runs and fe9cc04 agree). Known while untraced; any other case
-    # that does not repeat is a fail
+    # strict since ffeb23c: every case repeats its bytes (KNOWN_OPTS lists a case only with its traced cause)
     add("i3_options_repeat_their_bytes", None if repeat and set(repeat) <= KNOWN_OPTS else not repeat, repeat,
-        "every case equal in two runs of this build (the 4 recorded cases: KNOWN)",
-        "single-threaded; KNOWN (B2 round 2, untraced): Curl axis / phase / ramps and Bend random sometimes take "
-        "another state run to run", "opts_new1.json, opts_new2.json")
+        "every case equal in two runs of this build",
+        "Curl / Bend run-to-run states traced to VEX sin / cos and fixed in ffeb23c (det_cossin)",
+        "opts_new1.json, opts_new2.json")
     if OPTS_REF_TAG == "opts_eq_base":
         # note 49 re-reference: every case's lock differs from fe9cc04 (99,928 strands against 118,705: note 49's split),
-        # so the cases are held to the --eq-base build's bytes; only the 4 recorded run-to-run cases may differ
+        # so the cases are held to the --eq-base build's bytes; only a case in KNOWN_OPTS may differ
         unexpected = sorted(set(vs_b2) - KNOWN_OPTS)
         add("option_cases_vs_eq_base", False if unexpected else (None if vs_b2 else True),
-            {"differ_from_eq_base": vs_b2, "recorded_4": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
-            "every case's lock byte-equal to the --eq-base build (the 4 recorded run-to-run cases: KNOWN)",
+            {"differ_from_eq_base": vs_b2, "known_opts": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
+            "every case's lock byte-equal to the --eq-base build",
             "note 49 re-reference (fe9cc04 is before note 49's split)", f"opts_new1.json, {OPTS_REF_TAG}.json")
         return
     unexpected = sorted(set(vs_b2) - KNOWN_OPTS - KINK_CASES - LENGTH_CASES)

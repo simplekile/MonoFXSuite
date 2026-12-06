@@ -4402,6 +4402,32 @@ The user changed the earlier "after the product ships" ("hay sửa UI luôn"). T
 session 076 (inventory, one module per component kind on `tools/fx/look.py`, 2-3 directions as mockups, the user
 picks), with no change to product code. The rebuild of the panel on the modules waits until v0.3 merges, so it does
 not collide with 072's panel edits.
+- The user's pick (2026-12-07, "vậy tham khảo giao diện houdini 22 đi"): the panel follows Houdini 22's own UI.
+  Direction A (parameter pane: right-aligned labels, field then slider, checkboxes, folding section bars, joined
+  button strips) is the base. 076 refines it against real Houdini 22 grabs (parameter pane, Scene Graph Tree / data
+  tree, menus, toolbars, HUD) in the Default and Polar Bear themes before the rebuild. Directions B and C are dropped.
+  The warn colour against Houdini's amber accent (the user's pick, 2026-12-07, "theo khuyên"): (a), warn keeps its
+  colour and always shows its triangle icon and word, so a warning never reads as a selected row.
+  The lock tree follows Solaris' Scene Graph Tree too (the user, 2026-12-07: "tham khảo cả scene graph tree bên
+  solaris"): rows, indentation, prim icons, visibility / activation columns and their inherited look, header, filter.
+  The user's pick (2026-12-07): structure stays Substance Painter's, the look is Houdini 22's. The tree (All locks >
+  group > lock, drag to reorder), each row's two cells Skin | Guide (notes 39 / 46: a click opens that cell's layers
+  under the row), the layer stack (masks under their effect, an add menu like "add filter", newest on top) keep
+  Painter's layout; rows, toggles, cells, icons and colours are drawn in Houdini 22's grammar. Display lives in the
+  viewport's menu bar / view bar as Houdini does (checked items, Rest | Anim as a joined strip). 076 mocks the Skin |
+  Guide cells and their layer stacks in A2's look; they are built in the v0.3.1 design round.
+- The user's pick of layout (2026-12-07, "A5"; sheets `t125_ui_design/sheet/sheet_a5_{default,polar}.png`, 076's
+  7dfb791): one Layers panel, no separate Locks list. A4 copied Painter's Texture Set list above its Layers; the user
+  asked why locks were a table of their own and proposed instead that a lock IS a layer row and Skin | Guide are its two
+  cells, as a Painter layer's content and mask thumbnails. So: All locks and groups are folders, each lock a row (eye,
+  chevron, [Skin][Guide], name, strand count, exclude; no blend / opacity on a lock row). The picked cell is outlined and
+  Properties shows it; a lock's chevron opens the picked cell's stack as indented sub-rows (effects with A4's filter /
+  mask tags, blend and opacity; masks under their effect), and picking the other cell swaps them. Groups and All locks
+  carry the same two cells. The stack toolbar acts on the picked cell and names it; a filter field and Collapse all sit
+  on top (62 locks with two open run past the panel at 1100 px). Under 320 px the strand count goes to the tooltip.
+  Properties, menu bar, view bar and action bar stay as A4. Contrast 24 / 25 in all six themes (the known row
+  hairline). Built after v0.3 merges.
+
 
 ### Note 63 design round (2026-12-06, session 076, branch `claude/grooming-ui-redesign-061de8`)
 
@@ -4706,3 +4732,51 @@ What changes in the inventory and the modules above:
 Built on `tools/fx/look.py` as drawn: nothing in A5 needs more than it gives (`scale_css`, `border_px`, `crisp_icon`
 for Houdini's icons, `filled_pixmap` / `eye_pixmap`, `PropsBase`, `SectionBase`); the row painter, cells and token
 guards are new code in `kit/`, not changes to `look.py`, so the Loader's pixels are not touched.
+
+### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
+
+Replaces the band below 1 in the pick above. 072's build of the 10 cm band (6a814e3) emptied the Helen fringe locks by
+about 0.88: their Compete territories are thin (bang_03's deepest prim is 1.2 cm from its edge, bang_11's 0.64 cm), so
+0 to 0.88 did nothing (bang_03 93 strands from 0 to 0.75, 262 at 0.9, 2,033 at 1). Lead's error in the spec. Picked
+(option a): below 1 a lock gives up, from its edge inwards, the skin whose depth (distance to the nearest prim it does
+not own) is less than (1 - Influence) x its deepest prim's depth, never its root oval. So 0.5 gives up the outer half
+of its depth and keeps the inner half, and 0 keeps only its root oval.
+Above 1 the 10 cm band (INFLUENCE_BAND_CM) stays as built.
+
+### The user's pick: Influence growth stays connected, measured along the skin (2026-12-06; lead 044)
+
+075's owner maps (`t122_w4/lcase/vis/infl_03.png`, 18dfa22) show bang_03 at Influence 1.25-3 taking a patch of forehead
+skin on the far side of the part, 10-15 cm from its own root strip and NOT connected to it (other locks' skin between).
+Strands root over the whole territory and are then fitted to the lock, so roots there would run across other locks'
+skin. Picked: above 1 the skin a lock may take past its mesh limit is grown from its own territory over the scalp's
+prim neighbours (connected), and the band (Influence - 1) x INFLUENCE_BAND_CM is a distance along the skin (geodesic over
+the scalp's prim adjacency), not a straight line. A prim is taken only if a chain of prims the lock takes links it to
+the lock's own territory. Below 1 (giving up a share of depth from the edge) is unchanged. Proof: 075's owner maps show
+no detached patch at any value, and a root close-up shows no strand crossing another lock's skin near its root.
+- Lead's call on 072's question (2026-12-07), within the user's pick: option (a). At Influence 1, bang_03 already owns 2
+  connected pieces: its root oval (8 prims) and the skin under its own mesh 4.8-12.7 cm from the root (269 prims, the
+  mesh limit). Above 1 the lock grows only from the piece that holds its root oval. The far mesh-limit piece stays
+  exactly as at 1 and does not grow, so Influence 1 stays byte-equal. Whether a lock should keep a mesh-limit piece
+  that does not touch its root at all is a separate question for the user, to be shown on 075's maps at Influence 1.
+- The user's pick (2026-12-07, "theo khuyên", the lead's recommendation): option (1), keep it. A mesh-limit piece that
+  does not touch the root oval stays the lock's at Influence 1 and does not grow above 1 (rule (a)). 075's map
+  (`t122_w4/lcase/vis2/pieces.png`): bang_02, 03, 07, 08, 11, 19, 20 have such pieces; bang_19 (411 prims) and bang_20
+  (377) have no piece touching the root. Influence 1 stays byte-equal; no new eq-base.
+
+### Curl and Bend made deterministic across processes (072, 2026-12-07; branch `claude/grooming-v03-curl-det` from ea490df)
+
+- **Cause:** `i3_options_repeat_their_bytes` was KNOWN in some accept runs (10, 12, 14) and passed in others (11, 13). It
+  compares two runs of one build. curl_axis / curl_phase_random_1 (accept10: all four listed cases) took one of two or
+  three byte states per hython process: 1-3 of 753,989 points of hair_back_05 one float32 ulp apart, the same topology.
+  It flipped with `HOUDINI_MAXTHREADS=1` and with `PYTHONHASHSEED` fixed (`tests/t119_w2b/rep_opts/r1-r16`). Same
+  cause as spine_smooth (d6a4948): VEX's sin / cos are 1 ulp off in some processes.
+- **Fix (ffeb23c):** `det_cossin` moved to `VEX_DET_COSSIN` (spine_smooth's VEX text unchanged, checked). Curl's helix
+  (`cos(th)` / `sin(th)`) and Bend's rotation (`rotate()`, as Rodrigues) use it; both effects' random axis
+  (`sample_direction_uniform`) is its own mapping on it, with VEX's convention (z = 1 - 2 u.y, phase 2 pi u.x, checked
+  in hython). Bend "down" keeps `acos` / `exp`: it never flipped.
+- **Bytes moved (eq-base changes):** curl cases by at most 1.3e-7 scene units, bend cases at most 1.8e-6 (a few chained
+  ulps), against ea490df (`rep_opts/r1`, `r30`, `b_old` / `b_new`). New eq-base: `tests/t119_w2b/det_base_ffeb23c`
+  (git archive ffeb23c, HDA bytes the same). `det_base_d6a4948` is kept.
+- **Proof:** 8 hython processes (`rep_opts/r41-r48`): one hash each for curl_axis, curl_phase_random_1,
+  curl_radius_ramp_turns_ramp, bend_lock_width, bend_lock_thick, bend_random, bend_start_half_stiffness, bend_negative.
+  pytest 1951 passed. `KNOWN_OPTS` in accept_v03 is left as it was (the lead's call).

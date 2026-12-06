@@ -84,6 +84,10 @@ def setting_text(key: str, value: float) -> str:
     return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
+# Settings only All locks shows, under Advanced (the user's pick, 2026-12-06: Max reach is a safety net for skin no
+# mesh covers, shrinking one lock is Influence's job). A value a lock or group saved before is still read by the
+# split, only no longer shown or edited on its row.
+ADVANCED_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
@@ -105,17 +109,15 @@ SETTING_TIPS: dict[str, str] = {
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
     "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
-    "influence": "How strongly the lock claims the skin between root areas (its root area: Width × Depth at the root, "
-                 "turned by the tilt). That skin goes to the lock it is nearest to in sizes of its root area, divided "
-                 "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
-                 "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
-                 "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
-                 "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
-                 "neighbour's hair, within (Influence - 1) x 10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach "
-                 "still applies. Update regions to apply",
-    "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
-                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it, and "
-                    "it never cuts the lock's own root area. "
+    "influence": "How far the lock's skin reaches past where the plain split puts its edge (skin goes to the lock "
+                 "it is nearest to in sizes of its root area: Width × Depth at the root, turned by the tilt). 1: "
+                 "the plain split. Below 1 the lock gives up skin from its edge inwards to its neighbours: the "
+                 "outer (1 - Influence) of its depth (0.5: the outer half, 0: all but its own root area). Up to 1 the lock takes only "
+                 "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
+                 "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
+    "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
+                    "Influence says: skin farther than every lock's reach grows no hair. A safety net for skin no hair "
+                    "mesh lies over; to shrink one lock, lower its Influence. It never cuts a lock's own root area. "
                     "Update regions to apply",
     "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
@@ -242,8 +244,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.tool_reset()   # Edit points / Draw lock belonged to the old node
         self.focus_off()
         o = getattr(self, "overlays", None)
-        if self.node is not None and o and (o["scalp"] or o["source"] != "off"):
-            self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it
+        if self.node is not None and o and (o["scalp"] or o["source"] != "off") and not self._siblings():
+            self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it (unless shown elsewhere)
             self._draw_overlays()
         self.node = node
         self._path = self.node_path() if node is not None else ""   # said when the node is gone
@@ -261,8 +263,11 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             except Exception:
                 pass
         self.overlays = {"scalp": False, "source": "off"}
+        shared = self._sibling_overlays()
         defaults = getattr(self.adapter, "overlay_defaults", None)
-        if defaults is not None and node is not None:
+        if shared is not None:
+            self.overlays.update(shared)    # another panel on this node: its overlays (one set a node, 075's item 4)
+        elif defaults is not None and node is not None:
             try:
                 self.overlays.update(defaults(node))
             except Exception:
@@ -549,10 +554,12 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                     "settings": [], "measured": [("Kept settings", kept)],
                     "targets": [(lk.id, lk.name, lk.match) for lk in data.locks]}
         own, levels = self._own_level(data)
-        settings = []
+        settings, advanced = [], []
         for key in model.SETTING_KEYS:
+            if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS:
+                continue
             value, source, mixed = self._value_and_source(data, key)
-            settings.append({
+            (advanced if key in ADVANCED_SETTINGS else settings).append({
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
@@ -590,8 +597,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
-                                        "own": own, "state": state, "settings": settings, "measured": measured,
-                                        "attribs": attribs})
+                                        "own": own, "state": state, "settings": settings, "advanced": advanced,
+                                        "measured": measured, "attribs": attribs})
         return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:
@@ -1202,11 +1209,35 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.overlays = {**getattr(self, "overlays", {"scalp": False, "source": "off"}), name: value}
         if hasattr(self.view, "set_overlays"):
             self.view.set_overlays(dict(self.overlays))
+        for ui, c in self._siblings():   # the drawables are one set a node: every panel on it says the same
+            c.overlays = dict(self.overlays)
+            if hasattr(ui, "set_overlays"):
+                ui.set_overlays(dict(self.overlays))
         if not self._draw_overlays():
             return False
         self.view.set_message(("Scalp shown" if value else "Scalp hidden") if name == "scalp"
                               else self.OVERLAY_WORDS[value])
         return True
+
+    def _siblings(self) -> list:
+        """(ui, controller) of the other open panels on this node: Display's overlays are drawn once a node
+        (adapter `_OVERLAYS` by path), so a docked and a floating panel on one node share them (075's item 4: a click
+        in one left the other on As wired, and the next draw of either took the other's pick)."""
+        if self.node is None:
+            return []
+        try:
+            path = self.node_path()
+            return [(ui, c) for ui, c in live_panels()
+                    if c is not self and getattr(c, "node", None) is not None and c.node_path() == path]
+        except Exception:
+            return []
+
+    def _sibling_overlays(self):
+        for _ui, c in self._siblings():
+            o = getattr(c, "overlays", None)
+            if o:
+                return dict(o)
+        return None
 
     def _draw_overlays(self) -> bool:
         call = getattr(self.adapter, "set_overlays", None)
@@ -1511,7 +1542,14 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             return False
         self.refresh()
         n = len(ids)
-        self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. Regions are out of date: Update regions")
+        data = self._data
+        if data is not None and not data.regions_stale:     # the regions near them were split again (note 30)
+            self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. Regions updated")
+        else:
+            why = data.stale_why[-1] if data is not None and data.stale_why else ""
+            if "Update regions" not in why:      # an older rule's split says so itself
+                why = "Regions are out of date: Update regions"
+            self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. {why}")
         return bool(changed)
 
     # ------------------------------------------------------------------

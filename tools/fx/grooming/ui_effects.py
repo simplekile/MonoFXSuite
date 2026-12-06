@@ -167,17 +167,17 @@ def sheet(z) -> str:
     p = z.px
     b = K._border_px(z.scale)
     return f"""
-    QWidget#GroomingWindow QWidget#FxTabs {{ background: {U.PANE}; }}
-    QWidget#GroomingWindow QFrame#FxRow {{ background: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxRow:hover {{ background: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"] {{ background: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"]:hover {{ background: {K.SELECTED_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxDivider {{ background: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxDivider[selected="true"] {{ background: {U.SELECTED}; }}
+    QWidget#GroomingWindow QWidget#FxTabs {{ background-color: {U.PANE}; }}
+    QWidget#GroomingWindow QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    QWidget#GroomingWindow QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
+    QWidget#GroomingWindow QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
+    QWidget#GroomingWindow QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
+    QWidget#GroomingWindow QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    QWidget#GroomingWindow QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
     QWidget#GroomingWindow QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxList {{ background: {U.PANE}; }}
-    QWidget#GroomingWindow QScrollArea#FxScroll {{ background: {U.PANE}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxViewport {{ background: {U.PANE}; }}
+    QWidget#GroomingWindow QWidget#FxList {{ background-color: {U.PANE}; }}
+    QWidget#GroomingWindow QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
+    QWidget#GroomingWindow QWidget#FxViewport {{ background-color: {U.PANE}; }}
     QWidget#GroomingWindow QWidget#FxStatus {{ background: transparent; }}
     QWidget#GroomingWindow QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
         border-radius: {p(5)}px; padding: 0px {p(6)}px; font-size: {p(13)}px; font-weight: 600; }}
@@ -210,6 +210,9 @@ def build_left(ui, tree_pane: QWidget) -> QWidget:
     tabs = QWidget()
     tabs.setObjectName("FxTabs")
     tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    # W4 item 1 (075's recheck): the band behind the tab buttons kept Houdini's grey at its edges, as the list did
+    # before it got a sheet of its own
+    tabs.setStyleSheet(f"QWidget#FxTabs {{ background-color: {_ui().PANE}; }}")
     th = QHBoxLayout(tabs)
     th.setContentsMargins(z.px(8), z.px(6), z.px(8), 0)
     th.setSpacing(z.px(2))
@@ -368,6 +371,10 @@ def _build_pane(ui) -> QWidget:
     pal.setColor(QPalette.ColorRole.Window, QColor(U.PANE))
     pal.setColor(QPalette.ColorRole.Base, QColor(U.PANE))
     vp.setPalette(pal)
+    # W4 item 1 (075): in Houdini the list was still its grey (#2d2d2d) under the window's rules: as the Locks tree
+    # (ui.py `_apply_size`), the scroll area carries its surface in its own sheet, as background-color
+    scroll.setStyleSheet(f"QScrollArea#FxScroll, QWidget#FxViewport, QWidget#FxList {{ background-color: {U.PANE};"
+                         " border: none; }")
     scroll.setToolTip(HINT)   # W1 (note 21): the hint under the list is this tooltip now
     lst = QWidget()
     lst.setObjectName("FxList")
