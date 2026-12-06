@@ -119,8 +119,35 @@ def frozen_map(node, frozen, fine) -> tuple[Any, str, float] | None:
     f_uv = None
     if frozen.findPointAttrib(ATTR_UV) is not None:
         f_uv = np.frombuffer(frozen.pointFloatAttribValuesAsString(ATTR_UV), np.float32).reshape(-1, 3)
-    src, by, far = gm.scalp_map(fP, f_uv, P, gm._point_uv(fine), unit)
-    return (P[src] if by == "uv" else None), by, far
+    # a frozen point is its fine prim's centre with that prim's uv: matched against the new grid's prim centres and
+    # prim uvs, so a scalp of the same layout moved / scaled puts each point on its own prim's centre (matched against
+    # the grid's points it fell half a cell off, and the carry gave each lock its neighbours' prims too: t121 m37)
+    C = prim_centres(fine)
+    src, by, far = gm.scalp_map(fP, f_uv, C.astype(np.float32), prim_uvs(fine), unit)
+    if by != "uv":
+        return None, by, far
+    src_geo = _in_scalp(node)
+    if src_geo is not None and _detail(frozen, ATTR_SIG_DIGEST) == sc.p_digest(_P(src_geo)):
+        return fP.astype(np.float64), by, far     # the same scalp, another grid: the points are where they were
+    places, _how = sc.carried_places(fP, C[src], cell_size(fine))
+    return places, by, far
+
+
+def cell_size(geo) -> float:
+    """The grid's cell, sqrt(area / prims) in scene units (triangle fans). Not a median of prim sizes: half of Helen's
+    fine prims are slivers by the ears."""
+    np = _np()
+    vprim, vpoint = gm._vertex_tables(geo)
+    n = geo.intrinsicValue("primitivecount")
+    if not len(vprim) or not n:
+        return 0.0
+    P = _P(geo).astype(np.float64)[vpoint]
+    first = np.r_[True, vprim[1:] != vprim[:-1]]
+    start = np.maximum.accumulate(np.where(first, np.arange(len(vprim)), 0))
+    nxt = np.r_[vprim[1:] == vprim[:-1], False]
+    i = np.nonzero(nxt & ~first)[0]
+    area = 0.5 * np.linalg.norm(np.cross(P[i] - P[start[i]], P[i + 1] - P[start[i]]), axis=1).sum()
+    return float(np.sqrt(area / n))
 
 
 def prim_centres(geo):
@@ -345,6 +372,9 @@ def fit_data(data: model.GroomData, s: float, R, t) -> tuple[model.GroomData, di
         lk.length = float(lk.length) * s
         if lk.direction is not None:
             lk.direction = tuple(float(v) for v in Rm @ np.asarray(lk.direction, float))
+    for orphan in out.orphans:
+        if orphan.spine:
+            orphan.spine = [[float(v) * s for v in p] for p in orphan.spine]
     return out, got
 
 
@@ -366,7 +396,6 @@ def fit_to_new_scalp(node) -> dict:
         wc = np.asarray(frozen.attribValue("whorl_centres"), float).reshape(-1, 3)
         if len(wc):
             frozen.setGlobalAttribValue("whorl_centres", [float(v) for v in sc.apply(s, R, t, wc).reshape(-1)])
-    fine = _fine(node)
     src = _in_scalp(node)
     if src is not None:
         sig = sc.signature(_P(src), src.intrinsicValue("primitivecount"))
@@ -384,8 +413,9 @@ def fit_to_new_scalp(node) -> dict:
         node.parm(config.DATA_PARM).set(new.to_json())
         if masks is not None:
             mparm.set(masks)
-        # the split's points are now where the old ones lie on the new scalp: read back by position, as a split of it
-        frozen.setGlobalAttribValue(ATTR_FINE_DIGEST, sc.p_digest(_P(fine)))
+        # the split's points now lie where the old ones fall on the new scalp; its fine digest stays the old grid's, so
+        # it is still carried to the new grid (by uv, or by the closest position from these fitted points) until
+        # Update regions splits on it
         node.parm(PARM_REGIONS).set(frozen)
     turn = float(np.degrees(np.arccos(np.clip((np.trace(np.asarray(R)) - 1) / 2, -1, 1))))
     msg = (f"Fitted to the new scalp: x{s:.3f}" + (f", turned {turn:.1f} deg" if turn > 0.05 else "")

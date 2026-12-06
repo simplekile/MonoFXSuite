@@ -1835,6 +1835,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_node_setting", controller.set_node_setting)
     ui.on("scalp_grid", controller.scalp_grid)            # W2C notes 33 / 36: Display > Scalp grid
     ui.on("set_scalp_grid", controller.set_scalp_grid)
+    ui.on("fit_new_scalp", controller.fit_new_scalp)      # note 37: File > Fit to the new scalp
+    ui.on("scalp_note", controller.scalp_note)
     # lock shapes (v0.2b): the Tool bar, its strip, Reset shape, drawn locks
     ui.on("set_tool", controller.set_tool)
     ui.on("toggle_tool", controller.toggle_tool)

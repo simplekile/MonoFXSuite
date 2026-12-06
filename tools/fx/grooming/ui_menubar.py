@@ -1,6 +1,6 @@
 """W1 of v0.3's fix round: the panel's menu bar and the Rest | Anim switch (P1 B, board B of t115; note 52 mockup A).
 
-The menu bar holds what the old top, view and tool rows held in words: File (Detect locks, Update regions, Publish,
+The menu bar holds what the old top, view and tool rows held in words: File (Detect locks, Update regions, Fit to the new scalp (W2C note 37), Publish,
 settings, Dock), Tools (the four tools, their keys), Display (what each lock draws, Color by, Isolate, X-ray and the
 overlays of note 56: Scalp, Source mesh; Scalp grid, W2C notes 33 / 36), Locks (the selected rows' own menu: the same as a right click), Effects
 (add a layer, the Effects tab) and Help. The tools themselves are run from the viewport now (the operation toolbar of
@@ -83,6 +83,9 @@ def _fill_file(ui, m: QMenu) -> None:
          tip="Find the locks in the hair mesh again; each keeps its id and settings")
     _act(m, "Update regions", fn=lambda: ui._fire("split_regions"),
          tip="Give each lock its growth region on the skin again")
+    note = ui._ask("scalp_note") or ""
+    _act(m, "Fit to the new scalp", fn=lambda: ui._fire("fit_new_scalp"), enabled=bool(note),
+         tip=note or "The scalp is the one Update regions saw: nothing to fit")
     m.addSeparator()
     _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
          tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")

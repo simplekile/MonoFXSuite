@@ -144,6 +144,29 @@ def uv_shared(new_P, old_P_by_uv, gap: float, unit_cm: float) -> tuple[bool, flo
     return p90 <= limit, p90
 
 
+def carried_places(old_P, matched_P, cell: float):
+    """Where the points of the old grid lie on the new one when the grids share a uv: `matched_P` is, per old point, the
+    new grid's place found by uv (a prim centre: up to half a cell off when the grids differ in level). When those
+    matches fit a move / turn / uniform scale of the old points within `cell` (median, scene units: the new grid's own
+    cell; matches over 2 cells off, at uv seams, left out of the fit), the old points moved by that fit (exact for a scaled or moved scalp and for another level of the same
+    scalp); else (the scalp reshaped by more than a cell) the matches. Returns (places, "fit" | "match")."""
+    a = np.asarray(old_P, dtype=np.float64).reshape(-1, 3)
+    b = np.asarray(matched_P, dtype=np.float64).reshape(-1, 3)
+    if not len(a):
+        return b, "match"
+    s, R, t, _rms = fit(a, b)
+    res = np.linalg.norm(b - apply(s, R, t, a), axis=1)
+    for _ in range(3):                       # uv seams and sliver prims match far off: fit again without them
+        keep = res <= max(2.0 * float(cell), float(np.median(res)))
+        if keep.all() or keep.sum() < 3:
+            break
+        s, R, t, _rms = fit(a[keep], b[keep])
+        res = np.linalg.norm(b - apply(s, R, t, a), axis=1)
+    if float(np.median(res)) <= float(cell):
+        return apply(s, R, t, a), "fit"
+    return b, "match"
+
+
 def far_share(dist, limit: float) -> float:
     """Share of carried values whose source lies further than `limit` (same units as `dist`)."""
     d = np.asarray(dist, dtype=np.float64)
@@ -180,7 +203,9 @@ def change_text(diff: dict, by: str | None = None, far: float = 0.0) -> str:
             tail.append(f"{far:.0%} of the skin far from the old scalp")
     if diff.get("size") or diff.get("moved_cm"):
         tail.append("Fit to the new scalp moves drawn locks, edits and masks with it")
-    tail.append("then Update regions")
+        tail.append("Update regions once the hair mesh matches the new scalp")
+    else:
+        tail.append("then Update regions")
     return head + ". " + "; ".join(tail)
 
 
@@ -202,5 +227,5 @@ def method_of(value) -> str:
 
 
 __all__ = ["METHODS", "METHOD_LABELS", "METHOD_NEW", "LEVELS", "UV_SHARED_CM", "FAR_CM", "p_digest", "signature",
-           "sig_to_list", "sig_from_list", "compare", "fit", "apply", "uv_shared", "far_share", "carried_text",
-           "change_text", "level_text", "method_of"]
+           "sig_to_list", "sig_from_list", "compare", "fit", "apply", "uv_shared", "carried_places", "far_share",
+           "carried_text", "change_text", "level_text", "method_of"]

@@ -72,9 +72,9 @@ def test_change_text_says_what_changed_and_what_to_do():
     t = sc.change_text({"changed": True, "topology": (4120, 6880), "size": 1.1, "moved_cm": None}, "uv", 0.03)
     assert t.startswith("Scalp changed since Update regions: topology changed (4,120 -> 6,880 points), size x1.10")
     assert "carried by UV" in t and "3% of the skin far" in t and "Fit to the new scalp" in t
-    assert t.endswith("then Update regions")
+    assert t.endswith("Update regions once the hair mesh matches the new scalp")
     t = sc.change_text({"changed": True, "topology": (10, 12)}, "position", 0.0)
-    assert "by the closest position" in t and "Fit" not in t and "far" not in t
+    assert "by the closest position" in t and "Fit" not in t and "far" not in t and t.endswith("then Update regions")
 
 
 def test_carried_text():
@@ -93,3 +93,41 @@ def test_method_of_and_level_text():
 
 def test_far_share():
     assert sc.far_share([0.1, 2.0, 3.0, 0.5], 1.0) == 0.5 and sc.far_share([], 1.0) == 0.0
+
+
+def test_fit_data_moves_drawn_locks_and_scales_edits():
+    gs = pytest.importorskip("apps.houdini.grooming_scalp")
+    from tools.fx.grooming import model
+    data = model.GroomData()
+    data.groups = [model.Group(id=1, name="g")]
+    curve = [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 4.0, 1.0], [0.0, 6.0, 2.0]]
+    lk = data.add_drawn_lock("g", curve, 1.0, 0.5)
+    R = _rot(30)
+    t = np.array([1.0, 2.0, 3.0])
+    new, got = gs.fit_data(data, 1.1, R, t)
+    out = next(x for x in new.locks if x.id == lk.id)
+    assert got["drawn"] == 1
+    assert np.allclose(out.curve, sc.apply(1.1, R, t, np.asarray(curve)), atol=1e-9)
+    assert np.allclose(out.drawn_curve, out.curve) and out.width_cm == pytest.approx(1.1)
+    assert out.depth_cm == pytest.approx(0.55) and out.length == pytest.approx(lk.length * 1.1)
+    assert np.allclose(data.locks[-1].curve, curve)      # the input is left as it was
+
+
+def test_carried_places_takes_the_fit_unless_the_scalp_was_reshaped():
+    P = _sphere(500)
+    jitter = np.random.default_rng(5).normal(scale=0.05, size=P.shape)     # matches half a cell off (another level)
+    Q = 1.1 * P + 0.5
+    places, how = sc.carried_places(P, Q + jitter, cell=0.2)
+    assert how == "fit" and np.allclose(places, Q, atol=0.02)
+    bent = Q.copy()
+    bent[:, 1] += 2.0 * np.sin(P[:, 0])                                     # reshaped by more than a cell
+    places, how = sc.carried_places(P, bent, cell=0.2)
+    assert how == "match" and np.allclose(places, bent)
+
+
+def test_carried_places_ignores_a_few_seam_matches():
+    P = _sphere(500)
+    Q = P.copy()
+    Q[:40] += 3.0                                                           # matched across a uv seam
+    places, how = sc.carried_places(P, Q, cell=0.2)
+    assert how == "fit" and np.allclose(places, P, atol=1e-9)

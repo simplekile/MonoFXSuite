@@ -759,10 +759,32 @@ class LayersMixin:
         self.view.set_message(info.get("message") or info.get("text", "Scalp grid changed"))
         return True
 
+    def fit_new_scalp(self) -> bool:
+        """Note 37 step 3: drawn locks, edits and masks follow the new scalp's move / turn / scale (one undo step)."""
+        put = self._call("fit_to_new_scalp")
+        if put is None or self.node is None:
+            return False
+        got = self._run(f"{config.HDA_LABEL}: Fit to the new scalp", lambda: put(self.node))
+        if got is None:
+            return False
+        self.refresh()
+        self.view.set_message(got.get("message", "Fitted to the new scalp"))
+        return True
+
+    def scalp_note(self) -> str:
+        """The one line when the input scalp is not the one Update regions saw (note 37), "" when it is."""
+        read = getattr(self.adapter, "scalp_change", None)
+        if read is None or self.node is None:
+            return ""
+        try:
+            return read(self.node) or ""
+        except Exception:
+            return ""
+
     def load_notes(self) -> None:
         """Opening a node: what the artist should know about it, on the message line (never a dialog)."""
         notes = []
-        for name in ("mask_dropped", "mask_problem"):
+        for name in ("mask_dropped", "mask_problem", "scalp_change"):
             fn = getattr(self.adapter, name, None)
             if fn is None or self.node is None:
                 continue
