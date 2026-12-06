@@ -1202,6 +1202,25 @@ f@ps = clamp(f@ds / (0.5 * w), -1.5, 1.5);
 
 VEX_SPINE_SMOOTH = """// blur along the spine: each inner point moves halfway to its neighbours' average, the ends stay
 // (Attribute Blur pins every point of an open curve: all of them are on its border)
+// cos / sin of an angle by + and * only. VEX's sin() gave a value 1 ulp off for the very same argument in some runs (6
+// of 40 single-threaded cooks of sh020, two spine points; every value before it the same), and one ulp in lock_axis
+// moved locks 1 / 59's hair and the publish's bytes. Arithmetic was the same in every run. Quadrant by rint, then
+// Taylor to r^12 on |r| <= pi/4 (error under float's).
+function vector2 det_cossin(float a) {
+    float k = rint(a / (M_PI * 0.5));
+    float r = a - k * (M_PI * 0.5);
+    float r2 = r * r;
+    float sn = r * (1.0 + r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 + r2 * (-1.0 / 5040.0 + r2 * (1.0 / 362880.0
+             + r2 * (-1.0 / 39916800.0))))));
+    float cs = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24.0 + r2 * (-1.0 / 720.0 + r2 * (1.0 / 40320.0
+             + r2 * (-1.0 / 3628800.0 + r2 * (1.0 / 479001600.0))))));
+    int q = int(k) % 4;
+    if (q < 0) q += 4;
+    if (q == 0) return set(cs, sn);
+    if (q == 1) return set(-sn, cs);
+    if (q == 2) return set(-cs, -sn);
+    return set(sn, -cs);
+}
 int pts[] = primpoints(0, @primnum);
 int n = len(pts), it = chi("../spine_smooth");
 if (n < 3 || it <= 0) return;
@@ -1288,8 +1307,8 @@ for (int k = 0; k < it * 4; k++) {
 for (int i = 0; i < n; i++)
     th[i] = keep[i] >= 1 ? lt[i] : lerp(nd[i].x / max(nd[i].y, 1e-12), lt[i], keep[i]);
 for (int i = 0; i < n; i++) {
-    float h = th[i] * 0.5;
-    vector ax = normalize(R[i] * cos(h) + cross(T[i], R[i]) * sin(h));
+    vector2 h = det_cossin(th[i] * 0.5);                    // not cos() / sin(): see the top
+    vector ax = normalize(R[i] * h.x + cross(T[i], R[i]) * h.y);
     setpointattrib(0, "lock_axis", pts[i], ax);
     setpointattrib(0, "lock_minor", pts[i], normalize(cross(T[i], ax)));
 }
