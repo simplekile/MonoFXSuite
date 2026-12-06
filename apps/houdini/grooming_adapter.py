@@ -1239,21 +1239,30 @@ def _split(node, data, only=None, influence_mask=None):
     # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
     # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen)
     mesh_near = _mesh_near(near)
-    # note 49 (lead, 2026-12-06): skin no root oval covers goes to a lock of its group by distance in its root oval's
-    # frame over its Influence (the user's weighted rule), never to the lock
-    # whose mesh lies nearest over it (Helen: the crown's skin 6 cm from hair_back_19's root went to hair_bang_13,
-    # whose mesh was the nearest at 10.9 cm and whose root was 21 cm away). The mesh distances are still returned.
+    # note 49 (the user, 2026-12-06): skin no root oval covers goes to a lock of its group by distance in its root
+    # oval's frame over its Influence (the weighted rule), but only to a lock whose own mesh lies over that skin (the
+    # test before note 49: within REGION_MESH_OVER_CM of the nearest mesh). Without the mesh limit the crown's skin
+    # 6 cm from hair_back_19's root went to hair_bang_13, whose root was 21 cm away and whose roots then crossed over
+    # to its mesh. Skin no passing lock can take keeps the rule before note 49 (nearest mesh).
+    uc = max(float(node.evalParm("unit_cm")), 1e-6)
+    share = config.REGION_MESH_SHARE_CM / uc
+    over = config.REGION_MESH_OVER_CM / uc
+    over_max = config.REGION_MESH_OVER_MAX_CM / uc
+    stats: dict = {}
+    _split.stats = stats
     if only is not None:
         idx = list(only)
         sub = mesh_near.take(idx)
         owners = logic.region_owners([centroids[i] for i in idx], roots, radii, groups_of,
-                                     [prim_groups[i] for i in idx], None, 0.0, every_lock=False,
+                                     [prim_groups[i] for i in idx], sub, share, every_lock=False,
                                      influence=influence, influence_max=influence_max,
                                      influence_mask=None if influence_mask is None else
-                                     {k: [v[i] for i in idx] for k, v in influence_mask.items()})
+                                     {k: [v[i] for i in idx] for k, v in influence_mask.items()},
+                                     mesh_over=over, mesh_over_max=over_max, stats=stats)
         return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, None, 0.0,
-                                 influence=influence, influence_max=influence_max, influence_mask=influence_mask)
+    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, mesh_near, share,
+                                 influence=influence, influence_max=influence_max, influence_mask=influence_mask,
+                                 mesh_over=over, mesh_over_max=over_max, stats=stats)
     return centroids, owners, mesh_near, roots
 
 

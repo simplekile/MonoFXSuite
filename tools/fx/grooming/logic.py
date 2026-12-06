@@ -362,7 +362,9 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
                   mesh_share: float = 0.0, every_lock: bool = True,
                   influence: dict[int, float] | None = None,
                   influence_max: dict[int, float] | None = None,
-                  influence_mask: dict[int, Sequence[float]] | None = None) -> list[list[int]]:
+                  influence_mask: dict[int, Sequence[float]] | None = None,
+                  mesh_over: float = 0.0, mesh_over_max: float = math.inf,
+                  stats: dict | None = None) -> list[list[int]]:
     """Locks growing hair at each scalp point: every lock of the point's group whose footprint covers
     it (`footprint_covers`: distance to its root <= its radius, or inside its root `Oval`, note 49), else the lock of the group
     whose MESH lies nearest over it (`mesh_near`: per point, (distance, lock) to each lock's hair mesh;
@@ -393,6 +395,12 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     lock's product is 0 the next-best lock takes the point, bare only when every lock is 0 there. 1 everywhere is the
     plain geometric split; 0.5 / 2 move the boundary toward / away from the lock (equal ovals 6 radii apart: 3 / 3,
     2 from A at A = 0.5, 4 at A = 2).
+    With `influence` AND `mesh_near` (the user, 2026-12-06: the mesh limit) a lock claims open skin only where its own
+    mesh lies over it: its mesh distance there within `mesh_over` of the nearest mesh's and at most `mesh_over_max`
+    (the layers stacked over that skin); among those the least score wins. Where none of them can (no mesh lies over,
+    or their influence is 0 / past the limit) the rule before note 49 decides: the nearest mesh of a lock of influence
+    > 0 (layers within `mesh_share` share), else its nearest root, else bare. `stats["mesh_fallback"]` counts those
+    points.
 
     W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
     written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
@@ -408,9 +416,9 @@ def region_owners(scalp_points: Sequence[tuple[float, float, float]],
     except ImportError:
         return _region_owners_python(scalp_points, roots, radii, groups_of, point_groups,
                                      None if mesh_near is None else list(mesh_near), mesh_share, every_lock,
-                                     influence, influence_max, influence_mask)
+                                     influence, influence_max, influence_mask, mesh_over, mesh_over_max, stats)
     return _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock,
-                                influence, influence_max, influence_mask)
+                                influence, influence_max, influence_mask, mesh_over, mesh_over_max, stats)
 
 
 class MeshNear:
@@ -476,7 +484,8 @@ def _dist_rows(np, p, r):
 
 
 def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock,
-                         influence=None, influence_max=None, influence_mask=None):
+                         influence=None, influence_max=None, influence_mask=None, mesh_over=0.0,
+                         mesh_over_max=math.inf, stats=None):
     import numpy as np
 
     n = len(scalp_points)
@@ -487,6 +496,17 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
     decided = np.zeros(n, dtype=bool)
     nearest_of: dict[int, int] = {}            # lock -> its nearest point (the first on a tie)
     near_root = np.full(n, -1, dtype=np.int64)  # per point the nearest root of its group (lowest id on a tie)
+    fallback: dict[int, list[int]] = {}         # note 49 mesh limit: points no mesh-passing lock can claim
+    use_mesh = influence is not None and mesh_near is not None
+    if use_mesh:     # per point, each lock's mesh distance (inf where not listed; a lock listed twice: its least)
+        mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
+        col = {lid: k for k, lid in enumerate(sorted(roots))}
+        MD = np.full((n, len(col)), np.inf)
+        if len(mn.dist):
+            pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
+            known = np.asarray([lid in col for lid in mn.lock.tolist()], dtype=bool)
+            cols = np.asarray([col.get(lid, 0) for lid in mn.lock.tolist()], dtype=np.int64)
+            np.minimum.at(MD, (pt_of[known], cols[known]), mn.dist[known])
     for g, ids in by_group.items():
         rows = np.nonzero(grp == g)[0]
         if not len(rows):
@@ -532,9 +552,25 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
                 for j, m in masked:     # the lock's Influence mask at these points (parm x mask)
                     eff[:, j] = infl[j] * m[chunk]
                 ok = (eff > 0) & np.isfinite(dov) & (dov <= dmax[None, :])
+                if use_mesh:
+                    mc = MD[chunk][:, [col[i] for i in ids]]
+                    dmin = mc.min(axis=1)
+                    ok &= np.isfinite(mc) & (mc <= dmin[:, None] + mesh_over) & (mc <= mesh_over_max)
                 w = np.where(ok, dov / np.where(eff > 0, eff, 1.0), np.inf)
                 best = w.argmin(axis=1)
-                near_root[chunk] = np.where(np.isfinite(w[np.arange(len(chunk)), best]), ids_arr[best], -1)
+                win = np.isfinite(w[np.arange(len(chunk)), best])
+                near_root[chunk] = np.where(win, ids_arr[best], -1)
+                if use_mesh:     # the rule before note 49 among the locks of influence > 0
+                    mf = np.where(eff > 0, mc, np.inf)
+                    dm2 = mf.min(axis=1)
+                    dr = np.where(eff > 0, d, np.inf)
+                    for k in np.nonzero(~win)[0].tolist():
+                        if np.isfinite(dm2[k]):
+                            js = np.nonzero(mf[k] <= dm2[k] + max(mesh_share, 0.0))[0]
+                            js = js[np.lexsort((ids_arr[js], mf[k, js]))]
+                            fallback[int(chunk[k])] = ids_arr[js].tolist()
+                        elif np.isfinite(dr[k]).any():
+                            fallback[int(chunk[k])] = [int(ids_arr[int(dr[k].argmin())])]
             inside = d <= rad[None, :]
             for j, f in ovals:          # note 49: inside the root oval (footprint_covers, the same float64 sums)
                 if f.sa > 0 and f.sb > 0:
@@ -556,7 +592,7 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
             if np.isfinite(best_d[j]):
                 nearest_of[lid] = int(best_i[j])
     # the lock whose mesh lies nearest over the point (layers within mesh_share share), for points no footprint covers
-    if mesh_near is not None:
+    if mesh_near is not None and influence is None:
         mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
         if len(mn.dist):
             pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
@@ -592,6 +628,13 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
     rest = np.nonzero(~decided & (near_root >= 0))[0]
     for i in rest.tolist():
         out[i] = [int(near_root[i])]
+    n_fb = 0
+    for i, owners in fallback.items():
+        if not decided[i]:
+            out[i] = owners
+            n_fb += 1
+    if stats is not None:
+        stats["mesh_fallback"] = n_fb
     covered = {lid for owners in out for lid in owners}
     for lid, i in (nearest_of.items() if every_lock else ()):
         if lid not in covered:
@@ -601,11 +644,13 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
 
 def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, mesh_near=None, mesh_share=0.0,
                           every_lock=True, influence=None, influence_max=None,
-                          influence_mask=None) -> list[list[int]]:
+                          influence_mask=None, mesh_over=0.0, mesh_over_max=math.inf,
+                          stats=None) -> list[list[int]]:
     """`region_owners` as first written, point by point (the reference the numpy version is held to, and the
     fallback without numpy)."""
     by_group = _locks_by_group(roots, groups_of)
     out: list[list[int]] = []
+    n_fb = 0
     nearest_of: dict[int, tuple[float, int]] = {}   # lock -> (distance, point) of its nearest point
     for i, (p, g) in enumerate(zip(scalp_points, point_groups)):
         cands = []
@@ -619,21 +664,44 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
                       if lid in roots and groups_of.get(lid, "") == g)
         if inside:
             out.append([lid for _, lid in inside])
-        elif over:
+        elif over and influence is None:
             out.append([lid for d, lid in over if d <= over[0][0] + max(mesh_share, 0.0)])
         elif cands and influence is None:
             out.append([min(cands)[1]])
         else:
-            far = []
+            far, effs = [], {}
+            ents: dict[int, float] = {}
+            for dd, lid in over:
+                ents[lid] = min(ents.get(lid, math.inf), dd)
+            dmin = min(ents.values()) if ents else math.inf
             for _d, lid in (cands if influence is not None else ()):
                 inf_ = max(float(influence.get(lid, 0.0)), 0.0)
                 if influence_mask is not None and lid in influence_mask:
                     inf_ = inf_ * float(influence_mask[lid][i])
+                effs[lid] = inf_
                 lim = None if influence_max is None else influence_max.get(lid)
                 dov = oval_distance(p, roots[lid], radii.get(lid, 0.0))
-                if inf_ > 0 and math.isfinite(dov) and (lim is None or dov <= float(lim)):
+                mesh_ok = mesh_near is None or (lid in ents and ents[lid] <= dmin + mesh_over
+                                                 and ents[lid] <= mesh_over_max)
+                if inf_ > 0 and math.isfinite(dov) and (lim is None or dov <= float(lim)) and mesh_ok:
                     far.append((dov / inf_, lid))
-            out.append([min(far)[1]] if far else [])
+            if far:
+                out.append([min(far)[1]])
+            elif influence is not None and mesh_near is not None:
+                e2 = sorted((dd, lid) for lid, dd in ents.items() if effs.get(lid, 0.0) > 0)
+                live = [(dd, lid) for dd, lid in cands if effs.get(lid, 0.0) > 0]
+                if e2:
+                    out.append([lid for dd, lid in e2 if dd <= e2[0][0] + max(mesh_share, 0.0)])
+                elif live:
+                    out.append([min(live)[1]])
+                else:
+                    out.append([])
+                if e2 or live:
+                    n_fb += 1
+            else:
+                out.append([])
+    if stats is not None:
+        stats["mesh_fallback"] = n_fb
     covered = {lid for owners in out for lid in owners}
     for lid, (_d, i) in (nearest_of.items() if every_lock else ()):
         if lid not in covered:

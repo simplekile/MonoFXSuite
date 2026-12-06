@@ -211,3 +211,68 @@ def test_influence_mask_is_a_factor_that_never_acts_inside_the_oval():
     got = logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence={1: 2.0, 2: 1.0},
                               influence_mask={1: [0.5] * 3}, every_lock=False)
     assert got == [[1], [1], [1]]
+
+
+def test_mesh_limit_a_lock_claims_open_skin_only_under_its_own_mesh():
+    # lock 1 small influence-heavy oval near, but its mesh is not over the point; lock 2's mesh is
+    roots = {1: (0.0, 0.0, 0.0), 2: (5.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5), 2: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5)}
+    pts = [(1.0, 0.0, 0.0), (2.0, 0.0, 0.0)]
+    groups = {1: "g", 2: "g"}
+    near = [[(3.0, 1), (0.2, 2)], [(0.3, 1), (0.25, 2)]]
+    st = {}
+    got = logic.region_owners(pts, roots, ovals, groups, ["g", "g"], near, 0.1, every_lock=False,
+                              influence={1: 1.0, 2: 1.0}, mesh_over=0.1, stats=st)
+    # point 0: only lock 2's mesh is over it -> 2 although 1's oval is nearer; point 1: both pass -> nearer oval 1
+    assert got == [[2], [1]] and st["mesh_fallback"] == 0
+    # without the mesh limit the nearer oval takes point 0
+    assert logic.region_owners(pts, roots, ovals, groups, ["g", "g"], None, 0.0, every_lock=False,
+                               influence={1: 1.0, 2: 1.0}) == [[1], [1]]
+
+
+def test_mesh_limit_falls_back_to_the_nearest_mesh_and_counts_it():
+    roots = {1: (0.0, 0.0, 0.0), 2: (5.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5), 2: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5)}
+    pts = [(1.0, 0.0, 0.0), (4.0, 0.0, 0.0), (2.0, 0.0, 0.0)]
+    groups = {1: "g", 2: "g"}
+    near = [[(9.0, 1), (8.0, 2)], [(0.2, 2)], []]
+    for use_np in (True, False):
+        st = {}
+        f = logic._region_owners_numpy if use_np else logic._region_owners_python
+        # mesh over point 0 is past mesh_over_max: falls back to nearest mesh (2); point 1: 2's oval only limit 1 -> past
+        # its limit, fallback nearest mesh 2; point 2: no mesh at all -> nearest root (1)
+        got = f(pts, roots, ovals, groups, ["g"] * 3, near, 0.1, False, {1: 1.0, 2: 1.0}, {1: 1.0, 2: 1.0}, None,
+                0.1, 3.0, st)
+        assert got == [[2], [2], [1]] and st["mesh_fallback"] == 3, use_np
+
+
+def test_mesh_limit_numpy_matches_the_reference():
+    rng = random.Random(4949)
+    for trial in range(60):
+        k = rng.randint(1, 7)
+        roots = {i: (rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.2, 0.2)) for i in range(1, k + 1)}
+        fps = {}
+        for i in roots:
+            if rng.random() < 0.2:
+                fps[i] = rng.choice([0.0, rng.uniform(0.05, 0.3)])
+                continue
+            a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
+            fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
+        infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
+        lim = None if rng.random() < 0.3 else {i: rng.uniform(1.0, 30.0) for i in roots}
+        groups = {i: rng.choice("gh") for i in roots}
+        n = rng.randint(0, 60)
+        pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
+        pg = [rng.choice("ghx") for _ in range(n)]
+        near = [[(rng.choice([rng.uniform(0, 1.5), 0.5]), rng.randint(1, k + 1)) for _ in range(rng.randint(0, 5))]
+                for _ in range(n)]
+        every = rng.random() < 0.5
+        mask = None if rng.random() < 0.3 else {i: [rng.choice([0.0, 1.0, rng.uniform(0, 1)]) for _ in range(n)]
+                                                 for i in roots if rng.random() < 0.6}
+        over, omax, share = rng.choice([0.0, 0.1, 0.5]), rng.choice([math.inf, 0.8]), rng.choice([0.0, 0.1])
+        sa, sb = {}, {}
+        a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), share, every,
+                                       infl, lim, mask, over, omax, sa)
+        b = logic._region_owners_python(pts, roots, fps, groups, pg, near, share, every, infl, lim, mask, over, omax,
+                                        sb)
+        assert a == b and sa == sb, trial

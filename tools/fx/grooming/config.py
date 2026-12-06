@@ -98,6 +98,10 @@ REGION_FOOTPRINT = 0.5
 # Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose
 # meshes are within this (cm) of the nearest share it (layers lying on each other)
 REGION_MESH_SHARE_CM = 0.1
+# note 49 mesh limit: a lock may claim open skin by Influence only where its own mesh lies within this of the nearest
+# mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
+REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
+REGION_MESH_OVER_MAX_CM = float("inf")
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
