@@ -213,32 +213,32 @@ def test_the_model_keeps_widths_and_thicks_and_they_count_as_an_edit():
     assert lk.edited and lk.sectioned
     data = model.GroomData(locks=[lk])
     back = model.GroomData.from_json(data.to_json())
-    assert back.lock(1).widths == [1.0, 1.4, 1.0] and back.lock(1).thicks == []
+    assert back.lock(1).widths == [1.0, 1.4, 1.0] and back.lock(1).depths == []
     assert back.lock(1).reset_spine() and back.lock(1).widths == [] and not back.lock(1).edited
     raw = json.loads(data.to_json())
     raw["locks"][0]["widths"] = [1.0, "x"]                    # garbage drops the list
-    raw["locks"][0]["thicks"] = [1.0, 99.0]                   # outside the range drops it too
+    raw["locks"][0]["depths"] = [1.0, 99.0]                   # outside the range drops it too
     got = model.GroomData.from_json(json.dumps(raw)).lock(1)
-    assert got.widths == [] and got.thicks == []
+    assert got.widths == [] and got.depths == []
     raw["locks"][0].pop("widths")
-    raw["locks"][0].pop("thicks")                             # data saved before B7': none
+    raw["locks"][0].pop("depths")                             # data saved before B7': none
     assert model.GroomData.from_json(json.dumps(raw)).lock(1).widths == []
 
 
 def test_an_orphan_carries_widths_and_hands_them_on():
-    lk = model.Lock(id=1, name="a", group="g", thicks=[1.0, 2.0])
+    lk = model.Lock(id=1, name="a", group="g", depths=[1.0, 2.0])
     o = model.Orphan.from_lock(lk)
-    assert o.thicks == [1.0, 2.0] and o.sectioned
+    assert o.depths == [1.0, 2.0] and o.sectioned
     other = model.Lock(id=2, name="b", group="g")
     data = model.GroomData(locks=[other], orphans=[o])
     data.reassign_orphan(1, 2)
-    assert data.lock(2).thicks == [1.0, 2.0]
+    assert data.lock(2).depths == [1.0, 2.0]
 
 
 def test_edit_section_values_are_empty_without_one():
     from apps.houdini import grooming_adapter as ga
     data = model.GroomData(locks=[model.Lock(id=1, name="a", group="g"),
-                                 model.Lock(id=2, name="b", group="g", widths=[1.0, 1.5], thicks=[0.8, 1.0])])
+                                 model.Lock(id=2, name="b", group="g", widths=[1.0, 1.5], depths=[0.8, 1.0])])
     w, t = ga.edit_section_values(data, [1, 2, -1])
     assert w == [[], [1.0, 1.5], []] and t == [[], [0.8, 1.0], []]
 
@@ -259,9 +259,9 @@ def test_thick_floor_is_an_oval_across_and_never_thinner():
 
 
 def test_the_minimum_thickness_is_a_setting_0_3_by_default():
-    assert model.BUILTIN_DEFAULTS["thick_min"] == 0.3 and "thick_min" in model.SETTING_KEYS   # the user's pick
-    data = model.GroomData(locks=[model.Lock(id=1, name="a", group="g", overrides={"thick_min": 0.3})])
-    assert data.resolve(1)["thick_min"] == 0.3
+    assert model.BUILTIN_DEFAULTS["depth_min"] == 0.3 and "depth_min" in model.SETTING_KEYS   # the user's pick
+    data = model.GroomData(locks=[model.Lock(id=1, name="a", group="g", overrides={"depth_min": 0.3})])
+    assert data.resolve(1)["depth_min"] == 0.3
 
 
 # ---------------------------------------------------------------------------

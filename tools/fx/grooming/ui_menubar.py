@@ -1,0 +1,238 @@
+"""W1 of v0.3's fix round: the panel's menu bar and the Rest | Anim switch (P1 B, board B of t115; note 52 mockup A).
+
+The menu bar holds what the old top, view and tool rows held in words: File (Detect locks, Update regions, Fit to the new scalp (W2C note 37), Publish,
+settings, Dock), Tools (the four tools, their keys), Display (what each lock draws, Color by, Isolate, X-ray and the
+overlays of note 56: Scalp, Source mesh; Scalp grid, W2C notes 33 / 36), Locks (the selected rows' own menu: the same as a right click), Effects
+(add a layer, the Effects tab) and Help. The tools themselves are run from the viewport now (the operation toolbar of
+the viewer state, `points_keys.TOOLBAR`): the panel no longer has the Tool bar row or the Edit points strip.
+
+Rest | Anim (mockup A, the user's pick 2026-12-05): two words on the top bar beside the Hair display, the state that is
+on filled. Anim is greyed while no animated hair mesh is wired in, its tooltip says why.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMenu, QMenuBar, QSizePolicy, QToolButton, QWidget, QHBoxLayout
+
+from tools.fx.grooming import config
+from tools.fx.grooming import spine as S
+
+SOURCE_LABELS = {"off": "Off", "wired": "As wired", "carried": "Carried by edits"}
+SOURCE_TIPS = {
+    "off": "No source mesh",
+    "wired": "The hair mesh wired into input 2, as modelled",
+    "carried": "The hair mesh with each edited lock's piece carried on its edited spine",
+}
+TOOL_MENU = ((S.TOOL_SELECT, "Select", ""), (S.TOOL_POINTS, "Edit points", "Enter"),
+             (S.TOOL_DRAW, "Draw lock", "L"), (S.TOOL_PAINT, "Paint", "B"))
+ANIM_TIP = ("Anim: the hair follows the animated hair mesh wired into input 3 (Point Deform), as in the shot; each"
+            " edit deforms it again. Edit points, Draw lock and Paint go back to Rest when they start")
+REST_TIP = "Rest: the groom as modelled, edits are fast"
+NO_ANIM_TIP = "Anim needs an animated hair mesh wired into input 3"
+
+
+def _ui():
+    from tools.fx.grooming import ui as U
+    return U
+
+
+def _act(menu: QMenu, text: str, key: str = "", fn=None, checkable: bool = False, checked: bool = False,
+         enabled: bool = True, tip: str = ""):
+    act = menu.addAction(text + (f"\t{key}" if key else ""))
+    act.setCheckable(checkable)
+    if checkable:
+        act.setChecked(bool(checked))
+    act.setEnabled(bool(enabled))
+    if tip:
+        act.setToolTip(tip)
+    if fn is not None:
+        act.triggered.connect(fn)
+    return act
+
+
+def build_menu_bar(ui) -> QMenuBar:
+    """The menu bar of the top row. Each menu is filled when it opens, from the panel as it is then."""
+    bar = QMenuBar()
+    bar.setObjectName("MenuBar")
+    bar.setNativeMenuBar(False)
+    bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+    menus = {}
+    for name, fill in (("File", _fill_file), ("Tools", _fill_tools), ("Display", _fill_display),
+                       ("Locks", _fill_locks), ("Effects", _fill_effects), ("Help", _fill_help)):
+        menu = ui._menu()
+        menu.setTitle(name)
+        menu.setToolTipsVisible(True)
+        menu.aboutToShow.connect(lambda m=menu, f=fill: (m.clear(), f(ui, m)))
+        bar.addMenu(menu)
+        menus[name] = menu
+    ui._menus = menus
+    return bar
+
+
+def fill(ui, name: str) -> QMenu:
+    """The menu `name` as it shows now (tests, grabs)."""
+    menu = ui._menus[name]
+    menu.clear()
+    {"File": _fill_file, "Tools": _fill_tools, "Display": _fill_display, "Locks": _fill_locks,
+     "Effects": _fill_effects, "Help": _fill_help}[name](ui, menu)
+    return menu
+
+
+def _fill_file(ui, m: QMenu) -> None:
+    _act(m, "Detect locks", fn=lambda: ui._fire("detect"),
+         tip="Find the locks in the hair mesh again; each keeps its id and settings")
+    _act(m, "Update regions", fn=lambda: ui._fire("split_regions"),
+         tip="Give each lock its growth region on the skin again")
+    note = ui._ask("scalp_note") or ""
+    _act(m, "Fit to the new scalp", fn=lambda: ui._fire("fit_new_scalp"), enabled=bool(note),
+         tip=note or "The scalp is the one Update regions saw: nothing to fit")
+    m.addSeparator()
+    _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
+         tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
+    m.addSeparator()
+    m.addMenu(ui._settings_menus["font"])
+    m.addMenu(ui._settings_menus["xray"])
+    _act(m, "Node settings and undo cache…", fn=lambda: ui.show_settings(ui._ask("settings_info") or {}))
+    if not ui._docked:
+        m.addSeparator()
+        _act(m, "Dock", fn=lambda: ui._fire("dock"), tip="Put the panel in a Houdini pane tab")
+
+
+def _fill_tools(ui, m: QMenu) -> None:
+    cells = {c["id"]: c for c in (getattr(ui, "_tool_state", (None, None))[0] or [])}
+    for tool, label, key in TOOL_MENU:
+        c = cells.get(tool, {})
+        _act(m, label, key, fn=lambda _c=False, t=tool: ui._fire("set_tool", t), checkable=True,
+             checked=bool(c.get("on")), enabled=not c.get("dim"), tip=c.get("tip", ""))
+
+
+def _fill_display(ui, m: QMenu) -> None:
+    U = _ui()
+    combo = ui._display_combo
+    for i in range(combo.count()):
+        mode = combo.itemData(i)
+        _act(m, combo.itemText(i), fn=lambda _c=False, d=mode: ui._fire("set_display", d, None), checkable=True,
+             checked=i == combo.currentIndex())
+    colors = m.addMenu("Color by")
+    cc = ui._color_combo
+    for i in range(cc.count()):
+        _act(colors, cc.itemText(i).replace("Color by ", "").capitalize(),
+             fn=lambda _c=False, d=cc.itemData(i): ui._fire("set_display", None, d), checkable=True,
+             checked=i == cc.currentIndex())
+    m.addSeparator()
+    _act(m, "Isolate", "I", fn=lambda: ui._fire("isolate"), checkable=True, checked=ui._isolate_btn.isChecked())
+    _act(m, "X-ray", "X", fn=lambda: ui._fire("xray"), checkable=True, checked=ui._xray_toggle.isChecked())
+    m.addSeparator()
+    o = getattr(ui, "_overlays", {"scalp": False, "source": "off"})
+    _act(m, "Scalp", fn=lambda on: ui._fire("set_overlay", "scalp", on), checkable=True, checked=o["scalp"],
+         tip="The scalp, light grey and shaded, under the groom (view only)")
+    src = m.addMenu("Source mesh")
+    src.setToolTipsVisible(True)
+    for key, label in SOURCE_LABELS.items():
+        _act(src, label, fn=lambda _c=False, k=key: ui._fire("set_overlay", "source", k), checkable=True,
+             checked=o["source"] == key, tip=SOURCE_TIPS[key] + (" (view only)" if key != "off" else ""))
+    _fill_scalp_grid(ui, m)
+    _ = U
+
+
+GRID_TIP = ("The scalp's grid for painting and regions; each level x4 polygons. Masks and regions are carried to the "
+            "new grid; Update regions splits on it")
+
+
+def _fill_scalp_grid(ui, m: QMenu) -> None:
+    """W2C (notes 33 / 36): the fine scalp's level and smoothing, in reach of the panel (they were only in the node's
+    Advanced tab). One undo step a pick; the message line says how masks and regions were carried."""
+    info = ui._ask("scalp_grid") or {}
+    if not info:
+        return
+    grid = m.addMenu("Scalp grid")
+    grid.setToolTipsVisible(True)
+    grid.menuAction().setToolTip(GRID_TIP)
+    for lv in info.get("levels", []):
+        _act(grid, f"Level {lv}", fn=lambda _c=False, v=lv: ui._fire("set_scalp_grid", level=v), checkable=True,
+             checked=lv == info.get("level"), tip=GRID_TIP)
+    methods = info.get("methods", [])
+    if len(methods) > 1:
+        grid.addSeparator()
+        labels = info.get("labels", {})
+        for meth in methods:
+            _act(grid, labels.get(meth, meth), fn=lambda _c=False, v=meth: ui._fire("set_scalp_grid", method=v),
+                 checkable=True, checked=meth == info.get("method"),
+                 tip="Smooth: a rounder grid, its points on the scalp; Flat: the scalp's polygons cut up")
+
+
+def _fill_locks(ui, m: QMenu) -> None:
+    """The selected rows' own menu: the same as a right click on them."""
+    item = ui._tree.currentItem()
+    picked = ui._tree.selectedItems()
+    if item is None or (picked and item not in picked):
+        item = picked[0] if picked else None
+    if item is None:
+        _act(m, "Select locks in the tree or the viewport", enabled=False)
+        return
+    ui._fill_row_menu(item, m)
+    if m.isEmpty():
+        _act(m, "Nothing to do on this row", enabled=False)
+
+
+def _fill_effects(ui, m: QMenu) -> None:
+    _act(m, "Effects tab", fn=ui.show_effects_tab)
+    m.addSeparator()
+    _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
+    _act(m, "New influence layer", fn=lambda: ui._fire("add_influence_layer"))
+    _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))
+
+
+def _fill_help(ui, m: QMenu) -> None:
+    _act(m, f"{config.HDA_LABEL} help", "F1", fn=lambda: ui._fire("help"),
+         tip="The node's help page: every parameter and the panel")
+    keys = m.addMenu("Viewport keys")
+    for key, words in S.SHORTCUTS:
+        _act(keys, words, key, enabled=False)
+
+
+# ---------------------------------------------------------------------------
+# Rest | Anim
+# ---------------------------------------------------------------------------
+def build_rest_anim(ui) -> QWidget:
+    holder = QWidget()
+    holder.setObjectName("RestAnim")
+    lay = QHBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    cells = {}
+    for k, (key, text, tip) in enumerate((("rest", "Rest", REST_TIP), ("anim", "Anim", ANIM_TIP))):
+        b = QToolButton()
+        b.setText(text)
+        b.setCheckable(True)
+        b.setProperty("toggle", True)
+        b.setProperty("cell", True)
+        b.setProperty("seg", "left" if k == 0 else "right")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(tip)
+        b.setAccessibleName(text)
+        b.clicked.connect(lambda _c=False, on=(key == "anim"): _clicked(ui, on))
+        lay.addWidget(b)
+        cells[key] = b
+    ui._rest_anim = cells
+    set_rest_anim(ui, False, False)
+    return holder
+
+
+def _clicked(ui, anim: bool) -> None:
+    wired, on = getattr(ui, "_deform", (False, False))
+    set_rest_anim(ui, wired, on)    # the controller says what happened (refused: it stays)
+    if anim != on:
+        ui._fire("set_shot_deform", anim)
+
+
+def set_rest_anim(ui, wired: bool, on: bool) -> None:
+    ui._deform = (bool(wired), bool(on and wired))
+    rest, anim = ui._rest_anim["rest"], ui._rest_anim["anim"]
+    rest.setChecked(not (on and wired))
+    anim.setChecked(bool(on and wired))
+    anim.setEnabled(bool(wired))
+    anim.setToolTip(ANIM_TIP if wired else NO_ANIM_TIP)
+
+
+__all__ = ["build_menu_bar", "build_rest_anim", "set_rest_anim", "fill", "SOURCE_LABELS", "TOOL_MENU"]

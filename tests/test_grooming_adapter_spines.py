@@ -195,18 +195,23 @@ def test_scalp_wired_parm_is_not_in_the_cache_key():
     assert "scalp_wired" in ga._KEY_SKIP_PARMS
 
 
-def test_input_labels_are_four():
+def _build_hda():
+    """build_hda without Houdini: it imports hou at the top (nothing is built here). Each test imports it itself, so
+    the result does not depend on which test ran before in the same process (pytest-xdist splits them)."""
     import importlib
     import sys
     import types
-    if "hou" not in sys.modules:
-        sys.modules["hou"] = types.ModuleType("hou")       # build_hda imports hou at the top; nothing is built here
-        try:
-            bh = importlib.import_module("tools.fx.grooming.build_hda")
-        finally:
-            del sys.modules["hou"]
-    else:
-        bh = importlib.import_module("tools.fx.grooming.build_hda")
+    if "hou" in sys.modules or "tools.fx.grooming.build_hda" in sys.modules:
+        return importlib.import_module("tools.fx.grooming.build_hda")
+    sys.modules["hou"] = types.ModuleType("hou")
+    try:
+        return importlib.import_module("tools.fx.grooming.build_hda")
+    finally:
+        del sys.modules["hou"]
+
+
+def test_input_labels_are_four():
+    bh = _build_hda()
     assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 4
 
 
@@ -614,17 +619,17 @@ def test_tilt_and_picks_names_reach_the_network_and_the_key_rules():
 def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     """The user's decision (2026-11-30): the tilt turns each strand AFTER strand_smooth (before it the back lock kept
     40.9 of 50.6 deg, t91 S4); B6' (t97 should-fix 9): also after hairclump, whose clump curves carried a turn made
-    before it along the lock (a flipped lock turned 8-11 deg where the rule says 0), and before length_frizz."""
+    before it along the lock (a flipped lock turned 8-11 deg where the rule says 0), and before length_frizz. v0.3: the
+    order is the effects stack's (a new or migrated stack: clump, Lock tilt, length, frizz), each a node of the stack."""
     import inspect
 
-    from tools.fx.grooming import build_hda
+    build_hda = _build_hda()
     assert "tilt_strand(" not in build_hda.VEX_STRAND_SMOOTH
     src = build_hda.VEX_STRAND_TILT_APPLY
     assert src.count("tilt_strand(") == 2      # defined once, called once
     assert "if (len(tl0) == 0) return;" in src  # no tilt: nothing written
-    body = inspect.getsource(build_hda)
-    i_clump = body.index('"hairclump::2.0", "clump"')
-    i_tilt = body.index('"strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [clump, begin]')
-    i_lf = body.index('"length_frizz", VEX_LENGTH_FRIZZ, PRIM, [tilt]')
-    assert i_clump < i_tilt < i_lf
+    body = inspect.getsource(build_hda._fx_pass)      # W3: one pass of the stack, its nodes
+    assert 'w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])' in body
+    order = config.EFFECT_BASE_ORDER
+    assert order.index("clump") < order.index("tilt") < order.index("length") < order.index("frizz")
     assert "tilt_at(" in build_hda.VEX_MESH_CARRY and "edit_tilt" in build_hda.VEX_SPINE_EDIT

@@ -97,6 +97,18 @@ def radial(entry: str) -> bool:
         return False
 
 
+def _status_after_menu(text: str, error: bool = False) -> None:
+    """The status line now and once more after the radial menu has closed: an entry's script runs while the menu is
+    up, and what it put on the status line was gone once it closed (075's item 5: a radial Paint with no paint layer
+    said nothing, the panel's line said why)."""
+    _status(text, error)
+    try:
+        import hdefereval
+        hdefereval.executeDeferred(lambda: _status(text, error))
+    except Exception:          # no UI (hython, tests)
+        pass
+
+
 def _said(c, call):
     """Run a radial entry with what the panel says also put on the status line: the artist is looking at the
     viewport, not at the panel (t73: Paint with a lock selected said nothing where it was used)."""
@@ -108,7 +120,7 @@ def _said(c, call):
     def both(text, error=False, *a, **k):
         own(text, error, *a, **k)
         if text:
-            _status("MONO Grooming: " + text if not text.startswith("MONO Grooming") else text, error)
+            _status_after_menu("MONO Grooming: " + text if not text.startswith("MONO Grooming") else text, error)
     had_own = "set_message" in getattr(view, "__dict__", {})   # set on the instance before (a test's spy)
     view.set_message = both
     try:
@@ -118,6 +130,99 @@ def _said(c, call):
             view.set_message = own
         else:
             del view.set_message           # the class's own method again
+
+
+# ---------------------------------------------------------------------------
+# The operation toolbar (W1, P3 T): the viewer states' bar calls the panel's controller, as the radial menu does
+# ---------------------------------------------------------------------------
+
+TOOLBAR_CALLS = ("set_tool", "toggle_section", "toggle_redraw", "handles_auto", "reset_tilt", "reset_shape",
+                 "set_tilt_deg", "set_section_x")
+
+
+def toolbar(name: str, *args) -> bool:
+    """A toolbar change (`points_keys.toolbar_change` gives `name` and `args`): the controller's own function, the one
+    the panel's button called before the toolbar replaced it. Never raises: a failure goes to the status line."""
+    if name not in TOOLBAR_CALLS:
+        raise KeyError(name)
+    try:
+        c = controller()
+        if c is None:
+            _status(ws.NO_NODE, error=True)
+            return False
+        return bool(_said(c, lambda: getattr(c, name)(*args)))
+    except Exception as e:
+        _kept()["errors"] = (_kept()["errors"] + [traceback.format_exc()])[-10:]
+        _status(f"MONO Grooming: {name} failed: {e}", error=True)
+        return False
+
+
+def toolbar_strip() -> dict:
+    """What the panel shows for the tool in hand (`controller.tool_strip`), for the toolbar's values; {} without an
+    open panel (the toolbar then shows the tool record alone)."""
+    try:
+        panels = _panels()
+        c = (([c for ui, c in panels if _visible(ui)] or [c for _ui, c in panels]) or [None])[-1]
+        return dict(c.tool_strip()) if c is not None and getattr(c, "node", None) is not None else {}
+    except Exception:
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# L / B from Select too (P5, the user 2026-12-06): the shelf tools config/Hotkeys binds in the Scene Viewer
+# ---------------------------------------------------------------------------
+
+def _scene_viewer():
+    """The Scene Viewer under the cursor, else the first one."""
+    try:
+        pane = hou.ui.paneTabUnderCursor()
+        if pane is not None and pane.type() == hou.paneTabType.SceneViewer:
+            return pane
+        return hou.ui.paneTabOfType(hou.paneTabType.SceneViewer)
+    except Exception:
+        return None
+
+
+def hotkey_target():
+    """(node, in a SOP network): the MONO Grooming node L / B act on in the viewer's network, selected first, else
+    the displayed one (`workspace.hotkey_target`), else None."""
+    from apps.houdini import grooming_adapter as ga
+    nt = ga._node_type()
+    viewer = _scene_viewer()
+    net = viewer.pwd() if viewer is not None else None
+    sop = net is not None and net.childTypeCategory() == hou.sopNodeTypeCategory()
+    if nt is None:
+        return None, sop
+    selected = [n for n in hou.selectedNodes() if n.type() == nt]
+    here = [n for n in selected if net is not None and n.parent() == net]
+    shown = net.displayNode() if sop else None
+    displayed = shown if shown is not None and shown.type() == nt else None
+    return ws.hotkey_target(here or selected, displayed), sop
+
+
+def hotkey(entry: str) -> bool:
+    """L / B outside Edit points (the shelf tools `workspace.HOTKEYS` assigns): the radial menu's Draw lock / Paint on
+    the selected or displayed MONO Grooming node. None there: nothing happens (outside a SOP network not even a
+    message: the key does nothing there either without us). Never raises."""
+    try:
+        node, sop = hotkey_target()
+        if node is None:
+            if sop:
+                _status(ws.NO_TARGET)
+            return False
+        c = controller()
+        if c is None or getattr(c, "node", None) is None or c.node.path() != node.path():
+            if c is not None and not isinstance(getattr(c, "view", None), StatusView):
+                c.set_node(node)            # the panel moves to the node the key acts on
+            else:
+                from tools.fx.grooming import controller as ctl
+                c = ctl.GroomController(ctl._adapter(), StatusView())
+                c.set_node(node)
+        return bool(_said(c, lambda: ws.run(c, entry)))
+    except Exception as e:
+        _kept()["errors"] = (_kept()["errors"] + [traceback.format_exc()])[-10:]
+        _status(f"MONO Grooming: {entry} failed: {e}", error=True)
+        return False
 
 
 def checked(entry: str) -> bool:
@@ -205,5 +310,5 @@ def leave_workspace() -> bool:
     return hou.ui.curDesktop().name() == before
 
 
-__all__ = ["radial", "checked", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
+__all__ = ["radial", "checked", "toolbar", "toolbar_strip", "TOOLBAR_CALLS", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
            "leave_workspace", "StatusView"]

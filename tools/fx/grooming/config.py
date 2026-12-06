@@ -58,6 +58,11 @@ OUTPUT_LABELS = ("Display", "Groom", "Mesh")   # B7' item 11: output 2, the hair
 # tick on one Helen lock: 0.14 s, its largest 0.36 s); past this many strands (a group) a fraction of
 # them, snapped to PREVIEW_FACTOR_STEP, and the panel says which fraction
 DRAG_STRAND_BUDGET = 10_000
+# W3: the compiled per-lock loop (build_hda._compile_loop). Python cannot run inside it, so what it loads from the
+# cache comes in packed, tagged `feed` (loop_feed), and what it keeps leaves it packed, tagged `emit` (loop_store)
+LOOP_FEED = {"auto": 1, "under": 2}         # the lock's automatic roots; its strands under its top effect
+LOOP_EMIT = {"strands": 0, "auto": 1, "thin": 2, "under": 3, "top": 4}
+FX_NO_EFFECT_KEY = "none"     # the effects part of the prefix key of a lock of one effect: its strands before any effect
 DRAG_SEGMENTS = 12
 # Focus (the panel's selection): the selected locks keep their colour, the others are drawn see-through
 GHOST_ALPHA = 0.15            # per strand: a lock is thousands of strands deep, so it adds up; 0.04-0.12
@@ -93,6 +98,21 @@ REGION_FOOTPRINT = 0.5
 # Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose
 # meshes are within this (cm) of the nearest share it (layers lying on each other)
 REGION_MESH_SHARE_CM = 0.1
+# note 49 mesh limit: a lock may claim open skin by Influence only where its own mesh lies within this of the nearest
+# mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
+REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
+REGION_MESH_OVER_MAX_CM = float("inf")
+# note 49: the weighted pick takes a lock only within this many sizes of its root oval (logic.region_owners oval_max);
+# past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
+# of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
+# 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
+# Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
+# prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
+REGION_WEIGHT_OVALS = 10.0
+# pick 1 (the user's "grow by distance", 2026-12-06): above Influence 1 a lock takes skin past its own mesh only within
+# (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
+# Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
+INFLUENCE_BAND_CM = 10.0
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
@@ -110,6 +130,7 @@ START_TARGET = 0.47
 WHORL_FILL = 0.3     # extra strands at a whorl, x the lock's start cross-section
 REGION_SUBDIV = 2              # bilinear subdivisions of the scalp before the split (x4 points each)
 SECTION_MIN_THICK_RATIO = 0.3  # cross-section floor of a lock: thickness counted as >= 30 % of its width
+FEW_ROOT_SHARE = 0.5           # note 49 / P8: a lock whose skin is under this share of its root oval gets a warning
 
 LOCK_NAME_DIGITS = 2           # fringe_01
 
@@ -134,7 +155,12 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #   "density" a density layer: `density` (D), opacity, owner; its mask layers name it as their `parent`
 #   "paint"   a mask layer: the brush paints a value and a coverage per skin point; unpainted skin is transparent
 #   "fill"    a mask layer: one value over all the skin, full coverage
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill")
+#   "influence" an Influence layer (note 49, the user's pick (a), 2026-12-06): owner and opacity like a density layer,
+#             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
+#             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
+#             and takes no density: the density code reads kind "density" only
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number
@@ -161,7 +187,7 @@ BRUSH_FACING_DEG = 75.0
 #             the layers' density); before any hair is known, the density asked
 #   "layer"   the painted layer alone: its value (white 1, black 0) where it has coverage, dark elsewhere
 #   "roots"   a dot at every root of the full groom on a plain scalp
-MASK_VIEWS: tuple[str, ...] = ("density", "layer", "roots")
+MASK_VIEWS: tuple[str, ...] = ("layer", "density", "roots")
 ROOT_DENSITY_CELL_CM = 0.5     # roots and skin are counted in boxes of 3 cells of this size across
 PAINT_STATE = "mono_grooming_mask_paint"   # the Python viewer state (apps/houdini/grooming_paint_state.py)
 UNDO_CACHE_PARM = "undo_cache_gb"   # how much hair the per-lock cache may hold (GB): what undo finds without a recook
@@ -194,6 +220,13 @@ STROKE_TOL_CM = 0.25
 # expected to stay within this. Fewer handles than the edit was made with may not hold it (a local bend needs
 # handles close together): the function returns the distance so the caller can say so
 RESAMPLE_TOL_CM = 0.25
+# Note 28 (the user, t114): Ctrl + click on a picked lock's guide inserts a handle there, Del removes picked ones; the
+# others stay where they are. A click within SHARE_GAP of the lock's length (or SHARE_GAP_CM, the larger) of a handle
+# inserts nothing. Uneven handles store their shares (`Lock.shares`, prim array ATTR_EDIT_SHARE); shares within
+# SHARES_EVEN_EPS of k / (K - 1) are stored as [] (even, the groom byte-equal)
+SHARE_GAP = 0.03
+SHARE_GAP_CM = 0.5
+SHARES_EVEN_EPS = 1e-6
 # A stored root at the root frame's origin (within this, scene units) was never moved: it stays the measured root
 # (the spike's VEX rule); a moved root goes onto the skin (U5)
 ROOT_MOVED_EPS = 1e-7
@@ -210,6 +243,12 @@ DRAWN_ROOT_FADE = 0.25
 DRAWN_WIDTH_CM = 2.0           # the panel's first values for a new drawn lock (spike t76 Q5's test lock)
 DRAWN_THICK_CM = 0.6
 DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip
+# A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
+# multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
+# taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).
+RAMP_VALUE_RANGE = (0.0, 2.0)
+RAMP_KEYS_MAX = 32
+RAMP_TAPER_KEYS = 9            # keys a ramp editor starts from when the lock has only its taper
 # Limits of what an edit may ask for (t84 B-2: a scale of 1e9 crashed the cook, a width of 1e6 cm or a stroke
 # 1e6 cm off the skin ran for minutes). Past them the adapter raises ValueError naming the limit and writes nothing.
 # Chosen from what an artist can mean, with room (Helen: locks 12.6-89.6 cm, a drawn lock 2 x 0.6 cm):
@@ -244,6 +283,8 @@ ATTR_EDITED = "edited"
 # the redesign's tilt (B2'): `logic.flat_tilts` as a prim float array beside edit_cp ([] = no tilt: the turn is
 # skipped, and lock_keys leaves an empty one out of the key, so an untilted lock's key is what it was)
 ATTR_EDIT_TILT = "edit_tilt"
+# note 28: the shares of a lock's handles along it when they are uneven (`logic.flat_shares`; absent or [] = even)
+ATTR_EDIT_SHARE = "edit_share"
 # the Python viewer state of Edit points / Draw lock: the node's OWN state since the redesign (B3', the user
 # 2026-11-30: a nodeless state cannot bind Houdini's xform handle, t91 S2), so it is named after the node type
 POINTS_STATE = HDA_TYPE
@@ -274,7 +315,9 @@ UNDO_SPINE: dict[str, str] = {
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
-    "thick": "MONO Grooming: Handle thickness",         # B7': a handle's thickness x
+    "thick": "MONO Grooming: Handle depth",         # B7': a handle's thickness x
+    "insert": "MONO Grooming: Insert handle",           # note 28 (Ctrl + click on the guide)
+    "remove_handles": "MONO Grooming: Remove handle",   # note 28 (Del with handles picked)
     "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",
@@ -320,3 +363,78 @@ HANDLE_CORE_PX = 11.0
 HANDLE_DRAW_RATIO = 15.5 * 1.25 / 24.0
 # a drawn lock's curve through its handles is sampled this many times a segment (the spike's Q4 fit)
 CURVE_SAMPLES = 40
+
+# ---- v0.3 effects stack (docs/plans/grooming_v0_3.md; B1 contract block there; tools/fx/grooming/effects.py) ----
+# `groom_data` schema 8 adds `effects` (the stack, bottom = first applied) and `sections` (drawn section outlines).
+# Kinds of effect. The BASE effects are always in the stack, one each, with fixed ids, never removed: Section shape
+# (pinned at the bottom, Q12), Clump, Lock tilt (the fixed row: never off, carries no influence), Length, Frizz
+# (Q3: today's per-lock clump / length_mult / frizz settings drive them through "setting:<key>" links).
+EFFECT_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz", "curl", "kink", "bend")
+EFFECT_BASE_KINDS: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")
+EFFECT_ADDABLE: tuple[str, ...] = ("clump", "curl", "kink", "frizz", "length", "bend")   # the Add menu (Q2 A)
+EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 3, "section": 4}
+# Show influence / Color by "Influence: <effect>": hidden until v0.3.1 (the user, 2026-12-04, t113 should fix 1: the
+# HDA does not draw it yet, `effect_view` is a stub). The code stays; True brings the toggle, the row menu item and the
+# Color by entry back.
+SHOW_INFLUENCE = False
+EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
+EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
+                                 "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
+                                 "bend": "Bend"}
+EFFECT_SETTING_LINK = "setting:"        # a param "setting:<key>" = the lock's resolved setting <key>
+# An effect's painted mask: MaskLayer rows with these kinds and `parent` = the effect's id (plan section 5). Their
+# per-point data sits on MASK_PARM like a density mask's; the density code never reads them.
+EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
+EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
+EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
+EFFECT_CLUMP_LEVELS = (1, 3)
+EFFECT_SEED_MAX = 2 ** 31 - 1
+# The node's Advanced parms that v0.2b read and the base effects now hold (scene units / cycles over the strand, as
+# the parms were). `migrate(raw, legacy=...)` takes a scene's own values; these are the HDA's defaults.
+LEGACY_EFFECT_PARMS: dict[str, float] = {"clump_size": 0.006, "frizz_amp": 0.004, "frizz_freq": 8.0}
+# Curl (S2, plan section 6; Q16 B): a strand the curl reaches gets ceil(length x turns x CURL_POINTS_PER_TURN)
+# segments when it has fewer; at most CURL_POINTS_CAP points a strand (a capped strand is reported, never silent).
+# The cook targets hold at CURL_TARGET_TURNS_PER_CM on Helen: at most CURL_TARGET_COOK_X x v0.2b's cook and
+# CURL_TARGET_POINTS_X x its points; denser curls are measured and recorded with their cost, not refused.
+CURL_POINTS_PER_TURN = 16
+CURL_POINTS_CAP = 400
+CURL_TARGET_TURNS_PER_CM = 0.16
+CURL_TARGET_POINTS_X = 3.0
+CURL_TARGET_COOK_X = 2.0
+# Kink (S2): the amplitude the artist sets is the per-strand p95 offset: Houdini's noise() reaches ~0.46 of its range
+# at p95, so the noise is scaled by KINK_NOISE_GAIN. Its frequency is limited to the strand's points by default (Guide
+# Process Frizz's Limit Frequency): at most 1 / (KINK_POINTS_PER_PERIOD x segment length), which is the plan's
+# "today's 0.74 cm segments carry up to ~0.5 per cm". grooming-check judges the frequency only where a noise period
+# has KINK_JUDGED_POINTS points or more.
+KINK_NOISE_GAIN = 2.18
+KINK_POINTS_PER_PERIOD = 2.7
+KINK_JUDGED_POINTS = 4
+# Clump levels (S2): a level under this x the strand spacing (1 / sqrt(density)) is mostly single strands: the panel
+# warns (Helen at 150 / cm2: 0.33 cm)
+CLUMP_LEVEL_MIN_SPACINGS = 4.0
+# Section shape (S4, Q10-Q15). A shape is a closed outline in the unit box [-1, 1]^2, star-shaped from its centre
+# (Q11), held as its polar radius at SECTION_RAYS equal angles (S4's VEX used 128). SECTION_AUTO = today's section
+# (the card for a mesh lock, the drawn lock's box fill): the built-in setting, so a migrated scene is unchanged.
+SECTION_RAYS = 128
+SECTION_PRESETS: tuple[str, ...] = ("ellipse", "box", "diamond", "star")
+SECTION_AUTO = "auto"
+SECTION_REF = "section:"               # a key's shape "section:<id>" = a drawn outline in `groom_data.sections`
+SECTION_POINTS_RANGE = (8, 64)          # points of a drawn outline
+SECTION_KEYS_MAX = 16                  # shape keys along a lock
+SECTION_ASPECT_RANGE = (0.05, 10.0)    # a key's thickness / width; absent = the lock's own
+SECTION_BOX_ROUNDNESS = 0.2            # first values of the presets (S4's)
+SECTION_STAR_POINTS = 5
+SECTION_STAR_POINTS_RANGE = (3, 12)
+SECTION_STAR_INNER = 0.45
+SECTION_STAR_INNER_RANGE = (0.05, 0.95)
+UNDO_EFFECT: dict[str, str] = {
+    "add": "MONO Grooming: Add effect",
+    "remove": "MONO Grooming: Delete effect",
+    "move": "MONO Grooming: Move effect",
+    "toggle": "MONO Grooming: Effect on / off",
+    "rename": "MONO Grooming: Rename effect",
+    "set": "MONO Grooming: Effect settings",
+    "mask": "MONO Grooming: Effect mask",
+    "section": "MONO Grooming: Section shape",
+    "outline": "MONO Grooming: Drawn section",
+}

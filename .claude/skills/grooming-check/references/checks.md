@@ -25,6 +25,9 @@ Per strand, over its polyline. `p95` = 95th percentile over strands. Reference =
 | tip_center_off_worst | hair centre off the mesh centre in the last tenth, in mesh widths | | 0.23 worst on Helen |
 | fold_share, lock_fold_worst | strand points whose direction turns over 60 deg from the spine's there (folds, hooks) | | 0.02 % on Helen |
 | lock_turned_worst | share of hair length turned over 30 deg from the spine, worst tenth 3-9 of any lock, at most 0.10 | | strands crossing their lock to join it, and the crown's footprint hairpins; 7e33860 0.36 (hair_base_01 / 03 / 08 / 11 / 17), v0.1 0.05. Tenths 1-2 left out: there hair leaves the skin and the crown caps' spine starts steeper than the hair (v0.1 0.6-0.9) |
+| lock_inside_worst | share of a lock's hair inside its mesh's cross-section (the source section's convex hull + 0.02 cm, at every other spine point), mean over its rings, worst lock, at least 0.45 | | hair beside its mesh. Helen (t119, 61 locks): lead 0.514, W2B 0.54, worst hair_base_15 (its root ring holds 0 %: strands rise from the footprint to a cap floating over the skin); p5 0.57-0.61. 0.45 sits 0.06 under that: a lock half outside its mesh fails |
+| lock_fill_w_low / lock_fill_w_high | hair p5-p95 across the width over the same of an even fill of the mesh section, mean over the body rings (0.15-0.9), lowest / highest lock, 0.80 .. 1.35 | | low: hair bunched narrower than its mesh (lock_width_ratio_worst is the same idea on the hair's mass); high: hair spread past it. Helen 0.90-1.20 (Clump 0 gives 1.18, phase A). The body already fills its mesh: note 57's thin look is not width (phase A) |
+| lock_fill_d_low / lock_fill_d_high | the same in depth, 0.50 .. 1.50 | | low: a flat sheet in a thick mesh (Helen 0.62-0.64: thin caps hair_bang_08 / hair_base_19); high: hair thicker than its mesh (Helen 1.28-1.29: back ribbons thinner than Lock thickness min x width) |
 | lock_outside_worst | share of hair beyond its lock's cross-section (mesh 1-99 % extent on its two axes across the spine) by 2 mm, worst tenth 3-9, at most 0.30 | | hair crossing the gap between the skin and a lock floating over it, in bundles: the spike on hair_base_11, fuzz on _17, standing strands on _08 (7e33860 0.30, even roots 0.53, now 0.27 at the back locks' tenth 8 as v0.1 0.25). v006 is not measurable per lock (a guide groom: its tips run past the cards, 0.97 by nearest piece); 0.30 sits under the defect caps (0.32-0.53) and over v0.1's back locks, whose shots show no crossing hair |
 | skin_thin_share / lock_skin_thin_worst | scalp (and worst region) with under half the roots its regions ask for within 5 mm, whorl roots and start extras left out; at most 0.05 / 0.20 | | roots moved round lock roots leave the skin between thin: v0.1 0.84, 7e33860 0.23. Skin under floating mesh (every owner's mesh higher than the node's root_far_cm) is left out and reported apart: the tool moves those roots to the lock start on purpose, as v006 does. Stricter than v006 (0.75 there: its hand-placed roots bunch, spacing 0.51) because the user chose the set density where a lock lies within reach. Skin owned by a lock whose Latest join (`join_limit`, v0.2b) is under 1 is left out too (the artist moved its late roots to the lock start) and judged on its own line |
 | latest_skin_uncovered | only on a groom with a lock whose Latest join is under 1: that lock's skin (any owner) with no hair point of any lock within 5 mm of the prim's centre, by area; at most 0.05. Read it as bare AT THE SURFACE, not as skin a camera sees: hair hanging further over the skin does not count (t84: with hair within 6 cm above and 0.5 cm sideways, no fringe skin is bare at unset, 0.5 or 0.3), points not segments, one centre a prim. Its bare share (no root within 5 mm) and its thin share were it judged are reported (`latest_join_skin`) | | Helen's fringe at 0.3: the skin under hair_bang_02 / 03 / 19 / 20 81 % without roots (v006 97 %) but covered by the hair lying over it. With no such lock no number changes |
@@ -54,6 +57,35 @@ Check where the reference puts its roots (`t47_root_spread/probe_ref_roots.py`) 
 whorl a bug. Measure the hair share per tenth of a lock against its mesh's (`probe_mass.py`) and root to
 own mesh vs any mesh (`probe_roots.py`) before blaming the fit: 59 % of roots over 1 cm from their own
 mesh was the region rule, not the fit.
+
+Effect checks (v0.3, `EFFECT_LIMITS`, plan section 9 and block B4). Each is the effect against its OWN parameters on
+the strands it reaches, never a v0.2b limit loosened for it; the v0.2b checks keep running on the base groom.
+- `curl_radius_relerr_p95` / `curl_turns_relerr_p95`: too few points a turn (16 is the rule; 8 reads small and fails
+  kink_p95 on the stack), a radius or turns ramp not applied, the per-clump centre drifting from the strand.
+- `kink_amp_off` / `kink_cross_off`: the x 2.18 noise gain missing (amplitude reads ~0.46), frequency not limited to the
+  strand's points (crossings fall, only judged with 4+ points a period). Crossings are read on both axes (0.72 for x,
+  0.85 for y), so the network's frame does not matter. A low frequency on short strands reads under 1 (0.864 at 0.25
+  per cm on hair_base_03): the gain was measured at 0.6 per cm (see the plan's B4 block).
+- `frizz_amp_off` / `frizz_cross_off`: today's `length_frizz` changed (B2 must keep it byte-equal); the gain and crossing
+  rate are measured on Helen (FRIZZ_GAIN, FRIZZ_CROSS). A strand carries 3-6 cycles, so crossings are pooled over strands.
+- `length_relerr_p95`: cut-or-extend not exact, a blend by w applied twice.
+- `clump_radius_off` / `clump_nested` / `clump_cross_lock`: a level's size not passed (sizes are scene units), Clump
+  Within Clumps off, a level's ids taken per groom instead of per lock (levels 2-3 repeat ids across locks: keyed by
+  (lock, id)).
+- `bend_err_p95_deg`: down mode reads the network's soft approach, a (1 - exp(-angle x w / a)) for a tip at a from
+  down (S2's hard stop, min(angle, a), only for S2's prototype). Helen's locks hang near down, so a fault must be
+  large to show: 40 for 30 reads 5.65.
+- `section_outside_p95` / `section_bare_over_even` / `section_ring_off`: hair laid out in another shape than the key,
+  the polar re-rank missing (bare cells +0.17), measured with Clump on (+0.145) or with the root fan in (outside 0.34 on
+  hair_base_07): the check leaves out points before a strand's `fit_blend`, else keeps only strands rooted at the lock's
+  start. Each point is judged at its own u (lerp(`fit_u0`, 1, i / (n - 1)), kept on `groom_cache`): the spine's frame
+  there (turned by the lock's tilt) and the section fitted to the rings either side of it, blended by u. Judged at the
+  station instead, a steeply tapering tip read bare (hair_back_05 +0.051, own u +0.009). The fit is to the ring's radii (a ring of another shape fails ring_off, 0.15+). Never lerp two rings: they do not start
+  at the same ray. Never read the size from a ring's box alone: the ring's points sit at equal angles across the real
+  lock and miss a star's tips (box map 0.052 on a right ring; fitted 0.0001).
+- The checks above run on the base groom (Section off, Clump level 1): a Section on a mesh lock takes the hair off its
+  card on purpose (width_mid 0.47 on hair_back_05 with a star).
+- `effect_leak_share`: an effect moving strands outside its scope or where its ramp is 0.
 
 Lessons that cost time:
 - An average or a median over all strands passes a groom where every strand has one bad corner.

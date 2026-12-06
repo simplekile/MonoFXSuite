@@ -266,14 +266,19 @@ class MaskPaint(object):
                                          params={"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "radius": 2.0,
                                                  "style": hou.drawableGeometryPointStyle.LinearCircle})
         self.dots.setTransform(self.xform)
-        self.reroot(cook=False)       # entering never cooks: what the cache holds, or the density asked
+        # W2B (note 34): entering applies the strip's view at once, as choosing it by hand does. Entering
+        # switches the display to Hair preview, so without a cook the density / roots view showed the last
+        # count (or nothing, for locks isolated out) until the view was clicked again. The cost: growing the
+        # locks the cache misses, once (their full hair, output 1's keys); the layer view never cooks.
+        self.reroot(cook=gm.BRUSH["view"] in ("density", "roots"))
         self.recolour()
         self.view_shown = gm.BRUSH["view"]
         gm.BRUSH.pop("count_roots", None)
         node.addEventCallback((hou.nodeEventType.ParmTupleChanged,), self._parm_changed)
         _watch_esc(True)
         try:
-            self.scene_viewer.hudInfo(template=bk.hud_template())
+            self._hud_view = gm.BRUSH.get("view", "layer")
+            self.scene_viewer.hudInfo(template=bk.hud_template(self._hud_view))
             self.show_brush()
         except Exception:
             _note(traceback.format_exc())
@@ -379,7 +384,15 @@ class MaskPaint(object):
         if self.session is None or LIVE.get("state") is not self:
             return
         brush = dict(gm.BRUSH)
-        values = bk.hud_values(brush, self.layer_name())
+        view = brush.get("view", "layer")
+        if view != getattr(self, "_hud_view", None):     # the legend's rows follow the view (note 35)
+            self._hud_view = view
+            self.scene_viewer.hudInfo(template=bk.hud_template(view))
+        try:
+            reference = float(self.session.base_density()[1]) if view == "density" else None
+        except Exception:
+            reference = None
+        values = bk.hud_values(brush, self.layer_name(), reference)
         self.scene_viewer.hudInfo(values=values)
         STATS["hud"] = values             # what the HUD was given last (tests: Houdini cannot read it back)
         put = getattr(self.scene_viewer, "_setCurrentStateParm", None)
@@ -422,6 +435,13 @@ class MaskPaint(object):
 
     def onParmChangeEvent(self, kwargs):
         try:
+            if kwargs["parm_name"] == "tool":       # W1 (P3 T): the toolbar's tool strip, as in Edit points
+                from apps.houdini import grooming_workspace as gw
+                from tools.fx.grooming import points_keys as pk
+                calls = pk.toolbar_change("tool", kwargs["parm_value"], {"tool": pk.TOOL_PAINT})
+                for call in calls:
+                    gw.toolbar(*call)
+                return
             self.set_brush(**bk.field_change(kwargs["parm_name"], kwargs["parm_value"], gm.BRUSH))
         except Exception:
             _note(traceback.format_exc())
@@ -617,6 +637,12 @@ def register(force: bool = False) -> None:
     # the bar above the viewport: the panel's Radius, Softness, Grey, Eraser (one source, gm.BRUSH)
     limits = {"radius": (bk.RADIUS_MIN_CM, bk.RADIUS_BAR_MAX_CM), "soft": (0.0, 1.0), "grey": (0.0, 1.0)}
     defaults = bk.bar_values(gm.BRUSH)
+    # W1 (P3 T): the four tools first, as in Edit points' toolbar (Paint's cell on)
+    from tools.fx.grooming import points_keys as pk
+    _parm, _kind, tool_label, tool_help, _where = pk.TOOLBAR[0]
+    template.bindParameter(hou.parmTemplateType.Menu, name="tool", label=tool_label, help=tool_help,
+                           menu_as_button_strip=True, hide_label=True, default_value=pk.TOOL_PAINT,
+                           menu_items=[tuple(i) for i in pk.TOOL_ITEMS])
     for field, name, label in bk.BAR:
         if field == "erase":
             template.bindParameter(hou.parmTemplateType.Toggle, name=name, label=label,
@@ -624,7 +650,7 @@ def register(force: bool = False) -> None:
         else:
             lo, hi = limits[name]
             template.bindParameter(hou.parmTemplateType.Float, name=name, label=label, min_limit=lo,
-                                   max_limit=hi, default_value=defaults[name])
+                                   max_limit=hi, default_value=defaults[name], help=bk.BAR_HELP[name])
     # F swaps paint / erase: a hotkey of the state's menu (Houdini's own F, frame, is not run then)
     keys = hou.PluginHotkeyDefinitions()
     keys.addContext(HOTKEY_CONTEXT, LABEL, "The mask brush of MONO Grooming")

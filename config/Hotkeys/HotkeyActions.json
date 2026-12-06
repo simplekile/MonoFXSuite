@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "symbol": "",
+  "categories": [
+    {
+      "symbol": "h.pane.gview",
+      "label": "Scene Viewer",
+      "description": "",
+      "actions": [
+        {
+          "symbol": "h.pane.gview.tool:monofx_grooming_draw_lock",
+          "label": "MONO Grooming: Draw lock",
+          "description": "Draw lock on the selected or displayed MONO Grooming node (shelf tool monofx_grooming_draw_lock)"
+        },
+        {
+          "symbol": "h.pane.gview.tool:monofx_grooming_paint",
+          "label": "MONO Grooming: Paint",
+          "description": "Paint on the paint layer selected in the MONO Grooming panel (shelf tool monofx_grooming_paint)"
+        }
+      ]
+    }
+  ]
+}

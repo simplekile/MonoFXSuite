@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "symbol": "",
+  "contexts": [
+    {
+      "symbol": "h.pane.gview",
+      "bindings": [
+        {
+          "action": "h.pane.gview.tool:monofx_grooming_draw_lock",
+          "keys": [
+            "L"
+          ]
+        },
+        {
+          "action": "h.pane.gview.tool:monofx_grooming_paint",
+          "keys": [
+            "B"
+          ]
+        }
+      ]
+    }
+  ]
+}

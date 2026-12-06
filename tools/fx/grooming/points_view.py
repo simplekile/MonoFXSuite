@@ -116,6 +116,30 @@ def nearest_spine(spines: dict, M, mouse, limit: float, size=None):
     return int(owner[j]), float(d[j])
 
 
+def nearest_spine_point(spines: dict, M, mouse, limit: float, size=None):
+    """Note 28: as `nearest_spine`, with the point of that spine nearest the mouse on screen, back in model space
+    (the segment's ends mixed by the screen place, enough for a click): (lock id, point, px) or (None, None, inf)."""
+    ids = [i for i in sorted(spines) if len(spines[i]) >= 2]
+    if not ids:
+        return None, None, math.inf
+    P = np.concatenate([np.asarray(spines[i], dtype=float) for i in ids])
+    owner = np.concatenate([np.full(len(spines[i]), i) for i in ids])
+    s, w, _z = project(P, M)
+    ok = in_front(w, s, size)
+    keep = (owner[:-1] == owner[1:]) & ok[:-1] & ok[1:]
+    if not keep.any():
+        return None, None, math.inf
+    d = segment_distance(s[:-1], s[1:], mouse)
+    d[~keep] = np.inf
+    j = int(np.argmin(d))
+    if d[j] > limit:
+        return None, None, math.inf
+    a, b = s[j], s[j + 1]
+    ab = b - a
+    t = float(np.clip(np.dot(np.asarray(mouse, dtype=float) - a, ab) / max(float(np.dot(ab, ab)), 1e-12), 0.0, 1.0))
+    return int(owner[j]), P[j] * (1 - t) + P[j + 1] * t, float(d[j])
+
+
 def screen_spines(spines: dict, M, size=None) -> dict:
     """{id: [screen point or None]} for `points_keys.box_locks` (None for a point behind the eye, which breaks the
     line)."""
@@ -221,6 +245,31 @@ def tilt_sign(tangent, view_dir) -> float:
     """+1 when a counter-clockwise turn on screen is a positive tilt about `tangent` (the tangent points towards
     the eye), -1 when it points away. `view_dir` is the camera's look direction (from the eye into the scene)."""
     return 1.0 if float(np.dot(unit(tangent), unit(view_dir))) <= 0.0 else -1.0
+
+
+SECTION_SIGN_UP = 0.15     # how much the top of the screen counts against the near side (section_tilt_sign)
+
+
+def section_tilt_sign(tangent, view_dir, up_dir, right_dir) -> float:
+    """The sign a Section-mode drag's degrees take as a tilt about `tangent` (v0.3 user look, note 8: a drag right
+    turned the section left when the camera looked at the lock from its tip): the part of the section the viewer
+    watches moves the way the mouse does. That part is the side facing the eye, or the top of the screen where the
+    lock points along the view (end-on: the top moves right, a clockwise turn, as the ring dial's `tilt_sign`). A
+    positive tilt moves a point o of the section along tangent x o; +1 when that goes right on screen. A lock lying
+    across the screen left to right turns its near side up or down under a sideways drag, with no right or left:
+    +1. Directions in one space; `view_dir` from the eye into the scene.
+    The watched point is the side facing the eye plus SECTION_SIGN_UP x up: the near side wherever the lock is seen
+    from its side, the top where it is seen end-on. One view gives no answer (the two cancel: about 8.5 deg off end-on,
+    from below, where the near side is the bottom of the screen and the top would turn the other way): +1 there."""
+    t = unit(tangent)
+    o = -unit(view_dir) + SECTION_SIGN_UP * unit(up_dir)
+    o = o - t * float(np.dot(o, t))
+    if float(np.linalg.norm(o)) < 1e-9:
+        return 1.0
+    m = float(np.dot(np.cross(t, unit(o)), unit(right_dir)))
+    if abs(m) < 1e-3:
+        return 1.0
+    return 1.0 if m > 0 else -1.0
 
 
 def unwrap_degrees(previous: float, raw: float) -> float:

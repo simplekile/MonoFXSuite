@@ -29,7 +29,7 @@ def _data() -> GroomData:
                             Lock(id=3, name="back_01", group="back"),
                             Lock(id=4, name="back_02", group="back")])
     data.locks.append(Lock(id=5, name="drawn_01", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.6, taper=0.3))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.6, taper=0.3))
     data.id_high = 5
     return data
 
@@ -77,7 +77,7 @@ class SpineAdapter(LayerAdapter):
         for i in ids:
             lk = data.lock(i)
             lk.width_cm = width_cm if width_cm is not None else lk.width_cm
-            lk.thick_cm = thick_cm if thick_cm is not None else lk.thick_cm
+            lk.depth_cm = thick_cm if thick_cm is not None else lk.depth_cm
             lk.taper = taper if taper is not None else lk.taper
         self._step(("drawn", tuple(ids)), data)
         return {"locks": list(ids), "roots_moved": [], "message": "Drawn lock: " + ", ".join(
@@ -121,7 +121,8 @@ def _state_module(steps: bool = False):
                     now["tool"] = "select"
         return fn
 
-    names = ["enter_points", "enter_draw", "exit_tool", "set_mode", "set_locks", "set_new_lock", "set_xray_on"]
+    names = ["enter_points", "enter_draw", "exit_tool", "set_mode", "set_locks", "set_new_lock", "set_xray_on",
+             "set_rest_note"]
     if steps:
         names += ["escape", "set_step"]
     mod = SimpleNamespace(**{n: rec(n) for n in names})
@@ -442,9 +443,10 @@ def test_the_real_record_reaches_the_panel_and_paint_ends_the_shape_tool(env) ->
     keys.reset()
 
 
-def test_a_row_picked_in_edit_points_rebuilds_the_tree_only_on_the_next_poll(env) -> None:
+def test_a_row_picked_in_edit_points_never_rebuilds_the_tree(env) -> None:
     """select() runs inside Qt's selection signal of the tree: a rebuild there deleted the item Qt was selecting
-    and Houdini crashed (t82 gui3)."""
+    and Houdini crashed (t82 gui3). W1 (defect 10, note 24): no rebuild on the next poll either: the rows no longer
+    draw an "editing" icon, and the rebuilds made the panel flicker on every pick."""
     adapter, view, c = env
     c.select_locks([1])
     c.set_tool(S.TOOL_POINTS)
@@ -454,9 +456,8 @@ def test_a_row_picked_in_edit_points_rebuilds_the_tree_only_on_the_next_poll(env
     c.select("locks", (2,))
     assert built == [] and adapter.points_state.calls[-1] == ("set_locks", ([2],))
     c.poll()
-    assert len(built) == 1 and any(r.get("editing") for r in _flat(built[0]))
     c.poll()
-    assert len(built) == 1
+    assert built == []
 
 
 def _flat(rows):
@@ -632,7 +633,7 @@ def test_a_lock_drawn_while_draw_lock_is_on_becomes_the_selection(env) -> None:
     c._on_state_write(adapter.node, {"id": 6, "gave": ["back_01", "back_02"]})
     data = adapter.read_data(None)
     data.locks.append(Lock(id=6, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=list(CURVE),
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.6))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.6))
     adapter.text = data.to_json()
     c.poll()
     assert c.selection == ("locks", (6,)) and c.tool == S.TOOL_DRAW
@@ -696,31 +697,21 @@ def _qt(app, width=1100):
     return adapter, ui, c
 
 
-def test_panel_tool_bar_strip_and_narrow_words(app, prefs) -> None:
+def test_panel_tools_menu_runs_the_tools_and_says_their_keys(app, prefs) -> None:
+    """W1: the Tools menu (the panel's Tool bar went to the viewport's operation toolbar): one tool checked, Paint
+    greyed with its reason while no paint layer is selected, Draw lock L and Paint B."""
+    from tools.fx.grooming import ui_menubar as MB
     adapter, ui, c = _qt(app)
-    assert ui._tool_cells["select"].isChecked() and ui._tool_strip.isHidden()
-    assert ui._tool_cells["select"].text().strip() == "Select" and ui._tool_cells["points"].text() == ""
-    assert ui._tool_cells["paint"].property("dim") is True
+    acts = {a.text().split("\t")[0]: a for a in MB.fill(ui, "Tools").actions()}
+    assert acts["Select"].isChecked() and not acts["Paint"].isEnabled() and acts["Paint"].toolTip()
+    assert acts["Draw lock"].text().endswith("\tL") and acts["Paint"].text().endswith("\tB")
     c.select_locks([1, 2])
     ui.set_selection(c.selection)
-    ui._tool_cells["points"].click()
+    acts["Edit points"].trigger()
     app.processEvents()
-    assert c.tool == S.TOOL_POINTS and ui._tool_cells["points"].isChecked() and not ui._tool_strip.isHidden()
-    # icons: only the cell that is on names itself (wide); the keys are in the tooltips, never a chip
-    assert ui._tool_cells["points"].text().strip() == "Edit points" and ui._tool_cells["select"].text() == ""
-    assert "Esc" in ui._tool_cells["select"].toolTip() and "Enter" in ui._tool_cells["points"].toolTip()
-    assert not hasattr(ui._tool_cells["select"], "key") and not hasattr(ui, "_mode_cells")
-    assert ui._handles_value.text() == "auto (5 to 6)" and not ui._strip_reset.isHidden()   # an edit keeps its 5
-    assert ui._strip_reset.text().strip() == "Reset shape"
-    assert not ui._tilt_field.isEnabled()          # no handle picked
-    ui._redraw_cell.click()
-    assert c.redraw and ui._redraw_cell.isChecked() and ui._redraw_cell.text().strip() == "Redraw"
-    ui._handles_plus.click()
-    assert ("handles", (1,), 6) in adapter.calls and ("handles", (2,), 7) in adapter.calls
-    ui.resize(400, 800)
-    app.processEvents()
-    assert all(cell.text() == "" for cell in ui._tool_cells.values())
-    assert ui._redraw_cell.text() == "" and ui._strip_reset.text() == ""
+    assert c.tool == S.TOOL_POINTS and ui._tool_strip.isHidden()
+    acts = {a.text().split("\t")[0]: a for a in MB.fill(ui, "Tools").actions()}
+    assert acts["Edit points"].isChecked() and not acts["Select"].isChecked()
     ui.close()
 
 
@@ -819,13 +810,13 @@ def test_panel_paint_layer_properties_have_no_paint_button(app, prefs) -> None:
     app.processEvents()
     texts = [b.text().strip() for b in ui._props_widget.findChildren(QToolButton)]
     assert "Paint" not in texts and "Painting" not in texts and "Eraser" in texts
-    assert ui._tool_cells["paint"].property("dim") is False
-    ui._tool_cells["paint"].click()
+    assert ui._tool_cells["paint"].property("dim") in (False, None)
+    ui._fire("set_tool", S.TOOL_PAINT)
     app.processEvents()
-    assert adapter.painting == crown and ui._tool_cells["paint"].isChecked()
-    ui._tool_cells["select"].click()
+    assert adapter.painting == crown
+    ui._fire("set_tool", S.TOOL_SELECT)
     app.processEvents()
-    assert adapter.painting is None and ui._tool_cells["select"].isChecked()
+    assert adapter.painting is None
     ui.close()
 
 
@@ -847,7 +838,7 @@ def _helen(adapter) -> None:
     data.lock(8).overrides = {"clump": 0.6}
     moved = [(0.0, 0.0, 0.0), (0.0, 0.07, 0.0), (0.0, 0.1, 0.02), (0.0, 0.14, 0.09)]
     data.locks.append(Lock(id=901, name="drawn_02", group="back", source=config.SOURCE_DRAWN, curve=moved,
-                           drawn_curve=list(CURVE), width_cm=2.0, thick_cm=0.8, taper=0.5))
+                           drawn_curve=list(CURVE), width_cm=2.0, depth_cm=0.8, taper=0.5))
     data.id_high = 901
     adapter.text = data.to_json()
 
@@ -918,8 +909,8 @@ def test_compact_rows_follow_the_selection_shown(app, prefs) -> None:
 
     def slider() -> int:
         from tools.fx.grooming.ui import _SettingRow
-        rows = [r for r in ui._props_widget.findChildren(_SettingRow) if not r.isHidden()]
-        return rows[-1].slider.minimumWidth()
+        rows = [r for r in ui._props_widget.findChildren(_SettingRow) if not r.isHidden() and r.slider is not None]
+        return rows[-1].slider.minimumWidth()       # Influence mode, last, is a menu
 
     c.select(ctl.SEL_LOCKS, (3,))
     app.processEvents()
@@ -939,7 +930,8 @@ def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
     c.select(ctl.SEL_GROUP, ("back",))
     app.processEvents()
     hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("bold: set here"))
-    assert hint.text() == "bold: set here, grey: inherited, last column: levels below"
+    assert hint.text() == "bold: set here, grey: inherited"    # W1 (note 21): the rest is its tooltip
+    assert "The last column: levels below" in hint.toolTip()
     assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
     ui.close()
 
@@ -999,7 +991,7 @@ class PicksAdapter(SpineAdapter):
         for lid, ks in values.items():
             lk = data.lock(lid)
             count = logic.lock_handle_count(lk, self.LENGTHS.get(lid, 10.0))
-            name = "widths" if which == "width" else "thicks"
+            name = "widths" if which == "width" else "depths"
             setattr(lk, name, logic.set_sections(getattr(lk, name), count, ks, mul=mul))
         self.sections = getattr(self, "sections", []) + [(dict(values), which, mul)]
         self._step(("section", which, tuple(sorted(values))), data)
@@ -1196,14 +1188,15 @@ def test_the_view_bar_never_lays_a_toggle_over_a_combo(app, prefs, monkeypatch) 
     for scale, width, wrapped in ((1.5, 540, True), (1.5, 1000, None), (1.0, 400, None)):
         monkeypatch.setattr(U, "houdini_scale", lambda s=scale: s)
         adapter, ui, c = _qt(app, width)
-        ui._deform_btn.setVisible(True)
+        from tools.fx.grooming import ui_menubar as MB
+        MB.set_rest_anim(ui, True, False)
         for w in (width + 40, width):                 # a real resize to the width (laid out again)
             ui.resize(w, 800)
             for _ in range(3):
                 app.processEvents()
-        combos = [rect(ui, w) for w in (ui._display_combo, ui._color_combo)]
+        combos = [rect(ui, w) for w in (ui._display_combo,)]   # W1: Color by is in the Display menu
         toggles = [rect(ui, w) for w in (ui._deform_btn, ui._isolate_btn, ui._xray_toggle)]
         assert not any(overlap(a, b) for a in combos for b in toggles), (scale, width, combos, toggles, ui.width())
         if wrapped is not None:
-            assert (toggles[0][1] > combos[1][1] + combos[1][3] - 1) == wrapped, (scale, width, toggles, combos)
+            assert (toggles[0][1] > combos[0][1] + combos[0][3] - 1) == wrapped, (scale, width, toggles, combos)
         ui.close()

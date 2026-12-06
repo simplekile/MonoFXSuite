@@ -313,7 +313,7 @@ def test_publish_record_fields():
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1234, "/obj/g/n", "22.0")
     assert rec["asset"] == "char_Helen" and rec["version"] == "v007"
     assert rec["locks"] == 1 and rec["strands"] == 1234 and rec["department"] == "grooming"
-    assert rec["masks"] == {} and rec["schema"] == 7
+    assert rec["masks"] == {} and rec["schema"] == 9
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1, "/obj/g/n", masks={"file": "m.bgeo"})
     assert rec["masks"] == {"file": "m.bgeo"}
 
@@ -768,7 +768,7 @@ def test_view_colours_density_and_one_layer_alone():
     assert one[0] == pytest.approx(logic.LAYER_UNPAINTED)
     with pytest.raises(ValueError):
         ga.set_brush(view="wireframe")
-    assert config.MASK_VIEWS == ("density", "layer", "roots")
+    assert config.MASK_VIEWS == ("layer", "density", "roots")   # W1 (notes 34, 35): Layer first
 
 
 def test_strand_roots_are_each_strands_first_point():
@@ -971,7 +971,7 @@ def test_latest_join_rule_is_in_root_pick_and_off_at_its_default():
     build = (pathlib.Path(__file__).resolve().parents[1] / "tools/fx/grooming/build_hda.py").read_text("utf-8")
     assert 'float jl = hasprimattrib(2, "join_limit") ? prim(2, "join_limit", 0) : 1.0;' in build
     assert "if (jl < 1) {" in build and "|| ujs[k] > jl;" in build
-    assert '_wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, frame, begin, mesh_pu])' in build
+    assert '_wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, pick_skin, begin, mesh_pu])' in build
     attrs = ga.lock_display_attribs(ga.model.GroomData(), [-1])
     assert attrs["join_limit"] == [1.0]
 
@@ -994,3 +994,18 @@ def test_the_root_zone_keeps_one_rotation_per_strand():
     build = (pathlib.Path(__file__).resolve().parents[1] / "tools/fx/grooming/build_hda.py").read_text("utf-8")
     zone = build[build.index("ONE rotation for the whole zone"):build.index("vector at_root = rc1 + (@P - rc0) * Rr;")]
     assert "primpoint(0, pr, 0)" in zone and "f@dfu" not in zone and "matrix3 Rr = R" not in zone
+
+
+def test_publish_record_lists_the_effects_in_stack_order():
+    """v0.3 (plan section 8, B5): publish.json lists the stack, bottom first, with each effect's scope; never a solo."""
+    data = GroomData(locks=[Lock(id=1, name="a", group="g"), Lock(id=2, name="b", group="g")],
+                     groups=[Group(id="g", name="G")])
+    kink = data.add_effect("kink", scope="locks", locks=[2])
+    curl = data.add_effect("curl", scope="group", group="g")
+    rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 10, "/obj/g/n")
+    kinds = [r["kind"] for r in rec["effects"]]
+    assert kinds == [e.kind for e in data.effects] and kinds[-2:] == ["kink", "curl"]
+    by_id = {r["id"]: r for r in rec["effects"]}
+    assert by_id[kink.id]["scope"] == "locks" and by_id[kink.id]["locks"] == ["b"]
+    assert by_id[curl.id]["scope"] == "group" and by_id[curl.id]["group"] == "g"
+    assert all("solo" not in r for r in rec["effects"]) and by_id[kink.id]["masks"] == 0

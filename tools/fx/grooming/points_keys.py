@@ -44,9 +44,24 @@ TOOL_POINTS = "points"
 TOOL_DRAW = "draw"
 TOOL_PAINT = "paint"
 TOOLS = (TOOL_SELECT, TOOL_POINTS, TOOL_DRAW, TOOL_PAINT)
-MODES = ("move", "rotate", "scale", "redraw")
-MODE_LABELS = {"move": "Move", "rotate": "Rotate", "scale": "Scale", "redraw": "Redraw"}
-MODE_STEP = {"move": "move", "rotate": "rotate", "scale": "scale", "redraw": "redraw"}   # config.UNDO_SPINE keys
+# "section" (v0.3 B3, the user's pick A of t110, 2026-12-04): the fourth handle mode, U. Houdini's xform handle hides and
+# the section edits show (the tilt rings, the width / thickness grips); a drag anywhere turns the picked handles
+# (`section_drag`). In move / rotate / scale the rings and grips hide, so nothing overlaps Houdini's handle.
+MODES = ("move", "rotate", "scale", "redraw", "section")
+MODE_LABELS = {"move": "Move", "rotate": "Rotate", "scale": "Scale", "redraw": "Redraw", "section": "Section"}
+MODE_STEP = {"move": "move", "rotate": "rotate", "scale": "scale", "redraw": "redraw",
+             "section": "tilt"}   # config.UNDO_SPINE keys
+SECTION_MODE = "section"
+# Section mode's keys, each the hotkey of a menu item of the state (as + and Ctrl + A are: a key bound in the state's
+# own context runs the item before any binding of Houdini's). Checked free in Houdini 22.0.466's default keymap in
+# every context that applies while the state and its xform handle are on (t110 section_mode/hotkeys.txt): free and
+# unused by MONO Grooming were B, I, L, O, U, Z and [ ]; U sits with T / R / E / Y. Digits are NOT free (1-5, 7, 9
+# are Houdini's selection modes, run before a state sees the key, t96), so a typed value goes to the panel's Tilt field.
+SECTION_HOTKEY = "U"
+FALLOFF_LESS_HOTKEY, FALLOFF_MORE_HOTKEY = "[", "]"
+FALLOFF_MAX = 4            # neighbouring handles on each side a section drag reaches (`falloff_weights`)
+SECTION_PX_PER_DEG = 2.0   # a section drag: this many px (x the UI scale) sideways a degree of tilt
+SECTION_PX_PER_X2 = 200.0  # ... and this many px doubles (or halves) the width / thickness
 STEP_SELECT = "select"      # Edit points, first step: pick locks
 STEP_EDIT = "edit"          # second step: the picked locks' handles
 STEP_OFF = "off"            # what Esc in Select asks: the tool ends (never stored in the record)
@@ -91,7 +106,7 @@ STEPS_MAX = 200.0
 
 # the state bar: (record field, state parm name, label, tool it shows for)
 BAR = (("mode", "drag_mode", "Drag", TOOL_POINTS), ("handles", "handles", "Handles", TOOL_POINTS),
-       ("width_cm", "width", "Width", TOOL_DRAW), ("thick_cm", "thickness", "Thickness", TOOL_DRAW),
+       ("width_cm", "width", "Width", TOOL_DRAW), ("thick_cm", "thickness", "Depth", TOOL_DRAW),
        ("taper", "taper", "Tip taper", TOOL_DRAW))
 HANDLES_AUTO = 0        # the bar's Handles 0 = auto (by length)
 
@@ -117,7 +132,7 @@ class ToolRecord:
     """The tool in hand, one source for the state, its bar and HUD, and the panel."""
 
     FIELDS = ("tool", "step", "mode", "lock_ids", "width_cm", "thick_cm", "taper", "held", "message", "node", "orient",
-              "through")
+              "through", "falloff", "live_hair", "rest_note")
 
     def __init__(self) -> None:
         self.tool = TOOL_SELECT
@@ -132,6 +147,9 @@ class ToolRecord:
         self.node = ""
         self.orient = "world"      # B7': Houdini's xform handle orientation (ORIENTS), view state of the session
         self.through = False       # B7': pick through (False: only the locks in front, Houdini's Select Visible Only)
+        self.falloff = 0           # v0.3: Section mode's falloff, neighbouring handles a drag reaches (view state)
+        self.live_hair = False     # v0.3 note 7: a drag cooks the hair live too, not only in a view of meshes
+        self.rest_note = ""        # W1 (note 54): "" or why the tool put the node in Rest (a HUD row while it is on)
 
     def as_dict(self) -> dict:
         return {f: (list(getattr(self, f)) if f == "lock_ids" else getattr(self, f)) for f in self.FIELDS}
@@ -176,14 +194,16 @@ def normal_fields(fields: dict, rec: ToolRecord | None = None) -> dict:
             out[name] = clamp(value, THICK_MIN_CM, THICK_MAX_CM, rec.thick_cm)
         elif name == "taper":
             out[name] = clamp(value, 0.0, 1.0, rec.taper)
-        elif name in ("message", "node"):
+        elif name in ("message", "node", "rest_note"):
             out[name] = "" if value is None else str(value)
         elif name == "orient":
             if value not in ORIENTS:
                 raise ValueError(f"orientation {value!r}")
             out[name] = value
-        elif name == "through":
+        elif name in ("through", "live_hair"):
             out[name] = bool(value)
+        elif name == "falloff":
+            out[name] = int(clamp(value, 0, FALLOFF_MAX, rec.falloff))
         else:
             raise KeyError(f"no field {name!r} in the tool record")
     return out
@@ -218,7 +238,7 @@ def update(rec: ToolRecord | None = None, **fields) -> bool:
 
 def reset(rec: ToolRecord | None = None) -> None:
     """Back to Select with no lock (the next lock's width / thickness / taper and the handle mode stay)."""
-    update(rec, tool=TOOL_SELECT, step=STEP_SELECT, lock_ids=[], held="", node="")
+    update(rec, tool=TOOL_SELECT, step=STEP_SELECT, lock_ids=[], held="", node="", rest_note="")
 
 
 # ---------------------------------------------------------------------------
@@ -708,70 +728,143 @@ def locks_text(n_locks: int, n_edited: int, names: Iterable[str] = ()) -> str:
     return f"{n_locks}" + (f", {n_edited} edited" if n_edited else "")
 
 
-def hud_template(tool: str, step: str = STEP_SELECT) -> dict:
-    """The HUD's rows of a tool and, for Edit points, of its step (set on entering and when either changes;
-    `hud_values` fills them). Keys live here and in tooltips, not on the panel (t90: no key chips)."""
+# The user's pick 4 after the L1-L5 repro (2026-12-06): while the strands are narrowed to the picked locks (the others
+# drawn as outlines), the viewport says so and how to see all; a lock shrinking under the picks read as hair vanishing.
+SHOWN_ROW = "Strands"
+SHOWN_NARROWED = "picked only: click empty space for all"
+SHOWN_ALL = "every lock"
+
+
+def narrowed_text(names: Iterable[str], n_all: int) -> str:
+    """The Scene Viewer's prompt line while the panel draws only `names` (the picked locks) as strands, "" when it
+    draws every lock: what is shown, what the rest is drawn as, and the keys that show all (the panel's Esc
+    deselects, X turns X-ray off; both draw the whole groom)."""
+    names = [str(n) for n in names]
+    if not names or len(names) >= n_all:
+        return ""
+    what = names[0] if len(names) == 1 else (" and ".join(names) if len(names) == 2 else f"{len(names)} picked locks")
+    rest = n_all - len(names)
+    return (f"Strands of {what} only, the other {rest} lock{'s' if rest != 1 else ''} as outlines. "
+            "Show all: Esc or X in the panel")
+
+
+MODE_ROW = "Handle"          # its value names the mode; its key T / R / E / U; a choice graph under it
+MODE_KEYS_TEXT = "T / R / E / U"
+HUD_MODES = ("move", "rotate", "scale", "section")   # the choice graph's cells, in the keys' order
+# note 28 (W2 builds it: Ctrl + click on the guide inserts a handle, Del removes the picked ones). The HUD shows the two
+# rows only once the state does them, so it never lists a key that does nothing; the state does both (075's check).
+HANDLES_IN_PLACE = True
+TOOL_KEYS = {TOOL_DRAW: "L", TOOL_PAINT: "B"}       # P5 (the user, 2026-12-05): free viewport keys, hotkeys of the state
+
+
+def _rows(*groups) -> list[dict]:
+    """HUD rows from groups (lists of rows), a divider between two groups (note 15: what you edit and its state, the
+    gestures of the mode, picking, then the tools and Esc; one action a row)."""
+    out: list[dict] = []
+    for g in groups:
+        g = [r for r in g if r]
+        if not g:
+            continue
+        if out:
+            out.append({"type": "divider"})
+        out.extend(g)
+    return out
+
+
+def _rest_rows(rest_note: str) -> list[dict]:
+    """Note 54: a tool started in Anim puts the node in Rest; the first row says so while the tool is on."""
+    return [{"id": "rest", "label": "Rest", "value": ""}] if rest_note else []
+
+
+def _tools_rows() -> list[dict]:
+    return [{"id": "to_draw", "label": "Draw lock", "key": TOOL_KEYS[TOOL_DRAW]},
+            {"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]}]
+
+
+def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, rest_note: str = "") -> dict:
+    """The HUD's rows of a tool and, for Edit points, of its step and handle mode (set on entering and when any of
+    them changes; `hud_values` fills them). Grouped (note 15, the user's yes on P4, 2026-12-05): what you edit and its
+    state, the gestures of this mode, picking, the tools, Esc; one action a row. Keys live here and in tooltips, not on
+    the panel (t90: no key chips)."""
+    rest = _rest_rows(rest_note)
     if tool == TOOL_DRAW:
-        return {"title": "MONO Grooming", "desc": "Draw lock", "icon": "SOP_curve", "rows": [
-            {"id": "draw", "label": "Draw", "key": "LMB from the skin"},
-            {"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
-            {"id": "thickness", "label": "Thickness", "value": ""},
-            {"id": "taper", "label": "Tip taper", "value": ""},
-            {"type": "divider"},
-            {"id": "last", "label": "Last", "value": ""},
-            {"id": "esc", "label": "Done", "key": "esc"},
-        ]}
+        return {"title": "MONO Grooming", "desc": "Draw lock", "icon": "SOP_curve", "rows": _rows(
+            rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
+                    {"id": "thickness", "label": "Depth", "value": ""},
+                    {"id": "taper", "label": "Tip taper", "value": ""}],
+            [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}],
+            [{"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Done", "key": "esc"}])}
     if step == STEP_EDIT:
-        return {"title": "MONO Grooming", "desc": "Edit points: edit", "icon": "SOP_edit", "rows": [
+        state = rest + [
             {"id": "locks", "label": "Editing", "value": ""},
             {"id": "picked", "label": "Picked handles", "value": ""},
-            {"id": "mode", "label": "Handle (T move, R rotate, E scale)", "value": ""},
-            {"id": "pick", "label": "Pick handle (Shift adds, Ctrl removes)", "key": "LMB"},
-            {"id": "box", "label": "Box handles", "key": "LMB drag"},
-            # keys in Houdini's own words only: a word it does not know ("click empty", "drag the ring") was drawn
-            # with "+" between words, over two or three lines (t106 nit 4); the gesture goes in the label
-            {"id": "all", "label": "All handles", "key": "Ctrl+A"},
-            {"id": "none", "label": "No handle: click empty space", "key": "LMB"},
-            {"id": "tilt", "label": "Tilt: drag the ring (Ctrl: 15 deg steps)", "key": "LMB drag", "value": ""},
-            {"id": "section", "label": "Width / thickness: drag a ring's grips (Ctrl: 0.1 steps)", "key": "LMB drag",
-             "value": ""},
-            {"id": "orient", "label": "Handle orientation", "key": "right-click", "value": ""},
-            {"id": "solo", "label": "Edit one of the locks (Esc: all again)", "key": "double-click"},
-            {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
-            {"id": "handles", "label": "Handles", "key": "- / +", "value": ""},
-            {"type": "divider"},
-            {"id": "esc", "label": "Back to picking locks", "key": "esc"},
-        ]}
-    return {"title": "MONO Grooming", "desc": "Edit points: select", "icon": "SOP_edit", "rows": [
-        {"id": "locks", "label": "Picked locks", "value": ""},
-        {"id": "pick", "label": "Pick lock (Shift adds, Ctrl removes)", "key": "LMB"},
-        {"id": "box", "label": "Box locks", "key": "LMB drag"},
-        {"id": "all", "label": "All locks", "key": "Ctrl+A"},
-        {"id": "none", "label": "No lock: click empty space (or Esc)", "key": "LMB"},
-        {"id": "through", "label": "Pick through", "key": "right-click", "value": ""},
-        {"id": "ops", "label": "Duplicate / copy, paste lock / remove", "key": "Ctrl+D / Ctrl+C, V / Del"},
-        {"id": "enter", "label": "Edit the picked locks", "key": "enter"},
-        {"id": "double", "label": "Edit one lock", "key": "double-click"},
-        {"type": "divider"},
-        {"id": "esc", "label": "Done", "key": "esc"},
-    ]}
+            {"id": "mode", "label": MODE_ROW, "key": MODE_KEYS_TEXT, "value": ""},
+            {"id": "mode_g", "type": "choicegraph", "count": len(HUD_MODES)},
+        ]
+        in_place = ([{"id": "insert", "label": "Insert a handle: Ctrl + click the guide", "key": "LMB"},
+                     {"id": "delete", "label": "Remove the picked handles", "key": "Del"}]
+                    if HANDLES_IN_PLACE else [])
+        picking = [{"id": "pick", "label": "Pick a handle", "key": "LMB"},
+                   {"id": "pick_add", "label": "Add (Shift) / remove (Ctrl)", "key": "LMB"},
+                   {"id": "all", "label": "All handles", "key": "Ctrl+A"},
+                   {"id": "none", "label": "None: click empty space", "key": "LMB"}]
+        esc = [{"id": "esc", "label": "Back to picking locks", "key": "esc"}]
+        if mode == SECTION_MODE:
+            return {"title": "MONO Grooming", "desc": "Edit points: Section", "icon": "SOP_edit", "rows": _rows(
+                state + [{"id": "handles", "label": "Handles", "key": "- / +", "value": ""},
+                         {"id": "falloff", "label": "Falloff", "key": "[ / ]", "value": ""}],
+                [{"id": "tilt", "label": "Tilt", "key": "LMB drag", "value": ""},
+                 {"id": "tilt_snap", "label": "Tilt in 15 deg steps: hold Ctrl", "key": "LMB drag"},
+                 {"id": "width", "label": "Width \u00d7: hold Shift", "key": "LMB drag", "value": ""},
+                 {"id": "thick", "label": "Depth \u00d7: hold Ctrl+Shift", "key": "LMB drag", "value": ""}] + in_place,
+                picking, esc)}
+        return {"title": "MONO Grooming", "desc": "Edit points", "icon": "SOP_edit", "rows": _rows(
+            state + [{"id": "orient", "label": "Orientation", "key": "right-click", "value": ""},
+                     {"id": "handles", "label": "Handles", "key": "- / +", "value": ""}],
+            [{"id": "move", "label": "Move the picked: drag a handle", "key": "LMB drag"},
+             {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
+             {"id": "solo", "label": "Edit one of the locks", "key": "double-click"},
+             # v0.3: tilt, width and thickness are dragged in Section mode (U), not on the rings here
+             {"id": "section", "label": "Tilt, width, depth: Section mode", "key": "U"}] + in_place,
+            picking + [{"id": "box", "label": "Box", "key": "LMB drag"}], esc)}
+    return {"title": "MONO Grooming", "desc": "Edit points: pick locks", "icon": "SOP_edit", "rows": _rows(
+        rest + [{"id": "locks", "label": "Picked locks", "value": ""},
+                {"id": "shown", "label": SHOWN_ROW, "value": ""},
+                {"id": "through", "label": "Pick through", "key": "right-click", "value": ""}],
+        [{"id": "enter", "label": "Edit the picked", "key": "enter"},
+         {"id": "double", "label": "Edit one lock", "key": "double-click"},
+         {"id": "dup", "label": "Duplicate", "key": "Ctrl+D"},
+         {"id": "copy", "label": "Copy / paste lock", "key": "Ctrl+C / Ctrl+V"},
+         {"id": "remove", "label": "Remove", "key": "Del"}],
+        [{"id": "pick", "label": "Pick a lock", "key": "LMB"},
+         {"id": "pick_add", "label": "Add (Shift) / remove (Ctrl)", "key": "LMB"},
+         {"id": "box", "label": "Box", "key": "LMB drag"},
+         {"id": "all", "label": "All locks", "key": "Ctrl+A"},
+         {"id": "none", "label": "None: click empty space", "key": "LMB"}],
+        _tools_rows() + [{"id": "esc", "label": "Done", "key": "esc"}])}
 
 
 def cm_text(x: float) -> str:
     return f"{float(x):g} cm"
 
 
-def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None = None) -> dict:
+def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None = None,
+               narrowed: bool = False) -> dict:
     """The HUD's values for the record, the locks shown ({id: {"name", "edited", "count", "count_set", "tilt"}},
-    "tilt" the handles' tilts in radians) and the picks: per step the rows of `hud_template(rec.tool, rec.step)`."""
+    "tilt" the handles' tilts in radians) and the picks: per step the rows of `hud_template(rec.tool, rec.step)`.
+    `narrowed`: only the picked locks are drawn as strands (pick 4: the Strands row says so and how to see all)."""
+    rest = {"rest": rec.rest_note} if rec.rest_note else {}
     if rec.tool == TOOL_DRAW:
         return {"width": cm_text(round(rec.width_cm, 2)), "thickness": cm_text(round(rec.thick_cm, 2)),
-                "taper": f"{rec.taper:g}", "last": rec.message[:60]}
+                "taper": f"{rec.taper:g}", "last": rec.message[:60], **rest}
     locks = locks or {}
     rows = [locks[i] for i in rec.lock_ids if i in locks]
     text = locks_text(len(rows), sum(1 for r in rows if r.get("edited")), [r.get("name", "") for r in rows])
     if rec.step != STEP_EDIT:
-        return {"locks": text, "through": "on" if rec.through else "off (front only)"}
+        return {"locks": text, "shown": SHOWN_NARROWED if narrowed else SHOWN_ALL,
+                "through": "on" if rec.through else "off (front only)", **rest}
     pairs = picks.handle_list() if picks is not None else []
     tilts = []
     for lk, k in pairs:
@@ -785,9 +878,78 @@ def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None =
         tilt = "mixed"
     mode = drag_mode(rec.mode, rec.held)
     return {"locks": text, "picked": str(len(pairs)) if pairs else "none",
-            "mode": MODE_LABELS[mode] + (" (next drag)" if rec.held else ""), "tilt": tilt,
-            "orient": ORIENT_LABELS.get(rec.orient, "World"), "section": "",
+            "mode": MODE_LABELS[mode] + (" (next drag)" if rec.held else ""), **rest,
+            "mode_g": HUD_MODES.index(rec.mode) if rec.mode in HUD_MODES else 0, "tilt": tilt,
+            "orient": ORIENT_LABELS.get(rec.orient, "World"), "section": "", "width": "", "thick": "",
+            "falloff": falloff_text(rec.falloff),
             "handles": handles_text([r.get("count", 0) for r in rows], [r.get("count_set") for r in rows])}
+
+
+def hud_ids(template: dict | None) -> set:
+    """The ids a HUD template has rows for (Houdini raises KeyError for a value of any other id)."""
+    return {r["id"] for r in (template or {}).get("rows", ()) if "id" in r}
+
+
+def hud_send(on_screen: dict | None, rec: ToolRecord, values: dict) -> tuple[dict | None, dict]:
+    """What to send the HUD for `values` (note 26): (the template to send first, or None when the one `on_screen` is
+    already the record's), and the values kept to that template's ids. The record's tool / step / mode can change
+    without a template switch (the panel, Draw lock ending, an undo); Houdini then raised KeyError 'locks' on every
+    update ('through' in B7'), so the template follows the record here, whoever changed it."""
+    want = hud_template(rec.tool, rec.step, rec.mode, rec.rest_note)
+    ids = hud_ids(want)
+    return (None if want == on_screen else want), {k: v for k, v in values.items() if k in ids}
+
+
+def falloff_text(n: int) -> str:
+    return "off" if not n else f"{int(n)} handle{'s' if int(n) != 1 else ''} each side"
+
+
+# ---- Section mode (v0.3 B3, the user's pick A): a drag anywhere ----
+
+def section_drag(dx_px: float, shift: bool = False, ctrl: bool = False, ui_scale: float = 1.0) -> tuple[str, float]:
+    """What a sideways drag of `dx_px` asks in Section mode: ("tilt", degrees) by default (SECTION_PX_PER_DEG px a
+    degree, Ctrl: TILT_SNAP_DEG steps), ("width", factor) with Shift, ("thick", factor) with Ctrl + Shift (2 ^ (dx /
+    SECTION_PX_PER_X2 px), within config.SECTION_RANGE). Right is more."""
+    scale = max(_finite(ui_scale, 1.0), 0.1)
+    dx = _finite(dx_px, 0.0) / scale
+    if shift:
+        lo, hi = config.SECTION_RANGE
+        f = min(max(2.0 ** min(max(dx / SECTION_PX_PER_X2, -60.0), 60.0), lo), hi)   # a huge drag must not overflow
+        return ("thick" if ctrl else "width"), round(f, 4)
+    return "tilt", snap_tilt_deg(dx / SECTION_PX_PER_DEG, ctrl)
+
+
+def section_tag(which: str, value: float, n_picked: int = 0, falloff: int = 0) -> str:
+    """The value shown at the cursor during a section drag: "Tilt +35 deg", "Width x1.3"; then what else it reaches."""
+    if which == "tilt":
+        v = round(_finite(value, 0.0), 1)
+        head = f"Tilt {'+' if v > 0 else ''}{v:g} deg"
+    else:
+        head = f"{'Width' if which == 'width' else 'Depth'} x{_finite(value, 1.0):.2f}"
+    more = []
+    if n_picked > 1:
+        more.append(f"{int(n_picked)} handles")
+    if falloff:
+        more.append(f"falloff {int(falloff)}")
+    return head + ("  (" + ", ".join(more) + ")" if more else "")
+
+
+def falloff_weights(pairs, counts: dict, n: int) -> dict:
+    """{(lock, k): weight}: the picked handles 1, and with falloff `n` the handles up to n places from a picked one on
+    the same lock 1 - d / (n + 1) (the largest when two picks reach one). `counts`: {lock: handle count}."""
+    out: dict = {}
+    n = int(clamp(n, 0, FALLOFF_MAX, 0))
+    for lk, k in pairs:
+        lk, k = int(lk), int(k)
+        out[(lk, k)] = 1.0
+    for lk, k in list(out):
+        count = int(counts.get(lk, 0))
+        for d in range(1, n + 1):
+            w = 1.0 - d / (n + 1.0)
+            for j in (k - d, k + d):
+                if 0 <= j < count and out.get((lk, j), 0.0) < w:
+                    out[(lk, j)] = w
+    return out
 
 
 def bar_values(rec: ToolRecord, locks: dict | None = None) -> dict:
@@ -824,6 +986,133 @@ def field_change(parm: str, value, rec: ToolRecord) -> dict:
     return {} if math.isclose(new, getattr(rec, field), abs_tol=1e-6) else {field: new}
 
 
+# ---- the operation toolbar (W1, P3 T, notes 1, 2, 16, 29): the four tools, then the tool's own parameters ----
+# Houdini's own toolbar above the viewport (`bindParameter`): the panel lost its Tool bar and Edit points strip. Each
+# entry: (parm, kind, label, help, shown for). Kinds: "tools" (the menu as an icon strip), "toggle", "int", "float",
+# "text" (a field that can read "mixed"), "button". Shown for: a set of "<tool>/<step>" keys (Edit points' Edit step
+# only with locks to edit, "points/edit"; its Select step "points/select"; "draw"; every tool "*").
+TOOL_ITEMS = ((TOOL_SELECT, "Select", "SOP_xform"), (TOOL_POINTS, "Edit points", "SOP_edit"),
+              (TOOL_DRAW, "Draw lock", "SOP_curve"), (TOOL_PAINT, "Paint", "SOP_attribpaint"))
+TOOLBAR = (
+    ("tool", "tools", "Tool",
+     "The tool that has the viewport: Select, Edit points (Enter), Draw lock (L), Paint (B; needs one paint layer"
+     " selected in the panel)", {"*"}),
+    ("through", "toggle", "Pick through",
+     "On: a click or box picks the locks behind the front ones too. Off: only what you see (Houdini's Select Visible"
+     " Only)", {"points/select"}),
+    ("section", "toggle", "Section",
+     "Section mode (U): drag anywhere to tilt the picked handles, Shift + drag width, Ctrl + Shift + drag depth."
+     " Off: Houdini's handle moves, rotates or scales them (T / R / E)", {"points/edit"}),
+    ("redraw", "toggle", "Redraw",
+     "The next drag on a handle redraws the lock from there (once, then back to the handle's mode)", {"points/edit"}),
+    ("handles", "int", "Handles",
+     "Handles on each edited lock (- / + in the viewport). Auto: one every 8 cm, 4 to 12", {"points/edit"}),
+    ("handles_auto", "toggle", "Auto",
+     "Handles by the lock's length (one every 8 cm, 4 to 12). Off keeps the number above", {"points/edit"}),
+    ("tilt", "text", "Tilt deg",
+     "The picked handles' tilt in degrees (type a value; \"mixed\" when they differ). In Section mode a drag does"
+     " the same", {"points/edit"}),
+    ("reset_tilt", "button", "Reset tilt", "The picked handles back to no tilt, one undo step", {"points/edit"}),
+    ("width_x", "text", "Width \u00d7",
+     "The picked handles' width, times the measured one (1 = as measured)", {"points/edit"}),
+    ("thick_x", "text", "Depth \u00d7",
+     "The picked handles' depth, times the measured one (1 = as measured)", {"points/edit"}),
+    ("reset_shape", "button", "Reset shape",
+     "The edited locks back to their measured spine (a drawn lock: the curve as drawn), one undo step",
+     {"points/edit"}),
+    ("width", "float", "Width", "The next lock's width, cm (the mouse wheel too)", {"draw"}),
+    ("thickness", "float", "Depth", "The next lock's depth, cm", {"draw"}),
+    ("taper", "float", "Tip taper", "The next lock's tip: 0 blunt, 1 pointed", {"draw"}),
+)
+TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
+
+
+def toolbar_key(tool: str, step: str = STEP_SELECT, has_locks: bool = True) -> str:
+    if tool == TOOL_POINTS:
+        return "points/edit" if step == STEP_EDIT and has_locks else "points/select"
+    return tool
+
+
+def toolbar_visible(tool: str, step: str = STEP_SELECT, has_locks: bool = True) -> dict:
+    """{parm: shown} for the tool in hand (the toolbar keeps its place per tool: nothing comes and goes while one tool
+    is on, except Edit points' two steps)."""
+    key = toolbar_key(tool, step, has_locks)
+    return {parm: ("*" in where or key in where) for parm, _k, _l, _h, where in TOOLBAR}
+
+
+def toolbar_values(rec: ToolRecord, strip: dict | None = None, locks: dict | None = None) -> dict:
+    """{parm: value} for the toolbar: the record (tool, Section, Pick through, the next lock), the panel's strip
+    (`controller.tool_strip`: handles, tilt, width x, thickness x as the panel showed them) when there is one. A text
+    field shows "mixed" when the picked handles differ, "" when none is picked."""
+    strip = strip or {}
+    bar = bar_values(rec, locks)
+    out = {"tool": rec.tool, "through": bool(rec.through), "section": rec.mode == SECTION_MODE,
+           "redraw": rec.held == "redraw", "handles": int(bar["handles"]), "handles_auto": True,
+           "width": bar["width"], "thickness": bar["thickness"], "taper": bar["taper"],
+           "tilt": "", "width_x": "", "thick_x": ""}
+    h = strip.get("handles") or {}
+    if h:
+        out["handles_auto"] = not h.get("own")
+        try:
+            out["handles"] = int(str(h.get("text", "")).split()[-1].strip("()")) if h.get("own") else out["handles"]
+        except (ValueError, IndexError):
+            pass
+    if "held" in strip:
+        out["redraw"] = strip.get("held") == "redraw"
+    for parm, key in (("tilt", "tilt"), ("width_x", "width"), ("thick_x", "thick")):
+        got = strip.get(key) or {}
+        out[parm] = "mixed" if got.get("mixed") else str(got.get("text", ""))
+    return out
+
+
+def toolbar_enabled(strip: dict | None = None) -> dict:
+    """{parm: enabled}: the handle fields need picked handles, Reset shape an edited lock (the strip says how many)."""
+    strip = strip or {}
+    n_tilt = int((strip.get("tilt") or {}).get("n", 0))
+    return {"tilt": bool(n_tilt), "reset_tilt": bool(n_tilt), "width_x": bool((strip.get("width") or {}).get("n")),
+            "thick_x": bool((strip.get("thick") or {}).get("n")), "reset_shape": bool((strip.get("reset") or {}).get("n"))}
+
+
+def toolbar_text(value) -> str:
+    """A value as `_setCurrentStateParm` takes it (text; t115 spike: the toolbar shows it at once)."""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, float):
+        return repr(value)
+    return str(value)
+
+
+def toolbar_change(parm: str, value, now: dict) -> list[tuple]:
+    """What a toolbar parm the artist changed asks: controller calls `(name, *args)`, the same the panel's buttons make
+    (one code path); [] when it is what the toolbar already shows (written from the record) or not a toolbar parm.
+    Pick through, Handles and the next lock's fields are the state's own (`field_change`), not listed here."""
+    if parm == "tool":
+        tool = value
+        if not isinstance(value, str) or value not in TOOLS:
+            try:
+                tool = TOOLS[int(round(float(value)))]
+            except (TypeError, ValueError, IndexError):
+                return []
+        return [] if tool == now.get("tool") else [("set_tool", tool)]
+    if parm in ("section", "redraw", "handles_auto"):
+        on = bool(value) if not isinstance(value, str) else value.strip().lower() in ("1", "on", "true")
+        if on == bool(now.get(parm)):
+            return []
+        if parm == "handles_auto":
+            return [("handles_auto",)] if on else []      # off alone changes nothing: a number sets an own count
+        return [("toggle_section",)] if parm == "section" else [("toggle_redraw",)]
+    if parm in ("reset_tilt", "reset_shape"):
+        return [(parm,)]
+    if parm in ("tilt", "width_x", "thick_x"):
+        text = str(value).strip()
+        if not text or text == str(now.get(parm, "")) or text == "mixed":
+            return []
+        if parm == "tilt":
+            return [("set_tilt_deg", text)]
+        return [("set_section_x", "width" if parm == "width_x" else "thick", text)]
+    return []
+
+
 def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     """The right-click menu: (item id, label, hotkey or ""). No letter key is bound by the state any more: T / R / E
     are Houdini's handle modes (the user, 2026-11-30); N, Shift + N, Enter, minus and plus come as key events
@@ -831,13 +1120,16 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     if step == STEP_SELECT:
         return [("pick_all", "Pick all locks (Ctrl + A)", ""), ("pick_none", "Pick no lock (Esc)", ""),
                 ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")] +             [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
-    items = [(f"mode_{m}", f"Handle: {MODE_LABELS[m]}", "") for m in MODES if m != "redraw"]
+    items = [(f"mode_{m}", f"Handle: {MODE_LABELS[m]}" + (" (U)" if m == SECTION_MODE else ""), "")
+             for m in MODES if m != "redraw"]
     items += [("redraw_next", "Redraw, next drag", "")]
-    items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and thickness", "")]
+    items += [("falloff_less", "Falloff: one handle fewer ([)", ""), ("falloff_more", "Falloff: one handle more (])", "")]
+    items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and depth", "")]
     items += [(f"orient_{o}", f"Orientation: {ORIENT_LABELS[o]}", "") for o in ORIENTS]
     items += [("pick_all", "Pick all handles (Ctrl + A)", ""), ("pick_none", "Pick no handle", "")]
     items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
-    items += [("pick_through", "Pick through", ""), ("select", "Back to picking locks (Esc)", "")]
+    items += [("pick_through", "Pick through", ""), ("live_hair", "Live hair while dragging", ""),
+              ("select", "Back to picking locks (Esc)", "")]
     items += [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
     return items
 
@@ -896,8 +1188,12 @@ def menu_fields(item: str) -> dict:
         return {"orient": item[7:]}
     if item in ("reset_tilt", "reset_section"):
         return {"reset": item[6:]}
+    if item in ("falloff_less", "falloff_more"):
+        return {"falloff": -1 if item == "falloff_less" else 1}
     if item == "pick_through":
         return {"through": "toggle"}
+    if item == "live_hair":
+        return {"live_hair": "toggle"}
     if item.startswith("op_") and item[3:] in LOCK_OPS:
         return {"op": item[3:]}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
@@ -908,9 +1204,12 @@ def menu_fields(item: str) -> dict:
 def status_text(rec: ToolRecord, n_locks: int) -> str:
     """The status bar line while a tool is on."""
     if rec.tool == TOOL_POINTS:
+        if rec.step == STEP_EDIT and rec.mode == SECTION_MODE:
+            return ("MONO Grooming: Edit points, Section. Drag anywhere to tilt the picked handles (Ctrl: 15 deg), "
+                    "Shift + drag width, Ctrl + Shift + drag depth; [ / ] falloff; T / R / E: Houdini's handle")
         if rec.step == STEP_EDIT:
             return ("MONO Grooming: Edit points. Pick handles and drag them (T / R / E: move, rotate, scale); "
-                    "drag a ring to tilt; - / + handles; Esc picks other locks")
+                    "U: Section, tilt and width; - / + handles; Esc picks other locks")
         if n_locks == 0:
             return "MONO Grooming: Edit points. Pick locks: click their hair or drag a box; Esc ends"
         return ("MONO Grooming: Edit points. Enter edits the picked locks, a double-click edits one; "
@@ -931,4 +1230,8 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "filter_takes", "point_in_box", "segment_crosses_box", "spine_in_box", "box_locks", "box_handles",
            "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
            "menu_labels", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
-           "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo"]
+           "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
+           "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
+           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",
+           "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
+           "toolbar_enabled", "toolbar_text", "toolbar_change"]

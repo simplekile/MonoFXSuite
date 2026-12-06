@@ -1855,6 +1855,10 @@ of the product was changed. Numbers are Helen's, hython unless said.**
 
 ## v0.2c Brush
 
+**Moved (the user, 2026-12-03, v0.3 Q7):** v0.2c comes after v0.3 and is built on its effects stack: the lift / cut /
+length / clump brushes paint an effect's layer, and comb stays v0.2c's own direction field. See `grooming_v0_3.md`,
+Decisions, Q7. The text below is the plan as it stood before.
+
 **What.** Brushes in the viewport on the hair: comb (direction), lift / flatten (angle from the skin),
 cut / extend (length), clump more / less, smooth. Strokes act on the groom as a layer, with a layer
 stack like v0.2a (opacity, enable, per lock or group scope).
