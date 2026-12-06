@@ -788,6 +788,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     memory and not a packed display), `LockCache.keep_bytes` dropping the oldest; states of another frame are
     dropped; with the deform off `lock_keys` drops them and the display's merge). The mesh and guide parts are deformed apart (`deform_mesh_guide`), the hair is coloured
     after the deform (`hair_color_deformed`). Toggling Shot deform no longer regrows the groom.
+  - KNOWN (075's W4 item 6, 2026-12-07): the first Anim of a session takes ~5 s and the viewport draws nothing
+    meanwhile ("Cooking: Shot deform"): it is cook time, not a stall. hython on helen_v01 (61 locks, 3.32 M points,
+    from Rest, warm): first Anim 5.21 s, of which `disp_capture_lock` 3.23 s (61 cooks, one capture a lock, kept),
+    `piece_samples` 0.58, `piece_fit` 0.22, `disp_capture_all` 0.20, `hair_cache` 0.20, the shot USD unpack 0.16;
+    Rest 0.03 s; Anim again at another frame 0.86-0.88 s; the next frame 0.37-0.54 s. Faster needs the capture
+    made cheaper or ahead of time, not a display change.
   - grooming-check under layers (B7): a painted lock's count is held to max(0.15, 2 / sqrt(expected)), written
     on the 0.15 scale (`density_limit`; an unpainted lock: 0.15 as before, so the no-layer numbers do not
     move); the start share weighs each automatic strand by 1 / keep where it is rooted and leaves the layers'

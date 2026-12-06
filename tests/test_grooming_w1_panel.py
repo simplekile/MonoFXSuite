@@ -101,6 +101,37 @@ def test_overlays_are_view_only_and_follow_the_node(app, prefs) -> None:  # noqa
         ui.close()
 
 
+def test_two_panels_on_one_node_share_the_source_mesh(app, prefs) -> None:  # noqa: F811
+    """075's item 4: a docked and a floating panel on one node draw one set of overlays; a pick in one is the
+    other's too, and a panel opened later on the node starts with it."""
+    from tools.fx.grooming import controller as ctl
+    from tools.fx.grooming import ui_menubar as MB
+    adapter, ui, c = _panel(app)
+    ctl._LIVE.append((ui, c))           # as create_panel does
+    ui2, c2 = ctl.create_panel(adapter, adapter.node)
+    try:
+        drawn = []
+        adapter.set_overlays = lambda node, scalp, source: drawn.append((scalp, source))
+        c2.set_overlay("source", "wired")
+        assert c.overlays["source"] == "wired" and ui._overlays["source"] == "wired"
+        src = {a.text(): a for a in next(a for a in MB.fill(ui, "Display").actions()
+                                         if a.text() == "Source mesh").menu().actions()}
+        src["Carried by edits"].trigger()
+        assert drawn[-1] == (False, "carried")
+        for u, k in ((ui, c), (ui2, c2)):
+            assert k.overlays["source"] == "carried" and u._overlays["source"] == "carried"
+        c2.refresh()
+        assert drawn[-1] == (False, "carried")      # the other panel's redraw keeps the pick
+        ui3, c3 = ctl.create_panel(adapter, adapter.node)
+        try:
+            assert c3.overlays["source"] == "carried" and ui3._overlays["source"] == "carried"
+        finally:
+            ui3.close()
+    finally:
+        ui2.close()
+        ui.close()
+
+
 def test_an_old_scene_with_show_modelled_mesh_opens_with_the_carried_source_mesh(app, prefs) -> None:  # noqa: F811
     adapter, ui, c = _panel(app)
     try:

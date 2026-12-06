@@ -2151,10 +2151,12 @@ class PointsTool(object):
             return False
         ga = _ga()
         node = self.node
-        res = self._write("insert", lambda: ga.insert_handle(node, lid, point=[float(x) for x in point]), c)
-        STATS["clicks"].append({"insert": [lid, None if res is None else res.get("index")]})
-        if res:
-            self._write_picks(pk.Picks(list(self.picks.locks), {lid: [int(res["index"])]}), "insert a handle")
+        # one undo step with the pick of the new handle (075's check: "Pick handles" came apart as a second step)
+        with hou.undos.group(config.UNDO_SPINE["insert"]):
+            res = self._write("insert", lambda: ga.insert_handle(node, lid, point=[float(x) for x in point]), c)
+            STATS["clicks"].append({"insert": [lid, None if res is None else res.get("index")]})
+            if res:
+                self._write_picks(pk.Picks(list(self.picks.locks), {lid: [int(res["index"])]}), "insert a handle")
         return True
 
     def _remove_picked_handles(self, c) -> bool:
@@ -2165,9 +2167,10 @@ class PointsTool(object):
             return False
         ga = _ga()
         node = self.node
-        res = self._write("remove_handles", lambda: ga.remove_handles(node, picked), c)
-        if res:
-            self._write_picks(pk.Picks(list(self.picks.locks)), "remove handles")
+        with hou.undos.group(config.UNDO_SPINE["remove_handles"]):    # one undo step with the pick dropped
+            res = self._write("remove_handles", lambda: ga.remove_handles(node, picked), c)
+            if res:
+                self._write_picks(pk.Picks(list(self.picks.locks)), "remove handles")
         return True
 
     def _show_tip_now(self, text: str) -> None:

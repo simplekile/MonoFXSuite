@@ -802,9 +802,21 @@ def write_data(node, data: model.GroomData, label: str) -> None:
         if moved:
             pending = set(pending or ()) | moved
     with hou.undos.group(label):
+        if pending and _regions_by_older_rule(node):
+            # an older rule's split is never updated piece by piece (Update regions is the way): say that, last, rather
+            # than the lock's own reason (075's check: Exclude on helen_v01 read "out of date: excluded from hair")
+            data.stale_why = [w for w in data.stale_why if w != OLD_REGIONS_WHY]
+            data.mark_stale(OLD_REGIONS_WHY)
         node.parm(config.DATA_PARM).set(data.to_json())
         if pending:
             update_regions(node, data, pending)
+
+
+def _regions_by_older_rule(node) -> bool:
+    """The node holds a split made by an older rule (`config.REGION_RULE`), which `update_regions` leaves alone."""
+    parm = node.parm(PARM_REGIONS)
+    frozen = parm.evalAsGeometry() if parm is not None else None
+    return frozen is not None and bool(frozen.intrinsicValue("pointcount")) and region_rule(frozen) < config.REGION_RULE
 
 
 # what of a lock the split reads, directly or through its carried mesh (region_mesh reads the mesh moved by the lock's

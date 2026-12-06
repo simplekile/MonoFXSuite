@@ -752,8 +752,8 @@ MODE_ROW = "Handle"          # its value names the mode; its key T / R / E / U; 
 MODE_KEYS_TEXT = "T / R / E / U"
 HUD_MODES = ("move", "rotate", "scale", "section")   # the choice graph's cells, in the keys' order
 # note 28 (W2 builds it: Ctrl + click on the guide inserts a handle, Del removes the picked ones). The HUD shows the two
-# rows only once the state does them, so it never lists a key that does nothing; W2 sets this True with the gesture.
-HANDLES_IN_PLACE = False
+# rows only once the state does them, so it never lists a key that does nothing; the state does both (075's check).
+HANDLES_IN_PLACE = True
 TOOL_KEYS = {TOOL_DRAW: "L", TOOL_PAINT: "B"}       # P5 (the user, 2026-12-05): free viewport keys, hotkeys of the state
 
 

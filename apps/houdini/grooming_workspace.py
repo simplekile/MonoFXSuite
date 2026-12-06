@@ -97,6 +97,18 @@ def radial(entry: str) -> bool:
         return False
 
 
+def _status_after_menu(text: str, error: bool = False) -> None:
+    """The status line now and once more after the radial menu has closed: an entry's script runs while the menu is
+    up, and what it put on the status line was gone once it closed (075's item 5: a radial Paint with no paint layer
+    said nothing, the panel's line said why)."""
+    _status(text, error)
+    try:
+        import hdefereval
+        hdefereval.executeDeferred(lambda: _status(text, error))
+    except Exception:          # no UI (hython, tests)
+        pass
+
+
 def _said(c, call):
     """Run a radial entry with what the panel says also put on the status line: the artist is looking at the
     viewport, not at the panel (t73: Paint with a lock selected said nothing where it was used)."""
@@ -108,7 +120,7 @@ def _said(c, call):
     def both(text, error=False, *a, **k):
         own(text, error, *a, **k)
         if text:
-            _status("MONO Grooming: " + text if not text.startswith("MONO Grooming") else text, error)
+            _status_after_menu("MONO Grooming: " + text if not text.startswith("MONO Grooming") else text, error)
     had_own = "set_message" in getattr(view, "__dict__", {})   # set on the instance before (a test's spy)
     view.set_message = both
     try:
