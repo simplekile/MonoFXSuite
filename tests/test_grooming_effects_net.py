@@ -240,7 +240,11 @@ def test_the_cache_keeps_what_grooming_check_reads_and_output_1_does_not():
     assert "a not in CACHE_KEEP_ATTRIBS" in clean
     assert {"fit_blend", "fit_u0"} <= set(config.LOOP_ONLY_ATTRIBS)    # so only CACHE_KEEP_ATTRIBS keeps them
     strip = src[src.index('strip = _node(sub, "attribdelete", "groom_attribs"'):]
-    assert 'keep = " ".join("^" + a for a in config.GROOM_ATTRIBS' in src and '"* " + keep' in strip.split("\n")[0]
+    strip = strip[:strip.index('rest = _node(sub, "null", "GROOM_REST"')]
+    assert 'keep = " ".join("^" + a for a in config.GROOM_ATTRIBS' in src and '"* {keep}"' in strip
+    # every class gets the pattern while it carries an attribute to delete (no "no match" warning when none)
+    assert all(p in strip for p in ('"ptdel"', '"primdel"', '"vtxdel"', '"dtldel"'))
+    assert 'kept = tuple(config.GROOM_ATTRIBS) + ("pCaptPts", "pCaptWeights", "P")' in strip
 
 
 def test_root_fade_is_short():
