@@ -3147,11 +3147,72 @@ where the lead does not (bang_12 / _13 strands 10.8 cm off their mesh, base_06 o
 bang_14-18 at 2-7 strands; read at the root point itself start_share 0.21 and outside 0.69). Waiting for the lead /
 the user: debug the split, or take the counts to the user first. Notes 28 / 30 / 33 / 36 / 37 not started.
 
+### W2 phase B part 2c: scalp, notes 33 / 36 / 37 (2026-12-06, branch `claude/grooming-v03-w2c-scalp-0a5efb` from e6d4ad4, commits 76a7286, ae69b05, 2727259; sandbox `tests/t121_w2c/`)
+
+Helen (`work/helen_v01.hiplc`, a copy of t114's scene), frame 0, hython only, Houdini 22.0.466. `region_owners`,
+`lock_strands` and the note 49 root-area code are not touched: carrying reads the stored owners onto the new grid.
+
+- **Note 33, masks and regions carried (76a7286).** Where they live: masks (density and effect paint) on the geometry
+  parm `mask_layers`, one point per fine scalp point (P, uv, `mask_<id>_v` / `_a`); the frozen split on `regions`, one
+  point per fine prim centre (`lock_owners`, `owner_dist`, whorls). Measured before: a split read on another level
+  went by the nearest point; level 2 -> 1 lost 19 locks (no prim of theirs left), masks read by position only. Now:
+  carried by uv when both grids share one (the uv matches fit a move / turn / uniform scale within max(1 cm, 3 x the
+  grid's gap)), else by the closest position, never split again; one line says which and the share that is a guess.
+  Update regions records the input scalp (`scalp_sig`, digests, a uv per frozen point). Scalp grid (level 0-4 and
+  smoothing) is in the panel's Display menu, one undo step a pick. Recorded split, level 2 -> 3: lock areas exact (rel
+  max 0.001, centres 0.006 cm), first cook 1.9 s, then cached; 2 -> 1: no lock lost (area rel mean 0.28: the coarse
+  grid cannot hold the shapes; Update regions there gives 0.42 against level 2). Update regions 0.38 s at level 1,
+  0.75 s at 2, 3.0 s at 3. Masks to level 3: smooth error mean 0.0104 (each fine point takes its nearest painted one), read 0.74 s (0.32 before).
+- **Note 36, Catmull-Clark (ae69b05).** Advanced "Region smoothing": Flat (Bilinear) is the parm's default, so a scene
+  saved before opens unchanged; OnCreated sets Smooth (Catmull-Clark) on a node made now (not on a pasted node holding
+  locks). CC points projected back onto the input scalp (closest point, N, uv). Measured (`m36.json`):
+
+  | | fine grid to skin, max | roots to skin p99 / max | masks from bilinear 2 | Update regions | groom cook |
+  |---|---|---|---|---|---|
+  | Bilinear L1 | 1.9e-5 cm | 9e-6 / 1.8e-5 cm | uv, exact | 0.38 s | 9.0 s |
+  | Bilinear L2 | 6.4e-4 cm | 1.1e-5 / 2.0e-5 cm | (painted here) | 0.77 s | 5.8 s |
+  | CC L1 | 1.7e-5 cm | 0.0060 / 0.0106 cm | uv, err mean 0.0019 | 0.35 s | 5.6 s |
+  | CC L2 | 2.4e-5 cm | 0.0065 / 0.0132 cm | uv, err mean 0.0017 | 0.75 s | 5.8 s |
+
+  Roots on CC sit up to 0.013 cm off the scalp: the grid's points are on it, its flat quads between them are not
+  (a sag of the chord); no lock lost carrying a bilinear L2 split to CC. Groom cooks are single cold cooks (noisy).
+  Old scene (Bilinear, as saved): output 1 byte-equal to e6d4ad4's (`eq_n36` against `eq_base`).
+- **Note 37, a new scalp (2727259).** The panel says, on load and as the tooltip of File > Fit to the new scalp
+  (greyed while nothing changed), "Scalp changed since Update regions: topology changed (1,566 -> 1,581 points)" /
+  "size x1.10", how regions and masks were carried and the share far from the old scalp; when the size or place
+  changed it adds "Update regions once the hair mesh matches the new scalp". Fit to the new scalp (one undo step) moves
+  drawn locks, edits, detection roots, the masks' stored points and the frozen split by the fit of the old scalp onto
+  the new (uv, else the box); the split stays carried until Update regions. Drawn lock roots re-snap to the skin in the
+  network without it. A fix to note 33 came out of it: the frozen prim centres were matched to the new grid's POINTS,
+  half a cell off, and a scalp scaled 1.1 moved lock shares by 16 % (max 102 %); now matched to prim centres and placed
+  by the fit (the same scalp on another grid: left in place). `tests/houdini/grooming/accept_w2c_scalp.py`, 25/25:
+
+  | case | carried by | lock shares (p90 / max rel) | masks | roots to new skin, max | Fit |
+  |---|---|---|---|---|---|
+  | remeshed (remesh SOP, 1,566 -> 1,581 pts) | position | 0.026 / 0.085, none lost | disc 0 wrong, smooth err 0.031 | 3.6e-5 cm | box, x1.000 |
+  | scaled 1.1 about its centre | uv | 0 / 0 | exact | 2.2e-5 cm | uv, x1.100, rms 0 |
+  | scaled 0.9 | uv | 0 / 0 | exact | 1.7e-5 cm | uv, x0.900, rms 0 |
+
+  First cook of the regions after the swap 3.7-4.6 s (the carry, once), output 1 5.8-7.1 s; Fit 0.03 s; one undo puts
+  data, masks and split back. Animated scalp in input 4: with the new count the drawn lock follows; with the old count
+  the line says "Animated scalp: 1566 points, rest scalp 1581: the drawn lock stays at rest".
+- **Found, not changed (region_owners / note 49's area):** Update regions on a scalp scaled 1.1 / 0.9 while the hair
+  mesh is still the old size loses 17 / 20 locks (their mesh roots inside or off the skin), hence the line's "once the
+  hair mesh matches"; on the remeshed scalp it loses lock 44, which the carried split keeps.
+- **Not tested:** the menus and lines in GUI Houdini (offscreen pytest only), an artist's real scalp swap (a sculpted
+  scalp with a shared uv but reshaped by more than a cell takes the matches, not the fit: covered by pytest only), a
+  scalp with another uv layout AND another shape, Fit with mesh-lock edits on Helen (pytest for `fit_data` only), the
+  hair mesh rescaled to match, shots (sh020 / sh025) on a swapped scalp, grooming-check after a swap.
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, W2C session (from the lead 044):** branch `claude/grooming-v03-w2c-scalp-0a5efb` (from e6d4ad4): notes 33,
+  36, 37 done (76a7286, ae69b05, 2727259), block "W2 phase B part 2c: scalp" above. No push. Touches `grooming_masks.py`,
+  `grooming_adapter.py` (split_regions records the scalp, on_created), `build_hda.py` (scalp_smoothing), the File and
+  Display menus; not `region_owners` / `lock_strands` / note 49's code.
 - **2026-12-06, W2B session (072):** branch `claude/grooming-v03-w2b-strands-88e4c8` at the commit after a82e755
   (part 1 done, the lead's 45f592b merged, block "W2 phase B part 1" above); note 49 on its own branch
   `claude/grooming-v03-w2b-note49-wip` (ccb6c72, QC regressions, not for merge). Ranks and note 49 wait for the user's

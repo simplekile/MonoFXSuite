@@ -25,7 +25,9 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from apps.houdini import grooming_fx, grooming_masks
+from apps.houdini import grooming_fx, grooming_masks, grooming_scalp
+from apps.houdini.grooming_scalp import (  # noqa: F401  (v0.3 W2C, notes 33 / 36 / 37: the panel's Scalp grid)
+    fit_to_new_scalp, grid_info, scalp_change, set_grid)
 from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask functions; the HDA's mask_read)
     brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_dropped, mask_fill, mask_invert,
     mask_move, mask_problem,
@@ -1079,6 +1081,7 @@ def split_regions(node) -> None:
     for pt, own, od in zip(frozen.points(), owners, dists):
         pt.setAttribValue(ATTR_LOCK_OWNERS, own)
         pt.setAttribValue(ATTR_OWNER_DIST, od)
+    grooming_scalp.record(node, frozen)    # W2C (notes 33 / 37): the scalp it is made on, to carry it to another
     data.clear_stale()
     with hou.undos.group(UNDO_PREFIX + "Update regions"):
         node.parm(PARM_REGIONS).set(frozen)
@@ -1905,8 +1908,33 @@ def on_created(node) -> None:
             node.setUserData(LOOKUP_NOTE, "new node: the default")
     except hou.Error:
         pass
+    new_node_smoothing(node)
     install_playbar_callback()
     register_points_state()
+
+
+def new_node_smoothing(node) -> bool:
+    """W2C note 36: a node made now subdivides its fine scalp Catmull-Clark (`scalp.METHOD_NEW`); the parm's default
+    stays Bilinear so a scene saved before (no value of the parm in its file) opens unchanged. A node pasted with a
+    groom (its data already holds locks) keeps what it was copied with. Undo off: part of making the node. True when
+    set."""
+    p = node.parm(grooming_scalp.PARM_METHOD)
+    if p is None:
+        return False
+    text = data_text(node)
+    if text.strip() not in ("", "{}"):
+        try:
+            held = model.GroomData.from_json(text)
+        except Exception:
+            return False
+        if held.locks or held.orphans:
+            return False
+    try:
+        with hou.undos.disabler():
+            p.set(grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+    except hou.Error:
+        return False
+    return True
 
 
 def on_updated(node) -> None:
@@ -2854,12 +2882,9 @@ def _outline_fragments(sop) -> dict:
 
 
 def cook_frozen_regions(sop) -> None:
-    """Python SOP "frozen regions": the split stored on the node's `regions` parm, or nothing."""
-    geo = sop.geometry()
-    geo.clear()
-    frozen = sop.parent().parm(PARM_REGIONS).evalAsGeometry()
-    if frozen is not None:
-        geo.merge(frozen)
+    """Python SOP "frozen regions": the split stored on the node's `regions` parm, or nothing. On another fine scalp
+    than the split's its points are carried there (`grooming_scalp.cook_frozen`, W2C note 33)."""
+    grooming_scalp.cook_frozen(sop)
 
 
 # ---------------------------------------------------------------------------
@@ -4317,4 +4342,6 @@ __all__ = [
     "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",
     "effects_section", "effects_outline_add", "effects_outline_set", "effects_outline_remove",
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
+    # v0.3 W2C: the scalp's grid and a new scalp (apps/houdini/grooming_scalp.py; notes 33 / 36 / 37)
+    "grid_info", "set_grid", "scalp_change", "fit_to_new_scalp",
 ]

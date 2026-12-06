@@ -26,7 +26,7 @@ def test_menu_bar_has_the_menus_of_board_b(app, prefs) -> None:  # noqa: F811
     try:
         assert [a.text() for a in ui._menu_bar.actions()] == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
         file_ = [a.text() for a in MB.fill(ui, "File").actions() if a.text()]
-        assert file_[:3] == ["Detect locks", "Update regions", "Publish"] and "Font size" in file_
+        assert file_[:4] == ["Detect locks", "Update regions", "Fit to the new scalp", "Publish"] and "Font size" in file_
         display = [a.text().split("\t")[0] for a in MB.fill(ui, "Display").actions() if a.text()]
         assert {"Color by", "Isolate", "X-ray", "Scalp", "Source mesh"} <= set(display)
         # the old top-row words are gone from the panel: gear, dock and Color by combo hidden

@@ -1,8 +1,8 @@
 """W1 of v0.3's fix round: the panel's menu bar and the Rest | Anim switch (P1 B, board B of t115; note 52 mockup A).
 
-The menu bar holds what the old top, view and tool rows held in words: File (Detect locks, Update regions, Publish,
+The menu bar holds what the old top, view and tool rows held in words: File (Detect locks, Update regions, Fit to the new scalp (W2C note 37), Publish,
 settings, Dock), Tools (the four tools, their keys), Display (what each lock draws, Color by, Isolate, X-ray and the
-overlays of note 56: Scalp, Source mesh), Locks (the selected rows' own menu: the same as a right click), Effects
+overlays of note 56: Scalp, Source mesh; Scalp grid, W2C notes 33 / 36), Locks (the selected rows' own menu: the same as a right click), Effects
 (add a layer, the Effects tab) and Help. The tools themselves are run from the viewport now (the operation toolbar of
 the viewer state, `points_keys.TOOLBAR`): the panel no longer has the Tool bar row or the Edit points strip.
 
@@ -83,6 +83,9 @@ def _fill_file(ui, m: QMenu) -> None:
          tip="Find the locks in the hair mesh again; each keeps its id and settings")
     _act(m, "Update regions", fn=lambda: ui._fire("split_regions"),
          tip="Give each lock its growth region on the skin again")
+    note = ui._ask("scalp_note") or ""
+    _act(m, "Fit to the new scalp", fn=lambda: ui._fire("fit_new_scalp"), enabled=bool(note),
+         tip=note or "The scalp is the one Update regions saw: nothing to fit")
     m.addSeparator()
     _act(m, "Publish", fn=lambda: ui._fire("publish", ui._version_edit.text()),
          tip="04_grooming/publish/vNNN: every lock, hidden or not; never overwrites")
@@ -128,7 +131,34 @@ def _fill_display(ui, m: QMenu) -> None:
     for key, label in SOURCE_LABELS.items():
         _act(src, label, fn=lambda _c=False, k=key: ui._fire("set_overlay", "source", k), checkable=True,
              checked=o["source"] == key, tip=SOURCE_TIPS[key] + (" (view only)" if key != "off" else ""))
+    _fill_scalp_grid(ui, m)
     _ = U
+
+
+GRID_TIP = ("The scalp's grid for painting and regions; each level x4 polygons. Masks and regions are carried to the "
+            "new grid; Update regions splits on it")
+
+
+def _fill_scalp_grid(ui, m: QMenu) -> None:
+    """W2C (notes 33 / 36): the fine scalp's level and smoothing, in reach of the panel (they were only in the node's
+    Advanced tab). One undo step a pick; the message line says how masks and regions were carried."""
+    info = ui._ask("scalp_grid") or {}
+    if not info:
+        return
+    grid = m.addMenu("Scalp grid")
+    grid.setToolTipsVisible(True)
+    grid.menuAction().setToolTip(GRID_TIP)
+    for lv in info.get("levels", []):
+        _act(grid, f"Level {lv}", fn=lambda _c=False, v=lv: ui._fire("set_scalp_grid", level=v), checkable=True,
+             checked=lv == info.get("level"), tip=GRID_TIP)
+    methods = info.get("methods", [])
+    if len(methods) > 1:
+        grid.addSeparator()
+        labels = info.get("labels", {})
+        for meth in methods:
+            _act(grid, labels.get(meth, meth), fn=lambda _c=False, v=meth: ui._fire("set_scalp_grid", method=v),
+                 checkable=True, checked=meth == info.get("method"),
+                 tip="Smooth: a rounder grid, its points on the scalp; Flat: the scalp's polygons cut up")
 
 
 def _fill_locks(ui, m: QMenu) -> None:
