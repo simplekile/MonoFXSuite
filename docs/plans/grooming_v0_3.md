@@ -3692,3 +3692,59 @@ beyond accept's; memory under a long undo chain.
   away), whose strands lay inside the section and diluted the share; the strands outside at tenth 8 fell
   (257 -> 226), the lock's strands halved (1,087 -> 558). Follow-up (v0.3.1): why back_04 / back_20's own strands
   leave the section at tenths 7-8, already so before note 49 with the same counts.
+
+### W4 independent check (2026-12-06, session W4 on branch `claude/grooming-v03-w4-check-3c3940`, head cc4d80d; sandbox `tests/t122_w4/`)
+
+Built nothing, changed no code. Helen = `work/helen_v01.hiplc` (t119's copy), frame 0, Houdini 22.0.466. The machine was NOT idle: the user's own Houdini
+(`lash_edge_loop`), a Blender and other sessions' processes ran throughout; W3's own head (985358f) re-run beside this one gives
+the control (below). One GUI run was aborted twice by the real-input safety rule because another window took the foreground
+(a Fusion / Houdini of someone else): retried, never forced.
+
+**3. Regressions**
+- pytest, full, serial: **1920 passed, 12 skipped** (59.8 s). PASS.
+- `accept_v03.py --eq-base n49_base_6a3ce12` (`out_accept/`): **171 checks, 164 PASS, 6 KNOWN, 0 FAIL**, i8 not here (GUI). KNOWN, each against its recorded cause:
+  `i5` lock_outside_worst 0.319 (limit 0.30, held to <= 0.331; cause recorded: the oval fix took back_04 / back_20's far-side skin, share diluted; but why their own
+  strands leave the section at tenths 7-8 is still untraced, v0.3.1 follow-up); `i3 ramp_share_0_until_half` (B2's measure reads by index, ramp acts by arc: reported
+  not graded); `i3 options_repeat_their_bytes` + `option_cases_vs_eq_base`, only `curl_phase_random_1` (1 ulp VEX run-to-run, B2 round 5); `i4_recook_kink_move_below_tilt`
+  0.349 s (limit 0.3, band 0.55; a lower-in-stack edit regrows a curled lock, "known limit of v0.3"); `i6_shot_sh025_curl_kink` +0.1025 cm (limit 0.1, band 0.082-0.122,
+  hair_back_13 / 14). All have a cause; none is a FAIL by the "no cause" rule. i1 byte-equal x 11 PASS (to the 6a3ce12 snapshot, re-referenced by the lead).
+- `accept_w2c_scalp.py` on `helen_v01`: **25 / 25 PASS** (Overlap scene not rerun).
+- Old scenes open and cook, 0 errors, 0 warnings (`out/old_*.json`): helen_v01, helen_edited, sh020_t79, sh025_t79, t13_sh020, t97_p1_edited, t98_p1_edited,
+  t98_q1_edited, t98_h1_counts: 61-62 locks, schema 9, 3.28-3.44 M points; first cook 6.6-15.3 s. PASS. (They hold splits from before note 49, so points differ from v0.2b by design.)
+- grooming-check (`qc_metrics.py --fresh --no-effects`, helen_v01 re-split by the head, `out/qc_head/`): 28 of 33 pass. FAIL root_clumped 0.571 (limit 0.05), root_spacing_low 0.289,
+  lock_outside_worst 0.405 (KNOWN, traced by 072), skin_thin_share 0.158 (limit 0.05), lock_skin_thin_worst 0.287 (0.2). The five new mesh_fill checks pass (inside 0.508, fill
+  within limits); maxseg and tip_end_wide, failing on the lead, pass. The root / skin_thin fails are the lead's own on this old scene (W2B block) with no cause recorded
+  beyond "old scene"; the clean accept scene (i5) fails only lock_outside. Reported, not graded as FAIL.
+
+**2. P10 speed** (`bench/w4.json`, 5 repeats, min / median / max; Houdini default 32 threads). Control on the same machine, W3's head 985358f (`bench/w3head.json`).
+
+| P10 target | head cc4d80d | W3 head, same run | verdict |
+|---|---|---|---|
+| cold <= 3 s | 1.74 / 1.86 / 1.87 s (first cook after open 5.73 s) | 1.82 / 1.86 / 1.94 (5.61) | pass (second cold); first-after-open FAIL as W3 recorded |
+| ten locks <= 0.5 s | write+display 0.45 s (0.42-0.47); with output 1 read 0.74 | 0.48 | pass at display |
+| effect add <= 1.5 s | 0.24 s (+0.31 out 1) | 0.25 | pass |
+| effect edit <= 0.8 s | 0.25 s (+0.31) | 0.27 | pass |
+| one lock incl. panel <= 0.3 s | headless release 0.52 / 0.58 / 0.60 s (profile runs 0.49-0.54) | 0.39 / 0.41 / 0.44 | **FAIL**; head is ~40 % over W3's head under the same load; not shown on an idle machine |
+| Update regions / local update <= 0.5 s | local `write_data` 0.64-0.79 s (10 edits, 45-666 points, `bench/n30.json`); full Update regions 1.58 / 1.70 / 1.78 s | full 1.22 / 1.30 / 1.32 | **FAIL** here (072 recorded 0.50-0.55 idle; machine factor ~1.3-1.4 makes that consistent, not proven) |
+
+Release profile (`bench/release_prof.txt`): of 0.67 s profiled, the display cook is 0.47 s, `controller.refresh` 0.17 (`lock_infos` 0.04-0.07 s, equal on W3's head). Equal-load deltas
+vs W3's head: one-lock display cook +12 %, `write_data` 0.012 vs 0.007 s, full Update regions +31 % (note 49's split). Not measured on an idle machine: none of these.
+
+**4. GUI pass** (real input, secondary monitor DELL U2720Q, own pref dir, gui.lock held and removed, own PIDs killed; script `w4_gui.py`, runs `gui/ui1_b`, `ui1_e`, `ui15_a`; UI 1.0 and 1.5; pictures are
+viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
+- note 63, top bar without a path: PASS at 1.0 and 1.5 (label empty, no `/obj` or node name in any bar text; the path is the tooltip and window title).
+- note 26, HUD KeyError 'locks': PASS at 1.0 and 1.5 (edit, U / T / R / E, Esc, L, B, Esc: 0 `KeyError` in stderr, 0 state errors).
+- note 7, live Section drag: PASS at 1.0 and 1.5. Mesh view: tilt -26.5 deg mid-drag, 0 new undo steps, one on release (-40); hair view: 0 until release; with "Live hair while dragging" (set through `pk.update`, not a click): -23.5 mid-drag, one undo step.
+- note 8, tilt follows the view: near side of the section moves with the drag in both camera positions (+13 / +14 px for a right drag at 1.0, +19.5 at 1.5): PASS. "Tilt sign flips between opposite views": **not established** (check shows -40 in both; the second camera was
+  turned 180 deg in script but the picture does not prove it is opposite, the lock is curved): not tested.
+- Depth words: the panel's lock rows read "Lock depth", "Lock depth x", "Lock depth min"; tooltips keep "Not Hair Generate's strand Thickness"; the Section HUD reads "Depth x: hold Ctrl+Shift". PASS for the panel and HUD seen.
+- Influence, Max reach and Influence mode rows exist on a lock (PASS, both scales, `w02_props_texts.json`). Influence mode is a 0-1 slider (builder's "for now"), a tooltip explains 0 / 1: UX nit.
+- Observed, not proven a defect: after real L then B presses over the viewport the viewer state was `select` then `sopview`, not Draw lock / Paint (P5's hotkeys). Sent to 072.
+- **Not tested**: Influence layers added and painted in the viewer state, Overlap set and its owners in the panel, Paint view on entering (note 34, 35), eyes (40, 43), Rest | Anim (52), menu bar and menus as Houdini draws them, operation toolbar and radial menu (1, 2, 16, 29), Display overlays (56), F1 help page (59), HUD key column (15), effect-list grey (5), flicker (10), a real drag from Add drawer. Their only evidence is the builders' offscreen grabs and pytest.
+
+**1. Notes 1-63** (what v0.3 claims done):
+- PASS with evidence from this check: 7, 8 (partly, above), 26, 63; 49, 28, 30 (pytest 1920 + accept i1 / i9 + local update equal to full split recorded by 072, timing above not met under load); 33, 36, 37 (`accept_w2c_scalp` 25/25, pytest); 59 (`test_grooming_parm_help.py` in the 1920); 22 and 20 (speed, partly: table above); 57 / 58 / 60 measured and the five mesh_fill checks pass; 50 (Depth words seen in the GUI, migration by pytest).
+- Not tested here (GUI or visual, builder evidence only): 1-6, 9, 10, 11, 13-17, 21, 23-25, 34, 35, 40, 43, 52, 54 (first part), 56, display D (17: not looked at).
+- Not claimed done in v0.3 (so not graded): 12, 27, 38, 39, 41, 42, 44-48, 51(b), 53, 54 (output), 55, 61, 62, and fixes of 57 / 60 (declined in W2B part 1), 19 (P6: not B), 31 (dropped), 32 / 18 (settled by 49).
+
+**Defects / findings** (sent to 072): 1. one-lock panel release 0.52-0.60 s vs 0.3 and ~40 % over W3's head on the same load; 2. Update regions full 1.7 s, local 0.64-0.79 s vs 0.5 under load; 3. first cook after open 5.7 s (known); 4. P5 hotkeys L / B did not start their tools after real presses (verify); 5. helen_v01's re-split reads 5 grooming-check fails with no cause for root_clumped / spacing / skin_thin; 6. this plan file is CRLF (the rule says LF except controller.py, ui.py, test_grooming_controller.py): left as is, a block appended in CRLF.
