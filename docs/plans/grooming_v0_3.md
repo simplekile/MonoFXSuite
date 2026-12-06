@@ -3674,3 +3674,15 @@ beyond accept's; memory under a long undo chain.
     `curl_phase_random_1`). i1 x 11 and both publish SHAs equal to the snapshot; i4 x 0.247 (4.50 -> 1.11 s).
   - Not tested: the panel (GUI), painting in the viewer state, Influence and Overlap on one lock, Overlap set on a
     group, Overlap on a drawn lock's delete path (`_split(only=...)`).
+- back_04's lock_outside 0.405 traced by 072 (2026-12-06, branch `claude/grooming-v03-w2b-back04` from 6b78e3b; sandbox
+  `tests/t119_w2b/b04.sh`, `b04_lost.py`, `out/b04/`, headless, qc `--no-effects`): plain `helen_v01` re-split by
+  the head reads 0.405 (hair_back_04) / 0.383 (back_20), by dab1173 (before the oval fix) 0.236 / 0.271; the Overlap
+  scene reads the same 0.405 as its Compete copy, so Overlap does not move it. The oval fix does, and rightly: back_04
+  lost 45 of its 121 scalp points (back_20 44 of 143), every one 14.8-15.8 cm from its root on the far side of the head
+  (normal part of the oval distance -9.1 to -9.6, inside the old cylinder: in-plane distance 0.34-1.0), its own mesh
+  13.8-15.0 cm away (the points it kept: 0.03-0.67 cm); hair_base_20 / base_21 took 43 each. Not a bug, and the mesh
+  limit does not apply (its mesh is not over that skin). The share rose because the far-side strands were mostly
+  inside the section at tenths 7-8 and diluted it: strands outside at tenth 8 went down, 257 -> 226 (back_04) and
+  350 -> 295 (back_20), while the strands went 1,087 -> 558 and 1,302 -> 769. The 0.331 KNOWN was measured on a split
+  that held that skin; the honest reading of these locks' own hair is 0.405 (the stack scene accept grades: 0.319).
+  Limit 0.30 kept; whether to re-record the KNOWN is the lead's call. No code changed.
