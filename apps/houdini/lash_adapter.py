@@ -20,7 +20,7 @@ from tools.fx.lash.core import KEEP_OFF_MAX, Lid, chains, eye_axes, eyes_from_li
 __all__ = ["cook", "apply_preset", "cb_apply_preset", "on_created", "params", "PRESETS", "lid_lines"]
 
 LIDS = (("upper", "up"), ("lower", "dn"))
-RAMPS = ("length", "elevation", "curl", "fan", "density")
+RAMPS = ("length", "elevation", "curl", "fan", "density", "width")
 SCALARS = ("count", "start", "end", "clumped", "clump_size", "clump_size_var", "clump_amount", "clump_amount_var",
            "stray", "stray_angle", "width_cm", "length_base", "curl_base", "elevation_min", "elevation_max",
            "fan_min", "fan_max")
@@ -242,7 +242,7 @@ def cook(node):
                 for k, pt in enumerate(geo.createPoints([hou.Vector3(p) for p in pts])):
                     pt.setAttribValue(A["curveu"], float(t[k]))
                     pt.setAttribValue(A["rest"], tuple(pts[k]))
-                    pt.setAttribValue(A["width"], float(w_lid * width_r.lookup(float(t[k]))))
+                    pt.setAttribValue(A["width"], float(w_lid * st["thick"] * width_r.lookup(float(t[k]))))
                     pl.addVertex(pt)
                 pl.setAttribValue(A["name"], hair_name)
                 pl.setAttribValue(A["group"], group)

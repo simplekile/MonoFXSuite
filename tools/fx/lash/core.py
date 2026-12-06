@@ -10,6 +10,7 @@ Per lid, ramps read u' 0..1 from the lid's first lash (Start) to its last (End):
   curl       degrees the strand turns toward a from root to tip, evenly (one bend, never a kink)
   fan        degrees the strand is turned toward the outer corner
   density    roots per lid length, relative to the lid's average
+  width      x Width (cm): finer lashes toward the corners (each strand's `thick`)
 Clumps (v0.2, measured on the AOV strand meshes): `clumped` of the lid's lashes are in clumps, the rest stay single.
 Clump sizes are drawn around `clump_size` (lashes, at least 2) with `clump_size_var` (0 all the same, 1 many small
 and a few big: an exponential tail, as ALS's 2-3 lash clumps with a 9-11 one between them), and clumps and single
@@ -142,7 +143,7 @@ def value(P, k, v):
 
 def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitter=0.0, crosses=None):
     """Strands of one lid: list of dict(u, pts (npts, 3), clump, turned). P: the lid's parms (count, start, end, ramps
-    length / elevation / curl / fan / density, clumped, clump_size, clump_size_var, clump_amount,
+    length / elevation / curl / fan / density / width, clumped, clump_size, clump_size_var, clump_amount,
     clump_amount_var, stray, stray_angle). crosses(pts) -> bool (optional): the strand
     passes through the skin; such a strand is turned off it (keep_off)."""
     us = place_roots(int(P.get('count', 0)), P.get('start', 0.0), P.get('end', 1.0), P.get('density'), rng)
@@ -164,7 +165,9 @@ def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitte
         b = a[i] - d * (d @ a[i])                               # curl toward a, in the plane holding d
         nb = np.linalg.norm(b)
         b = b / nb if nb > 1e-6 else np.cross(t[i], d) / max(np.linalg.norm(np.cross(t[i], d)), 1e-9)
-        out.append(dict(u=float(us[i]), pts=strand(roots[i], d, b, max(L, 1e-6), curl, npts), frame=(t[i], f[i], a[i])))
+        thick = float(ramp(P['width'], v[i])) if P.get('width') else 1.0   # x Width (cm), along the lid
+        out.append(dict(u=float(us[i]), pts=strand(roots[i], d, b, max(L, 1e-6), curl, npts), frame=(t[i], f[i], a[i]),
+                        thick=thick))
     groups = clump_groups(out, rng, P)
     strays([s for s in out if s['single']], rng, float(P.get('stray', 0.0)), float(P.get('stray_angle', 0.0)))
     for s in out:                    # off the skin before the pull, so a clump gathers to lashes already off it

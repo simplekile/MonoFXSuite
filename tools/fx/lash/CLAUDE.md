@@ -19,6 +19,8 @@
 - Length and Curl are `<lid>_<k>_base` x a 0..1 ramp, Elevation and Fan `<lid>_<k>_min` + ramp x (max - min)
   (`core.value`, `core.SCALED` / `RANGED`); defaults 1 / 0 / 1 read the ramp as the values, which keeps nodes saved
   before. Presets store the extremes and normalised ramps; a test checks the ramps stay 0..1.
+- Width Ramp `<lid>_width` (Placement) x Width (cm) per strand (`thick` from `generate_lid`). Its template carries
+  `rampfloatdefault` flat 1, so nodes saved before it read one width; a ramp added later needs the same tag.
 - Each lid tab has sub-tabs Placement, Length, Elevation, Curl, Fan, Clumps (folder names `<lid>_<name>_tab`).
 - Ramps read u' 0..1 from the first lash (Start) to the last (End). Length is x the eye's width (corner to corner),
   so presets carry over to any head size and unit; widths are in cm, divided by Centimetres per Unit.

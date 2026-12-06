@@ -263,3 +263,14 @@ def test_preset_ramps_are_normalised(name):
         for k in RANGED:
             v = [b for _, b in P[k]]
             assert min(v) >= -1e-6 and max(v) <= 1 + 1e-6 and P[f"{k}_min"] <= P[f"{k}_max"], (lid, k)
+
+
+def test_width_ramp_thins_lashes_toward_the_corners():
+    U, D, f0, c = _lids()
+    P = dict(PRESETS["YN"]["upper"], clumped=0, stray=0)
+    S = generate_lid(U, f0, c, P, W, np.random.default_rng(1))
+    span = P["end"] - P["start"]
+    by_v = sorted(((s["u"] - P["start"]) / span, s["thick"]) for s in S)
+    assert by_v[0][1] < .7 and by_v[-1][1] < .7 and max(t for _, t in by_v) == pytest.approx(1, abs=1e-6)
+    P.pop("width")                           # a lid without the ramp (nodes saved before it): full Width everywhere
+    assert {s["thick"] for s in generate_lid(U, f0, c, P, W, np.random.default_rng(1))} == {1.0}

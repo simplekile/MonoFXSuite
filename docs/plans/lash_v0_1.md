@@ -92,7 +92,8 @@ Output: open polylines with the groom's hair attributes: prim `name` (default `E
 Lashes tab: Preset (YN, LD, Su, ShaJia, ALS), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
 Skin, Centimetres per Unit, Seed, Points per Strand (12).
 Status (top, only while the cook warns). Upper and Lower tabs, each split into sub-tabs (the user's ask, 2026-12-06):
-Placement (Count, 0 = none; Start, End; Density ramp; Width cm), Length (Length x eye width, times a 0..1 ramp),
+Placement (Count, 0 = none; Start, End; Density ramp; Width cm and a Width Ramp along the lid, x Width:
+finer lashes toward the corners; presets 0.6 at the corners, 1 between, not measured), Length (Length x eye width, times a 0..1 ramp),
 Elevation (Min / Max deg, a 0..1 ramp between them), Curl (Curl deg, times a 0..1 ramp), Fan (Min / Max deg, a 0..1
 ramp), Clumps (Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle). Hair tab: Name, Group,
 Width Profile, Color, Deform Radius.

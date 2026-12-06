@@ -25,9 +25,12 @@ INPUT_LABELS = ("Skin (rest)", "Lid Curves (optional: upper + lower per eye, or 
 PRESET_NAMES = ("YN", "LD", "Su", "ShaJia", "ALS")
 
 
-def _ramp(name, label, help_):
+def _ramp(name, label, help_, flat=None):
     t = hou.RampParmTemplate(name, label, hou.rampParmType.Float, default_value=2, default_basis=hou.rampBasis.Linear)
     t.setHelp(help_)
+    if flat is not None:   # a ramp added after nodes were saved: those nodes read it flat at this value
+        t.setTags({"rampfloatdefault": f"1pos ( 0 ) 1value ( {flat} ) 1interp ( linear ) "
+                                       f"2pos ( 1 ) 2value ( {flat} ) 2interp ( linear )"})
     return t
 
 
@@ -93,7 +96,9 @@ def _parm_templates():
                join_with_next=True),
             _f(f"{pre}_end", "End", 1.0, 0, 1, "Last lash along the lid."),
             _ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average" + along + "."),
-            _f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."))
+            _f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."),
+            _ramp(f"{pre}_width", "Width Ramp", "x Width" + along + ": lower at the ends for finer lashes toward "
+                  "the corners.", flat=1))
         tab("length", "Length",
             _f(f"{pre}_length_base", "Length", 1.0, 0, 1, "x the eye's width (corner to corner), times the ramp."),
             _ramp(f"{pre}_length", "Length Ramp", "x Length" + along + " (0..1)."))
