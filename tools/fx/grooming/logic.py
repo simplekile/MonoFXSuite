@@ -839,7 +839,8 @@ def _same_split_inputs(mesh_a, mesh_b, *pairs) -> bool:
 
 def region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, old_owners, reach=None,
                       mesh_near=None, mesh_old=None, groups_old=None, mesh_tol: float = 0.0, influence=None,
-                      influence_mask=None, nearest=None, roots_old=None, reach_old=None, past_band=None):
+                      influence_mask=None, nearest=None, roots_old=None, reach_old=None, past_band=None,
+                      territory=None):
     """Note 30: the points whose owners may differ from `old_owners` after the locks in `changed` were added, deleted,
     or had their root, root oval, group or mesh changed (every other lock as when `old_owners` was split). A point
     outside this set keeps its owners exactly (`region_owners` there gives the same answer), so only these need
@@ -855,8 +856,12 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
       fallback;
     - where a changed lock of influence > 0 now lies within `mesh_tol` of the nearest mesh among the locks of
       influence > 0, or no other such lock has a mesh there (the fallback picks among those locks only);
-    - with `past_band` (pick 1's band), the reach of every lock above Influence 1 in a changed lock's group, now or
-      before: its territory, which its band grows from, moves with any lock's mesh or oval there;
+    - with `past_band` (pick 1's band) and `territory` (`band_territory` now; without it the whole group), for every lock
+      above Influence 1 that changed or shares a changed lock's group (now or before; its territory moves with any
+      mesh or oval there): the points it owned, and those within (Influence - 1) x `past_band` of its territory now,
+      or inside its root oval. Past its mesh it is a candidate nowhere else now; where it was one before and is not
+      now, it did not own the point, and a candidate that lost leaves the winner as it was.
+      Without `past_band`, a changed lock above 1: its whole group;
     - points of a changed lock's group without any mesh listed (the nearest-root fallback);
     - every lock's nearest point (where `every_lock` adds a lock that owns nothing).
     Returns sorted point indices."""
@@ -905,27 +910,48 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
         take[sel] = True
 
     mesh_limited = influence is not None and mesh_near is not None
+    banded = mesh_limited and past_band is not None and territory is not None   # else the whole group, as before
+    def band_rows(lid, rows):
+        """pick 1's band: the points of `rows` within (Influence - 1) x past_band of the lock's territory (a hair
+        wider: a superset is safe) or inside its root oval"""
+        lim = (max(float(influence.get(lid, 0.0)), 0.0) - 1.0) * past_band
+        T = territory.get(lid)
+        sel = np.zeros(len(rows), dtype=bool)
+        if T is not None and len(T):
+            P = pts[rows]
+            for a in range(0, len(P), 256):
+                dd = P[a:a + 256, None, :] - T[None, :, :]
+                sel[a:a + 256] = np.sqrt((dd * dd).sum(axis=2)).min(axis=1) <= lim * (1 + 1e-6) + 1e-9
+        d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
+        return rows[sel | (np.isfinite(d) & (d <= 1.0 + 1e-9))]
+
     for lid in sorted(changed & set(roots)):
         rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
         if not len(rows):
             continue
         if not mesh_limited or max(float(influence.get(lid, 0.0)), 0.0) > 1.0:   # above 1: past the mesh limit
-            mark(lid, rows)
+            mark(lid, band_rows(lid, rows) if banded else rows)
             continue
         d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
         mark(lid, rows[np.isfinite(d) & (d <= 1.0 + 1e-9)])
     if mesh_limited and past_band is not None:
         # pick 1 band: a lock above Influence 1 grows from its territory, which any change in its group may move (the
-        # nearest mesh, an oval): every such lock of a changed lock's group, now or before, takes its reach again
+        # nearest mesh, an oval): every such lock of a changed lock's group, now or before, takes its band and the points
+        # it owned again (without `territory`: its reach)
         touched = {groups_of[l] for l in changed if l in groups_of} | {gmap0[l] for l in changed if l in gmap0}
         for lid in sorted(roots):
             if groups_of.get(lid, "") not in touched or max(float(influence.get(lid, 0.0)), 0.0) <= 1.0:
                 continue
             rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
+            if len(rows) and banded:
+                rows = band_rows(lid, rows)
             if len(rows) and _fin(reach_now.get(lid)):
                 rows = rows[~_past_reach(np, pts[rows], np.asarray([roots[lid]], dtype=np.float64),
                                          [float(reach_now[lid])])[:, 0]]
             take[rows] = True
+            for i, own in enumerate(old_owners):     # the points it owned (by its band before, too)
+                if lid in own:
+                    take[i] = True
     # the mesh before is the mesh now (an Influence or reach edit of other locks): its pass marks nothing new
     old_same = mesh_old is not None and mesh_near is not None and _same_split_inputs(
         mesh_near, mesh_old, (groups_of, gmap0), (roots, roots0), (reach_now, reach0))
@@ -1133,13 +1159,13 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
                               None if nearest_old is None else {k: v for k, v in nearest_old.items()
                                                                 if k not in set(changed)},
                               reach if influence is not None else None)
-    idx = region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, old_owners, reach,
-                            mesh_near, mesh_old, groups_old, max(mesh_share, mesh_over), influence, influence_mask,
-                            nearest, roots_old, reach_old, past_band)
     terr = None
     if past_band is not None and influence is not None and mesh_near is not None:   # pick 1's band, whole scalp
         terr = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach,
                               mesh_over, mesh_over_max)
+    idx = region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, old_owners, reach,
+                            mesh_near, mesh_old, groups_old, max(mesh_share, mesh_over), influence, influence_mask,
+                            nearest, roots_old, reach_old, past_band, terr)
     sub_mesh = None
     if mesh_near is not None:
         mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
