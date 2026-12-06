@@ -82,7 +82,13 @@ LEAK_CM = 0.01
 BASE_RUNS, NEW_RUNS = 10, 2           # definition 1: v0.2b runs a Helen scene (its spread pooled over every Helen scene)
 VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)   # locks v0.2b itself varies on (B2, B5, t113); points saved
 # known misses, as recorded in the plan (B2 round 2): their bands
-KNOWN_SH025 = (0.112, 0.152)          # sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134); +-0.02
+# sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134), +-0.02. Re-recorded on note 49 (t119, 82c1b58): +0.102
+# (Curl +0.104), the same cause and locks (hair_back_13 / 14 move off their mesh in the base groom; a curl makes them
+# the farthest points); the band follows the value, so its top drops from 0.152 to 0.122
+KNOWN_SH025 = (0.082, 0.122)
+# lock_outside (lead, 8b03f03, 2026-12-06): KNOWN, the limit stays 0.30; held to "not worse than 0.331", the note 49
+# split's reading, until the Overlap mode gives stacked fringe layers their shared skin back
+KNOWN_LOCK_OUTSIDE = 0.331
 KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit on a lock carrying a Curl (0.29-0.55 s)
 # a committed change LOWER in a curled lock's stack regrows the lock (plan, "Lead's call after B2 round 8", d9cdb34: a
 # known limit of v0.3, 0.46-0.55 s; the prefix cache serves top-effect edits only). Still measured against the limit, so
@@ -312,9 +318,14 @@ def step_check():
              job("check_curl_all", "accept_v03_check.py", SUITE, sc("helen_v01.hiplc"), ("curl_all",), threads=0)])
     s = r["check_stack"]
     q = s.get("qc_clean") or {}
-    add("i5_base_groom_v02b_checks", bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28,
-        {"failed": q.get("v02b_failed"), "count": q.get("v02b_count"), "stack": q.get("stack")},
-        "every v0.2b check passes, limits unchanged", "qc_metrics.py in full on the stack scene, against v006",
+    fv = q.get("v02b_failed_values") or {}
+    lo_known = (bool(q) and q.get("v02b_failed") == ["lock_outside_worst"] and q.get("v02b_count", 0) >= 28
+                and fv.get("lock_outside_worst") is not None and fv["lock_outside_worst"] <= KNOWN_LOCK_OUTSIDE)
+    add("i5_base_groom_v02b_checks",
+        None if lo_known else (bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28),
+        {"failed": q.get("v02b_failed"), "values": fv, "count": q.get("v02b_count"), "stack": q.get("stack")},
+        {"limits": "unchanged", "lock_outside_known_up_to": KNOWN_LOCK_OUTSIDE},
+        "every v0.2b check passes, limits unchanged; KNOWN (lead, 8b03f03): lock_outside alone, not worse than 0.331",
         "check_stack.json, check_work/qc_clean/qc_report.json")
     for c in q.get("effect_checks") or []:
         if c.get("judged") is False:

@@ -132,6 +132,8 @@ def run_stack():
     rep = json.load(open(f"{qc_out}/qc_report.json", encoding="utf-8"))
     R["qc_clean"] = {"passed": rep["passed"], "stack": rep.get("stack"),
                      "v02b_failed": [c["check"] for c in rep["checks"] if not c["pass"] and "judged" not in c],
+                     "v02b_failed_values": {c["check"]: c.get("value") for c in rep["checks"]
+                                            if not c["pass"] and "judged" not in c},
                      "v02b_count": sum(1 for c in rep["checks"] if "judged" not in c),
                      "effect_checks": [{k: c.get(k) for k in ("check", "value", "limit", "pass", "judged")}
                                        for c in rep.get("effect_checks", [])],
