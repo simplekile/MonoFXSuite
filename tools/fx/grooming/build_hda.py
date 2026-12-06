@@ -3140,6 +3140,25 @@ i@rest_points = npoints(1);
 # ---------------------------------------------------------------------------
 
 
+def outline_reads() -> tuple:
+    """(attribute names, node parm names) the made mesh (VEX_DRAWN_CARDS) and its outline's colour
+    (VEX_OUTLINE_COLOR) read: every quoted name in their code, each also with the "g" prefix the group section
+    keys take (`pre + "fx_sec_u"`), and every `ch*("../parm")`. Read from the code itself, so a new attribute the
+    made mesh reads is in made_outline_keep's key without a second list to keep in step."""
+    import re
+    code = VEX_DRAWN_CARDS + VEX_OUTLINE_COLOR
+    names = set(re.findall(r'"([A-Za-z_]\w*)"', code))
+    names |= {"g" + n for n in names}
+    parms = set(re.findall(r'ch\w*\("\.\./(\w+)"\)', code))
+    return tuple(sorted(names)), tuple(sorted(parms))
+
+
+def outline_vex_tag() -> str:
+    """A short hash of the made mesh's and the outline's code: a rebuilt HDA never takes an outline kept before."""
+    import hashlib
+    return hashlib.sha1((VEX_DRAWN_CARDS + VEX_OUTLINE_COLOR).encode()).hexdigest()[:12]
+
+
 def _wrangle(parent, name, code, cls, inputs=()):
     n = parent.createNode("attribwrangle", name)
     n.parm("class").set(cls)  # 0 detail, 1 primitive, 2 point
@@ -3924,10 +3943,19 @@ def build_network(sub) -> None:
     # Only while something is in focus (the switch): with no focus nothing reads MADE_MESH here
     outline_lines = _node(sub, "ends", "made_outline_lines", [made_view], closeu=5)  # unroll, shared points
     outline_col = _wrangle(sub, "made_outline_color", VEX_OUTLINE_COLOR, PRIM, [outline_lines, spines])
-    outline_pack = _node(sub, "pack", "made_outline_pack", [outline_col], packbyname=1, nameattribute="name",
-                         packedfragments=0, transfer_attributes="name")
+    _node(sub, "pack", "made_outline_pack", [outline_col], packbyname=1, nameattribute="name",
+         packedfragments=0, transfer_attributes="name")
+    # W4 (t122 item 1): the outline is kept by what the made mesh and its colour read (outline_reads), so an edit
+    # that changes none of it (frizz, clump, an effect without a section) does not recook MADE_MESH: it cost every
+    # lock's mesh (~38 ms on Helen) and the outline (~16 ms) at each release while a lock was in focus. The pack is
+    # read only when that key changes (not an input: a Python SOP cooks every input it has first)
+    names, parms = outline_reads()
+    keep = _node(sub, "python", "made_outline_keep", [spines, fx_stack])
+    keep.parm("python").set("from apps.houdini import grooming_adapter\n"
+                            "grooming_adapter.cook_outline_keep(hou.pwd(), %r, %r, %r)\n"
+                            % (names, parms, outline_vex_tag()))
     no_outline = _node(sub, "add", "no_outline")
-    outline_in = _node(sub, "switch", "outline_in_use", [no_outline, outline_pack])
+    outline_in = _node(sub, "switch", "outline_in_use", [no_outline, keep])
     outline_in.parm("input").setExpression('if(strlen(chs("../focus_ids")) > 0, 1, 0)')
     packed = _node(sub, "python", "hair_packed", [store, keys, outline_in])
     packed.parm("python").set("from apps.houdini import grooming_adapter\n"

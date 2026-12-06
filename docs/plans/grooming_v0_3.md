@@ -3237,6 +3237,9 @@ branch, so the other can carry on. Newest first.
   call through the lead. No push.
   Later the same day: note 49 merge-ready on that branch (code 6a3ce12, notes 28 / 30, Overlap, Influence layers, W2C
   carried; block "Note 49 made merge-ready" in the note 49 section); merging is the lead's. No push.
+- **2026-12-06, 072 for W4's findings:** branch `claude/grooming-v03-w4-fixes` (from fb93776): the outline kept by
+  what the made mesh reads (`made_outline_keep`), back_18 and L / B traced; block "W4 findings answered by 072" at
+  the end. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3748,3 +3751,68 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 - Not claimed done in v0.3 (so not graded): 12, 27, 38, 39, 41, 42, 44-48, 51(b), 53, 54 (output), 55, 61, 62, and fixes of 57 / 60 (declined in W2B part 1), 19 (P6: not B), 31 (dropped), 32 / 18 (settled by 49).
 
 **Defects / findings** (sent to 072): 1. one-lock panel release 0.52-0.60 s vs 0.3 and ~40 % over W3's head on the same load; 2. Update regions full 1.7 s, local 0.64-0.79 s vs 0.5 under load; 3. first cook after open 5.7 s (known); 4. P5 hotkeys L / B did not start their tools after real presses (verify); 5. helen_v01's re-split reads 5 grooming-check fails with no cause for root_clumped / spacing / skin_thin; 6. this plan file is CRLF (the rule says LF except controller.py, ui.py, test_grooming_controller.py): left as is, a block appended in CRLF.
+
+### W4 findings answered by 072 (2026-12-06, branch `claude/grooming-v03-w4-fixes` from fb93776, the commit after fb93776; sandbox `tests/t119_w2b/`)
+
+- **Item 1, one-lock edit through the panel: cause found and fixed.**
+  - Cause: P7 D's outlines (5105b23, W2B part 1, not note 49). While a lock is in focus, `outline_in_use` reads
+    `made_outline_pack`, and every `groom_data` write dirtied SPINES and fx_stack. So each release recooked every
+    lock's made mesh (made_mesh/attribvop1 38 ms), `made_outline_pack` (12 ms) and `made_outline_lines` (4 ms), also
+    for a frizz edit, which changes no mesh.
+  - Fix: a Python SOP `made_outline_keep` (inputs SPINES, fx_stack) sits between the pack and the switch. It keys
+    the outline on what the made mesh and its colour read: every quoted attribute name in VEX_DRAWN_CARDS +
+    VEX_OUTLINE_COLOR, each also with the group keys' "g" prefix, and their `ch*("../")` parms (`build_hda.outline_reads`,
+    read from the code, so no second list to keep in step), the spines' topology and a tag of the code.
+    `made_outline_pack` is read (and cooked) only for a key not kept; 8 keys a node are kept, so an undo takes one
+    back. The pack is not an input because a Python SOP cooks every input first (hython, measured). Key cost 3.6 ms.
+  - Measured: alternating hython rounds on helen_v01 fresh, hair_back_05 frizz through the headless controller
+    (`set_value`, panel focus), 5 edits a round, the first dropped, medians. The user's Houdini GUI was open; no other
+    hython. Probe `probe_w4/panel.py`, outputs `out/w4n/`, `out/w4fix/t/`:
+    - 985358f (W3 head) 0.316 s, cc4d80d 0.390 s (4 rounds each).
+    - 985358f 0.319 s, this branch 0.337 s (3 rounds each).
+    - What is left over W3, +18 ms: the lock's own loop (`loop_compile_end` 140 -> 162 ms). hair_back_05 has 3,551
+      -> 3,639 strands on note 49's re-split (+2.5 %), so the strand count does not explain all of it. Not traced.
+  - Headless display cook without the panel (no focus): 0.226 -> 0.247 s, cc4d80d against 985358f.
+  - P10's 0.3 s is not met by W3's head either on this machine with the GUI open.
+  - Checks: hython `tests/houdini/grooming/accept_outline_keep.py <suite> <scene> <out>`, 5/5 (`out/w4fix/k/`):
+    - k1: a frizz edit cooks no MADE_MESH, and the outlines equal a fresh pack.
+    - k2: a width edit cooks it and changes that lock's outline only, equal to a fresh pack.
+    - k3: Ctrl + Z of it gives the kept outline back without a cook.
+    - k4: with nothing in focus the keep is not cooked.
+  - pytest `tests/test_grooming_outline_keep.py`: the key holds every attribute the made mesh reads, and none of
+    frizz / clump / density / fx_key.
+- **Item 2, Update regions:** not changed. It is note 49's split as recorded (local 0.50-0.55 s idle). Not re-measured:
+  the machine was not idle.
+- **Item 3, L / B (P5), from the code (headless, no GUI):** the keys are default bindings of the points state's
+  hotkey context (`h.pane.gview.state.sop.<state>`, `grooming_points_state` template: `tool_draw` / `tool_paint`
+  menu items, `onMenuAction` -> `grooming_workspace.toolbar("set_tool")`).
+  - They exist only while that state is current, that is during Edit points or Draw lock. In Houdini's Select
+    (`select` / `sopview`) and in Paint's own state (which binds only F) L and B are Houdini's keys or nothing.
+    W4's sequence pressed B in `sopview`, after Esc, where nothing of ours can see it.
+  - From Edit points, L runs `set_tool("draw")`: `_end_shape_tool` -> `exit_tool` -> `_leave_viewer` sets the viewer
+    to `select`, then `enter_draw` -> `_enter` calls `enterCurrentNodeState`, both inside the state's own menu
+    callback. W4 read `select` right after the press: either Houdini did not re-enter the state from inside that
+    callback, or it re-entered after the read. Only a GUI run can tell which.
+  - P5 ("L = Draw lock, B = Paint") does not say whether the keys must work outside the tool. As built they do not.
+    Making them work from Select needs a hotkey outside the state (a shelf tool with a default viewer key), the
+    lead's or the user's call.
+  - Not tested: any real key press (GUI).
+- **Item 4, grooming-check on helen_v01 re-split:** root_clumped, root_spacing_low and skin_thin_share already
+  failed before note 49 (dab1173: 0.628, 0.225, 0.187; head 0.571, 0.289, 0.158; recorded failing in the W2 phase B
+  blocks above).
+  - lock_skin_thin_worst 0.226 (bang_02) -> 0.287 (back_18) traced, no fix. back_18's thin skin did not change:
+    judged area 4.39 cm2 both, thin 1.59 -> 1.68 cm2.
+  - The oval fix took 63 prims (3.93 cm2) of its skin 13.5-13.7 cm from the rest of its skin, all under floating
+    mesh, now base_21 (3.27) / base_19 (0.92). Owned skin went 9.78 -> 5.85 cm2.
+  - qc's per-lock share divides the thin area by ALL the lock's skin, also the skin under floating mesh it leaves
+    out of the judging (`skin_thin_numbers`, `per`), while skin_thin_share divides by the judged skin only. So
+    losing skin that was never judged raised it (0.163 -> 0.287). On the judged skin alone it reads 0.363 -> 0.382,
+    over 0.20 both before and after.
+  - This is the back_04 dilution again, in the metric this time. Not in the split, so not fixed here. Follow-up for
+    v0.3.1, the lead's call: divide `per` by the judged skin, as skin_thin_share does. That re-records
+    lock_skin_thin_worst on every scene; on helen_v01 it would read 0.382 and still fail. The thin skin itself
+    (median ratio 0 on it) predates note 49.
+  - Data: `probe_w4/b18_dump.py`, `out/w4fix/b18_{head,dab}/`.
+- **Item 5, first cook 5.7 s:** known from W3, not touched.
+- accept_v03 `--eq-base` (n49_base_6a3ce12) on this branch (`out_accept6/`): 171 checks, 165 PASS, 5 KNOWN (the same as W4's run on cc4d80d: i5 v0.2b checks, i3 ramp share, i3 option bytes, i4 kink below tilt, i6 sh025 curl + kink), 0 FAIL; option_cases_vs_eq_base passes. pytest 1923 passed, 12 skipped (`-n auto`).
+- Not tested: the panel GUI with the keep (viewer drawing of the kept outlines), real L / B presses.

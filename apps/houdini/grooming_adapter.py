@@ -17,6 +17,7 @@ import math
 import os
 import re
 import sys
+from collections import OrderedDict
 from dataclasses import replace
 from typing import Any, Iterable, Sequence
 
@@ -3202,6 +3203,85 @@ def cook_hair_packed(sop) -> None:
         prim.setAttribValue(name_attr, name)
     for g in unpacked:  # the cached strands carry lock_id and name
         geo.merge(g)
+
+
+_OUTLINE_ATTR = "_monofx_grooming_outline_keep"
+OUTLINE_KEEP_STATES = 8   # outlines kept a node: an undo / redo of a few mesh edits takes one back without a recook
+
+
+def _outline_store() -> dict:
+    """{node session id: OrderedDict(key -> frozen outline)}, on `sys` like the hair cache (survives a reload)."""
+    store = getattr(sys, _OUTLINE_ATTR, None)
+    if store is None:
+        store = {}
+        setattr(sys, _OUTLINE_ATTR, store)
+    return store
+
+
+def _attrib_bytes(geo, kind: str, a) -> bytes:
+    """One attribute's values on every point / prim (or the detail value) as bytes, for a key."""
+    n = a.name()
+    if kind == "dt":
+        return repr(geo.attribValue(a)).encode()
+    if not a.isArrayType():
+        dt = a.dataType()
+        pt = kind == "pt"
+        if dt == hou.attribData.Float:
+            return (geo.pointFloatAttribValuesAsString(n) if pt else geo.primFloatAttribValuesAsString(n))
+        if dt == hou.attribData.Int:
+            return (geo.pointIntAttribValuesAsString(n) if pt else geo.primIntAttribValuesAsString(n))
+        if dt == hou.attribData.String:
+            return repr(geo.pointStringAttribValues(n) if pt else geo.primStringAttribValues(n)).encode()
+    items = geo.points() if kind == "pt" else geo.prims()
+    return repr([it.attribValue(a) for it in items]).encode()
+
+
+def outline_key(geos, names, parm_values, tag: str = "") -> str:
+    """The key of made_outline_keep: the attributes in `names` (point, prim, detail) of each geometry, its point
+    count and every prim's vertex count (the spines' topology), the parms' values and the code's tag."""
+    names = set(names)
+    h = hashlib.sha1(tag.encode())
+    for i, g in enumerate(geos):
+        h.update(b"|in%d|" % i)
+        if g is None:
+            continue
+        h.update(repr((len(g.iterPoints()), [p.numVertices() for p in g.iterPrims()])).encode())
+        for kind, attribs in (("pt", g.pointAttribs()), ("pr", g.primAttribs()), ("dt", g.globalAttribs())):
+            for a in sorted(attribs, key=lambda x: x.name()):
+                if a.name() in names:
+                    h.update(f"{kind}:{a.name()}=".encode())
+                    h.update(_attrib_bytes(g, kind, a))
+    h.update(repr(sorted(parm_values.items())).encode())
+    return h.hexdigest()
+
+
+def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
+    """Python SOP "made_outline_keep" (W4, t122 item 1): made_outline_pack as it is, kept by what the made mesh
+    and its outline read (`build_hda.outline_reads`) of its inputs (SPINES, fx_stack) and the node's parms. An edit
+    that changes none of it gives the kept outline back and MADE_MESH is not cooked; the pack is read (and cooked)
+    only for a key not kept. Keys are content: an undo to a kept state takes it back too."""
+    geo = sop.geometry()
+    geo.clear()
+    top = sop.parent()
+    ins = list(sop.inputs()) + [None, None]
+    vals = {}
+    for p in parms:
+        parm = top.parm(p)
+        vals[p] = parm.eval() if parm is not None else None
+    key = outline_key([ins[0].geometry() if ins[0] is not None else None,
+                       ins[1].geometry() if ins[1] is not None else None], names, vals, tag)
+    store = _outline_store().setdefault(top.sessionId(), OrderedDict())
+    got = store.get(key)
+    if got is None:
+        src = sop.node("../made_outline_pack")
+        g = src.geometry() if src is not None else None
+        got = g.freeze(read_only=True) if g is not None else hou.Geometry().freeze(read_only=True)
+        store[key] = got
+        while len(store) > OUTLINE_KEEP_STATES:
+            store.popitem(last=False)
+    else:
+        store.move_to_end(key)
+    geo.merge(got)
 
 
 def _outline_fragments(sop) -> dict:

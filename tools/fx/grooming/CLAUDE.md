@@ -2010,3 +2010,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the old `fine_digest` so it is still carried until Update regions. Drawn lock roots re-snap to the skin in the
     network without it (`cook_drawn_locks`). Update regions on a scaled scalp before the hair mesh matches it loses
     locks (Helen x1.1: 17, x0.9: 20): the line says to wait for the hair mesh.
+- Out-of-focus outlines (P7 D) go through `made_outline_keep` (W4, 2026-12-06): a Python SOP that keys the outline on
+  what the made mesh and its colour read (`build_hda.outline_reads`: the quoted names in VEX_DRAWN_CARDS +
+  VEX_OUTLINE_COLOR, "g" prefixed too, and their `ch("../")` parms) and reads `made_outline_pack` only for a new key.
+  A frizz edit with a lock in focus recooked every lock's made mesh before (~55 ms a release). The pack must not be
+  wired as an input: a Python SOP cooks every input first. A new attribute the made mesh reads only needs a quoted
+  name in its VEX. Check: hython `tests/houdini/grooming/accept_outline_keep.py`.
