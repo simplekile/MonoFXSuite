@@ -331,6 +331,29 @@ def test_above_influence_one_the_lock_grows_by_distance_from_its_territory():
         assert own1(3.0, None) == xs                      # no band: d / Influence alone (7.0: 14 / 3 < 6)
 
 
+def test_below_influence_one_the_lock_gives_up_a_share_of_its_depth():
+    """The user's pick (a) (2026-12-06): the lock competes as at 1, then gives up, from its edge inwards, the skin whose
+    depth (distance to the nearest point it does not own) is at most (1 - Influence) x its deepest point's depth, never
+    its own root oval; its neighbours take it by the usual rule. At 1 (and with `shrink` off) the split is as before."""
+    roots = {1: (0.0, 0.0, 0.0), 2: (10.0, 0.0, 0.0)}
+    ovals = {lid: Oval((1, 0, 0), (0, 0, 1), 0.5, 0.5) for lid in roots}
+    groups = {1: "g", 2: "g"}
+    xs = [k * 0.25 for k in range(41)]
+    pts = [(x, 0.0, 0.0) for x in xs]
+    for f in (logic._region_owners_numpy, logic._region_owners_python):
+        def own1(i1, shrink):
+            got = f(pts, roots, ovals, groups, ["g"] * len(pts), None, 0.0, False, {1: i1, 2: 1.0}, None, None, 0.0,
+                    math.inf, None, math.inf, None, None, shrink)
+            return [x for x, o in zip(xs, got) if o == [1]]
+        at1 = own1(1.0, False)
+        assert at1 == [x for x in xs if x <= 5.0] == own1(1.0, True)
+        # deepest: 0 at 5.25 from the first point it does not own; 0.5 gives up depths up to 2.625
+        assert own1(0.5, True) == [x for x in xs if x <= 2.5]
+        assert own1(0.0, True) == [0.0, 0.25, 0.5]                 # all but its root oval
+        counts = [len(own1(i, True)) for i in (0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0)]
+        assert counts == sorted(counts) and max(b - a for a, b in zip(counts, counts[1:])) <= 6, counts
+
+
 def test_influence_moves_a_fringe_lock_s_skin_monotonically():
     """Pick 1: from 0.15 to 3 a lock's skin never shrinks as its Influence grows (bang_11 / bang_03 on Helen did not
     move at all between 0.15 and 3 with the mesh limit alone)."""
@@ -421,11 +444,97 @@ def test_mesh_limit_numpy_matches_the_reference():
                                        infl, lim, mask, over, omax, sa)
         om = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
         pb = rng.choice([None, 0.0, rng.uniform(0.05, 1.0)])     # pick 1 band
+        sk = rng.choice([False, True])          # Influence below 1 gives up a share of the lock's depth
         a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), share, every,
-                                       infl, lim, mask, over, omax, sa := {}, om, pb)
+                                       infl, lim, mask, over, omax, sa := {}, om, pb, None, sk)
         b = logic._region_owners_python(pts, roots, fps, groups, pg, near, share, every, infl, lim, mask, over, omax,
-                                        sb, om, pb)
+                                        sb, om, pb, None, sk)
         assert a == b and sa == sb, trial
+
+
+def _knn_adjacency(pts, k=4):
+    """Each point linked to its k nearest (both ways): the touching prims of a random scalp."""
+    P = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
+    pairs = []
+    for i in range(len(P)):
+        d = np.sqrt(((P - P[i]) ** 2).sum(axis=1))
+        pairs += [(i, int(j)) for j in np.argsort(d, kind="stable")[1:k + 1].tolist()]
+    return logic.Adjacency(len(P), pairs, P)
+
+
+def test_numpy_split_equals_python_along_the_skin():
+    """The user's pick "Influence growth stays connected, measured along the skin" (2026-12-06): with an adjacency the
+    numpy split and the reference give the same owners."""
+    rng = random.Random(77)
+    for trial in range(300):
+        roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
+        mask = None if rng.random() < 0.5 else {i: [rng.choice([0.0, 1.0, rng.uniform(0, 1)]) for _ in pts]
+                                                 for i in roots if rng.random() < 0.6}
+        adj = _knn_adjacency(pts, rng.randint(2, 8))
+        pb = rng.uniform(0.05, 1.0)
+        terr = logic.band_geodesic(pts, pg, roots, fps, groups, near, infl, adj, pb, lim, 0.1, math.inf, mask)
+        every = rng.random() < 0.5
+        sa, sb = {}, {}
+        a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), 0.1, every,
+                                       infl, lim, mask, 0.1, math.inf, sa, math.inf, pb, terr, True)
+        b = logic._region_owners_python(pts, roots, fps, groups, pg, near, 0.1, every, infl, lim, mask, 0.1,
+                                        math.inf, sb, math.inf, pb, terr, True)
+        assert a == b and sa == sb, trial
+
+
+def test_growth_above_one_stays_linked_to_the_territory():
+    """Above Influence 1 a lock keeps only the prims a chain of its own prims links to its territory (the prims where
+    it passes the mesh limit or its root oval covers): no detached patch."""
+    rng = random.Random(78)
+    seen = 0
+    for trial in range(300):
+        roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
+        infl = {i: rng.choice([1.0, rng.uniform(1.0, 3.0), rng.uniform(0.0, 1.0)]) for i in roots}
+        adj = _knn_adjacency(pts, rng.randint(2, 6))
+        pb = rng.uniform(0.2, 2.0)
+        out = logic.region_owners(pts, roots, fps, groups, pg, near, 0.1, every_lock=False, influence=infl, reach=lim,
+                                  mesh_over=0.1, past_band=pb, shrink=True, adjacency=adj)
+        terr = logic.band_geodesic(pts, pg, roots, fps, groups, near, infl, adj, pb, lim, 0.1)
+        assert not logic._detached(out, terr), trial
+        seen += any(i not in T.seeds and lid in out[i] for lid, T in terr.items() for i in range(len(pts)))
+    assert seen > 20         # locks really grew past their territory
+
+
+def test_the_band_above_one_is_measured_along_the_skin():
+    """A row of prims bent into a U: the far arm is near in a straight line but far along the skin, so a lock on one
+    arm does not reach it within its band."""
+    xs = [(k * 0.1, 0.0, 0.0) for k in range(11)] + [(1.0, 0.1 * k, 0.0) for k in range(1, 11)] +          [(1.0 - 0.1 * k, 1.0, 0.0) for k in range(1, 11)]
+    pairs = [(i, i + 1) for i in range(len(xs) - 1)]
+    adj = logic.Adjacency(len(xs), pairs, xs)
+    roots = {1: (0.0, 0.0, 0.0), 2: (0.0, 1.0, 0.0)}
+    fps = {1: Oval((1, 0, 0), (0, 1, 0), 0.05, 0.05), 2: Oval((1, 0, 0), (0, 1, 0), 0.05, 0.05)}
+    groups = {1: "g", 2: "g"}
+    near = [[(0.0, 1)] if i <= 2 else [(0.0, 2)] for i in range(len(xs))]      # lock 1's mesh over its first prims
+    terr = logic.band_geodesic(xs, ["g"] * len(xs), roots, fps, groups, near, {1: 2.0, 2: 1.0}, adj, 1.0)
+    T = terr[1]
+    assert T.seeds == frozenset({0, 1, 2})
+    assert T.at(xs[12]) == pytest.approx(1.0)     # 1.0 along the U from prim 2 (0.2): 0.8 + 0.2
+    assert T.at(xs[30]) == math.inf             # 1.0 away in a straight line, 2.8 along the skin
+    out = logic.region_owners(xs, roots, fps, groups, ["g"] * len(xs), near, influence={1: 2.0, 2: 1.0},
+                              mesh_over=0.0, past_band=1.0, shrink=True, adjacency=adj)
+    assert {i for i, o in enumerate(out) if 1 in o} == set(range(13))     # its band along the skin, no further
+    assert all(1 not in out[i] for i in range(20, len(xs)))
+
+
+def test_a_far_piece_of_the_territory_is_kept_but_does_not_grow():
+    """The lead's (a) (2026-12-06): a lock's mesh over a patch away from its root (bang_03's forehead patch) keeps that
+    patch as at 1, but above 1 it grows only from the piece of its territory that holds its root oval."""
+    xs = [(k * 0.1, 0.0, 0.0) for k in range(31)]
+    adj = logic.Adjacency(len(xs), [(i, i + 1) for i in range(len(xs) - 1)], xs)
+    roots = {1: (0.0, 0.0, 0.0), 2: (3.0, 0.0, 0.0)}
+    fps = {lid: Oval((1, 0, 0), (0, 1, 0), 0.05, 0.05) for lid in roots}
+    groups = {1: "g", 2: "g"}
+    near = [[(0.0, 1)] if i <= 2 or 20 <= i <= 22 else [(0.0, 2)] for i in range(len(xs))]
+    kw = dict(mesh_over=0.0, past_band=0.2, shrink=True, adjacency=adj, oval_max=math.inf)
+    at1 = logic.region_owners(xs, roots, fps, groups, ["g"] * len(xs), near, influence={1: 1.0, 2: 1.0}, **kw)
+    assert {i for i, o in enumerate(at1) if 1 in o} == {0, 1, 2, 20, 21, 22}
+    at2 = logic.region_owners(xs, roots, fps, groups, ["g"] * len(xs), near, influence={1: 2.0, 2: 1.0}, **kw)
+    assert {i for i, o in enumerate(at2) if 1 in o} == {0, 1, 2, 3, 4, 20, 21, 22}   # 0.2 from its root's piece
 
 
 def _random_split(rng, n_locks=7, n_pts=80):
@@ -457,7 +566,10 @@ def test_local_region_update_equals_the_full_split():
         roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
         kw["oval_max"] = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
         kw["past_band"] = rng.choice([None, rng.uniform(0.05, 1.0)])      # pick 1's band
-        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, reach=lim, **kw)
+        kw["shrink"] = rng.choice([False, True])      # Influence below 1 gives up a share of the lock's depth
+        kw["adjacency"] = _knn_adjacency(pts, 4) if kw["past_band"] and rng.random() < 0.5 else None   # along the skin
+        st0 = {}
+        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, reach=lim, stats=st0, **kw)
         r2, f2, i2, l2, g2, near2 = dict(roots), dict(fps), dict(infl), dict(lim), dict(groups), [list(x) for x in near]
         what = rng.choice(["move", "resize", "add", "delete", "group", "mesh", "reach", "influence"])
         lid = rng.choice(sorted(roots))
@@ -490,9 +602,17 @@ def test_local_region_update_equals_the_full_split():
         near_old = logic._nearest_points(pts, pg, roots, groups, reach=lim) if trial % 2 else None
         local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, reach=l2,
                                           mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old,
-                                          roots_old=roots, reach_old=lim, **kw)
+                                          roots_old=roots, reach_old=lim, first_old=st0.get("first"), **kw)
         assert local == full, (trial, what)
         checked += st["points"] < len(pts)
+        if kw["shrink"] and lid in i2:   # the slider dragged on, from the local split's own record
+            i3 = dict(i2)
+            i3[lid] = rng.choice([0.0, rng.uniform(0.0, 1.0), 1.0, rng.uniform(1.0, 3.0)])
+            moved = set() if i2[lid] < 1.0 and i3[lid] < 1.0 else {lid}     # under 1 only: the first split stays
+            again = logic.region_owners_local(pts, r2, f2, g2, pg, local, moved, near2, influence=i3, reach=l2,
+                                              mesh_old=near2, groups_old=g2, stats={}, nearest_old=st["nearest"],
+                                              roots_old=r2, reach_old=l2, first_old=st["first"], **kw)
+            assert again == logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i3, reach=l2, **kw), trial
     assert checked > 20      # the local update really skipped points in many trials
 
 
