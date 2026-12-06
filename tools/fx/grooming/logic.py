@@ -353,6 +353,20 @@ def oval_cm2(width: float, depth: float, unit_cm: float) -> float:
     return math.pi / 4.0 * max(width, 0.0) * max(depth, 0.0) * unit_cm * unit_cm
 
 
+def reach_floor(reach: dict, radii: dict) -> dict:
+    """Max reach never cuts a lock's own root oval (the user's pick 3 after the L1-L5 repro, 2026-12-06: dragged
+    towards 1 cm, hair_base_20's reach emptied skin inside its oval and its neighbours took it). Per lock its reach
+    (scene units, None: no limit), raised to the farthest its footprint reaches from the root: an `Oval`'s larger half
+    (a point inside it is at most that far: x² sa² + y² sb² + z² max² <= max²), a radius itself, with a hair of margin
+    for rounding. A reach already that far is returned as it was (Helen's 25 cm: the split as before)."""
+    out = {}
+    for lid, r in reach.items():
+        fp = radii.get(lid, 0.0)
+        far = max(fp.sa, fp.sb) if isinstance(fp, Oval) else max(float(fp), 0.0)
+        out[lid] = r if r is None or far <= 0 or float(r) >= far * (1 + 1e-9) else far * (1 + 1e-9)
+    return out
+
+
 def footprint_covers(p, root, fp) -> bool:
     """Whether a lock's footprint covers point `p`: `fp` a radius (the rule before note 49: within it of the root) or
     an `Oval` ((d.a / sa)² + (d.b / sb)² <= 1, d = p - root; an oval with a zero half covers nothing)."""

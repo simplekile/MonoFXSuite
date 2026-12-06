@@ -1512,6 +1512,7 @@ def _split_parts(node, data, influence_mask=None) -> dict:
             reach[lid] = None if cm is None or cm <= 0 else float(cm) / uc
             if s.get("influence_mode", 0.0) >= 0.5:    # note 49 Influence Mode Overlap
                 overlap.add(lid)
+    reach = logic.reach_floor(reach, radii)     # Max reach never cuts the lock's own root oval (pick 3)
     if has_group:
         groups_of = {lk.id: lk.group for lk in data.locks}
     else:  # scalp without regions: every prim may grow any lock

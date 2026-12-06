@@ -169,6 +169,32 @@ def test_max_reach_leaves_far_skin_bare():
     assert all(3 not in o for o in far)
 
 
+def test_max_reach_never_cuts_the_lock_s_own_root_oval():
+    """The user's pick 3 after the L1-L5 repro (2026-12-06): Max reach dragged to 1 cm emptied skin inside
+    hair_base_20's own oval, which its neighbours took. The reach is raised to the oval's farthest point; a reach past
+    it is kept as it was."""
+    o = Oval((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 2.0, 0.8)           # a 4 x 1.6 cm root oval, scene units = cm
+    radii = {1: o, 2: Oval((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.5, 0.5), 3: 0.7, 4: Oval(o.a, o.b, 0.0, 0.3)}
+    got = logic.reach_floor({1: 1.0, 2: 25.0, 3: None, 4: 1.0}, radii)
+    assert got[1] == pytest.approx(2.0) and got[1] >= 2.0
+    assert got[2] == 25.0 and got[3] is None and got[4] == 1.0     # kept: past the oval, no limit, no oval
+    assert logic.reach_floor({3: 0.5}, radii)[3] == pytest.approx(0.7)
+    # lock 1 at Max reach 1 cm keeps every point of its oval; its neighbour 3 cm away takes none of them
+    roots = {1: (0.0, 0.0, 0.0), 2: (3.0, 0.0, 0.0)}
+    pts = [(x * 0.25, 0.0, z * 0.2) for x in range(-8, 9) for z in range(-4, 5)]
+    inside = [i for i, p in enumerate(pts) if logic.footprint_covers(p, roots[1], o)]
+    assert len(inside) > 40 and any(math.dist(pts[i], roots[1]) > 1.0 for i in inside)
+    fp = {1: o, 2: radii[2]}
+    kw = dict(influence={1: 1.0, 2: 1.0}, every_lock=False)
+    for f in (logic._region_owners_numpy, logic._region_owners_python):
+        cut = f(pts, roots, fp, {1: "g", 2: "g"}, ["g"] * len(pts), None, 0.0, False, kw["influence"],
+                {1: 1.0, 2: None})
+        assert any(1 not in cut[i] for i in inside)                  # before: the reach cut the oval
+        own = f(pts, roots, fp, {1: "g", 2: "g"}, ["g"] * len(pts), None, 0.0, False, kw["influence"],
+                logic.reach_floor({1: 1.0, 2: None}, fp))
+        assert all(own[i] == [1] for i in inside)
+
+
 def test_max_reach_setting():
     from tools.fx.grooming import controller, model
     assert model.BUILTIN_DEFAULTS["influence"] == 1.0 and "influence" in model.SETTING_KEYS

@@ -112,7 +112,8 @@ SETTING_TIPS: dict[str, str] = {
                  "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
                  "neighbour's hair. Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
-                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
+                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it, and "
+                    "it never cuts the lock's own root area. "
                     "Update regions to apply",
     "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
