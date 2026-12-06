@@ -4612,3 +4612,33 @@ Mockup only, no product code. Sandbox `tests/t125_ui_design/`: `mockups/a3.html`
   checkedSurface takes the best of Houdini's own, black and white: Polar Bear's white on #6794cd is 3.14:1, so the
   open cell, the on strip and the on toggle use black there (the same guard applies to A2's strips).
 - Open: at 760 px long layer names cut (Thinner at t…), tooltip only; warn vs amber still (a).
+
+### Note 63: A4, Painter's own layout, Houdini's colours, fonts and icons only (the user, via 042, 2026-12-07; session 076)
+
+The user on sheet_a3: "Ko làm như painter đc sao". A3's stacks inline in a Houdini tree did not read as Painter, so A4
+takes Painter's panels themselves; from Houdini only the theme's colours (pluto tokens), the fonts (Source Sans /
+Code Pro) and the icons. Mockup only, no product code. Sandbox `tests/t125_ui_design/`: `mockups/a4.html`
+(`render_a4.py` -> `png_a4/{default,polar}/`: Guide and Skin panels at 400 / 760 / 1100 px s1, 400 / 1100 s1.5; parts
+`part_layers_guide`, `part_layers_skin`, `part_sets`), sheets `sheet/sheet_a4_default.png`, `sheet/sheet_a4_polar.png`
+(`sheet/sheet_a4.html`, `make_sheet_a4.py`, numbered against the same Painter schematic), contrast `contrast_a4.txt`
+(`mockups/pairs_a4.py`).
+
+- **Locks list** (Painter's Texture Set list), at the top: All locks > groups > locks, each with eye, colour, name,
+  strands and exclude (Houdini's activation icon); no stacks in it. The picked row is the stack's owner.
+- **Layers panel** below it for the picked row: a Skin | Guide switch at the top (Painter's channel tabs; a joined
+  strip), then Painter's toolbar (paint layer, fill layer, mask, effect / filter, folder | delete), then the stack.
+  A layer row is Painter's: eye, (chevron), content thumbnail, mask thumbnail on the same row, name, blend and opacity
+  at the right ("Normal 100", "Multiply 60"). Folders have a chevron and a folder thumbnail. Opening a layer shows
+  indented sub-rows tagged "filter" (the effect itself, e.g. Curl, Radius 0.5) and "mask" (Paint, Blur, Levels), each
+  with its own eye. Newest on top. Thumbnails: Skin layers a small skin swatch (colour tint, density dots, territory
+  patches), Guide layers a tiny strand (straight, curl, frizz, twist), masks black and white. The thumbnail being
+  edited is outlined (Houdini's highlight, guarded 3:1 on the selected row): content -> Properties shows the effect,
+  mask -> the mask.
+- **Properties** beside the stack (below it at 400 px) in A2's parameter-pane look: Layer (Blend, Opacity), the effect
+  or the mask source (Paint: brush size, hardness, flow), its filters (Blur radius), the mask's Drives.
+- Guide sample (hair_back_05): Frizz (Normal 40), Curl (mask, open: filter Curl, mask Paint / Blur / Levels), folder
+  Base shape (Twist, Shape). Skin sample (hair_back): Root tint (gradient mask), Thinner at the parting (Multiply 60,
+  mask Paint / Blur), folder Density (auto) > Base (auto), folder Territory (auto) > Base (auto).
+- **Contrast** (17 pairs a theme, six themes): all pass but one known, the hairline between rows (decoration). Fixed
+  on the way: an excluded lock's italic name in Houdini's inactive colour was 3.3-3.9:1, now guarded to 4.5:1 on both
+  zebra rows; text on the switch's on side takes the best of Houdini's own, black and white (Polar Bear: black).
