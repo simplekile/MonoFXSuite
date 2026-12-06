@@ -1,7 +1,7 @@
 """Acceptance of MONO Grooming v0.3, the effects stack (docs/plans/grooming_v0_3.md, section 10 "v0.3 done when").
 
     hython accept_v03.py <suite> <out_dir> --work <scenes dir> --base <v0.2b suite> --b2 <fe9cc04 suite>
-                         --ref <approved groom.usd> [--only step,step] [--jobs N]
+                         --ref <approved groom.usd> [--eq-base <reference suite>] [--only step,step] [--jobs N]
 
 <scenes dir> holds sandbox copies (never the project): helen_v01.hiplc (Helen as v0.1 saved it, schema 1),
 helen_edited.hiplc (B2's: tilted, edited and drawn locks), sh020_t79.hiplc / sh025_t79.hiplc (shots, t79),
@@ -48,6 +48,10 @@ def _arg(name, default=""):
 
 
 WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref")
+# item 1's reference build (lead, 2026-12-06): note 49 changes the split and root area on purpose, so byte-equal is
+# held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
+# that reads `--base` (v0.2b's cook times) keeps it
+EQ_BASE = _arg("--eq-base", BASE)
 ONLY = [x for x in _arg("--only").split(",") if x]
 JOBS = int(_arg("--jobs", "3"))
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
@@ -93,7 +97,7 @@ KINK_CASES = {"ramp_share_0_until_half", "ramp_cm_0_first_5cm", "amount_half", "
 # their own numbers pass (i3_option_*). Every other Length case must still match fe9cc04's bytes
 LENGTH_CASES = {"length_add_2cm", "length_random_0.5_1", "length_set_10cm_cut", "length_subtract_2cm"}
 
-C = lib.Checks(OUT, meta={"suite": SUITE, "commit": COMMIT, "work": WORK, "base": BASE, "b2": B2, "ref": REF,
+C = lib.Checks(OUT, meta={"suite": SUITE, "commit": COMMIT, "work": WORK, "base": BASE, "eq_base": EQ_BASE, "b2": B2, "ref": REF,
                           "started": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": sys.argv[1:], "frame": 0})
 
 
@@ -167,15 +171,15 @@ HELENS = [("helen_fresh", "helen_v01.hiplc", ("--fresh",)), ("helen_edited", "he
 def step_eq():
     jobs = []
     for tag, scene, args in SHOTS:
-        jobs += [job(f"eq_{tag}_base", "accept_v03_eq.py", BASE, sc(scene), args),
+        jobs += [job(f"eq_{tag}_base", "accept_v03_eq.py", EQ_BASE, sc(scene), args),
                  job(f"eq_{tag}_new", "accept_v03_eq.py", SUITE, sc(scene), args)]
     for tag, scene, args in HELENS:
         save = ("--save-locks", ",".join(str(k) for k in VARY_LOCKS))
-        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", BASE, sc(scene), args + save)
+        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", EQ_BASE, sc(scene), args + save)
                  for i in range(1, BASE_RUNS + 1)]
         jobs += [job(f"eq_{tag}_new" + ("" if i == 1 else str(i)), "accept_v03_eq.py", SUITE, sc(scene), args + save)
                  for i in range(1, NEW_RUNS + 1)]
-    for which, suite in (("base", BASE), ("new", SUITE)):
+    for which, suite in (("base", EQ_BASE), ("new", SUITE)):
         jobs.append(job(f"eq_publish_sh020_{which}", "accept_v03_eq.py", suite, sc("sh020_t79.hiplc"),
                         ("--publish", f"{OUT}/pub_{which}")))
     r = run(jobs, JOBS)
@@ -184,7 +188,7 @@ def step_eq():
         ok = bool(b.get("done") and n.get("done") and b.get("sha1") == n.get("sha1"))
         add(f"i1_byte_equal_{tag}", ok, {"base": b.get("sha1"), "new": n.get("sha1"), "strands": n.get("strands"),
                                          "errors": n.get("errors") or n.get("error")}, "same SHA-1",
-            "output 1 (P + GROOM_ATTRIBS + topology), single-threaded, the v0.2b build against this one",
+            "output 1 (P + GROOM_ATTRIBS + topology), single-threaded, the reference build (--eq-base) against this one",
             f"eq_{tag}_*.json")
     import numpy as np
 
@@ -251,7 +255,7 @@ def step_eq():
     add("i1_publish_usd_byte_equal_sh020", ok,
         {"base": pb.get("groom"), "new": pn.get("groom"), "messages": [pb.get("message"), pn.get("message")]},
         "same SHA-1 of every curve's points, widths and counts",
-        "sh020 as saved, published by the v0.2b build and by this one (single-threaded)", "eq_publish_sh020_*.json")
+        "sh020 as saved, published by the reference build (--eq-base) and by this one (single-threaded)", "eq_publish_sh020_*.json")
     okm = bool(pb.get("mesh") and pn.get("mesh") and pb["mesh"]["sha1"] == pn["mesh"]["sha1"])
     add("i1_publish_mesh_usd_byte_equal_sh020", okm, {"base": pb.get("mesh"), "new": pn.get("mesh")},
         "same SHA-1", "output 2's mesh USD beside it", "eq_publish_sh020_*.json")
@@ -442,9 +446,11 @@ def step_fx():
     if all(fb) and all(fn):
         mb = statistics.median([t for x in fb for t in x["times"]])
         mn = statistics.median([t for x in fn for t in x["times"]])
-        add("i4_migrated_full_cook", mn <= mb * FULLCOOK_X and fb[0]["points"] == fn[0]["points"]
-            and fb[0]["strands"] == fn[0]["strands"],
-            {"base_median_s": mb, "new_median_s": mn, "x": round(mn / mb, 3), "points": [fb[0]["points"], fn[0]["points"]]},
+        # note 49 grows another groom than v0.2b on purpose (Helen fresh 4,184,699 -> 3,485,692 points): the same groom
+        # is item 1's (byte-equal to --eq-base); here only the time, the points beside it
+        add("i4_migrated_full_cook", mn <= mb * FULLCOOK_X,
+            {"base_median_s": mb, "new_median_s": mn, "x": round(mn / mb, 3), "points": [fb[0]["points"], fn[0]["points"]],
+             "strands": [fb[0]["strands"], fn[0]["strands"]]},
             FULLCOOK_X, "Helen fresh, cold output 1, 5 cooks a run, the builds alternated twice", "fx_fullcook_*.json")
     else:
         add("i4_migrated_full_cook", False, [x.get("error") for x in (r["fx_fullcook_base1"], r["fx_fullcook_new1"])],
