@@ -4576,3 +4576,39 @@ right-click menu could not be grabbed (A2's hover is the theme's hover token); a
 menu, so A2's Pose strip is derived (button + checkedSurface); the Settings / Curl collapsibles were grabbed closed.
 Grabs use Win32 `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` of Houdini's own window only: a screen grab captured other
 windows on the monitor. Warn vs amber accent: still open, A2 shows (a), triangle and word.
+
+### Note 63: A3, Painter's structure in Houdini 22's look (the user's pick, lead 9d9449b; session 076, 2026-12-07)
+
+Mockup only, no product code. Sandbox `tests/t125_ui_design/`: `mockups/a3.html` (`render_a3.py` ->
+`png_a3/{default,polar}/`: panel at 400 / 760 / 1100 px s1, 400 / 1100 s1.5; parts `part_tree`, `part_add`,
+`part_display`), sheets `sheet/sheet_a3_default.png`, `sheet/sheet_a3_polar.png` (`sheet/sheet_a3.html`,
+`make_sheet_a3.py`: a Painter-structure schematic drawn for the sheet, numbered against A3), contrast
+`contrast_a3.txt` (`mockups/pairs_a3.py`).
+
+- **Cells** (notes 39 / 46): every row (All locks, a group, a lock) carries `Skin | Guide` in a Layers column before
+  Strands. A cell is a small field (field / fieldFg); the open one is filled with checkedSurface; a cell changed by
+  hand is bold with a dot (`--mark`: Houdini's primary guarded to 3:1 on the field and the open cell). Bold = set
+  here, the parm pane's own rule. A click opens that cell's stack under the row, only that cell's; a second click
+  closes it. No chevron for the stacks; folders inside a stack keep the tree's chevrons.
+- **Stack** (Painter's grammar in A2's rows): a bar first (Skin: Add paint / fill / colour, mask, filter, folder,
+  delete; Guide: Effect, mask, filter, delete; Houdini's own icons, the add button with a menu arrow), then the
+  layers, newest on top, the bottom acting first, a 3 px rule in checkedSurface down the left edge. Skin: Root tint
+  (colour), Density (auto) > Thinner at the parting (painted, Multiply 60) > Base (auto), Territory (auto) > Base
+  (auto). Guide: Frizz, Curl > mask Paint (-> Radius), Shape (12 points). The Layers column of a layer row says blend
+  and amount, of a mask row the parameter it drives. Eye and Isolate per layer in the Scene Graph Tree columns, the
+  same icon rules as the locks. Layer icons are Houdini SOP icons (guidegroup Territory, scatter Density, color,
+  attribpaint, guidefill Base, drawhair Shape, guideadvect Curl, attribnoise Frizz, texturemaskpaint / guidemask
+  masks, attribblur filter): in the product `hou.qt.Icon("SOP_...")`.
+- **Add menus** (Painter's add mask / add filter): Houdini's QMenu with section titles: Add effect; Add mask to
+  <effect> (Paint, By lock / group / clump, Random, Attribute, Ramp along the strand ›), Add filter to the mask (Blur,
+  Levels, Invert), Drives (the bound parameter, checked).
+- **Display**: the panel's menu bar Display menu, Houdini's way: a dot for one-of items (Guides / Hair preview /
+  Hair, Rest / Animated pose), a check for on / off (Root areas, Skin colour layers, Masks on the skin, Selected lock
+  only, X-ray), number keys on the right. The view bar keeps joined strips Guides | Preview | Hair and Rest | Anim,
+  and checked icon buttons for on / off views. The Locks / Effects tabs are gone: effects live in each row's Guide.
+- **Contrast** (16 A3 pairs a theme, six themes): no new fail. Known: a cell's field on the zebra row (1.3:1, the
+  cell is told by its word, as Houdini's fields on its panes), the stack's rule (repeats the open cell), and Houdini's
+  own QMenu hover where its highlightFg is white (fallback, Blue, Polar Bear; the panel sets no menu style). Text on
+  checkedSurface takes the best of Houdini's own, black and white: Polar Bear's white on #6794cd is 3.14:1, so the
+  open cell, the on strip and the on toggle use black there (the same guard applies to A2's strips).
+- Open: at 760 px long layer names cut (Thinner at t…), tooltip only; warn vs amber still (a).
