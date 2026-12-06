@@ -190,5 +190,18 @@ lash.parm("preset").set("Su")
 lash.hdaModule().cb_apply_preset({"node": lash})
 check(lash.evalParm("up_count") == 254 and lash.evalParm("dn_count") == 90, "preset Su sets both lids")
 
+# the skin blasted down to one eye, both eyes' lid curves still in: the other eye gets no lashes and a warning,
+# never a tuft of every root on the one skin point left near it
+bl = build()[0]
+half = bl.parent().createNode("attribwrangle")
+half.setInput(0, bl.input(0))
+half.parm("class").set(1)              # primitives: @P is the prim's centre
+half.parm("snippet").set("if (@P.x < 0) removeprim(0, @primnum, 1);")
+bl.setInput(0, half)
+bg = bl.geometry()
+sides = {p.attribValue("side") for p in bg.prims()}
+check(not bl.errors() and sides == {"L"} and any("No lashes on eye R" in w for w in bl.warnings() + bl.node("generate").warnings()),
+      f"skin of one eye: lashes on that eye only, a warning for the other ({sides}, {bl.node("generate").warnings()})")
+
 print("ALL OK" if not FAIL else f"{len(FAIL)} FAILED")
 sys.exit(1 if FAIL else 0)

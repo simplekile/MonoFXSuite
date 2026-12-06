@@ -28,6 +28,7 @@ PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 with open(PRESETS_FILE, encoding="utf-8") as _fh:
     PRESETS = json.load(_fh)
 WIDTH_PROFILE = [(0.0, .6), (.15, 1.0), (.7, .7), (1.0, .08)]   # thick near the root, a fine tip
+SKIN_GAP = .1      # an eye whose lid lines lie farther than this from the skin (x eye width, median) gets no lashes
 NEAR_REACH = .25   # skin kept for the nearest-point search: this far from the lid lines, x the largest lid's extent
 
 
@@ -210,8 +211,17 @@ def cook(node):
     sid = 0
     clump_base = 0
     stuck = 0
+    bare = []
     for ei, eye in enumerate(eyes_from_lines(lines)):
         U, D = Lid(eye["upper"]), Lid(eye["lower"])
+        # no skin under this eye's lids (the skin blasted down to the other eye): every root would land on the one
+        # nearest skin point left, a tuft at the other eye's corner; make none and say so
+        lid_pts = np.vstack([U.P[::10], D.P[::10]])
+        gap = float(np.median([np.linalg.norm(nearest(p)[3] - p) for p in lid_pts]))
+        eye_w = float(np.linalg.norm(U.P[-1] - U.P[0]))
+        if gap > SKIN_GAP * eye_w:
+            bare.append(f"{eye['side']} ({gap / eye_w:.1f} x its width)")
+            continue
         hint = np.mean([skin_n(p) for p in np.vstack([U.P[::20], D.P[::20]])], axis=0)
         f0, centre = eye_axes(U, D, hint)
         width = float(np.linalg.norm(U.P[-1] - U.P[0]))
@@ -247,5 +257,8 @@ def cook(node):
                 pl.setAttribValue(A["turned"], st["turned"])
                 sid += 1
             clump_base += max([st["clump"] for st in S], default=-1) + 1
+    if bare:
+        node.addWarning("No lashes on eye " + ", ".join(bare) + ": its lid lines are that far from the skin (input 1). "
+                        "Keep the skin under both eyes' lids, or give only this eye's lid curves.")
     if stuck:
         node.addWarning(f"{stuck} lashes still pass through the skin after turning {KEEP_OFF_MAX:.0f} deg off it.")
