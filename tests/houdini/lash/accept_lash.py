@@ -4,7 +4,7 @@ skin of quad rings (the opening is the skin's inner edge loop, as on a real head
     hython tests/houdini/lash/accept_lash.py [hda]
 
 Checks: it cooks from lid curves and from Lid Edges alike (the same lashes); counts per lid and side; roots on the
-skin; upper lashes rise and lower ones drop; nothing behind the skin; smooth strands; the groom's hair attributes;
+skin; upper lashes rise and lower ones drop; nothing behind the skin; smooth strands; the groom's hair attributes; clumps of uneven sizes holding Clumped of the lashes;
 a metre scene gives the same lashes; the animated skin input carries them; a preset sets both lids.
 Prints one line per check and exits 1 on a failure.
 """
@@ -149,9 +149,17 @@ check(not missing and geo.attribValue("gl_shadeopencurves") == 1, f"hair attribu
 check(set(p.attribValue("name") for p in prims) == {"Eyelash"}, "name Eyelash on every strand")
 ids = [p.attribValue("id") for p in prims]
 check(len(set(ids)) == len(ids), "ids unique")
-nclump = len(set(p.attribValue("clumpid") for p in prims))
-want = 2 * (lash.evalParm("up_clumps") + lash.evalParm("dn_clumps"))
-check(nclump == want, f"clumps: {nclump} (want {want})")
+# clumps: per lid and eye, about Clumped of the lashes share a clumpid with others, clumps of uneven sizes
+for li, pre in ((0, "up"), (1, "dn")):
+    mine = [p for p in prims if p.attribValue("lash_lid") == li and p.attribValue("side") == "L"]
+    sizes = {}
+    for p in mine:
+        sizes[p.attribValue("clumpid")] = sizes.get(p.attribValue("clumpid"), 0) + 1
+    share = sum(k for k in sizes.values() if k > 1) / max(len(mine), 1)
+    big = [k for k in sizes.values() if k > 1]
+    check(abs(share - lash.evalParm(f"{pre}_clumped")) < .05 and len(set(big)) > 1,
+          f"{pre} clumps: {share:.2f} of lashes in {len(big)} clumps of {min(big)}-{max(big)} "
+          f"(Clumped {lash.evalParm(pre + '_clumped'):.2f})")
 w = [pt.attribValue("width") for pt in geo.points()]
 check(0 < max(w) <= .02 * 1.0001, f"width in cm scene: max {max(w):.4f}")
 # the inner end of each lid sits toward the nose: lash_u small near |x| 1.5

@@ -5,8 +5,13 @@
    "count": 160,
    "start": 0.084,
    "end": 0.951,
-   "clumps": 26,
-   "clump_amount": 0.55,
+   "clumped": 0.8,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 1.0,
+   "clump_amount_var": 0.25,
+   "stray": 0.1,
+   "stray_angle": 15,
    "width_cm": 0.02,
    "length": [
     [
@@ -203,8 +208,13 @@
    "count": 80,
    "start": 0.34,
    "end": 0.995,
-   "clumps": 14,
-   "clump_amount": 0.4,
+   "clumped": 0.5,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 0.8,
+   "clump_amount_var": 0.25,
+   "stray": 0.1,
+   "stray_angle": 8,
    "width_cm": 0.015,
    "length": [
     [
@@ -404,8 +414,13 @@
    "count": 140,
    "start": 0.042,
    "end": 0.987,
-   "clumps": 24,
-   "clump_amount": 0.55,
+   "clumped": 0.85,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 1.0,
+   "clump_amount_var": 0.25,
+   "stray": 0.5,
+   "stray_angle": 6,
    "width_cm": 0.0215,
    "length": [
     [
@@ -602,8 +617,13 @@
    "count": 70,
    "start": 0.073,
    "end": 0.932,
-   "clumps": 12,
-   "clump_amount": 0.4,
+   "clumped": 0.85,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 0.8,
+   "clump_amount_var": 0.25,
+   "stray": 0.5,
+   "stray_angle": 6,
    "width_cm": 0.0215,
    "length": [
     [
@@ -803,8 +823,13 @@
    "count": 254,
    "start": 0.039,
    "end": 0.951,
-   "clumps": 40,
-   "clump_amount": 0.55,
+   "clumped": 0.35,
+   "clump_size": 2.8,
+   "clump_size_var": 1.0,
+   "clump_amount": 1.0,
+   "clump_amount_var": 0.25,
+   "stray": 0,
+   "stray_angle": 0,
    "width_cm": 0.0175,
    "length": [
     [
@@ -1001,8 +1026,13 @@
    "count": 90,
    "start": 0.085,
    "end": 0.968,
-   "clumps": 16,
-   "clump_amount": 0.4,
+   "clumped": 0.45,
+   "clump_size": 3.8,
+   "clump_size_var": 1.5,
+   "clump_amount": 0.8,
+   "clump_amount_var": 0.25,
+   "stray": 0,
+   "stray_angle": 0,
    "width_cm": 0.0175,
    "length": [
     [
@@ -1202,8 +1232,13 @@
    "count": 120,
    "start": 0.005,
    "end": 0.998,
-   "clumps": 20,
-   "clump_amount": 0.55,
+   "clumped": 0.6,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 1.0,
+   "clump_amount_var": 0.25,
+   "stray": 0.05,
+   "stray_angle": 10,
    "width_cm": 0.02,
    "length": [
     [
@@ -1400,8 +1435,13 @@
    "count": 40,
    "start": 0.563,
    "end": 0.817,
-   "clumps": 8,
-   "clump_amount": 0.4,
+   "clumped": 0.6,
+   "clump_size": 3.0,
+   "clump_size_var": 1.0,
+   "clump_amount": 0.8,
+   "clump_amount_var": 0.25,
+   "stray": 0.05,
+   "stray_angle": 10,
    "width_cm": 0.015,
    "length": [
     [
@@ -1601,8 +1641,13 @@
    "count": 185,
    "start": 0.111,
    "end": 0.944,
-   "clumps": 30,
-   "clump_amount": 0.55,
+   "clumped": 0.9,
+   "clump_size": 3.2,
+   "clump_size_var": 1.5,
+   "clump_amount": 1.0,
+   "clump_amount_var": 0.25,
+   "stray": 0,
+   "stray_angle": 0,
    "width_cm": 0.018,
    "length": [
     [
@@ -1796,11 +1841,16 @@
    ]
   },
   "lower": {
-   "count": 60,
+   "count": 26,
    "start": 0.349,
    "end": 0.996,
-   "clumps": 10,
-   "clump_amount": 0.4,
+   "clumped": 1.0,
+   "clump_size": 6.0,
+   "clump_size_var": 0.2,
+   "clump_amount": 0.8,
+   "clump_amount_var": 0.25,
+   "stray": 0,
+   "stray_angle": 0,
    "width_cm": 0.008,
    "length": [
     [

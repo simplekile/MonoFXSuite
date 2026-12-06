@@ -16,6 +16,10 @@
 - Keep off Skin: a strand that crosses the skin (`hou.Geometry.intersect` per segment, past its first hundredth)
   turns about the lid tangent toward the eye, 4 deg steps up to 60; prim `lash_turned` records the degrees and the
   node warns about strands still crossing. Strands are never bent or cut by it.
+- Clumps (v0.2, spec section "Clumps v0.2"): Clumped share, uneven sizes (gamma around Clump Size, Variation),
+  clumps and single lashes shuffled along the lid, strays only on single lashes. Order in `generate_lid`: groups,
+  strays, Keep off Skin, pull, Keep off Skin again for pulled strands that cross (Keep off after the pull broke LD's
+  clumps apart). Clump draws come after the strands: roots and shapes never change with clump settings.
 - Curl presets are measured x 15/14: a 16-point resample reads ~7 % less turn; default Points per Strand 12.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
