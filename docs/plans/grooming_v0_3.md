@@ -4409,6 +4409,12 @@ not collide with 072's panel edits.
   The warn colour against Houdini's amber accent is still the user's to pick; the mockups keep (a), icon and word.
   The lock tree follows Solaris' Scene Graph Tree too (the user, 2026-12-07: "tham khảo cả scene graph tree bên
   solaris"): rows, indentation, prim icons, visibility / activation columns and their inherited look, header, filter.
+  The user's pick (2026-12-07): structure stays Substance Painter's, the look is Houdini 22's. The tree (All locks >
+  group > lock, drag to reorder), each row's two cells Skin | Guide (notes 39 / 46: a click opens that cell's layers
+  under the row), the layer stack (masks under their effect, an add menu like "add filter", newest on top) keep
+  Painter's layout; rows, toggles, cells, icons and colours are drawn in Houdini 22's grammar. Display lives in the
+  viewport's menu bar / view bar as Houdini does (checked items, Rest | Anim as a joined strip). 076 mocks the Skin |
+  Guide cells and their layer stacks in A2's look; they are built in the v0.3.1 design round.
 
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
