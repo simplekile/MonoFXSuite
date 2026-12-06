@@ -175,6 +175,38 @@ __DEVICE__ float4 mb_sprite_offset(__TEXTURE2D__ vectors, int x, int y, float4 v
 	return to_float4(-c.x, -c.y, 1.0f, c.z);
 }
 
+// The same fit for a card drawn apart (CardKernel), over 32 rays, leaving out a ray that stops at something nearer
+// than the card: that is the card hidden behind it, not its outline. Fusion 3D f18: the orange card half behind the
+// pink one fitted the pink one's edge too, its centre came out ~30 px off and its radius 64-82 for ~98, and grown about
+// that centre it was drawn too far out (dark inside the pink card's edge, too bright past its own).
+__DEVICE__ float4 mb_card_offset(__TEXTURE2D__ vectors, __TEXTURE2D__ dep, int x, int y, float4 v0, float z0, __CONSTANTREF__ MbParams *params) {
+	float tol = 0.5f + 0.01f * (_fabs(v0.x) + _fabs(v0.y) + _fabs(v0.z) + _fabs(v0.w));
+	float qx[32], qy[32];
+	int n = 0;
+	for (int k = 0; k < 32; k++) {
+		float a = 3.14159265f * (float)k / 16.0f;
+		float ux = _cosf(a), uy = _sinf(a);
+		int s = 1, out = 0, hidden = 0;
+		for (s = 1; s <= 1024; s++) {
+			int xx = (int)_floorf((float)x + 0.5f + ux * (float)s);
+			int yy = (int)_floorf((float)y + 0.5f + uy * (float)s);
+			if (xx < 0 || yy < 0 || xx >= params->width || yy >= params->height) { out = 1; break; }
+			float4 v = _tex2DVecN(vectors, xx, yy, 15);
+			if (_fabs(v.x - v0.x) + _fabs(v.y - v0.y) + _fabs(v.z - v0.z) + _fabs(v.w - v0.w) > tol) {
+				hidden = _tex2DVecN(dep, xx, yy, 15).x < 0.98f * z0;
+				break;
+			}
+		}
+		if (out || hidden || s > 1024) continue;
+		qx[n] = ux * ((float)s - 0.5f); qy[n] = uy * ((float)s - 0.5f);
+		n++;
+	}
+	float4 c = mb_fit_circle(qx, qy, n, 0.0f, 0.0f, 0.0f, 0);
+	if (c.w > 0.0f) c = mb_fit_circle(qx, qy, n, c.x, c.y, c.z, 1);
+	if (!(c.w > 0.0f) || mb_len(c.x, c.y) > c.z) return to_float4_s(0.0f);
+	return to_float4(-c.x, -c.y, 1.0f, c.z);
+}
+
 // Blender's two vectors (p to the previous frame, n to the next) of a point behind the camera at one of those
 // frames: both point the same way, and the one to that frame, blown up by the projection through the image
 // centre, is the longer and lands across the centre. 1 when it is the next frame, 2 the previous, 0 neither (a
@@ -638,8 +670,9 @@ __KERNEL__ void MonoFXMB_CardKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 	// vectors are the background's (a sprite fit there gave a bogus centre and the largest radius)
 	if (mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 			-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, x, y, params) != 0.0f) {
-		float4 off = mb_sprite_offset(vectors, x, y, r, params);
-		if (off.z > 0.0f) out = to_float4((float)x + 0.5f - off.x, (float)y + 0.5f - off.y, off.w, _fmaxf(_tex2DVecN(dep, x, y, 15).x, 1e-6f));
+		float z0 = _tex2DVecN(dep, x, y, 15).x;
+		float4 off = mb_card_offset(vectors, dep, x, y, r, z0, params);
+		if (off.z > 0.0f) out = to_float4((float)x + 0.5f - off.x, (float)y + 0.5f - off.y, off.w, _fmaxf(z0, 1e-6f));
 	}
 	_tex2DVec4Write(dst, x, y, out);
 }
@@ -795,6 +828,32 @@ __KERNEL__ void MonoFXMB_CardCleanKernel(__CONSTANTREF__ MbParams *params, __TEX
 	_tex2DVec4Write(dst, xo, y, out);
 }
 
+// A card's colour at distance r from its centre, where it is hidden behind something nearer: a sprite's colour goes
+// with the distance alone, so the mean of its pixels at the same distance that show (CardClean's own colour) stands
+// in. Fusion 3D f18: the pink card's core hides half the orange card, the pink card is smaller at shutter open, and
+// what it uncovered there came out dark (0.48 for 0.58). The mean over fixed angles, not the nearest pixel that
+// shows: the same at every hidden point of that distance (the nearest one jumped from angle to angle and drew
+// straight seams out from the card's centre). Where nothing of the card shows at that distance (f18: the orange
+// card's centre lies behind the pink card's core), the nearest distance farther out that shows: a sprite's core is
+// flat. Left at 0, the hidden core was a hole swept into a dark finger.
+__DEVICE__ float4 mb_card_radial(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ dep, float4 c0, float cardK, float cardZ, float r) {
+	for (float rr = r; rr <= c0.z; rr += 3.0f) {
+		float4 acc = to_float4_s(0.0f);
+		int n = 0;
+		for (int i = 0; i < 32; i++) {
+			float a = 6.2831853f * ((float)i + 0.5f) / 32.0f;
+			int sx = (int)_floorf(c0.x + rr * _cosf(a)), sy = (int)_floorf(c0.y + rr * _sinf(a));
+			if (sx < 0 || sy < 0 || sx >= params->width || sy >= params->height) continue;
+			float4 ds = _tex2DVecN(dep, sx, sy, 15);
+			if (!mb_same_card_z(cardK, cardZ, ds.z, ds.x)) continue;
+			acc += _tex2DVecN(src, sx, sy, 15);
+			n++;
+		}
+		if (n > 0) return acc / (float)n;
+	}
+	return to_float4_s(0.0f);
+}
+
 // The card of card pixel (ix, iy) as seen at X over the shutter, premultiplied. (A kernel of its own: the
 // gather already takes 7 textures, and with 3 more the last read nothing.)
 __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ vectors, __TEXTURE2D__ grow, int x, int y, int ix, int iy) {
@@ -846,8 +905,20 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 			// src is CardClean's (RGBA order): left the card's own colour, right what a card's soft edge lets
 			// through, which inside this card's outline is this card seen through another one's edge
 			if (mb_same_card_z(cardK, cardZ, kY, dY.x)) acc += _tex2DVecN(src, sx, sy, 15) * w;
-			else if (kY != 0.0f && mb_len((float)sx + 0.5f - c0.x, (float)sy + 0.5f - c0.y) <= c0.z)
-				acc += _tex2DVecN(src, sx + params->width, sy, 15) * w;
+			else if (mb_len((float)sx + 0.5f - c0.x, (float)sy + 0.5f - c0.y) <= c0.z) {
+				float4 b = kY != 0.0f ? _tex2DVecN(src, sx + params->width, sy, 15) : to_float4_s(0.0f);
+				// hidden behind something nearer: the card at the same distance from its centre, more of it the less
+				// shows through (the front card's own alpha 0.5 -> 0.98; a step there drew straight seams along the motion)
+				if (dY.x < 0.98f * cardZ) {
+					float fa = kY != 0.0f ? _tex2DVecN(src, sx, sy, 15).w : 1.0f;
+					float t = b.w < 0.02f ? 1.0f : _clampf((fa - 0.5f) / 0.48f, 0.0f, 1.0f);
+					if (t > 0.0f) {
+						float4 fill = mb_card_radial(params, src, dep, c0, cardK, cardZ, mb_len((float)sx + 0.5f - c0.x, (float)sy + 0.5f - c0.y));
+						b = b + (fill - b) * t;
+					}
+				}
+				acc += b * w;
+			}
 		}
 	}
 	return acc / (float)N;

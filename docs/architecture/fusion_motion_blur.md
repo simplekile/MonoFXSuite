@@ -526,7 +526,7 @@ on (Quality 128, 180 degrees, Center Bias 0).
   | f24 | -1.544 | -1.544 |
   | f23 | -0.717 | -0.699 |
   | f18 pink | -1.326 | -1.706 |
-  | f18 orange | -1.323 | the centre lands on the background at f17, so the vectors' k stays |
+  | f18 orange | -1.323 | -1.346 |
 
   Scaling every card's growth by 1.29 instead made f23 and f24 worse (0.0301 and 0.0476).
   Measured with the test comps' depth as three-frame sequences (`depth_seq/`, `motion_blur_plate.write_comp`):
@@ -538,6 +538,34 @@ on (Quality 128, 180 degrees, Center Bias 0).
   | Eleven frames, mean | 0.0237 | 0.0234 |
 
   Without a neighbouring frame's depth the Fuse acts as before.
+- **A card half hidden behind a nearer card** (2026-12-06). On f18 the pink card's core hides half the orange
+  card, and the orange card came out wrong in two ways:
+  - **Its centre was off.** The sprite fit's rays also stopped at the pink card's edge, so the orange card's
+    centre came out ~30 px off and its radius 64-82 for ~100 (different at each pixel). Grown about that centre,
+    it was drawn too far out. `MonoFXMB_CardKernel` now fits over 32 rays (`mb_card_offset`) and leaves out a ray
+    that stops at something nearer than the card. Every pixel of the orange card now gives (387, 391) and radius
+    ~103. The other kernels keep `mb_sprite_offset`.
+  - **What the pink card uncovered was dark.** The pink card is smaller at shutter open and uncovers that half,
+    but the image has no colour for it (0.48 for 0.58 there). A sprite's colour depends on the distance from its
+    centre alone, so where the card is hidden behind something nearer, the layer takes the mean of its pixels
+    that show at the same distance (`mb_card_radial`, CardClean's own colour, 32 fixed angles). Where nothing
+    shows at that distance, which is the orange card's centre behind the pink core, it takes the nearest distance
+    farther out that does, since a sprite's core is flat. Behind a soft edge it blends with what shows through,
+    by the front card's alpha (0.5 to 0.98).
+
+  Three traps along the way, each drawing straight seams along the motion:
+  - The nearest pixel that shows: its colour jumped from angle to angle.
+  - A hard switch at the front card's alpha 0.98.
+  - A hidden core left at 0: a hole swept into a dark finger.
+
+  Check the card layer alone (the orange card's own layer, colour and alpha) when seams show.
+
+  | Frame | Before | After |
+  |---|---|---|
+  | f18 | 0.0242 (energy 0.970) | 0.0230 (0.992) |
+  | f24 | 0.0356 | 0.0342 |
+  | f23 | 0.0275 | 0.0273 |
+  | Eleven frames, mean | 0.0234 | 0.0231 |
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
