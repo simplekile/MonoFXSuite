@@ -1903,3 +1903,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (digest 10f8bf127f4df0e7); multithreaded the lead itself differs 2.2e-5 from single-threaded (hairclump), so
     compare multithreaded runs with a tolerance.
   - The HDA file is 2.4 x larger (184 -> 435 KB): hairgen / hairclump inside the loop are unlocked to bake them.
+  - Q16 B's cost (`i4_cost_curl_kink_cook`) is graded against v0.2b's cold cook of output 1 (`fx_fullcook_base*`),
+    as `config.CURL_TARGET_COOK_X` says (the user's call, 2026-12-06): against this build's own base it read 2.34,
+    since the compiled loop made the base ~4 x faster while the two cache merges (`hou.Geometry.merge`,
+    single-threaded, 0.71 s each at 12 M points) grow with the points. Curl + Kink: 3.58 s = 0.60 x v0.2b's 5.94 s.

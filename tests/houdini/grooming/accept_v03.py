@@ -71,7 +71,7 @@ os.makedirs(PREFS, exist_ok=True)
 # limits: the plan's lines (section 6, 7, 10; B4's EFFECT_LIMITS through qc_metrics), never tuned to a result
 LOCK_S, PLUS_S = 0.2, 0.1            # an effect edit: 0.2 s a lock it recooks + 0.1 s
 FULLCOOK_X = 1.03                     # a migrated scene with no new effect: within +3 % of v0.2b's full cook
-CURL_COOK_X, CURL_POINTS_X = 2.0, 3.0  # Q16 B at 0.16 turns/cm
+CURL_COOK_X, CURL_POINTS_X = 2.0, 3.0  # Q16 B at 0.16 turns/cm, x v0.2b's cold cook and points (fx_fullcook_base*)
 SHOT_CM = 0.1                         # t56: p95 within 0.1 cm of the rest groom's own distance
 OUTSIDE_MADE = 0.01                   # definition 3
 LEAK_CM = 0.01
@@ -416,32 +416,30 @@ def step_fx():
             "hair outside the made mesh (definition 3)", "fx_section.json")
     add("i9_mesh_lock_without_override_unchanged", se.get("section_back") == [], se.get("section_back"),
         "back to today's section: every lock's bytes as before", evidence="fx_section.json")
+    import statistics
     co = (r["fx_cost"].get("cost") or {})
-    # Q16 B / config.CURL_TARGET_COOK_X: "at most 2 x v0.2b's cook". Measured against the v0.2b suite's cold cook of
-    # output 1 (fx_fullcook_base*, the same Helen fresh scene) when that step ran; the same build's no-effect cook
-    # (fx_cost "base") stood in for it until W3 (2026-12-06) made the base 4x faster while the two Python cache merges
-    # stayed single-threaded, so that ratio rose (2.34) as the curl cook itself fell 10.96 -> 3.58 s.
-    fb02 = [t for i in (1, 2) for t in ((r.get(f"fx_fullcook_base{i}") or {}).get("fullcook") or {}).get("times", [])]
-    cc = (co.get("median") or {}).get("curl_kink")
-    if fb02 and cc:
-        import statistics
-        v02b = statistics.median(fb02)
-        cook_x = round(cc / v02b, 3)
-        add("i4_cost_curl_kink_cook", cook_x <= CURL_COOK_X,
-            {"curl_kink_median_s": cc, "v02b_median_s": v02b, "cook_x_v02b": cook_x,
-             "cook_x_same_build": co.get("cook_x")}, CURL_COOK_X,
-            "Q16 B: Curl 0.16 turns/cm + Kink on every lock, cold cook of output 1, median of 5, against v0.2b's cook",
-            "fx_cost.json, fx_fullcook_base*.json")
-    else:
-        add("i4_cost_curl_kink_cook", co.get("cook_x", 99) <= CURL_COOK_X, co, CURL_COOK_X,
-            "Q16 B: Curl 0.16 turns/cm + Kink on every lock, cold cook of output 1, median of 5 (same-build base: the "
-            "v0.2b full cook did not run)", "fx_cost.json")
-    add("i4_cost_curl_kink_points", co.get("points_x", 99) <= CURL_POINTS_X, co.get("points"), CURL_POINTS_X,
-        evidence="fx_cost.json")
     fb = [r[f"fx_fullcook_base{i}"].get("fullcook") or {} for i in (1, 2)]
     fn = [r[f"fx_fullcook_new{i}"].get("fullcook") or {} for i in (1, 2)]
+    # Q16 B's cost is against v0.2b's cook (config.CURL_TARGET_COOK_X: "x v0.2b's cook"), the user's call 2026-12-06:
+    # v0.2b's cold cook of output 1 on the same scene is fx_fullcook_base*'s. The ratio to this build's own base cook
+    # stays in the evidence: since W3 compiled the lock loop that base is ~4 x faster, while the cache merges are not.
+    if all(fb) and co.get("median"):
+        v02b_s = statistics.median([t for x in fb for t in x["times"]])
+        v02b_pts = fb[0]["points"]
+        ck = {"v0.2b_median_s": v02b_s, "curl_kink_median_s": co["median"]["curl_kink"],
+              "cook_x": round(co["median"]["curl_kink"] / v02b_s, 3), "this_build": co}
+        add("i4_cost_curl_kink_cook", ck["cook_x"] <= CURL_COOK_X, ck, CURL_COOK_X,
+            "Q16 B: Curl 0.16 turns/cm + Kink on every lock, cold cook of output 1, median of 5, x v0.2b's cold cook",
+            "fx_cost.json, fx_fullcook_base*.json")
+        add("i4_cost_curl_kink_points", co["points"]["curl_kink"] / v02b_pts <= CURL_POINTS_X,
+            {"v0.2b": v02b_pts, "curl_kink": co["points"]["curl_kink"],
+             "points_x": round(co["points"]["curl_kink"] / v02b_pts, 3)}, CURL_POINTS_X,
+            evidence="fx_cost.json, fx_fullcook_base*.json")
+    else:
+        add("i4_cost_curl_kink_cook", False, [r["fx_cost"].get("error") or co] + [x.get("error") for x in fb], CURL_COOK_X,
+            evidence="fx_cost.json, fx_fullcook_base*.json")
+        add("i4_cost_curl_kink_points", False, co.get("points"), CURL_POINTS_X, evidence="fx_cost.json")
     if all(fb) and all(fn):
-        import statistics
         mb = statistics.median([t for x in fb for t in x["times"]])
         mn = statistics.median([t for x in fn for t in x["times"]])
         add("i4_migrated_full_cook", mn <= mb * FULLCOOK_X and fb[0]["points"] == fn[0]["points"]
