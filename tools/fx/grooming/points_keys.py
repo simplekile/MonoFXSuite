@@ -728,6 +728,26 @@ def locks_text(n_locks: int, n_edited: int, names: Iterable[str] = ()) -> str:
     return f"{n_locks}" + (f", {n_edited} edited" if n_edited else "")
 
 
+# The user's pick 4 after the L1-L5 repro (2026-12-06): while the strands are narrowed to the picked locks (the others
+# drawn as outlines), the viewport says so and how to see all; a lock shrinking under the picks read as hair vanishing.
+SHOWN_ROW = "Strands"
+SHOWN_NARROWED = "picked only: click empty space for all"
+SHOWN_ALL = "every lock"
+
+
+def narrowed_text(names: Iterable[str], n_all: int) -> str:
+    """The Scene Viewer's prompt line while the panel draws only `names` (the picked locks) as strands, "" when it
+    draws every lock: what is shown, what the rest is drawn as, and the keys that show all (the panel's Esc
+    deselects, X turns X-ray off; both draw the whole groom)."""
+    names = [str(n) for n in names]
+    if not names or len(names) >= n_all:
+        return ""
+    what = names[0] if len(names) == 1 else (" and ".join(names) if len(names) == 2 else f"{len(names)} picked locks")
+    rest = n_all - len(names)
+    return (f"Strands of {what} only, the other {rest} lock{'s' if rest != 1 else ''} as outlines. "
+            "Show all: Esc or X in the panel")
+
+
 MODE_ROW = "Handle"          # its value names the mode; its key T / R / E / U; a choice graph under it
 MODE_KEYS_TEXT = "T / R / E / U"
 HUD_MODES = ("move", "rotate", "scale", "section")   # the choice graph's cells, in the keys' order
@@ -811,6 +831,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
             picking + [{"id": "box", "label": "Box", "key": "LMB drag"}], esc)}
     return {"title": "MONO Grooming", "desc": "Edit points: pick locks", "icon": "SOP_edit", "rows": _rows(
         rest + [{"id": "locks", "label": "Picked locks", "value": ""},
+                {"id": "shown", "label": SHOWN_ROW, "value": ""},
                 {"id": "through", "label": "Pick through", "key": "right-click", "value": ""}],
         [{"id": "enter", "label": "Edit the picked", "key": "enter"},
          {"id": "double", "label": "Edit one lock", "key": "double-click"},
@@ -829,9 +850,11 @@ def cm_text(x: float) -> str:
     return f"{float(x):g} cm"
 
 
-def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None = None) -> dict:
+def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None = None,
+               narrowed: bool = False) -> dict:
     """The HUD's values for the record, the locks shown ({id: {"name", "edited", "count", "count_set", "tilt"}},
-    "tilt" the handles' tilts in radians) and the picks: per step the rows of `hud_template(rec.tool, rec.step)`."""
+    "tilt" the handles' tilts in radians) and the picks: per step the rows of `hud_template(rec.tool, rec.step)`.
+    `narrowed`: only the picked locks are drawn as strands (pick 4: the Strands row says so and how to see all)."""
     rest = {"rest": rec.rest_note} if rec.rest_note else {}
     if rec.tool == TOOL_DRAW:
         return {"width": cm_text(round(rec.width_cm, 2)), "thickness": cm_text(round(rec.thick_cm, 2)),
@@ -840,7 +863,8 @@ def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None =
     rows = [locks[i] for i in rec.lock_ids if i in locks]
     text = locks_text(len(rows), sum(1 for r in rows if r.get("edited")), [r.get("name", "") for r in rows])
     if rec.step != STEP_EDIT:
-        return {"locks": text, "through": "on" if rec.through else "off (front only)", **rest}
+        return {"locks": text, "shown": SHOWN_NARROWED if narrowed else SHOWN_ALL,
+                "through": "on" if rec.through else "off (front only)", **rest}
     pairs = picks.handle_list() if picks is not None else []
     tilts = []
     for lk, k in pairs:

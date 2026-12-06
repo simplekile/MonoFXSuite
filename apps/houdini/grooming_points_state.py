@@ -1056,7 +1056,8 @@ class PointsTool(object):
             return
         rec = pk.STATE
         info = self._hud_locks()
-        values = pk.hud_values(rec, info, self.picks)
+        view = STATS.get("view") or {}
+        values = pk.hud_values(rec, info, self.picks, view.get("strands") not in (None, "all"))
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.section_preview is not None:
             which, f = self.section_preview
             values["width" if which == "width" else "thick"] = f"x{f:.2f}"

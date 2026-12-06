@@ -400,7 +400,8 @@ def test_hud_values_per_step(rec):
     locks = {1: {"name": "hair_bang_11", "edited": True, "count": 4, "count_set": None, "tilt": [0, 0.5, 0.5, 0]},
              2: {"name": "hair_bang_12", "edited": False, "count": 6, "count_set": None}}
     pk.update(rec, tool="points", lock_ids=[1, 2])
-    assert pk.hud_values(rec, locks) == {"locks": "2, 1 edited", "through": "off (front only)"}
+    assert pk.hud_values(rec, locks) == {"locks": "2, 1 edited", "shown": pk.SHOWN_ALL, "through": "off (front only)"}
+    assert pk.hud_values(rec, locks, narrowed=True)["shown"] == pk.SHOWN_NARROWED          # pick 4
     pk.update(rec, step=pk.STEP_EDIT)
     v = pk.hud_values(rec, locks, pk.Picks([1, 2], {1: [1, 2]}))
     assert v["picked"] == "2" and v["tilt"] == "28.6 deg" and v["mode"] == "Move" and v["handles"] == "auto (4 to 6)"
@@ -538,3 +539,14 @@ def test_hud_says_rest_while_a_tool_put_the_node_in_rest(rec):
     assert send == t and kept["rest"] == "switched from Anim" and kept["mode_g"] == 0
     pk.reset(rec)
     assert rec.rest_note == ""
+
+
+def test_narrowed_text_says_what_is_drawn_and_how_to_see_all():
+    """Pick 4 (the user, 2026-12-06): the prompt line while the strands are narrowed to the picked locks."""
+    assert pk.narrowed_text([], 61) == "" and pk.narrowed_text(["a", "b"], 2) == ""      # every lock drawn
+    one = pk.narrowed_text(["hair_bang_03"], 61)
+    assert one == ("Strands of hair_bang_03 only, the other 60 locks as outlines. Show all: Esc or X in the panel")
+    assert pk.narrowed_text(["a", "b"], 3).startswith("Strands of a and b only, the other 1 lock as")
+    assert pk.narrowed_text(["a", "b", "c"], 9).startswith("Strands of 3 picked locks only, the other 6 locks")
+    rows = {r.get("id"): r for r in pk.hud_template(pk.TOOL_POINTS)["rows"]}
+    assert rows["shown"]["label"] == pk.SHOWN_ROW
