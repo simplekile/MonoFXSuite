@@ -4246,8 +4246,17 @@ def _build_groom(sub, keys, loop, disp_to_cook, store, anim_hair, pub_clean, in_
                               "grooming_adapter.cook_hair_cache(hou.pwd())\n")
     # the contract only
     keep = " ".join("^" + a for a in config.GROOM_ATTRIBS + ("pCaptPts", "pCaptWeights"))
-    strip = _node(sub, "attribdelete", "groom_attribs", [merged], ptdel="* " + keep, primdel="* " + keep,
-                  vtxdel="* " + keep, dtldel="* " + keep)
+    strip = _node(sub, "attribdelete", "groom_attribs", [merged])
+    # each class's pattern only while the strands carry an attribute it deletes: where none (the cache has no vertex
+    # attribute, and its points only P, which "*" never takes, and width) the pattern matched nothing and the node
+    # warned "Invalid attribute specification: no match for * ^width ..." on every cook; deleting nothing is the
+    # same geometry
+    kept = tuple(config.GROOM_ATTRIBS) + ("pCaptPts", "pCaptWeights", "P")
+    for parm, attribs in (("ptdel", "pointAttribs"), ("primdel", "primAttribs"), ("vtxdel", "vertexAttribs"),
+                          ("dtldel", "globalAttribs")):
+        strip.parm(parm).setExpression(
+            f'"* {keep}" if any(a.name() not in {kept!r} for a in hou.pwd().inputs()[0].geometry().{attribs}()) '
+            f'else ""', hou.exprLanguage.Python)
     rest = _node(sub, "null", "GROOM_REST", [strip])
     # publish writes the rest groom
     pub_clean.setInput(0, rest)
