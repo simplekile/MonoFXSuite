@@ -3083,6 +3083,10 @@ npz), `probe_d*.py`; results under `out/`.
    whatever the root placement, so a rank change passes or fails by seed; picking the seed that passes would loosen
    the limit by another name. The user's call (lead): (d) the back-tip reference re-set with its cause, or outside
    measured on tenths 3-7 only; or (e) the back tips pulled in first, then the ranks again.
+   Re-measured on a82e755 with the re-split scene (lead's 0.322 on hair_back_04; `rank82_all.sh`, worktree
+   `wt_ranks82`, `out82_*`): (c) 0.323 / 0.338 / 0.312, (b) 0.324 / 0.341 / 0.312, diamond <= 0.0484 on every
+   seed, section fails 0. Same finding: the spread over seeds (0.03) is larger than any variant's effect, and
+   back_04 / back_20's tips decide it. The lead's ranks stay (lead, 2026-12-06); no reference re-set.
 3. **Width / Depth ramp for drawn locks: built** (note 51; ramp only, not the mask system). `Lock.width_ramp` /
    `depth_ramp` ([[u, value]], u 0 root .. 1 tip, value x the width / depth set at the root, `config.RAMP_VALUE_RANGE`
    0-2, 2-32 keys; `logic.clean_ramp`, `ramp_at` linear, ends held; `taper_keys` = today's taper as 9 keys, what an
