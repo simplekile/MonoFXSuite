@@ -4118,3 +4118,41 @@ above.
   - Go back to the array-copy loops (the first version, 4.74 ms) and compare against the in-place one.
   - Repeat >= 10 runs of each, with `probe_det/nodes.py` read at `spine_smooth` only, which is cheap.
   - Then check that sh020 publishes 10 / 10 and sh025 f30 5 / 5 give the same hash, and re-take the eq-base.
+
+### Run-to-run difference of 6975190: traced and fixed, VEX sin() (072, 2026-12-06, d6a4948; sandbox `tests/t119_w2b/probe_det/`)
+
+- **Where:** the line in `spine_smooth` that rebuilds the frame,
+  `normalize(R[i] * cos(h) + cross(T[i], R[i]) * sin(h))`.
+  - Measured with an instrumented copy of the HDA (`probe_det/dbg_suite`, `full.py`): 40 single-threaded full cooks
+    of sh020. Every intermediate was the same in all 40 runs: the raw axis, the transported frame, atan2's angle, the
+    unwrapped angle, both blurs, the flatness keep and the final angle.
+  - `sin(th * 0.5)` alone differed by 1 ulp (5.96e-8) at two spine points (indices 10 and 1472), in 6 of the 40 runs.
+    So it is the same argument giving a different result.
+  - Before the instrumented copy: 4 of 36 cooks of 6975190 differed in `lock_axis` / `lock_minor` at those points.
+    `spine_build` and `spine_resample` were equal in all of them.
+  - That ulp is what moved locks 1 / 59's hair and the sh020 publish bytes, then `fx_curl` and 170 nodes downstream.
+- **Why it shows only now:** 983a657 has the same cos / sin, and gave the same hash 4 of 4 times. Which arguments
+  land on the unstable path is a matter of the values: 6975190 changed the angles, and two of them now do.
+  - Not proven for 983a657 beyond those 4 runs.
+  - The recorded KNOWN of Curl axis / phase / ramps and Bend random taking "another state run to run" (B2) fits the
+    same cause. Curl and Bend use cos / sin as well. Not traced here.
+- **Fix (d6a4948):** `det_cossin` in VEX_SPINE_SMOOTH, using + and * only: the quadrant by rint, then Taylor to
+  r^12 on |r| <= pi/4. In every run measured, arithmetic was byte-stable and only the transcendental call was not.
+  atan2 stays: its output was the same in all 76 runs.
+  - lock_axis is within 1.8e-7 of 6975190's.
+  - spine_smooth costs 3.91 ms against 6975190's 3.92 (median of 42 cooks each, 3 alternated rounds).
+- **Proof:**
+  - spine_smooth's hash: 40 / 40 full cooks equal (`probe_det/fix/`).
+  - sh020 publish 10 / 10 the same: groom e47c91ac, mesh 283a615f, output 1 0bcc4da6.
+  - sh025 f30 5 / 5 the same, 6c362195 (`probe_det/rep/`).
+  - back_04 / back_20 lock_outside 0.176 / 0.208, as 6975190 (`out/twist/qc_fix`). Other checks within 1e-4.
+  - pytest 1935 passed, 12 skipped.
+- **Eq-base re-taken:** `tests/t119_w2b/det_base_d6a4948` (git archive d6a4948, the HDA bytes the same).
+  `twist_base_6975190` is kept, and `n49_base_6a3ce12` before it.
+- **accept_v03 `--eq-base det_base_d6a4948` (`out_accept9/`):** 171 checks: 168 PASS, 2 KNOWN, **0 FAIL**. i8 not
+  here (GUI).
+  - KNOWN: `i3_option_ramp_share_0_until_half` (B2's measure), and `i4_recook_kink_move_below_tilt` at 0.359 s, inside
+    its 0.55 s band.
+  - `i3_options_repeat_their_bytes` and `option_cases_vs_eq_base` pass.
+  - `i6_shot_sh025_curl_kink` PASSes at +0.0996 cm against 0.1 (was +0.102). It is just under the limit and has the
+    same cause, so it is not counted as gone. Its rest p95 moved 0.7325 -> 0.7342, not traced.

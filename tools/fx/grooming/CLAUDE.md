@@ -241,6 +241,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   twist over ~20 spine points and put hair_back_04 / back_20's hair on the mesh's thin axis (lock_outside 0.405 /
   0.383 -> 0.176 / 0.208). The centroid blur is unchanged. Its blurs run in place (no array copy a pass); the node
   still costs ~0.3 ms more (3.55 -> 3.85 ms on helen_v01) and does not cook on a one-lock panel edit.
+  The frame is rebuilt with `det_cossin` (+ and * only), not cos() / sin(): VEX's sin() gave a value 1 ulp off for the
+  same argument in some single-threaded runs, which changed a publish's bytes (v0.3, 2026-12-06). Transcendental VEX
+  functions are not byte-stable run to run; keep them off any value whose bytes a check holds.
 - Hair QC also measures roots against density, the skin between locks, the width profile along each lock
   against its mesh, the hair's share at each lock's start, folds, hair turned off its lock and hair outside
   its lock (grooming-check). Decided (the user, 2026-11-13, plan "Root spread"; was the OPEN `root_pull`
