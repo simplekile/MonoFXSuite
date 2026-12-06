@@ -103,7 +103,7 @@ white is near either way (a `DOF_disp` image in Linear gives the same CoC as Dis
 
 ## Install
 
-The Setup's task `fusionfuses` (2026-12-06, shown when Fusion Studio is installed or has run:
+The Setup's **Fusion** component (2026-12-06, listed when Fusion Studio is installed or has run:
 `IsFusionPresent`) copies every `apps/fusion/Fuses/*.fuse` into `UserData:Fuses`
 (`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them. DaVinci Resolve's Fusion page reads
 its own folder (`%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses`) and gets nothing: the
