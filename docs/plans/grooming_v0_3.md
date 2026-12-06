@@ -3483,3 +3483,35 @@ beyond accept's; memory under a long undo chain.
   from a lock's root is never that lock's (Compete, Overlap or fallback); not scaled by Influence. Default above
   Helen's farthest owned skin, so Helen is unchanged; it also bounds the local region update. Replaces the
   oval-sizes limit.
+- Built by 072 (c98ef4a, merged with the lead's 75a77bd in defc9d6; sandbox `tests/t119_w2b/`, headless):
+  - Root join (the lead's call 1): the join was not the cause (control J, the old disc as fp_out: base_16 / 17
+    unchanged). root_pick lays a lock's start roots (its own roots under floating mesh, the start extras) round its
+    root, and could only place them on the lock's own region within its sunflower disc. With the oval as footprint
+    the region round a cap's root held a third of the old disc (base_16 oval 0.84 x 0.27 cm), so base_16 / 17
+    placed 280 / 301 of ~2,400 far roots and their first tenths were empty. Now root_pick places them on the whole
+    skin round the root (`pick_skin`: the region, then SCALP_FINE without its detail attributes; a first try with
+    SCALP_REGIONS' detail attributes overwrote region_frame's and broke other locks). Helen, re-split, against the
+    lead split: width_ratio 0.828 / 0.834, start_share 0.491 / 0.534 (base_01, from the split: 0.491 before the fix
+    too), fill_d 1.36 / 1.30, outside 0.331 / 0.322; start roots 49,844 / 51,038. Still worse than the lead split,
+    and failing as before: root_clumped 0.608 / 0.512, root_spacing_low 0.222 / 0.335, skin_thin_share 0.193 /
+    0.170.
+  - Max reach: `max_reach_cm`, default 25 (Helen's farthest owned skin 18.0 cm on the lead split, 20.3 cm on the
+    mesh-limited split): 0 bare, 0 owners changed against the mesh-limited split. Straight line from the root on
+    the skin; it caps the oval, the weighted pick, the mesh limit's nearest mesh, the fallback and every_lock.
+  - `config.REGION_WEIGHT_OVALS` = 10, internal (the lead's call): the weighted pick takes a lock only within 10
+    sizes of its root oval, past that the fallback decides. Without it 610 of Helen's 24,320 prims left the fallback
+    and hair_bang_08 went outside its mesh (outside 0.99, inside 0.31). Cause: the fallback shares a point among the
+    stacked layers whose meshes lie within the share distance, the weighted pick gives it to one lock. bang_08 lost
+    the 24 prims (2.6-8.1 cm from its root) it shared with hair_bang_20, the layer under it; its far roots then come
+    from other skin and its strands sit 0.9 cm lower at 3/10 of their length (mean y 171.79 -> 170.92 cm), under its
+    thin mesh. Not a root-place problem like base_16 / 17; the stacked layer is Overlap's case, so the cap goes when
+    Overlap shares those points. Max reach still caps every rule.
+  - Local update (notes 30, calls 3 / 4): each changed lock's candidate points are kept within its Max reach now and
+    before (on top of its oval and the mesh rows); write_data also marks every lock whose split inputs differ from
+    the stored data (Influence, Max reach, any shape edit along the lock). Helen, 16 edits: every one equal to the
+    full split, 45-6,149 of 24,320 points, 0.64-0.86 s on the merged head (full split 1.04-1.21 s on the same run;
+    the floor is the cooks and reading the mesh distances, ~0.6 s). W2C's scalp accept passes on the merged head.
+  - Proposed for the lead to record: the lock_outside reference on note 49's split is 0.331 (limit 0.30 kept). The
+    lead split reads 0.322 after Update regions (hair_back_04). On note 49's split the worst is hair_base_17 in its
+    ninth tenth (0.331; its first two tenths read 1.0 / 0.99 but the check judges tenths 3-9). Not traced; a guess:
+    strands rooted under the far end of its floating mesh crossing the gap there.

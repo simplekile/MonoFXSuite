@@ -1236,7 +1236,8 @@ def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None) -> N
     if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) is None:
         frozen.addAttrib(hou.attribType.Global, ATTR_REGION_TOKEN, "")
     frozen.setGlobalAttribValue(ATTR_REGION_TOKEN, token)
-    grooming_scalp.record(node, frozen)    # W2C (notes 33 / 37): the scalp it is made on, to carry it to another
+    if idx is None:     # W2C (notes 33 / 37): the scalp it is made on, to carry it to another; a local update keeps
+        grooming_scalp.record(node, frozen)    # the record (update_regions splits in full on another scalp)
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(PARM_REGIONS).set(frozen)
