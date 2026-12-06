@@ -3269,3 +3269,20 @@ beyond accept's; memory under a long undo chain.
 - Cache memory rose 378 -> 669 MB on Helen fresh (two prefix states per lock with effects): under the 2 GB default,
   fewer undo steps kept. Not tested by W3: GUI, multi-threaded byte equality, drawn locks in `lock_infos`, a shot with
   Deform on.
+
+### Note 49: skin between the root ovals (the user, 2026-12-06)
+
+- Measured by 072 (side branch `claude/grooming-v03-w2b-note49-wip` 8a39a33, re-split Helen, frame 0, headless): with
+  ovals of Width x Depth at the root (0.06-3 cm2) and the open skin given to the nearest root, the lock at a cluster's
+  edge takes all of it and the inner / stacked locks keep their oval alone: bang_01 239 -> 4560 strands, bang_09
+  1430 -> 13, base_19 2606 -> 359, base_20 8661 -> 281; 9 of 20 fringe and 12 of 21 base locks under the few-strands
+  warning; total 118,705 -> 99,924. Every new grooming-check fail sat on base_19 / base_20.
+- Decided: the open skin is shared by root size + Territory. A point no oval covers goes to the lock with the least
+  distance-to-root / reach, reach = the root oval's size x Territory (weighted split), so a bigger root claims more
+  skin and resizing the root scales it. Territory: new parm, default 1, min 0, inherited All locks > group > lock.
+  0 = the oval only; 0 on All locks leaves the open skin bare (the "bare" option is that setting); some locks at 0
+  leave their open skin to the neighbours.
+- Same day: the 0.294 the ranks were judged against belonged to Helen's old saved split; the lead's code after
+  Update regions reads lock_outside 0.322 (fail) and skin_thin 0.235 (fail). Ranks are re-judged against the lead on
+  the re-split scene; the outside reference is set on note 49's split once it works.
+- Notes 33 / 36 / 37 moved to session 074 (branch from W2B a82e755), 072 keeps note 49 and notes 28 / 30.
