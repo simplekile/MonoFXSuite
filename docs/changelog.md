@@ -4,7 +4,7 @@
 
 ### Houdini
 - **MONO Lash** clumps look like the reference lashes: some lashes stay single, clumps vary in size (many of 2-3 with an occasional big one between them), and a few single lashes stray off the line. New controls per lid: Clumped, Clump Size and its Variation, Clump Amount and its Variation, Strays and their Angle; the five presets carry values measured from the AOV characters' lashes. Before, every lash was in a clump of about six and the tips only half gathered. The presets' angles and lengths were measured again on each head's lash-line edge loop, the line you feed the node: on a real lid edge loop the YN, LD, Su and ALS lashes no longer go into the skin and get turned into short, crooked lashes.
-- **MONO Lash** cooks about 12x faster (a 16,000-face head: 6.3 s to 0.5 s), with the same lashes.
+- **MONO Lash** cooks about 15-20x faster (a 16,000-face head: 6.3 s to 0.35 s), with the same lashes.
 - **MONO Lash** lower lashes near the inner corner no longer curl up into the eye on heads whose lid loop waves there (Su).
 - **MONO Lash** with a skin cut down to one eye (Blast) and both eyes' lid curves no longer piles the other eye's lashes into a tuft at the kept eye's corner: an eye with no skin under its lids gets no lashes.
 - **MONO Lash** shows its warnings (an eye left without lashes, lashes still through the skin) in a Status line at the top of its parameters; before, they stayed on a node inside it where nobody saw them.

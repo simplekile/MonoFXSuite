@@ -43,10 +43,16 @@
   SOP inside does not pass it up either, checked in Houdini 22.0.466). `cook` writes them to the detail attribute
   `lash_warnings`; the top parm Status (`details("./generate", ...)`, hidden while empty, greyed) shows them, and
   `drop_warning_attrib` takes the attribute off the output.
-- Nearest skin point: `hou.Geometry.nearestPrim` tests every prim (4.4 ms a call on a 16,000-face head: 5.9 of
-  Su's 6.3 s cook). `lash_adapter.lid_skin` keeps a copy of the skin near the lids (prim attrib `orig`) and each root
-  is looked up once (a root never moves: keep_off, strays and the pull turn about it): 0.35-0.5 s, the same output.
-  `hou.Geometry.intersect` is accelerated (~4 us), keep using it.
+- Nearest skin point: `hou.Geometry.nearestPrim` tests every prim (5.1 ms a call on a 16,000-face head). A root lies
+  on its lid line (ROOT_BAND onto the lid), so `lash_adapter.lid_skin` builds, per lid line, the skin's prims 3 rings
+  around the skin points the line runs through (Lid Edges are those points, curves from the edge loops lie on them;
+  prim attrib `orig`); a root searches the rings of its nearest line, the whole skin when the hit is farther than
+  half NEAR_REACH. 2 rings moved one of LD's roots, 3 none. Rings, not a distance: keeping prims whose points all lie
+  within a distance cut the one holding roots' nearest point on the acceptance test's coarse face. Each root is
+  looked up once (a root never moves: keep_off, strays and the pull turn about it). `hou.Geometry.intersect` is
+  accelerated (~4 us), keep using it.
+- Strands are written in one call per attribute (`write_strands`): a call per point was ~0.1 s of a cook.
+- Cook (2026-12-06, best of 5, GUI): Su 0.37 s (688 lashes), YN 0.34, ALS 0.27, LD 0.27; output identical to before.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
   PYTHONPATH; 20 checks on a synthetic face).
