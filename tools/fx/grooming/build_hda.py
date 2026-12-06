@@ -1324,11 +1324,13 @@ vector place(float uu; float ss; float tt; float aw; float pz; float wm; float t
 
 VEX_ROOT_PICK = """// whorl_n + start_x of hairgen's strands (region_frame: on top of the lock's count) are picked at random, so
 // the lock's own roots stay even at the set density over its region. The whorl ones are rooted at its whorl
-// (i@whorl_root, root_place), the start extras (i@start_extra) on a sunflower round the lock's root on its
-// region (v@start_pos: the k-th of m at radius sqrt((k + 0.5) / m), turned by the golden angle), wide enough
-// to stay under START_DENSITY_MAX x the lock's density; points that land off the region are dropped (they
+// (i@whorl_root, root_place), the start extras (i@start_extra) on a sunflower round the lock's root on the
+// skin (v@start_pos: the k-th of m at radius sqrt((k + 0.5) / m), turned by the golden angle), wide enough
+// to stay under START_DENSITY_MAX x the lock's density; points that land off the skin are dropped (they
 // would pile up on its edge: Helen's fringe bunched 0.6 of its roots) and the disc grows. Both run the
-// lock's whole length (i@start_root).
+// lock's whole length (i@start_root). Input 1 is the lock's region followed by the whole skin (pick_skin): note 49
+// (2026-12-06) made the region round the root the root oval (Helen's caps: 0.84 x 0.27 cm), which held a third of
+// the starts the old footprint disc did, and hair_base_16 / 17 started with 280 / 301 of ~2,400 far roots.
 int n = nprimitives(0), wn = int(detail(1, "whorl_n")), sn = int(detail(1, "start_x"));
 int lid = prim(2, "lock_id", 0);
 vector fc = detail(1, "fp_c");
@@ -3577,7 +3579,12 @@ def build_network(sub) -> None:
         '+ detail("../region_frame", "whorl_n", 0) + detail("../region_start", "start_x", 0))')
     hairgen.parm("thickness").setExpression('ch("../strand_width")')
     _bake_hairgen(hairgen)
-    pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, frame, begin, mesh_pu])
+    # note 49: root_pick lays the start roots on the whole skin round the lock's root (SCALP_FINE: its shape only, so the
+    # lock's cache key needs nothing more), the lock's region first so its prim numbers (far_w by skinprim) stay; the
+    # skin's detail attributes go (a merge would put them over region_frame's fp_* and start_x)
+    pick_bare = _node(sub, "attribdelete", "pick_skin_bare", [scalp_fine], dtldel="*")
+    pick_skin = _node(sub, "merge", "pick_skin", [frame, pick_bare])
+    pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, pick_skin, begin, mesh_pu])
     # density layers (v0.2a), only for a lock a layer covers (the switches read its mask_set; the others go
     # through the v0.1 nodes alone). The automatic roots are grown as without layers and each is kept by
     # the chance mask_keep where it ends up (mask_thin); a second scatter lays the layers' own roots on the

@@ -102,6 +102,11 @@ REGION_MESH_SHARE_CM = 0.1
 # mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
 REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
 REGION_MESH_OVER_MAX_CM = float("inf")
+# note 49: the weighted pick takes a lock only within this many sizes of its root oval (logic.region_owners oval_max);
+# past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
+# of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
+# 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
+REGION_WEIGHT_OVALS = 10.0
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded

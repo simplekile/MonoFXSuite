@@ -32,20 +32,34 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   need Update regions.
 - Note 49 / 30 (the user, 2026-12-04 / 06; branch `claude/grooming-v03-w2b-note49-wip`) replace parts of the rule above:
   the footprint is the root oval (Width x Depth at the root handle turned by the tilt, `logic.root_oval`); skin no
-  oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only,
-  `influence_max` caps d) among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the
-  share) of the nearest mesh there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh,
-  else nearest root). Without the mesh limit, crown skin went to fringe locks 21 cm away whose roots then crossed
+  oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only)
+  among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the share) of the nearest mesh
+  there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh, else nearest root).
+  Max reach (`max_reach_cm`, the user's pick of cm, 2026-12-06; inherited like Influence, default 25): skin farther
+  than it from a lock's root, in a straight line, is never that lock's by any rule (oval, weighted, the mesh limit's
+  nearest mesh, fallback, every_lock); Influence does not scale it. Helen's farthest owned skin was 18.0 cm (lead
+  split) / 20.3 cm (mesh-limited), so 25 leaves none bare. It replaced `influence_max` (10 oval sizes), which stays
+  as the internal `config.REGION_WEIGHT_OVALS` for the weighted pick only (the lead's call): without it 610 prims left
+  the fallback, which shares stacked layers within the share distance while the weighted pick never shares;
+  hair_bang_08 lost the 24 prims it shared with hair_bang_20 and its strands sat 0.9 cm lower at 3/10, outside its
+  mesh (0.99). Overlap mode is meant to take that over. Without the mesh limit, crown skin went to fringe locks 21 cm away whose roots then crossed
   over to their mesh (lock_dmax 9.4 cm). Regions update by themselves (note 30): `data.mark_stale(why, ids)` on add
   / delete / root move / flip / exclude / root Width or Depth / group move, then `write_data` calls `update_regions`
   in the same undo step: `logic.region_owners_local` splits again only `region_candidates` (old prims of the
-  changed locks, their Influence reach, where their mesh is or was near the nearest mesh, every lock's nearest
-  point) and gives the full split's owners (pytest: random trials; hython `t119_w2b/n30_local.py` on Helen: every
+  changed locks; with a Max reach now and before, only the skin within it, now and before; else their oval and where
+  their mesh is or was near the nearest mesh; every lock's nearest point) and gives the full split's owners (pytest: random trials; hython `t119_w2b/n30_local.py` on Helen: every
   edit equal to a full split). Changed = the named locks plus every lock whose root, oval, group, Influence or
   mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
-  the mesh limit reads). The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
+  the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
+  node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
+  The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
   `region_token`): the first edit in a session, after an undo, or on another scalp is a full split. Detect is a
-  full split. Influence or other settings alone do not split (not a trigger, the user's table).
+  full split.
+- Start roots (note 49, 2026-12-06): root_pick lays a lock's start roots (its own roots under floating mesh, the start
+  extras) on the whole skin round its root (`pick_skin`: the region, then SCALP_FINE without its detail attributes),
+  not only on its region. With the root oval as footprint the region round a cap's root shrank to a third of the old
+  disc, and hair_base_16 / 17 placed 280 / 301 of ~2,400 far roots (start_share 0.30 / 0.21); now 49,844 start roots
+  against the lead split's 51,038.
 - Strands per lock = density x max(its share of the scalp, its own cross-section) (`logic.lock_strands`,
   same rule in the HDA's `region_frame`): fringe locks whose roots converge on one spot still get hair
   matching their mesh. In VEX, type every `prim()` read used in arithmetic (`float a = prim(...)`):

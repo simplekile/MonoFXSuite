@@ -40,8 +40,9 @@ BUILTIN_DEFAULTS: dict[str, float] = {
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
     "influence": 1.0,     # note 49 (the user, 2026-12-06): how strongly the lock claims the skin past its root oval: the
                           # open skin goes to the least (distance in its root oval's frame) / influence; 0: only its oval
-    "influence_max": 10.0,  # note 49: the farthest it claims, in sizes of its root oval (skin past every lock's stays bare);
-                            # Helen's open skin lies at most 6.5 from an oval (p99 4.4, t119): none bare
+    "max_reach_cm": 25.0,  # note 49 (the user, 2026-12-06): skin farther than this from the lock's root (cm, a straight
+                           # line) is never the lock's, whatever the rule; Influence does not scale it. Helen's farthest
+                           # owned skin: 18.0 cm (lead split), 20.3 cm (mesh-limited split, t119): none bare at 25
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 

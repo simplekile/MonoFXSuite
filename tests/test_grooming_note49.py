@@ -133,20 +133,35 @@ def test_influence_zero_takes_only_the_oval_and_all_zero_leaves_the_open_skin_ba
     assert py == got
 
 
-def test_influence_limit_leaves_far_skin_bare():
+def test_max_reach_leaves_far_skin_bare():
+    """Max reach (lead, 2026-12-06): a straight-line distance from the root, not oval sizes; past it the lock is not
+    there, by the weighted rule, the fallback or every_lock."""
     roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}
     ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1), 2: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1)}
     pts = [(0.2, 0.0, 0.0), (0.45, 0.0, 0.0), (0.0, 0.0, 0.5)]
     groups = {1: "g", 2: "g"}
     kw = dict(influence={1: 1.0, 2: 1.0}, every_lock=False)
-    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_max={1: 3.0, 2: 3.0}, **kw) ==         [[1], [], []]                             # d 2 claimed; 4.5 and 5 past both limits
-    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_max={1: 3.0, 2: 6.0}, **kw) ==         [[1], [2], []]                            # lock 2 reaches 5.5; (0, 0, 0.5) is 11.2 from it
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, reach={1: 0.3, 2: 0.3}, **kw) ==         [[1], [], []]                             # 0.2 from lock 1; 0.45 / 0.55 and 0.5 / 1.12 past both reaches
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, reach={1: 0.3, 2: 0.6}, **kw) ==         [[1], [2], []]                            # lock 2 reaches 0.55
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, reach={1: 0.3, 2: None}, **kw) ==         [[1], [2], [2]]                           # None: no limit
+    # the mesh limit's fallback (lock 2's mesh is the only one over the far point) stops at the reach too
+    near = [[(0.0, 1)], [(0.0, 2)], [(0.0, 2)]]
+    got = logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, near, reach={1: 0.3, 2: 0.6}, mesh_over=0.1,
+                              **kw)
+    assert got == [[1], [2], []]
+    # every_lock: a lock whose nearest point lies past its reach gets none
+    far = logic.region_owners(pts, {1: (0.0, 0.0, 0.0), 3: (5.0, 0.0, 0.0)}, {1: 0.1, 3: 0.1}, {1: "g", 3: "g"},
+                              ["g"] * 3, influence={1: 1.0, 3: 1.0}, reach={1: 1.0, 3: 1.0})
+    assert all(3 not in o for o in far)
 
 
-def test_influence_settings():
-    from tools.fx.grooming import model
+def test_max_reach_setting():
+    from tools.fx.grooming import controller, model
     assert model.BUILTIN_DEFAULTS["influence"] == 1.0 and "influence" in model.SETTING_KEYS
-    assert model.BUILTIN_DEFAULTS["influence_max"] > 1 and "influence_max" in model.SETTING_KEYS
+    assert "influence_max" not in model.SETTING_KEYS
+    # t119: Helen's farthest owned skin, 18.0 cm (lead split) and 20.3 cm (mesh-limited split): 25 leaves none bare
+    assert model.BUILTIN_DEFAULTS["max_reach_cm"] == 25.0
+    assert controller.SETTING_UNITS["max_reach_cm"] == "cm"
 
 
 def test_weighted_numpy_matches_the_reference():
@@ -162,7 +177,7 @@ def test_weighted_numpy_matches_the_reference():
             a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
             fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
         infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
-        lim = None if rng.random() < 0.3 else {i: rng.uniform(1.0, 30.0) for i in roots}
+        lim = None if rng.random() < 0.3 else {i: rng.choice([None, rng.uniform(0.2, 2.5)]) for i in roots}
         groups = {i: rng.choice("gh") for i in roots}
         n = rng.randint(0, 60)
         pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
@@ -239,11 +254,37 @@ def test_mesh_limit_falls_back_to_the_nearest_mesh_and_counts_it():
     for use_np in (True, False):
         st = {}
         f = logic._region_owners_numpy if use_np else logic._region_owners_python
-        # mesh over point 0 is past mesh_over_max: falls back to nearest mesh (2); point 1: 2's oval only limit 1 -> past
-        # its limit, fallback nearest mesh 2; point 2: no mesh at all -> nearest root (1)
-        got = f(pts, roots, ovals, groups, ["g"] * 3, near, 0.1, False, {1: 1.0, 2: 1.0}, {1: 1.0, 2: 1.0}, None,
-                0.1, 3.0, st)
-        assert got == [[2], [2], [1]] and st["mesh_fallback"] == 3, use_np
+        # mesh over point 0 is past mesh_over_max: falls back to nearest mesh (2); point 1: lock 2's mesh passes, the
+        # weighted rule gives it 2; point 2: no mesh at all -> nearest root (1)
+        got = f(pts, roots, ovals, groups, ["g"] * 3, near, 0.1, False, {1: 1.0, 2: 1.0}, None, None, 0.1, 3.0, st)
+        assert got == [[2], [2], [1]] and st["mesh_fallback"] == 2, use_np
+        # a reach of 3.5 keeps lock 2 off point 0 (4 from its root): only lock 1 is there, its mesh past mesh_over_max ->
+        # fallback 1; point 2 (3 from lock 2, 2 from lock 1) keeps its nearest root
+        st = {}
+        got = f(pts, roots, ovals, groups, ["g"] * 3, near, 0.1, False, {1: 1.0, 2: 1.0}, {1: 3.5, 2: 3.5}, None, 0.1,
+                3.0, st)
+        assert got == [[1], [2], [1]], use_np
+
+
+def test_past_ten_oval_sizes_the_fallback_decides():
+    """config.REGION_WEIGHT_OVALS (lead, 2026-12-06): the weighted pick takes a lock only within 10 sizes of its root
+    oval; past that the fallback (nearest mesh) decides, as with the Influence limit it was kept from."""
+    from tools.fx.grooming import config
+    assert config.REGION_WEIGHT_OVALS == 10.0
+    roots = {1: (0.0, 0.0, 0.0), 2: (3.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1), 2: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1)}
+    pts = [(0.9, 0.0, 0.0), (1.2, 0.0, 0.0)]                 # 9 / 12 sizes from lock 1, 21 / 18 from lock 2
+    near = [[(0.1, 1), (0.05, 2)], [(0.1, 1), (0.05, 2)]]    # lock 2's mesh nearest; both pass the mesh limit (0.1)
+    kw = dict(influence={1: 1.0, 2: 1.0}, mesh_over=0.1, every_lock=False)
+    groups = {1: "g", 2: "g"}
+    # without the cap the least d / Influence wins everywhere: lock 1
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 2, near, **kw) == [[1], [1]]
+    # with it: 9 sizes stays lock 1's; at 12 / 18 no lock is within 10, so the nearest mesh (lock 2) takes it
+    capped = logic.region_owners(pts, roots, ovals, groups, ["g"] * 2, near, oval_max=config.REGION_WEIGHT_OVALS, **kw)
+    assert capped == [[1], [2]]
+    py = logic._region_owners_python(pts, roots, ovals, groups, ["g"] * 2, near, 0.0, False, {1: 1.0, 2: 1.0}, None,
+                                     None, 0.1, math.inf, None, config.REGION_WEIGHT_OVALS)
+    assert py == capped
 
 
 def test_mesh_limit_numpy_matches_the_reference():
@@ -259,7 +300,7 @@ def test_mesh_limit_numpy_matches_the_reference():
             a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
             fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
         infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
-        lim = None if rng.random() < 0.3 else {i: rng.uniform(1.0, 30.0) for i in roots}
+        lim = None if rng.random() < 0.3 else {i: rng.choice([None, rng.uniform(0.2, 2.5)]) for i in roots}
         groups = {i: rng.choice("gh") for i in roots}
         n = rng.randint(0, 60)
         pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
@@ -273,8 +314,11 @@ def test_mesh_limit_numpy_matches_the_reference():
         sa, sb = {}, {}
         a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), share, every,
                                        infl, lim, mask, over, omax, sa)
+        om = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
+        a = logic._region_owners_numpy(pts, roots, fps, groups, pg, logic.MeshNear.from_lists(near), share, every,
+                                       infl, lim, mask, over, omax, sa := {}, om)
         b = logic._region_owners_python(pts, roots, fps, groups, pg, near, share, every, infl, lim, mask, over, omax,
-                                        sb)
+                                        sb, om)
         assert a == b and sa == sb, trial
 
 
@@ -289,7 +333,7 @@ def _random_split(rng, n_locks=7, n_pts=80):
         a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
         fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
     infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
-    lim = {i: rng.choice([rng.uniform(1.0, 8.0), 30.0]) for i in roots}
+    lim = {i: rng.choice([rng.uniform(0.2, 2.5), None]) for i in roots}
     groups = {i: rng.choice("gh") for i in roots}
     n = rng.randint(1, n_pts)
     pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
@@ -303,11 +347,12 @@ def test_local_region_update_equals_the_full_split():
     rng = random.Random(30)
     kw = dict(mesh_share=0.1, mesh_over=0.1)
     checked = 0
-    for trial in range(150):
+    for trial in range(400):
         roots, fps, infl, lim, groups, pts, pg, near = _random_split(rng)
-        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, influence_max=lim, **kw)
+        kw["oval_max"] = rng.choice([math.inf, rng.uniform(1.0, 8.0)])
+        old = logic.region_owners(pts, roots, fps, groups, pg, near, influence=infl, reach=lim, **kw)
         r2, f2, i2, l2, g2, near2 = dict(roots), dict(fps), dict(infl), dict(lim), dict(groups), [list(x) for x in near]
-        what = rng.choice(["move", "resize", "add", "delete", "group", "mesh"])
+        what = rng.choice(["move", "resize", "add", "delete", "group", "mesh", "reach"])
         lid = rng.choice(sorted(roots))
         if what == "move":
             r2[lid] = (rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0)
@@ -317,7 +362,7 @@ def test_local_region_update_equals_the_full_split():
             lid = max(roots) + 1
             r2[lid] = (rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0)
             f2[lid] = Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), rng.uniform(0.01, 0.3), rng.uniform(0.01, 0.3))
-            i2[lid], l2[lid], g2[lid] = rng.uniform(0.2, 3.0), rng.uniform(1.0, 8.0), rng.choice("gh")
+            i2[lid], l2[lid], g2[lid] = rng.uniform(0.2, 3.0), rng.choice([rng.uniform(0.2, 2.5), None]),                 rng.choice("gh")
             for row in near2:
                 if rng.random() < 0.8:
                     row.append((rng.uniform(0, 1.5), lid))
@@ -327,13 +372,16 @@ def test_local_region_update_equals_the_full_split():
             near2 = [[e for e in row if e[1] != lid] for row in near2]
         elif what == "group":
             g2[lid] = "h" if groups[lid] == "g" else "g"
+        elif what == "reach":
+            l2[lid] = rng.choice([rng.uniform(0.2, 2.5), None])
         else:   # a drawn lock reshaped: its mesh moves
             near2 = [[(rng.uniform(0, 1.5), l) if l == lid else (d, l) for d, l in row] for row in near2]
-        full = logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i2, influence_max=l2, **kw)
+        full = logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i2, reach=l2, **kw)
         st = {}
-        near_old = logic._nearest_points(pts, pg, roots, groups) if trial % 2 else None
-        local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, influence_max=l2,
-                                          mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old, **kw)
+        near_old = logic._nearest_points(pts, pg, roots, groups, reach=lim) if trial % 2 else None
+        local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, reach=l2,
+                                          mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old,
+                                          roots_old=roots, reach_old=lim, **kw)
         assert local == full, (trial, what)
         checked += st["points"] < len(pts)
     assert checked > 20      # the local update really skipped points in many trials

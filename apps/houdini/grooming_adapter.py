@@ -782,10 +782,45 @@ def write_data(node, data: model.GroomData, label: str) -> None:
     """Store `groom_data`; one undo step named `label`. When the edit named locks whose root, root oval, group or
     mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step."""
     pending = data.pending_split(take=True)
+    if pending != model.ALL_LOCKS:
+        moved = _split_inputs_changed(node, data)
+        if moved:
+            pending = set(pending or ()) | moved
     with hou.undos.group(label):
         node.parm(config.DATA_PARM).set(data.to_json())
         if pending:
             update_regions(node, data, pending)
+
+
+# what of a lock the split reads, directly or through its carried mesh (region_mesh reads the mesh moved by the lock's
+# edit, which the mesh limit reads): the lead's call 2026-12-06, an Influence change and a shape edit anywhere along
+# the lock update the regions too
+_SPLIT_SETTINGS = ("influence", "max_reach_cm", "width_mult", "depth_mult", "length_mult")
+_SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
+                 "width_ramp", "depth_ramp", "tilt", "widths", "depths")
+
+
+def _split_fingerprints(data: model.GroomData) -> dict[int, tuple]:
+    out = {}
+    for lk in data.locks:
+        s = data.resolve(lk.id)
+        out[lk.id] = (tuple(repr(getattr(lk, f, None)) for f in _SPLIT_FIELDS),
+                      tuple(s.get(k) for k in _SPLIT_SETTINGS), repr(data.resolve_section(lk.id)))
+    return out
+
+
+def _split_inputs_changed(node, data: model.GroomData) -> set[int]:
+    """Locks of `data` (and locks gone from it) whose split inputs differ from the data stored on the node; empty
+    when the node has no split yet."""
+    parm = node.parm(PARM_REGIONS)
+    if parm is None or not parm.eval():
+        return set()
+    try:
+        before = model.GroomData.from_json(node.parm(config.DATA_PARM).eval())
+    except Exception:    # an unreadable older store: the edit's own marks decide
+        return set()
+    a, b = _split_fingerprints(before), _split_fingerprints(data)
+    return {lid for lid in set(a) | set(b) if a.get(lid) != b.get(lid)}
 
 
 def undo(node, redo: bool = False) -> str:
@@ -1133,9 +1168,9 @@ def update_regions(node, data: model.GroomData, changed) -> dict:
         owners = logic.region_owners_local(
             parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"], parts["prim_groups"],
             [list(o) for o in old], moved, parts["mesh_near"], parts["share"], influence=parts["influence"],
-            influence_max=parts["influence_max"], mesh_over=parts["over"], mesh_over_max=parts["over_max"],
+            reach=parts["reach"], mesh_over=parts["over"], mesh_over_max=parts["over_max"],
             influence_mask=parts["influence_mask"], mesh_old=last[1], groups_old=last[2], stats=st,
-            nearest_old=last[7])
+            nearest_old=last[7], roots_old=last[3], reach_old=last[6], oval_max=config.REGION_WEIGHT_OVALS)
         _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"))
         out = {"mode": "local", "points": st.get("points", 0), "locks": sorted(moved)}
     out["s"] = round(time.perf_counter() - t0, 3)
@@ -1147,9 +1182,9 @@ def _owners_full(parts) -> list[list[int]]:
     st: dict = {}
     owners = logic.region_owners(parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
                                  parts["prim_groups"], parts["mesh_near"], parts["share"],
-                                 influence=parts["influence"], influence_max=parts["influence_max"],
+                                 influence=parts["influence"], reach=parts["reach"],
                                  mesh_over=parts["over"], mesh_over_max=parts["over_max"],
-                                 influence_mask=parts["influence_mask"], stats=st)
+                                 influence_mask=parts["influence_mask"], stats=st, oval_max=config.REGION_WEIGHT_OVALS)
     _split.stats = st
     return owners
 
@@ -1196,7 +1231,7 @@ def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None) -> N
     if nearest is None:
         nearest = logic._nearest_points(centroids, parts["prim_groups"], roots, parts["groups_of"])
     _LAST_SPLIT[node.sessionId()] = (token, mesh_near, dict(parts["groups_of"]), dict(roots), dict(parts["radii"]),
-                                     dict(parts["influence"]), dict(parts["influence_max"]), dict(nearest))
+                                     dict(parts["influence"]), dict(parts["reach"]), dict(nearest))
 
 
 def _changed_since(last, parts) -> set[int]:
@@ -1208,7 +1243,7 @@ def _changed_since(last, parts) -> set[int]:
     for lid in set(roots0) & set(parts["roots"]):
         if (roots0[lid] != parts["roots"][lid] or radii0.get(lid) != parts["radii"].get(lid)
                 or groups0.get(lid) != parts["groups_of"].get(lid) or infl0.get(lid) != parts["influence"].get(lid)
-                or lim0.get(lid) != parts["influence_max"].get(lid)):
+                or lim0.get(lid) != parts["reach"].get(lid)):
             out.add(lid)
     m1 = parts["mesh_near"]
     if (len(mesh0.start) == len(m1.start) and np.array_equal(mesh0.start, m1.start)
@@ -1357,14 +1392,17 @@ def _split_parts(node, data, influence_mask=None) -> dict:
     centroids, prim_groups = _prim_centres(scalp, has_group)
     roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
     influence: dict[int, float] = {}
-    influence_max: dict[int, float] = {}
+    reach: dict[int, float] = {}
+    uc = max(float(node.evalParm("unit_cm")), 1e-6)
     for lid, (w, d, axis, tan) in frames.items():
         if lid in roots:
             radii[lid] = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
             # note 49 weighted (the user, 2026-12-06): the open skin by distance in the root oval's frame / Influence
             s = data.resolve(lid)
             influence[lid] = s.get("influence", 1.0)
-            influence_max[lid] = s.get("influence_max", model.BUILTIN_DEFAULTS["influence_max"])
+            # Max reach (the user, 2026-12-06): cm on the panel, a straight line from the root; scene units here
+            cm = s.get("max_reach_cm", model.BUILTIN_DEFAULTS["max_reach_cm"])
+            reach[lid] = None if cm is None or cm <= 0 else float(cm) / uc
     if has_group:
         groups_of = {lk.id: lk.group for lk in data.locks}
     else:  # scalp without regions: every prim may grow any lock
@@ -1383,7 +1421,7 @@ def _split_parts(node, data, influence_mask=None) -> dict:
     over = config.REGION_MESH_OVER_CM / uc
     over_max = config.REGION_MESH_OVER_MAX_CM / uc
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii,
-            "groups_of": groups_of, "influence": influence, "influence_max": influence_max, "mesh_near": mesh_near,
+            "groups_of": groups_of, "influence": influence, "reach": reach, "mesh_near": mesh_near,
             "share": share, "over": over, "over_max": over_max, "influence_mask": influence_mask}
 
 
@@ -1396,8 +1434,8 @@ def _split(node, data, only=None, influence_mask=None):
     centroids, mesh_near, roots = p["centroids"], p["mesh_near"], p["roots"]
     stats: dict = {}
     _split.stats = stats
-    kw = dict(influence=p["influence"], influence_max=p["influence_max"], mesh_over=p["over"],
-              mesh_over_max=p["over_max"], stats=stats)
+    kw = dict(influence=p["influence"], reach=p["reach"], mesh_over=p["over"],
+              mesh_over_max=p["over_max"], stats=stats, oval_max=config.REGION_WEIGHT_OVALS)
     if only is not None:
         idx = list(only)
         sub = mesh_near.take(idx)
