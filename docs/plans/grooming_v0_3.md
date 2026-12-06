@@ -4246,3 +4246,11 @@ L1 (HUD KeyError 'locks') stays open: not reproduced in 6 real cycles; needs the
     and sh025 f30. Cold cook times are the same within 0.3 s.
   - pytest passes.
 - Left: `deform_capture/attribpromote1` warns "Output attribute name not legal." on helen_v01. Not looked at.
+
+### The user's pick: Influence above 1 grows by distance (2026-12-06; lead 044)
+
+072's first build of pick 1 (3ca20be) jumps at 1.05: bang_03 2,033 -> 10,628 strands and bang_19 4,049 -> 1,107, because
+above 1 a lock competes evenly under every neighbour's mesh. The user picked a ramp instead: above 1, a lock may
+take skin past its own mesh only within a band of (Influence - 1) x 10 cm from the edge of its mesh-limited territory
+(1.1 -> 1 cm, 1.5 -> 5 cm, 2 -> 10 cm), scored by the same d / Influence, always within Max reach. Influence <= 1 is
+unchanged. The count must grow without a step from 1 upward.
