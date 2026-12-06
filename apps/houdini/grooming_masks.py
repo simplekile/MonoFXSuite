@@ -41,8 +41,6 @@ ATTR_ADD_OF = "mask_add_of"       # detail float array by lock id: strands the l
 ATTR_KEEP_OF = "mask_keep_of"     # detail float array by lock id: expected share of its automatic roots kept
 ATTR_SETS = "mask_sets"           # detail int: number of scope sets (0: no layer is on)
 MOVED_TEXT = "Mask layers were painted on another scalp: moved over by UV, check them"
-# note 33: the line says how they came over (by UV when both scalps have one, else by position)
-MOVED_BY_POSITION_TEXT = "Mask layers were painted on another scalp: moved over by position, check them"
 _ATTR_RE = re.compile(r"^mask_(\d+)_([va])$")
 
 
@@ -234,7 +232,6 @@ class MaskData:
         self.v: dict[int, Any] = {}
         self.a: dict[int, Any] = {}
         self.moved = False
-        self.moved_by = ""          # note 33: "uv" or "position" when moved
 
     def ensure(self, layer_id: int, value: float = 1.0) -> None:
         """Arrays for a paint layer about to be painted."""
@@ -500,10 +497,8 @@ def read_masks(node, scalp=None, stored=None) -> MaskData:
     if sn != md.n or not (np.array_equal(sP, md.P) or np.allclose(sP, md.P, atol=1e-6)):
         uv_new = _point_uv(scalp)
         uv_old = _point_uv(stored)
-        by_uv = uv_new is not None and uv_old is not None
-        src = _nearest(uv_new, uv_old) if by_uv else _nearest(md.P, sP)
+        src = _nearest(uv_new, uv_old) if uv_new is not None and uv_old is not None else _nearest(md.P, sP)
         md.moved = True
-        md.moved_by = "uv" if by_uv else "position"
     for layer_id, parts in have.items():
         a = np.frombuffer(stored.pointFloatAttribValuesAsString(config.MASK_COVER_ATTR % layer_id), np.float32)
         md.a[layer_id] = np.clip(a[src] if src is not None else a, 0.0, 1.0)
@@ -667,7 +662,7 @@ def cook_mask_read(sop) -> None:
     np = _np()
     md = read_masks(top, scalp=geo, stored=stored)
     if md.moved:
-        sop.addWarning(moved_text(md))
+        sop.addWarning(MOVED_TEXT)
     sets, set_of = logic.mask_scope_sets(data.masks, [(lk.id, lk.group) for lk in data.locks])
     by_id = {m.id: m for m in data.masks}
     tables = _region_tables(top, geo)
@@ -1366,20 +1361,13 @@ def mask_stroke(node, layer_id: int, points: Sequence[Sequence[float]], radius_c
     return landed
 
 
-def moved_text(md: MaskData) -> str:
-    """The line for layers moved over from another scalp (note 33: it names how), "" when they were not."""
-    if not md.moved:
-        return ""
-    return MOVED_BY_POSITION_TEXT if md.moved_by == "position" else MOVED_TEXT
-
-
 def mask_problem(node) -> str:
     """What the artist should know about the stored layers, "" when nothing: they were painted on another
     scalp and moved over. (A warning inside the locked HDA never reaches the node, so the panel asks.)"""
     parm = node.parm(config.MASK_PARM)
     if parm is None or parm.evalAsGeometry() is None:
         return ""
-    return moved_text(read_masks(node))
+    return MOVED_TEXT if read_masks(node).moved else ""
 
 
 def mask_rebake(node) -> bool:

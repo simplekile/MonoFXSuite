@@ -170,13 +170,3 @@ def test_the_fill_limits_are_in_the_table(qc):
         assert qc.LIMITS[k]["min"] is not None and qc.LIMITS[k]["why"]
     for k in ("lock_fill_w_high", "lock_fill_d_high"):
         assert qc.LIMITS[k]["max"] is not None and qc.LIMITS[k]["why"]
-
-
-def test_note33_the_moved_line_says_how_the_layers_came_over():
-    from apps.houdini import grooming_masks as gm
-    md = gm.MaskData([(0.0, 0.0, 0.0)])
-    assert gm.moved_text(md) == ""
-    md.moved, md.moved_by = True, "uv"
-    assert gm.moved_text(md) == gm.MOVED_TEXT and "by UV" in gm.MOVED_TEXT
-    md.moved_by = "position"
-    assert gm.moved_text(md) == gm.MOVED_BY_POSITION_TEXT and "by position" in gm.MOVED_BY_POSITION_TEXT

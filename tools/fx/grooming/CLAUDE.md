@@ -1908,12 +1908,3 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     as `config.CURL_TARGET_COOK_X` says (the user's call, 2026-12-06): against this build's own base it read 2.34,
     since the compiled loop made the base ~4 x faster while the two cache merges (`hou.Geometry.merge`,
     single-threaded, 0.71 s each at 12 M points) grow with the points. Curl + Kink: 3.58 s = 0.60 x v0.2b's 5.94 s.
-- Painted layers across a scalp change (note 33, W2B, 2026-12-06; sandbox `tests/t119_w2b/n33/`): already built
-  in `grooming_masks.read_masks`. `mask_layers` holds the fine scalp's points (P, uv, `mask_<id>_v` / `_a`); on
-  another scalp each point takes the nearest stored point, in uv when both have one, else in space, and
-  `moved_text` says which. Helen, Region subdivisions 2 -> 1 is exact (a coarser grid's points are on the finer
-  one), 2 -> 3 copies the nearest value: a smooth 4 cm wave p99 0.11 off, a disc's edge within 0.26 cm; stored on
-  1 and back on 2, p99 0.21 and 0.47 cm (the coarse grid's own loss). Attribute Transfer's blend (4 samples) gave
-  p99 0.055 but is no longer exact where the grids share points: not used. Not built: Region subdivisions in the
-  panel's reach (a panel change, through `dcc-panel-design`). Not tested: a scalp without uv, a remeshed scalp
-  (note 37).
