@@ -4406,7 +4406,8 @@ not collide with 072's panel edits.
   Direction A (parameter pane: right-aligned labels, field then slider, checkboxes, folding section bars, joined
   button strips) is the base. 076 refines it against real Houdini 22 grabs (parameter pane, Scene Graph Tree / data
   tree, menus, toolbars, HUD) in the Default and Polar Bear themes before the rebuild. Directions B and C are dropped.
-  The warn colour against Houdini's amber accent is still the user's to pick; the mockups keep (a), icon and word.
+  The warn colour against Houdini's amber accent (the user's pick, 2026-12-07, "theo khuyên"): (a), warn keeps its
+  colour and always shows its triangle icon and word, so a warning never reads as a selected row.
   The lock tree follows Solaris' Scene Graph Tree too (the user, 2026-12-07: "tham khảo cả scene graph tree bên
   solaris"): rows, indentation, prim icons, visibility / activation columns and their inherited look, header, filter.
   The user's pick (2026-12-07): structure stays Substance Painter's, the look is Houdini 22's. The tree (All locks >
@@ -4441,3 +4442,7 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   mesh limit). Above 1 the lock grows only from the piece that holds its root oval. The far mesh-limit piece stays
   exactly as at 1 and does not grow, so Influence 1 stays byte-equal. Whether a lock should keep a mesh-limit piece
   that does not touch its root at all is a separate question for the user, to be shown on 075's maps at Influence 1.
+- The user's pick (2026-12-07, "theo khuyên", the lead's recommendation): option (1), keep it. A mesh-limit piece that
+  does not touch the root oval stays the lock's at Influence 1 and does not grow above 1 (rule (a)). 075's map
+  (`t122_w4/lcase/vis2/pieces.png`): bang_02, 03, 07, 08, 11, 19, 20 have such pieces; bang_19 (411 prims) and bang_20
+  (377) have no piece touching the root. Influence 1 stays byte-equal; no new eq-base.
