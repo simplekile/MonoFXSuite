@@ -1192,7 +1192,8 @@ def update_regions(node, data: model.GroomData, changed) -> dict:
             influence=parts["influence"], reach=parts["reach"], mesh_over=parts["over"],
             mesh_over_max=parts["over_max"], influence_mask=parts["influence_mask"], mesh_old=last[1],
             groups_old=last[2], stats=st, nearest_old=last[7], roots_old=last[3], reach_old=last[6],
-            oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"])
+            oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"], shrink_band=parts["band"],
+            influence_old=last[5], influence_mask_old=last[9])
         owners = _with_overlap(parts, compete)
         _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"), compete=compete)
         out = {"mode": "local", "points": st.get("points", 0), "locks": sorted(moved)}
@@ -1219,7 +1220,8 @@ def _owners_full(parts) -> tuple[list[list[int]], list[list[int]]]:
                                   influence=parts["influence"], reach=parts["reach"],
                                   mesh_over=parts["over"], mesh_over_max=parts["over_max"],
                                   influence_mask=parts["influence_mask"], stats=st,
-                                  oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"])
+                                  oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"],
+                                  shrink_band=parts["band"])
     owners = _with_overlap(parts, compete, st)
     _split.stats = st
     return owners, compete
@@ -1535,7 +1537,8 @@ def _split(node, data, only=None, influence_mask=None):
     stats: dict = {}
     _split.stats = stats
     kw = dict(influence=p["influence"], reach=p["reach"], mesh_over=p["over"],
-              mesh_over_max=p["over_max"], stats=stats, oval_max=config.REGION_WEIGHT_OVALS, past_band=p["band"])
+              mesh_over_max=p["over_max"], stats=stats, oval_max=config.REGION_WEIGHT_OVALS, past_band=p["band"],
+              shrink_band=p["band"])
     if only is not None:
         idx = list(only)
         # pick 1's band grows from the territory on the whole scalp, not on these prims alone
@@ -1543,9 +1546,17 @@ def _split(node, data, only=None, influence_mask=None):
                                                mesh_near, p["influence"], p["reach"], p["over"], p["over_max"])
         sub = mesh_near.take(idx)
         sub_mask = None if influence_mask is None else {k: [v[i] for i in idx] for k, v in influence_mask.items()}
-        owners = logic.region_owners([centroids[i] for i in idx], p["roots"], p["radii"], p["groups_of"],
-                                     [p["prim_groups"][i] for i in idx], p["mesh_near"].take(idx), p["share"],
-                                     every_lock=False, influence_mask=sub_mask, **kw)
+        if logic._shrinks(p["roots"], p["influence"], p["influence_mask"], p["band"]):
+            # a lock under Influence 1 gives up a band measured from its edge on the whole scalp: split it all
+            kw.pop("territory")
+            whole = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"],
+                                        p["mesh_near"], p["share"], every_lock=False,
+                                        influence_mask=p["influence_mask"], **kw)
+            owners = [whole[i] for i in idx]
+        else:
+            owners = logic.region_owners([centroids[i] for i in idx], p["roots"], p["radii"], p["groups_of"],
+                                         [p["prim_groups"][i] for i in idx], p["mesh_near"].take(idx), p["share"],
+                                         every_lock=False, influence_mask=sub_mask, **kw)
         if full["overlap"]:
             owners = logic.overlap_owners(owners, [centroids[i] for i in idx], roots, full["radii"],
                                           full["groups_of"], [full["prim_groups"][i] for i in idx], sub,

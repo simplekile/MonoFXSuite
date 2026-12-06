@@ -109,14 +109,12 @@ SETTING_TIPS: dict[str, str] = {
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
     "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
-    "influence": "How strongly the lock claims the skin between root areas (its root area: Width × Depth at the root, "
-                 "turned by the tilt). That skin goes to the lock it is nearest to in sizes of its root area, divided "
-                 "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
-                 "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
-                 "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
-                 "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
-                 "neighbour's hair, within (Influence - 1) x 10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach "
-                 "still applies. Update regions to apply",
+    "influence": "How far the lock's skin reaches past where the plain split puts its edge (skin goes to the lock "
+                 "it is nearest to in sizes of its root area: Width × Depth at the root, turned by the tilt). 1: "
+                 "the plain split. Below 1 the lock gives up a band of (1 - Influence) x 10 cm at its edge to its "
+                 "neighbours (0.9: 1 cm, 0.5: 5 cm, 0: 10 cm), never its own root area. Up to 1 the lock takes only "
+                 "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
+                 "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
                     "Influence says: skin farther than every lock's reach grows no hair. A safety net for skin no hair "
                     "mesh lies over; to shrink one lock, lower its Influence. It never cuts a lock's own root area. "
