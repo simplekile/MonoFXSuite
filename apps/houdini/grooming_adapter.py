@@ -844,6 +844,13 @@ def lock_infos(node) -> list[LockInfo]:
     # W3: each spine's points read in bulk (prim.points() and a floatAttribValue per point were 0.1 s of every
     # panel release); the same float values in the same (vertex) order
     measured = _spine_point_values(geo)
+    # note 49: each lock's root oval as the network's root_oval wrote it on SPINES (after the edit, drawn locks too)
+    root_fp = {}
+    for prim in after.iterPrims():
+        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
+        if lid >= 0:
+            root_fp[lid] = _root_frame(after, prim)
+    unit_cm = float(node.evalParm("unit_cm"))
     drawn_vals = _spine_point_values(after) if drawn_prims else []
     for prim, table in [(p, measured) for p in geo.iterPrims()] + [(p, drawn_vals) for p in drawn_prims]:
         lid = prim.intAttribValue(config.ATTR_LOCK_ID)
@@ -851,23 +858,23 @@ def lock_infos(node) -> list[LockInfo]:
             continue
         widths, thicks, twists = table[prim.number()]
         a = area.get(lid, 0.0)
-        # the widest band anywhere: same rule as the HDA's region_frame
-        section = logic.section_cm2(max(widths, default=0.0), max(thicks, default=0.0), node.evalParm("unit_cm"))
-        strands = logic.lock_strands(prim.floatAttribValue("density"), a, section)
+        # note 49: density x its skin, no section floor (as the HDA's region_frame); the root oval for the warning
+        strands = logic.lock_strands(prim.floatAttribValue("density"), a)
+        fw, fd, _ax, _tn = root_fp.get(lid, (0.0, 0.0, None, None))
+        root_cm2 = logic.oval_cm2(fw, fd, unit_cm)
         root = tuple(prim.attribValue("root"))
         length = prim.floatAttribValue("length")
         if lid in edited_at:
             root, length = edited_at[lid]
-        # region_frame's footprint: REGION_FOOTPRINT x the widest band of the lock's first tenth
-        rows[lid] = {"strands": strands, "root": root,
-                     "foot": config.REGION_FOOTPRINT * max(widths[:max(1, len(widths) // 10) + 1], default=0.0)}
+        # region_frame's footprint (note 49: its root oval; the layers' estimate takes the larger half as a radius)
+        rows[lid] = {"strands": strands, "root": root, "foot": 0.5 * max(fw, fd)}
         infos.append(LockInfo(
             id=lid, name=prim.stringAttribValue(config.ATTR_NAME), group=prim.stringAttribValue(config.ATTR_GROUP),
             root=root, length=length,  # type: ignore[arg-type]
             width=sum(widths) / max(len(widths), 1), thick=sum(thicks) / max(len(thicks), 1),
             twist=twists[-1] if twists else 0.0,
             strands=int(round(strands)), region_area_cm2=a, floating_cm2=floating.get(lid, 0.0),
-            auto_strands=int(round(strands)),
+            auto_strands=int(round(strands)), root_cm2=root_cm2, few_strands=logic.few_strands(a, root_cm2),
         ))
     # density layers (v0.2a): what the network grows under them. Its automatic roots are kept by the layers'
     # keep where they end up (an estimate of that share, `lock_layer_counts`), and the layers scatter their
@@ -1031,26 +1038,44 @@ def floating_roots(node) -> list[tuple[str, float]]:
 
 
 def _roots_on_skin(roots: dict[int, tuple[float, float, float]],
-                   centroids: list[tuple[float, float, float]]) -> dict[int, tuple[float, float, float]]:
+                   centroids: list[tuple[float, float, float]], scalp=None, with_normals: bool = False):
     """Each root moved to the nearest scalp prim centre: a cap whose root end lies on another cap sits
     ~1 cm off the skin (Helen hair_base_08/11/17), so its footprint (0.7 cm) covered no skin, the cap
-    beneath took it, and the first quarter of the cap grew no hair."""
+    beneath took it, and the first quarter of the cap grew no hair. `with_normals` (note 49): also each root's skin
+    normal there (that prim's normal in `scalp`), returned as a second dict."""
+    normals: dict[int, tuple[float, float, float]] = {}
     if not centroids:
-        return roots
+        return (roots, {lid: (0.0, 1.0, 0.0) for lid in roots}) if with_normals else roots
     import numpy as np
     c = np.asarray(centroids, dtype=float)
     out = {}
     for lid, r in roots.items():
         i = int(np.argmin(((c - np.asarray(r, dtype=float)) ** 2).sum(axis=1)))
         out[lid] = tuple(float(v) for v in c[i])
-    return out
+        if with_normals:
+            normals[lid] = tuple(scalp.prim(i).normal()) if scalp is not None else (0.0, 1.0, 0.0)
+    return (out, normals) if with_normals else out
+
+
+def _root_frame(spines, prim) -> tuple[float, float, tuple, tuple]:
+    """A spine prim's root section as the network's root_oval wrote it (note 49): (Width, Depth, the width axis
+    turned by the tilt, the tangent), scene units. Before root_oval cooked (an old HDA): the first point's own."""
+    if spines.findPrimAttrib("fp_w") is not None:
+        return (prim.floatAttribValue("fp_w"), prim.floatAttribValue("fp_d"), tuple(prim.attribValue("fp_axis")),
+                tuple(prim.attribValue("fp_tan")))
+    pts = prim.points()
+    if len(pts) < 2:
+        return (0.0, 0.0, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    p0, p1 = pts[0].position(), pts[1].position()
+    return (pts[0].floatAttribValue(config.ATTR_LOCK_WIDTH), pts[0].floatAttribValue(config.ATTR_LOCK_THICK),
+            tuple(pts[0].attribValue("lock_axis")), tuple(p1 - p0))
 
 
 def split_regions(node) -> None:
     """Recompute and freeze the growth regions, clear `regions_stale`. One undo step.
 
     Per prim of the subdivided scalp (`SCALP_FINE`), at its centroid: the locks whose footprint covers
-    it (logic.region_owners: radius = REGION_FOOTPRINT x the lock's measured root width), else the
+    it (logic.region_owners: note 49's root oval, Width x Depth at the root handle turned by the tilt), else the
     lock whose hair mesh lies nearest over it (`region_mesh`, layers within REGION_MESH_SHARE_CM
     share), else the nearest lock; stacked locks share. Frozen as one point per prim with `lock_owners`
     (int array) and the detail `region_rule` (config.REGION_RULE)."""
@@ -1179,38 +1204,26 @@ def _split(node, data, only=None):
     """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
     owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
     owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots."""
-    measured = _cooked(node, NODE_SPINES_LOCKS)
     spines = _cooked(node, NODE_SPINES)        # v0.2b: after the edit (a moved root) and with the drawn locks
     scalp = _cooked(node, NODE_SCALP_FINE)
     roots: dict[int, tuple[float, float, float]] = {}
-    radii: dict[int, float] = {}
+    radii: dict = {}
     excluded = {lk.id for lk in data.locks if lk.excluded}   # grows no hair: takes no scalp from another lock
-    for prim in measured.iterPrims():
-        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
-        if lid < 0 or lid in excluded or data.lock(lid) is None:
-            continue
-        # The root band of a lock is often tapered to almost nothing, so the footprint takes the widest
-        # section near the root (first 10 % of the spine). Not further: Helen's hair_base caps widen
-        # to 20 cm a little up, and a 10 cm footprint grew a cone of strands converging on the lock.
-        pts0 = prim.points()
-        head = pts0[:max(2, len(pts0) // 10)]
-        width = max((p.floatAttribValue(config.ATTR_LOCK_WIDTH) for p in head), default=0.0)
-        radii[lid] = config.REGION_FOOTPRINT * width
-    unit_cm = max(float(node.evalParm("unit_cm")), 1e-6)
+    # note 49 (the user, 2026-12-04): a lock's footprint is its root oval, Width x Depth at the root handle turned by the
+    # tilt (the network's root_oval: fp_w / fp_d / fp_axis / fp_tan on SPINES), laid on the skin below (logic.root_oval)
+    frames: dict[int, tuple] = {}
     for prim in spines.iterPrims():
         lid = prim.intAttribValue(config.ATTR_LOCK_ID)
-        if lid < 0 or lid in excluded:
+        if lid < 0 or lid in excluded or data.lock(lid) is None:   # not in the data (a drawn lock being deleted)
             continue
-        lk = data.lock(lid)
-        if lk is None:                    # not in the data (a drawn lock being deleted): takes no skin
-            continue
-        if lk.drawn:   # its set width (logic.drawn_footprint_cm, the same footprint rule)
-            radii[lid] = logic.drawn_footprint_cm(lk.width_cm) / unit_cm
-        if lid in radii:
-            roots[lid] = tuple(prim.attribValue("root"))  # type: ignore[assignment]
+        roots[lid] = tuple(prim.attribValue("root"))  # type: ignore[assignment]
+        frames[lid] = _root_frame(spines, prim)
     has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
     centroids, prim_groups = _prim_centres(scalp, has_group)
-    roots = _roots_on_skin(roots, centroids)
+    roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
+    for lid, (w, d, axis, tan) in frames.items():
+        if lid in roots:
+            radii[lid] = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
     if has_group:
         groups_of = {lk.id: lk.group for lk in data.locks}
     else:  # scalp without regions: every prim may grow any lock
@@ -2921,18 +2934,53 @@ def drawn_group(lock_ids: Iterable[int]) -> str:
     return " ".join(f"@lock_id=={int(i)}" for i in lock_ids) or "@lock_id==-1"
 
 
-def footprint_owners(centres, owners: Sequence[Sequence[int]], root, radius: float) -> tuple[list[int], list[int]]:
+def footprint_owners(centres, owners: Sequence[Sequence[int]], root, radius) -> tuple[list[int], list[int]]:
     """Pure (numpy): the frozen region points (one per fine scalp prim, its centre) a drawn lock takes as its
-    footprint (U3): those within `radius` of its root on the skin, at least the nearest one. Returns (their
-    indices, the other locks that owned them before, sorted)."""
+    footprint (U3): those its footprint covers (`radius` a radius round its root on the skin, or note 49's
+    `logic.Oval`), at least the nearest one. Returns (their indices, the other locks that owned them before, sorted)."""
     import numpy as np
     c = np.asarray(centres, dtype=float).reshape(-1, 3)
     if not len(c):
         return [], []
-    d = np.linalg.norm(c - np.asarray(root, dtype=float), axis=1)
-    sel = [int(i) for i in np.nonzero(d <= radius)[0]] or [int(np.argmin(d))]
+    dv = c - np.asarray(root, dtype=float)
+    d = np.linalg.norm(dv, axis=1)
+    if isinstance(radius, logic.Oval):
+        if radius.sa > 0 and radius.sb > 0:
+            x = dv @ np.asarray(radius.a, dtype=float) / radius.sa
+            y = dv @ np.asarray(radius.b, dtype=float) / radius.sb
+            inside = x * x + y * y <= 1.0
+        else:
+            inside = np.zeros(len(c), bool)
+    else:
+        inside = d <= float(radius)
+    sel = [int(i) for i in np.nonzero(inside)[0]] or [int(np.argmin(d))]
     gave = sorted({int(o) for i in sel for o in owners[i]})
     return sel, gave
+
+
+def drawn_root_oval(centres, H, unit_cm: float, width_cm: float, depth_cm: float, width_ramp=None,
+                    depth_ramp=None) -> "logic.Oval":
+    """Pure (numpy): a new drawn lock's root oval (note 49) before the network has cooked it: Width x Depth at its root
+    (ramps at u 0), its axis as `drawn_spine_arrays` makes it, laid on the skin, whose normal is the least spread
+    direction of the region points within 3 widths of the root (the frozen regions hold no normals)."""
+    import numpy as np
+    H = np.asarray(H, dtype=float)
+    unit = max(float(unit_cm), 1e-6)
+    reach = 1.5 * max(float(width_cm), float(depth_cm), 1e-3) / unit
+    c = np.asarray(centres, dtype=float).reshape(-1, 3)
+    near = c[np.linalg.norm(c - H[0], axis=1) <= reach] if len(c) else c
+    normal = None
+    if len(near) >= 3:
+        y = near - near.mean(0)
+        normal = np.linalg.eigh(y.T @ y)[1][:, 0]
+        if len(H) > 1 and float(np.dot(normal, H[-1] - H[0])) < 0:   # outward: the way the lock leaves
+            normal = -normal
+    a = drawn_spine_arrays(H.tolist(), 12, unit, width_cm, depth_cm, 0.0, skin_normal=normal,
+                           width_ramp=width_ramp, depth_ramp=depth_ramp)
+    w, d = float(a["width"][0]), float(a["thick"][0])
+    if normal is None:
+        normal = np.cross(a["axis"][0], a["tangent"][0])
+    return logic.root_oval(tuple(a["axis"][0]), tuple(a["tangent"][0]), tuple(normal), 0.0, w, d)
 
 
 def scalp_text(drawn: int, wired: bool, anim_points: int, rest_points: int, bad_points: int = 0) -> str:
@@ -3715,7 +3763,7 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
     if frozen is not None and len(frozen.iterPoints()):
         P = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
-        sel, gave_ids = footprint_owners(P, owners, Q0, logic.drawn_footprint_cm(width_cm) / unit)
+        sel, gave_ids = footprint_owners(P, owners, Q0, drawn_root_oval(P, H, _unit(node), width_cm, thick_cm))
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
     # settings); named drawn_NN
     if group is None:

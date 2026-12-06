@@ -115,6 +115,7 @@ START_TARGET = 0.47
 WHORL_FILL = 0.3     # extra strands at a whorl, x the lock's start cross-section
 REGION_SUBDIV = 2              # bilinear subdivisions of the scalp before the split (x4 points each)
 SECTION_MIN_THICK_RATIO = 0.3  # cross-section floor of a lock: thickness counted as >= 30 % of its width
+FEW_ROOT_SHARE = 0.5           # note 49 / P8: a lock whose skin is under this share of its root oval gets a warning
 
 LOCK_NAME_DIGITS = 2           # fringe_01
 

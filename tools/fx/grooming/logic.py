@@ -14,7 +14,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import NamedTuple, Sequence
 
 from tools.fx.grooming import config
 
@@ -35,11 +35,13 @@ class LockInfo:
     floating_cm2: float = 0.0   # skin under floating mesh, its roots moved to the lock's start (falloff-weighted)
     # v0.2a density layers. `strands` is what the lock is expected to grow under them (whorl roots apart):
     # auto_strands x keep_share + layer_strands
-    auto_strands: int = 0       # its count without layers (density x max(skin, cross-section))
+    auto_strands: int = 0       # its count without layers (density x its skin; note 49: no section floor)
     layer_strands: int = 0      # roots the layers scatter on its skin (the network's exact count)
     keep_share: float = 1.0     # expected share of its automatic roots that stay
     mask_share: float = 1.0     # strands / auto_strands
     layered: bool = False       # a layer covers some of its skin
+    root_cm2: float = 0.0       # note 49: its root oval, Width x Depth at the root handle (cm2)
+    few_strands: bool = False   # note 49 / P8: its skin is small for its root area (`few_strands`): the panel warns
 
 
 @dataclass
@@ -281,15 +283,70 @@ def split_regions(scalp_points: Sequence[tuple[float, float, float]],
     return _split_numpy(scalp_points, roots, groups_of, point_groups)
 
 
+class Oval(NamedTuple):
+    """A lock's root area on the skin (note 49, the user 2026-12-04): the oval of its Width x Depth at the root handle,
+    turned by its tilt. `a` the width axis and `b` the depth axis (unit vectors in the skin's plane), `sa` / `sb` the
+    half Width / half Depth, scene units."""
+    a: tuple[float, float, float]
+    b: tuple[float, float, float]
+    sa: float
+    sb: float
+
+
+def root_oval(axis, tangent, normal, tilt: float, width: float, depth: float) -> Oval:
+    """The root area of a lock (note 49): its section at the root, Width x Depth, laid on the skin. `axis` is the
+    spine's lock_axis at the root (across the width), `tangent` the spine's direction there, `normal` the skin's; the
+    width axis turns by `tilt` (radians, right-handed about the tangent: lock_axis -> lock_minor, as the HDA turns it),
+    then is laid in the skin's plane. An axis standing along the normal gives a circle of the larger half."""
+    def unit(v):
+        n = math.sqrt(sum(x * x for x in v))
+        return tuple(x / n for x in v) if n > 1e-12 else (0.0, 0.0, 0.0)
+
+    def cross(u, v):
+        return (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+
+    t, n = unit(tangent), unit(normal)
+    minor = cross(t, axis)
+    c, s_ = math.cos(tilt), math.sin(tilt)
+    a = tuple(c * x + s_ * y for x, y in zip(axis, minor))
+    a = unit(tuple(x - n[k] * sum(a[j] * n[j] for j in range(3)) for k, x in enumerate(a)))
+    sa, sb = 0.5 * max(float(width), 0.0), 0.5 * max(float(depth), 0.0)
+    if a == (0.0, 0.0, 0.0) or n == (0.0, 0.0, 0.0):
+        r = max(sa, sb)
+        e1 = unit(cross(n if n != (0.0, 0.0, 0.0) else (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)))
+        if e1 == (0.0, 0.0, 0.0):
+            e1 = (0.0, 0.0, 1.0)
+        return Oval(e1, unit(cross(n, e1)) if n != (0.0, 0.0, 0.0) else (1.0, 0.0, 0.0), r, r)
+    return Oval(a, cross(n, a), sa, sb)
+
+
+def oval_cm2(width: float, depth: float, unit_cm: float) -> float:
+    """Area of a root oval Width x Depth (scene units) in cm²."""
+    return math.pi / 4.0 * max(width, 0.0) * max(depth, 0.0) * unit_cm * unit_cm
+
+
+def footprint_covers(p, root, fp) -> bool:
+    """Whether a lock's footprint covers point `p`: `fp` a radius (the rule before note 49: within it of the root) or
+    an `Oval` ((d.a / sa)² + (d.b / sb)² <= 1, d = p - root; an oval with a zero half covers nothing)."""
+    if isinstance(fp, Oval):
+        if fp.sa <= 0 or fp.sb <= 0:
+            return False
+        d = (p[0] - root[0], p[1] - root[1], p[2] - root[2])
+        x = (d[0] * fp.a[0] + d[1] * fp.a[1] + d[2] * fp.a[2]) / fp.sa
+        y = (d[0] * fp.b[0] + d[1] * fp.b[1] + d[2] * fp.b[2]) / fp.sb
+        return x * x + y * y <= 1.0
+    return _dist(p, root) <= max(float(fp), 0.0)
+
+
 def region_owners(scalp_points: Sequence[tuple[float, float, float]],
                   roots: dict[int, tuple[float, float, float]],
-                  radii: dict[int, float],
+                  radii: dict[int, float | Oval],
                   groups_of: dict[int, str],
                   point_groups: Sequence[str],
                   mesh_near: Sequence[Sequence[tuple[float, int]]] | None = None,
                   mesh_share: float = 0.0, every_lock: bool = True) -> list[list[int]]:
     """Locks growing hair at each scalp point: every lock of the point's group whose footprint covers
-    it (distance to its root <= its radius, about half its root width), else the lock of the group
+    it (`footprint_covers`: distance to its root <= its radius, or inside its root `Oval`, note 49), else the lock of the group
     whose MESH lies nearest over it (`mesh_near`: per point, (distance, lock) to each lock's hair mesh;
     locks within `mesh_share` of the nearest share), else the nearest lock root of the group, else none.
 
@@ -399,7 +456,9 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
             continue
         ids_arr = np.asarray(ids, dtype=np.int64)            # sorted ascending (_locks_by_group)
         r = np.asarray([roots[i] for i in ids], dtype=np.float64)
-        rad = np.asarray([max(radii.get(i, 0.0), 0.0) for i in ids], dtype=np.float64)
+        fps = [radii.get(i, 0.0) for i in ids]
+        rad = np.asarray([-1.0 if isinstance(f, Oval) else max(float(f), 0.0) for f in fps], dtype=np.float64)
+        ovals = [(j, f) for j, f in enumerate(fps) if isinstance(f, Oval)]
         best_d = np.full(len(ids), np.inf)
         best_i = np.zeros(len(ids), dtype=np.int64)
         for start in range(0, len(rows), 4096):
@@ -414,6 +473,12 @@ def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, me
             # nearest root per point: argmin keeps the first column, the lowest lock id (min((d, lid)))
             near_root[chunk] = ids_arr[d.argmin(axis=1)]
             inside = d <= rad[None, :]
+            for j, f in ovals:          # note 49: inside the root oval (footprint_covers, the same float64 sums)
+                if f.sa > 0 and f.sb > 0:
+                    dd = pts[chunk] - r[j]
+                    x = (dd[:, 0] * f.a[0] + dd[:, 1] * f.a[1] + dd[:, 2] * f.a[2]) / f.sa
+                    y = (dd[:, 0] * f.b[0] + dd[:, 1] * f.b[1] + dd[:, 2] * f.b[2]) / f.sb
+                    inside[:, j] = x * x + y * y <= 1.0
             rr, cc = np.nonzero(inside)
             if len(rr):
                 # per point sorted by (distance, lock id): lexsort's last key is the primary one
@@ -485,7 +550,7 @@ def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, m
             cands.append((d, lid))
             if lid not in nearest_of or d < nearest_of[lid][0]:
                 nearest_of[lid] = (d, i)
-        inside = sorted((d, lid) for d, lid in cands if d <= max(radii.get(lid, 0.0), 0.0))
+        inside = sorted((d, lid) for d, lid in cands if footprint_covers(p, roots[lid], radii.get(lid, 0.0)))
         over = sorted((d, lid) for d, lid in (mesh_near[i] if mesh_near is not None else ())
                       if lid in roots and groups_of.get(lid, "") == g)
         if inside:
@@ -541,12 +606,19 @@ def drag_factor(expected_strands: float, budget: int | None = None) -> float:
     return step ** math.ceil(math.log(f) / math.log(step) - 1e-6)
 
 
-def lock_strands(density: float, region_cm2: float, section: float) -> int:
-    """Strands of a lock at full count: density x its share of the scalp, at least density x its own
-    cross-section (locks whose roots converge on a small patch). Same rule as the HDA's region_frame."""
+def lock_strands(density: float, region_cm2: float, section: float = 0.0) -> int:
+    """Strands of a lock at full count: density x its share of the scalp. Note 49 (the user, 2026-12-04): no section
+    floor any more (`section` is ignored, kept for old callers); a lock whose skin is small for its root area gets a
+    warning instead (`few_strands`). Same rule as the HDA's region_frame."""
     if region_cm2 <= 0.0:
         return 0
-    return int(round(density * max(region_cm2, section)))
+    return int(round(density * region_cm2))
+
+
+def few_strands(region_cm2: float, root_cm2: float) -> bool:
+    """Note 49's warning (P8): the lock's skin is under config.FEW_ROOT_SHARE of its root oval's area, so it grows
+    few strands for its size (the section floor used to lift such a lock; nothing does now)."""
+    return root_cm2 > 0.0 and region_cm2 < config.FEW_ROOT_SHARE * root_cm2
 
 
 # ---------------------------------------------------------------------------
