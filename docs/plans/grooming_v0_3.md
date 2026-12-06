@@ -4402,3 +4402,71 @@ The user changed the earlier "after the product ships" ("hay sửa UI luôn"). T
 session 076 (inventory, one module per component kind on `tools/fx/look.py`, 2-3 directions as mockups, the user
 picks), with no change to product code. The rebuild of the panel on the modules waits until v0.3 merges, so it does
 not collide with 072's panel edits.
+
+### Note 63 design round (2026-12-06, session 076, branch `claude/grooming-ui-redesign-061de8`)
+
+Inventory and mockups only, no product code changed. Sandbox `tests/t125_ui_design/`: grabs of the panel as it is on
+the lead's 691ed4d (`grabs/<lock|curl|section|points>/`, 400 / 760 / 1100 px at UI 1 and 1.5, t117's fake Helen states,
+0 overflow, the known 1 small target), mockups `mockups/index.html` (all pictures side by side), `mockups/mock.html`
+(`?d=A|B|C&tab=locks|effects&s=1|1.5&w=`), `mockups/hud.html`, pictures `mockups/png/<A|B|C>_<locks|effects>_w<400|760|1100>_s<1|1.5>.png`
+and `<A|B|C>_hud.png`, made by `mockups/render.py` (headless Chrome, cropped). Contrast of the mockups' new pairs:
+`pairs_t125.json`, `contrast_t125.txt`: 29 of 33 pass, 4 known (decorative tab edge, B's scrub fill and switch track,
+DIM); the suite's palette_pairs.json unchanged (105 of 109, 4 known).
+
+What reads as "AI-made" in the grabs, measured in the code: a 16 px body (Houdini's own text is 12-13 px) in 30-34 px
+rows, so the panel looks zoomed; every control a rounded box with a 2 px border (radii 2, 4, 5, 6, 7, 8 and 13 all in
+use), five border greys outside the palette (#2e2e36, #34343c, #393942, #44444e, #4a4a55); chips with a border round
+plain words ("Settings", "hair_back", "All"); caps headers with letter spacing on every section; a bordered card round
+the measured numbers; three explanatory hints in grey ("top acts last", "bold: set here, grey: inherited", "Dimmed: not
+on hair_back_05"); the units drawn in `TEXT_META` (rich-text `#8e8e98` in `_SettingRow`), which the palette keeps for
+icons and placeholders only.
+
+**Inventory** (instances = on the Locks + Effects grabs at 1100 px; "differs for no reason" = two looks for one job):
+
+| Kind | Where | Instances | Differs for no reason |
+| --- | --- | --- | --- |
+| Menu bar, menus | `ui_menubar.build_menu_bar`, `ui._sheet` QMenuBar / QMenu | 1 bar, 6 menus | menu and combo popups select with `_rgba(ACCENT, 0.22)`, rows with opaque `SELECTED`; bar 15 px, items 16 px |
+| Bars | `TopBar`, `ViewBar`, `ui_spine` `ToolBar` / `ToolStrip`, `ui_layers` `PaintStrip` / `RowBar`, `ActionBar`, `Banner` x2 | 7-8 | two strips tinted `#151a28` (a hex of their own); banners bordered and rounded, bars not |
+| Icon buttons (flat) | `GroomingUI._icon_button`, `[flat]` / `[iconflat]` in 4 files, `FxSolo` | 24-25 (+7 solo) | hover `FLAT_HOVER` here, `FLAT_PRESSED` on FxSolo and FxScrub; solo checked = accent text, others accent icon |
+| Text buttons | default QPushButton / QToolButton rule, `GroomingUI._button`, `ui_layers._buttons_row` | 6-9 | 2 px border + fill + radius 7 (reads as a web button); a red delete set by `setStyleSheet` |
+| Primary | `QPushButton#Publish` | 1 | armed state `#8a5a12`, outside the palette |
+| Toggles | `[toggle]` in 5 files (On, Mirror, Smooth, Hidden, Flip root, Exclude, Redraw ...) | 4-16 | the on state is a bordered box; Hidden / Flip root / Exclude are toggles, the effect's On a toggle, Houdini uses checkboxes for both |
+| Segmented | `ui_menubar.build_rest_anim`, `ui_effects._segmented`, `ui_spine._seg`, `ui_layers` blend | 4 builders | four builders of one control; ends 2 px, joins 1 px; text 15 px, buttons 16 |
+| Combos | `ui._Combo` | 2-4 | transparent with a `#34343c` border, radius 7; fields are filled `BG_RAISED`, `#2e2e36`, radius 6 |
+| Fields | QLineEdit in 4 files (`ui_layers._field`, `ui_spine` strip fields, filter, version), `QLabel#HandlesValue` | 8-14 | strip fields padding 2/5, others 4/7; HandlesValue is a label dressed as a field |
+| Number + slider | `ui._SettingRow` (+ `_Slider`), `ui_effects._ParamRow`, `ui_layers._ValueRow` | 12 / 7 / layer rows | three classes for one setting row; units in TEXT_META |
+| Scrub number | `ui_effects._Scrub` (effect opacity) | 10 | a third numeric control, hover fill only |
+| Painted editors | `_Ramp`, `_KeyStrip`, `_Outline`, `_CostBar` (ui_effects) | 1 each | own paint code, colours by hand (`#6e6e7a`, `#2c2c34`) |
+| Tree rows | `ui._LayerTree` + `_RowDelegate` (painted); `ui_effects._Row` (QFrame widgets) | 20+ / 10 | two implementations: lines `LINE` vs `ROW_LINE`, vertical separators in one only, row heights differ |
+| Chips, status words, badges | `FxChip`, status column words, own-settings dot, warn triangle | 7 chips | scope in a bordered chip on the stack, status as plain words on the tree |
+| Swatches | `ui._swatch` (lock colour), mask swatch (ui_effects 647), `SWATCHES` menu | 16+ | |
+| Sections | `ui_look._Section` (`SectionBase`), `FxDivider` "LOCK TILT", SETTINGS head + hint | 3-5 | caps + 1 px spacing everywhere; the divider has lines both sides, sections a line under |
+| Tabs | `FxTab` (Locks / Effects) | 2 | the only tabs; note 55's strip would be a second look unless one module |
+| Facts | `_Props` (`PropsBase`), `QWidget#Measured` cells | 4 rows / 6 cells | facts bare, measured in a bordered card |
+| Message line | `_message_label`, `QProgressBar` busy line | 1 | colour by `setStyleSheet`, amber wraps two lines |
+| Tooltips | one `QToolTip` rule, 124 `setToolTip` sites | | consistent |
+| HUD rows | `points_keys.hud_template` / `hud_values`, `brush_keys.hud_template` (Houdini's `hudInfo`) | 3 templates | content only (Houdini draws it): rows, words, groups and keys are ours |
+| Labels | `ui._label` (71 calls) with roles, `_FitLabel`, `ui_effects._Name` | | roles kept; units are rich text |
+
+**Modules** (proposal; on `tools/fx/look.py`, shared with the MonoFX Loader: the Loader keeps its pixels, its own
+defaults stay as they are, and any change to `look.py` is pixel-checked on both tools' grabs). A package
+`tools/fx/kit/`, each module one kind, Qt widgets with `Sz` and the palette, no hex in a widget:
+
+| Module | API | States | Replaces |
+| --- | --- | --- | --- |
+| `kit/tokens.py` | `Tokens(scale, size)`: palette (imported), one border grey `EDGE`, radii `R_CTRL` / `R_MENU`, heights `H_CTRL` / `H_ROW`, type roles per tool | | the five border greys, radii 2-13, `#151a28`, `#8a5a12`, units in TEXT_META |
+| `kit/bars.py` | `MenuBar(menus)`, `Bar(kind="tool"|"view"|"action")`, `MessageLine.say(text, level)`, `BusyLine` | hover, pressed, disabled | TopBar / ViewBar / ToolBar / ActionBar / strips, `_message_label` |
+| `kit/buttons.py` | `IconButton(icon, tip, checkable)`, `Button(text, icon)`, `PrimaryButton`, `Check(text)` (or `Switch`), `Segmented(items, value)` | normal, hover, pressed, checked, checked+hover, disabled, focus, armed (primary) | `_icon_button`, `[flat]`, FxSolo, `_button`, `_buttons_row`, `[toggle]`, the 4 segmented builders |
+| `kit/inputs.py` | `Combo(items)`, `Field(kind="text"|"number")`, `NumberRow(label, unit, value, range, source)` = one of slider + field (A), scrub field (B), labelled field (C) | normal, hover, focus, inherited, own (set here), mixed, disabled, dragging | `_Combo`, the QLineEdits, `HandlesValue`, `_SettingRow`, `_ParamRow`, `_ValueRow`, `_Scrub` |
+| `kit/tree.py` | `RowPainter` (one delegate: eye, indent, icon / swatch, name, status, value cell), `Tree(model)` | normal, hover, selected, selected+hover, dimmed (off / not here), drop target | `_RowDelegate` and the stack's `_Row` frames (the stack becomes a tree of the same painter) |
+| `kit/marks.py` | `StatusText(word, level)`, `Badge(icon)`, `Swatch(color)` | ok, warn, error, new, neutral | `FxChip`, status words, dot, warn triangle, swatches |
+| `kit/sections.py` | `Section(title, count)` (fold, on `SectionBase`), `Tabs(items)`, `Facts(rows, columns)` (on `PropsBase`) | open, folded, hover; tab on / off / hover | `_Section`, FxDivider, SETTINGS head, `FxTab`, `_Props`, `Measured` |
+| `kit/editors.py` | `Ramp`, `KeyStrip`, `Outline`, `CostBar` on tokens | normal, hover, dragging, disabled | the four painted editors' hand colours |
+| `kit/hud.py` | `hud(groups)` from rows `row(label, key, value)`, `divider`, `choice(items)`; one word list shared with the panel | | the three `hud_template`s' layout code (content stays theirs) |
+
+**Directions** (`mockups/index.html`): A, Houdini parameter pane (13 px, right-aligned labels, field then slider,
+checkboxes, folding bars, joined button strips, scope as text); B, Info panel of note 55, quiet (14 px, label left, one
+scrub field per number, switches, facts as value over label, almost no borders; the HUD shows what you edit and five keys,
+the rest in the right-click menu); C, toolbox with one control height (13 px, 22 px controls, label inside the number
+field, two columns of fields when wide, a tab strip Settings / Measured / Effects). Not decided: the user picks one (or
+parts of several); then the modules are built and the panel rebuilt on them after v0.3 merges (072's panel edits).
