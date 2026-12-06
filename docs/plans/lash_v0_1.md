@@ -27,7 +27,9 @@ Frame at a lash root (the one the HDA uses): `t` the lid's tangent (inner -> out
 forward (`f0`, the normal of the eye opening's best-fit plane through both lid lines, on the skin normal's side,
 made normal to `t`), `a` away from the opening (up on the upper lid, down on the lower). `f0` tilts about 25 deg
 down from the face's +z on these heads, so elevations read against +z are ~25 deg off: everything is measured in
-the `f0` frame. u is the nearest point of the lid line to the root, by arc length, 0 inner corner, 1 outer.
+the `f0` frame. u is the nearest point of the lid line to the root, by arc length, 0 inner corner, 1 outer. The lid line is the
+head mesh's lash-line edge loop (section "Measured on the lid edge loops"); the first measure fitted a line through
+the lash roots, which floated off the skin and bent where the roots did.
 Elevation = angle of the root's direction from `f` toward `a`; curl = how far the strand turns, toward `a`, root to
 tip; fan = angle of the root -> tip chord toward the outer corner. Length is x the eye's width (corner to corner).
 
@@ -37,16 +39,16 @@ lower); curl is the measured value x 15/14 (a 16-point resample reads ~7 % low).
 
 | Char | Lid | Lashed u | Length (x width) | Elevation deg | Curl deg | Fan deg | Count | Clumps (v0.1) | Width cm |
 |---|---|---|---|---|---|---|---|---|---|
-| YN | upper | 0.08-0.95 | 0.26 / 0.41 / 0.39 | 15 / -1 / 30 | 68 / 104 / 79 | 26 / 17 / 32 | 160 | 26 | 0.02 |
-| YN | lower | 0.34-0.99 | 0.13 / 0.17 / 0.21 | 10 / 5 / 65 | 51 / 52 / 34 | 12 / 20 / 31 | 80 | 14 | 0.015 |
-| LD | upper | 0.04-0.99 | 0.11 / 0.24 / 0.32 | 14 / -12 / -1 | 33 / 65 / 62 | 15 / 8 / 33 | 140 | 24 | 0.0215 |
-| LD | lower | 0.07-0.93 | 0.07 / 0.12 / 0.17 | 46 / 31 / 54 | 42 / 41 / 49 | 4 / -14 / 3 | 70 | 12 | 0.0215 |
-| Su | upper | 0.04-0.95 | 0.13 / 0.19 / 0.23 | -5 / -28 / -21 | 54 / 53 / 97 | 16 / 11 / 38 | 254 | 40 | 0.0175 |
-| Su | lower | 0.09-0.97 | 0.08 / 0.11 / 0.14 | -4 / 16 / 26 | 68 / 38 / 33 | 19 / 9 / 21 | 90 | 16 | 0.0175 |
+| YN | upper | 0.12-0.94 | 0.24 / 0.38 / 0.35 | 7 / -15 / -6 | 60 / 102 / 91 | 6 / 14 / 43 | 160 | 26 | 0.02 |
+| YN | lower | 0.31-0.98 | 0.12 / 0.16 / 0.19 | 22 / 20 / 56 | 49 / 50 / 39 | -2 / 17 / 42 | 80 | 14 | 0.015 |
+| LD | upper | 0.15-1.00 | 0.09 / 0.24 / 0.30 | 12 / -1 / 21 | 29 / 63 / 51 | 12 / 7 / 14 | 140 | 24 | 0.0215 |
+| LD | lower | 0.10-0.95 | 0.07 / 0.12 / 0.15 | 25 / 28 / 54 | 42 / 40 / 50 | -16 / -14 / 1 | 70 | 12 | 0.0215 |
+| Su | upper | 0.11-0.95 | 0.11 / 0.18 / 0.20 | -2 / -23 / -7 | 49 / 64 / 91 | 6 / 6 / 31 | 254 | 40 | 0.0175 |
+| Su | lower | 0.14-0.96 | 0.07 / 0.10 / 0.12 | -17 / 10 / 17 | 63 / 38 / 32 | 4 / 11 / 16 | 90 | 16 | 0.0175 |
 | ShaJia | upper | 0.01-1.00 | 0.07 / 0.19 / 0.17 | 6 / 29 / 33 | -32 / 65 / 36 | 13 / -25 / 0 | 120 | 20 | 0.02 |
 | ShaJia | lower | 0.56-0.82 | 0.06 / 0.07 / 0.05 | 12 / 8 / 16 | 12 / 11 / -30 | -5 / 0 / 3 | 40 | 8 | 0.015 |
-| ALS | upper | 0.11-0.94 | 0.17 / 0.44 / 0.30 | -2 / 2 / 12 | 78 / 103 / 101 | 28 / 16 / 8 | 185 | 30 | 0.018 |
-| ALS | lower | 0.35-1.00 | 0.06 / 0.15 / 0.17 | -8 / 6 / 28 | 38 / 68 / 69 | 15 / 10 / 16 | 60 | 10 | 0.008 |
+| ALS | upper | 0.10-1.00 | 0.17 / 0.46 / 0.31 | -4 / 4 / 15 | 81 / 103 / 101 | 26 / 20 / 6 | 185 | 30 | 0.018 |
+| ALS | lower | 0.34-0.99 | 0.06 / 0.16 / 0.17 | -11 / 6 / 33 | 40 / 68 / 66 | 18 / 11 / 11 | 26 | 10 | 0.008 |
 
 v0.1's clumps (the Clumps column, clump amount 0.55 upper, 0.4 lower) were a fixed ~6 lashes a clump, not measured;
 v0.2 replaces them (section "Clumps v0.2"); ALS's lower count is now 26, its strand mesh's. ShaJia's lashes are
@@ -127,7 +129,8 @@ Presets (Clumped, Clump Size, Variation; Clump Amount 1.0 upper, 0.8 lower, Vari
 0.45, 3.8, 1.5; ALS upper 0.9, 3.2, 1.5, lower 1.0, 6, 0.2 (count 26); ShaJia (not measured) 0.6, 3, 1, 0.05 at 10.
 ALS upper asks 0.9 to read 0.36 single (some clumps of the measured kind do not gather within a root spacing).
 
-Checked: the same measure on each face, MONO Lash with its preset (hython, the HDA) against the strand mesh:
+Checked (on the lines through the roots; on the edge loops in the next section): the same measure on each face,
+MONO Lash with its preset (hython, the HDA) against the strand mesh:
 
 | | Single | Clumps | Mean size | Max | Tips / roots |
 |---|---|---|---|---|---|
@@ -140,13 +143,47 @@ YN / LD have no strand mesh; their v0.2 reads 41 / 52 % single upper / lower (YN
 clumps gather tighter at the tips than its own (0.15-0.17 against 0.32-0.36), and Su's lower lid has no clump as big as
 its 9-11 at the inner end. Pictures `clumps_ALS.png`, `clumps_Su.png` (ref mesh | v0.1 | v0.2, front).
 
+## Measured on the lid edge loops (2026-12-06)
+
+The user's call: test on the lid's edge loop, the line an artist feeds the node. The first measure and every check
+before it used a line fitted through the reference lash roots (a polynomial per axis, `measure.lid_line`); the roots
+float off the skin (Su's lower ones 0.2-0.36 cm in front of it), so that line bent with them and sat off the head.
+Now each head's loops around the left eye (closed edge loops through valence-4 points that go once round the eye,
+ordered by their distance from the eye's axis) are tried, both lids from one loop, and the lash line is the loop
+nearest the reference roots on which the preset's lashes do not cross the skin: Su ring 2, ALS 3, YN 4, LD 6. The
+rings inside it are the lid margin and the wet line: lashes rooted there go into the lid skin and Keep off Skin
+turned them (Su ring 1, the loop nearest the roots: 38 of 90 lower lashes, 37 deg on average; LD rings 0-5: 37-126
+of 140 upper; YN rings 0-3: 72-157 of 160 upper), which read as short crooked lashes from the front.
+
+Every ramp and Start / End of YN, LD, Su, ALS was measured again in that loop's frame (the table above; ShaJia kept,
+its loop is not found). On the loops Keep off Skin now turns 3 of 185 (ALS upper) and 7 of 70 (LD lower) lashes,
+none elsewhere. Shapes against the reference, mean |diff| over four u bins per lid (YN, LD, Su, ALS): upper length
+0.02 x width, elevation 5.6 deg, curl 5.1, fan 3.2; lower 0.02, 5.9, 10.0, 6.8. Clumps on the loops:
+
+| | Single | Clumps | Mean size | Max | Tips / roots |
+|---|---|---|---|---|---|
+| ALS upper ref / v0.2 | 31 / 29 % | 41 / 37 | 3.1 / 3.6 | 11 / 9 | 0.36 / 0.08 |
+| ALS lower | 4 / 0 % | 4 / 5 | 6.2 / 5.2 | 7 / 7 | 0.32 / 0.18 |
+| Su upper | 69 / 67 % | 20 / 31 | 2.8 / 2.7 | 6 / 4 | 0.29 / 0.05 |
+| Su lower | 62 / 53 % | 16 / 15 | 3.8 / 2.8 | 11 / 5 | 0.34 / 0.15 |
+
+YN 44 / 50 % single (upper / lower), LD 31 / 16 %. Pictures `loop_<char>.png` (reference | MONO Lash, front, the
+loop in red; YN and LD against their XGen guides) and `cmp_<char>.png` (front and side), in the side-session notes
+folder `lash_edge_loops/` with the scripts (`loops.py`, `ringvar.py`, `gen_rings.py`, `meas_loop.py`,
+`merge_loop.py`, `loop_pic.py`). Left over: tips of a clump gather tighter than the reference's (0.05-0.18 against
+0.29-0.36); which loop is the lash line is picked by the artist, the node does not find it.
+
 ## Decisions (the user, 2026-12-06)
 
 1. Lids: drawn curves or edges picked on the skin (input 2, or Lid Edges); not found from the face mesh.
 2. Clumps in v0.1 (every AOV lash is clumped); v0.2: uneven clump sizes, single lashes and strays (the user's ask).
 3. One node for both lids, Upper / Lower tabs.
+4. Test on the head's lid edge loop (the lash line), not on a line through the reference roots; presets are
+   measured on the same loop.
 
 ## Checked against the AOV lashes (2026-12-06)
+
+On the lines through the roots, superseded by "Measured on the lid edge loops".
 
 Each character's own head and lid lines, its preset, left eye; the real strands measured the same way
 (`cmp_<char>.png`: real | MONO Lash, front and side). Mean |MONO Lash - real| over four u bins per lid, all five:
@@ -195,4 +232,6 @@ her; a Helen look would take LD's lengths with less elevation on the lower lid. 
   presets, tests: 22 pass, hython acceptance ALL OK). Measure scripts `clumps.py`, `clump_cmp.py`, `clump_pic.py`,
   `set_clumps.py` and the pictures copied to the side-session notes folder (`lash_clumps_v02/`); they read the
   first session's scratchpad `m` folder above.
+- 2026-12-06, same branch: tested on the heads' lid edge loops, presets of YN, LD, Su, ALS measured again on them
+  (section "Measured on the lid edge loops"); HDA rebuilt, tests 22 pass, hython acceptance ALL OK.
 - Next (not done): a Helen look (from LD); drawing lid curves or picking Lid Edges in the GUI; a shelf tool.

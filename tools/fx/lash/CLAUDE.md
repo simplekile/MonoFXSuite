@@ -20,6 +20,10 @@
   clumps and single lashes shuffled along the lid, strays only on single lashes. Order in `generate_lid`: groups,
   strays, Keep off Skin, pull, Keep off Skin again for pulled strands that cross (Keep off after the pull broke LD's
   clumps apart). Clump draws come after the strands: roots and shapes never change with clump settings.
+- Lid input is the lash-line edge loop of the head (the anterior lid margin), not the wet line or a ring inside it:
+  lashes rooted on those go into the lid skin and Keep off Skin turns them forward (short, crooked from the front).
+  Presets are measured on those loops (spec section "Measured on the lid edge loops"); test on the same loops,
+  never on a line fitted through reference roots (they float off the skin).
 - Curl presets are measured x 15/14: a 16-point resample reads ~7 % less turn; default Points per Strand 12.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
