@@ -517,6 +517,28 @@ def test_x_turns_the_xray_off_to_see_the_selection_in_the_real_groom(env, monkey
     assert adapter.strands == [2] and focus[-1] == [2]
 
 
+def test_the_viewport_says_the_strands_are_narrowed_and_how_to_see_all(env, monkeypatch) -> None:
+    """The user's pick 4 after the L1-L5 repro (2026-12-06): a picked lock shrinking read as hair vanishing, since the
+    panel draws only the picked locks as strands. The Scene Viewer's prompt line says so, with the keys to show all,
+    and is cleared when every lock is drawn again; the Anim line shares it."""
+    adapter, view, c = env
+    _with_focus(adapter, monkeypatch)
+    prompts: list = []
+    adapter.viewport_prompt = prompts.append
+    c.select_locks([1])
+    name = c.data().lock(1).name
+    assert prompts[-1].startswith(f"Strands of {name} only, the other ") and "Esc or X in the panel" in prompts[-1]
+    c.toggle_xray()                                     # X: the whole groom
+    assert prompts[-1] == ""
+    c.toggle_xray()
+    assert "only" in prompts[-1]
+    c.select("none")                                    # Esc in the panel deselects: the whole groom
+    assert prompts[-1] == ""
+    n = len(prompts)
+    c.select("none")
+    assert len(prompts) == n                            # nothing new to say: the line is not sent again
+
+
 def test_any_number_of_selected_locks_shows_strands(env, monkeypatch) -> None:
     """A group of 21 and a group of 20 behave the same (there is no cap)."""
     adapter, view, c = env

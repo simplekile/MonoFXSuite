@@ -23,6 +23,7 @@ from tools.fx.grooming import config, logic, model, workspace
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
 from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
 from tools.fx.grooming import spine
+from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
@@ -109,9 +110,12 @@ SETTING_TIPS: dict[str, str] = {
                  "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
                  "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
                  "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
-                 "leaves bare skin). Max reach still applies. Update regions to apply",
+                 "leaves bare skin). Up to 1 the lock takes only skin its own hair lies over; above 1 also skin under a "
+                 "neighbour's hair, within (Influence - 1) x 10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach "
+                 "still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
-                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
+                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it, and "
+                    "it never cuts the lock's own root area. "
                     "Update regions to apply",
     "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
@@ -1165,13 +1169,23 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             return True
         text = self.anim_words() if on else "Rest: the hair stays at rest, edits are fast"
         self.view.set_message(text)
-        prompt = getattr(self.adapter, "viewport_prompt", None)
-        if prompt is not None:   # W1 (note 52): the viewport says it too, while Anim is on
-            try:
-                prompt(text if on else "")
-            except Exception:
-                pass
+        self._say_in_viewport("anim", text if on else "")   # W1 (note 52): the viewport says it too, while Anim is on
         return True
+
+    def _say_in_viewport(self, part: str, text: str) -> None:
+        """The Scene Viewer's prompt line, shared by what the panel has to say there: `part` "anim" (W1 note 52, while
+        Anim is on) and "narrowed" (pick 4: the strands narrowed to the selection). Each part keeps its text until it
+        is set to ""; the line shows those not empty, and is cleared only when it was the panel's."""
+        prompt = getattr(self.adapter, "viewport_prompt", None)
+        parts = self.__dict__.setdefault("_prompt_parts", {})
+        if prompt is None or parts.get(part, "") == text:
+            return
+        parts[part] = text
+        line = "  |  ".join(t for _k, t in sorted(parts.items()) if t)
+        try:
+            prompt(line)
+        except Exception:
+            pass
 
     OVERLAY_WORDS = {"off": "Source mesh off", "wired": "Source mesh as wired",
                      "carried": "Source mesh carried by the edits"}
@@ -1698,6 +1712,9 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
 
             self._run("Focus", show)
             self._viewport_ids = []
+            # pick 4 (the user, 2026-12-06): the viewport says the strands are narrowed and how to see all
+            names = [lk.name or f"lock {lk.id}" for lk in (data.lock(i) for i in drawn) if lk is not None]
+            self._say_in_viewport("narrowed", "" if look else pk.narrowed_text(names, len(every)))
             if lock_ids and not drawn and not quiet:
                 names = ", ".join(lk.name for lk in (data.lock(i) for i in lock_ids[:3]) if lk is not None)
                 more = f" and {len(lock_ids) - 3} more" if len(lock_ids) > 3 else ""

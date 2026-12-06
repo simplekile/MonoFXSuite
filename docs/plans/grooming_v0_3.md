@@ -4254,3 +4254,118 @@ above 1 a lock competes evenly under every neighbour's mesh. The user picked a r
 take skin past its own mesh only within a band of (Influence - 1) x 10 cm from the edge of its mesh-limited territory
 (1.1 -> 1 cm, 1.5 -> 5 cm, 2 -> 10 cm), scored by the same d / Influence, always within Max reach. Influence <= 1 is
 unchanged. The count must grow without a step from 1 upward.
+### The user's picks 1-4 built (072, 2026-12-06; branch `claude/grooming-v03-l-picks` from 88de8d7; sandbox `tests/t119_w2b/probe_picks/`)
+
+Commits: eca20e2 pick 1, 4bc005b pick 3, 98a4811 pick 2, b8c3245 pick 4, then this block. Headless numbers are on a copy of
+`work_v03/helen_v01.hiplc` through `write_data` (the panel's local update), `probe_picks/sweep.py`. Local == full at every step, no
+lock empties, no node errors. 075 re-ran its L2-L5 GUI driver on b8c3245's tree (real panel input, UI 1.0 and 1.5,
+`t122_w4/lcase/{n100,n150,off100,off150}`): the same counts, 0 errors, 0 KeyError.
+
+1. **Influence past the mesh limit** (`logic.region_owners`, numpy and reference; `region_candidates` marks the changed lock's group
+   above 1). Above effective Influence 1 a lock passes the mesh limit, scored by the same d / Influence, within reach and
+   REGION_WEIGHT_OVALS; at 1 and below nothing changes.
+
+   | Influence | 0 | 0.15 | 0.3 | 0.5 | 1 | 1.05 | 1.5 | 2 | 3 |
+   |---|---|---|---|---|---|---|---|---|---|
+   | hair_bang_11 strands, 64b480c | 49 | 188 | 188 | 188 | 188 | | 188 | 188 | 188 |
+   | hair_bang_11 strands, pick 1 | 49 | 188 | 188 | 188 | 188 | 891 | 1,123 | 1,337 | 1,670 |
+   | hair_bang_03 strands, 64b480c | 93 | 2,033 | 2,033 | 2,033 | 2,033 | | 2,084 | 2,084 | 2,084 |
+   | hair_bang_03 strands, pick 1 | 93 | 2,033 | 2,033 | 2,033 | 2,033 | 10,628 | 12,198 | 12,942 | 13,314 |
+
+   Never decreasing as Influence grows, but **a step at 1**: just above it the lock competes on even terms under every neighbour's
+   mesh (bang_03 at 1.05: bang_19 4,049 -> 1,107). 075 hit it by hand at UI 1.5 (a drag meant for 1 landed above: 10,364). Tried in
+   the sandbox only, not built: off its own mesh a lock scored d / (Influence - 1). It still steps at 1.05 (bang_11 473, bang_03
+   8,725: it then takes the fallback skin no lock passed) and grows slower after. **Open: design call for the user.**
+2. **Overlap keeps its own skin** (`_owners_full` / local update: Compete with every lock; `owner_weights(compete=)`; Compete owners kept
+   in `_LAST_SPLIT[10]`). bang_03 to Overlap: 2,033 -> **2,149** strands (294 prims; it was 1,267). Local updates with it in Overlap
+   (Influence 0.5 / 2 / 1 on bang_03 and bang_05) equal the full split.
+3. **Max reach floor = root oval** (`logic.reach_floor` in `_split_parts`). hair_base_20 at 25 / 10 / 5 / 2 / 1 cm: 8,829 / 7,094 /
+   2,597 / 347 / **284** strands (64b480c: 269 at 1 cm; prims 9 -> 12). No lock empties, before or after.
+4. **Narrowed view is said** (`points_keys.narrowed_text`, `Controller._say_in_viewport`). The Scene Viewer's prompt line says
+   "Strands of hair_base_20 only, the other 60 locks as outlines. Show all: Esc or X in the panel" while the panel narrows the
+   strands. It is cleared when every lock is drawn, and it shares the line with the Anim prompt. Edit points' pick step has a HUD
+   row "Strands: picked only: click empty space for all" / "every lock". Seen by 075 at UI 1.0 and 1.5. No panel pixel changed, so
+   there are no offscreen grabs and no contrast pairs.
+
+- **Proof:**
+  - pytest: 1941 passed, 12 skipped.
+  - accept_v03 `--eq-base det_base_d6a4948` on the rebased head (`out_accept10/`): 170 checks, 0 FAIL, 2 KNOWN (the two i3 option
+    KNOWNs as before). **No reference moved.** Every scene in the set has Influence <= 1, no Overlap and a 25 cm reach.
+  - grooming-check on helen_v01 re-split (`out/twist/qc_lead88` against `qc_picks`): all 111 values equal but the cook time. The 5
+    standing FAILs are unchanged: maxseg_p95 2.12, root_clumped 0.555, root_spacing_low 0.307, skin_thin_share 0.158,
+    lock_skin_thin_worst 0.284.
+- **Not tested:**
+  - pressing Esc / X to clear the prompt in the GUI (pytest covers it);
+  - Influence layers with Influence > 1;
+  - group-level Overlap;
+  - scenes other than helen_v01 and accept's set with these settings changed.
+- **deform_capture/attribpromote1** ("Output attribute name not legal"):
+  - The cause is SideFX's Point Deform itself. Its switchif `pre_scatter_pieces1` cooks its input 0, `attribpromote1` (which
+    promotes `chs("../pieceattrib")`), to test its conditions, so every Point Deform whose Piece Attribute is empty warns there. A
+    fresh pointdeform on a sphere + grid does too, and turning Pre-Separate Pieces off does not change it.
+  - Neither `deform_capture` nor the grooming node carries it; only inner-node scans see it.
+  - Not fixed here: the only way out (a constant piece attribute) turns on the capture wrangle's per-piece code path. That is
+    the lead's call. (Fixed after: see the next block.)
+
+### Pick 1 grows by distance; attribpromote1 fixed (072, 2026-12-06; on 9cc2411)
+
+Commits: 9f88fd2 band, 0f335d9 attribpromote1, c116697 narrow local update, 18dfa22 faster distances, then this block.
+
+- **The user's pick "grow by distance"** (recorded on the lead). Above Influence 1, past its own mesh, a lock is a candidate
+  only within (Influence - 1) x `config.INFLUENCE_BAND_CM` (10 cm, straight line) of its territory. Its territory is the skin
+  it holds by the mesh limit or its root oval, within its reach (`logic.band_territory`). Inside the band the score is the same
+  d / Influence, within Max reach and REGION_WEIGHT_OVALS. Influence <= 1 is byte-equal (no band is measured).
+  - `region_owners_local` and the adapter's partial split (`_split(only=)`) pass the whole scalp's territory.
+  - `region_candidates(territory=)`: for every lock above 1 that changed or shares a changed lock's group (its territory
+    moves with any mesh or oval there), the points it owned plus those within (Influence - 1) x band of its territory now
+    (a hair wider) or inside its root oval, clipped to its reach. Past its mesh it is a candidate nowhere else now. Where it
+    was one before and is not now, it did not own the point, and a candidate that lost leaves the winner as it was. No case
+    found that this misses: pytest's random local == full test with a band, and 3000 + 2000 random trials with Influence
+    up to 4 (`probe_picks/local_many.py`), 0 mismatches. It assumes an Influence mask of at most 1 (none feeds one yet): a
+    mask over 1 would widen the band past what is marked.
+  - Distances to a territory are one matrix product a block (`_min_dist_fast`); within 1e-6 of the scene's extent of a
+    limit the exact `_dist_rows` decides, so the split is unchanged to the bit. No scipy in Houdini 22's Python.
+  - Local update time on helen_v01 (`write_data`, median of 5, idle machine; `probe_picks/out/u*.json`):
+
+    | bang_03 Influence | points split again | its own edit | a neighbour's edit (bang_19) |
+    |---|---|---|---|
+    | all <= 1 (base) | 455 | | 0.44 s |
+    | 1.5 | 10,578 | 0.74 s | 0.73 s |
+    | 2 | 13,270 | 0.79 s | 0.89 s |
+    | 3 | 24,320 | 1.01 s | 0.88 s |
+
+    Before the narrowing it was 3-4 s on all 24,320 points. P10's 0.5 s holds only at <= 1: at 1.5 and up bang_03's territory
+    plus its band covers 10-24 k of the 24,320 prims, so that much is split again. Of 0.88 s, `_split_parts` (every update
+    pays it) is ~0.44 s, the band's territory ~0.09 s, the split ~0.12 s. 075 felt one freeze of 0.9-1.4 s per edit on
+    0f335d9 (before the narrowing), with no Not Responding.
+  - Headless sweep on helen_v01 (`probe_picks/out/band.json`). Local == full at every value, no lock empties, 0 errors.
+
+    | Influence | 1 | 1.05 | 1.1 | 1.25 | 1.5 | 2 | 3 |
+    |---|---|---|---|---|---|---|---|
+    | hair_bang_11 strands | 188 | 213 | 397 | 845 | 1,123 | 1,337 | 1,670 |
+    | hair_bang_03 strands | 2,033 | 2,120 | 2,523 | 4,213 | 9,218 | 12,942 | 13,314 |
+
+    No step from 1: 1 -> 1.05 is +25 / +87. The largest jump between neighbouring values is bang_03 1.25 -> 1.5, +5,005 (the
+    band grows 2.5 cm there); for bang_11 it is 1.1 -> 1.25, +448. Neighbours only shrink as the value grows (bang_03 at 3:
+    bang_19 4,049 -> 916, base_20 8,829 -> 6,698).
+- **deform_capture/attribpromote1**: deform_capture's input 1 is now `deform_capture_piece`, a constant prim attribute
+  `mx_deform_piece` on the rest hair, set as its Piece Attribute with Pre-Separate off. The name is legal, so the warning is
+  gone (helen_v01: no warning on any node inside the grooming node; 075 saw none in the GUI). With a Piece Attribute the
+  capture runs `pcfind_relax_piece`, but with one piece it gives the same points and weights:
+  - test lattice: pCaptPts / pCaptWeights equal, no attribute reaches the output (`probe_promote/pd11.py`);
+  - sh025 f30 with every lock drawn as mesh (12,200 points) and as guide (1,525): deform_capture and deform_mesh_guide
+    hash the same as `det_base_d6a4948`'s (`probe_promote/caphash.py`).
+  The attribute is only on input 1; on input 0 too it also left a prim attribute on the output.
+- **Proof:**
+  - pytest: 1942 passed, 12 skipped.
+  - accept_v03 `--eq-base det_base_d6a4948` (`out_accept11/`, on 0f335d9's otls): 171 checks, 0 FAIL, 2 KNOWN (the i3 / i4
+    KNOWNs as before). No reference moved. The two commits after it change only splits with a lock above Influence 1,
+    which no scene in the set has.
+  - Byte-equal to `det_base_d6a4948` on 18dfa22, single-threaded (`probe_det/eq_head/`): helen_v01, helen_edited, sh020
+    rest, sh025 f30.
+  - 075's L2-L5 GUI driver on 0f335d9, UI 1.0 and 1.5 (`t122_w4/lcase/p100`, `p150`): the counts above exactly, 0 errors.
+    Overlap bang_03 2,149, base_20 at 1 cm 284, no empty lock. The tooltip reads the band.
+- **Not tested:** a lock above 1 with an Influence mask; 075's update-time feel on 18dfa22 (asked); scenes other than
+  helen_v01 with a lock above 1.
+- **Left:** `attribute1` warns "Invalid attribute specification: no match for * ^width ^lock_id ..." on every cook (075,
+  as saved). Not looked at.

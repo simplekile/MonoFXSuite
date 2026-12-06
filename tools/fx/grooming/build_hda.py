@@ -3229,6 +3229,9 @@ def _wrangle(parent, name, code, cls, inputs=()):
     return n
 
 
+DEFORM_PIECE_ATTRIB = "mx_deform_piece"     # deform_capture's one piece (no warning from Point Deform's attribpromote1)
+
+
 def _node(parent, kind, name, inputs=(), **parms):
     n = parent.createNode(kind, name)
     for i, src in enumerate(inputs):
@@ -4067,7 +4070,12 @@ def build_network(sub) -> None:
     # The mesh and guide parts are captured here (small, and only when some lock shows them) and deformed on
     # their own.
     mesh_guide = _node(sub, "merge", "mesh_guide", [mesh_col, guide_col])
-    capture = _node(sub, "pointdeform", "deform_capture", [mesh_guide, in_hair], mode="capture")
+    # SideFX's Point Deform cooks its inner attribpromote1 (In Name = Piece Attribute) even with no Piece Attribute,
+    # which warns "Output attribute name not legal." on every cook. A constant prim attribute on the rest hair named
+    # as its Piece Attribute (one piece: the same points and weights, measured; Pre-Separate off) keeps that name legal
+    cap_rest = _node(sub, "attribcreate", "deform_capture_piece", [in_hair], name1=DEFORM_PIECE_ATTRIB, class1=1)
+    capture = _node(sub, "pointdeform", "deform_capture", [mesh_guide, cap_rest], mode="capture",
+                    pieceattrib=DEFORM_PIECE_ATTRIB, preseparatepieces=0)
     capture.parm("radius").setExpression('ch("../deform_radius")')
     mg_deform = _node(sub, "pointdeform", "deform_mesh_guide", [capture, in_hair, anim_hair], mode="deform")
     mg_deform.parm("radius").setExpression('ch("../deform_radius")')

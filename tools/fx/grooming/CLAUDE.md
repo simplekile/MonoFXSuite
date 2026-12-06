@@ -35,9 +35,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only)
   among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the share) of the nearest mesh
   there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh, else nearest root).
+  Above Influence 1 (effective, x its mask) a lock passes the mesh limit too, by the same d / Influence (the user's
+  pick 1 after the L1-L5 repro, 2026-12-06: from 0.15 to 3 Influence moved nothing around a fringe lock); at 1 and
+  below the split is as before to the bit. Past its own mesh it grows by distance (the user's pick, 2026-12-06): only
+  within (Influence - 1) x `config.INFLUENCE_BAND_CM` (10 cm, straight line) of its territory, the skin it holds by the
+  mesh limit or its root oval (`logic.band_territory`, always measured on the whole scalp: a partial split passes it).
+  Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
+  A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
+  band (`region_candidates(territory=)`): Helen bang_03 at 1.5 / 3, 10,578 / 24,320 prims, 0.74 / 1.01 s (0.44 s at 1).
+- deform_capture reads its rest hair through `deform_capture_piece` (a constant prim attribute `mx_deform_piece`
+  as its Piece Attribute, Pre-Separate off): SideFX's Point Deform cooks its inner attribpromote1 on the Piece
+  Attribute even when it is empty and warned "Output attribute name not legal." on every cook. One piece: the same
+  capture.
   Max reach (`max_reach_cm`, the user's pick of cm, 2026-12-06; inherited like Influence, default 25): skin farther
   than it from a lock's root, in a straight line, is never that lock's by any rule (oval, weighted, the mesh limit's
-  nearest mesh, fallback, every_lock); Influence does not scale it. Helen's farthest owned skin was 18.0 cm (lead
+  nearest mesh, fallback, every_lock); Influence does not scale it. It never cuts the lock's own root oval
+  (`logic.reach_floor` in `_split_parts`: raised to the oval's larger half; pick 3, 2026-12-06). Helen's farthest owned skin was 18.0 cm (lead
   split) / 20.3 cm (mesh-limited), so 25 leaves none bare. It replaced `influence_max` (10 oval sizes), which stays
   as the internal `config.REGION_WEIGHT_OVALS` for the weighted pick only (the lead's call): without it 610 prims left
   the fallback, which shares stacked layers within the share distance while the weighted pick never shares;
@@ -1102,15 +1115,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
 - v0.3 W2B note 49 Influence Mode Overlap (2026-12-06; numbers in the plan block "Note 49", "Overlap built by 072"):
   - Setting `influence_mode` (0 Compete, >= 0.5 Overlap; a Compete / Overlap menu in the panel, `controller.SETTING_CHOICES`,
-    which writes 0 / 1 and reads an old slider value as the split does, the user 2026-12-06). Compete runs without the Overlap locks
-    (`grooming_adapter._compete_parts`), then `logic.overlap_owners` adds them where their oval or their mesh (the
+    which writes 0 / 1 and reads an old slider value as the split does, the user 2026-12-06). Compete runs with every
+    lock, Overlap ones taking their own skin like any lock (pick 2, 2026-12-06: before, Compete ran without them and
+    bang_03 fell 2,033 -> 1,267), then `logic.overlap_owners` adds them where their oval or their mesh (the
     mesh limit's test: within REGION_MESH_OVER_CM of the nearest in-reach mesh of the group) lies, within Max reach.
     Never "listed in region_mesh": every lock of the group is listed at every prim.
   - Density split by effective influence: frozen point array `owner_weight` -> prim `owner_w` (region_prims) -> per
-    lock `share_w` (region_cut), read instead of `share` by every divisor. Written only while a lock is in Overlap;
+    lock `share_w` (region_cut), read instead of `share` by every divisor; `[]` (even, as Compete) on a point whose
+    owners are its Compete owners (`owner_weights(compete=)`), so an Overlap lock's own skin keeps full density.
+    Written only while an Overlap lock was added somewhere;
     without one the groom and every key are as before. Add a new `share` reader with the same `share_w` check.
-  - Local update strips Overlap ids, splits Compete locally, adds Overlap over the whole scalp; a change of the
-    Overlap set splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
+  - Local update starts from the last Compete owners (kept in memory, `_LAST_SPLIT[10]`), splits Compete locally,
+    adds Overlap over the whole scalp; a change of the Overlap set, or none kept, splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
   - `config.REGION_WEIGHT_OVALS` stays: with it off bang_02's skin thins (0.207 -> 0.285) and ~400 prims move among
     other locks, though bang_08 (the reason it was kept) is inside its mesh either way.
 - v0.3 W2B note 49 Influence layers (2026-12-06; plan block "Influence layers built by 072"): layer kind
