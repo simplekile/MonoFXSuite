@@ -30,6 +30,36 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   number; it records its rule (detail `region_rule`, `config.REGION_RULE` 3), and a scene split by an older
   rule opens with regions out of date and the reason (`mark_old_regions` in OnLoaded): existing scenes
   need Update regions.
+- Note 49 / 30 (the user, 2026-12-04 / 06; branch `claude/grooming-v03-w2b-note49-wip`) replace parts of the rule above:
+  the footprint is the root oval (Width x Depth at the root handle turned by the tilt, `logic.root_oval`); skin no
+  oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only)
+  among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the share) of the nearest mesh
+  there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh, else nearest root).
+  Max reach (`max_reach_cm`, the user's pick of cm, 2026-12-06; inherited like Influence, default 25): skin farther
+  than it from a lock's root, in a straight line, is never that lock's by any rule (oval, weighted, the mesh limit's
+  nearest mesh, fallback, every_lock); Influence does not scale it. Helen's farthest owned skin was 18.0 cm (lead
+  split) / 20.3 cm (mesh-limited), so 25 leaves none bare. It replaced `influence_max` (10 oval sizes), which stays
+  as the internal `config.REGION_WEIGHT_OVALS` for the weighted pick only (the lead's call): without it 610 prims left
+  the fallback, which shares stacked layers within the share distance while the weighted pick never shares;
+  hair_bang_08 lost the 24 prims it shared with hair_bang_20 and its strands sat 0.9 cm lower at 3/10, outside its
+  mesh (0.99). Overlap mode is meant to take that over. Without the mesh limit, crown skin went to fringe locks 21 cm away whose roots then crossed
+  over to their mesh (lock_dmax 9.4 cm). Regions update by themselves (note 30): `data.mark_stale(why, ids)` on add
+  / delete / root move / flip / exclude / root Width or Depth / group move, then `write_data` calls `update_regions`
+  in the same undo step: `logic.region_owners_local` splits again only `region_candidates` (old prims of the
+  changed locks; with a Max reach now and before, only the skin within it, now and before; else their oval and where
+  their mesh is or was near the nearest mesh; every lock's nearest point) and gives the full split's owners (pytest: random trials; hython `t119_w2b/n30_local.py` on Helen: every
+  edit equal to a full split). Changed = the named locks plus every lock whose root, oval, group, Influence or
+  mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
+  the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
+  node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
+  The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
+  `region_token`): the first edit in a session, after an undo, or on another scalp is a full split. Detect is a
+  full split.
+- Start roots (note 49, 2026-12-06): root_pick lays a lock's start roots (its own roots under floating mesh, the start
+  extras) on the whole skin round its root (`pick_skin`: the region, then SCALP_FINE without its detail attributes),
+  not only on its region. With the root oval as footprint the region round a cap's root shrank to a third of the old
+  disc, and hair_base_16 / 17 placed 280 / 301 of ~2,400 far roots (start_share 0.30 / 0.21); now 49,844 start roots
+  against the lead split's 51,038.
 - Strands per lock = density x max(its share of the scalp, its own cross-section) (`logic.lock_strands`,
   same rule in the HDA's `region_frame`): fringe locks whose roots converge on one spot still get hair
   matching their mesh. In VEX, type every `prim()` read used in arithmetic (`float a = prim(...)`):
@@ -1036,6 +1066,49 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Measured on the fixture (sandbox `tests/t77_redraw_model/numbers.json`): re-sampling 5 -> 8 -> 5 moves the
     edited spine 0.017-0.058 cm, but 0.22 cm for the 89.6 cm lock turned 25 deg (its tip 34 cm away): near the
     0.25 cm tolerance; fewer handles than the edit was made with can miss a local bend (the caller says so).
+- v0.3 W2B note 28, handles inserted / deleted in place (2026-12-06; design and numbers in the plan block "B2, note
+  28"; pytest `tests/test_grooming_note28.py`, hython `tests/houdini/grooming/accept_note28.py`):
+  - `Lock.shares` (also on `Orphan`, copy records, publish import): one share a handle, 0 root .. 1 tip, only when an
+    insert / delete left them uneven; [] = even, k / (K - 1) (`logic.clean_shares` writes [] within
+    `SHARES_EVEN_EPS`). Along the MEASURED spine on a lock of the mesh, along its curve on a drawn lock (where its
+    tilts / sections sit; its curve stays a uniform Catmull-Rom through its handles). Prim array `edit_share`,
+    written only while some lock has shares, read with `prim()` (a `f[]@` binding would add it to every spine) and,
+    like `edit_tilt`, in a lock's cache key only when not empty: the first insert recooked every lock otherwise
+    (0.0016 cm of run-to-run noise on locks nothing changed).
+  - Empty shares take the old code path unchanged (`catmull_rom_at` -> `catmull_rom`, `tilt_at` without knots,
+    VEX `tilt_at_s` -> `tilt_at`, `spine_edit`'s `uneven` branch off), so a groom without an insert is the same.
+    Uneven: the Hermite on each segment's own length (moves: Catmull-Rom slopes; tilt / width / depth: the monotone
+    slopes on deltas per share). Callers pass `knots=lk.shares`: `measured_handles`, `edited_spine`,
+    `resample_spine` (old knots; the new handles are even), `resample_tilts` / `_sections`, the viewer state's
+    `_preview_spine`.
+  - `logic.insert_handle` / `insert_drawn_handle`: the new handle takes the curve's move, tilt, width and depth at
+    that share (the guide passes the same point; `gap_cm` = how far the rest of the spine moved). Refused within
+    `share_gap` (`SHARE_GAP` 0.03 of the length or `SHARE_GAP_CM` 0.5, the larger), at the ends, past HANDLES_MAX.
+    `delete_handles`: never the root or tip, never below HANDLES_MIN; the neighbours keep their places. An unedited
+    lock stays unedited (spine [], measured handles at the new shares). `lk.handles` becomes the new count.
+  - Adapter: `insert_handle(node, lid, share | point)` (`handle_share_at`: the guide point nearest a click, its share
+    along the measured spine), `remove_handles(node, {lid: [k]})`, one undo step each ("Insert handle" / "Remove
+    handle"). `set_handle_count` (auto, + / -) and a count change through `set_points` space evenly again
+    (`_recount`). Viewer state: Ctrl + click on a picked lock's guide in Edit inserts (`points_view.nearest_spine_point`),
+    Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
+- v0.3 W2B note 49 Influence Mode Overlap (2026-12-06; numbers in the plan block "Note 49", "Overlap built by 072"):
+  - Setting `influence_mode` (0 Compete, >= 0.5 Overlap). Compete runs without the Overlap locks
+    (`grooming_adapter._compete_parts`), then `logic.overlap_owners` adds them where their oval or their mesh (the
+    mesh limit's test: within REGION_MESH_OVER_CM of the nearest in-reach mesh of the group) lies, within Max reach.
+    Never "listed in region_mesh": every lock of the group is listed at every prim.
+  - Density split by effective influence: frozen point array `owner_weight` -> prim `owner_w` (region_prims) -> per
+    lock `share_w` (region_cut), read instead of `share` by every divisor. Written only while a lock is in Overlap;
+    without one the groom and every key are as before. Add a new `share` reader with the same `share_w` check.
+  - Local update strips Overlap ids, splits Compete locally, adds Overlap over the whole scalp; a change of the
+    Overlap set splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
+  - `config.REGION_WEIGHT_OVALS` stays: with it off bang_02's skin thins (0.207 -> 0.285) and ~400 prims move among
+    other locks, though bang_08 (the reason it was kept) is inside its mesh either way.
+- v0.3 W2B note 49 Influence layers (2026-12-06; plan block "Influence layers built by 072"): layer kind
+  `influence` (`config.MASK_PARENT_KINDS` with density), owner + paint / fill children over white; its result multiplies
+  each lock's Influence per prim (`grooming_masks.influence_by_prim` -> `influence_mask`), never inside the lock's oval.
+  Density code reads kind `density` only: a new density reader must not take `parent_layers()`. Every layer write
+  re-splits the locks under an Influence layer locally (`_influence_update`). Dab centres for a test come from the
+  regions geometry's points (24,320 on Helen), not the fine scalp's (24,501).
 - v0.2b lock redraw, B2 network and adapter (2026-11-20; sandbox `tests/t79_redraw_network/`, `report.md` there;
   acceptance `tests/houdini/grooming/accept_v02b.py` + `_sub.py` / `_shot.py` / `_lib.py`, pytest
   `tests/test_grooming_adapter_spines.py`):

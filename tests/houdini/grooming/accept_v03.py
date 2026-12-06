@@ -1,7 +1,7 @@
 """Acceptance of MONO Grooming v0.3, the effects stack (docs/plans/grooming_v0_3.md, section 10 "v0.3 done when").
 
     hython accept_v03.py <suite> <out_dir> --work <scenes dir> --base <v0.2b suite> --b2 <fe9cc04 suite>
-                         --ref <approved groom.usd> [--only step,step] [--jobs N]
+                         --ref <approved groom.usd> [--eq-base <reference suite>] [--only step,step] [--jobs N]
 
 <scenes dir> holds sandbox copies (never the project): helen_v01.hiplc (Helen as v0.1 saved it, schema 1),
 helen_edited.hiplc (B2's: tilted, edited and drawn locks), sh020_t79.hiplc / sh025_t79.hiplc (shots, t79),
@@ -48,6 +48,13 @@ def _arg(name, default=""):
 
 
 WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref")
+# item 1's reference build (lead, 2026-12-06): note 49 changes the split and root area on purpose, so byte-equal is
+# held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
+# that reads `--base` (v0.2b's cook times) keeps it
+EQ_BASE = _arg("--eq-base", BASE)
+# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's territory), else fe9cc04
+OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
+OPTS_REF_TAG = "opts_eq_base" if _arg("--eq-base") else "opts_fe9cc04"
 ONLY = [x for x in _arg("--only").split(",") if x]
 JOBS = int(_arg("--jobs", "3"))
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
@@ -78,7 +85,13 @@ LEAK_CM = 0.01
 BASE_RUNS, NEW_RUNS = 10, 2           # definition 1: v0.2b runs a Helen scene (its spread pooled over every Helen scene)
 VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)   # locks v0.2b itself varies on (B2, B5, t113); points saved
 # known misses, as recorded in the plan (B2 round 2): their bands
-KNOWN_SH025 = (0.112, 0.152)          # sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134); +-0.02
+# sh025 f30, Curl + Kink: +0.132 cm recorded (Curl +0.134), +-0.02. Re-recorded on note 49 (t119, 82c1b58): +0.102
+# (Curl +0.104), the same cause and locks (hair_back_13 / 14 move off their mesh in the base groom; a curl makes them
+# the farthest points); the band follows the value, so its top drops from 0.152 to 0.122
+KNOWN_SH025 = (0.082, 0.122)
+# lock_outside (lead, 8b03f03, 2026-12-06): KNOWN, the limit stays 0.30; held to "not worse than 0.331", the note 49
+# split's reading, until the Overlap mode gives stacked fringe layers their shared skin back
+KNOWN_LOCK_OUTSIDE = 0.331
 KNOWN_CURLED_EDIT = ("kink_add_1lock", "length_set_1lock")   # a committed edit on a lock carrying a Curl (0.29-0.55 s)
 # a committed change LOWER in a curled lock's stack regrows the lock (plan, "Lead's call after B2 round 8", d9cdb34: a
 # known limit of v0.3, 0.46-0.55 s; the prefix cache serves top-effect edits only). Still measured against the limit, so
@@ -93,7 +106,7 @@ KINK_CASES = {"ramp_share_0_until_half", "ramp_cm_0_first_5cm", "amount_half", "
 # their own numbers pass (i3_option_*). Every other Length case must still match fe9cc04's bytes
 LENGTH_CASES = {"length_add_2cm", "length_random_0.5_1", "length_set_10cm_cut", "length_subtract_2cm"}
 
-C = lib.Checks(OUT, meta={"suite": SUITE, "commit": COMMIT, "work": WORK, "base": BASE, "b2": B2, "ref": REF,
+C = lib.Checks(OUT, meta={"suite": SUITE, "commit": COMMIT, "work": WORK, "base": BASE, "eq_base": EQ_BASE, "b2": B2, "ref": REF,
                           "started": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": sys.argv[1:], "frame": 0})
 
 
@@ -167,15 +180,15 @@ HELENS = [("helen_fresh", "helen_v01.hiplc", ("--fresh",)), ("helen_edited", "he
 def step_eq():
     jobs = []
     for tag, scene, args in SHOTS:
-        jobs += [job(f"eq_{tag}_base", "accept_v03_eq.py", BASE, sc(scene), args),
+        jobs += [job(f"eq_{tag}_base", "accept_v03_eq.py", EQ_BASE, sc(scene), args),
                  job(f"eq_{tag}_new", "accept_v03_eq.py", SUITE, sc(scene), args)]
     for tag, scene, args in HELENS:
         save = ("--save-locks", ",".join(str(k) for k in VARY_LOCKS))
-        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", BASE, sc(scene), args + save)
+        jobs += [job(f"eq_{tag}_base{i}", "accept_v03_eq.py", EQ_BASE, sc(scene), args + save)
                  for i in range(1, BASE_RUNS + 1)]
         jobs += [job(f"eq_{tag}_new" + ("" if i == 1 else str(i)), "accept_v03_eq.py", SUITE, sc(scene), args + save)
                  for i in range(1, NEW_RUNS + 1)]
-    for which, suite in (("base", BASE), ("new", SUITE)):
+    for which, suite in (("base", EQ_BASE), ("new", SUITE)):
         jobs.append(job(f"eq_publish_sh020_{which}", "accept_v03_eq.py", suite, sc("sh020_t79.hiplc"),
                         ("--publish", f"{OUT}/pub_{which}")))
     r = run(jobs, JOBS)
@@ -184,7 +197,7 @@ def step_eq():
         ok = bool(b.get("done") and n.get("done") and b.get("sha1") == n.get("sha1"))
         add(f"i1_byte_equal_{tag}", ok, {"base": b.get("sha1"), "new": n.get("sha1"), "strands": n.get("strands"),
                                          "errors": n.get("errors") or n.get("error")}, "same SHA-1",
-            "output 1 (P + GROOM_ATTRIBS + topology), single-threaded, the v0.2b build against this one",
+            "output 1 (P + GROOM_ATTRIBS + topology), single-threaded, the reference build (--eq-base) against this one",
             f"eq_{tag}_*.json")
     import numpy as np
 
@@ -251,7 +264,7 @@ def step_eq():
     add("i1_publish_usd_byte_equal_sh020", ok,
         {"base": pb.get("groom"), "new": pn.get("groom"), "messages": [pb.get("message"), pn.get("message")]},
         "same SHA-1 of every curve's points, widths and counts",
-        "sh020 as saved, published by the v0.2b build and by this one (single-threaded)", "eq_publish_sh020_*.json")
+        "sh020 as saved, published by the reference build (--eq-base) and by this one (single-threaded)", "eq_publish_sh020_*.json")
     okm = bool(pb.get("mesh") and pn.get("mesh") and pb["mesh"]["sha1"] == pn["mesh"]["sha1"])
     add("i1_publish_mesh_usd_byte_equal_sh020", okm, {"base": pb.get("mesh"), "new": pn.get("mesh")},
         "same SHA-1", "output 2's mesh USD beside it", "eq_publish_sh020_*.json")
@@ -308,9 +321,14 @@ def step_check():
              job("check_curl_all", "accept_v03_check.py", SUITE, sc("helen_v01.hiplc"), ("curl_all",), threads=0)])
     s = r["check_stack"]
     q = s.get("qc_clean") or {}
-    add("i5_base_groom_v02b_checks", bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28,
-        {"failed": q.get("v02b_failed"), "count": q.get("v02b_count"), "stack": q.get("stack")},
-        "every v0.2b check passes, limits unchanged", "qc_metrics.py in full on the stack scene, against v006",
+    fv = q.get("v02b_failed_values") or {}
+    lo_known = (bool(q) and q.get("v02b_failed") == ["lock_outside_worst"] and q.get("v02b_count", 0) >= 28
+                and fv.get("lock_outside_worst") is not None and fv["lock_outside_worst"] <= KNOWN_LOCK_OUTSIDE)
+    add("i5_base_groom_v02b_checks",
+        None if lo_known else (bool(q) and not q.get("v02b_failed") and q.get("v02b_count", 0) >= 28),
+        {"failed": q.get("v02b_failed"), "values": fv, "count": q.get("v02b_count"), "stack": q.get("stack")},
+        {"limits": "unchanged", "lock_outside_known_up_to": KNOWN_LOCK_OUTSIDE},
+        "every v0.2b check passes, limits unchanged; KNOWN (lead, 8b03f03): lock_outside alone, not worse than 0.331",
         "check_stack.json, check_work/qc_clean/qc_report.json")
     for c in q.get("effect_checks") or []:
         if c.get("judged") is False:
@@ -442,9 +460,11 @@ def step_fx():
     if all(fb) and all(fn):
         mb = statistics.median([t for x in fb for t in x["times"]])
         mn = statistics.median([t for x in fn for t in x["times"]])
-        add("i4_migrated_full_cook", mn <= mb * FULLCOOK_X and fb[0]["points"] == fn[0]["points"]
-            and fb[0]["strands"] == fn[0]["strands"],
-            {"base_median_s": mb, "new_median_s": mn, "x": round(mn / mb, 3), "points": [fb[0]["points"], fn[0]["points"]]},
+        # note 49 grows another groom than v0.2b on purpose (Helen fresh 4,184,699 -> 3,485,692 points): the same groom
+        # is item 1's (byte-equal to --eq-base); here only the time, the points beside it
+        add("i4_migrated_full_cook", mn <= mb * FULLCOOK_X,
+            {"base_median_s": mb, "new_median_s": mn, "x": round(mn / mb, 3), "points": [fb[0]["points"], fn[0]["points"]],
+             "strands": [fb[0]["strands"], fn[0]["strands"]]},
             FULLCOOK_X, "Helen fresh, cold output 1, 5 cooks a run, the builds alternated twice", "fx_fullcook_*.json")
     else:
         add("i4_migrated_full_cook", False, [x.get("error") for x in (r["fx_fullcook_base1"], r["fx_fullcook_new1"])],
@@ -473,10 +493,10 @@ def step_fx():
 def step_opts():
     r = run([job("opts_new1", "accept_v03_opts.py", SUITE, sc("helen_v01.hiplc")),
              job("opts_new2", "accept_v03_opts.py", SUITE, sc("helen_v01.hiplc")),
-             job("opts_fe9cc04", "accept_v03_opts.py", B2, sc("helen_v01.hiplc"))], JOBS)
+             job(OPTS_REF_TAG, "accept_v03_opts.py", OPTS_REF, sc("helen_v01.hiplc"))], JOBS)
     c = (r["opts_new1"].get("cases") or {})
     c2 = (r["opts_new2"].get("cases") or {})
-    cb = (r["opts_fe9cc04"].get("cases") or {})
+    cb = (r[OPTS_REF_TAG].get("cases") or {})
     one = [5]
 
     def ok_locks(v, want_locks):
@@ -526,6 +546,15 @@ def step_opts():
         "every case equal in two runs of this build (the 4 recorded cases: KNOWN)",
         "single-threaded; KNOWN (B2 round 2, untraced): Curl axis / phase / ramps and Bend random sometimes take "
         "another state run to run", "opts_new1.json, opts_new2.json")
+    if OPTS_REF_TAG == "opts_eq_base":
+        # note 49 re-reference: every case's lock differs from fe9cc04 (99,928 strands against 118,705: note 49's split),
+        # so the cases are held to the --eq-base build's bytes; only the 4 recorded run-to-run cases may differ
+        unexpected = sorted(set(vs_b2) - KNOWN_OPTS)
+        add("option_cases_vs_eq_base", False if unexpected else (None if vs_b2 else True),
+            {"differ_from_eq_base": vs_b2, "recorded_4": sorted(set(vs_b2) & KNOWN_OPTS), "unexpected": unexpected},
+            "every case's lock byte-equal to the --eq-base build (the 4 recorded run-to-run cases: KNOWN)",
+            "note 49 re-reference (fe9cc04 is before note 49's split)", f"opts_new1.json, {OPTS_REF_TAG}.json")
+        return
     unexpected = sorted(set(vs_b2) - KNOWN_OPTS - KINK_CASES - LENGTH_CASES)
     add("known_option_cases_vs_fe9cc04", None if not unexpected else False,
         {"differ_from_fe9cc04": vs_b2, "kink_cases_by_intent": sorted(set(vs_b2) & KINK_CASES),

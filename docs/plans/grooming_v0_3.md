@@ -2320,6 +2320,24 @@ away from the new handle). GUI (Ctrl + click, Del) only with the lead's OK.
 Lead (2026-12-04): the design matches the user's ask; delete drops the handle's bend and leaves the neighbours (as
 deleting a curve point in other DCCs). Built after notes 17-19; 064 adds the HUD rows.
 
+Built by 072 (2026-12-06, branch `claude/grooming-v03-w2b-note49-wip`; sandbox `tests/t119_w2b/`, headless):
+- As designed: `Lock.shares` / prim array `edit_share`; [] takes the old code path (logic and VEX), so a groom with no
+  insert is the same. Insert / delete in `logic`, `insert_handle` / `remove_handles` / `handle_share_at` in the
+  adapter, one undo step each; auto, + / - and a count change space the handles evenly again. Viewer state: Ctrl +
+  click on a picked lock's guide in Edit, Del with handles picked (Del with none keeps Remove lock).
+- Found while checking: `edit_share` exists on every spine once one lock has shares, and as a key attribute it
+  recooked every lock on the first insert (other locks moved 0.0016 cm, the loop's run-to-run noise). It is now in a
+  lock's cache key only when not empty, like `edit_tilt`: the other locks byte-equal.
+- Helen (`accept_note28.py`, the note 49 split): no insert, output 1 against three runs of the build before (dab1173):
+  0.0062 cm, equal to that build's own spread between its runs (0.0062 cm), so no change of ours shows. hair_bang_11
+  bent (tip 2 cm), a handle halfway between handles 1 and 2: spine = logic within 2e-5 cm, the guide moved 0.016 cm
+  at most, other locks byte-equal, one undo step, undo restores it; removing it again gives the hair byte-equal to
+  before. hair_back_01 tilted with a handle width, a handle between 2 and 3: the network's width factor = logic within
+  2e-7; VEX `tilt_at_s` = logic within 5e-6 on 4-12 uneven handles. Refusals (root, tip, near a handle, under 4
+  handles) write nothing. pytest `tests/test_grooming_note28.py` (38).
+- Not tested: Ctrl + click and Del in the GUI (needs the lead's OK); 064 adds the HUD rows. Not done: insert on the
+  drawn lock was checked in pytest only.
+
 ### B2, note 18 option d: shared skin split by section (2026-12-04, prototype only, nothing in the HDA)
 
 The user's call: drop a / b; prototype d. The density stays on the skin, and only the division of shared skin changes:
@@ -3217,6 +3235,8 @@ branch, so the other can carry on. Newest first.
   (part 1 done, the lead's 45f592b merged, block "W2 phase B part 1" above); note 49 on its own branch
   `claude/grooming-v03-w2b-note49-wip` (ccb6c72, QC regressions, not for merge). Ranks and note 49 wait for the user's
   call through the lead. No push.
+  Later the same day: note 49 merge-ready on that branch (code 6a3ce12, notes 28 / 30, Overlap, Influence layers, W2C
+  carried; block "Note 49 made merge-ready" in the note 49 section); merging is the lead's. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3483,6 +3503,78 @@ beyond accept's; memory under a long undo chain.
   from a lock's root is never that lock's (Compete, Overlap or fallback); not scaled by Influence. Default above
   Helen's farthest owned skin, so Helen is unchanged; it also bounds the local region update. Replaces the
   oval-sizes limit.
+- Built by 072 (c98ef4a, merged with the lead's 75a77bd in defc9d6; sandbox `tests/t119_w2b/`, headless):
+  - Root join (the lead's call 1): the join was not the cause (control J, the old disc as fp_out: base_16 / 17
+    unchanged). root_pick lays a lock's start roots (its own roots under floating mesh, the start extras) round its
+    root, and could only place them on the lock's own region within its sunflower disc. With the oval as footprint
+    the region round a cap's root held a third of the old disc (base_16 oval 0.84 x 0.27 cm), so base_16 / 17
+    placed 280 / 301 of ~2,400 far roots and their first tenths were empty. Now root_pick places them on the whole
+    skin round the root (`pick_skin`: the region, then SCALP_FINE without its detail attributes; a first try with
+    SCALP_REGIONS' detail attributes overwrote region_frame's and broke other locks). Helen, re-split, against the
+    lead split: width_ratio 0.828 / 0.834, start_share 0.491 / 0.534 (base_01, from the split: 0.491 before the fix
+    too), fill_d 1.36 / 1.30, outside 0.331 / 0.322; start roots 49,844 / 51,038. Still worse than the lead split,
+    and failing as before: root_clumped 0.608 / 0.512, root_spacing_low 0.222 / 0.335, skin_thin_share 0.193 /
+    0.170.
+  - Max reach: `max_reach_cm`, default 25 (Helen's farthest owned skin 18.0 cm on the lead split, 20.3 cm on the
+    mesh-limited split): 0 bare, 0 owners changed against the mesh-limited split. Straight line from the root on
+    the skin; it caps the oval, the weighted pick, the mesh limit's nearest mesh, the fallback and every_lock.
+  - `config.REGION_WEIGHT_OVALS` = 10, internal (the lead's call): the weighted pick takes a lock only within 10
+    sizes of its root oval, past that the fallback decides. Without it 610 of Helen's 24,320 prims left the fallback
+    and hair_bang_08 went outside its mesh (outside 0.99, inside 0.31). Cause: the fallback shares a point among the
+    stacked layers whose meshes lie within the share distance, the weighted pick gives it to one lock. bang_08 lost
+    the 24 prims (2.6-8.1 cm from its root) it shared with hair_bang_20, the layer under it; its far roots then come
+    from other skin and its strands sit 0.9 cm lower at 3/10 of their length (mean y 171.79 -> 170.92 cm), under its
+    thin mesh. Not a root-place problem like base_16 / 17; the stacked layer is Overlap's case, so the cap goes when
+    Overlap shares those points. Max reach still caps every rule.
+  - Local update (notes 30, calls 3 / 4): each changed lock's candidate points are kept within its Max reach now and
+    before (on top of its oval and the mesh rows); write_data also marks every lock whose split inputs differ from
+    the stored data (Influence, Max reach, any shape edit along the lock). Helen, 16 edits: every one equal to the
+    full split, 45-6,149 of 24,320 points, 0.64-0.86 s on the merged head (full split 1.04-1.21 s on the same run;
+    the floor is the cooks and reading the mesh distances, ~0.6 s). W2C's scalp accept passes on the merged head.
+  - Proposed for the lead to record: the lock_outside reference on note 49's split is 0.331 (limit 0.30 kept). The
+    lead split reads 0.322 after Update regions (hair_back_04). On note 49's split the worst is hair_base_17 in its
+    ninth tenth (0.331; its first two tenths read 1.0 / 0.99 but the check judges tenths 3-9). Not traced; a guess:
+    strands rooted under the far end of its floating mesh crossing the gap there.
+- Overlap built by 072 (2026-12-06, branch `claude/grooming-v03-w2b-note49-wip`; pytest
+  `tests/test_grooming_overlap.py`; sandbox `tests/t119_w2b/` ov.py / ovqc.sh / w2c_w.py, headless):
+  - Setting `influence_mode` (0 Compete, 1 Overlap, read as Overlap from 0.5; inherited All locks > group > lock like
+    every setting; panel slider 0-1 for now, a proper toggle is panel work). In `_SPLIT_SETTINGS`, so a change re-splits.
+  - Split: Compete (`region_owners` / `region_owners_local`) runs without the Overlap locks (`_compete_parts`: their
+    roots, ovals, Influence, reach and mesh distances left out), then `logic.overlap_owners` adds each Overlap lock
+    inside its root oval and wherever its mesh lies over the skin by the mesh limit's own test (within
+    REGION_MESH_OVER_CM of the nearest mesh of the point's group among the locks within their reach), within its
+    Max reach, effective influence > 0. `region_mesh` lists every lock of the group at every prim, so "listed" is
+    not "over": the first build took that and gave each Overlap lock all 24,320 prims.
+  - Density: `logic.owner_weights` (effective influence per owner) frozen as the point array `owner_weight` only
+    while some lock is in Overlap; region_prims carries it as prim `owner_w` and a weighted mean density; region_cut
+    writes `share_w` = all weights / the lock's own, which region_frame / region_join / region_density / mask_apart
+    divide by instead of `share` when it exists. Without an Overlap lock nothing is written and every reader takes
+    the old path (pytest unchanged, full split owners identical to ae18526's on Helen). mask_read's tables and
+    region keys take the weights (digest and each lock's area / divisor). W2C: `carry_owners(weights=)` carries each
+    owner's weight with it ([] when one came without), owner_weight skipped from the copy-nearest attributes.
+  - Local update: the old owners stripped of the Overlap ids, Compete local on the rest, Overlap added over the
+    whole scalp again; a change of which locks are in Overlap splits in full (`_LAST_SPLIT` keeps the set). Points
+    outside the local set whose owners change get their owner_dist too.
+  - Helen (n49F2 copy re-split on this code as the baseline; its stored split was 918 prims off the current rule
+    before this change, the same with ae18526's code), hair_bang_04 / 05 / 12 / 13 / 08 in Overlap: one undo step,
+    full split 1.24 s; Overlap prims 7 / 5 / 10 / 10 / 134, all shared; 151 prims weighted; strands 99,926 ->
+    99,924. Changed locks: bang_08 1,113 -> 750 (its skin now shared half and half with bang_20, 3,650 -> 3,804),
+    bang_10 1,566 -> 1,772, bang_12 149 -> 138, bang_13 146 -> 140, bang_02 / 03, back_05 / 19, base_20 a few.
+    Local after 4 edits (bang_01 Influence, bang_04 Influence, bang_08 Max reach, base_10 Influence): 44-127 points,
+    0.71-0.83 s, owners and weights equal to the full split each time; undo back to the Overlap split, undo of the
+    mode back to the Compete split with no owner_weight. W2C accept 25/25 on the Overlap scene; remesh / scale 1.1:
+    owner_weight carried on every prim with its owners (0 mismatched).
+  - grooming-check, Compete -> Overlap (same build): tip_center_off_worst 1.16 -> 0.80, lock_fold_worst 0.094 ->
+    0.053, width_bulge_worst 2.14 -> 1.70, tip_end_wide 15.3 -> 12.8, lock_turned 0.067 -> 0.033 (bang_12 / 13),
+    lock_skin_thin_worst 0.226 -> 0.207 (bang_02); bang_08 inside 0.922 -> 0.938, outside 0.003. Nothing worse.
+    Fails before and after: maxseg, lock_dmax, root_clumped / spacing, width_bulge, tip_*, lock_fold, skin_thin.
+  - `REGION_WEIGHT_OVALS` stays (proposed). Its reason no longer shows: with the cap off bang_08 reads inside 0.933,
+    outside 0.003 (Compete) and 0.938 (Overlap). But the cap off moves 431 (Compete) / 398 (Overlap) prims among
+    other bang and base locks (base_13 1,065 -> 622, base_16 2,459 -> 2,022, bang_02 1,276 -> 944) and thins
+    bang_02's skin: lock_skin_thin_worst 0.207 -> 0.285 with Overlap (0.226 -> 0.329 without), uncovered worst
+    0.125 -> 0.143. The comment in config says why.
+  - Not tested: the panel row and its look (GUI), an Influence mask with Overlap (the mask has no source yet), a
+    group-level Overlap, Overlap on a drawn lock's delete path (`_split(only=...)`: pytest-free, hython not run).
 - lock_outside (lead, same day, from 072's dab1173): KNOWN, limit unchanged at 0.30. The lead's own split reads 0.322
   after Update regions (the 0.294 every rank variant was held to belonged to Helen's old saved split); note 49 with
   the start-root fix (root_pick on the whole skin round the root, c98ef4a) reads 0.331. Held to "not worse than
@@ -3493,3 +3585,92 @@ beyond accept's; memory under a long undo chain.
   list, with an owner (All locks / group / locks), the same brush and paint / fill child layers, stored per scalp
   point; its 0-1 result multiplies Influence for every lock under the owner (unpainted 1, never inside a lock's own
   oval); not counted in density; "Add influence layer" in the panel; painting it runs the local region update.
+- Influence layers built by 072 (note 49 mask, the user's pick (a), 2026-12-06; commit 83b583d; pytest
+  `tests/test_grooming_influence_layer.py`; sandbox `tests/t119_w2b/infl.py`, headless):
+  - A row of the density layers list of its own kind `influence` (`config.MASK_PARENT_KINDS`): an owner (All locks /
+    group / locks) like a density layer, paint / fill child layers stored per scalp point, one order shared with the
+    density layers. Panel: "New influence layer" (menus, tree tool), a target icon, "x Influence" on the row,
+    Properties show Opacity and a note. Density code reads kind `density` only (`density_order`, `layers_for_view`,
+    `density_layers`), so Paint's Result view and every count stay density.
+  - Result (`MaskData.influence_of`): the child layers over white (`logic.mask_stack` from 1), then 1 - opacity x
+    (1 - mask). Per prim the mean of its corners; per lock the product of the layers on and reaching it
+    (`grooming_masks.influence_by_prim`), fed to the split as `influence_mask` (parm x mask). Ovals are decided before
+    it is read, so it never acts inside a lock's own oval. `_LAST_SPLIT[9]` keeps it; `_changed_since` adds locks
+    whose mask changed.
+  - Every layer write (`grooming_masks._write`: stroke, fill, add, delete, move, on / off, opacity, owner) runs the
+    local region update for the locks under any Influence layer, in the same undo step.
+  - Helen (`work/helen_v01_ov.hiplc`, Compete): a group layer on hair_bang, unpainted: 0 owners change (local 0.65 s,
+    1,654 points, the 20 bang locks). A layer of hair_bang_08 alone, 2 cm black dab at its owned point farthest from its
+    root: bang_08 127 -> 108 points (1,113 -> 996 strands), bang_10 and bang_20 take them; local = full split. Black
+    over the whole bang_08 region: 127 -> 3 points, its oval. A black fill on the group layer: every bang lock keeps its
+    oval, none goes empty; local = full. Undo (5 steps) back to the split before, byte-equal owners and strands.
+    Black on a group layer moves nothing where only that group's locks compete: every one is multiplied by the same
+    factor.
+  - The local update covers all locks under any Influence layer, not only the layer that changed (0.64 s on Helen).
+  - Not tested: the panel (GUI), painting it in the viewer state, an Influence layer with a lock in Overlap.
+- Local region update re-timed by 072 (2026-12-06, 6a297d2, `tests/t119_w2b/n30_phase.py` on `work/helen_v01_n30.hiplc`,
+  no other hython running; 5 edits x 2: Influence on bang_01 / base_10 / back_05 / bang_10, Max reach on base_17):
+  - write_data 0.50-0.54 s (local, 45-731 points). P10's 0.5 s is met on 2 of 10, missed by up to 0.04 s. The
+    0.64-0.86 s before were taken while accept runs shared the machine.
+  - Per call, inclusive: `_split_parts` 0.34-0.37 s, of it the `region_mesh` recook 0.17-0.18 s and `_mesh_near`
+    0.12-0.13 s; the rest of `_split_parts` 0.04-0.06 s (`_prim_centres` 0.025, `_roots_on_skin` 0.02, frames).
+    `region_owners_local` 0.13-0.16 s (grows little with the points: 45 -> 731 gives 0.125 -> 0.137). `_write_split`
+    0.013-0.05 s, everything else < 0.02 s (`_changed_since`, `_same_scalp`, whorls, parm sets).
+  - So besides the recook and the mesh distances, `region_owners_local` is the one part worth a speed round (it builds
+    the in-reach mesh matrix for the whole group, not only for the local points). The groom's own recook after it
+    (strands regrown, not the split) is 1.0-1.7 s, outside P10.
+- accept_v03 on ae1c795 (merged head, sandbox `out_accept3/`): 145 PASS, 22 FAIL. The same FAILs, numbers equal, on
+  dab1173 (`out_accept_dab/`, opts and fx steps only), so they come from note 49's own split / root area before note 28
+  and Overlap: output 1 has 3,485,692 points against v0.2b's 4,184,699 (i1 byte-equal x 11, the publish SHA, i4's
+  points), i9 made mesh lock 62 outside 0.16 (limit 0.01), i9 mesh lock without override, i3 bend_start_half_stiffness
+  moves 0.085 cm before 0.45, known_option_cases, i5 v0.2b checks, i6 curl_kink 0.103 (limit 0.1). Not loosened, not
+  re-referenced: note 49 is not for merge until these are decided (the lead's call). The eq / persist / check steps
+  were not run on dab1173.
+- Note 49 made merge-ready by 072 (2026-12-06, head 6a3ce12, the lead's triage of accept_v03's 22 FAILs):
+  - **Bug, fixed (82c1b58): a root oval was a cylinder through the head.** The oval test measured only the two axes
+    in the root's tangent plane (Width, Depth turned by tilt), not the normal, so a lock owned every skin point whose
+    projection fell in its oval, also on the far side of the scalp. Lock 62 (drawn_01) owned skin beside hair_back_18,
+    14 cm away (i9 made-mesh lock outside 0.16, limit 0.01). Now the normal part counts as a third axis
+    (`logic._oval_z`: dot(d, a x b) / the larger half-axis; VEX `fp_out` the same): outside 0.0 in every case, no
+    mesh lock without its override (i9 passes), i3 bend_start moves 0.0 cm before 0.45 (it read 0.085: the stray
+    skin's roots bent the start). pytest `test_an_oval_does_not_cover_skin_behind_it_along_its_normal`; the old test
+    that held the normal part not to count was the bug and was changed with it.
+  - **Bug, fixed (82c1b58): drawn locks' cards for the mesh limit.** `region_mesh` measured a drawn lock against its
+    spine point alone; now the distance to the spine minus half the lock's width there (lock_width x edit_wf), as a
+    made lock's card. The accept fixture scenes hold splits from before note 49 (10,010-20,598 of 24,320 points
+    differ): the first write re-splits everything, so accept_v03_fx splits before its cold cook.
+  - **Re-referenced (the lead's call): i1 byte-equal x 11, the publish SHA and the option cases' lock bytes.** Cause: note 49 changes every lock's
+    territory by design (root oval + Influence + mesh limit), so output 1 is no longer v0.2b's: Helen fresh 4,184,699
+    -> 3,449,564 points (3,485,692 on ae1c795, before the oval fix). New reference: this head's own output, a
+    snapshot of 6a3ce12 (`accept_v03.py --eq-base`, sandbox `tests/t119_w2b/n49_base_6a3ce12`); any later change must be
+    byte-equal to it. The option cases (`option_cases_vs_eq_base`, was `known_option_cases_vs_fe9cc04`) differed
+    from fe9cc04 in all 26 for the same cause (99,928 strands against 118,705); against the snapshot only the recorded
+    run-to-run `curl_phase_random_1` differs (KNOWN). `--base` (v0.2b) stays for the cook-time checks; i4 grades only the time (x 0.247, points
+    reported beside it).
+  - **KNOWN, graded (6a3ce12), limits unchanged:** i5 v0.2b checks fail only on lock_outside_worst, 0.319 on the stack
+    scene (hair_back_04; back_20 0.317), held to the lead's "not worse than 0.331" (`KNOWN_LOCK_OUTSIDE`). i6 sh025
+    Curl + Kink +0.102 (Curl +0.104, limit 0.1): the same cause and locks as the recorded +0.132 (hair_back_13 / 14);
+    band re-recorded about it, (0.082, 0.122) (`KNOWN_SH025`).
+  - Found, not changed: on `work/helen_v01_ov.hiplc` (the Overlap scene) lock_outside reads 0.405, hair_back_04,
+    whose strands halved (1,087 -> 558) when the oval fix took its far-side skin; skin_thin 0.287 there. Not the
+    scene accept grades; told to the lead with the numbers.
+  - **Overlap on Helen (sandbox `out/ov2`):** bang_04 / 05 / 12 / 13 and bang_08 (over bang_20) in Overlap; points
+    they share 7 / 5 / 7 / 7 / 134; strands bang_08 1,113 -> 750, bang_20 3,788 -> 3,943, bang_10 1,566 -> 1,772,
+    total 99,928. The local update equals the full split (44-127 points), undo exact. REGION_WEIGHT_OVALS stays:
+    with it off 473 / 440 points change owner and kink and width_mid get worse; tip_center 1.16 -> 0.23 cm,
+    tip_width 5.5 -> 0.52, dmax 1.16 -> 1.06 with Overlap.
+  - **W2C carry (074's, now 072's):** `accept_w2c_scalp.py` 25/25 on this head on `work_v03/helen_v01.hiplc` and on
+    the Overlap scene; `owner_weight` goes with `lock_owners` onto a remeshed scalp (36,624 points, 668 with weights,
+    0 lists of another length) and a scaled one (145 with weights), regions keep `owner_w`.
+  - **xdist-only failure, fixed (088d219):** `test_the_strand_turn_runs_after_the_smoothing_and_the_clump` imported
+    `build_hda` with whatever `hou` an earlier test of the same worker left in `sys.modules`; a module-level
+    `_build_hda()` now sets the fake `hou` itself. 1,919 passed, 12 skipped, serial and `-n auto`.
+  - **Speed (7135290):** `region_owners_local` 0.200 -> 0.095 s a call: the reach tests use a numpy distance and the
+    exact `_dist_rows` only within 1e-9 of the limit (`_past_reach`, pytest equal on every point), and the pass over
+    the meshes before is skipped when its inputs did not change (`_same_split_inputs`). Local update ~0.50-0.55 s
+    with other work on the machine (P10's 0.5 s met at idle, not under load).
+  - accept_v03 on 6a3ce12 (`out_accept5/`): 170 checks, 167 PASS, KNOWN i3 ramp_share (reported, as before), i5 and i6 above, and one FAIL,
+    the option cases against fe9cc04, re-referenced as said (re-run `--only opts`, `out_accept5_opts/`: 0 FAIL, KNOWN
+    `curl_phase_random_1`). i1 x 11 and both publish SHAs equal to the snapshot; i4 x 0.247 (4.50 -> 1.11 s).
+  - Not tested: the panel (GUI), painting in the viewer state, Influence and Overlap on one lock, Overlap set on a
+    group, Overlap on a drawn lock's delete path (`_split(only=...)`).

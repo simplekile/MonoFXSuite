@@ -362,13 +362,16 @@ def test_region_owners_point_in_group_without_locks_has_none():
     assert logic.region_owners([(0, 0, 0)], {1: (0, 0, 0)}, {1: 1.0}, {1: "g"}, ["other"]) == [[]]
 
 
-def test_section_floor_counts_flat_ribbons_and_converging_locks():
-    # 2 cm wide flat ribbon (thickness 0) in metres: thickness counted as 0.6 cm
+def test_note49_no_section_floor_and_a_warning_instead():
+    # the cross-section is still measured (information), but the count is density x the lock's skin only
     s = logic.section_cm2(0.02, 0.0, 100.0)
     assert s == pytest.approx(3.14159 / 4 * 2.0 * 0.6, rel=1e-4)
-    assert logic.lock_strands(150.0, 0.01, s) == round(150 * s)    # tiny shared patch: floor wins
-    assert logic.lock_strands(150.0, 5.0, s) == 750                 # wide region: the scalp rule
+    assert logic.lock_strands(150.0, 0.01, s) == 2                  # tiny shared patch: no floor lifts it
+    assert logic.lock_strands(150.0, 5.0) == 750
     assert logic.lock_strands(150.0, 0.0, s) == 0                   # no region, no hair
+    root = logic.oval_cm2(0.02, 0.006, 100.0)                       # 2 x 0.6 cm oval
+    assert root == pytest.approx(3.14159 / 4 * 1.2, rel=1e-4)
+    assert logic.few_strands(0.01, root) and not logic.few_strands(5.0, root) and not logic.few_strands(0.01, 0.0)
 
 
 def test_publish_paths_one_spelling_per_version():
@@ -601,7 +604,7 @@ def _D(id, density=150.0, **kw):
 
 def test_the_model_is_density_layers_with_a_mask_each():
     assert config.MASK_MODES == ("normal", "multiply", "add", "subtract", "min", "max")
-    assert config.MASK_KINDS == ("base", "density", "paint", "fill")
+    assert config.MASK_KINDS == ("base", "density", "paint", "fill", "influence")   # note 49: Influence layers
     assert config.MASK_DENSITY_PICKS == (0.0, 75.0, 150.0, 300.0)       # the quick picks are densities
     assert config.BRUSH_VALUE == 1.0 and config.MASK_BASE_ID == -1
     with pytest.raises(ValueError):

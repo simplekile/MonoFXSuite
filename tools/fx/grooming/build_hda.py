@@ -553,6 +553,7 @@ VEX_REGION_PRIMS = """// prim lock_owners: the frozen split (Update regions: one
 // provisional point owners. Stacked locks share a prim: share = number of owners, density = their
 // mean (each owner grows its density / share there, so the prim's strand count stays the same).
 int own[];
+float ow[];
 int nf = npoints(2);
 if (nf > 0) {
     vector c = 0;
@@ -562,6 +563,15 @@ if (nf > 0) {
     int src = nearpoint(2, c);   // by position, never by prim number: a re-exported scalp may reorder
     own = point(2, "lock_owners", src);
     if (haspointattrib(2, "owner_dist")) f[]@owner_dist = point(2, "owner_dist", src);
+    // note 49 Overlap: where an Overlap lock is an owner, how the prim's density is divided among its owners (by
+    // effective influence); the frozen split carries owner_weight only while some lock is in Overlap, so without
+    // one this prim has no owner_w and every owner takes density / share as before
+    if (haspointattrib(2, "owner_weight")) {
+        float none[];
+        addprimattrib(0, "owner_w", none);
+        ow = point(2, "owner_weight", src);
+        setprimattrib(0, "owner_w", @primnum, ow);
+    }
 } else {
     int pts[] = primpoints(0, @primnum);
     int ids[], cnt[];
@@ -580,12 +590,15 @@ i@lock_owner = len(own) > 0 ? own[0] : -1;
 i@share = len(own);
 float u = chf("../unit_cm");
 f@area_cm2 = primintrinsic(0, "measuredarea", @primnum) * u * u;
-float dsum = 0;
-foreach (int o; own) {
-    int sp = findattribval(1, "prim", "lock_id", o);
-    if (sp >= 0) dsum += prim(1, "density", sp);
+float dsum = 0, wsum = 0;
+int weighted = len(ow) == len(own) && len(own) > 0;
+for (int k = 0; k < len(own); k++) {
+    int sp = findattribval(1, "prim", "lock_id", own[k]);
+    float wk = weighted ? ow[k] : 1.0;
+    if (sp >= 0) dsum += wk * prim(1, "density", sp);
+    wsum += wk;
 }
-f@density = len(own) > 0 ? dsum / len(own) : 0.0;
+f@density = len(own) > 0 ? dsum / max(wsum, 1e-9) : 0.0;
 // one number for the owner list: mask_read keeps each lock's skin points by a digest of the split
 int oh = 7;
 foreach (int o; own) oh = (oh * 31 + o + 1) % 16777213;
@@ -637,11 +650,23 @@ f[]@surface_keys = sk;
 
 VEX_REGION_CUT = """// only this lock's region (the prims it owns alone or shares)
 int id = prim(1, "lock_id", 0);
-if (find(i[]@lock_owners, id) < 0) removeprim(0, @primnum, 1);
+int k = find(i[]@lock_owners, id);
+if (k < 0) removeprim(0, @primnum, 1);
+// note 49 Overlap: share_w, what this lock's density is divided by on the prim (all weights / its own): 1 + 1 gives 2,
+// 1 + 0.5 gives 1.5 to the first and 3 to the second. Only where the split carries weights (some lock in Overlap);
+// elsewhere the steps below divide by share, the number of owners
+else if (hasprimattrib(0, "owner_w")) {
+    addprimattrib(0, "share_w", 0.0);
+    float w[] = prim(0, "owner_w", @primnum);
+    float sw = i@share;
+    if (len(w) == len(i[]@lock_owners) && len(w) > 0) sw = sum(w) / max(w[k], 1e-6);
+    setprimattrib(0, "share_w", @primnum, sw);
+}
 """
 
 VEX_REGION_MESH = """// per scalp prim of SCALP_FINE: how far each lock's hair mesh (same group) lies from its centroid,
-// for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it)
+// for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it); a drawn
+// lock (no piece) by its spine and width
 vector c = 0;
 int pts[] = primpoints(0, @primnum);
 foreach (int p; pts) c += point(0, "P", p);
@@ -654,8 +679,19 @@ for (int sp = 0; sp < nprimitives(2); sp++) {
     string lg = prim(2, "group", sp);
     if (g != "" && lg != g) continue;
     int hp; vector uv;
-    float d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv);
-    if (hp < 0) continue;
+    float d;
+    if (prim(2, "drawn", sp)) {
+        // note 49: a drawn lock has no piece; its mesh is the card round its spine (made_mesh): the distance to the
+        // spine less half the lock's width there (edit_wf: a handle's width), 0 inside
+        d = xyzdist(2, itoa(sp), c, hp, uv);
+        if (hp < 0) continue;
+        float w = primuv(2, "lock_width", sp, uv);
+        if (haspointattrib(2, "edit_wf")) w *= primuv(2, "edit_wf", sp, uv);
+        d = max(d - 0.5 * w, 0.0);
+    } else {
+        d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv);
+        if (hp < 0) continue;
+    }
     append(ids, lid); append(ds, d);
 }
 i[]@mesh_lock = ids; f[]@mesh_dist = ds;
@@ -691,16 +727,16 @@ for (int i = 0; i < n; i++) {
     ea = max(ea, abs(dot(d, ra))); eb = max(eb, abs(dot(d, rb)));
 }
 v@rc = c; v@ra = ra; v@rb = rb; f@rea = ea; f@reb = eb;
-// strands: density x the lock's share of the scalp, but at least density x the lock's own cross-section
-// (its widest band, thickness >= 30 %% of the width): locks whose roots converge on a small patch
-// (Helen's fringe) and long locks that widen far from the root (hair_back: the first quarter gave
-// 800 strands to a 12 cm wide ribbon, see-through) get as many strands as their mesh shows.
+// strands: density x the lock's share of the scalp. Note 49 (the user, 2026-12-04): the cross-section floor (at least
+// density x the widest band, thickness >= 30 %% of the width) is gone; a lock whose skin is small for its root area
+// gets a warning instead (root_cm2, logic.few_strands). section_cm2 stays as information.
 float dens = prim(1, "density", 0);
 float area = 0;
 for (int pr = 0; pr < nprimitives(0); pr++) {
     float a = prim(0, "area_cm2", pr);   // typed: inside an int expression prim() would return int
-    int sh = prim(0, "share", pr);
-    area += a / max(sh, 1);
+    float sh = prim(0, "share", pr);
+    if (hasprimattrib(0, "share_w")) sh = prim(0, "share_w", pr);   // note 49 Overlap: the lock's own divisor
+    area += a / max(sh, 1.0);
 }
 int sp[] = primpoints(1, 0);
 float w = 0, t = 0;
@@ -712,11 +748,11 @@ float u = chf("../unit_cm");
 float section = M_PI / 4 * (w * u) * (max(t, 0.3 * w) * u);
 f@region_cm2 = area;
 f@section_cm2 = section;
-f@lock_density = area > 0 ? dens * max(area, section) / area : 0.0;
-f@lock_strands = dens * max(area, section);
+f@lock_density = area > 0 ? dens : 0.0;
+f@lock_strands = dens * area;
 // the lock's start: the strands that make its first stretch are only those rooted round its root (the
-// footprint, REGION_FOOTPRINT x the widest band of the first tenth, centred on the root moved onto the
-// skin; the others join it further along, where its mesh lies over them). A lock starting at a whorl
+// footprint: note 49's root oval, Width x Depth at the root handle turned by the tilt (root_oval), laid on the
+// skin round the root moved onto it; the others join it further along, where its mesh lies over them). A lock starting at a whorl
 // (whorl_tag, logic.whorls) shares that skin with every lock starting there, so it gets whorl_n extra
 // strands rooted at the whorl, as many as the cross-section of its first %(span)s holds at the set
 // density: Helen's ~12 crown caps share ~15 skin prims, and their first third was see-through.
@@ -731,9 +767,21 @@ vector rt = prim(1, "root", 0);
 int rp; vector ruv;
 xyzdist(0, rt, rp, ruv);
 vector rc0 = rp >= 0 ? primuv(0, "P", rp, ruv) : rt;
-float rr = %(fp)s * w0;
+// the root oval on the skin: its width axis laid in the skin's plane at the root (logic.root_oval); fp_r, its larger
+// half, bounds the searches that still take a radius
+vector sn = rp >= 0 ? normalize(prim_normal(0, rp, ruv.x, ruv.y)) : {0, 1, 0};
+vector fa = prim(1, "fp_axis", 0);
+fa = fa - sn * dot(fa, sn);
+float fsa = 0.5 * max(prim(1, "fp_w", 0), 0.0), fsb = 0.5 * max(prim(1, "fp_d", 0), 0.0);
+if (length(fa) < 1e-12) {
+    fsa = fsb = max(fsa, fsb);
+    fa = cross(sn, abs(sn.x) < 0.9 ? {1, 0, 0} : {0, 0, 1});
+}
+fa = normalize(fa);
 float sstart = M_PI / 4 * (ws * u) * (max(ts, 0.3 * ws) * u);
-v@fp_c = rc0; f@fp_r = rr;
+v@fp_c = rc0; f@fp_r = max(fsa, fsb);
+v@fp_a = fa; v@fp_b = cross(sn, fa); f@fp_sa = fsa; f@fp_sb = fsb;
+f@root_cm2 = M_PI * fsa * fsb * u * u;
 f@root_lift = distance(rt, rc0);           // how far the lock's root sits off the skin
 int wh = prim(1, "whorl", 0);
 float sf = prim(1, "strand_factor", 0);
@@ -742,7 +790,18 @@ float sf = prim(1, "strand_factor", 0);
 f@whorl_n = wh ? rint(dens * sstart * sf * chf("../whorl_fill")) : 0;
 f@own_n = max(1, rint(f@lock_strands * sf));
 i@whorl = wh;
-""") % {"span": START_SPAN, "fp": config.REGION_FOOTPRINT, "umax": JOIN_MAX_U}
+""") % {"span": START_SPAN, "umax": JOIN_MAX_U}
+
+VEX_FP_OUT = r"""// note 49: outside a lock's root oval (region_frame's fp_*, on input g): what "distance to fp_c > fp_r" was
+int fp_out(int g; vector p) {
+    float sa = detail(g, "fp_sa"), sb = detail(g, "fp_sb");
+    if (sa <= 0 || sb <= 0) return 1;
+    vector c = detail(g, "fp_c"), fa = detail(g, "fp_a"), fb = detail(g, "fp_b");
+    vector d = p - c;
+    float x = dot(d, fa) / sa, y = dot(d, fb) / sb, z = dot(d, cross(fa, fb)) / max(sa, sb);   // logic._oval_z
+    return x * x + y * y + z * z > 1;
+}
+"""
 
 VEX_REGION_JOIN = """// per region prim, in parallel (inside region_frame's single thread these lookups cost 0.3 s on Helen):
 // where along the lock the strands rooted on it join it (as root_place does: the footprint at the spine's
@@ -754,10 +813,12 @@ VEX_REGION_JOIN = """// per region prim, in parallel (inside region_frame's sing
 // so a small mesh edit never flips a patch of skin at once. That skin is thin on purpose.
 float u = chf("../unit_cm");
 int fl = prim(1, "root_flip", 0);
-float a = f@area_cm2 / max(i@share, 1);
+float shw = i@share;
+if (hasprimattrib(0, "share_w")) shw = prim(0, "share_w", @primnum);   // note 49 Overlap: the lock's own divisor
+float a = f@area_cm2 / max(shw, 1.0);
 vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0});
 float uj = 0, fw = 0;
-if (distance(c, detail(0, "fp_c")) <= detail(0, "fp_r")) {
+if (!fp_out(0, c)) {
     int sq; vector suv;
     xyzdist(1, c, sq, suv);
     uj = clamp(suv.x, 0, %(umax)s);
@@ -827,7 +888,12 @@ if (k >= 0) { i@whorl = 1; v@whorl_c = set(cs[k * 3], cs[k * 3 + 1], cs[k * 3 + 
 VEX_REGION_DENSITY = """// the lock's density (with the cross-section floor), divided where it shares the scalp
 int prs[] = pointprims(0, @ptnum);
 float s = 0;
-foreach (int pr; prs) { int sh = prim(0, "share", pr); s += sh; }
+int hw = hasprimattrib(0, "share_w");   // note 49 Overlap: the lock's own divisor where weights split the prim
+foreach (int pr; prs) {
+    float sh = prim(0, "share", pr);
+    if (hw) sh = prim(0, "share_w", pr);
+    s += sh;
+}
 s = len(prs) > 0 ? s / len(prs) : 1.0;
 f@density = detail(0, "lock_density") / max(s, 1.0);
 """
@@ -1055,6 +1121,7 @@ float uc = max(chf("../unit_cm"), 1e-6);
 float ld = detail(2, "apart_ld");                       // the lock's roots / cm2 (x the strand factor)
 float sf = detail(2, "apart_sf");
 float share = prim(1, "share", rp);                     // the lock's part of that skin (add is already divided)
+if (hasprimattrib(1, "share_w")) share = prim(1, "share_w", rp);   // note 49 Overlap: its own divisor
 // The automatic roots really kept round this place, roots / cm2: the 8 nearest over the disc they span. The
 // lock's set density x keep says too much where the tool left the skin thin (under floating mesh the automatic
 // roots start the lock: Helen's hair_base_21 holds 26 / cm2 where 150 are set), and the distance came out under
@@ -1326,11 +1393,13 @@ vector place(float uu; float ss; float tt; float aw; float pz; float wm; float t
 
 VEX_ROOT_PICK = """// whorl_n + start_x of hairgen's strands (region_frame: on top of the lock's count) are picked at random, so
 // the lock's own roots stay even at the set density over its region. The whorl ones are rooted at its whorl
-// (i@whorl_root, root_place), the start extras (i@start_extra) on a sunflower round the lock's root on its
-// region (v@start_pos: the k-th of m at radius sqrt((k + 0.5) / m), turned by the golden angle), wide enough
-// to stay under START_DENSITY_MAX x the lock's density; points that land off the region are dropped (they
+// (i@whorl_root, root_place), the start extras (i@start_extra) on a sunflower round the lock's root on the
+// skin (v@start_pos: the k-th of m at radius sqrt((k + 0.5) / m), turned by the golden angle), wide enough
+// to stay under START_DENSITY_MAX x the lock's density; points that land off the skin are dropped (they
 // would pile up on its edge: Helen's fringe bunched 0.6 of its roots) and the disc grows. Both run the
-// lock's whole length (i@start_root).
+// lock's whole length (i@start_root). Input 1 is the lock's region followed by the whole skin (pick_skin): note 49
+// (2026-12-06) made the region round the root the root oval (Helen's caps: 0.84 x 0.27 cm), which held a third of
+// the starts the old footprint disc did, and hair_base_16 / 17 started with 280 / 301 of ~2,400 far roots.
 int n = nprimitives(0), wn = int(detail(1, "whorl_n")), sn = int(detail(1, "start_x"));
 int lid = prim(2, "lock_id", 0);
 vector fc = detail(1, "fp_c");
@@ -1353,11 +1422,10 @@ float ujs[]; resize(ujs, n);
 if (jl < 1) {
     int jfl = prim(2, "root_flip", 0);
     string jown = "@piece=" + itoa(prim(2, "piece", 0));
-    float jfr = detail(1, "fp_r");
     for (int k = wn + sn; k < n; k++) {
         vector r = point(0, "P", primpoint(0, o[k], 0));
         float u0 = 0;
-        if (distance(r, fc) > jfr) {
+        if (fp_out(1, r)) {
             int hp; vector huv;
             xyzdist(3, jown, r, hp, huv);
             if (hp >= 0) { float pu = primuv(3, "pu", hp, huv); u0 = clamp(jfl ? 1 - pu : pu, 0, %(umax)s); }
@@ -1470,7 +1538,7 @@ xyzdist(3, own, r, hp, huv);
 // (at the spine's point nearest them, never behind: the footprint is a disc round the root, and its half
 // ahead of the root, sent back to u 0, made each strand a small hairpin, the crown caps' fuzz at the start)
 float u0 = 0;
-if (hp >= 0 && !extra && distance(r, detail(1, "fp_c")) > detail(1, "fp_r")) {
+if (hp >= 0 && !extra && fp_out(1, r)) {
     float pu = primuv(3, "pu", hp, huv);
     u0 = clamp(fl ? 1 - pu : pu, 0, %(umax)s);
 } else if (!extra) {
@@ -1588,6 +1656,11 @@ vector c0 = prim(0, "fit_c0", pr), root = prim(0, "fit_root", pr);
 @P = (u <= 0 ? c0 : place(lerp(u0, 1, u), s, t, aw, pz, wm, tm, cm, fl, tmin)) + (root - c0) * (1 - smooth(0, ub, u));
 """) % {"gap": PIECE_GAP, "sheet": SHEET_GAP}
 
+# note 49: the readers of the footprint test the root oval
+VEX_REGION_JOIN = VEX_FP_OUT + VEX_REGION_JOIN
+VEX_ROOT_PICK = VEX_FP_OUT + VEX_ROOT_PICK
+VEX_ROOT_PLACE = VEX_FP_OUT + VEX_ROOT_PLACE
+
 VEX_TILT_FN = r"""// tilt (v0.2b Edit points redesign, the user 2026-11-30): f[]@edit_tilt on a spine prim, K angles (radians), handle
 // k at share k / (K - 1) of the spine's length; between handles the MONOTONE cubic Hermite of logic.tilt_at
 // (Fritsch-Carlson slopes: interior 0 where the neighbouring deltas differ in sign or one is 0, else 2ab / (a + b);
@@ -1610,6 +1683,28 @@ float tilt_at(float tl[]; float u) {
     float f = x - k, f2 = f * f, f3 = f2 * f;
     return (2 * f3 - 3 * f2 + 1) * tl[k] + (f3 - 2 * f2 + f) * tilt_slope(tl, k)
          + (-2 * f3 + 3 * f2) * tl[k + 1] + (f3 - f2) * tilt_slope(tl, k + 1);
+}
+// note 28: handles at their own shares sh (prim array edit_share, one a handle); none (or another count) = even, tilt_at
+// above unchanged. The same monotone rule on the deltas per share, the Hermite on each segment's own length
+// (logic.tilt_at with knots)
+float tilt_slope_s(float tl[]; float sh[]; int k) {
+    int K = len(tl);
+    if (K < 2) return 0;
+    if (k <= 0) return (tl[1] - tl[0]) / (sh[1] - sh[0]) * 0.5;
+    if (k >= K - 1) return (tl[K - 1] - tl[K - 2]) / (sh[K - 1] - sh[K - 2]) * 0.5;
+    float a = (tl[k] - tl[k - 1]) / (sh[k] - sh[k - 1]), b = (tl[k + 1] - tl[k]) / (sh[k + 1] - sh[k]);
+    return a * b > 0 ? 2 * a * b / (a + b) : 0;
+}
+float tilt_at_s(float tl[]; float sh[]; float u) {
+    int K = len(tl);
+    if (K < 2 || len(sh) != K) return tilt_at(tl, u);
+    float x = clamp(u, 0, 1);
+    int k = 0;
+    while (k < K - 2 && sh[k + 1] <= x) k++;
+    float h = sh[k + 1] - sh[k];
+    float f = (x - sh[k]) / h, f2 = f * f, f3 = f2 * f;
+    return (2 * f3 - 3 * f2 + 1) * tl[k] + (f3 - 2 * f2 + f) * h * tilt_slope_s(tl, sh, k)
+         + (-2 * f3 + 3 * f2) * tl[k + 1] + (f3 - f2) * h * tilt_slope_s(tl, sh, k + 1);
 }
 // arc length share along a spine polyline of each of its points (primuv's u is uniform by vertex: the point at
 // parameter u lies on segment floor(u (n - 1)), so its share is the linear mix of its segment ends' shares)
@@ -1650,6 +1745,7 @@ VEX_STRAND_TILT = r"""
 function vector[] tilt_strand(vector P[]; float u0; float ub) {
     float tl[] = prim(1, "edit_tilt", 0);
     if (len(tl) == 0) return P;
+    float sh[] = prim(1, "edit_share", 0);
     int n = len(P);
     if (n < 2) return P;
     float S[] = tilt_shares(1, 0);
@@ -1657,7 +1753,7 @@ function vector[] tilt_strand(vector P[]; float u0; float ub) {
     for (int i = 1; i < n; i++) {
         float v = float(i) / (n - 1);
         float pu = lerp(u0, 1, v);
-        float ang = tilt_at(tl, tilt_share(S, pu)) * smooth(0, ub, v);
+        float ang = tilt_at_s(tl, sh, tilt_share(S, pu)) * smooth(0, ub, v);
         if (ang == 0) continue;
         vector c = primuv(1, "P", 0, set(pu, 0, 0));
         vector t = normalize(primuv(1, "tangentu", 0, set(pu, 0, 0)));
@@ -2464,6 +2560,9 @@ i@edited = len(f[]@edit_tilt) > 0 || len(ew_) > 0 || len(et_) > 0;
 float cp[] = f[]@edit_cp;
 int K = len(cp) / 3;
 if (K < 2) return;
+// note 28: handles at their own shares (prim(), not f[]@: binding would make the attribute on every spine)
+float sh[] = prim(0, "edit_share", @primnum);
+int uneven = len(sh) == K;
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
@@ -2482,7 +2581,7 @@ vector m0 = cross(t0, a0);
 vector D[]; resize(D, K);
 int j = 0;
 for (int k = 0; k < K; k++) {
-    float sk = L * k / (K - 1);
+    float sk = uneven ? L * sh[k] : L * k / (K - 1);
     while (j < n - 2 && S[j + 1] < sk) j++;
     float f = clamp((sk - S[j]) / max(S[j + 1] - S[j], 1e-12), 0, 1);
     vector mk = lerp(P[j], P[j + 1], f);
@@ -2500,7 +2599,25 @@ float dmax = 0;
 foreach (vector dk; D) dmax = max(dmax, length(dk));
 if (dmax <= %(still)s) return;
 vector N[]; resize(N, n);
+// note 28, uneven shares: the cubic Hermite on each segment's own length, slopes (D[k+1] - D[k-1]) / (s[k+1] - s[k-1]),
+// ends clamped (logic.catmull_rom_at with knots; even shares give today's uniform Catmull-Rom below, bit for bit)
+vector M[]; resize(M, K);
+if (uneven) {
+    M[0] = (D[1] - D[0]) / (2 * (sh[1] - sh[0]));
+    M[K - 1] = (D[K - 1] - D[K - 2]) / (2 * (sh[K - 1] - sh[K - 2]));
+    for (int k = 1; k < K - 1; k++) M[k] = (D[k + 1] - D[k - 1]) / (sh[k + 1] - sh[k - 1]);
+}
+int kk = 0;
 for (int i = 0; i < n; i++) {
+    if (uneven) {
+        float u = clamp(S[i] / L, 0, 1);
+        while (kk < K - 2 && sh[kk + 1] <= u) kk++;
+        float h = sh[kk + 1] - sh[kk];
+        float f = (u - sh[kk]) / h, f2 = f * f, f3 = f2 * f;
+        N[i] = P[i] + (2 * f3 - 3 * f2 + 1) * D[kk] + (f3 - 2 * f2 + f) * h * M[kk] + (-2 * f3 + 3 * f2) * D[kk + 1]
+             + (f3 - f2) * h * M[kk + 1];
+        continue;
+    }
     float x = S[i] / L * (K - 1);
     int k = min(int(floor(x)), K - 2);
     float f = x - k;
@@ -2567,7 +2684,8 @@ v@P = c1 + t1 * dot(d, t0) + a1 * (dot(d, a0) * fw) + m1 * (dot(d, m0) * ft);
 // the piece (VEX_PIECE_U reads MESH_CARRIED) see the turned cross-section
 float tl[] = prim(2, "edit_tilt", s1);
 if (len(tl) > 0) {
-    float ang = tilt_at(tl, tilt_share(tilt_shares(2, s1), uv.x));
+    float sh[] = prim(2, "edit_share", s1);
+    float ang = tilt_at_s(tl, sh, tilt_share(tilt_shares(2, s1), uv.x));
     if (ang != 0) v@P = c1 + qrotate(quaternion(ang, t1), v@P - c1);
 }
 i@carried = 1;
@@ -2585,13 +2703,41 @@ addpointattrib(0, "edit_wf", 1.0);
 addpointattrib(0, "edit_tf", 1.0);
 int pts[] = primpoints(0, @primnum);
 float S[] = tilt_shares(0, @primnum);
+float sh[] = prim(0, "edit_share", @primnum);
 for (int i = 0; i < len(pts); i++) {
-    if (len(ew) > 0) setpointattrib(0, "edit_wf", pts[i], tilt_at(ew, S[i]));
-    if (len(et) > 0) setpointattrib(0, "edit_tf", pts[i], tilt_at(et, S[i]));
+    if (len(ew) > 0) setpointattrib(0, "edit_wf", pts[i], tilt_at_s(ew, sh, S[i]));
+    if (len(et) > 0) setpointattrib(0, "edit_tf", pts[i], tilt_at_s(et, sh, S[i]));
 }
 """
 
 CARD_SIDES = 8      # B7' item 11: the drawn lock's proxy card is a closed tube of this many sides (its oval section)
+VEX_ROOT_OVAL = r"""// note 49 (the user, 2026-12-04): the root area IS the lock's section at its root handle: Width x Depth there (the
+// spine's lock_width / lock_thick near its root, times the root handle's factors edit_wf / edit_tf), its width axis
+// turned by the tilt at the root (right-handed about the tangent: lock_axis -> lock_minor). region_frame lays it on
+// the skin, grooming_adapter._split reads the same values (logic.root_oval)
+int pts[] = primpoints(0, @primnum);
+if (len(pts) < 2) return;
+int p0 = pts[0];
+float wf = haspointattrib(0, "edit_wf") ? point(0, "edit_wf", p0) : 1.0;
+float tf = haspointattrib(0, "edit_tf") ? point(0, "edit_tf", p0) : 1.0;
+vector t = normalize(point(0, "P", pts[1]) - point(0, "P", p0));
+vector a = point(0, "lock_axis", p0);
+float tl[] = f[]@edit_tilt;
+float tilt = len(tl) > 0 ? tl[0] : 0.0;
+vector m = cross(t, a);
+// the root band of a measured lock is often tapered to almost nothing, so its section at the root is read as the
+// widest band of its first tenth (the footprint's rule before note 49), times the root handle's factors
+float w0 = 0, d0 = 0;
+for (int i = 0; i <= max(1, len(pts) / 10) && i < len(pts); i++) {
+    w0 = max(w0, point(0, "lock_width", pts[i]));
+    d0 = max(d0, point(0, "lock_thick", pts[i]));
+}
+f@fp_w = w0 * wf;
+f@fp_d = d0 * tf;
+v@fp_axis = cos(tilt) * a + sin(tilt) * m;
+v@fp_tan = t;
+"""
+
 VEX_DRAWN_CARDS = VEX_TILT_FN + VEX_FX_SECTION_LIB + r"""// B7' items 11 / 14 (the user, 2026-12-03): the MADE MESH: every lock (a drawn one's proxy card, a mesh lock's
 // mesh as its hair is grown) built from its spine and section, for the mesh display and output 2 "Mesh" (so it can go
 // back to modelling). Input 1 SPINES (the edited spine): a tube round each spine, its section the oval the strands
@@ -2619,6 +2765,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     int n = len(pts);
     if (n < 2) continue;
     float tl[] = prim(1, "edit_tilt", pr);
+    float sh_[] = prim(1, "edit_share", pr);
     float S[] = tilt_shares(1, pr);
     float tmin = prim(1, "depth_min", pr);
     int hw = haspointattrib(1, "edit_wf");
@@ -2646,7 +2793,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
         vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
         a = normalize(a - t * dot(a, t));
         vector b = cross(t, a);
-        float ang = len(tl) > 0 ? tilt_at(tl, S[i]) : 0.0;
+        float ang = len(tl) > 0 ? tilt_at_s(tl, sh_, S[i]) : 0.0;
         vector a2 = cos(ang) * a + sin(ang) * b, b2 = cross(t, a2);
         float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
         float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);
@@ -3424,7 +3571,8 @@ def build_network(sub) -> None:
                              "grooming_adapter.cook_drawn_locks(hou.pwd())\n")
     # B7': width / thickness per handle as point factors (only on the spines of the locks that have one)
     edit_sections = _wrangle(sub, "edit_section", VEX_EDIT_SECTION, PRIM, [drawn])
-    spines = _node(sub, "null", "SPINES", [edit_sections])
+    root_oval = _wrangle(sub, "root_oval", VEX_ROOT_OVAL, PRIM, [edit_sections])   # note 49: the root area
+    spines = _node(sub, "null", "SPINES", [root_oval])
     # the lock's mesh on its edited spine (VEX_MESH_CARRY): one geometry every reader of a lock's mesh reads. With
     # no lock edited it is the mesh itself (the switch), so a groom without edits cooks as before v0.2b
     carry = _wrangle(sub, "mesh_carry", VEX_MESH_CARRY, POINT, [mesh_pu, measured, spines])
@@ -3556,7 +3704,12 @@ def build_network(sub) -> None:
         '+ detail("../region_frame", "whorl_n", 0) + detail("../region_start", "start_x", 0))')
     hairgen.parm("thickness").setExpression('ch("../strand_width")')
     _bake_hairgen(hairgen)
-    pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, frame, begin, mesh_pu])
+    # note 49: root_pick lays the start roots on the whole skin round the lock's root (SCALP_FINE: its shape only, so the
+    # lock's cache key needs nothing more), the lock's region first so its prim numbers (far_w by skinprim) stay; the
+    # skin's detail attributes go (a merge would put them over region_frame's fp_* and start_x)
+    pick_bare = _node(sub, "attribdelete", "pick_skin_bare", [scalp_fine], dtldel="*")
+    pick_skin = _node(sub, "merge", "pick_skin", [frame, pick_bare])
+    pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, pick_skin, begin, mesh_pu])
     # density layers (v0.2a), only for a lock a layer covers (the switches read its mask_set; the others go
     # through the v0.1 nodes alone). The automatic roots are grown as without layers and each is kept by
     # the chance mask_keep where it ends up (mask_thin); a second scatter lays the layers' own roots on the

@@ -285,6 +285,15 @@ class MaskData:
         rows = [(m, self.value(m), self.coverage(m)) for m in data.mask_layers(density_id)]
         return logic.mask_stack(rows, np.zeros(self.n, np.float64))
 
+    def influence_of(self, data: model.GroomData, layer: model.MaskLayer):
+        """Note 49: an Influence layer's result, 0..1 per point: its paint / fill layers over white
+        (`logic.mask_stack` from 1: unpainted skin leaves Influence as it is), then its opacity (1 - opacity x
+        (1 - mask)). float64."""
+        np = _np()
+        rows = [(m, self.value(m), self.coverage(m)) for m in data.mask_layers(layer.id)]
+        m = logic.mask_stack(rows, np.ones(self.n, np.float64))
+        return 1.0 - layer.opacity * (1.0 - np.clip(m, 0.0, 1.0))
+
     def parts_of(self, data: model.GroomData, layer: model.MaskLayer):
         """(keep', add') of one density layer at opacity 1, per point: over (keep, add) below, the layer gives
         keep x keep' and add x keep' + D x add'. A density layer: (1 - mask, mask). A layer of an older test
@@ -338,6 +347,31 @@ class MaskData:
         v, a = logic.mask_dab(self.v[layer_id][idx], self.a[layer_id][idx], np.asarray(weight, np.float32), paint, erase)
         self.v[layer_id][idx] = v
         self.a[layer_id][idx] = a
+
+
+def influence_by_prim(data: model.GroomData, md: "MaskData", vertex_prim, vertex_point, n_prims: int,
+                      lock_groups: dict[int, str]) -> dict | None:
+    """Note 49 Influence layers: per lock id, the factor its Influence is multiplied by on each prim of the fine
+    scalp (the product of the results of the Influence layers that are on and owned by a row the lock is under; a
+    prim reads the mean of its corners). Only locks some layer reaches; None when no Influence layer is on."""
+    np = _np()
+    layers = [m for m in data.influence_layers() if m.on]
+    if not layers:
+        return None
+    corners = np.maximum(np.bincount(vertex_prim, minlength=n_prims), 1).astype(np.float64)
+    per_layer = {}
+    for m in layers:
+        pt = md.influence_of(data, m)
+        per_layer[m.id] = np.bincount(vertex_prim, weights=pt[vertex_point], minlength=n_prims) / corners
+    out = {}
+    for lid, grp in lock_groups.items():
+        f = None
+        for m in layers:
+            if m.applies(lid, grp):
+                f = per_layer[m.id] if f is None else f * per_layer[m.id]
+        if f is not None:
+            out[lid] = f
+    return out or None
 
 
 def layers_for_view(masks: Sequence[model.MaskLayer], layer_id: int | None) -> list[model.MaskLayer]:
@@ -579,12 +613,27 @@ def mask_geometry(node, md: MaskData, keep: Iterable[int] | None = None, scalp=N
 def _write(node, label: str, data: model.GroomData | None = None, md: MaskData | None = None) -> None:
     """One undo step: the layer list (`data`) and / or what is painted (`md`). Only what changed is set: a
     stroke leaves `groom_data` alone, so the spines do not recook."""
+    before = _read(node)
     with hou.undos.group(UNDO_PREFIX + label):
         if md is not None:
-            keep = [m.id for m in (data or _read(node)).masks if m.kind in model.PAINT_KINDS]   # effect paint too
+            keep = [m.id for m in (data or before).masks if m.kind in model.PAINT_KINDS]   # effect paint too
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
             node.parm(config.DATA_PARM).set(data.to_json())
+        _influence_update(node, before, data or before)
+
+
+def _influence_update(node, before: model.GroomData, after: model.GroomData) -> None:
+    """Note 49: an edit that may change an Influence layer's result (a stroke, a fill, a layer added, deleted, moved,
+    turned on or off, its opacity or owner) splits again the skin of the locks under it, by the local region update
+    (in the same undo step). Nothing when neither state has an Influence layer."""
+    reach = before.influence_layers() + after.influence_layers()
+    if not reach:
+        return
+    locks = {lk.id for lk in after.locks if any(m.applies(lk.id, lk.group) for m in reach)}
+    if locks:
+        from apps.houdini import grooming_adapter as ga
+        ga.update_regions(node, _read(node), locks)
 
 
 def _require_parm(node) -> None:
@@ -612,6 +661,9 @@ def _region_tables(top, geo) -> dict:
         if geo.findPrimAttrib(name) is not None:
             h.update(geo.primIntAttribValuesAsString(name))
     h.update(str(geo.intrinsicValue("pointcount")).encode())
+    weights = _owner_weights(geo)
+    if weights is not None:
+        h.update(repr(weights).encode())
     key = h.digest()
     hit = _REGION_POINTS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -632,7 +684,18 @@ def _region_tables(top, geo) -> dict:
         owners[prims] += 1
         verts[lock_id] = np.nonzero(inside[vertex_prim])[0]
         by_lock[lock_id] = np.unique(vertex_point[verts[lock_id]])
+    divisor = None
+    if weights is not None:
+        # note 49 Overlap: per lock, what its density is divided by on each of its prims (all weights / its own; the
+        # number of owners where the prim has no weights), as the network's region_cut writes share_w
+        divisor = {}
+        for pr, (own, w) in enumerate(zip(geo.primIntListAttribValues("lock_owners"), weights)):
+            for k, lock_id in enumerate(own):
+                d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
+                divisor.setdefault(lock_id, []).append(d)
+        divisor = {k: np.asarray(v, dtype=np.float64) for k, v in divisor.items()}
     tables = {"points": by_lock, "verts": verts, "prims": {k: np.asarray(v, dtype=np.int64) for k, v in prims_of.items()},
+              "divisor": divisor,
               "owners": owners, "vertex_prim": vertex_prim, "vertex_point": vertex_point,
               "corners": np.maximum(np.bincount(vertex_prim, minlength=n_prims), 1).astype(np.float32)}
     _REGION_POINTS[top.sessionId()] = (key, tables)
@@ -654,6 +717,9 @@ def region_keys(top, geo) -> dict[int, tuple]:
                        ("share", geo.primIntAttribValuesAsString), ("owners_h", geo.primIntAttribValuesAsString)):
         if geo.findPrimAttrib(name) is not None:
             h.update(read(name))
+    weights = _owner_weights(geo)      # note 49 Overlap: the weights change each owner's part of a prim
+    if weights is not None:
+        h.update(repr(weights).encode())
     key = h.digest()
     hit = _REGION_KEYS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -667,12 +733,22 @@ def region_keys(top, geo) -> dict[int, tuple]:
     share = np.maximum(tables["owners"].astype(np.float64), 1.0)
     weight = 1.0 + (np.arange(n) % 13) * 0.37
     out = {}
+    divisor = tables.get("divisor")
     for lock_id, prims in tables["prims"].items():
         c = cen[prims]
-        out[lock_id] = (len(prims), float((area[prims] / share[prims]).sum()), float(share[prims].sum()),
+        sh = share[prims] if divisor is None else np.maximum(divisor[lock_id], 1.0)
+        out[lock_id] = (len(prims), float((area[prims] / sh).sum()), float(sh.sum()),
                         *(float(x) for x in c.sum(0)), *(float(x) for x in (c * weight[prims][:, None]).sum(0)))
     _REGION_KEYS[top.sessionId()] = (key, out)
     return out
+
+
+def _owner_weights(geo):
+    """Note 49 Overlap: the prim `owner_w` lists of SCALP_REGIONS (per prim the weights of its owners, [] where no
+    Overlap lock owns it), None when the split carries none (no lock in Overlap)."""
+    if geo.findPrimAttrib("owner_w") is None:
+        return None
+    return [tuple(w) for w in geo.primFloatListAttribValues("owner_w")]
 
 
 def layer_divisor(tables: dict, layer: model.MaskLayer, data: model.GroomData):
@@ -1234,11 +1310,12 @@ def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, s
     kind = kind or ("density" if parent is None else "paint")
     if mode not in config.MASK_MODES or scope not in config.MASK_SCOPES:
         raise ValueError(f"layer mode {mode!r} / scope {scope!r}")
-    if kind not in ("density", "paint", "fill"):
+    if kind not in ("density", "paint", "fill", "influence"):
         raise ValueError(f"layer kind {kind!r}")
     data = _read(node)
     layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density)
-    _write(node, f"Add {'density' if kind == 'density' else 'mask'} layer {layer.name}", data=data)
+    word = {"density": "density", "influence": "influence"}.get(kind, "mask")
+    _write(node, f"Add {word} layer {layer.name}", data=data)
     return layer.id
 
 
@@ -1253,7 +1330,8 @@ def mask_remove(node, layer_id: int) -> bool:
     md = read_masks(node)
     for i in gone:
         md.drop(i)
-    _write(node, f"Delete {'density' if layer.kind == 'density' else 'mask'} layer {layer.name}", data=data, md=md)
+    word = {"density": "density", "influence": "influence"}.get(layer.kind, "mask")
+    _write(node, f"Delete {word} layer {layer.name}", data=data, md=md)
     return True
 
 
@@ -1290,14 +1368,14 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
         layer.on = bool(on)
     if opacity is not None:
         layer.opacity = min(1.0, max(0.0, float(opacity)))
-    if layer.kind == "density":
+    if layer.kind in config.MASK_PARENT_KINDS:     # density and Influence layers have an owner
         if scope is not None:
             layer.scope = scope
         if group is not None:
             layer.group = str(group)
         if locks is not None:
             layer.locks = sorted({int(i) for i in locks})
-        if density is not None:
+        if density is not None and layer.kind == "density":
             layer.density = min(config.MASK_DENSITY_MAX, max(0.0, float(density)))
     else:
         if mode is not None:
@@ -1367,6 +1445,9 @@ def mask_values(node, layer_id: int):
     if layer.kind == "density":
         m = md.mask_of(data, layer_id)
         return m.astype(np.float32), (m * layer.opacity).astype(np.float32)
+    if layer.kind == "influence":       # note 49: its result (x Influence), and the same with nothing hidden
+        m = md.influence_of(data, layer)
+        return m.astype(np.float32), np.ones(md.n, np.float32)
     if layer.kind == "base":
         return np.ones(md.n, np.float32), np.ones(md.n, np.float32)
     return md.value(layer), md.coverage(layer)

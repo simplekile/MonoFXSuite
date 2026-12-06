@@ -195,18 +195,23 @@ def test_scalp_wired_parm_is_not_in_the_cache_key():
     assert "scalp_wired" in ga._KEY_SKIP_PARMS
 
 
-def test_input_labels_are_four():
+def _build_hda():
+    """build_hda without Houdini: it imports hou at the top (nothing is built here). Each test imports it itself, so
+    the result does not depend on which test ran before in the same process (pytest-xdist splits them)."""
     import importlib
     import sys
     import types
-    if "hou" not in sys.modules:
-        sys.modules["hou"] = types.ModuleType("hou")       # build_hda imports hou at the top; nothing is built here
-        try:
-            bh = importlib.import_module("tools.fx.grooming.build_hda")
-        finally:
-            del sys.modules["hou"]
-    else:
-        bh = importlib.import_module("tools.fx.grooming.build_hda")
+    if "hou" in sys.modules or "tools.fx.grooming.build_hda" in sys.modules:
+        return importlib.import_module("tools.fx.grooming.build_hda")
+    sys.modules["hou"] = types.ModuleType("hou")
+    try:
+        return importlib.import_module("tools.fx.grooming.build_hda")
+    finally:
+        del sys.modules["hou"]
+
+
+def test_input_labels_are_four():
+    bh = _build_hda()
     assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 4
 
 
@@ -618,7 +623,7 @@ def test_the_strand_turn_runs_after_the_smoothing_and_the_clump():
     order is the effects stack's (a new or migrated stack: clump, Lock tilt, length, frizz), each a node of the stack."""
     import inspect
 
-    from tools.fx.grooming import build_hda
+    build_hda = _build_hda()
     assert "tilt_strand(" not in build_hda.VEX_STRAND_SMOOTH
     src = build_hda.VEX_STRAND_TILT_APPLY
     assert src.count("tilt_strand(") == 2      # defined once, called once

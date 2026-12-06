@@ -179,6 +179,7 @@ def _fill_effects(ui, m: QMenu) -> None:
     _act(m, "Effects tab", fn=ui.show_effects_tab)
     m.addSeparator()
     _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
+    _act(m, "New influence layer", fn=lambda: ui._fire("add_influence_layer"))
     _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))
 
 

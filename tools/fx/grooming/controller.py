@@ -40,6 +40,9 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "root_skin": (0.0, 10.0),
     "join_limit": (0.0, 1.0),
     "depth_min": (0.0, 1.0),
+    "influence": (0.0, 3.0),
+    "max_reach_cm": (1.0, 100.0),
+    "influence_mode": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
@@ -54,8 +57,11 @@ SETTING_LABELS: dict[str, str] = {
     "root_skin": "Root to skin",
     "join_limit": "Latest join",
     "depth_min": "Lock depth min",
+    "influence": "Influence",
+    "max_reach_cm": "Max reach",
+    "influence_mode": "Influence mode",
 }
-SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm"}
+SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
@@ -76,6 +82,19 @@ SETTING_TIPS: dict[str, str] = {
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
     "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
+    "influence": "How strongly the lock claims the skin between root areas (its root area: Width × Depth at the root, "
+                 "turned by the tilt). That skin goes to the lock it is nearest to in sizes of its root area, divided "
+                 "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
+                 "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
+                 "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
+                 "leaves bare skin). Max reach still applies. Update regions to apply",
+    "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
+                    "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
+                    "Update regions to apply",
+    "influence_mode": "0 Compete: the lock takes its skin from its neighbours. 1 Overlap: it also grows on skin "
+                      "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
+                      "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
+                      "over another (a fringe over the base). Update regions to apply",
 }
 
 DISPLAY_LABELS: dict[str, str] = {
@@ -1563,7 +1582,7 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             text = f"Moved {self._count(SEL_LOCKS, ids)} to {where_to}" if changed_group else \
                 f"Reordered {self._count(SEL_LOCKS, ids)}"
             if changed_group:
-                data.mark_stale(f"{self._count(SEL_LOCKS, ids)} moved to {where_to}")
+                data.mark_stale(f"{self._count(SEL_LOCKS, ids)} moved to {where_to}", ids)
                 diffs = []
                 for key in model.SETTING_KEYS:
                     olds = {before[i][key] for i in ids}
@@ -1820,6 +1839,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("refresh", controller.refresh)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
+    ui.on("add_influence_layer", controller.add_influence_layer)
     ui.on("add_mask_layer", controller.add_mask_layer)
     ui.on("delete_layer", controller.delete_layer)
     ui.on("move_layer", controller.move_layer)

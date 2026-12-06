@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
@@ -38,6 +38,14 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
     "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
+    "influence": 1.0,     # note 49 (the user, 2026-12-06): how strongly the lock claims the skin past its root oval: the
+                          # open skin goes to the least (distance in its root oval's frame) / influence; 0: only its oval
+    "max_reach_cm": 25.0,  # note 49 (the user, 2026-12-06): skin farther than this from the lock's root (cm, a straight
+                           # line) is never the lock's, whatever the rule; Influence does not scale it. Helen's farthest
+                           # owned skin: 18.0 cm (lead split), 20.3 cm (mesh-limited split, t119): none bare at 25
+    "influence_mode": 0.0,  # note 49 Influence Mode (the user, 2026-12-06): 0 Compete (takes skin from the others),
+                            # 1 Overlap (grows on skin others own too, where its mesh lies over it; shares its density
+                            # there by effective influence). Read as Overlap from 0.5
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -114,6 +122,17 @@ def _handles(raw) -> int | None:
     if isinstance(raw, float) and (not math.isfinite(raw) or int(raw) != raw):
         return None
     return min(config.HANDLES_MAX, max(config.HANDLES_MIN, int(raw)))
+
+
+def _shares(raw) -> list[float]:
+    """Stored handle shares (note 28) as `logic.clean_shares` reads them; anything not valid drops the list (even
+    handles, as before): old data without `shares` reads [] and the groom is the same."""
+    if raw is None or isinstance(raw, (str, bytes, dict)):
+        return []
+    try:
+        return logic.clean_shares(list(raw))
+    except (TypeError, ValueError):
+        return []
 
 
 def _tilts(raw) -> list[float]:
@@ -251,6 +270,9 @@ class Lock:
     # B7': width / thickness multipliers per handle (1 = as measured after the lock's settings); [] = none
     widths: list[float] = field(default_factory=list)
     depths: list[float] = field(default_factory=list)
+    # note 28: the handles' shares along the lock when an insert / delete left them uneven (0 root .. 1 tip, one a
+    # handle); [] = even, k / (K - 1). Along the measured spine on a lock of the mesh, along its curve on a drawn one
+    shares: list[float] = field(default_factory=list)
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -285,9 +307,10 @@ class Lock:
         as drawn (its root, length and direction with it); the tilt goes to 0 ([]) on both. False when there was no
         edit."""
         if not self.edited:
-            self.tilt, self.widths, self.depths = [], [], []
-            return False
-        self.tilt, self.widths, self.depths = [], [], []
+            had = bool(self.shares)          # note 28: uneven handles on the measured spine go even again
+            self.tilt, self.widths, self.depths, self.shares = [], [], [], []
+            return had
+        self.tilt, self.widths, self.depths, self.shares = [], [], [], []
         if self.drawn:
             if len(self.drawn_curve) > 0:
                 self.curve = list(self.drawn_curve)
@@ -311,6 +334,7 @@ class Orphan:
     tilt: list[float] = field(default_factory=list)     # its tilts (radians, one a handle), kept with the edit
     widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
     depths: list[float] = field(default_factory=list)
+    shares: list[float] = field(default_factory=list)   # note 28: its handles' shares, kept with the edit
 
     @property
     def tilted(self) -> bool:
@@ -327,7 +351,7 @@ class Orphan:
         kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
                    excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
-                   widths=list(lk.widths), depths=list(lk.depths))
+                   widths=list(lk.widths), depths=list(lk.depths), shares=list(lk.shares))
 
 
 @dataclass
@@ -410,7 +434,7 @@ def _normalize(masks: list[MaskLayer]) -> list[MaskLayer]:
     base.id, base.on, base.opacity, base.parent = config.MASK_BASE_ID, True, 1.0, None
     out = [base]
     for d in masks:
-        if d.kind != "density":
+        if d.kind not in config.MASK_PARENT_KINDS:
             continue
         d.parent = None
         out.append(d)
@@ -458,6 +482,7 @@ def _clean_sections(raw) -> list[Section]:
 
 
 STALE_WHY_KEPT = 6   # reasons the panel lists for regions out of date
+ALL_LOCKS = "all"   # note 30: mark_stale(ids=ALL_LOCKS): every lock changed (Detect), a full split
 
 
 @dataclass
@@ -482,11 +507,24 @@ class GroomData:
     schema: int = SCHEMA
 
     # ---- regions out of date ----
-    def mark_stale(self, why: str) -> None:
-        """Regions out of date because of *why* ("hair_back_03 root flipped"); the last few are kept."""
+    def mark_stale(self, why: str, ids: Iterable[int] | str | None = None) -> None:
+        """Regions out of date because of *why* ("hair_back_03 root flipped"); the last few are kept. `ids` (note 30):
+        the locks whose root, root oval, group or mesh changed, or ALL_LOCKS; the adapter's write then updates the
+        regions near them in the same undo step (`pending_split`, never stored in the JSON)."""
         self.regions_stale = True
         if why and why not in self.stale_why:
             self.stale_why = (self.stale_why + [why])[-STALE_WHY_KEPT:]
+        if ids is None:
+            return
+        have = self.__dict__.get("_pending_split")
+        if ids == ALL_LOCKS or have == ALL_LOCKS:
+            self.__dict__["_pending_split"] = ALL_LOCKS
+        else:
+            self.__dict__["_pending_split"] = set(have or ()) | {int(i) for i in ids}
+
+    def pending_split(self, take: bool = False):
+        """The locks `mark_stale` named since the data was read (a set, ALL_LOCKS, or None); `take` clears it."""
+        return self.__dict__.pop("_pending_split", None) if take else self.__dict__.get("_pending_split")
 
     def clear_stale(self) -> None:
         self.regions_stale = False
@@ -522,8 +560,16 @@ class GroomData:
         """The density layers the artist made, bottom first (the base is not one of them)."""
         return [m for m in self.masks if m.kind == "density"]
 
+    def influence_layers(self) -> list[MaskLayer]:
+        """The Influence layers (note 49), bottom first: they multiply Influence, they are not density."""
+        return [m for m in self.masks if m.kind == "influence"]
+
+    def parent_layers(self) -> list[MaskLayer]:
+        """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
+        return [m for m in self.masks if m.kind in config.MASK_PARENT_KINDS]
+
     def mask_layers(self, parent: int) -> list[MaskLayer]:
-        """The mask stack of density layer `parent`, bottom first."""
+        """The mask stack of density (or Influence) layer `parent`, bottom first."""
         return [m for m in self.masks if m.kind in ("paint", "fill") and m.parent == parent]
 
     def has_layers(self) -> bool:
@@ -534,25 +580,27 @@ class GroomData:
                  parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> MaskLayer:
         """A new layer; its id is never one a layer had before. `kind` "density": a density layer on top of the
         stack (`density`, opacity, owner); "paint" / "fill": a mask layer on top of density layer `parent`'s
-        mask (`mode`, opacity, a fill layer's `value`)."""
-        if kind not in ("density", "paint", "fill"):
+        mask (`mode`, opacity, a fill layer's `value`); "influence": an Influence layer on top (owner, opacity; its
+        paint / fill layers make a mask from white that multiplies Influence, note 49)."""
+        if kind not in ("density", "paint", "fill", "influence"):
             raise ValueError(f"layer kind {kind!r}")
-        if kind != "density":
+        top = kind in config.MASK_PARENT_KINDS
+        if not top:
             owner = self.mask(parent) if parent is not None else None
-            if owner is None or owner.kind != "density":
+            if owner is None or owner.kind not in config.MASK_PARENT_KINDS:
                 raise ValueError(f"a {kind} layer belongs to a density layer's mask: {parent!r} is not one")
         layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
         taken = {m.name for m in self.masks}
         if not name:
-            word = {"density": "Density", "paint": "Paint", "fill": "Fill"}[kind]
-            n = len([m for m in self.masks if m.kind == kind and (kind == "density" or m.parent == parent)]) + 1
+            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence"}[kind]
+            n = len([m for m in self.masks if m.kind == kind and (top or m.parent == parent)]) + 1
             while f"{word} {n}" in taken:
                 n += 1
             name = f"{word} {n}"
         layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity, "scope": scope,
                              "group": group, "locks": list(locks), "kind": kind, "value": value,
-                             "parent": None if kind == "density" else parent, "density": density})
-        if kind != "density":
+                             "parent": None if top else parent, "density": density})
+        if not top:
             layer.scope, layer.group, layer.locks = "all", "", []
         self.masks = _normalize(self.masks + [layer])
         self.mask_id_high = layer_id
@@ -566,7 +614,8 @@ class GroomData:
             return []
         if layer.kind == "base":
             raise ValueError("the automatic layer cannot be deleted")
-        gone = [layer_id] + ([m.id for m in self.mask_layers(layer_id)] if layer.kind == "density" else [])
+        gone = [layer_id] + ([m.id for m in self.mask_layers(layer_id)]
+                             if layer.kind in config.MASK_PARENT_KINDS else [])
         self.masks = _normalize([m for m in self.masks if m.id not in gone])
         return gone
 
@@ -579,24 +628,25 @@ class GroomData:
             raise KeyError(layer_id)
         if layer.kind == "base":
             raise ValueError("the automatic layer cannot be moved")
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:     # density and Influence layers share one order
             if parent not in ("keep", None):
                 raise ValueError("a density layer is not part of another layer's mask")
-            rest = [m for m in self.density_layers() if m.id != layer_id]
+            rest = [m for m in self.parent_layers() if m.id != layer_id]
             at = max(0, min(int(index), len(rest)))
             order = rest[:at] + [layer] + rest[at:]
             self.masks = _normalize(order + [m for m in self.masks if m.kind in ("paint", "fill")])
             return
         if parent != "keep":
             owner = self.mask(parent) if parent is not None else None
-            if owner is None or owner.kind != "density":
+            if owner is None or owner.kind not in config.MASK_PARENT_KINDS:
                 raise ValueError(f"mask layer {parent!r} is not a density layer")
             layer.parent = owner.id
         rest = [m for m in self.mask_layers(layer.parent) if m.id != layer_id]
         at = max(0, min(int(index), len(rest)))
         mine = rest[:at] + [layer] + rest[at:]
         others = [m for m in self.masks if m.kind in ("paint", "fill") and m.parent != layer.parent]
-        self.masks = _normalize([m for m in self.masks if m.kind in ("base", "density")] + others + mine)
+        self.masks = _normalize([m for m in self.masks if m.kind in ("base",) + config.MASK_PARENT_KINDS]
+                                + others + mine)
 
     def reassign_orphan(self, orphan_id: int, lock_id: int) -> list[str] | None:
         """A missing lock's settings go to lock `lock_id` (usually one Detect marked new: the same hair come
@@ -615,6 +665,7 @@ class GroomData:
             # without wiped the target's edit); the edit goes over whole (a tilt-only orphan leaves no spine)
             lk.spine, lk.handles, lk.tilt = list(orphan.spine), orphan.handles, list(orphan.tilt)
             lk.widths, lk.depths = list(orphan.widths), list(orphan.depths)
+            lk.shares = list(orphan.shares)
         lk.match = "ok"
         self.orphans.remove(orphan)
         self.reassign_effect_lock(orphan_id, lock_id)
@@ -666,7 +717,7 @@ class GroomData:
                   taper=min(1.0, max(0.0, float(taper))))
         self.locks.append(lk)
         self.note_ids()
-        self.mark_stale(f"{name} drawn")
+        self.mark_stale(f"{name} drawn", [lock_id])
         return lk
 
     def remove_drawn_lock(self, lock_id: int) -> bool:
@@ -682,7 +733,7 @@ class GroomData:
         for e in self.effects:
             if lock_id in e.locks:
                 e.locks = [i for i in e.locks if i != lock_id]
-        self.mark_stale(f"{lk.name} deleted")
+        self.mark_stale(f"{lk.name} deleted", [lock_id])
         return True
 
     def edited_locks(self) -> list[int]:
@@ -1029,6 +1080,7 @@ class GroomData:
                     width_ramp=_ramp(lk.get("width_ramp")), depth_ramp=_ramp(lk.get("depth_ramp")),
                     tilt=_tilts(lk.get("tilt")),
                     widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
+                    shares=_shares(lk.get("shares")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -1037,7 +1089,8 @@ class GroomData:
                        overrides=_clean_overrides(o.get("overrides")),
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
                        spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
-                       widths=_sections(o.get("widths")), depths=_sections(o.get("depths")))
+                       widths=_sections(o.get("widths")), depths=_sections(o.get("depths")),
+                       shares=_shares(o.get("shares")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),

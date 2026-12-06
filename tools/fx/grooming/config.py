@@ -98,6 +98,17 @@ REGION_FOOTPRINT = 0.5
 # Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose
 # meshes are within this (cm) of the nearest share it (layers lying on each other)
 REGION_MESH_SHARE_CM = 0.1
+# note 49 mesh limit: a lock may claim open skin by Influence only where its own mesh lies within this of the nearest
+# mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
+REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
+REGION_MESH_OVER_MAX_CM = float("inf")
+# note 49: the weighted pick takes a lock only within this many sizes of its root oval (logic.region_owners oval_max);
+# past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
+# of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
+# 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
+# Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
+# prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
+REGION_WEIGHT_OVALS = 10.0
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
@@ -115,6 +126,7 @@ START_TARGET = 0.47
 WHORL_FILL = 0.3     # extra strands at a whorl, x the lock's start cross-section
 REGION_SUBDIV = 2              # bilinear subdivisions of the scalp before the split (x4 points each)
 SECTION_MIN_THICK_RATIO = 0.3  # cross-section floor of a lock: thickness counted as >= 30 % of its width
+FEW_ROOT_SHARE = 0.5           # note 49 / P8: a lock whose skin is under this share of its root oval gets a warning
 
 LOCK_NAME_DIGITS = 2           # fringe_01
 
@@ -139,7 +151,12 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #   "density" a density layer: `density` (D), opacity, owner; its mask layers name it as their `parent`
 #   "paint"   a mask layer: the brush paints a value and a coverage per skin point; unpainted skin is transparent
 #   "fill"    a mask layer: one value over all the skin, full coverage
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill")
+#   "influence" an Influence layer (note 49, the user's pick (a), 2026-12-06): owner and opacity like a density layer,
+#             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
+#             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
+#             and takes no density: the density code reads kind "density" only
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number
@@ -199,6 +216,13 @@ STROKE_TOL_CM = 0.25
 # expected to stay within this. Fewer handles than the edit was made with may not hold it (a local bend needs
 # handles close together): the function returns the distance so the caller can say so
 RESAMPLE_TOL_CM = 0.25
+# Note 28 (the user, t114): Ctrl + click on a picked lock's guide inserts a handle there, Del removes picked ones; the
+# others stay where they are. A click within SHARE_GAP of the lock's length (or SHARE_GAP_CM, the larger) of a handle
+# inserts nothing. Uneven handles store their shares (`Lock.shares`, prim array ATTR_EDIT_SHARE); shares within
+# SHARES_EVEN_EPS of k / (K - 1) are stored as [] (even, the groom byte-equal)
+SHARE_GAP = 0.03
+SHARE_GAP_CM = 0.5
+SHARES_EVEN_EPS = 1e-6
 # A stored root at the root frame's origin (within this, scene units) was never moved: it stays the measured root
 # (the spike's VEX rule); a moved root goes onto the skin (U5)
 ROOT_MOVED_EPS = 1e-7
@@ -255,6 +279,8 @@ ATTR_EDITED = "edited"
 # the redesign's tilt (B2'): `logic.flat_tilts` as a prim float array beside edit_cp ([] = no tilt: the turn is
 # skipped, and lock_keys leaves an empty one out of the key, so an untilted lock's key is what it was)
 ATTR_EDIT_TILT = "edit_tilt"
+# note 28: the shares of a lock's handles along it when they are uneven (`logic.flat_shares`; absent or [] = even)
+ATTR_EDIT_SHARE = "edit_share"
 # the Python viewer state of Edit points / Draw lock: the node's OWN state since the redesign (B3', the user
 # 2026-11-30: a nodeless state cannot bind Houdini's xform handle, t91 S2), so it is named after the node type
 POINTS_STATE = HDA_TYPE
@@ -286,6 +312,8 @@ UNDO_SPINE: dict[str, str] = {
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
     "width": "MONO Grooming: Handle width",             # B7': a handle's width x (strip field, viewport gesture)
     "thick": "MONO Grooming: Handle depth",         # B7': a handle's thickness x
+    "insert": "MONO Grooming: Insert handle",           # note 28 (Ctrl + click on the guide)
+    "remove_handles": "MONO Grooming: Remove handle",   # note 28 (Del with handles picked)
     "duplicate": "MONO Grooming: Duplicate lock",       # B7' item 13 (Ctrl + D)
     "paste_shape": "MONO Grooming: Paste shape",
     "paste_lock": "MONO Grooming: Paste lock",

@@ -81,6 +81,9 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
         # the value alone (the column is narrow: "40.4 /c…" was cut); the unit is in the cell's tooltip
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")
         parts.append((text, TEXT_PRIMARY))
+    elif kind == "influence":
+        # note 49: says what it is, not a density (the user: make it read as a different kind)
+        parts.append(("× Influence" + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else ""), TEXT_LABEL))
     else:
         short = MODE_SHORT.get(row["mode"], "")
         bits = ([short] if short else []) + ([f"{round(row['opacity'] * 100)}%"] if short or row["opacity"] < 1 else [])
@@ -115,6 +118,11 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
                                     " (double click or F2 renames)")
         item.setToolTip(U.COL_STATUS, f"Density: {row['density']:g} strands / cm² where its mask is white, opacity"
                                       f" {round(row['opacity'] * 100)}%")
+    elif kind == "influence":
+        icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
+        item.setToolTip(U.COL_NAME, "Influence layer: multiplies the Influence of the locks under its owner where its"
+                                    " mask is darker; adds no hair (double click or F2 renames)")
+        item.setToolTip(U.COL_STATUS, f"Influence × its mask, opacity {round(row['opacity'] * 100)}%")
     elif kind == "fill":
         v = max(0.0, min(1.0, float(row["value"])))
         icon = U._swatch((v, v, v), z.px(14), 0.35 if off else 1.0)
@@ -170,6 +178,8 @@ def build_tree_tools(ui, head: QHBoxLayout) -> None:
     ui._layer_tools = {
         "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
                         "add_density_layer"),
+        "influence": tool("target", "New influence layer: on the selected row; its mask multiplies the locks'"
+                                    " Influence (not density)", "add_influence_layer"),
         "paint": tool("plus", "New paint layer: in the selected density layer's mask (a fill layer: right click)",
                       "add_mask_layer", "paint"),
         "up": tool("chevron-up", "Move up: the layer (the upper layer wins)", "move_layer", True),
@@ -186,10 +196,13 @@ def update_tree_tools(ui, props: dict) -> None:
         return
     layer = props.get("layer") if props.get("kind") == SEL_LAYER else None
     kind = layer["layer"] if layer else None
-    tools["paint"].setEnabled(kind in ("density", "paint", "fill"))
+    tools["paint"].setEnabled(kind in ("density", "influence", "paint", "fill"))
     for name in ("up", "down", "delete"):
-        tools[name].setEnabled(kind in ("density", "paint", "fill"))
-    tools["density"].setEnabled(not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1))
+        tools[name].setEnabled(kind in ("density", "influence", "paint", "fill"))
+    one = not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1)
+    tools["density"].setEnabled(one)
+    if "influence" in tools:
+        tools["influence"].setEnabled(one)
 
 
 class _RowBar(QWidget):
@@ -290,7 +303,8 @@ def show_row_bar(ui, props: dict) -> None:
         return
     z = ui.z
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
+            "influence": "target"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(15), ACCENT if layer.get("painting") else TEXT_LABEL))
     bar.head_lay.addWidget(icon)
     title = U._label(layer["name"], "name")
@@ -307,6 +321,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(_field(ui, f"{layer['density']:g}", 64, "D: strands / cm² where the mask is white",
                              lambda v: ui._fire("set_layer", lid, density=v)))
         lay.addWidget(U._label("/cm²", "small"))
+    elif layer["layer"] == "influence":
+        lay.addWidget(U._label("× Influence", "small"))
     else:
         combo = U._Combo()
         combo.setMinimumContentsLength(6)
@@ -440,7 +456,8 @@ def _head(ui, props: dict, painting: bool) -> None:
     row.setSpacing(z.px(8))
     layer = props["layer"]
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
+            "influence": "target"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(18), ACCENT if painting else TEXT_LABEL))
     row.addWidget(icon)
     title = U._label(props["title"], "title")
@@ -591,17 +608,24 @@ def layer_props(ui, props: dict) -> None:
                                 " button, or right-click a row."))
         lay.addStretch(1)
         return
-    if kind == "density":
+    if kind in ("density", "influence"):
         sec = _section(ui, "Details", "details")
         sec.addWidget(_rows(ui, details))
         sec = _section(ui, "Values", "values")
-        lo, hi = props.get("range", (0.0, 400.0))
-        sec.addWidget(_ValueRow(ui, "Density", layer["density"], lo, hi,
-                                lambda v: ui._fire("set_layer", lid, density=v), unit="/cm²",
-                                tip="D: strands per cm² where the mask is white (0: no hair there)"))
-        sec.addWidget(_buttons_row(ui, [(f"{p:g}", abs(p - layer["density"]) < 1e-9, f"Density {p:g} / cm²",
-                                         (lambda _c=False, p=p: ui._fire("set_layer", lid, density=p)))
-                                        for p in props.get("picks", [])], label="Quick picks"))
+        if kind == "density":
+            lo, hi = props.get("range", (0.0, 400.0))
+            sec.addWidget(_ValueRow(ui, "Density", layer["density"], lo, hi,
+                                    lambda v: ui._fire("set_layer", lid, density=v), unit="/cm²",
+                                    tip="D: strands per cm² where the mask is white (0: no hair there)"))
+            sec.addWidget(_buttons_row(ui, [(f"{p:g}", abs(p - layer["density"]) < 1e-9, f"Density {p:g} / cm²",
+                                             (lambda _c=False, p=p: ui._fire("set_layer", lid, density=p)))
+                                            for p in props.get("picks", [])], label="Quick picks"))
+        else:       # note 49: an Influence layer has its opacity and owner only
+            sec.addWidget(_ValueRow(ui, "Opacity", layer["opacity"], 0.0, 1.0,
+                                    lambda v: ui._fire("set_layer", lid, opacity=v), clamp=True,
+                                    tip="How much its mask lowers Influence: 0 none, 1 all of it"))
+            if props.get("note"):
+                sec.addWidget(_note(ui, props["note"]))
         U = _ui()
         row = QHBoxLayout()
         row.setSpacing(z.px(8))
@@ -837,6 +861,8 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
     if kind == "base":
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
+        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
+            lambda: ui._fire("add_influence_layer"))
         return
     if kind == "paint":
         menu.addAction(_lucide_icon("brush", z.px(15)), "Paint" if not row.get("painting") else "Paint off").triggered.connect(
@@ -849,9 +875,11 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
         lambda: ui._fire("add_mask_layer", "paint"))
     menu.addAction(_lucide_icon("paint-bucket", z.px(15)), "New fill layer").triggered.connect(
         lambda: ui._fire("add_mask_layer", "fill"))
-    if kind == "density":
+    if kind in ("density", "influence"):
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
+        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
+            lambda: ui._fire("add_influence_layer"))
     menu.addSeparator()
     on = row.get("on", True)
     menu.addAction(_lucide_icon("eye-off" if on else "eye", z.px(15)), "Turn off" if on else "Turn on").triggered.connect(
