@@ -4678,3 +4678,31 @@ contrast `contrast_a5.txt` (`mockups/pairs_a5.py`).
   vanished in Polar Bear, Rams and Ingram; A5 guards chevrons 3:1 on every row colour (`--chev`) and draws the search
   icon in the placeholder colour (meta guarded 4.5:1 on the field). The kit needs the same guard for every icon that
   takes `iconTint` on a view.
+
+### Note 63: A5 is the reference (the user's pick "A5", 2026-12-07; lead 00be561; session 076)
+
+A5 replaces A2-A4 as the drawing the rebuild follows: one Layers panel, a lock is a layer row, Skin | Guide are its two
+cells; A4's separate Locks list is dropped. From A2 it keeps the parameter-pane look of Properties, from A4 the stack
+rows, toolbar and Properties, and the warn decision (icon + word) stands. Nothing is built until v0.3 merges.
+
+What changes in the inventory and the modules above:
+
+- **Tree rows**: the two implementations (`ui._LayerTree` + `_RowDelegate`, `ui_effects._Row` frames) become one
+  `kit/tree.py` tree with three row kinds on one `RowPainter`: lock row (36 px: eye, chevron, Skin cell, Guide cell,
+  name, strands, grows-hair icon), stack row (30 px: eye, guide line, chevron, content / mask thumbnails 22 px, name,
+  blend and opacity) and mask / filter row (24 px: eye, guide line, tag, Houdini icon, name, value). States add
+  picked cell (outline in the guarded pick colour), shown cell of another open lock (1 px meta outline), open lock
+  (viewAlt). The delegate paints every cell itself: Houdini 22's style paints item views grey whatever their palette
+  (the Loader's `_MeshDelegate` lesson).
+- **Swatches**: `ui._swatch` and the mask swatch become `kit/marks.py` cells: `SkinCell(tint, density, colour)`,
+  `GuideCell(strand)`, `MaskThumb(image)`; the lock colour moves into the Skin cell's territory patch.
+- **Tabs**: `FxTab` (Locks / Effects) goes; A4's Skin | Guide strip is not used either (the cells replace it).
+- **Bars**: the Layers toolbar (paint, fill, mask, effect, folder | delete, then "on <owner> › <cell>") and a top row
+  with the Filter field and Collapse all join `kit/bars.py`; menu bar, view bar and action bar as A4.
+- **Tokens**: `kit/tokens.py` reads Houdini's `pluto_*` QApplication properties (note 63 colours block) and holds the
+  guards A5 needed: pick 3:1 on view / viewAlt / sel, chevrons and every `iconTint` icon 3:1 on the row colours
+  (white on the light themes otherwise), placeholder and excluded names 4.5:1, text on checkedSurface best of three.
+
+Built on `tools/fx/look.py` as drawn: nothing in A5 needs more than it gives (`scale_css`, `border_px`, `crisp_icon`
+for Houdini's icons, `filled_pixmap` / `eye_pixmap`, `PropsBase`, `SectionBase`); the row painter, cells and token
+guards are new code in `kit/`, not changes to `look.py`, so the Loader's pixels are not touched.
