@@ -4156,3 +4156,17 @@ above.
   - `i3_options_repeat_their_bytes` and `option_cases_vs_eq_base` pass.
   - `i6_shot_sh025_curl_kink` PASSes at +0.0996 cm against 0.1 (was +0.102). It is just under the limit and has the
     same cause, so it is not counted as gone. Its rest p95 moved 0.7325 -> 0.7342, not traced.
+
+### Standing warning "pick_skin_bare: no match for *" removed (072, 2026-12-06, the lead's ask after 075's L1-L5 repro)
+
+- Cause: `pick_skin_bare` was an Attribute Delete with Detail `*` on SCALP_FINE, inside the compiled per-lock loop.
+  The skin has no detail attributes, and in a compiled block a pattern that matches nothing warns. So every cook
+  carried the warning on `loop_compile_end`, as saved: "Invalid attribute specification: no match for *", once a lock.
+  A plain cook outside a compiled block does not warn.
+- Fix: a detail wrangle (`VEX_DETAIL_BARE`) removes every detail attribute it finds. Having none is no warning.
+- Checks:
+  - helen_v01 cooks with no warning from it.
+  - Byte-equal against `det_base_d6a4948` (single-threaded, `probe_det/bare_eq/`): helen_v01, helen_edited, sh020 rest
+    and sh025 f30. Cold cook times are the same within 0.3 s.
+  - pytest passes.
+- Left: `deform_capture/attribpromote1` warns "Output attribute name not legal." on helen_v01. Not looked at.

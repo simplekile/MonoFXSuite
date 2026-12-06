@@ -1200,6 +1200,11 @@ f@dt = dot(v@P - c, m);
 f@ps = clamp(f@ds / (0.5 * w), -1.5, 1.5);
 """
 
+VEX_DETAIL_BARE = """// every detail attribute of the input goes; none is no warning
+string names[] = detailintrinsic(0, "detailattributes");
+foreach (string a; names) removedetailattrib(0, a);
+"""
+
 VEX_SPINE_SMOOTH = """// blur along the spine: each inner point moves halfway to its neighbours' average, the ends stay
 // (Attribute Blur pins every point of an open curve: all of them are on its border)
 // cos / sin of an angle by + and * only. VEX's sin() gave a value 1 ulp off for the very same argument in some runs (6
@@ -3780,8 +3785,10 @@ def build_network(sub) -> None:
     _bake_hairgen(hairgen)
     # note 49: root_pick lays the start roots on the whole skin round the lock's root (SCALP_FINE: its shape only, so the
     # lock's cache key needs nothing more), the lock's region first so its prim numbers (far_w by skinprim) stay; the
-    # skin's detail attributes go (a merge would put them over region_frame's fp_* and start_x)
-    pick_bare = _node(sub, "attribdelete", "pick_skin_bare", [scalp_fine], dtldel="*")
+    # skin's detail attributes go (a merge would put them over region_frame's fp_* and start_x). By VEX, not Attribute
+    # Delete "*": inside the compiled loop that warned "no match for *" on every cook when the skin had none (the user's
+    # second look, 2026-12-06)
+    pick_bare = _wrangle(sub, "pick_skin_bare", VEX_DETAIL_BARE, DETAIL, [scalp_fine])
     pick_skin = _node(sub, "merge", "pick_skin", [frame, pick_bare])
     pick = _wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, pick_skin, begin, mesh_pu])
     # density layers (v0.2a), only for a lock a layer covers (the switches read its mask_set; the others go
