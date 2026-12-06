@@ -602,18 +602,19 @@ def _shrink_given(use_np, scalp_points, roots, radii, groups_of, point_groups, f
             import numpy as np
             if P is None:
                 P = np.asarray(scalp_points, dtype=np.float64).reshape(-1, 3)
-            M, R = P[mine], _near_box(np, P[mine], P[rest])
-            fast = _min_dist_fast(np, M, R)
-            top = float(fast.max())
+            M, R = P[mine], P[rest]
+            approx, near = _nearest_cells(np, M, R)
             mg = _fast_margin(np, M, R)
-            deep = max(float(_dist_rows(np, M[k:k + 1], R).min()) for k in np.nonzero(fast >= top - 2 * mg)[0].tolist())
+
+            def exact(k):
+                return float(_dist_rows(np, M[k:k + 1], R[near[k]]).min())
+            top = float(approx.max())
+            deep = max(exact(k) for k in np.nonzero(approx >= top - 2 * mg)[0].tolist())
             pos = {i: k for k, i in enumerate(mine)}
-            ck = [pos[i] for i in cand]
-            lims = np.asarray([(1.0 - eff[i]) * deep for i in cand], dtype=np.float64)
-            hit = fast[ck] <= lims
-            for j in np.nonzero(np.abs(fast[ck] - lims) <= mg)[0].tolist():
-                hit[j] = bool(_dist_rows(np, M[ck[j]:ck[j] + 1], R).min() <= lims[j])
-            hit = hit.tolist()
+            hit = []
+            for i in cand:
+                k, lim = pos[i], (1.0 - eff[i]) * deep
+                hit.append(bool(exact(k) <= lim) if abs(approx[k] - lim) <= mg else bool(approx[k] <= lim))
         else:
             depth = {i: min(_dist(scalp_points[i], scalp_points[j]) for j in rest) for i in mine}
             deep = max(depth.values())
@@ -624,19 +625,47 @@ def _shrink_given(use_np, scalp_points, roots, radii, groups_of, point_groups, f
     return given
 
 
-def _near_box(np, M, R):
-    """The points of `R` (m, 3) that can be the nearest of some point of `M` (n, 3): those in `M`'s box grown by e,
-    e doubled until every point of `M` has one within e (any point outside is farther than e from all of `M`)."""
-    lo, hi = M.min(axis=0), M.max(axis=0)
-    e = max(float((hi - lo).max()) * 0.25, 1e-9)
-    while True:
-        inside = np.all((R >= lo - e) & (R <= hi + e), axis=1)
-        sub = R[inside]
-        if len(sub) == len(R):
-            return R
-        if len(sub) and float(_min_dist_fast(np, M, sub).max()) < e * 0.5:
-            return sub
-        e *= 2.0
+def _nearest_cells(np, M, R):
+    """Per point of `M` (n, 3): (its distance to the nearest point of `R` (m, 3) by `_min_dist_fast`, the indices of
+    `R` that hold that nearest point). `R` is binned in cells of h (a 16th of `M`'s extent); the points of one cell of
+    `M` take the cells within k of it, which hold every point nearer than k x h, k doubled until the nearest is
+    within it (a margin short), else all of `R`."""
+    n = len(M)
+    approx = np.full(n, np.inf)
+    cand = [np.zeros(0, dtype=np.int64)] * n
+    if not n or not len(R):
+        return approx, cand
+    lo = np.minimum(M.min(axis=0), R.min(axis=0))
+    h = max(float((M.max(axis=0) - M.min(axis=0)).max()) / 16.0, 1e-9)
+    mg = _fast_margin(np, M, R)
+    cr = np.floor((R - lo) / h).astype(np.int64)
+    cm = np.floor((M - lo) / h).astype(np.int64)
+    cells: dict = {}
+    for k, c in enumerate(map(tuple, cr.tolist())):
+        cells.setdefault(c, []).append(k)
+    every = np.arange(len(R), dtype=np.int64)
+    groups: dict = {}
+    for i, c in enumerate(map(tuple, cm.tolist())):
+        groups.setdefault(c, []).append(i)
+    for (cx, cy, cz), idx in groups.items():
+        todo = np.asarray(idx, dtype=np.int64)
+        k = 1
+        while len(todo):
+            if (2 * k + 1) ** 3 >= len(cells):
+                got = every
+            else:
+                got = np.asarray([j for x in range(cx - k, cx + k + 1) for y in range(cy - k, cy + k + 1)
+                                  for z in range(cz - k, cz + k + 1) for j in cells.get((x, y, z), ())],
+                                 dtype=np.int64)
+            if len(got):
+                d = _min_dist_fast(np, M[todo], R[got])
+                done = d <= k * h - 2 * mg if got is not every else np.ones(len(todo), dtype=bool)
+                for t, dd in zip(todo[done].tolist(), d[done].tolist()):
+                    approx[t] = dd
+                    cand[t] = got
+                todo = todo[~done]
+            k *= 2
+    return approx, cand
 
 
 def _shrink_again(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1,
