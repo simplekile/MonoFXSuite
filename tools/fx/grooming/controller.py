@@ -1515,7 +1515,14 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             return False
         self.refresh()
         n = len(ids)
-        self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. Regions are out of date: Update regions")
+        data = self._data
+        if data is not None and not data.regions_stale:     # the regions near them were split again (note 30)
+            self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. Regions updated")
+        else:
+            why = data.stale_why[-1] if data is not None and data.stale_why else ""
+            if "Update regions" not in why:      # an older rule's split says so itself
+                why = "Regions are out of date: Update regions"
+            self.view.set_message(f"{what}: {n} lock{'s' if n != 1 else ''}. {why}")
         return bool(changed)
 
     # ------------------------------------------------------------------

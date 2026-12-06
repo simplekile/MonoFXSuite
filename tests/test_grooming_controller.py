@@ -617,6 +617,26 @@ def test_root_flip_and_exclude_reach_the_adapter_and_show_on_rows(env) -> None:
     assert not c.set_excluded([], True)          # nothing selected: nothing written
 
 
+def test_exclude_says_whether_the_regions_were_updated(env) -> None:
+    """075's check: Exclude always read "Regions are out of date" although the regions near the lock were split
+    again; on a split made by an older rule the reason is that rule, not the lock's."""
+    adapter, view, c = env
+    real = adapter._flag
+
+    def updated(ids, field, value, why=None):
+        n = real(ids, field, value)
+        data = adapter.read_data(adapter.node)
+        data.regions_stale, data.stale_why = (why is not None), ([why] if why else [])
+        adapter.write_data(adapter.node, data, field)
+        return n
+    adapter._flag = updated
+    assert c.set_excluded([1], True)
+    assert view.messages[-1][0].endswith("Regions updated")
+    adapter._flag = lambda ids, f, v: updated(ids, f, v, "Regions were split by an older rule: Update regions")
+    assert c.set_excluded([1], False)
+    assert view.messages[-1][0].endswith("Regions were split by an older rule: Update regions")
+
+
 def test_slider_drag_follows_live_and_is_one_undo_step(env) -> None:
     adapter, view, c = env
     adapter.deform = (True, False)             # Anim off: the drag is live
