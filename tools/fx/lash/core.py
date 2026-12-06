@@ -126,6 +126,20 @@ def keep_off(pts, t, f, a, crosses):
     return pts, deg, deg >= KEEP_OFF_MAX and crosses(pts)
 
 
+SCALED = ('length', 'curl')         # value x ramp (`<k>_base`, default 1)
+RANGED = ('elevation', 'fan')       # Min + ramp x (Max - Min) (`<k>_min` / `<k>_max`, default 0 / 1): they cross 0
+
+
+def value(P, k, v):
+    """A lid parameter at u' v: Length / Curl = Value x ramp, Elevation / Fan = Min + ramp x (Max - Min). Without
+    those keys the ramp alone (Value 1, Min 0, Max 1), as before they existed."""
+    r = float(ramp(P[k], v))
+    if k in SCALED:
+        return r * float(P.get(f'{k}_base', 1.0))
+    lo, hi = float(P.get(f'{k}_min', 0.0)), float(P.get(f'{k}_max', 1.0))
+    return lo + r * (hi - lo)
+
+
 def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitter=0.0, crosses=None):
     """Strands of one lid: list of dict(u, pts (npts, 3), clump, turned). P: the lid's parms (count, start, end, ramps
     length / elevation / curl / fan / density, clumped, clump_size, clump_size_var, clump_amount,
@@ -140,10 +154,10 @@ def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitte
     roots = lid.pos(us) + a * (rng.random(len(us)) * ROOT_BAND * width)[:, None]
     out = []
     for i in range(len(us)):
-        e = math.radians(float(ramp(P['elevation'], v[i])) + rng.normal(0, jitter))
-        fa = math.radians(float(ramp(P['fan'], v[i])) + rng.normal(0, jitter * .7))
-        curl = float(ramp(P['curl'], v[i])) * (1 + rng.normal(0, .1 if jitter > 0 else 0))
-        L = float(ramp(P['length'], v[i])) * width * length_mult * (1 + rng.normal(0, .08 if jitter > 0 else 0))
+        e = math.radians(value(P, 'elevation', v[i]) + rng.normal(0, jitter))
+        fa = math.radians(value(P, 'fan', v[i]) + rng.normal(0, jitter * .7))
+        curl = value(P, 'curl', v[i]) * (1 + rng.normal(0, .1 if jitter > 0 else 0))
+        L = value(P, 'length', v[i]) * width * length_mult * (1 + rng.normal(0, .08 if jitter > 0 else 0))
         d0 = math.cos(e) * f[i] + math.sin(e) * a[i]
         d = math.cos(fa) * d0 + math.sin(fa) * t[i]
         d /= np.linalg.norm(d)

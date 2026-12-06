@@ -70,34 +70,52 @@ def _parm_templates():
     G.append(f)
     for pre, lab in (("up", "Upper Lid"), ("dn", "Lower Lid")):
         fl = hou.FolderParmTemplate(pre, lab, folder_type=hou.folderType.Tabs)
-        fl.addParmTemplate(hou.IntParmTemplate(f"{pre}_count", "Count", 1, (150 if pre == "up" else 70,), min=0, max=600,
-                                               help="Lashes on this lid of each eye; 0: none."))
-        fl.addParmTemplate(_f(f"{pre}_start", "Start", 0.05, 0, 1, "First lash along the lid (0 inner corner, 1 outer).",
-                              join_with_next=True))
-        fl.addParmTemplate(_f(f"{pre}_end", "End", 1.0, 0, 1, "Last lash along the lid."))
-        fl.addParmTemplate(_ramp(f"{pre}_length", "Length", "x the eye's width (corner to corner), from the first "
-                                 "lash (left) to the last (right)."))
-        fl.addParmTemplate(_ramp(f"{pre}_elevation", "Elevation",
-                                 "Degrees the root leaves the lid: 0 straight out of the eye, + away from the eye "
-                                 "(up on the upper lid, down on the lower), - toward it."))
-        fl.addParmTemplate(_ramp(f"{pre}_curl", "Curl", "Degrees the lash turns away from the eye, root to tip, evenly."))
-        fl.addParmTemplate(_ramp(f"{pre}_fan", "Fan", "Degrees the lash turns toward the outer corner."))
-        fl.addParmTemplate(_ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average."))
-        fl.addParmTemplate(_f(f"{pre}_clumped", "Clumped", .7, 0, 1,
-                              "Share of the lashes in clumps; the rest stay single (AOV lashes: 0.3-1)."))
-        fl.addParmTemplate(_f(f"{pre}_clump_size", "Clump Size", 3.0, 2, 12,
-                              "Lashes per clump on average.", join_with_next=True))
-        fl.addParmTemplate(_f(f"{pre}_clump_size_var", "Variation", 1.0, 0, 2,
-                              "0: every clump the same size; 1: many small clumps and a few big ones between them."))
-        fl.addParmTemplate(_f(f"{pre}_clump_amount", "Clump Amount", .7, 0, 1,
-                              "How far tips are pulled to their clump's middle lash (nothing at the root).",
-                              join_with_next=True))
-        fl.addParmTemplate(_f(f"{pre}_clump_amount_var", "Variation", .3, 0, 1,
-                              "Clump Amount differs per clump by up to this share."))
-        fl.addParmTemplate(_f(f"{pre}_stray", "Strays", .05, 0, 1, "Share of the lashes turned off the others' line.",
-                              join_with_next=True))
-        fl.addParmTemplate(_f(f"{pre}_stray_angle", "Angle (deg)", 10.0, 0, 45, "Most a stray lash is turned."))
-        fl.addParmTemplate(_f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."))
+
+        def tab(name, label, *parms):
+            t = hou.FolderParmTemplate(f"{pre}_{name}_tab", label, folder_type=hou.folderType.Tabs)
+            for q in parms:
+                t.addParmTemplate(q)
+            fl.addParmTemplate(t)
+
+        along = " along the lid, from the first lash (left) to the last (right)"
+        tab("place", "Placement",
+            hou.IntParmTemplate(f"{pre}_count", "Count", 1, (150 if pre == "up" else 70,), min=0, max=600,
+                                help="Lashes on this lid of each eye; 0: none."),
+            _f(f"{pre}_start", "Start", 0.05, 0, 1, "First lash along the lid (0 inner corner, 1 outer).",
+               join_with_next=True),
+            _f(f"{pre}_end", "End", 1.0, 0, 1, "Last lash along the lid."),
+            _ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average" + along + "."),
+            _f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."))
+        tab("length", "Length",
+            _f(f"{pre}_length_base", "Length", 1.0, 0, 1, "x the eye's width (corner to corner), times the ramp."),
+            _ramp(f"{pre}_length", "Length Ramp", "x Length" + along + " (0..1)."))
+        tab("elevation", "Elevation",
+            _f(f"{pre}_elevation_min", "Min (deg)", 0.0, -60, 60, "Elevation where the ramp is 0. Degrees the root "
+               "leaves the lid: 0 straight out of the eye, + away from the eye (up on the upper lid, down on the "
+               "lower), - toward it.", join_with_next=True),
+            _f(f"{pre}_elevation_max", "Max (deg)", 1.0, -60, 60, "Elevation where the ramp is 1."),
+            _ramp(f"{pre}_elevation", "Elevation Ramp", "0 = Min, 1 = Max" + along + "."))
+        tab("curl", "Curl",
+            _f(f"{pre}_curl_base", "Curl (deg)", 1.0, 0, 180, "Degrees the lash turns away from the eye, root to "
+               "tip, evenly; times the ramp."),
+            _ramp(f"{pre}_curl", "Curl Ramp", "x Curl" + along + " (0..1)."))
+        tab("fan", "Fan",
+            _f(f"{pre}_fan_min", "Min (deg)", 0.0, -60, 60, "Fan where the ramp is 0: degrees the lash turns toward "
+               "the outer corner.", join_with_next=True),
+            _f(f"{pre}_fan_max", "Max (deg)", 1.0, -60, 60, "Fan where the ramp is 1."),
+            _ramp(f"{pre}_fan", "Fan Ramp", "0 = Min, 1 = Max" + along + "."))
+        tab("clumps", "Clumps",
+            _f(f"{pre}_clumped", "Clumped", .7, 0, 1,
+               "Share of the lashes in clumps; the rest stay single (AOV lashes: 0.3-1)."),
+            _f(f"{pre}_clump_size", "Clump Size", 3.0, 2, 12, "Lashes per clump on average.", join_with_next=True),
+            _f(f"{pre}_clump_size_var", "Variation", 1.0, 0, 2,
+               "0: every clump the same size; 1: many small clumps and a few big ones between them."),
+            _f(f"{pre}_clump_amount", "Clump Amount", .7, 0, 1,
+               "How far tips are pulled to their clump's middle lash (nothing at the root).", join_with_next=True),
+            _f(f"{pre}_clump_amount_var", "Variation", .3, 0, 1, "Clump Amount differs per clump by up to this share."),
+            _f(f"{pre}_stray", "Strays", .05, 0, 1, "Share of the lashes turned off the others' line.",
+               join_with_next=True),
+            _f(f"{pre}_stray_angle", "Angle (deg)", 10.0, 0, 45, "Most a stray lash is turned."))
         G.append(fl)
     fr = hou.FolderParmTemplate("hair", "Hair", folder_type=hou.folderType.Tabs)
     fr.addParmTemplate(hou.StringParmTemplate("hair_name", "Name", 1, ("Eyelash",),
