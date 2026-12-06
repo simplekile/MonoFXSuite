@@ -75,10 +75,20 @@ def _parm_templates():
         fl.addParmTemplate(_ramp(f"{pre}_curl", "Curl", "Degrees the lash turns away from the eye, root to tip, evenly."))
         fl.addParmTemplate(_ramp(f"{pre}_fan", "Fan", "Degrees the lash turns toward the outer corner."))
         fl.addParmTemplate(_ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average."))
-        fl.addParmTemplate(hou.IntParmTemplate(f"{pre}_clumps", "Clumps", 1, (20,), min=0, max=120,
-                                               help="Groups of lashes along the lid whose tips gather; 0: none."))
-        fl.addParmTemplate(_f(f"{pre}_clump_amount", "Clump Amount", .5, 0, 1,
-                              "How far tips are pulled to their clump's middle lash (nothing at the root)."))
+        fl.addParmTemplate(_f(f"{pre}_clumped", "Clumped", .7, 0, 1,
+                              "Share of the lashes in clumps; the rest stay single (AOV lashes: 0.3-1)."))
+        fl.addParmTemplate(_f(f"{pre}_clump_size", "Clump Size", 3.0, 2, 12,
+                              "Lashes per clump on average.", join_with_next=True))
+        fl.addParmTemplate(_f(f"{pre}_clump_size_var", "Variation", 1.0, 0, 2,
+                              "0: every clump the same size; 1: many small clumps and a few big ones between them."))
+        fl.addParmTemplate(_f(f"{pre}_clump_amount", "Clump Amount", .7, 0, 1,
+                              "How far tips are pulled to their clump's middle lash (nothing at the root).",
+                              join_with_next=True))
+        fl.addParmTemplate(_f(f"{pre}_clump_amount_var", "Variation", .3, 0, 1,
+                              "Clump Amount differs per clump by up to this share."))
+        fl.addParmTemplate(_f(f"{pre}_stray", "Strays", .05, 0, 1, "Share of the lashes turned off the others' line.",
+                              join_with_next=True))
+        fl.addParmTemplate(_f(f"{pre}_stray_angle", "Angle (deg)", 10.0, 0, 45, "Most a stray lash is turned."))
         fl.addParmTemplate(_f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."))
         G.append(fl)
     fr = hou.FolderParmTemplate("hair", "Hair", folder_type=hou.folderType.Tabs)

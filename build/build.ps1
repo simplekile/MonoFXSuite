@@ -26,7 +26,7 @@ if (Test-Path $VersionFile) {
 Write-Host "Version: $Version"
 
 # The Blender add-on's own build first: it vendors monofx_pipeline_common into the add-on folder, which the
-# installer ships (task "blenderaddon" copies it into each Blender 5.0+ and enables it). A release ships only the
+# installer ships (component "blender" copies it into each Blender 5.0+ and enables it). A release ships only the
 # installer (the add-on ZIP is no longer published): the add-on checks the suite's version, stamped here.
 $BlenderBuild = Join-Path $ProjectRoot "tools\fx\monofx_pipeline_blender\build.ps1"
 if (Test-Path $BlenderBuild) {

@@ -21,7 +21,8 @@ __all__ = ["cook", "apply_preset", "cb_apply_preset", "on_created", "params", "P
 
 LIDS = (("upper", "up"), ("lower", "dn"))
 RAMPS = ("length", "elevation", "curl", "fan", "density")
-SCALARS = ("count", "start", "end", "clumps", "clump_amount", "width_cm")
+SCALARS = ("count", "start", "end", "clumped", "clump_size", "clump_size_var", "clump_amount", "clump_amount_var",
+           "stray", "stray_angle", "width_cm")
 PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             "tools", "fx", "lash", "presets.json")
 with open(PRESETS_FILE, encoding="utf-8") as _fh:

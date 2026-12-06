@@ -10,8 +10,14 @@ Per lid, ramps read u' 0..1 from the lid's first lash (Start) to its last (End):
   curl       degrees the strand turns toward a from root to tip, evenly (one bend, never a kink)
   fan        degrees the strand is turned toward the outer corner
   density    roots per lid length, relative to the lid's average
-Clumps: the lid's strands are grouped by u into `clumps` groups; each strand is pulled toward its group's middle
-strand by `clump_amount`, nothing at the root and fully at the tip (XGen's clumpScale closing toward the tips)."""
+Clumps (v0.2, measured on the AOV strand meshes): `clumped` of the lid's lashes are in clumps, the rest stay single.
+Clump sizes are drawn around `clump_size` (lashes, at least 2) with `clump_size_var` (0 all the same, 1 many small
+and a few big: an exponential tail, as ALS's 2-3 lash clumps with a 9-11 one between them), and clumps and single
+lashes are shuffled along the lid, so big and small alternate. Each clump's lashes are pulled toward its middle
+lash by `clump_amount` (x 1 +- `clump_amount_var` per clump), nothing at the root, fully at the tip (XGen's
+clumpScale closing toward the tips). `stray` of the single lashes are turned by up to `stray_angle` degrees about
+their root, a random way (XGen's noise strays; a lash in a clump is gathered by it). Order: groups, strays, Keep off
+Skin per lash, the pull, then Keep off Skin again for a pulled lash that crosses."""
 import math
 
 import numpy as np
@@ -117,7 +123,8 @@ def keep_off(pts, t, f, a, crosses):
 
 def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitter=0.0, crosses=None):
     """Strands of one lid: list of dict(u, pts (npts, 3), clump, turned). P: the lid's parms (count, start, end, ramps
-    length / elevation / curl / fan / density, clumps, clump_amount). crosses(pts) -> bool (optional): the strand
+    length / elevation / curl / fan / density, clumped, clump_size, clump_size_var, clump_amount,
+    clump_amount_var, stray, stray_angle). crosses(pts) -> bool (optional): the strand
     passes through the skin; such a strand is turned off it (keep_off)."""
     us = place_roots(int(P.get('count', 0)), P.get('start', 0.0), P.get('end', 1.0), P.get('density'), rng)
     if not len(us):
@@ -139,34 +146,105 @@ def generate_lid(lid, f0, centre, P, width, rng, npts=12, length_mult=1.0, jitte
         nb = np.linalg.norm(b)
         b = b / nb if nb > 1e-6 else np.cross(t[i], d) / max(np.linalg.norm(np.cross(t[i], d)), 1e-9)
         out.append(dict(u=float(us[i]), pts=strand(roots[i], d, b, max(L, 1e-6), curl, npts), frame=(t[i], f[i], a[i])))
-    clump(out, int(P.get('clumps', 0)), float(P.get('clump_amount', 0.0)))
-    for s in out:
-        fr = s.pop('frame')
+    groups = clump_groups(out, rng, P)
+    strays([s for s in out if s['single']], rng, float(P.get('stray', 0.0)), float(P.get('stray_angle', 0.0)))
+    for s in out:                    # off the skin before the pull, so a clump gathers to lashes already off it
         s['turned'], s['crossing'] = 0.0, False
         if crosses is not None:
-            s['pts'], s['turned'], s['crossing'] = keep_off(s['pts'], *fr, crosses)
+            s['pts'], s['turned'], s['crossing'] = keep_off(s['pts'], *s['frame'], crosses)
+    pull(out, groups)
+    for s in out:                    # a pulled lash that now crosses turns off the skin again
+        fr = s.pop('frame')
+        if crosses is not None and not s['single'] and crosses(s['pts']):
+            s['pts'], deg, s['crossing'] = keep_off(s['pts'], *fr, crosses)
+            s['turned'] += deg
     return out
 
 
-def clump(strands, k, amount):
-    """Group strands by u into k clumps; pull each toward its clump's middle strand, growing to the tip."""
+def clump_sizes(n, rng, clumped, size, var):
+    """Group sizes along a lid of n lashes, in order: clumps (>= 2 lashes) and single lashes (1) shuffled together.
+    About n * clumped lashes are in clumps; a clump's size is 2 + a gamma draw of mean size - 2 and shape 1 / var^2
+    (var 0: every clump `size`; var 1: exponential, many small and a few big), at most 4 x size."""
+    if n <= 0:
+        return []
+    clumped = min(max(clumped, 0.0), 1.0)
+    size = max(size, 2.0)
+    want = int(round(n * clumped))
+    groups = []
+    while want >= 2:
+        if var <= 1e-3:
+            k = int(round(size))
+        else:
+            sh = 1.0 / min(var, 2.0) ** 2
+            k = 2 + int(round(rng.gamma(sh, (size - 2.0) / sh))) if size > 2 else 2
+        k = int(min(max(k, 2), max(2, round(4 * size)), want))
+        groups.append(k)
+        want -= k
+    groups += [1] * (n - sum(groups))
+    rng.shuffle(groups)
+    return groups
+
+
+def clump_groups(strands, rng, P):
+    """Group the lid's strands (see the module's doc) from P's `clumped`, `clump_size`, `clump_size_var`,
+    `clump_amount`, `clump_amount_var`. Every strand gets `clump` (its group's number along the lid; a single lash is
+    a group of its own) and `single`. Returns [(strand indices, amount)] of the clumps, for pull(). Drawn after the
+    strands, so clumping never moves a root or changes another strand."""
     n = len(strands)
     if not n:
-        return
+        return []
     order = np.argsort([s['u'] for s in strands])
-    k = min(max(k, 0), n)
-    if k <= 0 or amount <= 0:
-        for rank, i in enumerate(order):
-            strands[i]['clump'] = int(rank)
-        return
-    groups = np.array_split(order, k)
-    for g, idx in enumerate(groups):
-        mid = strands[idx[len(idx) // 2]]['pts']
+    amount = float(P.get('clump_amount', 0.0))
+    if amount <= 0 or float(P.get('clumped', 0.0)) <= 0:
+        sizes = [1] * n
+    else:
+        sizes = clump_sizes(n, rng, float(P.get('clumped', 0.0)), float(P.get('clump_size', 2.0)),
+                            float(P.get('clump_size_var', 0.0)))
+    var = float(P.get('clump_amount_var', 0.0))
+    at, out = 0, []
+    for g, k in enumerate(sizes):
+        idx = order[at:at + k]
+        at += k
+        for i in idx:
+            strands[i]['clump'] = int(g)
+            strands[i]['single'] = k == 1
+        if k > 1:
+            out.append((idx, min(max(amount * (1 + rng.uniform(-var, var)), 0.0), 1.0)))
+    return out
+
+
+def pull(strands, groups):
+    """Each clump's strands toward its middle strand: nothing at the root, `amount` at the tip."""
+    for idx, a_g in groups:
+        mid = strands[idx[len(idx) // 2]]['pts'].copy()
         for i in idx:
             S = strands[i]['pts']
-            w = (np.linspace(0, 1, len(S)) ** CLUMP_POWER * min(amount, 1.0))[:, None]
+            w = (np.linspace(0, 1, len(S)) ** CLUMP_POWER * a_g)[:, None]
             strands[i]['pts'] = S + (mid - S) * w
-            strands[i]['clump'] = int(g)
+
+
+def clump(strands, rng, P):
+    """clump_groups() then pull(), without strays or the skin (tests, tools)."""
+    pull(strands, clump_groups(strands, rng, P))
+
+
+def strays(strands, rng, frac, angle):
+    """`frac` of the strands turn about their root by angle x U(0.5, 1) degrees, about a random axis normal to the
+    strand's root direction (XGen's noise strays: a few lashes off the others' line)."""
+    if frac <= 0 or angle <= 0:
+        return
+    for s in strands:
+        if rng.random() >= frac:
+            continue
+        S = s['pts']
+        d = S[1] - S[0]
+        d /= max(np.linalg.norm(d), 1e-12)
+        r = rng.normal(size=3)
+        ax = r - d * (r @ d)
+        if np.linalg.norm(ax) < 1e-9:
+            continue
+        s['pts'] = rotate(S, S[0], ax, angle * rng.uniform(.5, 1.0))
+        s['stray'] = True
 
 
 def split_loop(pts, lateral):
