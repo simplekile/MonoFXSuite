@@ -53,6 +53,19 @@ def test_frame_points_away_from_the_opening():
     assert a[0][1] < -.9                     # lower lid: down
 
 
+def test_frame_keeps_its_side_near_the_corners():
+    """a lower lid with a wave near its inner corner (Su's edge loop): roots there lie beside the opening's
+    centre, and a per-root side test turned a up, curling those lashes into the eye"""
+    s = np.linspace(0, 1, 60)
+    up = np.c_[3 * s, .6 * np.sin(np.pi * s), np.zeros_like(s)]
+    dn = np.c_[3 * s, -.25 * np.sin(np.pi * s) + .15 * np.sin(3 * np.pi * s) * (s < .34), np.zeros_like(s)]
+    U, D = Lid(up), Lid(dn)
+    f0, c = eye_axes(U, D, (0, 0, 1))
+    us = np.linspace(.02, .98, 49)
+    assert (frame(D, us, f0, c)[2][:, 1] < -.5).all()
+    assert (frame(U, us, f0, c)[2][:, 1] > .5).all()
+
+
 def test_upper_lash_leaves_at_its_elevation_and_curls_up():
     U, D, f0, c = _lids()
     P = dict(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)

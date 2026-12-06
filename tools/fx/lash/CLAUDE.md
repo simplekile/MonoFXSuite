@@ -11,6 +11,9 @@
   the sign of x (a face looking down +z, left eye at +x), corners at the extremes in x, upper = the higher line.
 - The frame's forward is `f0`, the normal of the eye opening's best-fit plane (both lids), on the skin normal's
   side. It tilts ~25 deg below +z on real heads: measure and set elevations against it, never against +z.
+- `core.frame`'s a (away from the opening) is t x f with one sign per lid, read at the lid's middle. A sign tested
+  per root flipped near the corners, where a root lies beside the opening's centre: Su's lower lashes at u 0.1-0.2
+  curled up into the eye.
 - Ramps read u' 0..1 from the first lash (Start) to the last (End). Length is x the eye's width (corner to corner),
   so presets carry over to any head size and unit; widths are in cm, divided by Centimetres per Unit.
 - Keep off Skin: a strand that crosses the skin (`hou.Geometry.intersect` per segment, past its first hundredth)

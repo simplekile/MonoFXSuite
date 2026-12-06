@@ -68,13 +68,18 @@ def eye_axes(upper, lower, out_hint):
 
 
 def frame(lid, u, f0, centre):
-    """(t, f, a) at u: a points away from the eye opening."""
-    p, t = lid.pos(u), lid.tan(u)
-    f = f0 - t * (t @ f0)[:, None]
-    f /= np.linalg.norm(f, axis=1, keepdims=True)
-    a = np.cross(t, f)
-    away = p - centre
-    a *= np.where((a * away).sum(1) >= 0, 1.0, -1.0)[:, None]
+    """(t, f, a) at u: a points away from the eye opening. t x f keeps to one side of the lid all along it, so its
+    sign is read once, at the lid's middle: tested per root, a flipped near the corners, where a root lies beside
+    the opening's centre rather than above or below it (Su's lower lid, u 0.1-0.2: lashes curled up into the eye)."""
+    def axes(u):
+        t = lid.tan(u)
+        f = f0 - t * (t @ f0)[:, None]
+        f /= np.linalg.norm(f, axis=1, keepdims=True)
+        return t, f, np.cross(t, f)
+    t, f, a = axes(np.atleast_1d(np.asarray(u, float)))
+    m = np.array([.5])
+    if axes(m)[2][0] @ (lid.pos(m)[0] - centre) < 0:
+        a = -a
     return t, f, a
 
 
