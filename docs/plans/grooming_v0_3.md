@@ -4385,3 +4385,13 @@ Max reach leaves the lock and group rows of the panel; it stays as one All locks
 as a safety net for skin no mesh covers (the fallback rule), where crown skin once went to fringe locks 21 cm away.
 Shrinking one lock is Influence's job. Values already saved on a lock or group are still read by the split (no scene
 changes), but are no longer shown or edited in the panel. The floor at the lock's oval (pick 3) stays.
+
+### The user's pick: Influence below 1 shrinks by the same band (2026-12-06; lead 044)
+
+Measured on 2026-12-06 (075's GUI repro): from 0.15 to 1 nothing moves (bang_11 188, bang_03 2,033 strands). At 0 the
+lock falls to its oval (bang_03 93). The cause is the mesh limit, which leaves a single candidate around a fringe lock.
+Picked, mirroring above 1: below 1 a lock gives up the outer band of its Compete territory, (1 - Influence) x
+INFLUENCE_BAND_CM wide measured from the territory's edge inwards (0.9 -> 1 cm, 0.5 -> 5 cm, 0 -> 10 cm). It never
+gives up its own root oval. The skin it gives up goes to the neighbours by the usual rule. The strand count must
+change without a step from 0 to 3 (about 1 cm of territory per 0.1). Influence 1 and every scene with all locks at 1
+stay byte-equal. In Overlap, Influence keeps weighting the density on shared skin, as built.
