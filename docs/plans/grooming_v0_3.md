@@ -3312,3 +3312,7 @@ beyond accept's; memory under a long undo chain.
   density is split by effective influence (1 + 1 = half each; 1 + 0.5 = 2/3 and 1/3), so the total stays the
   density. Groups get overlap through inheritance (e.g. the fringe group over base at the forehead). Order in W2B:
   mesh limit, notes 28 / 30, Influence mask, Overlap.
+- Far cutoff in cm (the user, same day): "Max reach (cm)", inherited All locks > group > lock; skin farther than it
+  from a lock's root is never that lock's (Compete, Overlap or fallback); not scaled by Influence. Default above
+  Helen's farthest owned skin, so Helen is unchanged; it also bounds the local region update. Replaces the
+  oval-sizes limit.
