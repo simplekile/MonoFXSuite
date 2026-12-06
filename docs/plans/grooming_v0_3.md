@@ -3686,3 +3686,9 @@ beyond accept's; memory under a long undo chain.
   350 -> 295 (back_20), while the strands went 1,087 -> 558 and 1,302 -> 769. The 0.331 KNOWN was measured on a split
   that held that skin; the honest reading of these locks' own hair is 0.405 (the stack scene accept grades: 0.319).
   Limit 0.30 kept; whether to re-record the KNOWN is the lead's call. No code changed.
+- lock_outside on plain helen_v01 (lead, after 072's a0cf27a): KNOWN re-recorded at <= 0.405 for that scene (back_04;
+  back_20 0.383), limit 0.30 unchanged; accept's stack scene still reads 0.319 under the 0.331 KNOWN. Cause: the oval
+  fix (82c1b58) took back_04's far-side skin (45 of 121 points, 14.8-15.8 cm from its root, its mesh 13.8-15 cm
+  away), whose strands lay inside the section and diluted the share; the strands outside at tenth 8 fell
+  (257 -> 226), the lock's strands halved (1,087 -> 558). Follow-up (v0.3.1): why back_04 / back_20's own strands
+  leave the section at tenths 7-8, already so before note 49 with the same counts.
