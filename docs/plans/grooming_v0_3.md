@@ -4041,7 +4041,7 @@ above.
   - Others within 0.02: maxseg, uncovered, width ratios, start share, tip widths, inside, fill_w.
   - The fails before the fix are unchanged in kind: maxseg_p95 2.12 (2.0), root_clumped 0.571 -> 0.555,
     root_spacing_low 0.289 -> 0.307, skin_thin_share 0.158, lock_skin_thin_worst 0.287 -> 0.284.
-- accept_v03 `--eq-base` (`n49_base_6a3ce12`) on this branch (`out_accept7/`): 170 checks: 154 PASS, 2 KNOWN, 14 FAIL, i8
+- accept_v03 `--eq-base` (`n49_base_6a3ce12`) on this branch (`out_accept7/`): 170 checks: 153 PASS, 2 KNOWN, 14 FAIL, i8
   not here (GUI).
   - The 14 FAILs are all byte-equality checks against the n49 snapshot. They are the fix itself, not loosened:
     - the i1 byte-equal scenes (sh020 / sh025 rest and f30, helen fresh / edited / v01 as saved, t97 / t98);
