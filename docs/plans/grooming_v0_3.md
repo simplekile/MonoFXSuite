@@ -4395,3 +4395,10 @@ INFLUENCE_BAND_CM wide measured from the territory's edge inwards (0.9 -> 1 cm, 
 gives up its own root oval. The skin it gives up goes to the neighbours by the usual rule. The strand count must
 change without a step from 0 to 3 (about 1 cm of territory per 0.1). Influence 1 and every scene with all locks at 1
 stay byte-equal. In Overlap, Influence keeps weighting the density on shared skin, as built.
+
+### Note 63 component redesign: design round started now (the user, 2026-12-06; lead 044)
+
+The user changed the earlier "after the product ships" ("hay sửa UI luôn"). The design round runs now, in parallel, in
+session 076 (inventory, one module per component kind on `tools/fx/look.py`, 2-3 directions as mockups, the user
+picks), with no change to product code. The rebuild of the panel on the modules waits until v0.3 merges, so it does
+not collide with 072's panel edits.
