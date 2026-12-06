@@ -3292,3 +3292,9 @@ beyond accept's; memory under a long undo chain.
   oval; score = d / Influence, the least score owns the point. Influence is a pull against the neighbours, not a
   radius: a lock alone takes all open skin around it. A far cutoff (advanced, default wide enough to leave Helen
   unchanged) leaves skin bare where every lock's d is past it.
+- Influence is parm x mask, like density (the user, same day): effective influence at a skin point = Influence x the
+  lock's Influence mask there (painted, 0-1, unpainted 1). 1 = neutral (the geometric split); 0 = the lock takes no
+  open skin there, its oval stays its own (the mask never acts inside the oval), that skin goes to the next-best lock
+  and is bare only where every lock is 0; 0.5 / 2 move the boundary toward / away from the lock (equal ovals 6 radii
+  apart: 3 / 3, A = 0.5 -> 2 from A, A = 2 -> 4 from A). Density 0 = bare; Influence 0 = handed to the neighbour.
+  Order: the parm with note 49, then notes 28 / 30 (local update), then the mask (painting it re-splits regions).
