@@ -218,11 +218,22 @@ def _carried(node, frozen, fine, got):
         pt.setAttribValue("lock_owners", o)
         if has_d:
             pt.setAttribValue("owner_dist", d)
+    # any other point attribute (whatever the split rule stores per point) comes from the old point nearest the new
+    # prim's centre: the carry depends only on the owners, never on how they were computed
+    skip = {"P", "Pw", "lock_owners", "owner_dist", config.ATTR_LOCK_OWNER, ATTR_UV}
+    others = [a for a in frozen.pointAttribs() if a.name() not in skip]
+    if others:
+        from_old = gm._nearest(np.asarray(centres, np.float32), np.asarray(old_at, np.float32))
+        old_pts = frozen.points()
+        for a in others:
+            name = a.name()
+            vals = [old_pts[int(k)].attribValue(name) for k in from_old]
+            for pt, v in zip(out.points(), vals):
+                pt.setAttribValue(name, v)
     out = out.freeze(read_only=True)
     while len(_CARRIED) >= 4:
         del _CARRIED[next(iter(_CARRIED))]
     _CARRIED[key] = out
-    _ = np
     return out
 
 
