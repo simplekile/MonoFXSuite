@@ -210,6 +210,9 @@ def build_left(ui, tree_pane: QWidget) -> QWidget:
     tabs = QWidget()
     tabs.setObjectName("FxTabs")
     tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    # W4 item 1 (075's recheck): the band behind the tab buttons kept Houdini's grey at its edges, as the list did
+    # before it got a sheet of its own
+    tabs.setStyleSheet(f"QWidget#FxTabs {{ background-color: {_ui().PANE}; }}")
     th = QHBoxLayout(tabs)
     th.setContentsMargins(z.px(8), z.px(6), z.px(8), 0)
     th.setSpacing(z.px(2))
