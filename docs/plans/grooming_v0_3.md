@@ -3045,11 +3045,178 @@ Commits: 213058a merge of the lead (99915bc), aee1fe1 item 8, dd014ba item 9, th
 - **Not done here**: Thickness -> Depth words (wait for W2 phase B); the Effects tab's place and filtering (notes 11,
   12, 27: v0.3.1's Skin | Guide round).
 
+### W2 phase B part 1: strands, ramps, Depth, display D, Paint view, two checks (2026-12-06, branch `claude/grooming-v03-w2b-strands-88e4c8` from the lead's 99915bc, commits 5105b23, merge of the lead's c4c551f 6009942, 07e5f99, 1fc960d (ranks back), merges of the lead's 8706761 ca3088f and 45f592b a82e755; sandbox `tests/t119_w2b/`)
+
+Headless hython on t119's copy of t114's Helen scene (`work/helen_v01.hiplc`, the scene as saved: root_pull 0.85,
+Fit lookup per lock off), frame 0, Shot deform off. Lead = `base_suite/` (`git archive 99915bc`). Scripts in the
+sandbox: `corner.py`, `kink.py` (variants patched in memory), `measure.py` (phase A's, rings), `eq.py` (output 1 as
+npz), `probe_d*.py`; results under `out/`.
+
+1. **Taubin root relax: NOT built** (the brief's own condition failed). Taubin (lambda 0.5 / mu -0.53) halves the root
+   offset (off_in root mean, cm, lead -> Taubin x4: bang_02 0.72 -> 0.41, bang_12 0.67 -> 0.34, back_08 0.68 -> 0.33,
+   bang_11 0.16 -> 0.05, base_08 0.35 -> 0.13; `out/m1`, variants LEAD / RK). The first joint stays smooth (first-joint
+   p95 3 deg plain, 18 at the plain passes, 9 at 4x; points of the first 5 % over 30 deg 0 %: `out/corner_before*.json`),
+   but grooming-check's kink found the corner moved out to where the relax fades, 0.06-0.19 of the strand, on the
+   floating base caps (strands rising to a cap: root_skin): kink p95 hair_base_01 33.5 -> 72.5 deg, hair_base_03
+   18.9 -> 60.1, hair_base_05 30 -> 54, worst lock past the 50 deg limit; all strands 28.2 -> 33.9, sharp share 0.0018
+   -> 0.0039, fold share 0 -> 0.004. Passes 1x / 2x / 4x / 8x / 16x of the plain blur's: base_01 106 / 82 / 72 / 80 / 70
+   deg, never the plain blur's 33.5 (`out/kink*.json`; ranks plain or stratified make no difference, RK = A). The
+   relax stays the lead's plain blur, a comment in `VEX_STRAND_SMOOTH` says why. Still open: the root offset (an idea
+   not tried: Taubin only on locks whose root does not float, or a relax along the lock's own section instead of the
+   strand).
+2. **Stratified ranks: built, measured, then NOT kept** (5105b23 / 07e5f99 had them; the commit after puts the
+   lead's `(r + 0.5) / m` back, a comment in `VEX_ROOT_SPREAD` says why; `CACHE_NET_VERSION` root-spread-6 again).
+   Lines share body (`measure.py`), lead -> full jitter `(r + rand) / m` -> half jitter `(r + 0.25 + 0.5 rand) / m`:
+   bang_02 0.22 / 0.13 / 0.15, bang_12 0.43 / 0.14 / 0.18, bang_11 0.91 / 0.12 / 0.30, base_08 0.40 / 0.13 / 0.21,
+   back_08 0.23 / 0.14 / 0.15 (an even scatter ~0.11); fill_w body unchanged within 0.08; kink unchanged. But both
+   trip limits the lead passes:
+   - grooming-check `lock_outside_worst` (limit 0.30; tenth 9 of the back locks' tips, hair_back_20 / _04): lead
+     0.294; full jitter 0.323; half jitter 0.304 / 0.299 / 0.313 with three seeds (`out_J05`, `out_S2`, `out_S3`).
+   - accept `i9_section_diamond_drawn_01` `section_bare_over_even` (limit 0.05): lead 0.0048; full jitter 0.0524;
+     half jitter 0.0405 / -0.0071 / 0.0286. The same build with the lead's ranks patched in gives the lead's numbers
+     to the digit (`out_lr`), so the ranks are the whole cause.
+   Then, asked by the lead, 3 seeds each (`rankvar.sh`, `out_C*` / `out_B*`): (c) the strip's two end ranks at
+   the lead's place, the inner ones jittered: outside 0.317 / 0.314 / 0.315, diamond 0.0405 / 0.0048 / 0.0048,
+   lines 0.12-0.22; (b) jitter across the width only: outside 0.300 / 0.316 / 0.328, diamond 0.0405 / 0.0167 /
+   0.0167, lines 0.11-0.15. fill_w within 0.1 and kink unchanged for all. The diamond passes every seed of c and b;
+   lock_outside fails on hair_back_20's tip (tenth 9) whatever the variant. The back tips sit at the outside limit
+   whatever the root placement, so a rank change passes or fails by seed; picking the seed that passes would loosen
+   the limit by another name. The user's call (lead): (d) the back-tip reference re-set with its cause, or outside
+   measured on tenths 3-7 only; or (e) the back tips pulled in first, then the ranks again.
+   Re-measured on a82e755 with the re-split scene (lead's 0.322 on hair_back_04; `rank82_all.sh`, worktree
+   `wt_ranks82`, `out82_*`): (c) 0.323 / 0.338 / 0.312, (b) 0.324 / 0.341 / 0.312, diamond <= 0.0484 on every
+   seed, section fails 0. Same finding: the spread over seeds (0.03) is larger than any variant's effect, and
+   back_04 / back_20's tips decide it. The lead's ranks stay (lead, 2026-12-06); no reference re-set.
+3. **Width / Depth ramp for drawn locks: built** (note 51; ramp only, not the mask system). `Lock.width_ramp` /
+   `depth_ramp` ([[u, value]], u 0 root .. 1 tip, value x the width / depth set at the root, `config.RAMP_VALUE_RANGE`
+   0-2, 2-32 keys; `logic.clean_ramp`, `ramp_at` linear, ends held; `taper_keys` = today's taper as 9 keys, what an
+   editor starts from). [] = the Tip taper's curve, byte-equal to before (pytest). `drawn_profile` and
+   `drawn_spine_arrays` / `cook_drawn_locks` take them; adapter `drawn_ramp(node, id, which)` / `set_drawn_ramp(node,
+   ids, which, keys)` (one undo step, mesh locks skipped). No panel editor: W1's. The footprint still uses `width_cm`
+   (note 49, part 2).
+4. **Thickness -> Depth in the data: built.** Schema 9: `depth_cm`, `depths`, settings `depth_mult` / `depth_min`;
+   migration 8 -> 9 renames them in defaults, groups, locks, orphans and their overrides (a key present under both
+   names keeps the new one). Copied lock records (copy / paste shape) read the old names too (`_rec_get`). After W1's merge
+   (lead c4c551f, merged as 6009942) the words read Depth too (07e5f99): "Lock depth x" / "Lock depth min" in the
+   panel, the drawn-shape rows, Section mode's Depth x, the HUD and the result lines; a strand's Thickness (the
+   effects' width) keeps its word. Kept as code names: the adapter's kwargs `thick_cm=` (`draw_lock`, `set_drawn`),
+   `points_keys` / the panel's `thick_cm` field (spine.py maps it to `depth_cm`: `LOCK_FIELD`), the network's point
+   attribute `lock_thick`.
+5. **P7 display D: built.** With focus on, an unpicked lock is drawn as its made mesh's outline (Ends `closeu` 5 on
+   `made_view`, coloured with the ghost tint and `xray_opacity`, packed by name: `made_outline_*`, input 2 of
+   `hair_packed`), the picked locks as their strands. Helen, one lock picked: 60 locks as outlines, 23,520 points in
+   the display (strands: 4,198,367); first focus cook 0.12-0.16 s, then 0.003 s. Output 1 untouched (not on its path).
+6. **Paint view (note 34): built, not GUI-checked.** Entering Paint counts as choosing the view: `onEnter` calls
+   `reroot(cook=True)` for the density / roots views (was cook=False: the last count showed until the view was clicked
+   again). Cost: the locks the cache misses are grown once. In `grooming_paint_state.py`, not `ui.py`.
+7. **grooming-check: hair inside / filling its mesh: built** (`mesh_fill`, phase A's rings as `measure.py` computes
+   them: inside = share of the strands' crossings inside the source section's hull grown 0.02 cm, mean over the
+   lock's rings; fill_w / fill_d = hair p5-p95 over an even fill's, mean over the body rings 0.15-0.9; face samples
+   60,000 a piece). Five checks, limits from the 61 locks on Helen, the lead / A-build (Taubin + ranks; the final
+   build's run is below): inside worst 0.514 / 0.540 (hair_base_15: its root ring holds 0 %: strands rise from the
+   footprint to a floating cap) -> `lock_inside_worst` >= 0.45; fill_w 0.90-1.20 / 0.93-1.20 -> 0.80 .. 1.35 (Clump 0
+   gave 1.18); fill_d 0.64-1.29 / 0.62-1.28 -> 0.50 .. 1.50 (low: thin caps hair_bang_08 / hair_base_19; high: back
+   ribbons). Phase A's text calls `inside` "inside the made mesh"; its script measured the source section's hull: the
+   script's definition is the one ported. ~20 s more per run.
+
+Checks:
+- Output 1 against the lead (`eq.py`, Helen, single run each): the lead against itself 0.0066 cm max (the scene is
+  old: lookup off, not run-stable); W2B with the lead's ranks against the lead 0.0066 cm.
+- accept_v03 on 1fc960d (sandbox `out_accept2/`, before the W3 merge): 164 PASS, 5 KNOWN, 1 FAIL. Every i1 byte-equal
+  passes (rename, migration, ramps, outline, Paint view change no strand of output 1); KNOWN as on the lead, plus
+  `known_option_cases_vs_fe9cc04` (KNOWN). FAIL `i4_migrated_full_cook`, a timing: new1 5.63 s against v0.2b 5.66 /
+  5.32 s, new2 rose 5.5 -> 7.0 s across its own 5 cooks (the machine busy); the run before (`out_accept/`, 07e5f99)
+  passed it. Not rerun on a82e755 (after W3).
+  On 07e5f99 (stratified ranks): 152 PASS, 14 FAIL: every i1 byte compare (the ranks move output 1 by design),
+  `i9_section_diamond_drawn_01` 0.0524 and `known_option_cases_vs_fe9cc04` (every case differs, fill_mask_0 too: the
+  base groom moved); both traced to the ranks (`out_lr`: the same build with the lead's ranks gives the lead's
+  numbers to the digit).
+- grooming-check on a82e755 (W2B part 1 + W3, lead's ranks; `out/qc_HEAD`): every check of the lead the same to the
+  digit (strands 118,622, kink p95 28.2, lock kink worst 43.4, outside 0.294; the lead's own fails on this old scene
+  stay: maxseg, root_clumped / spacing, tip_end_wide, skin_thin); the five new checks: inside worst 0.514, fill_w
+  0.897-1.199, fill_d 0.638-1.287, all inside their limits.
+- pytest 1775 passed (1fc960d), 1837 after the W3 merge (ca3088f).
+- HDA rebuilt with hython at each step, last after the W3 merge.
+- Not tested: the GUI (display D's look, the Paint view on entering, the ramp in the viewport, the Depth words in
+  the panel); a shot with W2B's changes beyond accept's; drawn locks with a ramp in the network beyond
+  `drawn_spine_arrays` (pytest); W2B after the W3 merge beyond pytest and grooming-check (accept_v03 not run on a82e755).
+
+Part 2, started: note 49 (root oval footprint, no section floor) is built on its own branch
+`claude/grooming-v03-w2b-note49-wip` (ccb6c72) and NOT merged: on Helen after Update regions grooming-check fails
+where the lead does not (bang_12 / _13 strands 10.8 cm off their mesh, base_06 outside 1.0, the stacked fringe locks
+bang_14-18 at 2-7 strands; read at the root point itself start_share 0.21 and outside 0.69). Waiting for the lead /
+the user: debug the split, or take the counts to the user first. Notes 28 / 30 / 33 / 36 / 37 not started.
+
+### W2 phase B part 2c: scalp, notes 33 / 36 / 37 (2026-12-06, branch `claude/grooming-v03-w2c-scalp-0a5efb` from e6d4ad4, commits 76a7286, ae69b05, 2727259; sandbox `tests/t121_w2c/`)
+
+Helen (`work/helen_v01.hiplc`, a copy of t114's scene), frame 0, hython only, Houdini 22.0.466. `region_owners`,
+`lock_strands` and the note 49 root-area code are not touched: carrying reads the stored owners onto the new grid.
+
+- **Note 33, masks and regions carried (76a7286).** Where they live: masks (density and effect paint) on the geometry
+  parm `mask_layers`, one point per fine scalp point (P, uv, `mask_<id>_v` / `_a`); the frozen split on `regions`, one
+  point per fine prim centre (`lock_owners`, `owner_dist`, whorls). Measured before: a split read on another level
+  went by the nearest point; level 2 -> 1 lost 19 locks (no prim of theirs left), masks read by position only. Now:
+  carried by uv when both grids share one (the uv matches fit a move / turn / uniform scale within max(1 cm, 3 x the
+  grid's gap)), else by the closest position, never split again; one line says which and the share that is a guess.
+  Update regions records the input scalp (`scalp_sig`, digests, a uv per frozen point). Scalp grid (level 0-4 and
+  smoothing) is in the panel's Display menu, one undo step a pick. Recorded split, level 2 -> 3: lock areas exact (rel
+  max 0.001, centres 0.006 cm), first cook 1.9 s, then cached; 2 -> 1: no lock lost (area rel mean 0.28: the coarse
+  grid cannot hold the shapes; Update regions there gives 0.42 against level 2). Update regions 0.38 s at level 1,
+  0.75 s at 2, 3.0 s at 3. Masks to level 3: smooth error mean 0.0104 (each fine point takes its nearest painted one), read 0.74 s (0.32 before).
+- **Note 36, Catmull-Clark (ae69b05).** Advanced "Region smoothing": Flat (Bilinear) is the parm's default, so a scene
+  saved before opens unchanged; OnCreated sets Smooth (Catmull-Clark) on a node made now (not on a pasted node holding
+  locks). CC points projected back onto the input scalp (closest point, N, uv). Measured (`m36.json`):
+
+  | | fine grid to skin, max | roots to skin p99 / max | masks from bilinear 2 | Update regions | groom cook |
+  |---|---|---|---|---|---|
+  | Bilinear L1 | 1.9e-5 cm | 9e-6 / 1.8e-5 cm | uv, exact | 0.38 s | 9.0 s |
+  | Bilinear L2 | 6.4e-4 cm | 1.1e-5 / 2.0e-5 cm | (painted here) | 0.77 s | 5.8 s |
+  | CC L1 | 1.7e-5 cm | 0.0060 / 0.0106 cm | uv, err mean 0.0019 | 0.35 s | 5.6 s |
+  | CC L2 | 2.4e-5 cm | 0.0065 / 0.0132 cm | uv, err mean 0.0017 | 0.75 s | 5.8 s |
+
+  Roots on CC sit up to 0.013 cm off the scalp: the grid's points are on it, its flat quads between them are not
+  (a sag of the chord); no lock lost carrying a bilinear L2 split to CC. Groom cooks are single cold cooks (noisy).
+  Old scene (Bilinear, as saved): output 1 byte-equal to e6d4ad4's (`eq_n36` against `eq_base`).
+- **Note 37, a new scalp (2727259).** The panel says, on load and as the tooltip of File > Fit to the new scalp
+  (greyed while nothing changed), "Scalp changed since Update regions: topology changed (1,566 -> 1,581 points)" /
+  "size x1.10", how regions and masks were carried and the share far from the old scalp; when the size or place
+  changed it adds "Update regions once the hair mesh matches the new scalp". Fit to the new scalp (one undo step) moves
+  drawn locks, edits, detection roots, the masks' stored points and the frozen split by the fit of the old scalp onto
+  the new (uv, else the box); the split stays carried until Update regions. Drawn lock roots re-snap to the skin in the
+  network without it. A fix to note 33 came out of it: the frozen prim centres were matched to the new grid's POINTS,
+  half a cell off, and a scalp scaled 1.1 moved lock shares by 16 % (max 102 %); now matched to prim centres and placed
+  by the fit (the same scalp on another grid: left in place). `tests/houdini/grooming/accept_w2c_scalp.py`, 25/25:
+
+  | case | carried by | lock shares (p90 / max rel) | masks | roots to new skin, max | Fit |
+  |---|---|---|---|---|---|
+  | remeshed (remesh SOP, 1,566 -> 1,581 pts) | position | 0.026 / 0.085, none lost | disc 0 wrong, smooth err 0.031 | 3.6e-5 cm | box, x1.000 |
+  | scaled 1.1 about its centre | uv | 0 / 0 | exact | 2.2e-5 cm | uv, x1.100, rms 0 |
+  | scaled 0.9 | uv | 0 / 0 | exact | 1.7e-5 cm | uv, x0.900, rms 0 |
+
+  First cook of the regions after the swap 3.7-4.6 s (the carry, once), output 1 5.8-7.1 s; Fit 0.03 s; one undo puts
+  data, masks and split back. Animated scalp in input 4: with the new count the drawn lock follows; with the old count
+  the line says "Animated scalp: 1566 points, rest scalp 1581: the drawn lock stays at rest".
+- **Found, not changed (region_owners / note 49's area):** Update regions on a scalp scaled 1.1 / 0.9 while the hair
+  mesh is still the old size loses 17 / 20 locks (their mesh roots inside or off the skin), hence the line's "once the
+  hair mesh matches"; on the remeshed scalp it loses lock 44, which the carried split keeps.
+- **Not tested:** the menus and lines in GUI Houdini (offscreen pytest only), an artist's real scalp swap (a sculpted
+  scalp with a shared uv but reshaped by more than a cell takes the matches, not the fit: covered by pytest only), a
+  scalp with another uv layout AND another shape, Fit with mesh-lock edits on Helen (pytest for `fit_data` only), the
+  hair mesh rescaled to match, shots (sh020 / sh025) on a swapped scalp, grooming-check after a swap.
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, W2C session (from the lead 044):** branch `claude/grooming-v03-w2c-scalp-0a5efb` (from e6d4ad4): notes 33,
+  36, 37 done (76a7286, ae69b05, 2727259), block "W2 phase B part 2c: scalp" above. No push. Touches `grooming_masks.py`,
+  `grooming_adapter.py` (split_regions records the scalp, on_created), `build_hda.py` (scalp_smoothing), the File and
+  Display menus; not `region_owners` / `lock_strands` / note 49's code.
+- **2026-12-06, W2B session (072):** branch `claude/grooming-v03-w2b-strands-88e4c8` at the commit after a82e755
+  (part 1 done, the lead's 45f592b merged, block "W2 phase B part 1" above); note 49 on its own branch
+  `claude/grooming-v03-w2b-note49-wip` (ccb6c72, QC regressions, not for merge). Ranks and note 49 wait for the user's
+  call through the lead. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3240,6 +3407,11 @@ accept_v03's i1 byte-equal checks (Helen fresh, edited, v0.1 as saved, sh020 / s
   comment names as the reference (`CURL_TARGET_COOK_X`: "x v0.2b's cook"), curl+kink is 0.65 x the lead's base cook.
   For the lead: keep the test's definition (then the merges must go multithreaded or away), or grade it against
   v0.2b's cook as the comment says.
+- Decided (the user, 2026-12-06): graded against v0.2b's cook. `accept_v03.py` now divides curl+kink's median by
+  v0.2b's cold cook of output 1 on the same scene (`fx_fullcook_base*`, already run by the same step); points against
+  v0.2b's points too; limits unchanged (2.0 / 3.0), this build's own ratio kept in the evidence. Re-graded from acc3's
+  timings (`acc4/`, `--only fx`, no job re-run, since 072's accept was timing): cook_x 0.603 (3.58 / 5.94 s), points_x
+  2.865, both PASS; the fx step 40 checks, 0 FAIL, 2 KNOWN. So accept_v03 on 985358f: 168 PASS, 4 KNOWN, 0 FAIL.
 - The 4 KNOWN are the lead's own (i3 ramp, i3 repeat bytes, option cases vs fe9cc04, i6 sh025 curl+kink).
 
 **Not tested**: the GUI (headless only: no Houdini GUI without the user's yes), so the panel's release is the
@@ -3259,8 +3431,55 @@ beyond accept's; memory under a long undo chain.
   "at most 2 x v0.2b's cook", but the check divided by the same build's no-effect cook. W3 made that base 4x faster
   (the per-lock loop side by side) while the two Python cache merges stay single-threaded, so the ratio rose to 2.34
   although the curl cook itself fell 10.96 -> 3.58 s. The check now divides by the v0.2b suite's cold cook of output 1
-  (`fx_fullcook_base*`, the same Helen fresh scene), falling back to the old base when that step did not run. On W3's
+  (`fx_fullcook_base*`, the same Helen fresh scene); points against v0.2b's points too (071's 2f7ff31, taken in the merge). On W3's
   own run (`tests/t118_w3/acc3`): 3.582 / 5.94 = 0.603, limit 2.0 unchanged.
 - Cache memory rose 378 -> 669 MB on Helen fresh (two prefix states per lock with effects): under the 2 GB default,
   fewer undo steps kept. Not tested by W3: GUI, multi-threaded byte equality, drawn locks in `lock_infos`, a shot with
   Deform on.
+
+### Note 49: skin between the root ovals (the user, 2026-12-06)
+
+- Measured by 072 (side branch `claude/grooming-v03-w2b-note49-wip` 8a39a33, re-split Helen, frame 0, headless): with
+  ovals of Width x Depth at the root (0.06-3 cm2) and the open skin given to the nearest root, the lock at a cluster's
+  edge takes all of it and the inner / stacked locks keep their oval alone: bang_01 239 -> 4560 strands, bang_09
+  1430 -> 13, base_19 2606 -> 359, base_20 8661 -> 281; 9 of 20 fringe and 12 of 21 base locks under the few-strands
+  warning; total 118,705 -> 99,924. Every new grooming-check fail sat on base_19 / base_20.
+- Decided: the open skin is shared by root size + Territory. A point no oval covers goes to the lock with the least
+  distance-to-root / reach, reach = the root oval's size x Territory (weighted split), so a bigger root claims more
+  skin and resizing the root scales it. Territory: new parm, default 1, min 0, inherited All locks > group > lock.
+  0 = the oval only; 0 on All locks leaves the open skin bare (the "bare" option is that setting); some locks at 0
+  leave their open skin to the neighbours.
+- Same day: the 0.294 the ranks were judged against belonged to Helen's old saved split; the lead's code after
+  Update regions reads lock_outside 0.322 (fail) and skin_thin 0.235 (fail). Ranks are re-judged against the lead on
+  the re-split scene; the outside reference is set on note 49's split once it works.
+- Notes 33 / 36 / 37 moved to session 074 (branch from W2B a82e755), 072 keeps note 49 and notes 28 / 30.
+- Refined the same day (the user): the parm is **Influence** (default 1, min 0, inherited All locks > group > lock);
+  **territory** stays the word for the skin a lock ends up owning. Reach follows the oval: the distance is measured in
+  the root oval's frame (Width and Depth axes, turned by tilt), each axis divided by its half-axis, so d <= 1 is the
+  oval; score = d / Influence, the least score owns the point. Influence is a pull against the neighbours, not a
+  radius: a lock alone takes all open skin around it. A far cutoff (advanced, default wide enough to leave Helen
+  unchanged) leaves skin bare where every lock's d is past it.
+- Influence is parm x mask, like density (the user, same day): effective influence at a skin point = Influence x the
+  lock's Influence mask there (painted, 0-1, unpainted 1). 1 = neutral (the geometric split); 0 = the lock takes no
+  open skin there, its oval stays its own (the mask never acts inside the oval), that skin goes to the next-best lock
+  and is bare only where every lock is 0; 0.5 / 2 move the boundary toward / away from the lock (equal ovals 6 radii
+  apart: 3 / 3, A = 0.5 -> 2 from A, A = 2 -> 4 from A). Density 0 = bare; Influence 0 = handed to the neighbour.
+  Order: the parm with note 49, then notes 28 / 30 (local update), then the mask (painting it re-splits regions).
+- Measured (072, side branch 884301d, re-split Helen, frame 0, headless): oval-shaped Influence alone lets the back
+  caps (ovals 3-4 cm) take most open skin: back 40,310 -> 82,770 strands, fringe 18,948 -> 6,697, base 59,447 ->
+  10,463; every new grooming-check fail is a lock owning skin away from its mesh (bang_12 10.2 cm2 on a 1.25 cm2 oval),
+  whose roots then cross 8-9 cm to join the mesh. Ranks c and b, re-judged on the re-split scene against the lead
+  (0.322), fail at some seeds: the lead's ranks stay.
+- Decided (the user, same day): a mesh limit on top of Influence. A lock takes open skin only where its own mesh lies
+  over it (the lead's mesh_near test); among those, the least d / influence wins. Skin no mesh covers falls back to
+  the lead's rule. Region groups for Helen: not now.
+- Influence Mode (the user, same day): Compete (default) or Overlap, inherited All locks > group > lock. An Overlap
+  lock does not compete: it also grows on skin others own, wherever its mesh lies over the skin, d / influence is
+  within the Influence limit (the far cutoff is its reach here) and its Influence mask is not 0. A shared point's
+  density is split by effective influence (1 + 1 = half each; 1 + 0.5 = 2/3 and 1/3), so the total stays the
+  density. Groups get overlap through inheritance (e.g. the fringe group over base at the forehead). Order in W2B:
+  mesh limit, notes 28 / 30, Influence mask, Overlap.
+- Far cutoff in cm (the user, same day): "Max reach (cm)", inherited All locks > group > lock; skin farther than it
+  from a lock's root is never that lock's (Compete, Overlap or fallback); not scaled by Influence. Default above
+  Helen's farthest owned skin, so Helen is unchanged; it also bounds the local region update. Replaces the
+  oval-sizes limit.

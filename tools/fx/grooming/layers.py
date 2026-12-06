@@ -732,10 +732,59 @@ class LayersMixin:
             self.view.show_settings(self.settings_info())
         return True
 
+    # ------------------------------------------------------------------
+    # The scalp's grid (W2C, notes 33 / 36) and a new scalp (note 37)
+    # ------------------------------------------------------------------
+    def scalp_grid(self) -> dict:
+        """What the Display menu's Scalp grid shows: {"level", "method", "levels", "methods", "labels", "points",
+        "text"}; {} when this adapter cannot say."""
+        read = getattr(self.adapter, "grid_info", None)
+        if read is None or self.node is None:
+            return {}
+        try:
+            return read(self.node) or {}
+        except Exception:
+            return {}
+
+    def set_scalp_grid(self, level: int | None = None, method: str | None = None) -> bool:
+        """The fine scalp's level (Region subdivisions) and / or smoothing, one undo step; the line says how masks and
+        regions were carried to the new grid."""
+        put = self._call("set_grid")
+        if put is None or self.node is None:
+            return False
+        info = self._run(f"{config.HDA_LABEL}: Scalp grid", lambda: put(self.node, level=level, method=method))
+        if info is None:
+            return False
+        self.refresh()
+        self.view.set_message(info.get("message") or info.get("text", "Scalp grid changed"))
+        return True
+
+    def fit_new_scalp(self) -> bool:
+        """Note 37 step 3: drawn locks, edits and masks follow the new scalp's move / turn / scale (one undo step)."""
+        put = self._call("fit_to_new_scalp")
+        if put is None or self.node is None:
+            return False
+        got = self._run(f"{config.HDA_LABEL}: Fit to the new scalp", lambda: put(self.node))
+        if got is None:
+            return False
+        self.refresh()
+        self.view.set_message(got.get("message", "Fitted to the new scalp"))
+        return True
+
+    def scalp_note(self) -> str:
+        """The one line when the input scalp is not the one Update regions saw (note 37), "" when it is."""
+        read = getattr(self.adapter, "scalp_change", None)
+        if read is None or self.node is None:
+            return ""
+        try:
+            return read(self.node) or ""
+        except Exception:
+            return ""
+
     def load_notes(self) -> None:
         """Opening a node: what the artist should know about it, on the message line (never a dialog)."""
         notes = []
-        for name in ("mask_dropped", "mask_problem"):
+        for name in ("mask_dropped", "mask_problem", "scalp_change"):
             fn = getattr(self.adapter, name, None)
             if fn is None or self.node is None:
                 continue

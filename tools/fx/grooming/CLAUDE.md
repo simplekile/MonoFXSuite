@@ -1893,7 +1893,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
     `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
     drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
-    placement, so a rank change passes or fails by seed. Not kept; the lead decides (plan block, item 2).
+    placement, so a rank change passes or fails by seed (end ranks held, or the width axis only: 0.300-0.328 over 3
+    seeds each). Not kept; the user decides (plan block, item 2).
   - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
     them everywhere they lived). The words read Depth (a strand's Thickness keeps its word). Still "thick" as code
     names: the adapter's `thick_cm=` kwargs and the panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps
@@ -1933,3 +1934,36 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (digest 10f8bf127f4df0e7); multithreaded the lead itself differs 2.2e-5 from single-threaded (hairclump), so
     compare multithreaded runs with a tolerance.
   - The HDA file is 2.4 x larger (184 -> 435 KB): hairgen / hairclump inside the loop are unlocked to bake them.
+  - Q16 B's cost (`i4_cost_curl_kink_cook`) is graded against v0.2b's cold cook of output 1 (`fx_fullcook_base*`),
+    as `config.CURL_TARGET_COOK_X` says (the user's call, 2026-12-06): against this build's own base it read 2.34,
+    since the compiled loop made the base ~4 x faster while the two cache merges (`hou.Geometry.merge`,
+    single-threaded, 0.71 s each at 12 M points) grow with the points. Curl + Kink: 3.58 s = 0.60 x v0.2b's 5.94 s.
+- The scalp under the groom changing (v0.3 W2C, notes 33 / 36 / 37, 2026-12-06; sandbox `tests/t121_w2c/`; plan block
+  "W2 phase B part 2c: scalp"). Rules in `scalp.py` (numpy), the node side in `apps/houdini/grooming_scalp.py`:
+  - Masks (`mask_layers`, effect paint too) and the frozen split (`regions`) are stored per point of the fine scalp.
+    On another grid (Region subdivisions, Region smoothing, a new scalp input) they are carried, never re-split:
+    by uv when both grids share one (`scalp.uv_shared`: the uv matches fit a move / turn / uniform scale within
+    max(1 cm, 3 x the grid's gap)), else by the closest position; one line says which and the share that is a guess.
+    Before, a split read on a coarser grid lost locks (level 2 -> 1: 19 locks) and masks were read by position only.
+  - Update regions records the input scalp on the frozen geometry (`scalp_sig`, `scalp_digest`, `fine_digest`, a
+    `uv` per frozen point). A split without the record (a scene from before) on the same grid is read as before, byte
+    for byte (old scene output 1 byte-equal); on another level it is carried by position.
+  - The frozen points are prim CENTRES: match them against the new grid's prim centres and prim uvs. The same input
+    scalp on another grid keeps the points where they are (exact); a changed scalp places them by
+    `scalp.carried_places` (the fit of the matches, seams left out, when its median residual is within a cell
+    (`cell_size`: sqrt(area / prims), never a median of prims: half of Helen's fine prims are ear slivers), else the
+    matches). Matched to the grid's POINTS they fell half a cell off and the union carry (`carry_owners`) gave each
+    lock its neighbours' prims: a scalp scaled 1.1 moved lock shares by 16 % (max 102 %); now 0.
+  - `cook_frozen` carries once per (split, grid) and caches it (`_CARRIED`): the first cook after a change costs
+    1-6 s on Helen, then nothing.
+  - Region smoothing (`region_subdiv_method`, Advanced; Display > Scalp grid): Flat (Bilinear) is the parm's default
+    so a scene saved before opens unchanged; OnCreated sets Smooth (Catmull-Clark) on a node made now
+    (`new_node_smoothing`, not on a pasted node holding locks). CC points are projected back onto the input scalp
+    (`scalp_cc_project`, uv `scalp_cc_uv`); roots still sit on the grid's flat quads between them: up to 0.013 cm off
+    the scalp at level 2 (bilinear 2e-5).
+  - A changed scalp input (`scalp_change`, on load and as the File menu's Fit tooltip): topology / size / move against
+    the record. Fit to the new scalp (`fit_to_new_scalp`, one undo step) moves drawn locks (curve, width, depth),
+    edits (handles x s), detection roots, the masks' stored points and the split's points by the fit; the split keeps
+    the old `fine_digest` so it is still carried until Update regions. Drawn lock roots re-snap to the skin in the
+    network without it (`cook_drawn_locks`). Update regions on a scaled scalp before the hair mesh matches it loses
+    locks (Helen x1.1: 17, x0.9: 20): the line says to wait for the hair mesh.
