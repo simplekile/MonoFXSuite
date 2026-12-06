@@ -43,6 +43,9 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "max_reach_cm": 25.0,  # note 49 (the user, 2026-12-06): skin farther than this from the lock's root (cm, a straight
                            # line) is never the lock's, whatever the rule; Influence does not scale it. Helen's farthest
                            # owned skin: 18.0 cm (lead split), 20.3 cm (mesh-limited split, t119): none bare at 25
+    "influence_mode": 0.0,  # note 49 Influence Mode (the user, 2026-12-06): 0 Compete (takes skin from the others),
+                            # 1 Overlap (grows on skin others own too, where its mesh lies over it; shares its density
+                            # there by effective influence). Read as Overlap from 0.5
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 

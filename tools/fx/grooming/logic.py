@@ -823,6 +823,109 @@ def _oval_distance_rows(P, root, fp):
     return out
 
 
+def overlap_owners(owners, scalp_points, roots, radii, groups_of, point_groups, mesh_near, overlap,
+                   influence=None, reach=None, influence_mask=None, stats=None, mesh_over: float = 0.0,
+                   mesh_over_max: float = math.inf):
+    """Note 49, Influence Mode Overlap (the user, 2026-12-06): `owners` (the Compete split, made without the
+    `overlap` locks) with every Overlap lock added where it grows too: inside its own root oval / footprint, and
+    wherever its hair mesh lies over the skin (the mesh limit's test: its mesh distance at the point within `mesh_over`
+    of the nearest mesh listed there, and at most `mesh_over_max`; `region_mesh` lists every lock of the group at
+    every point, so being listed says nothing), the point in its group, within its
+    `reach` (scene units, None: no limit) and of effective influence > 0 (Influence x its mask there). It never takes
+    a point from another lock: it shares it. An Overlap lock that gets no point takes its nearest point within reach
+    (as `every_lock`). Compete owners keep their order; Overlap locks follow by id. `stats["overlap"]`: per Overlap lock
+    the points it got and how many of them another lock owns too. Returns new lists."""
+    import numpy as np
+    ov = sorted(int(i) for i in overlap if i in roots)
+    out = [list(o) for o in owners]
+    if not ov:
+        return out
+    n = len(scalp_points)
+    pts = np.asarray(scalp_points, dtype=np.float64).reshape(-1, 3)
+    grp = np.asarray([str(g) for g in point_groups], dtype=object)
+    col = {lid: k for k, lid in enumerate(ov)}
+    MD = _mesh_matrix(mesh_near, n, col) if mesh_near is not None else np.full((n, len(ov)), np.inf)
+    # the nearest mesh at each point as the mesh limit reads it (region_owners): among the locks with a root, of the
+    # point's group, each only within its own reach
+    near_min = np.full(n, np.inf)
+    if mesh_near is not None:
+        every = sorted(roots)
+        acol = {lid: k for k, lid in enumerate(every)}
+        MA = _mesh_matrix(mesh_near, n, acol)
+        for lid, k in acol.items():
+            ok = grp == str(groups_of.get(lid, ""))
+            rch = None if reach is None or reach.get(lid) is None else float(reach[lid])
+            if rch is not None:
+                ok &= np.sqrt(((pts - np.asarray(roots[lid], dtype=np.float64)) ** 2).sum(1)) <= rch
+            near_min = np.minimum(near_min, np.where(ok, MA[:, k], np.inf))
+    over = (MD <= near_min[:, None] + mesh_over) & (MD <= mesh_over_max) & np.isfinite(MD)
+    took: dict[int, np.ndarray] = {}
+    for lid in ov:
+        k = col[lid]
+        r = np.asarray(roots[lid], dtype=np.float64)
+        d = np.sqrt(((pts - r) ** 2).sum(1))
+        here = grp == str(groups_of.get(lid, ""))
+        rch = None if reach is None or reach.get(lid) is None else float(reach[lid])
+        if rch is not None:
+            here &= d <= rch
+        infl = 1.0 if influence is None else max(float(influence.get(lid, 0.0)), 0.0)
+        eff = np.full(n, infl)
+        if influence_mask is not None and lid in influence_mask:
+            eff = infl * np.asarray(influence_mask[lid], dtype=np.float64)
+        fp = radii.get(lid, 0.0)
+        if isinstance(fp, Oval):
+            if fp.sa > 0 and fp.sb > 0:
+                dd = pts - r
+                x = (dd @ np.asarray(fp.a, dtype=np.float64)) / fp.sa
+                y = (dd @ np.asarray(fp.b, dtype=np.float64)) / fp.sb
+                inside = x * x + y * y <= 1.0
+            else:
+                inside = np.zeros(n, dtype=bool)
+        else:
+            inside = d <= max(float(fp), 0.0)
+        take = here & (inside | (over[:, k] & (eff > 0)))
+        if not take.any():
+            cand = np.nonzero(here)[0]
+            if len(cand):
+                take[cand[int(np.argmin(d[cand]))]] = True
+        took[lid] = np.nonzero(take)[0]
+    shared = {}
+    for lid in ov:
+        idx = took[lid]
+        shared[lid] = int(sum(1 for i in idx.tolist() if out[i]))
+        for i in idx.tolist():
+            if lid not in out[i]:
+                out[i].append(lid)
+    if stats is not None:
+        stats["overlap"] = {lid: {"points": int(len(took[lid])), "shared": shared[lid]} for lid in ov}
+    return out
+
+
+def owner_weights(owners, overlap, influence=None, influence_mask=None):
+    """Note 49 Overlap: how a point's density is divided among its owners where an Overlap lock is one of them, by
+    effective influence (Influence x mask there; 1 + 1: half each, 1 + 0.5: 2/3 and 1/3; all 0: evenly). Per point
+    the weights in the order of its owners, [] where no Overlap lock owns it (the network divides evenly there, as
+    before). None when no point has an Overlap owner (nothing to store: the groom as before)."""
+    ov = set(int(i) for i in overlap)
+    if not ov or not any(o in ov for own in owners for o in own):
+        return None
+    out = []
+    for i, own in enumerate(owners):
+        if not any(o in ov for o in own):
+            out.append([])
+            continue
+        w = []
+        for o in own:
+            f = 1.0 if influence is None else max(float(influence.get(o, 1.0)), 0.0)
+            if influence_mask is not None and o in influence_mask:
+                f *= float(influence_mask[o][i])
+            w.append(f)
+        if sum(w) <= 0:
+            w = [1.0] * len(own)
+        out.append(w)
+    return out
+
+
 def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old_owners, changed, mesh_near=None,
                         mesh_share=0.0, influence=None, reach=None, influence_mask=None, mesh_over=0.0,
                         mesh_over_max=math.inf, mesh_old=None, groups_old=None, stats=None, nearest_old=None,

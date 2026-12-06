@@ -106,6 +106,8 @@ REGION_MESH_OVER_MAX_CM = float("inf")
 # past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
 # of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
 # 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
+# Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
+# prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
 REGION_WEIGHT_OVALS = 10.0
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp

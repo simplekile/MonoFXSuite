@@ -42,6 +42,7 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "depth_min": (0.0, 1.0),
     "influence": (0.0, 3.0),
     "max_reach_cm": (1.0, 100.0),
+    "influence_mode": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
@@ -58,6 +59,7 @@ SETTING_LABELS: dict[str, str] = {
     "depth_min": "Lock depth min",
     "influence": "Influence",
     "max_reach_cm": "Max reach",
+    "influence_mode": "Influence mode",
 }
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
@@ -89,6 +91,10 @@ SETTING_TIPS: dict[str, str] = {
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
                     "Influence says: skin farther than every lock's reach grows no hair. Influence does not change it. "
                     "Update regions to apply",
+    "influence_mode": "0 Compete: the lock takes its skin from its neighbours. 1 Overlap: it also grows on skin "
+                      "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
+                      "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
+                      "over another (a fringe over the base). Update regions to apply",
 }
 
 DISPLAY_LABELS: dict[str, str] = {

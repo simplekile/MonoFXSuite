@@ -160,24 +160,30 @@ def prim_centres(geo):
     return np.stack([np.bincount(vprim, weights=P[vpoint, k], minlength=n) for k in range(3)], axis=1) / cnt[:, None]
 
 
-def carry_owners(old_at, owners, dists, new_centres):
+def carry_owners(old_at, owners, dists, new_centres, weights=None):
     """Pure but for the point lookup: the stored split read onto another grid. Each old frozen point (`old_at`, its place
     on the new grid) gives its owners to the new prim whose centre is nearest it, and each new prim also takes the
     owners of the old point nearest its centre (so a finer grid leaves no prim without them). A coarser grid keeps
     every lock: one prim then holds the owners of all the old prims it covers (read by the closest centre alone, 19 of
     Helen's 61 locks lost all their skin going from level 2 to 1). Owners in order: the nearest old point's first, then
-    the others by how many old points gave them. Returns (owners, owner_dist) per new prim."""
+    the others by how many old points gave them. Returns (owners, owner_dist) per new prim; with `weights` (note 49
+    Overlap: the frozen `owner_weight` lists) also the weights, each owner's from the old point it came by, and []
+    where the old point had none (an owner without a weight there: [] for the prim, owners share evenly)."""
     np = _np()
     n_new = len(new_centres)
     to_new = gm._nearest(np.asarray(old_at, np.float32), np.asarray(new_centres, np.float32))
     from_old = gm._nearest(np.asarray(new_centres, np.float32), np.asarray(old_at, np.float32))
     gave: list[dict[int, list]] = [dict() for _ in range(n_new)]
+    def _w(i):
+        w = list(weights[i]) if weights is not None else []
+        return w if len(w) == len(owners[i]) else [None] * len(owners[i])
+
     for i, j in enumerate(to_new):
         g = gave[int(j)]
-        for o, d in zip(owners[i], dists[i] if dists is not None else [-1.0] * len(owners[i])):
-            r = g.setdefault(int(o), [0, float(d)])
+        for o, d, w in zip(owners[i], dists[i] if dists is not None else [-1.0] * len(owners[i]), _w(i)):
+            r = g.setdefault(int(o), [0, float(d), w])
             r[0] += 1
-    out_o, out_d = [], []
+    out_o, out_d, out_w = [], [], []
     for j in range(n_new):
         k = int(from_old[j])
         first = [int(o) for o in owners[k]]
@@ -185,6 +191,11 @@ def carry_owners(old_at, owners, dists, new_centres):
         rest = sorted((o for o in gave[j] if o not in first), key=lambda o: (-gave[j][o][0], o))
         out_o.append(first + rest)
         out_d.append([float(d) for d in dk] + [gave[j][o][1] for o in rest])
+        if weights is not None:
+            ws = _w(k) + [gave[j][o][2] for o in rest]
+            out_w.append([] if any(w is None for w in ws) else [float(w) for w in ws])
+    if weights is not None:
+        return out_o, out_d, out_w
     return out_o, out_d
 
 
@@ -205,7 +216,13 @@ def _carried(node, frozen, fine, got):
     dists = (frozen.pointFloatListAttribValues("owner_dist") if hasattr(frozen, "pointFloatListAttribValues") else
              [p.floatListAttribValue("owner_dist") for p in frozen.points()]) if has_d else None
     centres = prim_centres(fine)
-    own, dist = carry_owners(old_at, owners, dists, centres)
+    has_w = frozen.findPointAttrib("owner_weight") is not None     # note 49 Overlap: only while a lock is in Overlap
+    if has_w:
+        wts = (frozen.pointFloatListAttribValues("owner_weight") if hasattr(frozen, "pointFloatListAttribValues") else
+               [p.floatListAttribValue("owner_weight") for p in frozen.points()])
+        own, dist, wout = carry_owners(old_at, owners, dists, centres, weights=wts)
+    else:
+        own, dist = carry_owners(old_at, owners, dists, centres)
     out = hou.Geometry(frozen)       # its details and attributes as they are, its points made again
     out.deletePoints(out.points())
     out.createPoints([tuple(float(v) for v in c) for c in centres])
@@ -218,9 +235,12 @@ def _carried(node, frozen, fine, got):
         pt.setAttribValue("lock_owners", o)
         if has_d:
             pt.setAttribValue("owner_dist", d)
+    if has_w:
+        for pt, w in zip(out.points(), wout):
+            pt.setAttribValue("owner_weight", w)
     # any other point attribute (whatever the split rule stores per point) comes from the old point nearest the new
     # prim's centre: the carry depends only on the owners, never on how they were computed
-    skip = {"P", "Pw", "lock_owners", "owner_dist", config.ATTR_LOCK_OWNER, ATTR_UV}
+    skip = {"P", "Pw", "lock_owners", "owner_dist", "owner_weight", config.ATTR_LOCK_OWNER, ATTR_UV}
     others = [a for a in frozen.pointAttribs() if a.name() not in skip]
     if others:
         from_old = gm._nearest(np.asarray(centres, np.float32), np.asarray(old_at, np.float32))

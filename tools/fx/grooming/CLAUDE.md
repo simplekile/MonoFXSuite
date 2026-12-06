@@ -1091,6 +1091,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     handle"). `set_handle_count` (auto, + / -) and a count change through `set_points` space evenly again
     (`_recount`). Viewer state: Ctrl + click on a picked lock's guide in Edit inserts (`points_view.nearest_spine_point`),
     Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
+- v0.3 W2B note 49 Influence Mode Overlap (2026-12-06; numbers in the plan block "Note 49", "Overlap built by 072"):
+  - Setting `influence_mode` (0 Compete, >= 0.5 Overlap). Compete runs without the Overlap locks
+    (`grooming_adapter._compete_parts`), then `logic.overlap_owners` adds them where their oval or their mesh (the
+    mesh limit's test: within REGION_MESH_OVER_CM of the nearest in-reach mesh of the group) lies, within Max reach.
+    Never "listed in region_mesh": every lock of the group is listed at every prim.
+  - Density split by effective influence: frozen point array `owner_weight` -> prim `owner_w` (region_prims) -> per
+    lock `share_w` (region_cut), read instead of `share` by every divisor. Written only while a lock is in Overlap;
+    without one the groom and every key are as before. Add a new `share` reader with the same `share_w` check.
+  - Local update strips Overlap ids, splits Compete locally, adds Overlap over the whole scalp; a change of the
+    Overlap set splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
+  - `config.REGION_WEIGHT_OVALS` stays: with it off bang_02's skin thins (0.207 -> 0.285) and ~400 prims move among
+    other locks, though bang_08 (the reason it was kept) is inside its mesh either way.
 - v0.2b lock redraw, B2 network and adapter (2026-11-20; sandbox `tests/t79_redraw_network/`, `report.md` there;
   acceptance `tests/houdini/grooming/accept_v02b.py` + `_sub.py` / `_shot.py` / `_lib.py`, pytest
   `tests/test_grooming_adapter_spines.py`):

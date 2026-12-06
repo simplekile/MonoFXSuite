@@ -3533,3 +3533,43 @@ beyond accept's; memory under a long undo chain.
     lead split reads 0.322 after Update regions (hair_back_04). On note 49's split the worst is hair_base_17 in its
     ninth tenth (0.331; its first two tenths read 1.0 / 0.99 but the check judges tenths 3-9). Not traced; a guess:
     strands rooted under the far end of its floating mesh crossing the gap there.
+- Overlap built by 072 (2026-12-06, branch `claude/grooming-v03-w2b-note49-wip`; pytest
+  `tests/test_grooming_overlap.py`; sandbox `tests/t119_w2b/` ov.py / ovqc.sh / w2c_w.py, headless):
+  - Setting `influence_mode` (0 Compete, 1 Overlap, read as Overlap from 0.5; inherited All locks > group > lock like
+    every setting; panel slider 0-1 for now, a proper toggle is panel work). In `_SPLIT_SETTINGS`, so a change re-splits.
+  - Split: Compete (`region_owners` / `region_owners_local`) runs without the Overlap locks (`_compete_parts`: their
+    roots, ovals, Influence, reach and mesh distances left out), then `logic.overlap_owners` adds each Overlap lock
+    inside its root oval and wherever its mesh lies over the skin by the mesh limit's own test (within
+    REGION_MESH_OVER_CM of the nearest mesh of the point's group among the locks within their reach), within its
+    Max reach, effective influence > 0. `region_mesh` lists every lock of the group at every prim, so "listed" is
+    not "over": the first build took that and gave each Overlap lock all 24,320 prims.
+  - Density: `logic.owner_weights` (effective influence per owner) frozen as the point array `owner_weight` only
+    while some lock is in Overlap; region_prims carries it as prim `owner_w` and a weighted mean density; region_cut
+    writes `share_w` = all weights / the lock's own, which region_frame / region_join / region_density / mask_apart
+    divide by instead of `share` when it exists. Without an Overlap lock nothing is written and every reader takes
+    the old path (pytest unchanged, full split owners identical to ae18526's on Helen). mask_read's tables and
+    region keys take the weights (digest and each lock's area / divisor). W2C: `carry_owners(weights=)` carries each
+    owner's weight with it ([] when one came without), owner_weight skipped from the copy-nearest attributes.
+  - Local update: the old owners stripped of the Overlap ids, Compete local on the rest, Overlap added over the
+    whole scalp again; a change of which locks are in Overlap splits in full (`_LAST_SPLIT` keeps the set). Points
+    outside the local set whose owners change get their owner_dist too.
+  - Helen (n49F2 copy re-split on this code as the baseline; its stored split was 918 prims off the current rule
+    before this change, the same with ae18526's code), hair_bang_04 / 05 / 12 / 13 / 08 in Overlap: one undo step,
+    full split 1.24 s; Overlap prims 7 / 5 / 10 / 10 / 134, all shared; 151 prims weighted; strands 99,926 ->
+    99,924. Changed locks: bang_08 1,113 -> 750 (its skin now shared half and half with bang_20, 3,650 -> 3,804),
+    bang_10 1,566 -> 1,772, bang_12 149 -> 138, bang_13 146 -> 140, bang_02 / 03, back_05 / 19, base_20 a few.
+    Local after 4 edits (bang_01 Influence, bang_04 Influence, bang_08 Max reach, base_10 Influence): 44-127 points,
+    0.71-0.83 s, owners and weights equal to the full split each time; undo back to the Overlap split, undo of the
+    mode back to the Compete split with no owner_weight. W2C accept 25/25 on the Overlap scene; remesh / scale 1.1:
+    owner_weight carried on every prim with its owners (0 mismatched).
+  - grooming-check, Compete -> Overlap (same build): tip_center_off_worst 1.16 -> 0.80, lock_fold_worst 0.094 ->
+    0.053, width_bulge_worst 2.14 -> 1.70, tip_end_wide 15.3 -> 12.8, lock_turned 0.067 -> 0.033 (bang_12 / 13),
+    lock_skin_thin_worst 0.226 -> 0.207 (bang_02); bang_08 inside 0.922 -> 0.938, outside 0.003. Nothing worse.
+    Fails before and after: maxseg, lock_dmax, root_clumped / spacing, width_bulge, tip_*, lock_fold, skin_thin.
+  - `REGION_WEIGHT_OVALS` stays (proposed). Its reason no longer shows: with the cap off bang_08 reads inside 0.933,
+    outside 0.003 (Compete) and 0.938 (Overlap). But the cap off moves 431 (Compete) / 398 (Overlap) prims among
+    other bang and base locks (base_13 1,065 -> 622, base_16 2,459 -> 2,022, bang_02 1,276 -> 944) and thins
+    bang_02's skin: lock_skin_thin_worst 0.207 -> 0.285 with Overlap (0.226 -> 0.329 without), uncovered worst
+    0.125 -> 0.143. The comment in config says why.
+  - Not tested: the panel row and its look (GUI), an Influence mask with Overlap (the mask has no source yet), a
+    group-level Overlap, Overlap on a drawn lock's delete path (`_split(only=...)`: pytest-free, hython not run).

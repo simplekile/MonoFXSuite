@@ -553,6 +553,7 @@ VEX_REGION_PRIMS = """// prim lock_owners: the frozen split (Update regions: one
 // provisional point owners. Stacked locks share a prim: share = number of owners, density = their
 // mean (each owner grows its density / share there, so the prim's strand count stays the same).
 int own[];
+float ow[];
 int nf = npoints(2);
 if (nf > 0) {
     vector c = 0;
@@ -562,6 +563,15 @@ if (nf > 0) {
     int src = nearpoint(2, c);   // by position, never by prim number: a re-exported scalp may reorder
     own = point(2, "lock_owners", src);
     if (haspointattrib(2, "owner_dist")) f[]@owner_dist = point(2, "owner_dist", src);
+    // note 49 Overlap: where an Overlap lock is an owner, how the prim's density is divided among its owners (by
+    // effective influence); the frozen split carries owner_weight only while some lock is in Overlap, so without
+    // one this prim has no owner_w and every owner takes density / share as before
+    if (haspointattrib(2, "owner_weight")) {
+        float none[];
+        addprimattrib(0, "owner_w", none);
+        ow = point(2, "owner_weight", src);
+        setprimattrib(0, "owner_w", @primnum, ow);
+    }
 } else {
     int pts[] = primpoints(0, @primnum);
     int ids[], cnt[];
@@ -580,12 +590,15 @@ i@lock_owner = len(own) > 0 ? own[0] : -1;
 i@share = len(own);
 float u = chf("../unit_cm");
 f@area_cm2 = primintrinsic(0, "measuredarea", @primnum) * u * u;
-float dsum = 0;
-foreach (int o; own) {
-    int sp = findattribval(1, "prim", "lock_id", o);
-    if (sp >= 0) dsum += prim(1, "density", sp);
+float dsum = 0, wsum = 0;
+int weighted = len(ow) == len(own) && len(own) > 0;
+for (int k = 0; k < len(own); k++) {
+    int sp = findattribval(1, "prim", "lock_id", own[k]);
+    float wk = weighted ? ow[k] : 1.0;
+    if (sp >= 0) dsum += wk * prim(1, "density", sp);
+    wsum += wk;
 }
-f@density = len(own) > 0 ? dsum / len(own) : 0.0;
+f@density = len(own) > 0 ? dsum / max(wsum, 1e-9) : 0.0;
 // one number for the owner list: mask_read keeps each lock's skin points by a digest of the split
 int oh = 7;
 foreach (int o; own) oh = (oh * 31 + o + 1) % 16777213;
@@ -637,7 +650,18 @@ f[]@surface_keys = sk;
 
 VEX_REGION_CUT = """// only this lock's region (the prims it owns alone or shares)
 int id = prim(1, "lock_id", 0);
-if (find(i[]@lock_owners, id) < 0) removeprim(0, @primnum, 1);
+int k = find(i[]@lock_owners, id);
+if (k < 0) removeprim(0, @primnum, 1);
+// note 49 Overlap: share_w, what this lock's density is divided by on the prim (all weights / its own): 1 + 1 gives 2,
+// 1 + 0.5 gives 1.5 to the first and 3 to the second. Only where the split carries weights (some lock in Overlap);
+// elsewhere the steps below divide by share, the number of owners
+else if (hasprimattrib(0, "owner_w")) {
+    addprimattrib(0, "share_w", 0.0);
+    float w[] = prim(0, "owner_w", @primnum);
+    float sw = i@share;
+    if (len(w) == len(i[]@lock_owners) && len(w) > 0) sw = sum(w) / max(w[k], 1e-6);
+    setprimattrib(0, "share_w", @primnum, sw);
+}
 """
 
 VEX_REGION_MESH = """// per scalp prim of SCALP_FINE: how far each lock's hair mesh (same group) lies from its centroid,
@@ -698,8 +722,9 @@ float dens = prim(1, "density", 0);
 float area = 0;
 for (int pr = 0; pr < nprimitives(0); pr++) {
     float a = prim(0, "area_cm2", pr);   // typed: inside an int expression prim() would return int
-    int sh = prim(0, "share", pr);
-    area += a / max(sh, 1);
+    float sh = prim(0, "share", pr);
+    if (hasprimattrib(0, "share_w")) sh = prim(0, "share_w", pr);   // note 49 Overlap: the lock's own divisor
+    area += a / max(sh, 1.0);
 }
 int sp[] = primpoints(1, 0);
 float w = 0, t = 0;
@@ -776,7 +801,9 @@ VEX_REGION_JOIN = """// per region prim, in parallel (inside region_frame's sing
 // so a small mesh edit never flips a patch of skin at once. That skin is thin on purpose.
 float u = chf("../unit_cm");
 int fl = prim(1, "root_flip", 0);
-float a = f@area_cm2 / max(i@share, 1);
+float shw = i@share;
+if (hasprimattrib(0, "share_w")) shw = prim(0, "share_w", @primnum);   // note 49 Overlap: the lock's own divisor
+float a = f@area_cm2 / max(shw, 1.0);
 vector c = primuv(0, "P", @primnum, {0.5, 0.5, 0});
 float uj = 0, fw = 0;
 if (!fp_out(0, c)) {
@@ -849,7 +876,12 @@ if (k >= 0) { i@whorl = 1; v@whorl_c = set(cs[k * 3], cs[k * 3 + 1], cs[k * 3 + 
 VEX_REGION_DENSITY = """// the lock's density (with the cross-section floor), divided where it shares the scalp
 int prs[] = pointprims(0, @ptnum);
 float s = 0;
-foreach (int pr; prs) { int sh = prim(0, "share", pr); s += sh; }
+int hw = hasprimattrib(0, "share_w");   // note 49 Overlap: the lock's own divisor where weights split the prim
+foreach (int pr; prs) {
+    float sh = prim(0, "share", pr);
+    if (hw) sh = prim(0, "share_w", pr);
+    s += sh;
+}
 s = len(prs) > 0 ? s / len(prs) : 1.0;
 f@density = detail(0, "lock_density") / max(s, 1.0);
 """
@@ -1077,6 +1109,7 @@ float uc = max(chf("../unit_cm"), 1e-6);
 float ld = detail(2, "apart_ld");                       // the lock's roots / cm2 (x the strand factor)
 float sf = detail(2, "apart_sf");
 float share = prim(1, "share", rp);                     // the lock's part of that skin (add is already divided)
+if (hasprimattrib(1, "share_w")) share = prim(1, "share_w", rp);   // note 49 Overlap: its own divisor
 // The automatic roots really kept round this place, roots / cm2: the 8 nearest over the disc they span. The
 // lock's set density x keep says too much where the tool left the skin thin (under floating mesh the automatic
 // roots start the lock: Helen's hair_base_21 holds 26 / cm2 where 150 are set), and the distance came out under
