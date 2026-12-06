@@ -509,6 +509,30 @@ if (vertexprimindex(0, pointvertex(0, @ptnum)) == 0 && nprimitives(1) > 0) {
 }
 """
 
+VEX_SCALP_PROJECT = """// W2C note 36: a Catmull-Clark point back onto the scalp (input 1): closest point, its normal when the scalp has one
+int pr; vector puv;
+xyzdist(1, @P, pr, puv);
+if (pr >= 0) {
+    @P = primuv(1, "P", pr, puv);
+    if (haspointattrib(1, "N") || hasvertexattrib(1, "N")) v@N = primuv(1, "N", pr, puv);
+}
+"""
+
+VEX_SCALP_PROJECT_UV = """// W2C note 36: each vertex's uv from the scalp at its point, looked up a little inside its own polygon so a vertex on
+// a uv seam takes its own side's uv (Catmull-Clark's interpolated uv kept where the scalp has none)
+if (haspointattrib(1, "uv") || hasvertexattrib(1, "uv")) {
+    int pr = vertexprim(0, @vtxnum);
+    vector c = 0;
+    int pts[] = primpoints(0, pr);
+    foreach (int p; pts) c += point(0, "P", p);
+    c /= max(len(pts), 1);
+    vector q = lerp(point(0, "P", vertexpoint(0, @vtxnum)), c, 0.02);
+    int sp; vector suv;
+    xyzdist(1, q, sp, suv);
+    if (sp >= 0) v@uv = primuv(1, "uv", sp, suv);
+}
+"""
+
 VEX_REGION_POINTS = """// provisional point lock_owner (nearest root) for scalps not split yet; the frozen split is per prim.
 // Hidden locks keep their region (hiding never changes another lock's hair); excluded ones take none.
 i@lock_owner = -1;
@@ -3308,7 +3332,7 @@ def _compile_loop(sub, body, begin, end, inner, cb_name="loop_compile"):
     return ce
 
 
-DETAIL, PRIM, POINT = 0, 1, 2
+DETAIL, PRIM, POINT, VERTEX = 0, 1, 2, 3
 # the node's inputs (v0.2b added the fourth, U2: a contract change decided by the user 2026-11-20)
 INPUT_LABELS = ("Scalp (UV)", "Hair mesh (rest)", "Animated hair mesh", "Animated scalp")
 
@@ -3445,7 +3469,16 @@ def build_network(sub) -> None:
     fine = _node(sub, "subdivide", "scalp_subdivide", [in_scalp])
     fine.parm("algorithm").set("osdbilinear")
     fine.parm("iterations").setExpression('ch("../region_subdiv")')
-    scalp_fine = _node(sub, "null", "SCALP_FINE", [fine])
+    # W2C note 36: Catmull-Clark, its points put back on the scalp (closest point; N and uv from there), so roots
+    # grown on it stay on the skin; Bilinear stays the switch's first input (scenes saved before: byte for byte)
+    fine_cc = _node(sub, "subdivide", "scalp_subdivide_cc", [in_scalp])
+    fine_cc.parm("algorithm").set("osdcc")
+    fine_cc.parm("iterations").setExpression('ch("../region_subdiv")')
+    fine_proj = _wrangle(sub, "scalp_cc_project", VEX_SCALP_PROJECT, POINT, [fine_cc, in_scalp])
+    fine_uv = _wrangle(sub, "scalp_cc_uv", VEX_SCALP_PROJECT_UV, VERTEX, [fine_proj, in_scalp])
+    fine_pick = _node(sub, "switch", "scalp_smoothing", [fine, fine_uv])
+    fine_pick.parm("input").setExpression('ch("../region_subdiv_method")')
+    scalp_fine = _node(sub, "null", "SCALP_FINE", [fine_pick])
     frozen = _node(sub, "python", "frozen_regions", [scalp_fine])
     frozen.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_frozen_regions(hou.pwd())\n")
@@ -4086,6 +4119,9 @@ PARM_HELP: dict[str, str] = {
                   "inputs follow time. Set it to the frame the groom was modelled on.",
     "region_subdiv": "Subdivisions of the scalp before Update regions (each x4 polygons), so even a thin lock gets a "
                      "region of several polygons. Higher: finer regions, a slower Update regions.",
+    "region_subdiv_method": "How the scalp is subdivided for regions and painting. Smooth (Catmull-Clark): a rounder "
+                            "grid, its points put back on the scalp so roots stay on the skin; Flat (Bilinear): the "
+                            "scalp's own polygons cut up (scenes made before keep it).",
     "spine_points": "Bands each lock's spine is measured in. Higher: follows tight bends, slower Detect and cook; "
                     "lower: lighter, smoother spines.",
     "root_tolerance": "Share of a mesh piece's distance-to-scalp range taken as its root (0 to 0.3). Raise it when "
@@ -4296,6 +4332,11 @@ def _parm_templates() -> hou.ParmTemplateGroup:
                                               min=-100.0, max=1000.0))
     adv.addParmTemplate(hou.IntParmTemplate("region_subdiv", "Region subdivisions", 1,
                                             default_value=(config.REGION_SUBDIV,), min=0, max=4))
+    # W2C note 36: the fine scalp's subdivision. The default is Bilinear so a scene saved before opens unchanged (it
+    # holds no value of the parm); a node made now gets Catmull-Clark (grooming_adapter.on_created)
+    adv.addParmTemplate(hou.MenuParmTemplate("region_subdiv_method", "Region smoothing", ("bilinear", "catmullclark"),
+                                             menu_labels=("Flat (Bilinear)", "Smooth (Catmull-Clark)"),
+                                             default_value=0))
     adv.addParmTemplate(hou.IntParmTemplate("spine_points", "Spine segments", 1, default_value=(48,),
                                             min=3, max=100, min_is_strict=True))
     adv.addParmTemplate(hou.FloatParmTemplate("root_tolerance", "Root tolerance", 1, default_value=(0.03,),

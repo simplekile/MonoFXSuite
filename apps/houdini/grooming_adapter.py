@@ -1908,8 +1908,33 @@ def on_created(node) -> None:
             node.setUserData(LOOKUP_NOTE, "new node: the default")
     except hou.Error:
         pass
+    new_node_smoothing(node)
     install_playbar_callback()
     register_points_state()
+
+
+def new_node_smoothing(node) -> bool:
+    """W2C note 36: a node made now subdivides its fine scalp Catmull-Clark (`scalp.METHOD_NEW`); the parm's default
+    stays Bilinear so a scene saved before (no value of the parm in its file) opens unchanged. A node pasted with a
+    groom (its data already holds locks) keeps what it was copied with. Undo off: part of making the node. True when
+    set."""
+    p = node.parm(grooming_scalp.PARM_METHOD)
+    if p is None:
+        return False
+    text = data_text(node)
+    if text.strip() not in ("", "{}"):
+        try:
+            held = model.GroomData.from_json(text)
+        except Exception:
+            return False
+        if held.locks or held.orphans:
+            return False
+    try:
+        with hou.undos.disabler():
+            p.set(grooming_scalp.sc.METHODS.index(grooming_scalp.sc.METHOD_NEW))
+    except hou.Error:
+        return False
+    return True
 
 
 def on_updated(node) -> None:
