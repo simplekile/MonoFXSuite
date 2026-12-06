@@ -4412,3 +4412,14 @@ about 0.88: their Compete territories are thin (bang_03's deepest prim is 1.2 cm
 not own) is less than (1 - Influence) x its deepest prim's depth, never its root oval. So 0.5 gives up the outer half
 of its depth and keeps the inner half, and 0 keeps only its root oval.
 Above 1 the 10 cm band (INFLUENCE_BAND_CM) stays as built.
+
+### The user's pick: Influence growth stays connected, measured along the skin (2026-12-06; lead 044)
+
+075's owner maps (`t122_w4/lcase/vis/infl_03.png`, 18dfa22) show bang_03 at Influence 1.25-3 taking a patch of forehead
+skin on the far side of the part, 10-15 cm from its own root strip and NOT connected to it (other locks' skin between).
+Strands root over the whole territory and are then fitted to the lock, so roots there would run across other locks'
+skin. Picked: above 1 the skin a lock may take past its mesh limit is grown from its own territory over the scalp's
+prim neighbours (connected), and the band (Influence - 1) x INFLUENCE_BAND_CM is a distance along the skin (geodesic over
+the scalp's prim adjacency), not a straight line. A prim is taken only if a chain of prims the lock takes links it to
+the lock's own territory. Below 1 (giving up a share of depth from the edge) is unchanged. Proof: 075's owner maps show
+no detached patch at any value, and a root close-up shows no strand crossing another lock's skin near its root.
