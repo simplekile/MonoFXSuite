@@ -175,18 +175,20 @@ __DEVICE__ float4 mb_sprite_offset(__TEXTURE2D__ vectors, int x, int y, float4 v
 }
 
 // Blender's two vectors (p to the previous frame, n to the next) of a point behind the camera at one of those
-// frames: both point the same way and exactly the one to that frame lands across the image centre. 1 when it
-// is the next frame, 2 the previous, 0 neither (a turn keeps both on the pixel's side).
+// frames: both point the same way, and the one to that frame, blown up by the projection through the image
+// centre, is the longer and lands across the centre. 1 when it is the next frame, 2 the previous, 0 neither (a
+// turn keeps the longer on the pixel's side). Only the longer is tested: the shorter is the point's real
+// position at the other frame and may land across the centre too (lens plate: an arc of the card's pixels
+// failed a test on both, kept the parabola and drew a dark band along the motion).
 __DEVICE__ int mb_crossing(float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
 	if (params->vecType != 1 || px * nx + py * ny <= 0.0f) return 0;
 	float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
-	int crossN = cx * (cx + nx) + cy * (cy + ny) < 0.0f;
-	int crossP = cx * (cx + px) + cy * (cy + py) < 0.0f;
-	if (crossN == crossP) return 0;
-	float dx = crossN ? nx : px, dy = crossN ? ny : py;
+	int nLonger = nx * nx + ny * ny >= px * px + py * py;
+	float dx = nLonger ? nx : px, dy = nLonger ? ny : py;
+	if (cx * (cx + dx) + cy * (cy + dy) >= 0.0f) return 0;
 	float len = mb_len(dx, dy);
 	if (len <= (px * nx + py * ny) / _fmaxf(len, 1e-6f)) return 0;
-	return crossN ? 1 : 2;
+	return nLonger ? 1 : 2;
 }
 
 // Its growth rate: the size at shutter time t is 1 / (1 + K t) of the size at the frame. 0 for no such point.
@@ -207,6 +209,7 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 	float4 raw = v;
 	float px = mb_clean(v.x) * params->scaleX, py = mb_clean(v.y) * params->scaleY;
 	float nx = px, ny = py, sb = params->open, sf = params->close;
+	float cardCap = 0.0f;
 	if (params->vecType == 1) {
 		// Blender: R, G = the motion to the previous frame, B, A = MINUS the motion to the next one
 		// (measured on Blender 5.2, docs/architecture/fusion_motion_blur.md). The position at time t is the
@@ -241,6 +244,11 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 					float4 off = mb_sprite_offset(vectors, x, y, raw, params);
 					float eb = 1.0f / _fmaxf(1.0f + k * tb, 0.05f) - 1.0f, ef = 1.0f / _fmaxf(1.0f + k * tf, 0.05f) - 1.0f;
 					v = to_float4(gb * dx + eb * off.x, gb * dy + eb * off.y, gf * dx + ef * off.x, gf * dy + ef * off.y);
+					// Max Blur on each pixel apart cut the longer paths of the fan and left the shorter ones:
+					// the line where the cut starts showed as a dark band along the motion (lens plate, Max
+					// Blur 200). The whole card is scaled alike, by its longest path (at its radius).
+					float rad = off.z > 0.0f ? off.w : 0.0f;
+					cardCap = (_fabs(gb) + _fabs(gf)) * len + (_fabs(eb) + _fabs(ef)) * rad;
 				}
 			}
 		}
@@ -248,6 +256,7 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 		v = to_float4(sb * px, sb * py, sf * px, sf * py);
 	}
 	float span = mb_span(v, params);
+	if (cardCap > 0.0f) span = _fmaxf(span, cardCap);
 	if (span > params->maxLen) v *= params->maxLen / span;
 	_tex2DVec4Write(dst, x, y, v);
 }
@@ -567,7 +576,10 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	if (K == 3 && mb_span(q, params) >= 1.0f) { P3 = q; K = 4; }
 	if (dX.y > 0.5f) {
 		float4 own = vX * (lN / dX.y);
-		int apart = mb_apart(own, P0);
+		// A card flying past the lens fans its paths out from its centre: the pixel's own path crossed the
+		// 15 degree test along a line, the samples changed there, and a dark band ran along the motion (lens
+		// plate). A card pixel always walks its own path too.
+		int apart = dX.z != 0.0f || mb_apart(own, P0);
 		if (K > 1) apart = apart && mb_apart(own, P1);
 		if (K > 2) apart = apart && mb_apart(own, P2);
 		if (K > 3) apart = apart && mb_apart(own, P3);

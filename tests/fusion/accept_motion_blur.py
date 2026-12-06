@@ -522,8 +522,8 @@ def check_lens():
 
 # measured 2026-12-06: lens 0.0944 before the perspective path, 0.0750 with it, 0.0472 with the card's growth
 # (the disc on its exact path at its frame-0 size scores 0.0676), 0.0385 with the card as one front layer
-# (no ring at its frame-0 outline)
-LENS_LIMIT, TURN_LIMIT = 0.045, 0.0035
+# (no ring at its frame-0 outline), 0.0312 with Max Blur scaling the whole card alike (no dark band)
+LENS_LIMIT, TURN_LIMIT = 0.036, 0.0035
 
 
 def check_sweep():

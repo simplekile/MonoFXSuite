@@ -388,8 +388,15 @@ on (Quality 128, 180 degrees, Center Bias 0).
   (the tile's sample line is not the pixel's own path), and the old level mix is right there: the two are blended
   by A (smoothstep over 0-0.5), the front one alone at the outline. Lens plate 0.0472 -> 0.0385, profile across
   the outline smooth; frame 24 0.0608 (the same), 0.055 with Max Blur 600 (0.0512 before: the overlapping small
-  particles); seven frames 0.0297. Left: a thin dark line along the card's motion through its centre, and a 1-2
-  px band just outside the card's sides that the growth does not reach.
+  particles); seven frames 0.0297.
+- The dark band along the motion (2026-12-06): Max Blur capped each pixel's path apart, so on a growing card
+  (paths fanning out from its centre) the longer ones were cut and the shorter ones left; the line where the cut
+  began showed as a dark band ahead of it and a bright one behind (lens plate at Max Blur 200; gone at 600). A
+  card is now scaled alike, by its longest path (|g_open| + |g_close|) |d| + (|e_open| + |e_close|) radius. Also
+  a card pixel always walks its own path (the 15 degree test switched along a line of the fan). Lens plate
+  0.0385 -> 0.0312; frame 24 0.0643 at Max Blur 200 (0.0608 before: the whole card is now cut short alike, a
+  shorter but clean blur), 0.053 at 600 (0.055); seven frames 0.0302. Left: short faint streaks at the card's
+  back and top edges (tile sampling), and a 1-2 px band just outside its sides.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
