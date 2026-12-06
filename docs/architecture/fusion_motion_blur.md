@@ -416,8 +416,29 @@ on (Quality 128, 180 degrees, Center Bias 0).
     A card cut by the frame's edge has its centre fit off by more than 2 px per pixel, so it drew nothing and
     vanished.
   The layer got a kernel of its own: the gather already takes 7 textures, and with 3 more the last one read 0.
-  Left: Max Blur still cuts a card right at the lens short (raise it for such shots). Only the largest card per
-  tile is drawn apart; smaller cards beside it keep the gather.
+  Only the largest card per tile is drawn apart; smaller cards beside it keep the gather.
+- The card layer is not held to Max Blur (2026-12-06). Drawn exactly, a card costs the same at any length, and
+  Max Blur 200 cut a card at the lens short. Max Blur still holds every other blur, and cards left to the gather.
+  To match this, `MonoFXMB_CardTileKernel` looks at every tile holding a card, not just those within Max Blur.
+  It keeps a card for a tile when the card's sweep reaches it: the centre runs along d between its open and
+  close places, and the card is at most (1 + e) x 1.5 x its radius on the way. The 1.5 is there because a card
+  cut by the frame's edge has its radius fitted to what is left of it. The layer takes one time sample per
+  ~1.5 px of sweep, 32-512.
+  A card cut by the frame's edge has no image outside the frame, so grown, it showed the frame's edge as a
+  straight cut. A point that maps outside the frame now reads the point opposite the card's centre instead (a
+  sprite is round).
+  Results:
+
+  | Test | Before | After |
+  |---|---|---|
+  | Lens plate | 0.0100 | 0.0006 |
+  | Fusion 3D f23 | 0.0437 (energy 1.03) | 0.0289 (0.99) |
+  | Fusion 3D f24 | 0.0543 | 0.038 |
+  | f18 | 0.0405 | 0.0396 |
+
+  Left: where another particle covers the card in the frame, nothing is known of the card behind it, so the
+  grown card shows those particles' shapes (f23: a sharp yellow shard and pink marks inside the big card that
+  Fusion's 3D blur shows soft).
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
