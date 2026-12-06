@@ -3244,6 +3244,8 @@ branch, so the other can carry on. Newest first.
   `config/Hotkeys` default bindings of two shelf tools; block "P5 L / B from Select too" at the end. No push.
 - **2026-12-06, 072, Influence mode menu:** branch `claude/grooming-v03-influence-menu` (from 859792b): Compete /
   Overlap menu; block "Influence mode as a menu" at the end. No push.
+- **2026-12-06, 072, back_04 / back_20 traced:** same branch, docs only: `spine_smooth` spreads a sharp real mesh
+  twist; block "back_04 / back_20 leave their Section" at the end, proposed fix for v0.3.1. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e
@@ -3895,3 +3897,53 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 - **Seen, not changed:** at 400 px the compact setting label is 1-2 px short of "Influence mode", and at 400 px,
   scale 1.5, of "Lock depth min". This was already so with the slider.
 - **Not tested:** the menu in GUI Houdini (only offscreen, and with fake data).
+
+### back_04 / back_20 leave their Section at tenths 7-8: traced (072, 2026-12-06, branch `claude/grooming-v03-influence-menu`; sandbox `tests/t119_w2b/probe_b0420/`)
+
+The v0.3.1 KNOWN, lock_outside on plain helen_v01: 0.405 (hair_back_04) and 0.383 (hair_back_20). Headless, the
+scene re-split by the head (`out/b04/helen_v01_head.hiplc`), this branch's HDA. No code changed.
+
+- **What "outside" is here:** all of it is along the mesh's thin axis, none along the wide one (`outside.py`).
+  - At tenth 7 the hair is 5.65 x 5.44 cm across (p1-p99) against the mesh's 8.81 x 3.21. At tenth 8 it is
+    8.3 x 3.58 against 12.0 x 1.7.
+  - The hair's ribbon is turned 52.7 deg (tenth 7) and 19.1 deg (tenth 8) from the mesh's. So its width lands on the
+    mesh's thickness.
+  - hair_back_05 (fine) is turned 0.5-8 deg in every tenth.
+  - The probe reproduces qc to the digit (0.313 / 0.405).
+- **Why it is turned:** the lock's frame (`lock_axis` on SPINES) is not the mesh's there, and the hair follows the frame.
+  - In one transported frame, spine point by spine point (`frame.py`): the raw band axis (`spine_resample`, before
+    `spine_smooth`) matches the mesh's own cross-section within 1-3 deg everywhere, also through the turn.
+  - The mesh itself really twists about 110 deg over four spine points at u 0.69-0.76 (back_04 j32-36: -35, -50,
+    -112, -142, -147 deg). It is flat on both sides (anisotropy 0.89-0.99). Round only at j33-34 (0.71, 0.47), where it
+    turns. The bands are not slanted (`bands.py`: each spans 0.02-0.04 of the spine).
+  - `spine_smooth` (VEX_SPINE_SMOOTH, 18 passes, so 72 of [1 2 1] on the doubled angle, about +-6 spine points,
+    ~11 cm) spreads that turn over about 20 spine points. The final axis runs ahead of the mesh by 8 -> 32 deg over j24-32
+    and lags it by 50 -> 0 deg over j35-45 (u 0.74-0.94): tenths 6-8.
+  - back_20 is back_04's mirror (the same numbers with the sign flipped). back_05 has no sharp turn: final within
+    6.6 deg of the mesh.
+- **Shown by a test, not a fix:** only `spine_smooth` lowered (`PROBE_PARMS`, `smooth_*.json`):
+
+  | `spine_smooth` | back_04 | back_20 |
+  |---|---|---|
+  | 18 (default) | 0.405 | 0.383 |
+  | 8 | 0.261 | 0.306 |
+  | 4 | 0.171 | 0.180 |
+
+  - At 4, the worst lock on Helen is 0.180, under the 0.30 limit.
+  - Not a fix: the same parm blurs the spine's centroids, which it exists for (band centroids and frames jumped
+    from band to band, "median corner 34 deg every 2.8 cm"). The angle blur exists for round sections, where a band's
+    axis is random (Helen's crown caps turned 40-145 deg between neighbours).
+  - Kink / zigzag at 8 and 4 were not measured.
+- **Proposed fix (v0.3.1, the lead's call; not in the strands / split code, so not done here):** blur the axis angle
+  by how flat the band is, not evenly.
+  - `spine_build` writes each band's anisotropy (it computes it already for `round_section`) as a spine point
+    attribute.
+  - `spine_smooth` blurs the doubled angle with weights from it: a round band (anisotropy under ~0.6) takes its
+    neighbours' angle; a flat band keeps its own, blurred only lightly (a few passes against band noise).
+  - The centroid blur stays as it is.
+  - It changes the frame of every lock whose mesh twists. So every Helen reference that reads the frame moves (lock
+    shape, kink, outside, fill), and it needs a full accept_v03 and grooming-check re-record with the cause.
+  - Expected on back_04 / back_20: about the `spine_smooth` 4 numbers or lower, since their turn is flat on both sides.
+- Data: `probe_b0420/outside.py`, `twist.py`, `bands.py`, `frame.py`; outputs `base.json`, `twist.json`,
+  `bands.json`, `frame.json`, `smooth_{18,8,4}.json`.
+- Not tested: the proposed fix itself; any scene but helen_v01.
