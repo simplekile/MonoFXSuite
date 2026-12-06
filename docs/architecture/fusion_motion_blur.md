@@ -591,7 +591,24 @@ on (Quality 128, 180 degrees, Center Bias 0).
   | f24 | 0.0342 | 0.0309 |
   | Eleven frames, mean | 0.0231 | 0.0225 |
 
-  Left: some particles seen through the edge come out rounder and more dotted than the 3D blur's streaks.
+  These particles still came out as round dots with a faint streak. The gather left out the drawn card's pixels
+  as samples, so a particle there had nothing behind it to fade into over its own blur. It kept its full colour
+  where it sits, and only its streak over the card was faint. With what shows through the edge handed out, the
+  gather now takes the card's pixels as what lies behind the card: far, still and empty (colour 0). Each
+  particle fades along its own path, as in the 3D blur. Only when BehindKernel ran (`params.behind`); without it
+  they are left out as before.
+  - Recomputing the tiles from the borrowed paths changed nothing: the neighbour max already reaches them.
+  - Handing out the colour behind the card (CardClean's right half) through BehindKernel would need it to read
+    the card layer's output. That hung headless Fusion, so the colour is taken as 0.
+
+  | Frame | Before | After |
+  |---|---|---|
+  | f18 | 0.0208 | 0.0206 |
+  | f23 | 0.0255 | 0.0254 |
+  | f24 | 0.0309 | 0.0312 |
+  | Eleven frames, mean | 0.0225 | 0.0225 |
+
+  The numbers barely move, but the look does: streaks instead of dots, as in the 3D blur.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 

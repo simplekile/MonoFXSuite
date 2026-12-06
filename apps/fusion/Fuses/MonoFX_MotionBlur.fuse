@@ -101,6 +101,7 @@ MbParams = [[
 	int edgePass;
 	int dirPass;
 	int hasNeighbours;
+	int behind;
 ]]
 
 MbKernels = [[
@@ -1092,8 +1093,14 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;
 		float4 dY = _tex2DVecN(dep, ix, iy, 15);
-		if (mb_skip_card(skip, dY.z, dY.x)) continue;
-		float4 vY = _tex2DVecN(vec, ix, iy, 15);
+		// A pixel of the card drawn apart. With what shows through its edge handed out (BehindKernel), it is what
+		// lies behind the card: far, still and empty. Left out, a particle seen through the edge had nothing to
+		// fade into over its own blur and kept its full colour at its place: a round dot with a faint streak
+		// (Fusion 3D f18).
+		int behindY = mb_skip_card(skip, dY.z, dY.x);
+		if (behindY && !params->behind) continue;
+		if (behindY) dY = to_float4(1.0e9f, 0.0f, 0.0f, 0.0f);
+		float4 vY = behindY ? to_float4_s(0.0f) : _tex2DVecN(vec, ix, iy, 15);
 		float lY = _fmaxf(dY.y, 0.5f);
 		float ox_ = (float)(x - ix), oy_ = (float)(y - iy);
 		float d = mb_len(ox_, oy_);
@@ -1106,7 +1113,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		float onX = (kX < 0 || kX == k) ? mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y) : 0.0f;
 		float f = mb_front(dY.x, zX, params->depthSoft);   // Y in front of (or level with) X
 		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
-		float4 cY = _tex2DVecN(src, ix, iy, params->compOrder);
+		float4 cY = behindY ? to_float4_s(0.0f) : _tex2DVecN(src, ix, iy, params->compOrder);
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
 		int cardXY = cardX && dY.z != 0.0f;
 		// a card's pixel grows with it: at shutter time tau it covers 1 / (1 + K tau)^2 pixels, not 1
@@ -1461,6 +1468,7 @@ function Process(req)
 		edgePass = 0,
 		dirPass = 0,
 		hasNeighbours = 0,
+		behind = 0,
 	}
 
 	-- Blender type: the Depth of the frames before and after gives a card's growth (CardGrowth)
@@ -1548,6 +1556,7 @@ function Process(req)
 			params.edgePass = 2
 			ok = ok and run(req, "MonoFXMB_BehindKernel", bin, gdep, params)
 			params.edgePass = 0
+			params.behind = 1
 		end
 		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", gsrc }, { "vec", gvec }, { "dep", gdep }, { "nmax", nmax },
 			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] }, { "clayer", clayer } }, dst, params)
