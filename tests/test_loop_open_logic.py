@@ -159,3 +159,27 @@ def test_shape_key_names():
     assert lo.shape_key_name("Loop_L", "open", set()) == "Loop_L_open"
     assert lo.shape_key_name("Loop_L", "", set()) == "Loop_L_shape"
     assert lo.shape_key_name("Loop_L", "close", {"Loop_L_close"}) == "Loop_L_close.001"
+
+
+def test_frame_round_loop_corners_on_x():
+    """A round loop has no long axis: the corners go along x, not a random diagonal."""
+    for start in (0.0, 0.4, 1.1):
+        ang = start + np.linspace(0, 2 * np.pi, 24, endpoint=False)
+        pos = np.stack([np.cos(ang), np.zeros(24), np.sin(ang)], axis=1)
+        fr = lo.loop_frame(list(range(24)), pos, True, None)
+        d = pos[fr.corner_b] - pos[fr.corner_a]
+        assert abs(d[0]) / np.linalg.norm(d) > 0.97
+        side1 = [v for v, t in zip(fr.order, fr.t) if 0 < t < 0.5]
+        assert np.mean(pos[side1, 2]) > 0
+
+
+def test_polyline_params_on_and_between_points():
+    line = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0], [2, 0, 1]])
+    pts = np.array([[1.0, 0, 0], [1.5, 0.1, 0], [2.0, 0, 0.25]])
+    np.testing.assert_allclose(lo.polyline_params(pts, line, False), [1.0, 1.5, 2.25], atol=1e-9)
+
+
+def test_polyline_params_closed_wraps():
+    sq = np.array([[0.0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]])
+    pts = np.array([[0.0, 0, 0.5], [0.5, 0, 0]])
+    np.testing.assert_allclose(lo.polyline_params(pts, sq, True), [3.5, 0.5], atol=1e-9)

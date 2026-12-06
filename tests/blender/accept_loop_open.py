@@ -91,6 +91,7 @@ def bezier(name: str, pts: np.ndarray, closed: bool, parent) -> bpy.types.Object
         bp.co = p
         bp.handle_left_type = bp.handle_right_type = "AUTO"
     sp.use_cyclic_u = closed
+    sp.resolution_u = loop_open_nodes.CURVE_RESOLUTION
     ob = bpy.data.objects.new(name, cu)
     bpy.context.scene.collection.objects.link(ob)
     ob.parent = parent
@@ -109,7 +110,8 @@ def hand_rig(ob, verts, radius):
     rest = bezier("rest", pts, closed, ob)
     attr = ob.data.attributes.new("mfx_lo_hand_t", "FLOAT", "POINT")
     vals = np.full(len(pos), -1.0)
-    vals[fr.order] = fr.t
+    rest_pts = loop_open._evaluated_points(bpy.context, rest)
+    vals[fr.order] = lo.polyline_params(pos[fr.order], rest_pts, closed)
     attr.data.foreach_set("value", vals)
     ng = loop_open_nodes.ensure_node_group()
     mod = ob.modifiers.new("MonoFX Loop Open hand", "NODES")
@@ -380,6 +382,109 @@ def test_review_fixes() -> None:
           loop_open.find_rigs(ob))
 
 
+def eye_with_hole(elong: float = 1.6) -> bpy.types.Object:
+    """A sphere with an eye opening at its +z pole, longer along x (on the sphere, so lids slide)."""
+    me = bpy.data.meshes.new("Eye")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=1.0)
+    zs = sorted({round(v.co.z, 5) for v in bm.verts}, reverse=True)
+    above = {v.index for v in bm.verts if v.co.z > zs[4] + 1e-4}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if any(v.index in above for v in f.verts)], context="FACES")
+    for v in bm.verts:
+        v.co.x *= 1 + (elong - 1) * max(0.0, v.co.z)
+        v.co.normalize()
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("Eye", me)
+    bpy.context.scene.collection.objects.link(ob)
+    bpy.context.view_layer.objects.active = ob
+    return ob
+
+
+def hole_ring(ob) -> list[int]:
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    ring = [v.index for v in bm.verts if v.is_boundary]
+    bm.free()
+    return ring
+
+
+def loop_params(ob, rig: str) -> np.ndarray:
+    """Each loop vertex's place as 0..1 around the loop (-1 off it)."""
+    v = np.array([d.value for d in ob.data.attributes[loop_open.attr_name(rig)].data])
+    sp = loop_open._curve(ob, rig).data.splines[0]
+    nseg = len(sp.bezier_points) - (0 if sp.use_cyclic_u else 1)
+    return np.where(v >= 0, v / (nseg * loop_open_nodes.CURVE_RESOLUTION), -1.0)
+
+
+def test_user_test_fixes() -> None:
+    """The five problems found trying the tool (2026-12-06)."""
+    # 1. closed lids meet, and an upper control leaves the lower lid alone
+    fresh()
+    ob = eye_with_hole()
+    ring = hole_ring(ob)
+    base = base_positions(ob)
+    build(ob, ring)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = loop_open.find_rigs(ob)[0]
+    t = loop_params(ob, rig)
+    width = float(np.ptp(base[ring][:, 0]))
+    lower = [i for i in ring if 0.55 < t[i] < 0.95]
+    ctrl = loop_open._controls(loop_open._curve(ob, rig))[2]
+    ctrl.location.z -= 0.2
+    moved = np.linalg.norm(evaluated_positions(ob)[lower] - base[lower], axis=1).max()
+    check("fix: an upper control leaves the lower lid", moved < 1e-4, moved)
+    bpy.ops.object.monofx_loop_open_open(rig=rig)
+    bpy.ops.object.monofx_loop_open_close(rig=rig)
+    ev = evaluated_positions(ob)
+    up = [i for i in ring if 0.02 < t[i] < 0.48]
+    low = [i for i in ring if 0.52 < t[i] < 0.98]
+    gap = max(float(np.linalg.norm(ev[i] - ev[min(low, key=lambda j: abs(t[j] - (1 - t[i])))]))
+              for i in up)
+    check("fix: closed lids meet (eye with an opening)", gap < 0.01 * width, gap / width)
+
+    # 2. the buttons work while a control is active
+    bpy.ops.object.monofx_loop_open_select_controls(rig=rig)
+    check("fix: Close / Save with a control active",
+          bpy.ops.object.monofx_loop_open_close.poll()
+          and bpy.ops.object.monofx_loop_open_save_shape.poll(),
+          bpy.context.active_object.name)
+    bpy.context.view_layer.objects.active = ob
+
+    # 5. controls and the curve are drawn in front of the mesh
+    curve = loop_open._curve(ob, rig)
+    check("fix: controls drawn in front",
+          curve.show_in_front and all(c.show_in_front for c in loop_open._controls(curve)))
+
+    # 3. a duplicated mesh shares the rig: removing it from the copy keeps the original's
+    dup = ob.copy()
+    dup.data = ob.data.copy()
+    bpy.context.scene.collection.objects.link(dup)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = dup
+    bpy.ops.object.monofx_loop_open_remove(rig=rig)
+    bpy.context.view_layer.objects.active = ob
+    check("fix: Remove on a duplicate keeps the original's rig",
+          loop_open._curve(ob, rig) is not None and not loop_open.find_rigs(dup)
+          and bpy.ops.object.monofx_loop_open_close(rig=rig) == {"FINISHED"})
+
+    # 4. a round loop gets its corners along x
+    fresh()
+    ob = eye_with_hole(elong=1.0)
+    ring = hole_ring(ob)
+    build(ob, ring)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = loop_open.find_rigs(ob)[0]
+    t = loop_params(ob, rig)
+    pos = base_positions(ob)
+    loop = [i for i in ring]
+    a = min(loop, key=lambda i: t[i])
+    b = min(loop, key=lambda i: abs(t[i] - 0.5))
+    d = pos[b] - pos[a]
+    check("fix: round loop corners along x", abs(d[0]) / np.linalg.norm(d) > 0.97, d)
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
 test_review_fixes()
@@ -388,6 +493,7 @@ test_node_group()
 test_speed()
 test_operators()
 test_half_mouth()
+test_user_test_fixes()
 
 if FAILED:
     print("FAILED:", ", ".join(FAILED))

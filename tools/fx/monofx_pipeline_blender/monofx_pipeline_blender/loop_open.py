@@ -100,15 +100,25 @@ def _rings(bm, loop: list[int], steps: int = 2) -> list[int]:
     return sorted(seen)
 
 
-def _new_curve(name: str, pts: np.ndarray, closed: bool, parent, coll):
+def _new_curve(name: str, pts: np.ndarray, closed: bool, parent, coll, corners=()):
+    """A Bezier through ``pts``: Auto handles, Vector at ``corners``.
+
+    When a lid closes, the controls on both sides of a corner meet, which leaves an Auto
+    handle there no direction: the upper and lower curves left the corner in opposite
+    directions (a leaf-shaped gap). A Vector handle points at its neighbour on each side.
+    """
     cu = bpy.data.curves.new(name, "CURVE")
     cu.dimensions = "3D"
     sp = cu.splines.new("BEZIER")
     sp.bezier_points.add(len(pts) - 1)
+    sp.use_cyclic_u = closed  # before the handle types, so the handles are worked out cyclic
     for bp, p in zip(sp.bezier_points, pts):
         bp.co = Vector(p)
         bp.handle_left_type = bp.handle_right_type = "AUTO"
-    sp.use_cyclic_u = closed
+    for i in corners:
+        sp.bezier_points[i].handle_left_type = sp.bezier_points[i].handle_right_type = "VECTOR"
+    sp.resolution_u = loop_open_nodes.CURVE_RESOLUTION
+    cu.resolution_u = loop_open_nodes.CURVE_RESOLUTION
     ob = bpy.data.objects.new(name, cu)
     coll.objects.link(ob)
     ob.parent = parent
@@ -120,11 +130,26 @@ def _new_empty(name: str, loc, kind: str, size: float, parent, coll):
     e = bpy.data.objects.new(name, None)
     e.empty_display_type = kind
     e.empty_display_size = size
+    e.show_in_front = True  # a control on the skin is half inside it, and hidden once dragged in
     coll.objects.link(e)
     e.parent = parent
     e.matrix_parent_inverse = Matrix.Identity(4)
     e.location = Vector(loc)
     return e
+
+
+def _evaluated_points(context: Context, curve_ob) -> np.ndarray:
+    """The curve's evaluated points in its own space, in order (what Curve to Points gives)."""
+    dg = context.evaluated_depsgraph_get()
+    dg.update()
+    ev = curve_ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    try:
+        co = np.zeros(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+    finally:
+        ev.to_mesh_clear()
+    return co.reshape(-1, 3)
 
 
 def _rig_collection(context: Context, name: str):
@@ -205,11 +230,13 @@ class MONOFX_OT_loop_open_build(Operator):
         size = max(fr.width, 1e-4) * 0.06
 
         coll = _rig_collection(context, f"LoopRig_{ob.name}_{rig}")
-        live = _new_curve(f"LoopRig_{rig}_curve", pts, closed, ob, coll)
-        rest = _new_curve(f"LoopRig_{rig}_rest", pts, closed, ob, coll)
+        corners = (0, k + 1) if closed else (k + 1,)
+        live = _new_curve(f"LoopRig_{rig}_curve", pts, closed, ob, coll, corners)
+        rest = _new_curve(f"LoopRig_{rig}_rest", pts, closed, ob, coll, corners)
         rest.hide_render = True
         rest.hide_set(True)
         live.hide_select = True
+        live.show_in_front = True
         live.hide_render = True
         for i, p in enumerate(pts):
             e = _new_empty(f"LoopRig_{rig}_ctrl_{i}", p, "SPHERE", size, ob, coll)
@@ -235,7 +262,7 @@ class MONOFX_OT_loop_open_build(Operator):
             ob.data.attributes.remove(ob.data.attributes[name])
         attr = ob.data.attributes.new(name, "FLOAT", "POINT")
         vals = np.full(len(ob.data.vertices), -1.0)
-        vals[fr.order] = fr.t
+        vals[fr.order] = lo.polyline_params(pos[fr.order], _evaluated_points(context, rest), closed)
         attr.data.foreach_set("value", vals)
 
         ng = loop_open_nodes.ensure_node_group()
@@ -250,6 +277,7 @@ class MONOFX_OT_loop_open_build(Operator):
             ("Pivot", piv),
             ("Mirror Axis", mirror.axis if mirror else -1),
             ("Mirror Origin", mirror.origin if mirror else 0.0),
+            ("Pair Total", float((len(pts) - (0 if closed else 1)) * loop_open_nodes.CURVE_RESOLUTION)),
         ):
             loop_open_nodes.set_input(mod, key, value)
         ob.modifiers.move(len(ob.modifiers) - 1, 0)
@@ -264,10 +292,10 @@ class _RigOp:
 
     @classmethod
     def poll(cls, context: Context) -> bool:
-        return bool(find_rigs(context.active_object))
+        return bool(find_rigs(_owner_mesh(context)))
 
     def _rig(self, context: Context):
-        ob = context.active_object
+        ob = _owner_mesh(context)
         rig = self.rig or (find_rigs(ob) or [""])[0]
         curve = _curve(ob, rig)
         if curve is None:
@@ -417,15 +445,16 @@ class MONOFX_OT_loop_open_remove(_RigOp, Operator):
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context: Context) -> set[str]:
-        ob = context.active_object
+        ob = _owner_mesh(context)
         rig = self.rig or (find_rigs(ob) or [""])[0]
         if rig not in find_rigs(ob):
             self.report({"ERROR"}, f"No Loop Open rig {rig!r} on {ob.name}")
             return {"CANCELLED"}
         curve = _curve(ob, rig)  # None when deleted by hand: the rest still goes
-        colls = list(curve.users_collection) if curve is not None else []
+        shared = _sharing_meshes(ob, curve)
+        colls = list(curve.users_collection) if curve is not None and not shared else []
         named = bpy.data.collections.get(f"LoopRig_{ob.name}_{rig}")
-        if named is not None and named not in colls:
+        if named is not None and named not in colls and not shared:
             colls.append(named)
         for coll in colls:
             if coll.name.startswith("LoopRig_"):
@@ -469,6 +498,17 @@ class MONOFX_OT_loop_open_select_controls(_RigOp, Operator):
         return {"FINISHED"}
 
 
+def _sharing_meshes(ob, curve) -> list:
+    """Other meshes whose Loop Open modifier reads ``curve`` (a mesh duplicated with its rig)."""
+    if curve is None:
+        return []
+    return [
+        o
+        for o in bpy.data.objects
+        if o is not ob and any(_curve(o, r) == curve for r in find_rigs(o))
+    ]
+
+
 def _owner_mesh(context: Context):
     """The mesh whose rigs the tab shows: the active mesh, or the parent of an active control."""
     ob = context.active_object
@@ -503,12 +543,15 @@ def draw_loop_open_tab(layout, context: Context) -> None:
         col = layout.box().column(align=False)
         head = col.row(align=True)
         head.label(text=rig, icon="MOD_CURVE")
+        shared = _sharing_meshes(ob, curve)
         for idname, icon, text in (
             (MONOFX_OT_loop_open_select_controls.bl_idname, "RESTRICT_SELECT_OFF", ""),
             (MONOFX_OT_loop_open_remove.bl_idname, "X", ""),
         ):
             o = head.operator(idname, icon=icon, text=text)
             o.rig = rig
+        if shared:
+            col.label(text="Controls shared with " + ", ".join(o.name for o in shared), icon="INFO")
         buttons = col.row(align=True)
         for idname, icon in (
             (MONOFX_OT_loop_open_close.bl_idname, "HIDE_ON"),

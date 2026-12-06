@@ -2,7 +2,12 @@
 
 Every loop vertex (point attribute ``T Attribute`` >= 0) moves by
 ``d = sample(Curve, t) - sample(Rest Curve, t)``: zero while the rig is at rest, whatever the
-fit. Other vertices take their nearest loop vertex's ``d`` times a smoothstep falloff of the
+fit. ``t`` is a place on the curve's evaluated points (``k + u``: between evaluated points k and
+k + 1), so a vertex keeps its place between the same two controls however the curve is
+stretched; a length factor made every vertex slide along the loop when one control moved.
+A loop vertex is ``e`` off the rest curve (the Bezier does not pass through every vertex). The
+lid facing it sits at ``Pair Total - t``; as the two close, ``e`` fades with the distance between
+them, so closed lids meet on the curve instead of keeping the upper and lower offsets apart. Other vertices take their nearest loop vertex's ``d`` times a smoothstep falloff of the
 distance along the surface (Shortest Edge Paths, edge cost = length) up to Radius. With Slide on
 Sphere every vertex keeps its rest distance to Pivot; a vertex on the Mirror plane keeps its
 coordinate on the mirror axis.
@@ -13,7 +18,8 @@ from __future__ import annotations
 import bpy
 
 GROUP_NAME = "MonoFX Loop Open"
-NODES_VERSION = 1
+NODES_VERSION = 2
+CURVE_RESOLUTION = 32  # Bezier resolution of the rig's curves: evaluated points per segment
 
 INPUTS = (
     ("Geometry", "NodeSocketGeometry"),
@@ -25,6 +31,7 @@ INPUTS = (
     ("Pivot", "NodeSocketObject"),
     ("Mirror Axis", "NodeSocketInt"),
     ("Mirror Origin", "NodeSocketFloat"),
+    ("Pair Total", "NodeSocketFloat"),
 )
 
 
@@ -62,6 +69,7 @@ def set_input(mod: bpy.types.Modifier, name: str, value) -> None:
         slot.value = value
     else:  # older Blender: id properties on the modifier
         mod[ident] = value
+    mod.id_data.update_tag()  # a script's change does not re-evaluate the modifier by itself
 
 
 def get_input(mod: bpy.types.Modifier, name: str):
@@ -137,16 +145,51 @@ def _build(ng: bpy.types.NodeTree) -> None:
     g.link(t_ok.outputs["Result"], is_loop.inputs[1])
     loop = is_loop.outputs[0]
 
-    # d = live(t) - rest(t), both curves in the mesh object's space
-    def sample(obj_socket):
+    # d = live(t) - rest(t), both curves in the mesh object's space, t on their evaluated points
+    def points(obj_socket):
         info = g.node("GeometryNodeObjectInfo", transform_space="RELATIVE")
         g.link(obj_socket, info.inputs["Object"])
-        s = g.node("GeometryNodeSampleCurve", mode="FACTOR", use_all_curves=True)
-        g.link(info.outputs["Geometry"], s.inputs["Curves"])
-        g.link(t, s.inputs["Factor"])
-        return s.outputs["Position"]
+        c2p = g.node("GeometryNodeCurveToPoints", mode="EVALUATED")
+        g.link(info.outputs["Geometry"], c2p.inputs["Curve"])
+        pts = c2p.outputs["Points"]
+        size = g.node("GeometryNodeAttributeDomainSize", component="POINTCLOUD")
+        g.link(pts, size.inputs["Geometry"])
+        return pts, size.outputs["Point Count"]
 
-    d = g.vmath("SUBTRACT", sample(gi.outputs["Curve"]), sample(gi.outputs["Rest Curve"]))
+    def at(curve, param):
+        pts, count = curve
+        i0 = g.math("FLOOR", param)
+        frac = g.math("SUBTRACT", param, i0)
+        found = []
+        for idx in (i0, g.math("ADD", i0, value_b=1.0)):
+            wrapped = g.math("FLOORED_MODULO", idx, count)
+            si = g.node("GeometryNodeSampleIndex", data_type="FLOAT_VECTOR", domain="POINT")
+            g.link(pts, si.inputs["Geometry"])
+            g.link(g.node("GeometryNodeInputPosition").outputs["Position"], si.inputs["Value"])
+            g.link(wrapped, si.inputs["Index"])
+            found.append(si.outputs["Value"])
+        step = g.vmath("SCALE", g.vmath("SUBTRACT", found[1], found[0]), scale=frac)
+        return g.vmath("ADD", found[0], step)
+
+    live_c = points(gi.outputs["Curve"])
+    rest_c = points(gi.outputs["Rest Curve"])
+    live_t, rest_t = at(live_c, t), at(rest_c, t)
+    pair = g.math("SUBTRACT", gi.outputs["Pair Total"], t)
+    live_gap = g.vmath("DISTANCE", live_t, at(live_c, pair), out=1)
+    rest_gap = g.math("MAXIMUM", g.vmath("DISTANCE", rest_t, at(rest_c, pair), out=1), value_b=1e-9)
+    openness = g.node("ShaderNodeMath", operation="DIVIDE", use_clamp=True)
+    g.link(live_gap, openness.inputs[0])
+    g.link(rest_gap, openness.inputs[1])
+    has_pair = g.node("FunctionNodeCompare", data_type="FLOAT", operation="GREATER_THAN")
+    g.link(gi.outputs["Pair Total"], has_pair.inputs["A"])
+    has_pair.inputs["B"].default_value = 0.0
+    closing = g.node("ShaderNodeMath", operation="SUBTRACT")
+    closing.inputs[0].default_value = 1.0
+    g.link(openness.outputs[0], closing.inputs[1])
+    fade = g.math("MULTIPLY", closing.outputs[0], has_pair.outputs["Result"])
+    pos0 = g.node("GeometryNodeInputPosition").outputs["Position"]
+    offset = g.vmath("SUBTRACT", pos0, rest_t)
+    d = g.vmath("SUBTRACT", g.vmath("SUBTRACT", live_t, rest_t), g.vmath("SCALE", offset, scale=fade))
 
     # nearest loop vertex's d
     sep = g.node("GeometryNodeSeparateGeometry", domain="POINT")

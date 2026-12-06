@@ -79,9 +79,16 @@ def check_open_ends(pos: np.ndarray, closed: bool, mirror: Mirror | None) -> Non
 
 
 def _pca(pts: np.ndarray) -> np.ndarray:
+    return _pca_sv(pts)[1]
+
+
+def _pca_sv(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     c = pts - pts.mean(axis=0)
-    _, _, vt = np.linalg.svd(c, full_matrices=False)
-    return vt
+    _, sv, vt = np.linalg.svd(c, full_matrices=False)
+    return sv, vt
+
+
+ROUND_RATIO = 1.15  # a loop whose long axis is under 15 % longer than its short one is round
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
@@ -107,8 +114,14 @@ def _arc_t(pts: np.ndarray, t0: float, t1: float) -> np.ndarray:
 def loop_frame(order: list[int], pos: np.ndarray, closed: bool, mirror: Mirror | None) -> LoopFrame:
     pts = pos[order]
     if closed:
-        vt = _pca(pts)
-        main = vt[0] if vt[0][0] >= 0 else -vt[0]
+        sv, vt = _pca_sv(pts)
+        main = vt[0]
+        if sv[1] > 1e-12 and sv[0] < ROUND_RATIO * sv[1]:
+            # round: no long axis, so the corners go along x (projected into the loop's plane)
+            x = np.array([1.0, 0.0, 0.0]) - vt[2] * float(vt[2][0])
+            if float(np.linalg.norm(x)) > 0.3:
+                main = _unit(x)
+        main = main if main[0] >= 0 else -main
         up = _up_dir(vt[2], main)
         proj = pts @ main
         ia, ib = int(np.argmin(proj)), int(np.argmax(proj))
@@ -188,6 +201,27 @@ def close_positions(
             p = pivot + _slerp(_unit(dl), _unit(du), meet) * (rl + (ru - rl) * meet)
         out[i] = p
         out[j] = p
+    return out
+
+
+def polyline_params(points: np.ndarray, line: np.ndarray, closed: bool) -> np.ndarray:
+    """For each point, the nearest place on the polyline as a fractional point index.
+
+    ``k + u`` lies on the segment from point k to point k + 1 (point 0 after the last for a
+    closed line), ``u`` in [0, 1).
+    """
+    pts = np.asarray(points, dtype=float)
+    a = np.asarray(line, dtype=float)
+    b = np.roll(a, -1, axis=0) if closed else a[1:]
+    a = a if closed else a[:-1]
+    ab = b - a
+    ll = np.maximum((ab * ab).sum(axis=1), 1e-30)
+    out = np.empty(len(pts))
+    for i, p in enumerate(pts):
+        u = np.clip(((p - a) * ab).sum(axis=1) / ll, 0.0, 1.0)
+        d = np.linalg.norm(a + ab * u[:, None] - p, axis=1)
+        k = int(np.argmin(d))
+        out[i] = k + float(u[k])
     return out
 
 

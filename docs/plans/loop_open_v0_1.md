@@ -4,7 +4,8 @@ A modelling tool in the Blender add-on (`tools/fx/monofx_pipeline_blender/`, Mon
 selects an edge loop (an eye opening, the lips), the tool builds a curve rig on it, the modeller opens, closes or
 reshapes the loop with the rig's controls or the Open / Close buttons, and saves the result as a shape key.
 
-Status: design approved by the user, 2026-12-06. Not built; plan in `loop_open_v0_1_plan.md`.
+Status: design approved by the user, 2026-12-06; built (plan in `loop_open_v0_1_plan.md`), then changed after
+the first try in Blender (see "After the first try").
 
 ## Why
 
@@ -100,6 +101,37 @@ tool during modelling.
   edge cost = length), smoothstep to 0 at Radius. Default Radius = 0.5 x the loop's width (corner to corner).
   Distance along the surface keeps the other lip and the nose still (anti-goal 3).
 - Topology never changes (the key copies the evaluated vertices one to one).
+
+### After the first try (2026-12-06, the user's "Fix all 5")
+
+Trying the built tool on an eye with an opening and a half mouth found five problems; all five were fixed:
+
+1. **Lids did not meet.** Closed, the lids stayed up to 7.8 % of the eye's width apart (the half mouth 15 %), and
+   dragging an upper control moved the lower lid (up to ~4 % of the width). Three causes, three fixes:
+   - Sample Curve by *factor* is a share of the curve's length, so a longer upper lid slid every vertex along the
+     loop. A loop vertex now stores its place on the rest curve's evaluated points (`k + u`, between evaluated points
+     k and k + 1: `loop_open_logic.polyline_params`), and the node group samples Curve to Points (Evaluated) at that
+     place on both curves. Both curves use `loop_open_nodes.CURVE_RESOLUTION` (32) points per segment.
+   - The corner controls had Auto handles: closed, the controls on both sides of a corner meet and leave that handle
+     no direction, so the upper and lower curves left the corner in opposite directions (a leaf-shaped gap at each
+     corner). Corners (`t` 0 and 0.5) get Vector handles.
+   - A loop vertex is a little off the rest curve (the fit); the lid facing it sits at `Pair Total - t`, and that
+     offset fades as the two close (their distance on the live curve over their distance at rest), so closed lids
+     meet on the curve.
+   Measured on the test eye: closed gap 0 (was 7.8 %), the lower lid stays put when an upper control moves.
+2. **Buttons greyed out while a control was selected** (the panel showed the rig, the operators asked for an
+   active mesh; Select Controls made a control active). Every rig operator acts on the mesh the panel shows: the
+   active mesh, or the mesh a selected control or pivot belongs to.
+3. **A mesh duplicated with its rig shares the curve and controls**; Remove on the copy deleted them, breaking the
+   original. Remove now leaves them while another mesh's modifier reads the curve, and the panel says "Controls
+   shared with ...".
+4. **A round loop** (no long axis) put its corners on a random diagonal. When the loop's long axis is under 15 %
+   longer than its short one, the corners go along x (projected into the loop's plane).
+5. **Controls hidden by the mesh** (half inside the skin, fully once dragged in with Slide on sphere): controls and
+   the curve are drawn In Front.
+
+Also: `loop_open_nodes.set_input` tags the mesh for update; a script's change of a modifier input was not
+re-evaluated by itself.
 
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 
