@@ -395,11 +395,13 @@ def load_masks(out_dir):
         return {k: m[k] for k in m.files}
 
 
-def _loader(name, filename, pos, inputs=""):
+def _loader(name, filename, pos, inputs="", around=False):
+    # around: a three-frame sequence (.0000-.0002) laid over frames -1..1, so frame 0 has neighbours
+    n, start = (3, -1) if around else (1, 0)
     return f'''		{name} = Loader {{
 			Clips = {{ Clip {{ ID = "Clip1", Filename = "{Path(filename).as_posix()}", FormatID = "OpenEXRFormat",
-				Length = 1, LengthSetManually = true, TrimIn = 0, TrimOut = 0, ExtendFirst = 0, ExtendLast = 0,
-				Loop = 0, AspectMode = 0, Depth = 0, TimeCode = 0, GlobalStart = 0, GlobalEnd = 0 }} }},
+				Length = {n}, LengthSetManually = true, TrimIn = 0, TrimOut = {n - 1}, ExtendFirst = 0, ExtendLast = 0,
+				Loop = 0, AspectMode = 0, Depth = 0, TimeCode = 0, GlobalStart = {start}, GlobalEnd = {start + n - 1} }} }},
 			Inputs = {{
 {inputs}			}},
 			ViewInfo = OperatorInfo {{ Pos = {{ {pos[0]}, {pos[1]} }} }},
@@ -440,7 +442,10 @@ def write_comp(path, plate_dir, tool_block, savers, w=960, h=540):
     tools = (_loader("IMG", plate_dir / "image.0000.exr", (0, 0))
              # R, G also feed Fusion's velocity channels, which its own VectorMotionBlur reads
              + _loader("VEC", plate_dir / "vectors.0000.exr", (0, 33), VEL_INPUTS)
-             + _loader("DEP", plate_dir / "depth.0000.exr", (0, 66))
+             # depth_seq/: the depth of the frames before, at and after this one (a card's growth reads them)
+             + (_loader("DEP", plate_dir / "depth_seq" / "depth.0000.exr", (0, 66), around=True)
+                if (plate_dir / "depth_seq" / "depth.0002.exr").is_file()
+                else _loader("DEP", plate_dir / "depth.0000.exr", (0, 66)))
              + (_loader("VECF", plate_dir / "vectors_fwd.0000.exr", (0, 99))
                 if (plate_dir / "vectors_fwd.0000.exr").is_file() else "")
              + (_loader("VECK", plate_dir / "vectors_karma.0000.exr", (0, 132))

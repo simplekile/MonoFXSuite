@@ -505,10 +505,39 @@ on (Quality 128, 180 degrees, Center Bias 0).
 
   f18 0.0277 -> 0.0275, f24 0.036 -> 0.0356, eleven frames 0.0239 -> 0.0237.
 
-  Left: the card's halo is narrower and dimmer than in Fusion's 3D blur (f18: up to 0.045 darker over its left
-  side). The growth comes from the vectors (k -1.33), but the card's depth from frame to frame (1.23, 0.766, 0.283)
-  says k -1.71. The S camera turns, so a point's screen motion is not the straight line in camera space the
-  perspective path assumes. A sprite carries one vector for all its pixels, so nothing else tells how fast it grows.
+- **A card's growth from the depth of the frames around it** (`MonoFXMB_CardGrowthKernel`, 2026-12-06). f18's
+  halo was narrower and dimmer than in Fusion's 3D blur (up to 0.045 darker over its left side). The growth came
+  from the vectors (k -1.33), but the card's depth from frame to frame (1.23, 0.766, 0.283) says k -1.71. The S
+  camera turns, so a point's screen motion is not the straight line in camera space the perspective path assumes,
+  and a sprite carries one vector for all its pixels.
+  The Fuse now reads the Depth input at the frames before and after (`GetSource(req.Time -/+ 1,
+  REQF_SecondaryTime, ...)`, as Fusion's own Frame Average does). For a card, it reads the depth of the card's
+  centre at the frame on its own side of the lens, which is the centre plus the vector to that frame. That gives
+  `k = 1 - z_other / z`. Only the growth `e` takes it. The path `g` keeps the vectors' k, which fits both
+  vectors. The depth is used only when the card is there:
+  - its depth agrees within 3 % at 2 px round the point;
+  - its k is 0.67-1.5 x the vectors'.
+
+  Otherwise the vectors' k stays. That covers another thing in front, the centre off the frame, and a single
+  frame or the first frame of a sequence. Checked per card with numpy:
+
+  | Card | Vectors' k | Depth's k |
+  |---|---|---|
+  | f24 | -1.544 | -1.544 |
+  | f23 | -0.717 | -0.699 |
+  | f18 pink | -1.326 | -1.706 |
+  | f18 orange | -1.323 | the centre lands on the background at f17, so the vectors' k stays |
+
+  Scaling every card's growth by 1.29 instead made f23 and f24 worse (0.0301 and 0.0476).
+  Measured with the test comps' depth as three-frame sequences (`depth_seq/`, `motion_blur_plate.write_comp`):
+
+  | Test | Before | After |
+  |---|---|---|
+  | f18 | 0.0275 (energy 0.944) | 0.0242 (0.970) |
+  | f23, f24 | 0.0274, 0.0356 | unchanged |
+  | Eleven frames, mean | 0.0237 | 0.0234 |
+
+  Without a neighbouring frame's depth the Fuse acts as before.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
