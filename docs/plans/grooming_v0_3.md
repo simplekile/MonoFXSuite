@@ -4531,3 +4531,48 @@ auto_material/controller.py, grooming ui.py, ui_effects.py, ui_layers.py, ui_loo
 style sheets are built from those names at import time. So a theme cannot be swapped by changing module constants:
 `kit/tokens.py` returns a `Tokens` object read when a panel builds its sheet (and rebuilt on a theme change); the
 constants stay as the fallback values. The Loader keeps the fallback until it moves to the kit (its pixels unchanged).
+
+### Note 63: A2, direction A on Houdini 22's own grammar (the user's pick, 2026-12-06, via 042; session 076)
+
+The user picked following Houdini 22's own UI ("vậy tham khảo giao diện houdini 22 đi"; lead plan 6e42067), and the
+lock tree follows the Solaris Scene Graph Tree. **A is the base; B and C are dropped.** Product code untouched until
+v0.3 merges. Sandbox `tests/t125_ui_design/`: grabs `theme/out_probe8/` (probe `theme/gui_probe8.py`), tokens
+`theme/out_probe9/pluto_tokens.json` (`theme/gui_probe9.py`), mockup `mockups/a2.html` (`render_a2.py` ->
+`png_a2/<theme>/`, panels at 400 / 760 / 1100 px, s1 / s1.5, and parts), sheet `sheet/sheet_a2_default.png`,
+`sheet/sheet_a2_polar.png` (`sheet/make_sheet.py`).
+
+**The theme source, better than the palette**: `hutil.qt.pluto.colors.setApplicationTheme` sets a QApplication dynamic
+property `pluto_<role>` for every role (161 under each theme, `pluto_hcs_*` included): read
+`QApplication.instance().property("pluto_primary")` (a QColor). `themes.globalThemeManager().appThemeChanged` fires on
+every change, so a panel rebuilds its sheet live. The palette (block above) stays the fallback when a property is
+missing; the MonoFX palette outside Houdini. Token map (`theme_tokens.pluto_tokens`): bg, fg, label = `pluto_label`
+(Default #d2dcfb), field / fieldFg, button / buttonFg, primary (slider line and knob, #7082b9), checkedBase /
+checkedFg (checkbox fill and mark), checkedSurface (a button strip's on button), view / viewAlt (tree zebra,
+#2f2f2f / #353535), header / headerFg (#434343, text guarded to 4.5: Houdini's #a6a6a6 is 4.06), sel =
+highlightSurface (#755400; Polar Bear #6794cd), selFg (the best of fg / black / white), highlight (menu hover),
+surfaceHighest (menu), primarySurface (Publish), inactive = `hcs_UsdLocationIsInactive` (#919191). Status colours:
+the theme's named `hcs_ThemeEmerald / Blue / Violet / Amber / Red`, guarded to 3:1 on bg / view / sel. Contrast
+(`contrast_a2.txt`, 36 pairs a theme): fallback, Blue, AV-98 Ingram 36/36; Default, Polar Bear, Rams 35/36, the one
+known fail being Houdini's own slider line on its field (kept as Houdini draws it).
+
+**Measured Houdini 22 look, now A2's**: Source Sans Pro 14 px, values in Source Code Pro; parm rows 30 px, fields
+25 px, labels right-aligned in the label colour; a float is field then slider (thin line in primary, round knob);
+a checkbox is a filled box with the mark in checkedFg; a menu is a field with an up/down box; a simple folder is a
+title bar over a body, a collapsible one a chevron and label; the open folder tab is filled with the button colour;
+a ramp has its x / + buttons on the left. A Qt `QMenu` parented under the main window is styled by Houdini itself:
+no menu stylesheet of ours. The viewport HUD is Houdini's drawing of our hudInfo template in every theme.
+
+**Lock tree = Scene Graph Tree grammar where the meaning is the same**: 18 px zebra rows, chevrons, a type icon
+(the lock's colour swatch; groups use `SCENEGRAPH_kind_group`, Automatic a lock icon), toggle columns at the right
+edge with icon headers. Mapping: lock in the hair (Exclude off) = activation (`SCENEGRAPH_active_*`), Hidden =
+visibility (`visible_*`), Isolate = solo (`solo_enabled`). Set on this row = the overridden icon, inherited = the plain
+icon, off by inheritance = a dot; a hidden or excluded row is italic in the inactive colour. Selection =
+highlightSurface; a filter shows as "(Filter: x)" in italics in the header, with the Filter checkbox and field at
+the bottom. Icons come from Houdini (`hou.qt.Icon("SCENEGRAPH_...")`) and keep their colours on light themes, as
+Houdini's do. Status words stay in their own column.
+
+**Not grabbable / derived**: the Scene Graph Tree is drawn natively (no QAbstractItemView), so its hover row and
+right-click menu could not be grabbed (A2's hover is the theme's hover token); a StringToggle menu parm drew as a
+menu, so A2's Pose strip is derived (button + checkedSurface); the Settings / Curl collapsibles were grabbed closed.
+Grabs use Win32 `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` of Houdini's own window only: a screen grab captured other
+windows on the monitor. Warn vs amber accent: still open, A2 shows (a), triangle and word.
