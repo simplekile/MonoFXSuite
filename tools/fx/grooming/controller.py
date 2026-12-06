@@ -244,8 +244,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.tool_reset()   # Edit points / Draw lock belonged to the old node
         self.focus_off()
         o = getattr(self, "overlays", None)
-        if self.node is not None and o and (o["scalp"] or o["source"] != "off"):
-            self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it
+        if self.node is not None and o and (o["scalp"] or o["source"] != "off") and not self._siblings():
+            self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it (unless shown elsewhere)
             self._draw_overlays()
         self.node = node
         self._path = self.node_path() if node is not None else ""   # said when the node is gone
@@ -263,8 +263,11 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             except Exception:
                 pass
         self.overlays = {"scalp": False, "source": "off"}
+        shared = self._sibling_overlays()
         defaults = getattr(self.adapter, "overlay_defaults", None)
-        if defaults is not None and node is not None:
+        if shared is not None:
+            self.overlays.update(shared)    # another panel on this node: its overlays (one set a node, 075's item 4)
+        elif defaults is not None and node is not None:
             try:
                 self.overlays.update(defaults(node))
             except Exception:
@@ -1206,11 +1209,35 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
         self.overlays = {**getattr(self, "overlays", {"scalp": False, "source": "off"}), name: value}
         if hasattr(self.view, "set_overlays"):
             self.view.set_overlays(dict(self.overlays))
+        for ui, c in self._siblings():   # the drawables are one set a node: every panel on it says the same
+            c.overlays = dict(self.overlays)
+            if hasattr(ui, "set_overlays"):
+                ui.set_overlays(dict(self.overlays))
         if not self._draw_overlays():
             return False
         self.view.set_message(("Scalp shown" if value else "Scalp hidden") if name == "scalp"
                               else self.OVERLAY_WORDS[value])
         return True
+
+    def _siblings(self) -> list:
+        """(ui, controller) of the other open panels on this node: Display's overlays are drawn once a node
+        (adapter `_OVERLAYS` by path), so a docked and a floating panel on one node share them (075's item 4: a click
+        in one left the other on As wired, and the next draw of either took the other's pick)."""
+        if self.node is None:
+            return []
+        try:
+            path = self.node_path()
+            return [(ui, c) for ui, c in live_panels()
+                    if c is not self and getattr(c, "node", None) is not None and c.node_path() == path]
+        except Exception:
+            return []
+
+    def _sibling_overlays(self):
+        for _ui, c in self._siblings():
+            o = getattr(c, "overlays", None)
+            if o:
+                return dict(o)
+        return None
 
     def _draw_overlays(self) -> bool:
         call = getattr(self.adapter, "set_overlays", None)
