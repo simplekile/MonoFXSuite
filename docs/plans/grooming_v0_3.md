@@ -4642,3 +4642,7 @@ Code Pro) and the icons. Mockup only, no product code. Sandbox `tests/t125_ui_de
 - **Contrast** (17 pairs a theme, six themes): all pass but one known, the hairline between rows (decoration). Fixed
   on the way: an excluded lock's italic name in Houdini's inactive colour was 3.3-3.9:1, now guarded to 4.5:1 on both
   zebra rows; text on the switch's on side takes the best of Houdini's own, black and white (Polar Bear: black).
+- **Warn vs amber accent, decided** (the user, lead ea490df, 2026-12-07): option (a). Warn keeps its colour and always
+  shows its triangle icon and its word, so shape says "warn" where Houdini's amber accent looks alike. A4 already does
+  (the Curl note); the kit's warn line / chip must render icon + word, never colour alone. Closes the open item in the
+  A2 and A3 blocks above.
