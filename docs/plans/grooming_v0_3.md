@@ -3748,3 +3748,40 @@ viewport flipbooks / GL grabs / widget grabs under `gui/*/shots/`):
 - Not claimed done in v0.3 (so not graded): 12, 27, 38, 39, 41, 42, 44-48, 51(b), 53, 54 (output), 55, 61, 62, and fixes of 57 / 60 (declined in W2B part 1), 19 (P6: not B), 31 (dropped), 32 / 18 (settled by 49).
 
 **Defects / findings** (sent to 072): 1. one-lock panel release 0.52-0.60 s vs 0.3 and ~40 % over W3's head on the same load; 2. Update regions full 1.7 s, local 0.64-0.79 s vs 0.5 under load; 3. first cook after open 5.7 s (known); 4. P5 hotkeys L / B did not start their tools after real presses (verify); 5. helen_v01's re-split reads 5 grooming-check fails with no cause for root_clumped / spacing / skin_thin; 6. this plan file is CRLF (the rule says LF except controller.py, ui.py, test_grooming_controller.py): left as is, a block appended in CRLF.
+
+### W4 P10 idle re-measure (2026-12-06, 16:35-16:46)
+
+Head 859792b (`claude/grooming-v03-lead`, git archive, no code changed) against W3's head 985358f as the control. Scene
+`helen_v01.hiplc` (Helen fresh, 61 locks, frame 0, display hair), `w4_bench.py` 5 repeats per round; the local update is
+`n30_phase.py` on `helen_v01_n30.hiplc` (10 edits per round). 4 rounds, order flipped each round (W3, lead / lead, W3 ...),
+Houdini 22.0.466 hython with default threads. Files: `E:/01 Dev/sandbox/claude/grooming/tests/t122_w4/idle/`
+(`log.txt` = CPU check before and after every run, `r<N>_<w3|lead>_*.json`).
+
+**Idle**: no hython of anyone else was running before any run; the only Houdini was the user's own (pid 9268), not cooking.
+Machine load over 8 s before each run: 46-272 % of 3200 % (32 cores), i.e. 1.4-8.5 %. What was running: one busy core now and
+then (Fusion, or a python of another session, 90-130 %), Unreal editor 5-15 %, a few % of Monos / asus_framework /
+claude. Not perfectly idle but no contention for Houdini's threads. One caveat: round 4 (W3) has a foreign hython at 258 %
+in its post-run check (16:45:27, after the bench; it may have started during the run). Its numbers are inside the other
+rounds' range (panel release 0.250 s, full update 0.747 s), so it is kept.
+
+Min / median / max over all samples (20 per row: 4 rounds x 5 repeats), seconds:
+
+| Measure (target) | W3 985358f | Lead 859792b | Verdict (lead) |
+|---|---|---|---|
+| One lock, panel release (<= 0.3) | 0.241 / 0.248 / 0.276 | 0.267 / 0.280 / 0.300 | PASS, max exactly 0.300, 0.03 s over W3 |
+| Update regions local, `update_regions` (<= 0.5), 40 edits | not run: W3 has no local update (`grooming_scalp` missing) | 0.436 / 0.473 / 0.572 | PASS at the median; 1 of 40 over 0.5 (0.572, round 4) |
+| Update regions local, `write_data` incl. its parm write | - | 0.443 / 0.480 / 0.578 | 5 of 40 over 0.5 (all at 0.50-0.58) |
+| Update regions full (no target) | 0.718 / 0.756 / 0.801 | 0.824 / 0.877 / 0.984 | lead ~16 % slower than W3 |
+| Cold open, first cook | 3.607 / 3.740 / 4.404 | 3.962 / 4.144 / 4.607 | over 3 s (4 samples each) |
+| Cold, repeat | 1.149 / 1.260 / 1.328 | 1.117 / 1.230 / 1.293 | PASS |
+| Ten locks, display (<= 0.5) | 0.317 / 0.346 / 0.388 | 0.286 / 0.305 / 0.321 | PASS |
+| Effect add, display (<= 1.5) | 0.160 / 0.183 / 0.615 | 0.151 / 0.164 / 0.472 | PASS (first call of a round is the max) |
+| Effect edit, display (<= 0.8) | 0.163 / 0.182 / 0.226 | 0.154 / 0.160 / 0.196 | PASS |
+| One lock, display only | 0.172 / 0.185 / 0.251 | 0.194 / 0.212 / 0.259 | n.a. |
+
+Reading: the two misses of the first pass were load. On an idle machine the one-lock panel release is 0.28 s (median) and
+the local update 0.47 s (median), both inside the targets, but with little room: 0.300 s is the target to the digit, and
+about one local update in eight is over 0.5 s. The first cook after opening a scene is 4.1 s here against W3's 3.7 s
+(the earlier 5.7 s was load); it is still over the 3 s cold target, as W3 already recorded. The lead's one-lock path costs
+about 0.03 s more than W3's and the full Update regions about 0.12 s more. Not tested here: the GUI path (real panel,
+viewer redraw), where the panel adds Qt time to the release; these are headless controller calls.
