@@ -40,6 +40,8 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "root_skin": (0.0, 10.0),
     "join_limit": (0.0, 1.0),
     "depth_min": (0.0, 1.0),
+    "influence": (0.0, 3.0),
+    "influence_max": (1.0, 50.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
@@ -54,6 +56,8 @@ SETTING_LABELS: dict[str, str] = {
     "root_skin": "Root to skin",
     "join_limit": "Latest join",
     "depth_min": "Lock depth min",
+    "influence": "Influence",
+    "influence_max": "Influence limit",
 }
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
@@ -76,6 +80,14 @@ SETTING_TIPS: dict[str, str] = {
                   "gets no short strands joining it halfway. 1: off (strands join where their root is)",
     "depth_min": "The lock is at least this share of its width deep, after Lock depth ×: a flat ribbon gets "
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
+    "influence": "How strongly the lock claims the skin between root areas (its root area: Width × Depth at the root, "
+                 "turned by the tilt). That skin goes to the lock it is nearest to in sizes of its root area, divided "
+                 "by this. 1: a plain split by that distance; 0.5 / 2: the boundary moves toward / away from the lock "
+                 "(two equal root areas 6 sizes apart: 3 / 3, 2 at 0.5, 4 at 2). 0: the lock keeps only its root "
+                 "area and its neighbours take the rest (bare only where every lock is 0; unlike Density 0, which "
+                 "leaves bare skin). Influence limit still applies. Update regions to apply",
+    "influence_max": "The farthest the lock claims skin, in sizes of its root area: skin farther from every lock grows "
+                     "no hair. Update regions to apply",
 }
 
 DISPLAY_LABELS: dict[str, str] = {

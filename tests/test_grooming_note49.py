@@ -89,3 +89,125 @@ def test_footprint_owners_takes_the_oval_of_a_drawn_lock():
     d = ga.drawn_root_oval(P * 0.01, H, 100.0, 2.0, 0.6)
     assert d.sa == pytest.approx(0.01, rel=1e-3) and d.sb == pytest.approx(0.003, rel=1e-3)
     assert abs(d.a[0]) > 0.99
+
+
+
+def test_weighted_split_gives_the_open_skin_by_oval_distance_over_influence():
+    # two roots 1 apart on x, round ovals of half 0.1: lock 2's influence 3 x lock 1's moves the boundary to 0.25
+    roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1), 2: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1)}
+    pts = [(x, 0.0, 0.0) for x in (0.05, 0.2, 0.3, 0.6)]
+    groups = {1: "g", 2: "g"}
+    owners = logic.region_owners(pts, roots, ovals, groups, ["g"] * 4, influence={1: 1.0, 2: 3.0}, every_lock=False)
+    assert owners == [[1], [1], [2], [2]]
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 4, every_lock=False) == [[1], [1], [1], [2]]
+    # the oval's shape carries over: lock 1 long along x (0.4 x 0.1) reaches 4 x further along x than across
+    ovals[1] = Oval((1, 0, 0), (0, 0, 1), 0.4, 0.1)
+    owners = logic.region_owners([(0.7, 0, 0), (0.0, 0, 0.7)], roots, ovals, groups, ["g"] * 2,
+                                 influence={1: 1.0, 2: 1.0}, every_lock=False)
+    assert owners == [[1], [1]]       # x: 0.7 / 0.4 = 1.75 against lock 2's 0.3 / 0.1 = 3; z: 7 against 12.2
+    owners = logic.region_owners([(0.9, 0, 0)], roots, ovals, groups, ["g"], influence={1: 1.0, 2: 1.0},
+                                 every_lock=False)
+    assert owners == [[2]]            # 2.25 against 1
+
+
+def test_oval_distance_is_one_on_the_oval():
+    o = Oval((1, 0, 0), (0, 0, 1), 0.4, 0.1)
+    assert logic.oval_distance((0.4, 0, 0), (0, 0, 0), o) == pytest.approx(1.0)
+    assert logic.oval_distance((0, 0.3, 0.1), (0, 0, 0), o) == pytest.approx(1.0)      # the normal part is not counted
+    assert logic.oval_distance((1, 0, 0), (0, 0, 0), Oval((1, 0, 0), (0, 0, 1), 0.0, 0.1)) == math.inf
+    assert logic.oval_distance((0.3, 0.4, 0), (0, 0, 0), 0.5) == pytest.approx(1.0)
+    assert logic.oval_distance((0.3, 0.4, 0), (0, 0, 0), 0.0) == math.inf
+
+
+def test_influence_zero_takes_only_the_oval_and_all_zero_leaves_the_open_skin_bare():
+    roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.15, 0.15), 2: Oval((1, 0, 0), (0, 0, 1), 0.15, 0.15)}
+    pts = [(0.1, 0.0, 0.0), (0.3, 0.0, 0.0), (0.9, 0.0, 0.0)]
+    groups = {1: "g", 2: "g"}
+    got = logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence={1: 0.0, 2: 1.0}, every_lock=False)
+    assert got == [[1], [2], [2]]                 # lock 1 keeps its oval; its neighbour takes the open skin
+    got = logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence={1: 0.0, 2: 0.0}, every_lock=False)
+    assert got == [[1], [], [2]]                  # Influence 0 everywhere: the open skin is bare
+    py = logic._region_owners_python(pts, roots, ovals, groups, ["g"] * 3, None, 0.0, False, {1: 0.0, 2: 0.0})
+    assert py == got
+
+
+def test_influence_limit_leaves_far_skin_bare():
+    roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1), 2: Oval((1, 0, 0), (0, 0, 1), 0.1, 0.1)}
+    pts = [(0.2, 0.0, 0.0), (0.45, 0.0, 0.0), (0.0, 0.0, 0.5)]
+    groups = {1: "g", 2: "g"}
+    kw = dict(influence={1: 1.0, 2: 1.0}, every_lock=False)
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_max={1: 3.0, 2: 3.0}, **kw) ==         [[1], [], []]                             # d 2 claimed; 4.5 and 5 past both limits
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_max={1: 3.0, 2: 6.0}, **kw) ==         [[1], [2], []]                            # lock 2 reaches 5.5; (0, 0, 0.5) is 11.2 from it
+
+
+def test_influence_settings():
+    from tools.fx.grooming import model
+    assert model.BUILTIN_DEFAULTS["influence"] == 1.0 and "influence" in model.SETTING_KEYS
+    assert model.BUILTIN_DEFAULTS["influence_max"] > 1 and "influence_max" in model.SETTING_KEYS
+
+
+def test_weighted_numpy_matches_the_reference():
+    rng = random.Random(49)
+    for trial in range(40):
+        k = rng.randint(1, 7)
+        roots = {i: (rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.2, 0.2)) for i in range(1, k + 1)}
+        fps = {}
+        for i in roots:
+            if rng.random() < 0.2:
+                fps[i] = rng.choice([0.0, rng.uniform(0.05, 0.3)])       # a circle footprint (drawn before note 49)
+                continue
+            a = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0]); a /= np.linalg.norm(a) or 1.0
+            fps[i] = Oval(tuple(a), (-a[1], a[0], 0.0), rng.choice([0.0, rng.uniform(0.01, 0.3)]), rng.uniform(0, 0.2))
+        infl = {i: rng.choice([0.0, rng.uniform(0.2, 3.0)]) for i in roots}
+        lim = None if rng.random() < 0.3 else {i: rng.uniform(1.0, 30.0) for i in roots}
+        groups = {i: rng.choice("gh") for i in roots}
+        n = rng.randint(0, 60)
+        pts = [(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), rng.uniform(-0.3, 0.3)) for _ in range(n)]
+        pg = [rng.choice("ghx") for _ in range(n)]
+        every = rng.random() < 0.5
+        mask = None if rng.random() < 0.3 else {i: [rng.choice([0.0, 1.0, rng.uniform(0, 1)]) for _ in range(n)]
+                                                 for i in roots if rng.random() < 0.6}
+        a = logic._region_owners_numpy(pts, roots, fps, groups, pg, None, 0.0, every, infl, lim, mask)
+        b = logic._region_owners_python(pts, roots, fps, groups, pg, None, 0.0, every, infl, lim, mask)
+        assert a == b, trial
+
+
+def test_the_users_example_equal_ovals_six_radii_apart():
+    # radius 1 ovals at x = 0 (A) and x = 6 (B): the boundary at 3; A = 0.5 -> 2 from A; A = 2 -> 4 from A
+    roots = {1: (0.0, 0.0, 0.0), 2: (6.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 1.0, 1.0), 2: Oval((1, 0, 0), (0, 0, 1), 1.0, 1.0)}
+    xs = [x / 10 for x in range(11, 50)]
+    pts = [(x, 0.0, 0.0) for x in xs]
+    groups = {1: "g", 2: "g"}
+
+    def boundary(a):
+        got = logic.region_owners(pts, roots, ovals, groups, ["g"] * len(pts), influence={1: a, 2: 1.0},
+                                  every_lock=False)
+        return max(x for x, o in zip(xs, got) if o == [1])
+    # a tie (equal score) goes to the lowest id, A
+    assert boundary(1.0) == pytest.approx(3.0) and boundary(0.5) == pytest.approx(2.0)
+    assert boundary(2.0) == pytest.approx(4.0)
+
+
+def test_influence_mask_is_a_factor_that_never_acts_inside_the_oval():
+    roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}
+    ovals = {1: Oval((1, 0, 0), (0, 0, 1), 0.15, 0.15), 2: Oval((1, 0, 0), (0, 0, 1), 0.15, 0.15)}
+    pts = [(0.1, 0.0, 0.0), (0.3, 0.0, 0.0), (0.4, 0.0, 0.0)]
+    groups = {1: "g", 2: "g"}
+    kw = dict(influence={1: 1.0, 2: 1.0}, every_lock=False)
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, **kw) == [[1], [1], [1]]
+    # lock 1's mask 0 on all three: its oval stays its own, the open skin goes to lock 2
+    m = {1: [0.0, 0.0, 0.0]}
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_mask=m, **kw) == [[1], [2], [2]]
+    # both 0 at the last point: bare there
+    m = {1: [1.0, 1.0, 0.0], 2: [1.0, 1.0, 0.0]}
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_mask=m, **kw) == [[1], [1], []]
+    # a mask of 1 everywhere is the plain split; a mask scales the parm (parm 2 x mask 0.5 = 1)
+    m = {1: [1.0] * 3, 2: [1.0] * 3}
+    assert logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence_mask=m, **kw) == [[1], [1], [1]]
+    got = logic.region_owners(pts, roots, ovals, groups, ["g"] * 3, influence={1: 2.0, 2: 1.0},
+                              influence_mask={1: [0.5] * 3}, every_lock=False)
+    assert got == [[1], [1], [1]]

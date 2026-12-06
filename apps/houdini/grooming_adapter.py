@@ -1200,10 +1200,11 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
     return out
 
 
-def _split(node, data, only=None):
+def _split(node, data, only=None, influence_mask=None):
     """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
     owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
-    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots."""
+    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots.
+    `influence_mask`: per lock id, a factor per scalp prim (note 49: Influence = parm x mask; none yet feeds it)."""
     spines = _cooked(node, NODE_SPINES)        # v0.2b: after the edit (a moved root) and with the drawn locks
     scalp = _cooked(node, NODE_SCALP_FINE)
     roots: dict[int, tuple[float, float, float]] = {}
@@ -1221,9 +1222,15 @@ def _split(node, data, only=None):
     has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
     centroids, prim_groups = _prim_centres(scalp, has_group)
     roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
+    influence: dict[int, float] = {}
+    influence_max: dict[int, float] = {}
     for lid, (w, d, axis, tan) in frames.items():
         if lid in roots:
             radii[lid] = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
+            # note 49 weighted (the user, 2026-12-06): the open skin by distance in the root oval's frame / Influence
+            s = data.resolve(lid)
+            influence[lid] = s.get("influence", 1.0)
+            influence_max[lid] = s.get("influence_max", model.BUILTIN_DEFAULTS["influence_max"])
     if has_group:
         groups_of = {lk.id: lk.group for lk in data.locks}
     else:  # scalp without regions: every prim may grow any lock
@@ -1232,16 +1239,21 @@ def _split(node, data, only=None):
     # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
     # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen)
     mesh_near = _mesh_near(near)
-    # note 49 (lead, 2026-12-06): skin no root oval covers goes to the nearest root of its group, never to the lock
+    # note 49 (lead, 2026-12-06): skin no root oval covers goes to a lock of its group by distance in its root oval's
+    # frame over its Influence (the user's weighted rule), never to the lock
     # whose mesh lies nearest over it (Helen: the crown's skin 6 cm from hair_back_19's root went to hair_bang_13,
     # whose mesh was the nearest at 10.9 cm and whose root was 21 cm away). The mesh distances are still returned.
     if only is not None:
         idx = list(only)
         sub = mesh_near.take(idx)
         owners = logic.region_owners([centroids[i] for i in idx], roots, radii, groups_of,
-                                     [prim_groups[i] for i in idx], None, 0.0, every_lock=False)
+                                     [prim_groups[i] for i in idx], None, 0.0, every_lock=False,
+                                     influence=influence, influence_max=influence_max,
+                                     influence_mask=None if influence_mask is None else
+                                     {k: [v[i] for i in idx] for k, v in influence_mask.items()})
         return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, None, 0.0)
+    owners = logic.region_owners(centroids, roots, radii, groups_of, prim_groups, None, 0.0,
+                                 influence=influence, influence_max=influence_max, influence_mask=influence_mask)
     return centroids, owners, mesh_near, roots
 
 

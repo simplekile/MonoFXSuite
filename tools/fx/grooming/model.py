@@ -38,6 +38,10 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
     "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
+    "influence": 1.0,     # note 49 (the user, 2026-12-06): how strongly the lock claims the skin past its root oval: the
+                          # open skin goes to the least (distance in its root oval's frame) / influence; 0: only its oval
+    "influence_max": 10.0,  # note 49: the farthest it claims, in sizes of its root oval (skin past every lock's stays bare);
+                            # Helen's open skin lies at most 6.5 from an oval (p99 4.4, t119): none bare
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
