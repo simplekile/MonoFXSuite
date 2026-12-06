@@ -92,9 +92,11 @@ def _parm_templates():
         tab("place", "Placement",
             hou.IntParmTemplate(f"{pre}_count", "Count", 1, (150 if pre == "up" else 70,), min=0, max=600,
                                 help="Lashes on this lid of each eye; 0: none."),
-            _f(f"{pre}_start", "Start", 0.05, 0, 1, "First lash along the lid (0 inner corner, 1 outer).",
-               join_with_next=True),
-            _f(f"{pre}_end", "End", 1.0, 0, 1, "Last lash along the lid."),
+            _f(f"{pre}_start", "Start", 0.05, -.3, 1.3, "First lash along the lid (0 inner corner, 1 outer). Below 0 "
+               "the lashes start before the inner corner, on the other lid's line (up to -0.5).", join_with_next=True),
+            _f(f"{pre}_end", "End", 1.0, -.3, 1.3, "Last lash along the lid. Above 1 the lashes run on past the outer "
+               "corner along the other lid's line (up to 1.5): for an eye whose corner is not its farthest point "
+               "sideways."),
             _ramp(f"{pre}_density", "Density", "Lashes per lid length, relative to the lid's average" + along + "."),
             _f(f"{pre}_width_cm", "Width (cm)", .02, 0, .05, "Lash thickness at the widest point."),
             _ramp(f"{pre}_width", "Width Ramp", "x Width" + along + ": lower at the ends for finer lashes toward "

@@ -6,7 +6,7 @@ import os
 import numpy as np
 import pytest
 
-from tools.fx.lash.core import (RANGED, SCALED, Lid, chains, eye_axes, eyes_from_lines, frame, generate_lid,
+from tools.fx.lash.core import (RANGED, SCALED, Lid, chains, eye_axes, eyes_from_lines, frame, generate_lid, lid_pair,
                                 place_roots, ramp, value)
 
 PRESETS = json.load(open(os.path.join(os.path.dirname(__file__), "..", "tools", "fx", "lash", "presets.json"),
@@ -274,3 +274,34 @@ def test_width_ramp_thins_lashes_toward_the_corners():
     assert by_v[0][1] < .7 and by_v[-1][1] < .7 and max(t for _, t in by_v) == pytest.approx(1, abs=1e-6)
     P.pop("width")                           # a lid without the ramp (nodes saved before it): full Width everywhere
     assert {s["thick"] for s in generate_lid(U, f0, c, P, W, np.random.default_rng(1))} == {1.0}
+
+
+def test_lid_runs_on_past_the_corners_along_the_other_lid():
+    up, dn = _eye()
+    U, D = lid_pair(up, dn)
+    assert np.allclose(U.pos([0, .5, 1]), Lid(up).pos([0, .5, 1]))        # 0..1 unchanged
+    p = U.pos([1.2])[0]                                                     # past the outer corner: on the lower line
+    assert np.min(np.linalg.norm(Lid(dn).P - p, axis=1)) < .02 and p[1] < 0
+    q = D.pos([-.2])[0]                                                     # before the lower's inner corner: upper line
+    assert np.min(np.linalg.norm(Lid(up).P - q, axis=1)) < .02 and q[1] > 0
+    assert abs(np.linalg.norm(U.pos([1.2])[0] - U.pos([1.0])[0]) - .2 * U.length) < .05 * U.length
+    f0, c = eye_axes(U, D, (0, 0, 1))
+    for u in (1.1, 1.2, 1.3):                                               # still away from the opening
+        t, f, a = frame(U, np.array([u]), f0, c)
+        assert a[0] @ (U.pos([u])[0] - c) > 0
+
+
+def test_lid_runs_straight_on_when_lids_do_not_meet():
+    up, dn = _eye()
+    U, _ = lid_pair(up, dn + np.array([0, -.5, 0]))                        # corners apart: along the end tangent
+    t = Lid(up).tan([1.0])[0]
+    d = U.pos([1.2])[0] - U.pos([1.0])[0]
+    assert d @ t / np.linalg.norm(d) > .99
+
+
+def test_end_past_one_makes_lashes_past_the_corner():
+    U, D = lid_pair(*_eye())
+    f0, c = eye_axes(U, D, (0, 0, 1))
+    P = dict(PRESETS["YN"]["upper"], start=.8, end=1.3, clumped=0, stray=0)
+    us = np.array([s["u"] for s in generate_lid(U, f0, c, P, W, np.random.default_rng(1))])
+    assert us.max() > 1.2 and len(us) == P["count"]

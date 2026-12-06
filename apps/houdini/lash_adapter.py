@@ -15,7 +15,7 @@ import os
 import hou
 import numpy as np
 
-from tools.fx.lash.core import KEEP_OFF_MAX, Lid, chains, eye_axes, eyes_from_lines, generate_lid
+from tools.fx.lash.core import KEEP_OFF_MAX, chains, eye_axes, eyes_from_lines, generate_lid, lid_pair
 
 __all__ = ["cook", "apply_preset", "cb_apply_preset", "on_created", "params", "PRESETS", "lid_lines"]
 
@@ -267,7 +267,7 @@ def cook(node):
     stuck = 0
     bare = []
     for ei, eye in enumerate(eyes_from_lines(lines)):
-        U, D = Lid(eye["upper"]), Lid(eye["lower"])
+        U, D = lid_pair(eye["upper"], eye["lower"])   # Start / End past a corner run on along the other lid
         # no skin under this eye's lids (the skin blasted down to the other eye): every root would land on the one
         # nearest skin point left, a tuft at the other eye's corner; make none and say so
         lid_pts = np.vstack([U.P[::10], D.P[::10]])

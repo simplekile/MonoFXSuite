@@ -34,27 +34,91 @@ def ramp(keys, u):
 
 
 class Lid:
-    """A lid line resampled by arc length; pos / tan at u 0 (inner corner) .. 1 (outer corner)."""
+    """A lid line resampled by arc length; pos / tan at u 0 (inner corner) .. 1 (outer corner). `before` / `after`:
+    the line on past the corners (points running into pts[0], points running on from pts[-1]), so u below 0 or
+    above 1 lies on them (Start / End past the corners); P, u, T and length stay the lid's own."""
 
-    def __init__(self, pts, n=200):
-        P = np.asarray(pts, float)
-        keep = np.r_[True, np.linalg.norm(np.diff(P, axis=0), axis=1) > 1e-12]
-        P = P[keep]
-        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    def __init__(self, pts, n=200, before=None, after=None):
+        P = _dedupe(np.asarray(pts, float))
+        s = _arc(P)
         self.length = float(s[-1])
         self.u = np.linspace(0, 1, n)
         self.P = np.stack([np.interp(self.u * s[-1], s, P[:, k]) for k in range(3)], 1)
         T = np.gradient(self.P, axis=0)
         self.T = T / np.linalg.norm(T, axis=1, keepdims=True)
+        B = np.zeros((0, 3)) if before is None or not len(before) else np.asarray(before, float)
+        A = np.zeros((0, 3)) if after is None or not len(after) else np.asarray(after, float)
+        if not len(B) and not len(A):
+            self.ue, self.Pe, self.Te = self.u, self.P, self.T
+            return
+        X = _dedupe(np.vstack([B, P, A]))
+        sx = _arc(X)
+        s0 = float(_arc(_dedupe(np.vstack([B, P[:1]])))[-1]) if len(B) else 0.0
+        ue = (sx - s0) / self.length
+        step = 1.0 / (n - 1)
+        gb = -np.arange(int(np.floor(-ue[0] / step)), 0, -1) * step      # the lid's own samples kept exactly, so
+        ga = 1 + np.arange(1, int(np.floor((ue[-1] - 1) / step)) + 1) * step   # 0..1 reads as without the run-on
+        self.ue = np.r_[gb, self.u, ga]
+        at = lambda g: np.stack([np.interp(g, ue, X[:, k]) for k in range(3)], 1).reshape(-1, 3)
+        self.Pe = np.vstack([at(gb), self.P, at(ga)])
+        T = np.gradient(self.Pe, axis=0)
+        T[len(gb):len(gb) + n] = self.T
+        self.Te = T / np.linalg.norm(T, axis=1, keepdims=True)
 
     def pos(self, u):
         u = np.atleast_1d(u)
-        return np.stack([np.interp(u, self.u, self.P[:, k]) for k in range(3)], 1)
+        return np.stack([np.interp(u, self.ue, self.Pe[:, k]) for k in range(3)], 1)
 
     def tan(self, u):
         u = np.atleast_1d(u)
-        T = np.stack([np.interp(u, self.u, self.T[:, k]) for k in range(3)], 1)
+        T = np.stack([np.interp(u, self.ue, self.Te[:, k]) for k in range(3)], 1)
         return T / np.linalg.norm(T, axis=1, keepdims=True)
+
+
+def _dedupe(P):
+    return P[np.r_[True, np.linalg.norm(np.diff(P, axis=0), axis=1) > 1e-12]]
+
+
+def _arc(P):
+    return np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+
+
+CORNER_MEET = .05    # lids whose ends lie closer than this (x the upper lid's corner-to-corner width) share a corner
+LID_REACH = .5       # how far Start / End may go past a corner, x the lid's own length
+
+
+def _run_on(P, L):
+    """P (a polyline) cut to its first L of arc length."""
+    s = _arc(P)
+    k = int(np.searchsorted(s, L))
+    if k >= len(P):
+        return P
+    t = (L - s[k - 1]) / max(s[k] - s[k - 1], 1e-12)
+    return np.vstack([P[:k], P[k - 1] + t * (P[k] - P[k - 1])])
+
+
+def lid_pair(upper, lower, n=200, reach=LID_REACH):
+    """Lid objects for an eye's two lines (both inner -> outer corner). Past a corner each lid runs on along the other
+    lid's line when the two meet there (a closed loop, or chains sharing the corner), else straight along its end:
+    Start below 0 / End above 1 then still lie on the eye's edge, for eyes whose corner is not where the tool puts it
+    (ShaJia's upper lashes run on past its outer corner, down the eye's outer edge)."""
+    U, D = np.asarray(upper, float), np.asarray(lower, float)
+    meet = CORNER_MEET * max(np.linalg.norm(U[-1] - U[0]), 1e-9)
+
+    def ext(P, Q):
+        L = _arc(P)[-1] * reach
+        if np.linalg.norm(P[0] - Q[0]) < meet:
+            before = _run_on(Q[1:], L)[::-1]                    # along Q from the inner corner, run into P[0]
+        else:
+            t = (P[0] - P[1]) / max(np.linalg.norm(P[0] - P[1]), 1e-12)
+            before = (P[0] + np.outer(np.linspace(L, 0, 9)[:-1], t))
+        if np.linalg.norm(P[-1] - Q[-1]) < meet:
+            after = _run_on(Q[::-1][1:], L)                      # along Q back from the outer corner
+        else:
+            t = (P[-1] - P[-2]) / max(np.linalg.norm(P[-1] - P[-2]), 1e-12)
+            after = (P[-1] + np.outer(np.linspace(0, L, 9)[1:], t))
+        return Lid(P, n, before, after)
+    return ext(U, D), ext(D, U)
 
 
 def eye_axes(upper, lower, out_hint):

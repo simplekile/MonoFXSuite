@@ -11,6 +11,13 @@
   `geometrytype` Edges), chained by `core.chains`. Per eye one closed loop or two open chains (paired by their
   nearest ends, need not meet at the corners); three chains on one eye pair wrongly. `core.eyes_from_lines` sorts them: the side from
   the sign of x (a face looking down +z, left eye at +x), corners at the extremes in x, upper = the higher line.
+- Start / End past the corners (-0.5..1.5, slider -0.3..1.3; the user's ask, 2026-12-07): `core.lid_pair` gives each
+  Lid a run-on past both corners, along the other lid's line where the two meet (within `CORNER_MEET` x the width:
+  a loop, or chains sharing the corner), else straight along the end's tangent, up to `LID_REACH` x its length.
+  `Lid.P`, `u`, `T` and `length` stay the lid's own (eye axes, width, the 0..1 part read exactly as before: the
+  run-on adds samples outside it only). For eyes whose corner is not their farthest point in x: ShaJia's upper
+  lashes run on past its outer corner, down the eye's outer edge (End about 1.1). Corners are still the extremes in
+  x: the opening's long axis and its diameter put ShaJia's outer corner further in, the wrong way.
 - The frame's forward is `f0`, the normal of the eye opening's best-fit plane (both lids), on the skin normal's
   side. It tilts ~25 deg below +z on real heads: measure and set elevations against it, never against +z.
 - `core.frame`'s a (away from the opening) is t x f with one sign per lid, read at the lid's middle. A sign tested

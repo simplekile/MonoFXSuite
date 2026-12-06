@@ -209,6 +209,15 @@ folder `lash_edge_loops/` with the scripts (`loops.py`, `ringvar.py`, `gen_rings
   preset on its own head beside its reference, front and side, `presets_vs_ref_<char>.png` (script
   `all_presets_pic.py`), in the side-session notes folder `lash_edge_loops/`.
 
+## Start / End past the corners (the user's ask, 2026-12-07)
+
+The lids are split at the loop's extremes in x. On ShaJia that corner is right (its card's upper roots end one loop
+point past it, the lower ones start two after), but its upper lashes run on down the eye's outer edge; the long axis
+of the opening or its two farthest points put the corner 6-8 % of the loop further in, so changing the rule does not
+help. Start and End now go past the corners (-0.5..1.5): a lid runs on along the other lid's line where they meet
+(`core.lid_pair`), else straight along its end. Ramps still read Start..End. Within 0..1 the lashes are the same as
+before (the four sample nodes compared). `presets_vs_ref_ShaJia_end112.png`: ShaJia with upper End 1.12.
+
 ## Decisions (the user, 2026-12-06)
 
 1. Lids: drawn curves or edges picked on the skin (input 2, or Lid Edges); not found from the face mesh.
