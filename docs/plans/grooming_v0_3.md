@@ -3785,3 +3785,64 @@ about one local update in eight is over 0.5 s. The first cook after opening a sc
 (the earlier 5.7 s was load); it is still over the 3 s cold target, as W3 already recorded. The lead's one-lock path costs
 about 0.03 s more than W3's and the full Update regions about 0.12 s more. Not tested here: the GUI path (real panel,
 viewer redraw), where the panel adds Qt time to the release; these are headless controller calls.
+
+### W4 GUI repro of the user's 19:00 look, L1-L5 (2026-12-06, lead a015496)
+
+Scene: fresh copy of `t119_w2b/work/helen_v01.hiplc`, then Update regions (61 locks, 99,927 strands). Houdini 22.0.466 GUI on the
+secondary monitor (DELL U2720Q, UI 1.0), own pref dir, own PID, `gui.lock` taken and removed. Driver `t122_w4/w4_l.py` (made from
+`w4_gui.py`): real mouse and keyboard through SendInput on the panel's own widgets (a real click on the tree row, a real drag on
+the `_SettingRow` slider closed on the slider's own value, a real pick in the Influence mode menu, a real Enter), so the
+path is panel -> `preview_value` ticks -> `set_value` -> `write_data` -> local update -> cook. After every step: strands and points per
+lock from GROOM_REST (every lock, whatever the panel shows) and from the display, region prims per lock (`lock_owners`, shared and
+exclusive), `node.errors()` / `warnings()` of the HDA and every inner node (polled at every 160 ms of a drag), the level each key
+sits at in `groom_data`, the last undo label, a flipbook frame. Runs `lcase/r2` (state off) and `lcase/r4` (Enter first, the viewer
+state live all through); `r1` read the display and was wrong (see below), `r3` hung Houdini because of my own QTimer (below).
+
+| Case | Reproduced | First step that goes wrong | Error text |
+|---|---|---|---|
+| L1 Enter on the node, then a panel edit | NO (6 cycles: 3 in r2, 3 in r4) | - | none: `stderr` 0 `KeyError`, one `PointsTool` instance, the HUD template sent has the `locks` row after Enter, after the pick and after the edit |
+| L2 bang_11 Influence 0 / 0.3 / 1 / 2 | YES, no difference | 0.3 | 0.3, 1, 2 and 3 give the same 249 strands (display) and 26 region prims as the default; only 0 acts (188 -> 49 strands, 26 -> 3 prims) |
+| L3 bang_03 Influence 1 -> 0, 4 rounds of 6 steps | NO for "all hair vanished" or a red badge | 0 (the end of the slider) | no error or warning change in 24 steps; 0.7 / 0.4 / 0.15 change nothing, 0 takes the lock from 2,033 to 93 strands |
+| L4 base_20 Max reach 25 -> 1 | the edited lock yes, other locks NO | 5 cm | other locks grow, none disappears |
+| L5 bang_03 Overlap | YES, the lock loses hair | the mode pick itself | bang_03 2,033 -> 1,267 strands (-38 %) |
+
+What the panel wrote: every drag wrote the lock level only (`levels`: `locks {hair_base_20: 9.91}`, groups {}, defaults None;
+undo label "Change Selection" last); never a group or All locks. So an inherited value is not what emptied anything.
+
+**L4** (hair_base_20 alone, Max reach 9.9 / 5.2 / 2 / 1): its own hair falls 8,829 -> 6,999 -> 2,692 -> 432 -> 269 strands (region 2,792
+-> 416 -> 121 -> 9 prims). The skin it gives up goes to neighbours: at 1 cm hair_bang_14 26 -> 1,551, hair_bang_03 2,033 -> 3,918,
+hair_base_08 1,739 -> 4,878, hair_bang_20 3,788 -> 4,761, hair_back_18 820 -> 1,471 (those two from the first step, 10 cm).
+No lock other than base_20 loses strands; total strands 99,927 -> 99,926; a full Update regions afterwards changes nothing. Reset
+brings every count back to the base. The user's "other locks disappeared" is not what the data does. What the user sees in the
+viewport after a pick is different: the panel narrows the strands to the picked lock (`strand_ids`) and draws the others as cages
+(r4 `L4_reach_1_flipbook.png`), so the picked lock shrinking to 3 % shows as a near-empty viewport. Not proven that this is
+what the user saw. The lock never loses all strands: at 1 cm it keeps its oval (9 prims, 269 strands).
+
+**L5**: bang_03 goes into Overlap and keeps 294 prims (277 before) but all of them shared (exclusive 171 -> 0): Compete runs without
+it, its own skin goes to the neighbours (bang_05 103 -> 449, base_20 +274, bang_20 +183), then it is added over the top and every
+shared prim carries `owner_w` weights, so the lock's density halves on skin that was its alone. Net: its strands fall by a third while the
+neighbours gain. By the plan's text ("a shared point's density is split by effective influence ... the total stays the density")
+this is the built behaviour; it is not what "Overlap: it also grows on skin others own" says to an artist. Design question for the user.
+
+**L2 / L3**: with the mesh limit a lock claims open skin only where its own mesh lies over it, and among those the least
+d / influence wins (`logic.region_owners`, docstring lines 417-421): around a fringe lock that is one lock, so Influence has no
+second candidate and cannot change the owner; at 0 the lock takes only its footprint. The slider has a cliff at its left end:
+from 3 down to 0.15 nothing moves, at 0 the lock falls to 4-26 % of its strands (bang_03 93 of 2,033, bang_11 49 of 188). With the
+panel's strand narrowing that reads as all the hair gone in the viewport (`L3_r0_0_flipbook.png`), and Ctrl+Z brings it back, as the
+user reports. Not reproduced: the red badge, or hair that vanishes without the slider at 0. The poll saw no error text in any step; the
+only text on the node is a standing warning that is there as saved, before any edit: `pick_skin_bare/attribute1: Invalid attribute
+specification: "no match for *"` (and `attribute1 ... no match for * ^width ^lock_id ...` in the HDA), 1-2 warnings on every cook. If
+that warning turns red while a cook is compiling, it could be the flash the user saw; not caught.
+
+**L1**: not reproduced in 6 cycles of: select node, viewer state `select`, mouse over the viewport, real Enter, real pick of
+hair_bang_09 in the panel, Influence dragged to 2 (667 steps), reset. State report after every step: one live state, `PointsTool`,
+its `_hud_sent` rows start with `locks`. So the template on screen is the one `_hud_sent` records in this path. The user's trace
+needs a HUD whose rows have no `locks`: something that replaces the HUD template without going through `_hud_template` (Houdini's
+own on Enter in another state, or the panel's focus change). Not traced further; the user's exact order (which state the viewer was in
+before Enter, whether the HUD overlay was on) is the missing fact.
+
+Harness notes: r1 counted the display, which the panel narrows to the picked lock, and called every case a lock lost; r3 hung Houdini
+(not responding) because a QTimer called `node.errors()` and `allSubChildren()` during a cook: polled from the driver now. That hang
+is the harness's, not the product's. Not tested: the Influence layers and group-level Overlap in the panel, Update regions on the
+user's own scene (`t123_user_look`, not opened), UI scale 1.5 for these cases, spine_smooth's run-to-run difference (072's task).
+Files: `E:/01 Dev/sandbox/claude/grooming/tests/t122_w4/lcase/` (`r2`, `r4`: `rows.json` per step, `accept_gui_log.jsonl`, `shots/`).
