@@ -3045,11 +3045,113 @@ Commits: 213058a merge of the lead (99915bc), aee1fe1 item 8, dd014ba item 9, th
 - **Not done here**: Thickness -> Depth words (wait for W2 phase B); the Effects tab's place and filtering (notes 11,
   12, 27: v0.3.1's Skin | Guide round).
 
+### W2 phase B part 1: strands, ramps, Depth, display D, Paint view, two checks (2026-12-06, branch `claude/grooming-v03-w2b-strands-88e4c8` from the lead's 99915bc, commits 5105b23, merge of the lead's c4c551f 6009942, 07e5f99, 1fc960d (ranks back), merges of the lead's 8706761 ca3088f and 45f592b a82e755; sandbox `tests/t119_w2b/`)
+
+Headless hython on t119's copy of t114's Helen scene (`work/helen_v01.hiplc`, the scene as saved: root_pull 0.85,
+Fit lookup per lock off), frame 0, Shot deform off. Lead = `base_suite/` (`git archive 99915bc`). Scripts in the
+sandbox: `corner.py`, `kink.py` (variants patched in memory), `measure.py` (phase A's, rings), `eq.py` (output 1 as
+npz), `probe_d*.py`; results under `out/`.
+
+1. **Taubin root relax: NOT built** (the brief's own condition failed). Taubin (lambda 0.5 / mu -0.53) halves the root
+   offset (off_in root mean, cm, lead -> Taubin x4: bang_02 0.72 -> 0.41, bang_12 0.67 -> 0.34, back_08 0.68 -> 0.33,
+   bang_11 0.16 -> 0.05, base_08 0.35 -> 0.13; `out/m1`, variants LEAD / RK). The first joint stays smooth (first-joint
+   p95 3 deg plain, 18 at the plain passes, 9 at 4x; points of the first 5 % over 30 deg 0 %: `out/corner_before*.json`),
+   but grooming-check's kink found the corner moved out to where the relax fades, 0.06-0.19 of the strand, on the
+   floating base caps (strands rising to a cap: root_skin): kink p95 hair_base_01 33.5 -> 72.5 deg, hair_base_03
+   18.9 -> 60.1, hair_base_05 30 -> 54, worst lock past the 50 deg limit; all strands 28.2 -> 33.9, sharp share 0.0018
+   -> 0.0039, fold share 0 -> 0.004. Passes 1x / 2x / 4x / 8x / 16x of the plain blur's: base_01 106 / 82 / 72 / 80 / 70
+   deg, never the plain blur's 33.5 (`out/kink*.json`; ranks plain or stratified make no difference, RK = A). The
+   relax stays the lead's plain blur, a comment in `VEX_STRAND_SMOOTH` says why. Still open: the root offset (an idea
+   not tried: Taubin only on locks whose root does not float, or a relax along the lock's own section instead of the
+   strand).
+2. **Stratified ranks: built, measured, then NOT kept** (5105b23 / 07e5f99 had them; the commit after puts the
+   lead's `(r + 0.5) / m` back, a comment in `VEX_ROOT_SPREAD` says why; `CACHE_NET_VERSION` root-spread-6 again).
+   Lines share body (`measure.py`), lead -> full jitter `(r + rand) / m` -> half jitter `(r + 0.25 + 0.5 rand) / m`:
+   bang_02 0.22 / 0.13 / 0.15, bang_12 0.43 / 0.14 / 0.18, bang_11 0.91 / 0.12 / 0.30, base_08 0.40 / 0.13 / 0.21,
+   back_08 0.23 / 0.14 / 0.15 (an even scatter ~0.11); fill_w body unchanged within 0.08; kink unchanged. But both
+   trip limits the lead passes:
+   - grooming-check `lock_outside_worst` (limit 0.30; tenth 9 of the back locks' tips, hair_back_20 / _04): lead
+     0.294; full jitter 0.323; half jitter 0.304 / 0.299 / 0.313 with three seeds (`out_J05`, `out_S2`, `out_S3`).
+   - accept `i9_section_diamond_drawn_01` `section_bare_over_even` (limit 0.05): lead 0.0048; full jitter 0.0524;
+     half jitter 0.0405 / -0.0071 / 0.0286. The same build with the lead's ranks patched in gives the lead's numbers
+     to the digit (`out_lr`), so the ranks are the whole cause.
+   Then, asked by the lead, 3 seeds each (`rankvar.sh`, `out_C*` / `out_B*`): (c) the strip's two end ranks at
+   the lead's place, the inner ones jittered: outside 0.317 / 0.314 / 0.315, diamond 0.0405 / 0.0048 / 0.0048,
+   lines 0.12-0.22; (b) jitter across the width only: outside 0.300 / 0.316 / 0.328, diamond 0.0405 / 0.0167 /
+   0.0167, lines 0.11-0.15. fill_w within 0.1 and kink unchanged for all. The diamond passes every seed of c and b;
+   lock_outside fails on hair_back_20's tip (tenth 9) whatever the variant. The back tips sit at the outside limit
+   whatever the root placement, so a rank change passes or fails by seed; picking the seed that passes would loosen
+   the limit by another name. The user's call (lead): (d) the back-tip reference re-set with its cause, or outside
+   measured on tenths 3-7 only; or (e) the back tips pulled in first, then the ranks again.
+3. **Width / Depth ramp for drawn locks: built** (note 51; ramp only, not the mask system). `Lock.width_ramp` /
+   `depth_ramp` ([[u, value]], u 0 root .. 1 tip, value x the width / depth set at the root, `config.RAMP_VALUE_RANGE`
+   0-2, 2-32 keys; `logic.clean_ramp`, `ramp_at` linear, ends held; `taper_keys` = today's taper as 9 keys, what an
+   editor starts from). [] = the Tip taper's curve, byte-equal to before (pytest). `drawn_profile` and
+   `drawn_spine_arrays` / `cook_drawn_locks` take them; adapter `drawn_ramp(node, id, which)` / `set_drawn_ramp(node,
+   ids, which, keys)` (one undo step, mesh locks skipped). No panel editor: W1's. The footprint still uses `width_cm`
+   (note 49, part 2).
+4. **Thickness -> Depth in the data: built.** Schema 9: `depth_cm`, `depths`, settings `depth_mult` / `depth_min`;
+   migration 8 -> 9 renames them in defaults, groups, locks, orphans and their overrides (a key present under both
+   names keeps the new one). Copied lock records (copy / paste shape) read the old names too (`_rec_get`). After W1's merge
+   (lead c4c551f, merged as 6009942) the words read Depth too (07e5f99): "Lock depth x" / "Lock depth min" in the
+   panel, the drawn-shape rows, Section mode's Depth x, the HUD and the result lines; a strand's Thickness (the
+   effects' width) keeps its word. Kept as code names: the adapter's kwargs `thick_cm=` (`draw_lock`, `set_drawn`),
+   `points_keys` / the panel's `thick_cm` field (spine.py maps it to `depth_cm`: `LOCK_FIELD`), the network's point
+   attribute `lock_thick`.
+5. **P7 display D: built.** With focus on, an unpicked lock is drawn as its made mesh's outline (Ends `closeu` 5 on
+   `made_view`, coloured with the ghost tint and `xray_opacity`, packed by name: `made_outline_*`, input 2 of
+   `hair_packed`), the picked locks as their strands. Helen, one lock picked: 60 locks as outlines, 23,520 points in
+   the display (strands: 4,198,367); first focus cook 0.12-0.16 s, then 0.003 s. Output 1 untouched (not on its path).
+6. **Paint view (note 34): built, not GUI-checked.** Entering Paint counts as choosing the view: `onEnter` calls
+   `reroot(cook=True)` for the density / roots views (was cook=False: the last count showed until the view was clicked
+   again). Cost: the locks the cache misses are grown once. In `grooming_paint_state.py`, not `ui.py`.
+7. **grooming-check: hair inside / filling its mesh: built** (`mesh_fill`, phase A's rings as `measure.py` computes
+   them: inside = share of the strands' crossings inside the source section's hull grown 0.02 cm, mean over the
+   lock's rings; fill_w / fill_d = hair p5-p95 over an even fill's, mean over the body rings 0.15-0.9; face samples
+   60,000 a piece). Five checks, limits from the 61 locks on Helen, the lead / A-build (Taubin + ranks; the final
+   build's run is below): inside worst 0.514 / 0.540 (hair_base_15: its root ring holds 0 %: strands rise from the
+   footprint to a floating cap) -> `lock_inside_worst` >= 0.45; fill_w 0.90-1.20 / 0.93-1.20 -> 0.80 .. 1.35 (Clump 0
+   gave 1.18); fill_d 0.64-1.29 / 0.62-1.28 -> 0.50 .. 1.50 (low: thin caps hair_bang_08 / hair_base_19; high: back
+   ribbons). Phase A's text calls `inside` "inside the made mesh"; its script measured the source section's hull: the
+   script's definition is the one ported. ~20 s more per run.
+
+Checks:
+- Output 1 against the lead (`eq.py`, Helen, single run each): the lead against itself 0.0066 cm max (the scene is
+  old: lookup off, not run-stable); W2B with the lead's ranks against the lead 0.0066 cm.
+- accept_v03 on 1fc960d (sandbox `out_accept2/`, before the W3 merge): 164 PASS, 5 KNOWN, 1 FAIL. Every i1 byte-equal
+  passes (rename, migration, ramps, outline, Paint view change no strand of output 1); KNOWN as on the lead, plus
+  `known_option_cases_vs_fe9cc04` (KNOWN). FAIL `i4_migrated_full_cook`, a timing: new1 5.63 s against v0.2b 5.66 /
+  5.32 s, new2 rose 5.5 -> 7.0 s across its own 5 cooks (the machine busy); the run before (`out_accept/`, 07e5f99)
+  passed it. Not rerun on a82e755 (after W3).
+  On 07e5f99 (stratified ranks): 152 PASS, 14 FAIL: every i1 byte compare (the ranks move output 1 by design),
+  `i9_section_diamond_drawn_01` 0.0524 and `known_option_cases_vs_fe9cc04` (every case differs, fill_mask_0 too: the
+  base groom moved); both traced to the ranks (`out_lr`: the same build with the lead's ranks gives the lead's
+  numbers to the digit).
+- grooming-check on a82e755 (W2B part 1 + W3, lead's ranks; `out/qc_HEAD`): every check of the lead the same to the
+  digit (strands 118,622, kink p95 28.2, lock kink worst 43.4, outside 0.294; the lead's own fails on this old scene
+  stay: maxseg, root_clumped / spacing, tip_end_wide, skin_thin); the five new checks: inside worst 0.514, fill_w
+  0.897-1.199, fill_d 0.638-1.287, all inside their limits.
+- pytest 1775 passed (1fc960d), 1837 after the W3 merge (ca3088f).
+- HDA rebuilt with hython at each step, last after the W3 merge.
+- Not tested: the GUI (display D's look, the Paint view on entering, the ramp in the viewport, the Depth words in
+  the panel); a shot with W2B's changes beyond accept's; drawn locks with a ramp in the network beyond
+  `drawn_spine_arrays` (pytest); W2B after the W3 merge beyond pytest and grooming-check (accept_v03 not run on a82e755).
+
+Part 2, started: note 49 (root oval footprint, no section floor) is built on its own branch
+`claude/grooming-v03-w2b-note49-wip` (ccb6c72) and NOT merged: on Helen after Update regions grooming-check fails
+where the lead does not (bang_12 / _13 strands 10.8 cm off their mesh, base_06 outside 1.0, the stacked fringe locks
+bang_14-18 at 2-7 strands; read at the root point itself start_share 0.21 and outside 0.69). Waiting for the lead /
+the user: debug the split, or take the counts to the user first. Notes 28 / 30 / 33 / 36 / 37 not started.
+
 ### Handoff between the user's two Claude accounts (kept up to date by whichever account is lead)
 
 Sessions of one account cannot see or message the other's. This block is where each says what it did, on which
 branch, so the other can carry on. Newest first.
 
+- **2026-12-06, W2B session (072):** branch `claude/grooming-v03-w2b-strands-88e4c8` at the commit after a82e755
+  (part 1 done, the lead's 45f592b merged, block "W2 phase B part 1" above); note 49 on its own branch
+  `claude/grooming-v03-w2b-note49-wip` (ccb6c72, QC regressions, not for merge). Ranks and note 49 wait for the user's
+  call through the lead. No push.
 - **2026-12-06, this account (lead 044 again).** Picked up from the handoff above. 99915bc: W2A merged. 09f049b: v0.4
   spike (cache against Houdini Procedural: Hair). 2654816: 063's note 31 prototype block merged (the last commit of
   `claude/grooming-v03-b2i-user-look`). The fx step of accept_v03 rerun alone on the lead's HDA of 38d6c1e

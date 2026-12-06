@@ -1863,7 +1863,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
     `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
     drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
-    placement, so a rank change passes or fails by seed. Not kept; the lead decides (plan block, item 2).
+    placement, so a rank change passes or fails by seed (end ranks held, or the width axis only: 0.300-0.328 over 3
+    seeds each). Not kept; the user decides (plan block, item 2).
   - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
     them everywhere they lived). The words read Depth (a strand's Thickness keeps its word). Still "thick" as code
     names: the adapter's `thick_cm=` kwargs and the panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps
