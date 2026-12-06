@@ -151,7 +151,12 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #   "density" a density layer: `density` (D), opacity, owner; its mask layers name it as their `parent`
 #   "paint"   a mask layer: the brush paints a value and a coverage per skin point; unpainted skin is transparent
 #   "fill"    a mask layer: one value over all the skin, full coverage
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill")
+#   "influence" an Influence layer (note 49, the user's pick (a), 2026-12-06): owner and opacity like a density layer,
+#             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
+#             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
+#             and takes no density: the density code reads kind "density" only
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number

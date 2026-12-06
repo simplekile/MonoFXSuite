@@ -27,7 +27,7 @@ MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add"
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
-                              "base": "Automatic"}
+                              "base": "Automatic", "influence": "Influence layer"}
 # W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
 VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
@@ -90,7 +90,7 @@ class LayersMixin:
         row = {"kind": SEL_LAYER, "id": layer.id, "layer": layer.kind, "name": layer.name, "on": layer.on,
                "density": layer.density, "opacity": layer.opacity, "mode": layer.mode, "value": layer.value,
                "legacy": layer.legacy, "painting": layer.id == self.paint_layer_id, "masks": []}
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:
             row["masks"] = [self.layer_row(data, m) for m in reversed(data.mask_layers(layer.id))]
             row["parent_on"] = True
         if layer.kind in ("paint", "fill"):
@@ -99,9 +99,9 @@ class LayersMixin:
         return row
 
     def layers_of(self, data: model.GroomData, key: tuple) -> list[dict]:
-        """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the
-        locked Automatic row."""
-        rows = [self.layer_row(data, d) for d in reversed(data.density_layers()) if owner_key(d) == key]
+        """The density (and Influence, note 49) layers under one lock-tree row, top first (the upper one wins); All
+        locks ends with the locked Automatic row."""
+        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers()) if owner_key(d) == key]
         if key == ("all",):
             base = next((m for m in data.masks if m.kind == "base"), None) or model.base_layer()
             rows.append(self.layer_row(data, base))
@@ -148,7 +148,7 @@ class LayersMixin:
                              " cannot be painted, moved, deleted or turned off: change Density on All locks, or"
                              " add a density layer.")
             return props
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:
             owners = self.owner_choices(data)
             key = owner_key(layer)
             index = next((i for i, (_l, o) in enumerate(owners) if o["scope"] == layer.scope and (
@@ -161,6 +161,27 @@ class LayersMixin:
             n_mask = len(data.mask_layers(layer.id))
             mask_words = f"{n_mask} layer{'s' if n_mask != 1 else ''}"
             names = [m.name for m in data.mask_layers(layer.id)]
+            if layer.kind == "influence":
+                # note 49 (the user's pick (a), 2026-12-06): it multiplies Influence; it is not density
+                props.update({
+                    "subtitle": f"{KIND_WORDS['influence']}, {owner_name(data, layer)}, its mask: {mask_words}",
+                    "details": [("Kind", KIND_WORDS["influence"] + ", not density"),
+                                ("Owner", owner_name(data, layer)),
+                                ("Mask", ", ".join(names) if names else "no layer yet (all white: Influence as set)"),
+                                ("Result", "Influence × (1 − (1 − mask) × opacity)"),
+                                ("Black", "the locks claim no skin there past their own root areas"),
+                                ("Root areas", "never changed: a lock keeps its own root area"),
+                                ("Density", "not changed: Paint's Result shows density only")],
+                    "owners": [label for label, _o in owners], "owner_index": index,
+                    "owner_help": {"all": "every lock's Influence is multiplied by it",
+                                   "group": "the group's locks' Influence is multiplied by it",
+                                   "locks": "this lock's Influence is multiplied by it"}[layer.scope],
+                    "note": "Multiplies the Influence of the locks under its owner where it is painted: white keeps "
+                            "it, black takes it to 0 (they claim no skin there past their root areas). Unpainted "
+                            "skin keeps Influence as it is. It adds or takes no hair: the regions move, the "
+                            "regions update as you paint.",
+                })
+                return props
             props.update({
                 "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}"
                             + (", from an older build" if layer.legacy else ""),
@@ -180,12 +201,15 @@ class LayersMixin:
             })
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
+        of_infl = parent is not None and parent.kind == "influence"
+        what = (" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else ""
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
-                        + (f" ({parent.density:g} / cm²)" if parent else "")
+                        + what
                         + (f", {owner_name(data, parent)}" if parent else ""),
             "details": [("Kind", KIND_WORDS[layer.kind]),
-                        ("Mask of", (f"{parent.name}, {parent.density:g} / cm²" if parent else "?")),
+                        ("Mask of", (f"{parent.name}, " + ("Influence layer" if of_infl else f"{parent.density:g} / cm²")
+                                     if parent else "?")),
                         ("Blend", f"{MODE_LABELS.get(layer.mode, layer.mode)}, {round(layer.opacity * 100)}%")]
                        + ([("Owner", owner_name(data, parent))] if parent else []),
             "modes": [(k, MODE_LABELS[k]) for k in config.MASK_MODES],
@@ -224,7 +248,7 @@ class LayersMixin:
         layer = data.mask(layer_id)
         if layer is not None and layer.kind in ("paint", "fill") and layer.parent is not None:
             layer = data.mask(layer.parent)
-        if layer is None or layer.kind != "density":
+        if layer is None or layer.kind not in config.MASK_PARENT_KINDS:
             return []
         if layer.scope == "group":
             return sorted(lk.id for lk in data.locks if lk.group == layer.group)
@@ -260,7 +284,7 @@ class LayersMixin:
         if layer is not None:
             if layer.kind in ("paint", "fill") and layer.parent is not None:
                 layer = data.mask(layer.parent)
-            if layer is not None and layer.kind == "density":
+            if layer is not None and layer.kind in config.MASK_PARENT_KINDS:
                 return {"scope": layer.scope, "group": layer.group, "locks": list(layer.locks)}
             return {"scope": "all", "group": "", "locks": []}
         if kind == "group":
@@ -293,6 +317,27 @@ class LayersMixin:
                               " layer is painted or filled: add a paint layer")
         return lid
 
+    def add_influence_layer(self) -> int | None:
+        """Note 49 (the user's pick (a), 2026-12-06): a new Influence layer on the selected row, as a density layer."""
+        add = self._call("mask_add")
+        if add is None or self.node is None:
+            return None
+        data = self.data()
+        owner = self._new_owner(data)
+        if isinstance(owner, str):
+            self.view.set_message(owner.replace("density layer", "Influence layer"), error=True)
+            return None
+        lid = self._layer_run("New influence layer", lambda: add(self.node, kind="influence", **owner))
+        if lid is None:
+            return None
+        data = self.data()
+        layer = data.mask(lid)
+        self.select_layer(lid)
+        self.view.set_selection(self.selection)
+        self.view.set_message(f"New Influence layer {layer.name} on {owner_name(data, layer)}. Its mask is white, so "
+                              "Influence is as set until a mask layer is painted darker: add a paint layer")
+        return lid
+
     def add_mask_layer(self, kind: str = "paint") -> int | None:
         add = self._call("mask_add")
         if add is None or self.node is None:
@@ -300,7 +345,7 @@ class LayersMixin:
         data = self.data()
         layer = self._selected_layer(data)
         parent = None
-        if layer is not None and layer.kind == "density":
+        if layer is not None and layer.kind in config.MASK_PARENT_KINDS:
             parent = layer
         elif layer is not None and layer.kind in ("paint", "fill") and layer.parent is not None:
             parent = data.mask(layer.parent)
@@ -317,6 +362,9 @@ class LayersMixin:
         if kind == "paint":
             self.view.set_message(f"New paint layer {new.name} in the mask of {parent.name}: nothing painted yet."
                                   " Paint turns the viewport's tool into the brush")
+        elif parent.kind == "influence":
+            self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
+                                  " skin, Influence as set; lower its value to lower Influence everywhere")
         else:
             self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
                                   f" skin, so {parent.name} now applies everywhere ({parent.density:g} / cm²)")
@@ -332,7 +380,8 @@ class LayersMixin:
             self.view.set_message("Automatic cannot be deleted: it is the groom every density layer changes",
                                   error=True)
             return False
-        gone = {layer.id} | ({m.id for m in data.mask_layers(layer.id)} if layer.kind == "density" else set())
+        gone = {layer.id} | ({m.id for m in data.mask_layers(layer.id)} if layer.kind in config.MASK_PARENT_KINDS
+                             else set())
         if self.paint_layer_id in gone:
             self.paint_off()
         parent = layer.parent
@@ -348,7 +397,8 @@ class LayersMixin:
                    "locks": ("locks", (key[-1],))}[key[0]]
             self.select(*sel)
         self.view.set_selection(self.selection)
-        self.view.set_message(f"Deleted {layer.name}" + (" and its mask" if layer.kind == "density" else "")
+        self.view.set_message(f"Deleted {layer.name}" + (" and its mask" if layer.kind in config.MASK_PARENT_KINDS
+                                                         else "")
                               + " (Ctrl+Z brings it back)")
         return True
 
@@ -362,9 +412,9 @@ class LayersMixin:
         if layer.kind == "base":
             self.view.set_message("Automatic stays at the bottom: it is what every layer changes", error=True)
             return False
-        if layer.kind == "density":
-            same = [d.id for d in data.density_layers()]
-            mine = [d.id for d in data.density_layers() if owner_key(d) == owner_key(layer)]
+        if layer.kind in config.MASK_PARENT_KINDS:
+            same = [d.id for d in data.parent_layers()]
+            mine = [d.id for d in data.parent_layers() if owner_key(d) == owner_key(layer)]
             k = mine.index(layer.id)
             other = (mine[k + 1] if k + 1 < len(mine) else None) if up else (mine[k - 1] if k > 0 else None)
             index = same.index(other) if other is not None else None

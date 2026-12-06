@@ -1839,6 +1839,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("refresh", controller.refresh)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
+    ui.on("add_influence_layer", controller.add_influence_layer)
     ui.on("add_mask_layer", controller.add_mask_layer)
     ui.on("delete_layer", controller.delete_layer)
     ui.on("move_layer", controller.move_layer)

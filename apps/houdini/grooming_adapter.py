@@ -1305,7 +1305,7 @@ def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None, last
         nearest = logic._nearest_points(centroids, lp["prim_groups"], lp["roots"], lp["groups_of"])
     _LAST_SPLIT[node.sessionId()] = (token, lp["mesh_near"], dict(lp["groups_of"]), dict(lp["roots"]),
                                      dict(lp["radii"]), dict(lp["influence"]), dict(lp["reach"]), dict(nearest),
-                                     frozenset(parts["overlap"]))
+                                     frozenset(parts["overlap"]), dict(lp["influence_mask"] or {}))
 
 
 ATTR_OWNER_WEIGHT = "owner_weight"   # note 49 Overlap: per frozen point its owners' weights, only while a lock overlaps
@@ -1333,6 +1333,12 @@ def _changed_since(last, parts) -> set[int]:
     import numpy as np
     _tok, mesh0, groups0, roots0, radii0, infl0, lim0, _near = last[:8]
     out: set[int] = set(roots0) ^ set(parts["roots"])
+    # note 49 Influence layers: a lock whose mask changed (painted, filled, a layer on / off, its owner)
+    mask0, mask1 = (last[9] if len(last) > 9 else {}), (parts["influence_mask"] or {})
+    for lid in set(mask0) | set(mask1):
+        a, b = mask0.get(lid), mask1.get(lid)
+        if a is None or b is None or len(a) != len(b) or not np.array_equal(a, b):
+            out.add(lid)
     for lid in set(roots0) & set(parts["roots"]):
         if (roots0[lid] != parts["roots"][lid] or radii0.get(lid) != parts["radii"].get(lid)
                 or groups0.get(lid) != parts["groups_of"].get(lid) or infl0.get(lid) != parts["influence"].get(lid)
@@ -1483,6 +1489,12 @@ def _split_parts(node, data, influence_mask=None) -> dict:
         frames[lid] = _root_frame(spines, prim)
     has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
     centroids, prim_groups = _prim_centres(scalp, has_group)
+    if influence_mask is None and any(m.on for m in data.influence_layers()):
+        # note 49 Influence layers (the user's pick (a), 2026-12-06): per lock under one, Influence x their result
+        vprim, vpoint = grooming_masks._vertex_tables(scalp)
+        influence_mask = grooming_masks.influence_by_prim(
+            data, grooming_masks.read_masks(node, scalp=scalp), vprim, vpoint, len(centroids),
+            {lk.id: lk.group for lk in data.locks})
     roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
     influence: dict[int, float] = {}
     reach: dict[int, float] = {}

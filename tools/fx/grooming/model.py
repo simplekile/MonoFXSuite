@@ -434,7 +434,7 @@ def _normalize(masks: list[MaskLayer]) -> list[MaskLayer]:
     base.id, base.on, base.opacity, base.parent = config.MASK_BASE_ID, True, 1.0, None
     out = [base]
     for d in masks:
-        if d.kind != "density":
+        if d.kind not in config.MASK_PARENT_KINDS:
             continue
         d.parent = None
         out.append(d)
@@ -560,8 +560,16 @@ class GroomData:
         """The density layers the artist made, bottom first (the base is not one of them)."""
         return [m for m in self.masks if m.kind == "density"]
 
+    def influence_layers(self) -> list[MaskLayer]:
+        """The Influence layers (note 49), bottom first: they multiply Influence, they are not density."""
+        return [m for m in self.masks if m.kind == "influence"]
+
+    def parent_layers(self) -> list[MaskLayer]:
+        """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
+        return [m for m in self.masks if m.kind in config.MASK_PARENT_KINDS]
+
     def mask_layers(self, parent: int) -> list[MaskLayer]:
-        """The mask stack of density layer `parent`, bottom first."""
+        """The mask stack of density (or Influence) layer `parent`, bottom first."""
         return [m for m in self.masks if m.kind in ("paint", "fill") and m.parent == parent]
 
     def has_layers(self) -> bool:
@@ -572,25 +580,27 @@ class GroomData:
                  parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> MaskLayer:
         """A new layer; its id is never one a layer had before. `kind` "density": a density layer on top of the
         stack (`density`, opacity, owner); "paint" / "fill": a mask layer on top of density layer `parent`'s
-        mask (`mode`, opacity, a fill layer's `value`)."""
-        if kind not in ("density", "paint", "fill"):
+        mask (`mode`, opacity, a fill layer's `value`); "influence": an Influence layer on top (owner, opacity; its
+        paint / fill layers make a mask from white that multiplies Influence, note 49)."""
+        if kind not in ("density", "paint", "fill", "influence"):
             raise ValueError(f"layer kind {kind!r}")
-        if kind != "density":
+        top = kind in config.MASK_PARENT_KINDS
+        if not top:
             owner = self.mask(parent) if parent is not None else None
-            if owner is None or owner.kind != "density":
+            if owner is None or owner.kind not in config.MASK_PARENT_KINDS:
                 raise ValueError(f"a {kind} layer belongs to a density layer's mask: {parent!r} is not one")
         layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
         taken = {m.name for m in self.masks}
         if not name:
-            word = {"density": "Density", "paint": "Paint", "fill": "Fill"}[kind]
-            n = len([m for m in self.masks if m.kind == kind and (kind == "density" or m.parent == parent)]) + 1
+            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence"}[kind]
+            n = len([m for m in self.masks if m.kind == kind and (top or m.parent == parent)]) + 1
             while f"{word} {n}" in taken:
                 n += 1
             name = f"{word} {n}"
         layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity, "scope": scope,
                              "group": group, "locks": list(locks), "kind": kind, "value": value,
-                             "parent": None if kind == "density" else parent, "density": density})
-        if kind != "density":
+                             "parent": None if top else parent, "density": density})
+        if not top:
             layer.scope, layer.group, layer.locks = "all", "", []
         self.masks = _normalize(self.masks + [layer])
         self.mask_id_high = layer_id
@@ -604,7 +614,8 @@ class GroomData:
             return []
         if layer.kind == "base":
             raise ValueError("the automatic layer cannot be deleted")
-        gone = [layer_id] + ([m.id for m in self.mask_layers(layer_id)] if layer.kind == "density" else [])
+        gone = [layer_id] + ([m.id for m in self.mask_layers(layer_id)]
+                             if layer.kind in config.MASK_PARENT_KINDS else [])
         self.masks = _normalize([m for m in self.masks if m.id not in gone])
         return gone
 
@@ -617,24 +628,25 @@ class GroomData:
             raise KeyError(layer_id)
         if layer.kind == "base":
             raise ValueError("the automatic layer cannot be moved")
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:     # density and Influence layers share one order
             if parent not in ("keep", None):
                 raise ValueError("a density layer is not part of another layer's mask")
-            rest = [m for m in self.density_layers() if m.id != layer_id]
+            rest = [m for m in self.parent_layers() if m.id != layer_id]
             at = max(0, min(int(index), len(rest)))
             order = rest[:at] + [layer] + rest[at:]
             self.masks = _normalize(order + [m for m in self.masks if m.kind in ("paint", "fill")])
             return
         if parent != "keep":
             owner = self.mask(parent) if parent is not None else None
-            if owner is None or owner.kind != "density":
+            if owner is None or owner.kind not in config.MASK_PARENT_KINDS:
                 raise ValueError(f"mask layer {parent!r} is not a density layer")
             layer.parent = owner.id
         rest = [m for m in self.mask_layers(layer.parent) if m.id != layer_id]
         at = max(0, min(int(index), len(rest)))
         mine = rest[:at] + [layer] + rest[at:]
         others = [m for m in self.masks if m.kind in ("paint", "fill") and m.parent != layer.parent]
-        self.masks = _normalize([m for m in self.masks if m.kind in ("base", "density")] + others + mine)
+        self.masks = _normalize([m for m in self.masks if m.kind in ("base",) + config.MASK_PARENT_KINDS]
+                                + others + mine)
 
     def reassign_orphan(self, orphan_id: int, lock_id: int) -> list[str] | None:
         """A missing lock's settings go to lock `lock_id` (usually one Detect marked new: the same hair come
