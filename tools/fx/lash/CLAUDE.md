@@ -7,10 +7,19 @@
 - One node, both lids (Upper / Lower tabs, parms `up_*` / `dn_*`). Ramps have no defaults in a parm template: a new
   node gets the YN preset and the width profile from `on_created`.
 - Lids: input 2 curves (per eye an upper and a lower line, or one closed loop, drawn either way), else Lid Edges (an
-  edge group or pattern on the skin), chained by `core.chains`. `core.eyes_from_lines` sorts them: the side from
+  edge group or pattern on the skin; its arrow button is Blast's group select, tags `script_action*` with
+  `geometrytype` Edges), chained by `core.chains`. Per eye one closed loop or two open chains (paired by their
+  nearest ends, need not meet at the corners); three chains on one eye pair wrongly. `core.eyes_from_lines` sorts them: the side from
   the sign of x (a face looking down +z, left eye at +x), corners at the extremes in x, upper = the higher line.
 - The frame's forward is `f0`, the normal of the eye opening's best-fit plane (both lids), on the skin normal's
   side. It tilts ~25 deg below +z on real heads: measure and set elevations against it, never against +z.
+- `core.frame`'s a (away from the opening) is t x f with one sign per lid, read at the lid's middle. A sign tested
+  per root flipped near the corners, where a root lies beside the opening's centre: Su's lower lashes at u 0.1-0.2
+  curled up into the eye.
+- Length and Curl are `<lid>_<k>_base` x a 0..1 ramp, Elevation and Fan `<lid>_<k>_min` + ramp x (max - min)
+  (`core.value`, `core.SCALED` / `RANGED`); defaults 1 / 0 / 1 read the ramp as the values, which keeps nodes saved
+  before. Presets store the extremes and normalised ramps; a test checks the ramps stay 0..1.
+- Each lid tab has sub-tabs Placement, Length, Elevation, Curl, Fan, Clumps (folder names `<lid>_<name>_tab`).
 - Ramps read u' 0..1 from the first lash (Start) to the last (End). Length is x the eye's width (corner to corner),
   so presets carry over to any head size and unit; widths are in cm, divided by Centimetres per Unit.
 - Keep off Skin: a strand that crosses the skin (`hou.Geometry.intersect` per segment, past its first hundredth)
@@ -25,6 +34,17 @@
   Presets are measured on those loops (spec section "Measured on the lid edge loops"); test on the same loops,
   never on a line fitted through reference roots (they float off the skin).
 - Curl presets are measured x 15/14: a 16-point resample reads ~7 % less turn; default Points per Strand 12.
+- An eye whose lid lines lie farther than `SKIN_GAP` (0.1 x its width, median) from the skin gets no lashes and a
+  warning: with the skin blasted down to one eye and both eyes' curves in, every root of the other eye landed on the
+  one nearest skin point left, a tuft at that eye's inner corner (the user's Su test, 2026-12-06).
+- Warnings: a warning inside the locked HDA never reaches the MONO Lash node (`node.warnings()` stays empty; an Error
+  SOP inside does not pass it up either, checked in Houdini 22.0.466). `cook` writes them to the detail attribute
+  `lash_warnings`; the top parm Status (`details("./generate", ...)`, hidden while empty, greyed) shows them, and
+  `drop_warning_attrib` takes the attribute off the output.
+- Nearest skin point: `hou.Geometry.nearestPrim` tests every prim (4.4 ms a call on a 16,000-face head: 5.9 of
+  Su's 6.3 s cook). `lash_adapter.lid_skin` keeps a copy of the skin near the lids (prim attrib `orig`) and each root
+  is looked up once (a root never moves: keep_off, strays and the pull turn about it): 0.35-0.5 s, the same output.
+  `hou.Geometry.intersect` is accelerated (~4 us), keep using it.
 - A Python SOP starts with its input's geometry: `geo.clear()` first (the acceptance test's curve SOP too).
 - Checks: `python -m pytest tests/test_lash_core.py`; hython `tests/houdini/lash/accept_lash.py` (suite on
-  PYTHONPATH; 18 checks on a synthetic face).
+  PYTHONPATH; 20 checks on a synthetic face).

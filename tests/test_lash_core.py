@@ -6,11 +6,19 @@ import os
 import numpy as np
 import pytest
 
-from tools.fx.lash.core import Lid, chains, eye_axes, eyes_from_lines, frame, generate_lid, place_roots, ramp
+from tools.fx.lash.core import (RANGED, SCALED, Lid, chains, eye_axes, eyes_from_lines, frame, generate_lid,
+                                place_roots, ramp, value)
 
 PRESETS = json.load(open(os.path.join(os.path.dirname(__file__), "..", "tools", "fx", "lash", "presets.json"),
                          encoding="utf-8"))
 W = 3.0                      # eye width, cm
+
+
+def _raw(P, **kw):
+    """a preset lid whose ramps are read as the values themselves (Value 1, Min 0, Max 1)"""
+    P = {k: v for k, v in P.items() if not k.endswith(("_base", "_min", "_max"))}
+    P.update(kw)
+    return P
 
 
 def _eye(sx=1, n=40):
@@ -53,9 +61,22 @@ def test_frame_points_away_from_the_opening():
     assert a[0][1] < -.9                     # lower lid: down
 
 
+def test_frame_keeps_its_side_near_the_corners():
+    """a lower lid with a wave near its inner corner (Su's edge loop): roots there lie beside the opening's
+    centre, and a per-root side test turned a up, curling those lashes into the eye"""
+    s = np.linspace(0, 1, 60)
+    up = np.c_[3 * s, .6 * np.sin(np.pi * s), np.zeros_like(s)]
+    dn = np.c_[3 * s, -.25 * np.sin(np.pi * s) + .15 * np.sin(3 * np.pi * s) * (s < .34), np.zeros_like(s)]
+    U, D = Lid(up), Lid(dn)
+    f0, c = eye_axes(U, D, (0, 0, 1))
+    us = np.linspace(.02, .98, 49)
+    assert (frame(D, us, f0, c)[2][:, 1] < -.5).all()
+    assert (frame(U, us, f0, c)[2][:, 1] > .5).all()
+
+
 def test_upper_lash_leaves_at_its_elevation_and_curls_up():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = _raw(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["elevation"] = [[0, -20], [1, -20]]
     P["curl"] = [[0, 90], [1, 90]]
     P["fan"] = [[0, 0], [1, 0]]
@@ -69,7 +90,7 @@ def test_upper_lash_leaves_at_its_elevation_and_curls_up():
 
 def test_length_is_x_eye_width():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["Su"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = _raw(PRESETS["Su"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["length"] = [[0, .3], [1, .3]]
     s = generate_lid(U, f0, c, P, W, np.random.default_rng(1), length_mult=1.5)[0]["pts"]
     L = np.linalg.norm(np.diff(s, axis=0), axis=1).sum()
@@ -78,7 +99,7 @@ def test_length_is_x_eye_width():
 
 def test_fan_turns_toward_the_outer_corner():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
+    P = _raw(PRESETS["YN"]["upper"], count=1, start=.5, end=.5000001, clumped=0)
     P["fan"] = [[0, 30], [1, 30]]
     s = generate_lid(U, f0, c, P, W, np.random.default_rng(1))[0]["pts"]
     assert s[-1][0] - s[0][0] > .1                      # outer corner is +x on the left eye
@@ -173,7 +194,7 @@ def test_upper_lashes_are_longer_than_lower():
     for name, P in PRESETS.items():
         if name == "ShaJia":
             continue                                    # card lashes, read coarsely
-        assert ramp(P["upper"]["length"], .7) > ramp(P["lower"]["length"], .7), name
+        assert value(P["upper"], "length", .7) > value(P["lower"], "length", .7), name
 
 
 def test_eyes_from_two_open_lines_any_direction():
@@ -212,9 +233,9 @@ def test_chains_from_edges():
 
 def test_keep_off_turns_a_crossing_strand_toward_the_eye():
     U, D, f0, c = _lids()
-    P = dict(PRESETS["YN"]["lower"], count=1, start=.5, end=.5000001, clumped=0)
-    P["elevation"] = [[0, 60], [1, 60]]
-    P["curl"] = [[0, 40], [1, 40]]
+    P = dict(PRESETS["YN"]["lower"], count=1, start=.5, end=.5000001, clumped=0, elevation_min=60, elevation_max=60,
+             curl_base=40)
+    P["curl"] = [[0, 1], [1, 1]]
     plane_y = -.6                                  # a "cheek" the strand must stay above
     crosses = lambda pts: bool((pts[:, 1] < plane_y).any())
     free = generate_lid(D, f0, c, P, W, np.random.default_rng(1))[0]
@@ -224,3 +245,21 @@ def test_keep_off_turns_a_crossing_strand_toward_the_eye():
     assert np.allclose(kept["pts"][0], free["pts"][0])
     L = lambda q: np.linalg.norm(np.diff(q, axis=0), axis=1).sum()
     assert abs(L(kept["pts"]) - L(free["pts"])) < 1e-9          # turned, not bent or cut
+
+
+def test_value_times_ramp_and_min_max():
+    P = {"length": [[0, .5], [1, 1]], "length_base": .4, "fan": [[0, 0], [1, 1]], "fan_min": -10, "fan_max": 30}
+    assert abs(value(P, "length", 0) - .2) < 1e-9 and abs(value(P, "length", 1) - .4) < 1e-9
+    assert abs(value(P, "fan", 0) + 10) < 1e-9 and abs(value(P, "fan", .5) - 10) < 1e-9
+    assert value({"curl": [[0, 70], [1, 70]]}, "curl", .3) == 70     # no Value / Min / Max: the ramp alone
+
+
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_preset_ramps_are_normalised(name):
+    for lid in ("upper", "lower"):
+        P = PRESETS[name][lid]
+        for k in SCALED:
+            assert max(abs(b) for _, b in P[k]) == pytest.approx(1, abs=1e-3) and f"{k}_base" in P, (lid, k)
+        for k in RANGED:
+            v = [b for _, b in P[k]]
+            assert min(v) >= -1e-6 and max(v) <= 1 + 1e-6 and P[f"{k}_min"] <= P[f"{k}_max"], (lid, k)

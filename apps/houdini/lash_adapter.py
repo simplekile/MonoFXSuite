@@ -22,12 +22,16 @@ __all__ = ["cook", "apply_preset", "cb_apply_preset", "on_created", "params", "P
 LIDS = (("upper", "up"), ("lower", "dn"))
 RAMPS = ("length", "elevation", "curl", "fan", "density")
 SCALARS = ("count", "start", "end", "clumped", "clump_size", "clump_size_var", "clump_amount", "clump_amount_var",
-           "stray", "stray_angle", "width_cm")
+           "stray", "stray_angle", "width_cm", "length_base", "curl_base", "elevation_min", "elevation_max",
+           "fan_min", "fan_max")
 PRESETS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             "tools", "fx", "lash", "presets.json")
 with open(PRESETS_FILE, encoding="utf-8") as _fh:
     PRESETS = json.load(_fh)
 WIDTH_PROFILE = [(0.0, .6), (.15, 1.0), (.7, .7), (1.0, .08)]   # thick near the root, a fine tip
+WARN_ATTRIB = "lash_warnings"   # detail string: the cook's warnings, shown in the HDA's Status parm
+SKIN_GAP = .1      # an eye whose lid lines lie farther than this from the skin (x eye width, median) gets no lashes
+NEAR_REACH = .25   # skin kept for the nearest-point search: this far from the lid lines, x the largest lid's extent
 
 
 def _ramp_keys(node, name, n=21):
@@ -96,6 +100,25 @@ def lid_lines(skin, curves, edge_pattern):
     return [(np.array([pos[i] for i in path], float), closed) for path, closed in chains(pairs)]
 
 
+def lid_skin(skin, lines, reach=NEAR_REACH):
+    """A copy of the skin's prims near the lids, prim attribute `orig` = the prim's number on the skin, and the
+    distance kept. hou.Geometry.nearestPrim tests every prim (4.4 ms a call on a 16,000-face head, 94 % of a cook);
+    on the lid's surroundings it finds the same prim ~10x faster."""
+    L = np.vstack([ln for ln, _closed in lines])
+    R = reach * max(float(np.ptp(ln, axis=0).max()) for ln, _closed in lines)
+    P = np.array(skin.pointFloatAttribValues("P")).reshape(-1, 3)
+    d = np.full(len(P), np.inf)
+    for q in L:
+        d = np.minimum(d, ((P - q) ** 2).sum(1))
+    sub = hou.Geometry()
+    sub.merge(skin)
+    sub.addAttrib(hou.attribType.Prim, "orig", 0)
+    sub.setPrimIntAttribValues("orig", list(range(len(sub.prims()))))
+    pts = sub.points()
+    sub.deletePoints([pts[i] for i in np.where(d > R * R)[0]])
+    return sub, R
+
+
 def cook(node):
     """Python SOP `generate`: input 0 skin (with smooth point N), 1 lid curves (optional)."""
     hda = node.parent()
@@ -144,12 +167,27 @@ def cook(node):
     }
     geo.addAttrib(hou.attribType.Global, "gl_shadeopencurves", 1)
 
+    near_skin, near_r = lid_skin(skin, lines)
+    near_cache = {}
+
     def nearest(p):
-        prim, u, v, _d = skin.nearestPrim(hou.Vector3(p))
-        return prim, u, v, np.array(prim.attribValueAtInterior("P", u, v))
+        """(prim number on the skin, u, v, closest skin point); a strand's root never moves once made (keep_off,
+        strays and the pull turn or pull about it), so each root is looked up once"""
+        key = tuple(np.round(np.asarray(p, float), 9))
+        hit = near_cache.get(key)
+        if hit is None:
+            prim, u, v, _d = near_skin.nearestPrim(hou.Vector3(p))
+            if prim is not None:
+                hit = (prim.attribValue("orig"), u, v, np.array(prim.attribValueAtInterior("P", u, v)))
+            if prim is None or np.linalg.norm(hit[3] - p) > .5 * near_r:     # far from the lids: the whole skin
+                prim, u, v, _d = skin.nearestPrim(hou.Vector3(p))
+                hit = (prim.number(), u, v, np.array(prim.attribValueAtInterior("P", u, v)))
+            near_cache[key] = hit
+        return hit
 
     def skin_n(p):
-        prim, u, v, _q = nearest(p)
+        pn, u, v, _q = nearest(p)
+        prim = skin.prim(pn)
         n_ = np.array(prim.attribValueAtInterior("N", u, v)) if has_n else np.array(prim.normal())
         return n_ / max(np.linalg.norm(n_), 1e-9)
 
@@ -175,8 +213,17 @@ def cook(node):
     sid = 0
     clump_base = 0
     stuck = 0
+    bare = []
     for ei, eye in enumerate(eyes_from_lines(lines)):
         U, D = Lid(eye["upper"]), Lid(eye["lower"])
+        # no skin under this eye's lids (the skin blasted down to the other eye): every root would land on the one
+        # nearest skin point left, a tuft at the other eye's corner; make none and say so
+        lid_pts = np.vstack([U.P[::10], D.P[::10]])
+        gap = float(np.median([np.linalg.norm(nearest(p)[3] - p) for p in lid_pts]))
+        eye_w = float(np.linalg.norm(U.P[-1] - U.P[0]))
+        if gap > SKIN_GAP * eye_w:
+            bare.append(f"{eye['side']} ({gap / eye_w:.1f} x its width)")
+            continue
         hint = np.mean([skin_n(p) for p in np.vstack([U.P[::20], D.P[::20]])], axis=0)
         f0, centre = eye_axes(U, D, hint)
         width = float(np.linalg.norm(U.P[-1] - U.P[0]))
@@ -188,7 +235,7 @@ def cook(node):
             for st in S:
                 stuck += st["crossing"]
                 pts = st["pts"]
-                sprim, su, sv, root = nearest(pts[0])
+                spn, su, sv, root = nearest(pts[0])
                 pts = pts + (root - pts[0])              # the root on the skin, the strand moved with it
                 t = np.linspace(0, 1, len(pts))
                 pl = geo.createPolygon(is_closed=False)
@@ -203,7 +250,7 @@ def cook(node):
                 pl.setAttribValue(A["id"], sid)
                 pl.setAttribValue(A["clumpid"], clump_base + st["clump"])
                 pl.setAttribValue(A["clump_id"], clump_base + st["clump"])
-                pl.setAttribValue(A["skinprim"], sprim.number())
+                pl.setAttribValue(A["skinprim"], spn)
                 pl.setAttribValue(A["skinprimuv"], (float(su), float(sv), 0.0))
                 pl.setAttribValue(A["restroot"], tuple(root))
                 pl.setAttribValue(A["Cd"], tuple(colour))
@@ -212,5 +259,15 @@ def cook(node):
                 pl.setAttribValue(A["turned"], st["turned"])
                 sid += 1
             clump_base += max([st["clump"] for st in S], default=-1) + 1
+    warn = []
+    if bare:
+        warn.append("No lashes on eye " + ", ".join(bare) + ": its lid lines are that far from the skin (input 1). "
+                    "Keep the skin under both eyes' lids, or give only this eye's lid curves.")
     if stuck:
-        node.addWarning(f"{stuck} lashes still pass through the skin after turning {KEEP_OFF_MAX:.0f} deg off it.")
+        warn.append(f"{stuck} lashes still pass through the skin after turning {KEEP_OFF_MAX:.0f} deg off it.")
+    # a warning added here stays on this inner node (a locked HDA passes none up): the HDA's Status parm reads this
+    # detail attribute, and the output drops it
+    geo.addAttrib(hou.attribType.Global, WARN_ATTRIB, "")
+    geo.setGlobalAttribValue(WARN_ATTRIB, " ".join(warn))
+    for w in warn:
+        node.addWarning(w)

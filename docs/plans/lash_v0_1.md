@@ -33,8 +33,8 @@ the lash roots, which floated off the skin and bent where the roots did.
 Elevation = angle of the root's direction from `f` toward `a`; curl = how far the strand turns, toward `a`, root to
 tip; fan = angle of the root -> tip chord toward the outer corner. Length is x the eye's width (corner to corner).
 
-Presets (`tools/fx/lash/presets.json`, 9-key ramps over u' from the first lash to the last): values at the first,
-middle and last lash. Counts are per lid of one eye, set to the lashes the character shows (XGen guide counts are
+Presets (`tools/fx/lash/presets.json`, 9-key ramps over u' from the first lash to the last, stored as Value / Min / Max
+and a 0..1 ramp, section Parameters): values at the first, middle and last lash. Counts are per lid of one eye, set to the lashes the character shows (XGen guide counts are
 lower); curl is the measured value x 15/14 (a 16-point resample reads ~7 % low).
 
 | Char | Lid | Lashed u | Length (x width) | Elevation deg | Curl deg | Fan deg | Count | Clumps (v0.1) | Width cm |
@@ -79,19 +79,29 @@ and the node warns about strands still crossing. Lower lashes curling into the c
 1. Skin at rest (any scene unit; Centimetres per Unit: 100 for Helen's metre groom).
 2. Lid curves (optional): per eye an upper and a lower curve, or one closed loop, drawn either way. Without them,
    Lid Edges (Lashes tab): an edge group or a pattern (`p12-13 p13-14`) on the skin, the edges where the lid meets
-   the eye; chained, then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
+   the eye, picked with the arrow button beside the field (Houdini's group select, edges of input 1); chained,
+   then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
 3. Animated skin (optional): same points as input 1; the lashes are point-deformed by it.
 
 Output: open polylines with the groom's hair attributes: prim `name` (default `Eyelash`), `group`, `side` (L / R),
 `id`, `clumpid` / `clump_id` (the lash clump), `skinprim`, `skinprimuv`, `restroot`, `Cd`; point `width`, `rest`,
 `tightness`, `curveu`; detail `gl_shadeopencurves`. Extra: prim `lash_lid` (0 upper, 1 lower), `lash_u`, `lash_turned`.
 
-## Parameters (about 32)
+## Parameters (about 38)
 
 Lashes tab: Preset (YN, LD, Su, ShaJia, ALS), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
 Skin, Centimetres per Unit, Seed, Points per Strand (12).
-Upper and Lower tabs, each: Count (0 = none), Start, End, ramps Length (x eye width), Elevation, Curl, Fan, Density,
-Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle, Width (cm). Hair tab: Name, Group, Width Profile, Color, Deform Radius.
+Status (top, only while the cook warns). Upper and Lower tabs, each split into sub-tabs (the user's ask, 2026-12-06):
+Placement (Count, 0 = none; Start, End; Density ramp; Width cm), Length (Length x eye width, times a 0..1 ramp),
+Elevation (Min / Max deg, a 0..1 ramp between them), Curl (Curl deg, times a 0..1 ramp), Fan (Min / Max deg, a 0..1
+ramp), Clumps (Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle). Hair tab: Name, Group,
+Width Profile, Color, Deform Radius.
+
+Value x ramp for Length and Curl, one knob for longer or curlier lashes; Min / Max for Elevation and Fan, which cross
+0 along a lid (LD lower fan -16 to 1, Su lower elevation -17 to 17), where a multiplier would need a ramp below 0 (the
+user's pick, 2026-12-06; `core.value`). The presets hold Value = the largest |value| and Min / Max = the extremes, the
+ramps normalised: the lashes move at most 6e-5 units against the absolute ramps. Defaults Value 1, Min 0, Max 1 read a
+ramp as the values themselves, so a node saved before keeps its lashes exactly.
 
 ## Clumps v0.2 (2026-12-06)
 
