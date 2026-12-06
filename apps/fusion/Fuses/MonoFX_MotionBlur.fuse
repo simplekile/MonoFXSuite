@@ -180,9 +180,9 @@ __DEVICE__ float4 mb_sprite_offset(__TEXTURE2D__ vectors, int x, int y, float4 v
 // turn keeps the longer on the pixel's side). Only the longer is tested: the shorter is the point's real
 // position at the other frame and may land across the centre too (lens plate: an arc of the card's pixels
 // failed a test on both, kept the parabola and drew a dark band along the motion).
-__DEVICE__ int mb_crossing(float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
-	if (params->vecType != 1 || px * nx + py * ny <= 0.0f) return 0;
-	float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
+// The test at position (fx, fy) (pixel coordinates).
+__DEVICE__ int mb_crossing_at(float px, float py, float nx, float ny, float fx, float fy, __CONSTANTREF__ MbParams *params) {
+	float cx = fx + 0.5f - 0.5f * (float)params->width, cy = fy + 0.5f - 0.5f * (float)params->height;
 	int nLonger = nx * nx + ny * ny >= px * px + py * py;
 	float dx = nLonger ? nx : px, dy = nLonger ? ny : py;
 	if (cx * (cx + dx) + cy * (cy + dy) >= 0.0f) return 0;
@@ -191,9 +191,25 @@ __DEVICE__ int mb_crossing(float px, float py, float nx, float ny, int x, int y,
 	return nLonger ? 1 : 2;
 }
 
+// A sprite's pixels share its vectors but not its position, so near the line where the test turns, a card was
+// one in part and not in the rest, and the seam showed as a ring (Fusion 3D f18: the pink card). A pixel close to
+// that line (where a card of up to 256 px across could straddle it) is tested at its card's centre.
+__DEVICE__ int mb_crossing(__TEXTURE2D__ vectors, float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
+	if (params->vecType != 1 || px * nx + py * ny <= 0.0f) return 0;
+	int own = mb_crossing_at(px, py, nx, ny, (float)x, (float)y, params);
+	// the test passes inside the circle with the vector to the far frame as its diameter, from the image centre
+	float cx = (float)x + 0.5f - 0.5f * (float)params->width, cy = (float)y + 0.5f - 0.5f * (float)params->height;
+	float dx = nx * nx + ny * ny >= px * px + py * py ? nx : px, dy = nx * nx + ny * ny >= px * px + py * py ? ny : py;
+	float edge = mb_len(cx + 0.5f * dx, cy + 0.5f * dy) - 0.5f * mb_len(dx, dy);
+	if (_fabs(edge) > 256.0f) return own;
+	float4 off = mb_sprite_offset(vectors, x, y, _tex2DVecN(vectors, x, y, 15), params);
+	if (off.z <= 0.0f) return own;
+	return mb_crossing_at(px, py, nx, ny, (float)x - off.x, (float)y - off.y, params);
+}
+
 // Its growth rate: the size at shutter time t is 1 / (1 + K t) of the size at the frame. 0 for no such point.
-__DEVICE__ float mb_card_k(float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
-	int cross = mb_crossing(px, py, nx, ny, x, y, params);
+__DEVICE__ float mb_card_k(__TEXTURE2D__ vectors, float px, float py, float nx, float ny, int x, int y, __CONSTANTREF__ MbParams *params) {
+	int cross = mb_crossing(vectors, px, py, nx, ny, x, y, params);
 	if (!cross) return 0.0f;
 	float dx = cross == 1 ? nx : px, dy = cross == 1 ? ny : py;
 	float len = mb_len(dx, dy), q = (px * nx + py * ny) / _fmaxf(len, 1e-6f);
@@ -228,7 +244,7 @@ __KERNEL__ void MonoFXMB_PrepVecKernel(__CONSTANTREF__ MbParams *params, __TEXTU
 		// pos(t) = t (1 + k) / (1 + k t) d, d the vector to the far frame, k the depth change per frame
 		// over the depth, from the two vectors. A turn (both vectors the same way, not across the centre)
 		// keeps the parabola.
-		int cross = mb_crossing(px, py, nx, ny, x, y, params);
+		int cross = mb_crossing(vectors, px, py, nx, ny, x, y, params);
 		if (cross) {
 			int crossN = cross == 1;
 			{
@@ -304,7 +320,7 @@ __KERNEL__ void MonoFXMB_PrepDepthKernel(__CONSTANTREF__ MbParams *params, __TEX
 	}
 	float half = 0.5f * mb_span(_tex2DVecN(vec, x, y, 15), params);
 	float4 r = _tex2DVecN(vectors, x, y, 15);
-	float card = mb_card_k(mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
+	float card = mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 		-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, x, y, params);
 	float inside = 1.0f;
 	if (card != 0.0f) {
@@ -566,13 +582,17 @@ __KERNEL__ void MonoFXMB_CardKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2
 	float4 r = _tex2DVecN(vectors, x, y, 15);
 	// the pixel's own vector, not dep's B: the edge pass hands a card's K to the rim pixels around it, whose
 	// vectors are the background's (a sprite fit there gave a bogus centre and the largest radius)
-	if (mb_card_k(mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
+	if (mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 			-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, x, y, params) != 0.0f) {
 		float4 off = mb_sprite_offset(vectors, x, y, r, params);
 		if (off.z > 0.0f) out = to_float4((float)x + 0.5f - off.x, (float)y + 0.5f - off.y, off.w, 1.0f);
 	}
 	_tex2DVec4Write(dst, x, y, out);
 }
+
+// a pixel of the card drawn apart: the same growth rate (every pixel of a card has its vector)
+__DEVICE__ int mb_same_card(float skipK, float k) { return skipK != 0.0f && _fabs(k - skipK) <= 1e-3f * _fabs(skipK); }
+__DEVICE__ int mb_skip_card(float4 skip, float k) { return mb_same_card(skip.x, k) || mb_same_card(skip.y, k); }
 
 // The motion of the card of pixel (ix, iy): 0 if it is no card, else its crossing (1 or 2) with d (the vector to the
 // frame behind the camera) and k (its depth ratio, as in PrepVec). At shutter time t its centre sits at
@@ -582,7 +602,7 @@ __DEVICE__ int mb_card_motion(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ ve
 	float4 r = _tex2DVecN(vectors, ix, iy, 15);
 	float px = mb_clean(r.x) * params->scaleX, py = mb_clean(r.y) * params->scaleY;
 	float nx = -mb_clean(r.z) * params->scaleX, ny = -mb_clean(r.w) * params->scaleY;
-	int cross = mb_crossing(px, py, nx, ny, ix, iy, params);
+	int cross = mb_crossing(vectors, px, py, nx, ny, ix, iy, params);
 	if (!cross) return 0;
 	*dx = cross == 1 ? nx : px; *dy = cross == 1 ? ny : py;
 	float len = mb_len(*dx, *dy), q = (px * nx + py * ny) / _fmaxf(len, 1e-6f);
@@ -594,12 +614,20 @@ __DEVICE__ float mb_card_g(float td, float k) { return td * (1.0f + k) / _fmaxf(
 __DEVICE__ float mb_card_e(float td, float k) { return 1.0f / _fmaxf(1.0f + k * td, 0.05f) - 1.0f; }
 
 // Per tile, the card pixel with the largest card in it (x, y, R, 1); then per tile the largest card whose
-// sweep over the shutter can reach the tile (dirPass 0 / 1). Every tile holding a card is looked at: the card
+// sweep over the shutter can reach the tile (dirPass 1), and the largest after it (dirPass 2, first = pass 1's). Every tile holding a card is looked at: the card
 // layer is not held to Max Blur, and a card right at the lens grows past the whole frame.
-__KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ card, __TEXTURE2D__ tiles, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ card, __TEXTURE2D__ tiles, __TEXTURE2D__ vectors, __TEXTURE2D__ first, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(tx, ty);
 	if (tx >= params->tilesW || ty >= params->tilesH) return;
 	float4 best = to_float4_s(0.0f);
+	float firstK = 0.0f;
+	if (params->dirPass == 2) {
+		float4 f = _tex2DVecN(first, tx, ty, 15);
+		float fdx, fdy, fk;
+		int fc = f.w > 0.0f ? mb_card_motion(params, vectors, (int)f.x, (int)f.y, &fdx, &fdy, &fk) : 0;
+		if (!fc) { _tex2DVec4Write(dst, tx, ty, best); return; }
+		firstK = fc == 1 ? fk : -fk;
+	}
 	if (params->dirPass == 0) {
 		for (int j = 0; j < params->tile; j++) {
 			int y = ty * params->tile + j;
@@ -621,7 +649,7 @@ __KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXT
 				float4 c = _tex2DVecN(card, (int)t.x, (int)t.y, 15);
 				float dx = 0.0f, dy = 0.0f, k = 0.0f;
 				int cross = mb_card_motion(params, vectors, (int)t.x, (int)t.y, &dx, &dy, &k);
-				if (!cross) continue;
+				if (!cross || mb_same_card(firstK, cross == 1 ? k : -k)) continue;
 				float tb = cross == 1 ? params->open : -params->open, tf = cross == 1 ? params->close : -params->close;
 				// the centre runs along d between its places at open and close (through C at the frame); the card
 				// is at most (1 + e) x its radius on the way
@@ -639,9 +667,6 @@ __KERNEL__ void MonoFXMB_CardTileKernel(__CONSTANTREF__ MbParams *params, __TEXT
 	}
 	_tex2DVec4Write(dst, tx, ty, best);
 }
-
-// a pixel of the card drawn apart: the same growth rate (every pixel of a card has its vector)
-__DEVICE__ int mb_same_card(float skipK, float k) { return skipK != 0.0f && _fabs(k - skipK) <= 1e-3f * _fabs(skipK); }
 
 // The card of card pixel (ix, iy) as seen at X over the shutter, premultiplied. (A kernel of its own: the
 // gather already takes 7 textures, and with 3 more the last read nothing.)
@@ -695,23 +720,36 @@ __DEVICE__ float4 mb_card_layer(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ 
 	return acc / (float)N;
 }
 
-// Twice the frame's width: left the layer (premultiplied, alpha + 2 where a card is drawn), right the growth rate K
-// of the card drawn there, so the gather leaves out only that card's pixels: one card is drawn per tile (the
+// Twice the frame's width: left the layer (premultiplied, alpha + 2 where a card is drawn), right the growth rates K
+// of the (up to two) cards drawn there (R, G), so the gather leaves out only that card's pixels: one card is drawn per tile (the
 // largest), and leaving out every card's pixels lost the smaller ones beside it (Fusion 3D f18, f24: 6-9 % dark).
-__KERNEL__ void MonoFXMB_CardLayerKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ ncard, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
+__KERNEL__ void MonoFXMB_CardLayerKernel(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ card, __TEXTURE2D__ dep, __TEXTURE2D__ ncard, __TEXTURE2D__ ncard2, __TEXTURE2D__ vectors, __TEXTURE2D_WRITE__ dst) {
 	DEFINE_KERNEL_ITERATORS_XY(xo, y);
 	if (xo >= 2 * params->width || y >= params->height) return;
 	int right = xo >= params->width;
 	int x = right ? xo - params->width : xo;
 	int tx = mb_clampi(x / params->tile, 0, params->tilesW - 1), ty = mb_clampi(y / params->tile, 0, params->tilesH - 1);
-	float4 nc = _tex2DVecN(ncard, tx, ty, 15);
+	float4 nc = _tex2DVecN(ncard, tx, ty, 15), nc2 = _tex2DVecN(ncard2, tx, ty, 15);
 	float4 out = to_float4_s(0.0f);
 	if (nc.w > 0.0f && right) {
 		float4 r = _tex2DVecN(vectors, (int)nc.x, (int)nc.y, 15);
-		out.x = mb_card_k(mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
+		out.x = mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
 			-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, (int)nc.x, (int)nc.y, params);
+		if (nc2.w > 0.0f) {
+			r = _tex2DVecN(vectors, (int)nc2.x, (int)nc2.y, 15);
+			out.y = mb_card_k(vectors, mb_clean(r.x) * params->scaleX, mb_clean(r.y) * params->scaleY,
+				-mb_clean(r.z) * params->scaleX, -mb_clean(r.w) * params->scaleY, (int)nc2.x, (int)nc2.y, params);
+		}
 	} else if (nc.w > 0.0f) {
 		out = mb_card_layer(params, src, card, dep, vectors, x, y, (int)nc.x, (int)nc.y);
+		if (nc2.w > 0.0f) {
+			// two cards reach this tile (Fusion 3D f18, f24: with one drawn apart, the other went to the gather and
+			// their seam showed as a ring and as square tiles): the nearer over the other
+			float4 o2 = mb_card_layer(params, src, card, dep, vectors, x, y, (int)nc2.x, (int)nc2.y);
+			int secondNearer = _tex2DVecN(dep, (int)nc2.x, (int)nc2.y, 15).x < _tex2DVecN(dep, (int)nc.x, (int)nc.y, 15).x;
+			float4 f = secondNearer ? o2 : out, b = secondNearer ? out : o2;
+			out = f + b * (1.0f - _clampf(f.w, 0.0f, 1.0f));
+		}
 		out.w += 2.0f;
 	}
 	_tex2DVec4Write(dst, xo, y, out);
@@ -722,7 +760,7 @@ __KERNEL__ void MonoFXMB_CardLayerKernel(__CONSTANTREF__ MbParams *params, __TEX
 // (tx, ty). Samples walk K paths in turn: the tile's neighbour max, up to three more directions crossing
 // it, and the pixel's own when it is apart from all of them; t < 0 along a path's back segment, t > 0
 // along its forward one.
-__DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int x, int y, int tx, int ty, float4 cX, float skipK) {
+__DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__ src, __TEXTURE2D__ vec, __TEXTURE2D__ dep, __TEXTURE2D__ nmax, __TEXTURE2D__ nd1, __TEXTURE2D__ nd2, __TEXTURE2D__ nd3, int x, int y, int tx, int ty, float4 cX, float4 skip) {
 	float4 n = _tex2DVecN(nmax, tx, ty, 15);
 	float lN = 0.5f * mb_span(n, params);
 	if (lN < 0.5f) return params->view == 3 ? to_float4(0.0f, 1.0f, 0.0f, 1.0f) : cX;
@@ -730,6 +768,12 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	float4 dX = _tex2DVecN(dep, x, y, 15);
 	float zX = dX.x;
 	float lX = _fmaxf(dX.y, 0.5f);
+	// A pixel of the card drawn apart: what lies behind the card is gathered as at a still, far pixel, its own
+	// colour left out (it is in the layer). With the card's depth and path, the particles behind it were smeared
+	// along the card's motion as "revealed by its blur", taken sharp from the unblurred image (Fusion 3D f23: a
+	// yellow shard and pink marks inside the big card).
+	int skipX = mb_skip_card(skip, dX.z);
+	if (skipX) { zX = 1.0e9f; lX = 0.5f; vX = to_float4_s(0.0f); dX.y = 0.0f; dX.z = 0.0f; }
 	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
 	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
 	int K = 1;
@@ -773,8 +817,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	float4 sumO = sum, sumFO = sumF;
 	float totalO = total, wFO = wF;
 	if (cardX) { sumF = cX * wX; wF = wX; sum = to_float4_s(0.0f); total = 0.0f; }
-	// the card drawn apart (mb_card_layer): what is left here is what lies behind it
-	if (mb_same_card(skipK, dX.z) && cardX) { sumF = to_float4_s(0.0f); wF = 0.0f; cardX = 0; }
+	if (skipX) { sum = to_float4_s(0.0f); total = 0.0f; }
 	// at least Samples, and about one per 2 px of the path for long blurs (at most 128): a long blur with
 	// few samples left grain along its edges (sh025 f35, blurs of 150 px)
 	int kX = mb_nearest(vX.z - vX.x, vX.w - vX.y, P0, P1, P2, P3, P4, K);
@@ -799,7 +842,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		int iy = mb_clampi((int)_floorf((float)y + sy + 0.5f), 0, params->height - 1);
 		if (ix == x && iy == y) continue;
 		float4 dY = _tex2DVecN(dep, ix, iy, 15);
-		if (mb_same_card(skipK, dY.z)) continue;
+		if (mb_skip_card(skip, dY.z)) continue;
 		float4 vY = _tex2DVecN(vec, ix, iy, 15);
 		float lY = _fmaxf(dY.y, 0.5f);
 		float ox_ = (float)(x - ix), oy_ = (float)(y - iy);
@@ -880,11 +923,11 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 	// the card layer (MonoFXMB_CardLayerKernel): alpha + 2 where a card reaches this tile, 0 elsewhere
 	float4 layer = _tex2DVecN(clayer, x, y, 15);
 	int skipCard = layer.w >= 1.5f && params->view == 0;
-	float skipK = skipCard ? _tex2DVecN(clayer, x + params->width, y, 15).x : 0.0f;
+	float4 skip = skipCard ? _tex2DVecN(clayer, x + params->width, y, 15) : to_float4_s(0.0f);
 	if (skipCard) layer.w -= 2.0f; else layer = to_float4_s(0.0f);
 	float4 res;
 	if (params->tileJitter <= 0.0f) {
-		res = mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, ntx, nty, cX, skipK);
+		res = mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, ntx, nty, cX, skip);
 		_tex2DVec4Write(dst, x, y, skipCard ? layer + res * (1.0f - _clampf(layer.w, 0.0f, 1.0f)) : res);
 		return;
 	}
@@ -913,7 +956,7 @@ __KERNEL__ void MonoFXMB_GatherKernel(__CONSTANTREF__ MbParams *params, __TEXTUR
 	float wsum = 0.0f;
 	for (int c = 0; c < 4; c++) {
 		if (ws[c] < 1e-4f) continue;
-		acc += mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, txs[c], tys[c], cX, skipK) * ws[c];
+		acc += mb_gather_tile(params, src, vec, dep, nmax, nd1, nd2, nd3, x, y, txs[c], tys[c], cX, skip) * ws[c];
 		wsum += ws[c];
 	}
 	res = acc / wsum;
@@ -1214,13 +1257,16 @@ function Process(req)
 		local card = Image({ IMG_Like = src, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local ctile = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		local ncard = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
+		local ncard2 = Image({ IMG_Like = src, IMG_Width = params.tilesW, IMG_Height = params.tilesH, IMG_Depth = 8, IMG_DeferAlloc = true })
 		params.dirPass = 0
 		ok = ok and run(req, "MonoFXMB_CardKernel", { { "dep", dep }, { "vectors", vectors } }, card, params)
-			and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", tiles }, { "vectors", vectors } }, ctile, params)
+			and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", tiles }, { "vectors", vectors }, { "first", tiles } }, ctile, params)
 		params.dirPass = 1
-		ok = ok and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", ctile }, { "vectors", vectors } }, ncard, params)
+		ok = ok and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", ctile }, { "vectors", vectors }, { "first", ctile } }, ncard, params)
+		params.dirPass = 2
+		ok = ok and run(req, "MonoFXMB_CardTileKernel", { { "card", card }, { "tiles", ctile }, { "vectors", vectors }, { "first", ncard } }, ncard2, params)
 		local clayer = Image({ IMG_Like = src, IMG_Width = 2 * src.Width, IMG_Depth = 8, IMG_DeferAlloc = true })
-		ok = ok and run(req, "MonoFXMB_CardLayerKernel", { { "src", src }, { "card", card }, { "dep", dep }, { "ncard", ncard }, { "vectors", vectors } }, clayer, params)
+		ok = ok and run(req, "MonoFXMB_CardLayerKernel", { { "src", src }, { "card", card }, { "dep", dep }, { "ncard", ncard }, { "ncard2", ncard2 }, { "vectors", vectors } }, clayer, params)
 		ok = ok and run(req, "MonoFXMB_GatherKernel", { { "src", src }, { "vec", vec }, { "dep", dep }, { "nmax", nmax },
 			{ "nd1", nd[1] }, { "nd2", nd[2] }, { "nd3", nd[3] }, { "clayer", clayer } }, dst, params)
 	end

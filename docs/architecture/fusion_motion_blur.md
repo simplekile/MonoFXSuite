@@ -436,9 +436,39 @@ on (Quality 128, 180 degrees, Center Bias 0).
   | Fusion 3D f24 | 0.0543 | 0.038 |
   | f18 | 0.0405 | 0.0396 |
 
-  Left: where another particle covers the card in the frame, nothing is known of the card behind it, so the
-  grown card shows those particles' shapes (f23: a sharp yellow shard and pink marks inside the big card that
-  Fusion's 3D blur shows soft).
+- Cards drawn apart, three more fixes (2026-12-06):
+  - **Card pixels gathered as far background.** A pixel of a card drawn apart is gathered as a still, far
+    pixel, with its own colour left out. With the card's depth and path, the gather "revealed" the particles
+    behind the card along the card's whole motion. It took them sharp from the unblurred image (f23: a sharp
+    yellow shard and pink marks inside the big card).
+  - **Two cards per tile.** Up to two cards are drawn apart per tile (`MonoFXMB_CardTileKernel` dirPass 2:
+    the largest card after the first), the nearer over the other. With one card drawn apart, the other went to
+    the gather, and their seam showed as square tiles (f24) and a ring (f18).
+  - **The lens test at the card's centre.** The test for a point that flies past the lens (`mb_crossing`)
+    checks a pixel's position. A sprite's pixels share its vectors but not its position, so near the line where
+    the test turns, a card was one in part and not in the rest (f18: the pink card's K -1.326 on some pixels, 0
+    on others). A pixel whose position lies within 256 px of that line, where a card could straddle it, is now
+    tested at its card's centre (`mb_sprite_offset`). Pixels farther from the line skip the sprite fit.
+
+  | Frame | Before | After |
+  |---|---|---|
+  | f18 | 0.0396 | 0.0279 |
+  | f23 | 0.0289 | 0.0273 |
+  | f24 | 0.038 | 0.0364 |
+  | Eleven frames, mean | 0.0298 | 0.0238 |
+
+  Frames without a card are unchanged.
+
+  Tried and dropped (no gain):
+  - Filling a card's missing pixels inside its disc from the point opposite its centre.
+  - Drawing what lies inside the card's disc over the card, as a front layer.
+  - Recognising card pixels by their own vector instead of depth's K: the lens plate went from 0.0006 to 0.0015,
+    because it loses the card's soft rim.
+
+  Left: in this plate Fusion's renderer draws particles over a card while their depth is behind it (f23: depths
+  1.99 and 3.57 over a card at 0.26), and their pixels carry the card's vectors. The card layer grows them with
+  the card, as rays round f18's pink card, where Fusion's 3D blur keeps them small. A half-transparent card in
+  any renderer would do the same: what shows through it grows with it.
 
 ## Whole shot (sh025 0-45, 2026-12-03)
 
