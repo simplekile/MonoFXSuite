@@ -583,6 +583,31 @@ def _inside_rows(np, P, root, fp, d):
     return d <= max(float(fp), 0.0)
 
 
+def _min_dist_fast(np, P, T):
+    """Per point of `P` (n, 3), its distance to the nearest point of `T` (m, 3), from |p|^2 + |t|^2 - 2 p.t (one
+    matrix product a block): off by up to ~1e-7 of the scene's size, so callers test within a margin."""
+    out = np.empty(len(P))
+    if not len(T):
+        out.fill(np.inf)
+        return out
+    c = T.mean(axis=0)              # centred: the squares stay small
+    Tc = T - c
+    t2 = (Tc * Tc).sum(axis=1)
+    for a in range(0, len(P), 2048):
+        Pc = P[a:a + 2048] - c
+        d2 = (Pc * Pc).sum(axis=1)[:, None] + t2[None, :] - 2.0 * (Pc @ Tc.T)
+        out[a:a + 2048] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
+    return out
+
+
+def _fast_margin(np, P, T) -> float:
+    """How far `_min_dist_fast` may be off for these points: 1e-6 of their extent (a thousand times its error)."""
+    if not len(P) or not len(T):
+        return 0.0
+    ext = float(max(np.abs(P).max(), np.abs(T).max()))
+    return 1e-6 * max(ext, 1e-9)
+
+
 def _within_of_set(np, P, T, lims):
     """Per point of `P` (n, 3): its distance to the nearest point of `T` (m, 3) is at most `lims` (n,), bit for bit
     `min(_dist(p, t)) <= lim`: numpy's plain distance first (in blocks), the exact `_dist_rows` only for points within
@@ -590,12 +615,9 @@ def _within_of_set(np, P, T, lims):
     out = np.zeros(len(P), dtype=bool)
     if not len(P) or not len(T):
         return out
-    fast = np.empty(len(P))
-    for a in range(0, len(P), 256):
-        dd = P[a:a + 256, None, :] - T[None, :, :]
-        fast[a:a + 256] = np.sqrt((dd * dd).sum(axis=2)).min(axis=1)
+    fast = _min_dist_fast(np, P, T)
     out = fast <= lims
-    near = np.nonzero(np.abs(fast - lims) <= 1e-9 * np.maximum(np.abs(lims), 1e-12) + 1e-15)[0]
+    near = np.nonzero(np.abs(fast - lims) <= _fast_margin(np, P, T))[0]
     for k in near.tolist():
         out[k] = bool(_dist_rows(np, P[k:k + 1], T).min() <= lims[k])
     return out
@@ -919,9 +941,7 @@ def region_candidates(scalp_points, point_groups, roots, radii, groups_of, chang
         sel = np.zeros(len(rows), dtype=bool)
         if T is not None and len(T):
             P = pts[rows]
-            for a in range(0, len(P), 256):
-                dd = P[a:a + 256, None, :] - T[None, :, :]
-                sel[a:a + 256] = np.sqrt((dd * dd).sum(axis=2)).min(axis=1) <= lim * (1 + 1e-6) + 1e-9
+            sel = _min_dist_fast(np, P, T) <= lim * (1 + 1e-6) + 2 * _fast_margin(np, P, T)
         d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
         return rows[sel | (np.isfinite(d) & (d <= 1.0 + 1e-9))]
 
