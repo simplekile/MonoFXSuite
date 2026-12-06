@@ -2446,6 +2446,14 @@ class GroomingUI(QWidget):
                     s, z, lambda key, value: self._fire("set_value", key, value),
                     lambda key: self._fire("reset_value", key),
                     lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
+        if props.get("advanced"):   # All locks only (the user's pick, 2026-12-06: Max reach), folded at first
+            from tools.fx.grooming import ui_layers as LY
+            adv = LY._section(self, "Advanced", "advanced", default_open=False)
+            for s in props["advanced"]:
+                adv.addWidget(_SettingRow(
+                    s, z, lambda key, value: self._fire("set_value", key, value),
+                    lambda key: self._fire("reset_value", key),
+                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
         E.lock_extras(self, props)   # v0.3: the Section row, Effects on this lock
         lay.addStretch(1)
         QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
