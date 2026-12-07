@@ -511,6 +511,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07: 077 is lead for v0.4 (handed over by 044 with the user's yes).** 077 owns: collecting the spikes
+  (081 S-UV + S-ORDER, renamed from a second "077"; 078 S-SHOT; 079 S-SKEL; 080 S-ANIM + S-ROOT), the lead branch
+  `claude/grooming-v04-lead` (from origin/main, this plan merged in), waves W1a-W9, accept, the independent check, the
+  user's look and the PR (push, PR, merge and release only on the user's word). 044 keeps the v0.3 leftovers and the A5
+  panel (076, `claude/grooming-ui-redesign-061de8`), merges A5 to main with the user's yes and tells 077; W3's UI half
+  waits for that. v0.3 eq-base reference: `tests/t119_w2b/det_base_ffeb23c`; accept_v03 on main's merge: 171 checks,
+  0 FAIL, 2 KNOWN (`tests/t126_v03_pr/run_accept.sh`). Deterministic VEX: `VEX_DET_COSSIN`.
 - **2026-12-07, spikes started (plan session):** the user took every pick (block at the end); four spike sessions
   started, names and branches in their own handoff lines.
 - **2026-12-07, plan session (from the lead 044):** branch `claude/grooming-v04-plan-974cfc` from origin/main 630486b:
