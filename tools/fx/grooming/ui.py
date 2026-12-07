@@ -106,6 +106,7 @@ from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_effects as E
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
+from tools.fx.grooming import ui_bones as BN
 from tools.fx.grooming import spine as S
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
@@ -211,6 +212,7 @@ FILTER_WORDS = {      # words the tree's filter knows besides names
     "hidden": lambda r: not r.get("visible", True) or bool(r.get("hidden_by_group")),
     "excluded": lambda r: bool(r.get("excluded")),
     "flipped": lambda r: bool(r.get("root_flip")),
+    "bones": lambda r: bool(r.get("bones")),                  # v0.4 W3: Show of the review strip
 }
 SLIDER_STEPS = 1000
 
@@ -825,7 +827,7 @@ class _RowDelegate(QStyledItemDelegate):
             parts.append(("root flipped", TEXT_LABEL))
         if row.get("excluded"):
             parts.append(("excluded", TEXT_LABEL))
-        return parts + SP.status_parts(row)   # v0.2b: edited, drawn (neutral), the at-rest icon
+        return parts + SP.status_parts(row) + BN.status_parts(row)   # v0.2b: edited, drawn, at rest; v0.4 bones
 
     def _status(self, painter: QPainter, r: QRect, index) -> None:
         """Status: ● edited (neutral), "check match" / "new" in their status colours, the row's own display mode
@@ -1517,7 +1519,7 @@ class GroomingUI(QWidget):
 
     def _apply_size(self, refresh: bool = True) -> None:
         z = self.z
-        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z))
+        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z) + BN.sheet(z))
         self.setMinimumSize(z.px(400), z.px(480))
         if not self._docked and not self.isVisible():
             self.resize(z.px(1100), z.px(800))
@@ -1734,6 +1736,7 @@ class GroomingUI(QWidget):
         self._xray_toggle.setChecked(True)
         self._xray_toggle.clicked.connect(lambda _on: self._fire("xray"))
         toggles.addWidget(self._xray_toggle)
+        BN.build_toggle(self, toggles)   # v0.4 W3 (mockup A): Bones beside Isolate / X-ray
         self._view_groups = (shown, toggles)
         box.addLayout(shown, stretch=1)
         box.addSpacing(6)
@@ -1966,6 +1969,7 @@ class GroomingUI(QWidget):
         w.addWidget(self._warning_label, stretch=3)
         self._warning.setVisible(False)
         outer.addWidget(self._warning)
+        BN.build_strip(self, outer)   # v0.4 W3: Rename bones' warning, the review strip before Publish
         return bar
 
     # =====================================================================
@@ -2086,6 +2090,7 @@ class GroomingUI(QWidget):
         self._asset_label.setVisible(self.width() >= z.px(1000))   # narrow: the view controls get the room first
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
+        BN.relayout(self)   # v0.4 W3: the review strip's buttons
         if getattr(self, "_fx_data", None) and self._fx_data[1]:
             E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
@@ -2770,6 +2775,19 @@ class GroomingUI(QWidget):
     def publish_warning(self) -> str:
         return self._warning_label.text() if self._warning.isVisibleTo(self) else ""
 
+    # v0.4 W3, the hair rig's bones (`ui_bones`, mockup A)
+    def set_bones_on(self, on: bool) -> None:
+        BN.set_bones_on(self, on)
+
+    def show_bones_review(self, view: dict | None) -> None:
+        BN.show_review(self, view)
+
+    def set_bones_warning(self, text: str) -> None:
+        BN.set_bones_warning(self, text)
+
+    def filter_bones(self, on: bool) -> None:
+        BN.filter_bones(self, on)
+
     def show_tools(self, cells: list[dict], strip: dict) -> None:
         """The Tool bar (one tool on, Paint dimmed with its reason) and the strip of the tool in hand (v0.2b)."""
         SP.show_tools(self, cells, strip)
@@ -2901,6 +2919,7 @@ class GroomingUI(QWidget):
             excl.setChecked(bool(row.get("excluded")))
             excl.triggered.connect(lambda on: self._fire("set_excluded", ids, on))
             SP.row_menu(self, row, menu, ids)
+            BN.row_menu(self, row, menu, ids)   # v0.4 W3
         if row["kind"] == SEL_GROUP:
             colors = menu.addMenu(_lucide_icon("palette", z.px(15)), "Color")
             for rgb in SWATCHES:

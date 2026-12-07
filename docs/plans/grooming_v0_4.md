@@ -664,9 +664,26 @@ files, nothing published.
 - **accept_v03 `--only eq`** against `det_base_ffeb23c` (`t141_w3/run_eq.sh`, head 682b20e, `--jobs 3`): 21 checks, 0 FAIL;
   output 1 SHA-1 equal on sh020 / sh025 rest and f30, every lock of the 7 Helen scenes an old state, no node error,
   publish curves and mesh USD byte equal on sh020 (95,467 strands, 61 locks). i8 (GUI) not run here.
-- **UI half:** waits for the user's pick of the three mockups (`t141_w3/mockups/`, sent to 077; A recommended).
+- **UI half, mockup A** (the user's pick "Pick A", 2026-12-07, relayed by 077; `t141_w3/mockups/`): `bones.py`
+  (controller mixin, no Qt) + `ui_bones.py` (view), hooks only in `controller.py` / `ui.py` (CRLF) and `ui_menubar.py`.
+  Bones is a 28 px icon toggle after Isolate / X-ray and Display › Bones (view only, no undo step; the drawables are
+  drawn again after each refresh while on). Publish whose `rig_review` says the chains change (after Publish's own
+  risk warning, never instead of it) swaps the action bar's row for the strip: "Bones in v004", counts in words
+  (2 new, 1 renamed, 1 gone, 57 frozen; zeros left out), warn lines, Show (tree filter word `bones`, a word on each row:
+  new chain / renamed / chain gone; chains whose lock left the tree are named on the result line), Back, Publish v004
+  (the one accent while shown). Esc or Back gives the bar back; a strip for other chains asks again. A dry run that
+  fails shows its reason as a warn line and does not block. Rename bones on the lock row's menu: the first click warns
+  on the action bar with its own Rename bones button (the second click; Esc cancels), one undo step; a lock with no
+  published bones says so. Properties of one lock: "Bones 6, frozen at v003". pytest `test_grooming_bones_panel.py`
+  12; offscreen grabs `t141_w3/grab/grabs/` (states on / strip / show / rename, 400 / 760 / 1100 x 1 / 1.5): 0
+  overflow, small targets only the filter field's own clear icon (22 x 18, Qt's, there before); contrast 9 new pairs
+  all pass (`grab/contrast.txt`, lowest "new chain" on a selected row 4.59). Seen in the grabs, not changed: at 760
+  px the menu bar already put Help into its overflow button before W3 (it needs 331 px, it had 298; the toggle
+  leaves 271, Effects still shows).
 - **Not tested:** P8's per-lock side override (not built); `moved` from orphans; lengthening a lock by 50 % (P14) in
-  Houdini; the HUD hover name (`joint_near` has no caller in the HUD yet); export (W4); an asset other than Helen.
+  Houdini; the HUD hover name (not built: `joint_near` is ready, the viewer state's HUD row is B3's file and needs a
+  GUI check); the panel in GUI Houdini (toggle drawing in a real viewer, the strip on a real publish, a real undo of
+  Rename bones from the panel): offscreen and fake-adapter only; export (W4); an asset other than Helen.
 
 ### 5.4 Export at Publish
 
@@ -946,10 +963,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
-- **2026-12-07, W3 network done, UI half waiting (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one
-  record, 682b20e hair rig network + `apps/houdini/grooming_rig.py`, then the docs commit; block "W3 network + UI" in 5.3.
-  pytest 2118 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. UI half (Bones toggle, pre-publish review strip, Rename
-  bones in the lock menu) waits for the user's mockup pick. No push.
+- **2026-12-07, W3 network + UI done (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one record,
+  682b20e hair rig network + `apps/houdini/grooming_rig.py`, e6a2764 docs, then the UI half (mockup A, the user's
+  pick); block "W3 network + UI" in 5.3. pytest 2130 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. Not built: the
+  HUD hover name. No push.
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
 - **2026-12-07, next waves handed out (the user: "giao việc tiếp theo đi", "việc xong thì archive").** W3 logic

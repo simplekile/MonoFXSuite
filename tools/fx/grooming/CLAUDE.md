@@ -2132,3 +2132,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   Nothing reads these from outputs 0-2. Build the HDA into a sandbox folder and copy it into `otls/`: building into
   the worktree's `otls` fails at `uninstallFile`. Checks: `tests/test_grooming_rig_net.py`; hython sandbox
   `tests/t141_w3/` (`probe.py`, `run2.sh` two processes, `check5.py` freeze / rename / gone).
+- Bones in the panel (v0.4 W3, mockup A of t141, the user's pick 2026-12-07; `bones.py` + `ui_bones.py`): the toggle is a
+  view state (`adapter.set_bones_overlay`, drawn again in `refresh` while on). Publish runs `bones_gate` AFTER its own
+  risk warning: the strip's Publish fires the same `publish`, and the gate passes while the strip shows the same
+  `review_key`; resetting `_publish_armed` before the gate made the risk warning come back on every strip click.
+  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Rename bones arms on the first call with the same lock
+  ids, runs on the second; Esc cancels both the warning and the strip first.
