@@ -2191,29 +2191,41 @@ def inject_measured(geo, ids: list[int], data: model.GroomData) -> list[int]:
         _ensure(geo, R, name, default)
     for name in ("root", "direction", "root_gap_v0", "root_gap_v1"):
         _ensure(geo, R, name, (0.0, 0.0, 0.0))
-    for lid in sorted(meas):
-        lk = meas[lid]
-        m = lk.measured
-        pts_xyz = m.rows("points")
-        tang, axis = m.rows("tangent"), m.rows("axis")
-        poly = geo.createPolygon(is_closed=False)
-        cen = m.rows("centre")
-        values = {"curveu": m.values("u"), "lock_width": m.values("width"), "lock_thick": m.values("depth"),
-                  "lock_twist": m.values("twist"), "meas_cx": [c[0] for c in cen], "meas_cy": [c[1] for c in cen]}
-        arc = 0.0
-        for i, xyz in enumerate(pts_xyz):
-            pt = geo.createPoint()
-            pt.setPosition(xyz)
-            for name, vals in values.items():
-                pt.setAttribValue(name, vals[i])
-            t, a = hou.Vector3(tang[i]), hou.Vector3(axis[i])
-            pt.setAttribValue("tangentu", tuple(t))
-            pt.setAttribValue("lock_axis", tuple(a))
-            mn = t.cross(a)
-            pt.setAttribValue("lock_minor", tuple(mn.normalized()) if mn.length() > 0 else (0.0, 0.0, 0.0))
-            poly.addVertex(pt)
-            if i:
-                arc += math.dist(xyz, pts_xyz[i - 1])
+    if not meas:
+        return kept
+    import numpy as np
+    order = sorted(meas)
+    recs = [meas[lid].measured for lid in order]
+    # bulk (W1 round 2): one call per attribute, not one per point (195 ms a recook on Helen's 61 x 49 points)
+    P = np.concatenate([np.asarray(m.values("points"), np.float64).reshape(-1, 3) for m in recs])
+    n0 = len(geo.iterPoints())
+    geo.createPoints([tuple(x) for x in P])
+    ends = np.cumsum([m.k for m in recs])
+    starts = ends - np.asarray([m.k for m in recs])
+    polys = geo.createPolygons(tuple(tuple(range(n0 + int(a), n0 + int(b))) for a, b in zip(starts, ends)), False)
+
+    def put(name, vals, size=1):
+        buf = np.frombuffer(geo.pointFloatAttribValuesAsString(name), np.float32).copy()
+        buf[n0 * size:] = np.asarray(vals, np.float32).reshape(-1)
+        geo.setPointFloatAttribValuesFromString(name, buf.tobytes())
+
+    cat = lambda name: np.concatenate([np.asarray(m.values(name), np.float64) for m in recs])
+    put("curveu", cat("u"))
+    put("lock_width", cat("width"))
+    put("lock_thick", cat("depth"))
+    put("lock_twist", cat("twist"))
+    C = cat("centre").reshape(-1, 2)
+    put("meas_cx", C[:, 0])
+    put("meas_cy", C[:, 1])
+    T, A = cat("tangent").reshape(-1, 3), cat("axis").reshape(-1, 3)
+    put("tangentu", T, 3)
+    put("lock_axis", A, 3)
+    M = np.cross(T, A)
+    ln = np.linalg.norm(M, axis=1, keepdims=True)
+    put("lock_minor", np.where(ln > 0, M / np.where(ln > 0, ln, 1.0), 0.0), 3)
+    for lid, m, poly in zip(order, recs, polys):
+        pts_xyz = np.asarray(m.values("points"), np.float64).reshape(-1, 3)
+        arc = float(np.linalg.norm(np.diff(pts_xyz, axis=0), axis=1).sum())
         g0, g1 = m.values("root_gap")
         gv = m.values("root_gap_v")
         poly.setAttribValue("piece", -1)
@@ -2222,7 +2234,7 @@ def inject_measured(geo, ids: list[int], data: model.GroomData) -> list[int]:
         poly.setAttribValue("mesh_name", m.piece)
         poly.setAttribValue("root", tuple(pts_xyz[0]))
         poly.setAttribValue("length", arc)
-        d = hou.Vector3(pts_xyz[-1]) - hou.Vector3(pts_xyz[0])
+        d = hou.Vector3(tuple(pts_xyz[-1])) - hou.Vector3(tuple(pts_xyz[0]))
         poly.setAttribValue("direction", tuple(d.normalized()) if d.length() > 0 else (0.0, 0.0, 0.0))
         poly.setAttribValue("root_gap0", g0)
         poly.setAttribValue("root_gap1", g1)

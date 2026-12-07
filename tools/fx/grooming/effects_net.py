@@ -287,19 +287,30 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
     `flip`: a measured lock's record and root end (v0.4 W1: its "measured" section keys)."""
     kinds, p, s, ramps = [], [], [], []
     sec_u, sec_a, sec_R, sec = [], [], [], [0.0, 0.0, 0.0]
+    keys_obj = None
     for e in stack:
         pe, se = pack_effect(e, unit_cm, ramps)
         kinds.append(KIND_CODES[e.kind])
         p.extend(pe)
         s.extend(se)
         if e.kind == "section":
-            for u, R, a in section_keys(e.params["value"], outlines, measured, flip):
+            keys_obj = section_keys(e.params["value"], outlines, measured, flip)
+            for u, R, a in keys_obj:
                 sec_u.append(u)
                 sec_a.append(a)
                 sec_R.extend(R)
             sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
-    rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
-                        envelope=sec[0] > 0 and sec[2] <= 0) if sec_R else []
+    envelope = sec[0] > 0 and sec[2] <= 0
+    hit = _RAYS_BY_KEYS.get(id(keys_obj)) if sec_R else None
+    if hit is not None and hit[0] is keys_obj and hit[1] == envelope:
+        rays = list(hit[2])     # v0.4 W1: a measured lock's cached keys (the same list object): no digest of its tables
+    else:
+        rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
+                            envelope=envelope) if sec_R else []
+        if sec_R and measured is not None:
+            if len(_RAYS_BY_KEYS) > 512:
+                _RAYS_BY_KEYS.clear()
+            _RAYS_BY_KEYS[id(keys_obj)] = (keys_obj, envelope, list(rays))     # holds the list: its id stays its own
     return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
             "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays}
 
@@ -310,6 +321,7 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
 SECTION_RING_TOL = 0.005
 _RAYS: dict[bytes, list[int]] = {}
 _RAYS_ALL: dict[bytes, list[int]] = {}
+_RAYS_BY_KEYS: dict[int, tuple] = {}
 
 
 def _dp_closed(P, tol: float):
