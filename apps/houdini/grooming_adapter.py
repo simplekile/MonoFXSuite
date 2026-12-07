@@ -476,12 +476,19 @@ def classify_inputs(cands: Sequence[tuple[str, int]]) -> tuple[int, int] | None:
 
 
 def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]],
-                  locks: Sequence[model.Lock]) -> list[int]:
+                  locks: Sequence[model.Lock], crumbs: Sequence[bool] = ()) -> list[int]:
     """Lock id per cooked spine, from what Detect stored: (unique mesh name or "", root, length).
 
     Same name first, else the nearest stored root within 5 % of the lock length (Detect stores the
     root it measured, so an unchanged mesh matches exactly). Each lock is used once; a piece the JSON
-    does not know (mesh changed since Detect) gets -1 and grows no hair until Detect runs again."""
+    does not know (mesh changed since Detect) gets -1 and grows no hair until Detect runs again. A crumb
+    (`logic.crumb_flags`) gets -1 always, also where an older Detect stored a lock for it."""
+    if any(crumbs):
+        kept = [i for i, c in enumerate(crumbs) if not c]
+        out = [-1] * len(pieces)
+        for i, lid in zip(kept, assign_pieces([pieces[i] for i in kept], locks)):
+            out[i] = lid
+        return out
     out = [-1] * len(pieces)
     free = {lk.id: lk for lk in locks}
     by_name = {lk.name: lk for lk in locks if lk.name}
@@ -506,14 +513,17 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
 
 
 def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_groups: Sequence[str],
-                 report: DetectReport, asset: str = "") -> model.GroomData:
+                 report: DetectReport, asset: str = "", crumb_ids: Sequence[int] = ()) -> model.GroomData:
     """New GroomData after Detect: matched locks keep id and settings and take the new root / length,
     new pieces become locks (name from the mesh, else `logic.lock_name` of the group), locks with no
     piece move to `orphans` with their settings. Regions go stale whenever a lock is added, removed or
     moved. `piece_groups[i]` is the group of `pieces[i]`; `report.matches` refer to `MeshPiece.index`.
     The first Detect (no locks yet) marks nothing "new": every lock would be, and a status on every row
-    says nothing."""
+    says nothing. `crumb_ids`: locks an older Detect made from crumbs of the mesh: removed, not missing."""
     out = model.GroomData.from_json(data.to_json())
+    if crumb_ids:
+        out.note_ids()
+        out.locks = [lk for lk in out.locks if lk.id not in set(crumb_ids)]
     if asset and not out.asset:
         out.asset = asset
     by_index = {p.index: (p, g) for p, g in zip(pieces, piece_groups)}
@@ -521,7 +531,7 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
     first = not old and not out.orphans
     taken = [lk.name for lk in out.locks] + [o.name for o in out.orphans]
     locks: list[model.Lock] = []
-    stale = False
+    stale = bool(crumb_ids)
     for m in report.matches:
         piece, group = by_index[m.piece]
         # stored unrounded: match_locks' "unchanged" rule compares within 1e-5 x length, and rounding to
@@ -561,6 +571,7 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
     if stale:
         n_new = sum(m.status == "new" for m in report.matches)
         parts = ([f"{n_new} new"] if n_new else []) + ([f"{len(report.orphaned)} missing"] if report.orphaned else [])
+        parts += [f"{len(crumb_ids)} too small to be a lock, removed"] if crumb_ids else []
         out.mark_stale("Detect locks: " + (", ".join(parts) if parts else "roots or lengths moved"), model.ALL_LOCKS)
     if not out.orphans:
         # "new" asks for a decision only while a missing lock's settings could go to it: with none
@@ -996,14 +1007,73 @@ def _pieces(node) -> tuple[list[MeshPiece], list[str]]:
     return pieces, groups
 
 
+def _crumbs(geo, unit_cm: float) -> tuple[list[bool], list[tuple[str, float, tuple]]]:
+    """Per spine prim of `geo` whether its piece is a crumb, and (mesh name, spine cm, root) of each crumb."""
+    lengths = _prim_values(geo, "length", "f")
+    flags = logic.crumb_flags(lengths, unit_cm)
+    if not any(flags):
+        return flags, []
+    names = _prim_values(geo, "mesh_name", "s") or [""] * len(flags)
+    roots = _prim_values(geo, "root", "v")
+    return flags, [(names[i], lengths[i] * unit_cm, tuple(roots[i])) for i, c in enumerate(flags) if c]
+
+
+def _unit_cm(node) -> float:
+    return float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+
+
+def _stored_crumb_ids(geo, flags: Sequence[bool], data: model.GroomData) -> list[int]:
+    """The lock ids the data holds for crumb pieces (a Detect from before the rule)."""
+    if not any(flags):
+        return []
+    names = unique_names(_prim_values(geo, "mesh_name", "s") or [""] * len(flags))
+    pieces = list(zip(names, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
+    ids = assign_pieces(pieces, mesh_locks(data))
+    return [lid for lid, c in zip(ids, flags) if c and lid >= 0]
+
+
+def _winding(node, assign_geo, unit_cm: float) -> list[tuple[str, float, float]]:
+    """(lock name, spine cm, spine length / mesh bbox diagonal) of the locks whose spine winds (`logic.winds`)."""
+    pieces = node.node("pieces")
+    if pieces is None:
+        return []
+    mesh = pieces.geometry()
+    of_point = mesh.pointIntAttribValues("piece")
+    at = mesh.pointFloatAttribValues("P")
+    lo: dict[int, list[float]] = {}
+    hi: dict[int, list[float]] = {}
+    for i, k in enumerate(of_point):
+        p = at[3 * i:3 * i + 3]
+        lo[k] = [min(a, b) for a, b in zip(lo.get(k, p), p)]
+        hi[k] = [max(a, b) for a, b in zip(hi.get(k, p), p)]
+    spines = _cooked(node, NODE_SPINES_RAW)
+    names = {i: n for i, n in zip(_prim_values(assign_geo, "piece", "i"), _prim_values(assign_geo, "name", "s"))}
+    out = []
+    for prim, k, length in zip(spines.prims(), _prim_values(spines, "piece", "i"), _prim_values(spines, "length", "f")):
+        size = math.dist(lo[k], hi[k]) if k in lo else 0.0
+        if size <= 0.0 or length / size <= config.WINDING_LEN_OVER_SIZE:
+            continue
+        turn = logic.spine_turn([tuple(v.point().position()) for v in prim.vertices()])
+        if logic.winds(turn, length / size) and names.get(k):
+            out.append((names[k], length * unit_cm, length / size))
+    return out
+
+
 def detect(node) -> DetectReport:
     """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON."""
     pieces, groups = _pieces(node)
     data = read_data(node)
+    geo = _cooked(node, NODE_SPINES_RAW)
+    flags, _found = _crumbs(geo, _unit_cm(node))
+    stored = _stored_crumb_ids(geo, flags, data)
+    if any(flags):   # a crumb is not a lock: no match, no new lock
+        pieces = [p for p, c in zip(pieces, flags) if not c]
+        groups = [g for g, c in zip(groups, flags) if not c]
     # only the hair mesh's locks are matched to its pieces: a drawn lock has none (v0.2b)
-    report = logic.match_locks(pieces, mesh_locks(data), data.next_lock_id())
+    locks = [lk for lk in mesh_locks(data) if lk.id not in stored]
+    report = logic.match_locks(pieces, locks, data.next_lock_id())
     asset = asset_from_scene(hou.hipFile.basename())
-    new = apply_detect(data, pieces, groups, report, asset=asset)
+    new = apply_detect(data, pieces, groups, report, asset=asset, crumb_ids=stored)
     first_split = node.parm(PARM_REGIONS) is not None and node.parm(PARM_REGIONS).evalAsGeometry() is None
     with hou.undos.group(UNDO_PREFIX + "Detect locks"):
         write_data(node, new, UNDO_PREFIX + "Detect locks")
@@ -1053,14 +1123,23 @@ def preflight(node) -> dict:
     """What can make the groom wrong without an error (review t48 P1-1 / P1-2): mesh pieces Detect has not
     matched to a lock (they grow nothing and are not published), and inputs that break the units: a scalp
     whose size in cm (unit_cm) is not a head's, a scalp without uv, an object transformed or scaled.
+    Crumbs of the mesh (`logic.crumb_flags`) are no locks: warned about, not counted as undetected.
     {"undetected": int, "warnings": [str]}."""
     out: dict = {"undetected": 0, "warnings": []}
     assign = node.node("assign_locks")
     if assign is not None:
         try:
             assign.cook()
-            ids = assign.geometry().primIntAttribValues(config.ATTR_LOCK_ID)
-            out["undetected"] = sum(1 for i in ids if i < 0)
+            geo = assign.geometry()
+            ids = geo.primIntAttribValues(config.ATTR_LOCK_ID)
+            flags, found = _crumbs(geo, _unit_cm(node))
+            out["undetected"] = sum(1 for k, i in enumerate(ids) if i < 0 and not (found and flags[k]))
+            if found:
+                stored = _stored_crumb_ids(geo, flags, read_data(node))
+                out["warnings"].append(logic.crumb_text(found, len(stored)))
+            winding = _winding(node, geo, _unit_cm(node))
+            if winding:
+                out["warnings"].append(logic.winding_text(winding))
         except hou.Error:
             pass
     scalp = node.node("IN_SCALP")
@@ -2089,7 +2168,8 @@ def cook_assign(sop) -> None:
     names = _prim_values(geo, "mesh_name", "s") or [""] * len(geo.iterPrims())
     uniq = unique_names(names)
     pieces = list(zip(uniq, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
-    ids = assign_pieces(pieces, mesh_locks(data))     # a drawn lock (v0.2b) is never a mesh piece
+    flags, crumbs = _crumbs(geo, _unit_cm(top))
+    ids = assign_pieces(pieces, mesh_locks(data), flags)   # a drawn lock (v0.2b) is never a mesh piece
     attrs = lock_display_attribs(data, ids)
     geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
     geo.setPrimIntAttribValues(config.ATTR_LOCK_ID, ids)
@@ -2129,9 +2209,11 @@ def cook_assign(sop) -> None:
             if values:
                 prim.setAttribValue(attr, values)
     geo.addAttrib(hou.attribType.Prim, ATTR_DRAWN, 0)
-    missing = ids.count(-1)
+    missing = ids.count(-1) - len(crumbs)
     if missing:
         sop.addWarning(f"{missing} locks are not in the groom data yet: press Detect locks")
+    if crumbs:
+        sop.addWarning(logic.crumb_text(crumbs, len(_stored_crumb_ids(geo, flags, data))))
 
 
 def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:

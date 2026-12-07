@@ -127,6 +127,57 @@ def floating_text(floating: Sequence[tuple[str, float]], shown: int = 5) -> str:
             f"their meshes start in the air; Root to skin bends them down")
 
 
+def crumb_flags(lengths: Sequence[float], unit_cm: float) -> list[bool]:
+    """Per hair-mesh piece (spine length in scene units): a crumb, far below a lock's size. A crumb is never a lock:
+    a 0.02 cm one on the Goat's neck held 180 cm2 of skin (no other hair mesh lay nearer it) and grew 53,988 strands."""
+    if not lengths:
+        return []
+    limit = min(config.CRUMB_CM, config.CRUMB_SHARE * max(lengths) * unit_cm)
+    return [length * unit_cm < limit for length in lengths]
+
+
+def crumb_text(crumbs: Sequence[tuple[str, float, Sequence[float]]], stored: int, shown: int = 3) -> str:
+    """The warning about the hair mesh's crumbs, (mesh name, spine cm, root) each; "" without one. `stored`: how
+    many of them the groom still holds as locks (a scene detected before the rule)."""
+    if not crumbs:
+        return ""
+    names = ", ".join(f"{mesh or 'unnamed mesh'} {cm:.2f} cm at ({', '.join(f'{c:.3g}' for c in at)})"
+                      for mesh, cm, at in crumbs[:shown])
+    more = f" and {len(crumbs) - shown} more" if len(crumbs) > shown else ""
+    n = len(crumbs)
+    text = (f"{n} piece{'s' if n > 1 else ''} of the hair mesh too small to be a lock ({names}{more}): "
+            f"no hair; clean the model")
+    if stored:
+        text += f". Press Detect locks to drop {stored} lock{'s' if stored > 1 else ''} made from them"
+    return text
+
+
+def spine_turn(points: Sequence[Sequence[float]]) -> float:
+    """Degrees a spine turns, summed over its corners (segments of no length skipped)."""
+    segs = [[b - a for a, b in zip(p, q)] for p, q in zip(points, points[1:])]
+    segs = [s for s in segs if any(s)]
+    total = 0.0
+    for s, t in zip(segs, segs[1:]):
+        dot = _dot(s, t)
+        total += math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+    return total
+
+
+def winds(turn_deg: float, length_over_size: float) -> bool:
+    """A spine that turns a lot and is much longer than its mesh is wide: it zigzags over the piece."""
+    return turn_deg > config.WINDING_TURN_DEG and length_over_size > config.WINDING_LEN_OVER_SIZE
+
+
+def winding_text(found: Sequence[tuple[str, float, float]], shown: int = 3) -> str:
+    """The warning about pieces whose spine winds, (lock name, spine cm, length / mesh size) each, or ""."""
+    if not found:
+        return ""
+    names = ", ".join(f"{name}: spine {cm:.0f} cm, {ratio:.1f} x its mesh's size" for name, cm, ratio in found[:shown])
+    more = f" and {len(found) - shown} more" if len(found) > shown else ""
+    return (f"spine winds over its mesh ({names}{more}): it may not be one lock; look at its hair, split the piece "
+            f"in the model or leave the lock out")
+
+
 def match_locks(pieces: Sequence[MeshPiece], locks: Sequence["object"], next_id: int) -> DetectReport:
     """Match hair-mesh pieces to existing locks (model.Lock): by name, then root distance, then shape.
 
