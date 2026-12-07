@@ -2081,3 +2081,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   piece's bbox diagonal). The Goat's forehead tuft (two-tipped crescent): 48 cm, 478 deg, 1.94; real locks at most
   340 deg, 1.51. Warning only: such a mesh is a model error the user redraws (the user, 2026-12-07); no tool-side fix. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
   Check: `accept_v03.py --only crumb`, `tests/test_grooming_crumb.py`.
+- A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
+  first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
+  delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
+  parts and `build_tools`. Stack items are keyed (kind, (owner, id)) by `ui_stack.stack_key`; `ui.show_guides`
+  refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
+  `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
+  (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
