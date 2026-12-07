@@ -1468,6 +1468,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   network RIG_SKEL / RIG_SKIN / RIG_BONES_SHOW, UI mockup A). Left for later: the HUD joint name (`joint_near` ready),
   a GUI pass, P8's per-lock side override. To check at item 5: Helen gets 18 l / 18 r / 26 x, her bangs and base
   inside P8's 1 cm centre band; compare with the hand-made side list before W4 freezes names at the first publish.
+- **2026-12-07, the user's try of 095's build (goat_try.hiplc), v0.3 asks:** (1) a click on a group row's cell
+  expands its lock layers unasked; (2) the UI still flickers on an edit; (3) a new drawn lock should take its
+  group's name (hair_top_NN, not drawn_NN): these three to 095. (4) Edits and parm changes still cook slowly, Mesh
+  display no faster (is the skin too big?): session 096. (5) Locks have no pointed tip (the outline stays wide to
+  the end): session 097, which proposes the fix before building it.
 - **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
   resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
   next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
