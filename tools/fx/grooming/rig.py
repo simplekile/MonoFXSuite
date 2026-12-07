@@ -12,6 +12,7 @@ The character's left is +X (`.l`).
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import asdict, dataclass, field
@@ -476,6 +477,50 @@ def hierarchy(record: RigRecord) -> list[Bone]:
             bones.append(Bone(name, controls[i], joints[i], axes[i], "deform", entry.lock_id, entry.gone))
         bones.append(Bone(names["end"], deform[-1], joints[-1], axes[-1], "end", entry.lock_id, entry.gone))
     return bones
+
+
+# ---------------------------------------------------------------------------
+# What the network reads (W3's network half): pure, so the two-process check and pytest see the same numbers
+
+def ring_weights(rings: int, joints: int) -> list[tuple[tuple[int, float], ...]]:
+    """Each rig-mesh ring's skin weights (plan 5.3), ring 0 at the root: ((deform bone index, weight), ...). Rings sit
+    at equal arc length along the spine as the joints do, so ring r lies at r / (R - 1) x N joints; it is weighted to
+    the deform bones whose joints lie around it, linearly; past the last deform joint (towards the end joint, which
+    carries no weight) it is the last bone's alone. Caps take the ring they close."""
+    if rings < 2 or joints < 1:
+        raise ValueError(f"{rings} rings, {joints} joints")
+    out = []
+    for r in range(rings):
+        x = r * joints / (rings - 1)
+        j = min(int(math.floor(x + 1e-9)), joints - 1)
+        t = x - j
+        if j + 1 < joints and t > 1e-9:
+            out.append(((j, 1.0 - t), (j + 1, t)))
+        else:
+            out.append(((j, 1.0),))
+    return out
+
+
+def scalp_place(points) -> tuple[float, Point]:
+    """(centre_x, root): where the head's centre plane is (P8) and `c_hair_root.x` sits, from the rest scalp: the
+    centre of its bounding box (the 077 lead's "chosen by W3's network half"; the rigger parents the root to the head
+    bone, so only its place at rest is ours)."""
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not len(P) or not np.isfinite(P).all():
+        raise ValueError("the scalp has no finite points")
+    c = (P.min(axis=0) + P.max(axis=0)) * 0.5
+    return float(c[0]), _tuple(c)
+
+
+def depth_along(guide, ring_depths) -> list[Point]:
+    """The depth axis at each guide point, from the rig mesh's rings (ring r at arc fraction r / (R - 1); its depth
+    axis side S/4 minus the ring's centre, so the tilt counts), each component linear between rings."""
+    G = np.asarray(guide, dtype=float).reshape(-1, 3)
+    D = np.asarray(ring_depths, dtype=float).reshape(-1, 3)
+    S = logic.arc_lengths(G)
+    f = S / S[-1] if S[-1] > 0 else np.zeros(len(G))
+    rf = np.linspace(0.0, 1.0, len(D))
+    return [_tuple(v) for v in np.stack([np.interp(f, rf, D[:, i]) for i in range(3)], axis=1)]
 
 
 # ---------------------------------------------------------------------------

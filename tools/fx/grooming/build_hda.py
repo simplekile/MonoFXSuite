@@ -4333,6 +4333,8 @@ def build_network(sub) -> None:
     section("Groom (output 1): every lock, full hair, whatever the view")
     _rig_mesh_net(sub)
     section("Rig mesh (output 3): frozen topology per lock, for rig / anim")
+    _rig_bones_net(sub)
+    section("Hair rig (v0.4 W3): bones and skin for the export, chains for the Bones toggle")
     _layout_sections(sub, sections)
 
 
@@ -4345,6 +4347,42 @@ def _rig_mesh_net(sub) -> None:
     rig_null = _node(sub, "null", "RIG_MESH", [rig])
     out3 = _node(sub, "output", "output3", [rig_null])
     out3.parm("outputidx").set(3)
+
+
+# v0.4 W3: the hair rig (apps/houdini/grooming_rig.py; rules in tools/fx/grooming/rig.py)
+PY_RIG_SKEL = '''from apps.houdini import grooming_rig
+grooming_rig.cook_skeleton(hou.pwd())
+'''
+PY_RIG_WEIGHTS = '''from apps.houdini import grooming_rig
+grooming_rig.cook_weights(hou.pwd())
+'''
+VEX_RIG_JOINT_SIZE = """// the Bones toggle's joint spheres: 0.15 cm (root and group bones 0.3 cm), whatever the scene unit
+string k = s@kind;
+f@pscale = (k == "root" || k == "group" ? 0.3 : 0.15) / max(ch("../unit_cm"), 1e-6);
+"""
+
+
+def _rig_bones_net(sub) -> None:
+    """v0.4 W3 (plan 5.3): the hair rig the next publish would export, read by nothing of outputs 0-3 (it cooks only
+    when read: W4's export, the Bones toggle, the panel's review). RIG_SKEL: KineFX skeleton (rig_skel, the dry run
+    of rig.next_record over the scene's frozen record). RIG_SKIN: the rig mesh with boneCapture, each ring's weights
+    (Joint Capture Proximity only for valid capture paths; rig_weights rewrites every weight). RIG_BONES_SHOW: the
+    chains drawn (lines and joint spheres in the lock's colour), for the view-only Bones toggle."""
+    slots, mesh = sub.node("rig_slots"), sub.node("RIG_MESH")
+    skel = _node(sub, "python", "rig_skel", [slots, mesh, sub.node("IN_SCALP")])
+    skel.parm("python").set(PY_RIG_SKEL)
+    skel_null = _node(sub, "null", "RIG_SKEL", [skel])
+    cap = _node(sub, "kinefx::jointcaptureproximity", "rig_capture", [mesh, skel_null])
+    unpack = _node(sub, "captureattribunpack", "rig_unpack", [cap])
+    weights = _node(sub, "python", "rig_weights", [unpack, skel_null, slots])
+    weights.parm("python").set(PY_RIG_WEIGHTS)
+    pack = _node(sub, "captureattribpack", "rig_pack", [weights])
+    _node(sub, "null", "RIG_SKIN", [pack])
+    ball = _node(sub, "sphere", "rig_joint_ball", type=1, freq=1)
+    sized = _wrangle(sub, "rig_joint_size", VEX_RIG_JOINT_SIZE, POINT, [skel_null])
+    balls = _node(sub, "copytopoints::2.0", "rig_joints", [ball, sized])
+    shown = _node(sub, "merge", "rig_bones_merge", [skel_null, balls])
+    _node(sub, "null", "RIG_BONES_SHOW", [shown])
 
 
 def _copy_loop(sub, nodes, prefix: str, first_input) -> dict:

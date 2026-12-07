@@ -615,3 +615,31 @@ def test_a_record_without_a_chain_yet_takes_one_at_the_next_publish():
     e = v2.entry(1)
     assert len(e.rest_points()) == 6 and len(e.zaxis_rows()) == 6 and e.first_bone_cm == pytest.approx(8.0)
     assert any(e.depth_first) and s2.frozen == [(1, "hair_a")] and v2.unit_cm == UNIT
+
+
+# ---- what the network reads ----
+
+def test_ring_weights_two_joints_around_each_ring_last_segment_on_the_last_bone():
+    w = rig.ring_weights(5, 4)              # rings at x = 0, 1, 2, 3, 4 joints
+    assert w == [((0, 1.0),), ((1, 1.0),), ((2, 1.0),), ((3, 1.0),), ((3, 1.0),)]
+    w = rig.ring_weights(24, 6)
+    for ring in w:
+        assert sum(v for _, v in ring) == pytest.approx(1.0)
+        assert all(0 <= j < 6 for j, _ in ring)
+    x = 5 * 6 / 23                          # ring 5 at 1.304 joints
+    assert [j for j, _ in w[5]] == [1, 2] and [v for _, v in w[5]] == pytest.approx([2 - x, x - 1])
+    assert w[-1] == ((5, 1.0),) and w[0] == ((0, 1.0),)
+    with pytest.raises(ValueError):
+        rig.ring_weights(1, 4)
+
+
+def test_scalp_place_is_the_scalps_box_centre():
+    cx, root = rig.scalp_place([(-0.1, 1.5, -0.1), (0.12, 1.8, 0.1), (0.0, 1.6, 0.0)])
+    assert cx == pytest.approx(0.01) and root == pytest.approx((0.01, 1.65, 0.0))
+
+
+def test_depth_along_reads_the_rings_at_the_guides_arc_fractions():
+    g = [(0, 0, 0), (0, -1, 0), (0, -3, 0)]
+    d = rig.depth_along(g, [(0, 0, 1), (1, 0, 0)])
+    assert d[0] == pytest.approx((0, 0, 1)) and d[2] == pytest.approx((1, 0, 0))
+    assert d[1] == pytest.approx((1 / 3, 0, 2 / 3))
