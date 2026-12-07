@@ -4487,8 +4487,8 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   07 / 04 / 22 (+26,788). Under the limit: Goat one piece (this one), Helen none (v01, edited, sh020, sh025, t97, t13).
 - **Forehead (not fixed, warned):** a closed crescent with two tips. Detect puts the root on one side edge, the bands
   sweep across it and the spine zigzags (48 cm on a 25 cm piece); 52,364 strands follow it. One spine cannot describe
-  two tips. Proposed: split the tuft in the model, one piece a tip (or draw locks on the skin and leave this one out);
-  a tool-side split is a feature, not a patch.
+  two tips. **The user's call (2026-12-07):** it is a mesh error; for a mesh of this shape the user redraws it. No
+  tool-side split; the preflight warning stays.
 - **Roots off the skin (Goat, Hair Driver only): 38 of 68** (the 39th was the crumb), worst 5.29 cm. Measured on the
   mesh's root edge: it is the model's geometry. 34 of them do touch the skin further along (first at 0.03-0.67 of the
   lock); only 6 have the other end within 0.3 cm, the cases where the end the tool chose could matter (neck_18 / 19:

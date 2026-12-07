@@ -2079,5 +2079,5 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `unique_names` (a per-lock-named mesh holding a crumb loses its name, as before).
 - Preflight also warns when a spine winds over its mesh (`logic.winds`: turns over 400 deg AND longer than 1.7 x the
   piece's bbox diagonal). The Goat's forehead tuft (two-tipped crescent): 48 cm, 478 deg, 1.94; real locks at most
-  340 deg, 1.51. Warning only. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
+  340 deg, 1.51. Warning only: such a mesh is a model error the user redraws (the user, 2026-12-07); no tool-side fix. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
   Check: `accept_v03.py --only crumb`, `tests/test_grooming_crumb.py`.
