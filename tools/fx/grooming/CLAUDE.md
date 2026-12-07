@@ -2144,3 +2144,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tube (ring-0 centre bound at rest, Kabsch scalp rotation), faded over 6 rings. Transfer anims from `piece_fit` hold
   faults of their own (sh020: folds in the tube alone; sh025: a fixed 35 deg pose bend against the groom rest):
   grade a root zone beside the tube-alone numbers.
+- Clean test anim of the rig mesh (S-ROOT on a clean anim, t136, 2026-12-07): W2's rig mesh turned per ring by the
+  transfer tube's rotation since the shot's rest frame (F(f) F(ref)^T S(ref)), centres as an FK chain with the rig
+  mesh's rest lengths, ring 0 riding the scalp: no stretch or kink from the method, the cards' rest bend and root lift
+  dropped; a card's bending motion stays. Sandbox `t136_clean_anim/out/<shot>/rig_mesh.$F4.bgeo.sc` for W5 / W7. W2's
+  root ring sits up to 2.55 cm off the scalp at rest and turns with the hair: strand roots must come from the zone.
