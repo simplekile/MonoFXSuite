@@ -1002,8 +1002,18 @@ def _pieces(node) -> tuple[list[MeshPiece], list[str]]:
     return pieces, groups
 
 
+def hair_mesh_wired(node) -> bool:
+    """Input 2 (the rest hair mesh) is wired (v0.4 item 15: a groom of drawn locks has none)."""
+    ins = node.inputs()
+    return len(ins) > 1 and ins[1] is not None
+
+
 def detect(node) -> DetectReport:
-    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON."""
+    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON. With no hair
+    mesh wired (item 15) nothing is read or written (no undo step): the report says `no_mesh`."""
+    if not hair_mesh_wired(node):
+        _status(config.DETECT_NO_MESH)
+        return DetectReport(no_mesh=True)
     pieces, groups = _pieces(node)
     data = read_data(node)
     # only the hair mesh's locks are matched to its pieces: a drawn lock has none (v0.2b)
@@ -5221,7 +5231,8 @@ def rig_bone_info(node, lock_id: int) -> str:
 __all__ = [
     "radial_on", "radial_off",
     "undo_cache_usage",
-    "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
+    "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "hair_mesh_wired",
+    "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
     "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip", "measure_locks", "measure_again", "measure_offer", "measure_records", "unmeasured_ids", "section_edits", "inject_measured",
     "set_excluded",

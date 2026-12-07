@@ -4343,8 +4343,7 @@ def build_network(sub) -> None:
     _d_ckeys, d_captured = _capture_loop(sub, "disp_capture", keys, merged, pieces)
     hair_deform = _piece_deform(sub, "deform", d_captured, pieces, anim_hair)
     hair_split = _deform_drawn(sub, "deform_drawn", d_captured, hair_deform, in_scalp, anim_scalp)
-    no_capture = _node(sub, "attribdelete", "deform_no_capture", [hair_split], ptdel=CAPTURE_POINT_ATTRIBS,
-                       primdel=CAPTURE_PRIM_ATTRIBS)
+    no_capture = _no_capture(sub, "deform_no_capture", hair_split)
     d_keys = _node(sub, "python", "deform_keys", [keys, anim_hair, anim_scalp])
     d_keys.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_deform_keys(hou.pwd())\n")
@@ -4577,8 +4576,7 @@ def _build_groom(sub, keys, loop, disp_to_cook, store, anim_hair, pub_clean, in_
     # File Cache on it caches the shot as the scene opens; it cooks only when something reads output 1
     use = _node(sub, "switch", "groom_use_deform", [rest, ok])
     use.parm("input").setExpression('ch("../anim_wired")')
-    capt = _node(sub, "attribdelete", "groom_no_capture", [use], ptdel=CAPTURE_POINT_ATTRIBS,
-                 primdel=CAPTURE_PRIM_ATTRIBS)
+    capt = _no_capture(sub, "groom_no_capture", use)
     groom = _node(sub, "null", "GROOM", [capt])
     out = _node(sub, "output", "output1", [groom])
     out.parm("outputidx").set(1)
@@ -4588,6 +4586,26 @@ def _build_groom(sub, keys, loop, disp_to_cook, store, anim_hair, pub_clean, in_
 # Point Deform capture, in case a lock's capture was cached by a build before this one)
 CAPTURE_POINT_ATTRIBS = "dfu pCaptPts pCaptWeights"
 CAPTURE_PRIM_ATTRIBS = "rnb rnw rc0 rc1 rok rdfu_shift"
+
+
+def _no_capture(sub, name: str, inp):
+    """The capture attributes taken off, each class only while one of its names is there (v0.4 acceptance item 15):
+    an Attribute Delete whose names all miss warns ("no match for ..."), which a groom of drawn locks only (no
+    capture points) showed on every cook. The geometry is the same either way. Returns the last node, `name`."""
+    def guard(find, names, src, sw_name):
+        sw = _node(sub, "switch", sw_name, [src, None])
+        sw.parm("input").setExpression(f"int(any(hou.pwd().inputs()[0].geometry().{find}(a) is not None for a in "
+                                       f"{tuple(names.split())!r}))", hou.exprLanguage.Python)
+        return sw
+    pt_sw = guard("findPointAttrib", CAPTURE_POINT_ATTRIBS, inp, name + "_pt_has")
+    pt_del = _node(sub, "attribdelete", name + "_pt", [inp], doptdel=1, ptdel=CAPTURE_POINT_ATTRIBS, doprimdel=0,
+                   dovtxdel=0, dodtldel=0)
+    pt_sw.setInput(1, pt_del)
+    pr_sw = guard("findPrimAttrib", CAPTURE_PRIM_ATTRIBS, pt_sw, name + "_prim_has")
+    pr_del = _node(sub, "attribdelete", name + "_prim", [pt_sw], doptdel=0, doprimdel=1,
+                   primdel=CAPTURE_PRIM_ATTRIBS, dovtxdel=0, dodtldel=0)
+    pr_sw.setInput(1, pr_del)
+    return _node(sub, "null", name, [pr_sw])
 
 
 def _layout_sections(sub, sections) -> None:
@@ -5031,7 +5049,10 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     backup_dir = os.path.join(os.path.dirname(out_path), "backup")
     had_backups = set(glob.glob(os.path.join(backup_dir, "*")))
     if os.path.exists(out_path):
-        hou.hda.uninstallFile(out_path)
+        try:
+            hou.hda.uninstallFile(out_path)
+        except hou.OperationFailed:      # not installed in this session (it fails then): nothing to take off
+            pass
         os.remove(out_path)
 
     geo = hou.node("/obj").createNode("geo", "mono_grooming_build")
@@ -5041,7 +5062,7 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     build_network(sub)
     hda = sub.createDigitalAsset(
         name=config.HDA_TYPE, hda_file_name=out_path, description=config.HDA_LABEL,
-        min_num_inputs=2, max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
+        min_num_inputs=1, max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
         change_node_type=True, create_backup=False)
     definition = hda.type().definition()
     definition.setParmTemplateGroup(_parm_templates())

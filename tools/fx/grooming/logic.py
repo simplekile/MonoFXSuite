@@ -67,6 +67,7 @@ class DetectReport:
     orphaned: list[int] = field(default_factory=list)   # lock ids with no piece any more
     # (lock name, cm) of the locks whose mesh root edge floats over config.ROOT_GAP_CM off the skin
     floating: list[tuple[str, float]] = field(default_factory=list)
+    no_mesh: bool = False       # v0.4 item 15: input 2 (the hair mesh) not wired; Detect found and changed nothing
 
     @property
     def counts(self) -> dict[str, int]:

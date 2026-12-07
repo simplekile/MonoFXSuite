@@ -110,7 +110,7 @@ def test_nothing_may_be_measured_or_rigged_on_open(av):
 
 def test_every_item_of_the_plan_is_named_and_not_here_until_its_wave(av):
     items = av.NOT_HERE
-    assert {int(k.split("_")[0][1:]) for k in items} == set(range(2, 15))
+    assert {int(k.split("_")[0][1:]) for k in items} == set(range(2, 16))
     for name, (wave, limit, what) in items.items():
         assert wave.startswith("W") and limit is not None and what, name
     rows = av.not_here_rows(["i8"])

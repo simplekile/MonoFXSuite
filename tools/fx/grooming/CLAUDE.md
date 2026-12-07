@@ -2095,6 +2095,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   measure_samples 4000: the outline and centre change ~20 % station to station from sampling alone, which zigzags the
   strands (Section's area map follows each station) and leaves nothing to merge. grooming-check's v0.2b checks run on
   its "base groom" with Section off, where a measured lock is only the ellipse about its spine, not its card.
+- A groom with no hair mesh (v0.4 acceptance item 15): the HDA needs only input 1, the scalp (`min_num_inputs=1`);
+  Detect without input 2 reads and writes nothing and says `config.DETECT_NO_MESH` (`grooming_adapter.detect`,
+  `hair_mesh_wired`; `DetectReport.no_mesh`, the controller shows it). An Attribute Delete whose names are all absent
+  warns "no match", so the capture cleanups go through `build_hda._no_capture` (a Python-expression switch per class).
+  Check: `accept_v04.py --only i15` (`accept_v04_i15.py`), pytest `test_grooming_i15_no_mesh.py`.
 - Hair rig export (v0.4 spike S-SKEL, t133, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md` "S-SKEL result"):
   FBX by `kinefx::rop_fbxcharacteroutput` with `removejointscaling` on (off: the m -> cm scale sits in the joints and
   Blender puts child joints 100 x too close, 28 cm). UsdSkel by LOP `kinefx::sopcharacterimport` keeps dotted names

@@ -1100,6 +1100,9 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         report = self._run("Detect locks", lambda: self.adapter.detect(self.node))
         if report is None:
             return None
+        if getattr(report, "no_mesh", False):       # v0.4 item 15: nothing found, nothing changed
+            self.view.set_message(config.DETECT_NO_MESH)
+            return report
         self.refresh()
         c = report.counts
         if first and not c.get("unsure") and not c.get("orphaned"):   # nothing to match against yet

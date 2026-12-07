@@ -1322,6 +1322,23 @@ every SHA-1 the same in both):
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
 the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check
 images (qc_capture) of the converted groom.
+
+**Item 15, a groom with no hair mesh (083, lead's ask; section 7 item 15).** What broke and the fixes: the HDA asked for
+two inputs (`min_num_inputs` 2 gave "Not enough sources"; now 1, the scalp); the two capture cleanups warned "no match"
+when no strand had capture attributes (`build_hda._no_capture`: each Attribute Delete sits behind a switch that runs it
+only when the input has one of its names, so a groom with a mesh cooks the same nodes as before); Detect without a mesh
+split regions and wrote groom_data (`grooming_adapter.detect` now returns `DetectReport(no_mesh=True)` before reading
+or writing anything, the status bar and the panel's result line say `config.DETECT_NO_MESH`; `hair_mesh_wired`).
+Checked in hython (sandbox `t144_i15`, HOUDINI_MAXTHREADS=1; `tests/houdini/grooming/accept_v04_i15.py`, run by
+`accept_v04.py` step i15 on a copy of helen_edited's scalp): a new node, scalp only, cooks with no error and no
+warning; Detect on it, empty and with 3 drawn locks, says DETECT_NO_MESH and changes no output; outputs 0-3 hold the
+3 drawn locks (output 3: 3 tubes of RIG_RINGS x RIG_SIDES + 2 = 194 points; rig record 3 entries; skeleton 29 joints);
+save, reopen and a second process give the same SHA-1 on outputs 1-3, the same rig record and skeleton names; wiring
+Helen's hair mesh and running Detect adds 61 locks, the drawn locks keep their ids, rig slots (0-2; new slots from 3)
+and bone names. 3 drawn locks grow 95,418 strands with no region split. Publish (W4's files) is a not_here row,
+`i15_publish`. pytest `tests/test_grooming_i15_no_mesh.py`. `accept_v04.py --only i1,i15` (`t144_i15/run_accept.sh`, out_accept/accept.json): the 5
+i15 rows pass; i1 holds every v0.3 scene byte-equal after the guarded cleanups and one-input change, except Helen fresh
+(3 rows: a fresh groom is the converted one, W1's known change, as in round 2).
 ### W2 rig mesh (session 084, 2026-12-07; branch `claude/grooming-v04-w2-rigmesh`, W1a's 956bad0 merged)
 
 Output 3 "Rig mesh" with a topology frozen per lock (plan 5.2). Files: `build_hda.py` (`VEX_RIG_MESH`, `PY_RIG_SLOTS`,

@@ -1,12 +1,13 @@
 """Acceptance of MONO Grooming v0.4, the anim mesh and hair rig (docs/plans/grooming_v0_4.md, section 7). In v0.3's
-shape (accept_v03.py). W7's scaffold: item 1 runs; items 2-14 are named and report "not_here" until their wave lands.
+shape (accept_v03.py). W7's scaffold: items 1 and 15 run (15 without its publish, W4's); items 2-14 are named and
+report "not_here" until their wave lands.
 
     hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--only i1,i8] [--jobs N]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
 held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
 <out_dir> is a new folder: a publish never overwrites; a re-run into it resumes (runs whose JSON says done are kept).
---only takes item names i1..i14 ("eq" = i1).
+--only takes item names i1..i15 ("eq" = i1).
 
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
@@ -55,7 +56,7 @@ HELENS = [("helen_fresh", "helen_v01.hiplc", ("--fresh",)), ("helen_edited", "he
 KNOWN: dict = {}
 
 # ---------------------------------------------------------------------------------------------------------------------
-# items 2-14: {check: (wave, its number from plan section 7, what)}. Never loosened; a wave replaces its rows with
+# items 2-15: {check: (wave, its number from plan section 7, what)}. Never loosened; a wave replaces its rows with
 # steps that measure them (add to STEPS, remove from here).
 # ---------------------------------------------------------------------------------------------------------------------
 NOT_HERE = {
@@ -118,7 +119,9 @@ NOT_HERE = {
                                "the transfer anim of a still head gives the rest groom"),
     "i14_faults_fail": ("W5", {"cases": ["tube moved 1 cm", "root zone off", "wrong match"]},
                         "each fault run fails grooming-check (metrics' synthetic cases: test_grooming_check_shot.py)"),
+    "i15_publish": ("W4", "the groom and the rig's three files", "Publish of a groom with no hair mesh"),
 }
+I15_SCENE = "helen_edited.hiplc"         # item 15 reads its scalp and, later, its hair mesh (never changed)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -214,6 +217,51 @@ def compare_states(bases, news, spread):
             "off": sorted(set(off)), "within": within,
             "output2": all(n["out2"]["sha1"] in {b["out2"]["sha1"] for b in bases} for n in news),
             "publish_mesh": all(n["publish"]["mesh"] in [b["publish"]["mesh"] for b in bases] for n in news)}
+
+
+def judge_i15(build: dict, opened: list[dict], wire: dict, no_mesh_text: str, tube_points: int) -> list[tuple]:
+    """Item 15's rows from accept_v04_i15.py's runs: (item, ok, value, limit). `opened`: the saved scene opened again
+    in two processes; `wire`: opened, hair mesh wired, Detect."""
+    rows = []
+    runs = [("build " + k, build.get(k) or {}) for k in ("empty", "drawn")] + \
+        [(f"open {i + 1}", o.get("opened") or {}) for i, o in enumerate(opened)] + [("wired", wire.get("wired") or {})]
+    bad = {name: {"errors": r.get("errors"), "warnings": r.get("warnings")} for name, r in runs
+           if r.get("errors") or r.get("warnings") or not r}
+    raised = [x.get("raised") for x in [build, wire, *opened] if x.get("raised")]
+    rows.append(("i15_cooks_clean", not bad and not raised, {"runs": bad, "raised": raised},
+                 "no node error, no warning (new node, drawn locks, reopened, mesh wired)"))
+    de, dd = build.get("detect_empty") or {}, build.get("detect_drawn") or {}
+    drawn = (build.get("drawn") or {}).get("locks") or []
+    ok = (de.get("no_mesh") is True and de.get("locks") == [] and dd.get("no_mesh") is True
+          and dd.get("locks") == drawn and dd.get("outputs_same") is True
+          and de.get("status") == [no_mesh_text] and dd.get("status") == [no_mesh_text])
+    rows.append(("i15_detect_without_mesh", ok, {"empty": de, "drawn": dd},
+                 "makes nothing, changes nothing, says so; never raises"))
+    d = build.get("drawn") or {}
+    outs = d.get("outputs") or {}
+    n = len(drawn)
+    ok = (n > 0 and all((outs.get(str(i)) or {}).get("points", 0) > 0 for i in range(4))
+          and (outs.get("3") or {}).get("points") == n * tube_points and len(d.get("rig") or {}) == n
+          and (d.get("skeleton") or {}).get("points", 0) > 0)
+    rows.append(("i15_outputs_hold_drawn", ok, {"locks": n, "outputs": outs, "rig": len(d.get("rig") or {}),
+                                                "skeleton_points": (d.get("skeleton") or {}).get("points")},
+                 "outputs 0-3 hold the drawn locks, one tube a lock, a skeleton"))
+    want = {k: (outs.get(k) or {}).get("sha1") for k in ("1", "2", "3")}
+    got = [{k: ((o.get("opened") or {}).get("outputs") or {}).get(k, {}).get("sha1") for k in want} for o in opened]
+    ok = len(got) >= 2 and all(g == want for g in got) and all(
+        (o.get("opened") or {}).get("rig") == d.get("rig") and (o.get("opened") or {}).get("skeleton") == d.get("skeleton")
+        for o in opened)
+    rows.append(("i15_same_after_reopen", ok, {"saved": want, "reopened": got},
+                 "outputs 1-3 SHA-1, rig and skeleton equal after save / reopen, in a second process"))
+    w = wire.get("wired") or {}
+    ok = (w.get("no_mesh") is False and w.get("mesh_locks", 0) > 0 and w.get("drawn_kept") is True
+          and bool(w.get("drawn_rig_kept")) and all(w["drawn_rig_kept"].values())
+          and w.get("skeleton_names_kept") == [])
+    rows.append(("i15_mesh_later_keeps_drawn", ok, {k: w.get(k) for k in ("counts", "mesh_locks", "drawn_kept",
+                                                                          "drawn_rig_kept", "skeleton_names_kept",
+                                                                          "new_slots")},
+                 "Detect adds the mesh's locks; drawn ids, slots and bone names unchanged"))
+    return rows
 
 
 def not_here_rows(steps):
@@ -364,9 +412,42 @@ class Run:
                      evidence=f"eq_{tag}_*.json")
             opens(tag, news)
 
+    def step_i15(self):
+        """Item 15: a groom with no hair mesh (accept_v04_i15.py: build, then two reopenings and the wiring)."""
+        scene = f"{self.work}/{I15_SCENE}"
+        if not os.path.isfile(scene):
+            self.add("i15_inputs", False, scene, "--work holds " + I15_SCENE)
+            return
+        from tools.fx.grooming import config
+        saved = f"{self.out}/i15_saved.hiplc"
+
+        def job(tag, src, *args):
+            out = f"{self.out}/{tag}.json"
+            argv = [self.hython, f"{HERE}/accept_v04_i15.py", self.suite, src, out, *args]
+            env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
+                       HOUDINI_MAXTHREADS="1", PYTHONPATH=os.pathsep.join(
+                           [self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+            return tag, argv, env, out
+
+        def run_one(j):
+            tag, argv, env, out = j
+            with open(f"{self.out}/{tag}.out", "w", encoding="utf-8") as fh:
+                subprocess.run(argv, env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=7200)
+            try:
+                return json.load(open(out, encoding="utf-8"))
+            except (OSError, ValueError):
+                return {"raised": f"no JSON from {tag}: see {tag}.out"}
+        build = run_one(job("i15_build", scene, "build", saved))
+        with cf.ThreadPoolExecutor(3) as ex:
+            opened = list(ex.map(run_one, [job(f"i15_open{i}", saved, "sha") for i in (1, 2)]
+                                 + [job("i15_wire", saved, "wire")]))
+        tube = config.RIG_RINGS * config.RIG_SIDES + 2
+        for item, ok, value, limit in judge_i15(build, opened[:2], opened[2], config.DETECT_NO_MESH, tube):
+            self.add(item, ok, value, limit, evidence="i15_*.json")
+
     def run(self):
-        steps = {"i1": self.step_i1}
-        wanted = self.only or ["i%d" % k for k in range(1, 15)]
+        steps = {"i1": self.step_i1, "i15": self.step_i15}
+        wanted = self.only or ["i%d" % k for k in range(1, 16)]
         try:
             for name in wanted:
                 if name in steps:
@@ -378,7 +459,7 @@ class Run:
                 self.checks.items[-1]["pass"] = "not_here"
             unknown = [x for x in wanted if x not in steps and not not_here_rows([x])]
             if unknown:
-                self.add("only_names", False, unknown, "i1..i14")
+                self.add("only_names", False, unknown, "i1..i15")
         finally:
             self.checks.meta.update(summary(self.checks.items, self.only))
             self.checks.write(done=True)

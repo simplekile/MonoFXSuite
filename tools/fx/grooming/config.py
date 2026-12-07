@@ -463,6 +463,8 @@ MEASURED_R_MAX = 4.0
 MEASURED_KEY_TOL = 0.01
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
+# v0.4 acceptance item 15: a groom with no hair mesh (drawn locks only): Detect changes nothing and says so
+DETECT_NO_MESH = "Detect locks: no hair mesh on input 2, nothing to detect (drawn locks are kept)"
 # A lock's motion in a shot (plan 5.6, P11 (a)): follow the rig mesh (default) or a Houdini hair sim of its guide
 MOTION_RIG_MESH = "rig_mesh"
 MOTION_HOUDINI_SIM = "houdini_sim"
