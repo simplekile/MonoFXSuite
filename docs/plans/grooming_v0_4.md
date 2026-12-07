@@ -1473,6 +1473,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   group's name (hair_top_NN, not drawn_NN): these three to 095. (4) Edits and parm changes still cook slowly, Mesh
   display no faster (is the skin too big?): session 096. (5) Locks have no pointed tip (the outline stays wide to
   the end): session 097, which proposes the fix before building it.
+- **2026-12-08, one v0.3.x release via 095 (the user: "One release via 095").** 095 merges 096's
+  `claude/grooming-cook-speed` (draw a lock 5.3 -> 1.85 s, edit after undo 7.2 -> 2.0 s, hython, byte-equal output)
+  and 097's `claude/grooming-lock-tips` (new drawn locks taper 0, picks A + B), runs pytest and accept `--only` the
+  touched steps, then prepares. Release only on the user's word in 095. Open: the first region edit after opening
+  a scene is still 7-15 s; Region subdivisions 2 -> 1 is the user's / artists' call.
 - **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
   resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
   next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
