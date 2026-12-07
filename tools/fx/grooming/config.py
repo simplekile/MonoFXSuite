@@ -90,6 +90,9 @@ PUBLISH_FILE_TEMPLATE = "{asset}_grooming_publish.usd"   # asset = "char_Helen"
 # B7' item 11 (the user, 2026-12-03): Publish also writes output 2 "Mesh" (the hair mesh as groomed + the drawn locks'
 # proxy cards) beside the groom, in the same version folder, for modelling
 PUBLISH_MESH_TEMPLATE = "{asset}_grooming_mesh.usd"
+# v0.4 W4 (plan 5.4): the hair rig beside them, UsdSkel and FBX (`_grooming/rig_map.json` is rig.RIG_MAP_NAME)
+PUBLISH_RIG_USD_TEMPLATE = "{asset}_grooming_rig.usd"
+PUBLISH_RIG_FBX_TEMPLATE = "{asset}_grooming_rig.fbx"
 TOOL_DATA_DIR = "_grooming"
 
 # Re-import matching (logic.match_locks). Distances are fractions of the lock's length, so the rule is the

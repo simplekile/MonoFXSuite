@@ -4377,7 +4377,14 @@ def _rig_bones_net(sub) -> None:
     weights = _node(sub, "python", "rig_weights", [unpack, skel_null, slots])
     weights.parm("python").set(PY_RIG_WEIGHTS)
     pack = _node(sub, "captureattribpack", "rig_pack", [weights])
-    _node(sub, "null", "RIG_SKIN", [pack])
+    skin = _node(sub, "null", "RIG_SKIN", [pack])
+    # W4 (plan 5.4): Publish writes the FBX from here (S-SKEL: joint scaling removed, units converted to cm; a rest
+    # pose, no clip). The rig USD is written by tools/fx/grooming/rig_usd.py from the same nodes
+    fbx = _node(sub, "kinefx::rop_fbxcharacteroutput", "PUBLISH_RIG_FBX", [skin, skel_null, skel_null])
+    fbx.parm("outputfilepath").setExpression('chs("../publish_rig_fbx_path")', language=hou.exprLanguage.Hscript)
+    fbx.parm("removejointscaling").set(1)
+    fbx.parm("convertunits").set(1)
+    fbx.parm("cliprangemode").set("off")
     ball = _node(sub, "sphere", "rig_joint_ball", type=1, freq=1)
     sized = _wrangle(sub, "rig_joint_size", VEX_RIG_JOINT_SIZE, POINT, [skel_null])
     balls = _node(sub, "copytopoints::2.0", "rig_joints", [ball, sized])
@@ -4689,6 +4696,7 @@ PARM_HELP: dict[str, str] = {
     config.MASK_PARM: INTERNAL + "what is painted on the mask layers, per scalp point.",
     "publish_path": INTERNAL + "the groom's last publish file.",
     "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
+    "publish_rig_fbx_path": INTERNAL + "the hair rig FBX's file while Publish writes it (v0.4).",
     "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
     "preview_ids": INTERNAL + "locks drawn light while a slider drags (view state).",
     "strand_ids": INTERNAL + "locks drawn as strands (view state).",
@@ -4934,6 +4942,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     mpath = hou.StringParmTemplate("publish_mesh_path", "Publish mesh path", 1)   # B7': output 2 "Mesh"
     mpath.hide(True)
     ptg.append(mpath)
+    fpath = hou.StringParmTemplate("publish_rig_fbx_path", "Publish rig FBX path", 1)   # v0.4 W4: PUBLISH_RIG_FBX
+    fpath.hide(True)
+    ptg.append(fpath)
     # display state the adapter sets with undo off (set_isolate) or while publishing: never a groom edit
     iso = hou.StringParmTemplate("isolate_ids", "Isolated locks", 1)
     iso.hide(True)

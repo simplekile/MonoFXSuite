@@ -1898,6 +1898,13 @@ def publish_mesh_path(usd: str, asset: str) -> str:
     return f"{folder}/{config.PUBLISH_MESH_TEMPLATE.format(asset=asset)}"
 
 
+def publish_rig_paths(usd: str, asset: str) -> tuple[str, str]:
+    """v0.4 W4: (rig USD, rig FBX) Publish writes beside the groom USD `usd`."""
+    folder = usd.replace("\\", "/").rsplit("/", 1)[0]
+    return (f"{folder}/{config.PUBLISH_RIG_USD_TEMPLATE.format(asset=asset)}",
+            f"{folder}/{config.PUBLISH_RIG_FBX_TEMPLATE.format(asset=asset)}")
+
+
 class StagedFiles:
     """Files of one publish written under temp names next to their final names, renamed at the end.
 

@@ -23,6 +23,7 @@ The depth axis for the roll (P15): the rig mesh's side S/4 minus its ring's cent
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 try:
@@ -270,6 +271,20 @@ def cook_weights(sop) -> None:
         pt.setAttribValue("boneCapture_data", ww)
     if missing:
         raise hou.NodeError(f"deform bones not in the capture: {', '.join(sorted(missing)[:4])}")
+    # W4: each lock's mesh is named after its chain's base (the FBX / USD mesh name), which only Rename bones changes
+    bases = {lid: n[:-len("_end.x")] for n, kind, lid, gone in zip(
+        skel.pointStringAttribValues("name"), skel.pointStringAttribValues("kind"),
+        skel.pointIntAttribValues("lock_id"), skel.pointIntAttribValues("gone")) if kind == "end" and not gone}
+    if bases and geo.findPrimAttrib("name") is not None:
+        pt_lock = geo.pointIntAttribValues("lock_id")
+        names = list(geo.primStringAttribValues("name"))
+        for prim in geo.prims():
+            verts = prim.vertices()
+            if verts:
+                base = bases.get(int(pt_lock[verts[0].point().number()]))
+                if base:
+                    names[prim.number()] = base
+        geo.setPrimStringAttribValues("name", names)
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +369,93 @@ def joint_near(node, origin, direction, radius_cm: float = 0.6) -> dict[str, Any
             "kind": geo.pointStringAttribValues("kind")[i]}
 
 
+# ---------------------------------------------------------------------------
+# W4: the export at Publish (plan 5.4, block "W4 export")
+
+NODE_RIG_WEIGHTS = "rig_weights"
+NODE_PUBLISH_RIG_FBX = "PUBLISH_RIG_FBX"
+PARM_PUBLISH_RIG_FBX_PATH = "publish_rig_fbx_path"
+
+
+def has_export(node) -> bool:
+    """Whether the node's HDA has the W4 export (a node built before it publishes without a rig)."""
+    return node.node(NODE_PUBLISH_RIG_FBX) is not None and node.parm(PARM_PUBLISH_RIG_FBX_PATH) is not None
+
+
+def _vertex_values(geo, name: str, prims, width: int):
+    np = _np()
+    if geo.findVertexAttrib(name) is None:
+        return None
+    flat = [c for prim in prims for v in prim.vertices() for c in v.attribValue(name)[:width]]
+    return np.asarray(flat, dtype=float).reshape(-1, width)
+
+
+def export_meshes(node, joint_names: list[str]):
+    """The rig mesh with its skin as the export writes it, one mesh a lock (prim `name`, the chain's base):
+    ([rig_usd.RigMesh], [shot.AnimMesh] with the faces a shot's SOP will hold, for the point-order table)."""
+    from tools.fx.grooming import rig_usd, shot
+    np = _np()
+    geo = _cooked(node, NODE_RIG_WEIGHTS)
+    paths = list(geo.attribValue("boneCapture_pCaptPath"))
+    P = np.asarray(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    lids = np.asarray(geo.pointIntAttribValues("lock_id"), dtype=np.int64)
+    by_name: dict[str, list] = {}
+    for prim, name in zip(geo.prims(), geo.primStringAttribValues("name")):
+        by_name.setdefault(name, []).append(prim)
+    meshes, anim = [], []
+    for name, prims in by_name.items():
+        counts = np.asarray([prim.numVertices() for prim in prims], dtype=np.int64)
+        glob = np.asarray([v.point().number() for prim in prims for v in prim.vertices()], dtype=np.int64)
+        order = np.unique(glob)
+        local = np.searchsorted(order, glob)
+        pts = [geo.point(int(i)) for i in order]
+        J, W = rig_usd.skin_arrays([p.intListAttribValue("boneCapture_index") for p in pts],
+                                   [p.floatListAttribValue("boneCapture_data") for p in pts], paths, joint_names)
+        uv = _vertex_values(geo, "uv", prims, 2)
+        gid = _vertex_values(geo, "groom_id", prims, 2)
+        if gid is None:
+            raise ValueError("the rig mesh has no groom_id: rebuild the MONO Grooming HDA (v0.4)")
+        meshes.append(rig_usd.RigMesh(name, P[order], counts, local, uv, gid, lids[order], J, W))
+        a_counts, a_faces = rig_usd.faces_after_anim(counts, local)
+        anim.append(shot.AnimMesh(name, len(order), a_counts, a_faces,
+                                  shot.per_point_gid(gid, local, len(order))))
+    return meshes, anim
+
+
+def export_files(node, data: model.GroomData, version: str, staged, rig_usd_path: str, rig_fbx_path: str,
+                 map_path: str):
+    """Stage the hair rig of publish `version`: the rig USD, the FBX (the HDA's PUBLISH_RIG_FBX) and
+    `_grooming/rig_map.json` (with the point-order table). Returns (record, summary); ValueError / RuntimeError say
+    why the rig cannot be exported (the publish then writes nothing)."""
+    from tools.fx.grooming import rig_usd, shot
+    record, summary = preview(node, data, version)
+    bones = rig.hierarchy(record)
+    names = [b.name for b in bones]
+    skel = _cooked(node, NODE_RIG_SKEL)
+    error = skel.attribValue("rig_error") if skel.findGlobalAttrib("rig_error") else ""
+    if error:
+        raise ValueError(error)
+    if list(skel.pointStringAttribValues("name")) != names:
+        raise RuntimeError("the network's skeleton is not the record's (cook RIG_SKEL again)")
+    meshes, anim = export_meshes(node, names)
+    table = shot.point_table(anim, shot.shot_layout([lk.id for lk in data.locks], record))
+    rig_usd.write(staged.stage(rig_usd_path), bones, meshes, _unit_cm(node))
+    rop = node.node(NODE_PUBLISH_RIG_FBX)
+    fbx_tmp = staged.stage(rig_fbx_path)
+    with hou.undos.disabler():
+        node.parm(PARM_PUBLISH_RIG_FBX_PATH).set(fbx_tmp)
+        try:
+            rop.render()
+        finally:
+            node.parm(PARM_PUBLISH_RIG_FBX_PATH).set("")
+    errors = rop.errors()
+    if errors or not os.path.isfile(fbx_tmp):
+        raise RuntimeError("rig FBX: " + ("; ".join(errors) or "the FBX export wrote no file"))
+    staged.write_text(map_path, rig.rig_map_text(record, table))
+    return record, summary
+
+
 __all__ = ["lock_guides", "next_of", "preview", "review", "summary_dict", "bone_info", "cook_skeleton",
            "write_skeleton", "cook_weights", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near",
-           "NODE_RIG_SKEL", "NODE_RIG_SKIN", "NODE_RIG_BONES_SHOW", "UNDO_RENAME", "PREVIEW_VERSION"]
+           "NODE_RIG_SKEL", "NODE_RIG_SKIN", "NODE_RIG_BONES_SHOW", "UNDO_RENAME", "PREVIEW_VERSION",
+           "has_export", "export_meshes", "export_files", "NODE_PUBLISH_RIG_FBX", "PARM_PUBLISH_RIG_FBX_PATH"]

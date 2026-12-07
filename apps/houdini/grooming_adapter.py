@@ -92,7 +92,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
-                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
+                   PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, "publish_rig_fbx_path", PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
@@ -2006,8 +2006,22 @@ def publish(node, version: str | None = None) -> PublishResult:
     except (ValueError, OSError) as exc:
         return PublishResult(False, "", version or "", f"Cannot publish: {exc}")
     mesh_usd = logic.publish_mesh_path(usd, asset)
-    if os.path.exists(usd) or os.path.exists(tool_dir) or os.path.exists(mesh_usd):
-        return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {usd}")
+    rig_usd_path, rig_fbx_path = logic.publish_rig_paths(usd, asset)
+    there = next((p for p in (usd, tool_dir, mesh_usd, rig_usd_path, rig_fbx_path) if os.path.exists(p)), None)
+    if there is not None:
+        return PublishResult(False, usd, version, f"{version} is already published, not overwritten: {there}")
+    # v0.4 W4: the hair rig. P2: the scene's copy of the frozen record must be the newest publish's, or names could
+    # change; refused before anything is written
+    from apps.houdini import grooming_rig
+    from tools.fx.grooming import rig as rig_rules
+    with_rig = grooming_rig.has_export(node)
+    if with_rig:
+        try:
+            refusal = rig_rules.publish_refusal(data.rig, rig_rules.last_rig_map(os.path.dirname(os.path.dirname(usd))))
+        except ValueError as exc:
+            refusal = f"Publish refused: {exc}"
+        if refusal:
+            return PublishResult(False, usd, version, refusal)
 
     exporter = _inner(node, NODE_PUBLISH_USD)
     mesh_exporter = node.node(NODE_PUBLISH_MESH_USD) or next(
@@ -2042,12 +2056,21 @@ def publish(node, version: str | None = None) -> PublishResult:
             if merr or not os.path.isfile(mesh_tmp):
                 raise RuntimeError("mesh: " + ("; ".join(merr) or "USD export wrote no file"))
             mesh_written = mesh_usd
+        rig_record = rig_summary = None
+        if with_rig:
+            rig_record, rig_summary = grooming_rig.export_files(
+                node, data, version, staged, rig_usd_path, rig_fbx_path,
+                os.path.join(tool_dir, rig_rules.RIG_MAP_NAME).replace("\\", "/"))
+            # the publish's grooming_data.json is the scene as it stands after it: the record frozen, nothing pending
+            data.rig, data.rig_pending = rig_record, []
         staged.write_text(os.path.join(tool_dir, "grooming_data.json").replace("\\", "/"), data.to_json())
         # the mask layers' painted values, so a later version (or another scene) can read them back
         mask_record = grooming_masks.publish_masks(node, staged, tool_dir)
         record = publish_record(asset, version, usd, hou.hipFile.path(), data, strands, node.path(),
                                 hou.applicationVersionString(), masks=mask_record)
         record["mesh_usd"] = mesh_written       # B7': output 2 "Mesh", "" from a node built before it
+        if with_rig:
+            record["rig_usd"], record["rig_fbx"] = rig_usd_path, rig_fbx_path
         staged.write_text(os.path.join(tool_dir, "publish.json").replace("\\", "/"),
                           json.dumps(record, ensure_ascii=False, indent=1))
         staged.commit()
@@ -2058,6 +2081,11 @@ def publish(node, version: str | None = None) -> PublishResult:
             msg += f" (could not remove {', '.join(left)})"
         return PublishResult(False, usd, version, msg)
     msg = f"Published {asset} {version}: {strands:,} strands, {len(data.locks)} locks"
+    if rig_record is not None:
+        # the scene's copy follows the publish (P2): one undo step, the groom itself unchanged
+        with hou.undos.group(f"{config.HDA_LABEL}: Publish {version} (hair rig record)"):
+            node.parm(config.DATA_PARM).set(data.to_json())
+        msg += f", hair rig {rig_summary.text()}"
     if data.regions_stale:
         msg += " (regions out of date)"
     if note:
