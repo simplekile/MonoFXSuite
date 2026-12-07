@@ -562,6 +562,11 @@ lesson: "files do not overlap" was wrong once).
 14. **grooming-check** on the shot: control (the transfer anim of a still head gives the rest groom within 0.001 cm)
     and fault runs (a tube moved 1 cm, a root zone off, a wrong match) each fail.
 
+Readings of items 8 and 9 (lead 077, 2026-12-07, asked by W7 / 086): item 8's "worst under 0.02 cm" is the single
+worst root, any lock, any frame. Item 9's 1.45 x is graded on every strand's max, with the lock p95 reported beside it.
+The reference (v0.2b t79, "up to 1.45") does not say which statistic it used. A run that fails only on the max is a
+FAIL until t79's statistic is traced. The limit is not loosened.
+
 ## 8. Order and time
 
 1. Picks P1-P15 answered (one sitting, the lead brings the list). Spikes that need none start at once.
