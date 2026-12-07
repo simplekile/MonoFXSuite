@@ -84,7 +84,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("T / R / E", "In Edit points: Houdini's handle moves, rotates, scales the picked handles; the ring tilts"),
     ("Esc in Edit points", "Edit, then Select, then off"),
     ("− / +", "In Edit points: fewer / more handles on each selected lock"),
-    ("Del", "Delete the selected drawn lock (its skin goes back to its neighbours)"),
+    ("Del", "Delete the selected drawn locks, layer or missing locks (a drawn lock's skin goes to its neighbours)"),
     ("C in the viewport", "Radial menu: Edit points, Draw lock, Paint, Erase, Display, Isolate"),
 )
 
@@ -409,6 +409,8 @@ class SpineMixin:
         names the locks that gave skin (Properties' Skin from)."""
         if isinstance(result, dict) and result.get("id") is not None and result.get("gave"):
             self.skin_from[int(result["id"])] = list(result["gave"])
+        if isinstance(result, dict) and ("deleted" in result or "excluded" in result) and result.get("message"):
+            self.view.set_message(str(result["message"]))   # t145: Del in the viewport says what went, on the panel too
         with self._busy("Lock shape"):
             pass
 
@@ -730,7 +732,8 @@ class SpineMixin:
             self.paint_off()
         rested = self.to_rest()     # W1 (note 54): the tools edit the rest groom
         if self.tool in (TOOL_POINTS, TOOL_DRAW):
-            self._end_shape_tool(quiet=True)
+            # t145: Edit points <-> Draw lock keeps the viewer in the node's state (it starts again in place)
+            self._end_shape_tool(quiet=True, keep_viewer=True)
         self._hook_keys()
         data = self.data()
         self.tool = tool
@@ -799,16 +802,20 @@ class SpineMixin:
         self._tool_dirty = True
         return True
 
-    def _end_shape_tool(self, quiet: bool = False) -> bool:
+    def _end_shape_tool(self, quiet: bool = False, keep_viewer: bool = False) -> bool:
         """Edit points / Draw lock off (the viewer state left); False when neither was on. The panel writes the view
-        again once Edit points has given it back."""
+        again once Edit points has given it back. `keep_viewer`: the other shape tool starts next, so the viewer stays
+        in the node's state (t145: leaving it for Select first was taken for the artist's pick, the tool ended)."""
         if self.tool not in (TOOL_POINTS, TOOL_DRAW):
             return False
         was = self.tool
         self.tool = TOOL_SELECT
         self.redraw = False
         if self.node is not None:
-            self._state_call("exit_tool")
+            if keep_viewer:
+                self._state_call("exit_tool", "switch", False)
+            else:
+                self._state_call("exit_tool")
         if was == TOOL_POINTS:
             self._view_back()
         if not quiet:

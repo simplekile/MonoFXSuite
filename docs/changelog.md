@@ -3,6 +3,15 @@
 ## [Unreleased]
 
 
+## [0.1.51] - 2026-12-07
+
+### Houdini
+- **MONO Grooming, Edit points**: **L** and the viewport menu's **Draw lock** inside Edit points now start Draw lock instead of ending the tool, in both the Select and Edit steps. The radial menu's **Edit points** and **Isolate selected locks** work. The viewport menu lists only the current step's items.
+- **MONO Grooming, picking**: a lock left out of the hair (excluded) is no longer picked by a click, a box or Ctrl+A, so Ctrl+A then Del no longer deletes locks you cannot see. Deleting several locks says how many went.
+- **MONO Grooming, panel**: **Del** in the panel's tree deletes the selected drawn locks, layer or missing locks (it did nothing in Houdini). Missing locks: delete every selected one in one undo step, **Delete all missing** from the Missing locks header, one short header menu. **Give settings** offers new or unsure locks nearest first (others under "Other locks..."), keeps the target's own settings and says which ones it replaced. An isolate whose locks are gone ends instead of hiding every lock. The keys list says **I** works in the panel only.
+- **MONO Grooming, Paint**: the scalp no longer shows a white and dark patchwork when Paint starts, and Esc puts the viewport's network and Display's scalp back as they were.
+
+
 ## [0.1.50] - 2026-12-07
 
 ### Houdini

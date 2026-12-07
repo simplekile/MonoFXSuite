@@ -592,9 +592,13 @@ class PointsTool(object):
         data = ga.read_data(self.node)
         self.names = {lk.id: lk.name for lk in data.locks}
         self.data = data
+        # t145 (the Goat's items 8 / 10): a lock left out of the hair grows nothing to see, so a click, a box or
+        # Ctrl + A never takes it (Ctrl + A then Del deleted 8 excluded drawn locks unseen); one the panel picked by
+        # name (Edit points on it) keeps its handles
+        picked = set(getattr(getattr(self, "picks", None), "locks", None) or ())
         if iso:
-            return {lk.id for lk in data.locks if lk.id in iso}
-        return {lk.id for lk in data.locks if lk.shown(data.group(lk.group))}
+            return {lk.id for lk in data.locks if lk.id in iso and (not lk.excluded or lk.id in picked)}
+        return {lk.id for lk in data.locks if lk.shown(data.group(lk.group)) and (not lk.excluded or lk.id in picked)}
 
     def load(self) -> None:
         """The shown locks' spines (hover, click, box) and, in Edit, the edited locks' handles."""
@@ -1256,6 +1260,13 @@ class PointsTool(object):
             states = kwargs.get("menu_item_states")
             if states is None:
                 return
+            # t145 (the Goat's item 15): each step shows its own items (the template holds both steps' items once)
+            own = pk.step_item_ids(pk.STATE.step)
+            for item in pk.menu_labels(pk.STATE.step):
+                try:
+                    states[item]["visible"] = item in own
+                except (KeyError, TypeError):
+                    pass
             for item, text in pk.menu_labels(pk.STATE.step).items():
                 if item == "pick_through":
                     text += ": on" if pk.STATE.through else ": off (only locks in front)"
@@ -1276,10 +1287,14 @@ class PointsTool(object):
             item = kwargs["menu_item"]
             STATS["menu"] = (STATS.get("menu", []) + [item])[-20:]
             if item.startswith("tool_") and self.cur is None and self.hdrag is None:
-                # L / B (P5): the same as the toolbar's tool strip; again on the tool in hand ends it
+                # L / B (P5): the same as the toolbar's tool strip; again on the tool in hand ends it. Deferred
+                # (t145, the Goat's item 6): run inside this state's own callback, leaving the viewer for Select
+                # was applied after the tool had come back, so `_came_back` saw Select and ended the tool
                 from apps.houdini import grooming_workspace as gw
                 tool = item[5:]
-                gw.toolbar("set_tool", pk.TOOL_SELECT if pk.STATE.tool == tool else tool)
+                want = pk.TOOL_SELECT if pk.STATE.tool == tool else tool
+                STATS["tool_switch"] = (STATS.get("tool_switch", []) + [want])[-20:]
+                _defer(lambda: gw.toolbar("set_tool", want))
                 return
             if self.cur is not None or self.hdrag is not None or pk.STATE.tool != pk.TOOL_POINTS:
                 return
@@ -3104,14 +3119,17 @@ def _end(why: str, leave_viewer: bool = True) -> None:
     _say(f"MONO Grooming: Edit points / Draw lock ended, {why}")
 
 
-def exit_tool(why: str = "") -> None:
-    """Edit points / Draw lock off: back to the tool the viewport had (Select in the record)."""
+def exit_tool(why: str = "", leave_viewer: bool = True) -> None:
+    """Edit points / Draw lock off: back to the tool the viewport had (Select in the record). `leave_viewer` False:
+    the other shape tool starts next on the same node (t145): the viewer stays in the node's state, which starts
+    again in place, so no Select comes between to be taken for the artist's pick."""
     LIVE.pop("solo_from", None)
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         STATS["ended"] = (STATS["ended"] + [why or "exit_tool"])[-20:]
         _restore_xray()
         pk.reset()
-        _leave_viewer()
+        if leave_viewer:
+            _leave_viewer()
         _watch_keys(False)
 
 
