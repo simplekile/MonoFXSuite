@@ -1099,6 +1099,8 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
             text = f"Detect locks: found {n} lock{'s' if n != 1 else ''}"
         else:
             text = report_text(c)
+        if getattr(report, "tiny", None):
+            text += "; " + logic.tiny_text(report.tiny)
         if getattr(report, "floating", None):
             text += "; " + logic.floating_text(report.floating)
         if self.data().regions_stale:

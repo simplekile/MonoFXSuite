@@ -506,13 +506,14 @@ def assign_pieces(pieces: Sequence[tuple[str, tuple[float, float, float], float]
 
 
 def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_groups: Sequence[str],
-                 report: DetectReport, asset: str = "") -> model.GroomData:
+                 report: DetectReport, asset: str = "", min_length: float = 0.0) -> model.GroomData:
     """New GroomData after Detect: matched locks keep id and settings and take the new root / length,
     new pieces become locks (name from the mesh, else `logic.lock_name` of the group), locks with no
     piece move to `orphans` with their settings. Regions go stale whenever a lock is added, removed or
     moved. `piece_groups[i]` is the group of `pieces[i]`; `report.matches` refer to `MeshPiece.index`.
     The first Detect (no locks yet) marks nothing "new": every lock would be, and a status on every row
-    says nothing."""
+    says nothing. A new piece shorter than `min_length` (scene units) becomes an excluded lock, listed in
+    `report.tiny` as (name, length in scene units); a lock already there keeps the user's choice."""
     out = model.GroomData.from_json(data.to_json())
     if asset and not out.asset:
         out.asset = asset
@@ -538,8 +539,11 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
             continue
         name = piece.name or logic.lock_name(group, taken)
         taken.append(name)
+        tiny = length < min_length
+        if tiny:
+            report.tiny.append((name, length))
         locks.append(model.Lock(id=m.lock_id, name=name, group=group, root=root,  # type: ignore[arg-type]
-                                length=length, match="ok" if first else "new",
+                                length=length, match="ok" if first else "new", excluded=tiny,
                                 direction=tuple(round(c, 6) for c in piece.direction)))  # type: ignore[arg-type]
         stale = True
     for lid in report.orphaned:
@@ -570,6 +574,11 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
                 lk.match = "ok"
     out.note_ids()
     return out
+
+
+def stray_names(data: model.GroomData, unit_cm: float) -> set[str]:
+    """The excluded locks too short to be a lock: they grow nothing, so Detect does not list their roots."""
+    return {lk.name for lk in data.locks if lk.excluded and lk.length * unit_cm < config.MIN_LOCK_CM}
 
 
 def mesh_locks(data: model.GroomData) -> list[model.Lock]:
@@ -1003,7 +1012,9 @@ def detect(node) -> DetectReport:
     # only the hair mesh's locks are matched to its pieces: a drawn lock has none (v0.2b)
     report = logic.match_locks(pieces, mesh_locks(data), data.next_lock_id())
     asset = asset_from_scene(hou.hipFile.basename())
-    new = apply_detect(data, pieces, groups, report, asset=asset)
+    unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+    new = apply_detect(data, pieces, groups, report, asset=asset, min_length=config.MIN_LOCK_CM / unit)
+    report.tiny = [(name, length * unit) for name, length in report.tiny]
     first_split = node.parm(PARM_REGIONS) is not None and node.parm(PARM_REGIONS).evalAsGeometry() is None
     with hou.undos.group(UNDO_PREFIX + "Detect locks"):
         write_data(node, new, UNDO_PREFIX + "Detect locks")
@@ -1011,14 +1022,16 @@ def detect(node) -> DetectReport:
             # no split to keep yet: "regions out of date" right after the first Detect only asked for a
             # click every artist had to learn (review t48 P2-6); later Detects never re-split silently
             split_regions(node)
-    report.floating = floating_roots(node)
+    stray = stray_names(new, unit)
+    report.floating = [f for f in floating_roots(node) if f[0] not in stray]
+    note = " - " + logic.tiny_text(report.tiny) if report.tiny else ""
     c = report.counts
     if not data.locks and not data.orphans:
-        _status(f"{config.HDA_LABEL}: found {len(pieces)} locks" + (", regions split" if first_split else ""))
+        _status(f"{config.HDA_LABEL}: found {len(pieces)} locks" + (", regions split" if first_split else "") + note)
     else:
         _status(f"{config.HDA_LABEL}: {len(pieces)} locks - ok {c['ok']}, to check {c['unsure']}, "
                 f"new {c['new']}, missing {c['orphaned']}"
-                + (" - " + logic.floating_text(report.floating) if report.floating else ""))
+                + (" - " + logic.floating_text(report.floating) if report.floating else "") + note)
     return report
 
 

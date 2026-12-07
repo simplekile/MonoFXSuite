@@ -373,6 +373,15 @@ def test_detect_warns_about_roots_off_the_skin(env) -> None:
     assert "Root to skin" in text
 
 
+def test_detect_says_which_stray_pieces_it_excluded(env) -> None:
+    adapter, view, c = env
+    adapter.report = DetectReport(matches=[Match(0, 1, "ok")], tiny=[("hair_neck_02", 0.023)])
+    c.detect()
+    text, error = view.messages[-1]
+    assert not error
+    assert "1 mesh piece under 0.3 cm excluded (hair_neck_02 0.02 cm)" in text
+
+
 def test_publish_refusal_message_is_shown(env) -> None:
     adapter, view, c = env
     c.confirm_all()                                 # nothing at risk: Publish goes on at once

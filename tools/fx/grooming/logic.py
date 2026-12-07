@@ -67,6 +67,8 @@ class DetectReport:
     orphaned: list[int] = field(default_factory=list)   # lock ids with no piece any more
     # (lock name, cm) of the locks whose mesh root edge floats over config.ROOT_GAP_CM off the skin
     floating: list[tuple[str, float]] = field(default_factory=list)
+    # (lock name, cm) of the new locks Detect excluded as shorter than config.MIN_LOCK_CM
+    tiny: list[tuple[str, float]] = field(default_factory=list)
 
     @property
     def counts(self) -> dict[str, int]:
@@ -125,6 +127,17 @@ def floating_text(floating: Sequence[tuple[str, float]], shown: int = 5) -> str:
     more = f" and {len(worst) - shown} more" if len(worst) > shown else ""
     return (f"{len(worst)} lock root{'s' if len(worst) > 1 else ''} off the skin ({names}{more}): "
             f"their meshes start in the air; Root to skin bends them down")
+
+
+def tiny_text(tiny: Sequence[tuple[str, float]], shown: int = 5) -> str:
+    """The Detect line's note about stray mesh pieces it excluded, or "" when there is none."""
+    if not tiny:
+        return ""
+    many = len(tiny) > 1
+    names = ", ".join(f"{n} {c:.2f} cm" for n, c in tiny[:shown])
+    more = f" and {len(tiny) - shown} more" if len(tiny) > shown else ""
+    return (f"{len(tiny)} mesh piece{'s' if many else ''} under {config.MIN_LOCK_CM:g} cm excluded ({names}{more}): "
+            f"{'stray fragments, delete them' if many else 'a stray fragment, delete it'} from the hair mesh")
 
 
 def match_locks(pieces: Sequence[MeshPiece], locks: Sequence["object"], next_id: int) -> DetectReport:

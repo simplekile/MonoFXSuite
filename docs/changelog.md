@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, Detect locks**: a stray scrap in the hair mesh (a piece under 0.3 cm) no longer grows hair. Before, it became a lock like any other and grew a ball of strands converging on it (53,988 on a test character). Detect now makes it an excluded lock and names it, so you can delete it from the mesh. A scene detected before keeps the lock as it was: exclude it there by hand.
+
 
 ## [0.1.49] - 2026-12-07
 

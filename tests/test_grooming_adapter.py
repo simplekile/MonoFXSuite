@@ -1009,3 +1009,37 @@ def test_publish_record_lists_the_effects_in_stack_order():
     assert by_id[kink.id]["scope"] == "locks" and by_id[kink.id]["locks"] == ["b"]
     assert by_id[curl.id]["scope"] == "group" and by_id[curl.id]["group"] == "g"
     assert all("solo" not in r for r in rec["effects"]) and by_id[kink.id]["masks"] == 0
+
+
+# A stray fragment in a hair mesh (t136, the goat: 3 faces, 0.2 mm) became a lock like any other and, as the nearest
+# lock to bare skin, grew 53,988 strands converging on it. Detect makes such a piece an excluded lock and says so.
+def test_apply_detect_excludes_a_new_piece_too_short_to_be_a_lock():
+    pieces = [_piece(0, name="a", length=0.1), _piece(1, name="scrap", root=(1.0, 0.0, 0.0), length=0.0002)]
+    rep = DetectReport(matches=[Match(0, 1, "new"), Match(1, 2, "new")])
+    out = ga.apply_detect(GroomData(), pieces, ["g", "g"], rep, min_length=0.003)
+    assert out.lock(2).excluded and not out.lock(1).excluded
+    assert rep.tiny == [("scrap", 0.0002)]
+
+
+def test_apply_detect_leaves_the_users_choice_on_a_short_lock_it_already_has():
+    data = GroomData(locks=[Lock(id=1, name="scrap", group="g", root=(0.0, 0.0, 0.0), length=0.0002)])
+    rep = DetectReport(matches=[Match(0, 1, "ok")])
+    out = ga.apply_detect(data, [_piece(0, name="scrap", length=0.0002)], ["g"], rep, min_length=0.003)
+    assert not out.lock(1).excluded and rep.tiny == []
+
+
+def test_tiny_text_names_the_pieces_in_cm_and_says_what_was_done():
+    assert logic.tiny_text([]) == ""
+    one = logic.tiny_text([("hair_neck_02", 0.023)])
+    assert one == ("1 mesh piece under 0.3 cm excluded (hair_neck_02 0.02 cm): a stray fragment, delete it from "
+                   "the hair mesh")
+    many = logic.tiny_text([(f"x{i}", 0.01 * i) for i in range(1, 8)])
+    assert many.startswith("7 mesh pieces under 0.3 cm excluded (x1 0.01 cm, ") and "and 2 more" in many
+    assert "delete them from the hair mesh" in many
+
+
+def test_stray_names_are_the_excluded_short_locks_on_every_detect_not_only_the_first():
+    data = GroomData(locks=[Lock(id=1, name="scrap", group="g", length=0.0002, excluded=True),
+                            Lock(id=2, name="by_hand", group="g", length=0.1, excluded=True),
+                            Lock(id=3, name="kept", group="g", length=0.0002)])
+    assert ga.stray_names(data, unit_cm=100.0) == {"scrap"}

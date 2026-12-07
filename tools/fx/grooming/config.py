@@ -43,6 +43,10 @@ ROOT_FAR_SOFT = 0.5
 # not grow out of the air): Detect lists it, and Root to skin (setting root_skin, cm) bends its spine's start
 # down to the skin
 ROOT_GAP_CM = 0.3
+# A hair-mesh piece shorter than this is a stray fragment, not a lock: Detect makes it an excluded lock and says so.
+# t136, the goat: a 3-face, 0.2 mm scrap became a lock and, nearest to bare skin, grew 53,988 strands. The shortest
+# real lock measured: 10.6 cm (goat), 15 cm (Helen)
+MIN_LOCK_CM = 0.3
 # a lock's start extras lie on a disc round its root, wide enough to stay under this x the lock's density
 START_DENSITY_MAX = 6.0
 # A scalp's size across (cm) that Detect accepts without a units warning

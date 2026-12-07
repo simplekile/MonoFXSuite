@@ -19,6 +19,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   Settings resolve built-in â†’ `defaults` â†’ group â†’ lock.
 - A lock is spine + `lock_width` / `lock_thick` / `lock_twist` along `curveu`; the hair mesh is only an
   input. `lock_width` is the lock's width; Houdini's `width` stays the strand thickness.
+- A new hair-mesh piece shorter than `config.MIN_LOCK_CM` (0.3) is made an excluded lock by Detect and named in its
+  line (`logic.tiny_text`): a 0.2 mm scrap on the goat took the bare skin round it and grew 53,988 strands (t136).
+  A lock already in the data keeps the user's choice, so Include on such a scrap stays.
 - Growth regions are frozen in the node and change only on Update regions: editing one lock never changes
   another lock's look without telling. Rule (`logic.region_owners`): the scalp is subdivided bilinearly
   (`region_subdiv`), each prim belongs to every lock whose footprint (0.5 x widest head width, centred on
