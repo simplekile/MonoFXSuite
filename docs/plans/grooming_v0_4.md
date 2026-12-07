@@ -511,6 +511,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07: 077 also takes session 076 (the A5 panel rebuild; 044, the user's yes).** 076 on
+  `claude/grooming-ui-redesign-061de8` (head 9593861, origin/main merged at 8159cd4) reports to 077. 077 checks its
+  report (pytest, accept_v03 `--eq-base det_base_ffeb23c` 0 FAIL, offscreen grabs 400 / 760 / 1100 px at UI 1 / 1.5),
+  sends the grabs to the user (who has seen only the A5 sheets), merges to main only on the user's word. A5 goes
+  before W3's UI half.
 - **2026-12-07: 077 is lead for v0.4 (handed over by 044 with the user's yes).** 077 owns: collecting the spikes
   (081 S-UV + S-ORDER, renamed from a second "077"; 078 S-SHOT; 079 S-SKEL; 080 S-ANIM + S-ROOT), the lead branch
   `claude/grooming-v04-lead` (from origin/main, this plan merged in), waves W1a-W9, accept, the independent check, the
