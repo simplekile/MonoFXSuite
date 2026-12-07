@@ -244,7 +244,13 @@ class MaskPaint(object):
         self.geo = hou.Geometry()
         self.geo.merge(scalp)
         self.geo.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
-        self.draw = hou.SimpleDrawable(self.scene_viewer, self.geo, STATE + "_scalp")
+        try:
+            # t145 (Goat item 17): coloured before the drawable is made. Made on the white copy and coloured after,
+            # the first frames drew a patchwork of white and dark faces until the first stroke coloured it again
+            self.geo.setPointFloatAttribValuesFromString("Cd", self.session.colours(gm.BRUSH["view"]).tobytes())
+        except Exception:
+            _note(traceback.format_exc())
+        self.draw = hou.SimpleDrawable(self.scene_viewer, hou.Geometry(self.geo), STATE + "_scalp")
         self.draw.setDisplayMode(hou.drawableDisplayMode.CurrentViewportMode)
         self.draw.setTransform(self.xform)
         self.draw.setXray(bool(gm.BRUSH["xray"]))
@@ -691,7 +697,11 @@ def enter(node) -> bool:
     # two strokes made Ctrl+Z undo a tool change (dropping the brush) and, recorded after an undo, emptied redo
     with hou.undos.disabler():
         if viewer.pwd() != node.parent():
+            if running() is None:
+                LIVE["pwd_before"] = viewer.pwd().path()   # t145 (Goat item 16): Esc puts the viewer back there
             viewer.setPwd(node.parent())           # a SOP state needs the viewer inside the node's network
+        elif running() is None:
+            LIVE.pop("pwd_before", None)
         if _not_ours(node):
             # Paint is this node's: it becomes the selection (Houdini then enters the node's own state on
             # its next event loop, and the brush comes back: _came_back)
@@ -740,12 +750,25 @@ def leave() -> None:
                     viewer.enterCurrentNodeState()
             except hou.Error:
                 viewer.setCurrentState("select")
+            _pwd_back(viewer)
     finally:
         LIVE["leaving"] = False
     _points_tool("paint_ended")
     hook = gm.HOOKS.get("exit")
     if hook is not None:
         hook()
+
+
+def _pwd_back(viewer) -> None:
+    """The network the viewer showed before Paint moved it into the node's (t145, Goat item 16: Esc out of Paint left
+    the viewer inside the node's network). Only while it still shows the node's network: a move by hand stays."""
+    before = LIVE.pop("pwd_before", None)
+    node = hou.node(before) if before else None
+    try:
+        if node is not None and node != viewer.pwd() and viewer.currentState() != STATE:
+            viewer.setPwd(node)
+    except hou.Error:
+        pass
 
 
 def brush_changed() -> None:

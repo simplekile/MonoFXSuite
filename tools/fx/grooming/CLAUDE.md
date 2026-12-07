@@ -2209,3 +2209,29 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     0.89 s; ctl_infl1 Width 0.74 s, Depth 0.80 s (before: ~12 s / ~7-8 s). The first edit of a session is still a full
     split (8.9-9.8 s): the last split's inputs live only in memory. Influence edits on v001 ran 1.2-1.4 s
     single-threaded (not the target; the shrink's settle on ~16 k given points dominates).
+- t145, v0.3 patch for the Goat's GUI findings 6-20 (`docs/plans/grooming_v0_4.md` on the v0.4 lead branch):
+  - Never change the viewer's state from inside the points state's own callback (`onMenuAction`, the menu-item keys
+    L / B): `_defer` the `gw.toolbar("set_tool", ...)` call. Done inline, Houdini took the state change for the artist's
+    pick, `_came_back` ended the tool ("Edit points / Draw lock ended, the select tool was picked"). Points <-> Draw
+    keeps the viewer in the node's state: `_end_shape_tool(keep_viewer=True)` -> `exit_tool("switch", False)`.
+  - The viewport menu shows only the step's own items (`points_keys.step_item_ids`, `onMenuPreOpen` sets "visible").
+  - `pickable()` leaves out excluded locks unless already picked: a click, a box or Ctrl+A never takes a lock that
+    grows no hair (Ctrl+A then Del deleted 8 excluded drawn locks unseen). A multi-delete says "Removed N locks".
+  - Panel Del: a `QShortcut` on the tree never fires in Houdini (its own Delete wins). `_LayerTree` accepts the
+    `ShortcutOverride` and handles Delete / Backspace in `keyPressEvent` -> `GroomingUI._delete_key`.
+  - Missing locks act on the whole selection: `delete_orphans(ids)` one undo step with a result line, header "Select
+    all missing" / "Delete all missing" (`delete_all_orphans`), several selected show one Properties. Give settings
+    (decision for the Goat's 8a): the missing lock's settings are MERGED into the target's own overrides (a setting
+    both have takes the missing lock's value) and the line names what was replaced. Offered first: new / unsure locks,
+    same group, nearest by `Orphan.root` (kept at Detect, written to JSON only when known); every other lock under
+    "Other locks...".
+  - The isolate drops ids that are no longer locks on refresh (`_prune_isolate`); none left ends it, so the panel never
+    reads "Isolated:" over an empty list.
+  - Paint: the scalp drawable is coloured before it is made (made white and coloured after, it drew a white / dark
+    patchwork until the first stroke); Esc puts the viewer back in the network it showed before Paint
+    (`_pwd_back`) and draws Display's scalp / source overlays again (`_restore_display`).
+  - The KEYS list says I is panel only (over the viewport I is Houdini's: it dives into the HDA).
+  - Not changed (the user's call): new menu items (viewport Isolate / Hide / Frame / Include, lock Duplicate / Copy /
+    Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
+    "main" even when that group is hidden, so it draws no hair: noted only.
+  Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.

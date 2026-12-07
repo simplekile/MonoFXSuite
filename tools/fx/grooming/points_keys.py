@@ -1134,6 +1134,12 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     return items
 
 
+def step_item_ids(step: str = STEP_EDIT) -> set[str]:
+    """The menu items a step shows (t145, the Goat's item 15: Select listed every Edit item too): its own
+    `menu_items` and the tools (L / B), which every step has."""
+    return {item for item, _t, _k in menu_items(step)} | {"tool_" + t for t in TOOL_KEYS}
+
+
 def menu_labels(step: str = STEP_EDIT) -> dict:
     """{item id: label} for the menu `onMenuPreOpen` shows in a step: the template holds each id once (Select's first),
     so Edit's pick items said "locks" (t97 nit 1); the step's own label for each of its items, the others' unchanged."""
@@ -1229,7 +1235,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "click_lock", "click_handle", "box_pick", "key_pick", "step_event", "drag_targets", "key_action",
            "filter_takes", "point_in_box", "segment_crosses_box", "spine_in_box", "box_locks", "box_handles",
            "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
-           "menu_labels", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
+           "menu_labels", "step_item_ids", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
            "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",

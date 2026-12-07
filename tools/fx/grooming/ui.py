@@ -135,6 +135,7 @@ LUCIDE.update({
     "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
     "git-merge": '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+    "list-checks": '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
     "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
     "waves": '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
     "ban": '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',   # W1: an excluded lock's eye
@@ -970,6 +971,26 @@ class _LayerTree(QTreeWidget):
         if sel:
             return K.SELECTED_HOVER if hov else SELECTED
         return BG_HOVER if hov else ST.base_color(self, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW))
+
+    # t145 (the Goat's items 9 / 18): a QShortcut for Del on the tree never fired in Houdini (most likely ambiguous
+    # with Houdini's own Delete); the tree takes the key itself: ShortcutOverride accepted, so Qt sends it the
+    # KeyPress and no shortcut runs. A name being typed (F2) keeps its Del.
+    def _delete_key(self, event) -> bool:
+        return event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not event.modifiers() \
+            and self.state() != QAbstractItemView.State.EditingState
+
+    def event(self, event) -> bool:  # noqa: D401
+        if event.type() == QEvent.Type.ShortcutOverride and self._delete_key(event):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._delete_key(event):
+            event.accept()
+            self._ui._delete_key()
+            return
+        super().keyPressEvent(event)
 
     def forget_hover(self) -> None:
         self._hover = None
@@ -1849,10 +1870,7 @@ class GroomingUI(QWidget):
         header.moveSection(header.visualIndex(COL_EYE), 0)   # the eye at the left edge: every eye lines up
         tree.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed)   # F2 renames a layer
         tree.itemChanged.connect(self._on_item_renamed)
-        delete = QShortcut(QKeySequence(Qt.Key.Key_Delete), tree)
-        delete.setContext(Qt.ShortcutContext.WidgetShortcut)
-        delete.activated.connect(lambda: ST.delete(self) or SP.delete_selected(self))   # an effect / mask, a layer, a drawn lock
-        self._tree = tree
+        self._tree = tree   # Del: `_LayerTree.keyPressEvent` -> `_delete_key` (t145)
         lay.addWidget(tree, stretch=1)
         # The selected layer's blend / opacity or D / opacity, UNDER the tree: above it, showing it on a click
         # pushed every row down and the row under the mouse moved (picking a density layer jumped, t74)
@@ -2624,26 +2642,46 @@ class GroomingUI(QWidget):
         return box
 
     def _orphan_actions(self, props: dict) -> None:
-        orphan_id = self._props_selection_id()
+        ids = list(props.get("orphan_ids") or [self._props_selection_id()])
+        orphan_id = ids[0]
         row = QHBoxLayout()
         row.setSpacing(8)
-        combo = _Combo()
-        targets = sorted(props.get("targets", []), key=lambda t: (t[2] != "new", t[1]))
-        for lock_id, name, match in targets:
-            combo.addItem(f"{name}  ({match})" if match != "ok" else name, lock_id)
-        reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
-                                " lock that is the same piece renamed or reshaped)")
-        reassign.setEnabled(bool(targets))
-        reassign.clicked.connect(lambda: self._fire("reassign_orphan", orphan_id, combo.currentData()))
-        delete = self._button("  Delete", "trash", "Forget it and its settings (Ctrl+Z brings it back)")
-        delete.clicked.connect(lambda: self._fire("delete_orphan", orphan_id))
-        row.addWidget(combo, stretch=1)
-        row.addWidget(reassign)
+        # t145: the locks Detect marked new or to check, its own group's nearest first; then "Other locks"
+        targets = list(props.get("targets", [])) if len(ids) == 1 else []
+        if targets:
+            combo = _Combo()
+            other = False
+            for lock_id, name, match, tier in targets:
+                if tier == "other" and not other:
+                    other = True
+                    if combo.count():
+                        combo.insertSeparator(combo.count())
+                    combo.addItem("Other locks...", None)
+                    combo.model().item(combo.count() - 1).setEnabled(False)
+                combo.addItem(f"{name}  ({match})" if match != "ok" else name, lock_id)
+            reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
+                                    " lock that is the same piece renamed or reshaped); the lock keeps its own"
+                                    " settings the missing lock does not set")
+            reassign.clicked.connect(lambda: combo.currentData() is not None
+                                     and self._fire("reassign_orphan", orphan_id, combo.currentData()))
+            row.addWidget(combo, stretch=1)
+            row.addWidget(reassign)
+        many = len(ids) > 1
+        delete = self._button(f"  Delete {len(ids)}" if many else "  Delete", "trash",
+                              ("Forget them and their settings" if many else "Forget it and its settings")
+                              + " (Del; Ctrl+Z brings " + ("them" if many else "it") + " back)")
+        delete.clicked.connect(lambda: self._fire("delete_orphans", ids))
+        if not targets:
+            row.addStretch(1)
         row.addWidget(delete)
         holder = QWidget()
         holder.setLayout(row)
         self._props_lay.addWidget(holder)
         self._props_lay.addSpacing(self.z.px(14))
+
+    def _delete_key(self) -> None:
+        """Del in the tree: an effect / mask, a layer, the selected drawn locks or missing locks."""
+        ST.delete(self) or SP.delete_selected(self)
 
     def _props_selection_id(self) -> Any:
         items = self._tree.selectedItems()
@@ -2826,6 +2864,10 @@ class GroomingUI(QWidget):
             return
         rows = [r for r in self._selected_rows() if r["kind"] != ORPHANS_ROW]
         self._settings_open = False
+        orphans = [r["id"] for r in rows if r["kind"] == SEL_ORPHAN]
+        if orphans and len(orphans) == len(rows):   # t145: several missing locks are one selection
+            self._fire("select", SEL_ORPHAN, tuple(orphans))
+            return
         current = self._tree.currentItem()
         current = current.data(COL_NAME, ROLE_ROW) if current is not None else None
         if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
@@ -2925,21 +2967,38 @@ class GroomingUI(QWidget):
             for rgb in SWATCHES:
                 colors.addAction(_swatch(rgb, z.px(14)), "").triggered.connect(
                     lambda _c=False, c=rgb: self._fire("set_group_color", row["id"], c))
-        if row["kind"] in (SEL_ORPHAN, ORPHANS_ROW):
-            orphans = [row] if row["kind"] == SEL_ORPHAN else \
-                [item.child(i).data(COL_NAME, ROLE_ROW) for i in range(item.childCount())]
-            locks = [(r["id"], r["name"], r["badges"]) for key, it in self._rows.items() if key[0] == SEL_LOCKS
-                     for r in [it.data(COL_NAME, ROLE_ROW)]]
-            locks.sort(key=lambda t: ("new" not in t[2], t[1]))
-            for orphan in orphans:
-                sub = menu.addMenu(_lucide_icon("git-merge", z.px(15)), f"Give settings of {orphan['name']} to")
-                for lock_id, name, badges in locks:
-                    sub.addAction(name + ("  (new)" if "new" in badges else "")).triggered.connect(
-                        lambda _c=False, o=orphan["id"], t=lock_id: self._fire("reassign_orphan", o, t))
-                sub.setEnabled(bool(locks))
-            if row["kind"] == SEL_ORPHAN:
-                menu.addAction(_lucide_icon("trash", z.px(15)), "Delete missing lock").triggered.connect(
-                    lambda: self._fire("delete_orphan", row["id"]))
+        if row["kind"] == ORPHANS_ROW:   # t145: one short menu (it held a submenu per missing lock)
+            n = item.childCount()
+            every = [item.child(i).data(COL_NAME, ROLE_ROW)["id"] for i in range(n)]
+            menu.addAction(_lucide_icon("list-checks", z.px(15)), f"Select all missing ({n})").triggered.connect(
+                lambda: self._fire("select", SEL_ORPHAN, tuple(every)))
+            menu.addAction(_lucide_icon("trash", z.px(15), TEXT_ERROR), f"Delete all missing ({n})").triggered.connect(
+                lambda: self._fire("delete_all_orphans"))
+        if row["kind"] == SEL_ORPHAN:
+            _kind, ids = self._targets(row)
+            if len(ids) == 1:
+                sub = QMenu(f"Give settings of {row['name']} to", menu)
+                sub.setIcon(_lucide_icon("git-merge", z.px(15)))
+                targets = (self._props or {}).get("targets") if self._props_selection_id() == row["id"] else None
+                if targets is None:
+                    targets = self._ask("give_targets", row["id"]) or []
+                others = None
+                for lock_id, name, match, tier in targets:
+                    where = sub
+                    if tier == "other":
+                        if others is None:
+                            sub.addSeparator()
+                            others = QMenu("Other locks...", sub)
+                            sub.addMenu(others)
+                        where = others
+                    where.addAction(name + (f"  ({match})" if match != "ok" else "")).triggered.connect(
+                        lambda _c=False, o=row["id"], t=lock_id: self._fire("reassign_orphan", o, t))
+                sub.setEnabled(bool(targets))
+                menu.addMenu(sub)
+            many = len(ids) > 1
+            menu.addAction(_lucide_icon("trash", z.px(15)),
+                           f"Delete {len(ids)} missing locks    Del" if many else "Delete missing lock    Del"
+                           ).triggered.connect(lambda: self._fire("delete_orphans", list(ids)))
 
 
 __all__ = ["GroomingUI", "Sz", "UI_SIZES", "houdini_scale", "load_prefs", "save_prefs"]

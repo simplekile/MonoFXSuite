@@ -640,6 +640,11 @@ class LayersMixin:
         before, self._display_before_paint = self._display_before_paint, None
         if before and self.display_mode == "hair_preview":
             self.set_display(before)
+        # t145 (Goat item 16): Display's scalp / source mesh drawn again after Paint, which draws its own scalp
+        o = getattr(self, "overlays", None)
+        draw = getattr(self, "_draw_overlays", None)
+        if o and (o.get("scalp") or o.get("source", "off") != "off") and draw is not None and self.node_alive():
+            draw()
 
     def _show_paint(self) -> None:
         if hasattr(self.view, "set_paint_state"):

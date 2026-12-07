@@ -4855,8 +4855,10 @@ def remove_locks(node, lock_ids: Iterable[int]) -> dict:
             msgs.append("left out of the hair: " + ", ".join(data.lock(i).name for i in mesh))
         if drawn:
             msgs.append(delete_drawn_locks(node, drawn)["message"])
-    return {"locks": mesh + drawn, "excluded": mesh, "deleted": drawn,
-            "message": "; ".join(msgs) if msgs else "Remove: nothing to remove"}
+    text = "; ".join(msgs) if msgs else "Remove: nothing to remove"
+    if len(mesh) + len(drawn) > 1:          # t145: a multi-delete says how many on the result line
+        text = f"Removed {len(mesh) + len(drawn)} locks: " + text + " (Ctrl+Z brings them back)"
+    return {"locks": mesh + drawn, "excluded": mesh, "deleted": drawn, "message": text}
 
 
 def set_drawn(node, lock_ids: Iterable[int], width_cm: float | None = None, thick_cm: float | None = None,
