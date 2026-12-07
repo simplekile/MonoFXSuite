@@ -2080,3 +2080,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `Run` and takes its rows out of `NOT_HERE`; the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
   held equal by `tests/test_grooming_accept_v04.py`. The module must import without `hou`. Shot metrics (grooming-check
   section 1b) grade every pair of frames and every strand; "nothing measured" fails.
+- A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
+  first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
+  delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
+  parts and `build_tools`. Stack items are keyed (kind, (owner, id)) by `ui_stack.stack_key`; `ui.show_guides`
+  refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
+  `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
+  (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
