@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.49] - 2026-12-07
+
 ### Houdini
 - **MONO Grooming, edit points (v0.2b)**: each lock's spine shows as handles in the viewport (4-12 per lock): move them with Houdini's own handle (World, Local, scalp Normal, View), tilt each one, rotate or scale a lock about its root, redraw or reset it; the root stays on the skin and every drag is one undo step. Select and Edit use Houdini's pick keys (box pick, Ctrl+A, Esc, double-click to edit one lock). Lock operations: Duplicate (Ctrl+D), copy / paste a shape or a lock, Del. **Draw lock** makes a new lock on bare skin.
 - **MONO Grooming, shots (v0.2b)**: a fourth input, **Animated scalp**, and a new shot deform: each lock follows its own animated piece and an edited lock keeps its shape in a shot (shots made with v0.1 look different; the rest pose is unchanged). Drawn locks follow the animated scalp. **Latest join** keeps a free-hanging tuft from joining its neighbours.
@@ -24,6 +27,7 @@
 
 ### Setup
 - **Pick what to install**: the Setup has a component page with Houdini, Blender and Fusion, all ticked by default. The Houdini version page shows only when Houdini is ticked, and the Blender box replaces the old "Install the MonoFX Blender add-on" task. Fusion (listed only when Fusion Studio is on the PC) puts the MonoFX Fuses into Fusion Studio's Fuses folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them.
+
 
 ## [0.1.48] - 2026-11-29
 
