@@ -1483,6 +1483,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   Overlap, Max reach, mesh limit, influence layers, density split), proposes 2-3 simpler setups for the user to pick
   (no code before the pick), and traces roots leaving their lock's shape on the Goat. Open as a v0.3.x speed item:
   the Overlap step runs over the whole scalp on every region edit.
+- **2026-12-08, influence direction (the user: "Ok" to two steps).** v0.3.x: option C in 098 (new drawn lock
+  Compete + Influence 1 + its neighbour's Max reach, Max reach shown on the lock's row, clearer tooltip, "% roots
+  outside the oval" line), released together with 099's scalp-only input (10c2d89). Later (v0.4): a Territory layer
+  replaces the Influence layer: a per-skin-cell mask like density (white = this lock may grow, black = not, a
+  neighbour may), with Influence (strength), spread cm (folds Max reach) and take / share (folds Overlap) as the
+  layer's parms; the 3-meaning Influence slider and the below-1 give-up rule go. 098 makes 2-3 mockups first.
 - **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
   resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
   next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
