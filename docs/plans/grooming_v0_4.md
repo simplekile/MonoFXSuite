@@ -1200,6 +1200,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, Goat Detect findings on v0.3 (session "083 Goat groom", t137; origin/main 9f7252a, not v0.4 work):**
+  scene `tests/t137_goat_groom/work/r1.hiplc`, `/obj/goat/mono_grooming_hairdriver`, pictures `t137_goat_groom/pics/`.
+  (1) a mesh half sunk in the skin gets its root at the buried tip (hair_top_28: root_gap 2.63, strands crawl over the
+  scalp); the root belongs where the mesh leaves the skin. (2) two leaves joined at a pinch become one lock from one
+  tip (hair_neck_03, pinch 1.9 cm against 4-5 cm); Detect could split at an interior width minimum. (3) Compete +
+  Influence 0 keeps its skin share among Overlap locks (forehead_01: 21.6 of 26.7 cm2 floating); only Max reach trims
+  it: by design or not is the user's call. Not scheduled; workarounds: exclude + draw, two drawn locks, Max reach.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
