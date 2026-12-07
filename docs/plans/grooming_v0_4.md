@@ -1511,6 +1511,26 @@ counted: the production pilot after the release, and any spike that sends a deci
   picks excluded mesh locks (52 picked, 3 drawn not excluded), and a click near a drawn lock picked an excluded one too:
   a bug unless excluded locks are meant to be pickable for Include. Once, Del in the Select step did nothing (not
   reproduced).
+  Round 2 (same session and scene): (6) corrected: the viewport right-click item "Draw lock (L)" inside Edit points ends
+  the tool the same way, so it is the state's own switch points -> draw (`tool_draw`), not Houdini taking L; radial (C)
+  › Edit points and › Isolate selected locks do nothing either (radial › Draw lock from no tool works); likely one
+  cause. (9) Panel tree: Del does nothing (1 or 2 drawn locks selected, focus in the tree); the trash button and the
+  row menu's Delete drawn lock work, several locks in one undo step: the `QShortcut(Key_Delete, tree,
+  WidgetShortcut)` (`ui.py` ~1800) never fires in Houdini. (10) Viewport Ctrl+A then Del in Edit points deleted 12
+  drawn locks at once, forehead_01..08 among them (drawn but excluded, no hair): hidden replacement locks go unseen;
+  no result line for a multi-delete (one delete says "Deleted X; its skin to Y"). Ctrl+Z restores all. (11) I over the
+  viewport is Houdini's own (dives into the HDA's network); the KEYS list says "I Isolate the selection" without
+  "panel only". (12) Once the panel showed "Isolated:" with an empty list, every lock hidden, without I (after Esc
+  presses around Edit points / Draw lock; not reproduced). (13) drawn_02 (3.4 cm, 222 strands) drew nothing while
+  selected, no strands, no tube, isolated too; its tube showed once another lock was selected (not dug into).
+  (14) Missing locks: Delete only one at a time (row menu → `delete_orphan(one id)`); the Missing locks header menu
+  has only "Give settings of X to"; panel Del (`SP.delete_selected`) skips orphans: no batch delete. (15) Menus: the
+  viewport menu in the Select step lists every Edit-step item too; the viewport menu has no Isolate, Hide, Frame,
+  Include / Exclude, Flip root, Reset shape; the lock-row menu has no Duplicate, Copy / Paste, Move to group; the
+  group menu has no Rename, Delete, Exclude group. Worked: I / Esc in the panel, Alt+click an eye (solo and back), row
+  Isolate, F in the panel, multi-delete from the menu and trash button, Ctrl+Z, radial › Draw lock.
+  Lead: (6)(7)(8)(9)(10)(12)(13)(14) are bugs for card 093; (11) a KEYS-list wording fix there; (15) is feature asks
+  for the user to pick (v0.4 panel work, not a v0.3 patch).
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
