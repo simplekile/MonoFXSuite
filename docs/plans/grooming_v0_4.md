@@ -511,6 +511,8 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, spikes started (plan session):** the user took every pick (block at the end); four spike sessions
+  started, names and branches in their own handoff lines.
 - **2026-12-07, plan session (from the lead 044):** branch `claude/grooming-v04-plan-974cfc` from origin/main 630486b:
   this plan (sections 0-11). No code, no push. Next: the lead brings "Picks for the user" to the user; spikes start.
 
@@ -535,3 +537,17 @@ Each pick: options, the recommendation first. The recommendation is the lead's d
 | P13 | Which node rebuilds the hair in a shot | (a) The grooming node itself in shot mode, with "Cache shot" in the Output tab (the lead's baseline). (b) A separate light SOP reading the groom publish and `rig_map.json`, no groom editing. | (a) for v0.4; (b) can wrap it later for lighting |
 | P14 | Bone count when a lock grows much longer after the freeze | (a) Count stays; a warn line at publish when a bone is over 2 x its first length. (b) Count stays, no warning. (c) Extra joints appended at the tip (names `_NN` continue). | (a): frozen as decided, the artist hears about it |
 | P15 | Bone roll | (a) Z toward the lock's depth axis outward from the scalp (X bends across the width). (b) X along the width axis. (c) ARP's default roll for chains. | (a), checked in both apps by S-SKEL |
+
+### The user's answers: every recommendation taken (2026-12-07)
+
+The user (in this session: "Lấy hết đề xuất, chạy spike đi", take every recommendation, run the spikes) took the
+recommended option of every pick: P1 (a), P2 (a), P3 (a), P4 (a), P5 (a), P6 (a), P7 (a), P8 (a), P9 (a), P10 (a),
+P11 (a), P12 (a), P13 (a), P14 (a), P15 (a). Reason: the user's call, without changes. Three of them carry their
+spike's condition as written in the table: P4 stands unless S-SKEL finds Blender cannot keep the names through FBX;
+P5 unless S-ORDER finds a silent wrong match or over 5 % disk; P6 moves to (b) or (c) only if S-SHOT shows one within
+0.1 cm p95 of (a), effects included, and under 1.3 x its render time. P7's sizes are the ones S-ROOT finds meeting all
+four limits. A spike that would change any pick comes back to the user through the lead before a wave builds on it.
+
+The spikes started the same day, in four sessions grouped by shared inputs (S-UV with S-ORDER: one test rig mesh and
+one Blender flow; S-ANIM with S-ROOT: S-ROOT runs on S-ANIM's transfer anim; S-SHOT; S-SKEL). Each writes its block
+under section 4 on its own branch and a handoff line in section 10.
