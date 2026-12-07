@@ -170,3 +170,18 @@ def test_near_equal_stations_merge():
     R3[4] += 0.5 * config.MEASURED_KEY_TOL                  # within the tolerance: merged
     assert effects_net.merged_stations(u, R3) == [0, 8]
     assert effects_net.merged_stations(u[:2], R[:2]) == [0, 1]
+
+
+def test_measured_smooth_keeps_a_steady_card_and_calms_noise():
+    """Round 3: the outline (as an area) and centre smoothed along the stations; a constant card stays itself."""
+    n = config.MEASURED_ANGLES
+    R = np.full((12, n), 0.8)
+    C = np.tile([0.1, -0.2], (12, 1))
+    R1, C1 = logic.measured_smooth(R, C)
+    assert np.allclose(R1, R) and np.allclose(C1, C)
+    rng = np.random.default_rng(1)
+    Rn = R * rng.uniform(0.8, 1.2, R.shape)
+    R2, _ = logic.measured_smooth(Rn, C)
+    assert np.abs(np.diff(R2, axis=0)).mean() < 0.3 * np.abs(np.diff(Rn, axis=0)).mean()
+    R3, C3 = logic.measured_smooth(Rn[:1], C[:1])
+    assert np.allclose(R3, Rn[:1]) and np.allclose(logic.measured_smooth(Rn, C, 0)[0], Rn)

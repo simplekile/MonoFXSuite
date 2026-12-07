@@ -2305,6 +2305,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         st, a, b = logic.spine_offsets(P, T, A, sel)
         C = logic.measured_centre(a, b, st, W, D)
         R = logic.measured_outline(a, b, st, W, D, centre=C)
+        R, C = logic.measured_smooth(R, C)     # round 3: sampling noise along the stations (config)
         out[lid] = model.Measured.make(
             u=arrays["curveu"][pts], points=P, tangent=T, axis=A, width=W, depth=D, twist=arrays["lock_twist"][pts],
             outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),

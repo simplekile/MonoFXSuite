@@ -2243,9 +2243,18 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
 
 def base_groom(data):
     """The groom data of v0.2b's chain: every added effect off, Section shape off and Clump at its first level (both
-    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits."""
-    keep = {e.id for e in data.effects if e.base and e.kind != "section"}
+    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits.
+    v0.4 W1: a measured lock's card IS its measured section (plan 5.1: Section default "Measured"), as an unmeasured
+    lock's card is the ellipse about its spine; with Section off a measured lock was only that ellipse, not its card.
+    So when some lock is measured Section stays on with every shape the artist set taken off (defaults, groups,
+    locks): a measured lock runs its record, an unmeasured one today's section (Section does not run on it)."""
+    from tools.fx.grooming import model
+    measured = any(getattr(lk, "is_measured", False) for lk in data.locks)
+    keep = {e.id for e in data.effects if e.base and (e.kind != "section" or measured)}
     d = _with_effects_on(data, keep)
+    if measured:
+        for level in [d.defaults] + [g.overrides for g in d.groups] + [lk.overrides for lk in d.locks]:
+            level.pop(model.SECTION_SETTING, None)
     for e in d.effects:
         if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
             e.params["levels"] = e.params["levels"][:1]

@@ -2095,6 +2095,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   measure_samples 4000: the outline and centre change ~20 % station to station from sampling alone, which zigzags the
   strands (Section's area map follows each station) and leaves nothing to merge. grooming-check's v0.2b checks run on
   its "base groom" with Section off, where a measured lock is only the ellipse about its spine, not its card.
+  Round 3: records are smoothed along the stations at measure time (`logic.measured_smooth`,
+  `config.MEASURED_SMOOTH_STATIONS`), and grooming-check's base groom keeps Section (artist shapes off) when a lock is
+  measured. What still fails on converted Helen: the plan's W1 "Round 3" paragraph.
 - A groom with no hair mesh (v0.4 acceptance item 15): the HDA needs only input 1, the scalp (`min_num_inputs=1`);
   Detect without input 2 reads and writes nothing and says `config.DETECT_NO_MESH` (`grooming_adapter.detect`,
   `hair_mesh_wired`; `DetectReport.no_mesh`, the controller shows it). An Attribute Delete whose names are all absent

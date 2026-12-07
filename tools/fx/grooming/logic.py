@@ -3284,6 +3284,21 @@ def measured_centre(a, b, station, widths, depths):
     return np.clip(C, -1.0, 1.0)
 
 
+def measured_smooth(outline, centre, sigma: float = config.MEASURED_SMOOTH_STATIONS):
+    """(outline, centre) smoothed along the stations (rows): a Gaussian of `sigma` stations, normalised at the ends;
+    the outline is smoothed as R^2 (an area) and taken back to radii. sigma <= 0 or one station: returned as given."""
+    import numpy as np
+    R = np.asarray(outline, dtype=np.float64)
+    C = np.asarray(centre, dtype=np.float64)
+    n = len(R)
+    if sigma <= 0 or n < 2:
+        return R, C
+    i = np.arange(n, dtype=np.float64)
+    W = np.exp(-0.5 * ((i[:, None] - i[None, :]) / float(sigma)) ** 2)
+    W /= W.sum(1, keepdims=True)
+    return np.sqrt(W @ (R * R)), (W @ C if len(C) == n else C)
+
+
 def measured_outline(a, b, station, widths, depths, angles: int = config.MEASURED_ANGLES, centre=None):
     """Pure (numpy): each station's outline as `angles` polar radii (plan 5.1) from samples of the card. `a`, `b`: each
     sample's offset from its station's spine point along the width axis and along tangent x axis (scene units);

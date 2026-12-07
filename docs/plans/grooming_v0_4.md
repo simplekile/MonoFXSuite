@@ -1318,6 +1318,28 @@ every SHA-1 the same in both):
   `i5_fault_probe_control_passes`, `i3_curl_all_locks_*` (4), `i3_options_repeat_their_bytes` /
   `option_cases_vs_eq_base` (Helen's two states), and 12 `i4_recook_*` (that run was before the recook commit). 3 KNOWN.
 
+**Round 3 (083, the lead's "until grooming-check is clean", 2026-12-07; not clean yet).** Two changes:
+(1) a measured record's outline (as R^2) and centre are smoothed along the stations at measure time
+(`logic.measured_smooth`, Gaussian, `config.MEASURED_SMOOTH_STATIONS` 3), round 2's diagnostic made the tool;
+(2) grooming-check's base groom keeps Section when some lock is measured, with every shape the artist set taken off
+(`qc_metrics.base_groom`): a measured lock's card is its measured section, as an unmeasured lock's is the ellipse
+(with Section off a measured lock was judged as only that ellipse). No limit changed. helen_edited converted
+(`t136_w1/run_r3.sh`, out/qc_r3): **8 fails (round 2: 11)**; stack kink, section_outside and ring_off pass; mesh_fill
+inside p 0.694 / 0.855 (unconverted 0.574 / 0.715); outside its made mesh 0.0 % median, 2.84 % worst, 2 locks over 1 %;
+centreline p95 median 0.735 cm, max 6.73, 53 / 62 over 0.2; input 1 unwired == wired. Left, with the worst lock
+(converted / unconverted) and what is traced:
+  - lock_turned_worst 0.474 (0.1): base_03 0.47 / 0.08, base_01, base_02, base_20: in the first tenths, the strands
+    run across the lock from their skin roots to a section whose centre sits off the spine there.
+  - lock_outside_worst 0.502 (0.3): base_13 0.50 / 0.01, base_06, base_17, base_12, in the middle tenths (4-6).
+  - lock_fill_w_low 0.705 (0.8) on bang_16 / bang_17 / bang_11; lock_fill_d_high 2.19 (1.5) on bang_19 / bang_20 /
+    base_19. Not the depth floor: depth_min 0 (diagnostic `qc_r3_dmin0`) gives 2.09; those cards sit at D/W 0.28,
+    under the network's 0.3 floor by 7 % only. Thin hair across the width and thick in depth together read as the
+    section turned against the card, not traced further. Where the spine lies outside the card (bang_16, base_13
+    near the root) the centre hits its +-1 clip.
+  - lock_kink_p95_worst 103 deg (50): back_03 103 / 7, back_11, base_01, base_03.
+  - width_mid_off_worst 0.476 (0.45), tip_end_wide_worst 1.568 (1.5, base_07), section_bare_over_even 0.075 (0.05):
+    not traced.
+
 **Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
 the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check
