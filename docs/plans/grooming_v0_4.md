@@ -358,6 +358,62 @@ dual-quaternion skinning; `usdchecker` on the fixed file; a GUI look at the rig.
   `piece_fit` centreline per frame; (2) if it publishes and reads back with the same point count per tube.
   These anims are the acceptance's inputs (pick P12); a real anim from an animator is the pilot's.
 
+#### S-ANIM result (t134, 2026-12-07; branch `claude/grooming-v04-s-anim-root-5ec895`)
+
+Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t134_s_anim/` (scripts, `out/`, `blender/`). Head `63278a8`
+(lead branch merged), Houdini 22.0.466 hython, Blender 5.2.2 `-b`, the installed add-on (suite 0.1.47), headless
+only. Helen's `helen_v01.hiplc` copy, fresh groom (no Curl / effects), 61 locks; sh025 frames 0-45 (30 fps), sh020
+frames 0-120; rest frame 1. The rig-mesh tube is the lock's MADE_MESH (49 rings x 8 sides) resampled to **24 rings x 8,
+11,712 points**; the scenes sit ~330 m from the origin, so all maths in float64.
+
+**(1) Transfer** (`scripts/s_anim_transfer.py`; capture: each tube point's place on its MESH_CARRIED piece by
+`xyzdist`, then per frame v0.2b's `piece_fk` / `piece_fit` deform, ported to numpy with slerp, 0.40-0.45 s a frame).
+Two variants: **T-a** the plan's method (per-place piece fit), **T-b** with v0.2b's root-zone part one on.
+
+| (limit) | sh025 T-a | sh025 T-b | sh020 T-a | sh020 T-b |
+|---|---|---|---|---|
+| Ring centres vs piece_fit centreline, p95 > 0.1 cm (lock-frames) | **0 / 2,806** (max 0.027) | 920 (all 20 back locks, max 1.97) | **1 / 7,381** (hair_bang_20 f13, 0.122) | 3 (max 0.124) |
+| Tube centreline, joint turn in the root half, worst / over 30 deg | 35.5 / 92 | 28.3 / 0 | 6.8 / 0 | ~ T-a |
+| Tube side lines, same | 48.5 / 276 | 31.8 / 46 | 8.0 / 0 | ~ T-a |
+
+T-a passes the number that decides (sh020's one lock-frame is hair_bang_20's crumpling piece, 0.022 cm over). T-b
+fails it on purpose (part one pulls the root zone off the piece) and differs from T-a by 0.19 cm on sh020 and 3.43 cm
+on sh025. **But the T-a tube itself kinks near the root on sh025** (the piece fit follows the card, which bends hard at
+the back): the made mesh inherits that, which S-ROOT then sees.
+
+**(2) Blender-made anim** (`blender/scripts/`). **S-SKEL's rig was not ready, so the spike built its own minimal chain
+rig**: armature `hair_rig` bone-parented to `head.x`, `c_hair_root.x` -> `c_hair_{back,bang,base}_grp.x` -> per lock a
+chain `<lock>_NN.<side>` (4-12 bones by length, roll 0, 352 bones), linear skin between two bones, all in `HairRig_grp`
+inside `CHAR_HELEN_RIG_PUBLISH`, saved as a sandbox rig publish v016 (from a copy of Helen's v015). Tubes are meshes
+with UV maps `groom_id` (render-active, cell grid of 8 with 1 % gutter) and `lock_id`. The shot file links v016 with an
+override hierarchy; the rig object is keyed so `head.x` matches sh025's (read from `sh025_anim_v003.blend`, armature
+`rig.001`); `c_hair_bang_grp.x` swings 20 deg (30-frame period), `hair_back_05_01.l` 25 deg (20-frame period). Frames
+**0-45** (sh025's range, not 1-60 as planned). Published with the add-on's own `UsdAnimCacheExportSession`, Include UVs
+on (the Selection path: the hand-linked rig has no `<namespace>::Geo` collection), 61 tubes + `Geo_Head`:
+`publish/v001/geo_sh025.usd`, 8.27 MB, 8 s.
+
+- Read back (`scripts/check_blender_anim.py`, pxr): **61 / 61 tubes have 192 points at every time sample** (33-46
+  samples each, the add-on's `PointSampleFilter` drops the still ones); `Geo_Head` 5,839 points.
+- **`groom_id` arrives as `st`** (the add-on names the render-active map `st`), face-varying, **61 / 61 in the cell
+  layout** written; `lock_id` keeps its name.
+- Against the transfer T-a: unkeyed base locks within 0.013 cm (p95, median), max 0.03; keyed bangs up to 5.9 cm (the
+  keys); back locks median 47 cm, because the minimal rig carries the back hair on the head only, while sh025's real
+  hair follows the back and shoulders.
+
+**What it means.**
+- **P12 holds** with these anims: (1) T-a is the acceptance's transfer anim for W5 / W7 (sh020 and sh025), (2) the
+  Blender anim exercises the publish path. Where they are: `t134_s_anim/out/<shot>/tube_anim.npz`, `tube.$F4.bgeo.sc`,
+  `<shot>_rig_mesh_anim.usd` (T-a; `out/<shot>_p1/` T-b) and `blender/project/02_shots/sh025/01_anim/publish/v001/`.
+- **W4 / W4b**: the shot must read `groom_id` from **`st`** when `groom_id` is missing (or W4 renames it at publish):
+  that is the add-on's rule for the render-active map, not a loss. Point counts survive, so S-ORDER's UV route works
+  for tubes at 24 x 8. The real rig (W3) must carry back locks on the spine / neck, not only `head.x`: on the head only
+  they drift 47 cm in sh025.
+- **P6**: the T-a kink on sh025 is the piece fit's, so a transfer anim is only as good as the card's motion; the pilot's
+  real anim (no card) is what tells.
+
+**Not tested.** The Blender anim on sh020; the add-on's own Link path (the `<namespace>::Geo` collection); a rig with
+the S-SKEL import step; caps on published tubes; Curl / effects grooms; edited or drawn locks; dual-quaternion skin.
+
 ### S-ROOT: the root zone on the animated scalp, with the made mesh carrying the rest (t135)
 
 - **Question.** Part two failed in v0.2b because the scalp-carried root zone fought a piece-carried strand (fringe flare
@@ -370,6 +426,90 @@ dual-quaternion skinning; `usdchecker` on the fixed file; a GUI look at the rig.
   35 % at most 1.45 x rest (part one's value); joint turn in the root half at most 30 deg on sh025 (s6's limit);
   frame-to-frame 1.4 x (s6). The zone sizes that meet all four go to the user as pick P7; if none meets them, the
   spike says which fails and the lead brings it back before W5 starts.
+
+#### S-ROOT result (t135, 2026-12-07; branch `claude/grooming-v04-s-anim-root-5ec895`)
+
+Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t135_s_root/` (`scripts/s_root.py`, `table.py`, `matrix.py`;
+`out/full_<run>.json`, `out/matrix.json`). Same head and versions as S-ANIM. **Every frame**, every strand: 99,927
+strands, 3,449,394 points; sh025 frames 0-45 (2,806 lock-frames), sh020 0-120 (7,381); runs on S-ANIM's T-a
+(`sh025`, `sh020`), T-b (`_p1`) and the Blender anim (`sh025_blender`, 0-45, scalp from the hip's sh025 body anim).
+
+**Prototype.** Binding in VEX (each root's scalp prim and its uv at rest, on the coarse scalp of 1,566 points);
+carrying and measures in numpy float64 (a VEX port not done). Each strand point is captured on its lock's tube (station
+along the tube, offsets across in tube width / depth). Scalp-carried point = root on the animated scalp + (rest point -
+rest root) rotated by R; tube-carried = the tube frame at its station. Blend = smoothstep(Z0, Z0 + Zb, s). R two ways:
+**tube** (the tube frame's rotation at the root station) and **scalp** (Kabsch over the 16 nearest scalp points). Zones
+1.5 / 1.5 cm, 1 / 2 cm, 10 % / 10 % as planned, plus 10 % / 30 %, 20 % / 20 % and 3 / 9 cm to find an edge.
+
+**Statistics** (lead's grading, as `accept_v04` will): roots = the nearest-surface distance of 100 roots a lock to
+the animated scalp, lock p95 over 0.1 cm counted, and **the single worst root** of any lock and frame; stretch of the
+first 35 % = each strand's length / rest, **as lock p95 and as every strand's max (W7 gates on the max)**; joint turn
+in the root half = lock p95, graded on sh025; frame-to-frame = hair move / tube move per lock, pairs whose tube moves
+under 0.01 cm left out (a ratio of two float noises: 1,226 such pairs on sh020, 305 on sh025, 200 on Blender's);
+folds = strands turning back on themselves; to_tube = how far the blend moves the hair off its tube beyond the tube
+alone (cm, worst). t79 (v0.2b part one) used **the per-lock p95 of the first-35 % stretch, worst lock** for its 1.45
+(its report: "first 35 % is 2.30 x its rest length at p95").
+
+**Roots: met by every zone on every run.** 0 lock-frames over 0.1 cm; bound root vs animated scalp at most 0.00002 cm;
+single worst root (nearest surface) **0.0078 cm sh025, 0.0086 cm sh020** (under 0.02). The tube alone (no zone) has 828
+(sh025) / 1,131 (sh020) lock-frames over, worst p95 2.0 / 1.9 cm: the transfer tube's roots sit up to 2 cm off the scalp
+(the card artefact v0.2b had too).
+
+**The rest, tube rotation** (scalp rotation was worse everywhere: joint up to 87.8 deg, % zones failed stretch and
+frame-to-frame, 20 % / 20 % gave 299 folds). Stretch p95 / strand max (1.45), joint worst p95 deg / lock-frames over 30,
+frame-to-frame pairs over 1.4 (worst), folds, to_tube cm:
+
+| Zone | sh025 (T-a) | sh020 (T-a; T-b the same) | sh025 Blender anim |
+|---|---|---|---|
+| none (tube only) | 1.230 / 1.236; 41.2 / 138; 0; 0; 0.018 | 1.306 / **2.385**; 116.8 / 10; 2 (1.47); **9**; 0.427 | roots fail (max 1.88); 1.000; 0.0 / 0; 0 |
+| 1.5 / 1.5 cm | 1.252 / 1.263; **45.6 / 443**; 0; 0; 0.035 | 1.412 / **1.622**; 44.3 / 143; **4 (2.57)**; **9**; 0.441 | **1.546 / 1.771**; **92.0 / 67**; 0; 0; 0.232 |
+| 1 / 2 cm | 1.252 / 1.263; **44.5 / 211**; 0; 0; 0.035 | **1.500 / 1.605**; 34.2 / 65; **2 (2.04)**; **9**; 0.427 | **1.550 / 1.727**; **70.1 / 33**; 0; 0; 0.183 |
+| 10 % / 10 % | 1.273 / 1.279; **56.1 / 322**; 0; 0; 0.073 | **3.327 / 8.383**; 123.4 / 371; **2**; **9**; 0.427 | **2.972 / 5.559**; **102.6 / 133**; 0; 0; 0.032 |
+| 10 % / 30 % | 1.262 / 1.270; 18.0 / 0; 0; 0; 0.344 | **2.976 / 6.784**; 96.8 / 113; **2**; **9**; 0.471 | **2.702 / 4.269**; **58.9 / 20**; 0; 0; 0.053 |
+| 20 % / 20 % | 1.297 / 1.322; **34.2 / 46**; 0; 0; 0.372 | **2.786 / 6.408**; 105.8 / 193; **4**; **9**; 0.496 | **2.559 / 4.231**; **85.8 / 36**; 0; 0; 0.099 |
+| 3 / 9 cm | 1.249 / 1.258; **42.0 / 184**; 0; 0; 0.047 | 1.044 / 1.059; 7.4 / 0; **54 (3.99)**; **10**; 0.660 | 1.051 / 1.073; 18.3 / 0; 0; 0; 0.686 |
+
+sh025 on T-b: the same picture (10 % / 30 % passes, 18.2 deg, to_tube 0.321; 1.5 / 1.5 fails joint 64.1 / 138, 1 / 2
+38.1 / 91, 3 / 9 39.5 / 92). sh020's joint is reported, not graded (the limit is sh025's).
+
+**No zone size meets all the limits on both shots.** None of the three planned zones passes: 1.5 / 1.5, 1 / 2 and
+10 % / 10 % fail the joint turn on sh025 (443 / 211 / 322 lock-frames over 30 deg), and 1 / 2 and 10 % / 10 % also fail
+sh020's stretch (strand max 1.605 / 8.383). 1.5 / 1.5 fails sh020's strand-max stretch (1.622; its lock p95 1.412
+passes) and frame-to-frame. The extra zones: **10 % / 30 % passes sh025 on both transfers** but fails sh020's stretch
+(6.784) and the Blender anim; **3 / 9 cm passes the Blender anim and sh020's stretch and joint** but fails sh020's
+frame-to-frame (54 pairs, 3.99) and sh025's joint (184), and moves hair 0.66 cm off its tube. sh020's 9 folds are in
+every variant, the tube alone included (the transfer's, not the zone's).
+
+**Causes.**
+1. The transfer tube's roots sit up to 2 cm off the scalp (the card artefact): a short zone has to pull the root region
+   that far within 1-3 cm of strand, which bends (sh025 joint) and stretches (Blender anim, whose back locks ride the
+   head only and drift from the body-anim scalp, 1.88 cm).
+2. The T-a tube's own root-half kink on sh025 (35.5 deg centreline, 48.5 side lines): the tube-carried half brings it
+   in whatever the zone; only a zone long enough to hide it (10 % / 30 %) passes there.
+3. Hair spreading wider than its tube in the root fan: a long zone keeps those points on the scalp-carried rotation
+   far from the tube, which stretches them when the tube bends (sh020's % zones, strand max 6-8 x).
+4. hair_bang_20's crumpling piece on sh020 (f9-f13; hair 2.80 cm against tube 1.09 cm at f12): the worst frame-to-frame
+   pair on sh020 is that lock in every zone but 20 % / 20 % (hair_base_03 f100, 1.59).
+5. The Blender anim's numbers mix the minimal rig's drift (cause 1) with the zone: its tube-only roots fail on back
+   locks (1.88) and keyed bangs (1.64); base locks are at most 0.074.
+
+**What it means.**
+- **P7 has no zone to offer that meets every limit.** The root half of the limit is met by any zone; what fails is the
+  zone fighting a tube whose root is not on the scalp. The lead brings this back before W5: the options the numbers
+  support are (a) a tube whose root ring is pinned to the scalp at rig-mesh build and in the shot (W2 / W5: the rig
+  mesh's first ring bound to the scalp like a strand root, so the zone has nothing to pull), then re-run S-ROOT;
+  (b) 10 % / 30 % for sh025-like motion only, sh020 failing; (c) 3 / 9 cm, failing sh020's frame-to-frame on one lock
+  and moving hair 0.66 cm off the tube. Recommended: (a), with **tube rotation** (scalp rotation failed everywhere).
+- **P6**: the transfer anims carry the cards' faults (root lift, sh025 kink, hair_bang_20's crumple); W7's acceptance
+  on them will fail for those reasons, not the zone's, unless the tube's root is pinned. A real animator's anim (no
+  card) is needed to judge the zone itself.
+- **W4 / W4b**: the shot binds strand roots to its own scalp (input 4) and must get a tube whose root moves with that
+  scalp; the rig must carry back locks with the body (S-ANIM).
+- **Cost**: numpy 2-2.6 s a frame for all strands (binding once 4 s); a VEX port's cost not measured.
+
+**Not tested.** A VEX port and its cost; Curl / effects grooms (fresh groom only); edited or drawn locks; the Blender
+anim on sh020; the Blender anim against its own `Geo_Head` scalp (the hip's sh025 body anim was used); item 10's t56
+measure (a centreline proxy only); a tube with a pinned root (option (a)).
 
 ## 5. Design of each part
 
@@ -612,6 +752,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   old panel; through the `dcc-panel-design` skill for anything not already drawn in A5.
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
+
+- **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
+  "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
+  1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
+  every sample, `groom_id` arriving as `st`; built on a minimal chain rig (S-SKEL's not ready). S-ROOT: roots met by
+  every zone (worst 0.0086 cm), but **no zone size meets all limits on both shots**; recommended for P7: pin the tube's
+  root ring to the scalp, re-run S-ROOT, tube rotation. Test anims for W5 / W7 in sandbox `t134_s_anim/out/` and
+  `t134_s_anim/blender/project/`. No suite code changed, no push.
 
 - **2026-12-07, S-SKEL done (t133):** branch `claude/grooming-v04-s-skel-b43b9a`, block "S-SKEL result" in section 4.
   P4 (a) and P15 (a) hold. For W3 / W4 / W4b: ROP FBX Character Output with Remove Scaling from Joint Transforms on;
