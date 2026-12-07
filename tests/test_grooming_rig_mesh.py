@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from tools.fx.grooming import config, logic
+from tools.fx.grooming import config, logic, model
 
 
 def _build_src() -> str:
@@ -31,15 +31,31 @@ def test_output_3_is_the_rig_mesh():
     assert '"rig_mesh", VEX_RIG_MESH, DETAIL, [sub.node("no_cards"), slots, sub.node("fx_stack")]' in src
 
 
-def test_stand_in_layout_slot_is_the_lock_id_and_frozen():
-    lay = logic.rig_layout([3, 0, 1, -1, 2])
-    assert sorted(lay) == [0, 1, 2, 3]
-    assert all(r.slot == i and (r.rings, r.sides) == (24, 8) for i, r in lay.items())
-    # a deleted lock leaves its slot empty, a new one (next id, never reused) appends
-    later = logic.rig_layout([0, 2, 3, 4])
-    assert {i: r.slot for i, r in later.items()} == {0: 0, 2: 2, 3: 3, 4: 4}
-    with pytest.raises(NotImplementedError):
-        logic.rig_layout([0], record=object())
+def _record(slots: dict, high: int = -1, gone=()):
+    return model.RigRecord(version="v003", slot_high=high, locks=[
+        model.RigLock(lock_id=i, slot=s, side="x", name=f"hair_l{i}", group="hair", joints=4, gone=i in gone,
+                      rings=24 if i != 7 else 30, sides=8)
+        for i, s in slots.items()])
+
+
+def test_layout_before_the_first_rig_publish_is_by_lock_id():
+    lay = logic.rig_layout([3, 0, 1, -1, 5])
+    assert {i: r.slot for i, r in lay.items()} == {0: 0, 1: 1, 3: 2, 5: 3}
+    assert all((r.rings, r.sides) == (config.RIG_RINGS, config.RIG_SIDES) == (24, 8) for r in lay.values())
+
+
+def test_layout_keeps_frozen_slots_appends_new_locks_and_leaves_deleted_slots_empty():
+    rec = _record({0: 0, 1: 1, 2: 2, 7: 3})
+    # lock 1 deleted since: its slot 1 is never given again; new locks 8, 9 take the slots after the record's
+    lay = logic.rig_layout([0, 2, 7, 9, 8], rec)
+    assert {i: r.slot for i, r in lay.items()} == {0: 0, 2: 2, 7: 3, 8: 4, 9: 5}
+    assert (lay[7].rings, lay[7].sides) == (30, 8)               # the record's own R x S, frozen
+    # slot_high past every entry (a slot taken and its lock deleted before the publish) is never reused either
+    assert logic.rig_layout([0, 9], _record({0: 0}, high=6))[9].slot == 7
+    # a gone entry whose lock is back keeps its slot
+    assert logic.rig_layout([1], _record({0: 0, 1: 1}, gone=(1,)))[1].slot == 1
+    # a lock renamed, regrouped or edited is the same id: the same slot
+    assert logic.rig_layout([0, 1, 2], rec) == {i: logic.RigSlot(i, i, 24, 8) for i in (0, 1, 2)}
 
 
 def test_groom_id_cells_never_overlap_and_decode():
@@ -93,6 +109,7 @@ def test_rig_mesh_is_deterministic_vex():
     code = re.sub(r"//[^\n]*", "", body)
     assert not re.search(r"(?<![_a-z])(cos|sin)\(", code), "use det_cossin"
     assert "det_cossin(ang)" in body and "det_cossin(tha[s])" in body
+    assert "tha[s] = 2 * M_PI * s / SS;" in body                   # side S/4 on the depth axis (W1a's turn)
     # the lock order is by lock_id, never by prim number
     assert "argsort(ids)" in body
 
@@ -105,7 +122,7 @@ def test_rig_mesh_reads_nothing_of_the_hair_and_nothing_reads_it():
     assert src.count('"RIG_MESH"') == 1 and src.count("[rig_null]") == 1
 
 
-def test_rig_slots_reads_the_stand_in():
+def test_rig_slots_reads_the_record():
     src = _build_src()
     py = src[src.index("PY_RIG_SLOTS = "):src.index("def _rig_mesh_net")]
-    assert "logic.rig_layout(" in py and "STAND-IN until W1a" in py
+    assert "logic.rig_layout(" in py and "read_data(hou.pwd().parent()).rig" in py

@@ -2954,8 +2954,9 @@ VEX_RIG_MESH = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_DET_COSSIN + r"""// v0.4 W
 // outline at the S ray angles, r_at, the outer envelope while it is partly applied), rings at every spine point, then
 // R rings at equal arc length along the spine (each ring point the linear mix of the two spine rings around it).
 // Point order: locks by lock_id; per lock ring 0 (root) .. R-1, each ring side 0 .. S-1 from the +width axis
-// (lock_axis turned by the tilt) counter-clockwise seen from the root, i.e. towards -(tangentu x width axis); then the
-// root cap's centre and the tip cap's (fixed fans, S triangles each). Vertex `uv` (texturing: u round, the seam
+// (lock_axis turned by the tilt) towards the depth axis tangentu x width axis (side S/4 on it), the turn of W1a's
+// measured outline, the section tables and made_mesh (counter-clockwise seen from the tip); then the root cap's
+// centre and the tip cap's (fixed fans, S triangles each). Vertex `uv` (texturing: u round, the seam
 // duplicated, v root to tip; caps a disc), vertex `groom_id` (logic.groom_id_uv: the slot's cell, u = side / S, v =
 // rig ring v, caps' centres at v 0 / 1), point int `lock_id`, prim `name`. cos / sin only through det_cossin (v0.3:
 // VEX's sin() was 1 ulp off in some runs), every sum in a fixed order: the same bytes in every process.
@@ -3006,7 +3007,7 @@ foreach (int oi; order) {
     vector2 ray[]; resize(ray, SS);
     float tha[]; resize(tha, SS);
     for (int s = 0; s < SS; s++) {
-        tha[s] = 2 * M_PI * ((SS - s) % SS) / SS;           // side s's angle, counter-clockwise from the root's side
+        tha[s] = 2 * M_PI * s / SS;                          // side s's angle from the width axis towards the depth axis
         ray[s] = det_cossin(tha[s]);
     }
     vector rp[]; resize(rp, n * SS);
@@ -3077,22 +3078,22 @@ foreach (int oi; order) {
     int cp0 = addpoint(0, c0 / SS), cp1 = addpoint(0, c1 / SS);
     setpointattrib(0, "lock_id", cp0, lid);
     setpointattrib(0, "lock_id", cp1, lid);
-    // sides: (r, s) (r, s+1) (r+1, s+1) (r+1, s), Houdini's winding facing out
+    // sides: (r, s) (r+1, s) (r+1, s+1) (r, s+1), Houdini's winding facing out
     for (int r = 0; r < RR - 1; r++)
         for (int s = 0; s < SS; s++) {
             int s1 = (s + 1) % SS;
-            int fq = addprim(0, "poly", grid[r * SS + s], grid[r * SS + s1], grid[(r + 1) * SS + s1], grid[(r + 1) * SS + s]);
+            int fq = addprim(0, "poly", grid[r * SS + s], grid[(r + 1) * SS + s], grid[(r + 1) * SS + s1], grid[r * SS + s1]);
             float u0 = float(s) / SS, u1 = float(s + 1) / SS;
             float v0 = float(r) / (RR - 1), v1 = float(r + 1) / (RR - 1);
             float g0 = ring_v(r, RR), g1 = ring_v(r + 1, RR);
             setvertexattrib(0, "uv", fq, 0, set(u0, v0, 0));
-            setvertexattrib(0, "uv", fq, 1, set(u1, v0, 0));
+            setvertexattrib(0, "uv", fq, 1, set(u0, v1, 0));
             setvertexattrib(0, "uv", fq, 2, set(u1, v1, 0));
-            setvertexattrib(0, "uv", fq, 3, set(u0, v1, 0));
+            setvertexattrib(0, "uv", fq, 3, set(u1, v0, 0));
             setvertexattrib(0, "groom_id", fq, 0, gid(slot, u0, g0));
-            setvertexattrib(0, "groom_id", fq, 1, gid(slot, u1, g0));
+            setvertexattrib(0, "groom_id", fq, 1, gid(slot, u0, g1));
             setvertexattrib(0, "groom_id", fq, 2, gid(slot, u1, g1));
-            setvertexattrib(0, "groom_id", fq, 3, gid(slot, u0, g1));
+            setvertexattrib(0, "groom_id", fq, 3, gid(slot, u1, g0));
             setprimattrib(0, "name", fq, nm);
         }
     // caps: a fan round each centre, the root's facing away from the tip
@@ -3101,40 +3102,42 @@ foreach (int oi; order) {
         int s1 = (s + 1) % SS;
         float u0 = float(s) / SS, u1 = float(s + 1) / SS;
         vector d0 = set(0.5 + 0.5 * ray[s].x, 0.5 + 0.5 * ray[s].y, 0), d1 = set(0.5 + 0.5 * ray[s1].x, 0.5 + 0.5 * ray[s1].y, 0);
-        int f0 = addprim(0, "poly", cp0, grid[s1], grid[s]);
+        int f0 = addprim(0, "poly", cp0, grid[s], grid[s1]);
         setvertexattrib(0, "uv", f0, 0, {0.5, 0.5, 0});
-        setvertexattrib(0, "uv", f0, 1, d1);
-        setvertexattrib(0, "uv", f0, 2, d0);
+        setvertexattrib(0, "uv", f0, 1, d0);
+        setvertexattrib(0, "uv", f0, 2, d1);
         setvertexattrib(0, "groom_id", f0, 0, gid(slot, 0.5, 0.0));
-        setvertexattrib(0, "groom_id", f0, 1, gid(slot, u1, gr));
-        setvertexattrib(0, "groom_id", f0, 2, gid(slot, u0, gr));
+        setvertexattrib(0, "groom_id", f0, 1, gid(slot, u0, gr));
+        setvertexattrib(0, "groom_id", f0, 2, gid(slot, u1, gr));
         setprimattrib(0, "name", f0, nm);
     }
     for (int s = 0; s < SS; s++) {
         int s1 = (s + 1) % SS;
         float u0 = float(s) / SS, u1 = float(s + 1) / SS;
         vector d0 = set(0.5 + 0.5 * ray[s].x, 0.5 + 0.5 * ray[s].y, 0), d1 = set(0.5 + 0.5 * ray[s1].x, 0.5 + 0.5 * ray[s1].y, 0);
-        int f1 = addprim(0, "poly", cp1, grid[(RR - 1) * SS + s], grid[(RR - 1) * SS + s1]);
+        int f1 = addprim(0, "poly", cp1, grid[(RR - 1) * SS + s1], grid[(RR - 1) * SS + s]);
         setvertexattrib(0, "uv", f1, 0, {0.5, 0.5, 0});
-        setvertexattrib(0, "uv", f1, 1, d0);
-        setvertexattrib(0, "uv", f1, 2, d1);
+        setvertexattrib(0, "uv", f1, 1, d1);
+        setvertexattrib(0, "uv", f1, 2, d0);
         setvertexattrib(0, "groom_id", f1, 0, gid(slot, 0.5, 1.0));
-        setvertexattrib(0, "groom_id", f1, 1, gid(slot, u0, gt));
-        setvertexattrib(0, "groom_id", f1, 2, gid(slot, u1, gt));
+        setvertexattrib(0, "groom_id", f1, 1, gid(slot, u1, gt));
+        setvertexattrib(0, "groom_id", f1, 2, gid(slot, u0, gt));
         setprimattrib(0, "name", f1, nm);
     }
 }
 """.replace("@COLS@", str(config.RIG_GRID_COLUMNS)).replace("@GUT@", repr(float(config.RIG_GUTTER))).replace(
     "@RV0@", repr(float(config.RIG_RING_V0)))
 
-# v0.4 W2: each lock's frozen place in the rig mesh (logic.rig_layout) as prim attributes on the edited spines
-PY_RIG_SLOTS = '''from tools.fx.grooming import logic
+# v0.4 W2: each lock's place in the rig mesh (logic.rig_layout over W1a's RigRecord) as prim attributes on the spines
+PY_RIG_SLOTS = '''from apps.houdini import grooming_adapter
+from tools.fx.grooming import logic
 geo = hou.pwd().geometry()
 for _n, _d in (("rig_slot", -1), ("rig_rings", 0), ("rig_sides", 0)):
     geo.addAttrib(hou.attribType.Prim, _n, _d)
 ids = geo.primIntAttribValues("lock_id")
 ex = geo.primIntAttribValues("excluded") if geo.findPrimAttrib("excluded") else (0,) * len(ids)
-lay = logic.rig_layout(i for i, e in zip(ids, ex) if i >= 0 and not e)   # STAND-IN until W1a: rig_layout's note
+record = grooming_adapter.read_data(hou.pwd().parent()).rig       # W1a: the frozen record, None before a rig publish
+lay = logic.rig_layout([i for i, e in zip(ids, ex) if i >= 0 and not e], record)
 none = logic.RigSlot(-1, -1, 0, 0)
 got = [lay.get(i, none) if not e else none for i, e in zip(ids, ex)]
 geo.setPrimIntAttribValues("rig_slot", [g.slot for g in got])
