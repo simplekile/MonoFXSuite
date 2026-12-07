@@ -536,7 +536,7 @@ def test_report_counts_refused_meshes_and_points_outside_the_cells():
     assert "Hair.001: not in the point-order table" in lines
 
 
-# ---- the root on the scalp (plan 5.5; sizes provisional until S-ROOT) -------------------------------------------------
+# ---- the root on the scalp (plan 5.5; zones by lock kind, P7) ------------------------------------------------------------
 
 def test_the_root_ring_is_where_the_scalp_blend_starts():
     geos = clean()
@@ -548,13 +548,13 @@ def test_the_root_ring_is_where_the_scalp_blend_starts():
 def test_root_zone_is_the_scalp_then_blends_into_the_tube():
     s = np.array([0.0, 1.5, 2.25, 3.0, 10.0])
     tube_p, scalp_p = np.ones((5, 3)), np.zeros((5, 3))
-    got = shot.root_on_scalp(tube_p, scalp_p, s)
+    got = shot.root_on_scalp(tube_p, scalp_p, s, 1.5, 1.5)
     assert got[:, 0] == pytest.approx([0.0, 0.0, 0.5, 1.0, 1.0])
 
 
 def test_a_bad_scalp_frame_leaves_the_root_on_the_tube_and_says_so():
     tube_p = np.ones((2, 3))
-    assert shot.root_on_scalp(tube_p, None, np.array([0.0, 5.0])) == pytest.approx(tube_p)
+    assert shot.root_on_scalp(tube_p, None, np.array([0.0, 5.0]), 3.0, 9.0) == pytest.approx(tube_p)
     good = np.zeros((100, 3))
     assert shot.scalp_line(good, 100) == ""
     assert "100 -> 99" in shot.scalp_line(good[:-1], 100)
@@ -562,3 +562,41 @@ def test_a_bad_scalp_frame_leaves_the_root_on_the_tube_and_says_so():
     bad[4, 1] = np.inf
     assert "1 point" in shot.scalp_line(bad, 100)
     assert "not wired" in shot.scalp_line(None, 100)
+
+
+def test_lock_kind_reads_the_group_first_then_the_name():
+    assert shot.lock_kind("hair_bang_20") == shot.KIND_BANG
+    assert shot.lock_kind("hair_back_03") == shot.KIND_BACK
+    assert shot.lock_kind("hair_base_03") == shot.KIND_BASE
+    assert shot.lock_kind("lock_7", "Fringe left") == shot.KIND_BANG
+    assert shot.lock_kind("hair_bang_02", "Back") == shot.KIND_BACK      # the group decides
+    assert shot.lock_kind("lock_7", "Crown") == shot.KIND_BASE
+    assert shot.lock_kind("feedback_1") == shot.KIND_BASE                # a word starting with it, not inside it
+
+
+def test_root_zone_by_kind_is_the_users_p7_pick():
+    assert shot.root_zone(shot.KIND_BACK, 20.0) == pytest.approx((2.0, 2.0))
+    assert shot.root_zone(shot.KIND_BASE, 8.0) == pytest.approx((0.8, 0.8))
+    assert shot.root_zone(shot.KIND_BANG, 20.0) == pytest.approx((3.0, 9.0))
+    assert shot.zone_text(shot.KIND_BACK) == "10 % of the strand blended over 10 %"
+    assert shot.zone_text(shot.KIND_BANG) == "3 / 9 cm"
+
+
+def test_the_bangs_zone_is_said_provisional_per_lock():
+    kinds = {21: ("hair_bang_01", shot.KIND_BANG), 1: ("hair_back_01", shot.KIND_BACK),
+             22: ("hair_bang_02", shot.KIND_BANG)}
+    lines = shot.zone_lines(kinds)
+    assert lines == ["hair_bang_01: bang, root zone 3 / 9 cm (provisional until a real bang anim)",
+                     "hair_bang_02: bang, root zone 3 / 9 cm (provisional until a real bang anim)"]
+
+
+def test_shot_lines_keep_the_panel_quiet_when_every_lock_follows():
+    geos = clean()
+    m = run(geos)
+    f = shot.solve_frame(m, points_of(geos))
+    kinds = {i: (x.name, shot.KIND_BANG) for i, x in m.locks.items()}
+    line, info = shot.shot_lines(m, kinds, f)
+    assert line == "" and len(info) == len(m.locks) and all("provisional" in x for x in info)
+    line, info = shot.shot_lines(m, {}, f, scalp="animated scalp point count 10 -> 9: roots follow the tube at this "
+                                                    "frame")
+    assert line.startswith("animated scalp point count") and info == [line]

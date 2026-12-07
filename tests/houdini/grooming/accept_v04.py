@@ -1,14 +1,16 @@
 """Acceptance of MONO Grooming v0.4, the anim mesh and hair rig (docs/plans/grooming_v0_4.md, section 7). In v0.3's
-shape (accept_v03.py). W7's scaffold: items 1, 5 and 6 run (5 and 6 since W4); the others are named and report "not_here" until their
-wave lands.
+shape (accept_v03.py). W7's scaffold: items 1, 5, 6 and 15 run (W4), W5's shot items 8-11 and 14's control run;
+the others are named and report "not_here" until their wave lands.
 
     hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--only i1,i8] [--jobs N]
-                         [--blender <blender.exe>] [--sides <hand-made sides .json>]
+                         [--blender <blender.exe>] [--sides <hand-made sides .json>] [--anims <dir>]
+                         [--shot-work <dir>]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
 held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
 <out_dir> is a new folder: a publish never overwrites; a re-run into it resumes (runs whose JSON says done are kept).
---only takes item names i1..i14 ("eq" = i1).
+--only takes item names i1..i14 ("eq" = i1). <dir> (--anims) holds W2's clean rig mesh anims, `<shot>/rig_mesh.$F4.bgeo.sc`
+(sandbox `tests/t136_clean_anim/out`): items 8-11 and 14's control run each shot of SHOT_RUNS once (accept_v04_shot.py).
 
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
@@ -42,6 +44,16 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 BASE_RUNS, NEW_RUNS = 10, 2                                  # definition 3
 VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)        # locks v0.3's accept found varying run to run
 ULP_CM = 2 * float(np.spacing(np.float32(2.0))) * 100        # 2 float32 steps at 2 m
+
+# items 8-11 and 14's control (W5): the clean anims of W2's rig mesh (sandbox t136_clean_anim/out/<shot>), on the t79
+# scenes of item 1; accept_v04_shot.py runs one a process
+SHOT_RUNS = (("sh025", "sh025_t79.hiplc"), ("sh020", "sh020_t79.hiplc"))
+# qc_metrics.judge_shot's checks -> plan section 7's items (a shot each; the joint line is graded on sh025 only)
+SHOT_ITEMS = {"shot_roots_lock_frames_over": "i8_roots_lock_frames_over_0p1cm",
+              "shot_roots_worst_cm": "i8_roots_worst_single_root", "shot_stretch_first_worst": "i9_stretch_first_35",
+              "shot_joint_turn_worst_deg": "i9_joint_turn_root_half", "shot_frame_step_worst": "i9_frame_step_every_frame",
+              "shot_folds": "i9_folds", "shot_unpaired_strands": "i9_unpaired_strands"}
+FRAME_MAX_S, MATCH_MAX_S, CONTROL_CM = 1.1, 0.5, 0.001
 
 # item 1's scenes: v0.3's --eq-base list (accept_v03.py SHOTS / HELENS); the shots' frame 30 publishes nothing new
 SHOTS = [("sh020_rest", "sh020_t79.hiplc", (), True), ("sh025_rest", "sh025_t79.hiplc", (), True),
@@ -79,21 +91,10 @@ NOT_HERE = {
     "i7_breaks_reported": ("W5", "that lock only, at rest", "point count, re-unwrap, copied cell"),
     "i7_other_locks": ("W5", "byte-equal to the clean run", "the locks a breaking case does not touch"),
     "i7_silent_wrong": ("W5", {"matches": 0}, "no silent wrong match"),
-    "i8_roots_lock_frames_over_0p1cm": ("W5", {"p95_cm": 0.1, "lock_frames": 0},
-                                        "sh020 and sh025, transfer and Blender anim, every frame input 4 is good "
-                                        "(today 74 / 69)"),
-    "i8_roots_worst_single_root": ("W5", {"under_cm": 0.02},
-                                   "the single worst root, any lock, any frame (lead's reading, today 1.40)"),
-    "i9_stretch_first_35": ("W5", {"x_rest": 1.45, "share": 0.35},
-                            "every strand's max, the lock p95 beside it (lead's reading)"),
-    "i9_joint_turn_root_half_sh025": ("W5", {"deg": 30.0}, "s6's joint turn over rest, sh025"),
-    "i9_frame_step_every_frame": ("W5", {"x_tube": 1.4}, "s6's rule on every consecutive pair, not windows"),
-    "i9_folds": ("W5", 0, "s6's fold rule"),
-    "i10_follows_its_tube": ("W5", {"diff_cm": 0.1, "every": 20},
-                             "t56 against the animated rig mesh, p95, frame minus rest, sh020 / sh025"),
+    "i8_transfer_and_blender_anims": ("W4 / W5", {"p95_cm": 0.1, "lock_frames": 0},
+                                      "items 8-10 on the transfer anim and the Blender anim (W4's round trip); the "
+                                      "shot step runs the clean anims of W2's rig mesh only"),
     "i10_sh025_curl": ("W5", {"diff_cm": 0.1}, "the same on the sh025 Curl case (t113 blocker 2)"),
-    "i11_shot_frame": ("W5", {"max_s": 1.1, "target_s": 1.0}, "a shot frame of output 1 on Helen"),
-    "i11_match": ("W5", {"max_s": 0.5}, "once per input change"),
     "i11_cache_flow": ("W5", {"within_share": 0.10}, "disk and time as S-SHOT measured them"),
     "i12_sim_lock_follows_guide": ("W6", {"p95_cm": 0.1}, "centreline against the simmed guide"),
     "i12_other_locks": ("W6", "byte-equal to the run without the mark", "locks not marked Houdini sim"),
@@ -102,8 +103,6 @@ NOT_HERE = {
                        "(also W1 / W6; on 076's A5)"),
     "i13_real_input": ("W8", {"ui_scales": [1.0, 1.5]}, "real input on the secondary monitor (needs the user's yes)"),
     "i13_grabs_and_contrast": ("W3", {"widths_px": [400, 760, 1100]}, "grabs and the contrast pairs"),
-    "i14_control_still_head": ("W5", {"within_cm": 0.001},
-                               "the transfer anim of a still head gives the rest groom"),
     "i14_faults_fail": ("W5", {"cases": ["tube moved 1 cm", "root zone off", "wrong match"]},
                         "each fault run fails grooming-check (metrics' synthetic cases: test_grooming_check_shot.py)"),
 }
@@ -321,6 +320,37 @@ def judge_drawn(unwired, wired, trips=None):
              {"unwired": brief(unwired, un), "mesh_wired_no_mesh_lock": brief(wired, wi)})]
 
 
+def shot_rows(tag, run):
+    """Items 8-11 and 14's control from one accept_v04_shot.py JSON: [(item, ok, value, limit, note)]."""
+    if not run.get("done"):
+        return [(f"i8_shot_ran_{tag}", False, run.get("errors") or run.get("error") or "no JSON", "done", "")]
+    out = []
+    for row in run["judged"]:
+        item = SHOT_ITEMS.get(row["check"])
+        if item is None or (row["check"] == "shot_joint_turn_worst_deg" and not row.get("judged")):
+            continue
+        out.append((f"{item}_{tag}", row["pass"], {"value": row["value"], "where": row.get("where")}, row["limit"],
+                    row.get("why", "")))
+    tube = run.get("tube") or []
+    bad = [t for t in tube if not t.get("pass")]
+    out.append((f"i10_follows_its_tube_{tag}", bool(tube) and not bad,
+                {"frames": [t.get("frame") for t in tube], "failing": [[t.get("frame"), t.get("locks_over")] for t in bad]},
+                {"diff_cm": 0.1, "every": 20}, "qc_metrics.judge_tube, frame minus rest, every 20th point"))
+    cook = run.get("frame_cook_s") or {}
+    out.append((f"i11_shot_frame_{tag}", cook.get("median") is not None and cook["median"] <= FRAME_MAX_S,
+                {k: round(v, 3) for k, v in cook.items()}, {"max_s": FRAME_MAX_S, "target_s": 1.0},
+                "output 1 cooked per frame, the median frame; the first frame (with the match) and the worst beside"))
+    m = run.get("match_s")
+    out.append((f"i11_match_{tag}", m is not None and m <= MATCH_MAX_S, m, {"max_s": MATCH_MAX_S},
+                "RIG_SHOT's match, once per input change"))
+    ctl = run.get("control") or []
+    worst = max((c["max_cm"] for c in ctl), default=None)
+    out.append((f"i14_control_still_head_{tag}", bool(ctl) and worst is not None and worst <= CONTROL_CM,
+                {"max_cm": worst, "frames": [c["frame"] for c in ctl]}, {"within_cm": CONTROL_CM},
+                "input 2 = the groom's own rig mesh at rest, input 4 = the rest scalp: output 1 against the rest groom"))
+    return out
+
+
 def not_here_rows(steps):
     return [{"item": name, "pass": "not_here", "value": "not_here", "limit": limit, "evidence": "plan section 7",
              "note": f"{wave}: {what}"}
@@ -351,6 +381,8 @@ class Run:
         self.blender = _arg(argv, "--blender", BLENDER)
         self.sides = _arg(argv, "--sides", f"{HERE}/helen_v01_sides_hand.json")
         self._rig = None
+        self.anims = _arg(argv, "--anims")                   # holds <shot>/rig_mesh.$F4.bgeo.sc (t136_clean_anim/out)
+        self._shot_runs = None
         os.makedirs(self.out, exist_ok=True)
         sys.path.insert(0, self.suite)
         sys.path.insert(0, HERE)
@@ -611,8 +643,34 @@ class Run:
         """Item 6: the export round trip, usdchecker, failed publishes, and the point-order table (W4)."""
         self._rig_rows("i6")
 
+    def shots(self):
+        """accept_v04_shot.py on each SHOT_RUNS shot (a process each, run once for items 8-11 and 14)."""
+        if self._shot_runs is None:
+            jobs = []
+            for tag, scene in SHOT_RUNS:
+                out = f"{self.out}/shot_{tag}.json"
+                argv = [self.hython, f"{HERE}/accept_v04_shot.py", self.suite, f"{self.work}/{scene}",
+                        f"{self.anims}/{tag}", out, "--shot", tag]
+                env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
+                           PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+                jobs.append((f"shot_{tag}", argv, env, out))
+            with cf.ThreadPoolExecutor(min(self.jobs, len(jobs))) as ex:
+                self._shot_runs = dict(ex.map(self._one, jobs))
+        return self._shot_runs
+
+    def step_shot(self, prefix):
+        missing = [p for p in (self.work, self.anims) if not p or not os.path.isdir(p)]
+        if missing:
+            self.add(f"{prefix}_shot_inputs", False, missing or "--work / --anims not given", "both there")
+            return
+        for tag, _scene in SHOT_RUNS:
+            for item, ok, value, limit, note in shot_rows(tag, self.shots()[f"shot_{tag}"]):
+                if item.split("_")[0] == prefix:
+                    self.add(item, ok, value, limit, note, "clean anim of W2's rig mesh", f"shot_{tag}.json")
+
     def run(self):
-        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15}
+        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
+                 **{k: (lambda k=k: self.step_shot(k)) for k in ("i8", "i9", "i10", "i11", "i14")}}
         wanted = self.only or ["i%d" % k for k in range(1, 16)]
         try:
             for name in wanted:
