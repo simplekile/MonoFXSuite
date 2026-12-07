@@ -103,6 +103,16 @@ MATCH_SHAPE_MIN_DOT = 0.9      # ... and direction within ~25 degrees (when the 
 
 MATCH_UNCHANGED_TOL = 1e-5     # root and length within 1e-5 x length: the mesh did not change -> "ok"
 
+# A crumb of the hair mesh is not a lock (logic.crumb_flags, t139): its spine is under CRUMB_CM and under
+# CRUMB_SHARE of the mesh's longest piece (the second keeps wrong Units from dropping real locks).
+# Measured: the Goat's crumb 0.023 cm; shortest real lock Goat 10.6 cm, Helen 13.2 cm.
+CRUMB_CM = 0.5
+CRUMB_SHARE = 0.1
+# A piece whose spine winds over its mesh may not be one lock (logic.winds: both). Measured: the Goat's forehead
+# tuft 478 deg and 1.94; the largest among the real locks of the Goat and Helen 340 deg and 1.51.
+WINDING_TURN_DEG = 400.0
+WINDING_LEN_OVER_SIZE = 1.7
+
 # Region split (logic.region_owners): a lock's footprint radius = this x its measured root width.
 REGION_FOOTPRINT = 0.5
 # Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose

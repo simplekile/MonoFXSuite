@@ -599,20 +599,32 @@ def test_local_region_update_equals_the_full_split():
             near2 = [[(rng.uniform(0, 1.5), l) if l == lid else (d, l) for d, l in row] for row in near2]
         full = logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i2, reach=l2, **kw)
         st = {}
+        cache: dict = {}      # per scalp (region_candidates' reach columns), kept across the updates of one trial
         near_old = logic._nearest_points(pts, pg, roots, groups, reach=lim) if trial % 2 else None
         local = logic.region_owners_local(pts, r2, f2, g2, pg, old, {lid}, near2, influence=i2, reach=l2,
                                           mesh_old=near, groups_old=groups, stats=st, nearest_old=near_old,
-                                          roots_old=roots, reach_old=lim, first_old=st0.get("first"), **kw)
+                                          roots_old=roots, reach_old=lim, first_old=st0.get("first"),
+                                          given_old=st0.get("given") if trial % 3 else None, cache=cache, **kw)
         assert local == full, (trial, what)
         checked += st["points"] < len(pts)
         if kw["shrink"] and lid in i2:   # the slider dragged on, from the local split's own record
             i3 = dict(i2)
             i3[lid] = rng.choice([0.0, rng.uniform(0.0, 1.0), 1.0, rng.uniform(1.0, 3.0)])
             moved = set() if i2[lid] < 1.0 and i3[lid] < 1.0 else {lid}     # under 1 only: the first split stays
+            # the depth searches of the last update kept for locks whose territory and inputs stayed (given_old), the
+            # caches of the scalp (cache) shared across the updates
+            st3: dict = {}
             again = logic.region_owners_local(pts, r2, f2, g2, pg, local, moved, near2, influence=i3, reach=l2,
-                                              mesh_old=near2, groups_old=g2, stats={}, nearest_old=st["nearest"],
-                                              roots_old=r2, reach_old=l2, first_old=st["first"], **kw)
+                                              mesh_old=near2, groups_old=g2, stats=st3, nearest_old=st["nearest"],
+                                              roots_old=r2, reach_old=l2, first_old=st["first"],
+                                              given_old=st.get("given"), cache=cache, **kw)
             assert again == logic.region_owners(pts, r2, f2, g2, pg, near2, influence=i3, reach=l2, **kw), trial
+            if "first" in st3:       # and once more, nothing changed: every lock's depth search taken as it was
+                same = logic.region_owners_local(pts, r2, f2, g2, pg, again, set(), near2, influence=i3, reach=l2,
+                                                 mesh_old=near2, groups_old=g2, stats={}, nearest_old=st3["nearest"],
+                                                 roots_old=r2, reach_old=l2, first_old=st3["first"],
+                                                 given_old=st3.get("given"), cache=cache, **kw)
+                assert same == again, trial
     assert checked > 20      # the local update really skipped points in many trials
 
 

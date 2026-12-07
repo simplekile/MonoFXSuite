@@ -563,6 +563,47 @@ def step_opts():
         "KNOWN: B2's first build against this one; changed references with their causes", "opts_new1.json, opts_fe9cc04.json")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# t139: a crumb in the hair mesh is not a lock
+# ---------------------------------------------------------------------------------------------------------------------
+def step_crumb():
+    out = f"{OUT}/crumb.json"
+    env = dict(os.environ, HOUDINI_USER_PREF_DIR=PREFS, PYTHONDONTWRITEBYTECODE="1", HOUDINI_MAXTHREADS="1",
+               PYTHONPATH=os.pathsep.join([SUITE, SUITE + "/packages/monofx_pipeline_common/src"]))
+    r = run([("crumb", [HYTHON, f"{HERE}/accept_v03_crumb.py", SUITE, sc("helen_v01.hiplc"), out], env, out)])["crumb"]
+    if not r.get("done"):
+        add("crumb_ran", False, r.get("error"), "a result", "accept_v03_crumb.py", "crumb.out")
+        return
+    plain, new, off, old, again = (r[k] for k in ("plain", "crumb_detect", "rule_off", "old_scene_opened",
+                                                  "old_scene_detected"))
+    extra = sorted(set(off["locks"]) - set(plain["locks"]))
+    grown = sum(off["by_lock"].get(str(i), 0) for i in extra)
+    add("crumb_control_rule_off_grows_hair", len(extra) == 1 and grown > 0, {"locks": extra, "strands": grown},
+        "without the rule the crumb is one lock with strands", "the bug this check guards", "crumb.json")
+    add("crumb_helen_has_none", not plain["warnings"] and plain["shortest_cm"] > 10 * 0.5,
+        {"pieces": plain["pieces"], "shortest_cm": plain["shortest_cm"], "warnings": plain["warnings"]},
+        "no crumb on Helen; its shortest lock over 10 x the limit", "threshold floor", "crumb.json")
+    add("crumb_helen_no_winding_spine", not any("winds" in w for w in plain["all_warnings"]), plain["all_warnings"],
+        "no Helen spine flagged as winding over its mesh", "t139: the warning's false positives", "crumb.json")
+    add("crumb_detect_makes_no_lock",
+        new["locks"] == plain["locks"] and new["by_lock"] == plain["by_lock"] and not new["orphans"],
+        {"locks": len(new["locks"]), "plain": len(plain["locks"]), "strands": sum(new["by_lock"].values()),
+         "plain_strands": sum(plain["by_lock"].values())},
+        "the same locks and strands a lock as without the crumb", "", "crumb.json")
+    add("crumb_is_warned_not_undetected", len(new["warnings"]) == 1 and new["undetected"] == 0 and not new["errors"],
+        {"warnings": new["warnings"], "undetected": new["undetected"], "errors": new["errors"]},
+        "one preflight warning, nothing blocks Publish", "", "crumb.json")
+    add("crumb_old_scene_grows_nothing_on_it",
+        all(str(i) not in old["by_lock"] for i in extra) and any("Detect locks" in w for w in old["warnings"]),
+        {"crumb_strands": {i: old["by_lock"].get(str(i), 0) for i in extra}, "warnings": old["warnings"]},
+        "a stored crumb lock grows no hair before any Detect, and the warning says Detect", "", "crumb.json")
+    add("crumb_old_scene_detect_drops_it",
+        again["locks"] == plain["locks"] and again["by_lock"] == plain["by_lock"] and not again["orphans"]
+        and not again["counts"].get("orphaned"),
+        {"locks": len(again["locks"]), "orphans": again["orphans"], "counts": again["counts"]},
+        "Detect removes it (not missing); strands a lock as without the crumb", "", "crumb.json")
+
+
 NOT_HERE = {
     "i8_gui_real_input": ("B3", "the panel's GUI steps with real input at UI 1.0 and 1.5 on the secondary monitor: "
                                 "B3's GUI pass, 32 of 32 (plan block 'B3 panel: real-input GUI pass'); a GUI run needs "
@@ -571,7 +612,7 @@ NOT_HERE = {
 
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
-                     ("fx", step_fx)):
+                     ("fx", step_fx), ("crumb", step_crumb)):
         if want(step):
             C.log("step", step)
             C.run(f"step_{step}", fn)
