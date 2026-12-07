@@ -122,6 +122,27 @@ Khó đoán, xếp theo mức gây rối (số trên Goat ở trên):
    Một cái menu đổi nghĩa của thanh kia.
 5. Lock vẽ mới nhận Overlap / Influence / Max reach của All locks, vốn chỉnh cho lock mesh.
 6. Sửa Width / Depth của lock là sửa vùng skin; panel không nói.
+7. Lớp Influence chỉ hạ được Influence, không nâng được (mục 3b): với lock Influence 0, sơn gì cũng không đổi gì.
+
+### 3b. Lớp Influence (paint / fill trên skin)
+
+Cách chạy hôm nay (`grooming_masks.influence_of`, `influence_by_prim`): kết quả lớp = các lớp paint / fill con chồng
+trên nền trắng, kẹp vào 0..1, rồi qua opacity; mỗi ô skin lấy trung bình các góc. Influence thật của lock ở ô đó =
+Influence của lock x tích các lớp phủ lên lock. Không tác dụng trong oval. Vì kẹp 0..1 nên lớp chỉ **hạ** Influence;
+muốn lớp làm lock lan rộng thì phải đặt Influence trên 1 trước.
+
+Đo trên goat_try (HEAD 6f4a63d, rest; `py/exp_layer.py`, kết quả lớp gán thẳng vào split như `influence_by_prim`
+trả về, cho forehead_03 (lock vẽ) và hair_top_10 (lock mesh), số ô = ô có chủ / ô trong oval):
+
+- Cảnh **không có lớp Influence nào** (chỉ lớp density nền).
+- Influence 0, lớp 0.5 hoặc 0 khắp nơi: **0 ô đổi chủ**. Đúng như anh đoán: 0 nhân gì cũng ra 0.
+- Influence 1, lớp 0.5: 153 ô đổi chủ, forehead_03 337 -> 202 ô (55 trong oval), hair_top_10 không đổi (618).
+- Influence 1, lớp 0 (đen): 505 ô đổi chủ, forehead_03 337 -> 149, hair_top_10 618 -> 301: ra **đúng bằng để
+  Influence 0**. Tức là sơn đen cũng vướng lỗi ở mục 1: skin nhả ra chạy sang hàng xóm, không bỏ trống, nên lớp
+  Influence không dùng được để "cắt chỗ không mọc".
+
+Nên với Goat (mọi lock 0) lớp Influence hiện vô dụng; artist muốn dùng phải nâng lock lên 1 rồi sơn tối chỗ muốn
+lock rút lại.
 
 ## 4. Cách làm gọn (anh chọn; mockup làm sau khi anh chọn hướng có đổi UI)
 
@@ -144,6 +165,22 @@ không nhận của All locks; (2) Max reach của lock / group hiện trên hà
 nói rõ "0 chỉ là oval khi hàng xóm cũng nhả được"; (4) panel thêm dòng "x % gốc ngoài oval" cho lock đang chọn.
 - Được: không đổi look cảnh cũ; lock vẽ mới hết phủ trán (main_01 sẽ như forehead_xx); ít rủi ro, ra v0.3.x nhanh.
 - Mất: Influence vẫn ba nghĩa; Goat để mọi lock 0 vẫn có gốc ngoài oval (forehead_03 61 %).
+
+**Lớp Influence trong từng hướng:**
+
+- **A**: vẫn nhân. Sơn đen = Influence 0 tại đó, và nhờ A thì skin đó thật sự trống (không ai Influence 0 nhận nó),
+  nên lớp thành cách "khoét" vùng của lock theo nét sơn. Vẫn chỉ hạ được; lock Influence 0 sơn gì cũng không đổi
+  (nó đã là chỉ oval). Artist: để lock 1, sơn tối chỗ không muốn lock đó mọc.
+- **B**: không còn thanh Influence để nhân, nên lớp đổi nghĩa thành **mặt nạ "chỗ gốc được mọc"** của lock / group:
+  trắng = mọc theo menu của lock, đen = không mọc (trừ oval), xám = mật độ ở đó giảm theo (đọc như density, không
+  dời biên). Với "Lan rộng" có thể cho lớp trắng kéo dài phần lan (thay thanh cm bằng vùng sơn). Artist: chọn lock,
+  sơn vùng được phép, không cần hiểu tích số.
+- **C**: giữ như hôm nay (nhân, chỉ hạ). Thêm: panel báo khi lớp phủ lên lock Influence 0 ("lớp này không tác dụng:
+  lock đang Influence 0"), và tooltip lớp nói lớp chỉ hạ được.
+
+**Có nên gộp vào đề xuất không:** có, nhưng nhỏ. Với C cho v0.3.x chỉ thêm dòng báo + tooltip (không đổi kết quả).
+Lớp chỉ thật sự có ích sau A (sơn đen thì trống thật) hoặc B (mặt nạ vùng mọc); nên chuyển nghĩa lớp đi cùng A/B ở
+v0.4, không làm riêng. Nếu chọn B thì lớp density và lớp "chỗ được mọc" nên cùng một kiểu sơn trong panel.
 
 Em đề xuất **C ngay cho v0.3.x** (sửa đúng cái anh vấp: lock vẽ mới phủ trán), rồi **A hoặc B cho v0.4** khi anh
 muốn Influence 0 thật sự là "chỉ oval".
