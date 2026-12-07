@@ -2069,3 +2069,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
   `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
+- v0.4 rig mesh to Blender (spikes S-UV / S-ORDER, t130 / t131, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md`
+  section 4): ROP FBX writes `groom_id` as a UV set only with type info `texturecoord` (else FBX user data, which
+  Blender drops); it orders UV sets by name, so Blender makes `groom_id` render-active and the add-on's anim cache /
+  `wm.usd_export` then write it as `st`: the import step makes the texturing map render-active. ROP FBX without Convert
+  Units lands in Blender at scale 0.01. `lock_id` survives only a USD import (lost by FBX import, Blender's FBX export
+  and the anim cache), so it is never the shot's fallback. A point-order table keyed by prim name matches a re-sorted
+  mesh wrongly without a word: it needs a topology check.
