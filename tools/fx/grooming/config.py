@@ -438,3 +438,31 @@ UNDO_EFFECT: dict[str, str] = {
     "section": "MONO Grooming: Section shape",
     "outline": "MONO Grooming: Drawn section",
 }
+
+# ---- v0.4 W1a (docs/plans/grooming_v0_4.md, block "W1a model contract") ----
+# Measured conversion (plan 5.1): a mesh lock's card measured once into the lock (`model.Measured`). Its outline is
+# the polar radius at MEASURED_ANGLES equal angles about the spine, in the half width x half depth box (1 = the box's
+# edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
+SECTION_MEASURED = "measured"          # a shape key's shape: the lock's own measured outline at that place
+MEASURED_ANGLES = 32
+MEASURED_R_MIN = 0.05                  # an outline radius is kept within these (a sector with no sample interpolated)
+MEASURED_R_MAX = 4.0
+UNDO_MEASURE = "MONO Grooming: Measure locks"
+UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
+# A lock's motion in a shot (plan 5.6, P11 (a)): follow the rig mesh (default) or a Houdini hair sim of its guide
+MOTION_RIG_MESH = "rig_mesh"
+MOTION_HOUDINI_SIM = "houdini_sim"
+MOTIONS: tuple[str, ...] = (MOTION_RIG_MESH, MOTION_HOUDINI_SIM)
+# The hair rig's frozen record (plan 5.3, P2 (a): the last publish's `_grooming/rig_map.json` is the truth, the scene
+# keeps a copy). Joints per lock: one per RIG_JOINT_SPACING_CM of its length, RIG_JOINTS_MIN..MAX, frozen at the first
+# publish. Rig mesh resolution (P9 (a)): RIG_SIDES x RIG_RINGS, frozen per lock. Side (P8 (a)): the root's x against
+# the scalp's centre plane, a centre band RIG_SIDE_BAND_CM wide in all (+-half of it reads centre)
+RIG_JOINT_SPACING_CM = 8.0
+RIG_JOINTS_MIN = 4
+RIG_JOINTS_MAX = 12
+RIG_RINGS = 24
+RIG_SIDES = 8
+RIG_SIDE_BAND_CM = 1.0
+RIG_SIDES_NAMES: tuple[str, ...] = ("l", "r", "x")
+RIG_BONE_PREFIX = "hair_"
+RIG_ROOT_BONE = "c_hair_root.x"

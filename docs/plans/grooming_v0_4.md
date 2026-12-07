@@ -428,6 +428,63 @@ lesson: "files do not overlap" was wrong once).
 | **W8 Check** | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
 | **W9 User look, release** | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
 
+### W1a model contract (session 083, 2026-12-07; branch `claude/grooming-v04-w1-measured-8f3878`)
+
+The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migration), `config.py` (constants), `logic.py`
+(pure helpers); pytest `tests/test_grooming_w1a_model.py` (24 tests) and the schema literals of five older test files.
+
+- **SCHEMA 10.** Migration 9 -> 10 changes only the number: a schema 9 file has no `measured`, no `motion`, no `rig`, so
+  every lock follows its card as before (v0.3 opens byte for byte, P1 (a)); the JSON on the node is rewritten only by the
+  next edit. A file of schema 11 or later is refused (as before).
+- **`Lock.measured: Measured | None`** (default None = not measured, the v0.3 lock). Only a lock of the mesh
+  (`source` "mesh") keeps one; a drawn lock's is dropped on read. `Lock.is_measured`. Fields (all required except the
+  last two, which default to no gap):
+
+  | field | kind | meaning |
+  |---|---|---|
+  | `date`, `piece` | str | ISO date of the measure; the mesh piece's name it was measured from ("Measured on <date> from <piece>") |
+  | `samples` | int | `measure_samples` used (the 2 % check re-measures with the same) |
+  | `unit_cm` | float > 0 | cm a scene unit when measured |
+  | `k` | int >= 2 | stations = the spine points as SPINES_RAW holds them (49 with `spine_points` 48) |
+  | `u` | K numbers, non-decreasing | curveu 0..1 |
+  | `points`, `tangent`, `axis` | K x 3 | spine point (rest scene space), unit tangent, unit width axis; the root end Detect took first, before `root_flip`, Root to skin, settings and edits (they apply after, as to any mesh lock) |
+  | `width`, `depth` | K | full width / depth (scene units, the network's `lock_width` / `lock_thick`) |
+  | `twist` | K | radians (`lock_twist`) |
+  | `outline` | K x 32 (`config.MEASURED_ANGLES`) | polar radii in the station's half box (x = a / (width / 2), y = b / (depth / 2)), ray j at angle 2 pi j / 32 from the width axis towards tangent x axis; 1 = the box's edge on an axis; kept in 0.05..4 |
+  | `root_gap` | 2 | the root end's / the other end's mesh edge off the skin (scene units) |
+  | `root_gap_v` | 2 x 3 | the move putting each on the skin |
+
+  Arrays are stored as number strings (`"%.9g"`, float32-exact; `outline` `"%.6g"`), read by `Measured.values(name)`
+  (flat) / `rows(name)`; `Measured.make(...)` builds one from lists or numpy arrays. Reason: K x 46 numbers a lock as JSON
+  lists with `indent=1` put one number a line (several MB for Helen, parsed on every cook); as strings the record is
+  ~20 KB a lock and decoded once (`functools.lru_cache`).
+- **`Lock.motion: str`**, `config.MOTIONS` = ("rig_mesh", "houdini_sim"), default "rig_mesh" (plan 5.6). Absent reads
+  "rig_mesh".
+- **`GroomData.rig: RigRecord | None`** (P2 (a): a copy of the last publish's `_grooming/rig_map.json`; None until the
+  first rig publish). `RigRecord(version, slot_high, locks: [RigLock])`, `entry(lock_id)`, `next_slot()` /
+  `take_slot()` (a slot is never given twice: past `slot_high` and every entry's). `RigLock(lock_id, slot, side
+  "l"|"r"|"x", name (bone base), group (group bone base), joints, rings = 24, sides = 8 (P9 (a)), first_version, gone,
+  renames [[old, new, version]])`, `bones()` = `logic.bone_names`.
+- **Refused, never dropped:** a field `Measured`, `RigRecord` or `RigLock` does not know, and a `motion` value not in
+  `config.MOTIONS`, raise `model.NewerRecord` (a ValueError, as a newer schema). A rig entry with a wrong type (side not
+  l / r / x, a count not a whole number, no name) raises ValueError: a frozen bone name is never guessed. A `measured`
+  record that is not usable (wrong counts, NaN, u going back, wrong types) reads as None: that lock follows its card and
+  the offer to measure shows (W1).
+- **Pure helpers (`logic`):** `measured_outline(a, b, station, widths, depths)` (samples -> K x 32 radii: largest radius
+  of the samples nearest each ray; empty rays from their neighbours, R^2 linear; a station with no sample from the
+  nearest one; none at all: the box), `outline_rays(radii, 128)` (to the section tables' 128 rays, `effects.r_at`'s
+  model), `spine_offsets(points, tangents, axes, samples)` (nearest station and (a, b) offsets), `bone_base(name)`
+  (anything but `[A-Za-z0-9_]` -> `_`, `hair_` in front when missing), `bone_names(base, joints, side)` (deform
+  `<base>_NN.<side>`, `c_` controls, `<base>_end.<side>`), `group_bone(group)` (`c_<base>_grp.x`), `joint_count(cm)`
+  (one per 8 cm + 1, 4-12, the handles' rule), `lock_side(root_x, centre_x, unit_cm)` (P8 (a): within 0.5 cm of the
+  centre plane "x", +x "l", -x "r").
+- **Constants (`config`):** `SECTION_MEASURED` "measured", `MEASURED_ANGLES` 32, `MEASURED_R_MIN / MAX` 0.05 / 4,
+  `UNDO_MEASURE`, `UNDO_MEASURE_AGAIN`, `MOTION_*`, `RIG_JOINT_SPACING_CM` 8, `RIG_JOINTS_MIN / MAX` 4 / 12, `RIG_RINGS`
+  24, `RIG_SIDES` 8, `RIG_SIDE_BAND_CM` 1, `RIG_SIDES_NAMES`, `RIG_BONE_PREFIX` "hair_", `RIG_ROOT_BONE` "c_hair_root.x".
+- Not in W1a (later waves): who writes `rig` and when (W3 / W4), slots on the rig mesh (W2), the side's per-lock override
+  (P8's "override in Properties", W3), Orphan keeping `measured` (a measured lock never goes missing at Detect: W1 keeps
+  it, see W1's block).
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's

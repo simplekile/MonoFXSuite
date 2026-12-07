@@ -3171,3 +3171,143 @@ def thick_floor(width, thick, share: float, s=0.0):
     s = np.clip(np.asarray(s, dtype=float), -1.0, 1.0)
     want = max(float(share), 0.0) * np.asarray(width, dtype=float) * np.sqrt(np.maximum(1.0 - s * s, 0.0))
     return np.maximum(np.asarray(thick, dtype=float), want)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.4 W1a / W1: the measured conversion (docs/plans/grooming_v0_4.md 5.1, block "W1a model contract")
+# ---------------------------------------------------------------------------------------------------------------------
+
+def measured_outline(a, b, station, widths, depths, angles: int = config.MEASURED_ANGLES):
+    """Pure (numpy): each station's outline as `angles` polar radii (plan 5.1) from samples of the card. `a`, `b`: each
+    sample's offset from its station's spine point along the width axis and along tangent x axis (scene units);
+    `station`: its station index; `widths` / `depths`: each station's full width / depth. A sample at (a, b) lies at
+    (a / (w / 2), b / (d / 2)) in the station's half box; each ray (angle 2 pi j / angles, 0 along the width axis)
+    takes the largest radius of the samples nearest it. A ray no sample is nearest is filled from its neighbours (R^2
+    linear in the angle, the section tables' model), a station with no sample from the nearest station that has one,
+    and with none at all the box. Radii are kept within config.MEASURED_R_MIN..MAX. Returns a (K, angles) array."""
+    np = _np()
+    W = np.asarray(widths, dtype=float)
+    D = np.asarray(depths, dtype=float)
+    K = len(W)
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    hw = np.maximum(0.5 * W, 1e-12)
+    hd = np.maximum(0.5 * np.maximum(D, 1e-3 * W), 1e-12)
+    R = np.full((K, angles), -1.0)
+    if len(st):
+        ok = (st >= 0) & (st < K) & np.isfinite(A) & np.isfinite(B)
+        st, A, B = st[ok], A[ok], B[ok]
+        x, y = A / hw[st], B / hd[st]
+        r = np.hypot(x, y)
+        j = np.rint(np.mod(np.arctan2(y, x), 2 * math.pi) / (2 * math.pi) * angles).astype(int) % angles
+        np.maximum.at(R, (st, j), r)
+    th = 2 * math.pi * np.arange(angles) / angles
+    box = 1.0 / np.maximum(np.abs(np.cos(th)), np.abs(np.sin(th)))
+    have = (R >= 0).any(axis=1)
+    for k in range(K):
+        row = R[k]
+        got = np.flatnonzero(row >= 0)
+        if len(got) == 0 or len(got) == angles:
+            continue
+        r2 = row[got] ** 2
+        xs = np.concatenate([got - angles, got, got + angles]).astype(float)
+        R[k] = np.sqrt(np.interp(np.arange(angles, dtype=float), xs, np.concatenate([r2, r2, r2])))
+    if have.any():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            R[k] = R[idx[np.argmin(np.abs(idx - k))]]
+    else:
+        R[:] = box
+    return np.clip(R, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+
+
+def outline_rays(radii, rays: int = config.SECTION_RAYS):
+    """Pure (numpy): a measured outline (radii at len(radii) equal angles) at `rays` equal angles, R^2 linear in the
+    angle between its rays (effects.r_at's model), so a section key reads the same shape."""
+    np = _np()
+    R = np.asarray(radii, dtype=float)
+    k = len(R)
+    x = np.arange(rays) / rays * k
+    j = np.floor(x).astype(int) % k
+    f = x - np.floor(x)
+    return np.sqrt(R[j] ** 2 * (1 - f) + R[(j + 1) % k] ** 2 * f)
+
+
+def spine_offsets(points, tangents, axes, samples):
+    """Pure (numpy): each sample's place against a spine (K points with their tangent and width axis): its nearest
+    station (the nearest point on the polyline, rounded to the station there) and its offset there along the width
+    axis (a) and along tangent x axis (b), the frame interpolated along the segment. Returns (station, a, b)."""
+    np = _np()
+    P = np.asarray(points, dtype=float)
+    T = np.asarray(tangents, dtype=float)
+    X = np.asarray(axes, dtype=float)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+    if len(S) == 0 or len(P) < 2:
+        return np.zeros(0, int), np.zeros(0), np.zeros(0)
+    seg0, seg1 = P[:-1], P[1:]
+    d = seg1 - seg0
+    L2 = np.maximum(np.einsum("ij,ij->i", d, d), 1e-30)
+    best = np.full(len(S), np.inf)
+    bi = np.zeros(len(S), int)
+    bf = np.zeros(len(S))
+    for i in range(len(seg0)):         # K segments, every sample: a lock has ~4000 samples, 48 segments
+        f = np.clip(((S - seg0[i]) @ d[i]) / L2[i], 0.0, 1.0)
+        q = seg0[i] + f[:, None] * d[i]
+        dist = np.einsum("ij,ij->i", S - q, S - q)
+        m = dist < best
+        best[m], bi[m], bf[m] = dist[m], i, f[m]
+    c = P[bi] + bf[:, None] * d[bi]
+    t = T[bi] * (1 - bf)[:, None] + T[bi + 1] * bf[:, None]
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    x = X[bi] * (1 - bf)[:, None] + X[bi + 1] * bf[:, None]
+    x = x - t * np.einsum("ij,ij->i", x, t)[:, None]
+    x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+    m = np.cross(t, x)
+    off = S - c
+    station = np.where(bf < 0.5, bi, bi + 1)
+    return station, np.einsum("ij,ij->i", off, x), np.einsum("ij,ij->i", off, m)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.4 W1a: the hair rig's frozen record, names (plan 5.3; W3 builds the chains on them)
+# ---------------------------------------------------------------------------------------------------------------------
+
+_BONE_BAD = re.compile(r"[^A-Za-z0-9_]+")
+
+
+def bone_base(name: str) -> str:
+    """The frozen base of a lock's (or group's) bone names: its name with anything but letters, digits and "_" made
+    "_" (a dot is the side's), starting with config.RIG_BONE_PREFIX ("hair_bang_05"; "bang" -> "hair_bang")."""
+    base = _BONE_BAD.sub("_", str(name or "")).strip("_") or "lock"
+    return base if base.startswith(config.RIG_BONE_PREFIX) else config.RIG_BONE_PREFIX + base
+
+
+def bone_names(base: str, joints: int, side: str) -> dict:
+    """A lock's bones (decided, plan 5.3): deform `<base>_NN.<side>` (01 at the root), controls `c_` + the same, the
+    end joint `<base>_end.<side>` (USD / FBX only, no weight, no control)."""
+    if side not in config.RIG_SIDES_NAMES:
+        raise ValueError(f"side {side!r} is not one of {config.RIG_SIDES_NAMES}")
+    deform = [f"{base}_{i:02d}.{side}" for i in range(1, int(joints) + 1)]
+    return {"deform": deform, "control": ["c_" + n for n in deform], "end": f"{base}_end.{side}"}
+
+
+def group_bone(group: str) -> str:
+    """A lock group's control bone, `c_<group>_grp.x` (plan 5.3; "hair_bang" -> "c_hair_bang_grp.x")."""
+    return f"c_{bone_base(group)}_grp.x"
+
+
+def joint_count(length_cm: float) -> int:
+    """Deform joints of a lock's chain at its first publish (decided: one per ~8 cm, 4-12), the handles' rule
+    (`handle_count`) with config.RIG_JOINT_SPACING_CM."""
+    n = int(math.ceil(max(float(length_cm), 0.0) / config.RIG_JOINT_SPACING_CM - 1e-9)) + 1
+    return min(config.RIG_JOINTS_MAX, max(config.RIG_JOINTS_MIN, n))
+
+
+def lock_side(root_x: float, centre_x: float, unit_cm: float = 1.0, band_cm: float = config.RIG_SIDE_BAND_CM) -> str:
+    """P8 (a): "x" when the root lies within half the centre band of the scalp's centre plane (x), "l" on +x (the
+    character's left, facing +z), "r" on -x."""
+    d = (float(root_x) - float(centre_x)) * float(unit_cm)
+    if abs(d) <= 0.5 * float(band_cm):
+        return "x"
+    return "l" if d > 0 else "r"
