@@ -1531,6 +1531,17 @@ counted: the production pilot after the release, and any spike that sends a deci
   Isolate, F in the panel, multi-delete from the menu and trash button, Ctrl+Z, radial › Draw lock.
   Lead: (6)(7)(8)(9)(10)(12)(13)(14) are bugs for card 093; (11) a KEYS-list wording fix there; (15) is feature asks
   for the user to pick (v0.4 panel work, not a v0.3 patch).
+  Round 3, Paint / Erase (drawn_01 › New density layer D = 0 › New paint layer): (16) Esc out of Paint in the viewport
+  left the scalp hidden (only strands, tool Houdini's View) with Display › X-ray ticked though X was never pressed;
+  X-ray off did not bring the head back, Display › Scalp did. Expected: Esc restores the display from before Paint.
+  (17) Entering Paint with Scalp shows: Layer drew a patchwork of white and dark faces on an all-black layer (legend
+  "dark: not painted"), through the first stroke; after the first Ctrl+click erase it drew right (uninitialised
+  colours or z-fighting). (18) Panel Del does nothing on a selected density layer either (same tree QShortcut as
+  (9)); row menu Delete works. Worked: B starts Paint, LMB paints and the D = 0 layer removes strands under it, wheel
+  radius (1 → 2.14 cm), Ctrl+click erase, F swaps Paint / Erase (HUD and bar follow), bar Eraser box, radial › Erase,
+  right-click menu (Paint/Erase, Scalp shows, Radius, Grey 0.5), panel Scalp tabs Layer / Result / Roots, Fill white,
+  Invert, Clear, Ctrl+Z / Ctrl+Shift+Z one step per stroke. Not tested: Ctrl+Shift+drag radius, Softness (the test
+  tool cannot hold a modifier during a drag). Lead: (16)(17)(18) go into card 093.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
