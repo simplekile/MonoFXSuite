@@ -218,6 +218,8 @@ STEP_ROWS = {
     "i6_usdchecker": "clean",
     "i6_failed_publish_leaves_no_file": {"files_left": 0},
     "i6_point_table": "every mesh's count and topology hash as the shot reads the anim publish; every lock matched",
+    "i15_publish_groom_and_rig": "a new node, input 1 never wired, drawn locks only: Publish writes the groom and "
+                                 "the rig's three files, a chain and a mesh a drawn lock, the scene's copy = the record",
 }
 BLENDER = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
 
@@ -274,6 +276,49 @@ def judge_rig(pub, fail, blender, tables, usdchecker):
     rows.append(("i6_point_table", t_ok, {k: {x: t.get(x) for x in ("meshes", "topo_same", "match_by_groom_id",
                                                                      "match_by_table")} for k, t in tables.items()}))
     return rows
+
+
+DRAWN_FILES = ["_grooming/grooming_data.json", "_grooming/publish.json", "_grooming/rig_map.json",
+               "char_Helen_grooming_mesh.usd", "char_Helen_grooming_publish.usd", "char_Helen_grooming_rig.fbx",
+               "char_Helen_grooming_rig.usd"]
+
+
+def drawn_publish_ok(run):
+    """Item 15's publish part on one run of accept_v04_drawn_publish.py."""
+    rig_ = run.get("rig") or {}
+    n = len(run.get("drawn") or [])
+    return bool(n and (run.get("publish") or {}).get("ok") and run.get("files") == DRAWN_FILES
+                and rig_.get("chains_of_drawn") and rig_.get("usd_joint_names_equal") and rig_.get("end_joints") == n
+                and len(rig_.get("usd_meshes") or []) == n and rig_.get("usd_meshes") == rig_.get("table_meshes")
+                and rig_.get("scene_copy_equals") and run.get("rig_mesh_tubes") == n and not run.get("errors"))
+
+
+def drawn_trip_ok(trip):
+    """Blender's round trip and the point-order table of one drawn-locks publish (W4's item 6 limits)."""
+    numbers, tables = trip.get("blender") or {}, trip.get("tables") or {}
+    return bool(len(numbers) == 2 and trip.get("usdchecker") == 0 and trip.get("blender_pass")
+                and all(x.get("weights", 1) <= 1e-4 and x.get("rest_cm", 1) <= 0.001 and x.get("posed_cm", 1) <= 0.01
+                        for x in numbers.values())
+                and len(tables) == 2 and all(t.get("meshes") and t.get("topo_same") == t.get("meshes") == t.get(
+                    "table_meshes") for t in tables.values()))
+
+
+def judge_drawn(unwired, wired, trips=None):
+    """[(item, ok, value)]: the item is the unwired run (plan 7 item 15) and its round trip; the wired one (the mesh
+    wired, no mesh lock) is shown beside it, never instead of it."""
+    trips = trips or {}
+
+    def brief(r, t):
+        return {"publish": (r.get("publish") or {}).get("message"), "files": len(r.get("files") or []),
+                "chains": (r.get("rig") or {}).get("chains"), "failed_steps": [x for x in r.get("steps", [])
+                                                                                if not x.get("ok")],
+                "errors": (r.get("errors") or [])[:3], "publish_ok": drawn_publish_ok(r),
+                "round_trip_ok": drawn_trip_ok(t), "round_trip": {k: t.get(k) for k in ("blender", "usdchecker")},
+                "tables": {k: {x: v.get(x) for x in ("meshes", "topo_same", "match_by_groom_id", "match_by_table")}
+                           for k, v in (t.get("tables") or {}).items()}}
+    un, wi = trips.get("unwired") or {}, trips.get("wired") or {}
+    return [("i15_publish_groom_and_rig", drawn_publish_ok(unwired) and drawn_trip_ok(un),
+             {"unwired": brief(unwired, un), "mesh_wired_no_mesh_lock": brief(wired, wi)})]
 
 
 def not_here_rows(steps):
@@ -501,13 +546,74 @@ class Run:
         """Item 5: bones frozen over three publishes (W4 publishes them; W3 made the record)."""
         self._rig_rows("i5")
 
+    def step_i15(self):
+        """Item 15, the publish part (W4): drawn locks only, from a new node; the scene part is W1's."""
+        scene = f"{self.work}/helen_v01.hiplc"
+        if not os.path.isfile(scene):
+            self.add("i15_inputs", False, "no helen_v01.hiplc in --work", "there")
+            return
+        out = f"{self.out}/drawn"
+        os.makedirs(out, exist_ok=True)
+        env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1", SUITE=self.suite,
+                   PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+        import hou
+        checker = os.path.join(hou.expandString("$HFS"), "bin", "usdchecker.exe" if os.name == "nt" else "usdchecker")
+        dept = "01_assets/_characters/char_Helen/04_grooming"
+
+        def run(tag, argv, exe=None):
+            if not os.path.isfile(f"{out}/{tag}.json"):
+                with open(f"{out}/{tag}.out", "w", encoding="utf-8") as fh:
+                    code = subprocess.run([exe or self.hython, *argv], env=env, stdout=fh, stderr=subprocess.STDOUT,
+                                          timeout=7200).returncode
+                self.checks.log("ran", tag, "exit", code)
+            try:
+                return json.load(open(f"{out}/{tag}.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+        runs, trips = {}, {}
+        for tag, extra in (("unwired", ["--unwired"]), ("wired", [])):
+            proj = f"{out}/project_{tag}"
+            runs[tag] = run(tag, [f"{HERE}/accept_v04_drawn_publish.py", scene, proj, f"{out}/{tag}.json", *extra])
+            if not (runs[tag].get("publish") or {}).get("ok"):
+                continue
+            folder = f"{proj}/{dept}/publish/v001"
+            rig_files = [f"{folder}/char_Helen_grooming_rig.fbx", f"{folder}/char_Helen_grooming_rig.usd"]
+            trip = {}
+            with open(f"{out}/usdchecker_{tag}.out", "w", encoding="utf-8") as fh:
+                trip["usdchecker"] = subprocess.run([checker, rig_files[1]], stdout=fh,
+                                                    stderr=subprocess.STDOUT).returncode
+            run(f"truth_{tag}", [f"{HERE}/accept_w4_truth.py", f"{proj}/{dept}/work/char_Helen_grooming_v001.hiplc",
+                                 f"{out}/truth_{tag}.json"])
+            log = f"{out}/blender_{tag}.out"
+            if not os.path.isfile(f"{out}/blender_{tag}/numbers.json"):
+                with open(log, "w", encoding="utf-8") as fh:
+                    subprocess.run([self.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                                    f"{self.suite}/tests/blender/accept_hair_rig_export.py", "--",
+                                    f"{out}/truth_{tag}.json", f"{out}/blender_{tag}", *rig_files],
+                                   env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=7200)
+            try:
+                trip["blender"] = json.load(open(f"{out}/blender_{tag}/numbers.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                trip["blender"] = {}
+            trip["blender_pass"] = os.path.isfile(log) and "ALL PASS" in open(log, encoding="utf-8",
+                                                                               errors="replace").read()
+            trip["tables"] = {}
+            for name, x in trip["blender"].items():
+                stem = "fbx" if name.endswith(".fbx") else "usd"
+                trip["tables"][stem] = run(f"table_{tag}_{stem}", [f"{HERE}/accept_w4_table.py", x["anim_usd"],
+                                                                   f"{folder}/_grooming/rig_map.json",
+                                                                   f"{out}/table_{tag}_{stem}.json"])
+            trips[tag] = trip
+        for item, ok, value in judge_drawn(runs["unwired"], runs["wired"], trips):
+            self.add(item, ok, value, STEP_ROWS[item], evidence="drawn/*.json")
+
     def step_i6(self):
         """Item 6: the export round trip, usdchecker, failed publishes, and the point-order table (W4)."""
         self._rig_rows("i6")
 
     def run(self):
-        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6}
-        wanted = self.only or ["i%d" % k for k in range(1, 15)]
+        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15}
+        wanted = self.only or ["i%d" % k for k in range(1, 16)]
         try:
             for name in wanted:
                 if name in steps:

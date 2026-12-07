@@ -990,6 +990,22 @@ accept_v04 steps i5 / i6 (their NOT_HERE rows removed); sandbox `tests/t143_w4/`
     publishes clean.
   - accept_v04 `--only i5,i6`: 11 / 12 PASS, the one FAIL is the sides. accept_v03 eq against `det_base_ffeb23c`:
     21 / 0 FAIL. pytest 2266 passed / 13 skipped.
+- **Item 15, the publish part** (accept_v04 step `i15`, row `i15_publish_groom_and_rig`;
+  `tests/houdini/grooming/accept_v04_drawn_publish.py`): a new MONO Grooming node in place of Helen's
+  (`helen_v01`), scalp wired, four locks drawn along four of Helen's guides, never Detected, Publish v001, then the same
+  truth / Blender / point-table / usdchecker as item 6. The row judges the run with input 1 **never wired**; the run
+  with the mesh wired and no mesh lock is shown beside it (the lead's ask until W1's `hair_wired` is in).
+  Head 9edde0a + this work, rest pose, no frames, cm:
+  - mesh wired, no mesh lock: Publish OK in 5.9 s, all 7 files (groom, mesh, rig USD, FBX, grooming_data, publish,
+    rig_map); 4 chains, one a drawn lock (l 10 joints, r 11, x 4, x 5), 66 joints, 4 end joints, 4 meshes in the USD
+    and the table; the scene's copy = the record; outputs 0-3 hold 4 / 3,360,123 / 1,568 / 776 points; Blender 62
+    bones, weights 0, heads 3.0e-5 (FBX) / 1.3e-5 (USD), rest 4.0e-5 / 2.6e-5, posed 1.6e-4 / 2.1e-4; table 4 / 4 same
+    topology on both paths, every lock MATCHED by `groom_id` and by the table; usdchecker clean. **Passes.**
+  - input 1 never wired: **FAIL until W1's fix**: the node errors at `rest_frame_hair` ("Not enough sources
+    specified", spreading to IN_HAIR, pieces...), Publish says "failed, nothing written" and leaves 0 files. Nothing
+    in W4's export depends on the hair mesh; re-run `--only i15` once 083's `hair_wired` is in the lead.
+  - For W1 (scene side, not W4's): the wired drawn-only groom publishes 95,417 strands for 4 drawn locks and
+    warns "61 locks are not in the groom data yet: press Detect locks".
 - **Not tested:** a GUI publish (panel strip, undo of the record step in the GUI); a scene in another unit than
   metres; a lock with a tube but no live chain (its points would have no weight: the publish refuses); W5's network
   reading these files (it is not built: the table is keyed by the mesh name, the last element of the anim cache's
@@ -1408,6 +1424,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W4 item 15 publish step (091):** same branch, block "W4 export" (item 15). accept_v04 `--only i15`:
+  mesh wired + drawn locks only publishes groom + rig and round-trips (all W4 limits); input 1 never wired fails at
+  `rest_frame_hair` and writes nothing, so the row is FAIL until 083's `hair_wired` is in the lead: re-run then.
+  083's own i15 rows are scene-side; mine is `i15_publish_groom_and_rig`.
 - **2026-12-07, W4 export done (091):** branch `claude/grooming-v04-w4-export-361837` (one commit on 9edde0a), block
   "W4 export" in 5.4. Publish writes the rig USD, FBX and rig_map.json (with the point-order table) through StagedFiles,
   P2 refuses first. Items 5 / 6: 11 / 12 PASS; **item 5 sides FAIL** (P8's rule 26 x on Helen against 9 x by hand, 29
