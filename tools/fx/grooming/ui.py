@@ -104,6 +104,7 @@ from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
 from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_effects as E
+from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import spine as S
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -749,7 +750,8 @@ class _RowDelegate(QStyledItemDelegate):
         self._tree = tree
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        return QSize(super().sizeHint(option, index).width(), self._tree.z.px(36))
+        row = index.siblingAtColumn(COL_NAME).data(ROLE_ROW)   # A5: lock rows 36, stack rows 30, masks 24
+        return QSize(super().sizeHint(option, index).width(), self._tree.z.px(ST.row_px(row)))
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         tree = self._tree
@@ -759,7 +761,7 @@ class _RowDelegate(QStyledItemDelegate):
         painter.setClipRect(r)   # never over another cell (t71 defect 4)
         painter.fillRect(r, QColor(color))
         col = index.column()
-        if color == PANE:   # hover / selection cover the separators
+        if color in (PANE, ST.STACK_BG):   # hover / selection cover the separators
             # filled, not drawn: Houdini's painter comes antialiased and a 1 px line then lands on two pixels,
             # half strength each (#1f1f24 measured in the live window instead of LINE)
             line = QColor(LINE)
@@ -794,6 +796,10 @@ class _RowDelegate(QStyledItemDelegate):
         r = option.rect.adjusted(z.px(4), 0, -z.px(6), 0)
         icon = index.data(Qt.ItemDataRole.DecorationRole)
         size = self._tree.iconSize().width()
+        row = index.data(ROLE_ROW) or {}
+        if row.get("kind") in ST.CELL_ROW_KINDS:   # A5: the row's Skin and Guide cells instead of its icon
+            r.setLeft(ST.paint_cells(self._tree, painter, option.rect, index, row))
+            icon = None
         if isinstance(icon, QIcon) and not icon.isNull():
             icon.paint(painter, QRect(r.left(), r.center().y() - size // 2, size, size))
             r.setLeft(r.left() + size + z.px(7))
@@ -807,6 +813,9 @@ class _RowDelegate(QStyledItemDelegate):
     @staticmethod
     def parts(row: dict) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
+        if row.get("count") is not None:         # All locks / a group: how many locks, so a group reads as one
+            n = row["count"]
+            parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
         for badge in ("new", "unsure"):
             if badge in row.get("badges", []):
                 parts.append((STATUS_WORD[badge], STATUS_TEXT[badge]))
@@ -956,7 +965,9 @@ class _LayerTree(QTreeWidget):
     def row_color(self, index) -> str:
         """One background for every row (the Loader's rule): the pane, hover, the selection, selected + hover."""
         sel, hov = self.is_selected(index), self.is_hovered(index)
-        return (K.SELECTED_HOVER if hov else SELECTED) if sel else (BG_HOVER if hov else PANE)
+        if sel:
+            return K.SELECTED_HOVER if hov else SELECTED
+        return BG_HOVER if hov else ST.base_color(self, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW))
 
     def forget_hover(self) -> None:
         self._hover = None
@@ -978,16 +989,17 @@ class _LayerTree(QTreeWidget):
         Loader's `_MeshTree.drawBranches`): the sheet's branch images neither followed the row nor the scale."""
         color = self.row_color(index)
         painter.fillRect(rect, QColor(color))
-        if color == PANE:
+        if color in (PANE, ST.STACK_BG):
             painter.fillRect(QRect(rect.left(), rect.bottom(), rect.width(), 1), QColor(LINE))   # pixel exact
+        ST.paint_guide_line(self, painter, rect, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW) or {})
         if not self.model().hasChildren(index):
             return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(TEXT_LABEL), max(1.4, self.indentation() / 10)))
+        painter.setPen(QPen(QColor(TEXT_LABEL), max(1.4, self.z.px(18) / 10)))   # the chevron keeps its size
         c = rect.center()
         cx = rect.right() - self.indentation() / 2 + 1
-        s = self.indentation() / 5
+        s = self.z.px(18) / 5
         path = QPainterPath()
         if self.isExpanded(index):   # v
             path.moveTo(cx - s, c.y() - s / 2)
@@ -1037,6 +1049,8 @@ class _LayerTree(QTreeWidget):
     def mousePressEvent(self, event) -> None:  # noqa: N802
         """An eye click acts on the selection it is part of: handled here, before Qt's press replaces a
         multi-selection with the clicked row alone."""
+        if ST.press(self, event):   # A5: a Skin / Guide cell, an effect's or a mask's eye
+            return
         pos = event.position().toPoint()
         item = self.itemAt(pos)
         if item is not None and event.button() == Qt.MouseButton.LeftButton \
@@ -1072,7 +1086,11 @@ class _LayerTree(QTreeWidget):
             return
         item = self.itemAt(event.position().toPoint())
         row = item.data(COL_NAME, ROLE_ROW) if item is not None else None
-        if row and row["kind"] == SEL_LAYER and row["layer"] != "base":   # rename in place
+        if row and ST.cell_at(self, item, event.position().toPoint()) is not None:   # two clicks on a cell: one pick
+            event.accept()
+            return
+        if row and (row["kind"] == SEL_LAYER and row["layer"] != "base"
+                    or item.flags() & Qt.ItemFlag.ItemIsEditable and ST.is_stack(row)):   # rename in place
             self.editItem(item, COL_NAME)
             event.accept()
             return
@@ -1080,7 +1098,7 @@ class _LayerTree(QTreeWidget):
 
     def startDrag(self, actions) -> None:  # noqa: N802
         """The dragged rows fade in the tree, and the image under the cursor is see-through."""
-        if not self._dragged():
+        if not self._dragged() and ST.dragged_effect(self) is None:   # A5: an effect moves inside its stack
             return
         from PySide6.QtGui import QDrag
         items = self.selectedItems()
@@ -1127,6 +1145,18 @@ class _LayerTree(QTreeWidget):
             event.ignore()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if ST.dragged_effect(self) is not None:   # A5: an effect inside its own stack
+            plan = ST.plan_effect_drop(self, event.position().toPoint())
+            if plan is None:
+                self._drop_rect = None
+                event.ignore()
+            else:
+                _eid, _i, rect, above = plan
+                y = rect.top() if above else rect.bottom() + 1
+                self._drop_rect, self._drop_line = QRect(rect.left(), y, rect.width(), 0), True
+                event.acceptProposedAction()
+            self.viewport().update()
+            return
         plan, _t, _w = self._plan(event)
         if isinstance(plan, dict):
             event.acceptProposedAction()
@@ -1149,6 +1179,15 @@ class _LayerTree(QTreeWidget):
         self.viewport().update()
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        if ST.dragged_effect(self) is not None:
+            plan = ST.plan_effect_drop(self, event.position().toPoint())
+            self._drop_rect = None
+            self.viewport().update()
+            event.setDropAction(Qt.DropAction.IgnoreAction)
+            event.accept()
+            if plan is not None:
+                QTimer.singleShot(0, lambda: self._ui._fire("effects_move", plan[0], plan[1]))
+            return
         plan, target, where = self._plan(event)
         dragged = self._dragged()
         self._drop_rect = None
@@ -1491,7 +1530,7 @@ class GroomingUI(QWidget):
             b.setFixedSize(*SP.step_size(z))
         self._hda_label.setPixmap(_hda_icon(z.px(20)))
         self._tree.z = z
-        self._tree.setIndentation(z.px(18))
+        self._tree.setIndentation(z.px(14))   # A5: the cells take the room an 18 px step had (mockup: 12 + 12)
         self._tree.setIconSize(QSize(z.px(14), z.px(14)))
         # Houdini's own style sheet paints item views in its grey: the tree's surface is set on the widget
         self._tree.setStyleSheet(f"QTreeWidget {{ background-color: {PANE}; }}"
@@ -1719,8 +1758,10 @@ class GroomingUI(QWidget):
         self._count_label = _FitLabel("small")
         head = _TreeHead(_label("LOCKS", "caps"), self._count_label)
         L.build_tree_tools(self, head.tools_row)
+        E.build_tools(self, head.tools_row)   # A5: the Guide cell's tools, shown while a Guide cell is picked
         lay.addWidget(head)
         self._tree_head = head
+        lay.addWidget(ST.build_on_line(self))   # "on hair_back_05 › Guide", Solo off
 
         self._filter = QLineEdit()
         self._filter.setPlaceholderText("Filter: name, or new, check, hidden, edited, drawn, own, excluded")
@@ -1729,7 +1770,15 @@ class GroomingUI(QWidget):
         self._filter.setToolTip("Shows the locks whose name holds the text. Words: new, check (match to check),"
                                 " hidden, edited (shape edited), drawn, own (own settings), excluded, flipped")
         self._filter.textChanged.connect(lambda _t: self._apply_filter())
-        lay.addWidget(self._filter)
+        find = QHBoxLayout()
+        find.setContentsMargins(0, 0, 0, 0)
+        find.setSpacing(4)
+        find.addWidget(self._filter, 1)
+        fold = self._icon_button("chevrons-down-up", "Collapse all: the groups and every open stack")
+        fold.clicked.connect(lambda: ST.collapse_all(self))
+        find.addWidget(fold)
+        self._collapse_all = fold
+        lay.addLayout(find)
 
         # New / to-check locks: one line with Confirm all, instead of a word on every row
         self._review = QWidget()
@@ -1774,7 +1823,7 @@ class GroomingUI(QWidget):
         tree = _LayerTree(self)
         tree.setColumnCount(COL_EYE + 1)
         tree.setHeaderHidden(True)
-        tree.setUniformRowHeights(True)
+        tree.setUniformRowHeights(False)   # A5: lock rows 36, stack rows 30, masks 24
         # Lock names share their group's prefix (hair_back_01, hair_back_02 ...): cut them in the middle so
         # the number that tells them apart stays visible.
         tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -1799,7 +1848,7 @@ class GroomingUI(QWidget):
         tree.itemChanged.connect(self._on_item_renamed)
         delete = QShortcut(QKeySequence(Qt.Key.Key_Delete), tree)
         delete.setContext(Qt.ShortcutContext.WidgetShortcut)
-        delete.activated.connect(lambda: SP.delete_selected(self))   # a layer, or a drawn lock (v0.2b)
+        delete.activated.connect(lambda: ST.delete(self) or SP.delete_selected(self))   # an effect / mask, a layer, a drawn lock
         self._tree = tree
         lay.addWidget(tree, stretch=1)
         # The selected layer's blend / opacity or D / opacity, UNDER the tree: above it, showing it on a click
@@ -2052,7 +2101,9 @@ class GroomingUI(QWidget):
         while todo:
             item, depth = todo.pop()
             text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
-            best = max(best, depth * tree.indentation() + z.px(16 + 12) + text)
+            row = item.data(COL_NAME, ROLE_ROW) or {}
+            icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)   # A5: two cells
+            best = max(best, depth * tree.indentation() + icon + text)
             todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
         header = tree.header()
         best += max(z.px(24), self._status_words()) + header.sectionSize(COL_EYE)
@@ -2180,7 +2231,7 @@ class GroomingUI(QWidget):
         root = None   # All locks: the defaults, and the level every group inherits from, so it holds them
         for row in rows:
             item = self._make_item(row)
-            L.add_layers(self, item, row, self._collapsed)
+            ST.add_stack(self, item, row, self._collapsed)   # A5: the picked cell's stack (Skin layers / Guide effects)
             if row["kind"] == SEL_DEFAULTS:
                 root = item
                 self._tree.addTopLevelItem(item)
@@ -2191,11 +2242,18 @@ class GroomingUI(QWidget):
             for child in row.get("children", []):
                 child_item = self._make_item(child, parent=row)
                 item.addChild(child_item)
-                L.add_layers(self, child_item, child, self._collapsed)
+                ST.add_stack(self, child_item, child, self._collapsed)
                 locks += child["kind"] == SEL_LOCKS
             key = (row["kind"], row["id"])
             item.setExpanded(first or key in expanded or row["kind"] == SEL_DEFAULTS and key not in self._collapsed)
         L.expand_layers(self, self._collapsed)
+        opened = getattr(self, "_open_key", None)
+        self._open_key = None
+        for key, it in self._rows.items():   # A5: a lock's stack opens by its chevron or a pick, not by itself
+            if key[0] == SEL_LOCKS and it.childCount():
+                it.setExpanded(key in expanded or key == opened)
+        ST.expand_stacks(self, self._collapsed, opened)
+        ST.show_target(self, rows)
         groups = sum(r["kind"] == SEL_GROUP for r in rows)
         self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
         E.set_counts(self, locks=locks)
@@ -2344,7 +2402,7 @@ class GroomingUI(QWidget):
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
         E.set_selection(self, selection)
-        if kind in (SEL_EFFECT, SEL_EFFECT_MASK):   # v0.3: the lock rows stay selected (the reach selection)
+        if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
             return
         self._filling = True
         self._tree.clearSelection()
@@ -2653,6 +2711,14 @@ class GroomingUI(QWidget):
     def show_effects_tab(self) -> None:
         E.show_effects_tab(self)
 
+    def open_row(self, key) -> None:
+        """A5: the row whose cell was just picked opens its stack on the next show_tree."""
+        self._open_key = tuple(key)
+
+    def show_guides(self, state: dict) -> None:
+        """A5: the open Guide stacks, refreshed in place when the effects change."""
+        ST.show_guides(self, state)
+
     def set_influence_state(self, name: str, on: bool) -> None:
         """Color by "Influence: <name>" (view state)."""
         E.set_influence_choice(self, name, on)
@@ -2720,6 +2786,8 @@ class GroomingUI(QWidget):
         if self._filling or column != COL_NAME:
             return
         row = item.data(COL_NAME, ROLE_ROW) or {}
+        if ST.renamed(self, row, item.text(COL_NAME).strip()):   # A5: an effect or its mask
+            return
         if row.get("kind") == SEL_LAYER and item.text(COL_NAME).strip() != row.get("name"):
             name = item.text(COL_NAME).strip()
             QTimer.singleShot(0, lambda: self._fire("rename_layer", row["id"], name))
@@ -2742,6 +2810,8 @@ class GroomingUI(QWidget):
         self._settings_open = False
         current = self._tree.currentItem()
         current = current.data(COL_NAME, ROLE_ROW) if current is not None else None
+        if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
+            return
         layers = [r for r in rows if r["kind"] == SEL_LAYER]
         if layers:   # one layer at a time: the one clicked last
             pick = current if current in layers else layers[0]
@@ -2795,6 +2865,8 @@ class GroomingUI(QWidget):
         """A row's menu: its right click, and the menu bar's Locks menu for the current row."""
         z = self.z
         row = item.data(COL_NAME, ROLE_ROW)
+        if ST.menu(self, row, menu):   # A5: an effect, its mask, Lock tilt
+            return
         if row["kind"] == SEL_LAYER:
             L.layer_menu(self, row, menu)
             return

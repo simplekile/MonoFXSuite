@@ -4428,6 +4428,340 @@ not collide with 072's panel edits.
   Properties, menu bar, view bar and action bar stay as A4. Contrast 24 / 25 in all six themes (the known row
   hairline). Built after v0.3 merges.
 
+
+### Note 63 design round (2026-12-06, session 076, branch `claude/grooming-ui-redesign-061de8`)
+
+Inventory and mockups only, no product code changed. Sandbox `tests/t125_ui_design/`: grabs of the panel as it is on
+the lead's 691ed4d (`grabs/<lock|curl|section|points>/`, 400 / 760 / 1100 px at UI 1 and 1.5, t117's fake Helen states,
+0 overflow, the known 1 small target), mockups `mockups/index.html` (all pictures side by side), `mockups/mock.html`
+(`?d=A|B|C&tab=locks|effects&s=1|1.5&w=`), `mockups/hud.html`, pictures `mockups/png/<A|B|C>_<locks|effects>_w<400|760|1100>_s<1|1.5>.png`
+and `<A|B|C>_hud.png`, made by `mockups/render.py` (headless Chrome, cropped). Contrast of the mockups' new pairs:
+`pairs_t125.json`, `contrast_t125.txt`: 29 of 33 pass, 4 known (decorative tab edge, B's scrub fill and switch track,
+DIM); the suite's palette_pairs.json unchanged (105 of 109, 4 known).
+
+What reads as "AI-made" in the grabs, measured in the code: a 16 px body (Houdini's own text is 12-13 px) in 30-34 px
+rows, so the panel looks zoomed; every control a rounded box with a 2 px border (radii 2, 4, 5, 6, 7, 8 and 13 all in
+use), five border greys outside the palette (#2e2e36, #34343c, #393942, #44444e, #4a4a55); chips with a border round
+plain words ("Settings", "hair_back", "All"); caps headers with letter spacing on every section; a bordered card round
+the measured numbers; three explanatory hints in grey ("top acts last", "bold: set here, grey: inherited", "Dimmed: not
+on hair_back_05"); the units drawn in `TEXT_META` (rich-text `#8e8e98` in `_SettingRow`), which the palette keeps for
+icons and placeholders only.
+
+**Inventory** (instances = on the Locks + Effects grabs at 1100 px; "differs for no reason" = two looks for one job):
+
+| Kind | Where | Instances | Differs for no reason |
+| --- | --- | --- | --- |
+| Menu bar, menus | `ui_menubar.build_menu_bar`, `ui._sheet` QMenuBar / QMenu | 1 bar, 6 menus | menu and combo popups select with `_rgba(ACCENT, 0.22)`, rows with opaque `SELECTED`; bar 15 px, items 16 px |
+| Bars | `TopBar`, `ViewBar`, `ui_spine` `ToolBar` / `ToolStrip`, `ui_layers` `PaintStrip` / `RowBar`, `ActionBar`, `Banner` x2 | 7-8 | two strips tinted `#151a28` (a hex of their own); banners bordered and rounded, bars not |
+| Icon buttons (flat) | `GroomingUI._icon_button`, `[flat]` / `[iconflat]` in 4 files, `FxSolo` | 24-25 (+7 solo) | hover `FLAT_HOVER` here, `FLAT_PRESSED` on FxSolo and FxScrub; solo checked = accent text, others accent icon |
+| Text buttons | default QPushButton / QToolButton rule, `GroomingUI._button`, `ui_layers._buttons_row` | 6-9 | 2 px border + fill + radius 7 (reads as a web button); a red delete set by `setStyleSheet` |
+| Primary | `QPushButton#Publish` | 1 | armed state `#8a5a12`, outside the palette |
+| Toggles | `[toggle]` in 5 files (On, Mirror, Smooth, Hidden, Flip root, Exclude, Redraw ...) | 4-16 | the on state is a bordered box; Hidden / Flip root / Exclude are toggles, the effect's On a toggle, Houdini uses checkboxes for both |
+| Segmented | `ui_menubar.build_rest_anim`, `ui_effects._segmented`, `ui_spine._seg`, `ui_layers` blend | 4 builders | four builders of one control; ends 2 px, joins 1 px; text 15 px, buttons 16 |
+| Combos | `ui._Combo` | 2-4 | transparent with a `#34343c` border, radius 7; fields are filled `BG_RAISED`, `#2e2e36`, radius 6 |
+| Fields | QLineEdit in 4 files (`ui_layers._field`, `ui_spine` strip fields, filter, version), `QLabel#HandlesValue` | 8-14 | strip fields padding 2/5, others 4/7; HandlesValue is a label dressed as a field |
+| Number + slider | `ui._SettingRow` (+ `_Slider`), `ui_effects._ParamRow`, `ui_layers._ValueRow` | 12 / 7 / layer rows | three classes for one setting row; units in TEXT_META |
+| Scrub number | `ui_effects._Scrub` (effect opacity) | 10 | a third numeric control, hover fill only |
+| Painted editors | `_Ramp`, `_KeyStrip`, `_Outline`, `_CostBar` (ui_effects) | 1 each | own paint code, colours by hand (`#6e6e7a`, `#2c2c34`) |
+| Tree rows | `ui._LayerTree` + `_RowDelegate` (painted); `ui_effects._Row` (QFrame widgets) | 20+ / 10 | two implementations: lines `LINE` vs `ROW_LINE`, vertical separators in one only, row heights differ |
+| Chips, status words, badges | `FxChip`, status column words, own-settings dot, warn triangle | 7 chips | scope in a bordered chip on the stack, status as plain words on the tree |
+| Swatches | `ui._swatch` (lock colour), mask swatch (ui_effects 647), `SWATCHES` menu | 16+ | |
+| Sections | `ui_look._Section` (`SectionBase`), `FxDivider` "LOCK TILT", SETTINGS head + hint | 3-5 | caps + 1 px spacing everywhere; the divider has lines both sides, sections a line under |
+| Tabs | `FxTab` (Locks / Effects) | 2 | the only tabs; note 55's strip would be a second look unless one module |
+| Facts | `_Props` (`PropsBase`), `QWidget#Measured` cells | 4 rows / 6 cells | facts bare, measured in a bordered card |
+| Message line | `_message_label`, `QProgressBar` busy line | 1 | colour by `setStyleSheet`, amber wraps two lines |
+| Tooltips | one `QToolTip` rule, 124 `setToolTip` sites | | consistent |
+| HUD rows | `points_keys.hud_template` / `hud_values`, `brush_keys.hud_template` (Houdini's `hudInfo`) | 3 templates | content only (Houdini draws it): rows, words, groups and keys are ours |
+| Labels | `ui._label` (71 calls) with roles, `_FitLabel`, `ui_effects._Name` | | roles kept; units are rich text |
+
+**Modules** (proposal; on `tools/fx/look.py`, shared with the MonoFX Loader: the Loader keeps its pixels, its own
+defaults stay as they are, and any change to `look.py` is pixel-checked on both tools' grabs). A package
+`tools/fx/kit/`, each module one kind, Qt widgets with `Sz` and the palette, no hex in a widget:
+
+| Module | API | States | Replaces |
+| --- | --- | --- | --- |
+| `kit/tokens.py` | `Tokens(scale, size)`: palette (imported), one border grey `EDGE`, radii `R_CTRL` / `R_MENU`, heights `H_CTRL` / `H_ROW`, type roles per tool | | the five border greys, radii 2-13, `#151a28`, `#8a5a12`, units in TEXT_META |
+| `kit/bars.py` | `MenuBar(menus)`, `Bar(kind="tool"|"view"|"action")`, `MessageLine.say(text, level)`, `BusyLine` | hover, pressed, disabled | TopBar / ViewBar / ToolBar / ActionBar / strips, `_message_label` |
+| `kit/buttons.py` | `IconButton(icon, tip, checkable)`, `Button(text, icon)`, `PrimaryButton`, `Check(text)` (or `Switch`), `Segmented(items, value)` | normal, hover, pressed, checked, checked+hover, disabled, focus, armed (primary) | `_icon_button`, `[flat]`, FxSolo, `_button`, `_buttons_row`, `[toggle]`, the 4 segmented builders |
+| `kit/inputs.py` | `Combo(items)`, `Field(kind="text"|"number")`, `NumberRow(label, unit, value, range, source)` = one of slider + field (A), scrub field (B), labelled field (C) | normal, hover, focus, inherited, own (set here), mixed, disabled, dragging | `_Combo`, the QLineEdits, `HandlesValue`, `_SettingRow`, `_ParamRow`, `_ValueRow`, `_Scrub` |
+| `kit/tree.py` | `RowPainter` (one delegate: eye, indent, icon / swatch, name, status, value cell), `Tree(model)` | normal, hover, selected, selected+hover, dimmed (off / not here), drop target | `_RowDelegate` and the stack's `_Row` frames (the stack becomes a tree of the same painter) |
+| `kit/marks.py` | `StatusText(word, level)`, `Badge(icon)`, `Swatch(color)` | ok, warn, error, new, neutral | `FxChip`, status words, dot, warn triangle, swatches |
+| `kit/sections.py` | `Section(title, count)` (fold, on `SectionBase`), `Tabs(items)`, `Facts(rows, columns)` (on `PropsBase`) | open, folded, hover; tab on / off / hover | `_Section`, FxDivider, SETTINGS head, `FxTab`, `_Props`, `Measured` |
+| `kit/editors.py` | `Ramp`, `KeyStrip`, `Outline`, `CostBar` on tokens | normal, hover, dragging, disabled | the four painted editors' hand colours |
+| `kit/hud.py` | `hud(groups)` from rows `row(label, key, value)`, `divider`, `choice(items)`; one word list shared with the panel | | the three `hud_template`s' layout code (content stays theirs) |
+
+**Directions** (`mockups/index.html`): A, Houdini parameter pane (13 px, right-aligned labels, field then slider,
+checkboxes, folding bars, joined button strips, scope as text); B, Info panel of note 55, quiet (14 px, label left, one
+scrub field per number, switches, facts as value over label, almost no borders; the HUD shows what you edit and five keys,
+the rest in the right-click menu); C, toolbox with one control height (13 px, 22 px controls, label inside the number
+field, two columns of fields when wide, a tab strip Settings / Measured / Effects). Not decided: the user picks one (or
+parts of several); then the modules are built and the panel rebuilt on them after v0.3 merges (072's panel edits).
+
+### Note 63: colours follow Houdini's theme (the user, 2026-12-06, via 042; session 076)
+
+A requirement for every direction, not an option: the panel's base colours and accent come from Houdini's own UI at
+run time, so a user's theme (dark, light, a custom one) carries through. Status colours stay ours. Sandbox
+`tests/t125_ui_design/theme/` (GUI probes on their own pref dir, under gui.lock, secondary monitor, `save=False`, the
+user's Houdini and prefs untouched) and `mockups/theme_tokens.py` (the derivation, a prototype of `kit/tokens.py`).
+
+**What Houdini 22.0.466 gives** (measured):
+
+| Call | Where | Returns |
+| --- | --- | --- |
+| `hou.qt.styleSheet()`, `hou.ui.qtStyleSheet()` | GUI | "" (length 0). Nothing to read. |
+| `hou.ui.colorFromName(n)`, `hou.qt.getColor(n)` | GUI only (`hou.ui` / `hou.qt` absent in hython) | the OLD .hcs scheme: 792 of UIDark.hcs's 793 names resolve (BackColor #2d2d2d, TextColor #dddddd, ListEntrySelected #b98620 ...). Under another new-UI theme only `SelectedTextBG` follows (Blue: #4e78fd); the rest stay. The new UI's `pluto_*` tokens (`config/Themes/PlutoThemeDefaults.json`, 51) resolve 0 of 51, with or without the prefix. Not usable as the theme. |
+| `hou.ui.currentColorScheme()` | GUI | deprecated (old UI), "Houdini Dark" whatever the theme. |
+| `hou.ui.setApplicationTheme(name, save=True)` | GUI | switches the new-UI theme; `name` is a theme's id or name in `config/Themes/default.theme.json` ("Default", "Blue", "Polar Bear", "Rams", "AV-98 Ingram"), NOT the menu's "Polar Bear Light (Experimental)" ("Light (Experimental)" is its category): ValueError "No theme named ...". `save=False` previews without the preference. Lookup in `hutil.qt.pluto.themes.globalThemeManager()` (`appThemeChanged` signal: a panel can follow a theme change live). |
+| `QApplication.palette()` | GUI | **follows the theme** (Window, WindowText, Base, AlternateBase, Text, Button, ButtonText, Highlight, HighlightedText, Mid, Dark, Light, PlaceholderText, ToolTipBase); a widget parented under the main window has the same. This is the source. |
+
+Palettes read (role: Default / Blue / Polar Bear / Rams / AV-98 Ingram): Window #2d2d2d / #2d2d2d / #c8c7c3 / #c3c8c7 /
+#e3e3e3; WindowText #dddddd / #dddddd / #1c1c1b / #1b1c1c / #313131; Base #434343 / #434343 / #acaca8 / #a8adab /
+#c7c7c7; Dark #282828 / #282828 / #b7b7b2 / #b3b8b6 / #d2d2d2; Button #474e62 / #4a4f57 / #959eb6 / #9d9f9f / #afbaca;
+Highlight #fdba00 / #4e78fd / #5581b9 / #acb9d7 / #fccd00; HighlightedText #271900 / #ffffff / #ffffff / #081024 /
+#2e2300. PlaceholderText is #ffffff in every light theme (unusable); light themes are "Experimental" in H22.
+
+**Token rule** (`theme_tokens.tokens`, one function from the palette to every token; nothing else knows a hex):
+app = Window, pane = Dark, field = Base, button = Button, accent fill = Highlight, text on it = HighlightedText (black or
+white when that is under 4.5:1: Blue's white on #4e78fd is 3.87), text = WindowText; the rest are mixes (labels
+WindowText 28 % toward Window, meta 42 %, disabled 60 %, selection = pane 24 % toward Highlight, hover = pane 7 % toward
+the text, lines = Dark 22 % toward black ...). Then every colour that carries meaning is GUARDED: moved in 2 % steps
+toward the text colour (or black / white) until it has 4.5:1 (text) or 3:1 (marks) on each surface it sits on
+(`ensure`). Light themes need it: Rams' Highlight #acb9d7 is 1.02:1 on its pane, so the accent as a mark (icon on,
+underline, ramp line) becomes #596070 while the Publish fill keeps Houdini's #acb9d7; AV-98 Ingram's #fccd00 -> #886f00.
+Status colours: ours (ok #3ecf8e, update #5b8cff, new #a78bfa, warn #f5b14c, error #f87171) on a dark theme, a dark
+set of the same hues on a light one (#0b7a4b, #2453c9, #6a3fd0, #9a5800, #b8322f), each guarded on app / pane /
+selection the same way (Polar Bear: ok #09643e, warn #814a00). Contrast: 40 pairs a theme, 40 of 40 pass on all six
+(fallback, Default, Blue, Polar Bear, Rams, AV-98 Ingram; `contrast_themes.txt`); before the guard Default failed 6,
+Polar Bear 21.
+
+**Fallback**: outside Houdini (tests, offscreen grabs, the Loader's standalone use) the tokens are today's palette
+(BG_APP #111113, PANE #17171b, ACCENT #5b8cff ...), unchanged, so offscreen grabs and the existing tests keep their
+pixels. In Houdini the panel reads the palette once when built and again on `appThemeChanged`.
+
+**Open, for the user**: Houdini's default accent is amber (#fdba00), the hue of our warn / pinned status (#f5b14c,
+both 40-45 deg). "Status colours mean status only" then clashes in the Default theme: a selected row and a warning
+read alike. Options: (a) warn keeps its colour and always carries its triangle icon and word (shape, not colour,
+says warn); (b) under an accent within 30 deg of warn, warn turns orange-red (#ff8a3d); (c) the panel keeps our blue
+accent and follows only Houdini's neutrals. The mockups show (a).
+
+**Mockups**: `mockups/index.html?theme=default` and `?theme=polar` (`png/default/`, `png/polar/`, the same 33 shots a
+theme), Houdini's own window in each `theme/out_probe3/window_t0.png`, `theme/out_probe4/window_Polar_Bear.png`. The
+HUD is Houdini's drawing and follows its theme by itself.
+
+**What `tools/fx/look.py` hard-codes that the Loader also uses** (a token object must replace these, pixel-checked on
+both tools): PRESSED #26262d, FLAT_HOVER #1f1f25, FLAT_PRESSED #2c2c34, CHECKED #1f2a45, CHECKED_HOVER #22305a,
+CHECKED_PRESSED #1c2850, PRIMARY_PRESSED #2f5bd8, SELECTED_HOVER_LOADER #2e3c5f (Loader `ui.py` 322-333, 532, 3805),
+SELECTED_HOVER #2c395b (grooming), and TEXT_LABEL / TEXT_PRIMARY for `PropsBase`, `SectionBase`, `crisp_icon`. The
+palette itself is imported BY VALUE (`from tools.fx.auto_material.ui import ...`) in 8 files (anim_loader/ui.py,
+auto_material/controller.py, grooming ui.py, ui_effects.py, ui_layers.py, ui_look.py, ui_spine.py, look.py), and the
+style sheets are built from those names at import time. So a theme cannot be swapped by changing module constants:
+`kit/tokens.py` returns a `Tokens` object read when a panel builds its sheet (and rebuilt on a theme change); the
+constants stay as the fallback values. The Loader keeps the fallback until it moves to the kit (its pixels unchanged).
+
+### Note 63: A2, direction A on Houdini 22's own grammar (the user's pick, 2026-12-06, via 042; session 076)
+
+The user picked following Houdini 22's own UI ("vậy tham khảo giao diện houdini 22 đi"; lead plan 6e42067), and the
+lock tree follows the Solaris Scene Graph Tree. **A is the base; B and C are dropped.** Product code untouched until
+v0.3 merges. Sandbox `tests/t125_ui_design/`: grabs `theme/out_probe8/` (probe `theme/gui_probe8.py`), tokens
+`theme/out_probe9/pluto_tokens.json` (`theme/gui_probe9.py`), mockup `mockups/a2.html` (`render_a2.py` ->
+`png_a2/<theme>/`, panels at 400 / 760 / 1100 px, s1 / s1.5, and parts), sheet `sheet/sheet_a2_default.png`,
+`sheet/sheet_a2_polar.png` (`sheet/make_sheet.py`).
+
+**The theme source, better than the palette**: `hutil.qt.pluto.colors.setApplicationTheme` sets a QApplication dynamic
+property `pluto_<role>` for every role (161 under each theme, `pluto_hcs_*` included): read
+`QApplication.instance().property("pluto_primary")` (a QColor). `themes.globalThemeManager().appThemeChanged` fires on
+every change, so a panel rebuilds its sheet live. The palette (block above) stays the fallback when a property is
+missing; the MonoFX palette outside Houdini. Token map (`theme_tokens.pluto_tokens`): bg, fg, label = `pluto_label`
+(Default #d2dcfb), field / fieldFg, button / buttonFg, primary (slider line and knob, #7082b9), checkedBase /
+checkedFg (checkbox fill and mark), checkedSurface (a button strip's on button), view / viewAlt (tree zebra,
+#2f2f2f / #353535), header / headerFg (#434343, text guarded to 4.5: Houdini's #a6a6a6 is 4.06), sel =
+highlightSurface (#755400; Polar Bear #6794cd), selFg (the best of fg / black / white), highlight (menu hover),
+surfaceHighest (menu), primarySurface (Publish), inactive = `hcs_UsdLocationIsInactive` (#919191). Status colours:
+the theme's named `hcs_ThemeEmerald / Blue / Violet / Amber / Red`, guarded to 3:1 on bg / view / sel. Contrast
+(`contrast_a2.txt`, 36 pairs a theme): fallback, Blue, AV-98 Ingram 36/36; Default, Polar Bear, Rams 35/36, the one
+known fail being Houdini's own slider line on its field (kept as Houdini draws it).
+
+**Measured Houdini 22 look, now A2's**: Source Sans Pro 14 px, values in Source Code Pro; parm rows 30 px, fields
+25 px, labels right-aligned in the label colour; a float is field then slider (thin line in primary, round knob);
+a checkbox is a filled box with the mark in checkedFg; a menu is a field with an up/down box; a simple folder is a
+title bar over a body, a collapsible one a chevron and label; the open folder tab is filled with the button colour;
+a ramp has its x / + buttons on the left. A Qt `QMenu` parented under the main window is styled by Houdini itself:
+no menu stylesheet of ours. The viewport HUD is Houdini's drawing of our hudInfo template in every theme.
+
+**Lock tree = Scene Graph Tree grammar where the meaning is the same**: 18 px zebra rows, chevrons, a type icon
+(the lock's colour swatch; groups use `SCENEGRAPH_kind_group`, Automatic a lock icon), toggle columns at the right
+edge with icon headers. Mapping: lock in the hair (Exclude off) = activation (`SCENEGRAPH_active_*`), Hidden =
+visibility (`visible_*`), Isolate = solo (`solo_enabled`). Set on this row = the overridden icon, inherited = the plain
+icon, off by inheritance = a dot; a hidden or excluded row is italic in the inactive colour. Selection =
+highlightSurface; a filter shows as "(Filter: x)" in italics in the header, with the Filter checkbox and field at
+the bottom. Icons come from Houdini (`hou.qt.Icon("SCENEGRAPH_...")`) and keep their colours on light themes, as
+Houdini's do. Status words stay in their own column.
+
+**Not grabbable / derived**: the Scene Graph Tree is drawn natively (no QAbstractItemView), so its hover row and
+right-click menu could not be grabbed (A2's hover is the theme's hover token); a StringToggle menu parm drew as a
+menu, so A2's Pose strip is derived (button + checkedSurface); the Settings / Curl collapsibles were grabbed closed.
+Grabs use Win32 `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` of Houdini's own window only: a screen grab captured other
+windows on the monitor. Warn vs amber accent: still open, A2 shows (a), triangle and word.
+
+### Note 63: A3, Painter's structure in Houdini 22's look (the user's pick, lead 9d9449b; session 076, 2026-12-07)
+
+Mockup only, no product code. Sandbox `tests/t125_ui_design/`: `mockups/a3.html` (`render_a3.py` ->
+`png_a3/{default,polar}/`: panel at 400 / 760 / 1100 px s1, 400 / 1100 s1.5; parts `part_tree`, `part_add`,
+`part_display`), sheets `sheet/sheet_a3_default.png`, `sheet/sheet_a3_polar.png` (`sheet/sheet_a3.html`,
+`make_sheet_a3.py`: a Painter-structure schematic drawn for the sheet, numbered against A3), contrast
+`contrast_a3.txt` (`mockups/pairs_a3.py`).
+
+- **Cells** (notes 39 / 46): every row (All locks, a group, a lock) carries `Skin | Guide` in a Layers column before
+  Strands. A cell is a small field (field / fieldFg); the open one is filled with checkedSurface; a cell changed by
+  hand is bold with a dot (`--mark`: Houdini's primary guarded to 3:1 on the field and the open cell). Bold = set
+  here, the parm pane's own rule. A click opens that cell's stack under the row, only that cell's; a second click
+  closes it. No chevron for the stacks; folders inside a stack keep the tree's chevrons.
+- **Stack** (Painter's grammar in A2's rows): a bar first (Skin: Add paint / fill / colour, mask, filter, folder,
+  delete; Guide: Effect, mask, filter, delete; Houdini's own icons, the add button with a menu arrow), then the
+  layers, newest on top, the bottom acting first, a 3 px rule in checkedSurface down the left edge. Skin: Root tint
+  (colour), Density (auto) > Thinner at the parting (painted, Multiply 60) > Base (auto), Territory (auto) > Base
+  (auto). Guide: Frizz, Curl > mask Paint (-> Radius), Shape (12 points). The Layers column of a layer row says blend
+  and amount, of a mask row the parameter it drives. Eye and Isolate per layer in the Scene Graph Tree columns, the
+  same icon rules as the locks. Layer icons are Houdini SOP icons (guidegroup Territory, scatter Density, color,
+  attribpaint, guidefill Base, drawhair Shape, guideadvect Curl, attribnoise Frizz, texturemaskpaint / guidemask
+  masks, attribblur filter): in the product `hou.qt.Icon("SOP_...")`.
+- **Add menus** (Painter's add mask / add filter): Houdini's QMenu with section titles: Add effect; Add mask to
+  <effect> (Paint, By lock / group / clump, Random, Attribute, Ramp along the strand ›), Add filter to the mask (Blur,
+  Levels, Invert), Drives (the bound parameter, checked).
+- **Display**: the panel's menu bar Display menu, Houdini's way: a dot for one-of items (Guides / Hair preview /
+  Hair, Rest / Animated pose), a check for on / off (Root areas, Skin colour layers, Masks on the skin, Selected lock
+  only, X-ray), number keys on the right. The view bar keeps joined strips Guides | Preview | Hair and Rest | Anim,
+  and checked icon buttons for on / off views. The Locks / Effects tabs are gone: effects live in each row's Guide.
+- **Contrast** (16 A3 pairs a theme, six themes): no new fail. Known: a cell's field on the zebra row (1.3:1, the
+  cell is told by its word, as Houdini's fields on its panes), the stack's rule (repeats the open cell), and Houdini's
+  own QMenu hover where its highlightFg is white (fallback, Blue, Polar Bear; the panel sets no menu style). Text on
+  checkedSurface takes the best of Houdini's own, black and white: Polar Bear's white on #6794cd is 3.14:1, so the
+  open cell, the on strip and the on toggle use black there (the same guard applies to A2's strips).
+- Open: at 760 px long layer names cut (Thinner at t…), tooltip only; warn vs amber still (a).
+
+### Note 63: A4, Painter's own layout, Houdini's colours, fonts and icons only (the user, via 042, 2026-12-07; session 076)
+
+The user on sheet_a3: "Ko làm như painter đc sao". A3's stacks inline in a Houdini tree did not read as Painter, so A4
+takes Painter's panels themselves; from Houdini only the theme's colours (pluto tokens), the fonts (Source Sans /
+Code Pro) and the icons. Mockup only, no product code. Sandbox `tests/t125_ui_design/`: `mockups/a4.html`
+(`render_a4.py` -> `png_a4/{default,polar}/`: Guide and Skin panels at 400 / 760 / 1100 px s1, 400 / 1100 s1.5; parts
+`part_layers_guide`, `part_layers_skin`, `part_sets`), sheets `sheet/sheet_a4_default.png`, `sheet/sheet_a4_polar.png`
+(`sheet/sheet_a4.html`, `make_sheet_a4.py`, numbered against the same Painter schematic), contrast `contrast_a4.txt`
+(`mockups/pairs_a4.py`).
+
+- **Locks list** (Painter's Texture Set list), at the top: All locks > groups > locks, each with eye, colour, name,
+  strands and exclude (Houdini's activation icon); no stacks in it. The picked row is the stack's owner.
+- **Layers panel** below it for the picked row: a Skin | Guide switch at the top (Painter's channel tabs; a joined
+  strip), then Painter's toolbar (paint layer, fill layer, mask, effect / filter, folder | delete), then the stack.
+  A layer row is Painter's: eye, (chevron), content thumbnail, mask thumbnail on the same row, name, blend and opacity
+  at the right ("Normal 100", "Multiply 60"). Folders have a chevron and a folder thumbnail. Opening a layer shows
+  indented sub-rows tagged "filter" (the effect itself, e.g. Curl, Radius 0.5) and "mask" (Paint, Blur, Levels), each
+  with its own eye. Newest on top. Thumbnails: Skin layers a small skin swatch (colour tint, density dots, territory
+  patches), Guide layers a tiny strand (straight, curl, frizz, twist), masks black and white. The thumbnail being
+  edited is outlined (Houdini's highlight, guarded 3:1 on the selected row): content -> Properties shows the effect,
+  mask -> the mask.
+- **Properties** beside the stack (below it at 400 px) in A2's parameter-pane look: Layer (Blend, Opacity), the effect
+  or the mask source (Paint: brush size, hardness, flow), its filters (Blur radius), the mask's Drives.
+- Guide sample (hair_back_05): Frizz (Normal 40), Curl (mask, open: filter Curl, mask Paint / Blur / Levels), folder
+  Base shape (Twist, Shape). Skin sample (hair_back): Root tint (gradient mask), Thinner at the parting (Multiply 60,
+  mask Paint / Blur), folder Density (auto) > Base (auto), folder Territory (auto) > Base (auto).
+- **Contrast** (17 pairs a theme, six themes): all pass but one known, the hairline between rows (decoration). Fixed
+  on the way: an excluded lock's italic name in Houdini's inactive colour was 3.3-3.9:1, now guarded to 4.5:1 on both
+  zebra rows; text on the switch's on side takes the best of Houdini's own, black and white (Polar Bear: black).
+- **Warn vs amber accent, decided** (the user, lead ea490df, 2026-12-07): option (a). Warn keeps its colour and always
+  shows its triangle icon and its word, so shape says "warn" where Houdini's amber accent looks alike. A4 already does
+  (the Curl note); the kit's warn line / chip must render icon + word, never colour alone. Closes the open item in the
+  A2 and A3 blocks above.
+
+### Note 63: A5, each lock a layer row, Skin | Guide its two cells (the user, via 042, 2026-12-07; session 076)
+
+The user's direction after A4: no separate Locks list. A lock is a Painter layer row and Skin / Guide are that row's two
+cells, as Painter's content and mask thumbnails. Drawn only, no product code. Sandbox `tests/t125_ui_design/`:
+`mockups/a5.html` (`render_a5.py` -> `png_a5/{default,polar}/`: states guide / skin / two at 400 / 760 / 1100 px s1,
+guide at 400 / 1100 s1.5; parts `part_layers_{guide,skin,two}`), sheets `sheet/sheet_a5_default.png`,
+`sheet/sheet_a5_polar.png` (`sheet/sheet_a5.html`, `make_sheet_a5.py`: each A5 view beside the matching A4 view),
+contrast `contrast_a5.txt` (`mockups/pairs_a5.py`).
+
+- **One Layers panel**: All locks is the outer folder, groups are folders, a lock is a row: eye, chevron, [Skin cell]
+  [Guide cell], name, strand count, grows hair (Houdini's activation icon, A4's exclude). No blend or opacity on a
+  lock row. Skin cell = the lock's skin swatch (tint, density dots, a territory patch in the lock's colour); Guide
+  cell = its strand icon. Groups and All locks carry the same cells and their own stacks.
+- **Picked cell**: a click picks a cell, outlined (A4's rule, Houdini's highlight, now guarded 3:1 on view, viewAlt and
+  the selection since the cell sits on any row); Properties shows it. A lock's chevron opens the picked cell's stack
+  only, as indented sub-rows with a 2 px guide line in the pick colour at the left; switching cells swaps the
+  sub-rows. Sub-rows are A4's: content / mask thumbnails (22 px), filter / mask tags, blend and opacity, masks under
+  their effect, folders.
+- **Groups** (drawn this way, open to the user's view): the chevron folds the group's locks; its stack opens from a
+  click on a cell and sits above its locks (state 2, hair_back on Skin).
+- **Several open**: each lock keeps its own open cell; only one is picked. Another lock's open cell keeps a 1 px outline
+  and guide line in the meta colour (state 3: hair_back_02 Skin open, hair_back_05 Guide picked).
+- **Top**: a Filter locks field and Collapse all, then Painter's toolbar acting on the picked cell's stack, with its
+  target written after it ("on hair_back_05 › Guide"). Properties, menu bar, view bar, action bar and Publish as A4.
+- **Narrow**: under 320 px of layout width (400 px at UI 1.5) the strand count goes to the tooltip and levels indent
+  8 px, else names were cut to "hai…".
+- **Contrast** (25 pairs a theme, six themes): all pass but the known row hairline. Found on the way: Houdini's
+  `iconTint` is white on the light themes (1.3-1.7:1 on the rows), so A2-A4's chevrons and the search icon nearly
+  vanished in Polar Bear, Rams and Ingram; A5 guards chevrons 3:1 on every row colour (`--chev`) and draws the search
+  icon in the placeholder colour (meta guarded 4.5:1 on the field). The kit needs the same guard for every icon that
+  takes `iconTint` on a view.
+
+### Note 63: A5 is the reference (the user's pick "A5", 2026-12-07; lead 00be561; session 076)
+
+A5 replaces A2-A4 as the drawing the rebuild follows: one Layers panel, a lock is a layer row, Skin | Guide are its two
+cells; A4's separate Locks list is dropped. From A2 it keeps the parameter-pane look of Properties, from A4 the stack
+rows, toolbar and Properties, and the warn decision (icon + word) stands. Nothing is built until v0.3 merges.
+
+What changes in the inventory and the modules above:
+
+- **Tree rows**: the two implementations (`ui._LayerTree` + `_RowDelegate`, `ui_effects._Row` frames) become one
+  `kit/tree.py` tree with three row kinds on one `RowPainter`: lock row (36 px: eye, chevron, Skin cell, Guide cell,
+  name, strands, grows-hair icon), stack row (30 px: eye, guide line, chevron, content / mask thumbnails 22 px, name,
+  blend and opacity) and mask / filter row (24 px: eye, guide line, tag, Houdini icon, name, value). States add
+  picked cell (outline in the guarded pick colour), shown cell of another open lock (1 px meta outline), open lock
+  (viewAlt). The delegate paints every cell itself: Houdini 22's style paints item views grey whatever their palette
+  (the Loader's `_MeshDelegate` lesson).
+- **Swatches**: `ui._swatch` and the mask swatch become `kit/marks.py` cells: `SkinCell(tint, density, colour)`,
+  `GuideCell(strand)`, `MaskThumb(image)`; the lock colour moves into the Skin cell's territory patch.
+- **Tabs**: `FxTab` (Locks / Effects) goes; A4's Skin | Guide strip is not used either (the cells replace it).
+- **Bars**: the Layers toolbar (paint, fill, mask, effect, folder | delete, then "on <owner> › <cell>") and a top row
+  with the Filter field and Collapse all join `kit/bars.py`; menu bar, view bar and action bar as A4.
+- **Tokens**: `kit/tokens.py` reads Houdini's `pluto_*` QApplication properties (note 63 colours block) and holds the
+  guards A5 needed: pick 3:1 on view / viewAlt / sel, chevrons and every `iconTint` icon 3:1 on the row colours
+  (white on the light themes otherwise), placeholder and excluded names 4.5:1, text on checkedSurface best of three.
+
+Built on `tools/fx/look.py` as drawn: nothing in A5 needs more than it gives (`scale_css`, `border_px`, `crisp_icon`
+for Houdini's icons, `filled_pixmap` / `eye_pixmap`, `PropsBase`, `SectionBase`); the row painter, cells and token
+guards are new code in `kit/`, not changes to `look.py`, so the Loader's pixels are not touched.
+
+### Note 63: A5 built (042b, 2026-12-07; branch `claude/grooming-ui-redesign-061de8`)
+
+Built on the existing tree and delegate, not a new `kit/`: the controller part is `cells.py` (`CellsMixin`, no Qt), the
+view part `ui_stack.py`; `controller.py` / `ui.py` (CRLF) got hooks only. Properties, menu bar, view bar and action bar
+are A4's, unchanged.
+
+- Every lock row (All locks, a group, a lock) has a Skin and a Guide cell. Each row keeps its own cell (default Skin);
+  the row whose cell was picked last (`cell_row`) is what the one toolbar acts on ("on <row> › <cell>"): density /
+  influence / paint / fill tools on Skin, add effect / mask / copy / up / down / delete on Guide. View state only:
+  never in groom_data, no undo step.
+- A lock's Guide stack is the effects whose scope takes the lock (All locks', its group's, its own; Lock tilt's divider
+  kept); a group's every effect taking any of its locks; All locks' the whole stack. An effect added there takes that
+  row as its scope (`reach_from`, as the Effects tab did). One effect can show under several open rows: stack items are
+  keyed (kind, (owner, id)).
+- The Effects tab went: effects add / remove / reorder (drag in the tree, Move up / down, the toolbar), eye, Alt+eye
+  solo, rename, masks and Section all live in the Guide stacks; Properties' "Effects on this lock" and Section open the
+  row's Guide stack (`open_effect`, `section_open`). Effects refresh their open stacks in place (`show_guides`,
+  deduped) so a pressed row is not rebuilt under the mouse.
+- Rows 36 / 30 / 24 px (lock / stack / mask); stack rows and an open row on `STACK_BG` #1c1c21; a guide line in the
+  branch area (accent under the current row, TEXT_META under another open row). A lock opens only by its chevron or a
+  pick. Collapse all beside the filter.
+- Not built: pluto theme tokens (the tool's palette is kept; Properties and bars stay A4), the folder button (the data
+  has no layer folders), lock rows' strand count and grows-hair icon (the status words stay), tight mode under 320 px.
+  Opacity is in Properties (Strength and spread).
+- Checks: pytest `tests/test_grooming_cells.py` and the rewritten panel tests; offscreen grabs in
+  `sandbox/claude/grooming/tests/t127_a5_build/grabs/{guide,skin,two}/` (400 / 760 / 1100 px, scale 1 / 1.5; one small
+  target, the filter's Qt clear button, as before A5); contrast pairs "MONO Grooming A5" in `palette_pairs.json`
+  (DIM off effect on STACK_BG 2.81:1 known, as on PANE).
+
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
 Replaces the band below 1 in the pick above. 072's build of the 10 cm band (6a814e3) emptied the Helen fringe locks by

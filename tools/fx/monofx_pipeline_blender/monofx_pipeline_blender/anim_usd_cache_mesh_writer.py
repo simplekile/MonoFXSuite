@@ -70,6 +70,14 @@ class UsdAnimCacheMeshWriter:
         )
         primvar.Set(Vt.Vec2fArray.FromNumpy(arr))
 
+    def write_point_uvs(self, mesh: UsdGeom.Mesh, name: str, values) -> None:
+        """Author one per-point (vertex) 2D primvar (``(N, 2)``) at default time."""
+        arr = np.ascontiguousarray(values, dtype=np.float32).reshape(-1, 2)
+        primvar = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            name, Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex
+        )
+        primvar.Set(Vt.Vec2fArray.FromNumpy(arr))
+
     def write_normals(self, mesh: UsdGeom.Mesh, normals, frame: float) -> None:
         """Author one face-varying normals time sample (``(L, 3)`` per corner)."""
         arr = np.ascontiguousarray(normals, dtype=np.float32).reshape(-1, 3)

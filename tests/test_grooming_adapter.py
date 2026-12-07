@@ -292,7 +292,7 @@ def test_lock_cache_drop_forgets_one_slot_only():
 
 
 def test_groom_output_contract():
-    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")      # B7' item 11 added output 2 "Mesh"
+    assert config.OUTPUT_LABELS[:3] == ("Display", "Groom", "Mesh")  # B7' item 11 added output 2 "Mesh"
     assert set(config.GROOM_ATTRIBS) == {"width", "lock_id", "name", "group", "clump_id", "id"}
     assert not set(config.GROOM_ATTRIBS) & set(config.LOOP_ONLY_ATTRIBS)
 

@@ -756,6 +756,8 @@ def test_panel_rows_words_icon_and_filter(app, prefs) -> None:
     assert ("edited", U.TEXT_LABEL) in U._RowDelegate.parts(row1)
     words = [t for t, _c in U._RowDelegate.parts(row5)]
     assert words[-2:] == ["drawn", SP.WARN_ICON]
+    groups = [it.data(U.COL_NAME, U.ROLE_ROW) for k, it in ui._rows.items() if k[0] == "group"]
+    assert groups and all(U._RowDelegate.parts(g)[0][0].endswith((" lock", " locks")) for g in groups)
     assert S.AT_REST_TIP in ui._rows[("locks", 5)].toolTip(U.COL_STATUS)
     assert U.FILTER_WORDS["edited"](row1) and not U.FILTER_WORDS["own"](row1)
     row2 = ui._rows[("locks", 2)].data(U.COL_NAME, U.ROLE_ROW)

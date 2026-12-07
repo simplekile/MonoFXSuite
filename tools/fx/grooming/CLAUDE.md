@@ -2086,3 +2086,72 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `measured_outline`; Detect measures every unmeasured mesh lock in its undo step; Measure locks / Measure again are
   one undo step each (`config.UNDO_MEASURE*`); Measure again drops Section edits only with `drop_edits` (warn first).
   Check: `t136_w1/scripts/w1_check.py` (HOUDINI_MAXTHREADS=1).
+- Hair rig export (v0.4 spike S-SKEL, t133, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md` "S-SKEL result"):
+  FBX by `kinefx::rop_fbxcharacteroutput` with `removejointscaling` on (off: the m -> cm scale sits in the joints and
+  Blender puts child joints 100 x too close, 28 cm). UsdSkel by LOP `kinefx::sopcharacterimport` keeps dotted names
+  in `jointNames` (paths use `_`), but authors the Skeleton `guide` + `invisible` (Blender skips it) and identity
+  bind / rest for every unweighted joint (Blender's rest 172 cm off): fix both with pxr before writing. Blender's
+  importers guess bone lengths: the import step puts each tail on the next joint. Roll: first joint's Z outward,
+  later joints keep the previous side (a per-joint outward test flipped Z 24 times on Helen).
+- v0.4 acceptance (W7, `tests/houdini/grooming/accept_v04.py`; plan section 7 "W7 scaffold"): a wave adds its step to
+  `Run` and takes its rows out of `NOT_HERE`; the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
+  held equal by `tests/test_grooming_accept_v04.py`. The module must import without `hou`. Shot metrics (grooming-check
+  section 1b) grade every pair of frames and every strand; "nothing measured" fails.
+- A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
+  first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
+  delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
+  parts and `build_tools`. Stack items are keyed (kind, (owner, id)) by `ui_stack.stack_key`; `ui.show_guides`
+  refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
+  `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
+  (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- v0.4 rig mesh to Blender (spikes S-UV / S-ORDER, t130 / t131, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md`
+  section 4): ROP FBX writes `groom_id` as a UV set only with type info `texturecoord` (else FBX user data, which
+  Blender drops); it orders UV sets by name, so Blender makes `groom_id` render-active and the add-on's anim cache /
+  `wm.usd_export` then write it as `st`: the import step makes the texturing map render-active. ROP FBX without Convert
+  Units lands in Blender at scale 0.01. `lock_id` survives only a USD import (lost by FBX import, Blender's FBX export
+  and the anim cache), so it is never the shot's fallback. A point-order table keyed by prim name matches a re-sorted
+  mesh wrongly without a word: it needs a topology check.
+- v0.4 W2, the RIG MESH (plan `grooming_v0_4.md` 5.2, block "W2"; 2026-12-07): output 3 "Rig mesh" (`config.OUTPUT_LABELS`),
+  network `rig_slots` (Python SOP on SPINES: prim `rig_slot` / `rig_rings` / `rig_sides` from `logic.rig_layout` over
+  W1a's `GroomData.rig`) -> `rig_mesh` (VEX_RIG_MESH, detail, input 2 fx_stack as made_mesh) -> `RIG_MESH` -> `output3`.
+  Nothing reads it, so outputs 0-2 cook as before and it cooks only when read (Helen: 0.05-0.08 s on top of a cooked groom).
+  Per lock R x S points (24 x 8, P9) + the two cap centres; the section is made_mesh's box (or its Section shape at the
+  S ray angles, `r_at`, the outer envelope while partly applied) and the oval for an unshaped lock whatever `mesh_sides`;
+  R rings at equal arc length along the edited spine (each the linear mix of the two spine rings around it). Order:
+  lock_id, ring root -> tip, side 0 on the tilted width axis turning towards the depth axis tangentu x width axis (side
+  S/4 on it: W1a's outline turn, made_mesh's, the section tables'; counter-clockwise seen from the tip; the plan's "seen
+  from the root" wording was the other way round and is replaced so W5 reads depth from side S/4), then root centre,
+  tip centre; quads (r,s)(r+1,s)(r+1,s+1)(r,s+1) and the cap fans face out (Houdini's winding). `groom_id` (vertex,
+  `texturecoord`, which ROP FBX needs to write it as a UV set: S-UV item 1): `logic.groom_id_uv` / `groom_id_cell`
+  mirror the VEX: 8 cells a row (`RIG_GRID_COLUMNS`), rows past v = 1 from slot 64 (no cell ever moves), 1 % gutter,
+  u = side / S with the seam duplicated, v = `rig_ring_v` (0.05 .. 0.95, cap centres 0 / 1): S-UV's test mesh layout,
+  so its numbers hold; every point's vertices agree (u 1 = 0), as the per-point `groom_id` of the anim cache (P5 after
+  S-ORDER) needs. Texturing `uv` as made_mesh. cos / sin only through `det_cossin`. Excluded locks are left out.
+  Slots: a lock in the record keeps its slot and R x S; others get provisional slots from `RigRecord.next_slot()` (0
+  without a record) in lock id order, frozen by the publish that writes the record (W3 / W4). Publish does not write
+  the rig mesh yet (W4). Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the
+  item-4 edits, `run2.sh` two processes, `compare2.py`, `final_probe.py` cells / facing / cost, `run_out12.sh` outputs
+  1 / 2 against the eq-base).
+- Hair rig logic (v0.4 W3, `rig.py`, no hou; plan block "W3 logic"): names, count, side, slot, R / S and the Z side are
+  frozen at the first publish; the truth is the newest publish's `_grooming/rig_map.json`, the scene keeps a copy and
+  its pending bone renames apart (`publish_refusal` compares the copy). `next_record` is pure: the pre-publish list is
+  a dry run of it. Do not repair a `rig_map.json` that does not add up, and do not reuse a retired bone name.
+- v0.4 W5 logic (`shot.py`, pure; plan block "W5 logic"): the shot matches only cells the rig record holds
+  (`shot_layout`, never `logic.rig_layout`'s provisional slots); faces are checked against W2's winding (a Houdini
+  SOP's order); the point-order table's topology hash is order sensitive; a ring's centre is its mean, so rest and
+  animated frames both come from `frames_of`. S-UV's spike mesh is wound opposite to W2's.
+- v0.4 W4b, Blender side of the hair rig (`monofx_pipeline_blender/hair_rig_import*.py`, `anim_usd_cache_groom_id.py`;
+  plan block "W4b Blender import"): Import MONO hair rig reads the grooming publish's `*_grooming_rig.fbx` (or the
+  fixed UsdSkel), `c_hair_root.x` follows the head by a Child Of constraint, re-import keeps keys and the rigger's
+  bones, gone bones go only by "Remove Gone Chains". Blender 5.2's FBX import with `use_anim=False` leaves control
+  bones turned: keep `use_anim` on. The anim cache writes a mesh's `groom_id` map as `primvars:groom_id` (vertex,
+  default time), never `st`; points whose corners disagree get (-1, -1). Check: `blender -b`
+  `tests/blender/accept_hair_rig_import.py`.
+- Shot anim of the rig mesh (v0.4 spikes S-ANIM / S-ROOT, t134 / t135, 2026-12-07; numbers in
+  `docs/plans/grooming_v0_4.md` "S-ANIM result" / "S-ROOT result"): the add-on's anim USD cache writes the
+  render-active UV map as `st`, so a tube's `groom_id` arrives as `st` (read it from there or rename at publish);
+  point counts per tube survive (192 at every sample). A transfer anim from `piece_fit` carries the cards' faults:
+  tube roots up to 2 cm off the scalp, a root-half kink on sh025, hair_bang_20 crumpling on sh020. A strand root zone
+  blended from scalp-carried to tube-carried keeps roots on the scalp (worst 0.0086 cm) but no zone size met stretch,
+  joint and frame-to-frame on both shots: pin the tube's root ring to the scalp first. Rotate the scalp-carried part
+  by the tube frame, not a Kabsch fit of nearby scalp points (worse everywhere).
