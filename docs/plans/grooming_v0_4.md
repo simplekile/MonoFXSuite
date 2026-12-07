@@ -1031,6 +1031,59 @@ every SHA-1 the same in both):
   cost of 25 x 128-float section arrays a lock (writing them, the lock keys' hash); fewer stations (merge near-equal
   outlines) is the next step. 3 KNOWN as before.
 
+**Round 2 (083, the lead's approval: centre offset, fewer stations; commits 63d6ece, 89cfd08).**
+- Built: schema 11 `Measured.centre` (W1a block), the outline measured about it (`logic.measured_centre`), the section
+  box placed about it in fx_section's `sec_box`, made_mesh and VEX_RIG_MESH (`meas_cx` / `meas_cy`; spine_flip reverses
+  them, negates `meas_cy`); the rig mesh treats a measured lock's section as made_mesh does. Stations merged
+  (`effects_net.merged_stations`, `config.MEASURED_KEY_TOL` 0.01: a station within that of its kept neighbours' blend
+  is no key). Recook: `inject_measured` writes the record spines one call per attribute (assign_locks 195 -> 20 ms),
+  pack_lock keeps a measured lock's rays by its cached keys (no hash of 49 tables a cook).
+- Numbers (helen_edited, HOUDINI_MAXTHREADS=1): stored width / depth 4.9e-9 (limit 0.02); input 1 unwired byte-equal to
+  wired; outside its made mesh 0.004 % median / 3.08 % worst (hair_base_01) / 8 locks over 1 % (round 1 0.041 / 2.82 / 9,
+  plan's oval 0.18 / 3.3 / 11: met); strands 108,239; **centreline p95 converted vs unconverted: median 0.956 cm, max
+  6.78 cm (hair_base_13), 54 of 62 over 0.2 cm** (round 1 0.78 / 6.74 / 54; not a limit, the lead brings it to the user).
+  Two processes: Helen's output 1 takes one of two states, unconverted as well (57ccbdd4 / 3744df37 before any W1
+  code runs), converted 449141e0 / 4ee661d5 with them: hairclump::2.0's known single-threaded spread (accept_v04's
+  VARY_LOCKS), not W1. Round 1's "every SHA-1 the same in both" was a pair that landed on the same state.
+- **grooming-check still FAILS** (limits unchanged), 11 checks: uncovered 0.114, lock_kink_p95_worst 50.3, tip_end_wide
+  1.72, lock_turned 0.127, lock_outside 0.548, lock_inside 0.345, lock_fill_w_low 0.798, lock_fill_d_high 1.99,
+  section_outside_p95 0.178, section_bare_over_even 0.116, stack kink_p95 109. section_ring_off now passes (0.031 ->
+  0.002). Traced causes:
+  1. **The eight v0.2b checks** (uncovered ... fill_d_high) read the same to 3 digits in round 1, round 2 and with
+     smoothed records: grooming-check runs them on its "base groom", Section off (`qc_metrics.base_groom`). A measured
+     lock with Section off has no card: it grows as `place()`'s ellipse of width x max(depth, depth_min x width) about
+     its spine. So they judge a groom the converted node never makes by default. Keeping Section on for measured locks
+     in that base groom (a diagnostic copy, `t136_w1/scripts/qc_diag_keep_section.py`, not the skill) does not clear
+     them: with smoothed records lock_kink 103 (hair_back_03), lock_turned 0.47 (the first tenths of the floating base
+     caps, hair_base_01 / 02 / 03: their root stations' centres sit at the box edge, so the root fan crosses the lock),
+     lock_outside 0.50 (hair_base_13 / 06 / 17 at mid length: a curved cap's concave side is inside its star-shaped
+     outline but outside the card), lock_fill_d 2.19 / fill_w 0.71 (bangs 19 / 20 / 16 / 17: thin cards whose
+     section box is held at depth_min x width in the network while the outline was measured in a box of the card's
+     own depth, floored at 1e-3 x width). Which groom the v0.2b checks should judge for a measured lock is the lead's
+     call; the depth floor mismatch is a W1 fix to make (measure in the network's box).
+  2. **stack kink_p95 109 and section_outside_p95 0.178: sampling noise.** Helen's cards give 49 stations a lock; at
+     measure_samples 4000 that is ~80 samples a station over 32 rays, and the outline changes ~20 % of the half box from
+     one station to the next (median), the centre up to 1.1 half widths, so Section's area map moves each strand station
+     to station (zigzag_p95 0.68 with Section kept). The worst kinks follow the largest station-to-station outline
+     change (correlation 0.57). Smoothing each record along its stations (Gaussian, sigma 3 stations; diagnostic
+     `scripts/smooth_records.py`) clears stack kink_p95, section_outside_p95 (0.000) and ring_off (0.0016). It also
+     defeats the merge: with noisy outlines no station merges (49 of 49 keys); smoothed, 28 of 49 at tolerance 0.01.
+  3. **section_bare_over_even** 0.116, 0.075 smoothed (limit 0.05): not traced to one cause; the worst station is not
+     in the report.
+  Not tried (the lead's rule: report first): smoothing or more samples at measure time, measuring in the network's
+  depth floor, a base-groom change in grooming-check.
+- Recook (accept_v03_fx `recook --fresh` on helen_v01, Helen fresh = converted): 6 steps over (round 1: 15):
+  kink_alone_removed 0.144 (0.1), length_alone_removed 0.116 (0.1), kink_add_1lock 0.325 (0.3), kink_move_below_tilt
+  0.752 (0.3, known up to 0.55), curl_off 0.856 (0.7), base_frizz_amplitude_all 0.112 (0.1). A recook growing no lock:
+  0.10 s (unconverted 0.06); the rest is fx_stack (the per-station section arrays), lock_keys and region_prims.
+- Rig mesh (W2's `final_probe.py` on the converted helen_edited): 12,028 points, 12,400 prims, 0 wrong cells, 0 points
+  whose vertices disagree, quads 11,408 / 11,408 and caps 992 / 992 facing out, as W2 measured unconverted; output 3's
+  own cook 0.149 s (W2: 0.057-0.075 s unconverted). pytest `test_grooming_rig_mesh.py` green.
+- accept_v03 (`t136_w1/run_accept_r2.sh`, 173 checks): every v0.3 scene byte-equal as before; 24 FAIL (round 1: 29), all
+  on Helen fresh: `i1_byte_equal_helen_fresh`, `i5_base_groom_v02b_checks`, the section and stack-kink checks above,
+  `i5_fault_probe_control_passes`, `i3_curl_all_locks_*` (4), `i3_options_repeat_their_bytes` /
+  `option_cases_vs_eq_base` (Helen's two states), and 12 `i4_recook_*` (that run was before the recook commit). 3 KNOWN.
+
 **Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
 the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check
