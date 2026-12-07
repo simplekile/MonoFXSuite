@@ -1468,6 +1468,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   network RIG_SKEL / RIG_SKIN / RIG_BONES_SHOW, UI mockup A). Left for later: the HUD joint name (`joint_near` ready),
   a GUI pass, P8's per-lock side override. To check at item 5: Helen gets 18 l / 18 r / 26 x, her bangs and base
   inside P8's 1 cm centre band; compare with the hand-made side list before W4 freezes names at the first publish.
+- **2026-12-07, v0.3 first (the user: "vậy ưu tiên v03, UI mới cũng v03.x").** v0.3 work goes before v0.4:
+  bug fixes, speed and the new panel / menu items asked from the Goat (viewport Isolate / Hide / Frame / Include,
+  lock Duplicate / Copy / Move to group, group Rename / Delete / Exclude, keep the old name on Give settings) ship
+  as v0.3.x patches through main, not in v0.4. After each v0.3.x release the lead merges main into
+  `claude/grooming-v04-lead`. v0.4 sessions keep running but yield the GUI lock and session slots to v0.3 work.
 - **2026-12-07, P7 decided (the user's pick: "Zone per lock kind").** The root zone is set per lock kind: back and
   base locks 10 % of the strand blended over 10 % (they pass every limit on both clean anims); the bangs get their own
   zone, decided on the first real bang anim (sh020's bangs fail every zone on the transfer-made anim). Until then the
