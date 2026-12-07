@@ -1183,7 +1183,8 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             self.view.set_message(problem + ": the hair stays at rest" + why, error=True)
             return True
         text = self.anim_words() if on else "Rest: the hair stays at rest, edits are fast"
-        self.view.set_message(text)
+        shot = self._shot_line() if on else ""
+        self.view.set_message(text + ("  " + shot if shot else ""))   # v0.4 W5: locks at rest on a rig mesh shot
         self._say_in_viewport("anim", text if on else "")   # W1 (note 52): the viewport says it too, while Anim is on
         return True
 
@@ -1274,6 +1275,18 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
                 " every lock is drawn as strands, the others only dimmed") if frame else (
                 "Anim: the hair follows the animated hair mesh and each edit deforms it again; every lock is"
                 " drawn as strands, the others only dimmed")
+
+    def _shot_line(self) -> str:
+        """v0.4 W5, an animated rig mesh on input 3: the shot's one line ("" when every lock follows its tube and the
+        scalp is good, or with an older adapter). Not an error: the locks that do not match stay at rest."""
+        read = getattr(self.adapter, "shot_status", None)
+        if read is None or self.node is None:
+            return ""
+        try:
+            st = read(self.node) or {}
+        except Exception:
+            return ""
+        return ("Rig mesh: " + str(st.get("line") or "")) if st.get("rig") and st.get("line") else ""
 
     def _deform_problem(self) -> str:
         """Why the deform does not run ("" when it does, or with an older adapter)."""

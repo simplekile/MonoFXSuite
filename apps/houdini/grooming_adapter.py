@@ -43,6 +43,7 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
 from apps.houdini.grooming_rig import (  # noqa: F401  (v0.4 W3: the hair rig's panel commands)
     bones_shown, joint_near, rename_bones, set_bones_overlay)
 from apps.houdini.grooming_rig import review as rig_review  # noqa: F401
+from apps.houdini.grooming_shot import shot_status  # noqa: F401  (v0.4 W5: the shot from the animated rig mesh)
 from tools.fx.grooming import config, logic, model
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
@@ -1091,6 +1092,10 @@ def preflight(node) -> dict:
     problem = deform_problem(node)   # output 1 deforms by itself: a refused anim would cache the rest groom
     if problem:
         out["warnings"].append(problem)
+    elif problem == "" and node.node("RIG_TOPO") is not None:
+        st = shot_status(node)       # v0.4 W5: locks left at rest in a shot from the rig mesh
+        if st["rig"] and st["line"]:
+            out["warnings"].append("Animated rig mesh: " + st["line"])
     return out
 
 
@@ -1699,7 +1704,9 @@ def anim_mismatch_text(anim_points: int, rest_points: int, bad_points: int = 0) 
 
 def deform_problem(node) -> str:
     """With an animated hair mesh wired in: why the deform does not run ("" when it does). Cooks the anim
-    input's hair (ANIM_HAIR) once; call it when the deform is turned on, not per frame."""
+    input's hair (ANIM_HAIR) once; call it when the deform is turned on, not per frame. v0.4 W5: an animated RIG
+    mesh (it carries groom_id) drives the hair by its tubes instead; then only "every lock at rest" is a problem
+    (`shot_status`' line says it), a few locks at rest are the shot's line, not a refusal."""
     if not (len(node.inputs()) > 2 and node.inputs()[2] is not None):
         return ""
     anim, rest = node.node("ANIM_HAIR"), node.node("IN_HAIR")
@@ -1710,7 +1717,12 @@ def deform_problem(node) -> str:
     if ga is None or gr is None:
         return ""
     bad = int(ga.attribValue("bad_points")) if ga.findGlobalAttrib("bad_points") is not None else 0
-    return anim_mismatch_text(len(ga.iterPoints()), len(gr.iterPoints()), bad)
+    text = anim_mismatch_text(len(ga.iterPoints()), len(gr.iterPoints()), bad)
+    if text and not bad:
+        st = shot_status(node)
+        if st["rig"]:
+            return "" if st["moving"] else ("Animated rig mesh: " + (st["line"] or "no lock follows its tube"))
+    return text
 
 
 def set_shot_deform(node, on: bool) -> None:
@@ -5010,4 +5022,6 @@ __all__ = [
     "grid_info", "set_grid", "scalp_change", "fit_to_new_scalp",
     # v0.4 W3: the hair rig (apps/houdini/grooming_rig.py)
     "rig_review", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near", "rig_bone_info",
+    # v0.4 W5: the shot from the animated rig mesh (apps/houdini/grooming_shot.py)
+    "shot_status",
 ]

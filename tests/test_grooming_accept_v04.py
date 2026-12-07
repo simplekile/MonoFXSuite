@@ -108,25 +108,52 @@ def test_nothing_may_be_measured_or_rigged_on_open(av):
     assert av.opened_actions("{not json") == ["groom_data is not JSON"]
 
 
-def test_every_item_of_the_plan_is_named_and_not_here_until_its_wave(av):
+def test_every_item_of_the_plan_is_named_measured_or_not_here_until_its_wave(av):
     items = av.NOT_HERE
-    assert {int(k.split("_")[0][1:]) for k in items} == set(range(2, 15))
+    measured = {v.split("_")[0] for v in av.SHOT_ITEMS.values()}     # W5's shot step (items 8, 9; 10, 11, 14 too)
+    assert {int(k.split("_")[0][1:]) for k in items} | {int(k[1:]) for k in measured} == set(range(2, 15))
     for name, (wave, limit, what) in items.items():
         assert wave.startswith("W") and limit is not None and what, name
     rows = av.not_here_rows(["i8"])
     assert rows and all(r["item"].startswith("i8_") and r["pass"] == "not_here" for r in rows)
 
 
-def test_the_shot_numbers_are_the_metrics_numbers(av):
-    L = _load(QC, "qc_for_accept_v04").SHOT_LIMITS
-    n = av.NOT_HERE
-    assert n["i8_roots_lock_frames_over_0p1cm"][1]["p95_cm"] == L["roots_p95_cm"]
-    assert n["i8_roots_worst_single_root"][1]["under_cm"] == L["roots_worst_cm"]
-    assert n["i9_stretch_first_35"][1] == {"x_rest": L["stretch_first"], "share": L["stretch_share"]}
-    assert n["i9_joint_turn_root_half_sh025"][1]["deg"] == L["joint_turn_deg"]
-    assert n["i9_frame_step_every_frame"][1]["x_tube"] == L["frame_step"]
-    assert n["i9_folds"][1] == L["folds"]
-    assert n["i10_follows_its_tube"][1] == {"diff_cm": L["tube_diff_cm"], "every": L["tube_every"]}
+def test_the_shot_items_are_measured_by_the_metrics(av):
+    """W5's shot step grades items 8-9 by qc_metrics.judge_shot (its limits are SHOT_LIMITS) and names them by item."""
+    qc = _load(QC, "qc_for_accept_v04")
+    L = qc.SHOT_LIMITS
+    row = {"lock": 1, "frame": 2, "roots_p95_cm": 0.01, "roots_max_cm": 0.015, "stretch_max": 1.1, "stretch_p95": 1.0,
+           "joint_p95_deg": 40.0, "fold": False, "unpaired": 0}
+    judged = qc.judge_shot([row], [{"lock": 1, "frame": 3, "ratio": 1.2}], grade_joint=False)
+    assert {r["check"] for r in judged} >= set(av.SHOT_ITEMS)
+    good = {"done": True, "judged": judged, "tube": [{"frame": 15, "pass": True}], "match_s": 0.3,
+            "frame_cook_s": {"median": 0.9, "max": 1.4, "first": 2.0},
+            "control": [{"frame": 1, "max_cm": 0.0}, {"frame": 8, "max_cm": 0.0005}]}
+    rows = {r[0]: r for r in av.shot_rows("sh020", good)}
+    assert all(r[1] for r in rows.values()), [r for r in rows.values() if not r[1]]
+    assert "i9_joint_turn_root_half_sh020" not in rows          # graded on sh025 only
+    assert rows["i8_roots_worst_single_root_sh020"][3] == L["roots_worst_cm"]
+    assert rows["i9_stretch_first_35_sh020"][3] == L["stretch_first"]
+    assert rows["i9_frame_step_every_frame_sh020"][3] == L["frame_step"]
+    assert av.FRAME_MAX_S == 1.1 and av.MATCH_MAX_S == 0.5 and av.CONTROL_CM == 0.001
+    judged25 = qc.judge_shot([row], [], grade_joint=True)
+    rows25 = {r[0]: r for r in av.shot_rows("sh025", dict(good, judged=judged25))}
+    assert rows25["i9_joint_turn_root_half_sh025"][1] is False and rows25["i9_joint_turn_root_half_sh025"][3] == L[
+        "joint_turn_deg"]
+    bad = dict(good, tube=[{"frame": 15, "pass": False}], match_s=0.6, frame_cook_s={"median": 1.2, "max": 2.0},
+               control=[{"frame": 1, "max_cm": 0.01}])
+    rows = {r[0]: r[1] for r in av.shot_rows("sh020", bad)}
+    assert not rows["i10_follows_its_tube_sh020"] and not rows["i11_match_sh020"]
+    assert not rows["i11_shot_frame_sh020"] and not rows["i14_control_still_head_sh020"]
+    assert av.shot_rows("sh020", {"errors": ["boom"]})[0][1] is False
+
+
+def test_what_the_shot_step_cannot_measure_stays_not_here(av):
+    for name in ("i7_points_matched", "i8_transfer_and_blender_anims", "i10_sh025_curl", "i11_cache_flow",
+                 "i14_faults_fail"):
+        assert name in av.NOT_HERE
+    for name in ("i8_roots_worst_single_root", "i11_match", "i14_control_still_head"):
+        assert name not in av.NOT_HERE
 
 
 def test_known_needs_the_users_acceptance(av):
