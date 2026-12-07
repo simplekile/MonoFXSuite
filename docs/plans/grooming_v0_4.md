@@ -885,6 +885,56 @@ Sandbox `tests/t137_w2/` (scripts, `out/`, `out12/`).
   of the panel changed); W1's measured section (the rig mesh reads the spine and section W1 leaves on SPINES, so a
   measured lock needs no change here, but it was not run).
 
+### W4b Blender import (session 089, 2026-12-07; branch `claude/grooming-v04-w4b-blender-40ce80`)
+
+Files, all in `tools/fx/monofx_pipeline_blender/monofx_pipeline_blender/`: `hair_rig_import.py` (operators
+`wm.mono_fx_hair_rig_import` / `_remove_gone`, the Rig panel box), `hair_rig_import_logic.py` and
+`anim_usd_cache_groom_id.py` (both bpy-free), `anim_usd_cache_exporter.py` / `_mesh_writer.py` (groom_id), `__init__.py`
+(register, 4 scene props). Tests `tests/test_hair_rig_import_logic.py`, `tests/test_anim_usd_cache_groom_id.py` (28),
+check `tests/blender/accept_hair_rig_import.py`; sandbox `tests/t142_w4b/`. `tools/fx/grooming/` untouched.
+
+- **Import** (FBX per P4, the fixed UsdSkel too; the file picker opens on the asset's newest
+  `04_grooming/publish/vNNN/*_grooming_rig.fbx`): armature and meshes at scale 1 with no rotation (the FBX unit scale
+  and axis turn are baked into the data), tails on the next / end joint, deform bones on their control's rest, end bones
+  removed, USD names from `jointNames`, `uv` (else `st`) render-active instead of `groom_id`, `c_*` not deforming,
+  Copy Transforms deform <- control, a circle shape on controls, `c_hair_root.x` on the head by a **Child Of**
+  constraint (the panel picks the head armature and bone, default `head.x`; the only armature with that bone is taken
+  by itself). A file without Convert Units is scaled by 100 and says so; one without Remove Scaling from Joint
+  Transforms and a UsdSkel with identity binds are refused, leaving nothing in the scene.
+- **Trap found:** Blender 5.2's FBX import with `use_anim=False` leaves the control bones with a turned pose (up to
+  2.9 rad; the hair stood 62 cm off). The import keeps `use_anim` on and drops what it brings.
+- **Re-import** onto the rig in the file (found by `c_hair_root.x`, also after a join into the character rig): the same
+  armature, rest updated bone by bone, keys and the rigger's constraints and own bones kept, new bones added. Gone
+  bones (not in the file, or `gone` in `_grooming/rig_map.json`) are kept, listed, and deleted only by "Remove Gone
+  Chains" (P10 (a)). A mesh is replaced only while it is as imported: another point count or shape keys leave it and
+  say so; hair joined into another mesh stops every mesh update.
+- **Anim USD cache:** a mesh with a `groom_id` UV map gets `primvars:groom_id` (texCoord2f, vertex, default time)
+  whether Include UVs is on or not, never a face-varying `groom_id` and never `st`; the seam takes u 0. Points whose
+  corners disagree otherwise (and points with no corner) get (-1, -1), outside every cell, with a warning line, so W5
+  reports them instead of matching a wrong place. With Include UVs the texturing map is `st` even if `groom_id` was
+  render-active. Every other mesh is written as before.
+- **Numbers** (Blender 5.2.2 `-b --factory-startup`; cm, against Houdini's rig; limits of section 7 item 6), check
+  103 / 103 PASS:
+
+| input (S-SKEL) | bones | heads | tails | weights | rest points | posed |
+|---|---|---|---|---|---|---|
+| test FBX | 39 | 3.9e-5 | 3.9e-5 (36) | 2.9e-8 | 4.2e-5 | 6.3e-5 |
+| test USD (fixed) | 39 | 1.3e-5 | 1.3e-5 (36) | 2.9e-8 | 3.6e-5 | 4.9e-5 |
+| test FBX, no Convert Units | 39 | 3.0e-5 | 3.0e-5 (36) | 2.9e-8 | 2.8e-5 | 5.1e-5 |
+| Helen FBX | 700 | 4.0e-5 | 5.0e-5 (696) | 2.9e-8 | 5.7e-5 | 9.9e-5 |
+
+  Anim cache on S-UV's 61 hair meshes (`rig_cu.fbx`, `groom_id` render-active), Include UVs off and on: 11,834 /
+  11,834 points with their own `groom_id`, 0 outside, 0 wrong. pytest 2132 passed / 12 skipped;
+  `accept_anim_usd_subdiv.py` and `accept_rig_instances.py` still ALL PASS.
+- **For W4:** one rig file holds one armature and its meshes; the file name ends `_grooming_rig.fbx`; `rig_map.json`
+  schema 1 beside it (`_grooming/`) is where `gone` is read.
+- **Not tested:** any file W4 itself writes (not built: the re-import "newer publish" was made by Blender's FBX
+  exporter from S-SKEL's rig, with `groom_id` / `uv` added by the check); a Houdini FBX holding both a skeleton and UV
+  maps; one mesh per lock together with an armature; a USD with `groom_id` and `st` imported; a Blender GUI (file
+  picker, panel look: the panel was drawn into a recording stub only); a real ARP rig as head rig; linking the rigged
+  hair into a shot with library overrides, and the rig publish of it; disk cost of `groom_id` on 48 frames (S-ORDER's
+  +1.41 % not re-measured); changing the head bone on a rig that already has the constraint (it is left as it is).
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
@@ -976,6 +1026,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W4b Blender import done (089):** branch `claude/grooming-v04-w4b-blender-40ce80`, block "W4b Blender
+  import" above section 7; `accept_hair_rig_import.py` 103 / 103, pytest 2132 / 12 skipped, sandbox `tests/t142_w4b/`.
+  For the lead: the head link is a Child Of constraint, not a join (say if the user wants a join); the notes for
+  `tools/fx/grooming/CLAUDE.md` were not written (that folder was out of bounds). Not pushed.
 - **2026-12-07, W5 logic done (090):** branch `claude/grooming-v04-w5-logic-4f2d8f`: `tools/fx/grooming/shot.py` +
   `tests/test_grooming_shot.py`, block "W5 logic" at the end of 5.5 (API, two readings to confirm, the winding and
   table-hash musts for W4 / the network half, what is not tested), sandbox `tests/t141_w5/`. Root-on-scalp is

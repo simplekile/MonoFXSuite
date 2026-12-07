@@ -2119,3 +2119,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`shot_layout`, never `logic.rig_layout`'s provisional slots); faces are checked against W2's winding (a Houdini
   SOP's order); the point-order table's topology hash is order sensitive; a ring's centre is its mean, so rest and
   animated frames both come from `frames_of`. S-UV's spike mesh is wound opposite to W2's.
+- v0.4 W4b, Blender side of the hair rig (`monofx_pipeline_blender/hair_rig_import*.py`, `anim_usd_cache_groom_id.py`;
+  plan block "W4b Blender import"): Import MONO hair rig reads the grooming publish's `*_grooming_rig.fbx` (or the
+  fixed UsdSkel), `c_hair_root.x` follows the head by a Child Of constraint, re-import keeps keys and the rigger's
+  bones, gone bones go only by "Remove Gone Chains". Blender 5.2's FBX import with `use_anim=False` leaves control
+  bones turned: keep `use_anim` on. The anim cache writes a mesh's `groom_id` map as `primvars:groom_id` (vertex,
+  default time), never `st`; points whose corners disagree get (-1, -1). Check: `blender -b`
+  `tests/blender/accept_hair_rig_import.py`.
