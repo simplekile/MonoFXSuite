@@ -91,6 +91,15 @@ class Group:
 Point = tuple[float, float, float]
 
 
+def _root_or_none(raw) -> tuple[float, float, float] | None:
+    """An orphan's stored root: three finite numbers, else None."""
+    try:
+        out = tuple(float(c) for c in raw)
+    except (TypeError, ValueError):
+        return None
+    return out if len(out) == 3 and all(math.isfinite(c) for c in out) else None  # type: ignore[return-value]
+
+
 def _points(raw) -> list[Point]:
     """Stored [x, y, z] rows (lists, tuples or a numpy array) as tuples of floats. A row that is not three finite
     numbers, or something that is not a list of rows, drops the whole list (it cannot be guessed which handle it
@@ -335,6 +344,9 @@ class Orphan:
     widths: list[float] = field(default_factory=list)   # B7': its width / thickness per handle, kept with the edit
     depths: list[float] = field(default_factory=list)
     shares: list[float] = field(default_factory=list)   # note 28: its handles' shares, kept with the edit
+    # t145: where its root was at detection (scene units), so Give settings offers the nearest lock first; None for
+    # a lock that went missing before it was kept (written to the JSON only when known)
+    root: tuple[float, float, float] | None = None
 
     @property
     def tilted(self) -> bool:
@@ -351,7 +363,8 @@ class Orphan:
         kept here (t80 D6: not reachable)."""
         return cls(id=lk.id, name=lk.name, group=lk.group, overrides=dict(lk.overrides), root_flip=lk.root_flip,
                    excluded=lk.excluded, spine=list(lk.spine), handles=lk.handles, tilt=list(lk.tilt),
-                   widths=list(lk.widths), depths=list(lk.depths), shares=list(lk.shares))
+                   widths=list(lk.widths), depths=list(lk.depths), shares=list(lk.shares),
+                   root=tuple(float(c) for c in lk.root) if not lk.drawn else None)
 
 
 @dataclass
@@ -658,7 +671,10 @@ class GroomData:
         lk = self.lock(lock_id)
         if orphan is None or lk is None:
             return None
-        lk.overrides = dict(orphan.overrides)
+        # t145 (the Goat's item 20a): the orphan's settings win, the lock's own ones the orphan does not set stay
+        # (it replaced them all: hair_top_03 -> hair_neck_05 lost Density 34.71 and Influence 0 silently); the
+        # panel's result line names what was replaced (`controller.reassign_orphan`)
+        lk.overrides = {**lk.overrides, **dict(orphan.overrides)}
         if not lk.drawn and (len(orphan.spine) > 0 or orphan.tilted or orphan.sectioned):
             # its control points and tilts too (v0.2b): places in the root frame and turns about the spine, so they
             # fit the lock that takes its place. Only an orphan WITH an edit replaces the lock's (t80 N5: one
@@ -1024,7 +1040,11 @@ class GroomData:
 
     # ---- (de)serialise ----
     def to_json(self) -> str:
-        return json.dumps(asdict(self), ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
+        out = asdict(self)
+        for o in out.get("orphans", []):
+            if o.get("root") is None:
+                o.pop("root", None)          # t145: an orphan's root only when known (older data stays as it was)
+        return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
     def from_json(cls, text: str | None, legacy: dict | None = None) -> "GroomData":
@@ -1090,7 +1110,7 @@ class GroomData:
                        root_flip=bool(o.get("root_flip", False)), excluded=bool(o.get("excluded", False)),
                        spine=_points(o.get("spine")), handles=_handles(o.get("handles")), tilt=_tilts(o.get("tilt")),
                        widths=_sections(o.get("widths")), depths=_sections(o.get("depths")),
-                       shares=_shares(o.get("shares")))
+                       shares=_shares(o.get("shares")), root=_root_or_none(o.get("root")))
                 for o in raw.get("orphans", [])
             ],
             regions_stale=bool(raw.get("regions_stale", False)),
