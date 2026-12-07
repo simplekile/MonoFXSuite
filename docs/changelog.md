@@ -10,6 +10,8 @@
 - **MONO Grooming, Publish**: no longer warns "The layer imported from SOPs has no save path set"; the published files are the same.
 - **MONO Grooming, panel**: changing a setting no longer rebuilds the panel: the tree stays where you scrolled it, and the slider or field you used stays under the mouse and keeps the keyboard focus. Clicking a group's Skin or Guide cell no longer opens the group.
 - **MONO Grooming, drawn locks**: a new drawn lock (and a duplicated or pasted one) is named after its group, for example **hair_top_05**, instead of drawn_05.
+- **MONO Grooming, drawn locks**: a new drawn lock now ends in a point (its **Tip taper** starts at 0; it was 0.3, which left the tip 30 % as wide as the root). Locks already drawn keep their taper. The **Tip taper** tooltip had 0 and 1 the wrong way round: 0 is pointed, 1 keeps the root's width. When a lock has its own Width or Depth ramp, the Drawn shape row reads **Tip taper (ramp)**, since the ramp sets that profile instead.
+- **MONO Grooming, edit speed**: drawing a lock no longer recomputes every region of the skin (Goat: 5.3 s to 1.85 s), and an edit right after Undo or Redo stays local too (7.2 s to 2.0 s); drawn locks are not rebuilt on every edit. The hair and the published files are the same.
 
 
 ## [0.1.51] - 2026-12-07

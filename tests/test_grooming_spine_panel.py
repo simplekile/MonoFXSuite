@@ -469,7 +469,7 @@ def _flat(rows):
 def test_next_lock_goes_to_the_state(env) -> None:
     adapter, view, c = env
     c.set_tool(S.TOOL_DRAW)
-    assert ("set_new_lock", (2.0, 0.6, 0.3)) in adapter.points_state.calls
+    assert ("set_new_lock", (2.0, 0.6, config.DRAWN_TAPER_NEW)) in adapter.points_state.calls
     c.set_new_lock(width_cm="2.5", taper="0.8")
     assert adapter.points_state.calls[-1] == ("set_new_lock", (2.5, 0.6, 0.8))
     assert view.tools[1]["width_cm"] == 2.5
@@ -591,6 +591,39 @@ def test_a_drawn_lock_shows_its_shape_and_the_shot_warning(env) -> None:
     assert d["In shots"][1].startswith("at rest") and d["In shots"][2] == S.WARN_COLOR
     shape = props["drawn_shape"]
     assert shape["ids"] == [5] and shape["values"]["width_cm"]["value"] == 2.0 and props["drawn_ids"] == [5]
+    assert "ramp" not in shape["values"]["taper"]
+
+
+def test_tip_taper_reads_0_pointed_and_says_when_a_ramp_overrides_it(env) -> None:
+    """t149: the tooltip had 0 and 1 the wrong way round (taper = the share LEFT at the tip), and a Width / Depth ramp
+    replaces Tip taper with no word in the panel (every Goat drawn lock had one)."""
+    from tools.fx.grooming import logic, points_keys as pk
+    assert "0 = pointed" in S.TAPER_TIP and "blunt" not in S.TAPER_TIP
+    w, _d = logic.drawn_profile([1.0], 2.0, 0.6, 0.0)
+    assert w[0] == 0.0                                   # 0 really is a point
+    assert "0 pointed" in next(e[3] for e in pk.TOOLBAR if e[0] == "taper")
+    adapter, view, c = env
+    data = adapter.read_data(None)
+    data.lock(5).width_ramp = [[0.0, 1.0], [1.0, 0.2]]
+    adapter.text = data.to_json()
+    c.refresh()
+    c.select_locks([5])
+    taper = view.props["drawn_shape"]["values"]["taper"]
+    assert taper["ramp"] == "Width" and "Width ramp" in S.TAPER_RAMP_TIP.format(which=taper["ramp"])
+
+
+def test_a_new_drawn_lock_ends_in_a_point_and_old_ones_keep_their_taper() -> None:
+    """t149, the user's pick: new drawn locks get taper 0; a stored lock keeps its own (byte-equal scenes), and a
+    lock stored without one still reads 0.3."""
+    from tools.fx.grooming import points_keys as pk
+    assert config.DRAWN_TAPER_NEW == 0.0 and config.DRAWN_TAPER_DEFAULT == 0.3
+    assert pk.ToolRecord().taper == 0.0
+    data = _data()
+    lk = data.add_drawn_lock("back", list(CURVE), 2.0, 0.6)
+    assert lk.taper == 0.0
+    back = GroomData.from_json(data.to_json())
+    assert back.lock(5).taper == 0.3 and back.lock(lk.id).taper == 0.0
+    assert back.to_json() == data.to_json()
 
 
 def test_drawn_values_write_one_step_and_become_the_next_locks(env) -> None:
@@ -795,6 +828,30 @@ def test_panel_reset_in_properties_drawn_section_and_delete_key(app, prefs) -> N
     QTest.keyClick(ui._tree, Qt.Key.Key_Delete)
     app.processEvents()
     assert adapter.calls[-1] == ("delete", (5,))
+    ui.close()
+
+
+def test_panel_tip_taper_row_says_ramp_and_its_tooltip(app, prefs) -> None:
+    """t149: Drawn shape's Tip taper row reads "(ramp)" when a ramp sets the profile, and its tooltip says 0 = pointed."""
+    from PySide6.QtWidgets import QLabel
+
+    adapter, ui, c = _qt(app)
+    c.select_locks([5])
+    ui.set_selection(c.selection)
+    app.processEvents()
+    texts = [w.text() for w in ui._props_widget.findChildren(QLabel)]
+    assert "Tip taper" in texts and "Tip taper (ramp)" not in texts
+    data = adapter.read_data(None)
+    data.lock(5).depth_ramp = [[0.0, 1.0], [1.0, 0.0]]
+    adapter.text = data.to_json()
+    c.refresh()
+    c.select_locks([5])
+    ui.set_selection(c.selection)
+    app.processEvents()
+    row = [w for w in ui._props_widget.findChildren(QLabel) if w.text() == "Tip taper (ramp)"]
+    assert row
+    tips = [w.toolTip() for w in row[0].parentWidget().findChildren(QLabel)] + [row[0].parentWidget().toolTip()]
+    assert any("Depth ramp" in t for t in tips), tips
     ui.close()
 
 

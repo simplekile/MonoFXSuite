@@ -718,7 +718,7 @@ class GroomData:
 
     # ---- drawn locks (v0.2b) ----
     def add_drawn_lock(self, group: str, curve, width_cm: float, depth_cm: float,
-                       taper: float = config.DRAWN_TAPER_DEFAULT, name: str = "") -> Lock:
+                       taper: float = config.DRAWN_TAPER_NEW, name: str = "") -> Lock:
         """A lock drawn on the skin: a new id (never one a lock had), `curve` its control points in rest scene
         space, root first. Its `root`, `length` and `direction` are the curve's, so the panel can show it before
         the network has cooked it. Regions are marked out of date ("<name> drawn"); U3: the caller gives it its
