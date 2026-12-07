@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, viewport menu**: right click in Edit points (Select or Edit step) now has **Isolate**, **Hide** and **Frame** (also **F**) for the picked locks, and **Flip root**, **Exclude from hair** / **Include in hair** and **Reset shape**. Each change is one undo step.
+- **MONO Grooming, lock menu**: a lock's right-click menu adds **Duplicate** (also Ctrl+D in the panel), **Copy settings** / **Paste settings** (onto other locks or a group) and **Move to group** (any group, or a new one).
+- **MONO Grooming, group menu**: **Rename** (also F2), **Exclude group from hair** / **Include group in hair** and **Delete group**. Deleting a group deletes its drawn locks and moves its mesh locks into **Deleted locks**, a group at the end of the tree that grows no hair; Move to group brings one back, Ctrl+Z brings it all back.
+- **MONO Grooming, Give settings**: a **Keep the name** tick (first in the Give settings menu, and in a missing lock's properties) gives the lock that takes the settings the missing lock's name too; Detect still finds it by its piece. The tick is remembered.
+- **MONO Grooming, Publish**: no longer warns "The layer imported from SOPs has no save path set"; the published files are the same.
+
 
 ## [0.1.51] - 2026-12-07
 
