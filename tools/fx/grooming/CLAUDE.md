@@ -2154,3 +2154,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the end median 1.01, p90 1.48; Helen 1.29, p90 1.59); a blunt card gives a blunt tip (Goat hair_top_03 / 04 / 06
     / 12). Narrowing past the mesh (a Tip setting for every lock, strands onto the spine's tip) was offered and not
     picked; the last handle's Width x already does it (`place()` multiplies the offset by edit_wf).
+  - Checks: pytest 2027 passed; accept_v03 `--only eq,persist` (`--eq-base det_base_ffeb23c`, `t149_tips/out_accept/`):
+    41 checks, 40 PASS, 0 FAIL, i8 not here (GUI). grooming-check on a Goat copy with the 4-handle lock drawn
+    by old and new code: every mesh-lock tip metric the same (tip_end_wide_worst 1.51, Helen 1.45); the new lock at
+    0.9 of its length 0.38 cm of 0.38 asked (old default 0.83 of 0.87). Its root fan (3.9-4x the set width at 0.3,
+    the skin it took from four forehead locks) is the same with either taper. qc_capture close-ups
+    `t149_tips/pics/tip_before_after.png`. Not tested: real-input GUI of the panel row / tooltip (pytest's
+    offscreen Qt only), Helen with a new drawn lock, shots, publish.
