@@ -2086,6 +2086,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `measured_outline`; Detect measures every unmeasured mesh lock in its undo step; Measure locks / Measure again are
   one undo step each (`config.UNDO_MEASURE*`); Measure again drops Section edits only with `drop_edits` (warn first).
   Check: `t136_w1/scripts/w1_check.py` (HOUDINI_MAXTHREADS=1).
+  Round 2 (schema 11): a record holds `centre` (K x 2, the card's mean place a station in the half box,
+  `logic.measured_centre`), the outline is measured about it, and the section box is shifted onto it wherever a section
+  is placed: `sec_box` (fx_section), made_mesh and VEX_RIG_MESH (`meas_cx` / `meas_cy` point attributes, present only on
+  a groom with a measured lock; spine_flip reverses them and negates `meas_cy`). A schema 10 record has `centre` ""
+  and reads 0 0. `effects_net.merged_stations` drops a station whose outline is within `config.MEASURED_KEY_TOL` of
+  the blend of its kept neighbours. Helen's cards give 49 stations a lock, ~80 samples a station at
+  measure_samples 4000: the outline and centre change ~20 % station to station from sampling alone, which zigzags the
+  strands (Section's area map follows each station) and leaves nothing to merge. grooming-check's v0.2b checks run on
+  its "base groom" with Section off, where a measured lock is only the ellipse about its spine, not its card.
 - Hair rig export (v0.4 spike S-SKEL, t133, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md` "S-SKEL result"):
   FBX by `kinefx::rop_fbxcharacteroutput` with `removejointscaling` on (off: the m -> cm scale sits in the joints and
   Blender puts child joints 100 x too close, 28 cm). UsdSkel by LOP `kinefx::sopcharacterimport` keeps dotted names

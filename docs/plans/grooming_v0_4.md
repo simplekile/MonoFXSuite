@@ -916,7 +916,9 @@ The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migr
 
 - **SCHEMA 10.** Migration 9 -> 10 changes only the number: a schema 9 file has no `measured`, no `motion`, no `rig`, so
   every lock follows its card as before (v0.3 opens byte for byte, P1 (a)); the JSON on the node is rewritten only by the
-  next edit. A file of schema 11 or later is refused (as before).
+  next edit. A file of schema 11 or later is refused (as before). **SCHEMA 11** (W1 round 2, lead's approval): adds
+  `Measured.centre`; 10 -> 11 changes only the number, a record without `centre` reads 0 0 (the spine), so a schema 10
+  record grows as it did. A file of schema 12 or later is refused.
 - **`Lock.measured: Measured | None`** (default None = not measured, the v0.3 lock). Only a lock of the mesh
   (`source` "mesh") keeps one; a drawn lock's is dropped on read. `Lock.is_measured`. Fields (all required except the
   last two, which default to no gap):
@@ -931,7 +933,8 @@ The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migr
   | `points`, `tangent`, `axis` | K x 3 | spine point (rest scene space), unit tangent, unit width axis; the root end Detect took first, before `root_flip`, Root to skin, settings and edits (they apply after, as to any mesh lock) |
   | `width`, `depth` | K | full width / depth (scene units, the network's `lock_width` / `lock_thick`) |
   | `twist` | K | radians (`lock_twist`) |
-  | `outline` | K x 32 (`config.MEASURED_ANGLES`) | polar radii in the station's half box (x = a / (width / 2), y = b / (depth / 2)), ray j at angle 2 pi j / 32 from the width axis towards tangent x axis; 1 = the box's edge on an axis; kept in 0.05..4 |
+  | `outline` | K x 32 (`config.MEASURED_ANGLES`) | polar radii in the station's half box (x = a / (width / 2), y = b / (depth / 2)) about `centre`, ray j at angle 2 pi j / 32 from the width axis towards tangent x axis; 1 = the box's edge on an axis; kept in 0.05..4 |
+  | `centre` | K x 2 (schema 11; "" = 0 0 a station) | the station's section centre in the same half box: the mean of the card's samples there (`logic.measured_centre`), kept in -1..1; the outline's rays start there, and the network (fx_section, made_mesh, rig mesh) places the section box about it (point attributes `meas_cx` / `meas_cy` on the measured spine, reversed and `meas_cy` negated by spine_flip) |
   | `root_gap` | 2 | the root end's / the other end's mesh edge off the skin (scene units) |
   | `root_gap_v` | 2 x 3 | the move putting each on the skin |
 
@@ -951,7 +954,8 @@ The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migr
   l / r / x, a count not a whole number, no name) raises ValueError: a frozen bone name is never guessed. A `measured`
   record that is not usable (wrong counts, NaN, u going back, wrong types) reads as None: that lock follows its card and
   the offer to measure shows (W1).
-- **Pure helpers (`logic`):** `measured_outline(a, b, station, widths, depths)` (samples -> K x 32 radii: largest radius
+- **Pure helpers (`logic`):** `measured_centre(a, b, station, widths, depths)` (schema 11, K x 2), `measured_outline(a,
+  b, station, widths, depths, centre=None)` (samples -> K x 32 radii about the centre: largest radius
   of the samples nearest each ray; empty rays from their neighbours, R^2 linear; a station with no sample from the
   nearest one; none at all: the box), `outline_rays(radii, 128)` (to the section tables' 128 rays, `effects.r_at`'s
   model), `spine_offsets(points, tangents, axes, samples)` (nearest station and (a, b) offsets), `bone_base(name)`

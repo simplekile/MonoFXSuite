@@ -17,7 +17,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 10     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 11     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -27,6 +27,8 @@ SCHEMA = 10     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # `depth_ramp` (note 51, absent = its Tip taper)
                 # 10 (v0.4 W1a): a lock's `measured` (its card measured once, `Measured`) and `motion`; the hair rig's
                 # frozen record `rig` (`RigRecord`). A schema 9 file has none: every lock follows its card as before
+                # 11 (v0.4 W1, round 2): `measured.centre`, the card's section centre per station (the outline's
+                # rays start there); a record without it reads its centre as the spine (0 0)
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -244,7 +246,7 @@ def _encode(values, fmt: str = "%.9g") -> str:
 
 # numbers a station each in the arrays of `Measured` (the contract, plan block "W1a model contract")
 MEASURED_ARRAYS: dict[str, int] = {"u": 1, "points": 3, "tangent": 3, "axis": 3, "width": 1, "depth": 1, "twist": 1,
-                                   "outline": config.MEASURED_ANGLES}
+                                   "outline": config.MEASURED_ANGLES, "centre": 2}
 MEASURED_FIXED: dict[str, int] = {"root_gap": 2, "root_gap_v": 6}
 
 
@@ -259,6 +261,9 @@ class Measured:
       width    K   full width (scene units)       depth    K   full depth (scene units)
       twist    K   radians from the first band    outline  K x MEASURED_ANGLES  polar radii, half box (1 = its edge)
       root_gap 2   the root / other end's edge off the skin; root_gap_v 2 x 3: the move putting it on the skin
+      centre   K x 2   (schema 11) the card's section centre (area centroid of its samples) in the half box along the
+               width axis and tangent x axis (1 = the half width / depth); the outline's rays start there, and the
+               network places the section about it. Absent (a schema 10 record): 0 0, the spine
     `date` (ISO), `piece` (the mesh piece's name), `samples` (measure_samples) and `unit_cm` say what it was measured
     from. Anything not in this list is refused (`NewerRecord`)."""
     date: str = ""
@@ -276,10 +281,14 @@ class Measured:
     outline: str = ""
     root_gap: str = "0 0"
     root_gap_v: str = "0 0 0 0 0 0"
+    centre: str = ""
 
     def values(self, name: str) -> tuple[float, ...]:
-        """One array, flat."""
-        return _decode(getattr(self, name))
+        """One array, flat. `centre` of a record made before it (empty): 0 0 a station, the spine."""
+        text = getattr(self, name)
+        if name == "centre" and not text:
+            return (0.0,) * (2 * self.k)
+        return _decode(text)
 
     def rows(self, name: str) -> list[tuple[float, ...]]:
         """One array a station (or a fixed record) a row."""
@@ -290,7 +299,7 @@ class Measured:
     @classmethod
     def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
              root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
-             unit_cm: float = 1.0) -> "Measured":
+             unit_cm: float = 1.0, centre=None) -> "Measured":
         """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
         keeps."""
         def flat(rows):
@@ -306,7 +315,8 @@ class Measured:
                 u=_encode(flat(u)), points=_encode(flat(points)), tangent=_encode(flat(tangent)),
                 axis=_encode(flat(axis)), width=_encode(flat(width)), depth=_encode(flat(depth)),
                 twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
-                root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)))
+                root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)),
+                centre=_encode(flat(centre)) if centre is not None else "")
         out = clean_measured(asdict(m))
         if out is None:
             raise ValueError("not a measured lock record")
@@ -338,10 +348,12 @@ def clean_measured(raw) -> "Measured | None":
             text = raw.get(name, Measured.__dataclass_fields__[name].default)
             if not isinstance(text, str):
                 return None
+            out[name] = text
+            if name == "centre" and text == "":         # a schema 10 record: centred on the spine, kept as it was
+                continue
             want = n * k if name in MEASURED_ARRAYS else n
             if len(_decode(text)) != want:
                 return None
-            out[name] = text
         for name in ("date", "piece"):
             if not isinstance(raw.get(name, ""), str):
                 return None
@@ -1447,6 +1459,11 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # frozen; only the number changes. The JSON on the node is rewritten only by the next edit
         raw = dict(raw)
         raw["schema"] = 10
+    if int(raw.get("schema", 10)) < 11:
+        # 10 -> 11 (v0.4 W1 round 2): a measured record may hold `centre`; one without reads 0 0 (the spine), so a
+        # schema 10 record grows as it did. Only the number changes
+        raw = dict(raw)
+        raw["schema"] = 11
     return raw
 
 

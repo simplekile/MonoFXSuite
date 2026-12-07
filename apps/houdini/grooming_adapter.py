@@ -2152,7 +2152,8 @@ def cook_assign(sop) -> None:
 # A measured spine has no mesh lookup: its mesh_* extents are 0 and the network treats it as it treats a drawn lock
 # (prim `measured` 1, piece -1); `mesh_piece` keeps the piece it was measured from for the readers of the modelled mesh
 _MEASURED_FLOATS = (("curveu", 0.0), ("lock_width", 0.0), ("lock_thick", 0.0), ("lock_twist", 0.0), ("lock_flat", 1.0),
-                    ("mesh_w", 0.0), ("mesh_alo", 0.0), ("mesh_ahi", 0.0), ("mesh_mlo", 0.0), ("mesh_mhi", 0.0))
+                    ("mesh_w", 0.0), ("mesh_alo", 0.0), ("mesh_ahi", 0.0), ("mesh_mlo", 0.0), ("mesh_mhi", 0.0),
+                    ("meas_cx", 0.0), ("meas_cy", 0.0))
 _MEASURED_VECTORS = ("tangentu", "lock_axis", "lock_minor")
 ATTR_MEASURED = "measured"
 ATTR_MESH_PIECE = "mesh_piece"
@@ -2196,8 +2197,9 @@ def inject_measured(geo, ids: list[int], data: model.GroomData) -> list[int]:
         pts_xyz = m.rows("points")
         tang, axis = m.rows("tangent"), m.rows("axis")
         poly = geo.createPolygon(is_closed=False)
+        cen = m.rows("centre")
         values = {"curveu": m.values("u"), "lock_width": m.values("width"), "lock_thick": m.values("depth"),
-                  "lock_twist": m.values("twist")}
+                  "lock_twist": m.values("twist"), "meas_cx": [c[0] for c in cen], "meas_cy": [c[1] for c in cen]}
         arc = 0.0
         for i, xyz in enumerate(pts_xyz):
             pt = geo.createPoint()
@@ -2276,12 +2278,13 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         P, T, A = arrays["P"][pts], arrays["tangentu"][pts], arrays["lock_axis"][pts]
         W, D = arrays["lock_width"][pts], arrays["lock_thick"][pts]
         st, a, b = logic.spine_offsets(P, T, A, sel)
-        R = logic.measured_outline(a, b, st, W, D)
+        C = logic.measured_centre(a, b, st, W, D)
+        R = logic.measured_outline(a, b, st, W, D, centre=C)
         out[lid] = model.Measured.make(
             u=arrays["curveu"][pts], points=P, tangent=T, axis=A, width=W, depth=D, twist=arrays["lock_twist"][pts],
             outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
             root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
-            date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit)
+            date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
     return out
 
 
