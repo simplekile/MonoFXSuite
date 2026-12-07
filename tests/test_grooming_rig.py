@@ -41,8 +41,16 @@ def publish(prev, locks, version="v001", **kw):
 
 
 def names(record, lock_id):
-    c = record.chain(lock_id)
-    return c.control_names(), c.deform_names(), c.end_name()
+    b = record.entry(lock_id).bones()
+    return b["control"], b["deform"], b["end"]
+
+
+def joints_of(record, lock_id):
+    return record.entry(lock_id).rest_points()
+
+
+def z_of(record, lock_id):
+    return record.entry(lock_id).zaxis_rows()
 
 
 def arc_of(points):
@@ -83,7 +91,7 @@ def test_side_by_root_x_against_the_centre_plane_with_a_1_cm_band(x_cm, side):
 
 def test_a_side_override_wins_and_a_bad_one_is_refused():
     rec, _ = publish(None, [lock(1, "hair_a", x=0.05, side="r")])
-    assert rec.chain(1).side == "r"
+    assert rec.entry(1).side == "r"
     with pytest.raises(ValueError, match="side"):
         publish(None, [lock(1, "hair_a", side="left")])
 
@@ -92,16 +100,16 @@ def test_a_side_override_wins_and_a_bad_one_is_refused():
 def test_joint_count_from_length_as_handles(length_cm, count):
     assert rig.joint_count(length_cm) == count
     rec, _ = publish(None, [lock(1, "hair_a", length_cm=length_cm)])
-    assert rec.chain(1).count == count
-    assert len(rec.chain(1).joints) == count + 1      # the end joint at the tip
+    assert rec.entry(1).joints == count
+    assert len(joints_of(rec, 1)) == count + 1      # the end joint at the tip
 
 
 def test_joints_lie_at_equal_arc_length_on_the_guide():
     lk = lock(1, "hair_a", length_cm=60.0, bend=2.0)
     rec, _ = publish(None, [lk])
-    assert on_guide_cm(rec.chain(1).joints, lk.guide) < 0.01
-    assert rec.chain(1).joints[0] == pytest.approx(lk.guide[0])
-    assert rec.chain(1).joints[-1] == pytest.approx(lk.guide[-1])
+    assert on_guide_cm(joints_of(rec, 1), lk.guide) < 0.01
+    assert joints_of(rec, 1)[0] == pytest.approx(lk.guide[0])
+    assert joints_of(rec, 1)[-1] == pytest.approx(lk.guide[-1])
 
 
 @pytest.mark.parametrize("pts", [[], [(0, 0, 0)], [(0, 0, 0), (0, 0, 0)], [(0, 0, 0), (0, float("nan"), 1)]])
@@ -160,8 +168,8 @@ def test_first_joint_z_outward_later_joints_keep_the_side_of_the_one_before():
         depth.append(tuple(d))
     lk = lock(1, "hair_a", pts=pts, depth=depth)
     rec, _ = publish(None, [lk])
-    z = np.asarray(rec.chain(1).zaxes)
-    assert len(z) == rec.chain(1).count + 1
+    z = np.asarray(z_of(rec, 1))
+    assert len(z) == rec.entry(1).joints + 1
     assert float(np.dot(z[0], OUT)) > 0
     assert all(float(np.dot(a, b)) > 0 for a, b in zip(z, z[1:]))
     assert float(np.dot(z[-1], OUT)) < 0            # so a per-joint outward test would have flipped it
@@ -179,12 +187,12 @@ def test_a_depth_axis_turned_past_90_degrees_keeps_the_chains_side_and_warns():
     v1, s1 = publish(None, [_hanging(0)])
     assert s1.turned == []
     v2, s2 = publish(v1, [_hanging(130)], version="v002")
-    z = v2.chain(1).zaxes[0]
-    assert float(np.dot(z, v1.chain(1).zaxes[0])) > 0                 # no 180 flip under the anim
+    z = z_of(v2, 1)[0]
+    assert float(np.dot(z, z_of(v1, 1)[0])) > 0                 # no 180 flip under the anim
     assert [w.lock_id for w in s2.turned] == [1] and s2.changed
     assert s2.warning_lines() == ["hair_a: bone roll kept from v001"]
     v3, s3 = publish(rig.from_json(rig.to_json(v2)), [_hanging(0)], version="v003")
-    assert v3.chain(1).zaxes == v1.chain(1).zaxes and s3.turned == []
+    assert z_of(v3, 1) == z_of(v1, 1) and s3.turned == []
 
 
 def test_z_follows_the_side_of_the_publish_before_so_slow_turns_never_flip():
@@ -192,7 +200,7 @@ def test_z_follows_the_side_of_the_publish_before_so_slow_turns_never_flip():
     v2, s2 = publish(v1, [_hanging(70)], version="v002")
     v3, s3 = publish(v2, [_hanging(140)], version="v003")
     assert s2.turned == []
-    assert float(np.dot(v3.chain(1).zaxes[0], v2.chain(1).zaxes[0])) == pytest.approx(math.cos(math.radians(70)))
+    assert float(np.dot(z_of(v3, 1)[0], z_of(v2, 1)[0])) == pytest.approx(math.cos(math.radians(70)))
     # over 90 deg from where it was frozen: the side is kept, and said
     assert [(w.lock_id, w.name, w.since) for w in s3.turned] == [(1, "hair_a", "v001")]
     assert s3.warning_lines() == ["hair_a: bone roll kept from v001"]
@@ -205,15 +213,15 @@ def test_a_lock_bent_so_its_old_z_lies_along_the_bone_does_not_flip():
     out = [(0.05, 1.7, 0.08 + 0.4 * i / 47) for i in range(48)]
     for sign in (1.0, -1.0):
         v2, _ = publish(v1, [lock(1, "hair_a", pts=out, depth=[(0.0, sign, 0.0)] * 48)], version="v002")
-        assert v2.chain(1).zaxes[0] == pytest.approx((0.0, 1.0, 0.0))
+        assert z_of(v2, 1)[0] == pytest.approx((0.0, 1.0, 0.0))
 
 
 def test_an_inward_depth_axis_is_no_turn():
     """The lock's depth axis has no fixed sign: pointing inward from the start warns nothing."""
     v1, _ = publish(None, [_hanging(180)])
-    assert v1.chain(1).zaxes[0] == pytest.approx((0.0, 0.0, 1.0))
+    assert z_of(v1, 1)[0] == pytest.approx((0.0, 0.0, 1.0))
     v2, s2 = publish(v1, [_hanging(180)], version="v002")
-    assert s2.turned == [] and v2.chain(1).zaxes == v1.chain(1).zaxes
+    assert s2.turned == [] and z_of(v2, 1) == z_of(v1, 1)
 
 
 def test_the_frozen_side_holds_when_the_outward_direction_changes():
@@ -221,7 +229,7 @@ def test_the_frozen_side_holds_when_the_outward_direction_changes():
     lk = _hanging(0)
     lk.outward = (0.0, 0.0, -1.0)
     v2, s2 = publish(v1, [lk], version="v002")
-    assert v2.chain(1).zaxes == v1.chain(1).zaxes and s2.turned == []
+    assert z_of(v2, 1) == z_of(v1, 1) and s2.turned == []
 
 
 # ---- hierarchy ----
@@ -313,17 +321,17 @@ def test_three_publishes_with_rename_longer_add_and_delete(tmp_path):
 
     for lid in (1, 2, 3, 4):                       # names, counts, sides, slots: the first publish's
         assert names(v3, lid) == names(v1, lid)
-        a, b = v1.chain(lid), v3.chain(lid)
-        assert (b.count, b.side, b.slot, b.rings, b.sides) == (a.count, a.side, a.slot, a.rings, a.sides)
+        a, b = v1.entry(lid), v3.entry(lid)
+        assert (b.joints, b.side, b.slot, b.rings, b.sides) == (a.joints, a.side, a.slot, a.rings, a.sides)
         assert b.first_version == "v001" and b.first_bone_cm == a.first_bone_cm
-    assert v3.chain(5).first_version == "v003"
+    assert v3.entry(5).first_version == "v003"
     for lk in third:                               # joints on the edited guide at equal arc length
-        assert on_guide_cm(v3.chain(lk.lock_id).joints, lk.guide) < 0.01
-    assert v3.chain(1).lock_name == "hair_bang_left"
-    assert v3.chain(4).gone and v3.chain(4).joints == v2.chain(4).joints and v3.chain(4).zaxes == v2.chain(4).zaxes
-    assert v3.renames == []
+        assert on_guide_cm(joints_of(v3, lk.lock_id), lk.guide) < 0.01
+    assert v3.entry(1).lock_name == "hair_bang_left"
+    assert v3.entry(4).gone and joints_of(v3, 4) == joints_of(v2, 4) and z_of(v3, 4) == z_of(v2, 4)
+    assert all(e.renames == [] for e in v3.locks)
     assert [g.name for g in v3.groups] == ["c_hair_bang_grp.x", "c_hair_back_grp.x"]
-    assert [c.lock_id for c in v3.chains] == [1, 2, 3, 4, 5]
+    assert [c.lock_id for c in v3.locks] == [1, 2, 3, 4, 5]
 
 
 def test_next_record_leaves_the_previous_record_alone():
@@ -338,18 +346,18 @@ def test_gone_chains_stay_unweighted_until_removed_and_come_back_with_their_name
     v2, s2 = publish(v1, [lock(1, "hair_a")], version="v002")
     bones = {b.name: b for b in rig.hierarchy(v2)}
     assert bones["hair_b_01.l"].gone and not bones["hair_b_01.l"].weighted and not bones["hair_a_01.l"].gone
-    assert v2.groups[0].position == pytest.approx(v2.chain(1).joints[0])     # live roots only
+    assert v2.groups[0].position == pytest.approx(joints_of(v2, 1)[0])     # live roots only
     v3, s3 = publish(v2, [lock(1, "hair_a")], version="v003")
-    assert s3.gone == [] and s3.still_gone == [(2, "hair_b")] and v3.chain(2).gone and not s3.changed
+    assert s3.gone == [] and s3.still_gone == [(2, "hair_b")] and v3.entry(2).gone and not s3.changed
     v4, s4 = publish(v3, [lock(1, "hair_a"), lock(2, "hair_b", x=0.09)], version="v004")
-    assert not v4.chain(2).gone and names(v4, 2) == names(v1, 2) and s4.frozen == [(1, "hair_a"), (2, "hair_b")]
+    assert not v4.entry(2).gone and names(v4, 2) == names(v1, 2) and s4.frozen == [(1, "hair_a"), (2, "hair_b")]
 
 
 def test_an_excluded_lock_is_gone_and_one_never_published_is_nothing():
     v1, s1 = publish(None, [lock(1, "hair_a"), lock(2, "hair_b", excluded=True)])
-    assert [c.lock_id for c in v1.chains] == [1] and s1.new == [(1, "hair_a")]
+    assert [c.lock_id for c in v1.locks] == [1] and s1.new == [(1, "hair_a")]
     v2, s2 = publish(v1, [lock(1, "hair_a", excluded=True)], version="v002")
-    assert v2.chain(1).gone and s2.gone == [(1, "hair_a")]
+    assert v2.entry(1).gone and s2.gone == [(1, "hair_a")]
     assert v2.groups[0].position == v1.groups[0].position           # no live root: it stays
 
 
@@ -362,7 +370,7 @@ def test_a_group_whose_locks_are_all_gone_keeps_its_bone():
 def test_a_missing_lock_reassigned_to_a_new_id_takes_its_chain():
     v1, _ = publish(None, [lock(1, "hair_a")])
     v2, s2 = publish(v1, [lock(7, "hair_a2", slot=1)], version="v002", moved={1: 7})
-    assert v2.chain(1) is None and names(v2, 7) == names(v1, 1)
+    assert v2.entry(1) is None and names(v2, 7) == names(v1, 1)
     assert s2.frozen == [(7, "hair_a2")] and s2.new == [] and s2.gone == []
 
 
@@ -371,14 +379,14 @@ def test_a_missing_lock_reassigned_to_a_new_id_takes_its_chain():
 def test_a_new_lock_never_takes_the_names_another_chain_holds():
     v1, _ = publish(None, [lock(1, "hair_a")])
     v2, _ = publish(v1, [lock(1, "hair_z"), lock(2, "hair_a")], version="v002")   # renamed, name given again
-    assert v2.chain(1).base == "hair_a" and v2.chain(2).base == "hair_ab"
+    assert v2.entry(1).name == "hair_a" and v2.entry(2).name == "hair_ab"
     v3, _ = publish(v2, [lock(3, "hair_a")], version="v003")                      # gone chains hold theirs too
-    assert v3.chain(3).base == "hair_ac"
+    assert v3.entry(3).name == "hair_ac"
 
 
 def test_two_locks_whose_names_give_one_base_get_two():
     rec, _ = publish(None, [lock(1, "bang"), lock(2, "hair_bang")])
-    assert [c.base for c in rec.chains] == ["hair_bang", "hair_bangb"]
+    assert [c.name for c in rec.locks] == ["hair_bang", "hair_bangb"]
     assert len({b.name for b in rig.hierarchy(rec)}) == len(rig.hierarchy(rec))
 
 
@@ -394,32 +402,30 @@ def test_rename_bones_is_its_own_command_and_the_record_lists_it():
     v1, _ = publish(None, [lock(1, "hair_a"), lock(2, "hair_b")])
     renamed_locks = [lock(1, "hair_tail"), lock(2, "hair_b")]
     pending = rig.rename_bones(v1, [], renamed_locks[0], centre_x=0.0, unit_cm=UNIT)
-    assert [(p.lock_id, p.base, p.side) for p in pending] == [(1, "hair_tail", "l")]
+    assert [(p.lock_id, p.name, p.side) for p in pending] == [(1, "hair_tail", "l")]
     v2, s2 = publish(v1, renamed_locks, version="v002", pending=pending)
-    assert v2.chain(1).deform_names()[0] == "hair_tail_01.l"
-    assert v2.chain(1).count == v1.chain(1).count and v2.chain(1).first_version == "v001"
+    assert v2.entry(1).bones()["deform"][0] == "hair_tail_01.l"
+    assert v2.entry(1).joints == v1.entry(1).joints and v2.entry(1).first_version == "v001"
     assert s2.renamed == [(1, "hair_tail")] and s2.frozen == [(2, "hair_b")]
-    entry = v2.renames[0]
-    assert (entry.lock_id, entry.old_base, entry.old_side, entry.new_base, entry.new_side, entry.version) == \
-        (1, "hair_a", "l", "hair_tail", "l", "v002")
-    pairs = dict(rig.rename_pairs(entry, v2.chain(1).count))
+    assert v2.entry(1).renames == [["hair_a.l", "hair_tail.l", "v002"]] and v2.entry(2).renames == []
+    pairs = dict(rig.rename_pairs("hair_a.l", "hair_tail.l", v2.entry(1).joints))
     assert pairs["hair_a_01.l"] == "hair_tail_01.l" and pairs["c_hair_a_01.l"] == "c_hair_tail_01.l"
-    assert pairs["hair_a_end.l"] == "hair_tail_end.l" and len(pairs) == 2 * v2.chain(1).count + 1
+    assert pairs["hair_a_end.l"] == "hair_tail_end.l" and len(pairs) == 2 * v2.entry(1).joints + 1
     v3, s3 = publish(v2, renamed_locks, version="v003")
-    assert v3.renames == v2.renames and s3.renamed == []
+    assert v3.entry(1).renames == v2.entry(1).renames and s3.renamed == []
     # the old name is retired: anim may have keyed it
     v4, _ = publish(v3, renamed_locks + [lock(5, "hair_a")], version="v004")
-    assert v4.chain(5).base == "hair_ab"
+    assert v4.entry(5).name == "hair_ab"
 
 
 def test_rename_bones_takes_a_new_side_override():
     v1, _ = publish(None, [lock(1, "hair_a", x=0.05)])
     flipped = lock(1, "hair_a", x=0.05, side="r")
     v2, _ = publish(v1, [flipped], version="v002")
-    assert v2.chain(1).side == "l"                                     # the override alone moves nothing
+    assert v2.entry(1).side == "l"                                     # the override alone moves nothing
     pending = rig.rename_bones(v1, [], flipped, centre_x=0.0, unit_cm=UNIT)
     v3, _ = publish(v1, [flipped], version="v002", pending=pending)
-    assert v3.chain(1).deform_names()[0] == "hair_a_01.r"
+    assert v3.entry(1).bones()["deform"][0] == "hair_a_01.r"
 
 
 def test_rename_bones_refuses_when_there_is_nothing_to_rename():
@@ -436,7 +442,7 @@ def test_a_second_rename_replaces_the_pending_one_and_names_back_drop_it():
     v1, _ = publish(None, [lock(1, "hair_a")])
     p = rig.rename_bones(v1, [], lock(1, "hair_b"), centre_x=0.0, unit_cm=UNIT)
     p2 = rig.rename_bones(v1, p, lock(1, "hair_c"), centre_x=0.0, unit_cm=UNIT)
-    assert [x.base for x in p2] == ["hair_c"] and [x.base for x in p] == ["hair_b"]
+    assert [x.name for x in p2] == ["hair_c"] and [x.name for x in p] == ["hair_b"]
     assert rig.rename_bones(v1, p2, lock(1, "hair_a"), centre_x=0.0, unit_cm=UNIT) == []
 
 
@@ -444,7 +450,7 @@ def test_two_pending_renames_never_take_one_name():
     v1, _ = publish(None, [lock(1, "hair_a"), lock(2, "hair_b")])
     p = rig.rename_bones(v1, [], lock(1, "hair_new"), centre_x=0.0, unit_cm=UNIT)
     p = rig.rename_bones(v1, p, lock(2, "hair_new"), centre_x=0.0, unit_cm=UNIT)
-    assert [x.base for x in p] == ["hair_new", "hair_newb"]
+    assert [x.name for x in p] == ["hair_new", "hair_newb"]
 
 
 # ---- P14 ----
@@ -454,7 +460,7 @@ def test_a_bone_over_twice_its_first_length_is_warned_count_unchanged():
     v2, s2 = publish(v1, [lock(1, "hair_a", length_cm=48.0)], version="v002")
     assert s2.long == []                                                # exactly 2 x
     v3, s3 = publish(v2, [lock(1, "hair_a", length_cm=49.0)], version="v003")
-    assert v3.chain(1).count == 4
+    assert v3.entry(1).joints == 4
     assert [(w.lock_id, w.name) for w in s3.long] == [(1, "hair_a")]
     assert s3.long[0].bone_cm == pytest.approx(12.25) and s3.long[0].first_cm == pytest.approx(6.0)
     assert s3.changed
@@ -480,29 +486,31 @@ def test_rig_map_json_holds_names_counts_slots_resolution_and_the_point_table_sl
     rec, _ = publish(None, [lock(1, "hair_a", length_cm=24.0, slot=5, rings=24, sides=8)])
     raw = json.loads(rig.to_json(rec))
     assert raw["schema"] == rig.RIG_MAP_VERSION and raw["version"] == "v001"
-    assert raw["root"]["name"] == "c_hair_root.x"
-    c = raw["chains"][0]
-    assert (c["count"], c["slot"], c["rings"], c["sides"], c["points"]) == (4, 5, 24, 8, None)
+    assert raw["root_name"] == "c_hair_root.x" and raw["root"] == [0.0, 1.65, 0.0] and raw["unit_cm"] == UNIT
+    c = raw["locks"][0]
+    assert (c["joints"], c["slot"], c["rings"], c["sides"], c["points"]) == (4, 5, 24, 8, None)
     assert c["names"]["deform"][0] == "hair_a_01.l" and c["names"]["end"] == "hair_a_end.l"
-    assert c["names"]["controls"][3] == "c_hair_a_04.l"
+    assert c["names"]["control"][3] == "c_hair_a_04.l"
     assert rig.from_json(rig.to_json(rec)) == rec
 
 
 def test_the_point_order_table_survives_the_round_trip_and_a_later_publish():
     rec, _ = publish(None, [lock(1, "hair_a")])
-    rec.chain(1).points = [2, 0, 1]
+    rec.entry(1).points = "2 0 1"
     back = rig.from_json(rig.to_json(rec))
-    assert back.chain(1).points == [2, 0, 1]
+    assert back.entry(1).point_table() == [2, 0, 1]
     v2, _ = publish(back, [], version="v002")
-    assert v2.chain(1).points == [2, 0, 1]                    # a gone chain keeps its table
+    assert v2.entry(1).point_table() == [2, 0, 1]                    # a gone chain keeps its table
 
 
 @pytest.mark.parametrize("breaker, match", [
     (lambda d: d.update(schema=rig.RIG_MAP_VERSION + 1), "newer"),
-    (lambda d: d.pop("chains"), "rig_map"),
-    (lambda d: d["chains"][0].update(count=7), "rig_map"),
-    (lambda d: d["chains"][0]["names"]["deform"].__setitem__(0, "other_01.l"), "rig_map"),
-    (lambda d: d["chains"][0].update(side="q"), "rig_map"),
+    (lambda d: d.pop("locks"), "rig_map"),
+    (lambda d: d["locks"][0].update(joints=7), "rig_map"),
+    (lambda d: d["locks"][0]["names"]["deform"].__setitem__(0, "other_01.l"), "rig_map"),
+    (lambda d: d["locks"][0].update(side="q"), "rig_map"),
+    (lambda d: d["locks"][0].update(ik=True), "rig_map"),
+    (lambda d: d.update(root_name="root"), "rig_map"),
 ])
 def test_a_rig_map_that_cannot_be_trusted_is_refused_not_repaired(breaker, match):
     rec, _ = publish(None, [lock(1, "hair_a")])
@@ -553,7 +561,7 @@ def test_publish_goes_on_only_when_the_scene_copy_equals_the_last_publish():
 def test_a_difference_in_one_version_names_the_lock():
     v1, _ = publish(None, [lock(1, "hair_a"), lock(2, "hair_b")])
     other = rig.from_json(rig.to_json(v1))
-    other.chain(2).base = "hair_c"
+    other.entry(2).name = "hair_c"
     line = rig.publish_refusal(other, v1)
     assert "hair_b" in line and "hair_a" not in line
 
@@ -563,6 +571,47 @@ def test_a_chain_can_take_back_its_own_old_name():
     p = rig.rename_bones(v1, [], lock(1, "hair_b"), centre_x=0.0, unit_cm=UNIT)
     v2, _ = publish(v1, [lock(1, "hair_b")], version="v002", pending=p)
     back = rig.rename_bones(v2, [], lock(1, "hair_a"), centre_x=0.0, unit_cm=UNIT)
-    assert [x.base for x in back] == ["hair_a"]
+    assert [x.name for x in back] == ["hair_a"]
     v3, _ = publish(v2, [lock(1, "hair_a")], version="v003", pending=back)
-    assert v3.chain(1).base == "hair_a" and len(v3.renames) == 2
+    assert v3.entry(1).name == "hair_a" and len(v3.entry(1).renames) == 2
+
+
+# ---- one record: the scene's GroomData.rig, W2's rig_layout and rig_map.json (lead 077, 2026-12-07) ----
+
+def test_the_record_is_the_models_and_rides_in_the_scene_json_with_the_pending_renames():
+    from tools.fx.grooming import logic, model
+    v1, _ = publish(None, [lock(1, "hair_a"), lock(2, "hair_b", x=0.09)])
+    assert isinstance(v1, model.RigRecord) and isinstance(v1.entry(1), model.RigLock)
+    d = model.GroomData()
+    d.rig = v1
+    d.rig_pending = rig.rename_bones(v1, [], lock(1, "hair_tail"), centre_x=0.0, unit_cm=UNIT)
+    back = model.GroomData.from_json(d.to_json())
+    assert back.rig == v1 and back.rig_pending == [model.RigPending(1, "hair_tail", "l")]
+    assert rig.publish_refusal(back.rig, rig.from_json(rig.to_json(v1))) == ""        # pending is not in the copy
+    lay = logic.rig_layout([1, 2, 3], back.rig)
+    assert (lay[1].slot, lay[2].slot, lay[3].slot) == (1, 2, 3)                          # 3 provisional, after them
+
+
+def test_a_new_chain_freezes_its_provisional_slot_and_a_given_slot_is_never_given_again():
+    from tools.fx.grooming import logic
+    v1, _ = publish(None, [lock(0, "hair_a", slot=-1), lock(1, "hair_b", slot=-1)])
+    assert (v1.entry(0).slot, v1.entry(1).slot, v1.slot_high) == (0, 1, 1)
+    slot = logic.rig_layout([0, 2], v1)[2].slot
+    v2, _ = publish(v1, [lock(0, "hair_a"), lock(2, "hair_c", slot=slot)], version="v002")
+    assert v2.entry(2).slot == 2 and v2.slot_high == 2 and v2.entry(1).gone
+    with pytest.raises(ValueError, match="same slot"):
+        publish(v1, [lock(3, "hair_d", slot=1)], version="v002")              # a gone chain's
+    v1.take_slot()                                                             # slot 2 given, its lock never published
+    with pytest.raises(ValueError, match="never given again"):
+        publish(v1, [lock(3, "hair_d", slot=2)], version="v002")
+
+
+def test_a_record_without_a_chain_yet_takes_one_at_the_next_publish():
+    """A record as W2's check wrote it (slots and counts only): the chain is placed, its first values frozen then."""
+    from tools.fx.grooming import model
+    old = model.RigRecord(version="v001", slot_high=0, locks=[
+        model.RigLock(lock_id=1, slot=0, side="l", name="hair_a", group="hair_bang", joints=5)])
+    v2, s2 = publish(old, [lock(1, "hair_a", slot=0)], version="v002")
+    e = v2.entry(1)
+    assert len(e.rest_points()) == 6 and len(e.zaxis_rows()) == 6 and e.first_bone_cm == pytest.approx(8.0)
+    assert any(e.depth_first) and s2.frozen == [(1, "hair_a")] and v2.unit_cm == UNIT
