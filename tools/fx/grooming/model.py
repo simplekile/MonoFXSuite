@@ -371,11 +371,21 @@ def clean_measured(raw) -> "Measured | None":
         return None
 
 
+_DIGESTS: dict = {}
+
+
 def measured_digest(m: Measured, flip: bool = False) -> str:
     """A short digest of a measured record (and the lock's root end): in the lock's key, so Measure again grows it anew."""
-    import hashlib
-    text = json.dumps([m.__dict__, bool(flip)], sort_keys=True, separators=(",", ":"))
-    return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+    key = (tuple(m.__dict__.items()), bool(flip))      # str hashes are cached: a lookup, not a dump, per cook
+    hit = _DIGESTS.get(key)
+    if hit is None:
+        import hashlib
+        text = json.dumps([m.__dict__, bool(flip)], sort_keys=True, separators=(",", ":"))
+        hit = hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+        if len(_DIGESTS) > 1024:
+            _DIGESTS.clear()
+        _DIGESTS[key] = hit
+    return hit
 
 
 def measured_section(spec: dict, m: Measured, flip: bool = False) -> dict:
