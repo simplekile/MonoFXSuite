@@ -2088,3 +2088,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- Local region update speed (v0.3 patch, 2026-12-07; sandbox `tests/t144_regions_speed/`): a Width / Depth edit on
+  char_Goat_Little (76 locks, 95 k skin prims) cost 6 s in the GUI and 10-15 s in hython; the answer is the same to the
+  byte (both Goat scenes, 12 edits single-threaded, regions / data / outputs 0 and 1 against the build before; pytest's
+  local = full trials). What it keeps, and why each is safe:
+  - `_LAST_SPLIT[12]` `given`: per lock under 1 the skin it gave up, with its key; reused for a lock whose root, oval,
+    group, Influence, mask and first-split territory are the same (`_shrink_given(reuse=)`).
+  - `region_mesh` cooks only the locks whose inputs changed (hidden parm `region_mesh_ids`, set and reset with undo
+    off around one cook; per lock key: its piece's prims, points and P, or a drawn lock's spine; the scalp's digest):
+    their columns are spliced into the last `MeshNear` after checking the layout, else a full cook. Nothing changed: a
+    NEW MeshNear on the same arrays (callers compare the mesh before and now by position, never by identity: the same
+    object skipped region_candidates' mesh pass, 12 points off).
+  - The fine scalp (`_scalp_info`: vertex tables, centres, groups, digest, a per-scalp cache dict) while SCALP_FINE has
+    not cooked again and P is the same; centres and groups are `logic.ScalpList` (a list keeping its read-only numpy
+    array and a `memo`: `_roots_on_skin`'s prim per root). Per-scalp caches in logic: each root's distance column,
+    oval cover, past-reach column (`region_candidates`, `overlap_owners`).
+  - `MeshNear.matrix` (`_mesh_matrix`, read-only, one per MeshNear) and `.uniform`; `_write_split` keeps the owners
+    and weights it froze (`_LAST_SPLIT[13]` / `[14]`) and compares lists instead of reading 95 k points back.
+  - `update_regions` pauses Python's cyclic GC (its full collections cost 0.05-0.2 s at random); everything else is
+    the same arithmetic in numpy, broadcast in the same order (`_OvalRows`, `_nearest_cells`, mask arrays in
+    `_shrink_again`): a min / argmin of the same values, never a sum in another order.
+  - Not done (risky for byte-equality): caching `_settle` / `_shrink_again` across edits.
+  - hython, `t144/py/timing.py`, medians of 5 (machine at ~20 % load from other sessions): v001 Width 0.90 s, Depth
+    0.89 s; ctl_infl1 Width 0.74 s, Depth 0.80 s (before: ~12 s / ~7-8 s). The first edit of a session is still a full
+    split (8.9-9.8 s): the last split's inputs live only in memory. Influence edits on v001 ran 1.2-1.4 s
+    single-threaded (not the target; the shrink's settle on ~16 k given points dominates).
