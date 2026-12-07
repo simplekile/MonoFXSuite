@@ -1478,6 +1478,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   and 097's `claude/grooming-lock-tips` (new drawn locks taper 0, picks A + B), runs pytest and accept `--only` the
   touched steps, then prepares. Release only on the user's word in 095. Open: the first region edit after opening
   a scene is still 7-15 s; Region subdivisions 2 -> 1 is the user's / artists' call.
+- **2026-12-08, influence / overlap review (the user: "phần influence, overlap hơi rối; chân tóc không bám theo
+  shape nữa").** Session 098 (from `claude/grooming-v03x-goat-menus`) explains how a lock takes skin (Compete,
+  Overlap, Max reach, mesh limit, influence layers, density split), proposes 2-3 simpler setups for the user to pick
+  (no code before the pick), and traces roots leaving their lock's shape on the Goat. Open as a v0.3.x speed item:
+  the Overlap step runs over the whole scalp on every region edit.
 - **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
   resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
   next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
