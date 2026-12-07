@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.50] - 2026-12-07
+
 ### Houdini
 - **MONO Grooming, small mesh pieces**: a stray scrap of the hair mesh (a spine under 0.5 cm, far shorter than the real locks) no longer becomes a lock and no longer takes a patch of scalp and grows long hair there (on the Goat a 0.02 cm piece grew 54,000 strands). Detect leaves it out and says so. In a scene detected before, it grows nothing and its patch stays bare until you run **Detect locks** again.
 - **MONO Grooming, winding mesh warning**: a hair mesh piece whose spine zigzags over it is named in a warning, so it can be redrawn.
