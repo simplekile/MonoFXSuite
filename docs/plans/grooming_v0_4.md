@@ -647,6 +647,188 @@ every variant, the tube alone included (the transfer's, not the zone's).
 anim on sh020; the Blender anim against its own `Geo_Head` scalp (the hip's sh025 body anim was used); item 10's t56
 measure (a centreline proxy only); a tube with a pinned root (option (a)).
 
+#### S-ROOT re-run (pinned tube root) (t135, 2026-12-07; branch `claude/grooming-v04-s-anim-root-5ec895`)
+
+The user picked option (a) for P7 ("Pin tube root, re-run"). Same sandbox, new folder `t135_s_root/out_pin/`
+(`<run>.json`, `matrix.json`, smoke runs in `smoke/`); `scripts/s_root.py` with env `S_ROOT_PIN=<fade rings>`,
+`scripts/matrix_pin.py`. Head `9d413a5` (lead branch merged). Every frame of sh025 T-a / T-b, sh020 T-a / T-b and the
+sh025 Blender anim, tube rotation only, same grading as above.
+
+**The pin.** Each lock's root ring centre is bound at rest to the rest scalp like a strand root (nearest prim + its
+parametric place). Per frame a rigid copy of the lock's rest tube rides the animated scalp there (bound place +
+(rest point - rest bound place) x R, R the scalp rotation of the `scalp` variant: Kabsch of the 16 nearest scalp
+points), and the tube = mix(rigid copy, animated tube, smoothstep(0, n, ring)): ring 0 is the scalp's, rings past n
+the anim's. A **translation-only pin** was tried first (the ring centre moved onto the scalp, the ring keeping the
+piece fit's rotation; fade 2, sh025 every 15th frame): back-lock roots of the tube alone stayed 1.92 cm off and the
+tube's kink grew (37.0 deg, 24 lock-frames over 30, against 35.4 / 8), so the ring's rotation is pinned too.
+
+Fade length (sh025 T-a, every 5th frame; tube root-half kink against rest, worst deg / lock-frames over 30, centreline
+then side lines; unpinned 35.4 / 20, 48.5 / 70):
+
+| Fade | Centreline | Side lines |
+|---|---|---|
+| 2 ring spacings | 46.3 / 98 | 50.9 / 160 |
+| 4 | 38.4 / 151 | 53.3 / 159 |
+| **6 (used for the full runs)** | 35.6 / 55 | 43.9 / 68 |
+
+A short fade makes its own bend at the pin (2.5 cm of correction over 1-2 ring spacings); 6 is the least harm, not
+a fix. Full runs, fade 6: how far the pin moves ring 0 (worst / p95, cm): sh025 T-a **2.57 / 2.06**, T-b 1.58,
+Blender 1.51 / 0.35, sh020 **0.62 / 0.17** (sh020's tube root is already near the scalp). sh025's root-half kink is
+**not gone**: centreline 35.5 -> 35.6 deg (lock-frames over 30: 92 -> 250), side lines 48.5 -> 43.9 (322 -> 313); T-b
+28.3 -> 28.7, 43.9 -> 43.9. The tube alone's roots: sh025 828 -> 271 lock-frames over 0.1 cm (single worst 2.51 ->
+1.58), Blender 956 -> 425 (2.36 -> 1.86), sh020 1,131 -> 1,109 (2.71 both): a pinned ring centre does not put a wide
+lock's roots on a curved scalp; the strand root zone still does that.
+
+**Why the kink stays: sh025's tube is bent the same at every frame.** hair_back_13's centreline is 35.4 deg off its
+rest bend at frames 0, 1 (the rest frame), 2, 5, 10, 20, 30 and 45 (hair_back_06 27.7, _07 28.1, unchanged too): the
+sh025 hair mesh's pose differs from the groom's rest shape before any motion, and the pin (a root treatment) cannot
+change a bend 4-7 cm along the strand (where the strand joints over 30 deg sit, s p50 3.6-7.1 cm).
+
+**Numbers, pinned, fade 6** (stretch lock p95 / strand max; joint worst p95 / lock-frames over 30; frame-to-frame
+pairs over 1.4; folds; to_tube cm). Roots: every zone, every run, 0 lock-frames over 0.1, single worst 0.0078 (sh025)
+/ 0.0086 cm (sh020).
+
+| Zone | sh025 T-a | sh025 T-b | sh020 T-a (T-b identical) | sh025 Blender |
+|---|---|---|---|---|
+| 1.5 / 1.5 cm | 1.276 / 1.327; **59.0 / 281**; 0; 0; 0.018 | 1.276 / 1.314; **58.0 / 50**; 0; 0; 0.020 | 1.412 / **1.622**; 44.3 / 143; **4**; **9**; 0.441 | **1.546 / 1.771**; **89.0 / 65**; 0; 0; 0.232 |
+| 1 / 2 cm | 1.275 / 1.326; **45.8 / 282** | 1.276 / 1.313; **36.2 / 46** | **1.500 / 1.605**; 34.2 / 65; **2**; **9** | **1.550 / 1.727**; **45.0 / 32** |
+| 10 % / 10 % | 1.375 / 1.406; **53.6 / 908** | 1.368 / 1.402; **52.4 / 773** | **3.327 / 8.383**; **2**; **9** | **2.972 / 5.559**; **102.6 / 138** |
+| 10 % / 30 % | 1.374 / 1.381; 22.1 / 0; 0; 0; 0.337 | 1.368 / 1.375; 20.2 / 0; 0.340 | **2.976 / 6.784**; **2**; **9** | **2.702 / 4.269**; **58.9 / 20** |
+| 3 / 9 cm | 1.306 / 1.352; **56.7 / 545** | 1.302 / 1.342; **35.9 / 101** | 1.052 / 1.067; 8.0 / 0; **52 (3.99)**; **10**; 0.661 | 1.085 / 1.113; **31.1 / 1**; 0; 0; 1.020 |
+| 1 / 1 cm | 1.275 / 1.326; **107.0 / 325** | **116.6 / 53** | **1.942 / 2.347**; **2**; **9** | **2.054 / 2.297**; **104.5 / 109** |
+| 0.5 / 1 cm | 1.275 / 1.326; **109.0 / 325** | **118.7 / 53** | **2.466 / 3.242**; **2**; **9** | **2.467 / 2.831**; **105.8 / 103** |
+
+(cells shortened where a run's other columns are 0 / clean; full rows in `out_pin/matrix.json`). sh020's numbers equal
+the unpinned run's to the last digit for every zone (per lock-frame stretch moved at most 0.008): its pin is 0.17 cm at
+p95 and its failures sit in hair_bang_20 / hair_bang_03 and the root fan, not at a lifted root.
+
+**No zone size meets every limit on all runs, pinned or not.** The smallest zone that passes sh025 (T-a and T-b) is
+still **10 % / 30 %**, failing sh020 (strand max 6.784, frame-to-frame, folds) and the Blender anim (stretch 4.269,
+joint 58.9). Smaller zones than the planned ones (1 / 1, 0.5 / 1 cm) are worse everywhere: the shorter the zone, the
+sharper the bend between scalp-carried and tube-carried (joint 105-119 deg). 3 / 9 cm comes closest on sh020 and the
+Blender anim but fails sh025's joint and sh020's frame-to-frame, and moves hair up to 1.02 cm off its tube.
+
+**Why none can, on these anims.** Two failures sit in the test anims themselves, before any root zone:
+1. **sh020: 9 folds and hair_bang_20's crumple are in the tube alone** (tube-only: 9 folds, strand-max stretch 2.385,
+   frame-to-frame 1.47 at hair_bang_20 f9). Every variant keeps them, so sh020 fails folds whatever the zone.
+2. **sh025: the tube is bent up to 35.4 deg against the groom's rest at every frame** (above). The joint limit
+   (frame minus rest) then grades that pose: the tube alone has 138 lock-frames over 30 (unpinned), and only a zone
+   long enough to replace the bent part with the rigid scalp-carried shape (10 % / 30 %) passes, at 0.34 cm off the tube.
+The Blender anim adds the minimal rig's own fault (back locks on the head only, S-ANIM).
+
+**What it means.**
+- **For W2 / W5: do not build the pin for the root zone's sake.** With any strand root zone the roots are met
+  already (0.0086 cm worst); the pin does not reduce the joint, stretch or frame-to-frame failures, and a fade under
+  6 ring spacings adds a bend. If W5 wants the tube itself on the scalp (drawing the rig mesh, collisions), the recipe
+  that works is the one above: root ring centre bound at rest (prim + parametric place), a rigid scalp-carried copy
+  of the rest tube with the Kabsch scalp rotation, faded over 6 ring spacings; a translation-only pin is not enough.
+- **P7 is not decidable on these anims.** The limits are not loosened here; what fails them is the input: a
+  transfer anim from cards (folds and crumple on sh020, a fixed 35 deg pose bend on sh025). The lead's options, for
+  the user: (i) judge P7 on an anim without card faults (the pilot's real animator anim, or a cleaner Blender anim
+  on a rig that carries back locks with the body), keeping every limit; (ii) take 10 % / 30 % for now (the only size
+  passing sh025), knowing sh020's transfer anim fails it for its own folds; (iii) grade the joint against the shot's
+  rest frame instead of the groom's rest, which changes what the limit measures and is the user's call, not a spike's.
+  Recommended: (i), with 10 % / 30 % kept as the fallback in W5's code path until then.
+- **W7 / accept_v04**: on these transfer anims W7 will fail sh020 (folds) and sh025 (joint) for the anim's reasons.
+  The acceptance should report the tube-alone numbers beside each zone so an input fault is told from a zone fault.
+
+**Not tested.** Fade lengths other than 2 / 4 / 6 on full runs (2 and 4 on sh025 every 5th frame only); the pin with
+the `scalp` strand rotation; a pin bound to several scalp points (a ring wider than the scalp's curvature); the
+Blender anim on sh020; joint graded against the shot's rest frame (option iii); a VEX port.
+
+#### S-ROOT on a clean anim (t136 + t135, 2026-12-07; branch `claude/grooming-v04-s-anim-root-5ec895`)
+
+The user picked option (i) ("Judge on a clean anim"); 10 % / 30 % is W5's default meanwhile, no pin. Head `29885f7`
+(lead branch merged). Clean anim: sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t136_clean_anim/`
+(`scripts/clean_anim.py`; `out/<shot>/rig_mesh.$F4.bgeo.sc` = W2's whole rig mesh per frame with its caps, UVs and
+attributes, `tube_anim.npz` = the tubes for `s_root.py`, `tube_check.json`; `out/lock_names.json`). Grading:
+`t135_s_root/out_clean/<shot>.json`, `matrix.json`. Every frame, sh025 0-45 and sh020 0-120, tube rotation, the
+grading of the blocks above.
+
+**The method, and why.** Source: **W2's rig mesh (output 3, `RIG_MESH`)** of Helen's fresh groom at the rest frame:
+61 locks x (24 rings x 8 sides + 2 caps) = 11,834 points, rest = the groom's rest, same lock order as the transfer.
+Motion: per ring, only the transfer tube's (T-a) **rotation since the shot's rest frame** is kept, laid on the rig
+mesh: A_r(f) = F_r(f) F_r(ref)^T S(ref) (F_r the transfer's ring frame, ref = rest frame 1, S(ref) the scalp's
+rotation rest -> ref at the lock's root, Kabsch of the 16 nearest scalp points). At the rest frame the rig mesh is
+its rest carried rigidly by the head; after it each ring turns as the shot's tube turned since then (head, body and
+hair motion of the shot's anim). Positions are an FK chain with the rig mesh's own rest lengths: ring 0's centre rides
+the animated scalp (bound at rest like a strand root), each next centre = the one before + the polar mean of the two
+rings' rotations x the rest segment; ring points and caps follow their ring. No translation comes from the transfer,
+so its root lift (2 cm) and the card's rest shape (sh025's fixed 35 deg) drop out by construction, and the method
+cannot stretch a tube; what it cannot drop is a card's **bending motion** (its rotations), which it carries. Chosen
+over a keyed chain per lock (the other option) because a chain would need its own bone count and fitting, the
+place where a method kink would come from; this keeps the rig mesh's 24 rings as the joints. 11 s (sh025) / 28 s
+(sh020) for the whole anim.
+
+**The tube alone first** (`tube_check.json`; joint turn frame minus rest, s6's fold rule on the centre line):
+
+| | sh025 | sh020 |
+|---|---|---|
+| Segment length / rest | 1.000000 (min / max within 5e-12) | same |
+| Root-half kink, worst deg / lock-frames over 30 | **0.16 / 0** | **13.2 / 0** |
+| Whole-tube kink, worst / over 30 | 0.17 / 0 | 92.7 / 269 (all bangs) |
+| The transfer's own kink against its rest frame (what is carried) | root half 0.63, whole 0.64 | root half 11.7, whole 147.0 |
+| Folds (turning +90 deg, or a joint over 90) | **0** | **528** lock-frames: turning only, 2 joints over 90 (hair_bang_20 f10-11); hair_bang_20, _03, _01, _07, _12, _18 |
+| Strand-roots of the tube alone off the scalp, single worst | 3.17 cm (hair_back_03 f31) | 2.66 cm |
+
+So the method makes no kink or fold of its own: every bend it shows is below the transfer's own bend since the rest
+frame (hair_bang_20 92.7 against 97.9 deg at f13). sh025's hair hardly bends after the rest frame (0.6 deg): its
+clean anim is the head and body motion. sh020's bangs bend a lot: hair_bang_20's crumple (f8-13, up to 92.7 deg)
+and a long swing of the bang group (f60-100). W2's rig mesh's root ring centre sits up to 2.55 cm off the scalp at
+rest (the lock's section about its spine root), and the ring turns with the hair, not the head: at hair_back_03 f31
+(the body turning the back hair against the head) its roots swing 3.17 cm off the scalp. Strand root zones bring them
+back.
+
+**Numbers** (stretch lock p95 / strand max; joint worst p95 / lock-frames over 30; frame-to-frame pairs over 1.4,
+tube moving 0.01 cm or more; folds; to_tube cm). Roots: every zone, both shots, 0 lock-frames over 0.1 cm, single worst
+0.0078 (sh025) / 0.0086 cm (sh020).
+
+| Zone | sh025 clean | sh020 clean |
+|---|---|---|
+| none (tube only) | roots fail (3.17); 1.001 / 1.002; 0.5 / 0; 0; 0 | roots fail (2.66); 1.344 / **2.358**; (56.8 / 86); 0; 0 |
+| 1.5 / 1.5 cm | 1.062 / 1.112; **76.7 / 12**; 0; 0; 0.015 | **1.553 / 1.660**; (75.2 / 156); **1 (1.49)**; 0; 0.560 |
+| 1 / 2 cm | 1.058 / 1.097; **64.1 / 5**; 0; 0 | **1.603 / 1.766**; (61.2 / 129); 0; 0 |
+| **10 % / 10 %** | **1.077 / 1.157; 25.7 / 0; 0; 0; 0.026: passes** | **3.083 / 8.010**; (114.9 / 365); 0; **54** |
+| 10 % / 30 % | 1.063 / 1.139; 1.2 / 0; 0; 0; 0.122: passes | **2.643 / 6.669**; (87.9 / 149); 0; 0 |
+| 3 / 9 cm | 1.049 / 1.054; 23.8 / 0; 0; 0; 0.018: passes | 1.026 / 1.044; (10.5 / 0); **32 (2.02)**; 0; 0.578 |
+| 1 / 1 cm | 1.092 / 1.163; **81.2 / 14** | **2.148 / 2.735**; (84.0 / 358); 0; 0 |
+| 0.5 / 1 cm | 1.095 / 1.165; **82.9 / 15** | **2.412 / 2.793**; (82.9 / 345); 0; 0 |
+
+(sh020's joint in brackets: reported, graded on sh025 only.)
+
+**Result.** On the clean anim the cards' faults are gone (no rest-pose bend, no root lift, no stretch or kink from
+the method), and **sh025 is met: the smallest zone that meets every limit there is 10 % / 10 %** (3 / 9 cm and
+10 % / 30 % pass too). sh025's short zones fail only the joint, only at hair_back_03 / _19 / _05 f29-32, where the
+root ring swings 3.17 cm off the scalp and 1-3 cm of zone bend it back. **On sh020 no zone meets every limit:**
+- stretch (W7's strand max) fails every zone but 3 / 9 cm: the bangs' own bending stretches the outer strands of a
+  wide bang lock, already 2.358 in the tube alone (hair_bang_19 / _20 / _03); a % zone on a long bang strand is
+  long and stiff and makes it worse (6.7-8.0), 1-1.5 cm zones add a little (1.66-1.77);
+- **3 / 9 cm fails only frame-to-frame**: 32 of 7,381 pairs, all bangs (hair_bang_20 15, _19 9, _07 6, _08 1) and
+  hair_base_03 1, worst 2.02 at hair_bang_20 f12 (hair 4.41 cm against its tube's 2.18): a 3 cm scalp-carried root
+  and a 9 cm blend swing with the root's turn on a lever longer than the tube's own bend near the root;
+- 10 % / 10 % adds 54 folds on hair_bang_20 (f67 on).
+The limit sh020 fails is a bang one, and its cause is the bangs' bending in sh020's transfer (hair_bang_20's crumple
+and the group's swing), which a clean anim made from the transfer still carries. Whether an animator would bend the
+bangs that way is what this anim cannot tell.
+
+**What it means.**
+- **P7**: from the clean anim, 10 % / 10 % (smallest, sh025) or 3 / 9 cm (the only zone close on sh020, failing
+  frame-to-frame on four bang locks). 10 % / 30 % (W5's default now) passes sh025 but fails sh020's stretch at 6.67,
+  worse than 3 / 9 cm there. **By lock kind** (every limit, both shots): back locks pass with 10 % / 10 % and
+  10 % / 30 % (3 / 9 cm too), never with 1-1.5 cm zones (sh025's joint); base locks pass with every zone, 0.5 / 1 cm
+  included, but 3 / 9 cm (one sh020 frame-to-frame pair, hair_base_03); bangs pass every zone on sh025 and none on
+  sh020. So the one open case is sh020's bangs. For the user: **3 / 9 cm** if one zone for every lock (closest on
+  the bangs, failing 31 bang pairs), judged again on the first real bang anim; or a zone per lock kind (10 % / 10 % on
+  back and base locks, the bangs' zone decided on a real bang anim) if W5 can carry it. No limit is loosened here.
+- **W5**: strand roots must be bound to the scalp by the zone, never left on the rig mesh: W2's root ring is up to
+  2.55 cm off the scalp at rest and turns with the hair. **W7 / accept_v04**: use these clean anims (`t136_clean_anim/
+  out/sh025`, `/sh020`, input 2 = `rig_mesh.$F4.bgeo.sc`) and report the tube-alone numbers beside each zone.
+- **W2**: none (the rig mesh read as specified: 24 x 8 + 2 caps per lock, same lock order, caps at their ring centres).
+
+**Not tested.** The clean anim as a USD through the add-on (bgeo and npz only); `groom_id` matching in the shot (the
+bgeo keeps W2's attributes but W5's reader was not run); a keyed chain per lock (the other method); a per-lock-kind
+zone; the Blender anim made clean; Curl / effects grooms; a VEX port (numpy 1.8 s a frame).
+
 ## 5. Design of each part
 
 ### 5.1 Measured conversion (note 42)
@@ -773,6 +955,58 @@ files, nothing published.
   does not exist yet); item 5 end to end (end joints in USD / FBX files); a guide that doubles back on itself; bone
   names over Blender's length limit (no cap is applied).
 
+#### W3 network + UI (088, 2026-12-07; branch `claude/grooming-v04-w3-bones-2e7229`, from the lead at 1fc2fe1)
+
+- **One record (6b548be).** `rig.py` reads and writes W1a's `model.RigRecord`; its own Chain / GroupBone / Rename /
+  RigRecord / PendingRename are gone. `RigLock` gains `lock_name`, `first_bone_cm`, `rest` and `zaxes` (repr number
+  strings, joints + 1 points), `depth_first`, `points` (None until W4) and `renames` ([old, new, version]); `group` is
+  the group id. `RigRecord` gains `unit_cm`, `root`, `groups` (`RigGroup`); pending renames are
+  `GroomData.rig_pending` (`RigPending`). Schema stays 10: v0.4 is unreleased and every field has a default; unknown
+  fields still raise. pytest `test_grooming_rig.py` 77.
+- **Network (682b20e)**, region `_rig_bones_net` after RIG_MESH (W1's region untouched), code in
+  `apps/houdini/grooming_rig.py`: `rig_skel` (Python SOP: rig_slots, RIG_MESH, IN_SCALP) runs `next_record` on
+  version "next" and writes the KineFX skeleton + detail `rig_record` / `rig_summary` / `rig_error` -> `RIG_SKEL`;
+  `rig_capture` (jointcaptureproximity, for valid capture paths) -> unpack -> `rig_weights` -> pack -> `RIG_SKIN`;
+  joint balls -> `RIG_BONES_SHOW`. Inputs chosen here: `c_hair_root.x` and the P8 centre plane are the rest scalp's
+  bounding box centre; the depth axis is the rig mesh's side S/4 minus its ring centre, interpolated along the guide;
+  outward is the nearest scalp prim's normal, turned away from the scalp centre. Weights: ring r sits at r/(R-1) x N
+  joints, linear between the two deform bones around it, the last segment on the last bone, caps as their ring.
+  Adapter: `rename_bones` (one undo step "MONO Grooming: Rename bones"), `rig_review` (the dry run for the pre-publish
+  list), `rig_bone_info`, `set_bones_overlay` / `bones_shown` (SimpleDrawable, no undo), `joint_near`.
+- **Measured** (Houdini 22.0.466 hython, rest pose, no frames; sandbox `tests/t141_w3/`, head 682b20e):
+  helen_edited RIG_SKEL 866 joints (400 control, 400 deform, 62 end, 3 group, 1 root) in 0.44 s on a cooked groom
+  (first cold cook of the whole groom 5.5 s); RIG_SKIN 12,028 points, at most 2 influences, sums 1 +- 3e-8, none
+  empty; joints off the guide at most 2.3e-14 cm; Joint Deform in rest pose moves the mesh at most 3.6e-5 cm. Sides
+  18 l / 18 r / 26 x: Helen's bangs and base lie within P8's 1 cm band (centre x = 0), so x is right by the rule.
+  Two processes: skeleton, weights and record SHA-1 the same on helen_edited and helen_v01 (61 locks).
+  `check5.py`: v001 62 new; republish unchanged 62 frozen, same names and rest; after a lock rename, an exclude and a
+  deleted drawn lock: 60 frozen, 2 gone at their last rest, 60 / 60 names kept, the renamed lock keeps
+  `hair_bang_01_01.l`; Rename bones: 1 undo step, pending listed, summary renamed [21], the copy still v001's, undo
+  clears it.
+- **accept_v03 `--only eq`** against `det_base_ffeb23c` (`t141_w3/run_eq.sh`, head 682b20e, `--jobs 3`): 21 checks, 0 FAIL;
+  output 1 SHA-1 equal on sh020 / sh025 rest and f30, every lock of the 7 Helen scenes an old state, no node error,
+  publish curves and mesh USD byte equal on sh020 (95,467 strands, 61 locks). i8 (GUI) not run here.
+- **UI half, mockup A** (the user's pick "Pick A", 2026-12-07, relayed by 077; `t141_w3/mockups/`): `bones.py`
+  (controller mixin, no Qt) + `ui_bones.py` (view), hooks only in `controller.py` / `ui.py` (CRLF) and `ui_menubar.py`.
+  Bones is a 28 px icon toggle after Isolate / X-ray and Display › Bones (view only, no undo step; the drawables are
+  drawn again after each refresh while on). Publish whose `rig_review` says the chains change (after Publish's own
+  risk warning, never instead of it) swaps the action bar's row for the strip: "Bones in v004", counts in words
+  (2 new, 1 renamed, 1 gone, 57 frozen; zeros left out), warn lines, Show (tree filter word `bones`, a word on each row:
+  new chain / renamed / chain gone; chains whose lock left the tree are named on the result line), Back, Publish v004
+  (the one accent while shown). Esc or Back gives the bar back; a strip for other chains asks again. A dry run that
+  fails shows its reason as a warn line and does not block. Rename bones on the lock row's menu: the first click warns
+  on the action bar with its own Rename bones button (the second click; Esc cancels), one undo step; a lock with no
+  published bones says so. Properties of one lock: "Bones 6, frozen at v003". pytest `test_grooming_bones_panel.py`
+  12; offscreen grabs `t141_w3/grab/grabs/` (states on / strip / show / rename, 400 / 760 / 1100 x 1 / 1.5): 0
+  overflow, small targets only the filter field's own clear icon (22 x 18, Qt's, there before); contrast 9 new pairs
+  all pass (`grab/contrast.txt`, lowest "new chain" on a selected row 4.59). Seen in the grabs, not changed: at 760
+  px the menu bar already put Help into its overflow button before W3 (it needs 331 px, it had 298; the toggle
+  leaves 271, Effects still shows).
+- **Not tested:** P8's per-lock side override (not built); `moved` from orphans; lengthening a lock by 50 % (P14) in
+  Houdini; the HUD hover name (not built: `joint_near` is ready, the viewer state's HUD row is B3's file and needs a
+  GUI check); the panel in GUI Houdini (toggle drawing in a real viewer, the strip on a real publish, a real undo of
+  Rename bones from the panel): offscreen and fake-adapter only; export (W4); an asset other than Helen.
+
 ### 5.4 Export at Publish
 
 - Publish writes, beside today's files, in `04_grooming/publish/vNNN/`:
@@ -896,12 +1130,12 @@ lesson: "files do not overlap" was wrong once).
 
 | Wave | Trạng thái | What | Files | Size | Needs | Parallel with |
 |---| --- |---|---|---|---|---|
-| **W0 Spikes** | ◐ 6 spike xong; 080 chạy lại S-ROOT với gốc ống ghim vào da (P7) | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
+| **W0 Spikes** | ✅ 6 spike + anim sạch fadf38d; P7 chờ anh chọn lần 3 | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
 | **W1 Measured conversion** | ◐ 083 vòng 2: tâm mỗi trạm (grooming-check còn 12 lỗi) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
-| **W3 Bones** | ◐ logic xong (085); 088 network + UI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
-| **W4 Export** | ○ | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
+| **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
+| **W4 Export** | ◐ 091 | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | ◐ logic ✅ b4ec13a (090); network chờ W3 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W6 Sim fallback** | ○ | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
@@ -1242,6 +1476,12 @@ check `tests/blender/accept_hair_rig_import.py`; sandbox `tests/t142_w4b/`. `too
     secondary monitor; grabs at 400 / 760 / 1100 px and the contrast pairs pass (076's kit guards).
 14. **grooming-check** on the shot: control (the transfer anim of a still head gives the rest groom within 0.001 cm)
     and fault runs (a tube moved 1 cm, a root zone off, a wrong match) each fail.
+15. **Groom without a hair mesh** (the user's ask, 2026-12-07). A new node with input 1 never wired, scalp only, every
+    lock drawn (Draw lock): cooks with no node error and no warning but the one that says Detect needs a mesh; Detect
+    makes nothing and says so on the result line, never raises; outputs 0-3 hold the drawn locks (hair, made mesh,
+    rig mesh with one tube a lock, the skeleton); Publish writes the groom and the rig (W4's three files); save, reopen
+    and a second process give the same SHA-1 on outputs 1-3. Then wiring a hair mesh in later and running Detect adds
+    its locks without moving the drawn ones (their ids, slots and bone names unchanged).
 
 Readings of items 8 and 9 (lead 077, 2026-12-07, asked by W7 / 086): item 8's "worst under 0.02 cm" is the single
 worst root, any lock, any frame. Item 9's 1.45 x is graded on every strand's max, with the lock p95 reported beside it.
@@ -1322,6 +1562,38 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, S-ROOT on a clean anim done (t136 + t135 `out_clean/`):** branch
+  `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT on a clean anim" in section 4. Clean anim = W2's rig mesh
+  turned per ring by the transfer tube's rotation since the rest frame, FK with rest lengths: no method kink, stretch
+  or fold; the cards' rest bend and root lift gone. sh025: smallest passing zone **10 % / 10 %**. sh020: **none**;
+  3 / 9 cm fails only frame-to-frame on four bang locks (32 pairs), every other zone fails the strand-max stretch, from
+  the bangs' bending the anim carries. Clean anims for W5 / W7: sandbox `t136_clean_anim/out/<shot>/`
+  (`rig_mesh.$F4.bgeo.sc`, `tube_anim.npz`). P7 back to the user (3 / 9 cm, or a zone per lock kind). No push.
+- **2026-12-07, W3 network + UI done (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one record,
+  682b20e hair rig network + `apps/houdini/grooming_rig.py`, e6a2764 docs, then the UI half (mockup A, the user's
+  pick); block "W3 network + UI" in 5.3. pytest 2130 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. Not built: the
+  HUD hover name. No push.
+- **2026-12-07, S-ROOT re-run with a pinned tube root done (t135 `out_pin/`):** branch
+  `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT re-run (pinned tube root)" in section 4. The pin (rigid
+  scalp-carried root, fade 6 rings; translation-only and fades 2 / 4 worse) moves sh025's ring up to 2.57 cm but leaves
+  its kink (35.5 -> 35.6 deg) and changes nothing on sh020: **still no zone meets every limit on all runs**. Causes
+  are in the transfer anims (sh020's 9 folds in the tube alone; sh025's tube bent 35 deg against the groom rest at
+  every frame). P7 back to the user: judge on an anim without card faults (recommended), 10 % / 30 % as fallback.
+  W2 / W5 need not build the pin. No suite code changed, no push.
+- **2026-12-07, acceptance item 15 added (the user: "thêm vào acceptance đi"):** a groom with no hair mesh, drawn
+  locks only, from a new node. W1 (083) owns `hair_wired` and builds the case; W4 (091) adds its publish; W7's
+  `accept_v04.py` gets the item.
+- **2026-12-07, W4 started (the user: "Start W4").** Session 091 (Opus) from the lead at 185b732: rig USD + FBX +
+  rig_map.json through StagedFiles, P2 refusal, the point-order table, items 5 / 6, and Helen's hand-made side list
+  against W3's 18 l / 18 r / 26 x before names freeze; sandbox `tests/t143_w4/`.
+- **2026-12-07, W3 merged into the lead (the user: "gom W3 vào lead đi").** 088's 3fad5e6 (one RigRecord, KineFX
+  network RIG_SKEL / RIG_SKIN / RIG_BONES_SHOW, UI mockup A). Left for later: the HUD joint name (`joint_near` ready),
+  a GUI pass, P8's per-lock side override. To check at item 5: Helen gets 18 l / 18 r / 26 x, her bangs and base
+  inside P8's 1 cm centre band; compare with the hand-made side list before W4 freezes names at the first publish.
+- **2026-12-07, P7 after the pinned re-run (the user: "Judge on a clean anim").** P7's zone is judged on a test anim
+  without the cards' faults (rest = the groom's rest, no rest-pose bend, no crumple); until then W5 uses 10 % / 30 %
+  as its default (the only zone passing sh025). The pin is not built (roots already meet 0.0086 cm). 080 makes the
+  clean anim from W2's rig mesh and re-grades the zones.
 - **2026-12-07, W1 first round (083, f612d7b / 19d5143, not merged):** v0.3 scenes open byte for byte, input 1 can be
   unwired; the converted groom fails 12 grooming-check limits and recooks are over their limits; centreline p95
   converted vs unconverted median 0.78 cm (proposed limit 0.2 cm). Cause (083): the outline is polar radii about the
@@ -1339,6 +1611,17 @@ counted: the production pilot after the release, and any spike that sends a deci
   tip (hair_neck_03, pinch 1.9 cm against 4-5 cm); Detect could split at an interior width minimum. (3) Compete +
   Influence 0 keeps its skin share among Overlap locks (forehead_01: 21.6 of 26.7 cm2 floating); only Max reach trims
   it: by design or not is the user's call. Not scheduled; workarounds: exclude + draw, two drawn locks, Max reach.
+  (4) With Influence 0 on every lock, Overlap gives exactly the Compete groom (`work/v001_before_rules.hiplc` against
+  `work/ctl_compete.hiplc`: same regions, 367,221 strands, same roots per 1 cm cell): either Influence 0 also turns
+  off note 49's Overlap addition or the addition does not happen; one test with Influence 0 against 1 tells which.
+  Crowded root cells under floating meshes (median 66 roots a cell where one lock roots, 311 where four or more) are
+  the same in Compete, so not overlap doubling.
+  (5) Speed: one lock's Width / Depth edit on the Goat (76 locks, 95k skin prims) takes ~6 s in the GUI, 10-15 s in
+  hython, nearly all `update_regions` (the cook 0.2-0.3 s; density / clump 0.01 s). One local edit, 7.0 s: 
+  `region_owners_local` 3.5 s (`_shrink_given` re-run for every lock under Influence 1), `_split_parts` 2.1 s rebuilt
+  each edit, `_write_weights` 0.55 s (99k `setAttribValue`), `overlap_owners` 0.68 s, `region_candidates` 0.62 s.
+  Repro `t137_goat_groom/scripts/time_edits.py`. Ideas: shrink only near the changed prims, cache the split parts,
+  write weights from a string, no re-split when only the tip widened.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at

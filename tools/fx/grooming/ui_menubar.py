@@ -122,6 +122,8 @@ def _fill_display(ui, m: QMenu) -> None:
     m.addSeparator()
     _act(m, "Isolate", "I", fn=lambda: ui._fire("isolate"), checkable=True, checked=ui._isolate_btn.isChecked())
     _act(m, "X-ray", "X", fn=lambda: ui._fire("xray"), checkable=True, checked=ui._xray_toggle.isChecked())
+    from tools.fx.grooming import ui_bones as BN
+    BN.menu_action(ui, m, _act)   # v0.4 W3: Display > Bones (the view bar's bone toggle)
     m.addSeparator()
     o = getattr(ui, "_overlays", {"scalp": False, "source": "off"})
     _act(m, "Scalp", fn=lambda on: ui._fire("set_overlay", "scalp", on), checkable=True, checked=o["scalp"],

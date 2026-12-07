@@ -124,6 +124,15 @@
     {"label": "MONO Grooming A5: ACCENT picked cell outline on SELECTED", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
     {"label": "MONO Grooming A5: TEXT_META open cell outline on PANE", "fg": "#8e8e98", "bg": "#17171b", "kind": "ui"},
     {"label": "MONO Grooming A5: TEXT_META guide line on STACK_BG", "fg": "#8e8e98", "bg": "#1c1c21", "kind": "ui"},
-    {"label": "MONO Grooming A5: Guide cell strand on its field", "fg": "#d8d8de", "bg": "#2a2a31", "kind": "ui"}
+    {"label": "MONO Grooming A5: Guide cell strand on its field", "fg": "#d8d8de", "bg": "#2a2a31", "kind": "ui"},
+    {"label": "Grooming v0.4 W3: new count on the bones strip", "fg": "#a78bfa", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: gone count and warn line on the bones strip", "fg": "#f5b14c", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: frozen count (TEXT_LABEL) on the bones strip", "fg": "#a3a3ae", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Show / Back (TEXT_LABEL) on the bones strip", "fg": "#a3a3ae", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: warn icon on the bones strip", "fg": "#f5b14c", "bg": "#151a28", "kind": "ui"},
+    {"label": "Grooming v0.4 W3: new chain row word on SELECTED row", "fg": "#a78bfa", "bg": "#273352", "kind": "text"},
+    {"label": "Grooming v0.4 W3: chain gone row word on SELECTED row", "fg": "#f5b14c", "bg": "#273352", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Rename bones warning on PANE", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Bones toggle icon on (ACCENT) on its checked fill", "fg": "#5b8cff", "bg": {"color": "#5b8cff", "alpha": 0.18, "over": "#17171b"}, "kind": "ui"}
   ]
 }
