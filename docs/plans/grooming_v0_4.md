@@ -592,6 +592,43 @@ names** (later publishes keep it for the first joint, the rest continuous; a dep
 side with a warn line), since a flip between publishes would break anim on those controls; `c_hair_root.x`'s position
 is an input to `rig.py`, chosen by W3's network half.
 
+#### W3 logic (085, 2026-12-07; the pure part, built early)
+
+`tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest
+`tests/test_grooming_rig.py` (66 tests). Merged: the lead branch up to 5ed305a (the lead's calls above). No sandbox
+files, nothing published.
+
+- **API for W3's network half / W4.** `LockGuide` in (id, name, group id and name, guide points root first, depth
+  axis per point, scalp normal at the root, side override, excluded, slot / R / S); `next_record(previous, locks,
+  version=, unit_cm=, centre_x=, root=, pending=, moved=)` -> (record, `Summary`), pure, so the panel calls it for the
+  pre-publish list; `hierarchy(record)` -> bones, parents first (position, X / Y / Z rows, kind, gone, `weighted`);
+  `rename_bones(record, pending, lock, ...)` -> pending list; `rename_pairs`; `to_json` / `from_json` /
+  `last_rig_map(publish_dir)`; `publish_refusal(copy, published)` -> "" or the line (P2).
+- **For W1a (083).** `rig.Chain` / `GroupBone` / `Rename` / `RigRecord` / `PendingRename` are local: no `RigRecord`
+  commit existed. A chain holds, beyond 5.3's list: `joints`, `zaxes` (a gone chain is exported at its last rest),
+  `depth_first` (for the roll warn line), `first_bone_cm` (P14), `lock_id`, `lock_name`, `group`, `points`
+  (the point-order table's slot, None until W4). The scene keeps the copy AND the pending renames apart: a pending
+  rename inside the copy would make P2 refuse. After a publish the scene's copy is the new record and pending is empty.
+- **Rules as built** (beside the lead's calls). Joint i at i / N of the guide's arc length, i = 0..N, N the end joint.
+  Z: the depth axis square to the bone; the first joint on the side it had in the publish before, carried with the
+  bone by the shortest turn (first publish: the side of the scalp normal), later joints on the side of the one
+  before (077, 2026-12-07). "<lock>: bone roll kept from vNNN" (vNNN the first publish) when the depth axis as given
+  lies over 90 deg from the one then. P14 warns strictly over 2 x. A retired name (renamed away, or a gone
+  chain's) goes to nobody else; its own chain may take it back. A missing or excluded lock's chain is gone and comes
+  back with its names when the lock does. `rig_map.json` that does not add up is refused, never repaired; the newest
+  publish holding one is the truth, an unreadable newest one raises. A scene whose `unit_cm` differs from the
+  record's is refused.
+- **For the lead to confirm** (built, none in the plan): (1) a group bone once published stays, at its last place,
+  when no live chain is in the group (anim may have keyed it); (2) a chain renamed by "Rename bones" counts as
+  "renamed", not also "frozen", and a lock renamed alone counts as "frozen"; (3) `Summary.gone` is what goes at this
+  publish, `still_gone` what went earlier, and only the first opens the review strip.
+- **Not built here:** skin weights per ring, slots and R / S themselves (W2), where `c_hair_root.x` and the centre
+  plane come from, the KineFX net, the viewport toggle, the review strip, Rename bones' warn line and undo step,
+  writing `rig_map.json` through StagedFiles (W4).
+- **Not tested:** anything in Houdini or Blender; Helen's real guides (item 5's hand-made side list for her 61 locks
+  does not exist yet); item 5 end to end (end joints in USD / FBX files); a guide that doubles back on itself; bone
+  names over Blender's length limit (no cap is applied).
+
 ### 5.4 Export at Publish
 
 - Publish writes, beside today's files, in `04_grooming/publish/vNNN/`:
@@ -870,6 +907,8 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
+  section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
 - **2026-12-07, W2 merged into the lead (077).** `claude/grooming-v04-w2-rigmesh` (baf0f1b, with W1a's 956bad0);
   the side order is confirmed and 5.2's wording fixed. W1 (083) goes on from W1a's contract in the lead.
 - **2026-12-07, W2 rig mesh (session 084):** branch `claude/grooming-v04-w2-rigmesh` from the lead (W1a's 956bad0 merged),

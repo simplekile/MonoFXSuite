@@ -2111,3 +2111,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   the rig mesh yet (W4). Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the
   item-4 edits, `run2.sh` two processes, `compare2.py`, `final_probe.py` cells / facing / cost, `run_out12.sh` outputs
   1 / 2 against the eq-base).
+- Hair rig logic (v0.4 W3, `rig.py`, no hou; plan block "W3 logic"): names, count, side, slot, R / S and the Z side are
+  frozen at the first publish; the truth is the newest publish's `_grooming/rig_map.json`, the scene keeps a copy and
+  its pending bone renames apart (`publish_refusal` compares the copy). `next_record` is pure: the pre-publish list is
+  a dry run of it. Do not repair a `rig_map.json` that does not add up, and do not reuse a retired bone name.
