@@ -2354,6 +2354,15 @@ def lock_name(group_prefix: str, taken: Sequence[str]) -> str:
     return f"{prefix}_{n:0{config.LOCK_NAME_DIGITS}d}"
 
 
+def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: str = "drawn") -> str:
+    """t147 (the user's ask): a lock drawn into a group is named after that group, as the artist sees it
+    ("hair_top" -> hair_top_NN); spaces become "_". The Deleted locks group, or no group, keeps `fallback`."""
+    if not group_id or group_id == config.DELETED_GROUP:
+        return fallback
+    words = (group_name or group_id).split()
+    return "_".join(words) or fallback
+
+
 # ---------------------------------------------------------------------------
 # v0.2a density layers (docs/plans/grooming_v0_2.md; the model: config.MASK_MODES). Every function takes plain
 # floats or numpy arrays (one number per scalp point), so the HDA's mask_read, the brush and the tests share

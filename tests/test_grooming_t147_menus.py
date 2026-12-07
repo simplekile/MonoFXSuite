@@ -596,3 +596,16 @@ def test_the_template_adds_the_blocks_and_binds_f() -> None:
     assert src.count("t.bindHotkeyDefinitions(keys)") == 1
     assert 'self.menu_lock_action(asked.get("view") or asked["hair"])' in src
     assert "self._menu_lock_states(states)" in src
+
+
+def test_a_drawn_lock_is_named_after_its_group() -> None:
+    """t147 (the user's ask): a lock drawn into "hair_top" is hair_top_NN, the next free number; drawn_NN only without
+    a group or in Deleted locks."""
+    from tools.fx.grooming import config, logic
+    p = logic.drawn_lock_prefix
+    assert p("hair_top", "hair_top") == "hair_top"
+    assert p("g3", "Hair top") == "Hair_top"                     # the name the artist sees, spaces made "_"
+    assert p("g3", "") == "g3"
+    assert p(None, None) == "drawn" and p(config.DELETED_GROUP, config.DELETED_GROUP_NAME) == "drawn"
+    taken = ["hair_top_01", "hair_top_03", "drawn_01"]
+    assert logic.lock_name(p("hair_top", "hair_top"), taken) == "hair_top_04"

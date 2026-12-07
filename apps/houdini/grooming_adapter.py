@@ -4590,7 +4590,7 @@ def _default_group(data: model.GroomData, frozen, root) -> str:
     return data.groups[0].id if data.groups else DEFAULT_GROUP
 
 
-DRAWN_PREFIX = "drawn"     # a drawn lock's name: drawn_NN (the user, 2026-11-20)
+DRAWN_PREFIX = "drawn"     # a drawn lock with no group: drawn_NN; in a group <group>_NN (t147)
 
 
 def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> str:
@@ -4665,11 +4665,13 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
         sel, gave_ids = footprint_owners(P, owners, Q0, drawn_root_oval(P, H, _unit(node), width_cm, thick_cm))
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
-    # settings); named drawn_NN
+    # settings); named after that group (<group>_NN, t147), drawn_NN without one
     if group is None:
         group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q0)
     if not name:
-        name = logic.lock_name(DRAWN_PREFIX, [x.name for x in data.locks] + [o.name for o in data.orphans])
+        g = data.group(group)   # t147: named after its group (hair_top_NN), drawn_NN only without one
+        prefix = logic.drawn_lock_prefix(group, g.name if g is not None else None, DRAWN_PREFIX)
+        name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
     if edit is not None:
         edit(lk)

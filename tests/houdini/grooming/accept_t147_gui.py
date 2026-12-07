@@ -17,6 +17,9 @@ controller; each menu is grabbed from its own widget):
   v1 a right click in the viewport (points tool, Select step) opens the state menu with the View / Hair items on;
      its Isolate, Flip root, Exclude, Hide act on the picked locks (each write one undo step)
   v2 F in the viewport frames the picked locks
+  c1 a click on a group row's Skin / Guide cell picks it and leaves the group folded (077's item 1)
+  f1 a setting edit paints no frame with the Properties or the tree scrolled elsewhere (077's item 2: flicker)
+  d1 a lock drawn into a group is named <group>_NN (077's item 3)
 """
 from __future__ import annotations
 
@@ -29,6 +32,9 @@ import traceback
 SUITE = os.environ["ACCEPT_SUITE"].replace("\\", "/")
 SCENE = os.environ["ACCEPT_SCENE"].replace("\\", "/")
 OUT = os.environ["ACCEPT_OUT"].replace("\\", "/")
+import faulthandler  # noqa: E402  (a crash in Qt leaves the Python stack here)
+_FAULT = open(os.path.join(OUT, "faulthandler.txt"), "w")
+faulthandler.enable(file=_FAULT, all_threads=False)
 os.makedirs(OUT, exist_ok=True)
 sys.stderr = open(OUT + "/stderr.txt", "a", encoding="utf-8", buffering=1)
 sys.path.insert(0, SUITE)
@@ -225,18 +231,26 @@ def _points_on(ids, step=None):
     S["vp"] = over_viewport()
 
 
+def _find_item(tree, kind, rid):
+    """The tree item of (kind, id), by a plain walk. Never a QTreeWidgetItemIterator: Qt keeps it registered on the
+    model, and after the panel rebuilds the tree it points at deleted items, so the panel's next takeChild crashed
+    Houdini (r7, r9, r10: show_guides after c1)."""
+    from tools.fx.grooming import ui as U
+    todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while todo:
+        item = todo.pop(0)
+        row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
+        if row.get("id") == rid and (kind is None or row.get("kind") == kind):
+            return item
+        todo[:0] = [item.child(k) for k in range(item.childCount())]
+    return None
+
+
 def _click_row(kind, rid):
     """A real click on the tree row of (kind, id): selects it and puts the keyboard focus in the tree."""
     from tools.fx.grooming import ui as U
     tree = S["ui"]._tree
-    it = QtWidgets.QTreeWidgetItemIterator(tree)
-    item = None
-    while it.value() is not None:
-        row = it.value().data(U.COL_NAME, U.ROLE_ROW) or {}
-        if row.get("id") == rid and (kind is None or row.get("kind") == kind):
-            item = it.value()
-            break
-        it += 1
+    item = _find_item(tree, kind, rid)
     if item is None:
         raise RuntimeError(f"no tree row for {kind} {rid}")
     tree.scrollToItem(item)
@@ -273,13 +287,10 @@ def _stroke(cm=3.4):
 def _row_item(kind, rid):
     from tools.fx.grooming import ui as U
     tree = S["ui"]._tree
-    it = QtWidgets.QTreeWidgetItemIterator(tree)
-    while it.value() is not None:
-        row = it.value().data(U.COL_NAME, U.ROLE_ROW) or {}
-        if row.get("id") == rid and (kind is None or row.get("kind") == kind):
-            return it.value(), row
-        it += 1
-    raise RuntimeError(f"no tree row for {kind} {rid}")
+    item = _find_item(tree, kind, rid)
+    if item is None:
+        raise RuntimeError(f"no tree row for {kind} {rid}")
+    return item, item.data(U.COL_NAME, U.ROLE_ROW) or {}
 
 
 def _row_point(kind, rid):
@@ -707,9 +718,163 @@ def v2_f_frames():
     yield from tool_select()
 
 
-EXPECTED = 9
+def c1_group_cell_keeps_fold():
+    """077 item 1: a click on a group row's Skin / Guide cell picks the cell and leaves the group's fold alone."""
+    yield from tool_select()
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_stack as STK
+    d = data()
+    g = next(g for g in d.groups if g.id != "_deleted" and any(lk.group == g.id for lk in d.locks))
+    tree = S["ui"]._tree
+    item, row = _row_item("group", g.id)
+    item.setExpanded(False)
+    pump()
+    res = {}
+    for cell in ("skin", "guide"):
+        item, row = _row_item("group", g.id)
+        tree.scrollToItem(item)
+        pump()
+        rect = tree.visualItemRect(item)
+        name = tree.visualRect(tree.indexFromItem(item, U.COL_NAME))
+        r = STK.cell_rects(tree.z, QtCore.QRect(name.left(), rect.top(), name.width(), rect.height()), row)[cell]
+        gp = tree.viewport().mapToGlobal(r.center())
+        yield from click_at((float(gp.x()), float(gp.y())), settle=1500)
+        item, _row = _row_item("group", g.id)
+        res[cell] = {"expanded": item.isExpanded(), "cell_row": c().cell_row,
+                     "cell": c()._cell_map().get(c().cell_row)}
+    check("c1_group_cell_keeps_fold", all(not v["expanded"] for v in res.values())
+          and res["guide"]["cell"] == "guide" and res["skin"]["cell"] == "skin", group=g.id, **res)
+
+
+def f1_edit_paints_no_jump():
+    """077 item 2: a setting edit repaints the panel in place: no frame painted with the Properties or the tree
+    scrolled elsewhere, no frame of empty Properties."""
+    yield from tool_select()
+    mw = hou.qt.mainWindow()
+    geo = mw.geometry()
+    mw.setGeometry(geo.x(), geo.y(), geo.width(), 620)   # short: the Properties and the tree both scroll
+    pump(5)
+    lid = mesh_locks(2)[1]
+    c().select_locks([lid])
+    S["ui"].set_selection(c().selection)
+    c().set_value("clump", 0.33)   # the first edit marks the lock edited (a badge on its row): that one rebuilds
+    yield 1500
+    ui = S["ui"]
+    widget, items = ui._setting_rows.get("clump"), dict(ui._rows)
+    sb, tb = ui._scroll.verticalScrollBar(), ui._tree.verticalScrollBar()
+    sb.setValue(sb.maximum())
+    tb.setValue(tb.maximum())
+    pump()
+    yield 600
+    pv, tv = ui._scroll.viewport(), ui._tree.viewport()
+
+    def place(w):
+        return [w.mapTo(ui, QtCore.QPoint(0, 0)).y(), w.height()]
+    before = {"props": sb.value(), "props_max": sb.maximum(), "tree": tb.value(), "props_geo": place(pv),
+              "tree_geo": place(tv)}
+    frames = []
+    T = time.perf_counter()
+
+    class Spy(QtCore.QObject):
+        def eventFilter(self, obj, ev):      # noqa: N802
+            if ev.type() == QtCore.QEvent.Type.Paint and len(frames) < 400:
+                if obj is ui._scroll.viewport():
+                    lay = ui._props_lay
+                    ws = [lay.itemAt(i).widget() for i in range(lay.count())]
+                    ws = [w for w in ws if w is not None]
+                    frames.append(("props", round(time.perf_counter() - T, 3), sb.value(), len(ws), place(pv),
+                                   ui._busy.isVisible(), sum(not w.isVisible() for w in ws)))
+                elif obj is ui._tree.viewport():
+                    frames.append(("tree", round(time.perf_counter() - T, 3), tb.value(),
+                                   ui._tree.topLevelItemCount(), place(tv), ui._busy.isVisible()))
+            return False
+    spy = Spy()
+    app.installEventFilter(spy)
+    d = data()
+    val = 0.37 if d.lock(lid).overrides.get("clump") != 0.37 else 0.41
+    t0 = time.perf_counter()
+    c().set_value("clump", val)
+    took = round(time.perf_counter() - t0, 3)
+    yield 2500
+    app.removeEventFilter(spy)
+    after = {"props": sb.value(), "tree": tb.value()}
+    mw.setGeometry(geo)
+    pump(5)
+    jumps = [f for f in frames if (f[0] == "props" and f[2] != before["props"])
+             or (f[0] == "tree" and f[2] != before["tree"]) or (f[0] == "props" and f[3] == 0)
+             or f[4] != before[f[0] + "_geo"] or (f[0] == "props" and f[6])]
+    in_place = ui._setting_rows.get("clump") is widget and all(ui._rows.get(k) is it for k, it in items.items())
+    check("f1_edit_paints_no_jump", data().lock(lid).overrides.get("clump") == val and not jumps and in_place
+          and before["props_max"] > 0 and before["props"] > 0 and before["tree"] > 0
+          and after == {"props": before["props"], "tree": before["tree"]}, lock=lid, before=before, after=after,
+          paints=len(frames), jumps=jumps[:20], first=frames[:12], set_value_s=took, in_place=in_place)
+
+
+def f2_slider_drag_keeps_its_widget():
+    """077 item 2 with the real mouse: drag a setting's slider and let go. The value is written (one undo step) and
+    the row is set in place: the slider under the mouse is the same widget after the release."""
+    yield from tool_select()
+    lid = mesh_locks(2)[1]
+    c().select_locks([lid])
+    S["ui"].set_selection(c().selection)
+    c().set_value("clump", 0.33)
+    yield 1500
+    ui = S["ui"]
+    row = ui._setting_rows["clump"]
+    ui._scroll.ensureWidgetVisible(row)
+    pump()
+    yield 400
+    sl = row.slider
+    opt = QtWidgets.QStyleOptionSlider()
+    sl.initStyleOption(opt)
+    handle = sl.style().subControlRect(QtWidgets.QStyle.ComplexControl.CC_Slider, opt,
+                                       QtWidgets.QStyle.SubControl.SC_SliderHandle, sl)
+    a = sl.mapToGlobal(handle.center())
+    b = QtCore.QPoint(a.x() + max(30, sl.width() // 5), a.y())
+    before = data().lock(lid).overrides.get("clump")
+    undo0 = len(hou.undos.undoLabels()) if hasattr(hou.undos, "undoLabels") else None
+    yield from g_move((float(a.x()), float(a.y())))
+    yield 150
+    ri.button(True)
+    yield 80
+    for ms in g_move((float(b.x()), float(b.y())), n=10, ms=30):
+        yield ms
+    yield 300
+    ri.button(False)
+    yield 2500
+    after = data().lock(lid).overrides.get("clump")
+    same = ui._setting_rows.get("clump") is row
+    shown = ui._setting_rows["clump"].field.text() if "clump" in ui._setting_rows else None
+    check("f2_slider_drag_keeps_its_widget", after is not None and abs(after - (before or 0)) > 1e-3 and same
+          and abs(ui._setting_rows["clump"]._value - after) < 1e-3, lock=lid, before=before, after=after,
+          same_widget=same, shown=shown, miss=getattr(ui, "_in_place_miss", None), undo_labels_before=undo0)
+
+
+def d1_drawn_named_after_group():
+    """077 item 3: a lock drawn into a group is named after it, the next free <group>_NN."""
+    yield from tool_select()
+    d = data()
+    g = next(g for g in d.groups if g.id != "_deleted" and any(lk.group == g.id for lk in d.locks))
+    res = S["ga"].draw_lock(node(), _stroke(3.4), group=g.id)
+    c().refresh()
+    yield 800
+    lk = data().lock(res["id"])
+    import re
+    names = {x.name for x in data().locks if x.id != lk.id}
+    from tools.fx.grooming import logic
+    stem = logic.drawn_lock_prefix(g.id, g.name)
+    ok = bool(re.fullmatch(re.escape(stem) + r"_\d{2,}", lk.name or "")) and lk.name not in names
+    check("d1_drawn_named_after_group", ok and lk.group == g.id, group=g.name, lock=lk.name, said=res.get("message"))
+    S["ga"].delete_drawn_locks(node(), [lk.id])
+    c().refresh()
+    yield 600
+
+
+EXPECTED = 13
 STEPS = [s0_open, p1_duplicate, p2_copy_paste, p3_move_to_group, p4_f2_rename, p5_exclude_group, p6_delete_group,
-         p7_give_keep_name, v1_viewport_menu, v2_f_frames]
+         p7_give_keep_name, v1_viewport_menu, v2_f_frames, c1_group_cell_keeps_fold, f1_edit_paints_no_jump,
+         f2_slider_drag_keeps_its_widget,
+         d1_drawn_named_after_group]
 if ONLY:
     STEPS = [STEPS[0]] + [s for s in STEPS[1:] if s.__name__.split("_")[0] in ONLY]
 

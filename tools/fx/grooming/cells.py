@@ -131,14 +131,16 @@ class CellsMixin:
     # ------------------------------------------------------------------
     def pick_cell(self, kind: str, rid: Any, cell: str) -> None:
         """A click on a row's Skin or Guide cell: that cell's stack shows under the row and the toolbar acts on it.
-        The row is selected as a click on it would (its Properties show)."""
+        The row is selected as a click on it would (its Properties show). Only a lock row opens: a group row's fold
+        also shows its locks, so a click on its cell keeps the fold as it is (the user's report, t147)."""
         if kind not in CELL_ROW_KINDS or cell not in CELLS:
             return
         key = _key(kind, rid)
         self._cell_map()[key] = cell
         self.cell_row = key
         ids = () if kind == "defaults" else (rid,)
-        self._open(key)
+        if kind == "locks":   # t147: a group's or All locks' fold is the artist's; a cell click leaves it as it is
+            self._open(key)
         self.select(kind, ids)
         self.view.show_tree(self.tree_rows(self.data()))
         self.view.set_selection(self.selection)

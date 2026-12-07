@@ -2174,3 +2174,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (hython, `HOUDINI_MAXTHREADS=1`, sandbox `t147_ui_menus/pubcheck/`).
   Check: pytest `tests/test_grooming_t147_menus.py`, GUI `tests/houdini/grooming/accept_t147_gui.py` (real right
   clicks on rows and menu items, F2, Ctrl+Z, the viewport RMB and F).
+- t147 UI fixes (the user's try of the Goat, relayed by 077, 2026-12-07):
+  - A click on a group's or All locks' Skin / Guide cell keeps the row's fold (`cells.pick_cell` opens only a lock
+    row): a group's fold also shows its locks, so the click opened the group by itself.
+  - Refresh in place (the user's "the panel flickers on every edit"): `show_tree` keeps the items when the rows, the
+    UI size and the narrow class are the ones shown and nothing changed an item since (`_tree_dirty`: a text typed in
+    the tree, a Guide stack `show_guides` really rebuilt; `ST.show_guides` leaves a stack that already shows its rows
+    alone, so a full build is not followed by a second one). `set_selection` leaves rows already selected as they are,
+    with no scroll to them (an edit kept pulling the tree back to the lock). Properties: when only setting values
+    changed (`_settings_in_place`: the same dict with settings / advanced as key lists, every row `can_update`), each
+    `_SettingRow.update_from` sets value, mixed, bold / grey and tooltips on its own widgets: the slider under the
+    mouse and the field with the focus stay. Anything else (a title, a measured number, a badge, a resize; the panel's
+    own `show_properties(self._props)`, the same dict) rebuilds as before; `_in_place_miss` says why. Measured in
+    Houdini (GUI f1): an edit's refresh repainted neither viewport, the scroll stayed; before, both were rebuilt.
+  - A drawn lock is named after its group (`logic.drawn_lock_prefix`: the group's name as shown, spaces to "_";
+    drawn_NN only with no group or in Deleted locks), the next free number (`logic.lock_name`). Duplicate and Paste
+    lock go through the same `_new_drawn` and are named so too.
+  - GUI scripts walk the tree by `topLevelItem` / `child`, never `QTreeWidgetItemIterator`: Qt keeps an iterator
+    registered on the model, and once the panel rebuilt the tree it pointed at deleted items, so the panel's next
+    `takeChild` crashed Houdini (`faulthandler` in `accept_t147_gui.py` found it). `accept_t145_gui.py` still has one.

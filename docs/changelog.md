@@ -8,6 +8,8 @@
 - **MONO Grooming, group menu**: **Rename** (also F2), **Exclude group from hair** / **Include group in hair** and **Delete group**. Deleting a group deletes its drawn locks and moves its mesh locks into **Deleted locks**, a group at the end of the tree that grows no hair; Move to group brings one back, Ctrl+Z brings it all back.
 - **MONO Grooming, Give settings**: a **Keep the name** tick (first in the Give settings menu, and in a missing lock's properties) gives the lock that takes the settings the missing lock's name too; Detect still finds it by its piece. The tick is remembered.
 - **MONO Grooming, Publish**: no longer warns "The layer imported from SOPs has no save path set"; the published files are the same.
+- **MONO Grooming, panel**: changing a setting no longer rebuilds the panel: the tree stays where you scrolled it, and the slider or field you used stays under the mouse and keeps the keyboard focus. Clicking a group's Skin or Guide cell no longer opens the group.
+- **MONO Grooming, drawn locks**: a new drawn lock (and a duplicated or pasted one) is named after its group, for example **hair_top_05**, instead of drawn_05.
 
 
 ## [0.1.51] - 2026-12-07
