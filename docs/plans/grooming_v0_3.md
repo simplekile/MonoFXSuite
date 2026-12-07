@@ -4475,3 +4475,26 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
 - **Proof:** 8 hython processes (`rep_opts/r41-r48`): one hash each for curl_axis, curl_phase_random_1,
   curl_radius_ramp_turns_ramp, bend_lock_width, bend_lock_thick, bend_random, bend_start_half_stiffness, bend_negative.
   pytest 1951 passed. `KNOWN_OPTS` in accept_v03 is left as it was (the lead's call).
+
+### v0.3 patch: the crumb lock (t139, 2026-12-07; branch `claude/great-boyd-235471` from 9f7252a; sandbox `tests/t139_crumb_lock/`)
+
+- **Cause:** the region split gives skin to the nearest hair mesh with no regard to its size. Goat `hair_neck_02`:
+  7 points, 3 faces, 0.00014 cm2, spine 0.023 cm; 180 cm2 of skin (all floating, 1.1-4.6 cm from it), root box
+  7.5 x 8.2 x 5.2 cm, 53,988 strands (half start extras; `start_target` 0 gives 26,994), median 5.98 cm (they run from
+  their root to the crumb).
+- **Fix:** a crumb is no lock (rule and numbers in `tools/fx/grooming/CLAUDE.md`). No HDA change. Goat: the saved scene
+  grows nothing on it at once (941,494 strands); after Detect 68 locks, 968,282, its skin going to neck_14 / 21 / 06 /
+  07 / 04 / 22 (+26,788). Under the limit: Goat one piece (this one), Helen none (v01, edited, sh020, sh025, t97, t13).
+- **Forehead (not fixed, warned):** a closed crescent with two tips. Detect puts the root on one side edge, the bands
+  sweep across it and the spine zigzags (48 cm on a 25 cm piece); 52,364 strands follow it. One spine cannot describe
+  two tips. Proposed: split the tuft in the model, one piece a tip (or draw locks on the skin and leave this one out);
+  a tool-side split is a feature, not a patch.
+- **Roots off the skin (Goat, Hair Driver only): 38 of 68** (the 39th was the crumb), worst 5.29 cm. Measured on the
+  mesh's root edge: it is the model's geometry. 34 of them do touch the skin further along (first at 0.03-0.67 of the
+  lock); only 6 have the other end within 0.3 cm, the cases where the end the tool chose could matter (neck_18 / 19:
+  root end 0.31 / 0.42 cm, other end 0.01 / 0.04).
+- **Checks (head 80ae003):** accept_v03 in full with `--eq-base det_base_ffeb23c`: 178 checks, 0 FAIL, 2 KNOWN
+  (i3_option_ramp_share_0_until_half, i4_recook_kink_move_below_tilt), 1 not_here; 7 new `crumb_*` checks. pytest
+  2005 passed, 12 skipped.
+- Not tested: GUI (panel text, viewport), a Karma render or flipbook (pictures are point projections), publish, shots
+  and anim on the Goat.

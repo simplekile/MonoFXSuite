@@ -2069,3 +2069,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
   `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
+- **A crumb of the hair mesh is not a lock** (v0.3 patch, 2026-12-07, t139). Skin no root oval covers goes to the hair
+  mesh lying nearest it, whatever that mesh's size: the Goat's 0.02 cm neck piece (nearest other mesh 3.2 cm away) held
+  180 cm2 and grew 53,988 strands (26,994 by area + 26,994 start extras, its skin being all "floating"). Rule
+  `logic.crumb_flags`: spine under `config.CRUMB_CM` 0.5 AND under `CRUMB_SHARE` 0.1 of the longest piece (wrong Units
+  must not drop real locks). Shortest real lock: Goat 10.6 cm, Helen 13.2 cm. Detect makes no lock of it; a lock an
+  older Detect stored grows nothing (`assign_pieces(crumbs=)`, so its skin is bare until Detect) and Detect removes it,
+  not as missing. Preflight and the assign SOP warn; it is not counted as undetected. Crumbs still count in
+  `unique_names` (a per-lock-named mesh holding a crumb loses its name, as before).
+- Preflight also warns when a spine winds over its mesh (`logic.winds`: turns over 400 deg AND longer than 1.7 x the
+  piece's bbox diagonal). The Goat's forehead tuft (two-tipped crescent): 48 cm, 478 deg, 1.94; real locks at most
+  340 deg, 1.51. Warning only. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
+  Check: `accept_v03.py --only crumb`, `tests/test_grooming_crumb.py`.
