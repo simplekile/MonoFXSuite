@@ -1550,6 +1550,15 @@ counted: the production pilot after the release, and any spike that sends a deci
   68 locks take 68 deletes. Each delete is its own undo step and undo brought all 79 back with overrides
   (hair_neck_04 density 49.82, influence 0). Ask: every delete path acts on the selection (one undo step), Delete
   all missing on the header, one short header menu. Card 093 item 7 widened to this.
+  (20) Give settings (missing → lock), repro: Transform SOPs before input 1 move hair_neck_04 and hair_top_03 by 1.5x
+  their length, Detect: missing ids 5 / 31, new hair_neck_22 (127) / hair_top_41 (128). Works both ways (properties
+  and row submenu), target goes ok, undo restores. Issues: (a) a target with its own settings loses them silently
+  (`model.reassign_orphan`: `lk.overrides = dict(orphan.overrides)`; hair_top_03 → hair_neck_05 replaced {density
+  34.71, influence 0, influence_mode 0} with {density 661.16, depth_mult 1.25}); (b) the drop-down and submenu list
+  all 79 locks, excluded and drawn too, new ones first by name: hair_top_03 defaulted to hair_neck_22 (another group);
+  wanted: new / unsure locks, nearest of the same group first, the rest under "Other locks…"; (c) the target keeps its
+  new name (by design per the docstring); a "keep the old name" choice is a feature ask. Lead: (a)(b) into card 093,
+  (c) for the user.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
