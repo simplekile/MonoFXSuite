@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.51] - 2026-12-07
+
 ### Houdini
 - **MONO Grooming, Edit points**: **L** and the viewport menu's **Draw lock** inside Edit points now start Draw lock instead of ending the tool, in both the Select and Edit steps. The radial menu's **Edit points** and **Isolate selected locks** work. The viewport menu lists only the current step's items.
 - **MONO Grooming, picking**: a lock left out of the hair (excluded) is no longer picked by a click, a box or Ctrl+A, so Ctrl+A then Del no longer deletes locks you cannot see. Deleting several locks says how many went.
