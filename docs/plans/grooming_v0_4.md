@@ -658,6 +658,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   P15's sign rule is "first joint outward, later joints continuous"; the Blender import must set bone tails itself.
   Scripts to reuse: sandbox `t133_s_skel/` `skel_lib.py`, `h_export.py`, `usd_fix.py`, `b_import.py`, `compare.py`.
   No suite code changed, no push.
+- **2026-12-07: A5 built (076, 9593861 on `claude/grooming-ui-redesign-061de8`, base 630486b), shown to the user.**
+  pytest 2003 passed / 12 skipped; accept_v03 `--eq-base det_base_ffeb23c` 171 checks, 0 FAIL, 2 KNOWN (accept.json
+  records commit 8159cd4, i.e. the run started before the A5 commit was made: to confirm on 9593861); contrast 116 / 121,
+  5 known; GUI real input 19 / 19; grabs `t127_a5_build/grabs/{guide,skin,two}`. Merge to main waits for the user.
+  Also: v0.3 patch for the Goat crumb lock (042, the user's ask) proposed as card 087, Hair Driver meshes only.
 - **2026-12-07: early starts to speed up (the user: "đẩy nhanh tiến độ lên").** The app runs at most 5 sessions at
   once (4 spikes + 083), so three are proposed as cards for the user to start: 084 W2 rig mesh (merges W1a's contract
   when it lands), 085 W3 pure bone logic (`rig.py`, no network / UI), 086 W7 acceptance scaffold (`accept_v04.py`
