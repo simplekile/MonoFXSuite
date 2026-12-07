@@ -2,7 +2,8 @@
 
     hython accept_v04_shot.py <suite> <scene> <anim dir> <out.json> [--shot sh025] [--tube-every 15] [--no-freeze]
 
-<scene>: a v0.3 shot scene (the t79 copies: Helen's groom, its body anim under `shot_keep_P_name`). <anim dir>: a clean
+<scene>: the shot scene the anim was made from (t134_s_anim's `<shot>_s_anim.hiplc`: Helen's groom, its body anim
+under `shot_keep_P_name`); another groom's output 3 is not the anim's rest shape (t79's copies: up to 11.6 cm). <anim dir>: a clean
 anim of W2's rig mesh (sandbox `t136_clean_anim/out/<shot>`, `rig_mesh.$F4.bgeo.sc`: the whole rig mesh a frame, its
 caps, attributes and `groom_id`). What the run does, as the artist's shot would:
   1. The hair rig record frozen as W4's publish will write it (RIG_SKEL's dry run, `rig.from_json`; --no-freeze keeps
@@ -177,6 +178,8 @@ def main():
     rows, steps, still, cook_s, tube_rows, lines = [], [], 0, [], [], {}
     prev = prev_t = None
     match_s = None
+    import apps.houdini.grooming_shot as gshot
+    gshot._MATCH.pop(node.sessionId(), None)          # the setup cooks matched already: time the match on frame 0
     for fi, f in enumerate(frames):
         hou.setFrame(f)
         t0 = time.perf_counter()

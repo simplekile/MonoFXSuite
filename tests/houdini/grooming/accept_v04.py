@@ -2,14 +2,15 @@
 shape (accept_v03.py). W7's scaffold: item 1 runs, W5's shot items 8-11 and 14's control run;
 the others are named and report "not_here" until their wave lands.
 
-    hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--anims <dir>] [--only i1,i8]
-                         [--jobs N]
+    hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--anims <dir>] [--shot-work <dir>]
+                         [--only i1,i8] [--jobs N]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
 held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
 <out_dir> is a new folder: a publish never overwrites; a re-run into it resumes (runs whose JSON says done are kept).
 --only takes item names i1..i14 ("eq" = i1). <dir> (--anims) holds W2's clean rig mesh anims, `<shot>/rig_mesh.$F4.bgeo.sc`
-(sandbox `tests/t136_clean_anim/out`): items 8-11 and 14's control run each shot of SHOT_RUNS once (accept_v04_shot.py).
+(sandbox `tests/t136_clean_anim/out`): items 8-11 and 14's control run each shot of SHOT_RUNS once (accept_v04_shot.py)
+on its scene in --shot-work (default --work): copies of t134_s_anim's `<shot>_s_anim.hiplc`, the anims' own grooms.
 
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
@@ -44,9 +45,11 @@ BASE_RUNS, NEW_RUNS = 10, 2                                  # definition 3
 VARY_LOCKS = (13, 15, 17, 20, 44, 47, 51, 52, 53, 59)        # locks v0.3's accept found varying run to run
 ULP_CM = 2 * float(np.spacing(np.float32(2.0))) * 100        # 2 float32 steps at 2 m
 
-# items 8-11 and 14's control (W5): the clean anims of W2's rig mesh (sandbox t136_clean_anim/out/<shot>), on the t79
-# scenes of item 1; accept_v04_shot.py runs one a process
-SHOT_RUNS = (("sh025", "sh025_t79.hiplc"), ("sh020", "sh020_t79.hiplc"))
+# items 8-11 and 14's control (W5): the clean anims of W2's rig mesh (sandbox t136_clean_anim/out/<shot>) on the scenes
+# they were made from (t134_s_anim/out/<shot>/<shot>_s_anim.hiplc, copies in --shot-work): the anim's rest frame is
+# that groom's output 3 within 0.002 cm. Item 1's t79 copies hold another groom (95,467 strands, not 99,927): its
+# output 3 is up to 11.6 cm off the anim's rest shape, which every frame then carries. accept_v04_shot.py, a process each
+SHOT_RUNS = (("sh025", "sh025_s_anim.hiplc"), ("sh020", "sh020_s_anim.hiplc"))
 # qc_metrics.judge_shot's checks -> plan section 7's items (a shot each; the joint line is graded on sh025 only)
 SHOT_ITEMS = {"shot_roots_lock_frames_over": "i8_roots_lock_frames_over_0p1cm",
               "shot_roots_worst_cm": "i8_roots_worst_single_root", "shot_stretch_first_worst": "i9_stretch_first_35",
@@ -275,6 +278,7 @@ class Run:
         self.only = ["i1" if x == "eq" else x for x in _arg(argv, "--only").split(",") if x]
         self.jobs = int(_arg(argv, "--jobs", "3"))
         self.anims = _arg(argv, "--anims")                   # holds <shot>/rig_mesh.$F4.bgeo.sc (t136_clean_anim/out)
+        self.shot_work = _arg(argv, "--shot-work", self.work)  # holds SHOT_RUNS' scenes
         self._shot_runs = None
         os.makedirs(self.out, exist_ok=True)
         sys.path.insert(0, self.suite)
@@ -403,7 +407,7 @@ class Run:
             jobs = []
             for tag, scene in SHOT_RUNS:
                 out = f"{self.out}/shot_{tag}.json"
-                argv = [self.hython, f"{HERE}/accept_v04_shot.py", self.suite, f"{self.work}/{scene}",
+                argv = [self.hython, f"{HERE}/accept_v04_shot.py", self.suite, f"{self.shot_work}/{scene}",
                         f"{self.anims}/{tag}", out, "--shot", tag]
                 env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
                            PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
@@ -413,9 +417,9 @@ class Run:
         return self._shot_runs
 
     def step_shot(self, prefix):
-        missing = [p for p in (self.work, self.anims) if not p or not os.path.isdir(p)]
-        if missing:
-            self.add(f"{prefix}_shot_inputs", False, missing or "--work / --anims not given", "both there")
+        missing = [p for p in (self.shot_work, self.anims) if not p or not os.path.isdir(p)]
+        if missing or not self.anims:
+            self.add(f"{prefix}_shot_inputs", False, missing or "--shot-work / --anims not given", "both there")
             return
         for tag, _scene in SHOT_RUNS:
             for item, ok, value, limit, note in shot_rows(tag, self.shots()[f"shot_{tag}"]):

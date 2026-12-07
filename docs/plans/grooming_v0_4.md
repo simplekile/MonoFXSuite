@@ -1108,6 +1108,56 @@ files, nothing published.
   rest shape could tell.
 - **Not built:** the SOP network, reading input 2 / 4, strand binding to the frames (resampling to the strand
   stations, offsets, rebuild), scalp barycentric binding, `Lock.motion` houdini_sim (W6), Cache shot, panel.
+
+#### W5 network (t146, 2026-12-07; on hold with v0.4, the user: "v04 cứ hold đã, tập trung v03")
+
+Branch `claude/fervent-tu-cb02f6` (from the lead 1d21113), not pushed. Sandbox `tests/t146_w5_network/`.
+
+- **Built** (commit 9fddd32 + the WIP commit after it): `apps/houdini/grooming_shot.py` (hou side) and the region
+  `_shot_net` in `build_hda.py` after `_rig_bones_net`. RIG_TOPO says input 3 is a rig mesh (`groom_id`; a packed
+  USD input unpacked with that primvar). `rig_rest_frames` gives every lock of the frozen record its rest ring
+  frames from output 3. RIG_SHOT matches once per input change (cached by a faces + groom_id signature) and solves
+  each frame. Strands bind once at rest (`VEX_SHOT_BIND`) and are rebuilt per frame (`VEX_SHOT_DEFORM`). The roots
+  come from the animated scalp, blended to the tube by the root zone of the lock's kind (P7: back / base 10 % over
+  10 %, bang 3 / 9 cm, said provisional per lock in the node info; kind from the group's, then the lock's name
+  words, `shot.lock_kind`). A lock that does not match stays at rest, carried rigidly by the skin at its root.
+  The rig branch sits behind the switches that took the rest groom where the piece deform refuses the input, so a
+  v0.3 shot cooks what it cooked. The panel line goes through `adapter.shot_status` (not an error); `deform_problem`
+  refuses a rig input only when no lock moves. `accept_v04.py` runs items 8-11 and 14's control through
+  `accept_v04_shot.py` (`--anims`, `--shot-work`); the rows it measures left NOT_HERE, and
+  `i8_transfer_and_blender_anims` was added for what it cannot run.
+- **Checks so far.** pytest 2253 passed, 12 skipped. accept_v03 `--only eq --eq-base det_base_ffeb23c`: 20 / 20,
+  0 FAIL (the working tree equal to 9fddd32; `t146/eq1`). Item 14's control on sh025: output 1 = the rest groom
+  within 1.3e-5 cm (frames 1 and 8).
+- **The first sh025 run was on the wrong scene** (item 1's t79 copy, 95,467 strands). The clean anim t136 was made
+  from t134's `sh025_s_anim.hiplc` (99,927 strands). Its rest frame is up to 11.6 cm off the t79 groom's output 3
+  per lock (rigid-aligned; median 0.27 cm). The faults that run showed are this offset, carried from frame 0 on:
+  - joint 66 deg on hair_base_02;
+  - folds on hair_base_02 / 04;
+  - stretch 1.996 on hair_base_03;
+  - tube diff up to -0.41 cm.
+  The offset is largest on ids 42-44 (5.1 / 4.4 / 5.2 cm) and 16. On the s_anim scene the anim's rest frame is
+  output 3 within 0.0018 cm (`probe4.py`). Two faults of that run vary with the frame and still need the re-run:
+  - root worst 0.084 cm on hair_back_05, frames 29-32 (limit 0.02);
+  - frame step 1.67 on hair_bang_11, frame 45 (limit 1.4).
+  Cook there: median 0.59 s a frame, worst 1.25 s, the first frame 1.96 s; other runs shared the machine. The match
+  time was not caught (the setup's cooks had matched); `accept_v04_shot.py` now clears the cache first. The re-run
+  on the s_anim scenes (`t146/shot1`) was stopped at the hold, before any frame.
+- **Next:** run `t146/run_shot_accept.sh` (sh025 + sh020 on the s_anim copies in `t146/work/`). Read the two
+  frame-varying faults first if they stay. Then fill the per-kind table beside S-ROOT's (`scripts/compare_sroot.py`)
+  and the handoff.
+- **Not tested:**
+  - the winding on a real round trip (W4);
+  - the Blender anim and the transfer anim;
+  - the point-order table route (waits for W4's table);
+  - Cache shot (not built; S-SHOT kept today's layout, so the loader is untouched);
+  - the panel in the GUI;
+  - item 10's Curl case.
+- **Choices made without the lead** (to confirm):
+  - lock kind from group, then lock name words;
+  - a PATH_REST lock carried rigidly by the skin at its root;
+  - the display's mesh and guide parts stay at rest on the rig path;
+  - a packed USD input unpacks every gprim that has `groom_id`.
 - **Not tested:** anything cooked in Houdini; a W2 rig mesh of a real groom through Blender; library overrides, ARP
   rig, cloth / Vellum, a strongly deformed ring (the frames drop a ring's shear); R x S other than 24 x 8 on real
   data; `leftHanded` caches; accept_v04 items 7-10.
@@ -1575,6 +1625,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   import" above section 7; `accept_hair_rig_import.py` 103 / 103, pytest 2132 / 12 skipped, sandbox `tests/t142_w4b/`.
   For the lead: the head link is a Child Of constraint, not a join (say if the user wants a join); the notes for
   `tools/fx/grooming/CLAUDE.md` were not written (that folder was out of bounds). Not pushed.
+- **2026-12-07, W5 network on hold (t146):** branch `claude/fervent-tu-cb02f6`, block "W5 network" in 5.5 (built,
+  numbers so far, next). pytest green, accept_v03 eq 0 FAIL. The shot runs need a re-run on the s_anim scenes. No push.
 - **2026-12-07, W5 logic done (090):** branch `claude/grooming-v04-w5-logic-4f2d8f`: `tools/fx/grooming/shot.py` +
   `tests/test_grooming_shot.py`, block "W5 logic" at the end of 5.5 (API, two readings to confirm, the winding and
   table-hash musts for W4 / the network half, what is not tested), sandbox `tests/t141_w5/`. Root-on-scalp is
