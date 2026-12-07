@@ -576,6 +576,37 @@ worst root, any lock, any frame. Item 9's 1.45 x is graded on every strand's max
 The reference (v0.2b t79, "up to 1.45") does not say which statistic it used. A run that fails only on the max is a
 FAIL until t79's statistic is traced. The limit is not loosened.
 
+### W7 scaffold (086, 2026-12-07)
+
+Files: `tests/houdini/grooming/accept_v04.py` (judging + run, importable without Houdini), `accept_v04_eq.py` (one
+scene in its own process), `tests/test_grooming_accept_v04.py`, `tests/test_grooming_check_shot.py`; shot metrics in
+`.claude/skills/grooming-check/scripts/qc_metrics.py` (`SHOT_LIMITS`, skill section 1b). Sandbox
+`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`).
+
+- Item 1: v0.3's `--eq-base` scene list (4 shot variants; 7 Helen scenes, 10 base runs and 2 of this build each).
+  Held: output 1 (v0.3's digest), output 2 (every attribute and the topology), both publish USDs' content (every
+  prim, authored attribute, relationship, stage unit / axis; the publish JSON records are left out: dates, schema),
+  and `groom_data` as stored right after opening holds no `measured` lock and no `rig` record. Wider than v0.3's
+  accept: output 2 and the publish on every scene but the two frame-30 variants, which only cook.
+  Helen keeps v0.3's definition 1 (a known-varying lock may move no more than the base's own run-to-run spread).
+- Items 2-14: named rows in `accept_v04.NOT_HERE`, each with its wave and its number from section 7;
+  `v04_accepted` is false while any row is not_here, and for any `--only` run. A wave adds its step to `Run` and
+  removes its rows. `KNOWN` is empty.
+- Shot metrics (items 8, 9, 10, 14): pure numpy, tested on a synthetic scalp and two tubes: the rigid control passes,
+  each fault fails (root zone off, one root 0.05 cm off, stretch, kink, fold, jump, tube moved 1 cm, wrong match,
+  missing or reshaped strand, NaN, nothing measured). Item 10 is graded on the whole mesh (t56) and also on each
+  lock's own tube (stricter than the words: one wrong tube of 61 cannot move a whole-groom p95).
+- W1: `opened_actions` reads W1a's contract as committed in 956bad0 (`locks[].measured`, top-level `rig`, null until
+  set; an empty rig record counts as written). W1a's code was read, not merged or run here.
+- Item 1 run (2026-12-07, `tests/t138_w7/item1/accept.json`, commit 8cb1206 = this branch with the lead's dac4c41
+  merged; its grooming code equals v0.3's): **42 checks, 42 pass, 0 FAIL, 0 KNOWN**, 32 min with 3 jobs. Every Helen
+  lock matched a base state exactly (the base's own spread over 10 runs was at most 1.2e-5 cm, locks 17 and 59). The
+  base build binds its own HDA and adapter, checked apart on helen_edited. The run was `--only i1`, so
+  `v04_accepted` is false. It has not been run against a build whose output differs: that it fails there is shown
+  only by `test_grooming_accept_v04.py`'s cases.
+- Not tested: the metrics on a real shot (nothing feeds them yet) and `mesh_distance`'s speed at Helen's size (it
+  fans quads; `xyzdist` is bilinear); items 2-14; no GUI.
+
 ## 8. Order and time
 
 1. Picks P1-P15 answered (one sitting, the lead brings the list). Spikes that need none start at once.
@@ -613,6 +644,9 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W7 scaffold (086):** branch `claude/elastic-mestorf-29381e`, block "W7 scaffold" in section 7.
+  `accept_v04.py` item 1 live, items 2-14 not_here; shot metrics in `qc_metrics.py`. Each wave adds its own step and
+  removes its not_here rows. No push.
 - **2026-12-07, S-SKEL done (t133):** branch `claude/grooming-v04-s-skel-b43b9a`, block "S-SKEL result" in section 4.
   P4 (a) and P15 (a) hold. For W3 / W4 / W4b: ROP FBX Character Output with Remove Scaling from Joint Transforms on;
   the UsdSkel from SOP Import UsdSkel Character must be fixed with pxr (purpose, visibility, bind / rest transforms);

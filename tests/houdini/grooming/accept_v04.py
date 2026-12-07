@@ -23,7 +23,7 @@ Definitions this script makes for item 1 (for the checker to judge):
      lock the base is known to vary on (VARY_LOCKS), differs in its points only, by no more than the base's own
      largest run-to-run move. Output 2 and the mesh USD: equal to a base run's, for every lock.
   4. "Nothing measures, freezes or writes a rig on open": the stored groom_data right after opening holds no measured
-     lock and no rig record (the plan's names; W1a's model contract is the truth, see opened_actions).
+     lock and no rig record (W1a's contract: `locks[].measured` and `rig`, null until something sets them).
 """
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ def opened_actions(data_text):
     except ValueError:
         return ["groom_data is not JSON"]
     out = [f"lock {lk.get('id')} measured" for lk in data.get("locks", []) if lk.get("measured")]
-    return out + [f"rig record `{key}`" for key in ("rig", "rig_record") if data.get(key)]
+    return out + (["rig record `rig`"] if data.get("rig") is not None else [])
 
 
 def _published(run):

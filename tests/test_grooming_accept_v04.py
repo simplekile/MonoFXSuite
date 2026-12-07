@@ -96,11 +96,15 @@ def test_helen_output2_mesh_publish_and_lock_set_are_exact(av):
 
 
 def test_nothing_may_be_measured_or_rigged_on_open(av):
-    clean = json.dumps({"schema": 10, "locks": [{"id": 1, "measured": None, "motion": "rig"}], "rig": {}})
+    # W1a's contract (956bad0): groom_data is asdict(), so a lock without a measure holds null, as the rig does
+    clean = json.dumps({"schema": 10, "locks": [{"id": 1, "measured": None, "motion": "rig_mesh"}], "rig": None})
     assert av.opened_actions(clean) == []
     assert av.opened_actions("") == []
     dirty = json.dumps({"locks": [{"id": 1, "measured": {"width": [1]}}, {"id": 2}], "rig": {"locks": {"1": {}}}})
     assert av.opened_actions(dirty) == ["lock 1 measured", "rig record `rig`"]
+    # an empty record is still a record somebody made
+    empty = json.dumps({"rig": {"version": "", "slot_high": -1, "locks": []}})
+    assert av.opened_actions(empty) == ["rig record `rig`"]
     assert av.opened_actions("{not json") == ["groom_data is not JSON"]
 
 
