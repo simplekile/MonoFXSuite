@@ -1261,6 +1261,12 @@ check `tests/blender/accept_hair_rig_import.py`; sandbox `tests/t142_w4b/`. `too
     secondary monitor; grabs at 400 / 760 / 1100 px and the contrast pairs pass (076's kit guards).
 14. **grooming-check** on the shot: control (the transfer anim of a still head gives the rest groom within 0.001 cm)
     and fault runs (a tube moved 1 cm, a root zone off, a wrong match) each fail.
+15. **Groom without a hair mesh** (the user's ask, 2026-12-07). A new node with input 1 never wired, scalp only, every
+    lock drawn (Draw lock): cooks with no node error and no warning but the one that says Detect needs a mesh; Detect
+    makes nothing and says so on the result line, never raises; outputs 0-3 hold the drawn locks (hair, made mesh,
+    rig mesh with one tube a lock, the skeleton); Publish writes the groom and the rig (W4's three files); save, reopen
+    and a second process give the same SHA-1 on outputs 1-3. Then wiring a hair mesh in later and running Detect adds
+    its locks without moving the drawn ones (their ids, slots and bone names unchanged).
 
 Readings of items 8 and 9 (lead 077, 2026-12-07, asked by W7 / 086): item 8's "worst under 0.02 cm" is the single
 worst root, any lock, any frame. Item 9's 1.45 x is graded on every strand's max, with the lock p95 reported beside it.
@@ -1352,6 +1358,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   are in the transfer anims (sh020's 9 folds in the tube alone; sh025's tube bent 35 deg against the groom rest at
   every frame). P7 back to the user: judge on an anim without card faults (recommended), 10 % / 30 % as fallback.
   W2 / W5 need not build the pin. No suite code changed, no push.
+- **2026-12-07, acceptance item 15 added (the user: "thêm vào acceptance đi"):** a groom with no hair mesh, drawn
+  locks only, from a new node. W1 (083) owns `hair_wired` and builds the case; W4 (091) adds its publish; W7's
+  `accept_v04.py` gets the item.
 - **2026-12-07, W4 started (the user: "Start W4").** Session 091 (Opus) from the lead at 185b732: rig USD + FBX +
   rig_map.json through StagedFiles, P2 refusal, the point-order table, items 5 / 6, and Helen's hand-made side list
   against W3's 18 l / 18 r / 26 x before names freeze; sandbox `tests/t143_w4/`.
