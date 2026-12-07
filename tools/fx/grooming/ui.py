@@ -813,6 +813,9 @@ class _RowDelegate(QStyledItemDelegate):
     @staticmethod
     def parts(row: dict) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
+        if row.get("count") is not None:         # All locks / a group: how many locks, so a group reads as one
+            n = row["count"]
+            parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
         for badge in ("new", "unsure"):
             if badge in row.get("badges", []):
                 parts.append((STATUS_WORD[badge], STATUS_TEXT[badge]))
