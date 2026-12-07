@@ -264,6 +264,11 @@ DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the ti
 # A NEW drawn lock's Tip taper (t149, the user's pick 2026-12-07): 0, its hair ends in a point. 0.3 left the tip 30 %
 # of the root (a 2 cm lock 0.61 cm wide at its end). Locks already drawn keep the taper they stored (byte-equal).
 DRAWN_TAPER_NEW = 0.0
+# The hair mesh input is optional (v0.3.x, t151, the user's report on the Goat): a groom of drawn locks needs only
+# the scalp. With nothing wired Detect locks is off (it would call every lock of the mesh missing) and the panel
+# says so in one line; regions, density, Draw lock and Publish run as usual.
+NO_HAIR_MESH_TEXT = ("No hair mesh wired (input \"Hair mesh (rest)\"): Detect locks is off. Draw locks on the skin;"
+                     " wire a hair mesh to groom from it")
 # A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
 # multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
 # taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).

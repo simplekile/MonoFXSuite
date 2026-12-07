@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, hair mesh optional**: the node now needs only the **Scalp (UV)** input. With no **Hair mesh (rest)** wired it grooms locks drawn on the skin: Draw lock, Width and the other settings, Update regions, density layers and Publish work as usual, with no error on the node. **Detect locks** is greyed out and one line under the result line says why (it would otherwise mark every mesh lock missing); the HDA's Detect button says the same on the status bar. A groom with its hair mesh wired is unchanged.
 
 ## [0.1.52] - 2026-12-08
 

@@ -3584,6 +3584,8 @@ def _compile_loop(sub, body, begin, end, inner, cb_name="loop_compile"):
 DETAIL, PRIM, POINT, VERTEX = 0, 1, 2, 3
 # the node's inputs (v0.2b added the fourth, U2: a contract change decided by the user 2026-11-20)
 INPUT_LABELS = ("Scalp (UV)", "Hair mesh (rest)", "Animated hair mesh", "Animated scalp")
+# input 1 is optional (t151): 0 = the rest hair mesh as wired, 1 = nothing wired, an empty geometry
+HAIR_PICK_EXPR = 'if(strcmp(opinputpath("..", 1), ""), 0, 1)'
 
 
 def build_network(sub) -> None:
@@ -3597,7 +3599,12 @@ def build_network(sub) -> None:
     for ts in (rest_scalp, rest_hair):
         ts.parm("frame").setExpression('ch("../rest_frame")')
     in_scalp = _node(sub, "null", "IN_SCALP", [rest_scalp])
-    in_hair = _node(sub, "null", "IN_HAIR", [rest_hair])
+    # the hair mesh is optional (v0.3.x, t151): with input 1 empty the Time Shift is never cooked (it errors with
+    # no source) and an empty geometry goes on, so a groom of drawn locks needs only the scalp
+    no_hair = _node(sub, "add", "no_hair_mesh")
+    hair_pick = _node(sub, "switch", "hair_mesh_wired", [rest_hair, no_hair])
+    hair_pick.parm("input").setExpression(HAIR_PICK_EXPR)
+    in_hair = _node(sub, "null", "IN_HAIR", [hair_pick])
     in_anim = _node(sub, "null", "IN_ANIM", [ins[2]])
     # v0.2b (U2): the animated scalp, which drawn locks follow in a shot (they have no mesh to follow)
     in_anim_scalp = _node(sub, "null", "IN_ANIM_SCALP", [ins[3]])
@@ -4774,7 +4781,7 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     build_network(sub)
     hda = sub.createDigitalAsset(
         name=config.HDA_TYPE, hda_file_name=out_path, description=config.HDA_LABEL,
-        min_num_inputs=2, max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
+        min_num_inputs=1, max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
         change_node_type=True, create_backup=False)
     definition = hda.type().definition()
     definition.setParmTemplateGroup(_parm_templates())
