@@ -21,7 +21,7 @@ import math
 from typing import Any
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidgetItem, QWidget
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY
@@ -84,17 +84,25 @@ def base_color(tree, index, row: dict | None) -> str:
 # ---------------------------------------------------------------------------
 # The two cells
 # ---------------------------------------------------------------------------
-def cell_rects(z, rect: QRect) -> dict[str, QRect]:
+FOLDER_PX, FOLDER_GAP = 16, 6   # a group row's folder icon, between its chevron and its cells (the user's ask, 2026-12-07)
+
+
+def lead_px(z, row: dict | None) -> int:
+    """What comes before the cells: a group's folder icon, nothing on other rows."""
+    return z.px(FOLDER_PX + FOLDER_GAP) if row and row.get("kind") == _ui().SEL_GROUP else 0
+
+
+def cell_rects(z, rect: QRect, row: dict | None = None) -> dict[str, QRect]:
     """Where the Skin and Guide cells sit in a lock row's name cell (paint and hit test share it)."""
     size = z.px(CELL_PX)
-    left = rect.left() + z.px(4)
+    left = rect.left() + z.px(4) + lead_px(z, row)
     top = rect.center().y() - size // 2 + 1
     return {CELL_SKIN: QRect(left, top, size, size),
             CELL_GUIDE: QRect(left + size + z.px(CELL_GAP), top, size, size)}
 
 
-def cells_width(z) -> int:
-    return z.px(4) + 2 * z.px(CELL_PX) + z.px(CELL_GAP) + z.px(8)
+def cells_width(z, row: dict | None = None) -> int:
+    return z.px(4) + lead_px(z, row) + 2 * z.px(CELL_PX) + z.px(CELL_GAP) + z.px(8)
 
 
 def _skin(painter: QPainter, r: QRect, row: dict, z) -> None:
@@ -197,9 +205,14 @@ def paint_cells(tree, painter: QPainter, rect: QRect, index, row: dict) -> int:
     """A lock row's two cells; returns where the name starts. The picked cell of the row the toolbar acts on is
     outlined in the pick colour; a picked cell whose stack is open on another row keeps a thin meta outline."""
     z = tree.z
-    rects = cell_rects(z, rect)
+    rects = cell_rects(z, rect, row)
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    lead = lead_px(z, row)
+    icon = index.data(Qt.ItemDataRole.DecorationRole) if lead else None
+    if isinstance(icon, QIcon) and not icon.isNull():   # the group's folder, in its colour (set by the tree build)
+        size = z.px(FOLDER_PX)
+        icon.paint(painter, QRect(rect.left() + z.px(4), rect.center().y() - size // 2 + 1, size, size))
     painter.setClipRect(rects[CELL_SKIN].united(rects[CELL_GUIDE]).adjusted(-z.px(4), -z.px(4), z.px(4), z.px(4)))
     _skin(painter, rects[CELL_SKIN], row, z)
     _guide(painter, rects[CELL_GUIDE], row.get("strand", "plain"), z, bool(row.get("dimmed")))
@@ -229,7 +242,7 @@ def cell_at(tree, item, pos: QPoint) -> str | None:
     name = tree.visualRect(tree.indexFromItem(item, U.COL_NAME))
     rect = QRect(name.left(), rect.top(), name.width(), rect.height())
     slack = tree.z.px(2)
-    for cell, r in cell_rects(tree.z, rect).items():
+    for cell, r in cell_rects(tree.z, rect, row).items():
         if r.adjusted(-slack, -slack, slack, slack).contains(pos):
             return cell
     return None

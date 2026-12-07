@@ -448,12 +448,12 @@ def test_tree_takes_its_share_of_a_wide_panel_until_the_user_drags(app, prefs) -
     for _ in range(4):
         app.processEvents()
     assert ui._body.sizes()[0] >= int(1500 * U.TREE_SHARE) - 2
-    ui._body.splitterMoved.emit(560, 1)          # the user's drag (wider than the names need)
-    ui._body.setSizes([560, 940])
+    ui._body.splitterMoved.emit(640, 1)          # the user's drag (wider than the names and lock counts need)
+    ui._body.setSizes([640, 860])
     ui.resize(1600, 820)
     for _ in range(4):
         app.processEvents()
-    assert ui._body.sizes()[0] == 560
+    assert ui._body.sizes()[0] == 640
     auto = ui._rows[(SEL_LAYER, -1)]
     cells = ui._tree.itemDelegateForColumn(U.COL_STATUS)
     from PySide6.QtGui import QFontMetrics

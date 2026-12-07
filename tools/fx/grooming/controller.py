@@ -449,6 +449,7 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
         so no lock is out of sight."""
         rows: list[dict] = [{"kind": SEL_DEFAULTS, "id": "", "name": ALL_LOCKS, "badges":
                              ["edited"] if data.defaults else [],
+                             "count": len(data.locks),   # the lock count on the row (the user's ask, 2026-12-07)
                              "meta": "Settings every lock takes, unless its group or the lock sets its own"}]
         isolated = set(self.isolated) if self.isolated else None
         for gid in self._group_order(data):
@@ -479,6 +480,7 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                 "isolated_out": isolated is not None and not any(lk.id in isolated for lk in locks),
                 "isolated_in": isolated is not None and any(lk.id in isolated for lk in locks),
                 "badges": badges, "meta": f"{len(locks)} lock{'s' if len(locks) != 1 else ''}",
+                "count": len(locks),
                 "children": children,
             })
         if data.orphans:
