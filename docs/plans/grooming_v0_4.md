@@ -457,7 +457,7 @@ is an input to `rig.py`, chosen by W3's network half.
 #### W3 logic (085, 2026-12-07; the pure part, built early)
 
 `tools/fx/grooming/rig.py` (no `hou`, no UI; `logic` and `config` read, `model.py` not edited), pytest
-`tests/test_grooming_rig.py` (65 tests). Merged: the lead branch up to 5ed305a (the lead's calls above). No sandbox
+`tests/test_grooming_rig.py` (66 tests). Merged: the lead branch up to 5ed305a (the lead's calls above). No sandbox
 files, nothing published.
 
 - **API for W3's network half / W4.** `LockGuide` in (id, name, group id and name, guide points root first, depth
@@ -468,13 +468,14 @@ files, nothing published.
   `last_rig_map(publish_dir)`; `publish_refusal(copy, published)` -> "" or the line (P2).
 - **For W1a (083).** `rig.Chain` / `GroupBone` / `Rename` / `RigRecord` / `PendingRename` are local: no `RigRecord`
   commit existed. A chain holds, beyond 5.3's list: `joints`, `zaxes` (a gone chain is exported at its last rest),
-  `z_first` and `depth_first` (the frozen Z side), `first_bone_cm` (P14), `lock_id`, `lock_name`, `group`, `points`
+  `depth_first` (for the roll warn line), `first_bone_cm` (P14), `lock_id`, `lock_name`, `group`, `points`
   (the point-order table's slot, None until W4). The scene keeps the copy AND the pending renames apart: a pending
   rename inside the copy would make P2 refuse. After a publish the scene's copy is the new record and pending is empty.
 - **Rules as built** (beside the lead's calls). Joint i at i / N of the guide's arc length, i = 0..N, N the end joint.
-  Z: the depth axis square to the bone; the first joint on the side of the frozen first Z (first publish: of the
-  scalp normal), later joints on the side of the one before. The warn line is when the depth axis as given lies over
-  90 deg from the one at the first publish. P14 warns strictly over 2 x. A retired name (renamed away, or a gone
+  Z: the depth axis square to the bone; the first joint on the side it had in the publish before, carried with the
+  bone by the shortest turn (first publish: the side of the scalp normal), later joints on the side of the one
+  before (077, 2026-12-07). "<lock>: bone roll kept from vNNN" (vNNN the first publish) when the depth axis as given
+  lies over 90 deg from the one then. P14 warns strictly over 2 x. A retired name (renamed away, or a gone
   chain's) goes to nobody else; its own chain may take it back. A missing or excluded lock's chain is gone and comes
   back with its names when the lock does. `rig_map.json` that does not add up is refused, never repaired; the newest
   publish holding one is the truth, an unreadable newest one raises. A scene whose `unit_cm` differs from the

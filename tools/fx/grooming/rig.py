@@ -54,8 +54,7 @@ class Chain:
     group: str                  # group id, "" = none
     joints: list[Point]         # count + 1 rest places, the last one the end joint
     zaxes: list[Point]          # count + 1 Z axes (P15)
-    z_first: Point              # the first joint's Z at the first publish: the chain's side, frozen
-    depth_first: Point          # the lock's depth axis there then, as given (it has no fixed sign)
+    depth_first: Point          # the lock's depth axis at the root at the first publish, as given (no fixed sign)
     gone: bool = False          # its lock is deleted or excluded (P10): kept at its last rest, unweighted
     points: list[int] | None = None     # the rig mesh's point-order table (filled by the export, W4)
 
@@ -142,6 +141,17 @@ class LongBone:
 
 
 @dataclass
+class RollKept:
+    """A lock whose depth axis now lies over 90 deg from where it was at `since`: its bones keep their roll side."""
+    lock_id: int
+    name: str
+    since: str
+
+    def text(self) -> str:
+        return f"{self.name}: bone roll kept from {self.since}"
+
+
+@dataclass
 class Summary:
     """The pre-publish list: (lock id, lock name) in each state. A lock is in one of new / frozen / renamed / gone /
     still_gone; `gone` are the chains that go now, `still_gone` the ones gone since an earlier publish."""
@@ -151,7 +161,7 @@ class Summary:
     renamed: list[tuple[int, str]] = field(default_factory=list)     # by "Rename bones", not a lock rename
     still_gone: list[tuple[int, str]] = field(default_factory=list)
     long: list[LongBone] = field(default_factory=list)               # P14
-    turned: list[tuple[int, str]] = field(default_factory=list)      # depth axis past 90 deg from the first
+    turned: list[RollKept] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         return {k: len(getattr(self, k)) for k in ("new", "frozen", "gone", "renamed")}
@@ -165,8 +175,7 @@ class Summary:
         return bool(self.new or self.gone or self.renamed or self.long or self.turned)
 
     def warning_lines(self) -> list[str]:
-        return [w.text() for w in self.long] + [
-            f"{name}: its depth axis turned past 90 deg; the bones keep their side" for _, name in self.turned]
+        return [w.text() for w in self.long + self.turned]
 
 
 @dataclass
@@ -260,7 +269,7 @@ def _tuple(v) -> Point:
 
 def roll_frame(tangent, depth, ref) -> tuple[Point, Point, Point]:
     """(X, Y, Z) of a joint: Y along `tangent`, Z the lock's `depth` axis square to Y, turned to the side of `ref`
-    (the first joint's: outward, or the chain's frozen side; a later joint's: the Z before it), X = Y x Z. A depth
+    (the first joint's: outward, or the side of the publish before; a later joint's: the Z before it), X = Y x Z. A depth
     axis along the bone gives way to `ref`."""
     y = _unit(tangent)
     if y is None:
@@ -306,16 +315,31 @@ def _tangents(J: np.ndarray, P: np.ndarray) -> list[np.ndarray]:
     return out + [last]
 
 
-def _place(lock: LockGuide, count: int, z_side: Point | None):
-    """(joints, zaxes, depth axis at the root) of `count` bones at equal arc length on the guide. `z_side` is the
-    chain's frozen first Z; None = first publish, outward."""
+def _carried(z, old: np.ndarray, new: np.ndarray) -> np.ndarray:
+    """`z` turned by the shortest turn that takes the direction `old` to `new` (both unit), so a side stays the
+    same side of a bone that moved. A bone turned right round turns about `z`."""
+    z = np.asarray(z, dtype=float)
+    v, c = np.cross(old, new), float(np.dot(old, new))
+    if c < -1.0 + 1e-6:
+        return z
+    return z * c + np.cross(v, z) + v * float(np.dot(v, z)) / (1.0 + c)
+
+
+def _place(lock: LockGuide, count: int, before: Chain | None = None):
+    """(joints, zaxes, depth axis at the root) of `count` bones at equal arc length on the guide. The first joint's
+    Z takes the side it had in the publish `before`, carried with the bone; None = first publish, outward."""
     P, D, S = _checked(lock)
     s = np.linspace(0.0, S[-1], count + 1)
     J = logic.at_lengths(P, s)
     depth = np.stack([np.interp(s, S, D[:, i]) for i in range(3)], axis=1)
-    ref = lock.outward if z_side is None else z_side
+    tangents = _tangents(J, P)
+    if before is None:
+        ref = lock.outward
+    else:
+        old = np.asarray(before.joints, dtype=float)
+        ref = _carried(before.zaxes[0], _tangents(old, old)[0], tangents[0])
     zaxes: list[Point] = []
-    for y, d in zip(_tangents(J, P), depth):
+    for y, d in zip(tangents, depth):
         _, _, z = roll_frame(y, d, ref)
         zaxes.append(z)
         ref = z
@@ -347,7 +371,7 @@ def rename_bones(record: RigRecord | None, pending: Sequence[PendingRename], loc
 def rename_pairs(entry: Rename, count: int) -> list[tuple[str, str]]:
     """(old name, new name) of every bone a rename touched: controls, deform bones, end joint."""
     def all_names(base, side):
-        c = Chain(0, "", base, side, count, -1, 0, 0, "", 0.0, "", [], [], (0, 0, 0), (0, 0, 0))
+        c = Chain(0, "", base, side, count, -1, 0, 0, "", 0.0, "", [], [], (0, 0, 0))
         return c.control_names() + c.deform_names() + [c.end_name()]
     return list(zip(all_names(entry.old_base, entry.old_side), all_names(entry.new_base, entry.new_side)))
 
@@ -403,9 +427,9 @@ def next_record(previous: RigRecord | None, locks: Sequence[LockGuide], *, versi
             summary.renamed.append((chain.lock_id, lock.name))
         else:
             summary.frozen.append((chain.lock_id, lock.name))
-        chain.joints, chain.zaxes, depth = _place(lock, chain.count, chain.z_first)
+        chain.joints, chain.zaxes, depth = _place(lock, chain.count, chain)
         if float(np.dot(depth, chain.depth_first)) < 0:
-            summary.turned.append((chain.lock_id, lock.name))
+            summary.turned.append(RollKept(chain.lock_id, lock.name, chain.first_version))
         bone_cm = float(logic.arc_lengths(np.asarray(lock.guide, dtype=float))[-1]) * unit_cm / chain.count
         if bone_cm > LONG_BONE_FACTOR * chain.first_bone_cm + 1e-6:
             summary.long.append(LongBone(chain.lock_id, lock.name, bone_cm, chain.first_bone_cm))
@@ -418,14 +442,13 @@ def next_record(previous: RigRecord | None, locks: Sequence[LockGuide], *, versi
         _, _, S = _checked(lock)
         length_cm = float(S[-1]) * unit_cm
         count = joint_count(length_cm)
-        joints, zaxes, depth = _place(lock, count, None)
+        joints, zaxes, depth = _place(lock, count)
         base = _free(bone_base(lock.name), taken)
         taken.add(base)
         rec.chains.append(Chain(
             lock_id=lock.lock_id, lock_name=lock.name, base=base, side=_side(lock, centre_x, unit_cm), count=count,
             slot=lock.slot, rings=lock.rings, sides=lock.sides, first_version=version,
-            first_bone_cm=length_cm / count, group=lock.group, joints=joints, zaxes=zaxes, z_first=zaxes[0],
-            depth_first=depth))
+            first_bone_cm=length_cm / count, group=lock.group, joints=joints, zaxes=zaxes, depth_first=depth))
         summary.new.append((lock.lock_id, lock.name))
 
     slots = [c.slot for c in rec.chains if c.slot >= 0]
@@ -513,7 +536,7 @@ def _chain_from(raw: dict) -> Chain:
         count=int(raw["count"]), slot=int(raw["slot"]), rings=int(raw["rings"]), sides=int(raw["sides"]),
         first_version=str(raw["first_version"]), first_bone_cm=float(raw["first_bone_cm"]), group=str(raw["group"]),
         joints=[_point(p) for p in raw["joints"]], zaxes=[_point(p) for p in raw["zaxes"]],
-        z_first=_point(raw["z_first"]), depth_first=_point(raw["depth_first"]), gone=bool(raw["gone"]),
+        depth_first=_point(raw["depth_first"]), gone=bool(raw["gone"]),
         points=None if raw["points"] is None else [int(i) for i in raw["points"]])
     if chain.side not in SIDES:
         raise ValueError(f"{chain.lock_name}: side {chain.side!r}")

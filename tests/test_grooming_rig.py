@@ -181,19 +181,31 @@ def test_a_depth_axis_turned_past_90_degrees_keeps_the_chains_side_and_warns():
     v2, s2 = publish(v1, [_hanging(130)], version="v002")
     z = v2.chain(1).zaxes[0]
     assert float(np.dot(z, v1.chain(1).zaxes[0])) > 0                 # no 180 flip under the anim
-    assert s2.turned == [(1, "hair_a")] and s2.changed
-    assert "hair_a" in s2.warning_lines()[0]
+    assert [w.lock_id for w in s2.turned] == [1] and s2.changed
+    assert s2.warning_lines() == ["hair_a: bone roll kept from v001"]
     v3, s3 = publish(rig.from_json(rig.to_json(v2)), [_hanging(0)], version="v003")
     assert v3.chain(1).zaxes == v1.chain(1).zaxes and s3.turned == []
 
 
-def test_the_side_is_held_against_the_first_publish_not_the_one_before():
+def test_z_follows_the_side_of_the_publish_before_so_slow_turns_never_flip():
     v1, _ = publish(None, [_hanging(0)])
     v2, s2 = publish(v1, [_hanging(70)], version="v002")
     v3, s3 = publish(v2, [_hanging(140)], version="v003")
-    assert s2.turned == [] and s3.turned == [(1, "hair_a")]
-    assert float(np.dot(v3.chain(1).zaxes[0], v1.chain(1).zaxes[0])) > 0
-    assert v3.chain(1).z_first == v1.chain(1).z_first
+    assert s2.turned == []
+    assert float(np.dot(v3.chain(1).zaxes[0], v2.chain(1).zaxes[0])) == pytest.approx(math.cos(math.radians(70)))
+    # over 90 deg from where it was frozen: the side is kept, and said
+    assert [(w.lock_id, w.name, w.since) for w in s3.turned] == [(1, "hair_a", "v001")]
+    assert s3.warning_lines() == ["hair_a: bone roll kept from v001"]
+
+
+def test_a_lock_bent_so_its_old_z_lies_along_the_bone_does_not_flip():
+    """The side is carried with the bone: hanging with Z = +Z, then sticking out along +Z, Z is +Y, whatever sign the
+    depth axis comes with."""
+    v1, _ = publish(None, [_hanging(0)])
+    out = [(0.05, 1.7, 0.08 + 0.4 * i / 47) for i in range(48)]
+    for sign in (1.0, -1.0):
+        v2, _ = publish(v1, [lock(1, "hair_a", pts=out, depth=[(0.0, sign, 0.0)] * 48)], version="v002")
+        assert v2.chain(1).zaxes[0] == pytest.approx((0.0, 1.0, 0.0))
 
 
 def test_an_inward_depth_axis_is_no_turn():
