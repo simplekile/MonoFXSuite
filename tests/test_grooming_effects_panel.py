@@ -456,16 +456,23 @@ def _panel(app, width=1100, scale=None):
     return adapter, ui, c
 
 
-def test_panel_effects_tab_rows_properties_and_tabs(app, prefs) -> None:
-    from tools.fx.grooming import ui_effects as E
+def _guide_item(ui, kind, eid, owner=("defaults", "")):
+    from tools.fx.grooming import ui_stack as ST
+    return ui._rows.get(ST.stack_key(kind, eid, owner))
+
+
+def test_panel_guide_stack_rows_properties_and_cells(app, prefs) -> None:
+    """A5 (note 63): the stack is All locks' Guide stack in the tree; a new effect shows there selected."""
     adapter, ui, c = _panel(app)
     try:
-        assert ui._fx_tab_buttons[1].text().strip().startswith("Effects")
-        E.set_tab(ui, 1)
-        assert E.tab(ui) == 1
+        c.pick_cell("defaults", "", "guide")
+        app.processEvents()
+        assert ui._stack_cell == "guide" and ui._fx_tools["add"].isVisibleTo(ui)
+        assert not ui._layer_tools["density"].isVisibleTo(ui)
         eid = c.effects_add("curl")
         app.processEvents()
-        assert (SEL_EFFECT, eid) in ui._fx_rows and ui._fx_rows[(SEL_EFFECT, eid)].property("selected")
+        item = _guide_item(ui, SEL_EFFECT, eid)
+        assert item is not None and item.isSelected()
         assert ui._props.get("kind") == SEL_EFFECT
         assert ui._color_combo.findData("influence") >= 0          # Color by offers "Influence: Curl"
         ui._fire("set_display", None, "influence")
@@ -475,33 +482,32 @@ def test_panel_effects_tab_rows_properties_and_tabs(app, prefs) -> None:
         assert ui._props["effect"] == "section"
         c.select("locks", (1,))
         app.processEvents()
-        E.set_tab(ui, 0)
         assert ui._props.get("kind") == "locks"
     finally:
         ui.close()
 
 
 def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
-    from tools.fx.grooming import ui_effects as E
+    from PySide6.QtCore import QPoint
+    from tools.fx.grooming import ui_stack as ST
     adapter, ui, c = _panel(app)
     try:
-        E.set_tab(ui, 1)
+        c.pick_cell("defaults", "", "guide")
         a = c.effects_add("curl")
         b = c.effects_add("kink")
         app.processEvents()
-        row_a = ui._fx_rows[(SEL_EFFECT, a)]
-        top = ui._fx_rows[(SEL_EFFECT, b)].geometry().top()
-        fired = []
-        ui.on("effects_move", lambda eid, index: fired.append((eid, index)))
-        E._drop(ui, row_a, top + 1)        # Curl dropped over Kink: to the top
+        tree = ui._tree
+        ui._fire("select", SEL_EFFECT, (a,))
         app.processEvents()
+        assert ST.dragged_effect(tree)["id"] == a
+        top = tree.visualItemRect(_guide_item(ui, SEL_EFFECT, b)).top()
         n = len(c.data().effects)
-        assert fired == [(a, n - 1)]
-        bottom = ui._fx_rows[(SEL_EFFECT, config.EFFECT_BASE_IDS["section"])].geometry().bottom()
-        fired.clear()
-        E._drop(ui, row_a, bottom + 50)    # below Section shape: just above it
-        app.processEvents()
-        assert fired == [(a, 1)]
+        assert ST.plan_effect_drop(tree, QPoint(60, top + 1))[:2] == (a, n - 1)    # Curl dropped over Kink: to the top
+        sec = tree.visualItemRect(_guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["section"]))
+        assert ST.plan_effect_drop(tree, QPoint(60, sec.bottom() - 1))[:2] == (a, 1)   # below Section: just above it
+        order = [9, 8, 7, 6]   # top first
+        assert ST.drop_index(order, 6, 9, True) == 3 and ST.drop_index(order, 9, 6, False) == 0
+        assert ST.drop_index(order, 8, 8, True) is None
     finally:
         ui.close()
 
@@ -604,7 +610,6 @@ def test_show_influence_is_hidden_until_v031(app, prefs, monkeypatch) -> None:
     monkeypatch.setattr(config, "SHOW_INFLUENCE", False)
     adapter, ui, c = _panel(app)
     try:
-        E.set_tab(ui, 1)
         eid = c.effects_add("curl")
         c.select(SEL_EFFECT, (eid,))
         app.processEvents()
@@ -615,27 +620,27 @@ def test_show_influence_is_hidden_until_v031(app, prefs, monkeypatch) -> None:
         assert not c.set_display(None, "influence") and ui._color_combo.findData("influence") < 0
     finally:
         ui.close()
-    src = (_P(E.__file__)).read_text(encoding="utf-8")
-    menu = src[src.index("def _row_menu"):]
+    from tools.fx.grooming import ui_stack as ST
+    src = (_P(ST.__file__)).read_text(encoding="utf-8")
+    menu = src[src.index("def menu("):]
     assert menu.index("if config.SHOW_INFLUENCE:") < menu.index('"Color by its influence"')
 
 
-def test_selecting_a_row_keeps_its_widget_so_a_grip_drag_lands(app, prefs) -> None:
-    """t110 GUI p05: a press selects the row; that changed only the head (Up / Down / Delete), yet every row was rebuilt
-    and the pressed one deleted under the mouse, so a real grip drag never landed. Rows are kept now."""
-    from tools.fx.grooming import ui_effects as E
+def test_selecting_a_row_keeps_its_item_so_a_drag_lands(app, prefs) -> None:
+    """t110 GUI p05, kept for A5: a press selects the row; that changes only the tools, and the pressed item must not
+    be rebuilt under the mouse, or a drag never starts."""
     adapter, ui, c = _panel(app)
     try:
-        E.set_tab(ui, 1)
+        c.pick_cell("defaults", "", "guide")
         a = c.effects_add("curl")
         c.effects_add("kink")
         c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["frizz"],))
         app.processEvents()
-        row = ui._fx_rows[(SEL_EFFECT, a)]
+        item = _guide_item(ui, SEL_EFFECT, a)
         ui._fire("select", SEL_EFFECT, (a,))          # what the press does
         app.processEvents()
-        assert ui._fx_rows[(SEL_EFFECT, a)] is row and row.property("selected")
-        assert ui._fx_tools["delete"].isEnabled()      # the head still follows the selection
+        assert _guide_item(ui, SEL_EFFECT, a) is item and item.isSelected()
+        assert ui._fx_tools["delete"].isEnabled()      # the tools still follow the selection
     finally:
         ui.close()
 
@@ -653,23 +658,35 @@ def test_back_from_influence_to_the_same_color_by_writes_no_display_step(env) ->
     assert c.set_display(None, "group") and len(adapter.display) == n + 1   # a real change still writes
 
 
-def test_a_click_on_a_stack_row_gives_the_pane_the_keys(app, prefs) -> None:
-    """t110 GUI p12: F2 / Del are the Effects pane's shortcuts; a click on a row now focuses the pane."""
+def test_stack_rows_eye_rename_and_delete_in_the_tree(app, prefs) -> None:
+    """A5: an effect's eye toggles it (Alt solos), F2 renames an added effect (a base one is not editable), Del
+    deletes the selected effect."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QMouseEvent
-    from tools.fx.grooming import ui_effects as E
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_stack as ST
     adapter, ui, c = _panel(app)
     try:
-        E.set_tab(ui, 1)
+        c.pick_cell("defaults", "", "guide")
         a = c.effects_add("curl")
         app.processEvents()
-        ui._tree.setFocus()
-        app.processEvents()
-        row = ui._fx_rows[(SEL_EFFECT, a)]
-        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(40, 10), QPointF(40, 10), Qt.MouseButton.LeftButton,
+        tree = ui._tree
+        item = _guide_item(ui, SEL_EFFECT, a)
+        eye = tree.visualRect(tree.indexFromItem(item, U.COL_EYE)).center()
+        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(eye), QPointF(eye), Qt.MouseButton.LeftButton,
                          Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-        row.mousePressEvent(ev)
+        assert ST.press(tree, ev)
+        assert not c.data().effect(a).on
+        item = _guide_item(ui, SEL_EFFECT, a)
+        assert item.flags() & Qt.ItemFlag.ItemIsEditable
+        base = _guide_item(ui, SEL_EFFECT, config.EFFECT_BASE_IDS["frizz"])
+        assert not base.flags() & Qt.ItemFlag.ItemIsEditable
+        item.setText(U.COL_NAME, "Tight curl")             # what F2 + Enter does
         app.processEvents()
-        assert ui._fx_pane.hasFocus() or ui._fx_pane.isAncestorOf(app.focusWidget())
+        app.processEvents()
+        assert c.data().effect(a).name == "Tight curl"
+        c.select(SEL_EFFECT, (a,))
+        assert ST.delete(ui)
+        assert c.data().effect(a) is None
     finally:
         ui.close()

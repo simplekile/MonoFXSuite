@@ -619,6 +619,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   P15's sign rule is "first joint outward, later joints continuous"; the Blender import must set bone tails itself.
   Scripts to reuse: sandbox `t133_s_skel/` `skel_lib.py`, `h_export.py`, `usd_fix.py`, `b_import.py`, `compare.py`.
   No suite code changed, no push.
+- **2026-12-07: A5 merged to main (the user: "Gộp A5 đi").** PR #83 (b7a94d3), branch `claude/grooming-a5-panel` =
+  076's 9593861 + origin/main 9f7252a; pytest after the merge 2003 passed / 12 skipped. accept_v03 ran on the same
+  files (every changed file was last written before the run started at 07:20; the commit came at 07:26). main merged
+  into `claude/grooming-v04-lead`; W3's UI half and W1's panel parts build on A5 from here.
 - **2026-12-07: A5 built (076, 9593861 on `claude/grooming-ui-redesign-061de8`, base 630486b), shown to the user.**
   pytest 2003 passed / 12 skipped; accept_v03 `--eq-base det_base_ffeb23c` 171 checks, 0 FAIL, 2 KNOWN (accept.json
   records commit 8159cd4, i.e. the run started before the A5 commit was made: to confirm on 9593861); contrast 116 / 121,
