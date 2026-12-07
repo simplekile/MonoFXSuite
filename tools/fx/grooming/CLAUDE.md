@@ -2138,3 +2138,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   blended from scalp-carried to tube-carried keeps roots on the scalp (worst 0.0086 cm) but no zone size met stretch,
   joint and frame-to-frame on both shots: pin the tube's root ring to the scalp first. Rotate the scalp-carried part
   by the tube frame, not a Kabsch fit of nearby scalp points (worse everywhere).
+- Pinning a rig-mesh tube's root ring to the scalp (S-ROOT re-run, 2026-12-07) does not help the strand root zone:
+  roots are met by the zone anyway, and a pin faded over under 6 ring spacings adds its own bend (a translation-only
+  pin leaves wide locks' roots ~2 cm off). If a tube must sit on the scalp: a rigid scalp-carried copy of the rest
+  tube (ring-0 centre bound at rest, Kabsch scalp rotation), faded over 6 rings. Transfer anims from `piece_fit` hold
+  faults of their own (sh020: folds in the tube alone; sh025: a fixed 35 deg pose bend against the groom rest):
+  grade a root zone beside the tube-alone numbers.
