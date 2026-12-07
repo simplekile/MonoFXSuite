@@ -493,5 +493,10 @@ MEASURED_R_MAX = 4.0
 # outline is within this of the line between the kept stations either side (largest radius off, 1 = the half box) is
 # left out, so a lock whose card keeps its shape carries a few keys, not one a station
 MEASURED_KEY_TOL = 0.01
+# v0.4 W1 round 3: a measured outline and centre are smoothed along the lock's stations (Gaussian, this sigma in
+# stations; the outline as R^2, an area). Helen's cards give ~80 samples a station at measure_samples 4000: alone the
+# outline moved ~20 % station to station and Section's area map zigzagged the strands (stack kink 109 deg); sigma 3
+# cleared that and section_outside (round 2's diagnostic, t136 qc_sm3)
+MEASURED_SMOOTH_STATIONS = 3.0
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
