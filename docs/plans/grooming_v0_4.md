@@ -1217,6 +1217,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   tip (hair_neck_03, pinch 1.9 cm against 4-5 cm); Detect could split at an interior width minimum. (3) Compete +
   Influence 0 keeps its skin share among Overlap locks (forehead_01: 21.6 of 26.7 cm2 floating); only Max reach trims
   it: by design or not is the user's call. Not scheduled; workarounds: exclude + draw, two drawn locks, Max reach.
+  (4) With Influence 0 on every lock, Overlap gives exactly the Compete groom (`work/v001_before_rules.hiplc` against
+  `work/ctl_compete.hiplc`: same regions, 367,221 strands, same roots per 1 cm cell): either Influence 0 also turns
+  off note 49's Overlap addition or the addition does not happen; one test with Influence 0 against 1 tells which.
+  Crowded root cells under floating meshes (median 66 roots a cell where one lock roots, 311 where four or more) are
+  the same in Compete, so not overlap doubling.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
