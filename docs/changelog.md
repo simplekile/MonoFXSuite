@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.52] - 2026-12-08
+
 ### Houdini
 - **MONO Grooming, viewport menu**: right click in Edit points (Select or Edit step) now has **Isolate**, **Hide** and **Frame** (also **F**) for the picked locks, and **Flip root**, **Exclude from hair** / **Include in hair** and **Reset shape**. Each change is one undo step.
 - **MONO Grooming, lock menu**: a lock's right-click menu adds **Duplicate** (also Ctrl+D in the panel), **Copy settings** / **Paste settings** (onto other locks or a group) and **Move to group** (any group, or a new one).
