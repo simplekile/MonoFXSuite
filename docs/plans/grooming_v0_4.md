@@ -1072,7 +1072,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
 - **2026-12-07, W4b and W7 scaffold merged (the user: "gom W4b và W7 vào lead đi").** W4b 69779ec (089): Import
   MONO hair rig, per-point `groom_id` in the anim cache, `blender -b` 103 / 103; the head link stays a Child Of
-  constraint (no join) unless the user says otherwise; its note added to `tools/fx/grooming/CLAUDE.md` by the lead.
+  constraint, no join (the user: "Keep Child Of"); its note added to `tools/fx/grooming/CLAUDE.md` by the lead.
   W7 19b6b9e (086): `accept_v04.py` item 1 42 / 42 on 1c068e8 (outputs 1 / 2 and publish equal `det_base_ffeb23c`).
 - **2026-12-07, W5 logic merged (the user: "gom W5 logic vào lead đi").** 090's b4ec13a (`shot.py`, 46 tests);
   its two readings confirmed. W5's network half waits for W3's `build_hda.py` region (088) and S-ROOT / S-ANIM (080).
