@@ -721,6 +721,7 @@ files, nothing published.
   zone (`PATH_REST`); v0.2b's piece deform is the choice for the whole input only.
   (2) Units: a median animated / rest spine length outside 1/10 .. 10 (`SCALE_LIMIT`) sends every lock to rest with
   one line. A 0.01 mesh matches by UV and would shrink the hair onto its spines.
+- **Lead's answers (077, 2026-12-07):** (1) and (2) confirmed as built.
 - **For W4 / W5's network half.**
   - **Winding must be checked on the first real round trip** (W2 mesh -> FBX -> Blender -> anim cache -> Houdini
     import). A flipped order refuses every lock (loud, never silent). S-UV's test mesh is wound opposite to W2's
@@ -762,7 +763,7 @@ lesson: "files do not overlap" was wrong once).
 | **W3 Bones** | ◐ logic xong (085); 088 network + UI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ○ | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ◐ 089 | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
-| **W5 Shot** | ◐ 090 logic khớp | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
+| **W5 Shot** | ◐ logic ✅ b4ec13a (090); network chờ W3 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W6 Sim fallback** | ○ | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ 086 khung accept | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
@@ -981,6 +982,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   provisional until 080's S-ROOT / S-ANIM. No push.
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
+- **2026-12-07, W5 logic merged (the user: "gom W5 logic vào lead đi").** 090's b4ec13a (`shot.py`, 46 tests);
+  its two readings confirmed. W5's network half waits for W3's `build_hda.py` region (088) and S-ROOT / S-ANIM (080).
 - **2026-12-07, W3 UI: the user picked mockup A** (`tests/t141_w3/mockups/mockups.png`): bone icon toggle beside
   Isolate / X-ray (and Display > Bones); Publish with changed chains swaps the action bar for the strip (counts, warn
   lines, Show / Back / Publish vNNN). Sent to 088.
