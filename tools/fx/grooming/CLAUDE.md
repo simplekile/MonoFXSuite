@@ -82,8 +82,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
   the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
   node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
-  The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
-  `region_token`): the first edit in a session, after an undo, or on another scalp is a full split. Detect is a
+  The inputs of the last splits live only in memory (`_LAST_SPLIT`, and the last `config.SPLIT_HISTORY` by the frozen
+  split's `region_token`, t148): the first edit in a session, after more undos than that, or on another scalp is a full split. Detect is a
   full split.
 - Start roots (note 49, 2026-12-06): root_pick lays a lock's start roots (its own roots under floating mesh, the start
   extras) on the whole skin round its root (`pick_skin`: the region, then SCALP_FINE without its detail attributes),
@@ -2139,3 +2139,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
     "main" even when that group is hidden, so it draws no hair: noted only.
   Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.
+- Edit speed on the Goat (t148, v0.3 patch, 2026-12-07; sandbox `tests/t148_cook_speed/`). Where an edit's time goes
+  (hython, the panel's own path: `GroomController` with a no-op view, medians of 5; GUI on the secondary monitor, single
+  runs, from the call to the viewport drawn):
+  - A parm edit that reaches no region (density, frizz, clump): 0.2 s hython, 0.35-0.5 s GUI. The node's cook is ~0.12 s
+    (`drawn_locks` ~45 ms, `lock_keys` ~25 ms, PREVIEW 15 ms, the one lock's loop), the panel's refresh ~0.06 s
+    (`lock_infos` 0.04 s). Nothing there grows with the skin.
+  - Width / Depth / Influence / a handle: 0.9 / 0.9 / 1.1-1.3 / 1.3 s hython, 1.2 / 1.2 / 1.9 / 1.6-1.9 s GUI;
+    `update_regions` (`_split_parts`, the local split, `_write_split`) is 0.6-0.95 s of it, the cook 0.2-0.3 s.
+  - The skin's size: Region subdivisions 1 (23,864 prims) against 2 (95,456): Width 0.41 vs 0.93 s, a handle 0.55 vs
+    1.41 s, density 0.20 vs 0.21 s, cold cook 3.3 vs 6.9 s. The region work scales with the skin, the hair does not.
+    Fewer prims changes the split (not byte-equal): the artist's call, never set by the tool.
+  - Display Mesh is not faster (Width 1.0 s, density 0.27 s): the region work and the panel are the same and the made
+    mesh (`made_mesh/attribvop1`, ~50-60 ms) cooks instead of the hair.
+  - What was slow, now fixed: (1) an edit after an undo or redo split the regions in full (only the last split's inputs
+    were kept): `_SPLIT_HISTORY` keeps the last `config.SPLIT_HISTORY` (4) by token; nothing changes an entry once kept
+    (a local update copies what it starts from, region_mesh copies what it splices). Two edits + an undo 7.2 -> 2.0 s
+    hython, Depth after Ctrl+Z 5.2 -> 1.2 s GUI. (2) A drawn lock split in full whenever the Overlap set changed (the
+    Goat's defaults are Overlap, so every draw): the Compete split reads no lock's mode, so the local split starts from
+    the last Compete owners (`last[10]` if the last split had Overlap locks, else its owners) and Overlap is added in
+    full as before. Draw 5.3 -> 1.85 s hython, 7.2 -> 3.8 s GUI (2.1 s after an undo). (3) `drawn_locks` remade every
+    drawn lock's arrays on every data edit: `_DRAWN_MEMO` keeps them by curve, section, settings and the rest scalp's
+    cook (45 -> 20 ms).
+  - `owner_dist` in a local update: before, written only where a point's owners changed, so a handle move left the old
+    distance where the owners stayed (the full split writes the new one). `_owner_dist_moved` rewrites it where an
+    owner's mesh distance changed (another layout: where the value differs). It feeds only the SCALP_REGIONS prims
+    (`lock_infos`' floating area); outputs 0 and 1 never read it.
+  - Byte check (`verify.py`, 19 steps: edits, undo, redo, two draws, Influence Mode switches, single-threaded): outputs
+    0 and 1 and groom_data equal 03b72cd at every step on both Goat scenes; the frozen regions equal too except
+    `owner_dist` where 03b72cd's local update had left an old value; at every step the regions equal a full split made
+    then (owners and owner_dist, 0 points off).
+  - Still slow: the first region edit of a session (a full split: 7-8 s hython, 14-15 s GUI); kept inputs exist only in
+    memory. Not done: precomputing them on load (a 7 s wait at open instead).
