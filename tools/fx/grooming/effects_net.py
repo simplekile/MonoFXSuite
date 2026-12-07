@@ -177,6 +177,11 @@ def _key_table(k: dict, outlines: dict | None) -> list[float]:
     return R
 
 
+# v0.4 W1: a measured lock's expanded keys by (spec, outlines, record digest): built once, not on every cook (accept_v03's
+# recook steps took 2.7 s on a converted Helen rebuilding 61 x 25 stations each cook)
+_MEASURED_KEYS: dict[str, list] = {}
+
+
 def measured_tables(measured, flip: bool = False):
     """v0.4 W1: (u, R) of a measured record's stations along the lock as the network grows it: u from the root, R the
     outline at SECTION_RAYS rays (`logic.outline_rays`). A flipped lock (root_flip) reads its stations from the other
@@ -205,6 +210,12 @@ def section_keys(spec: dict, outlines: dict | None, measured=None,
             a = k.get("aspect")
             out.append((float(k["u"]), _key_table(k, outlines), float(a) if a is not None else -1.0))
         return out
+    from tools.fx.grooming import model
+    ckey = json.dumps([keys, outlines and {str(k): v for k, v in outlines.items()}, model.measured_digest(measured, flip)],
+                      sort_keys=True)
+    hit = _MEASURED_KEYS.get(ckey)
+    if hit is not None:
+        return hit
     import numpy as np
     mu, mR = measured_tables(measured, flip)
 
@@ -239,6 +250,9 @@ def section_keys(spec: dict, outlines: dict | None, measured=None,
         a0, a1 = ka[i0], ka[i1]
         asp = -1.0 if a0 < 0 and a1 < 0 else (a1 if a0 < 0 else (a0 if a1 < 0 else a0 + (a1 - a0) * f))
         out.append((x, [float(v) for v in R0 + (R1 - R0) * f], asp))
+    if len(_MEASURED_KEYS) > 256:
+        _MEASURED_KEYS.clear()
+    _MEASURED_KEYS[ckey] = out
     return out
 
 
@@ -270,6 +284,7 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
 # prims a lock; ellipse -> 32 rays, rounded box 25, star 5 / 0.45 17-21, diamond 4-8)
 SECTION_RING_TOL = 0.005
 _RAYS: dict[bytes, list[int]] = {}
+_RAYS_ALL: dict[bytes, list[int]] = {}
 
 
 def _dp_closed(P, tol: float):
@@ -300,8 +315,15 @@ def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) 
     """The ray indices (of SECTION_RAYS) a reshaped lock's made-mesh ring keeps: the union over its keys' outlines of the
     rays a closed-polyline simplification within `tol` keeps (and, when the shape is partly applied, of the outer
     envelope's: the larger of today's box and the shape on each ray). The same rays on every ring of the lock."""
+    import hashlib
     import numpy as np
     k = config.SECTION_RAYS
+    # v0.4 W1: a measured lock has a key a station (25 on Helen, 1,525 tables a groom, past _RAYS' 512): its whole set
+    # is kept by one digest, so a cook looks it up once per lock
+    whole = hashlib.blake2b(b"".join(np.asarray(R, dtype=float).tobytes() for R in tables)
+                            + bytes([int(envelope)]) + repr(tol).encode(), digest_size=16).digest()
+    if whole in _RAYS_ALL:
+        return list(_RAYS_ALL[whole])
     th = 2 * math.pi * np.arange(k) / k
     out: set[int] = set()
     box = fx.box_table(k)
@@ -318,6 +340,9 @@ def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) 
             _RAYS[key] = sorted(hit)
             hit = _RAYS[key]
         out |= set(hit)
+    if len(_RAYS_ALL) > 512:
+        _RAYS_ALL.clear()
+    _RAYS_ALL[whole] = sorted(out)
     return sorted(out)
 
 

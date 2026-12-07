@@ -534,7 +534,17 @@ every SHA-1 the same in both):
   the fan re-aim into a new shape adds corners (kink). A card off the spine is centred on it. Next step proposed: store
   a per-station centre offset (the card's section centroid in the spine frame) and measure the outline about it, or
   rays from that centre; a W1a contract change (a `centre` array), the lead's call.
-- accept_v03: see the line below once its run ends.
+- accept_v03 (`t136_w1/run_accept.sh`, `--eq-base det_base_ffeb23c`, 173 checks): **every v0.3 scene opens byte for
+  byte** (all i1 items but `i1_byte_equal_helen_fresh`, sh020 / sh025 publish USD and mesh equal). 29 FAIL, all on
+  "Helen fresh", whose Detect now measures (intended moves): `i1_byte_equal_helen_fresh` (every lock moved), the
+  section / stack-kink and fault-probe control checks (the grooming-check misses above), `i3_curl_all_locks_*` (curl
+  turns relerr 0.38 against 0.15: curl rides a reshaped section), `option_cases_vs_eq_base` (cases differ as the groom
+  does), `i5_base_groom_v02b_checks`, and 14-15 `i4_recook_*` timings. Recook cause found and partly fixed: a measured
+  lock has a key a station, 1,525 tables a groom, which thrashed `_RAYS` (512) and rebuilt every cook (2.7 s on a
+  frizz change); a whole-lock rays cache, the expanded keys cached by record digest and a memoised digest bring the
+  Python to 14 ms a groom, the display recook to 0.25-0.38 s (limits 0.1 / 0.3 / 0.7: still over). Left: Houdini's own
+  cost of 25 x 128-float section arrays a lock (writing them, the lock keys' hash); fewer stations (merge near-equal
+  outlines) is the next step. 3 KNOWN as before.
 
 **Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
@@ -626,7 +636,7 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 - **2026-12-07: W1a + W1 built (session 083, branch `claude/grooming-v04-w1-measured-8f3878`, not pushed).** W1a commit
   956bad0 (schema 10); W1 on top (block "W1"). Converted Helen: unwired == wired, deterministic, outside-made-mesh met,
-  but grooming-check fails 12 checks and centreline p95 0.78 / 6.7 cm: the outline model (polar about the spine) needs a
+  but grooming-check fails 12 checks, recooks are 0.25-0.38 s (limit 0.1-0.3), v0.3 scenes open byte-equal (accept_v03), centreline p95 0.78 / 6.7 cm: the outline model (polar about the spine) needs a
   centre offset; lead to decide before W1 merges. Sandbox `tests/t136_w1/`.
 - **2026-12-07: W1a + W1 handed out (the user: "Giao W1a và W1 luôn đi").** Session 083 on a branch from
   `claude/grooming-v04-lead`, W1a first (model contract block), then W1; sandbox `tests/t136_w1/`. W1's panel parts wait
