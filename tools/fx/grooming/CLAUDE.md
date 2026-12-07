@@ -2076,3 +2076,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   bind / rest for every unweighted joint (Blender's rest 172 cm off): fix both with pxr before writing. Blender's
   importers guess bone lengths: the import step puts each tail on the next joint. Roll: first joint's Z outward,
   later joints keep the previous side (a per-joint outward test flipped Z 24 times on Helen).
+- Hair rig logic (v0.4 W3, `rig.py`, no hou; plan block "W3 logic"): names, count, side, slot, R / S and the Z side are
+  frozen at the first publish; the truth is the newest publish's `_grooming/rig_map.json`, the scene keeps a copy and
+  its pending bone renames apart (`publish_refusal` compares the copy). `next_record` is pure: the pre-publish list is
+  a dry run of it. Do not repair a `rig_map.json` that does not add up, and do not reuse a retired bone name.
