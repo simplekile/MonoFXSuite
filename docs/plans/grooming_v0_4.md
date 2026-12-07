@@ -1394,6 +1394,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   off note 49's Overlap addition or the addition does not happen; one test with Influence 0 against 1 tells which.
   Crowded root cells under floating meshes (median 66 roots a cell where one lock roots, 311 where four or more) are
   the same in Compete, so not overlap doubling.
+  (5) Speed: one lock's Width / Depth edit on the Goat (76 locks, 95k skin prims) takes ~6 s in the GUI, 10-15 s in
+  hython, nearly all `update_regions` (the cook 0.2-0.3 s; density / clump 0.01 s). One local edit, 7.0 s: 
+  `region_owners_local` 3.5 s (`_shrink_given` re-run for every lock under Influence 1), `_split_parts` 2.1 s rebuilt
+  each edit, `_write_weights` 0.55 s (99k `setAttribValue`), `overlap_owners` 0.68 s, `region_candidates` 0.62 s.
+  Repro `t137_goat_groom/scripts/time_edits.py`. Ideas: shrink only near the changed prims, cache the split parts,
+  write weights from a string, no re-split when only the tip widened.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
