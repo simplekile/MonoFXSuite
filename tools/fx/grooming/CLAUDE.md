@@ -2069,7 +2069,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
   `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
-<<<<<<< HEAD
 - Hair rig export (v0.4 spike S-SKEL, t133, 2026-12-07; numbers in `docs/plans/grooming_v0_4.md` "S-SKEL result"):
   FBX by `kinefx::rop_fbxcharacteroutput` with `removejointscaling` on (off: the m -> cm scale sits in the joints and
   Blender puts child joints 100 x too close, 28 cm). UsdSkel by LOP `kinefx::sopcharacterimport` keeps dotted names
@@ -2077,7 +2076,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   bind / rest for every unweighted joint (Blender's rest 172 cm off): fix both with pxr before writing. Blender's
   importers guess bone lengths: the import step puts each tail on the next joint. Roll: first joint's Z outward,
   later joints keep the previous side (a per-joint outward test flipped Z 24 times on Helen).
-=======
 - A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
   first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
   delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
@@ -2085,4 +2083,3 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
->>>>>>> origin/main
