@@ -985,7 +985,7 @@ lesson: "files do not overlap" was wrong once).
 
 | Wave | Trạng thái | What | Files | Size | Needs | Parallel with |
 |---| --- |---|---|---|---|---|
-| **W0 Spikes** | ✅ 6 spike + S-ROOT chạy lại 861159d; P7 chờ anh chọn lần 2 | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
+| **W0 Spikes** | ◐ 6 spike xong; 080 làm anim sạch để chấm P7 (tạm 10% / 30%) | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
 | **W1 Measured conversion** | ◐ 083 vòng 2: tâm mỗi trạm (grooming-check còn 12 lỗi) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
@@ -1296,6 +1296,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   are in the transfer anims (sh020's 9 folds in the tube alone; sh025's tube bent 35 deg against the groom rest at
   every frame). P7 back to the user: judge on an anim without card faults (recommended), 10 % / 30 % as fallback.
   W2 / W5 need not build the pin. No suite code changed, no push.
+- **2026-12-07, P7 after the pinned re-run (the user: "Judge on a clean anim").** P7's zone is judged on a test anim
+  without the cards' faults (rest = the groom's rest, no rest-pose bend, no crumple); until then W5 uses 10 % / 30 %
+  as its default (the only zone passing sh025). The pin is not built (roots already meet 0.0086 cm). 080 makes the
+  clean anim from W2's rig mesh and re-grades the zones.
 - **2026-12-07, W1 first round (083, f612d7b / 19d5143, not merged):** v0.3 scenes open byte for byte, input 1 can be
   unwired; the converted groom fails 12 grooming-check limits and recooks are over their limits; centreline p95
   converted vs unconverted median 0.78 cm (proposed limit 0.2 cm). Cause (083): the outline is polar radii about the
