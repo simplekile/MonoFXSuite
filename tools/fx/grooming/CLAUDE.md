@@ -2130,3 +2130,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   bones turned: keep `use_anim` on. The anim cache writes a mesh's `groom_id` map as `primvars:groom_id` (vertex,
   default time), never `st`; points whose corners disagree get (-1, -1). Check: `blender -b`
   `tests/blender/accept_hair_rig_import.py`.
+- Shot anim of the rig mesh (v0.4 spikes S-ANIM / S-ROOT, t134 / t135, 2026-12-07; numbers in
+  `docs/plans/grooming_v0_4.md` "S-ANIM result" / "S-ROOT result"): the add-on's anim USD cache writes the
+  render-active UV map as `st`, so a tube's `groom_id` arrives as `st` (read it from there or rename at publish);
+  point counts per tube survive (192 at every sample). A transfer anim from `piece_fit` carries the cards' faults:
+  tube roots up to 2 cm off the scalp, a root-half kink on sh025, hair_bang_20 crumpling on sh020. A strand root zone
+  blended from scalp-carried to tube-carried keeps roots on the scalp (worst 0.0086 cm) but no zone size met stretch,
+  joint and frame-to-frame on both shots: pin the tube's root ring to the scalp first. Rotate the scalp-carried part
+  by the tube frame, not a Kabsch fit of nearby scalp points (worse everywhere).
