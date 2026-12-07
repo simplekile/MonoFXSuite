@@ -1424,6 +1424,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, usdexport save-path warning (091, on hold):** same branch. `build_hda._usdexport_save_path` gives
+  PUBLISH_USD / PUBLISH_MESH_USD's inner SOP Import its ROP's file as layer save path (contents unlocked): the "no save
+  path set" warning (there since the first HDA, not the rig USD's, which pxr writes) is gone on a Helen publish; a box
+  export is byte-equal; Helen's mesh and rig USDs byte-equal, the groom USD differs only as hairclump does multithreaded.
+  **Not checked:** accept_v03 eq (single-threaded bytes) was stopped by the v0.4 hold: run it before merging. pytest
+  2273 / 13 skipped. `publish_clean/attribute1`'s "no match for ..." warning is left (also old).
 - **2026-12-07, W4 item 15 publish step (091):** same branch, block "W4 export" (item 15). accept_v04 `--only i15`:
   mesh wired + drawn locks only publishes groom + rig and round-trips (all W4 limits); input 1 never wired fails at
   `rest_frame_hair` and writes nothing, so the row is FAIL until 083's `hair_wired` is in the lead: re-run then.

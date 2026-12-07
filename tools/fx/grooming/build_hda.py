@@ -3899,6 +3899,7 @@ def build_network(sub) -> None:
     mesh_pub.parm("pathattr").set("name")
     mesh_pub.parm("authortimesamples").set("never")
     mesh_pub.parm("trange").set(0)
+    _usdexport_save_path(mesh_pub)
     out2 = _node(sub, "output", "output2", [mesh_null])
     out2.parm("outputidx").set(2)
     # hidden locks (the panel's eye) are not cooked for display; the Groom output (and publish) cooks every lock
@@ -4171,6 +4172,7 @@ def build_network(sub) -> None:
     pub.parm("enable_topologyhandling").set(1)
     pub.parm("topologyhandling").set("static")
     pub.parm("trange").set(0)
+    _usdexport_save_path(pub)
     section("Publish")
 
     # ---- display ----
@@ -4993,6 +4995,17 @@ grooming_adapter.on_updated(kwargs["node"])
 ON_CREATED = """from apps.houdini import grooming_adapter
 grooming_adapter.on_created(kwargs["node"])
 """
+
+
+def _usdexport_save_path(rop) -> None:
+    """Give a USD Export SOP's inner SOP Import the ROP's own file as its layer save path. Without one it warns "The
+    layer imported from SOPs has no save path set" at every Publish (since the first HDA). The inner USD ROP flattens
+    every layer into its file (`savestyle` flattenalllayers), so the file is byte-equal either way (t143: a box, SHA-1
+    the same). The USD Export's contents are unlocked for it: they are kept in this HDA as Houdini 22 builds them."""
+    rop.allowEditingOfContents()
+    imp = rop.node("lopnet_EXPORT/sopimport1")
+    imp.parm("enable_savepath").set(1)
+    imp.parm("savepath").setExpression('chs("../../lopoutput")', language=hou.exprLanguage.Hscript)
 
 
 def build(out_path: str = DEFAULT_OUT) -> str:
