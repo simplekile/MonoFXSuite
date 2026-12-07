@@ -25,6 +25,7 @@ from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
 from tools.fx.grooming import spine
 from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
+from tools.fx.grooming.cells import CellsMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -206,7 +207,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -488,7 +489,7 @@ class GroomController(SpineMixin, LayersMixin, EffectsMixin):
                               "badges": ["edited"] if o.overrides else [], "meta": o.group}
                              for o in data.orphans],
             })
-        return self.attach_spine(data, self.attach_layers(data, rows))
+        return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
 
     @staticmethod
     def _group_order(data: model.GroomData) -> list[str]:
@@ -1878,6 +1879,9 @@ def live_panels() -> list:
 def bind(ui: Any, controller: GroomController) -> None:
     """Wire the Qt panel's events to the controller."""
     ui.on("select", controller.select)
+    ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
+    ui.on("select_in_stack", controller.select_in_stack)
+    ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)

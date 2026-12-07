@@ -112,6 +112,18 @@
     {"label": "v0.3 effects (B3): Picked key ring ACCENT on PANE", "fg": "#5b8cff", "bg": "#17171b", "kind": "ui"},
     {"label": "v0.3 W1 (note 6): selected text TEXT_PRIMARY on FIELD_SELECTION", "fg": "#ededf0", "bg": "#334677", "kind": "text"},
     {"label": "v0.3 W1 (defect 9): Solo icon TEXT_LABEL on PANE", "fg": "#a3a3ae", "bg": "#17171b", "kind": "ui"},
-    {"label": "v0.3 W1 (defect 9): Solo icon checked ACCENT on CHECKED", "fg": "#5b8cff", "bg": "#1f2a45", "kind": "ui"}
+    {"label": "v0.3 W1 (defect 9): Solo icon checked ACCENT on CHECKED", "fg": "#5b8cff", "bg": "#1f2a45", "kind": "ui"},
+    {"label": "MONO Grooming A5: TEXT_PRIMARY on a stack row (STACK_BG)", "fg": "#ededf0", "bg": "#1c1c21", "kind": "text"},
+    {"label": "MONO Grooming A5: TEXT_LABEL status on STACK_BG", "fg": "#a3a3ae", "bg": "#1c1c21", "kind": "text"},
+    {"label": "MONO Grooming A5: TEXT_META Lock tilt name on STACK_BG", "fg": "#8e8e98", "bg": "#1c1c21", "kind": "text"},
+    {"label": "MONO Grooming A5: WARN dense on STACK_BG", "fg": "#f5b14c", "bg": "#1c1c21", "kind": "text"},
+    {"label": "MONO Grooming A5: DIM effect off on STACK_BG", "fg": "#62626c", "bg": "#1c1c21", "kind": "ui", "known_fail": "2.81:1. An effect that is off reads as off (the inactive-control exemption, as DIM on PANE); its eye and status show the state in full colour"},
+    {"label": "MONO Grooming A5: FAINT eye on STACK_BG", "fg": "#6b6b73", "bg": "#1c1c21", "kind": "ui"},
+    {"label": "MONO Grooming A5: ACCENT picked cell outline on PANE", "fg": "#5b8cff", "bg": "#17171b", "kind": "ui"},
+    {"label": "MONO Grooming A5: ACCENT picked cell outline on STACK_BG", "fg": "#5b8cff", "bg": "#1c1c21", "kind": "ui"},
+    {"label": "MONO Grooming A5: ACCENT picked cell outline on SELECTED", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
+    {"label": "MONO Grooming A5: TEXT_META open cell outline on PANE", "fg": "#8e8e98", "bg": "#17171b", "kind": "ui"},
+    {"label": "MONO Grooming A5: TEXT_META guide line on STACK_BG", "fg": "#8e8e98", "bg": "#1c1c21", "kind": "ui"},
+    {"label": "MONO Grooming A5: Guide cell strand on its field", "fg": "#d8d8de", "bg": "#2a2a31", "kind": "ui"}
   ]
 }
