@@ -103,6 +103,7 @@ def build(scale=1.0, unit_cm=1.0, curves=True, animate=None):
 lash, sk = build()
 geo = lash.geometry()
 check(not lash.errors(), f"cooks from lid curves {lash.errors()}")
+check(lash.evalParm("status") == "" and not geo.findGlobalAttrib("lash_warnings"), f"empty Status, no warning attribute left {lash.evalParm('status')!r}")
 prims = geo.prims()
 cnt = {}
 for p in prims:
@@ -189,6 +190,19 @@ check(not ba.errors() and np.abs(moved - np.array([1, 2, 3])).max() < 1e-3, f"an
 lash.parm("preset").set("Su")
 lash.hdaModule().cb_apply_preset({"node": lash})
 check(lash.evalParm("up_count") == 254 and lash.evalParm("dn_count") == 90, "preset Su sets both lids")
+
+# the skin blasted down to one eye, both eyes' lid curves still in: the other eye gets no lashes and a warning,
+# never a tuft of every root on the one skin point left near it
+bl = build()[0]
+half = bl.parent().createNode("attribwrangle")
+half.setInput(0, bl.input(0))
+half.parm("class").set(1)              # primitives: @P is the prim's centre
+half.parm("snippet").set("if (@P.x < 0) removeprim(0, @primnum, 1);")
+bl.setInput(0, half)
+bg = bl.geometry()
+sides = {p.attribValue("side") for p in bg.prims()}
+check(not bl.errors() and sides == {"L"} and "No lashes on eye R" in bl.evalParm("status"),
+      f"skin of one eye: lashes on that eye only, Status says why the other has none ({sides}, {bl.evalParm('status')!r})")
 
 print("ALL OK" if not FAIL else f"{len(FAIL)} FAILED")
 sys.exit(1 if FAIL else 0)

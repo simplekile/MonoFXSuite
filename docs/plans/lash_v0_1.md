@@ -33,8 +33,8 @@ the lash roots, which floated off the skin and bent where the roots did.
 Elevation = angle of the root's direction from `f` toward `a`; curl = how far the strand turns, toward `a`, root to
 tip; fan = angle of the root -> tip chord toward the outer corner. Length is x the eye's width (corner to corner).
 
-Presets (`tools/fx/lash/presets.json`, 9-key ramps over u' from the first lash to the last): values at the first,
-middle and last lash. Counts are per lid of one eye, set to the lashes the character shows (XGen guide counts are
+Presets (`tools/fx/lash/presets.json`, 9-key ramps over u' from the first lash to the last, stored as Value / Min / Max
+and a 0..1 ramp, section Parameters): values at the first, middle and last lash. Counts are per lid of one eye, set to the lashes the character shows (XGen guide counts are
 lower); curl is the measured value x 15/14 (a 16-point resample reads ~7 % low).
 
 | Char | Lid | Lashed u | Length (x width) | Elevation deg | Curl deg | Fan deg | Count | Clumps (v0.1) | Width cm |
@@ -79,19 +79,30 @@ and the node warns about strands still crossing. Lower lashes curling into the c
 1. Skin at rest (any scene unit; Centimetres per Unit: 100 for Helen's metre groom).
 2. Lid curves (optional): per eye an upper and a lower curve, or one closed loop, drawn either way. Without them,
    Lid Edges (Lashes tab): an edge group or a pattern (`p12-13 p13-14`) on the skin, the edges where the lid meets
-   the eye; chained, then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
+   the eye, picked with the arrow button beside the field (Houdini's group select, edges of input 1); chained,
+   then split into lids at the corners like a loop. Sides from the sign of x (left eye at +x).
 3. Animated skin (optional): same points as input 1; the lashes are point-deformed by it.
 
 Output: open polylines with the groom's hair attributes: prim `name` (default `Eyelash`), `group`, `side` (L / R),
 `id`, `clumpid` / `clump_id` (the lash clump), `skinprim`, `skinprimuv`, `restroot`, `Cd`; point `width`, `rest`,
 `tightness`, `curveu`; detail `gl_shadeopencurves`. Extra: prim `lash_lid` (0 upper, 1 lower), `lash_u`, `lash_turned`.
 
-## Parameters (about 32)
+## Parameters (about 38)
 
 Lashes tab: Preset (YN, LD, Su, ShaJia, ALS), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
 Skin, Centimetres per Unit, Seed, Points per Strand (12).
-Upper and Lower tabs, each: Count (0 = none), Start, End, ramps Length (x eye width), Elevation, Curl, Fan, Density,
-Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle, Width (cm). Hair tab: Name, Group, Width Profile, Color, Deform Radius.
+Status (top, only while the cook warns). Upper and Lower tabs, each split into sub-tabs (the user's ask, 2026-12-06):
+Placement (Count, 0 = none; Start, End; Density ramp; Width cm and a Width Ramp along the lid, x Width:
+finer lashes toward the corners; presets 0.6 at the corners, 1 between, not measured), Length (Length x eye width, times a 0..1 ramp),
+Elevation (Min / Max deg, a 0..1 ramp between them), Curl (Curl deg, times a 0..1 ramp), Fan (Min / Max deg, a 0..1
+ramp), Clumps (Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle). Hair tab: Name, Group,
+Width Profile, Color, Deform Radius.
+
+Value x ramp for Length and Curl, one knob for longer or curlier lashes; Min / Max for Elevation and Fan, which cross
+0 along a lid (LD lower fan -16 to 1, Su lower elevation -17 to 17), where a multiplier would need a ramp below 0 (the
+user's pick, 2026-12-06; `core.value`). The presets hold Value = the largest |value| and Min / Max = the extremes, the
+ramps normalised: the lashes move at most 6e-5 units against the absolute ramps. Defaults Value 1, Min 0, Max 1 read a
+ramp as the values themselves, so a node saved before keeps its lashes exactly.
 
 ## Clumps v0.2 (2026-12-06)
 
@@ -172,6 +183,40 @@ loop in red; YN and LD against their XGen guides) and `cmp_<char>.png` (front an
 folder `lash_edge_loops/` with the scripts (`loops.py`, `ringvar.py`, `gen_rings.py`, `meas_loop.py`,
 `merge_loop.py`, `loop_pic.py`). Left over: tips of a clump gather tighter than the reference's (0.05-0.18 against
 0.29-0.36); which loop is the lash line is picked by the artist, the node does not find it.
+
+## ShaJia and ALS presets fixed (the user's report, 2026-12-06)
+
+- ShaJia, read from cards: its upper lid's inner half (u' < 0.5) was misread, the ramps jumped at u' 0.4-0.5
+  (elevation -45 to +29, curl -32 to 65, fan 54 to -25: the inner half lay flat along the lid), and its lower curl
+  went to -30 at the outer corner. Its lid line then was the 86-point loop round the whole eye region: the loop
+  search picked the loop nearest the old line fitted through the roots, not the roots. Measured again (2026-12-07,
+  the user's ask) on ring 6 of the 36-point loops round its left eye (`loops_ShaJia.json`), the loop nearest its card
+  roots (mean gap 0.30 upper, 0.15 lower, eye width 4.4) on which Keep off Skin turns 19 of 120 upper lashes by 8 deg
+  on average and no lower one (rings 3 / 8 / 9: 55 / 39 / 61 upper; ring 4: 15 by 36 deg). Upper from the card
+  `up_eyelash` (27 lashes, u 0.03-1.00): length 0.03 / 0.17 / 0.11 x width, elevation 59 / 46 / 61, curl 16 / 74 / 51
+  (the innermost two too short to read a curl: the next key's), fan about 0, more lashes past u 0.8. The second card
+  `up_eyelash2` (17 lashes at u 0.68-0.78, curl -9) is the tangle at the outer corner and is left out. Lower: 5 of
+  the 14 read strands are lashes (the rest under 0.03 x width, the card's edge), all at u 0.63-0.68: their length
+  0.12, elevation 7, curl 57, spread over the old u 0.56-0.82, density flat. Counts stay 120 / 40 (the cards show 44
+  / 14). Low confidence still: cards, few lashes.
+- ALS: Start / End came from its XGen guides (upper from u 0.10, lower 0.35), Density and the lower lid's clumps
+  from its strand mesh, whose 26 lower lashes all sit at u 0.61-1.0 and upper ones from 0.26: the lower lid made
+  4-5 V-shaped tufts in its outer half. The rendered lashes follow the guides, so Density now starts at the first
+  lash (upper 0.45, 0.7 over the first quarter; lower 0.6 rising to 1.1, 0.8 at the outer end) and the lower lid
+  has 40 lashes, Clumped 0.6, Clump Size 3, Variation 1, Clump Amount 0.8 (the ALS rows above and in "Clumps v0.2"
+  are the mesh's).
+- Pictures: `preset_ShaJia_on_Su.png`, `preset_ALS_on_Su.png` (before), `presets_fixed_on_Su.png` (after), and every
+  preset on its own head beside its reference, front and side, `presets_vs_ref_<char>.png` (script
+  `all_presets_pic.py`), in the side-session notes folder `lash_edge_loops/`.
+
+## Start / End past the corners (the user's ask, 2026-12-07)
+
+The lids are split at the loop's extremes in x. On ShaJia that corner is right (its card's upper roots end one loop
+point past it, the lower ones start two after), but its upper lashes run on down the eye's outer edge; the long axis
+of the opening or its two farthest points put the corner 6-8 % of the loop further in, so changing the rule does not
+help. Start and End now go past the corners (-0.5..1.5): a lid runs on along the other lid's line where they meet
+(`core.lid_pair`), else straight along its end. Ramps still read Start..End. Within 0..1 the lashes are the same as
+before (the four sample nodes compared). `presets_vs_ref_ShaJia_end112.png`: ShaJia with upper End 1.12.
 
 ## Decisions (the user, 2026-12-06)
 
