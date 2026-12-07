@@ -1542,6 +1542,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   right-click menu (Paint/Erase, Scalp shows, Radius, Grey 0.5), panel Scalp tabs Layer / Result / Roots, Fill white,
   Invert, Clear, Ctrl+Z / Ctrl+Shift+Z one step per stroke. Not tested: Ctrl+Shift+drag radius, Softness (the test
   tool cannot hold a modifier during a drag). Lead: (16)(17)(18) go into card 093.
+  (19) Missing locks in batch, repro (hair mesh rewired to a 1-point Add SOP, Detect: Locks 11 drawn + Missing 68,
+  "missing 68"): the Missing locks header shows only the groom info and its menu is 68 "Give settings of X to ›"
+  submenus in two screen-high columns, no Delete all / Give all; with 5 missing selected the properties show only
+  the first, Del does nothing, the trash is disabled (tooltip names layers and drawn locks only), the row menu's
+  Delete missing lock and the properties' Delete remove one only (properties: the first, and the selection drops).
+  68 locks take 68 deletes. Each delete is its own undo step and undo brought all 79 back with overrides
+  (hair_neck_04 density 49.82, influence 0). Ask: every delete path acts on the selection (one undo step), Delete
+  all missing on the header, one short header menu. Card 093 item 7 widened to this.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
