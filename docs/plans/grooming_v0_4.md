@@ -257,6 +257,94 @@ numbers, what they decide, what was not tested.
   Also: Houdini's FBX bone axis against Blender's (Y along the bone), so the roll rule in 5.3 holds in both.
   Which file the rigger opens is the user's pick (P4) on these numbers.
 
+#### S-SKEL result (t133, 2026-12-07; branch `claude/grooming-v04-s-skel-b43b9a`)
+
+Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t133_s_skel/` (scripts, `test/` and `helen/` outputs with
+`compare_final.json`). Houdini 22.0.466 hython, Blender 5.2.2 `-b --factory-startup`, headless only. Two rigs:
+the 3-lock test rig (one lock per side, 6 bones each, groups `hair_bang` / `hair_back`, 42 joints, 8 x 24 tubes,
+576 points) and Helen (`helen_v01.hiplc` copy, SPINES of the grooming node: 61 locks, joints from length 4-11,
+**761 joints**, 8 x 24 tubes, **11,712 points**). The rig mesh is built by the spike from SPINES (frozen 8 x 24,
+section 5.2), not from MADE_MESH (whose counts follow the Section). Every distance below is in cm (Helen's scene is
+in metres); Blender's world is mapped back by a similarity fitted on the rest mesh (fitted scale 1.0000001).
+
+**Nodes (what W3 / W4 reuse).** SOPs: a skeleton is points with `name` + 3x3 `transform` + `P` and parent->child
+two-point polylines; `kinefx::jointcaptureproximity` (only to get a valid `boneCapture`: paths, capture
+transforms), `captureattribunpack` -> the chain's own weights written into `boneCapture_index` / `_data` ->
+`captureattribpack`; `kinefx::jointdeform` (rest skin, capture pose, animated pose) for the Houdini pose. FBX:
+**`kinefx::rop_fbxcharacteroutput`** (inputs rest skin, capture pose, animated pose; `cliprangemode` "off" =
+current frame; **`removejointscaling` on**). USD: LOP **`kinefx::sopcharacterimport`** (`restgeopath`,
+`captureposepath`, `animposepath`), the stage flattened, then **fixed with pxr** (`usd_fix.fix`, below).
+Joint Deform equals a numpy linear blend of the same weights to 4.5e-7 (units, i.e. 4.5e-5 cm).
+
+**What Houdini writes, and the three traps.**
+1. FBX keeps the dotted names. With Houdini's defaults (`outputunit` cm, `convertunits` on) the m -> cm conversion
+   goes into the joints as a scale and Blender's FBX import puts every child joint 100 x too close to its parent:
+   heads **28 cm** off, posed 8.6 cm. With **Remove Scaling from Joint Transforms** on: heads 4e-5 cm. (`outputunit`
+   m gives the same file for Blender; `convertunits` off writes metres labelled cm, a 100 x small rig.)
+2. UsdSkel: joint paths cannot hold a dot, so `joints` reads `c_hair_root_x/c_hair_bang_grp_x/...`, and Houdini
+   writes **`jointNames` with the real names** (`c_hair_bang_05_01.l`). The Skeleton is authored with
+   `purpose = "guide"` and `visibility = "invisible"`: Blender's USD import with its defaults makes **no armature**
+   (it skips guide and invisible prims).
+3. `bindTransforms` and `restTransforms` are **identity for every joint without skin weight** (root, groups,
+   controls, end joints). Houdini reads it back fine (its importer uses the SkelAnimation), but Blender builds its
+   rest from them: imported with guide / invisible allowed, heads **172 cm** off. Fix (`usd_fix.fix`, pxr, 6 lines):
+   clear purpose and visibility, write `bindTransforms` = every joint's world rest and `restTransforms` = its local
+   rest. W4 writes the rig USD this way (or authors the Skeleton with pxr itself).
+
+**Numbers** (after the import prototype below; test rig / Helen; FBX = FBX and FBX with Ignore Leaf Bones, the same
+numbers unless said):
+
+| Check (limit) | FBX | FBX, Ignore Leaf Bones | USD (fixed) |
+|---|---|---|---|
+| Names exact (100 %) | 42/42, 761/761 at import | 39/39, 700/700 | path form at import (0 exact); **700/700 after renaming from `jointNames`** |
+| End joints in the file / in Blender after import step | 3, 61 / 0 | importer drops them; last tail on the end joint within 5.0e-5 | 3, 61 / 0 |
+| Parents right | 42/42, 761/761 | 39/39, 700/700 | 42/42, 761/761 |
+| Heads (0.001) | 3.9e-5 | 3.9e-5 | 6.3e-6 |
+| Tails on the next joint / end joint (0.001) | 635/635 within 4.8e-5 | same | within 6.3e-6 |
+| Weights max diff (1e-4) | 2.9e-8 | 2.9e-8 | 2.9e-8 |
+| Rest points (0.001) | 7.0e-5 | 7.0e-5 | 4.4e-5 |
+| Posed, Houdini Joint Deform vs Blender (0.01) | 9.3e-5 | 8.4e-5 | 7.2e-5 |
+| Posed, file as opened, no import step (0.01) | 9.1e-5 | 9.1e-5 | 7.4e-5 |
+| Bone axes vs Houdini joint frame (X / Y / Z) | 0.028 / 0.0005 / 0.028 deg | same | 0.0006 / 0.0001 / 0.0006 deg |
+| P15 on 696 chain bones (rule below) | 0 wrong | 0 wrong | 0 wrong |
+
+Pose: `c_hair_root.x` and `c_hair_bang_05_03.l` (test) / `c_hair_back_01_03.l` (Helen) +30 deg about their own X in
+both apps. Houdini reads its own files back: FBX 761 joints, positions 3.6e-5 cm, axes 1.4e-7 (its `transform` rows
+carry the 0.01 unit scale), skin 1.2e-5 cm; USD 761 joints, 5.9e-6 cm, skin exact. Export time on Helen: FBX
+1.2 s, USD 1.2 s (LOP + flatten + fix); files 6.4 MB FBX, 1.9 MB usda.
+
+**Import step prototype for W4b** (`b_import.py`, what the numbers above went through): (1) FBX
+`import_scene.fbx(automatic_bone_orientation=False)`, either Ignore Leaf Bones; USD `wm.usd_import(import_guide=True,
+import_visible_only=False)` (needed only for a file Houdini wrote unfixed). (2) USD: rename every bone from the
+Skeleton's `jointNames` (Blender bundles pxr; a bone rename through RNA renames its vertex groups). (3) Every
+chain bone's tail on its chain's next joint, the last one on the end joint (or, for the last control after Ignore
+Leaf Bones, its deform twin's tail), keeping Z (`align_roll`): **both importers guess bone lengths** (574 of 635
+chain tails off on Helen, up to 4.1 cm FBX / 6.6 cm USD; heads and axes are exact). (4) Each deform bone takes its control's rest (head, tail, roll): FBX rounds each
+bone's axes on its own (~0.017-0.028 deg), and Copy Transforms then showed 0.00085 cm at rest; after it 7e-5.
+(5) End bones removed. (6) `use_deform` off on `c_*`, Copy Transforms on each deform bone from `c_` + its name
+(world space; armature space gave the same). Blender keeps the rig mesh's Armature modifier from both formats.
+No UV map came through either format here (the spike's rig mesh carries none: S-UV's question).
+
+**What it means.**
+- **P4 (a) holds**: Blender opens the FBX with every name exact, nothing encoded; Houdini / the shot read the USD.
+  USD would also do for Blender (P4 (b)) only through the pxr fix and the jointNames rename, both ours to keep
+  working; FBX needs neither. Remove Scaling from Joint Transforms is a must on the ROP.
+- **USD names**: no encoding needed: `jointNames` carries them, and the path form is reversible anyway (every name
+  ends `.l` / `.r` / `.x` and holds no other dot: `name[:-2] + "." + name[-1]`), as long as lock names hold no dot.
+- **P15 (a) holds, with one rule made precise**: tested joint by joint against the lock's outward direction, Z
+  flipped 180 deg between neighbouring bones **24 times** on Helen (the depth axis near the bone direction or the
+  outward one). Rule that holds: **the chain's first joint takes Z on the outward side of the lock's depth axis;
+  every later joint takes the side of the joint before it** (no flip). Then 0 / 696 wrong, 0 flips, and Blender's
+  Y runs along the bone with Z where Houdini put it (0.028 deg). W3 should take "outward" from the scalp normal at
+  the root (the spike used the lock root minus a point 8 cm under the roots' centre).
+- **End joints**: present in both files (61 on Helen); both FBX ways land on the same rig after the import step.
+
+**Not tested.** Caps on the tubes (spike tubes are open); a rig mesh made of one mesh per lock (one mesh here,
+`hair_rig_mesh`); UV maps / `lock_id` through the export (S-UV's); animation in the files (rest only; the
+pose was set in each app); re-import onto an existing rig keeping keys; bone shapes and parenting to `head.x`;
+Blender 5.2's own USD export of the rig back to Houdini; locks longer than 11 joints (Helen's longest), 12 not hit;
+dual-quaternion skinning; `usdchecker` on the fixed file; a GUI look at the rig.
+
 ### S-ANIM: test anims for the shot, since no animator has animated a made mesh yet (t134)
 
 - **Question.** v0.4 is checked on sh020 / sh025 before any real anim of a rig mesh exists. Can we make anims of the
@@ -511,6 +599,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, S-SKEL done (t133):** branch `claude/grooming-v04-s-skel-b43b9a`, block "S-SKEL result" in section 4.
+  P4 (a) and P15 (a) hold. For W3 / W4 / W4b: ROP FBX Character Output with Remove Scaling from Joint Transforms on;
+  the UsdSkel from SOP Import UsdSkel Character must be fixed with pxr (purpose, visibility, bind / rest transforms);
+  P15's sign rule is "first joint outward, later joints continuous"; the Blender import must set bone tails itself.
+  Scripts to reuse: sandbox `t133_s_skel/` `skel_lib.py`, `h_export.py`, `usd_fix.py`, `b_import.py`, `compare.py`.
+  No suite code changed, no push.
 - **2026-12-07: early starts to speed up (the user: "đẩy nhanh tiến độ lên").** The app runs at most 5 sessions at
   once (4 spikes + 083), so three are proposed as cards for the user to start: 084 W2 rig mesh (merges W1a's contract
   when it lands), 085 W3 pure bone logic (`rig.py`, no network / UI), 086 W7 acceptance scaffold (`accept_v04.py`
