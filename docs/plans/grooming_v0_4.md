@@ -916,6 +916,9 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
+- **2026-12-07, W3 UI: the user picked mockup A** (`tests/t141_w3/mockups/mockups.png`): bone icon toggle beside
+  Isolate / X-ray (and Display > Bones); Publish with changed chains swaps the action bar for the strip (counts, warn
+  lines, Show / Back / Publish vNNN). Sent to 088.
 - **2026-12-07, next waves handed out (the user: "giao việc tiếp theo đi", "việc xong thì archive").** W3 logic
   (085, fae61ca) merged into the lead; pytest on the lead after W2 2038 passed / 12 skipped. Started from the lead:
   088 W3 network + UI (Opus), 089 W4b Blender import (Sonnet), 090 W5 pure match logic (Sonnet; S-ROOT / S-ANIM
