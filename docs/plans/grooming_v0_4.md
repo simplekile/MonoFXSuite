@@ -461,8 +461,11 @@ add-on's operator UI path (its session was driven directly), real ARP / Helen's 
 - **Inputs** of the grooming node in a shot: input 2 the animated rig mesh (the hair's anim publish), input 4 the
   animated scalp (body anim), as today's slots. Which node runs this is pick P13 (recommended: the same node, shot
   mode, the decided "Cache shot" baseline).
-- **Match** (rest, once per input change): every animated point to (lock, ring, side) through `groom_id`; where no
-  `groom_id` is present, through `rig_map.json`'s point-order table (pick P5). Per lock, reported and left at rest
+- **Match** (rest, once per input change): every animated point to (lock, ring, side) through `groom_id` (in the anim
+  publish one value per point, a `vertex` primvar, P5 as answered after S-ORDER); where no `groom_id` is present,
+  through `rig_map.json`'s point-order table, used for a mesh only when its point count and topology hash
+  (faceVertexCounts / Indices, stored per mesh in the table) equal the rig publish's, else that mesh is reported
+  (pick P5). Per lock, reported and left at rest
   (moving with its root zone only), the rest of the groom unaffected: a changed point count of its tube, a
   re-unwrapped `groom_id` (a cell's points not on its R x S grid), two tubes on one cell, a point outside every cell.
   One line in the panel and a list in the node's info ("3 locks at rest: hair_back_04 point count 384 -> 352 ...").
@@ -505,7 +508,7 @@ lesson: "files do not overlap" was wrong once).
 | **W2 Rig mesh** | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
-| **W4b Blender import** | "Import MONO hair rig" operator, bpy-free logic, `blender -b` check, re-import keeps keys | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
+| **W4b Blender import** | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W6 Sim fallback** | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
@@ -637,6 +640,14 @@ spike's condition as written in the table: P4 stands unless S-SKEL finds Blender
 P5 unless S-ORDER finds a silent wrong match or over 5 % disk; P6 moves to (b) or (c) only if S-SHOT shows one within
 0.1 cm p95 of (a), effects included, and under 1.3 x its render time. P7's sizes are the ones S-ROOT finds meeting all
 four limits. A spike that would change any pick comes back to the user through the lead before a wave builds on it.
+
+**P5 after S-ORDER (the user, 2026-12-07: "Chọn phương án 1, groom_id theo điểm").** S-ORDER found Include UVs at
++5.7 % disk on 48 frames, over P5's 5 %. The user picked option 1: P5 (a) with a writer change. The add-on's anim
+cache writes `groom_id` of a MONO rig mesh as ONE value per point (`primvars:groom_id`, texCoord2f, `vertex`
+interpolation; u of side 0 written as 0, the seam's 1 dropped), under its own name and never as `st`, whatever map is
+render-active (+1.41 % on 48 frames in S-ORDER, same results as (a) on every case). The fallback is the point-order
+table with a topology hash per mesh ((b') in S-ORDER: 0 silent-wrong cases). Built in W4b (writer + import step),
+read in W5.
 
 The spikes started the same day, in four sessions grouped by shared inputs (S-UV with S-ORDER: one test rig mesh and
 one Blender flow; S-ANIM with S-ROOT: S-ROOT runs on S-ANIM's transfer anim; S-SHOT; S-SKEL). Each writes its block
