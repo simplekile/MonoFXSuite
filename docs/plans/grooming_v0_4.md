@@ -445,6 +445,15 @@ dual-quaternion skinning; `usdchecker` on the fixed file; a GUI look at the rig.
   warn rule says), then Publish again to go on. Lock row Properties (Guide cell, Section folder) show "Bones: 6,
   frozen at v003" as meta text.
 
+Lead's calls for W3 logic (077, 2026-12-07, 085's ten questions in the notes folder `w3_logic_questions.md`; all
+inside the user's picks): joint count follows the handle formula (`logic.handle_count`, ceil(cm / 8) + 1, 4-12); P8's
+centre band is 1 cm wide (|x - centre| <= 0.5 cm), left = +X; a clashing chain base gets `b`, `c`...; group bones are
+frozen by group id; a gone chain stays in the record and the export (removal is Blender's, P10); Rename bones
+re-derives names from the lock's current name and side; **each chain's Z side is frozen at its first publish like its
+names** (later publishes keep it for the first joint, the rest continuous; a depth axis turned past 90 deg keeps the
+side with a warn line), since a flip between publishes would break anim on those controls; `c_hair_root.x`'s position
+is an input to `rig.py`, chosen by W3's network half.
+
 ### 5.4 Export at Publish
 
 - Publish writes, beside today's files, in `04_grooming/publish/vNNN/`:
