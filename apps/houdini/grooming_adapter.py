@@ -1061,7 +1061,10 @@ def _winding(node, assign_geo, unit_cm: float) -> list[tuple[str, float, float]]
 
 
 def detect(node) -> DetectReport:
-    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON."""
+    """Detect locks from the hair mesh, match ids against the JSON (logic.match_locks), write the JSON. Refused
+    (RuntimeError, nothing written) while no hair mesh is wired: every lock of the mesh would go missing."""
+    if not hair_wired(node):
+        raise RuntimeError(config.NO_HAIR_MESH_TEXT)
     pieces, groups = _pieces(node)
     data = read_data(node)
     geo = _cooked(node, NODE_SPINES_RAW)
@@ -2028,6 +2031,8 @@ def deform_problem(node) -> str:
     input's hair (ANIM_HAIR) once; call it when the deform is turned on, not per frame."""
     if not (len(node.inputs()) > 2 and node.inputs()[2] is not None):
         return ""
+    if not hair_wired(node):    # t151: the anim hair mesh is matched to the rest one, which is not there
+        return "Anim hair mesh: no rest hair mesh wired: no deform"
     anim, rest = node.node("ANIM_HAIR"), node.node("IN_HAIR")
     try:
         ga, gr = anim.geometry(), rest.geometry()
@@ -4735,6 +4740,11 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
             node.parm(config.DATA_PARM).set(data.to_json())
+            if not has_regions and not hair_wired(node):
+                # t151: with no hair mesh there is no Detect to make the first split, so the first drawn lock makes
+                # it, in the same undo step (as Detect does); with a mesh wired nothing changes
+                split_regions(node)
+                has_regions = True
     if res["mode"] != "none":
         # note 30: the new lock takes skin by the split rule (its oval, then Influence where its mesh lies over the
         # skin), the skin near it split again; who gave skin = the locks that left a prim it now holds
@@ -5044,6 +5054,13 @@ def drawn_ids(node) -> list[int]:
     return [lk.id for lk in read_data(node).locks if lk.drawn]
 
 
+def hair_wired(node) -> bool:
+    """A rest hair mesh is wired into input "Hair mesh (rest)" (index 1). Optional since t151: without it the node
+    grooms drawn locks on the scalp alone (the HDA's `hair_mesh_wired` switch feeds an empty geometry)."""
+    ins = node.inputs()
+    return len(ins) > 1 and ins[1] is not None
+
+
 def scalp_wired(node) -> bool:
     """An animated scalp is wired into input 4 (U2)."""
     return len(node.inputs()) > 3 and node.inputs()[3] is not None
@@ -5342,7 +5359,7 @@ __all__ = [
     "handle_share_at", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
-    "draw_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "scalp_wired", "animated_scalp", "current_frame",
+    "draw_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
     # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
     "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",

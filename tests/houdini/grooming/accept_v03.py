@@ -604,6 +604,47 @@ def step_crumb():
         "Detect removes it (not missing); strands a lock as without the crumb", "", "crumb.json")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# t151: the hair mesh input is optional (a groom of drawn locks on the scalp alone)
+# ---------------------------------------------------------------------------------------------------------------------
+def step_scalp_only():
+    out = f"{OUT}/scalp_only.json"
+    env = dict(os.environ, HOUDINI_USER_PREF_DIR=PREFS, PYTHONDONTWRITEBYTECODE="1", HOUDINI_MAXTHREADS="1",
+               PYTHONPATH=os.pathsep.join([SUITE, SUITE + "/packages/monofx_pipeline_common/src"]))
+    r = run([("scalp_only", [HYTHON, f"{HERE}/accept_v03_scalp_only.py", SUITE, sc("helen_v01.hiplc"), out], env,
+              out)])["scalp_only"]
+    if not r.get("done"):
+        add("scalp_only_ran", False, r.get("error") or r.get("steps"), "a result", "accept_v03_scalp_only.py",
+            "scalp_only.out")
+        return
+    st = r["steps"]
+    clean = {k: v.get("errors") or v.get("cook_error") for k, v in st.items() if v.get("errors") or v.get("cook_error")}
+    add("scalp_only_cooks_clean", not r["hair_wired"] and not clean, clean or "none",
+        "a node wired to the scalp alone: no error at any step", "", "scalp_only.json")
+    add("scalp_only_detect_refused", "No hair mesh wired" in st["detect"].get("raised", "")
+        and r["detect_wrote_nothing"], st["detect"].get("raised"),
+        "Detect locks refused, nothing written", "", "scalp_only.json")
+    first = r["first_draw"]
+    add("scalp_only_first_draw_splits", first["regions_points"] > 0 and not first["stale"]
+        and "no regions yet" not in (first["message"] or ""), first,
+        "the first drawn lock makes the first split (no Detect to make it)", "", "scalp_only.json")
+    counts = st["draw_2"].get("by_lock", {})
+    add("scalp_only_drawn_locks_grow", len(counts) == 2 and all(n > 0 for n in counts.values()), counts,
+        "two drawn locks, each with strands", "", "scalp_only.json")
+    add("scalp_only_width_regrows", r["width_changed_hair"] and not st["width"].get("raised"),
+        r["width_changed_hair"], "a Width edit changes the lock's hair", "", "scalp_only.json")
+    add("scalp_only_regions_and_publish", not st["update_regions"].get("raised") and r["publish"]["ok"]
+        and r["publish"]["exists"] and r["publish"]["mesh_exists"], r["publish"],
+        "Update regions runs; Publish writes the groom USD and its mesh", "", "scalp_only.json")
+    add("scalp_only_own_groom_unwired", not st["own_unwired"].get("errors") and not st["own_unwired"].get("cook_error")
+        and "No hair mesh wired" in st["own_detect"].get("raised", "") and r["own_data_unchanged"],
+        {"errors": st["own_unwired"].get("errors"), "detect": st["own_detect"].get("raised"),
+         "data_unchanged": r["own_data_unchanged"]},
+        "the scene's groom with its mesh unwired: no error, Detect refused, data as it was", "", "scalp_only.json")
+    add("scalp_only_own_groom_back", r["own_groom_back"], r["own_groom_back"],
+        "wired again, output 1 as before", "", "scalp_only.json")
+
+
 NOT_HERE = {
     "i8_gui_real_input": ("B3", "the panel's GUI steps with real input at UI 1.0 and 1.5 on the secondary monitor: "
                                 "B3's GUI pass, 32 of 32 (plan block 'B3 panel: real-input GUI pass'); a GUI run needs "
@@ -612,7 +653,8 @@ NOT_HERE = {
 
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
-                     ("fx", step_fx), ("crumb", step_crumb)):
+                     ("fx", step_fx), ("crumb", step_crumb),
+                     ("scalp_only", step_scalp_only)):
         if want(step):
             C.log("step", step)
             C.run(f"step_{step}", fn)

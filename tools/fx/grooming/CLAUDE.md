@@ -2247,3 +2247,24 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the skin it took from four forehead locks) is the same with either taper. qc_capture close-ups
     `t149_tips/pics/tip_before_after.png`. Not tested: real-input GUI of the panel row / tooltip (pytest's
     offscreen Qt only), Helen with a new drawn lock, shots, publish.
+- v0.3.x patch t151, the hair mesh input is optional (2026-12-08; the user's report on the Goat, "it still needs input 1";
+  sandbox `tests/t151_optional_hair_input/`): the HDA's `min_num_inputs` is 1 (was 2). Input index 1 "Hair mesh (rest)"
+  goes through `hair_mesh_wired` (a Switch after `rest_frame_hair`, `build_hda.HAIR_PICK_EXPR`
+  `if(strcmp(opinputpath("..", 1), ""), 0, 1)`) before `IN_HAIR`: wired, input 0 (the mesh as before); empty, the Add
+  `no_hair_mesh`, so the Time Shift, which errors with no source ("Not enough sources specified" all the way down), is
+  never cooked. Every other node takes the empty mesh without an error or a warning: no pieces, no mesh lock, the mesh
+  limit and `region_mesh` find nothing, drawn locks, density, Update regions and Publish (USD + mesh USD) run as usual.
+  - `grooming_adapter.hair_wired(node)`. `detect` raises (RuntimeError, `config.NO_HAIR_MESH_TEXT`) BEFORE reading
+    anything: with nothing wired it would call every mesh lock missing. The panel (`controller.hair_wired`,
+    `view.set_hair_mesh`) greys Detect locks, puts the text in its tooltip and as one line under the result line
+    (`ui._no_hair_label`, no modal); `controller.detect` refuses with the same line. `deform_problem` says "no rest hair
+    mesh wired" when an animated hair mesh is wired without a rest one.
+  - The first drawn lock on a node with no split and no hair mesh makes the first split (`_new_drawn` calls
+    `split_regions` in the same undo step), as Detect does on a mesh groom; without it the lock said "no regions yet"
+    and grew from the whole scalp (Goat GUI: two drawn locks 952,181 strands). With a mesh wired nothing changed there.
+  - A mesh groom with its mesh unwired: no error, its mesh locks grow nothing, its data is not touched (Detect is
+    refused); wired again, output 1 is what it was.
+  - With the mesh wired the groom is byte-equal to 6f4a63d (single-threaded, `bytecheck.py`: outputs 0 / 1 / 2,
+    groom_data and the frozen regions as saved, after a drawn lock and after its Width edit) on both Goat scenes and
+    Helen v01 / edited (numbers in the t151 notes). Checks: pytest `tests/test_grooming_optional_hair.py`; accept_v03
+    `--only scalp_only` (`accept_v03_scalp_only.py`, Helen v01: a scalp-only node and the scene's groom unwired).

@@ -422,6 +422,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         if hasattr(self.view, "set_review"):
             self.view.set_review(*self.review_counts(data))
         self.view.set_isolate(self.isolate_text(data))
+        if hasattr(self.view, "set_hair_mesh"):     # t151: no hair mesh wired, Detect off and one line why
+            self.view.set_hair_mesh(self.hair_wired(), config.NO_HAIR_MESH_TEXT)
         if hasattr(self.adapter, "set_focus"):
             # an eye or a group's eye may have hidden or shown the selection: focus and strands only on
             # drawn locks (the adapter writes only when they change)
@@ -1200,7 +1202,20 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             if busy is not None:
                 busy(None)
 
+    def hair_wired(self) -> bool:
+        """A rest hair mesh is wired in (t151: optional; an adapter without the question has one)."""
+        read = getattr(self.adapter, "hair_wired", None)
+        if read is None or self.node is None:
+            return True
+        try:
+            return bool(read(self.node))
+        except Exception:
+            return True
+
     def detect(self) -> logic.DetectReport | None:
+        if self.node is not None and not self.hair_wired():   # t151: nothing to detect from; nothing written
+            self.view.set_message(config.NO_HAIR_MESH_TEXT, error=True)
+            return None
         first = not self.data().locks
         report = self._run("Detect locks", lambda: self.adapter.detect(self.node))
         if report is None:

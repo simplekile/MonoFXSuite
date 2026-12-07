@@ -1992,6 +1992,12 @@ class GroomingUI(QWidget):
         self._message_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self._action_outer = outer
         outer.addWidget(self._message_label)
+        # t151: no hair mesh wired, one line why Detect locks is off (it stays until a mesh is wired)
+        self._no_hair_label = _label("", "meta")
+        self._no_hair_label.setWordWrap(True)
+        self._no_hair_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._no_hair_label.setVisible(False)
+        outer.addWidget(self._no_hair_label)
 
         # Two groups that sit on one line, or one above the other when the panel is narrow
         self._action_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight)
@@ -2912,6 +2918,15 @@ class GroomingUI(QWidget):
         self._banner_label.setText(text)
         self._banner.setVisible(bool(text))
         self._banner_btn.setToolTip("Show every lock again")
+
+    def set_hair_mesh(self, wired: bool, why: str = "") -> None:
+        """t151: without a hair mesh Detect locks is greyed out and one line under the message says why."""
+        self._no_hair_label.setText("" if wired else why)
+        self._no_hair_label.setToolTip("" if wired else why)
+        self._no_hair_label.setVisible(not wired)
+        self._detect_btn.setEnabled(bool(wired))
+        self._detect_btn.setToolTip("Detect locks: find the locks in the hair mesh again; each keeps its id and settings"
+                                    " by name, then root position, then shape" if wired else why)
 
     def set_isolate(self, text: str) -> None:
         """'' = every lock shown; else what the viewport shows alone."""
