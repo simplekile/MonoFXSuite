@@ -535,6 +535,34 @@ def to_json(record: RigRecord) -> str:
                       sort_keys=True)
 
 
+def chains_view(record: RigRecord) -> list[dict]:
+    """Every chain as W4b's Blender import reads it (`hair_rig_import_logic.gone_bones`): lock id, the bones' base and
+    side, gone, and the names as "controls" / "deform" / "end"."""
+    out = []
+    for e in record.locks:
+        names = e.bones()
+        out.append({"lock_id": e.lock_id, "name": e.name, "side": e.side, "gone": bool(e.gone),
+                    "names": {"controls": names["control"], "deform": names["deform"], "end": names["end"]}})
+    return out
+
+
+def rig_map_text(record: RigRecord, point_table: dict | None = None) -> str:
+    """`_grooming/rig_map.json` as Publish writes it (W4): the record (`to_json`), `chains` for readers without
+    MonoFX (W4b's import reads `gone` there), and the rig mesh's point-order table (`shot.point_table`, keyed by mesh
+    name) when given. `from_json` reads the record back and leaves the other two to their readers."""
+    raw = json.loads(to_json(record))
+    raw["chains"] = chains_view(record)
+    if point_table is not None:
+        raw["point_table"] = point_table
+    return json.dumps(raw, indent=1, allow_nan=False, sort_keys=True)
+
+
+def point_table_of(text: str) -> dict | None:
+    """The point-order table a `rig_map.json` holds (W5's fallback match), None for one written before W4."""
+    table = json.loads(text).get("point_table")
+    return table if isinstance(table, dict) else None
+
+
 def from_json(text: str) -> RigRecord:
     """The record of a `rig_map.json`. It holds the frozen names, so one that does not add up is refused, never
     repaired: ValueError."""
@@ -542,6 +570,8 @@ def from_json(text: str) -> RigRecord:
         raw = json.loads(text)
         if not isinstance(raw, dict):
             raise ValueError("not a record")
+        raw.pop("point_table", None)
+        chains = raw.pop("chains", None)
         schema = int(raw.pop("schema"))
         if schema > RIG_MAP_VERSION:
             raise ValueError(f"made by a newer MonoFX (schema {schema}): update MonoFX")
@@ -557,6 +587,8 @@ def from_json(text: str) -> RigRecord:
                 raise ValueError(f"{entry.lock_name}: {entry.joints} bones do not match its joints")
             if want != entry.bones():
                 raise ValueError(f"{entry.lock_name}: its bone names do not match its base, side and count")
+        if chains is not None and chains != chains_view(record):
+            raise ValueError("its chains do not match its record")
         return record
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(f"{RIG_MAP_NAME} cannot be read: {e}") from None
