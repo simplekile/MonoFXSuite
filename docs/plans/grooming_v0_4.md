@@ -81,7 +81,8 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
 
 ## Order (the user, 2026-12-04)
 
-1. PR #64 (v0.2b) merged to main, then a release.
+1. PR #64 (v0.2b) merged to main, then a release. **Done** (2026-12-07): release v0.1.49 ships v0.2b and v0.3
+   (https://github.com/simplekile/MonoFXSuite/releases/tag/v0.1.49).
 2. v0.3 closed: its independent check (t113) and the user's look.
 3. v0.4 (this file) planned in full and built.
 4. A production pilot after v0.4: one real character, one artist, a few shots, groom -> publish -> rig / anim ->
