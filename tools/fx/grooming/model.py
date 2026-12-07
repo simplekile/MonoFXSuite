@@ -7,6 +7,7 @@ only holds settings, groups, ids and names, and how settings resolve for a lock.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 from dataclasses import asdict, dataclass, field
@@ -16,7 +17,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 10     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -24,6 +25,8 @@ SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # 9 (v0.3 W2B, note 50): Thickness -> Depth: `depth_cm`, `depths`, settings `depth_mult` /
                 # `depth_min` (were `thick_cm`, `thicks`, `thick_mult`, `thick_min`); a drawn lock's `width_ramp` /
                 # `depth_ramp` (note 51, absent = its Tip taper)
+                # 10 (v0.4 W1a): a lock's `measured` (its card measured once, `Measured`) and `motion`; the hair rig's
+                # frozen record `rig` (`RigRecord`). A schema 9 file has none: every lock follows its card as before
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -219,6 +222,234 @@ def _json_default(o):
     raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
 
 
+class NewerRecord(ValueError):
+    """A stored v0.4 record (a lock's `measured` or `motion`, the rig record) holding a field or a value this build does
+    not know: refused like a newer schema, never dropped (W1a)."""
+
+
+@functools.lru_cache(maxsize=8192)
+def _decode(text: str) -> tuple[float, ...]:
+    """A number string of a record ("1.5 -2 0.25") as floats; ValueError for anything else. Kept: a groom reads the
+    same strings on every cook."""
+    out = tuple(float(t) for t in text.split())
+    if not all(math.isfinite(v) for v in out):
+        raise ValueError("not finite")
+    return out
+
+
+def _encode(values, fmt: str = "%.9g") -> str:
+    """Numbers as one string ("%.9g": a float32 read back to the same float32)."""
+    return " ".join(fmt % float(v) for v in values)
+
+
+# numbers a station each in the arrays of `Measured` (the contract, plan block "W1a model contract")
+MEASURED_ARRAYS: dict[str, int] = {"u": 1, "points": 3, "tangent": 3, "axis": 3, "width": 1, "depth": 1, "twist": 1,
+                                   "outline": config.MEASURED_ANGLES}
+MEASURED_FIXED: dict[str, int] = {"root_gap": 2, "root_gap_v": 6}
+
+
+@dataclass
+class Measured:
+    """A mesh lock's card measured once (v0.4 W1, plan 5.1): what the lock grows from instead of its modelled piece.
+    K stations = the spine points as the network measured them (SPINES_RAW, the root end Detect took first, before
+    `root_flip`, Root to skin, settings and edits, which apply after as to any mesh lock). Arrays are stored as number
+    strings (`values` / `rows` read them): K x 46 numbers a lock kept compact in `groom_data`.
+      u        K   curveu 0..1                    points   K x 3   the spine, rest scene space (scene units)
+      tangent  K x 3   unit                       axis     K x 3   the width axis, unit
+      width    K   full width (scene units)       depth    K   full depth (scene units)
+      twist    K   radians from the first band    outline  K x MEASURED_ANGLES  polar radii, half box (1 = its edge)
+      root_gap 2   the root / other end's edge off the skin; root_gap_v 2 x 3: the move putting it on the skin
+    `date` (ISO), `piece` (the mesh piece's name), `samples` (measure_samples) and `unit_cm` say what it was measured
+    from. Anything not in this list is refused (`NewerRecord`)."""
+    date: str = ""
+    piece: str = ""
+    samples: int = 0
+    unit_cm: float = 1.0
+    k: int = 0
+    u: str = ""
+    points: str = ""
+    tangent: str = ""
+    axis: str = ""
+    width: str = ""
+    depth: str = ""
+    twist: str = ""
+    outline: str = ""
+    root_gap: str = "0 0"
+    root_gap_v: str = "0 0 0 0 0 0"
+
+    def values(self, name: str) -> tuple[float, ...]:
+        """One array, flat."""
+        return _decode(getattr(self, name))
+
+    def rows(self, name: str) -> list[tuple[float, ...]]:
+        """One array a station (or a fixed record) a row."""
+        n = MEASURED_ARRAYS.get(name) or (3 if name == "root_gap_v" else 1)
+        v = self.values(name)
+        return [v[i:i + n] for i in range(0, len(v), n)]
+
+    @classmethod
+    def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
+             root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
+             unit_cm: float = 1.0) -> "Measured":
+        """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
+        keeps."""
+        def flat(rows):
+            out = []
+            for r in rows:
+                if hasattr(r, "__len__"):
+                    out.extend(float(c) for c in r)
+                else:
+                    out.append(float(r))
+            return out
+        k = len(list(u))
+        m = cls(date=str(date), piece=str(piece), samples=int(samples), unit_cm=float(unit_cm), k=k,
+                u=_encode(flat(u)), points=_encode(flat(points)), tangent=_encode(flat(tangent)),
+                axis=_encode(flat(axis)), width=_encode(flat(width)), depth=_encode(flat(depth)),
+                twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
+                root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)))
+        out = clean_measured(asdict(m))
+        if out is None:
+            raise ValueError("not a measured lock record")
+        return out
+
+
+def clean_measured(raw) -> "Measured | None":
+    """A stored `measured` record: None when absent or not usable (wrong types or counts, a number that is not finite:
+    the lock then follows its card as before, and the panel offers Measure locks); `NewerRecord` for a field this build
+    does not know."""
+    if raw is None or not isinstance(raw, dict):
+        return None
+    known = {f for f in Measured.__dataclass_fields__}
+    extra = sorted(set(raw) - known)
+    if extra:
+        raise NewerRecord(f"a measured lock holds {', '.join(extra)}: made by a newer MonoFX Suite; update it")
+    try:
+        k = raw.get("k")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 2:
+            return None
+        unit = raw.get("unit_cm", 1.0)
+        samples = raw.get("samples", 0)
+        if isinstance(unit, bool) or not isinstance(unit, (int, float)) or not math.isfinite(unit) or unit <= 0:
+            return None
+        if isinstance(samples, bool) or not isinstance(samples, int):
+            return None
+        out = {}
+        for name, n in list(MEASURED_ARRAYS.items()) + list(MEASURED_FIXED.items()):
+            text = raw.get(name, Measured.__dataclass_fields__[name].default)
+            if not isinstance(text, str):
+                return None
+            want = n * k if name in MEASURED_ARRAYS else n
+            if len(_decode(text)) != want:
+                return None
+            out[name] = text
+        for name in ("date", "piece"):
+            if not isinstance(raw.get(name, ""), str):
+                return None
+        u = _decode(out["u"])
+        if any(b < a for a, b in zip(u, u[1:])):
+            return None
+        return Measured(date=raw.get("date", ""), piece=raw.get("piece", ""), samples=samples, unit_cm=float(unit),
+                        k=k, **out)
+    except ValueError:
+        return None
+
+
+def _motion(raw) -> str:
+    """A lock's stored motion (plan 5.6): absent = config.MOTION_RIG_MESH; a value this build does not know is refused
+    (`NewerRecord`), never dropped."""
+    if raw is None:
+        return config.MOTION_RIG_MESH
+    if isinstance(raw, str) and raw in config.MOTIONS:
+        return raw
+    raise NewerRecord(f"a lock's motion {raw!r} is not one this build knows ({', '.join(config.MOTIONS)})")
+
+
+@dataclass
+class RigLock:
+    """One lock's frozen hair-rig entry (plan 5.3): fixed at the publish that first exported it."""
+    lock_id: int
+    slot: int                  # its `groom_id` cell, never reused (W2)
+    side: str                  # "l" | "r" | "x" (P8 (a)), frozen with the names
+    name: str                  # the bones' base, `logic.bone_base` of the lock's name then ("hair_bang_05")
+    group: str                 # the group bone's base then (`logic.group_bone`)
+    joints: int                # deform joints (`logic.joint_count` then, RIG_JOINTS_MIN..MAX)
+    rings: int = config.RIG_RINGS     # the rig mesh's R x S for this lock (P9 (a))
+    sides: int = config.RIG_SIDES
+    first_version: str = ""    # "v003"
+    gone: bool = False         # the lock was deleted or excluded since (P10 (a): kept, unweighted)
+    renames: list[list[str]] = field(default_factory=list)   # [[old base, new base, version], ...] by Rename bones
+
+    def bones(self) -> dict:
+        """Its bone names (`logic.bone_names`)."""
+        return logic.bone_names(self.name, self.joints, self.side)
+
+
+@dataclass
+class RigRecord:
+    """The hair rig's frozen record as the scene keeps it (P2 (a): a copy of the last publish's
+    `_grooming/rig_map.json`, which is the truth; Publish refuses when they disagree, W4). Empty until the first
+    publish that exports the rig."""
+    version: str = ""          # the publish this copy is of ("" = none yet)
+    slot_high: int = -1        # the highest slot ever given (a deleted lock's slot is never given again)
+    locks: list[RigLock] = field(default_factory=list)
+
+    def entry(self, lock_id: int) -> RigLock | None:
+        return next((r for r in self.locks if r.lock_id == lock_id), None)
+
+    def next_slot(self) -> int:
+        """The slot a new lock takes; call `take_slot` to give it."""
+        return max([self.slot_high] + [r.slot for r in self.locks]) + 1
+
+    def take_slot(self) -> int:
+        s = self.next_slot()
+        self.slot_high = s
+        return s
+
+
+def _fields_only(raw: dict, cls, what: str) -> None:
+    extra = sorted(set(raw) - set(cls.__dataclass_fields__))
+    if extra:
+        raise NewerRecord(f"{what} holds {', '.join(extra)}: made by a newer MonoFX Suite; update it")
+
+
+def clean_rig(raw) -> "RigRecord | None":
+    """The stored rig record: None when absent; a field this build does not know is refused (`NewerRecord`); an entry
+    with wrong types is refused too (ValueError): a frozen bone name is never guessed."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("the hair rig record is not a record")
+    _fields_only(raw, RigRecord, "the hair rig record")
+    locks = []
+    for r in raw.get("locks", []) or []:
+        if not isinstance(r, dict):
+            raise ValueError("a hair rig entry is not a record")
+        _fields_only(r, RigLock, "a hair rig entry")
+        try:
+            side = r["side"]
+            if side not in config.RIG_SIDES_NAMES:
+                raise ValueError(f"side {side!r}")
+            ints = {key: r[key] if key in ("lock_id", "slot", "joints") else r.get(key, RigLock.__dataclass_fields__[key].default)
+                    for key in ("lock_id", "slot", "joints", "rings", "sides")}
+            if any(isinstance(v, bool) or not isinstance(v, int) for v in ints.values()):
+                raise ValueError("a count or id is not a whole number")
+            renames = r.get("renames", []) or []
+            if not all(isinstance(x, list) and len(x) == 3 and all(isinstance(c, str) for c in x) for x in renames):
+                raise ValueError("renames")
+            for key in ("name", "group", "first_version"):
+                if not isinstance(r.get(key, ""), str):
+                    raise ValueError(key)
+            locks.append(RigLock(name=r["name"], group=r.get("group", ""), side=side,
+                                 first_version=r.get("first_version", ""), gone=bool(r.get("gone", False)),
+                                 renames=[list(x) for x in renames], **ints))
+        except KeyError as e:
+            raise ValueError(f"a hair rig entry has no {e.args[0]}") from None
+    version, high = raw.get("version", ""), raw.get("slot_high", -1)
+    if not isinstance(version, str) or isinstance(high, bool) or not isinstance(high, int):
+        raise ValueError("the hair rig record's version or slot_high")
+    return RigRecord(version=version, slot_high=high, locks=locks)
+
+
 @dataclass
 class Lock:
     """One lock. `source` "mesh": detected from a hair mesh piece; "drawn" (v0.2b): drawn on the skin by the
@@ -273,6 +504,15 @@ class Lock:
     # note 28: the handles' shares along the lock when an insert / delete left them uneven (0 root .. 1 tip, one a
     # handle); [] = even, k / (K - 1). Along the measured spine on a lock of the mesh, along its curve on a drawn one
     shares: list[float] = field(default_factory=list)
+    # v0.4 W1a: the card measured once (plan 5.1); None = not measured, the lock follows its card (v0.3). A lock of the
+    # mesh only
+    measured: Measured | None = None
+    motion: str = config.MOTION_RIG_MESH     # plan 5.6: config.MOTIONS
+
+    @property
+    def is_measured(self) -> bool:
+        """A lock of the mesh measured into itself (v0.4 W1): it grows from that, never from its modelled piece."""
+        return self.measured is not None and not self.drawn
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -504,6 +744,7 @@ class GroomData:
     effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
     sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
     section_id_high: int = -1
+    rig: RigRecord | None = None        # v0.4 W1a: the hair rig's frozen record (a copy of the last publish's)
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -1081,6 +1322,9 @@ class GroomData:
                     tilt=_tilts(lk.get("tilt")),
                     widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
                     shares=_shares(lk.get("shares")),
+                    measured=clean_measured(lk.get("measured")) if _source(lk.get("source")) == config.SOURCE_MESH
+                    else None,
+                    motion=_motion(lk.get("motion")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -1105,6 +1349,7 @@ class GroomData:
             section_id_high=max([fx._int(raw.get("section_id_high"), -1, -1)]
                                 + [fx._int(x.get("id"), -1, -1) for x in _rows(raw.get("sections"))
                                    if isinstance(x, dict)]),
+            rig=clean_rig(raw.get("rig")),
             schema=SCHEMA,
         )
 
@@ -1165,6 +1410,12 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # change, every value comes over as it was; the JSON on the node is rewritten only by the next edit
         raw = _thick_to_depth(raw)
         raw["schema"] = 9
+    if int(raw.get("schema", 9)) < 10:
+        # 9 -> 10 (v0.4 W1a): `measured`, `motion` on a lock and the rig record are new. A schema 9 file has none, so
+        # no lock is measured (each follows its card, byte for byte), every motion is the rig mesh and nothing is
+        # frozen; only the number changes. The JSON on the node is rewritten only by the next edit
+        raw = dict(raw)
+        raw["schema"] = 10
     return raw
 
 
@@ -1368,6 +1619,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "Measured", "RigLock", "RigRecord", "NewerRecord", "clean_measured", "clean_rig", "MEASURED_ARRAYS",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
     "dropped_masks", "converted_masks", "dropped_text", "base_layer",
 ]

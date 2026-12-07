@@ -2090,3 +2090,24 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   Units lands in Blender at scale 0.01. `lock_id` survives only a USD import (lost by FBX import, Blender's FBX export
   and the anim cache), so it is never the shot's fallback. A point-order table keyed by prim name matches a re-sorted
   mesh wrongly without a word: it needs a topology check.
+- v0.4 W2, the RIG MESH (plan `grooming_v0_4.md` 5.2, block "W2"; 2026-12-07): output 3 "Rig mesh" (`config.OUTPUT_LABELS`),
+  network `rig_slots` (Python SOP on SPINES: prim `rig_slot` / `rig_rings` / `rig_sides` from `logic.rig_layout` over
+  W1a's `GroomData.rig`) -> `rig_mesh` (VEX_RIG_MESH, detail, input 2 fx_stack as made_mesh) -> `RIG_MESH` -> `output3`.
+  Nothing reads it, so outputs 0-2 cook as before and it cooks only when read (Helen: 0.05-0.08 s on top of a cooked groom).
+  Per lock R x S points (24 x 8, P9) + the two cap centres; the section is made_mesh's box (or its Section shape at the
+  S ray angles, `r_at`, the outer envelope while partly applied) and the oval for an unshaped lock whatever `mesh_sides`;
+  R rings at equal arc length along the edited spine (each the linear mix of the two spine rings around it). Order:
+  lock_id, ring root -> tip, side 0 on the tilted width axis turning towards the depth axis tangentu x width axis (side
+  S/4 on it: W1a's outline turn, made_mesh's, the section tables'; counter-clockwise seen from the tip; the plan's "seen
+  from the root" wording was the other way round and is replaced so W5 reads depth from side S/4), then root centre,
+  tip centre; quads (r,s)(r+1,s)(r+1,s+1)(r,s+1) and the cap fans face out (Houdini's winding). `groom_id` (vertex,
+  `texturecoord`, which ROP FBX needs to write it as a UV set: S-UV item 1): `logic.groom_id_uv` / `groom_id_cell`
+  mirror the VEX: 8 cells a row (`RIG_GRID_COLUMNS`), rows past v = 1 from slot 64 (no cell ever moves), 1 % gutter,
+  u = side / S with the seam duplicated, v = `rig_ring_v` (0.05 .. 0.95, cap centres 0 / 1): S-UV's test mesh layout,
+  so its numbers hold; every point's vertices agree (u 1 = 0), as the per-point `groom_id` of the anim cache (P5 after
+  S-ORDER) needs. Texturing `uv` as made_mesh. cos / sin only through `det_cossin`. Excluded locks are left out.
+  Slots: a lock in the record keeps its slot and R x S; others get provisional slots from `RigRecord.next_slot()` (0
+  without a record) in lock id order, frozen by the publish that writes the record (W3 / W4). Publish does not write
+  the rig mesh yet (W4). Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the
+  item-4 edits, `run2.sh` two processes, `compare2.py`, `final_probe.py` cells / facing / cost, `run_out12.sh` outputs
+  1 / 2 against the eq-base).

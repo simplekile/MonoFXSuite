@@ -534,8 +534,10 @@ dual-quaternion skinning; `usdchecker` on the fixed file; a GUI look at the rig.
   but with **frozen counts per lock**: R rings and S sides, set at the first publish and stored (with the bones,
   section 5.4); the section is resampled onto S rays, the spine onto R rings, whatever the shape or `mesh_sides`.
   Defaults are pick P9 (recommended 8 sides, 24 rings). The display's made mesh keeps today's look and counts.
-- Point order: lock by `lock_id`, then ring root to tip, then side from the section's +width axis counter-clockwise
-  seen from the root; caps by a fixed fan. Deterministic across processes (v0.3's lesson: VEX `sin()` and
+- Point order: lock by `lock_id`, then ring root to tip, then side from the section's +width axis turning towards
+  the depth axis (tangentu x width axis, side S/4 on it; counter-clockwise seen from the tip), as W1a's outline,
+  made_mesh and the section tables turn (lead's call on W2, 2026-12-07: "seen from the root" was the other way round);
+  caps by a fixed fan. Deterministic across processes (v0.3's lesson: VEX `sin()` and
   `spine_smooth` once gave run-to-run differences; the check runs the build twice in two processes).
 - `groom_id` UV: a grid of square cells, cell index = a frozen slot per lock (not the lock id: ids are never reused
   and would leave the grid sparse), 1 % gutter; u around the tube (0..1 in the cell, the seam duplicated as UV
@@ -664,6 +666,122 @@ lesson: "files do not overlap" was wrong once).
 | **W8 Check** | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
 | **W9 User look, release** | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
 
+### W1a model contract (session 083, 2026-12-07; branch `claude/grooming-v04-w1-measured-8f3878`)
+
+The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migration), `config.py` (constants), `logic.py`
+(pure helpers); pytest `tests/test_grooming_w1a_model.py` (24 tests) and the schema literals of five older test files.
+
+- **SCHEMA 10.** Migration 9 -> 10 changes only the number: a schema 9 file has no `measured`, no `motion`, no `rig`, so
+  every lock follows its card as before (v0.3 opens byte for byte, P1 (a)); the JSON on the node is rewritten only by the
+  next edit. A file of schema 11 or later is refused (as before).
+- **`Lock.measured: Measured | None`** (default None = not measured, the v0.3 lock). Only a lock of the mesh
+  (`source` "mesh") keeps one; a drawn lock's is dropped on read. `Lock.is_measured`. Fields (all required except the
+  last two, which default to no gap):
+
+  | field | kind | meaning |
+  |---|---|---|
+  | `date`, `piece` | str | ISO date of the measure; the mesh piece's name it was measured from ("Measured on <date> from <piece>") |
+  | `samples` | int | `measure_samples` used (the 2 % check re-measures with the same) |
+  | `unit_cm` | float > 0 | cm a scene unit when measured |
+  | `k` | int >= 2 | stations = the spine points as SPINES_RAW holds them (49 with `spine_points` 48) |
+  | `u` | K numbers, non-decreasing | curveu 0..1 |
+  | `points`, `tangent`, `axis` | K x 3 | spine point (rest scene space), unit tangent, unit width axis; the root end Detect took first, before `root_flip`, Root to skin, settings and edits (they apply after, as to any mesh lock) |
+  | `width`, `depth` | K | full width / depth (scene units, the network's `lock_width` / `lock_thick`) |
+  | `twist` | K | radians (`lock_twist`) |
+  | `outline` | K x 32 (`config.MEASURED_ANGLES`) | polar radii in the station's half box (x = a / (width / 2), y = b / (depth / 2)), ray j at angle 2 pi j / 32 from the width axis towards tangent x axis; 1 = the box's edge on an axis; kept in 0.05..4 |
+  | `root_gap` | 2 | the root end's / the other end's mesh edge off the skin (scene units) |
+  | `root_gap_v` | 2 x 3 | the move putting each on the skin |
+
+  Arrays are stored as number strings (`"%.9g"`, float32-exact; `outline` `"%.6g"`), read by `Measured.values(name)`
+  (flat) / `rows(name)`; `Measured.make(...)` builds one from lists or numpy arrays. Reason: K x 46 numbers a lock as JSON
+  lists with `indent=1` put one number a line (several MB for Helen, parsed on every cook); as strings the record is
+  ~20 KB a lock and decoded once (`functools.lru_cache`).
+- **`Lock.motion: str`**, `config.MOTIONS` = ("rig_mesh", "houdini_sim"), default "rig_mesh" (plan 5.6). Absent reads
+  "rig_mesh".
+- **`GroomData.rig: RigRecord | None`** (P2 (a): a copy of the last publish's `_grooming/rig_map.json`; None until the
+  first rig publish). `RigRecord(version, slot_high, locks: [RigLock])`, `entry(lock_id)`, `next_slot()` /
+  `take_slot()` (a slot is never given twice: past `slot_high` and every entry's). `RigLock(lock_id, slot, side
+  "l"|"r"|"x", name (bone base), group (group bone base), joints, rings = 24, sides = 8 (P9 (a)), first_version, gone,
+  renames [[old, new, version]])`, `bones()` = `logic.bone_names`.
+- **Refused, never dropped:** a field `Measured`, `RigRecord` or `RigLock` does not know, and a `motion` value not in
+  `config.MOTIONS`, raise `model.NewerRecord` (a ValueError, as a newer schema). A rig entry with a wrong type (side not
+  l / r / x, a count not a whole number, no name) raises ValueError: a frozen bone name is never guessed. A `measured`
+  record that is not usable (wrong counts, NaN, u going back, wrong types) reads as None: that lock follows its card and
+  the offer to measure shows (W1).
+- **Pure helpers (`logic`):** `measured_outline(a, b, station, widths, depths)` (samples -> K x 32 radii: largest radius
+  of the samples nearest each ray; empty rays from their neighbours, R^2 linear; a station with no sample from the
+  nearest one; none at all: the box), `outline_rays(radii, 128)` (to the section tables' 128 rays, `effects.r_at`'s
+  model), `spine_offsets(points, tangents, axes, samples)` (nearest station and (a, b) offsets), `bone_base(name)`
+  (anything but `[A-Za-z0-9_]` -> `_`, `hair_` in front when missing), `bone_names(base, joints, side)` (deform
+  `<base>_NN.<side>`, `c_` controls, `<base>_end.<side>`), `group_bone(group)` (`c_<base>_grp.x`), `joint_count(cm)`
+  (one per 8 cm + 1, 4-12, the handles' rule), `lock_side(root_x, centre_x, unit_cm)` (P8 (a): within 0.5 cm of the
+  centre plane "x", +x "l", -x "r").
+- **Constants (`config`):** `SECTION_MEASURED` "measured", `MEASURED_ANGLES` 32, `MEASURED_R_MIN / MAX` 0.05 / 4,
+  `UNDO_MEASURE`, `UNDO_MEASURE_AGAIN`, `MOTION_*`, `RIG_JOINT_SPACING_CM` 8, `RIG_JOINTS_MIN / MAX` 4 / 12, `RIG_RINGS`
+  24, `RIG_SIDES` 8, `RIG_SIDE_BAND_CM` 1, `RIG_SIDES_NAMES`, `RIG_BONE_PREFIX` "hair_", `RIG_ROOT_BONE` "c_hair_root.x".
+- Not in W1a (later waves): who writes `rig` and when (W3 / W4), slots on the rig mesh (W2), the side's per-lock override
+  (P8's "override in Properties", W3), Orphan keeping `measured` (a measured lock never goes missing at Detect: W1 keeps
+  it, see W1's block).
+
+### W2 rig mesh (session 084, 2026-12-07; branch `claude/grooming-v04-w2-rigmesh`, W1a's 956bad0 merged)
+
+Output 3 "Rig mesh" with a topology frozen per lock (plan 5.2). Files: `build_hda.py` (`VEX_RIG_MESH`, `PY_RIG_SLOTS`,
+`_rig_mesh_net`, output label and help; nothing else of the network), `config.py` (`OUTPUT_LABELS`, `RIG_GRID_COLUMNS`,
+`RIG_GUTTER`, `RIG_RING_V0`), `logic.py` (`RigSlot`, `rig_layout`, `groom_id_uv` / `groom_id_cell`, `rig_ring_v`,
+`rig_points`), pytest `tests/test_grooming_rig_mesh.py` (10 tests) and two output-label literals; the HDA rebuilt.
+Sandbox `tests/t137_w2/` (scripts, `out/`, `out12/`).
+
+- **Network.** `rig_slots` (Python SOP on SPINES: prim `rig_slot`, `rig_rings`, `rig_sides` from `logic.rig_layout`
+  over `GroomData.rig`; excluded locks get -1) -> `rig_mesh` (detail wrangle, input 2 `fx_stack` as made_mesh) ->
+  `RIG_MESH` -> `output3`. Nothing reads it back: outputs 0-2 cook as before, output 3 cooks only when read.
+- **Shape.** Per lock made_mesh's section about the same edited spine (box from width / thickness / mesh extents,
+  Lock width / thickness x, per-handle factors, minimum thickness, tilt), on S rays whatever the Section shape or
+  `mesh_sides`: an unshaped lock the oval through its box, a reshaped one the shape at the S ray angles (`r_at`), its
+  outer envelope while partly applied. Rings at every spine point, then R rings at equal arc length along the spine,
+  each ring point the linear mix of the two spine rings around it. cos / sin only through `det_cossin`.
+- **Order and UVs.** Locks by `lock_id`; per lock ring 0 (root) .. R-1, side 0 .. S-1, then the root cap's centre and the
+  tip cap's (fans of S triangles): R x S + 2 points (194 at 24 x 8). Side 0 is the tilted width axis and the sides turn
+  towards the depth axis tangentu x width axis, side S/4 on it. **This replaces 5.2's "counter-clockwise seen from the
+  root"**, which is the other way round: the turn is W1a's measured outline's, made_mesh's and the section tables', and
+  W5 (5.5) reads the depth axis from side S/4 (seen from the tip it is counter-clockwise). Faces point out (Houdini's
+  winding). Vertex `uv` as made_mesh's (u round, seam duplicated, v root to tip, caps a disc); vertex `groom_id`
+  (`texturecoord`, S-UV item 1) laid out as S-UV's test mesh: 8 cells a row, row r at v r / 8 (slot 64 on continues above
+  v = 1, so no cell ever moves), 1 % gutter, u = side / S (seam 0 and 1), v = 0.05 + 0.9 ring / (R - 1), cap centres at
+  (0.5, 0) and (0.5, 1); every point's vertices name the same (slot, u mod 1, v), as the per-point `groom_id` of the anim
+  cache (P5 after S-ORDER) needs. Point int `lock_id`, prim `name`.
+- **Slots** (`logic.rig_layout`, W1a's `RigRecord`): a lock in the record keeps its slot and its R x S (a `gone` entry
+  too, when its lock is back); any other lock gets a provisional slot from `record.next_slot()` (0 without a record) in
+  lock id order, frozen by the publish that writes the record (W3 / W4 with `take_slot`). So before the first rig
+  publish a deletion moves the provisional slots after it (nothing is frozen yet); with a record it never does.
+- **Numbers** (hython 22.0.466, Helen `helen_edited`, 62 locks): 12,028 points, 12,400 prims (11,408 quads, 992
+  triangles); 0 vertices off their cell, 0 points whose vertices disagree, 0 points whose `groom_id` ring / side differs
+  from their place in the order; quads and caps facing out 11,408 / 11,408 and 992 / 992. Cost of output 3 on a cooked
+  groom (`rig_slots` + `rig_mesh` forced, median of 5): 0.057-0.075 s; recook after each edit below: median 0.05 s,
+  worst 0.44 s (output 1's cook: ~20 s cold).
+- **Plan 7 item 4** (`check4.py`, the edits in order on one scene, `compare2.py`): the topology hash (lock_id per point,
+  every prim's point list, `groom_id` bytes) is the same after handle move, handle delete, handle insert, Width and Depth
+  per handle, tilt, Section shape star / keys / off, Kink / Curl / Bend added, Kink edited, Curl off / on, frizz,
+  length, a second clump level, Bend and Kink removed, Influence 1.5, a density layer, rename, regroup, Update
+  regions, save and reopen (33 steps, 0 errors), and equal step by step in a second process, the points' positions
+  bit for bit too. Each spine or section edit moved the rig mesh (its point hash changed), so the
+  steps acted. A drawn lock appends one tube (194 points at the end, every other lock's points and `groom_id` the same)
+  and its deletion gives back the open state. With a frozen record (written by the check as W3 / W4 will): deleting a
+  drawn lock left its slot empty and every other lock's points and cell the same; the next new lock took the slot after
+  the record's (frozen 61 -> 60, 62 -> 61, 64 -> 62; 62 deleted, then the new 65 -> 63, slot 61 left empty), never the
+  freed one. Output 1 differed between the two processes on 12 steps: they ran multithreaded, hairclump::2.0's known
+  spread (v0.3, S1), not W2; output 2 was the same on every step.
+- **Plan 7 item 1** (`run_out12.sh`, single-threaded, whole-output SHA-1 of every point / prim / vertex attribute and the
+  vertex lists): outputs 1 and 2 of this build equal the v0.3 eq-base `t119_w2b/det_base_ffeb23c` on all 9 scenes (helen_v01, helen_edited, t97_p1_edited, t98_p1 / q1_edited, t98_h1_counts,
+  sh020_t79, sh025_t79, t13_sh020), no node error.
+- **Musts for later waves.** W4 writes the rig mesh (USD with `groom_id` and `st`, FBX with Convert Units on, S-UV items 1
+  and 3) and freezes the provisional slots into the record; W4b makes `uv` render-active (S-UV item 2); W5 decodes with
+  `logic.groom_id_cell`.
+- **Not tested here:** an asset other than Helen's v0.3 scenes; a lock whose spine folds back on itself (its rings may
+  cross, as the made mesh's); excluded locks (left out by `rig_slots`, not exercised by an edit); accept_v03's full
+  `--only eq` (its publish byte check: Publish is untouched by W2 and does not write output 3); Houdini's GUI (nothing
+  of the panel changed); W1's measured section (the rig mesh reads the spine and section W1 leaves on SPINES, so a
+  measured lock needs no change here, but it was not run).
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
@@ -752,6 +870,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W2 merged into the lead (077).** `claude/grooming-v04-w2-rigmesh` (baf0f1b, with W1a's 956bad0);
+  the side order is confirmed and 5.2's wording fixed. W1 (083) goes on from W1a's contract in the lead.
+- **2026-12-07, W2 rig mesh (session 084):** branch `claude/grooming-v04-w2-rigmesh` from the lead (W1a's 956bad0 merged),
+  block "W2 rig mesh" above, sandbox `tests/t137_w2/`. Output 3 built, slots read from `RigRecord` (provisional before
+  the first rig publish). Side order follows W1a's turn (block says why); for the lead to confirm. Not pushed.
 - **2026-12-07, S-SHOT done (spike session t132):** branch `claude/grooming-v04-s-shot-3b3c0d`, result block under
   S-SHOT (section 4); sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t132_s_shot` (scripts, `data/*.json`,
   renders). P6 stays (a): (b) and (c) miss the match rule by two orders of magnitude and render 2.4-6.5 x slower.
