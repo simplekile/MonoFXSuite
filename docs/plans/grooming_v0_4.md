@@ -1505,6 +1505,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   points / Draw lock ended, the select tool was picked" (`grooming_points_state.py` ~3104); Tools › Draw lock works.
   Suspects: the state's `pk.TOOL_KEYS` binding (~2806) against the workspace L hotkey (`grooming_workspace.py` ~204) or
   Houdini's own. UX note: a drawn lock joins group "main" even when that group is hidden, so it draws no hair.
+  More (same session): L works with no tool on and fails in both Edit points steps; B through the same `pk.TOOL_KEYS`
+  works, so Houdini's own L in the viewer is the suspect (`points_keys.py` ~56 says L was checked free). (7) The radial
+  menu (C) › Edit points does nothing (twice; panel Tools › Edit points and Enter work). (8) Ctrl+A in the Select step
+  picks excluded mesh locks (52 picked, 3 drawn not excluded), and a click near a drawn lock picked an excluded one too:
+  a bug unless excluded locks are meant to be pickable for Include. Once, Del in the Select step did nothing (not
+  reproduced).
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
