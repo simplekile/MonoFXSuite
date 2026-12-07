@@ -511,6 +511,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07: early starts to speed up (the user: "đẩy nhanh tiến độ lên").** The app runs at most 5 sessions at
+  once (4 spikes + 083), so three are proposed as cards for the user to start: 084 W2 rig mesh (merges W1a's contract
+  when it lands), 085 W3 pure bone logic (`rig.py`, no network / UI), 086 W7 acceptance scaffold (`accept_v04.py`
+  item 1 live, the rest "not_here"; shot metrics in `qc_metrics.py`). Next when a slot frees: W5's pure matching logic.
 - **2026-12-07: W1a + W1 handed out (the user: "Giao W1a và W1 luôn đi").** Session 083 on a branch from
   `claude/grooming-v04-lead`, W1a first (model contract block), then W1; sandbox `tests/t136_w1/`. W1's panel parts wait
   for A5. W2 starts after W1a's contract is committed.
