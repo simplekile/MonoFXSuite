@@ -2102,7 +2102,7 @@ class GroomingUI(QWidget):
             item, depth = todo.pop()
             text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
             row = item.data(COL_NAME, ROLE_ROW) or {}
-            icon = ST.cells_width(z) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)   # A5: two cells
+            icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)   # A5: two cells
             best = max(best, depth * tree.indentation() + icon + text)
             todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
         header = tree.header()
