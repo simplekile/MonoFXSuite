@@ -731,9 +731,10 @@ def drawn_section(ui, props: dict) -> None:
     lay.addWidget(U._line())
     for key, v in shape["values"].items():
         lo, hi = v["range"]
-        label = v["label"] + (" (mixed)" if v["mixed"] else "")
+        label = v["label"] + (" (mixed)" if v["mixed"] else "") + (" (ramp)" if v.get("ramp") else "")
         row = L._ValueRow(ui, label, v["value"], lo, hi, lambda value, k=key: ui._fire("set_drawn_value", k, value),
-                          unit=v["unit"], tip=S.TAPER_TIP if key == "taper" else
+                          unit=v["unit"], tip=(S.TAPER_RAMP_TIP.format(which=v["ramp"]) if v.get("ramp") else
+                                               S.TAPER_TIP) if key == "taper" else
                           f"{v['label']} at the root, cm (the footprint follows the width: Update regions)",
                           clamp=key == "taper")
         if not v["unit"]:   # the field lines up with the ones followed by "cm"

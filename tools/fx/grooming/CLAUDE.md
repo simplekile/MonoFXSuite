@@ -2139,3 +2139,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
     "main" even when that group is hidden, so it draws no hair: noted only.
   Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.
+- v0.3.x patch t149, pointed lock tips (2026-12-07; sandbox `tests/t149_tips/`, the user's pick A + B of four):
+  - Why tips read wide (Goat screenshot, a 4-handle drawn lock): a drawn lock's width is width x (1 - (1 - taper) u^2)
+    and new locks took taper 0.3, so the asked tip was 30 % of the root (a 2 cm lock: hair 0.82 / 0.72 / 0.61 cm at
+    0.9 / 0.95 / 1.0 of its length). The hair did what was asked. The Tip taper tooltip said "0 = blunt, 1 = pointed",
+    the reverse (taper = the share LEFT at the tip), and a Width / Depth ramp replaces Tip taper with no word (every
+    Goat drawn lock had one, ending at 0.2 / 0.143).
+  - Now: new drawn locks take `config.DRAWN_TAPER_NEW` 0 (the panel's Next lock, `points_keys.ToolRecord`,
+    `draw_lock`, `add_drawn_lock`); the same lock ends 0.35 / 0.20 / 0.10 cm. `DRAWN_TAPER_DEFAULT` 0.3 stays the
+    value a stored lock without one reads and the `Lock` field's default, so saved scenes and fresh Detects keep
+    their bytes. Tooltips read 0 = pointed (`spine.TAPER_TIP`, the toolbar's); Drawn shape's row reads
+    "Tip taper (ramp)" with `TAPER_RAMP_TIP` when a selected lock has a Width or Depth ramp (`values["taper"]["ramp"]`).
+  - Mesh locks were left as they are (the user's call): their hair ends as wide as their mesh (Goat hair / mesh_w at
+    the end median 1.01, p90 1.48; Helen 1.29, p90 1.59); a blunt card gives a blunt tip (Goat hair_top_03 / 04 / 06
+    / 12). Narrowing past the mesh (a Tip setting for every lock, strands onto the spine's tip) was offered and not
+    picked; the last handle's Width x already does it (`place()` multiplies the offset by edit_wf).

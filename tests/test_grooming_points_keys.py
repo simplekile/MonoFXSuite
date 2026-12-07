@@ -31,7 +31,7 @@ def test_interface_names():
     for field in ("tool", "mode", "lock_ids", "width_cm", "thick_cm", "taper"):
         assert hasattr(pk.STATE, field)
     assert "tool" in pk.HOOKS
-    assert pk.STATE.width_cm == config.DRAWN_WIDTH_CM and pk.STATE.taper == config.DRAWN_TAPER_DEFAULT
+    assert pk.STATE.width_cm == config.DRAWN_WIDTH_CM and pk.STATE.taper == config.DRAWN_TAPER_NEW
 
 
 def test_update_calls_hooks_once_per_change(heard):
@@ -414,7 +414,7 @@ def test_hud_values_per_step(rec):
     assert pk.hud_values(rec, locks)["locks"] == "Select a lock"
     pk.update(rec, tool="draw", width_cm=2.5)
     v = pk.hud_values(rec)
-    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_DEFAULT:g}"
+    assert v["width"] == "2.5 cm" and v["taper"] == f"{config.DRAWN_TAPER_NEW:g}"
 
 
 def test_status_text_per_step(rec):

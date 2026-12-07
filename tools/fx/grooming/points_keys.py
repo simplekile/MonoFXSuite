@@ -141,7 +141,7 @@ class ToolRecord:
         self.lock_ids: list[int] = []
         self.width_cm = float(config.DRAWN_WIDTH_CM)
         self.thick_cm = float(config.DRAWN_THICK_CM)
-        self.taper = float(config.DRAWN_TAPER_DEFAULT)
+        self.taper = float(config.DRAWN_TAPER_NEW)
         self.held = ""
         self.message = ""
         self.node = ""
@@ -1022,7 +1022,8 @@ TOOLBAR = (
      {"points/edit"}),
     ("width", "float", "Width", "The next lock's width, cm (the mouse wheel too)", {"draw"}),
     ("thickness", "float", "Depth", "The next lock's depth, cm", {"draw"}),
-    ("taper", "float", "Tip taper", "The next lock's tip: 0 blunt, 1 pointed", {"draw"}),
+    ("taper", "float", "Tip taper",
+     "The next lock's tip: the share of its width left there, 0 pointed, 1 as wide as the root", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
 

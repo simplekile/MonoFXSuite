@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Houdini
+- **MONO Grooming, drawn locks**: a new drawn lock now ends in a point (its **Tip taper** starts at 0; it was 0.3, which left the tip 30 % as wide as the root). Locks already drawn keep their taper. The **Tip taper** tooltip had 0 and 1 the wrong way round: 0 is pointed, 1 keeps the root's width. When a lock has its own Width or Depth ramp, the Drawn shape row reads **Tip taper (ramp)**, since the ramp sets that profile instead.
+
 
 ## [0.1.51] - 2026-12-07
 

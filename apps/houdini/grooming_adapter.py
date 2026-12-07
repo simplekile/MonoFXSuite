@@ -4608,7 +4608,7 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 
 
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
-              taper: float = config.DRAWN_TAPER_DEFAULT, group: str | None = None, name: str = "",
+              taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
               tol_cm: float = config.STROKE_TOL_CM) -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
