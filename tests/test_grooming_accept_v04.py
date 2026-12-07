@@ -110,7 +110,7 @@ def test_nothing_may_be_measured_or_rigged_on_open(av):
 
 def test_every_item_of_the_plan_is_named_and_not_here_until_its_wave(av):
     items = av.NOT_HERE
-    assert {int(k.split("_")[0][1:]) for k in list(items) + list(av.STEP_ROWS)} == set(range(2, 15))
+    assert {int(k.split("_")[0][1:]) for k in list(items) + list(av.STEP_ROWS)} == set(range(2, 16))
     assert not set(items) & set(av.STEP_ROWS)                        # a wave's rows leave NOT_HERE when it lands
     for name, (wave, limit, what) in items.items():
         assert wave.startswith("W") and limit is not None and what, name
@@ -175,7 +175,7 @@ def _rig_runs(hand_differs=()):
 
 def test_items_5_and_6_pass_on_good_runs_and_name_every_row(av):
     rows = av.judge_rig(*_rig_runs())
-    assert {r[0] for r in rows} == set(av.STEP_ROWS)
+    assert {r[0] for r in rows} == set(av.STEP_ROWS) - {"i15_publish_groom_and_rig"}
     assert all(ok for _i, ok, _v in rows)
 
 
@@ -202,3 +202,51 @@ def test_items_5_and_6_fail_on_their_own_miss_only(av, item, breaker):
 def test_items_5_and_6_fail_when_nothing_ran(av):
     rows = av.judge_rig({}, {}, {}, {}, {})
     assert not any(ok for _i, ok, _v in rows)
+
+
+def _drawn_run(ok=True):
+    n = 4
+    names = [f"hair_drawn_{i}" for i in range(n)]
+    return {"drawn": [{"id": i + 1} for i in range(n)], "publish": {"ok": ok, "message": "m"}, "files": list(av_files()),
+            "rig": {"chains_of_drawn": True, "usd_joint_names_equal": True, "end_joints": n, "usd_meshes": names,
+                    "table_meshes": names, "scene_copy_equals": True, "chains": []},
+            "rig_mesh_tubes": n, "errors": [], "steps": []}
+
+
+def av_files():
+    return _load(RUNNER, "accept_v04_files").DRAWN_FILES  # noqa
+
+
+def _trip():
+    num = {"weights": 0.0, "rest_cm": 3e-5, "posed_cm": 2e-4}
+    tab = {"meshes": 4, "topo_same": 4, "table_meshes": 4}
+    return {"usdchecker": 0, "blender_pass": True, "blender": {"r.fbx": dict(num), "r.usd": dict(num)},
+            "tables": {"fbx": dict(tab), "usd": dict(tab)}}
+
+
+def test_item_15_is_judged_on_the_unwired_run_only(av):
+    good, bad = _drawn_run(), _drawn_run(ok=False)
+    both = {"unwired": _trip(), "wired": _trip()}
+    assert [ok for _i, ok, _v in av.judge_drawn(good, bad, both)] == [True]
+    rows = av.judge_drawn(bad, good, both)
+    assert rows[0][1] is False and rows[0][2]["mesh_wired_no_mesh_lock"]["publish_ok"] is True   # beside, not instead
+    assert av.judge_drawn(good, good)[0][1] is False                          # no round trip, no pass
+    missing = _drawn_run()
+    missing["files"] = missing["files"][:-1]
+    assert av.judge_drawn(missing, good, both)[0][1] is False
+    assert av.judge_drawn({}, {})[0][1] is False
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda t: t.update(usdchecker=1),
+    lambda t: t.update(blender_pass=False),
+    lambda t: t["blender"]["r.usd"].update(posed_cm=0.02),
+    lambda t: t["blender"]["r.fbx"].update(weights=2e-4),
+    lambda t: t["tables"]["usd"].update(topo_same=3),
+    lambda t: t["tables"].pop("fbx"),
+])
+def test_item_15_round_trip_holds_item_6s_limits(av, break_it):
+    t = _trip()
+    assert av.drawn_trip_ok(t)
+    break_it(t)
+    assert not av.drawn_trip_ok(t)
