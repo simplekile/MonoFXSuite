@@ -762,10 +762,10 @@ lesson: "files do not overlap" was wrong once).
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | ◐ logic xong (085); 088 network + UI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ○ | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
-| **W4b Blender import** | ◐ 089 | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
+| **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | ◐ logic ✅ b4ec13a (090); network chờ W3 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W6 Sim fallback** | ○ | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
-| **W7 Acceptance** | ◐ 086 khung accept | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
+| **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
 | **W9 User look, release** | ○ | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
 
@@ -986,6 +986,40 @@ worst root, any lock, any frame. Item 9's 1.45 x is graded on every strand's max
 The reference (v0.2b t79, "up to 1.45") does not say which statistic it used. A run that fails only on the max is a
 FAIL until t79's statistic is traced. The limit is not loosened.
 
+### W7 scaffold (086, 2026-12-07)
+
+Files: `tests/houdini/grooming/accept_v04.py` (judging + run, importable without Houdini), `accept_v04_eq.py` (one
+scene in its own process), `tests/test_grooming_accept_v04.py`, `tests/test_grooming_check_shot.py`; shot metrics in
+`.claude/skills/grooming-check/scripts/qc_metrics.py` (`SHOT_LIMITS`, skill section 1b). Sandbox
+`tests/t138_w7/run_accept.sh <new out folder> [--only i1]` (eq-base `t119_w2b/det_base_ffeb23c`, scenes `work_v03`).
+
+- Item 1: v0.3's `--eq-base` scene list (4 shot variants; 7 Helen scenes, 10 base runs and 2 of this build each).
+  Held: output 1 (v0.3's digest), output 2 (every attribute and the topology), both publish USDs' content (every
+  prim, authored attribute, relationship, stage unit / axis; the publish JSON records are left out: dates, schema),
+  and `groom_data` as stored right after opening holds no `measured` lock and no `rig` record. Wider than v0.3's
+  accept: output 2 and the publish on every scene but the two frame-30 variants, which only cook.
+  Helen keeps v0.3's definition 1 (a known-varying lock may move no more than the base's own run-to-run spread).
+- Items 2-14: named rows in `accept_v04.NOT_HERE`, each with its wave and its number from section 7;
+  `v04_accepted` is false while any row is not_here, and for any `--only` run. A wave adds its step to `Run` and
+  removes its rows. `KNOWN` is empty.
+- Shot metrics (items 8, 9, 10, 14): pure numpy, tested on a synthetic scalp and two tubes: the rigid control passes,
+  each fault fails (root zone off, one root 0.05 cm off, stretch, kink, fold, jump, tube moved 1 cm, wrong match,
+  missing or reshaped strand, NaN, nothing measured). Item 10 is graded on the whole mesh (t56) and also on each
+  lock's own tube (stricter than the words: one wrong tube of 61 cannot move a whole-groom p95).
+- Item 1 again after the lead's A5 and PR #85 (the user's ask, 2026-12-07; `tests/t138_w7/item1_a5/accept.json`,
+  commit 1c068e8): **42 checks, 42 pass, 0 FAIL, 0 KNOWN**, 18 min; no lock outside a base state. pytest 2039 passed,
+  12 skipped. HDA, adapter, build, model, logic and config are unchanged from v0.3's merge 630486b there.
+- W1: `opened_actions` reads W1a's contract as committed in 956bad0 (`locks[].measured`, top-level `rig`, null until
+  set; an empty rig record counts as written). W1a's code was read, not merged or run here.
+- Item 1 run (2026-12-07, `tests/t138_w7/item1/accept.json`, commit 8cb1206 = this branch with the lead's dac4c41
+  merged; its grooming code equals v0.3's): **42 checks, 42 pass, 0 FAIL, 0 KNOWN**, 32 min with 3 jobs. Every Helen
+  lock matched a base state exactly (the base's own spread over 10 runs was at most 1.2e-5 cm, locks 17 and 59). The
+  base build binds its own HDA and adapter, checked apart on helen_edited. The run was `--only i1`, so
+  `v04_accepted` is false. It has not been run against a build whose output differs: that it fails there is shown
+  only by `test_grooming_accept_v04.py`'s cases.
+- Not tested: the metrics on a real shot (nothing feeds them yet) and `mesh_distance`'s speed at Helen's size (it
+  fans quads; `xyzdist` is bilinear); items 2-14; no GUI.
+
 ## 8. Order and time
 
 1. Picks P1-P15 answered (one sitting, the lead brings the list). Spikes that need none start at once.
@@ -1036,6 +1070,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   provisional until 080's S-ROOT / S-ANIM. No push.
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
+- **2026-12-07, W4b and W7 scaffold merged (the user: "gom W4b và W7 vào lead đi").** W4b 69779ec (089): Import
+  MONO hair rig, per-point `groom_id` in the anim cache, `blender -b` 103 / 103; the head link stays a Child Of
+  constraint (no join) unless the user says otherwise; its note added to `tools/fx/grooming/CLAUDE.md` by the lead.
+  W7 19b6b9e (086): `accept_v04.py` item 1 42 / 42 on 1c068e8 (outputs 1 / 2 and publish equal `det_base_ffeb23c`).
 - **2026-12-07, W5 logic merged (the user: "gom W5 logic vào lead đi").** 090's b4ec13a (`shot.py`, 46 tests);
   its two readings confirmed. W5's network half waits for W3's `build_hda.py` region (088) and S-ROOT / S-ANIM (080).
 - **2026-12-07, W3 UI: the user picked mockup A** (`tests/t141_w3/mockups/mockups.png`): bone icon toggle beside
@@ -1060,6 +1098,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   the anim cache. P5 (a)'s disk condition fails as written (+5.7 % on 48 frames); a per-point `groom_id` primvar gives
   +1.4 %: for the lead to bring to the user. W2 / W4 / W4b musts: `texturecoord` type on `groom_id`, Convert Units on,
   texturing map render-active on import. No code change, no push.
+- **2026-12-07, W7 scaffold (086):** branch `claude/elastic-mestorf-29381e`, block "W7 scaffold" in section 7.
+  `accept_v04.py` item 1 live, items 2-14 not_here; shot metrics in `qc_metrics.py`. Each wave adds its own step and
+  removes its not_here rows. No push.
 - **2026-12-07, S-SKEL done (t133):** branch `claude/grooming-v04-s-skel-b43b9a`, block "S-SKEL result" in section 4.
   P4 (a) and P15 (a) hold. For W3 / W4 / W4b: ROP FBX Character Output with Remove Scaling from Joint Transforms on;
   the UsdSkel from SOP Import UsdSkel Character must be fixed with pxr (purpose, visibility, bind / rest transforms);
