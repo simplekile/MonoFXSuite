@@ -2139,3 +2139,38 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
     "main" even when that group is hidden, so it draws no hair: noted only.
   Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.
+- t147, v0.3.x the Goat's menus (the user's picks 2026-12-07, layout A: flat menus; plan block "t147"):
+  - Controller part is the mixin `menus.MenusMixin` (first in GroomController's bases), the view's part `ui_menus.py`;
+    both LF, `controller.py` / `ui.py` (CRLF) only got hooks. Every action is ONE undo step with a result line, no
+    dialog: Duplicate (adapter `duplicate_lock` per lock inside `_one_step`, the copies become the selection, Ctrl+D in
+    the panel), Copy / Paste settings (the panel's clip, not the scene's: the copy's overrides REPLACE the target's;
+    onto locks or groups), Move to group (`_apply_move`, the drop's own write; "New group" makes `group_N` and starts
+    its rename), group Rename (F2 or the menu: the group row is editable), Exclude / Include group (`_lock_flag` on
+    its locks), Delete group.
+  - Delete group (the user: its locks go with it): drawn locks are deleted (`delete_drawn_locks`, same undo step),
+    mesh locks go to **Deleted locks** (`config.DELETED_GROUP` "_deleted"), a real group kept last in `groups`
+    (`model._deleted_last`, `_group_order`), shown as a top-level row after Missing locks: archive icon, not
+    renamable, not draggable, no Delete, only the View block in its menu, its locks excluded. Leaving it (Move to
+    group, a drop, New group) sets `excluded` False ("back in the hair"); nothing can be dropped INTO it. Masks /
+    effects scoped to the deleted group stay and are named ("reach no lock now"). All locks' counts leave it out.
+  - Give settings › Keep the name (a tick first in the submenu, `_StayMenu` keeps the menu open on it; remembered in
+    the panel prefs `keep_name`) and the same tick in the missing lock's Properties: the target takes the missing
+    lock's name; `Lock.mesh_name` keeps the piece's own name so Detect (`logic.match_locks` by name) still matches
+    it. A name another lock holds is not taken (the line says so).
+  - A toggle item with an icon (Flip root, Exclude from hair, Keep the name) draws its icon in ACCENT while on: Qt draws
+    no check mark beside an icon, so the state was invisible.
+  - Viewport state menu (both points steps): the template holds each step's own items, then shared blocks with
+    separators: View (Isolate, Hide, Frame, F its hotkey `view_frame`), the lock ops, Hair (Flip root / Exclude /
+    Reset shape, `points_keys.HAIR_ITEMS`), Remove. `onMenuPreOpen` -> `_menu_lock_states` relabels (Include in hair,
+    Root back at the scalp end) and turns them off with no lock (Reset shape: no edited lock). `menu_lock_action`
+    acts on the picked locks, else the one under the mouse; Hide / Flip / Exclude / Reset shape one undo step each,
+    Isolate / Frame view states.
+  - F2 in Houdini (the GUI check): the tree takes F2 itself (`_LayerTree._rename_key`, ShortcutOverride accepted, as
+    Del in t145), and `set_selection` makes the first selected row the current one: a group picked from code or
+    a refresh left the current row on All locks, so F2 opened no editor. Offscreen tests never saw either.
+  - `real_input.button(down, right=True)` sends the right button (GUI tests open context menus for real).
+  - Save path ported from 091's f9596e4 (`build_hda._usdexport_save_path` on both USD Exports): a Goat publish
+    no longer warns "The layer imported from SOPs has no save path set"; both USDs byte-equal to 29d32c2's HDA
+    (hython, `HOUDINI_MAXTHREADS=1`, sandbox `t147_ui_menus/pubcheck/`).
+  Check: pytest `tests/test_grooming_t147_menus.py`, GUI `tests/houdini/grooming/accept_t147_gui.py` (real right
+  clicks on rows and menu items, F2, Ctrl+Z, the viewport RMB and F).

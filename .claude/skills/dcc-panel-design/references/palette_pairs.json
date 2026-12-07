@@ -124,6 +124,9 @@
     {"label": "MONO Grooming A5: ACCENT picked cell outline on SELECTED", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
     {"label": "MONO Grooming A5: TEXT_META open cell outline on PANE", "fg": "#8e8e98", "bg": "#17171b", "kind": "ui"},
     {"label": "MONO Grooming A5: TEXT_META guide line on STACK_BG", "fg": "#8e8e98", "bg": "#1c1c21", "kind": "ui"},
-    {"label": "MONO Grooming A5: Guide cell strand on its field", "fg": "#d8d8de", "bg": "#2a2a31", "kind": "ui"}
+    {"label": "MONO Grooming A5: Guide cell strand on its field", "fg": "#d8d8de", "bg": "#2a2a31", "kind": "ui"},
+    {"label": "MONO Grooming t147: Delete group icon TEXT_ERROR in a menu (BG_RAISED)", "fg": "#fca5a5", "bg": "#18181d", "kind": "ui"},
+    {"label": "MONO Grooming t147: Deleted locks archive icon TEXT_LABEL on PANE", "fg": "#a3a3ae", "bg": "#17171b", "kind": "ui"},
+    {"label": "MONO Grooming t147: menu item text TEXT_PRIMARY on BG_RAISED", "fg": "#ededf0", "bg": "#18181d", "kind": "text"}
   ]
 }

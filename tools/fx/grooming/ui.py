@@ -106,6 +106,7 @@ from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_effects as E
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
+from tools.fx.grooming import ui_menus as MN
 from tools.fx.grooming import spine as S
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
@@ -977,8 +978,13 @@ class _LayerTree(QTreeWidget):
         return event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not event.modifiers() \
             and self.state() != QAbstractItemView.State.EditingState
 
+    def _rename_key(self, event) -> bool:
+        """t147: F2 renames the current row (a group, a layer): in Houdini a shortcut took it before the tree's own
+        EditKeyPressed (the GUI check's F2 opened no editor)."""
+        return event.key() == Qt.Key.Key_F2 and not event.modifiers()             and self.state() != QAbstractItemView.State.EditingState
+
     def event(self, event) -> bool:  # noqa: D401
-        if event.type() == QEvent.Type.ShortcutOverride and self._delete_key(event):
+        if event.type() == QEvent.Type.ShortcutOverride and (self._delete_key(event) or self._rename_key(event)):
             event.accept()
             return True
         return super().event(event)
@@ -1529,6 +1535,7 @@ class GroomingUI(QWidget):
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(lambda e=event: self._fire(e))
         SP.install_keys(self)
+        MN.install_keys(self)   # t147: Ctrl+D
         SP.install_tree_tools(self)
         self._apply_size(refresh=False)
 
@@ -2253,7 +2260,7 @@ class GroomingUI(QWidget):
             if row["kind"] == SEL_DEFAULTS:
                 root = item
                 self._tree.addTopLevelItem(item)
-            elif row["kind"] == SEL_GROUP and root is not None:
+            elif row["kind"] == SEL_GROUP and root is not None and not row.get("deleted"):
                 root.addChild(item)
             else:
                 self._tree.addTopLevelItem(item)
@@ -2261,7 +2268,7 @@ class GroomingUI(QWidget):
                 child_item = self._make_item(child, parent=row)
                 item.addChild(child_item)
                 ST.add_stack(self, child_item, child, self._collapsed)
-                locks += child["kind"] == SEL_LOCKS
+                locks += child["kind"] == SEL_LOCKS and not row.get("deleted")   # t147: Deleted locks apart
             key = (row["kind"], row["id"])
             item.setExpanded(first or key in expanded or row["kind"] == SEL_DEFAULTS and key not in self._collapsed)
         L.expand_layers(self, self._collapsed)
@@ -2272,7 +2279,7 @@ class GroomingUI(QWidget):
                 it.setExpanded(key in expanded or key == opened)
         ST.expand_stacks(self, self._collapsed, opened)
         ST.show_target(self, rows)
-        groups = sum(r["kind"] == SEL_GROUP for r in rows)
+        groups = sum(r["kind"] == SEL_GROUP and not r.get("deleted") for r in rows)
         self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
         E.set_counts(self, locks=locks)
         self._tree_head.fit()   # the count changed: one row or two
@@ -2351,14 +2358,18 @@ class GroomingUI(QWidget):
                 item.setData(COL_NAME, ROLE_ROW, row)
         item.setText(COL_NAME, name)
         flags = item.flags()
-        if kind not in (SEL_GROUP, SEL_LOCKS):
+        if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
             flags &= ~Qt.ItemFlag.ItemIsDragEnabled
+        if kind == SEL_GROUP and not row.get("deleted"):   # t147: F2 / the menu's Rename
+            flags |= Qt.ItemFlag.ItemIsEditable
         item.setFlags(flags & ~Qt.ItemFlag.ItemIsDropEnabled)
         if kind in (SEL_GROUP, SEL_DEFAULTS, ORPHANS_ROW):
             item.setFont(COL_NAME, z.font("name"))
         else:
             item.setFont(COL_NAME, z.font("body"))
-        if kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
+        if kind == SEL_GROUP and row.get("deleted"):   # t147: Deleted locks, as Missing locks
+            item.setIcon(COL_NAME, _lucide_icon("archive", z.px(14), TEXT_LABEL))
+        elif kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
             rgb = row.get("color", (0.6, 0.6, 0.6))
             hexc = DIM if row["dimmed"] else "#%02x%02x%02x" % tuple(int(max(0.0, min(1.0, c)) * 255) for c in rgb)
             item.setIcon(COL_NAME, _lucide_icon("folder", z.px(16), hexc))
@@ -2434,6 +2445,11 @@ class GroomingUI(QWidget):
             first = self._rows[(SEL_DEFAULTS, "")]
             first.setSelected(True)
         if first is not None:
+            # t147: the selected row is the current one too, so F2 renames what is selected (the GUI check: a group
+            # picked, F2 went to All locks, the current row left from before)
+            from PySide6.QtCore import QItemSelectionModel
+            if self._tree.currentItem() not in [self._rows.get((kind, i)) for i in ids] + [first]:
+                self._tree.setCurrentItem(first, COL_NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
             self._tree.scrollToItem(first)
         self._filling = False
 
@@ -2657,8 +2673,12 @@ class GroomingUI(QWidget):
             reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
                                     " lock that is the same piece renamed or reshaped); the lock keeps its own"
                                     " settings the missing lock does not set")
+            keep = MN.keep_name_box(self, next((r["name"] for r in self._selected_rows()
+                                                if r.get("id") == orphan_id), str(orphan_id)))
+            self._props_lay.addWidget(keep)
             reassign.clicked.connect(lambda: combo.currentData() is not None
-                                     and self._fire("reassign_orphan", orphan_id, combo.currentData()))
+                                     and self._fire("reassign_orphan", orphan_id, combo.currentData(),
+                                                    keep_name=keep.isChecked()))
             row.addWidget(combo, stretch=1)
             row.addWidget(reassign)
         many = len(ids) > 1
@@ -2826,6 +2846,8 @@ class GroomingUI(QWidget):
         row = item.data(COL_NAME, ROLE_ROW) or {}
         if ST.renamed(self, row, item.text(COL_NAME).strip()):   # A5: an effect or its mask
             return
+        if MN.renamed(self, row, item.text(COL_NAME).strip()):   # t147: a group
+            return
         if row.get("kind") == SEL_LAYER and item.text(COL_NAME).strip() != row.get("name"):
             name = item.text(COL_NAME).strip()
             QTimer.singleShot(0, lambda: self._fire("rename_layer", row["id"], name))
@@ -2912,42 +2934,10 @@ class GroomingUI(QWidget):
         if row["kind"] == SEL_LAYER:
             L.layer_menu(self, row, menu)
             return
-        if row["kind"] in (SEL_GROUP, SEL_LOCKS):
-            kind, ids = self._targets(row)
-            visible = row.get("visible", True)
-            menu.addAction(_lucide_icon("eye-off" if visible else "eye", z.px(15)), "Hide" if visible else "Show") \
-                .triggered.connect(lambda: self._fire("set_visible", kind, ids, not visible))
-            menu.addAction(_lucide_icon("focus", z.px(15)), "Isolate    I").triggered.connect(
-                lambda: self._fire("isolate"))
-            menu.addAction(_lucide_icon("scan-search", z.px(15)), "Frame    F").triggered.connect(
-                lambda: self._fire("frame"))
-            self._display_menu(row, menu.addMenu(_lucide_icon("monitor", z.px(15)), "Display"))
-            # W1 (notes 23, 25): the resets live here, on every picked row at once (one undo step)
-            menu.addAction(_lucide_icon("rotate-ccw", z.px(15)), "Reset settings").triggered.connect(
-                lambda: (self._fire("select", kind, tuple(ids)), self._fire("reset_settings")))
-        if row["kind"] == SEL_LOCKS:
-            unsure = [r["id"] for r in self._selected_rows() if r["kind"] == SEL_LOCKS
-                      and ({"unsure", "new"} & set(r["badges"]))] or \
-                     ([row["id"]] if {"unsure", "new"} & set(row["badges"]) else [])
-            act = menu.addAction(_lucide_icon("badge-check", z.px(15)), "Confirm match")  # not "check": reads as ticked
-            act.setEnabled(bool(unsure))
-            act.triggered.connect(lambda: self._fire("confirm", unsure))
-            menu.addSeparator()
-            _kind, ids = self._targets(row)
-            flip = menu.addAction("Flip root")
-            flip.setCheckable(True)
-            flip.setChecked(bool(row.get("root_flip")))
-            flip.triggered.connect(lambda on: self._fire("set_root_flip", ids, on))
-            excl = menu.addAction("Exclude from hair")
-            excl.setCheckable(True)
-            excl.setChecked(bool(row.get("excluded")))
-            excl.triggered.connect(lambda on: self._fire("set_excluded", ids, on))
-            SP.row_menu(self, row, menu, ids)
+        if row["kind"] == SEL_LOCKS:     # t147: layout A (`ui_menus`)
+            MN.lock_menu(self, item, row, menu)
         if row["kind"] == SEL_GROUP:
-            colors = menu.addMenu(_lucide_icon("palette", z.px(15)), "Color")
-            for rgb in SWATCHES:
-                colors.addAction(_swatch(rgb, z.px(14)), "").triggered.connect(
-                    lambda _c=False, c=rgb: self._fire("set_group_color", row["id"], c))
+            MN.group_menu(self, item, row, menu)
         if row["kind"] == ORPHANS_ROW:   # t145: one short menu (it held a submenu per missing lock)
             n = item.childCount()
             every = [item.child(i).data(COL_NAME, ROLE_ROW)["id"] for i in range(n)]
@@ -2958,24 +2948,10 @@ class GroomingUI(QWidget):
         if row["kind"] == SEL_ORPHAN:
             _kind, ids = self._targets(row)
             if len(ids) == 1:
-                sub = QMenu(f"Give settings of {row['name']} to", menu)
-                sub.setIcon(_lucide_icon("git-merge", z.px(15)))
                 targets = (self._props or {}).get("targets") if self._props_selection_id() == row["id"] else None
                 if targets is None:
                     targets = self._ask("give_targets", row["id"]) or []
-                others = None
-                for lock_id, name, match, tier in targets:
-                    where = sub
-                    if tier == "other":
-                        if others is None:
-                            sub.addSeparator()
-                            others = QMenu("Other locks...", sub)
-                            sub.addMenu(others)
-                        where = others
-                    where.addAction(name + (f"  ({match})" if match != "ok" else "")).triggered.connect(
-                        lambda _c=False, o=row["id"], t=lock_id: self._fire("reassign_orphan", o, t))
-                sub.setEnabled(bool(targets))
-                menu.addMenu(sub)
+                MN.give_menu(self, row, menu, targets)   # t147: Keep the name first
             many = len(ids) > 1
             menu.addAction(_lucide_icon("trash", z.px(15)),
                            f"Delete {len(ids)} missing locks    Del" if many else "Delete missing lock    Del"

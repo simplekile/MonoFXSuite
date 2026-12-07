@@ -26,6 +26,7 @@ from tools.fx.grooming import spine
 from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
 from tools.fx.grooming.cells import CellsMixin
+from tools.fx.grooming.menus import MenusMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -207,7 +208,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -471,9 +472,11 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
         so no lock is out of sight."""
         rows: list[dict] = [{"kind": SEL_DEFAULTS, "id": "", "name": ALL_LOCKS, "badges":
                              ["edited"] if data.defaults else [],
-                             "count": len(data.locks),   # the lock count on the row (the user's ask, 2026-12-07)
+                             # the lock count on the row (the user's ask, 2026-12-07); Deleted locks not in it
+                             "count": sum(lk.group != config.DELETED_GROUP for lk in data.locks),
                              "meta": "Settings every lock takes, unless its group or the lock sets its own"}]
         isolated = set(self.isolated) if self.isolated else None
+        deleted_row = None
         for gid in self._group_order(data):
             g = data.group(gid)
             group_visible = g.visible if g else True
@@ -505,6 +508,10 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                 "count": len(locks),
                 "children": children,
             })
+            if gid == config.DELETED_GROUP:   # t147: after Missing locks, at the tree's top level, as Missing locks
+                deleted_row = rows.pop()
+                deleted_row.update(deleted=True, badges=[], display=None,
+                                   meta=f"{len(locks)} of deleted groups, no hair; Move to group brings one back")
         if data.orphans:
             rows.append({
                 "kind": ORPHANS_ROW, "id": ORPHANS_ROW, "name": "Missing locks", "badges": [],
@@ -513,13 +520,18 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                               "badges": ["edited"] if o.overrides else [], "meta": o.group}
                              for o in data.orphans],
             })
+        if deleted_row is not None and deleted_row["children"]:
+            rows.append(deleted_row)
         return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
 
     @staticmethod
     def _group_order(data: model.GroomData) -> list[str]:
         """Groups as the tree shows them: the data's order, then groups only the locks name."""
-        group_ids = [g.id for g in data.groups]
-        return group_ids + sorted({lk.group for lk in data.locks} - set(group_ids))
+        group_ids = [g.id for g in data.groups if g.id != config.DELETED_GROUP]
+        order = group_ids + sorted({lk.group for lk in data.locks} - set(group_ids) - {config.DELETED_GROUP})
+        has_deleted = data.group(config.DELETED_GROUP) is not None or \
+            any(lk.group == config.DELETED_GROUP for lk in data.locks)
+        return order + [config.DELETED_GROUP] if has_deleted else order   # t147: Deleted locks always last
 
     def _own_level(self, data: model.GroomData) -> tuple[str, list[dict[str, float]]]:
         """(source name of the selection's own level, the override dicts an edit writes into)."""
@@ -1070,10 +1082,17 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
         orphan = next((o for o in data.orphans if o.id == orphan_id), None)
         return self.give_targets(data, orphan) if orphan is not None else []
 
-    def reassign_orphan(self, orphan_id: int, lock_id: int) -> bool:
+    keep_name: bool = False   # t147: Give settings › Keep the name (the panel sets it from its prefs)
+
+    def set_keep_name(self, on: bool) -> None:
+        self.keep_name = bool(on)
+
+    def reassign_orphan(self, orphan_id: int, lock_id: int, keep_name: bool | None = None) -> bool:
         """An orphan's settings and the density layers it owned go to *lock_id* (usually a lock detect
         marked new), and the orphan leaves the list. The lock keeps its id and its name (the hair-mesh piece's name, which the next
-        Detect matches by), so the geometry stays matched; its match is ok."""
+        Detect matches by), so the geometry stays matched; its match is ok. *keep_name* (None: the panel's Keep the
+        name tick) gives the lock the missing lock's name; a lock of the mesh still matches its piece by `mesh_name`."""
+        keep = self.keep_name if keep_name is None else bool(keep_name)
         holder: dict = {}
 
         def change(data: model.GroomData):
@@ -1093,15 +1112,21 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                     and lk.overrides[model.SECTION_SETTING] != orphan.overrides[model.SECTION_SETTING]:
                 replaced.append("Section")
             kept = [said(k, own[k]) for k in sorted(own) if k not in theirs]
+            old_name = lk.name or f"lock {lk.id}"
             # its settings and the density layers it owned (v0.2a: a layer owned by a lock follows it)
-            layers = data.reassign_orphan(orphan_id, lock_id) or []
-            holder["text"] = f"{orphan.name or orphan.id} reassigned to lock {lk.id}"
+            layers = data.reassign_orphan(orphan_id, lock_id, keep_name=keep) or []
+            if keep and lk.name == orphan.name and orphan.name and orphan.name != old_name:
+                holder["text"] = f"{old_name} is now {lk.name}, with its settings"
+            else:
+                holder["text"] = f"{orphan.name or orphan.id} reassigned to lock {lk.id}"
+                if keep and orphan.name and lk.name != orphan.name:
+                    holder["text"] += f" (kept {old_name}: another lock is named {orphan.name})"
             if layers:
                 holder["text"] += f" with its {len(layers)} density layer{'s' if len(layers) != 1 else ''}"
             if replaced:
-                holder["text"] += f"; replaced {lk.name}'s own " + ", ".join(replaced)
+                holder["text"] += f"; replaced {old_name}'s own " + ", ".join(replaced)
             if kept:
-                holder["text"] += f"; kept {lk.name}'s own " + ", ".join(kept)
+                holder["text"] += f"; kept {old_name}'s own " + ", ".join(kept)
 
         ok = self._edit(f"{UNDO_PREFIX}reassign orphan {orphan_id}", change)
         if ok:
@@ -1662,6 +1687,8 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
             if len(dragged) != 1:
                 return "Drag one group at a time"
             gid = dragged[0][1]
+            if gid == config.DELETED_GROUP:
+                return f"{config.DELETED_GROUP_NAME} stays last"
             if tkind is None:
                 before = None
             elif tkind == SEL_DEFAULTS:
@@ -1671,6 +1698,8 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
             elif tkind == SEL_GROUP:
                 if tid == gid:
                     return "A group cannot go onto itself"
+                if tid == config.DELETED_GROUP:
+                    return f"{config.DELETED_GROUP_NAME} stays last"
                 if where == DROP_ON:
                     return "Groups do not nest"
                 at = order.index(tid) + (1 if where == DROP_BELOW else 0)
@@ -1690,6 +1719,10 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
             return f"{ALL_LOCKS} holds the groups: drop the locks into a group"
         if tkind in (SEL_ORPHAN, ORPHANS_ROW):
             return "Missing locks are no longer in the hair mesh: drop into a group"
+        if tkind == SEL_GROUP and tid == config.DELETED_GROUP:
+            return f"{config.DELETED_GROUP_NAME} takes locks only from Delete group: drop into a group"
+        if tkind == SEL_LOCKS and data.lock(tid) is not None and data.lock(tid).group == config.DELETED_GROUP:
+            return f"{config.DELETED_GROUP_NAME} takes locks only from Delete group: drop into a group"
         if tkind == SEL_GROUP:
             group, before = tid, None
             if where == DROP_BELOW:  # just under the group's own row: first in it
@@ -1725,6 +1758,10 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
             if plan != "Already there":
                 self.view.set_message(f"Not moved: {plan}")
             return False
+        return self._apply_move(plan)
+
+    def _apply_move(self, plan: dict) -> bool:
+        """A drop's plan (or Move to group's), ONE undo step. Locks out of Deleted locks grow hair again (t147)."""
         holder: dict = {}
 
         def change(data: model.GroomData):
@@ -1733,11 +1770,20 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                 data.move_group(plan["group_id"], plan["before"])
                 holder["text"] = f"Moved group {plan['group_id']}"
                 return None
-            ids, gid = plan["locks"], plan["group"]
+            ids, gid = [i for i in plan["locks"] if data.lock(i) is not None], plan["group"]
+            if not ids:
+                return False
             before = {i: data.resolve(i) for i in ids}
             changed_group = any(data.lock(i).group != gid for i in ids)
+            back = [i for i in ids if data.lock(i).group == config.DELETED_GROUP and gid != config.DELETED_GROUP]
+            if not changed_group and plan.get("before") is None and plan.get("menu"):
+                g = data.group(gid)
+                holder["text"] = f"Already in {(g.name if g else gid) or gid}"
+                return False
             self._ensure_group(data, gid)
             data.move_locks(ids, gid, plan["before"])
+            for i in back:
+                data.lock(i).excluded = False
             g = data.group(gid)
             where_to = (g.name if g else gid) or gid
             text = f"Moved {self._count(SEL_LOCKS, ids)} to {where_to}" if changed_group else \
@@ -1753,12 +1799,14 @@ class GroomController(CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
                         now = setting_text(key, next(iter(new))) if len(new) == 1 else "mixed"
                         diffs.append(f"{SETTING_LABELS[key]} {was} → {now}")
                 text += ("; from the new group: " + ", ".join(diffs)) if diffs else "; settings unchanged"
+                if back:
+                    text += f"; {self._count(SEL_LOCKS, back)} back in the hair"
                 text += "; regions out of date"
             holder["text"] = text
 
         what = "group" if "group_id" in plan else self._count(SEL_LOCKS, plan["locks"])
         ok = self._edit(f"{UNDO_PREFIX}move {what}", change)
-        if ok:
+        if ok or holder.get("text"):
             self.view.set_message(holder["text"])
         return ok
 
@@ -2005,6 +2053,11 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_excluded", controller.set_excluded)
     ui.on("can_drop", controller.plan_drop)
     ui.on("drop", controller.drop)
+    # t147, the Goat's menus (layout A): lock row, group row, Give settings › Keep the name
+    for name in ("duplicate_locks", "copy_settings", "paste_settings", "settings_source", "move_to_group",
+                 "new_group_for", "rename_group", "set_group_excluded", "delete_group", "group_menu_state",
+                 "set_keep_name"):
+        ui.on(name, getattr(controller, name))
     ui.on("poll", controller.poll)
     ui.on("refresh", controller.refresh)
     # density layers (v0.2a)

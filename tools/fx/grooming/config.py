@@ -215,6 +215,11 @@ UNDO_DEFORM_GB = 4.0
 # `width_cm`, `thick_cm`, `taper`.
 SOURCE_MESH = "mesh"           # a lock detected from a hair mesh piece
 SOURCE_DRAWN = "drawn"         # a lock drawn on the skin (no mesh; Detect leaves it alone)
+# v0.3.x (the user, 2026-12-07, t147): Delete group deletes its drawn locks; its locks of the mesh (their piece is still
+# in the hair mesh) go to this group, drawn last in the tree like Missing locks, left out of the hair. Move to group
+# brings one back
+DELETED_GROUP = "_deleted"
+DELETED_GROUP_NAME = "Deleted locks"
 LOCK_SOURCES: tuple[str, ...] = (SOURCE_MESH, SOURCE_DRAWN)
 # How many handles a lock shows (the user, U1, 2026-11-20): one every HANDLE_SPACING_CM of its length, at least
 # HANDLES_MIN, at most HANDLES_MAX (Helen: fringe 4-5, the 89.6 cm back locks 12); a per-lock number (`handles`)

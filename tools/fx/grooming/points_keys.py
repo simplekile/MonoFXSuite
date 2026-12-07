@@ -90,6 +90,13 @@ LOCK_OPS = {
     "paste_shape": (("ctrl+shift+v",), "Ctrl+Shift+V", "Paste shape on the picked locks (Ctrl + Shift + V)"),
     "remove": (("del", "delete"), "Del", "Remove: exclude from hair / delete a drawn lock (Del)"),
 }
+# t147 (the Goat's menus, layout A, the user's pick 2026-12-07): blocks under the step's own items, the same in both
+# steps: View, the lock operations, Hair, Remove. Each acts on the picked locks (the lock under the mouse when none is
+# picked). F frames them (the hotkey of view_frame, as Paint's F); I stays the panel's (the state has no I).
+VIEW_ITEMS = (("view_isolate", "Isolate the picked locks"), ("view_hide", "Hide the picked locks"),
+              ("view_frame", "Frame the picked locks (F)"))
+HAIR_ITEMS = (("hair_flip", "Flip root"), ("hair_exclude", "Exclude from hair"), ("hair_reset_shape", "Reset shape"))
+FRAME_HOTKEY = "F"
 # the orientation of Houdini's xform handle on the picks (B7', the user): `points_view.ORIENTS`
 ORIENTS = ("world", "local", "normal", "view")
 ORIENT_LABELS = {"world": "World", "local": "Local", "normal": "Scalp normal", "view": "View"}
@@ -1117,9 +1124,24 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     """The right-click menu: (item id, label, hotkey or ""). No letter key is bound by the state any more: T / R / E
     are Houdini's handle modes (the user, 2026-11-30); N, Shift + N, Enter, minus and plus come as key events
     (`key_action`), so they show in labels only."""
+    return [item for block in menu_blocks(step) for item in block]
+
+
+def menu_blocks(step: str = STEP_EDIT) -> list[list[tuple[str, str, str]]]:
+    """`menu_items` in its blocks (t147, layout A): the step's own items, View, the lock operations, Hair, Remove. The
+    state's template puts a separator between blocks; only the first block differs between the steps."""
+    common = [[(i, t, "") for i, t in VIEW_ITEMS],
+              [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items() if op != "remove"],
+              [(i, t, "") for i, t in HAIR_ITEMS],
+              [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items() if op == "remove"]]
+    return [step_own_items(step)] + common
+
+
+def step_own_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
+    """The items only one step has (Select: picking locks; Edit: the handles)."""
     if step == STEP_SELECT:
         return [("pick_all", "Pick all locks (Ctrl + A)", ""), ("pick_none", "Pick no lock (Esc)", ""),
-                ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")] +             [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
+                ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")]
     items = [(f"mode_{m}", f"Handle: {MODE_LABELS[m]}" + (" (U)" if m == SECTION_MODE else ""), "")
              for m in MODES if m != "redraw"]
     items += [("redraw_next", "Redraw, next drag", "")]
@@ -1130,7 +1152,6 @@ def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
     items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
     items += [("pick_through", "Pick through", ""), ("live_hair", "Live hair while dragging", ""),
               ("select", "Back to picking locks (Esc)", "")]
-    items += [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items()]
     return items
 
 
@@ -1138,6 +1159,15 @@ def step_item_ids(step: str = STEP_EDIT) -> set[str]:
     """The menu items a step shows (t145, the Goat's item 15: Select listed every Edit item too): its own
     `menu_items` and the tools (L / B), which every step has."""
     return {item for item, _t, _k in menu_items(step)} | {"tool_" + t for t in TOOL_KEYS}
+
+
+def hair_labels(locks: list) -> dict:
+    """The Hair block's labels for the picked locks (objects with `excluded`, `root_flip`): Include when every one is
+    left out, Flip back when every root is flipped."""
+    every_out = bool(locks) and all(getattr(lk, "excluded", False) for lk in locks)
+    every_flip = bool(locks) and all(getattr(lk, "root_flip", False) for lk in locks)
+    return {"hair_exclude": "Include in hair" if every_out else "Exclude from hair",
+            "hair_flip": "Root back at the scalp end" if every_flip else "Flip root"}
 
 
 def menu_labels(step: str = STEP_EDIT) -> dict:
@@ -1202,6 +1232,10 @@ def menu_fields(item: str) -> dict:
         return {"live_hair": "toggle"}
     if item.startswith("op_") and item[3:] in LOCK_OPS:
         return {"op": item[3:]}
+    if item in dict(VIEW_ITEMS):
+        return {"view": item[5:]}
+    if item in dict(HAIR_ITEMS):
+        return {"hair": item[5:]}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
             "pick_all": {"pick": "all"}, "pick_none": {"pick": "none"}, "edit": {"step": "enter"},
             "select": {"step": "esc"}}.get(item, {})
@@ -1229,7 +1263,8 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "HOOKS", "ToolRecord", "update", "reset", "drag_mode", "handle_step", "next_count", "bar_handles",
            "scale_factor", "wheel_width", "signed_angle", "is_drag", "map_handle", "nearest",
            "handles_text", "locks_text", "hud_template", "hud_values", "bar_values", "bar_visible", "field_change",
-           "status_text", "menu_items", "menu_fields", "BAR", "HAIR_PICK_PX", "DRAG_PX",
+           "status_text", "menu_items", "menu_blocks", "step_own_items", "hair_labels", "VIEW_ITEMS", "HAIR_ITEMS",
+           "FRAME_HOTKEY", "menu_fields", "BAR", "HAIR_PICK_PX", "DRAG_PX",
            "STEP_SELECT", "STEP_EDIT", "STEP_OFF", "STEPS", "PICK_REPLACE", "PICK_ADD", "PICK_REMOVE", "PICK_TOGGLE",
            "PICK_MODES", "FILTER_KEYS", "HOVER_DELAY_S", "TILT_SNAP_DEG", "Picks", "pick_mode", "apply_pick",
            "click_lock", "click_handle", "box_pick", "key_pick", "step_event", "drag_targets", "key_action",

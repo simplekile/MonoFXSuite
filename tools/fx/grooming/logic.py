@@ -209,7 +209,7 @@ def match_locks(pieces: Sequence[MeshPiece], locks: Sequence["object"], next_id:
 
     def by_name(close: bool):
         def score(p, lk):
-            if not p.name or p.name != lk.name:
+            if not p.name or p.name != (getattr(lk, "mesh_name", "") or lk.name):   # t147: a renamed lock
                 return None
             d = _dist(p.root, lk.root)
             if (d <= config.MATCH_NAME_ROOT_TOL * scale(p, lk)) != close:
