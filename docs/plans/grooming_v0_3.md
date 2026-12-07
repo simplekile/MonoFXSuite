@@ -4733,6 +4733,35 @@ Built on `tools/fx/look.py` as drawn: nothing in A5 needs more than it gives (`s
 for Houdini's icons, `filled_pixmap` / `eye_pixmap`, `PropsBase`, `SectionBase`); the row painter, cells and token
 guards are new code in `kit/`, not changes to `look.py`, so the Loader's pixels are not touched.
 
+### Note 63: A5 built (042b, 2026-12-07; branch `claude/grooming-ui-redesign-061de8`)
+
+Built on the existing tree and delegate, not a new `kit/`: the controller part is `cells.py` (`CellsMixin`, no Qt), the
+view part `ui_stack.py`; `controller.py` / `ui.py` (CRLF) got hooks only. Properties, menu bar, view bar and action bar
+are A4's, unchanged.
+
+- Every lock row (All locks, a group, a lock) has a Skin and a Guide cell. Each row keeps its own cell (default Skin);
+  the row whose cell was picked last (`cell_row`) is what the one toolbar acts on ("on <row> › <cell>"): density /
+  influence / paint / fill tools on Skin, add effect / mask / copy / up / down / delete on Guide. View state only:
+  never in groom_data, no undo step.
+- A lock's Guide stack is the effects whose scope takes the lock (All locks', its group's, its own; Lock tilt's divider
+  kept); a group's every effect taking any of its locks; All locks' the whole stack. An effect added there takes that
+  row as its scope (`reach_from`, as the Effects tab did). One effect can show under several open rows: stack items are
+  keyed (kind, (owner, id)).
+- The Effects tab went: effects add / remove / reorder (drag in the tree, Move up / down, the toolbar), eye, Alt+eye
+  solo, rename, masks and Section all live in the Guide stacks; Properties' "Effects on this lock" and Section open the
+  row's Guide stack (`open_effect`, `section_open`). Effects refresh their open stacks in place (`show_guides`,
+  deduped) so a pressed row is not rebuilt under the mouse.
+- Rows 36 / 30 / 24 px (lock / stack / mask); stack rows and an open row on `STACK_BG` #1c1c21; a guide line in the
+  branch area (accent under the current row, TEXT_META under another open row). A lock opens only by its chevron or a
+  pick. Collapse all beside the filter.
+- Not built: pluto theme tokens (the tool's palette is kept; Properties and bars stay A4), the folder button (the data
+  has no layer folders), lock rows' strand count and grows-hair icon (the status words stay), tight mode under 320 px.
+  Opacity is in Properties (Strength and spread).
+- Checks: pytest `tests/test_grooming_cells.py` and the rewritten panel tests; offscreen grabs in
+  `sandbox/claude/grooming/tests/t127_a5_build/grabs/{guide,skin,two}/` (400 / 760 / 1100 px, scale 1 / 1.5; one small
+  target, the filter's Qt clear button, as before A5); contrast pairs "MONO Grooming A5" in `palette_pairs.json`
+  (DIM off effect on STACK_BG 2.81:1 known, as on PANE).
+
 ### The user's pick: Influence below 1 gives up a share of the lock's own depth (2026-12-06; lead 044)
 
 Replaces the band below 1 in the pick above. 072's build of the 10 cm band (6a814e3) emptied the Helen fringe locks by

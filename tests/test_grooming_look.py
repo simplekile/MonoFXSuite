@@ -92,7 +92,8 @@ def test_tree_rows_paint_their_states_and_the_branch_area_follows(app, prefs) ->
     img = _grab(ui)
     name_x = lambda it: tree.visualRect(tree.indexFromItem(it, U.COL_NAME)).left() + 2   # noqa: E731: the name cell
     branch_x = lambda it: tree.visualRect(tree.indexFromItem(it, U.COL_NAME)).left() - 4  # noqa: E731: the branch area
-    for item, want in ((sel, U.SELECTED), (plain, U.PANE), (hov, U.BG_HOVER)):
+    from tools.fx.grooming import ui_stack as ST
+    for item, want in ((sel, U.SELECTED), (plain, ST.STACK_BG), (hov, U.BG_HOVER)):   # A5: a stack row on STACK_BG
         r = tree.visualItemRect(item)
         y = r.top() + 3
         assert _hex(img, name_x(item), y) == want.lower(), item.text(U.COL_NAME)

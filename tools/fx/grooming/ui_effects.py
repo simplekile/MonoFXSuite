@@ -22,16 +22,13 @@ sheet (`sheet`), prefixed with its objectName as every rule of this panel is.
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import (QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPen, QPolygonF,
-                           QShortcut)
-from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea,
-                               QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
+                               QVBoxLayout, QWidget)
 
-from tools.fx import look
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
                                        TEXT_PRIMARY, _lucide_pixmap)
 from tools.fx.grooming import config
@@ -115,52 +112,6 @@ def _pix(name: str, size: int, color: str) -> QLabel:
     return lab
 
 
-class _Name(QLabel):
-    """A row's name: one line, cut at the end with "…" when the row is narrow (the whole name in its tooltip)."""
-
-    def __init__(self, text: str, role: str = "body", color: str | None = None) -> None:
-        super().__init__(text)
-        self._full = text
-        self.setProperty("role", role)
-        if color:
-            self.setStyleSheet(f"color: {color};")
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        fm = self.fontMetrics()
-        text = fm.elidedText(self._full, Qt.TextElideMode.ElideRight, self.width())
-        p.setPen(self.palette().color(self.foregroundRole()))
-        p.setFont(self.font())
-        p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
-        p.end()
-        if text != self._full and not self.toolTip():
-            self.setToolTip(self._full)
-
-
-class _Pane(QWidget):
-    """The Effects page: shows its rows again when its width crosses COMPACT_PX (chips and blends come and go)."""
-
-    def __init__(self, ui) -> None:
-        super().__init__()
-        self._ui = ui
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        ui = self._ui
-        if getattr(ui, "_fx_data", None) and ui._fx_data[1] and _compact(ui) != getattr(ui, "_fx_compact", None):
-            QTimer.singleShot(0, lambda: show_effects(ui, *ui._fx_data) if ui.is_alive() else None)
-
-
-COMPACT_PX = 380     # the Effects page narrower than this (x scale): rows drop the scope chip and the mask's blend
-
-
-def _compact(ui) -> bool:
-    pane = getattr(ui, "_fx_pane", None)
-    width = pane.width() if pane is not None and pane.width() > 1 else ui.width()
-    return width < ui.z.px(COMPACT_PX)
-
-
 def sheet(z) -> str:
     """The stack's rules, appended to the window's sheet (`GroomingUI._apply_size`)."""
     U = _ui()
@@ -198,51 +149,16 @@ def sheet(z) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Tabs: Locks | Effects over the left column
+# A5 (note 63): no Effects tab. The stack shows as each lock row's Guide stack in the tree (`ui_stack.py`); its tools
+# are the Layers toolbar's while a Guide cell is picked
 # ---------------------------------------------------------------------------
 def build_left(ui, tree_pane: QWidget) -> QWidget:
-    """The left column: the Locks / Effects tabs and their pages (view state: which tab is shown)."""
-    z = ui.z
-    holder = QWidget()
-    lay = QVBoxLayout(holder)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(0)
-    tabs = QWidget()
-    tabs.setObjectName("FxTabs")
-    tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    # W4 item 1 (075's recheck): the band behind the tab buttons kept Houdini's grey at its edges, as the list did
-    # before it got a sheet of its own
-    tabs.setStyleSheet(f"QWidget#FxTabs {{ background-color: {_ui().PANE}; }}")
-    th = QHBoxLayout(tabs)
-    th.setContentsMargins(z.px(8), z.px(6), z.px(8), 0)
-    th.setSpacing(z.px(2))
-    ui._fx_tab_buttons = []
-    for i, (icon, tip) in enumerate((("fx-tab-locks", "Locks: the lock tree, density layers (L)"),
-                                     ("fx-tab-effects", "Effects: the stack of hair effects (the top acts last)"))):
-        b = QToolButton()
-        b.setObjectName("FxTab")
-        b.setCheckable(True)
-        b.setChecked(i == 0)
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        b.setToolTip(tip)
-        b.setAccessibleName(tip.split(":")[0])
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setMinimumHeight(max(24, z.px(30)))
-        ui._icon(b, icon, TEXT_LABEL, 15)
-        b.clicked.connect(lambda _c=False, n=i: set_tab(ui, n))
-        th.addWidget(b)
-        ui._fx_tab_buttons.append(b)
-    th.addStretch(1)
-    lay.addWidget(tabs)
-    lay.addWidget(ui_line())
-    stack = QStackedWidget()
-    stack.addWidget(tree_pane)
-    stack.addWidget(_build_pane(ui))
-    lay.addWidget(stack, stretch=1)
-    ui._fx_stack = stack
+    """The left column is the tree pane alone (the Locks / Effects tabs went with A5)."""
     ui._fx_counts = {"locks": "", "effects": ""}
-    set_counts(ui)
-    return holder
+    ui._fx_rows = {}
+    ui._fx_order = []
+    ui._fx_data = ([], {})
+    return tree_pane
 
 
 def ui_line() -> QFrame:
@@ -250,157 +166,25 @@ def ui_line() -> QFrame:
 
 
 def set_counts(ui, locks: int | None = None, effects: int | None = None) -> None:
-    if locks is not None:
-        ui._fx_counts["locks"] = f"{locks}"
-    if effects is not None:
-        ui._fx_counts["effects"] = f"{effects}"
-    for b, word, key in zip(ui._fx_tab_buttons, ("Locks", "Effects"), ("locks", "effects")):
-        n = ui._fx_counts.get(key, "")
-        b.setText(f" {word}  {n}" if n else f" {word}")
-
-
-def tab(ui) -> int:
-    return ui._fx_stack.currentIndex() if hasattr(ui, "_fx_stack") else 0
-
-
-def set_tab(ui, index: int) -> None:
-    """Show the Locks (0) or Effects (1) page. Going back to Locks while an effect is selected shows the lock rows
-    selected there again (the selection carried across the tabs)."""
-    index = 1 if index else 0
-    for i, b in enumerate(ui._fx_tab_buttons):
-        b.setChecked(i == index)
-    if ui._fx_stack.currentIndex() == index:
+    counts = getattr(ui, "_fx_counts", None)
+    if counts is None:
         return
-    ui._fx_stack.setCurrentIndex(index)
-    sel = (ui._props or {}).get("kind")
-    if index == 0 and sel in (SEL_EFFECT, SEL_EFFECT_MASK):
-        ui._on_tree_selection()
-    if index == 1:
-        QTimer.singleShot(0, lambda: ui._fx_pane.setFocus() if ui.is_alive() else None)
+    if locks is not None:
+        counts["locks"] = f"{locks}"
+    if effects is not None:
+        counts["effects"] = f"{effects}"
 
 
 def show_effects_tab(ui) -> None:
-    set_tab(ui, 1)
+    """The Effects menu's "Guide stack": the selected lock row's Guide cell opens."""
+    ui._fire("open_effect")
 
 
-# ---------------------------------------------------------------------------
-# The Effects page: head (tools), the rows, a hint
-# ---------------------------------------------------------------------------
 def _tool(ui, icon: str, tip: str, event: str | None = None, *args) -> QToolButton:
     b = ui._icon_button(icon, tip)
     if event:
         b.clicked.connect(lambda: ui._fire(event, *args))
     return b
-
-
-def _build_pane(ui) -> QWidget:
-    U = _ui()
-    z = ui.z
-    pane = _Pane(ui)
-    pane.setObjectName("TreePane")
-    pane.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    pane.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-    outer = QVBoxLayout(pane)
-    outer.setContentsMargins(8, 10, 0, 0)   # W1 (defect 4): the Locks pane's margins (ui.py TreePane)
-    outer.setSpacing(4)
-    head = QWidget()
-    hl = QHBoxLayout(head)
-    hl.setContentsMargins(0, 0, 8, 0)
-    hl.setSpacing(2)
-    hl.addWidget(U._label("EFFECTS", "caps"))
-    hl.addSpacing(6)
-    sub = U._FitLabel("small")
-    sub.set_forms("top acts last", "")
-    sub.setToolTip("Painter's order: the row on top acts last; a new effect goes on top")
-    hl.addWidget(sub, stretch=1)
-    add = _tool(ui, "fx-plus", "Add effect: Clump levels, Curl, Kink, Frizz, Length, Bend (goes on top)")
-    add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    add.setMenu(_add_menu(ui, add))
-    mask = _tool(ui, "fx-mask", "Add mask to the selected effect: paint (painted on the scalp) or fill")
-    mask.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    mm = QMenu(mask)
-    mm.addAction(K._crisp_icon("fx-brush", z.px(15), TEXT_LABEL), "Paint mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "paint"))
-    mm.addAction(K._crisp_icon("fx-fill", z.px(15), TEXT_LABEL), "Fill mask").triggered.connect(
-        lambda: ui._fire("effects_mask_add", "fill"))
-    mask.setMenu(mm)
-    dup = _tool(ui, "fx-copy", "Duplicate the selected effect (its masks are not copied)", "effects_duplicate")
-    up = _tool(ui, "fx-up", "Move up: acts later", "effects_step", True)
-    down = _tool(ui, "fx-down", "Move down: acts earlier", "effects_step", False)
-    delete = _tool(ui, "fx-trash", "Delete the selected effect or mask (Del)", "effects_remove")
-    for b in (add, mask, dup, up, down, delete):
-        hl.addWidget(b)
-    ui._fx_tools = {"add": add, "mask": mask, "copy": dup, "up": up, "down": down, "delete": delete}
-    outer.addWidget(head)
-    # what the dimming is about, and solo (view state): ONE line of fixed height, there all the time (W1, note 3:
-    # the reach line and the solo bar came and went and moved the list under the mouse); empty when nothing applies
-    status = QWidget()
-    status.setObjectName("FxStatus")
-    status.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    status.setFixedHeight(max(24, z.px(30)))   # Solo off's 24 px target at every scale
-    sl = QHBoxLayout(status)
-    sl.setContentsMargins(z.px(2), 0, z.px(8), 0)
-    sl.setSpacing(z.px(6))
-    ui._fx_reach = U._FitLabel("small")
-    ui._fx_reach.set_forms("", "")
-    sl.addWidget(ui._fx_reach, stretch=1)
-    off = QToolButton()
-    off.setProperty("flat", True)
-    off.setText("Solo off")
-    off.setToolTip("Every effect that is on runs again")
-    off.setFixedHeight(max(24, z.px(28)))
-    off.clicked.connect(lambda: ui._fire("effects_solo_off"))
-    policy = off.sizePolicy()
-    policy.setRetainSizeWhenHidden(True)
-    off.setSizePolicy(policy)
-    sl.addWidget(off)
-    ui._fx_solo_bar = off
-    outer.addWidget(status)
-    scroll = QScrollArea()
-    scroll.setObjectName("FxScroll")
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.Shape.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    # W1, defect 5: Houdini's grey showed behind and under the rows. The scroll area's viewport is a widget of its own
-    # that no rule named: it gets an objectName, a styled background and the palette's colour too
-    vp = scroll.viewport()
-    vp.setObjectName("FxViewport")
-    vp.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    vp.setAutoFillBackground(True)
-    pal = vp.palette()
-    pal.setColor(QPalette.ColorRole.Window, QColor(U.PANE))
-    pal.setColor(QPalette.ColorRole.Base, QColor(U.PANE))
-    vp.setPalette(pal)
-    # W4 item 1 (075): in Houdini the list was still its grey (#2d2d2d) under the window's rules: as the Locks tree
-    # (ui.py `_apply_size`), the scroll area carries its surface in its own sheet, as background-color
-    scroll.setStyleSheet(f"QScrollArea#FxScroll, QWidget#FxViewport, QWidget#FxList {{ background-color: {U.PANE};"
-                         " border: none; }")
-    scroll.setToolTip(HINT)   # W1 (note 21): the hint under the list is this tooltip now
-    lst = QWidget()
-    lst.setObjectName("FxList")
-    lst.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    ll = QVBoxLayout(lst)
-    ll.setContentsMargins(0, 0, 0, 0)
-    ll.setSpacing(0)
-    ll.addStretch(1)
-    scroll.setWidget(lst)
-    outer.addWidget(scroll, stretch=1)
-    drop = QFrame(lst)
-    drop.setObjectName("FxDrop")
-    drop.setFixedHeight(2)
-    drop.hide()
-    ui._fx_scroll, ui._fx_list, ui._fx_list_lay, ui._fx_drop_line = scroll, lst, ll, drop
-    outer.addSpacing(z.px(8))
-    ui._fx_rows: dict[tuple, QFrame] = {}
-    ui._fx_order: list[int] = []
-    ui._fx_data: tuple[list, dict] = ([], {})
-    for seq, act in ((QKeySequence(Qt.Key.Key_Delete), lambda: ui._fire("effects_remove")),
-                     (QKeySequence(Qt.Key.Key_F2), lambda: _rename_selected(ui))):
-        sc = QShortcut(seq, pane)
-        sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        sc.activated.connect(act)
-    ui._fx_pane = pane
-    return pane
 
 
 def _add_menu(ui, parent) -> QMenu:
@@ -423,488 +207,59 @@ def _add_menu(ui, parent) -> QMenu:
     return m
 
 
-class _Scrub(QLabel):
-    """An opacity in a row: drag sideways to change it (one write on release), double-click to type."""
-
-    def __init__(self, ui, value: int, commit, off: bool = False) -> None:
-        super().__init__(f"{value}")
-        self._ui, self._value, self._commit = ui, int(value), commit
-        self.setObjectName("FxScrub")
-        self.setProperty("off", off)
-        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.setFixedSize(max(24, ui.z.px(38)), max(24, ui.z.px(26)))
-        self.setCursor(Qt.CursorShape.SizeHorCursor)
-        self.setToolTip("Opacity, %: drag sideways to change it, double-click to type")
-        self.setAccessibleName("Opacity")
-        self._press: float | None = None
-        self._start = self._value
-
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        if e.button() == Qt.MouseButton.LeftButton:
-            self._press, self._start = e.position().x(), self._value
-            e.accept()
-            return
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        if self._press is not None:
-            v = int(round(self._start + (e.position().x() - self._press) / 2.0))
-            self._value = max(0, min(100, v))
-            self.setText(f"{self._value}")
-            e.accept()
-
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if self._press is not None:
-            self._press = None
-            if self._value != self._start:
-                value = self._value
-                QTimer.singleShot(0, lambda: self._commit(value))
-            e.accept()
-
-    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        field = QLineEdit(f"{self._value}", self.parentWidget())
-        field.setAlignment(Qt.AlignmentFlag.AlignRight)
-        field.setGeometry(self.geometry().adjusted(-self._ui.z.px(14), 0, 0, 0))
-        field.selectAll()
-        field.show()
-        field.setFocus()
-
-        def done() -> None:
-            text = field.text().strip().rstrip("%")
-            field.deleteLater()
-            try:
-                v = max(0, min(100, int(round(float(text.replace(",", "."))))))
-            except ValueError:
-                return
-            if v != self._value:
-                self._value = v
-                self.setText(f"{v}")
-                QTimer.singleShot(0, lambda: self._commit(v))
-        field.editingFinished.connect(done)
-
-
-class _Row(QFrame):
-    """One row of the stack (an effect, a mask, the Lock tilt divider): a click selects it, the grip drags it."""
-
-    def __init__(self, ui, row: dict, kind: str) -> None:
-        super().__init__()
-        self._ui, self.row, self.kind = ui, row, kind
-        self.setObjectName("FxDivider" if kind == "divider" else "FxRow")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setFixedHeight(ui.z.px(DIVIDER_H if kind == "divider" else ROW_H))
-        self.setProperty("selected", False)
-        self.grip: QWidget | None = None
-        self._drag_from: QPointF | None = None
-        self._dragging = False
-
-    def set_selected(self, on: bool) -> None:
-        if bool(self.property("selected")) != on:
-            self.setProperty("selected", on)
-            self.style().unpolish(self)
-            self.style().polish(self)
-
-    def _select(self) -> None:
-        ui = self._ui
-        if self.kind == "divider":
-            ui._fire("select", SEL_EFFECT, (self.row["id"],))
-        else:
-            ui._fire("select", self.kind, (self.row["id"],))
-
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        # the stack's keys (F2, Del) are the pane's shortcuts: a row does not take focus itself, so a click on it left
-        # the focus where it was and F2 / Del went there (t110 GUI p12)
-        pane = getattr(self._ui, "_fx_pane", None)
-        if pane is not None and not pane.isAncestorOf(QApplication.focusWidget() or pane):
-            pane.setFocus(Qt.FocusReason.MouseFocusReason)
-        if e.button() == Qt.MouseButton.LeftButton:
-            on_grip = self.grip is not None and self.grip.geometry().contains(e.position().toPoint())
-            self._drag_from = e.position() if (on_grip and self.kind == SEL_EFFECT) else None
-            self._select()
-            e.accept()
-            return
-        if e.button() == Qt.MouseButton.RightButton:
-            self._select()
-            QTimer.singleShot(0, lambda g=e.globalPosition().toPoint(): _row_menu(self._ui, self.row, self.kind, g))
-            e.accept()
-            return
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        if self._drag_from is None:
-            return
-        if not self._dragging and (e.position() - self._drag_from).manhattanLength() < QApplication.startDragDistance():
-            return
-        self._dragging = True
-        _drag_to(self._ui, self, self.mapTo(self._ui._fx_list, e.position().toPoint()).y())
-
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        if self._dragging:
-            y = self.mapTo(self._ui._fx_list, e.position().toPoint()).y()
-            _drop(self._ui, self, y)
-        self._drag_from, self._dragging = None, False
-        self._ui._fx_drop_line.hide()
-
-    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        if self.kind in (SEL_EFFECT, SEL_EFFECT_MASK) and not self.row.get("base"):
-            _rename(self._ui, self)
-
-
-def _eye(ui, on: bool, selected: bool, decided_elsewhere: bool, tip: str) -> QToolButton:
-    U = _ui()
-    color = (U.FAINT_ON_SELECTED if selected else U.FAINT) if decided_elsewhere else TEXT_LABEL
-    b = QToolButton()
-    b.setProperty("flat", True)
-    b.setProperty("iconflat", True)
-    b.setFixedSize(max(24, ui.z.px(28)), max(24, ui.z.px(28)))
-    b.setIcon(QIcon(look.eye_pixmap(on, ui.z.px(16), color)))
-    b.setIconSize(QSize(ui.z.px(16), ui.z.px(16)))
-    b.setToolTip(tip)
-    b.setAccessibleName("On")
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    return b
-
-
-def _effect_row(ui, r: dict, selected: bool, compact: bool) -> _Row:
-    U = _ui()
+def build_tools(ui, row: QHBoxLayout) -> None:
+    """The Guide cell's tools in the Layers toolbar: add an effect (menu), add a mask (menu), duplicate, up, down,
+    delete. They act on the picked Guide stack's row (its effects take it as their scope) and its selected effect."""
     z = ui.z
-    row = _Row(ui, r, SEL_EFFECT)
-    h = QHBoxLayout(row)
-    h.setContentsMargins(z.px(4), 0, z.px(6), 0)
-    h.setSpacing(z.px(4))
-    on = r["on"]
-    eye = _eye(ui, on, selected, r.get("soloed_out", False),
-               ("On: click to turn it off" if on else "Off: click to turn it on")
-               + ". Alt+click: solo it alone (again: solo off)")
-    eye.clicked.connect(lambda _c=False, i=r["id"]: _eye_clicked(ui, i))
-    h.addWidget(eye)
-    s = QToolButton()
-    s.setObjectName("FxSolo")
-    s.setCheckable(True)
-    s.setChecked(bool(r.get("solo")))
-    s.setIcon(K._crisp_icon("fx-solo", z.px(15), ACCENT if r.get("solo") else TEXT_LABEL))
-    s.setIconSize(QSize(z.px(15), z.px(15)))
-    s.setFixedSize(max(24, z.px(28)), max(24, z.px(28)))
-    s.setToolTip("Solo: while any effect is soloed the other added effects stop; the base effects (Clump, Length,"
-                 " Frizz, Section shape, Lock tilt) always run. View only: not saved, never published")
-    s.setAccessibleName("Solo")
-    s.setCursor(Qt.CursorShape.PointingHandCursor)
-    s.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("effects_solo", i))
-    h.addWidget(s)
-    h.addSpacing(z.px(2))
-    dim = (not on) or r.get("reach") is False or r.get("soloed_out")
-    h.addWidget(_pix(KIND_ICON.get(r["effect"], "fx-section"), z.px(16), U.DIM if dim else TEXT_PRIMARY))
-    name = _Name(r["name"], "body", U.DIM if dim else None)
-    name.setMinimumWidth(z.px(30))
-    name.setToolTip(f"{r['name']}: {r['tip']}" if r.get("tip") else "")
-    h.addWidget(name, stretch=1)
-    row.name_label = name
-    if r.get("warn"):
-        w = _pix("fx-alert", z.px(15), WARN)
-        w.setToolTip(r["warn"])
-        h.addWidget(w)
-    if r.get("reach") is False:
-        nh = U._label("not here", "small")
-        nh.setToolTip("Does not reach the lock rows selected on the Locks tab (its scope, or it is off)")
-        h.addWidget(nh)
-    if r.get("chip") and not compact:
-        chip = QLabel(r["chip"])
-        chip.setObjectName("FxChip")
-        chip.setFixedHeight(z.px(22))
-        chip.setToolTip(r.get("chip_tip", ""))
-        h.addWidget(chip)
-    if r.get("pinned"):
-        lock = _pix("fx-lock", z.px(14), TEXT_LABEL)
-        lock.setToolTip("Pinned at the bottom: the strands lie in their section before anything shapes them")
-        h.addWidget(lock)
-    scrub = _Scrub(ui, r["opacity"], lambda v, i=r["id"]: ui._fire("effects_set", i, opacity=v / 100.0), off=dim)
-    h.addWidget(scrub)
-    if not r.get("pinned"):
-        g = _pix("fx-grip", z.px(14), TEXT_META)
-        g.setFixedSize(max(24, z.px(24)), max(24, z.px(24)))
-        g.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        g.setPixmap(_lucide_pixmap("fx-grip", z.px(14), TEXT_META, 2.0))
-        g.setToolTip("Drag to reorder")
-        g.setCursor(Qt.CursorShape.SizeVerCursor)
-        h.addWidget(g)
-        row.grip = g
-    else:
-        h.addSpacing(max(24, z.px(24)))
-    return row
-
-
-def _mask_row(ui, m: dict, selected: bool, compact: bool) -> _Row:
-    U = _ui()
-    z = ui.z
-    row = _Row(ui, m, SEL_EFFECT_MASK)
-    h = QHBoxLayout(row)
-    h.setContentsMargins(z.px(4) + z.px(30), 0, z.px(6), 0)
-    h.setSpacing(z.px(4))
-    eye = _eye(ui, m["on"], selected, not m.get("effect_on", True),
-               "On: click to turn this mask row off" if m["on"] else "Off: click to turn it on")
-    eye.clicked.connect(lambda _c=False, i=m["id"], on=m["on"]: ui._fire("effects_mask_set", i, on=not on))
-    h.addWidget(eye)
-    sw = QLabel()
-    sw.setFixedSize(z.px(16), z.px(16))
-    if m["layer"] == "paint":
-        grad = ("qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #000000, stop:0.45 #000000, stop:0.55 #ffffff,"
-                " stop:1 #ffffff)")
-    else:
-        g = int(max(0.0, min(1.0, float(m.get("value", 1.0)))) * 255)
-        grad = f"#{g:02x}{g:02x}{g:02x}"
-    sw.setStyleSheet(f"background: {grad}; border: 1px solid {U.SEPARATOR}; border-radius: {z.px(3)}px;")
-    sw.setToolTip("Mask: white = the effect acts, black = it does not")
-    h.addWidget(sw)
-    h.addWidget(_pix("fx-brush" if m["layer"] == "paint" else "fx-fill", z.px(14),
-                     ACCENT if m.get("painting") else TEXT_LABEL))
-    name = _Name(m["name"], "body", None if m["on"] else U.DIM)
-    name.setMinimumWidth(z.px(30))
-    h.addWidget(name, stretch=1)
-    row.name_label = name
-    if m.get("painting"):
-        h.addWidget(U._label("painting", "small", TEXT_PRIMARY))
-    elif not compact:
-        h.addWidget(U._label(m["mode_text"], "small"))
-    h.addWidget(_Scrub(ui, m["opacity"], lambda v, i=m["id"]: ui._fire("effects_mask_set", i, opacity=v / 100.0),
-                       off=not m["on"]))
-    h.addSpacing(max(24, z.px(24)))
-    return row
-
-
-def _divider_row(ui, r: dict) -> _Row:
-    U = _ui()
-    z = ui.z
-    row = _Row(ui, r, "divider")
-    row.setToolTip("Lock tilt is fixed: effects can be dragged above or below it; it cannot be removed or turned off")
-    h = QHBoxLayout(row)
-    h.setContentsMargins(z.px(10), 0, z.px(10), 0)
-    h.setSpacing(z.px(8))
-    for side in (0, 1):
-        ln = QFrame()
-        ln.setObjectName("FxDividerLine")
-        ln.setFixedHeight(1)
-        h.addWidget(ln, stretch=1)
-        if side == 0:
-            h.addWidget(_pix("fx-lock", z.px(13), TEXT_LABEL))
-            h.addWidget(U._label("LOCK TILT", "caps"))
-    return row
-
-
-def _eye_clicked(ui, effect_id: int) -> None:
-    if QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier:
-        ui._fire("effects_solo", effect_id, True)
-    else:
-        ui._fire("effects_toggle", effect_id)
+    add = _tool(ui, "fx-plus", "Add effect on the picked row: Clump levels, Curl, Kink, Frizz, Length, Bend (goes on"
+                               " top of its stack)")
+    add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    add.setMenu(_add_menu(ui, add))
+    mask = _tool(ui, "fx-mask", "Add mask to the selected effect: paint (painted on the scalp) or fill")
+    mask.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    mm = QMenu(mask)
+    mm.addAction(K._crisp_icon("fx-brush", z.px(15), TEXT_LABEL), "Paint mask").triggered.connect(
+        lambda: ui._fire("effects_mask_add", "paint"))
+    mm.addAction(K._crisp_icon("fx-fill", z.px(15), TEXT_LABEL), "Fill mask").triggered.connect(
+        lambda: ui._fire("effects_mask_add", "fill"))
+    mask.setMenu(mm)
+    dup = _tool(ui, "fx-copy", "Duplicate the selected effect (its masks are not copied)", "effects_duplicate")
+    up = _tool(ui, "fx-up", "Move up: acts later", "effects_step", True)
+    down = _tool(ui, "fx-down", "Move down: acts earlier", "effects_step", False)
+    delete = _tool(ui, "fx-trash", "Delete the selected effect or mask (Del)", "effects_remove")
+    for b in (add, mask, dup, up, down, delete):
+        row.addWidget(b)
+        b.setVisible(False)
+    ui._fx_tools = {"add": add, "mask": mask, "copy": dup, "up": up, "down": down, "delete": delete}
 
 
 def show_effects(ui, rows: list[dict], head: dict) -> None:
-    """The stack as the controller gives it (top first), the head's tools enabled for the selection."""
-    U = _ui()
-    z = ui.z
+    """The stack as the controller gives it (top first): kept for the drag's order and the tools; the rows themselves
+    are the tree's (`ui_stack.show_guides`)."""
     ui._fx_data = (rows, head)
-    sel = ui._fx_selected if hasattr(ui, "_fx_selected") else (None, None)
-    compact = _compact(ui)
-    shown = (repr(rows), compact, z.scale)
-    if shown == getattr(ui, "_fx_shown", None):
-        # the same rows: no rebuild. The poll refreshes on every data change (rebuilt each time, they left thousands of
-        # widgets to delete, t110), and a press on a row selects it, which changes only the head (Up / Down / Delete):
-        # rebuilt then, the pressed row was deleted under the mouse and a grip drag never landed (t110 GUI p05)
-        for key, w in ui._fx_rows.items():
-            w.set_selected(key == sel)
-        _head_state(ui, head)
-        return
-    ui._fx_shown = shown
-    scroll = ui._fx_scroll.verticalScrollBar().value()
-    lay = ui._fx_list_lay
-    while lay.count() > 1:          # the stretch stays last
-        item = lay.takeAt(0)
-        w = item.widget()
-        if w is not None:
-            w.hide()
-            w.deleteLater()
-    ui._fx_rows = {}
-    ui._fx_order = []
-    ui._fx_compact = compact
-    at = 0
-    for r in rows:
-        if r["kind"] == "divider":
-            w = _divider_row(ui, r)
-            ui._fx_rows[(SEL_EFFECT, r["id"])] = w
-        else:
-            w = _effect_row(ui, r, sel == (SEL_EFFECT, r["id"]), compact)
-            ui._fx_rows[(SEL_EFFECT, r["id"])] = w
-        ui._fx_order.append(r["id"])
-        lay.insertWidget(at, w)
-        at += 1
-        for m in r.get("masks", []):
-            mw = _mask_row(ui, m, sel == (SEL_EFFECT_MASK, m["id"]), compact)
-            mw.parent_effect = r["id"]
-            ui._fx_rows[(SEL_EFFECT_MASK, m["id"])] = mw
-            lay.insertWidget(at, mw)
-            at += 1
-    for key, w in ui._fx_rows.items():
-        w.set_selected(key == sel)
+    ui._fx_order = [r["id"] for r in rows]
     _head_state(ui, head)
-    QTimer.singleShot(0, lambda: ui._fx_scroll.verticalScrollBar().setValue(scroll) if ui.is_alive() else None)
-    _ = U
 
 
 def _head_state(ui, head: dict) -> None:
-    """The head's tools, the reach line, solo and the tab count: what changes with the selection, without a rebuild."""
-    t = ui._fx_tools
-    t["mask"].setEnabled(bool(head.get("can_mask")))
-    t["copy"].setEnabled(bool(head.get("can_copy")))
-    t["up"].setEnabled(bool(head.get("can_up")))
-    t["down"].setEnabled(bool(head.get("can_down")))
-    t["delete"].setEnabled(bool(head.get("can_delete")))
-    reach = head.get("reach_name", "")
-    rows = (getattr(ui, "_fx_data", None) or ([], {}))[0]
-    dimmed = sum(1 for r in rows if r.get("reach") is False)
-    solo = bool(head.get("solo"))
-    # W1 (notes 3, 11): the line says something only when it applies: the dimming only when a row is dimmed
-    if solo:
-        text, short = "Solo: view only", "Solo"
-        tip = "Solo: other added effects stop, base effects run. View only, not saved"
-    elif reach and dimmed:
-        text, short = f"Dimmed: not on {reach}", "Dimmed"
-        tip = f"The dimmed effects do not reach {reach} (the lock rows picked on the Locks tab)"
-    else:
-        text = short = tip = ""
-    ui._fx_reach.set_forms(text, short)
-    ui._fx_reach.parentWidget().setToolTip(tip)   # the label's own tooltip is _FitLabel's (the full form)
-    ui._fx_solo_bar.setVisible(solo)
-    set_counts(ui, effects=head.get("count", len(ui._fx_order)))
+    """The Guide tools and Solo off: what changes with the selection."""
+    t = getattr(ui, "_fx_tools", None)
+    if t:
+        t["mask"].setEnabled(bool(head.get("can_mask")))
+        t["copy"].setEnabled(bool(head.get("can_copy")))
+        t["up"].setEnabled(bool(head.get("can_up")))
+        t["down"].setEnabled(bool(head.get("can_down")))
+        t["delete"].setEnabled(bool(head.get("can_delete")))
+    solo_bar = getattr(ui, "_fx_solo_bar", None)
+    if solo_bar is not None:
+        solo_bar.setVisible(bool(head.get("solo")))
+        solo_bar.setToolTip(head.get("solo_note") or "Every effect that is on runs again")
+    set_counts(ui, effects=head.get("count", len(getattr(ui, "_fx_order", []))))
 
 
 def set_selection(ui, selection: tuple[str, tuple]) -> None:
     kind, ids = selection
-    key = (kind, ids[0]) if kind in (SEL_EFFECT, SEL_EFFECT_MASK) and ids else (None, None)
-    ui._fx_selected = key
-    for k, w in getattr(ui, "_fx_rows", {}).items():
-        w.set_selected(k == key)
-    w = ui._fx_rows.get(key) if hasattr(ui, "_fx_rows") else None
-    if w is not None:
-        QTimer.singleShot(0, lambda: ui._fx_scroll.ensureWidgetVisible(w, 0, ui.z.px(8))
-                          if ui.is_alive() and w.isVisible() else None)
-
-
-# ---- drag to reorder ----
-def _blocks(ui, dragged: _Row) -> list[tuple[int, float]]:
-    """(effect id, mid y) of each effect block (its row and its mask rows) in the list, top first, the dragged one
-    left out."""
-    out = []
-    for eid in ui._fx_order:
-        if eid == dragged.row["id"]:
-            continue
-        w = ui._fx_rows.get((SEL_EFFECT, eid))
-        if w is None:
-            continue
-        top = w.geometry().top()
-        bottom = w.geometry().bottom()
-        for (k, _i), mw in ui._fx_rows.items():
-            if k == SEL_EFFECT_MASK and getattr(mw, "parent_effect", None) == eid:
-                bottom = max(bottom, mw.geometry().bottom())
-        out.append((eid, (top + bottom) / 2.0, top))
-    return out
-
-
-def _slot(ui, dragged: _Row, y: int) -> tuple[int, int]:
-    """(slot in the list without the dragged row (0 = top), y of the line)."""
-    blocks = _blocks(ui, dragged)
-    slot = sum(1 for _e, mid, _t in blocks if mid < y)
-    slot = min(slot, len(blocks) - 1)          # never under Section shape, the last row
-    if slot < len(blocks):
-        line_y = blocks[slot][2]
-    else:
-        line_y = blocks[-1][2] if blocks else 0
-    return slot, line_y
-
-
-def _drag_to(ui, row: _Row, y: int) -> None:
-    _slot_i, line_y = _slot(ui, row, y)
-    line = ui._fx_drop_line
-    line.setGeometry(0, max(0, line_y - 1), ui._fx_list.width(), 2)
-    line.raise_()
-    line.show()
-
-
-def _drop(ui, row: _Row, y: int) -> None:
-    slot, _line = _slot(ui, row, y)
-    rest = [e for e in ui._fx_order if e != row.row["id"]]     # top first
-    index = len(rest) - slot          # its place bottom first (0 = bottom)
-    if rest[:slot] + [row.row["id"]] + rest[slot:] == ui._fx_order:
-        return
-    QTimer.singleShot(0, lambda: ui._fire("effects_move", row.row["id"], index))
-
-
-# ---- rename, menu ----
-def _rename_selected(ui) -> None:
-    w = ui._fx_rows.get(getattr(ui, "_fx_selected", (None, None)))
-    if w is not None and not w.row.get("base"):
-        _rename(ui, w)
-
-
-def _rename(ui, w: _Row) -> None:
-    label = getattr(w, "name_label", None)
-    if label is None:
-        return
-    field = QLineEdit(w.row["name"], w)
-    field.setGeometry(label.geometry().adjusted(-2, 3, 2, -3))
-    field.selectAll()
-    field.show()
-    field.setFocus()
-    done = {"x": False}
-
-    def finish() -> None:
-        if done["x"]:
-            return
-        done["x"] = True
-        text = field.text().strip()
-        field.deleteLater()
-        if text and text != w.row["name"]:
-            event = "rename_effect" if w.kind == SEL_EFFECT else "effects_mask_set"
-            if w.kind == SEL_EFFECT:
-                QTimer.singleShot(0, lambda: ui._fire(event, w.row["id"], text))
-            else:
-                QTimer.singleShot(0, lambda: ui._fire(event, w.row["id"], name=text))
-    field.editingFinished.connect(finish)
-
-
-def _row_menu(ui, row: dict, kind: str, pos) -> None:
-    if not ui.is_alive():
-        return
-    z = ui.z
-    m = ui._menu()
-    icon = lambda n: K._crisp_icon(n, z.px(15), TEXT_LABEL)   # noqa: E731
-    if kind == SEL_EFFECT:
-        eid = row["id"]
-        m.addAction(icon("eye"), "Turn off" if row["on"] else "Turn on").triggered.connect(
-            lambda: ui._fire("effects_toggle", eid))
-        if config.SHOW_INFLUENCE:      # hidden until v0.3.1 (the user, 2026-12-04)
-            m.addAction(icon("fx-influence"), "Color by its influence").triggered.connect(
-                lambda: ui._fire("set_influence", eid))
-        m.addAction("Solo it alone    Alt+click eye").triggered.connect(lambda: ui._fire("effects_solo", eid, True))
-        m.addSeparator()
-        m.addAction(icon("fx-brush"), "Add paint mask").triggered.connect(
-            lambda: ui._fire("effects_mask_add", "paint", eid))
-        m.addAction(icon("fx-fill"), "Add fill mask").triggered.connect(lambda: ui._fire("effects_mask_add", "fill", eid))
-        if not row.get("base"):
-            m.addSeparator()
-            m.addAction("Rename    F2").triggered.connect(lambda: _rename_selected(ui))
-            m.addAction(icon("fx-copy"), "Duplicate").triggered.connect(lambda: ui._fire("effects_duplicate", eid))
-            m.addAction(icon("fx-trash"), "Delete    Del").triggered.connect(lambda: ui._fire("effects_remove", eid))
-    elif kind == SEL_EFFECT_MASK:
-        mid = row["id"]
-        m.addAction(icon("eye"), "Turn off" if row["on"] else "Turn on").triggered.connect(
-            lambda: ui._fire("effects_mask_set", mid, on=not row["on"]))
-        if row["layer"] == "paint":
-            m.addAction(icon("fx-brush"), "Paint    (Tool bar)").triggered.connect(lambda: ui._fire("toggle_paint"))
-            m.addAction("Fill white").triggered.connect(lambda: ui._fire("paint_layer_action", "fill", mid))
-            m.addAction("Invert").triggered.connect(lambda: ui._fire("paint_layer_action", "invert", mid))
-        m.addSeparator()
-        m.addAction("Rename    F2").triggered.connect(lambda: _rename_selected(ui))
-        m.addAction(icon("fx-trash"), "Delete    Del").triggered.connect(lambda: ui._fire("effects_mask_remove", mid))
-    if not m.isEmpty():
-        m.exec(pos)
+    ui._fx_selected = (kind, ids[0]) if kind in (SEL_EFFECT, SEL_EFFECT_MASK) and ids else (None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -1943,10 +1298,9 @@ def lock_extras(ui, props: dict) -> None:
                                       TEXT_PRIMARY if r["runs"] else U.DIM))
             row.setText(f"  {r['name']}")
             row.setStyleSheet(f"color: {TEXT_PRIMARY if r['runs'] else U.DIM}; text-align: left;")
-            row.setToolTip("Open it in the Effects tab")
+            row.setToolTip("Open it in the lock row's Guide stack")
             row.setMinimumHeight(max(24, z.px(28)))
-            row.clicked.connect(lambda _c=False, i=r["id"]: (show_effects_tab(ui), ui._fire("select", SEL_EFFECT,
-                                                                                            (i,))))
+            row.clicked.connect(lambda _c=False, i=r["id"]: ui._fire("open_effect", i))
             line = QWidget()
             lh = QHBoxLayout(line)
             lh.setContentsMargins(0, 0, 0, 0)
@@ -1991,5 +1345,5 @@ def set_influence_choice(ui, name: str, on: bool) -> None:
     combo.setMinimumWidth(min(words + ui.z.px(84), ui.z.px(260)))   # padding, arrow and frame: measured in a grab
 
 
-__all__ = ["build_left", "set_tab", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
-           "lock_extras", "set_influence_choice", "sheet", "set_counts", "tab"]
+__all__ = ["build_left", "build_tools", "show_effects_tab", "show_effects", "set_selection", "effect_props", "mask_props",
+           "lock_extras", "set_influence_choice", "sheet", "set_counts"]
