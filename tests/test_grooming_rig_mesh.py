@@ -118,8 +118,10 @@ def test_rig_mesh_reads_nothing_of_the_hair_and_nothing_reads_it():
     src = _build_src()
     net = src[src.index("def _rig_mesh_net"):src.index("def _layout_sections")]
     assert 'sub.node("SPINES")' in net and "made_mesh" not in net.replace("made_mesh does", "")
-    # only the output reads RIG_MESH
-    assert src.count('"RIG_MESH"') == 1 and src.count("[rig_null]") == 1
+    # only output 3 and W3's hair rig net (which feeds no output) read RIG_MESH
+    assert src.count('"RIG_MESH"') == 2 and src.count("[rig_null]") == 1
+    bones = src[src.index("def _rig_bones_net"):src.index("def _copy_loop")]
+    assert 'sub.node("RIG_MESH")' in bones and '"output"' not in bones
 
 
 def test_rig_slots_reads_the_record():

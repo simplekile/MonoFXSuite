@@ -2144,3 +2144,26 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tube (ring-0 centre bound at rest, Kabsch scalp rotation), faded over 6 rings. Transfer anims from `piece_fit` hold
   faults of their own (sh020: folds in the tube alone; sh025: a fixed 35 deg pose bend against the groom rest):
   grade a root zone beside the tube-alone numbers.
+- Hair rig network (v0.4 W3, plan block "W3 network"; `apps/houdini/grooming_rig.py`, region `_rig_bones_net` after
+  RIG_MESH): one record, W1a's `model.RigRecord` (`rig.py`'s own classes are gone; the chain fields live on
+  `RigLock`: `joints`, `rest` / `zaxes` as repr number strings, `depth_first`, `first_bone_cm`, `renames`, `points`;
+  `RigRecord.unit_cm` / `root` / `groups`; pending renames in `GroomData.rig_pending`, never in the copy, else P2
+  refuses). Schema stays 10 (v0.4 is unreleased; every new field has a default). `rig_skel` (Python SOP on rig_slots,
+  RIG_MESH, IN_SCALP) runs `rig.next_record` as a dry run on version "next" and writes KineFX points (`name`, 3x3
+  `transform` rows X, Y along the bone, Z; parent -> child lines) plus detail `rig_record` / `rig_summary` /
+  `rig_error` -> `RIG_SKEL`. `c_hair_root.x` and the P8 centre plane: the rest scalp's bounding box centre. Depth axis:
+  the rig mesh's side S/4 minus its ring centre (tilt counts), interpolated along the guide; outward: the nearest
+  scalp prim's normal, turned away from the scalp centre. Weights (`rig_capture` jointcaptureproximity for valid
+  capture paths -> unpack -> `rig_weights` rewrites -> pack -> `RIG_SKIN`): ring r at r/(R-1) x N joints, linear
+  between the two deform bones around it, the last segment on the last bone, caps take their ring's. A gone chain
+  stays at its last rest, grey. `RIG_BONES_SHOW` is joint balls for the overlay (`set_bones_overlay`, a
+  `hou.SimpleDrawable`: view state, no undo). Rename bones is one undo step ("MONO Grooming: Rename bones").
+  Nothing reads these from outputs 0-2. Build the HDA into a sandbox folder and copy it into `otls/`: building into
+  the worktree's `otls` fails at `uninstallFile`. Checks: `tests/test_grooming_rig_net.py`; hython sandbox
+  `tests/t141_w3/` (`probe.py`, `run2.sh` two processes, `check5.py` freeze / rename / gone).
+- Bones in the panel (v0.4 W3, mockup A of t141, the user's pick 2026-12-07; `bones.py` + `ui_bones.py`): the toggle is a
+  view state (`adapter.set_bones_overlay`, drawn again in `refresh` while on). Publish runs `bones_gate` AFTER its own
+  risk warning: the strip's Publish fires the same `publish`, and the gate passes while the strip shows the same
+  `review_key`; resetting `_publish_armed` before the gate made the risk warning come back on every strip click.
+  Show uses the tree filter's word `bones` (`FILTER_WORDS`). Rename bones arms on the first call with the same lock
+  ids, runs on the second; Esc cancels both the warning and the strip first.

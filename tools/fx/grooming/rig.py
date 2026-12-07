@@ -20,7 +20,7 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
-from tools.fx.grooming import config, logic
+from tools.fx.grooming import config, logic, model
 
 RIG_MAP_VERSION = 1
 RIG_MAP_NAME = "rig_map.json"
@@ -36,76 +36,33 @@ Point = tuple[float, float, float]
 
 
 # ---------------------------------------------------------------------------
-# The record. TO REPLACE with `model.RigRecord` (W1a, session 083) once its commit exists: no such commit on
-# 2026-12-07. The JSON of `to_json` is what the publish holds; keep its keys when swapping the classes.
+# The record is W1a's `model.RigRecord` (one record: the scene's `GroomData.rig`, W2's `logic.rig_layout` and this
+# module read and write the same one). A chain is a `model.RigLock`; its group bones `model.RigGroup`; a pending
+# "Rename bones" `model.RigPending` (kept beside the copy, `GroomData.rig_pending`).
 
-@dataclass
-class Chain:
-    lock_id: int
-    lock_name: str              # the lock's name at the latest publish (the bones may keep an older one)
-    base: str                   # bone names without number and side, frozen
-    side: str                   # "l" | "r" | "x", frozen
-    count: int                  # deform bones (and controls), frozen
-    slot: int                   # the rig mesh's `groom_id` cell (W2), frozen; -1 = none given
-    rings: int                  # rig mesh R, frozen
-    sides: int                  # rig mesh S, frozen
-    first_version: str
-    first_bone_cm: float        # one bone's length at the first publish (P14)
-    group: str                  # group id, "" = none
-    joints: list[Point]         # count + 1 rest places, the last one the end joint
-    zaxes: list[Point]          # count + 1 Z axes (P15)
-    depth_first: Point          # the lock's depth axis at the root at the first publish, as given (no fixed sign)
-    gone: bool = False          # its lock is deleted or excluded (P10): kept at its last rest, unweighted
-    points: list[int] | None = None     # the rig mesh's point-order table (filled by the export, W4)
-
-    def deform_names(self) -> list[str]:
-        return [f"{self.base}_{i:02d}.{self.side}" for i in range(1, self.count + 1)]
-
-    def control_names(self) -> list[str]:
-        return ["c_" + n for n in self.deform_names()]
-
-    def end_name(self) -> str:
-        return f"{self.base}_end.{self.side}"
+RigRecord, RigLock, RigGroup, RigPending = model.RigRecord, model.RigLock, model.RigGroup, model.RigPending
 
 
-@dataclass
-class GroupBone:
-    group_id: str
-    name: str                   # frozen by group id
-    position: Point             # the centre of its live chains' roots
+def deform_names(entry: RigLock) -> list[str]:
+    return entry.bones()["deform"]
 
 
-@dataclass
-class Rename:
-    """One "Rename bones" the publish `version` carried out."""
-    lock_id: int
-    old_base: str
-    old_side: str
-    new_base: str
-    new_side: str
-    version: str
+def control_names(entry: RigLock) -> list[str]:
+    return entry.bones()["control"]
 
 
-@dataclass
-class RigRecord:
-    version: str                # the publish that wrote it
-    unit_cm: float
-    root: Point                 # `c_hair_root.x`
-    chains: list[Chain] = field(default_factory=list)       # in the order first published
-    groups: list[GroupBone] = field(default_factory=list)
-    renames: list[Rename] = field(default_factory=list)     # every one so far, oldest first
-
-    def chain(self, lock_id: int) -> Chain | None:
-        return next((c for c in self.chains if c.lock_id == lock_id), None)
+def end_name(entry: RigLock) -> str:
+    return entry.bones()["end"]
 
 
-@dataclass
-class PendingRename:
-    """"Rename bones" asked in the scene and not published yet. Kept beside the scene's copy of the record, not in
-    it, so the copy still equals the last publish (P2)."""
-    lock_id: int
-    base: str
-    side: str
+def _key(base: str, side: str) -> str:
+    """A base and side as a rename keeps them ("hair_a.l"); a base never holds a dot."""
+    return f"{base}.{side}"
+
+
+def _unkey(key: str) -> tuple[str, str]:
+    base, _, side = key.rpartition(".")
+    return base, side
 
 
 # ---------------------------------------------------------------------------
@@ -239,13 +196,15 @@ def joint_count(length_cm: float) -> int:
     return logic.handle_count(length_cm)
 
 
-def _taken_bases(record: RigRecord | None, pending: Iterable[PendingRename] = (), own: int | None = None) -> set[str]:
+def _taken_bases(record: RigRecord | None, pending: Iterable[RigPending] = (), own: int | None = None) -> set[str]:
     """Bases a chain may not take: every chain's (gone ones too), every one renamed away (anim may have keyed it)
     and every pending one. `own`: the lock id asking, which may take back what was its own."""
-    out = {p.base for p in pending}
+    out = {p.name for p in pending}
     if record is not None:
-        out |= {c.base for c in record.chains if c.lock_id != own}
-        out |= {r.old_base for r in record.renames if r.lock_id != own}
+        for e in record.locks:
+            if e.lock_id != own:
+                out.add(e.name)
+                out |= {_unkey(r[0])[0] for r in e.renames}
     return out
 
 
@@ -325,7 +284,7 @@ def _carried(z, old: np.ndarray, new: np.ndarray) -> np.ndarray:
     return z * c + np.cross(v, z) + v * float(np.dot(v, z)) / (1.0 + c)
 
 
-def _place(lock: LockGuide, count: int, before: Chain | None = None):
+def _place(lock: LockGuide, count: int, before: RigLock | None = None):
     """(joints, zaxes, depth axis at the root) of `count` bones at equal arc length on the guide. The first joint's
     Z takes the side it had in the publish `before`, carried with the bone; None = first publish, outward."""
     P, D, S = _checked(lock)
@@ -336,8 +295,8 @@ def _place(lock: LockGuide, count: int, before: Chain | None = None):
     if before is None:
         ref = lock.outward
     else:
-        old = np.asarray(before.joints, dtype=float)
-        ref = _carried(before.zaxes[0], _tangents(old, old)[0], tangents[0])
+        old = np.asarray(before.rest_points(), dtype=float)
+        ref = _carried(before.zaxis_rows()[0], _tangents(old, old)[0], tangents[0])
     zaxes: list[Point] = []
     for y, d in zip(tangents, depth):
         _, _, z = roll_frame(y, d, ref)
@@ -349,94 +308,103 @@ def _place(lock: LockGuide, count: int, before: Chain | None = None):
 # ---------------------------------------------------------------------------
 # Rename bones
 
-def rename_bones(record: RigRecord | None, pending: Sequence[PendingRename], lock: LockGuide, *,
-                 centre_x: float, unit_cm: float) -> list[PendingRename]:
+def rename_bones(record: RigRecord | None, pending: Sequence[RigPending], lock: LockGuide, *,
+                 centre_x: float, unit_cm: float) -> list[RigPending]:
     """The "Rename bones" command on one lock: its chain's names derived again from the lock's name and side as they
     are now, carried out by the next publish. Returns the new pending list (`pending` is left alone). ValueError when
     the lock has no published bones, or they are named that already."""
-    chain = None if record is None else record.chain(lock.lock_id)
-    if chain is None or chain.gone:
+    entry = None if record is None else record.entry(lock.lock_id)
+    if entry is None or entry.gone:
         raise ValueError(f"{lock.name} has no bones published: they take its name at the next publish")
     others = [p for p in pending if p.lock_id != lock.lock_id]
     _checked(lock)
     side = _side(lock, centre_x, unit_cm)
     base = _free(bone_base(lock.name), _taken_bases(record, others, own=lock.lock_id))
-    if (base, side) == (chain.base, chain.side):
+    if (base, side) == (entry.name, entry.side):
         if len(others) != len(pending):         # named back: the pending rename is dropped
             return others
-        raise ValueError(f"{lock.name}: its bones are already named {chain.base}, side {chain.side}")
-    return others + [PendingRename(lock.lock_id, base, side)]
+        raise ValueError(f"{lock.name}: its bones are already named {entry.name}, side {entry.side}")
+    return others + [RigPending(lock.lock_id, base, side)]
 
 
-def rename_pairs(entry: Rename, count: int) -> list[tuple[str, str]]:
-    """(old name, new name) of every bone a rename touched: controls, deform bones, end joint."""
-    def all_names(base, side):
-        c = Chain(0, "", base, side, count, -1, 0, 0, "", 0.0, "", [], [], (0, 0, 0))
-        return c.control_names() + c.deform_names() + [c.end_name()]
-    return list(zip(all_names(entry.old_base, entry.old_side), all_names(entry.new_base, entry.new_side)))
+def rename_pairs(old: str, new: str, joints: int) -> list[tuple[str, str]]:
+    """(old name, new name) of every bone a rename (`RigLock.renames` entry: old / new "base.side") touched:
+    controls, deform bones, end joint."""
+    def all_names(key):
+        base, side = _unkey(key)
+        n = logic.bone_names(base, joints, side)
+        return n["control"] + n["deform"] + [n["end"]]
+    return list(zip(all_names(old), all_names(new)))
 
 
 # ---------------------------------------------------------------------------
 # Freeze and re-place
 
 def _copy(record: RigRecord) -> RigRecord:
-    return from_json(to_json(record))
+    """A deep copy, read back as the scene would (a record before W3 has no chain yet: not refused here)."""
+    return model.clean_rig(json.loads(json.dumps(asdict(record))))
 
 
 def next_record(previous: RigRecord | None, locks: Sequence[LockGuide], *, version: str, unit_cm: float,
-                centre_x: float, root: Point, pending: Sequence[PendingRename] = (),
+                centre_x: float, root: Point, pending: Sequence[RigPending] = (),
                 moved: dict[int, int] | None = None) -> tuple[RigRecord, Summary]:
     """The record publish `version` writes, from the last one (None: the first) and the locks as they are now, and
     the pre-publish summary. Pure: `previous` is not changed, so the panel can call it to show the list.
 
     A chain follows its lock id; `moved` {old id: new id} follows a missing lock reassigned to another. Kept chains
     keep names, count, side, slot, R, S and Z side. A chain whose lock is not there (or excluded) is gone and stays.
-    `root` is where `c_hair_root.x` sits; `centre_x` the scalp's centre plane."""
-    if previous is not None and abs(previous.unit_cm - unit_cm) > 1e-9:
+    A new chain takes its lock's `slot` (the provisional one of `logic.rig_layout`), or the record's next, and the
+    record's `slot_high` passes it (frozen). `root` is where `c_hair_root.x` sits; `centre_x` the scalp's centre
+    plane."""
+    if previous is not None and previous.unit_cm and abs(previous.unit_cm - unit_cm) > 1e-9:
         raise ValueError(f"the rig was published with {previous.unit_cm:g} cm a unit, the scene has {unit_cm:g}: "
                          "the unit must not change")
     ids = [lk.lock_id for lk in locks]
     if len(set(ids)) != len(ids):
         raise ValueError("a lock is given twice")
     live = {lk.lock_id: lk for lk in locks if not lk.excluded}
-    old = _copy(previous) if previous is not None else None
-    rec = RigRecord(version=version, unit_cm=float(unit_cm), root=_tuple(root))
-    if old is not None:
-        rec.chains, rec.groups, rec.renames = old.chains, old.groups, old.renames
-        for item in rec.chains + rec.renames:
-            item.lock_id = (moved or {}).get(item.lock_id, item.lock_id)
-        if len({c.lock_id for c in rec.chains}) != len(rec.chains):
-            raise ValueError("a chain was moved onto a lock that has one already")
+    rec = _copy(previous) if previous is not None else RigRecord()
+    rec.version, rec.unit_cm, rec.root = version, float(unit_cm), list(_tuple(root))
+    for entry in rec.locks:
+        entry.lock_id = (moved or {}).get(entry.lock_id, entry.lock_id)
+    if len({e.lock_id for e in rec.locks}) != len(rec.locks):
+        raise ValueError("a chain was moved onto a lock that has one already")
     summary = Summary()
     asked = {p.lock_id: p for p in pending}
 
-    for chain in rec.chains:
-        lock = live.get(chain.lock_id)
+    for entry in rec.locks:
+        lock = live.get(entry.lock_id)
         if lock is None:
-            (summary.still_gone if chain.gone else summary.gone).append((chain.lock_id, chain.lock_name))
-            chain.gone = True
+            (summary.still_gone if entry.gone else summary.gone).append((entry.lock_id, entry.lock_name))
+            entry.gone = True
             continue
-        chain.gone = False
-        chain.lock_name, chain.group = lock.name, lock.group
-        rename = asked.get(chain.lock_id)
-        if rename is not None and (rename.base, rename.side) != (chain.base, chain.side):
-            if rename.base in _taken_bases(rec, own=chain.lock_id):
-                raise ValueError(f"{lock.name}: another chain holds the bone name {rename.base}")
-            rec.renames.append(Rename(chain.lock_id, chain.base, chain.side, rename.base, rename.side, version))
-            chain.base, chain.side = rename.base, rename.side
-            summary.renamed.append((chain.lock_id, lock.name))
+        entry.gone = False
+        entry.lock_name, entry.group = lock.name, lock.group
+        rename = asked.get(entry.lock_id)
+        if rename is not None and (rename.name, rename.side) != (entry.name, entry.side):
+            if rename.name in _taken_bases(rec, own=entry.lock_id):
+                raise ValueError(f"{lock.name}: another chain holds the bone name {rename.name}")
+            entry.renames.append([_key(entry.name, entry.side), _key(rename.name, rename.side), version])
+            entry.name, entry.side = rename.name, rename.side
+            summary.renamed.append((entry.lock_id, lock.name))
         else:
-            summary.frozen.append((chain.lock_id, lock.name))
-        chain.joints, chain.zaxes, depth = _place(lock, chain.count, chain)
-        if float(np.dot(depth, chain.depth_first)) < 0:
-            summary.turned.append(RollKept(chain.lock_id, lock.name, chain.first_version))
-        bone_cm = float(logic.arc_lengths(np.asarray(lock.guide, dtype=float))[-1]) * unit_cm / chain.count
-        if bone_cm > LONG_BONE_FACTOR * chain.first_bone_cm + 1e-6:
-            summary.long.append(LongBone(chain.lock_id, lock.name, bone_cm, chain.first_bone_cm))
+            summary.frozen.append((entry.lock_id, lock.name))
+        joints, zaxes, depth = _place(lock, entry.joints, entry if entry.zaxes else None)
+        entry.rest, entry.zaxes = model.rig_numbers(joints), model.rig_numbers(zaxes)
+        if not any(entry.depth_first):          # a record from before W3 (W2's check): frozen now
+            entry.depth_first = list(depth)
+        if float(np.dot(depth, entry.depth_first)) < 0:
+            summary.turned.append(RollKept(entry.lock_id, lock.name, entry.first_version))
+        bone_cm = float(logic.arc_lengths(np.asarray(lock.guide, dtype=float))[-1]) * unit_cm / entry.joints
+        if not entry.first_bone_cm:
+            entry.first_bone_cm = bone_cm
+        if bone_cm > LONG_BONE_FACTOR * entry.first_bone_cm + 1e-6:
+            summary.long.append(LongBone(entry.lock_id, lock.name, bone_cm, entry.first_bone_cm))
 
-    have = {c.lock_id for c in rec.chains}
+    have = {e.lock_id for e in rec.locks}
     taken = _taken_bases(rec)
-    for lock in locks:
+    used = {e.slot for e in rec.locks if e.slot >= 0}
+    for lock in sorted(locks, key=lambda lk: lk.lock_id):
         if lock.excluded or lock.lock_id in have:
             continue
         _, _, S = _checked(lock)
@@ -445,15 +413,20 @@ def next_record(previous: RigRecord | None, locks: Sequence[LockGuide], *, versi
         joints, zaxes, depth = _place(lock, count)
         base = _free(bone_base(lock.name), taken)
         taken.add(base)
-        rec.chains.append(Chain(
-            lock_id=lock.lock_id, lock_name=lock.name, base=base, side=_side(lock, centre_x, unit_cm), count=count,
-            slot=lock.slot, rings=lock.rings, sides=lock.sides, first_version=version,
-            first_bone_cm=length_cm / count, group=lock.group, joints=joints, zaxes=zaxes, depth_first=depth))
+        slot = int(lock.slot) if lock.slot >= 0 else rec.next_slot()
+        if slot in used:
+            raise ValueError(f"{lock.name}: two chains have the same slot {slot}")
+        if slot <= rec.slot_high and previous is not None:
+            raise ValueError(f"{lock.name}: slot {slot} was given before and is never given again")
+        used.add(slot)
+        rec.slot_high = max(rec.slot_high, slot)
+        rec.locks.append(RigLock(
+            lock_id=lock.lock_id, slot=slot, side=_side(lock, centre_x, unit_cm), name=base, group=lock.group,
+            joints=count, rings=int(lock.rings), sides=int(lock.sides), first_version=version,
+            lock_name=lock.name, first_bone_cm=length_cm / count, rest=model.rig_numbers(joints),
+            zaxes=model.rig_numbers(zaxes), depth_first=list(depth)))
         summary.new.append((lock.lock_id, lock.name))
 
-    slots = [c.slot for c in rec.chains if c.slot >= 0]
-    if len(set(slots)) != len(slots):
-        raise ValueError("two chains have the same slot")
     _place_groups(rec, live)
     return rec, summary
 
@@ -463,19 +436,19 @@ def _place_groups(rec: RigRecord, live: dict[int, LockGuide]) -> None:
     stays (anim may have keyed it), where it was when it has no live chain."""
     names = {g.group_id: g.name for g in rec.groups}
     taken = {n[len("c_"):-len("_grp.x")] for n in names.values()}
-    for chain in rec.chains:
-        gid = chain.group
-        if not gid or gid in names or chain.gone:
+    for entry in rec.locks:
+        gid = entry.group
+        if not gid or gid in names or entry.gone:
             continue
-        lock = live[chain.lock_id]
+        lock = live[entry.lock_id]
         base = _free(bone_base(lock.group_name or gid), taken)
         taken.add(base)
         names[gid] = f"c_{base}_grp.x"
-        rec.groups.append(GroupBone(gid, names[gid], chain.joints[0]))
+        rec.groups.append(RigGroup(gid, names[gid], list(entry.rest_points()[0])))
     for group in rec.groups:
-        roots = [c.joints[0] for c in rec.chains if c.group == group.group_id and not c.gone]
+        roots = [e.rest_points()[0] for e in rec.locks if e.group == group.group_id and not e.gone]
         if roots:
-            group.position = _tuple(np.mean(np.asarray(roots), axis=0))
+            group.position = list(_tuple(np.mean(np.asarray(roots), axis=0)))
 
 
 # ---------------------------------------------------------------------------
@@ -484,69 +457,82 @@ def _place_groups(rec: RigRecord, live: dict[int, LockGuide]) -> None:
 def hierarchy(record: RigRecord) -> list[Bone]:
     """Every bone, parents first: the root, the group bones, then per chain its controls (a chain), its deform bones
     (each under its control) and its end joint. Root and group bones are not turned."""
-    bones = [Bone(ROOT_BONE, None, record.root, IDENTITY, "root")]
+    bones = [Bone(ROOT_BONE, None, _tuple(record.root), IDENTITY, "root")]
     group_names = {}
     for g in record.groups:
         group_names[g.group_id] = g.name
-        bones.append(Bone(g.name, ROOT_BONE, g.position, IDENTITY, "group"))
-    for chain in record.chains:
-        J = np.asarray(chain.joints, dtype=float)
+        bones.append(Bone(g.name, ROOT_BONE, _tuple(g.position), IDENTITY, "group"))
+    for entry in record.locks:
+        joints = entry.rest_points()
+        J = np.asarray(joints, dtype=float)
         tangents = _tangents(J, J)
-        axes = [roll_frame(y, z, z) for y, z in zip(tangents, chain.zaxes)]
-        controls, deform = chain.control_names(), chain.deform_names()
-        parent = group_names.get(chain.group, ROOT_BONE)
+        axes = [roll_frame(y, z, z) for y, z in zip(tangents, entry.zaxis_rows())]
+        names = entry.bones()
+        controls, deform = names["control"], names["deform"]
+        parent = group_names.get(entry.group, ROOT_BONE)
         for i, name in enumerate(controls):
-            bones.append(Bone(name, parent, chain.joints[i], axes[i], "control", chain.lock_id, chain.gone))
+            bones.append(Bone(name, parent, joints[i], axes[i], "control", entry.lock_id, entry.gone))
             parent = name
         for i, name in enumerate(deform):
-            bones.append(Bone(name, controls[i], chain.joints[i], axes[i], "deform", chain.lock_id, chain.gone))
-        bones.append(Bone(chain.end_name(), deform[-1], chain.joints[-1], axes[-1], "end", chain.lock_id,
-                          chain.gone))
+            bones.append(Bone(name, controls[i], joints[i], axes[i], "deform", entry.lock_id, entry.gone))
+        bones.append(Bone(names["end"], deform[-1], joints[-1], axes[-1], "end", entry.lock_id, entry.gone))
     return bones
 
 
 # ---------------------------------------------------------------------------
-# rig_map.json
+# What the network reads (W3's network half): pure, so the two-process check and pytest see the same numbers
+
+def ring_weights(rings: int, joints: int) -> list[tuple[tuple[int, float], ...]]:
+    """Each rig-mesh ring's skin weights (plan 5.3), ring 0 at the root: ((deform bone index, weight), ...). Rings sit
+    at equal arc length along the spine as the joints do, so ring r lies at r / (R - 1) x N joints; it is weighted to
+    the deform bones whose joints lie around it, linearly; past the last deform joint (towards the end joint, which
+    carries no weight) it is the last bone's alone. Caps take the ring they close."""
+    if rings < 2 or joints < 1:
+        raise ValueError(f"{rings} rings, {joints} joints")
+    out = []
+    for r in range(rings):
+        x = r * joints / (rings - 1)
+        j = min(int(math.floor(x + 1e-9)), joints - 1)
+        t = x - j
+        if j + 1 < joints and t > 1e-9:
+            out.append(((j, 1.0 - t), (j + 1, t)))
+        else:
+            out.append(((j, 1.0),))
+    return out
+
+
+def scalp_place(points) -> tuple[float, Point]:
+    """(centre_x, root): where the head's centre plane is (P8) and `c_hair_root.x` sits, from the rest scalp: the
+    centre of its bounding box (the 077 lead's "chosen by W3's network half"; the rigger parents the root to the head
+    bone, so only its place at rest is ours)."""
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not len(P) or not np.isfinite(P).all():
+        raise ValueError("the scalp has no finite points")
+    c = (P.min(axis=0) + P.max(axis=0)) * 0.5
+    return float(c[0]), _tuple(c)
+
+
+def depth_along(guide, ring_depths) -> list[Point]:
+    """The depth axis at each guide point, from the rig mesh's rings (ring r at arc fraction r / (R - 1); its depth
+    axis side S/4 minus the ring's centre, so the tilt counts), each component linear between rings."""
+    G = np.asarray(guide, dtype=float).reshape(-1, 3)
+    D = np.asarray(ring_depths, dtype=float).reshape(-1, 3)
+    S = logic.arc_lengths(G)
+    f = S / S[-1] if S[-1] > 0 else np.zeros(len(G))
+    rf = np.linspace(0.0, 1.0, len(D))
+    return [_tuple(v) for v in np.stack([np.interp(f, rf, D[:, i]) for i in range(3)], axis=1)]
+
+
+# ---------------------------------------------------------------------------
+# rig_map.json: the record as the scene keeps it (`model.RigRecord`), with the schema and every chain's names
+# spelled out for readers without MonoFX (W4b's import, the shot)
 
 def to_json(record: RigRecord) -> str:
-    chains = []
-    for c in record.chains:
-        raw = asdict(c)
-        raw["names"] = {"controls": c.control_names(), "deform": c.deform_names(), "end": c.end_name()}
-        chains.append(raw)
-    return json.dumps({
-        "schema": RIG_MAP_VERSION, "version": record.version, "unit_cm": record.unit_cm,
-        "root": {"name": ROOT_BONE, "position": list(record.root)},
-        "groups": [asdict(g) for g in record.groups],
-        "chains": chains,
-        "renames": [asdict(r) for r in record.renames],
-    }, indent=1, allow_nan=False)
-
-
-def _point(raw) -> Point:
-    x, y, z = (float(v) for v in raw)
-    if not all(math.isfinite(v) for v in (x, y, z)):
-        raise ValueError("a point is not finite")
-    return (x, y, z)
-
-
-def _chain_from(raw: dict) -> Chain:
-    chain = Chain(
-        lock_id=int(raw["lock_id"]), lock_name=str(raw["lock_name"]), base=str(raw["base"]), side=str(raw["side"]),
-        count=int(raw["count"]), slot=int(raw["slot"]), rings=int(raw["rings"]), sides=int(raw["sides"]),
-        first_version=str(raw["first_version"]), first_bone_cm=float(raw["first_bone_cm"]), group=str(raw["group"]),
-        joints=[_point(p) for p in raw["joints"]], zaxes=[_point(p) for p in raw["zaxes"]],
-        depth_first=_point(raw["depth_first"]), gone=bool(raw["gone"]),
-        points=None if raw["points"] is None else [int(i) for i in raw["points"]])
-    if chain.side not in SIDES:
-        raise ValueError(f"{chain.lock_name}: side {chain.side!r}")
-    if chain.count < 1 or len(chain.joints) != chain.count + 1 or len(chain.zaxes) != chain.count + 1:
-        raise ValueError(f"{chain.lock_name}: {chain.count} bones do not match its joints")
-    names = raw["names"]
-    if (names["deform"], names["controls"], names["end"]) != \
-            (chain.deform_names(), chain.control_names(), chain.end_name()):
-        raise ValueError(f"{chain.lock_name}: its bone names do not match its base, side and count")
-    return chain
+    raw = asdict(record)
+    for entry, out in zip(record.locks, raw["locks"]):
+        out["names"] = entry.bones()
+    return json.dumps(dict(raw, schema=RIG_MAP_VERSION, root_name=ROOT_BONE), indent=1, allow_nan=False,
+                      sort_keys=True)
 
 
 def from_json(text: str) -> RigRecord:
@@ -554,15 +540,24 @@ def from_json(text: str) -> RigRecord:
     repaired: ValueError."""
     try:
         raw = json.loads(text)
-        schema = int(raw["schema"])
+        if not isinstance(raw, dict):
+            raise ValueError("not a record")
+        schema = int(raw.pop("schema"))
         if schema > RIG_MAP_VERSION:
             raise ValueError(f"made by a newer MonoFX (schema {schema}): update MonoFX")
-        return RigRecord(
-            version=str(raw["version"]), unit_cm=float(raw["unit_cm"]), root=_point(raw["root"]["position"]),
-            chains=[_chain_from(c) for c in raw["chains"]],
-            groups=[GroupBone(str(g["group_id"]), str(g["name"]), _point(g["position"])) for g in raw["groups"]],
-            renames=[Rename(int(r["lock_id"]), str(r["old_base"]), str(r["old_side"]), str(r["new_base"]),
-                            str(r["new_side"]), str(r["version"])) for r in raw["renames"]])
+        if raw.pop("root_name", ROOT_BONE) != ROOT_BONE:
+            raise ValueError("the root bone's name")
+        names = []
+        for e in raw["locks"]:
+            names.append(e.pop("names"))
+        record = model.clean_rig(raw)
+        for entry, want in zip(record.locks, names):
+            if entry.joints < 1 or len(entry.rest_points()) != entry.joints + 1 \
+                    or len(entry.zaxis_rows()) != entry.joints + 1:
+                raise ValueError(f"{entry.lock_name}: {entry.joints} bones do not match its joints")
+            if want != entry.bones():
+                raise ValueError(f"{entry.lock_name}: its bone names do not match its base, side and count")
+        return record
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(f"{RIG_MAP_NAME} cannot be read: {e}") from None
 
@@ -607,7 +602,7 @@ def publish_refusal(copy: RigRecord | None, published: RigRecord | None) -> str:
     if copy.version != published.version:
         return (f"Publish refused: this scene's rig is from {copy.version}, the last publish is "
                 f"{published.version}")
-    ids = [c.lock_id for c in published.chains] + [c.lock_id for c in copy.chains if published.chain(c.lock_id) is None]
-    differ = [(published.chain(i) or copy.chain(i)).lock_name for i in ids if copy.chain(i) != published.chain(i)]
+    ids = [e.lock_id for e in published.locks] + [e.lock_id for e in copy.locks if published.entry(e.lock_id) is None]
+    differ = [(published.entry(i) or copy.entry(i)).lock_name for i in ids if copy.entry(i) != published.entry(i)]
     what = logic.names_text(differ) if differ else "the root, group bones or rename list"
     return f"Publish refused: this scene's rig differs from {published.version} ({what})"

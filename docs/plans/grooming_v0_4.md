@@ -862,6 +862,58 @@ files, nothing published.
   does not exist yet); item 5 end to end (end joints in USD / FBX files); a guide that doubles back on itself; bone
   names over Blender's length limit (no cap is applied).
 
+#### W3 network + UI (088, 2026-12-07; branch `claude/grooming-v04-w3-bones-2e7229`, from the lead at 1fc2fe1)
+
+- **One record (6b548be).** `rig.py` reads and writes W1a's `model.RigRecord`; its own Chain / GroupBone / Rename /
+  RigRecord / PendingRename are gone. `RigLock` gains `lock_name`, `first_bone_cm`, `rest` and `zaxes` (repr number
+  strings, joints + 1 points), `depth_first`, `points` (None until W4) and `renames` ([old, new, version]); `group` is
+  the group id. `RigRecord` gains `unit_cm`, `root`, `groups` (`RigGroup`); pending renames are
+  `GroomData.rig_pending` (`RigPending`). Schema stays 10: v0.4 is unreleased and every field has a default; unknown
+  fields still raise. pytest `test_grooming_rig.py` 77.
+- **Network (682b20e)**, region `_rig_bones_net` after RIG_MESH (W1's region untouched), code in
+  `apps/houdini/grooming_rig.py`: `rig_skel` (Python SOP: rig_slots, RIG_MESH, IN_SCALP) runs `next_record` on
+  version "next" and writes the KineFX skeleton + detail `rig_record` / `rig_summary` / `rig_error` -> `RIG_SKEL`;
+  `rig_capture` (jointcaptureproximity, for valid capture paths) -> unpack -> `rig_weights` -> pack -> `RIG_SKIN`;
+  joint balls -> `RIG_BONES_SHOW`. Inputs chosen here: `c_hair_root.x` and the P8 centre plane are the rest scalp's
+  bounding box centre; the depth axis is the rig mesh's side S/4 minus its ring centre, interpolated along the guide;
+  outward is the nearest scalp prim's normal, turned away from the scalp centre. Weights: ring r sits at r/(R-1) x N
+  joints, linear between the two deform bones around it, the last segment on the last bone, caps as their ring.
+  Adapter: `rename_bones` (one undo step "MONO Grooming: Rename bones"), `rig_review` (the dry run for the pre-publish
+  list), `rig_bone_info`, `set_bones_overlay` / `bones_shown` (SimpleDrawable, no undo), `joint_near`.
+- **Measured** (Houdini 22.0.466 hython, rest pose, no frames; sandbox `tests/t141_w3/`, head 682b20e):
+  helen_edited RIG_SKEL 866 joints (400 control, 400 deform, 62 end, 3 group, 1 root) in 0.44 s on a cooked groom
+  (first cold cook of the whole groom 5.5 s); RIG_SKIN 12,028 points, at most 2 influences, sums 1 +- 3e-8, none
+  empty; joints off the guide at most 2.3e-14 cm; Joint Deform in rest pose moves the mesh at most 3.6e-5 cm. Sides
+  18 l / 18 r / 26 x: Helen's bangs and base lie within P8's 1 cm band (centre x = 0), so x is right by the rule.
+  Two processes: skeleton, weights and record SHA-1 the same on helen_edited and helen_v01 (61 locks).
+  `check5.py`: v001 62 new; republish unchanged 62 frozen, same names and rest; after a lock rename, an exclude and a
+  deleted drawn lock: 60 frozen, 2 gone at their last rest, 60 / 60 names kept, the renamed lock keeps
+  `hair_bang_01_01.l`; Rename bones: 1 undo step, pending listed, summary renamed [21], the copy still v001's, undo
+  clears it.
+- **accept_v03 `--only eq`** against `det_base_ffeb23c` (`t141_w3/run_eq.sh`, head 682b20e, `--jobs 3`): 21 checks, 0 FAIL;
+  output 1 SHA-1 equal on sh020 / sh025 rest and f30, every lock of the 7 Helen scenes an old state, no node error,
+  publish curves and mesh USD byte equal on sh020 (95,467 strands, 61 locks). i8 (GUI) not run here.
+- **UI half, mockup A** (the user's pick "Pick A", 2026-12-07, relayed by 077; `t141_w3/mockups/`): `bones.py`
+  (controller mixin, no Qt) + `ui_bones.py` (view), hooks only in `controller.py` / `ui.py` (CRLF) and `ui_menubar.py`.
+  Bones is a 28 px icon toggle after Isolate / X-ray and Display › Bones (view only, no undo step; the drawables are
+  drawn again after each refresh while on). Publish whose `rig_review` says the chains change (after Publish's own
+  risk warning, never instead of it) swaps the action bar's row for the strip: "Bones in v004", counts in words
+  (2 new, 1 renamed, 1 gone, 57 frozen; zeros left out), warn lines, Show (tree filter word `bones`, a word on each row:
+  new chain / renamed / chain gone; chains whose lock left the tree are named on the result line), Back, Publish v004
+  (the one accent while shown). Esc or Back gives the bar back; a strip for other chains asks again. A dry run that
+  fails shows its reason as a warn line and does not block. Rename bones on the lock row's menu: the first click warns
+  on the action bar with its own Rename bones button (the second click; Esc cancels), one undo step; a lock with no
+  published bones says so. Properties of one lock: "Bones 6, frozen at v003". pytest `test_grooming_bones_panel.py`
+  12; offscreen grabs `t141_w3/grab/grabs/` (states on / strip / show / rename, 400 / 760 / 1100 x 1 / 1.5): 0
+  overflow, small targets only the filter field's own clear icon (22 x 18, Qt's, there before); contrast 9 new pairs
+  all pass (`grab/contrast.txt`, lowest "new chain" on a selected row 4.59). Seen in the grabs, not changed: at 760
+  px the menu bar already put Help into its overflow button before W3 (it needs 331 px, it had 298; the toggle
+  leaves 271, Effects still shows).
+- **Not tested:** P8's per-lock side override (not built); `moved` from orphans; lengthening a lock by 50 % (P14) in
+  Houdini; the HUD hover name (not built: `joint_near` is ready, the viewer state's HUD row is B3's file and needs a
+  GUI check); the panel in GUI Houdini (toggle drawing in a real viewer, the strip on a real publish, a real undo of
+  Rename bones from the panel): offscreen and fake-adapter only; export (W4); an asset other than Helen.
+
 ### 5.4 Export at Publish
 
 - Publish writes, beside today's files, in `04_grooming/publish/vNNN/`:
@@ -989,7 +1041,7 @@ lesson: "files do not overlap" was wrong once).
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
 | **W1 Measured conversion** | ◐ 083 vòng 2: tâm mỗi trạm (grooming-check còn 12 lỗi) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
-| **W3 Bones** | ◐ logic xong (085); 088 network + UI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
+| **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ○ | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | ◐ logic ✅ b4ec13a (090); network chờ W3 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
@@ -1289,6 +1341,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W3 network + UI done (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one record,
+  682b20e hair rig network + `apps/houdini/grooming_rig.py`, e6a2764 docs, then the UI half (mockup A, the user's
+  pick); block "W3 network + UI" in 5.3. pytest 2130 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. Not built: the
+  HUD hover name. No push.
 - **2026-12-07, S-ROOT re-run with a pinned tube root done (t135 `out_pin/`):** branch
   `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT re-run (pinned tube root)" in section 4. The pin (rigid
   scalp-carried root, fade 6 rings; translation-only and fades 2 / 4 worse) moves sh025's ring up to 2.57 cm but leaves
@@ -1296,6 +1352,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   are in the transfer anims (sh020's 9 folds in the tube alone; sh025's tube bent 35 deg against the groom rest at
   every frame). P7 back to the user: judge on an anim without card faults (recommended), 10 % / 30 % as fallback.
   W2 / W5 need not build the pin. No suite code changed, no push.
+- **2026-12-07, W3 merged into the lead (the user: "gom W3 vào lead đi").** 088's 3fad5e6 (one RigRecord, KineFX
+  network RIG_SKEL / RIG_SKIN / RIG_BONES_SHOW, UI mockup A). Left for later: the HUD joint name (`joint_near` ready),
+  a GUI pass, P8's per-lock side override. To check at item 5: Helen gets 18 l / 18 r / 26 x, her bangs and base
+  inside P8's 1 cm centre band; compare with the hand-made side list before W4 freezes names at the first publish.
 - **2026-12-07, P7 after the pinned re-run (the user: "Judge on a clean anim").** P7's zone is judged on a test anim
   without the cards' faults (rest = the groom's rest, no rest-pose bend, no crumple); until then W5 uses 10 % / 30 %
   as its default (the only zone passing sh025). The pin is not built (roots already meet 0.0086 cm). 080 makes the
