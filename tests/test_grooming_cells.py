@@ -122,6 +122,12 @@ def test_tree_cells_switch_the_stack_and_the_toolbar(app, prefs) -> None:  # noq
         cells = ST.cell_rects(ui.z, U.QRect(name.left(), rect.top(), name.width(), rect.height()))
         assert ST.cell_at(tree, lock, cells["guide"].center()) == "guide"
         assert ST.cell_at(tree, lock, cells["skin"].center()) == "skin"
+        grp = ui._rows[(ctl.SEL_GROUP, lock.data(U.COL_NAME, U.ROLE_ROW).get("group") or next(k[1] for k in ui._rows if k[0] == ctl.SEL_GROUP))]
+        gname = tree.visualRect(tree.indexFromItem(grp, U.COL_NAME))
+        grect = U.QRect(gname.left(), tree.visualItemRect(grp).top(), gname.width(), tree.visualItemRect(grp).height())
+        gcells = ST.cell_rects(ui.z, grect, grp.data(U.COL_NAME, U.ROLE_ROW))   # a group: its folder first
+        assert gcells["skin"].left() == ST.cell_rects(ui.z, grect)["skin"].left() + ST.lead_px(ui.z, {"kind": ctl.SEL_GROUP})
+        assert ST.cell_at(tree, grp, gcells["skin"].center()) == "skin" and ST.cell_at(tree, grp, gcells["guide"].center()) == "guide"
         p = QPointF(cells["guide"].center())
         ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, p, p, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
                          Qt.KeyboardModifier.NoModifier)

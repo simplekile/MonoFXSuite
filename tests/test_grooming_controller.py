@@ -1346,6 +1346,16 @@ def test_new_only_while_there_are_missing_locks_and_stale_says_why(env) -> None:
     assert c.data().stale_why == ["lock 1 moved to Back"]
 
 
+def test_all_locks_and_group_rows_carry_their_lock_count(env) -> None:
+    adapter, view, c = env
+    data = c.data()
+    rows = c.tree_rows(data)
+    assert rows[0]["kind"] == ctl.SEL_DEFAULTS and rows[0]["count"] == len(data.locks)
+    for g in (r for r in rows if r["kind"] == ctl.SEL_GROUP):
+        assert g["count"] == len(g["children"])
+    assert all("count" not in ch for r in rows for ch in r.get("children", []))   # a lock row has no count
+
+
 def test_f_frames_the_locks_being_edited(env, monkeypatch) -> None:
     adapter, view, c = env
     framed = []
