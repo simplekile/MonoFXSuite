@@ -511,6 +511,9 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07: W1a + W1 handed out (the user: "Giao W1a và W1 luôn đi").** Session 083 on a branch from
+  `claude/grooming-v04-lead`, W1a first (model contract block), then W1; sandbox `tests/t136_w1/`. W1's panel parts wait
+  for A5. W2 starts after W1a's contract is committed.
 - **2026-12-07: 077 also takes session 076 (the A5 panel rebuild; 044, the user's yes).** 076 on
   `claude/grooming-ui-redesign-061de8` (head 9593861, origin/main merged at 8159cd4) reports to 077. 077 checks its
   report (pytest, accept_v03 `--eq-base det_base_ffeb23c` 0 FAIL, offscreen grabs 400 / 760 / 1100 px at UI 1 / 1.5),
