@@ -1500,6 +1500,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   each edit, `_write_weights` 0.55 s (99k `setAttribValue`), `overlap_owners` 0.68 s, `region_candidates` 0.62 s.
   Repro `t137_goat_groom/scripts/time_edits.py`. Ideas: shrink only near the changed prims, cache the split parts,
   write weights from a string, no re-split when only the tip widened.
+  (6) L inside Edit points ends the tool instead of starting Draw lock (GUI, Houdini 22.0.466, main 9f7252a, scene
+  `t137_goat_groom/work/char_Goat_Little_grooming_v001.hiplc`): Houdini's Select comes back and the status reads "Edit
+  points / Draw lock ended, the select tool was picked" (`grooming_points_state.py` ~3104); Tools › Draw lock works.
+  Suspects: the state's `pk.TOOL_KEYS` binding (~2806) against the workspace L hotkey (`grooming_workspace.py` ~204) or
+  Houdini's own. UX note: a drawn lock joins group "main" even when that group is hidden, so it draws no hair.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at
