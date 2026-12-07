@@ -5214,6 +5214,9 @@ def import_spines(node, tool_dir: str) -> dict:
     return got
 
 
+_DRAWN_MEMO: dict[int, dict] = {}   # node session id -> {inputs of a drawn lock's spine: drawn_spine_arrays' result}
+
+
 def cook_drawn_locks(sop) -> None:
     """Python SOP "drawn_locks" (after spine_edit): every lock drawn on the skin (v0.2b) becomes one more spine,
     shaped like the measured ones (the same point count and attributes), piece -1 (no mesh), `drawn` 1, with its
@@ -5252,16 +5255,28 @@ def cook_drawn_locks(sop) -> None:
                           ("lock_twist", 0.0)):
         if geo.findPointAttrib(name) is None:
             geo.addAttrib(hou.attribType.Point, name, default)
+    # t148: each drawn lock's arrays kept by everything they are made from (its curve, section, settings, the rest
+    # scalp's cook): a density or frizz edit recooked this node and remade them all (Goat, 11 drawn locks: ~40 of its
+    # ~45 ms, catmull_rom and nearestPrim)
+    scalp_in = sop.inputs()[1] if len(sop.inputs()) > 1 else None
+    scalp_key = (scalp_in.sessionId(), scalp_in.cookCount()) if scalp_in is not None else None
+    memo = _DRAWN_MEMO.setdefault(top.sessionId(), {})
+    used: dict = {}
     for k, lk in enumerate(drawn):
         s = data.resolve(lk.id)
-        on = nrm = None
-        if scalp is not None and len(scalp.iterPrims()):
-            hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
-            if hit[0] is not None:
-                on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
-        a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
-                               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
-                               lk.width_ramp, lk.depth_ramp)
+        key = (scalp_key, repr(lk.curve), n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), repr(lk.width_ramp), repr(lk.depth_ramp))
+        a = memo.get(key)
+        if a is None:
+            on = nrm = None
+            if scalp is not None and len(scalp.iterPrims()):
+                hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
+                if hit[0] is not None:
+                    on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
+            a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+                                   s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
+                                   lk.width_ramp, lk.depth_ramp)
+        used[key] = a
         pts = geo.createPoints([tuple(p) for p in a["P"]])
         for i, pt in enumerate(pts):
             pt.setAttribValue("curveu", float(a["curveu"][i]))
@@ -5293,6 +5308,7 @@ def cook_drawn_locks(sop) -> None:
                 poly.setAttribValue(section_attrs[name], flat)     # B7': as a mesh lock's (edit_section)
         if lk.shares and share_attr is not None:
             poly.setAttribValue(share_attr, logic.flat_shares(lk.shares))   # note 28: where its tilts / sections sit
+    _DRAWN_MEMO[top.sessionId()] = used      # only this cook's: an undo's state is cheap to make again
 
 
 def radial_on() -> bool:
