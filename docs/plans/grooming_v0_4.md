@@ -324,6 +324,58 @@ add-on's operator UI path (its session was driven directly), real ARP / Helen's 
   follows the skin, not the made mesh, and does not reproduce our effects; (c) needs our own procedural at render.
   The spike says whether that expectation holds.
 
+#### S-SHOT result (t132, 2026-12-07; sandbox `tests/t132_s_shot`, scripts and numbers in `data/`)
+
+- **P6 stays (a).** Neither (b) nor (c) comes near the rule (p95 < 0.1 cm, max < 0.5 cm against (a); render
+  < 1.3 x): their p95 is 17-53 cm and they render 2.4-6.5 x slower. The expectation held, and worse: (b) follows the
+  head, not even the hair driver.
+- **Set-up.** Sandbox copy of sh025 (`t113_v03_check/work/sh025_t79.hiplc`), the v0.3 groom + a Curl on
+  `hair_back` (20 of 61 locks, radius 0.5, 0.16 turns / cm): 61 locks, 95,467 strands, 8,420,913 points. **Frames
+  1-45, not 1-60**: the sandbox anim publish holds 0-45 (30 fps). (a) = output 1 (today's deform) through a
+  usdexport SOP (`/groom/<lock>`, the publish attribute list), one file a frame in
+  `02_fx/groom/publish/v001/char_Helen/sh025_groom.####.usd` + `publish_meta.json` in a sandbox project. (b) = stock
+  Houdini Procedural: Hair LOP, Deform, Skin mode, on the rest groom (skinprim / skinprimuv to `Geo_Head`, rest
+  primvar on the anim's head from the model), subframe samples 2. (c) = the same LOP, Deform with guides: Guide
+  Reduce SOP guides (2000 and 8000), a per-frame guides-only cache as value clips, full rest hair grown from them.
+  Each read by the MonoFX Loader (`load_shot`, the groom as clips under `/char_Helen/Groom`; for (b) / (c) the rest
+  groom referenced at the same path), camera fixed on the head's path, dome + distant light, default material,
+  1920 x 1080, Karma XPU, husk with `--allowed-procedurals basic`, one husk process a frame as the farm runs them.
+- **Numbers** (medians; frames 10, 18, 26, 34, 42 for render, one warm-up frame first):
+
+  | | (a) full cache | (b) Hair procedural, Skin | (c) guides 2000 | (c) guides 8000 |
+  |---|---|---|---|---|
+  | disk a frame | 126.9 MB (5.4 GB for 45 f) | 0 (128.8 MB rest once + 0.2 MB skin rest) | 4.24 MB (+ 5.7 MB rest once) | 13.2 MB (+ 17.8 MB rest once) |
+  | write a frame | 0.58 s cook + 0.22 s write | none | 0.58 s cook (the HDA has no guides-only path) + 0.016 s | 0.58 s + 0.029 s |
+  | render a frame (husk wall) | **15.2 s** | 36.0 s (2.4 x) | 72.3 s (4.7 x) | 98.4 s (6.5 x; f 42 took 567 s, an outlier) |
+  | procedural expand a frame (in that wall time) | none | 9-14 s | 31-33 s | 42-52 s |
+  | match p50 / p95 / max (cm) | reference | 15 / 50-53 / 81-93 | 1.1-1.4 / 17-18 / 124-130 | 0.5-0.8 / 17-18 / 123-129 |
+  | locks with p95 over 0.1 cm (of 61) | 0 | 61 at f 5, 15, 35; 20-21 at f 25, 45 | 61 | 61 |
+  | motion blur | time samples (clips), exact between frames | subframe samples, matches (a)'s blur size | same | same |
+
+  Match: every 20th point of every strand by (`lock_id`, `id`) (id is unique only inside a lock), at frames 5, 15,
+  25, 35, 45, the procedural run as husk runs it (`invokegraph.procedural`), its two subframe samples averaged.
+  Roots stay on (p95 0.2-0.6 cm, the skin transfer), the error grows along the strand: (b) moves the rest hair
+  rigidly with the head, so wherever (a) follows the animated hair driver the hair is off by up to 90 cm (render
+  `renders/png/ab_0026.png`: (a) streams back, (b) hangs down). Worst locks (b): `hair_back_03` / 19 / 20 / 11 / 12;
+  (c): `hair_back_17` / 07 / 16 / 08 / 09 (capture takes guides from a neighbouring lock with other motion). More
+  guides lower p50 only. The Curl survives in (b) and (c) (it is in the rest), but placed wrong.
+- **Blur.** (a): the loader's clips give time samples at whole frames, Karma interpolates (log: motion segments
+  (-1, 0, 1) -> shutter -0.25 .. 0.25); interpolation between clip frames reads exact (0.0 cm). Move over the
+  shutter, median lock p95 at f 5 / 15 / 25 / 35 / 45: 0.74 / 1.28 / 0.29 / 1.30 / 0.03 cm, (b) and (c) the same
+  within 0.02 cm. Blur is present and right in all three.
+- **Viewport: not measured** (no GUI, no headless GL draw). Proxy: (a) reads one frame file in 0.024 s; (b) and
+  (c) show the rest groom at the model's place in /stage unless a Preview Procedurals LOP runs them, which costs the
+  expand time above (9-52 s a frame).
+- **Farm.** Farm PCs run Houdini 22.0.466 (HNTPC 22.0.368), RTX 3080-4090; Monos sends a work file's Solaris ROPs
+  to husk. All three render there: (a) needs only the cache folder reachable; (b) / (c) run in husk's preframe
+  (`runprocedurals.py`, allowed under `basic`, the default) and need the rest groom, skin rest and guide caches
+  reachable. Not submitted to the farm in this spike.
+- **Not tested.** Configure Guide Deform LOP (the other stock guide path); Generate mode (new hair, no ids to match);
+  one procedural prim for all locks (one node per lock was needed: `deformedprims` takes one prim path); frames
+  46-60; hair shader and lookdev binding; the made-mesh deform (not built). The machine was not quiet: other
+  sessions' hython processes (up to 12, 0.5-5.7 GB each) ran through every timing; ratios between variants are
+  what to read, not absolute seconds.
+
 ### S-SKEL: UsdSkel and FBX out of Houdini 22, into Blender 5.2, with ARP names (t133)
 
 - **Question.** Which Houdini 22 nodes write the hair rig as UsdSkel and FBX (KineFX: skeleton from points, Joint
@@ -700,6 +752,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, S-SHOT done (spike session t132):** branch `claude/grooming-v04-s-shot-3b3c0d`, result block under
+  S-SHOT (section 4); sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t132_s_shot` (scripts, `data/*.json`,
+  renders). P6 stays (a): (b) and (c) miss the match rule by two orders of magnitude and render 2.4-6.5 x slower.
+  No suite code changed, no push.
 - **2026-12-07, S-UV + S-ORDER (t130 / t131):** branch `claude/grooming-v04-s-uv-order-3a5d7c`, blocks under both
   spikes in section 4, sandbox `tests/t130_s_uv/` and `tests/t131_s_order/` (scripts, every case's outputs and
   `match.json`, `order_results.json`). `groom_id` 100 % on every path that carries it; `lock_id` lost through FBX and
