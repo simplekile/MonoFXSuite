@@ -485,6 +485,62 @@ The contract W1, W2 and W3 build on. Files: `model.py` (records, SCHEMA 10, migr
   (P8's "override in Properties", W3), Orphan keeping `measured` (a measured lock never goes missing at Detect: W1 keeps
   it, see W1's block).
 
+### W1 Measured conversion (session 083, 2026-12-07; branch `claude/grooming-v04-w1-measured-8f3878`)
+
+**Built.** A mesh lock with `Lock.measured` grows from its record, never its modelled piece:
+- `cook_assign` -> `grooming_adapter.inject_measured`: the spine the mesh gave a measured lock is deleted and one is
+  added from the record (SPINES_RAW's values as measured, float32 exact) with piece -1, prim `measured` 1 and
+  `mesh_piece` (its piece, read only by the modelled-mesh readers: mesh display, mesh_carry, region_mesh, the shot
+  deform's piece_u / piece_samples; left out of the lock's key). Flip, settings, Root to skin and edits run on it as
+  before. In the loop it takes the drawn path: no lookup cloud (`fit_to_lock`'s ellipse), fx_section and made_mesh
+  treat it as drawn (centred box, the section's ring). Root steps: region_join's root_far is the distance to the spine
+  less half its width (as region_mesh reads a drawn lock), root_pick's Latest join is on the spine.
+- Section "auto" on a measured lock reads "measured" (`model.measured_section`, the record's digest and the root end
+  in the key); `effects_net.section_keys(spec, outlines, measured, flip)` gives one key per station
+  (`logic.outline_rays`), mixed keys blended at the stations as `keys_at` blends them; flipped: reversed and mirrored
+  across the width axis. On a lock with no record "measured" reads as the box.
+- Input 1 may be unwired (`hair_wired`: an empty mesh; a Time Shift of nothing errored and took the network down).
+- Measuring (`measure_records`): SPINES_RAW + the piece's `measure_samples` points -> `logic.spine_offsets` /
+  `measured_outline`. Detect measures every unmeasured mesh lock in its own undo step (P1 (a)); `apply_detect` keeps a
+  measured lock whose piece is gone. Ops: `measure_locks(node, ids=None)` (`config.UNDO_MEASURE`), `measure_again(node,
+  ids, drop_edits=False)` (`UNDO_MEASURE_AGAIN`; a lock with Section edits returns `needs_confirm` + the warn line,
+  the second call drops them), `measure_offer(node)`. Controller: `measure_offer`, `measure_locks`, `measure_again`.
+- grooming-check (`qc_metrics.py`) reads a measured lock's modelled piece from `mesh_piece` and its section keys from
+  the record (it read piece -1 and the box before).
+- Panel parts for A5 (not built): the offer line ("N locks still follow the modelled mesh: Measure locks"), "Measured"
+  first in the shape chooser with "Measured on <date> from <piece>", the lock row menu's "Measure again from the mesh"
+  (warn line, second click).
+
+**Numbers** (sandbox `tests/t136_w1/`, `scripts/w1_check.py`, helen_edited copy, HOUDINI_MAXTHREADS=1, two processes:
+every SHA-1 the same in both):
+- Stored width / depth against SPINES_RAW (same measure_samples): worst 4.9e-9 relative (limit 0.02). The outline's
+  reach along the width axis is 1.03 of the half width (median; p05 0.74, p95 1.57): the card reaches past the
+  measured width on some stations.
+- Input 1 unwired: output 1 byte-equal to wired (61bae62f...), both processes.
+- Hair outside its made mesh past 0.2 (3-ray vote, 0.2 cm): converted median 0.041 %, worst 2.82 % (hair_bang_07),
+  9 locks over 1 %; the plan's oval 0.18 % / 3.3 % / 11: met. The same scene unconverted: 0.186 % / 2.15 % / 9.
+  Without the root_far fix the fringe had 41 % of its points past 0.2 outside (1 cm off).
+- Strands 99,929 -> 108,239 (+8.3 %): more skin starts the lock under the card than under the modelled piece.
+- Centreline p95 converted vs unconverted: median 0.78 cm, max 6.74 cm (hair_base_13), 54 of 62 locks over 0.2 cm.
+  The 0.2 cm proposal is not met: the lead's to bring to the user (not written as a limit).
+- **grooming-check on the converted groom FAILS** (limits unchanged; unconverted fails only root_spacing_low 0.40, which
+  the converted passes at 0.85): uncovered 0.114 (0.1), lock_kink_p95_worst 50.3 deg (50), tip_end_wide_worst 1.72
+  (1.5), lock_turned_worst 0.127 (0.1), lock_outside_worst 0.548 (0.3), lock_inside_worst 0.345 (0.45 at least),
+  lock_fill_w_low 0.798 (0.8), lock_fill_d_high 1.99 (1.5), section_outside_p95 0.115 (0.05), section_bare_over_even
+  0.148 (0.05), section_ring_off 0.031 (0.02), stack kink_p95 103 deg (64). Traced cause (likely, not proved): the
+  outline is polar radii about the spine point, the largest radius per ray, in a box centred on the spine. A curved cap
+  (a crescent about the smoothed spine) becomes its star-shaped envelope, filled evenly: hair fills the concave side
+  (fill depth 1.99 x the card), the lock's hair moves off its modelled card (outside / inside / turned / uncovered), and
+  the fan re-aim into a new shape adds corners (kink). A card off the spine is centred on it. Next step proposed: store
+  a per-station centre offset (the card's section centroid in the spine frame) and measure the outline about it, or
+  rays from that centre; a W1a contract change (a `centre` array), the lead's call.
+- accept_v03: see the line below once its run ends.
+
+**Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
+unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
+the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check
+images (qc_capture) of the converted groom.
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
@@ -568,6 +624,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07: W1a + W1 built (session 083, branch `claude/grooming-v04-w1-measured-8f3878`, not pushed).** W1a commit
+  956bad0 (schema 10); W1 on top (block "W1"). Converted Helen: unwired == wired, deterministic, outside-made-mesh met,
+  but grooming-check fails 12 checks and centreline p95 0.78 / 6.7 cm: the outline model (polar about the spine) needs a
+  centre offset; lead to decide before W1 merges. Sandbox `tests/t136_w1/`.
 - **2026-12-07: W1a + W1 handed out (the user: "Giao W1a và W1 luôn đi").** Session 083 on a branch from
   `claude/grooming-v04-lead`, W1a first (model contract block), then W1; sandbox `tests/t136_w1/`. W1's panel parts wait
   for A5. W2 starts after W1a's contract is committed.

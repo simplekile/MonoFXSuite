@@ -126,7 +126,7 @@ def influence(opacity: float, in_scope: bool, layer: float = 1.0, ramp: float = 
 def _shape_name(raw) -> str | None:
     if not isinstance(raw, str):
         return None
-    if raw == config.SECTION_AUTO or raw in config.SECTION_PRESETS:
+    if raw in (config.SECTION_AUTO, config.SECTION_MEASURED) or raw in config.SECTION_PRESETS:
         return raw
     if raw.startswith(config.SECTION_REF):
         sid = raw[len(config.SECTION_REF):]
@@ -306,7 +306,7 @@ def box_table(rays: int = config.SECTION_RAYS):
 def key_outline(key: dict, sections: dict | None = None):
     """The outline of a key's shape (an "auto" key is today's box). `sections`: {id: points} of the drawn ones."""
     shape = key["shape"]
-    if shape == config.SECTION_AUTO:
+    if shape in (config.SECTION_AUTO, config.SECTION_MEASURED):    # "measured" on a lock with no record: the box
         return outline_box(0.0)
     if shape == "ellipse":
         return outline_ellipse()

@@ -105,6 +105,8 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
                      config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
                                                             # lock has uneven handles)
+                     "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
+                                                            # of the loop (-1 with input 1 unwired)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
@@ -544,14 +546,15 @@ def apply_detect(data: model.GroomData, pieces: Sequence[MeshPiece], piece_group
         stale = True
     for lid in report.orphaned:
         lk = old[lid]
-        if lk.drawn:          # a lock drawn on the skin has no mesh piece to miss: Detect leaves it alone
-            continue
+        if lk.drawn or lk.is_measured:   # a drawn lock has no mesh piece to miss; a measured one grows from its
+            continue                    # record (v0.4 W1): Detect leaves both alone
         # what a missing lock keeps: its settings, flags and control-point edit (v0.2b)
         out.orphans.append(model.Orphan.from_lock(lk))
         stale = True
     # locks drawn on the skin (v0.2b) are not the hair mesh's: kept as they are, never missing, never "new"
     taken_ids = {lk.id for lk in locks}
-    locks.extend(lk for lk in old.values() if lk.drawn and lk.id not in taken_ids)
+    locks.extend(lk for lk in old.values() if (lk.drawn or (lk.is_measured and lk.id in report.orphaned))
+                 and lk.id not in taken_ids)
     out.locks = sorted(locks, key=lambda lk: lk.id)
     have = {g.id for g in out.groups}
     for lk in out.locks:
@@ -1007,6 +1010,10 @@ def detect(node) -> DetectReport:
     first_split = node.parm(PARM_REGIONS) is not None and node.parm(PARM_REGIONS).evalAsGeometry() is None
     with hou.undos.group(UNDO_PREFIX + "Detect locks"):
         write_data(node, new, UNDO_PREFIX + "Detect locks")
+        # v0.4 W1 (plan P1 (a)): a Detect measures every mesh lock not measured yet, in the same undo step
+        todo = unmeasured_ids(new)
+        if todo and _measure_into(node, new, todo):
+            write_data(node, new, UNDO_PREFIX + "Detect locks")
         if first_split and new.locks:
             # no split to keep yet: "regions out of date" right after the first Detect only asked for a
             # click every artist had to learn (review t48 P2-6); later Detects never re-split silently
@@ -2090,6 +2097,9 @@ def cook_assign(sop) -> None:
     uniq = unique_names(names)
     pieces = list(zip(uniq, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
     ids = assign_pieces(pieces, mesh_locks(data))     # a drawn lock (v0.2b) is never a mesh piece
+    # v0.4 W1: a measured lock grows from its record, not its piece (the same with input 1 unwired)
+    if any(lk.is_measured for lk in data.locks):
+        ids = inject_measured(geo, ids, data)
     attrs = lock_display_attribs(data, ids)
     geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
     geo.setPrimIntAttribValues(config.ATTR_LOCK_ID, ids)
@@ -2132,6 +2142,216 @@ def cook_assign(sop) -> None:
     missing = ids.count(-1)
     if missing:
         sop.addWarning(f"{missing} locks are not in the groom data yet: press Detect locks")
+
+
+# ---------------------------------------------------------------------------
+# v0.4 W1: measured locks (docs/plans/grooming_v0_4.md, blocks "W1a model contract" and "W1")
+# ---------------------------------------------------------------------------
+
+# SPINES_RAW's point attributes a measured spine carries (name, default); the vectors are set from the record.
+# A measured spine has no mesh lookup: its mesh_* extents are 0 and the network treats it as it treats a drawn lock
+# (prim `measured` 1, piece -1); `mesh_piece` keeps the piece it was measured from for the readers of the modelled mesh
+_MEASURED_FLOATS = (("curveu", 0.0), ("lock_width", 0.0), ("lock_thick", 0.0), ("lock_twist", 0.0), ("lock_flat", 1.0),
+                    ("mesh_w", 0.0), ("mesh_alo", 0.0), ("mesh_ahi", 0.0), ("mesh_mlo", 0.0), ("mesh_mhi", 0.0))
+_MEASURED_VECTORS = ("tangentu", "lock_axis", "lock_minor")
+ATTR_MEASURED = "measured"
+ATTR_MESH_PIECE = "mesh_piece"
+
+
+def _ensure(geo, kind, name: str, default):
+    if (geo.findPointAttrib(name) if kind == hou.attribType.Point else geo.findPrimAttrib(name)) is None:
+        geo.addAttrib(kind, name, default)
+
+
+def inject_measured(geo, ids: list[int], data: model.GroomData) -> list[int]:
+    """cook_assign (v0.4 W1): the spines of measured locks out, their records in. Every spine the mesh gave for a
+    measured lock is deleted; one spine per measured lock is added after the others, in lock id order, from its
+    record (the values SPINES_RAW had when it was measured, float32 exact), piece -1 and prim `measured` 1, so the
+    lock grows from its guide and section only and the same with input 1 unwired. Returns the lock id per spine."""
+    meas = {lk.id: lk for lk in data.locks if lk.is_measured}
+    prims = list(geo.prims())
+    pieces = _prim_values(geo, "piece", "i") or [-1] * len(prims)
+    _ensure(geo, hou.attribType.Prim, ATTR_MEASURED, 0)
+    _ensure(geo, hou.attribType.Prim, ATTR_MESH_PIECE, -1)
+    if prims:
+        geo.setPrimIntAttribValues(ATTR_MESH_PIECE, pieces)
+    from_piece = {lid: pc for lid, pc in zip(ids, pieces) if lid in meas}
+    gone = [pr for pr, lid in zip(prims, ids) if lid in meas]
+    kept = [lid for lid in ids if lid not in meas]
+    if gone:
+        geo.deletePrims(gone, keep_points=False)
+    P = hou.attribType.Point
+    for name, default in _MEASURED_FLOATS:
+        _ensure(geo, P, name, default)
+    for name in _MEASURED_VECTORS:
+        _ensure(geo, P, name, (0.0, 0.0, 0.0))
+    R = hou.attribType.Prim
+    for name, default in (("piece", 0), ("mesh_name", ""), ("length", 0.0), ("root_gap0", 0.0), ("root_gap1", 0.0)):
+        _ensure(geo, R, name, default)
+    for name in ("root", "direction", "root_gap_v0", "root_gap_v1"):
+        _ensure(geo, R, name, (0.0, 0.0, 0.0))
+    for lid in sorted(meas):
+        lk = meas[lid]
+        m = lk.measured
+        pts_xyz = m.rows("points")
+        tang, axis = m.rows("tangent"), m.rows("axis")
+        poly = geo.createPolygon(is_closed=False)
+        values = {"curveu": m.values("u"), "lock_width": m.values("width"), "lock_thick": m.values("depth"),
+                  "lock_twist": m.values("twist")}
+        arc = 0.0
+        for i, xyz in enumerate(pts_xyz):
+            pt = geo.createPoint()
+            pt.setPosition(xyz)
+            for name, vals in values.items():
+                pt.setAttribValue(name, vals[i])
+            t, a = hou.Vector3(tang[i]), hou.Vector3(axis[i])
+            pt.setAttribValue("tangentu", tuple(t))
+            pt.setAttribValue("lock_axis", tuple(a))
+            mn = t.cross(a)
+            pt.setAttribValue("lock_minor", tuple(mn.normalized()) if mn.length() > 0 else (0.0, 0.0, 0.0))
+            poly.addVertex(pt)
+            if i:
+                arc += math.dist(xyz, pts_xyz[i - 1])
+        g0, g1 = m.values("root_gap")
+        gv = m.values("root_gap_v")
+        poly.setAttribValue("piece", -1)
+        poly.setAttribValue(ATTR_MEASURED, 1)
+        poly.setAttribValue(ATTR_MESH_PIECE, int(from_piece.get(lid, -1)))
+        poly.setAttribValue("mesh_name", m.piece)
+        poly.setAttribValue("root", tuple(pts_xyz[0]))
+        poly.setAttribValue("length", arc)
+        d = hou.Vector3(pts_xyz[-1]) - hou.Vector3(pts_xyz[0])
+        poly.setAttribValue("direction", tuple(d.normalized()) if d.length() > 0 else (0.0, 0.0, 0.0))
+        poly.setAttribValue("root_gap0", g0)
+        poly.setAttribValue("root_gap1", g1)
+        poly.setAttribValue("root_gap_v0", tuple(gv[0:3]))
+        poly.setAttribValue("root_gap_v1", tuple(gv[3:6]))
+        kept.append(lid)
+    return kept
+
+
+def _point_array(geo, name: str, size: int):
+    import numpy as np
+    a = np.frombuffer(geo.pointFloatAttribValuesAsString(name), dtype=np.float32)
+    return a.reshape(-1, size) if size > 1 else a
+
+
+def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, model.Measured]:
+    """{lock id: Measured} of these mesh locks (None: every mesh lock whose piece the mesh has), measured from the
+    hair mesh as Detect sees it (SPINES_RAW, before the root flip and settings) and its face samples (the
+    `measure_samples` points of the piece): each station's width, depth, twist and the outline (`logic.spine_offsets`,
+    `logic.measured_outline`). A lock whose piece the mesh does not have is left out. Reads only; no undo."""
+    import numpy as np
+    raw = _cooked(node, NODE_SPINES_RAW)
+    data = read_data(node)
+    names = _prim_values(raw, "mesh_name", "s") or [""] * len(raw.iterPrims())
+    uniq = unique_names(names)
+    ids = assign_pieces(list(zip(uniq, _prim_values(raw, "root", "v"), _prim_values(raw, "length", "f"))),
+                        mesh_locks(data))
+    want = None if lock_ids is None else {int(i) for i in lock_ids}
+    if not raw.iterPrims():
+        return {}
+    samples = _cooked(node, "measure_samples")
+    SP = _point_array(samples, "P", 3).astype(float)
+    spc = np.asarray(samples.pointIntAttribValues("piece"), dtype=np.int64)
+    order = np.argsort(spc, kind="stable")
+    starts = np.searchsorted(spc[order], np.arange(spc.max() + 2 if len(spc) else 1))
+    arrays = {name: _point_array(raw, name, size) for name, size in
+              (("P", 3), ("tangentu", 3), ("lock_axis", 3), ("lock_width", 1), ("lock_thick", 1), ("lock_twist", 1),
+               ("curveu", 1))}
+    pieces = _prim_values(raw, "piece", "i")
+    g0s, g1s = _prim_values(raw, "root_gap0", "f"), _prim_values(raw, "root_gap1", "f")
+    v0s, v1s = _prim_values(raw, "root_gap_v0", "v"), _prim_values(raw, "root_gap_v1", "v")
+    unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
+    n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
+    today = _dt.date.today().isoformat()
+    out: dict[int, model.Measured] = {}
+    for i, prim in enumerate(raw.iterPrims()):
+        lid = ids[i]
+        if lid < 0 or (want is not None and lid not in want):
+            continue
+        pts = np.asarray([v.point().number() for v in prim.vertices()], dtype=np.int64)
+        pc = pieces[i]
+        sel = SP[order[starts[pc]:starts[pc + 1]]] if 0 <= pc < len(starts) - 1 else SP[:0]
+        P, T, A = arrays["P"][pts], arrays["tangentu"][pts], arrays["lock_axis"][pts]
+        W, D = arrays["lock_width"][pts], arrays["lock_thick"][pts]
+        st, a, b = logic.spine_offsets(P, T, A, sel)
+        R = logic.measured_outline(a, b, st, W, D)
+        out[lid] = model.Measured.make(
+            u=arrays["curveu"][pts], points=P, tangent=T, axis=A, width=W, depth=D, twist=arrays["lock_twist"][pts],
+            outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
+            root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
+            date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit)
+    return out
+
+
+def unmeasured_ids(data: model.GroomData) -> list[int]:
+    """Pure: the mesh locks with no measured record (what "Measure locks" measures)."""
+    return [lk.id for lk in data.locks if not lk.drawn and lk.measured is None]
+
+
+MEASURE_OFFER = "{n} locks still follow the modelled mesh: Measure locks"
+
+
+def measure_offer(node) -> str:
+    """The panel's offer line (A5, plan P1 (a)): "" when every mesh lock is measured."""
+    n = len(unmeasured_ids(read_data(node)))
+    return MEASURE_OFFER.format(n=n) if n else ""
+
+
+def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None) -> list[int]:
+    recs = measure_records(node, lock_ids)
+    for lid, rec in recs.items():
+        lk = data.lock(lid)
+        if lk is not None and not lk.drawn:
+            lk.measured = rec
+    return sorted(recs)
+
+
+def measure_locks(node, lock_ids: Iterable[int] | None = None) -> dict:
+    """"Measure locks" (plan P1 (a)): the mesh locks not measured yet (or these) measured from the mesh, one undo
+    step (config.UNDO_MEASURE). Returns {"measured": [ids], "missing": [ids the mesh has no piece for]}."""
+    data = read_data(node)
+    want = unmeasured_ids(data) if lock_ids is None else [int(i) for i in lock_ids]
+    if not want:
+        return {"measured": [], "missing": []}
+    got = _measure_into(node, data, want)
+    if got:
+        write_data(node, data, config.UNDO_MEASURE)
+    missing = sorted(set(want) - set(got))
+    _status(f"{config.HDA_LABEL}: measured {len(got)} locks" + (f", {len(missing)} not on the mesh" if missing else ""))
+    return {"measured": got, "missing": missing}
+
+
+MEASURE_AGAIN_WARN = ("Measure again drops the Section edits of {names}: click Measure again from the mesh once more "
+                      "to go on")
+
+
+def section_edits(lk: model.Lock) -> bool:
+    """Pure: the lock has Section edits Measure again would drop: its own `section` setting, per-handle widths or
+    depths."""
+    return model.SECTION_SETTING in lk.overrides or bool(lk.widths) or bool(lk.depths)
+
+
+def measure_again(node, lock_ids: Iterable[int], drop_edits: bool = False) -> dict:
+    """"Measure again from the mesh" (plan 5.1, lock row menu in A5): these mesh locks measured anew, one undo step
+    (config.UNDO_MEASURE_AGAIN). A lock with Section edits is measured only with `drop_edits` (the panel's second
+    click after the warn line), which drops them: {"needs_confirm": True, "warn": line} otherwise, nothing changed.
+    Returns {"measured": [ids], "missing": [ids], "needs_confirm": bool, "warn": str}."""
+    data = read_data(node)
+    ids = [int(i) for i in lock_ids if data.lock(int(i)) is not None and not data.lock(int(i)).drawn]
+    edited = [data.lock(i) for i in ids if section_edits(data.lock(i))]
+    if edited and not drop_edits:
+        return {"measured": [], "missing": [], "needs_confirm": True,
+                "warn": MEASURE_AGAIN_WARN.format(names=", ".join(lk.name for lk in edited))}
+    got = _measure_into(node, data, ids)
+    for lid in got:
+        lk = data.lock(lid)
+        lk.overrides.pop(model.SECTION_SETTING, None)
+        lk.widths, lk.depths = [], []
+    if got:
+        write_data(node, data, config.UNDO_MEASURE_AGAIN)
+    return {"measured": got, "missing": sorted(set(ids) - set(got)), "needs_confirm": False, "warn": ""}
 
 
 def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
@@ -4978,7 +5198,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip", "measure_locks", "measure_again", "measure_offer", "measure_records", "unmeasured_ids", "section_edits", "inject_measured",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

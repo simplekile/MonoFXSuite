@@ -2069,3 +2069,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
   `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
+- v0.4 W1 measured locks (plan `docs/plans/grooming_v0_4.md`, blocks "W1a model contract" and "W1"): a mesh lock with
+  `Lock.measured` grows from that record, never its piece. `cook_assign` -> `inject_measured` deletes the spine the
+  mesh gave it and adds one from the record (SPINES_RAW's own values, float32 exact) with piece -1, prim `measured` 1
+  and `mesh_piece` (the piece it was measured from, for the modelled-mesh readers only: mesh display, mesh_carry,
+  region_mesh, the shot deform's piece_u / piece_samples; never a step of the per-lock loop, and left out of the
+  lock's key). The loop then takes the drawn path (no lookup cloud, `place()`'s ellipse) and fx_section / made_mesh
+  treat it as drawn (`prim "measured"`). Root steps: region_join reads root_far from the spine less half its width
+  (a drawn lock's card) and root_pick's Latest join the spine, so skin far under the lock starts it as before
+  (without it Helen's fringe had 40 % of its points past 0.2 outside, 1 cm off). Attributes appear only while a lock is
+  measured: v0.3 scenes cook byte for byte. The node's input 1 may be unwired (`hair_wired` switch to an empty mesh;
+  a Time Shift of nothing errored and took the whole network down). Section "auto" on a measured lock reads
+  "measured" (`model.measured_section`, the record's digest in the key); `effects_net.section_keys` expands it to
+  one key per station (`logic.outline_rays`), a flipped lock reversed and mirrored across the width axis.
+  Measuring (`measure_records`): SPINES_RAW + the piece's `measure_samples` points, `logic.spine_offsets` /
+  `measured_outline`; Detect measures every unmeasured mesh lock in its undo step; Measure locks / Measure again are
+  one undo step each (`config.UNDO_MEASURE*`); Measure again drops Section edits only with `drop_edits` (warn first).
+  Check: `t136_w1/scripts/w1_check.py` (HOUDINI_MAXTHREADS=1).
