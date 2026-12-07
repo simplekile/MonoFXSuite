@@ -89,6 +89,23 @@ writes `qc_report.md` / `.json`:
 What each check means and what usually causes a failure is in `references/checks.md`. Read it
 before changing code for a failure.
 
+## 1b. Shot metrics (v0.4, hair rebuilt from the animated rig mesh)
+
+`qc_metrics.py` holds them as pure numpy functions, lengths in cm; limits in `SHOT_LIMITS`, from
+`docs/plans/grooming_v0_4.md` section 7. Not wired to a scene yet (W5 feeds them from a shot).
+
+| what | function | limit |
+|---|---|---|
+| roots off the animated scalp | `root_gap`, `shot_lock_frame`, `judge_shot` | no lock-frame p95 over 0.1; single worst root under 0.02 |
+| stretch of the first 35 % | `stretch_first` | 1.45 x rest, every strand (lock p95 beside) |
+| joint turn in the root half | `joint_turn` | 30 deg, graded on sh025 (`grade_joint`) |
+| frame to frame step | `consecutive_pairs`, `shot_step` | 1.4 x the tube's, every pair of frames |
+| folds | `is_fold` | 0 (a fold the tube also makes is not one) |
+| strand points to the tube | `judge_tube` | p95 frame minus rest within 0.1, whole mesh and each own tube |
+
+`triangulate` + `mesh_distance` do the distance without Houdini (a quad is fanned, not bilinear as `xyzdist`).
+Control and fault cases: `tests/test_grooming_check_shot.py`. Run them after any change to a metric.
+
 ## 2. Look (`qc_capture.py`, Houdini GUI on the secondary monitor, ~3 min)
 
 Images come from a viewport flipbook, never a screen grab (a grab took whatever window covered the
