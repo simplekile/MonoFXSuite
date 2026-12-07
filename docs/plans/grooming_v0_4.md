@@ -633,6 +633,41 @@ files, nothing published.
   does not exist yet); item 5 end to end (end joints in USD / FBX files); a guide that doubles back on itself; bone
   names over Blender's length limit (no cap is applied).
 
+#### W3 network + UI (088, 2026-12-07; branch `claude/grooming-v04-w3-bones-2e7229`, from the lead at 1fc2fe1)
+
+- **One record (6b548be).** `rig.py` reads and writes W1a's `model.RigRecord`; its own Chain / GroupBone / Rename /
+  RigRecord / PendingRename are gone. `RigLock` gains `lock_name`, `first_bone_cm`, `rest` and `zaxes` (repr number
+  strings, joints + 1 points), `depth_first`, `points` (None until W4) and `renames` ([old, new, version]); `group` is
+  the group id. `RigRecord` gains `unit_cm`, `root`, `groups` (`RigGroup`); pending renames are
+  `GroomData.rig_pending` (`RigPending`). Schema stays 10: v0.4 is unreleased and every field has a default; unknown
+  fields still raise. pytest `test_grooming_rig.py` 77.
+- **Network (682b20e)**, region `_rig_bones_net` after RIG_MESH (W1's region untouched), code in
+  `apps/houdini/grooming_rig.py`: `rig_skel` (Python SOP: rig_slots, RIG_MESH, IN_SCALP) runs `next_record` on
+  version "next" and writes the KineFX skeleton + detail `rig_record` / `rig_summary` / `rig_error` -> `RIG_SKEL`;
+  `rig_capture` (jointcaptureproximity, for valid capture paths) -> unpack -> `rig_weights` -> pack -> `RIG_SKIN`;
+  joint balls -> `RIG_BONES_SHOW`. Inputs chosen here: `c_hair_root.x` and the P8 centre plane are the rest scalp's
+  bounding box centre; the depth axis is the rig mesh's side S/4 minus its ring centre, interpolated along the guide;
+  outward is the nearest scalp prim's normal, turned away from the scalp centre. Weights: ring r sits at r/(R-1) x N
+  joints, linear between the two deform bones around it, the last segment on the last bone, caps as their ring.
+  Adapter: `rename_bones` (one undo step "MONO Grooming: Rename bones"), `rig_review` (the dry run for the pre-publish
+  list), `rig_bone_info`, `set_bones_overlay` / `bones_shown` (SimpleDrawable, no undo), `joint_near`.
+- **Measured** (Houdini 22.0.466 hython, rest pose, no frames; sandbox `tests/t141_w3/`, head 682b20e):
+  helen_edited RIG_SKEL 866 joints (400 control, 400 deform, 62 end, 3 group, 1 root) in 0.44 s on a cooked groom
+  (first cold cook of the whole groom 5.5 s); RIG_SKIN 12,028 points, at most 2 influences, sums 1 +- 3e-8, none
+  empty; joints off the guide at most 2.3e-14 cm; Joint Deform in rest pose moves the mesh at most 3.6e-5 cm. Sides
+  18 l / 18 r / 26 x: Helen's bangs and base lie within P8's 1 cm band (centre x = 0), so x is right by the rule.
+  Two processes: skeleton, weights and record SHA-1 the same on helen_edited and helen_v01 (61 locks).
+  `check5.py`: v001 62 new; republish unchanged 62 frozen, same names and rest; after a lock rename, an exclude and a
+  deleted drawn lock: 60 frozen, 2 gone at their last rest, 60 / 60 names kept, the renamed lock keeps
+  `hair_bang_01_01.l`; Rename bones: 1 undo step, pending listed, summary renamed [21], the copy still v001's, undo
+  clears it.
+- **accept_v03 `--only eq`** against `det_base_ffeb23c` (`t141_w3/run_eq.sh`, head 682b20e, `--jobs 3`): 21 checks, 0 FAIL;
+  output 1 SHA-1 equal on sh020 / sh025 rest and f30, every lock of the 7 Helen scenes an old state, no node error,
+  publish curves and mesh USD byte equal on sh020 (95,467 strands, 61 locks). i8 (GUI) not run here.
+- **UI half:** waits for the user's pick of the three mockups (`t141_w3/mockups/`, sent to 077; A recommended).
+- **Not tested:** P8's per-lock side override (not built); `moved` from orphans; lengthening a lock by 50 % (P14) in
+  Houdini; the HUD hover name (`joint_near` has no caller in the HUD yet); export (W4); an asset other than Helen.
+
 ### 5.4 Export at Publish
 
 - Publish writes, beside today's files, in `04_grooming/publish/vNNN/`:
@@ -911,6 +946,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W3 network done, UI half waiting (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one
+  record, 682b20e hair rig network + `apps/houdini/grooming_rig.py`, then the docs commit; block "W3 network + UI" in 5.3.
+  pytest 2118 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. UI half (Bones toggle, pre-publish review strip, Rename
+  bones in the lock menu) waits for the user's mockup pick. No push.
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
 - **2026-12-07, next waves handed out (the user: "giao việc tiếp theo đi", "việc xong thì archive").** W3 logic
