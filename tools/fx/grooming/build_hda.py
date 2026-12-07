@@ -4200,9 +4200,12 @@ def build_network(sub) -> None:
 
     # ---- publish: the full hair, without display-only attributes ----
     # skinprim / skinprimuv refer to the per-lock region inside the loop, not the scalp: dropped
-    pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
-                      "length_mult frizz clumpid skinprim skinprimuv path visible Cd",
-                      ptdel="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", dtldel="gl_shadeopencurves")
+    pub_clean = _guarded_delete(
+        sub, "publish_clean", hair,
+        prim="lock_cd group_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root "
+             "start_root start_extra start_k start_cnt start_pos length_mult frizz clumpid skinprim skinprimuv path "
+             "visible Cd",
+        point="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", detail="gl_shadeopencurves")
     pub = _node(sub, "usdexport", "PUBLISH_USD",[pub_clean])
     pub.parm("lopoutput").setExpression('chs("../publish_path")', language=hou.exprLanguage.Hscript)
     pub.parm("pathprefix").set("/groom")
@@ -4589,23 +4592,31 @@ CAPTURE_PRIM_ATTRIBS = "rnb rnw rc0 rc1 rok rdfu_shift"
 
 
 def _no_capture(sub, name: str, inp):
-    """The capture attributes taken off, each class only while one of its names is there (v0.4 acceptance item 15):
-    an Attribute Delete whose names all miss warns ("no match for ..."), which a groom of drawn locks only (no
-    capture points) showed on every cook. The geometry is the same either way. Returns the last node, `name`."""
-    def guard(find, names, src, sw_name):
-        sw = _node(sub, "switch", sw_name, [src, None])
+    """The capture attributes taken off (v0.4 acceptance item 15: through `_guarded_delete`, no warning on a groom of
+    drawn locks only, which has no capture points). Returns the last node, `name`."""
+    return _guarded_delete(sub, name, inp, point=CAPTURE_POINT_ATTRIBS, prim=CAPTURE_PRIM_ATTRIBS)
+
+
+def _guarded_delete(sub, name: str, inp, point: str = "", prim: str = "", detail: str = ""):
+    """Attribute Delete per class, each run only while one of its names is there (v0.4 acceptance item 15): an
+    Attribute Delete whose names all miss warns ("no match for ..."), which a groom of drawn locks only (no capture
+    points, no skin attributes) showed on every cook and on Publish. The geometry is the same either way. One switch
+    + delete per class given, in the order point, prim, detail (`<name>_pt`, `_prim`, `_dtl`); returns the null
+    `name` at the end."""
+    src = inp
+    for suffix, find, names, flag in (("pt", "findPointAttrib", point, "doptdel"),
+                                      ("prim", "findPrimAttrib", prim, "doprimdel"),
+                                      ("dtl", "findGlobalAttrib", detail, "dodtldel")):
+        if not names:
+            continue
+        sw = _node(sub, "switch", f"{name}_{suffix}_has", [src, None])
         sw.parm("input").setExpression(f"int(any(hou.pwd().inputs()[0].geometry().{find}(a) is not None for a in "
                                        f"{tuple(names.split())!r}))", hou.exprLanguage.Python)
-        return sw
-    pt_sw = guard("findPointAttrib", CAPTURE_POINT_ATTRIBS, inp, name + "_pt_has")
-    pt_del = _node(sub, "attribdelete", name + "_pt", [inp], doptdel=1, ptdel=CAPTURE_POINT_ATTRIBS, doprimdel=0,
-                   dovtxdel=0, dodtldel=0)
-    pt_sw.setInput(1, pt_del)
-    pr_sw = guard("findPrimAttrib", CAPTURE_PRIM_ATTRIBS, pt_sw, name + "_prim_has")
-    pr_del = _node(sub, "attribdelete", name + "_prim", [pt_sw], doptdel=0, doprimdel=1,
-                   primdel=CAPTURE_PRIM_ATTRIBS, dovtxdel=0, dodtldel=0)
-    pr_sw.setInput(1, pr_del)
-    return _node(sub, "null", name, [pr_sw])
+        kw = {"doptdel": 0, "doprimdel": 0, "dovtxdel": 0, "dodtldel": 0, flag: 1,
+              flag[2:]: names}
+        sw.setInput(1, _node(sub, "attribdelete", f"{name}_{suffix}", [src], **kw))
+        src = sw
+    return _node(sub, "null", name, [src])
 
 
 def _layout_sections(sub, sections) -> None:

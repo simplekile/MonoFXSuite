@@ -497,7 +497,7 @@ def test_shot_deform_is_the_piece_deform_for_both_outputs_and_v01_capture_is_gon
     # what the capture puts on strands never reaches an output
     assert 'CAPTURE_POINT_ATTRIBS = "dfu pCaptPts pCaptWeights"' in src and "rnb rnw rc0 rc1 rok" in src
     # both cleanups (deform, groom) go through one guarded helper (v0.4 item 15: no "no match" warning)
-    assert src.count("primdel=CAPTURE_PRIM_ATTRIBS") == 1 and src.count('_no_capture(sub, "') == 2
+    assert "prim=CAPTURE_PRIM_ATTRIBS" in src and src.count('_no_capture(sub, "') == 2
 
 
 def test_piece_vex_reads_a_place_on_its_own_piece_and_whole_windows():

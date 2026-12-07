@@ -1339,6 +1339,12 @@ and bone names. 3 drawn locks grow 95,418 strands with no region split. Publish 
 `i15_publish`. pytest `tests/test_grooming_i15_no_mesh.py`. `accept_v04.py --only i1,i15` (`t144_i15/run_accept.sh`, out_accept/accept.json): the 5
 i15 rows pass; i1 holds every v0.3 scene byte-equal after the guarded cleanups and one-input change, except Helen fresh
 (3 rows: a fresh groom is the converted one, W1's known change, as in round 2).
+Publish with no hair mesh (091's i15 publish row, which stopped at `rest_frame_hair` on a build without W1's
+`hair_wired` switch): on this branch merged with 091's W4 head (sandbox `t145_i15pub`, a throwaway merge, nothing
+committed) `accept_v04_drawn_publish.py --unwired` publishes v001 with all seven files (groom, mesh, rig USD, FBX,
+rig_map) and no node error. Publish's own cleanup (`publish_clean`) warned "no match" on such a groom; it goes through
+`build_hda._guarded_delete` now (the capture cleanups' guard, generalised to point / prim / detail). Left: the rig
+USD export's `sopimport1` warns "no save path set" (091's W4 nodes).
 ### W2 rig mesh (session 084, 2026-12-07; branch `claude/grooming-v04-w2-rigmesh`, W1a's 956bad0 merged)
 
 Output 3 "Rig mesh" with a topology frozen per lock (plan 5.2). Files: `build_hda.py` (`VEX_RIG_MESH`, `PY_RIG_SLOTS`,

@@ -52,6 +52,7 @@ def test_the_hda_takes_the_scalp_alone():
     src = open(os.path.join(HERE, "..", "tools", "fx", "grooming", "build_hda.py"), encoding="utf-8").read()
     assert "min_num_inputs=1," in src and "min_num_inputs=2" not in src
     assert src.count('_no_capture(sub, "') == 2      # both capture cleanups guarded (no "no match" warning)
+    assert 'sub, "publish_clean", hair,' in src and '"attribdelete", "publish_clean"' not in src  # Publish's too
 
 
 @pytest.fixture(scope="module")
