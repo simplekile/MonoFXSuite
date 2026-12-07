@@ -596,6 +596,9 @@ scene in its own process), `tests/test_grooming_accept_v04.py`, `tests/test_groo
   each fault fails (root zone off, one root 0.05 cm off, stretch, kink, fold, jump, tube moved 1 cm, wrong match,
   missing or reshaped strand, NaN, nothing measured). Item 10 is graded on the whole mesh (t56) and also on each
   lock's own tube (stricter than the words: one wrong tube of 61 cannot move a whole-groom p95).
+- Item 1 again after the lead's A5 and PR #85 (the user's ask, 2026-12-07; `tests/t138_w7/item1_a5/accept.json`,
+  commit 1c068e8): **42 checks, 42 pass, 0 FAIL, 0 KNOWN**, 18 min; no lock outside a base state. pytest 2039 passed,
+  12 skipped. HDA, adapter, build, model, logic and config are unchanged from v0.3's merge 630486b there.
 - W1: `opened_actions` reads W1a's contract as committed in 956bad0 (`locks[].measured`, top-level `rig`, null until
   set; an empty rig record counts as written). W1a's code was read, not merged or run here.
 - Item 1 run (2026-12-07, `tests/t138_w7/item1/accept.json`, commit 8cb1206 = this branch with the lead's dac4c41
