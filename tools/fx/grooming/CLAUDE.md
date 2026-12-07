@@ -2115,3 +2115,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   frozen at the first publish; the truth is the newest publish's `_grooming/rig_map.json`, the scene keeps a copy and
   its pending bone renames apart (`publish_refusal` compares the copy). `next_record` is pure: the pre-publish list is
   a dry run of it. Do not repair a `rig_map.json` that does not add up, and do not reuse a retired bone name.
+- v0.4 W5 logic (`shot.py`, pure; plan block "W5 logic"): the shot matches only cells the rig record holds
+  (`shot_layout`, never `logic.rig_layout`'s provisional slots); faces are checked against W2's winding (a Houdini
+  SOP's order); the point-order table's topology hash is order sensitive; a ring's centre is its mean, so rest and
+  animated frames both come from `frames_of`. S-UV's spike mesh is wound opposite to W2's.

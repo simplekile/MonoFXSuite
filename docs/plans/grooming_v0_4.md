@@ -676,6 +676,67 @@ files, nothing published.
 - The v0.2b piece deform stays for scenes that wire an animated MODELLED mesh (old shots), chosen by what input 2 holds
   (a rig mesh has `groom_id`); its known limits stay recorded for that path.
 
+#### W5 logic (090, 2026-12-07; the pure part, built early)
+
+`tools/fx/grooming/shot.py` (no `hou`, no network; reads `logic` / `config` / the record of `model`), pytest
+`tests/test_grooming_shot.py` (46 tests; whole suite 2150 passed, 12 skipped). No other code touched. Sandbox
+`tests/t141_w5/` (`real_caches.py` + log, `winding.py`).
+
+- **API for the network half.**
+  - `shot_layout(lock_ids, record)` -> the cells the shot may match, from `GroomData.rig` alone. No provisional slot:
+    a lock the record does not hold is "made after the rig publish" and stays at rest (the slot `logic.rig_layout`
+    would give it next can hold another lock's tube in an anim of a newer rig publish). No record: nothing matches.
+  - `is_rig_input(meshes, table)` -> input 2 is a rig mesh; False = animated modelled pieces, v0.2b's piece deform.
+  - `AnimMesh(name, count, face_counts, face_indices, groom_id)`: faces in the order a Houdini SOP holds them (W2's
+    winding), `groom_id` one UV a point (NaN = none). `per_point_gid(vertex_uv, face_indices, count)` folds a vertex
+    map (output 3).
+  - `match(meshes, layout, names, table)` once per input change -> `Match(locks, extra, refused, stray, points)`;
+    a `LockMatch` has status (matched / missing / duplicate / wrong_grid / bad_topology / refused / not_published),
+    `why`, and `index`: R x S + 2 point numbers (meshes concatenated in the order given) in W2's order. `counts()`.
+  - `ring_frames(points, lock_match)` / `frames_of(rings)` -> per ring `centre` (the spine point), `width_axis`
+    (side S/2 to side 0), `depth_axis` (side 3S/4 to S/4, squared), `normal` (width x depth, tip-wards), `width`,
+    `depth` (extents), `ok`. Twist is in the axes. **The centre is the ring's mean, not the groom's spine point**
+    where a section box sits off its spine: strand offsets are bound against these same frames of output 3 at rest.
+  - `solve_frame(match, points, rest=None)` -> per lock `PATH_RIG` / `PATH_REST`, frames, this frame's lines
+    (non-finite point, tube with no size, another point count than matched, units).
+  - `report(match)` -> (panel line, node info list); ("", []) when clean. English, no "·".
+  - `point_table(meshes, layout)` (for W4's rig_map.json: per mesh `count`, `topo`, per point `slot`, `local`;
+    ~100 KB on Helen's 61 locks) and `topology_hash` (S-ORDER (b')'s).
+  - `root_ring(frames)`, `root_on_scalp(tube, scalp, s_cm)`, `scalp_line(points, rest_count)`: 5.5's root rule.
+    **Provisional**: S-ROOT / S-ANIM (080) are not in this plan yet; the blend is S-ROOT's method with P7 (a)'s
+    1.5 / 1.5 cm.
+- **Matching rules as built.** groom_id wins over the table; the table is read only for a mesh without groom_id, and
+  only with its point count and topology hash. With groom_id the faces are checked too: every face of a lock inside
+  one grid cell with W2's winding (triangulated is fine), a cap triangle of its fan; every point on a good face. A
+  re-sorted, renamed, joined or reordered mesh with groom_id matches; two tubes on one cell, another R x S or point
+  count, UVs off the grid (1e-3 of a cell), mirrored or swapped UVs and a face joining two locks refuse that lock only.
+  A separated tube whose cut ring is claimed twice is reported (S-ORDER's "accept when they coincide" is not built).
+- **Real data** (t141: S-ORDER's Blender caches, 61 locks): per-point groom_id: none / rename / join / re-sort 61/61;
+  separated tube, copied lock, 2 points dissolved 60/61 with the one lock named. Table on points-only: re-sort,
+  rename and join refused or not read (0 matched), others 60-61/61. Every matched lock 1.3e-7 off its rig place at
+  rest: no silent wrong match. Match 0.10-0.13 s (item 11: 0.5 s), `solve_frame` 4-12 ms, rig mesh match with its
+  vertex map 0.24 s.
+- **For the lead to confirm** (built, none in the plan):
+  (1) The task's "old path for a lock that does not match" is read as 5.5 / item 7: that lock at rest with its root
+  zone (`PATH_REST`); v0.2b's piece deform is the choice for the whole input only.
+  (2) Units: a median animated / rest spine length outside 1/10 .. 10 (`SCALE_LIMIT`) sends every lock to rest with
+  one line. A 0.01 mesh matches by UV and would shrink the hair onto its spines.
+- **For W4 / W5's network half.**
+  - **Winding must be checked on the first real round trip** (W2 mesh -> FBX -> Blender -> anim cache -> Houdini
+    import). A flipped order refuses every lock (loud, never silent). S-UV's test mesh is wound opposite to W2's
+    (0 of 61 tubes outward), so t141 fed raw USD face order; the real round trip was not run.
+  - **The table's hash is order sensitive.** W4 must hash the faces as the anim publish will write them (S-ORDER made
+    its table from Blender's export of the rig publish). A table hashed from Houdini's own geometry may refuse every
+    points-only mesh; not tested.
+- **Not detected** (probed): a groom_id turned by an exact grid symmetry, i.e. every side moved by whole steps (twist)
+  or a cell turned 180 deg (root and tip swapped and sides mirrored). UVs and faces agree; only a comparison with the
+  rest shape could tell.
+- **Not built:** the SOP network, reading input 2 / 4, strand binding to the frames (resampling to the strand
+  stations, offsets, rebuild), scalp barycentric binding, `Lock.motion` houdini_sim (W6), Cache shot, panel.
+- **Not tested:** anything cooked in Houdini; a W2 rig mesh of a real groom through Blender; library overrides, ARP
+  rig, cloth / Vellum, a strongly deformed ring (the frames drop a ring's shear); R x S other than 24 x 8 on real
+  data; `leftHanded` caches; accept_v04 items 7-10.
+
 ### 5.6 Per-lock fallback to Houdini hair sim
 
 - A lock's Guide cell Properties: "Motion: Rig mesh | Houdini sim" (default Rig mesh). Marked locks write their rest
@@ -914,6 +975,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, W5 logic done (090):** branch `claude/grooming-v04-w5-logic-4f2d8f`: `tools/fx/grooming/shot.py` +
+  `tests/test_grooming_shot.py`, block "W5 logic" at the end of 5.5 (API, two readings to confirm, the winding and
+  table-hash musts for W4 / the network half, what is not tested), sandbox `tests/t141_w5/`. Root-on-scalp is
+  provisional until 080's S-ROOT / S-ANIM. No push.
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
 - **2026-12-07, W3 UI: the user picked mockup A** (`tests/t141_w3/mockups/mockups.png`): bone icon toggle beside
