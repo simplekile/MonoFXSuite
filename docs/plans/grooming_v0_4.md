@@ -204,6 +204,50 @@ numbers, what they decide, what was not tested.
 - **Also measured.** Whether FBX import keeps the second UV map's name; whether `groom_id` stays non-render-active
   (the render-active map becomes `st` in the anim cache); file size of the anim cache with UVs against without.
 
+**Result (t130, 2026-12-07, session `grooming-v04-s-uv-order`; sandbox `tests/t130_s_uv/`, `NOTES.md` there).**
+Test rig mesh of Helen from output 2 of `helen_v01` (t121's copy) by `build_rig.py` (no HDA change): 61 locks x
+(24 rings x 8 sides + 2 cap centres) = 11,834 points, 12,200 prims, vertex `uv` and `groom_id` (8 x 8 cells, 1 %
+gutter, cap centres at v 0 / 1), point int `lock_id`; written as FBX (ROP FBX, one object per lock by `path`) and USD
+(pxr: `primvars:st`, `primvars:groom_id` texCoord2f faceVarying, `primvars:lock_id` int vertex). 30 runs in
+`blender -b` 5.2.2 (3 sources x 10: none, skin, join hair, join into a body mesh, separate loose, rename, clear parent +
+apply transforms, Armature + Corrective Smooth, Sort Mesh Elements random, all of them chained), each exported as
+FBX, `wm.usd_export` (the add-on's `transform.usd_export`, model settings), the add-on's anim cache with and without
+Include UVs (its own `UsdAnimCacheExportSession`, frames 1-3) and the rig publish `.blend` (the add-on's own
+`rig_publish._run_cleanup`). Read back in hython (USD by pxr, FBX by `hou.hipFile.importFBX` + a binary FBX reader
+for the layer names, `.blend` by a `blender -b` dump); truth = nearest source point (all within 0.003 cm).
+
+| path | `groom_id` right (lock, ring, side, UV within 1e-5) | `lock_id` right | point order |
+|---|---|---|---|
+| FBX import (P4 a), then any op above, the live mesh and the rig publish `.blend` | 100 % on all 20 runs | **lost** (Blender drops FBX user data) | kept by skin, rename, apply, modifiers, join of hair; moved by join into a body, separate, sort |
+| USD import, any op, live / `.blend` / `wm.usd_export` | 100 % on all 10 | 100 % | as above (per mesh) |
+| Blender FBX export (any source) | 100 % where the map came in | lost | as in Blender |
+| anim cache + Include UVs | 100 % **when `groom_id` is not the render-active map**; else it is written as `st` and no `groom_id` is found (0 matched, nothing wrong) | lost (no custom attributes) | as in Blender |
+| anim cache, points only | no map | lost | as in Blender |
+
+No point had corners that disagree, no point of another mesh landed on the grid (the body joined in: its 482 points
+get (0, 0), outside every cell), no point was lost. Found on the way, each a must for W2 / W4 / W4b:
+1. ROP FBX writes a vertex attribute as a UV set only when its type info is `texturecoord`; otherwise as FBX user data
+   floats (`groom_id_0/1/2`), which both Blender importers drop. `uv` is typed by its name only.
+2. ROP FBX writes the UV sets by name (`groom_id` before `uv`), so Blender's import makes `groom_id` the render-active
+   map: the anim cache and `wm.usd_export` then write it as `st` and keep `uv` as `uv`. The import step (W4b) must make
+   the texturing map render-active (run "fbx_fix": then 100 % everywhere). A mesh whose only map is `groom_id` gets it
+   written as `st` too.
+3. ROP FBX without Convert Units gives Blender objects at scale 0.01 (the hair 1.6 cm tall); `convertunits` on gives
+   scale 1 (`rig_cu.fbx`). Positions and maps are otherwise the same.
+4. FBX import keeps the second map's name (`groom_id`) when written as a UV set. `lock_id` reaches Blender only through
+   USD; with P4 (a) it never does, so in the shot `lock_id` is only in Houdini's own files (W4's rig USD).
+5. Sizes (3 frames): anim cache 544 KB with UVs, 154 KB points only; `wm.usd_export` 0.83-1.10 MB; rig `.blend`
+   0.32-0.59 MB; FBX 0.61-1.13 MB. Every export under 0.2 s, the rig publish cleanup ~2 s.
+
+**What it decides.** `groom_id` is the match on every path the anim department uses (FBX import, skin, join / separate /
+rename / apply / modifiers / re-sort, anim cache with UVs), provided the import step keeps `groom_id` off render-active
+(item 2); no path is under 100 % where the map is carried. Reported breaks for section 5.5: a cache without
+`groom_id` (points only, or `groom_id` written as `st`), plus S-ORDER's cases. `lock_id` cannot be the fallback in
+the shot (lost by FBX import, Blender's FBX export and the anim cache): the fallback is the point-order table (P5).
+**Not tested:** library overrides (ops ran on the imported file), a real ARP rig or automatic weights, a cloth sim,
+Houdini's own USD writer for the rig mesh (pxr here; W4 writes it), UsdSkel (S-SKEL), shots longer than 3 frames
+(S-ORDER has 48), any GUI.
+
 ### S-ORDER: anim USD with UVs, or a point-order table stored at rig publish (t131)
 
 - **Question.** The shot needs to know which animated point is which rig-mesh point. Two ways: (a) the hair mesh's
@@ -220,6 +264,46 @@ numbers, what they decide, what was not tested.
   mesh (UVs are written once, at default time, so expected under 2 %); match time in hython per frame (target under
   0.05 s for 61 locks). Recommendation rule: (a) when its silent-wrong count is 0 and its disk cost under 5 %; (b) as
   the fallback when a publish has no `groom_id` (pick P5).
+
+**Result (t131, 2026-12-07, same session; sandbox `tests/t131_s_order/`, `NOTES.md` there).** S-UV's FBX (with
+Convert Units, `uv` set render-active as W4b would) skinned to 3 bones, rig published by the add-on's cleanup, its
+`wm.usd_export` read by hython for the table (61 meshes, 77 KB JSON, every point from `groom_id`; that USD holds no
+`lock_id`, item 4 above). The rig publish opened in `blender -b`, 3 bones keyed over 48 frames (frame 1 at rest), one
+case applied, then the add-on's anim cache: (a) Include UVs, (b) points only. Also measured: (a') a points-only cache
+plus `groom_id` as one per-point (vertex) primvar, written by hython into the points-only file (what a writer change
+could give), and (b') the table with a topology hash per mesh (faceVertexCounts / Indices) checked against the cache.
+Truth: nearest rig point at frame 1.
+
+| case | (a) UVs | (a') per-point `groom_id` | (b) table | (b') table + topology hash |
+|---|---|---|---|---|
+| nothing changed | right | right | right | right |
+| mesh prims renamed | right | right | reported (61 meshes not in table) | reported |
+| tubes joined into one mesh | right | right | reported | reported |
+| a tube separated (tip half its own object) | reported (its cut ring is in both pieces: 8 points claimed twice) | reported | reported (count 105 / 194) | reported |
+| points re-sorted (Sort Mesh Elements random) | right | right | **WRONG-silent, all 61 locks** | reported (topology differs) |
+| a lock copied and mirrored with its UVs | reported (the original lock: two tubes on one cell) | reported | reported (copy not in table, original right) | reported |
+| one tube's point count changed (2 dissolved) | reported (192 of 194) | reported | reported | reported |
+
+Costs on 48 frames: points-only cache 6.84 MB; Include UVs **+5.70 %** (7.23 MB; +10-11 % after a join or a re-sort,
+when the texturing map stops deduplicating between prims); groom_id alone as a UV map +5.61 %; per-point `groom_id`
+**+1.41 %**. The UV cost is one block at default time, ~390 KB = about 2.7 frames of points, so it is ~2.7 / frames:
+5.9 % on sh025 (46 frames), ~2.3 % on sh020 (121). Anim publish time with UVs against without: 0.91 against 0.90 s
+(median of 7, another three spike sessions running; earlier runs 0.57 / 0.52), noise-level. Match in hython: once per
+input change 0.02-0.05 s (a) / under 0.01 s (b) after reading the rest frame (0.01-0.04 s); per frame read 0.001-0.003 s
+plus scatter into rig order under 0.002 s: inside the 0.05 s target with room.
+
+**What it decides for P5.** (a) has no WRONG-silent case and (b) does (re-sort), so (b) as written is out as a primary
+and also as a fallback unless it carries the topology hash (b'), which turns that case into "reported". **The disk
+condition goes against P5 (a) as written:** Include UVs costs 5.7 % on 48 frames, over the 5 % limit (it passes only
+from ~55 frames on; sh025 would be 5.9 %). The per-point `groom_id` (a') keeps (a)'s results on every case at 1.4 %,
+but needs a change in the add-on's anim cache writer (write `groom_id` as a vertex primvar for a MONO rig mesh, not as
+a face-varying UV map, and keep its name instead of `st`). For the lead to bring to the user: (1) P5 (a) with the writer
+change (a') and (b') as the fallback; or (2) P5 (a) as written, accepting ~6 % on short shots; or (3) (b') only, which
+reports instead of matching a renamed, joined or separated rig. W5's rule may also accept a cell point claimed twice
+when the two coincide every frame (the separated tube then matches); not built here.
+**Not tested:** library overrides (cases edited the opened rig publish directly, as a local override would), the
+add-on's operator UI path (its session was driven directly), real ARP / Helen's rig, shots longer than 48 frames, a
+`groom_id`-per-point writer inside the add-on (simulated by hython), cloth / Vellum, any GUI.
 
 ### S-SHOT: the shot flow, full cache against Houdini Procedural: Hair against guides only (t132; the user's spike, 2026-12-05)
 
@@ -474,8 +558,11 @@ is an input to `rig.py`, chosen by W3's network half.
 - **Inputs** of the grooming node in a shot: input 2 the animated rig mesh (the hair's anim publish), input 4 the
   animated scalp (body anim), as today's slots. Which node runs this is pick P13 (recommended: the same node, shot
   mode, the decided "Cache shot" baseline).
-- **Match** (rest, once per input change): every animated point to (lock, ring, side) through `groom_id`; where no
-  `groom_id` is present, through `rig_map.json`'s point-order table (pick P5). Per lock, reported and left at rest
+- **Match** (rest, once per input change): every animated point to (lock, ring, side) through `groom_id` (in the anim
+  publish one value per point, a `vertex` primvar, P5 as answered after S-ORDER); where no `groom_id` is present,
+  through `rig_map.json`'s point-order table, used for a mesh only when its point count and topology hash
+  (faceVertexCounts / Indices, stored per mesh in the table) equal the rig publish's, else that mesh is reported
+  (pick P5). Per lock, reported and left at rest
   (moving with its root zone only), the rest of the groom unaffected: a changed point count of its tube, a
   re-unwrapped `groom_id` (a cell's points not on its R x S grid), two tubes on one cell, a point outside every cell.
   One line in the panel and a list in the node's info ("3 locks at rest: hair_back_04 point count 384 -> 352 ...").
@@ -518,7 +605,7 @@ lesson: "files do not overlap" was wrong once).
 | **W2 Rig mesh** | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
-| **W4b Blender import** | "Import MONO hair rig" operator, bpy-free logic, `blender -b` check, re-import keeps keys | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
+| **W4b Blender import** | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W6 Sim fallback** | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
@@ -613,6 +700,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-07, S-UV + S-ORDER (t130 / t131):** branch `claude/grooming-v04-s-uv-order-3a5d7c`, blocks under both
+  spikes in section 4, sandbox `tests/t130_s_uv/` and `tests/t131_s_order/` (scripts, every case's outputs and
+  `match.json`, `order_results.json`). `groom_id` 100 % on every path that carries it; `lock_id` lost through FBX and
+  the anim cache. P5 (a)'s disk condition fails as written (+5.7 % on 48 frames); a per-point `groom_id` primvar gives
+  +1.4 %: for the lead to bring to the user. W2 / W4 / W4b musts: `texturecoord` type on `groom_id`, Convert Units on,
+  texturing map render-active on import. No code change, no push.
 - **2026-12-07, S-SKEL done (t133):** branch `claude/grooming-v04-s-skel-b43b9a`, block "S-SKEL result" in section 4.
   P4 (a) and P15 (a) hold. For W3 / W4 / W4b: ROP FBX Character Output with Remove Scaling from Joint Transforms on;
   the UsdSkel from SOP Import UsdSkel Character must be fixed with pxr (purpose, visibility, bind / rest transforms);
@@ -683,6 +776,14 @@ spike's condition as written in the table: P4 stands unless S-SKEL finds Blender
 P5 unless S-ORDER finds a silent wrong match or over 5 % disk; P6 moves to (b) or (c) only if S-SHOT shows one within
 0.1 cm p95 of (a), effects included, and under 1.3 x its render time. P7's sizes are the ones S-ROOT finds meeting all
 four limits. A spike that would change any pick comes back to the user through the lead before a wave builds on it.
+
+**P5 after S-ORDER (the user, 2026-12-07: "Chọn phương án 1, groom_id theo điểm").** S-ORDER found Include UVs at
++5.7 % disk on 48 frames, over P5's 5 %. The user picked option 1: P5 (a) with a writer change. The add-on's anim
+cache writes `groom_id` of a MONO rig mesh as ONE value per point (`primvars:groom_id`, texCoord2f, `vertex`
+interpolation; u of side 0 written as 0, the seam's 1 dropped), under its own name and never as `st`, whatever map is
+render-active (+1.41 % on 48 frames in S-ORDER, same results as (a) on every case). The fallback is the point-order
+table with a topology hash per mesh ((b') in S-ORDER: 0 silent-wrong cases). Built in W4b (writer + import step),
+read in W5.
 
 The spikes started the same day, in four sessions grouped by shared inputs (S-UV with S-ORDER: one test rig mesh and
 one Blender flow; S-ANIM with S-ROOT: S-ROOT runs on S-ANIM's transfer anim; S-SHOT; S-SKEL). Each writes its block
