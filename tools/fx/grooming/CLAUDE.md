@@ -2069,3 +2069,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
   `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
+- v0.4 W2, the RIG MESH (plan `grooming_v0_4.md` 5.2, block "W2"; 2026-12-07): output 3 "Rig mesh" (`config.OUTPUT_LABELS`),
+  network `rig_slots` (Python SOP on SPINES: prim `rig_slot` / `rig_rings` / `rig_sides` from `logic.rig_layout`) ->
+  `rig_mesh` (VEX_RIG_MESH, detail, input 2 fx_stack as made_mesh) -> `RIG_MESH` -> `output3`. Nothing reads it, so
+  outputs 0-2 cook as before and it cooks only when read (Helen: ~0.05 s on top of a cooked groom). Per lock R x S
+  points (24 x 8, pick P9) + the two cap centres; the section is made_mesh's box (or its Section shape, at the S ray
+  angles through `r_at`) and the oval for an unshaped lock whatever `mesh_sides`; R rings at equal arc length along
+  the edited spine. Order: lock_id, ring root -> tip, side from the tilted width axis counter-clockwise seen from the
+  root (towards -(tangentu x width axis)), then root centre, tip centre; quads (r,s)(r,s+1)(r+1,s+1)(r+1,s) face out,
+  caps are fans. `groom_id` (vertex, texturecoord): `logic.groom_id_uv` / `groom_id_cell` mirror the VEX: 8 cells a row
+  (`RIG_GRID_COLUMNS`), rows past v = 1 from slot 64 (no cell ever moves), 1 % gutter, u = side / S with the seam
+  duplicated, v = `rig_ring_v` (0.05 .. 0.95, cap centres 0 / 1): S-UV's test mesh layout (t130), so its numbers hold.
+  Texturing `uv` as made_mesh. cos / sin only through `det_cossin`. Excluded locks are left out (their slot stays).
+  STAND-IN: `rig_layout` gives slot = lock id (never reused) and 24 x 8 until W1a's `RigRecord`; W1a's merge replaces
+  it (record in groom_data, the next free slot for a new lock). Publish does not write the rig mesh yet (W4).
+  Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the item-4 edits,
+  `run2.sh` two processes, `compare2.py`, `final_probe.py` cells / facing / cost per scene).

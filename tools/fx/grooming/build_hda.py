@@ -2946,6 +2946,202 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
 }
 """
 
+VEX_RIG_MESH = VEX_TILT_FN + VEX_FX_SECTION_LIB + VEX_DET_COSSIN + r"""// v0.4 W2 (docs/plans/grooming_v0_4.md 5.2): the RIG
+// MESH, output 3: the made mesh for rig / anim, its topology frozen per lock. Input 1 the edited spines with each lock's
+// frozen place (rig_slots: prim rig_slot, rig_rings R, rig_sides S; slot -1 = not in the rig), input 2 fx_stack (the
+// Section shape, as made_mesh reads it). Per lock the same section about the same spine as made_mesh, but on S rays
+// whatever the shape or mesh_sides (an unshaped lock: the oval through its section box; a reshaped one: the shape's
+// outline at the S ray angles, r_at, the outer envelope while it is partly applied), rings at every spine point, then
+// R rings at equal arc length along the spine (each ring point the linear mix of the two spine rings around it).
+// Point order: locks by lock_id; per lock ring 0 (root) .. R-1, each ring side 0 .. S-1 from the +width axis
+// (lock_axis turned by the tilt) counter-clockwise seen from the root, i.e. towards -(tangentu x width axis); then the
+// root cap's centre and the tip cap's (fixed fans, S triangles each). Vertex `uv` (texturing: u round, the seam
+// duplicated, v root to tip; caps a disc), vertex `groom_id` (logic.groom_id_uv: the slot's cell, u = side / S, v =
+// rig ring v, caps' centres at v 0 / 1), point int `lock_id`, prim `name`. cos / sin only through det_cossin (v0.3:
+// VEX's sin() was 1 ulp off in some runs), every sum in a fixed order: the same bytes in every process.
+#define COLS @COLS@
+#define GUT @GUT@
+#define RV0 @RV0@
+vector gid(int slot; float u; float v) {
+    float cell = 1.0 / COLS;
+    return set(cell * ((slot % COLS) + GUT + (1.0 - 2.0 * GUT) * u), cell * ((slot / COLS) + GUT + (1.0 - 2.0 * GUT) * v), 0);
+}
+float ring_v(int r; int R) { return RV0 + (1.0 - 2.0 * RV0) * r / max(R - 1, 1); }
+addpointattrib(0, "lock_id", -1);
+addprimattrib(0, "name", "");
+addvertexattrib(0, "uv", {0, 0, 0});
+addvertexattrib(0, "groom_id", {0, 0, 0});
+setattribtypeinfo(0, "vertex", "uv", "texturecoord");
+setattribtypeinfo(0, "vertex", "groom_id", "texturecoord");
+int ids[], prs[];
+for (int pr = 0; pr < nprimitives(1); pr++) {
+    int lid = prim(1, "lock_id", pr);
+    if (lid < 0 || prim(1, "rig_slot", pr) < 0) continue;
+    append(ids, lid); append(prs, pr);
+}
+int order[] = argsort(ids);
+foreach (int oi; order) {
+    int pr = prs[oi], lid = ids[oi];
+    int slot = prim(1, "rig_slot", pr), RR = prim(1, "rig_rings", pr), SS = prim(1, "rig_sides", pr);
+    int pts[] = primpoints(1, pr);
+    int n = len(pts);
+    if (n < 2 || RR < 2 || SS < 3) continue;
+    int drawn_lk = prim(1, "drawn", pr);
+    float tl[] = prim(1, "edit_tilt", pr);
+    float sh_[] = prim(1, "edit_share", pr);
+    float S[] = tilt_shares(1, pr);
+    float tmin = prim(1, "depth_min", pr);
+    int hw = haspointattrib(1, "edit_wf");
+    int has_ext = haspointattrib(1, "mesh_alo");
+    float wm_ = prim(1, "width_mult", pr), tm_ = prim(1, "depth_mult", pr);
+    if (wm_ <= 0) wm_ = 1;
+    if (tm_ <= 0) tm_ = 1;
+    string nm = prim(1, "name", pr);
+    int fp = findattribval(2, "prim", "lock_id", lid);
+    string pre = hasprimattrib(2, "gfx_n") ? "g" : "";      // the whole stack, never the soloed view
+    float fsec[];
+    if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
+    int sec = len(fsec) >= 3 && fsec[0] > 0 && (drawn_lk || fsec[1] > 0);
+    int full = sec && fsec[2] > 0;
+    vector2 ray[]; resize(ray, SS);
+    float tha[]; resize(tha, SS);
+    for (int s = 0; s < SS; s++) {
+        tha[s] = 2 * M_PI * ((SS - s) % SS) / SS;           // side s's angle, counter-clockwise from the root's side
+        ray[s] = det_cossin(tha[s]);
+    }
+    vector rp[]; resize(rp, n * SS);
+    vector cen[]; resize(cen, n);
+    for (int i = 0; i < n; i++) {
+        int p = pts[i];
+        vector c = point(1, "P", p), t = normalize(point(1, "tangentu", p)), a = point(1, "lock_axis", p);
+        a = normalize(a - t * dot(a, t));
+        vector b = cross(t, a);
+        float ang = len(tl) > 0 ? tilt_at_s(tl, sh_, S[i]) : 0.0;
+        vector2 ct = det_cossin(ang);
+        vector a2 = ct.x * a + ct.y * b, b2 = cross(t, a2);
+        float fw = hw ? point(1, "edit_wf", p) : 1.0, ft = hw ? point(1, "edit_tf", p) : 1.0;
+        float w = point(1, "lock_width", p) * fw, th = max(point(1, "lock_thick", p) * ft, tmin * w);
+        float x0 = -0.5 * w, x1 = 0.5 * w, y0 = -0.5 * th, y1 = 0.5 * th;     // made_mesh's section box, as it is
+        float elo = has_ext ? point(1, "mesh_alo", p) : 0.0, ehi = has_ext ? point(1, "mesh_ahi", p) : 0.0;
+        if (has_ext && !drawn_lk && ehi > elo) {
+            float wmul = wm_ * fw, tmul = tm_ * ft;
+            x0 = min(x0, point(1, "mesh_alo", p) * wmul); x1 = max(x1, point(1, "mesh_ahi", p) * wmul);
+            y0 = min(y0, point(1, "mesh_mlo", p) * tmul); y1 = max(y1, point(1, "mesh_mhi", p) * tmul);
+            float want = tmin * (x1 - x0);
+            if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
+        }
+        float hx = 0.5 * (x1 - x0), hy0 = 0.5 * (y1 - y0), hy = hy0;
+        float cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+        float R[];
+        if (sec) {
+            float asp;
+            R = keys_at(2, fp, pre, float(i) / (n - 1), asp);
+            if (asp > 0) hy = asp * hx;
+        }
+        cen[i] = c;
+        for (int s = 0; s < SS; s++) {
+            float sx = cx + hx * ray[s].x, sy = cy + hy0 * ray[s].y;
+            if (sec) {
+                vector2 dir = set(ray[s].x * hx, ray[s].y * hy);
+                float dl = length(dir);
+                float rr = r_at(R, tha[s]) * dl;
+                dir /= max(dl, 1e-12);
+                if (!full) rr = max(rr, 1.0 / max(abs(dir.x) / hx, abs(dir.y) / hy0));
+                sx = cx + rr * dir.x; sy = cy + rr * dir.y;
+            }
+            rp[i * SS + s] = c + a2 * sx + b2 * sy;
+        }
+    }
+    // R rings at equal arc length along the spine
+    float acc[]; resize(acc, n);
+    for (int i = 1; i < n; i++) acc[i] = acc[i - 1] + distance(cen[i], cen[i - 1]);
+    float total = acc[n - 1];
+    int grid[]; resize(grid, RR * SS);
+    vector c0 = 0, c1 = 0;
+    int k = 0;
+    for (int r = 0; r < RR; r++) {
+        float tt = total * r / (RR - 1);
+        while (k < n - 2 && acc[k + 1] < tt) k++;
+        float dk = acc[k + 1] - acc[k];
+        float f = dk > 0 ? clamp((tt - acc[k]) / dk, 0.0, 1.0) : 0.0;
+        if (r == RR - 1) { k = n - 2; f = 1.0; }
+        for (int s = 0; s < SS; s++) {
+            vector q = lerp(rp[k * SS + s], rp[(k + 1) * SS + s], f);
+            if (r == 0) c0 += q;
+            if (r == RR - 1) c1 += q;
+            int np = addpoint(0, q);
+            setpointattrib(0, "lock_id", np, lid);
+            grid[r * SS + s] = np;
+        }
+    }
+    int cp0 = addpoint(0, c0 / SS), cp1 = addpoint(0, c1 / SS);
+    setpointattrib(0, "lock_id", cp0, lid);
+    setpointattrib(0, "lock_id", cp1, lid);
+    // sides: (r, s) (r, s+1) (r+1, s+1) (r+1, s), Houdini's winding facing out
+    for (int r = 0; r < RR - 1; r++)
+        for (int s = 0; s < SS; s++) {
+            int s1 = (s + 1) % SS;
+            int fq = addprim(0, "poly", grid[r * SS + s], grid[r * SS + s1], grid[(r + 1) * SS + s1], grid[(r + 1) * SS + s]);
+            float u0 = float(s) / SS, u1 = float(s + 1) / SS;
+            float v0 = float(r) / (RR - 1), v1 = float(r + 1) / (RR - 1);
+            float g0 = ring_v(r, RR), g1 = ring_v(r + 1, RR);
+            setvertexattrib(0, "uv", fq, 0, set(u0, v0, 0));
+            setvertexattrib(0, "uv", fq, 1, set(u1, v0, 0));
+            setvertexattrib(0, "uv", fq, 2, set(u1, v1, 0));
+            setvertexattrib(0, "uv", fq, 3, set(u0, v1, 0));
+            setvertexattrib(0, "groom_id", fq, 0, gid(slot, u0, g0));
+            setvertexattrib(0, "groom_id", fq, 1, gid(slot, u1, g0));
+            setvertexattrib(0, "groom_id", fq, 2, gid(slot, u1, g1));
+            setvertexattrib(0, "groom_id", fq, 3, gid(slot, u0, g1));
+            setprimattrib(0, "name", fq, nm);
+        }
+    // caps: a fan round each centre, the root's facing away from the tip
+    float gr = ring_v(0, RR), gt = ring_v(RR - 1, RR);
+    for (int s = 0; s < SS; s++) {
+        int s1 = (s + 1) % SS;
+        float u0 = float(s) / SS, u1 = float(s + 1) / SS;
+        vector d0 = set(0.5 + 0.5 * ray[s].x, 0.5 + 0.5 * ray[s].y, 0), d1 = set(0.5 + 0.5 * ray[s1].x, 0.5 + 0.5 * ray[s1].y, 0);
+        int f0 = addprim(0, "poly", cp0, grid[s1], grid[s]);
+        setvertexattrib(0, "uv", f0, 0, {0.5, 0.5, 0});
+        setvertexattrib(0, "uv", f0, 1, d1);
+        setvertexattrib(0, "uv", f0, 2, d0);
+        setvertexattrib(0, "groom_id", f0, 0, gid(slot, 0.5, 0.0));
+        setvertexattrib(0, "groom_id", f0, 1, gid(slot, u1, gr));
+        setvertexattrib(0, "groom_id", f0, 2, gid(slot, u0, gr));
+        setprimattrib(0, "name", f0, nm);
+    }
+    for (int s = 0; s < SS; s++) {
+        int s1 = (s + 1) % SS;
+        float u0 = float(s) / SS, u1 = float(s + 1) / SS;
+        vector d0 = set(0.5 + 0.5 * ray[s].x, 0.5 + 0.5 * ray[s].y, 0), d1 = set(0.5 + 0.5 * ray[s1].x, 0.5 + 0.5 * ray[s1].y, 0);
+        int f1 = addprim(0, "poly", cp1, grid[(RR - 1) * SS + s], grid[(RR - 1) * SS + s1]);
+        setvertexattrib(0, "uv", f1, 0, {0.5, 0.5, 0});
+        setvertexattrib(0, "uv", f1, 1, d0);
+        setvertexattrib(0, "uv", f1, 2, d1);
+        setvertexattrib(0, "groom_id", f1, 0, gid(slot, 0.5, 1.0));
+        setvertexattrib(0, "groom_id", f1, 1, gid(slot, u0, gt));
+        setvertexattrib(0, "groom_id", f1, 2, gid(slot, u1, gt));
+        setprimattrib(0, "name", f1, nm);
+    }
+}
+""".replace("@COLS@", str(config.RIG_GRID_COLUMNS)).replace("@GUT@", repr(float(config.RIG_GUTTER))).replace(
+    "@RV0@", repr(float(config.RIG_RING_V0)))
+
+# v0.4 W2: each lock's frozen place in the rig mesh (logic.rig_layout) as prim attributes on the edited spines
+PY_RIG_SLOTS = '''from tools.fx.grooming import logic
+geo = hou.pwd().geometry()
+for _n, _d in (("rig_slot", -1), ("rig_rings", 0), ("rig_sides", 0)):
+    geo.addAttrib(hou.attribType.Prim, _n, _d)
+ids = geo.primIntAttribValues("lock_id")
+ex = geo.primIntAttribValues("excluded") if geo.findPrimAttrib("excluded") else (0,) * len(ids)
+lay = logic.rig_layout(i for i, e in zip(ids, ex) if i >= 0 and not e)   # STAND-IN until W1a: rig_layout's note
+none = logic.RigSlot(-1, -1, 0, 0)
+got = [lay.get(i, none) if not e else none for i, e in zip(ids, ex)]
+geo.setPrimIntAttribValues("rig_slot", [g.slot for g in got])
+geo.setPrimIntAttribValues("rig_rings", [g.rings for g in got])
+geo.setPrimIntAttribValues("rig_sides", [g.sides for g in got])
+'''
+
 VEX_MESH_SHOW = """// the mesh display of an edited lock: its mesh on the edited spine (MESH_CARRIED, the same points)
 if (point(1, "carried", @ptnum)) @P = point(1, "P", @ptnum);
 """
@@ -4132,7 +4328,20 @@ def build_network(sub) -> None:
     section("Shot deform")
     _build_groom(sub, keys, loop, to_cook, store, anim_hair, pub_clean, in_scalp, anim_scalp, pieces)
     section("Groom (output 1): every lock, full hair, whatever the view")
+    _rig_mesh_net(sub)
+    section("Rig mesh (output 3): frozen topology per lock, for rig / anim")
     _layout_sections(sub, sections)
+
+
+def _rig_mesh_net(sub) -> None:
+    """v0.4 W2 (plan 5.2): output 3 "Rig mesh". Reads the edited spines (SPINES) and the Section shapes (fx_stack) as
+    made_mesh does; nothing reads it back, so outputs 0-2 cook as before and it cooks only when read."""
+    slots = _node(sub, "python", "rig_slots", [sub.node("SPINES")])
+    slots.parm("python").set(PY_RIG_SLOTS)
+    rig = _wrangle(sub, "rig_mesh", VEX_RIG_MESH, DETAIL, [sub.node("no_cards"), slots, sub.node("fx_stack")])
+    rig_null = _node(sub, "null", "RIG_MESH", [rig])
+    out3 = _node(sub, "output", "output3", [rig_null])
+    out3.parm("outputidx").set(3)
 
 
 def _copy_loop(sub, nodes, prefix: str, first_input) -> dict:
@@ -4489,6 +4698,7 @@ OUTPUT_HELP = (
     "What the viewport shows (Display): mesh, guides, hair preview or hair.",
     "The groom at full density: every strand, as Publish writes it.",
     "Each lock's made mesh and the drawn locks' cards (the hair mesh as groomed).",
+    "The rig mesh for rig and anim: each lock a tube of frozen rings x sides, UV maps uv and groom_id, point lock_id.",
 )
 
 
@@ -4753,7 +4963,7 @@ def build(out_path: str = DEFAULT_OUT) -> str:
         change_node_type=True, create_backup=False)
     definition = hda.type().definition()
     definition.setParmTemplateGroup(_parm_templates())
-    # two outputs, labelled in the DialogScript (hou has no setter for output labels)
+    # the outputs, labelled in the DialogScript (hou has no setter for output labels)
     definition.setMaxNumOutputs(len(config.OUTPUT_LABELS))
     ds = definition.sections()["DialogScript"]
     labels = "".join(f'    outputlabel\t{i + 1}\t"{t}"\n' for i, t in enumerate(config.OUTPUT_LABELS))

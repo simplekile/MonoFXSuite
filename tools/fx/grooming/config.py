@@ -53,7 +53,20 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
-OUTPUT_LABELS = ("Display", "Groom", "Mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn locks' cards
+OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn
+# locks' cards; v0.4 W2: output 3, the rig mesh (frozen topology per lock, for rig / anim)
+# v0.4 W2 (plan 5.2, pick P9 (a)): the rig mesh's frozen resolution per lock, R rings root to tip x S sides; the
+# defaults a lock gets when its counts are first frozen (logic.rig_layout; the record keeps them afterwards)
+RIG_RINGS = 24
+RIG_SIDES = 8
+# `groom_id` UV (plan 5.2, laid out as spike S-UV's test mesh, t130): a cell per frozen slot, RIG_GRID_COLUMNS cells a
+# row (slot % columns across, slot // columns up: rows past v = 1 for slot 64 on, so no cell ever moves when slots are
+# added), RIG_GUTTER of the cell on each side; inside a cell u round the tube (0..1, the seam duplicated), v root to tip
+# with the side rings at RIG_RING_V0 .. 1 - RIG_RING_V0 and the cap centres at 0 / 1. Frozen: changing any of these
+# re-unwraps every published rig mesh (the shot reports it as a break)
+RIG_GRID_COLUMNS = 8
+RIG_GUTTER = 0.01
+RIG_RING_V0 = 0.05
 # A slider drag grows the dragged locks at their real strand count, with fewer points a strand (a drag
 # tick on one Helen lock: 0.14 s, its largest 0.36 s); past this many strands (a group) a fraction of
 # them, snapped to PREVIEW_FACTOR_STEP, and the panel says which fraction

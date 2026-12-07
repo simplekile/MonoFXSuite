@@ -301,7 +301,7 @@ def test_grips_sit_on_the_tilted_ring_and_a_drag_reads_as_a_factor():
 
 def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads():
     """B7' item 11 (the user, 2026-12-03): output 2 "Mesh" = the hair mesh as groomed + drawn locks' cards."""
-    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")
+    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh", "Rig mesh")   # v0.4 W2: output 3
     src = _build_src()
     assert '"made_mesh", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
     # item 14: the made mesh reaches only the mesh display, output 2 and the state's picking, never the fit
