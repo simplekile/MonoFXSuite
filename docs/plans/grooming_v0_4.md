@@ -622,6 +622,10 @@ files, nothing published.
   when no live chain is in the group (anim may have keyed it); (2) a chain renamed by "Rename bones" counts as
   "renamed", not also "frozen", and a lock renamed alone counts as "frozen"; (3) `Summary.gone` is what goes at this
   publish, `still_gone` what went earlier, and only the first opens the review strip.
+- **Lead's answers (077, 2026-12-07):** (1), (2) and (3) confirmed as built. One record only: W3's network half
+  makes `rig.py` read and write W1a's `model.RigRecord` (the one `GroomData.rig` holds and W2's `logic.rig_layout`
+  reads), moving there the chain fields W1a lacks (`joints`, `zaxes`, `depth_first`, `first_bone_cm`, `points`) with
+  a schema step if needed; `rig.py`'s local record classes go.
 - **Not built here:** skin weights per ring, slots and R / S themselves (W2), where `c_hair_root.x` and the centre
   plane come from, the KineFX net, the viewport toggle, the review strip, Rename bones' warn line and undo step,
   writing `rig_map.json` through StagedFiles (W4).
@@ -909,6 +913,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 - **2026-12-07, W3 logic done (085):** `tools/fx/grooming/rig.py` + `tests/test_grooming_rig.py`, block "W3 logic" in
   section 5.3 (API, what W1a's `RigRecord` must hold, three readings to confirm, what is not tested). No push.
+- **2026-12-07, next waves handed out (the user: "giao việc tiếp theo đi", "việc xong thì archive").** W3 logic
+  (085, fae61ca) merged into the lead; pytest on the lead after W2 2038 passed / 12 skipped. Started from the lead:
+  088 W3 network + UI (Opus), 089 W4b Blender import (Sonnet), 090 W5 pure match logic (Sonnet; S-ROOT / S-ANIM
+  from 080 still to come). Archived as done: 078, 079, 081, 084, 085 (their branches are merged into the lead).
 - **2026-12-07, W2 merged into the lead (077).** `claude/grooming-v04-w2-rigmesh` (baf0f1b, with W1a's 956bad0);
   the side order is confirmed and 5.2's wording fixed. W1 (083) goes on from W1a's contract in the lead.
 - **2026-12-07, W2 rig mesh (session 084):** branch `claude/grooming-v04-w2-rigmesh` from the lead (W1a's 956bad0 merged),
