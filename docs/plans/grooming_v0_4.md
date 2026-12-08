@@ -1461,6 +1461,23 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, later: Multiply effect and drawn Strand locks (the user's ok; design first, after 083's queue).**
+  v0.3.x wave, not v0.4. Start: the user asked whether density could be made up automatically where a non-root
+  handle widens a lock (strands thin out); a "Fill" effect alone was judged too small ("tách sợi như vậy mà chỉ
+  fill thì phí"), then the user asked for flyaways and overlay strands too, from a reference drawing. So:
+  - **Multiply**, a stack effect near the top (before Clump / Frizz / Kink), new strands made from each strand:
+    Count (Auto = section area against the root's, the fill; or Fixed), a ramp along the lock for where the new
+    strands appear, Spread with its own ramp along the lock, Length variation, scope and mask (paint) like the
+    other effects. Presets: Fill (make up density where the lock widens), Thicken, Split ends, Flyaways (few,
+    from the section's edge, spread out from the scalp growing to the tip, much shorter, a little kink; masked by
+    area, e.g. crown, around the ears), Overlay (thin long strands lifted on top of the lock surface, drifting to
+    one side so they cross into the next lock or the face, left out of Clump), Soft edge. New strands need stable
+    ids; publish and shot deform treat them as any strand.
+  - **Strand**, a drawn lock of 1-3 strands made with the same drawing tool, for the placed accents random
+    strands cannot give (a strand across the eye, one curving over the ear).
+  - Next: mockups of the effect panel and presets, tries on Helen and Goat for the user to pick; no build before.
+    Trạng thái: ○ (after 083's queue).
+
 - **2026-12-09, later: lock utility tools (the user: "note lại làm các tool utility, chưa cần").** Not now. Backlog,
   v0.3.x (making locks): Straighten (a lock's spine towards its root-to-tip line, keeping length, root, sections,
   tilt and the Measured record; an amount 0-1; on the picked locks; one undo step), and other one-click lock
