@@ -1496,7 +1496,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   (2) Share adds: each lock keeps its full density in an overlap; Take beats Share, inside an oval overlap too
   (today Take never enters another lock's oval, so at Spread 0 it did nothing). 103 does both. Open: what a Territory
   layer does at Spread 0 (a lock reaches only its oval and always grows there, so painting changes nothing) and the
-  group stroke speed (1.1 s Helen / 3.9 s Goat).
+  group stroke speed (1.1 s Helen / 3.9 s Goat). Then the user dropped Territory layers ("Bỏ terr"): the oval decides
+  where roots grow, density paint cuts, one per-lock overlap toggle decides who keeps an overlap; Spread goes to
+  Advanced; the Color by view stays; old scenes keep the bake as hidden frozen data. Visible names are still open (the
+  user did not like Take / Share or Add / Win).
 - **2026-12-08, Territory picked: mockup D (the user: "the best").** B's data model + C's painting: Spread (cm) and
   Take / Share are lock settings inheriting All locks -> group -> lock like Density; a Territory layer = mask +
   Strength under its lock or group row; view "Color by Territory" (each lock's skin and oval); paint follows the
