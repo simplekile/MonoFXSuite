@@ -3684,10 +3684,11 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
     """Pure (numpy, v0.4 W1, pointed tips): the spine run on past its tip end to the card's own point. The mesh's
     spine stops short of the point (Helen: 0.4-1.6 cm, where the card is still wide), and `spine_offsets` folds the
     samples past the end onto the last station, so the hair stopped on a flat line as wide as the card. The point is
-    `config.MEASURED_TIP_PCT` of the samples' reach past the end along its tangent; new stations at about the spine's
-    spacing follow the samples' centroid there, each with the width / depth of the samples near it (their extent
+    `config.MEASURED_TIP_PCT` of the samples' reach past the end along its tangent; new stations follow a quadratic
+    curve from the end, along its tangent, to the samples' centroid at the point, each with the width / depth of the samples near it (their extent
     across the width axis / through it, as lock_width is measured, scaled to agree with the last spine stations),
-    down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point. `at_start`: the tip is the first point (a
+    down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point; the new stations are half the spine's
+    spacing apart, at least `MEASURED_TIP_STATIONS_MIN`. `at_start`: the tip is the first point (a
     flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc length share."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
@@ -3722,20 +3723,25 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
             config.MEASURED_TIP_MAX_SHARE * step * (K - 1))
     if step <= 0 or L < config.MEASURED_TIP_MIN_SHARE * step:
         return none
-    n = max(1, int(math.ceil(L / step)))
+    n = max(config.MEASURED_TIP_STATIONS_MIN, int(math.ceil(2.0 * L / step)))   # half the spacing: a smooth narrowing
     at = np.linspace(0.0, L, n + 1)[1:]
     h = 0.5 * L / n
     x0 = X[-1] - t * float(X[-1] @ t)
     x0 /= max(float(np.linalg.norm(x0)), 1e-12)
     m0 = np.cross(t, x0)
     lat = S - P[-1] - e[:, None] * t           # each sample's place across the end's tangent
+    # the path: a quadratic curve leaving the end along its tangent and reaching the samples' centroid at the point
+    # (slab centroids alone zigzag on a wide card end: hair_base_03 turned 40-80 deg from one station to the next)
+    end_sel = past & (e >= L - 2 * h)
+    c_tip = lat[end_sel].mean(axis=0) if end_sel.any() else np.zeros(3)
+    q0, q1, q2 = P[-1], P[-1] + 0.5 * L * t, P[-1] + L * t + c_tip
     newP, ext_a, ext_b = [], [], []
-    prev = np.zeros(3)
     for j, ej in enumerate(at):
+        f = ej / L
+        q = (1 - f) ** 2 * q0 + 2 * (1 - f) * f * q1 + f * f * q2
+        c = q - P[-1] - ((q - P[-1]) @ t) * t      # the path's place across the end's tangent
+        newP.append(q)
         sel = past & (np.abs(e - ej) <= h) if j < n - 1 else past & (e >= ej - h)
-        c = lat[sel].mean(axis=0) if sel.any() else prev
-        prev = c
-        newP.append(P[-1] + ej * t + c)
         a_, b_ = (lat[sel] - c) @ x0, (lat[sel] - c) @ m0
         ext_a.append(float(a_.max() - a_.min()) if sel.sum() > 1 else 0.0)
         ext_b.append(float(b_.max() - b_.min()) if sel.sum() > 1 else 0.0)
