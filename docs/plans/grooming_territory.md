@@ -97,7 +97,7 @@ Không lock nào phủ: trọc.
   `pics/helen_edited_default_vs_today.png` (xám trọc, màu một lock, trắng 2+ lock). Cảnh Goat cũ không bị đổi nhờ bake
   (dưới); chỉ cảnh mới dựng kiểu Goat mới mọc theo mesh.
 - Cách (b) "chỉ oval + Spread" (đo trước khi chốt) làm hỏng Helen như đã biết: Spread 2.5 cm trọc 3,245 / 24,320 ô,
-  41 % skin có chủ nằm dưới mesh lock khác (hôm nay 35 %... 74 % với b), sợi 99.9k -> 56.6k. Không dùng.
+  trung bình mỗi lock 74 % skin của nó nằm dưới mesh lock khác (hôm nay 35 %), sợi 99.9k -> 56.6k. Không dùng.
 
 ### Đọc cảnh cũ: bake owners (sửa lại dòng của plan)
 
