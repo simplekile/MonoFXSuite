@@ -1466,6 +1466,26 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 return dict(o)
         return None
 
+    def poll_overlays(self) -> bool:
+        """t164: Display's scalp / source mesh drawn again when a viewer state change disabled them (Esc out of Edit
+        points, entering it, Houdini's own tools: `adapter.overlays_lost`), so the drawing always follows the
+        setting. Not while Paint is on: it draws its own scalp, and its exit draws them again (`_restore_display`).
+        True when they were drawn again."""
+        o = getattr(self, "overlays", None)
+        lost = getattr(self.adapter, "overlays_lost", None)
+        draw = getattr(self.adapter, "set_overlays", None)
+        if (not o or lost is None or draw is None or self.node is None
+                or not (o.get("scalp") or o.get("source", "off") != "off")
+                or getattr(self, "paint_layer_id", None) is not None):
+            return False
+        try:
+            if not lost(self.node):
+                return False
+            draw(self.node, o["scalp"], o["source"])
+        except Exception:
+            return False
+        return True
+
     def _draw_overlays(self) -> bool:
         call = getattr(self.adapter, "set_overlays", None)
         if call is None or self.node is None:
@@ -2094,6 +2114,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             return
         self.poll_paint()
         self.poll_spine()
+        self.poll_overlays()
         if self._drag_origin is not None:
             # a slider is being dragged: its ticks change groom_data, and showing it again would rebuild
             # the settings under the mouse and end the drag

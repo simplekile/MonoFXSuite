@@ -2137,6 +2137,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     "Other locks...".
   - The isolate drops ids that are no longer locks on refresh (`_prune_isolate`); none left ends it, so the panel never
     reads "Isolated:" over an empty list.
+  - Display > Scalp / Source mesh across a viewer state change (t164, 2026-12-09, the user's report: Scalp ticked, Esc
+    out of Edit points, the scalp gone, entering again did not bring it back). Measured in GUI Houdini 22: a viewer
+    state change disables (`enabled()` False) every `hou.SimpleDrawable` of the viewer made before it, ENTERING a
+    state as well as leaving one; flags otherwise unchanged, nothing enables them again. The panel's poll draws the
+    overlays again whenever one is disabled (`controller.poll_overlays`, `adapter.overlays_lost`), never while Paint
+    is on (it draws its own scalp; its exit draws them, `_restore_display`). Scalp grid and Guides are parms, not
+    drawables: unaffected. A GUI check must change the overlay and grab in SEPARATE calls: the viewport redraws on
+    Houdini's idle loop, which a script pumping `processEvents` never reaches (grabs within one call all matched).
+    Pytest `test_the_poll_draws_the_overlays_again_after_a_viewer_state_change`.
   - Paint: the scalp drawable is coloured before it is made (made white and coloured after, it drew a white / dark
     patchwork until the first stroke); Esc puts the viewer back in the network it showed before Paint
     (`_pwd_back`) and draws Display's scalp / source overlays again (`_restore_display`).

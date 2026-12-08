@@ -5023,6 +5023,20 @@ def set_overlays(node, scalp: bool, source: str) -> None:
     _OVERLAYS[node.path()] = made
 
 
+def overlays_lost(node) -> bool:
+    """t164 (the user's report: Display > Scalp gone after Esc left Edit points, and not back on entering again): a
+    viewer state change (ours, Paint, Houdini's own tools) disables every SimpleDrawable of the viewer made before it,
+    entering and leaving alike, and nothing enables them again. True when one of this node's overlays is so (or its
+    viewer went), so the panel's poll draws them again."""
+    for d in _OVERLAYS.get(node.path(), []):
+        try:
+            if not d.enabled():
+                return True
+        except (hou.Error, RuntimeError):
+            return True
+    return False
+
+
 def show_help(node) -> None:
     """The node's help page in Houdini's help browser (W1, note 59)."""
     hou.ui.displayNodeHelp(node.type())
@@ -5239,7 +5253,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

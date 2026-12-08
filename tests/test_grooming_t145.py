@@ -108,6 +108,7 @@ def test_menu_items_per_step() -> None:
     assert (sel - {"tool_" + t for t in pk.TOOL_KEYS}) == {i for i, _t, _k in pk.menu_items(pk.STEP_SELECT)}
 
 
-def test_keys_list_says_i_is_panel_only() -> None:
+def test_keys_list_says_where_i_isolates() -> None:
+    """t145 said I is panel only; since t164 I over the viewport isolates too while Edit points is on."""
     text = " ".join(str(x) for x in ctl.SHORTCUTS) if hasattr(ctl, "SHORTCUTS") else ""
-    assert "panel only" in text.lower() or "in the panel only" in text.lower()
+    assert "in the panel and over the viewport while edit points is on" in text.lower()
