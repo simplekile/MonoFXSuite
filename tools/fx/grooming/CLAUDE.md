@@ -2146,7 +2146,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     in it as the cook has them. A grip drag's factor and a tilt drag size / turn it live; the cut is read again only
     after the made mesh cooks with no drag running. Helen, GUI: first draw 138 ms (the made mesh read once), a tick
     3.1-3.5 ms with 6 handles. Against the hair at that plane (p1-99 of the strands' cut), hair_back_11 measured /
-    hair_back_05 not: width +14 to +23 % / +11 to +22 %, depth +14 to +17 % / +33 to +103 % (the guide is the card;
+    hair_back_05 not: width +14 to +18 % / +11 to +22 %, depth +14 to +17 % / +32 to +103 % (the guide is the card;
     the strands are fitted inside it). Pytest `tests/test_grooming_section_guide.py`.
   - Display > Scalp / Source mesh across a viewer state change (t164, 2026-12-09, the user's report: Scalp ticked, Esc
     out of Edit points, the scalp gone, entering again did not bring it back). Measured in GUI Houdini 22: a viewer
