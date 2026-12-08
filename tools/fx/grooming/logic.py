@@ -2197,22 +2197,35 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
             if len(rows):
                 for fp in (before, radii.get(lid, 0.0)):
                     cand.update(rows[_oval_distance_rows(P[rows], roots[lid], fp) <= 1.0].tolist())
-    idx = sorted(cand)
-    pos = {i: k for k, i in enumerate(idx)}
-    lists = [[lid for lid in old_lists[i] if lid not in ch and lid in roots] for i in idx]
-    for lid, a in new.items():
-        for i in a.tolist():
-            if i in pos:
-                lists[pos[i]].append(lid)
-    lists = [sorted(x) for x in lists]
     import itertools
-    lens = np.fromiter(map(len, lists), dtype=np.int64, count=len(lists))
-    flat = np.fromiter(itertools.chain.from_iterable(lists), dtype=np.int64, count=int(lens.sum()))
-    at = np.repeat(np.asarray(idx, dtype=np.int64), lens)
-    o = np.argsort(flat, kind="stable")
-    flat, at = flat[o], at[o]
-    cut = np.nonzero(np.diff(flat))[0] + 1
-    reach_a = {int(f[0]): a for f, a in zip(np.split(flat, cut), np.split(at, cut)) if len(f)}
+    idx = sorted(cand)
+    n = len(old_lists)
+    idx_a = np.asarray(idx, dtype=np.int64)
+    pos = np.full(n, -1, dtype=np.int64)
+    pos[idx_a] = np.arange(len(idx_a))
+    # (prim, lock) pairs of the re-decided prims: the old lists without the changed locks, then the changed locks' reach
+    olds = [old_lists[i] for i in idx]
+    lens = np.fromiter(map(len, olds), dtype=np.int64, count=len(olds))
+    o_l = np.fromiter(itertools.chain.from_iterable(olds), dtype=np.int64, count=int(lens.sum()))
+    o_p = np.repeat(idx_a, lens)
+    gone = np.asarray(sorted(ch | {int(x) for x in np.unique(o_l).tolist() if int(x) not in roots}), dtype=np.int64)
+    keep = ~np.isin(o_l, gone) if len(gone) else np.ones(len(o_l), dtype=bool)
+    ps, ls_ = [o_p[keep]], [o_l[keep]]
+    for lid, a in new.items():
+        a = np.asarray(a, dtype=np.int64)
+        a = a[pos[a] >= 0]
+        ps.append(a)
+        ls_.append(np.full(len(a), lid, dtype=np.int64))
+    pp, ll = np.concatenate(ps), np.concatenate(ls_)
+    o = np.lexsort((ll, pp))
+    pp, ll = pp[o], ll[o]
+    cuts = np.searchsorted(pp, idx_a).tolist() + [len(pp)]
+    flat = ll.tolist()
+    lists = [flat[cuts[k]:cuts[k + 1]] for k in range(len(idx))]
+    o = np.argsort(ll, kind="stable")
+    fl, at = ll[o], pp[o]
+    cut = np.nonzero(np.diff(fl))[0] + 1
+    reach_a = {int(f[0]): a for f, a in zip(np.split(fl, cut), np.split(at, cut)) if len(f)}
     owners, w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
                                  rows=idx)
     return (idx, owners, lists, w) if with_weights else (idx, owners, lists)
