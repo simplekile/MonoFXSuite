@@ -200,3 +200,94 @@ tích có chủ.)
 (Goat: đọc input 0.02, gốc / oval 0.003, luật 0.007 trên 6-26 ô, ghi 0.02); phần còn lại là cook Groom. Chỗ vẫn toàn
 skin: thông tin skin (centroid, group: 0.006 s) và đọc danh sách lock phủ mỗi ô (0.002 s). Chưa đo: Spread > 0 cục bộ
 (Dijkstra từ oval của lock đổi, trên vùng của nó), Take, mặt nạ, GUI thật.
+
+## W2 kết quả (session 077 W2, nhánh `claude/territory-w2`, 2026-12-08)
+
+Commit: dbe88f8, 6552bf6, 7de4849, 8b5d41e, 64cbfbe, 7934769, f9afddb, 4349c40. Code ở
+`apps/houdini/grooming_territory.py` (adapter `split_regions` / `update_regions` gọi vào), `logic.territory_*`; ghi chú
+trong `tools/fx/grooming/CLAUDE.md` mục "v0.4 Territory W2". Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t155_territory_w2/`
+(cảnh copy từ t152 trong `work/`, kết quả trong `out/`). Mọi số đo bằng hython, Houdini 22.0.466, frame rest.
+
+API cho W3 (tên như handover của W3): `grooming_masks.mask_add(kind="territory", strength=)`, `mask_set(strength=)`,
+`grooming_masks.territory_layer(node, scope, group, locks) -> (territory id, paint id)` (một undo step),
+`config.COLOR_BY` có "territory" (mục 2 của menu Color by trên HDA) + `config.TERRITORY_VIEW = True`,
+`adapter.set_display(node, mode, "territory")`. HDA build lại (`otls/mono_grooming.hdalc`).
+
+### Bake cảnh cũ (check3, chạy đơn luồng `HOUDINI_MAXTHREADS=1`)
+
+| cảnh | HEAD | lock | out0 / out1 sau bake | tập chủ khác | `differ` (luật sẽ cho khác) | bake | 4 sửa rồi 4 undo |
+|---|---|---:|---|---:|---:|---:|---|
+| goat_try | f9afddb | 79 | byte-equal / byte-equal | 0 | 0 | 3.1 s | byte-equal |
+| helen_edited | 7934769 | 62 | byte-equal / byte-equal | 0 | 28 | 0.81 s | byte-equal |
+| helen_v01 | f9afddb | 61 | byte-equal / byte-equal | 0 | 613 | 0.81 s | byte-equal |
+
+- Split rule 3 (Goat, Helen edited) thành rule 4; Helen v01 (split trước `region_rule`) giữ rule cũ, sửa vùng không
+  đổi gì (mode none) tới khi Update regions. Helen v01 đa luồng ra khác nhau giữa hai lần chạy (hairclump), đã biết.
+- Sau bake, sửa cục bộ (Width, handle, Spread 1 cm, Take): số ô có tập chủ khác luật đầy đủ <= `differ` (Goat 0, Helen
+  edited 28 rồi 0 khi Spread / Take tính lại cả group). Thứ tự chủ ở ô không tính lại giữ của split cũ (Helen edited
+  4,966 ô), chỉ ảnh hưởng `lock_owner` (Color by Lock).
+
+### Độ trễ (timing4, đa luồng, trung vị 5 lần sau 1 lần làm nóng, HEAD f9afddb)
+
+Giây toàn bộ (phần vùng trong ngoặc). `w2` = cảnh cũ đã bake (mọi lock Spread không giới hạn, lớp Territory nướng),
+`fresh` = cùng cảnh, Update regions theo luật mới, không bake. Lock thử: Goat hair_top_35, Helen hair_bang_11.
+Spread / Take / Mask đo trên lock đó sau khi đã đặt Spread 1-2 cm (script đổi qua lại 1 / 2 cm).
+
+| thao tác | Helen w2 | Helen fresh | Goat w2 | Goat fresh |
+|---|---:|---:|---:|---:|
+| Width | 0.29 (0.13) | 0.19 (0.05) | 0.76 (0.47) | 0.43 (0.17) |
+| kéo handle giữa | 0.41 (0.14) | 0.22 (0.06) | 0.73 (0.43) | 0.46 (0.16) |
+| kéo handle lock vẽ | 0.36 (0.13) | 0.23 (0.05) | 0.75 (0.44) | 0.47 (0.15) |
+| vẽ lock mới | 0.33 (0.13) | 0.17 (0.05) | 0.74 (0.43) | 0.38 (0.14) |
+| Spread 1 / 2 cm | 0.33 (0.13) | 0.21 (0.05) | 0.88 (0.47) | 0.43 (0.17) |
+| Take bật / tắt | 0.30 (0.13) | 0.20 (0.06) | 0.84 (0.55) | 0.43 (0.16) |
+| fill lớp Territory | 0.29 (0.13) | 0.15 (0.06) | 0.76 (0.45) | 0.35 (0.14) |
+| lần sửa vùng đầu sau khi mở (1 lần) | 1.01 (0.46) | 0.53 (0.17) | 2.77 (1.72) | 1.03 (0.26) |
+
+- Fill lớp Territory trước 7934769: Helen w2 1.38 s, Goat w2 5.3 s (mọi lock dưới lớp bị gọi tên).
+- Cảnh bake chậm hơn fresh ~0.3 s ở Goat: đọc giá trị lớp nướng (`baked_layer_values`, masks 0.17 s) và luật trên
+  danh sách reach dài (mỗi ô liệt kê mọi lock cùng group).
+- Lần sửa đầu sau khi mở cảnh bake: Goat 1.72 s phần vùng (masks 1.16 s: đọc mask lần đầu, bảng nướng chưa có cache).
+
+### Nét cọ trên lớp nướng (strokecheck, code của 4349c40, đo trước khi commit)
+
+Một nét 1 cm, giá trị 1, cách gốc lock <= 4 cm ở chỗ lock chưa có skin, rồi một nét giá trị 0 cùng chỗ:
+
+| cảnh | lock | nét: toàn bộ (vùng) | ô tính lại | ô đổi chủ | xa nhất | chỉ thêm lock đó | lệch luật trước / sau |
+|---|---|---:|---:|---:|---:|---|---:|
+| helen_edited_w2 | hair_bang_12 | 0.42 s (0.20) | 30 | 30 | 1.32 cm | có | 28 / 28 |
+| goat_try_w2 | hair_top_12 | 1.24 s (0.46) | 19 | 14 | 1.17 cm | có | 0 / 0 |
+
+Trước 4349c40 nét cọ tính lại cả reach của lock (cả group): Goat 5.0 s (vùng 4.1 s, 95,456 ô), Helen 1.2 s, và Helen
+đổi 58 ô tới 16 cm (28 ô lệch luật của split cũ bị kéo về luật). Nét giá trị 0 sau đó: Helen 0.15 s, Goat 0.52 s;
+cọ có falloff nên vài ô còn giá trị > 0 (29 / 13 ô khác lúc đầu, đều trong 1.32 cm).
+
+### Trường hợp nặng (đo trong check3, lock nướng, Spread không giới hạn)
+
+Lần đầu đổi Spread của lock nướng (không giới hạn -> 1 cm) hay bật Take: reach đổi trên cả group, tính lại toàn
+skin: Goat Spread 3.7 s / Take 4.1 s (95,456 ô), Helen 1.3 s / 0.8 s (24,320 ô). Fill cả lớp nướng của lock (mọi giá trị
+đổi) cũng tính lại cả group: chưa đo riêng, ước như Take.
+
+### View và Paint theo lựa chọn (viewcheck, helen_edited_w2)
+
+Menu Color by 3 mục; out0 / out1 giống nhau ở Lock và Territory; view: 24,382 prim skin + 62 vòng oval
+(`hou.SimpleDrawable`); `territory_layer` một lock dùng lại lớp nướng, hai lock thêm 2 lớp trong 1 undo, undo sạch, lớp
+group ổn định.
+
+### Accept
+
+`accept_v03.py --only territory` (helen_edited, helen_v01; mỗi cảnh một process đơn luồng): 9 / 9 pass ở 7934769
+(`t155_territory_w2/accept/`), **11 / 11 pass** với bước nét cọ mới (`terr_*_stroke_local`, code của commit sau
+4349c40, `t155_territory_w2/accept3/`): helen_edited nét trên lock hair_bang_12 (chưa bị sửa ở bước trước) đổi 30 ô,
+xa nhất 1.32 cm, chỉ thêm lock đó, 30 ô tính lại (vùng 0.17 s); helen_v01 không đổi gì (split cũ, mode none); 5 undo
+về đúng byte lúc bake.
+
+### Chưa kiểm
+
+- GUI thật: chưa mở Houdini GUI; drawable của view Territory, vẽ lock và sơn thật trong viewport chưa thấy bằng mắt.
+- Sau khi mở lại cảnh lưu ở Color by Territory, drawable chỉ hiện lại ở lần ghi split hoặc set_display đầu tiên.
+- Accept bước persist / check chưa chạy (chỉ `--only territory`); grooming-check chưa chạy.
+- `logic.NEIGHBOUR_SETTINGS` (lock vẽ mới copy setting lock cạnh) chưa copy `spread_cm` / `territory_take`: lock vẽ
+  cạnh lock nướng có Spread 0 (mặc định), không phải -1. Có nên copy không là quyết định của anh / lead.
+- Helen v01 (split trước rule 3) không cập nhật cục bộ tới khi Update regions.
+- Shot deform, Goat sợi sau sửa (chỉ so tập chủ và hash output).

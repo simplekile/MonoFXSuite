@@ -667,7 +667,7 @@ def step_territory():
                                             and ab["spread_unlimited"] == ab["locks"]), ab,
             "a Territory layer and Spread no limit per lock, flag cleared", "", ev)
         differ = (v.get("bake") or {}).get("differ", 0)
-        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] != "stroke a"]
+        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] != "stroke c"]
         add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
             {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
              for s in edits},
@@ -676,10 +676,10 @@ def step_territory():
         if st and st["regions"].get("mode") == "none":     # an older split (helen_v01) stays as it is
             ok = st["changed"] == 0
         else:
-            ok = bool(st and st["changed"] and st["only_gain_a"] and st["changed_far_cm"] <= 3.0
+            ok = bool(st and st["changed"] and st["only_gain_c"] and st["changed_far_cm"] <= 3.0
                       and st["regions"]["points"] <= 500 and st["off_rule"] <= differ)
         add(f"terr_{tag}_stroke_local", ok,
-            {k: st.get(k) for k in ("changed", "changed_far_cm", "only_gain_a", "off_rule", "regions", "s")},
+            {k: st.get(k) for k in ("changed", "changed_far_cm", "only_gain_c", "off_rule", "regions", "s")},
             f"a 1 cm stroke: prims change within 3 cm, only gaining the lock, <= 500 decided again, off rule <= {differ}"
             " (an older split: nothing changes)",
             "a stroke on a baked Territory layer", ev)
