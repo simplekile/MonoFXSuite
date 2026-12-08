@@ -112,6 +112,7 @@ from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
     COLOR_BY_LABELS,
+    NEGATIVE_WORDS,
     DISPLAY_LABELS,
     DROP_ABOVE,
     DROP_BELOW,
@@ -1251,6 +1252,10 @@ class _LayerTree(QTreeWidget):
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
+# Properties keys whose setting rows a value refresh sets in place (t147); "territory": v0.4
+IN_PLACE_KEYS = ("settings", "advanced", "territory")
+
+
 class _SettingRow(QWidget):
     """One setting on one line: name, slider, value; bold when set at this level, grey when inherited (W1, note 23:
     where it comes from is the tooltip, Reset is the row's right-click menu, no words or icon per row). Fires *on_set(key, value)* once per change: a drag writes
@@ -1287,7 +1292,11 @@ class _SettingRow(QWidget):
             if s["unit"] else ""
         name = _label(f'{s["label"]}{unit}', "body")
         name.setTextFormat(Qt.TextFormat.RichText)
-        name.setFixedWidth(z.px(108 if compact else 150))   # compact: a narrow docked panel
+        width = z.px(108 if compact else 150)               # compact: a narrow docked panel
+        if s.get("choices"):    # a menu row has no slider to line up: a longer name ("Where others are") takes room
+            # the body font as the stylesheet sets it (sizeHint is not polished yet), + a few px: Houdini runs wide
+            width = max(width, QFontMetrics(z.font("body")).horizontalAdvance(s["label"]) + z.px(8))
+        name.setFixedWidth(width)
         if s.get("tip"):
             name.setToolTip(s["tip"])
         lay.addWidget(name)
@@ -1323,7 +1332,7 @@ class _SettingRow(QWidget):
             self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
             self.field.setProperty("inherited", not own)
             self.field.setPlaceholderText("mixed")
-            self.field.setText("" if self._mixed else _fmt(self._value))
+            self.field.setText("" if self._mixed else self._text())
             self.field.editingFinished.connect(self._on_field)
             lay.addWidget(self.field)
 
@@ -1371,6 +1380,8 @@ class _SettingRow(QWidget):
                  else f"Inherited from {name_of}. ")
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
+        if self.key in NEGATIVE_WORDS and float(s["value"]) < 0:
+            self.where = f"{NEGATIVE_WORDS[self.key].capitalize()} (∞). " + self.where
         (self.combo or self.field).setToolTip(self.where)
         self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
 
@@ -1408,7 +1419,7 @@ class _SettingRow(QWidget):
             self.slider.setValue(self._to_steps(self._value))
             self.slider.blockSignals(False)
             restyle(self.slider, "mixed", self._mixed)
-            text = "" if self._mixed else _fmt(self._value)
+            text = "" if self._mixed else self._text()
             if self.field.text() != text:
                 self.field.setText(text)
             restyle(self.field, "inherited", not own)
@@ -1428,7 +1439,16 @@ class _SettingRow(QWidget):
             menu.addAction(f"Inherited from {self.source_name}").setEnabled(False)
         menu.exec(self.mapToGlobal(pos))
 
+    def _text(self) -> str:
+        """The field's text: the number, or "∞" for a value below 0 (Spread -1: no limit; the words did not fit the
+        70 px field, t154). The tooltip says it in words."""
+        if self.key in NEGATIVE_WORDS and self._value < 0:
+            return "∞"
+        return _fmt(self._value)
+
     def _to_steps(self, value: float) -> int:
+        if self.key in NEGATIVE_WORDS and value < 0:     # no limit: past the slider's far end, not at 0 (= oval only)
+            return SLIDER_STEPS
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
@@ -1459,7 +1479,7 @@ class _SettingRow(QWidget):
         try:
             value = float(text)
         except ValueError:
-            self.field.setText("" if self._mixed else _fmt(self._value))
+            self.field.setText("" if self._mixed else self._text())
             return
         self._commit(value)
 
@@ -2594,6 +2614,7 @@ class GroomingUI(QWidget):
             lay.addWidget(self._measured_box(props["measured"]))
             self._attribs_line(props)
             lay.addSpacing(z.px(18))
+        L.territory_section(self, props)   # v0.4 (mockup D): Spread, Where others are, its layers, Paint territory
         if props.get("settings"):
             head = QHBoxLayout()
             head.addWidget(_label("SETTINGS", "caps"))
@@ -2649,12 +2670,12 @@ class GroomingUI(QWidget):
             return False
 
         def shape(p: dict) -> dict:
-            return {k: ([s["key"] for s in v] if k in ("settings", "advanced") else v) for k, v in p.items()}
+            return {k: ([s["key"] for s in v] if k in IN_PLACE_KEYS else v) for k, v in p.items()}
         a, b = shape(props), shape(old)
         if a != b:
             self._in_place_miss = "changed: " + ", ".join(sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)))
             return False
-        new = {s["key"]: s for k in ("settings", "advanced") for s in props.get(k) or []}
+        new = {s["key"]: s for k in IN_PLACE_KEYS for s in props.get(k) or []}
         try:
             if set(new) != set(rows) or not all(row.can_update(new[key]) for key, row in rows.items()):
                 self._in_place_miss = "a setting row changed"
@@ -2873,10 +2894,19 @@ class GroomingUI(QWidget):
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
         self._color_by = color_by
+        if color_by != "territory":
+            self._color_back = color_by   # Color by Territory's toggle goes back to it
         self._display_combo.setCurrentIndex(max(0, self._display_combo.findData(mode)))
         shown = "influence" if self._influence_on and self._color_combo.findData("influence") >= 0 else color_by
         self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(shown)))
         self._filling = False
+        btn = getattr(self, "_territory_view_btn", None)   # Properties' Color by Territory follows (a refusal too)
+        try:
+            if btn is not None and btn.isChecked() != (color_by == "territory"):
+                btn.setChecked(color_by == "territory")
+                btn.setIcon(_lucide_icon("target", self.z.px(15), ACCENT if color_by == "territory" else TEXT_LABEL))
+        except RuntimeError:   # its Properties were rebuilt
+            self._territory_view_btn = None
 
     # v0.3 effects stack (ui_effects.py)
     def show_effects(self, rows: list[dict], head: dict) -> None:

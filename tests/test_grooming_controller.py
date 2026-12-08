@@ -270,29 +270,28 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
-def test_max_reach_only_on_all_locks_under_advanced(env) -> None:
-    """The user's pick (2026-12-06): Max reach leaves the lock and group rows; All locks keeps it under Advanced,
-    default 25 cm. A value a lock or group sets of its own shows on its row (t152, the user's pick C, 2026-12-08: a
-    drawn lock takes its neighbour's), one that only inherits does not."""
+def test_max_reach_only_where_a_level_sets_its_own(env) -> None:
+    """v0.4 Territory (mockup D): Advanced is gone; Max reach shows in the TERRITORY section only on a row whose level
+    sets its own (t152's rule, the user's pick C), All locks included, never where it is only inherited."""
     adapter, view, c = env
     c.select(ctl.SEL_DEFAULTS)
-    assert [s["key"] for s in view.props["advanced"]] == ["max_reach_cm"]
-    assert view.props["advanced"][0]["value"] == 25.0
-    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
-    c.set_value("max_reach_cm", 30.0)
-    assert adapter.read_data(None).defaults == {"max_reach_cm": 30.0}
+    assert not view.props["advanced"]
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"] + view.props["territory"]]
     data = adapter.read_data(None)
+    data.defaults["max_reach_cm"] = 30.0
     data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
     adapter.write_data(None, data, "older build")
+    c.select(ctl.SEL_DEFAULTS)
+    assert [s["value"] for s in view.props["territory"] if s["key"] == "max_reach_cm"] == [30.0]
     c.select_locks([2])
-    row = [s for s in view.props["settings"] if s["key"] == "max_reach_cm"]
+    row = [s for s in view.props["territory"] if s["key"] == "max_reach_cm"]
     assert len(row) == 1 and row[0]["value"] == 12.0 and row[0]["source"] == "lock" and row[0]["resettable"]
-    assert not view.props["advanced"]
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
     for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
         select()
-        assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]] and not view.props["advanced"]
+        assert "max_reach_cm" not in [s["key"] for s in view.props["territory"]]
     c.select_locks([1, 2])          # one sets its own: shown, "mixed"
-    row = [s for s in view.props["settings"] if s["key"] == "max_reach_cm"]
+    row = [s for s in view.props["territory"] if s["key"] == "max_reach_cm"]
     assert len(row) == 1 and row[0]["mixed"]
     assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
     assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
@@ -956,9 +955,10 @@ def test_panel_smoke(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
 
     rows = ui._props_widget.findChildren(_SettingRow)
-    # Max reach only on All locks, under Advanced (the user's pick, 2026-12-06)
-    assert [r.key for r in rows] == [k for k in ctl.SETTING_RANGES
-                                     if k not in ctl.ADVANCED_SETTINGS + ctl.HIDDEN_SETTINGS]
+    # v0.4: TERRITORY first (Spread, Where others are; Max reach only where set), then SETTINGS; no Influence
+    assert [r.key for r in rows] == ["spread_cm", "territory_take"] + [
+        k for k in ctl.SETTING_RANGES if k not in ctl.HIDDEN_SETTINGS + ctl.TERRITORY_SETTINGS]
+    rows = [r for r in rows if r.key == "density"]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
     assert "density" in adapter.read_data(None).lock(2).overrides
@@ -1537,56 +1537,73 @@ def _mode_row(ui):
     return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "influence_mode")
 
 
-def test_influence_mode_is_a_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+def _take_row(ui):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "territory_take")
+
+
+def test_influence_and_its_mode_are_gone_from_the_panel(app, prefs) -> None:
+    """v0.4 Territory: Influence and Compete / Overlap are not listed anywhere; Spread and Where others are are."""
+    adapter, ui, c = _panel(app)
+    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, ["back"]),
+                   lambda: c.select(ctl.SEL_DEFAULTS)):
+        select()
+        app.processEvents()
+        keys = [k for part in ("settings", "advanced", "territory") for k in
+                (s["key"] for s in ui._props.get(part) or [])]
+        assert "influence" not in keys and "influence_mode" not in keys
+        assert [s["key"] for s in ui._props["territory"]][:2] == ["spread_cm", "territory_take"]
+    ui.close()
+
+
+def test_where_others_are_is_a_take_share_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
     adapter, ui, c = _panel(app)
     for select, read in ((lambda: c.select_locks([1]), lambda d: d.lock(1).overrides),
                          (lambda: c.select(ctl.SEL_GROUP, ["back"]), lambda d: d.group("back").overrides),
                          (lambda: c.select(ctl.SEL_DEFAULTS), lambda d: d.defaults)):
         select()
         app.processEvents()
-        row = _mode_row(ui)
+        row = _take_row(ui)
         assert row.slider is None and row.field is None
-        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Compete", "Overlap"]
-        assert row.combo.currentText() == "Compete"
+        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Take", "Share"]
+        assert row.combo.currentText() == "Share"                 # the default: overlapping locks share
         n = len(adapter.writes)
-        row.combo.setCurrentIndex(1)                      # one pick: one undo step, stored as 1
+        row.combo.setCurrentIndex(0)                              # one pick: one undo step, stored as 1
         assert len(adapter.writes) == n + 1
-        assert read(adapter.read_data(None))["influence_mode"] == 1.0
+        assert read(adapter.read_data(None))["territory_take"] == 1.0
         app.processEvents()
-        row = _mode_row(ui)
-        assert row.combo.currentText() == "Overlap" and row.reset_actions()
+        row = _take_row(ui)
+        assert row.combo.currentText() == "Take" and row.reset_actions()
     ui.close()
 
 
-def test_influence_mode_menu_shows_an_old_value_and_mixed_locks(app, prefs) -> None:
+def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
+    """A lock baked from an older scene has Spread -1: the field says "∞" (the words did not fit), the tooltip
+    "No limit", the slider sits at its far end (0 would read as oval only)."""
     adapter, ui, c = _panel(app)
     d = adapter.read_data(None)
-    d.lock(1).overrides["influence_mode"] = 0.7               # saved with the slider
-    adapter.write_data(None, d, "old scene")
+    d.lock(1).overrides["spread_cm"] = -1.0
+    adapter.write_data(None, d, "baked")
     c.select_locks([1])
     app.processEvents()
-    assert _mode_row(ui).combo.currentText() == "Overlap"
-    d = adapter.read_data(None)
-    d.lock(2).overrides["influence_mode"] = 1.0
-    adapter.write_data(None, d, "lock 2 Overlap")
-    c.select_locks([1, 2])
-    app.processEvents()
-    row = _mode_row(ui)
-    assert not row._mixed and row.combo.currentText() == "Overlap"      # 0.7 and 1: both Overlap
-    d = adapter.read_data(None)
-    del d.lock(2).overrides["influence_mode"]
-    adapter.write_data(None, d, "lock 2 back")
-    c.select_locks([1])
-    app.processEvents()
-    c.select_locks([1, 2])
-    app.processEvents()
-    row = _mode_row(ui)
-    assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["mixed", "Compete", "Overlap"]
-    assert row.combo.currentText() == "mixed"
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    row = next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "spread_cm")
+    assert row.field.text() == "∞" and row.field.toolTip().startswith("No limit")
+    from tools.fx.grooming.ui import SLIDER_STEPS
+    assert row.slider.value() == SLIDER_STEPS
+    assert ctl.setting_text("spread_cm", -1.0) == "no limit" and ctl.setting_text("spread_cm", 2.5) == "2.5"
     n = len(adapter.writes)
-    row.combo.setCurrentIndex(1)                              # Compete for both: one write, "mixed" gone
-    assert len(adapter.writes) == n + 1
-    after = adapter.read_data(None)
-    assert after.lock(1).overrides["influence_mode"] == 0.0 and after.lock(2).overrides["influence_mode"] == 0.0
+    row.field.setText("2")
+    row.field.editingFinished.emit()
+    assert len(adapter.writes) == n + 1 and adapter.read_data(None).lock(1).overrides["spread_cm"] == 2.0
     ui.close()
 
