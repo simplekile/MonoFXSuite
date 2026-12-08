@@ -4896,6 +4896,11 @@ Checks:
 - accept_v03 `--only territory,scalp_only,crumb`: 37 of 38. `scalp_only_first_draw_splits` (the first drawn lock on a
   scalp alone makes no split: regions_points 0) fails on b3f479e too (`accept_ref`), so it comes with the Root area
   branch, not the port.
+- After merging the Root area fix b23f527 (`scalp_only_first_draw_splits`): accept_v03 `--only
+  territory,scalp_only,crumb` 38 of 38 (`t157_measured_v03x/accept2`). Against b23f527 without Measure, goat_try and
+  helen_v01 give the same SHA-1. helen_edited takes one of two states, 3744df... or 57ccbd..., with both b23f527 and
+  the port (each seen giving both). They differ only on lock 59: 22 points move 1.2e-5 cm, hairclump's known rare
+  variance on that lock (accept_v03 definition 1).
 - Measured Helen edited (`t156_w1tips/out_p1`, the same numbers as v0.4 W1's t6, file for file):
   - The ends meet one point: their spread around their centre is 0.006 cm at the median and 0.035 at worst.
   - Ends to the record's point, p90: 0.007 cm at the median and 0.040 at worst. All 61 locks are under 0.05. back_20
