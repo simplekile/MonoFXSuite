@@ -183,6 +183,8 @@ tích có chủ.)
 - Hình: `pics/goat_oval_vs_today.png` (hôm nay, Spread 0, 2.5 cm), `pics/helen_edited_oval_vs_today.png` (hôm nay, 0,
   2.5, 6 cm): xám trọc, màu một lock, trắng 2+ lock.
 - Theo điều kiện của lead (Spread cần > 3 cm thì báo trước): Helen cần ~6 cm, đã báo lead kèm hình.
+- **Anh chốt (qua lead 077, 2026-12-08): giữ Spread mặc định 0** cho cảnh mới (`config.TERRITORY_SPREAD_CM`,
+  một chỗ duy nhất). Cảnh cũ giữ split nhờ bake; cảnh mới kiểu Helen thì artist tăng Spread / vẽ lớp Territory.
 
 Độ trễ (bản thử update cục bộ của luật chỉ oval, Spread 0, cùng đường panel headless, trung vị 5 lần; HEAD 7e381ff):
 
