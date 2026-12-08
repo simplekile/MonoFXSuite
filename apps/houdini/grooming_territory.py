@@ -241,15 +241,17 @@ def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=N
         return {}
     if md is None:
         md = grooming_masks.read_masks(node, scalp=scalp)
-    baked = baked_layer_values(node, data, md, frozen, n_prims)
+    baked = baked_layer_values(node, data, md, frozen, n_prims, vt)
     vprim, vpoint = vt
     return grooming_masks.territory_by_prim(data, md, vprim, vpoint, n_prims, {lk.id: lk.group for lk in data.locks},
                                             baked)
 
 
-def baked_layer_values(node, data, md, frozen, n_prims: int) -> dict:
-    """{Territory layer id: its result per prim} for the layers a bake made that are still as baked (one paint layer,
-    its values the bake's, normal, full opacity, on): the split's own per-prim owners (`territory_baked`)."""
+def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None) -> dict:
+    """{Territory layer id: its result per prim} for the layers a bake made that still hold their one paint layer
+    (normal, full opacity, on): the split's own per-prim owners (`territory_baked`) on every prim whose corners all keep
+    the bake's values, the mean of its corners where the brush changed one (`vt`: the fine scalp's vertex tables; without
+    them a layer reads as baked only while every value is). So a stroke changes the lock's skin near the stroke only."""
     if frozen is None or frozen.findGlobalAttrib(ATTR_BAKED_LAYERS) is None:
         return {}
     if frozen.intrinsicValue("pointcount") != n_prims:
@@ -257,22 +259,32 @@ def baked_layer_values(node, data, md, frozen, n_prims: int) -> dict:
     rec = json.loads(frozen.attribValue(ATTR_BAKED_LAYERS) or "{}")
     if not rec:
         return {}
+    np = _np()
     out = {}
     tables = None
     for layer in data.territory_layers():
         kids = data.mask_layers(layer.id)
-        if len(kids) != 1 or kids[0].kind != "paint" or not kids[0].on or kids[0].opacity != 1.0 \
-                or kids[0].mode != "normal":
+        if len(kids) != 1 or kids[0].kind != "paint" or not kids[0].on or kids[0].opacity != 1.0                 or kids[0].mode != "normal":
             continue
-        r = rec.get(str(kids[0].id))
-        if r is None or kids[0].id not in md.v or kids[0].id not in md.a:
-            continue
-        if digest(md.v[kids[0].id], md.a[kids[0].id]) != r.get("digest"):
+        pid = kids[0].id
+        r = rec.get(str(pid))
+        if r is None or pid not in md.v or pid not in md.a:
             continue
         if tables is None:
             tables = _baked_tables(node, frozen)
         w = tables.get(int(r["lock"]))
         if w is None:
+            continue
+        if digest(md.v[pid], md.a[pid]) != r.get("digest"):
+            if vt is None:
+                continue
+            vprim, vpoint = vt
+            kept = (md.v[pid] == baked_point_values(np, w, vprim, vpoint, md.n)) & (md.a[pid] == 1.0)
+            touched = np.bincount(vprim, weights=(~kept)[vpoint].astype(np.float64), minlength=n_prims) > 0
+            corners = np.maximum(np.bincount(vprim, minlength=n_prims), 1).astype(np.float64)
+            res = md.influence_of(data, layer)
+            mean = np.bincount(vprim, weights=res[vpoint], minlength=n_prims) / corners
+            out[layer.id] = np.where(touched, mean, 1.0 - layer.opacity * (1.0 - w))
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
     return out

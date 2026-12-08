@@ -2283,3 +2283,43 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     them (`layers.influence_zero_locks`): it only multiplies Influence.
   - Roots outside the oval at Influence below 1 (forehead_03 61 %) are the rule's step 3, unchanged here (review
     section 1); the Territory design for v0.4 (section 5) replaces it.
+- v0.4 Territory W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
+  the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
+  `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,
+  `_LAST_SPLIT` / `SPLIT_HISTORY` describe the rule before (`config.REGION_RULE_BAKED` 3); `logic.region_owners` and
+  friends stay only for older tests.
+  - Rule (`logic.territory_*`): a lock reaches its root oval plus Spread walked along the skin (`spread_cm`, default 0;
+    -1 = its whole group piece); Share by default, Take wins by d / e outside ovals; Territory layers give e = Strength x
+    mask. A mesh gives no territory (the user's call). `REGION_RULE` 4.
+  - The frozen split carries what the next edit needs, never memory: point `territory_reach` (locks reaching the prim)
+    and detail `territory_inputs` (per lock `lock_key`: root, oval, group, Spread, Take, Strength, mask digest). An edit
+    re-decides the prims a changed lock reaches now or reached before; a lock whose key differs only in its oval and
+    that Shares (`oval_changes` -> `territory_update(oval_only=)`) re-decides only where its reach or its oval's inside
+    changed: on a baked lock (reach = its whole group) Width was 24,320 prims on Helen, now 3. A named lock whose key
+    is the same (a handle along the lock) changes no owner and stays out of the rule (only its owner_dist is measured
+    again); a Territory mask edit names no lock (`_influence_update`): the mask digest finds them. Naming every lock
+    under a layer cost 5 s a stroke on a baked Goat (79 layers).
+  - Bake (`bake`): schema 10's `territory_bake` runs first on the first region edit. The stored owners are NOT rewritten
+    (outputs 0 / 1 byte-equal: Goat, Helen edited, Helen v01 single-threaded; Helen v01 multithreaded differs run to run
+    by hairclump, as known); each lock gets a Territory layer + paint layer (points: the mean of its prims' share) and
+    Spread -1; the per-prim owners stay as `territory_baked` / `territory_baked_w` and stand in for a paint layer while
+    its values match the digest recorded in `territory_baked_layers` (a scalp point cannot give the prims back). A rule-3
+    split becomes rule 4 (`differ` = prims the rule would give otherwise: Goat 0, Helen edited 28); an older one (Helen
+    v01, no `region_rule`) keeps its rule and stays out of date (613 would differ): Update regions.
+  - Owner order: prims not decided again keep the saved split's order (Helen edited: 4,966 prims ordered otherwise than
+    the rule); it only changes `lock_owner` (Color by Lock), not the owner sets.
+  - `territory_owners` works per lock (`_oval_distance_rows`, `_dist_rows`) and keeps only pairs that grow: per prim and
+    lock it was 3.5 s on Helen once every lock reached the whole group. `_components_cached` keeps a group's pieces on
+    the adjacency.
+  - View: Color by Territory is the node's Color by item 2 (`config.COLOR_BY` "territory", `config.TERRITORY_VIEW`,
+    the lead's call): `set_display(node, mode, "territory")` turns on `set_view`, which draws the skin (grey bare / lock
+    colour / white shared) and the root ovals (lifted `TERRITORY_OVAL_LIFT_CM`) with `hou.SimpleDrawable` per Scene
+    Viewer; every split write redraws it while the node shows it (`refresh_view`). The hair keeps its lock colours (VEX
+    takes the group colour only at 1). Outputs 0 / 1 are the same in every Color by. After reopening a scene saved in
+    Territory the drawables come back on the first split write or set_display.
+    Paint by selection: `grooming_masks.territory_layer(node, scope, group, locks)` -> (Territory layer, paint layer),
+    making the missing ones in one undo step; one lock reuses its bake. Painting a baked layer ends its as-baked
+    reading: the lock's mask is then the paint layer's point values, a prim the mean of its corners, so it can grow
+    one ring of prims past its baked skin.
+  - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
+    `tests/test_grooming_territory*.py`.
