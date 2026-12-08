@@ -4941,6 +4941,9 @@ tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards
   one undo step each, 0.35 typed into Clump's field (left of its slider) is one step, the row reads its 534 strands and
   grows, and the docked panel at 278 / 418 px goes tight (indent 7 / 11, "…" opens Locks / Effects / Help) and back.
 - `accept_v03_gui.py`'s p-steps drive the B3 panel (`_fx_stack`, `_fx_tab_buttons`), which A5 replaced: they raise
-  AttributeError on this branch (seen in t128 `gui/full`), so its p10b was not the check; the steps need porting to A5.
+  AttributeError on this branch (seen in t128 `gui/full`), so its p10b was not the check. Ported to A5 (t128): the
+  Locks / Effects tabs are each row's Skin / Guide cells, effect rows are tree items (`stack_key`; eye column,
+  name), solo is Alt+click on the eye, opacity is Properties' Opacity row, Paint and Edit points come from the Tools
+  menu. Its helpers checked offscreen with real mouse events on the tree; the GUI run waits for the user's go.
 - Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels do not show (the
   Properties title "hair_back_04" draws at body size); offscreen they do.

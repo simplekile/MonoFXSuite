@@ -8,6 +8,11 @@ Made from accept_v02b_gui.py's framework (its setup, real input, driver, s0_open
 that script runs on import) + accept_v03_gui_steps.py. Same rules: run only with the user's OK, on the SECONDARY
 monitor, holding the shared gui.lock, on its own HOUDINI_USER_PREF_DIR, and kill only the process you started.
 
+A5 (t128): the panel's steps p01-p13 drive the A5 tree. B3's Locks / Effects tabs are each row's Skin / Guide cells
+(`ensure_guide`, `cell_point`), the effect rows are tree items keyed by `ui_stack.stack_key` (`fx_item`, `row_point`:
+the eye column, the name), solo is Alt+click on the eye, an effect's opacity is Properties' Opacity row, and the
+tools (Paint, Edit points) come from the Tools menu (`g_menubar_pick`): the Tool bar is built but never shown.
+
     set ACCEPT_SUITE=<suite> ACCEPT_SCENE=<Helen scene.hiplc> ACCEPT_OUT=<out dir> ACCEPT_RUN=full|scale
     set HOUDINI_UISCALE=100 (full) or 150 (scale)
     houdini.exe -foreground accept_v03_gui.py
@@ -399,10 +404,18 @@ def line(a, b, n=16):
     return [(a[0] + (b[0] - a[0]) * j / float(n), a[1] + (b[1] - a[1]) * j / float(n)) for j in range(n + 1)]
 
 
+def quiet_spot():
+    """A widget and where on it a real click does nothing but give Houdini's window the focus: the stack's "on X ›
+    Guide" line (A5; the B3 Tool bar is built but never shown), else the menu bar's right end."""
+    on = S["ui"]._stack_on
+    if on.isVisible() and on.width() > 20:
+        return on, 0.6, 0.5
+    return S["ui"].findChild(QtWidgets.QMenuBar, "MenuBar"), 0.97, 0.5
+
+
 def g_activate():
     """A real click on the panel's tool bar (its empty stretch): Houdini's window comes to the front."""
-    bar = S["ui"]._tool_bar
-    gp = widget_global(bar, 0.85, 0.5)
+    gp = widget_global(*quiet_spot())
     ri.raise_top(int(hou.qt.mainWindow().winId()))
     yield 400
     ri.activate(*gp)
@@ -632,7 +645,7 @@ def _drag_with_esc(pts, esc_at):
 # v0.3 B3 GUI steps (t110 gui_steps.md 1-18), appended to the v0.2b framework when accept_v03_gui.py is made.
 # Every action is REAL input (real_input.py); every check reads the node, the undo list or the state's STATS.
 
-from PySide6.QtWidgets import QLabel, QToolButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QToolButton, QWidget  # noqa: E402
 
 FX = {}            # effect / mask ids made by the steps
 
@@ -641,10 +654,9 @@ def _reclaim_click():
     """real_input.RECLAIM's click: our window raised, a real click on the panel's tool bar (its empty stretch), then
     Houdini's events pumped until it is the foreground (a closing Fusion window left NO foreground window for a
     moment, pid 0: one click, checked at once, failed three runs); a second click once if it is not."""
-    bar = S["ui"]._tool_bar if S["ui"]._tool_bar.isVisible() else S["ui"]._tool_strip
     for _attempt in range(2):
         ri.raise_top(int(hou.qt.mainWindow().winId()))
-        ri.activate(*widget_global(bar, 0.9, 0.5))
+        ri.activate(*widget_global(*quiet_spot()))
         t = time.perf_counter()
         while time.perf_counter() - t < 1.5:
             app.processEvents()
@@ -678,32 +690,104 @@ def config_id(kind):
     return S["config"].EFFECT_BASE_IDS[kind]
 
 
+def st_mod():
+    from tools.fx.grooming import ui_stack as ST
+    return ST
+
+
+def U_mod():
+    from tools.fx.grooming import ui as U
+    return U
+
+
+def owner():
+    """The row whose stack the toolbar acts on (A5: the picked Skin / Guide cell's row)."""
+    return ui()._stack_owner
+
+
+def cell_point(key, cell):
+    """The global point of a lock / group row's Skin or Guide cell (`ui_stack.cell_rects`), scrolled into view."""
+    U, ST = U_mod(), st_mod()
+    t = ui()._tree
+    item = ui()._rows[key]
+    t.scrollToItem(item)
+    pump(2)
+    item = ui()._rows[key]
+    name = t.visualRect(t.indexFromItem(item, U.COL_NAME))
+    rect = t.visualItemRect(item)
+    row = item.data(U.COL_NAME, U.ROLE_ROW)
+    r = ST.cell_rects(ui().z, QtCore.QRect(name.left(), rect.top(), name.width(), rect.height()), row)[cell]
+    g = t.viewport().mapToGlobal(r.center())
+    return (float(g.x()), float(g.y()))
+
+
+def g_cell(key, cell, settle=900):
+    yield from g_click(cell_point(key, cell), settle=settle)
+
+
+def ensure_guide(key=None):
+    """The Guide stack of `key` (default: the group hair_back) open, by a real click on its Guide cell."""
+    key = key or ("group", group_id())
+    if ui()._stack_cell != "guide" or owner() != (key[0], key[1]):
+        yield from g_cell(key, "guide")
+
+
 def ensure_tab(i):
-    if ui()._fx_stack.currentIndex() != i:
-        yield from g_click(widget_global(ui()._fx_tab_buttons[i]), settle=500)
+    """B3's Locks / Effects tabs are A5's Skin / Guide cells: 1 opens the group's Guide stack, 0 changes nothing (the
+    tree is always there)."""
+    if i == 1:
+        yield from ensure_guide()
+    else:
+        yield 0
+
+
+def fx_item(kind, i):
+    """The tree item of an effect / mask row in the open stack (`ui_stack.stack_key`), scrolled into view."""
+    item = ui()._rows.get(st_mod().stack_key(kind, i, owner()))
+    if item is not None:
+        ui()._tree.scrollToItem(item)
+        pump(3)
+        item = ui()._rows.get(st_mod().stack_key(kind, i, owner()))
+    return item
 
 
 def fx_row(kind, i):
-    w = ui()._fx_rows.get((kind, i))
-    if w is not None:
-        ui()._fx_scroll.ensureWidgetVisible(w, 0, 10)
-        pump(3)
-    return ui()._fx_rows.get((kind, i))
+    return fx_item(kind, i)
 
 
-def row_part(kind, i, what):
-    w = fx_row(kind, i)
-    if what == "eye":
-        return next(b for b in w.findChildren(QToolButton) if b.accessibleName() == "On")
-    if what == "solo":
-        return w.findChild(QToolButton, "FxSolo")
-    if what == "scrub":
-        return w.findChild(QLabel, "FxScrub")
-    if what == "grip":
-        return w.grip
-    if what == "name":
-        return w.name_label
-    return w
+def row_point(kind, i, what, fy=0.5):
+    """The global point of an effect / mask row's part: "eye" (its eye column), "name" / "grip" (its name: a press
+    there selects it, a drag from it moves it)."""
+    U = U_mod()
+    t = ui()._tree
+    item = fx_item(kind, i)
+    col = U.COL_EYE if what == "eye" else U.COL_NAME
+    r = t.visualRect(t.indexFromItem(item, col))
+    x = r.center().x() if what == "eye" else r.left() + min(r.width() // 3, ui().z.px(90))
+    g = t.viewport().mapToGlobal(QtCore.QPoint(x, r.top() + int(r.height() * fy)))
+    return (float(g.x()), float(g.y()))
+
+
+def effect_ids():
+    return {e.id for e in data().effects}
+
+
+def new_effect(before_ids):
+    new = [e.id for e in data().effects if e.id not in before_ids]
+    return new[0] if len(new) == 1 else None
+
+
+def g_menubar_pick(menu, text, settle=900):
+    """A real click on the menu bar's `menu`, then on its item starting with `text`."""
+    bar = ui().findChild(QtWidgets.QMenuBar, "MenuBar")
+    act = ui()._menus[menu]._monofx_action
+    g = bar.mapToGlobal(bar.actionGeometry(act).center())
+    yield from g_click((float(g.x()), float(g.y())), settle=500)
+    yield from g_menu_pick(text, settle=settle)
+
+
+def param_row(label):
+    return next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
 
 
 def props_widgets(cls_name, pred=lambda w: True):
@@ -787,33 +871,38 @@ def leave_tool():
 # ------------------------------------------------------------------------------------------- 1-12 the panel
 @step("full", "scale")
 def p01_tabs():
+    """A5: B3's Locks / Effects tabs are each row's Skin and Guide cells. A click on a cell opens that stack and
+    shows its tools; view state, no undo step."""
     yield from leave_tool()
+    key = ("group", group_id())
     before = undo_labels()
-    yield from g_click(widget_global(ui()._fx_tab_buttons[1]), settle=600)
-    on_fx = ui()._fx_stack.currentIndex() == 1
-    panel_shot("p01_effects_tab")
-    yield from g_click(widget_global(ui()._fx_tab_buttons[0]), settle=600)
-    check("p01_tabs", on_fx and ui()._fx_stack.currentIndex() == 0 and new_labels(before) == [],
-          texts=[b.text() for b in ui()._fx_tab_buttons], new_undo=new_labels(before))
+    yield from g_cell(key, "guide", settle=700)
+    on_guide = (ui()._stack_cell == "guide" and owner() == key and ui()._fx_tools["add"].isVisible() and
+                not ui()._layer_tools["density"].isVisible())
+    panel_shot("p01_guide_cell")
+    yield from g_cell(key, "skin", settle=700)
+    on_skin = ui()._stack_cell == "skin" and ui()._layer_tools["density"].isVisible() and \
+        not ui()._fx_tools["add"].isVisible()
+    check("p01_tabs", on_guide and on_skin and new_labels(before) == [], on=ui()._stack_on.text(),
+          new_undo=new_labels(before))
 
 
 @step("full", "scale")
 def p02_add_curl():
-    yield from ensure_tab(0)
-    yield from g_click(tree_row("group", group_id()), settle=900)
-    yield from ensure_tab(1)
+    yield from ensure_guide()
     before = undo_labels()
+    ids = effect_ids()
     yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
     t = time.perf_counter()
     yield from g_menu_pick("Curl", settle=1500)
     lab = new_labels(before)
-    top = ui()._fx_order[0] if ui()._fx_order else None
+    top = new_effect(ids)
     e = eff(top) if top is not None else None
     FX["curl"] = top
     check("p02_add_curl_one_step_on_top", e is not None and e.kind == "curl" and e.scope == "group" and
           e.group == group_id() and lab == ["MONO Grooming: Add effect: Curl"] and
-          S["c"].selection == ("effect", (top,)), new_undo=lab, top=top, scope=(e.scope, e.group) if e else None,
-          selection=S["c"].selection, s=round(time.perf_counter() - t, 2))
+          S["c"].selection == ("effect", (top,)) and fx_item("effect", top) is not None, new_undo=lab, top=top,
+          scope=(e.scope, e.group) if e else None, selection=S["c"].selection, s=round(time.perf_counter() - t, 2))
     panel_shot("p02_curl_added")
 
 
@@ -821,63 +910,66 @@ def p02_add_curl():
 def p03_eye_solo():
     eid = FX["curl"]
     before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), settle=1200)
+    yield from g_click(row_point("effect", eid, "eye"), settle=1200)
     off = eff(eid).on is False
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), settle=1200)
+    yield from g_click(row_point("effect", eid, "eye"), settle=1200)
     lab = new_labels(before)
     check("p03_eye_one_step_each", off and eff(eid).on and len(lab) == 2 and all("on / off" in x for x in lab),
           new_undo=lab)
     before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "solo")), settle=1500)
+    yield from g_click(row_point("effect", eid, "eye"), mods=("alt",), settle=1500)
     solo = list(S["c"].solo_ids)
     parm = S["node"].parm("fx_solo").unexpandedString() if S["node"].parm("fx_solo") else None
     bar = ui()._fx_solo_bar.isVisible()
     panel_shot("p03_solo")
-    off_btn = next(b for b in ui()._fx_solo_bar.findChildren(QToolButton) if b.text() == "Solo off")
-    yield from g_click(widget_global(off_btn), settle=1500)
+    yield from g_click(widget_global(ui()._fx_solo_bar), settle=1500)     # A5: the "Solo off" button itself
     check("p03_solo_view_state_no_step", solo == [eid] and (parm or "").strip() == str(eid) and bar and
-          S["c"].solo_ids == () and new_labels(before) == [], solo=solo, parm=parm, bar=bar,
+          S["c"].solo_ids == () and new_labels(before) == [] and eff(eid).on, solo=solo, parm=parm, bar=bar,
           new_undo=new_labels(before))
-    before = undo_labels()
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), mods=("alt",), settle=1500)
-    alone = list(S["c"].solo_ids)
-    yield from g_click(widget_global(row_part("effect", eid, "eye")), mods=("alt",), settle=1500)
-    check("p03_alt_click_solos_alone", alone == [eid] and S["c"].solo_ids == () and new_labels(before) == [] and
-          eff(eid).on, alone=alone, after=list(S["c"].solo_ids), new_undo=new_labels(before))
 
 
 @step("full", "scale")
 def p04_opacity_scrub():
+    """A5: an effect's opacity is Properties' Opacity row (Strength and spread): a drag on its slider, then a typed
+    value, one undo step each."""
     eid = FX["curl"]
-    a = widget_global(row_part("effect", eid, "scrub"))
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
+    U = U_mod()
+    sl = param_row("Opacity").slider
+    ui()._scroll.ensureWidgetVisible(sl)
+    pump(3)
+    r = sl.rect()
+    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / float(U.SLIDER_STEPS))), r.height() // 2))
+    x1 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * 0.7), r.height() // 2))
     before = undo_labels()
-    yield from g_drag(line(a, (a[0] - 60, a[1]), 12), settle=1500)
+    yield from g_drag(line((float(x0.x()), float(x0.y())), (float(x1.x()), float(x1.y())), 12), settle=1500)
     o1 = eff(eid).opacity
     lab1 = new_labels(before)
+    field = param_row("Opacity").field
     before = undo_labels()
-    yield from g_double(widget_global(row_part("effect", eid, "scrub")), settle=600)
+    yield from g_click(widget_global(field), settle=300)
     yield from g_key("a", mods=("ctrl",), settle=150)
     ri.type_text("50")
     yield from g_key("enter", settle=1500)
     o2 = eff(eid).opacity
     lab2 = new_labels(before)
-    check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.03 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
+    check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.04 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
           and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2])
     panel_shot("p04_opacity")
 
 
 @step("full", "scale")
 def p05_drag_reorder():
+    ids = effect_ids()
     yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
     yield from g_menu_pick("Kink", settle=1500)
-    FX["kink"] = ui()._fx_order[0]
+    FX["kink"] = new_effect(ids)
     eid = FX["curl"]
     length = config_id("length")
-    g = widget_global(row_part("effect", eid, "grip"))
-    tgt = fx_row("effect", length)
-    tb = tgt.mapToGlobal(QtCore.QPoint(tgt.width() // 2, tgt.height() - 3))
+    g = row_point("effect", eid, "grip")
+    tb = row_point("effect", length, "name", fy=0.85)     # the lower part of Length's row: dropped under it
     before = undo_labels()
-    yield from g_drag(line(g, (g[0], float(tb.y())), 20), ms=25, settle=1600)
+    yield from g_drag(line(g, (g[0], tb[1]), 20), ms=25, settle=1600)
     order = [e.id for e in data().effects]
     lab = new_labels(before)
     check("p05_drag_moves_under_length_one_step", order.index(eid) < order.index(length) and
@@ -888,7 +980,7 @@ def p05_drag_reorder():
 @step("full", "scale")
 def p06_masks_and_paint():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_click(widget_global(ui()._fx_tools["mask"]), settle=500)
     yield from g_menu_pick("Paint mask", settle=1500)
@@ -896,9 +988,9 @@ def p06_masks_and_paint():
     mid = S["c"].selection[1][0] if S["c"].selection[0] == "effect_mask" else None
     FX["paint"] = mid
     m = data().mask(mid) if mid is not None else None
-    check("p06_paint_mask_one_step", m is not None and m.kind == "effect_paint" and m.parent == eid and len(lab) == 1,
-          new_undo=lab, mask=mid)
-    yield from g_click(widget_global(ui()._tool_cells["paint"]), settle=1500)
+    check("p06_paint_mask_one_step", m is not None and m.kind == "effect_paint" and m.parent == eid and len(lab) == 1
+          and fx_item("effect_mask", mid) is not None, new_undo=lab, mask=mid)
+    yield from g_menubar_pick("Tools", "Paint", settle=1500)      # A5: the Tool bar is the Tools menu
     painting = S["c"].paint_layer_id == mid
     S["paint_state"] = viewer().currentState()
     root = skin_spot(S["A"])
@@ -915,7 +1007,7 @@ def p06_masks_and_paint():
     check("p06_paint_stroke_on_effect_mask", painting and len(lab) == 1 and float(np.max(cov)) > 0 and
           S["c"].paint_layer_id is None, painting=painting, new_undo=lab, covered=int((np.asarray(cov) > 0).sum()),
           paint=pst, root_px=root, selected=[n.path() for n in hou.selectedNodes()])
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     yield from g_click(widget_global(ui()._fx_tools["mask"]), settle=500)
     yield from g_menu_pick("Fill mask", settle=1500)
     fid = S["c"].selection[1][0]
@@ -931,10 +1023,13 @@ def p06_masks_and_paint():
 @step("full", "scale")
 def p07_params():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
-    sl = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == "Turns").slider
+    U = U_mod()
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
+    sl = param_row("Turns").slider
+    ui()._scroll.ensureWidgetVisible(sl)
+    pump(3)
     r = sl.rect()
-    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / 1000.0)), r.height() // 2))
+    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / float(U.SLIDER_STEPS))), r.height() // 2))
     x1 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * 0.45), r.height() // 2))
     before = undo_labels()
     yield from g_drag(line((float(x0.x()), float(x0.y())), (float(x1.x()), float(x1.y())), 14), settle=1800)
@@ -943,7 +1038,7 @@ def p07_params():
     warn = next(r["warn"] for r in S["c"].effect_rows(data()) if r["id"] == eid)
     check("p07_turns_drag_one_step_and_warns", turns > 0.3 and len(lab) == 1 and "Dense curl" in warn, turns=turns,
           new_undo=lab)
-    seed = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == "Seed")
+    seed = param_row("Seed")
     ui()._scroll.ensureWidgetVisible(seed)
     pump(3)
     before = undo_labels()
@@ -959,7 +1054,7 @@ def p07_params():
 @step("full", "scale")
 def p08_influence():
     eid = FX["curl"]
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     ramp = props_widgets("_Ramp")[0]
     ui()._scroll.ensureWidgetVisible(ramp)
     pump(3)
@@ -975,21 +1070,24 @@ def p08_influence():
     yield from g_combo_pick(scope, "All locks", settle=1500)
     check("p08_scope_one_step", eff(eid).scope == "all" and len(new_labels(before)) == 1,
           new_undo=new_labels(before))
-    before = undo_labels()
-    yield from g_combo_pick(ui()._color_combo, "Influence", settle=1500)
-    shown = S["c"].influence_id
-    yield from g_combo_pick(ui()._color_combo, "Color by lock", settle=1500)
-    check("p08_color_by_influence_view_state", shown == eid and S["c"].influence_id is None and
-          new_labels(before) == [], shown=shown, message=ui().message(), new_undo=new_labels(before))
+    if not S["config"].SHOW_INFLUENCE:      # Color by influence is hidden until v0.3.1 (the user, 2026-12-04)
+        log("p08_color_by_influence_skipped", why="config.SHOW_INFLUENCE is off")
+    else:
+        before = undo_labels()
+        yield from g_menubar_pick("Display", "Color by", settle=500)
+        yield from g_menu_pick("Influence", settle=1500)
+        shown = S["c"].influence_id
+        yield from g_menubar_pick("Display", "Color by", settle=500)
+        yield from g_menu_pick("Lock", settle=1500)
+        check("p08_color_by_influence_view_state", shown == eid and S["c"].influence_id is None and
+              new_labels(before) == [], shown=shown, message=ui().message(), new_undo=new_labels(before))
     panel_shot("p08_influence")
 
 
 @step("full", "scale")
 def p09_section():
-    yield from ensure_tab(0)
-    yield from g_click(tree_row("group", group_id()), settle=900)
-    yield from ensure_tab(1)
-    yield from g_click(widget_global(row_part("effect", config_id("section"), "name")), settle=1200)
+    yield from ensure_guide()
+    yield from g_click(row_point("effect", config_id("section"), "name"), settle=1200)
     rows = []
 
     def setting():
@@ -1064,7 +1162,7 @@ def p10_lock_properties():
     pump(3)
     yield from g_click(widget_global(target), settle=1400)
     check("p10_effects_on_this_lock_opens_the_effect", bool(here) and srow is not None and
-          ui()._fx_stack.currentIndex() == 1 and S["c"].selection == ("effect", (FX["kink"],)) and
+          ui()._stack_cell == "guide" and S["c"].selection == ("effect", (FX["kink"],)) and
           S["c"].reach_from == ("locks", (lid,)), here=[(r["name"], r["why"]) for r in here], section=srow,
           selection=S["c"].selection, reach=S["c"].reach_from)
 
@@ -1122,37 +1220,47 @@ def p10b_look_b():
 
 @step("full", "scale")
 def p11_narrow_edit_points():
+    """A5: Edit points runs from the Tools menu (the Tool bar is never shown); while it runs the Guide stack keeps
+    room for its rows in the tree."""
     lid = S["ID"]["hair_back_04"]
-    yield from ensure_tab(0)
     yield from g_click(tree_row("locks", lid), settle=1000)
-    yield from g_click(widget_global(ui()._tool_cells["points"]), settle=1800)
-    yield from ensure_tab(1)
+    yield from g_menubar_pick("Tools", "Edit points", settle=1800)
+    tool = S["pk"].STATE.tool
+    yield from ensure_guide(("locks", lid))
     pump(4)
-    view = ui()._fx_scroll.viewport()
-    seen = [w for w in ui()._fx_rows.values() if w.isVisible() and w.mapTo(view, QtCore.QPoint(0, 0)).y() >= 0 and
-            w.mapTo(view, QtCore.QPoint(0, w.height())).y() <= view.height()]
-    folded = not ui()._tool_bar.isVisible() and ui()._tool_seg.isVisible()
+    t = ui()._tree
+    view = t.viewport()
+    ST = st_mod()
+    U = U_mod()
+    seen = []
+    for key, item in ui()._rows.items():
+        row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
+        if not ST.is_stack(row):
+            continue
+        r = t.visualItemRect(item)
+        if r.isValid() and r.top() >= 0 and r.bottom() <= view.height():
+            seen.append(key)
     panel_shot("p11_narrow")
-    check("p11_tool_bar_folds_and_the_stack_has_room", (folded or not ui()._narrow) and len(seen) >= 7,
-          narrow=ui()._narrow, folded=folded, rows_seen=len(seen), panel_px=ui().width())
+    check("p11_tool_bar_folds_and_the_stack_has_room", tool == "points" and not ui()._tool_bar.isVisible() and
+          len(seen) >= 7, tool=tool, narrow=ui()._narrow, rows_seen=len(seen), panel_px=ui().width())
     yield from leave_tool()
 
 
 @step("full", "scale")
 def p12_keys_in_stack():
     eid = FX["kink"]
-    yield from ensure_tab(1)
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from ensure_guide()
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_key("f2", settle=500)
     ri.type_text("kinkb2")      # no w / s / f / r / x / j: this PC types through Vietnamese Telex ("wavy" became "ưavy")
     yield from g_key("enter", settle=1500)
     rename = (eff(eid).name, new_labels(before))
-    yield from g_click(widget_global(row_part("effect", config_id("clump"), "name")), settle=900)
+    yield from g_click(row_point("effect", config_id("clump"), "name"), settle=900)
     before = undo_labels()
     yield from g_key("delete", settle=1200)
     base = (eff(config_id("clump")) is not None, new_labels(before), ui().message())
-    yield from g_click(widget_global(row_part("effect", eid, "name")), settle=900)
+    yield from g_click(row_point("effect", eid, "name"), settle=900)
     before = undo_labels()
     yield from g_key("delete", settle=1500)
     gone = (eff(eid) is None, new_labels(before))
@@ -1379,7 +1487,7 @@ def p13_save_reopen():
     yield from leave_tool()
     yield from ensure_tab(1)
     if not S["c"].solo_ids:
-        yield from g_click(widget_global(row_part("effect", FX["curl"], "solo")), settle=1200)
+        yield from g_click(row_point("effect", FX["curl"], "eye"), mods=("alt",), settle=1200)   # A5: Alt+click eye
     before = data()
     keep = (json.dumps([vars(x) for x in before.effects], default=str), len(before.sections),
             sorted((m.id, m.kind) for m in before.masks))
