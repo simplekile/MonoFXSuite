@@ -155,6 +155,12 @@ DISPLAY_LABELS: dict[str, str] = {
     "mesh": "Mesh", "guide": "Guides", "hair_preview": "Hair preview", "hair": "Hair",
 }
 COLOR_BY_LABELS: dict[str, str] = {"lock": "Lock", "territory": "Territory", "group": "Group"}   # mockup D's order
+
+
+def territory_view() -> bool:
+    """Can the node draw Color by Territory? W2 (network) sets `config.TERRITORY_VIEW = True` and adds "territory"
+    to `config.COLOR_BY` (index 2, the HDA's menu item); until then the panel says "update the suite"."""
+    return bool(getattr(config, "TERRITORY_VIEW", False)) and "territory" in config.COLOR_BY
 # Match states as the panel words them ("unsure" is the data's word)
 MATCH_LABELS: dict[str, str] = {"unsure": "check match", "new": "new", "ok": "ok"}
 
@@ -1309,8 +1315,9 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 return True
         mode = mode or self.display_mode
         color_by = color_by or self.color_by
-        if color_by == "territory" and color_by not in config.COLOR_BY:
-            # v0.4 W3: the panel offers it; the node draws it once the network has it (W2, config.COLOR_BY)
+        if color_by == "territory" and not territory_view():
+            # v0.4 W3: the panel offers it; the node draws it once the network has it (W2 sets
+            # config.TERRITORY_VIEW = True with "territory" in config.COLOR_BY and the HDA's menu item)
             self.view.set_message("Color by Territory needs a newer MONO Grooming node: update the suite", error=True)
             self.view.set_display_state(self.display_mode, self.color_by)
             return False

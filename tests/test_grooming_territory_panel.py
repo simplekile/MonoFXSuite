@@ -134,8 +134,8 @@ def test_paint_territory_layer_button_adds_a_paint_layer_when_it_has_none(env) -
 
 def test_color_by_territory_needs_the_network_and_says_so(env, monkeypatch) -> None:
     adapter, view, c = env
-    if "territory" in config.COLOR_BY:          # W2 merged: the refusal is gone
-        pytest.skip("Color by Territory is in config.COLOR_BY")
+    if ctl.territory_view():                     # W2 merged: the refusal is gone
+        pytest.skip("Color by Territory is on (config.TERRITORY_VIEW)")
     assert not c.set_display(None, "territory")
     assert view.messages[-1][1] and "Color by Territory" in view.messages[-1][0]
     assert c.color_by == "lock"
@@ -144,6 +144,7 @@ def test_color_by_territory_needs_the_network_and_says_so(env, monkeypatch) -> N
 def test_color_by_territory_when_the_network_has_it(env, monkeypatch) -> None:
     adapter, view, c = env
     monkeypatch.setattr(config, "COLOR_BY", ("lock", "group", "territory"))
+    monkeypatch.setattr(config, "TERRITORY_VIEW", True, raising=False)
     assert c.set_display(None, "territory")
     assert c.color_by == "territory" and adapter.display[-1][1] == "territory"
     c.select_locks([1])
@@ -188,6 +189,7 @@ def test_territory_section_paints_and_colours(app, prefs, monkeypatch) -> None:
 
     from tools.fx.grooming.ui import _SettingRow
     monkeypatch.setattr(config, "COLOR_BY", ("lock", "group", "territory"))
+    monkeypatch.setattr(config, "TERRITORY_VIEW", True, raising=False)
     adapter, ui, c = _qt_panel(app)
     c.select_locks([1])
     app.processEvents()
@@ -217,8 +219,8 @@ def test_territory_section_paints_and_colours(app, prefs, monkeypatch) -> None:
 
 
 def test_color_by_territory_toggle_unchecks_when_refused(app, prefs) -> None:
-    if "territory" in config.COLOR_BY:
-        pytest.skip("Color by Territory is in config.COLOR_BY")
+    if ctl.territory_view():
+        pytest.skip("Color by Territory is on (config.TERRITORY_VIEW)")
     adapter, ui, c = _qt_panel(app)
     c.select_locks([1])
     app.processEvents()
@@ -229,3 +231,14 @@ def test_color_by_territory_toggle_unchecks_when_refused(app, prefs) -> None:
     items = [ui._color_combo.itemText(i) for i in range(ui._color_combo.count())]
     assert items == ["Color by lock", "Color by territory", "Color by group"]
     ui.close()
+
+
+def test_color_by_territory_waits_for_the_network_flag(env, monkeypatch) -> None:
+    """The lead's call (077): "territory" in config.COLOR_BY alone is not enough; W2's config.TERRITORY_VIEW says
+    the network draws it."""
+    adapter, view, c = env
+    monkeypatch.setattr(config, "COLOR_BY", ("lock", "group", "territory"))
+    monkeypatch.setattr(config, "TERRITORY_VIEW", False, raising=False)
+    assert not ctl.territory_view() and not c.set_display(None, "territory") and c.color_by == "lock"
+    monkeypatch.setattr(config, "TERRITORY_VIEW", True, raising=False)
+    assert ctl.territory_view() and c.set_display(None, "territory") and c.color_by == "territory"
