@@ -513,5 +513,15 @@ MEASURED_TIP_SCALE = (0.5, 4.0)       # the last station's recorded width over i
 MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
                                        # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
 MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
+# t164 (the user via 077, 2026-12-09: "the original mesh is already pointed, but Measure does not see it"): over the
+# last MEASURED_SLICE_SHARE of the record (by arc, from the tip) each station's section is the card's own cut by the
+# station's plane (`logic.measured_sliced`), not the samples nearest it: a station took every sample within half a
+# spacing (~1.5 cm on Helen's 77 cm locks), so where the card narrows to its point the last spine station read the
+# wide part, 1.5-2.2 x the card (hair_back_11 3.10 cm where its card is 1.45), and the run-on pinched the rest into a
+# point. The first MEASURED_SLICE_BLEND of that span blends from the samples' outline into the cuts. The stations
+# stay where they are: added ones (denser where the width changes fast) or ones moved onto the cut's middle bent the
+# strands (the HDA reads a spine by point index, the outline by arc; tail corners p95 39 -> 62-125 deg on Helen).
+MEASURED_SLICE_SHARE = 0.4
+MEASURED_SLICE_BLEND = 0.1
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

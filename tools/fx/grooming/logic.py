@@ -4174,3 +4174,213 @@ def spine_offsets(points, tangents, axes, samples):
     off = S - c
     station = np.where(bf < 0.5, bi, bi + 1)
     return station, np.einsum("ij,ij->i", off, x), np.einsum("ij,ij->i", off, m)
+
+
+def card_slices(points, tangents, axes, e0, e1, stations=None):
+    """Pure (numpy, t164): the card's own cross-section at stations of a spine: its polygon edges (`e0` -> `e1`, (n, 3)
+    each) cut by each station's plane (through its point, normal to its tangent). A cut is kept only where the spine's
+    nearest station is that one (a curled card's other turn crosses the plane too). `stations`: the indices to cut
+    (None: all). Returns (station, a, b) of every cut kept, as `spine_offsets` gives samples."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    E0 = np.asarray(e0, dtype=float).reshape(-1, 3)
+    E1 = np.asarray(e1, dtype=float).reshape(-1, 3)
+    none = (np.zeros(0, int), np.zeros(0), np.zeros(0))
+    if len(P) < 2 or len(E0) == 0:
+        return none
+    want = range(len(P)) if stations is None else [int(k) for k in stations]
+    cuts, at = [], []
+    for k in want:
+        t = T[k] / max(float(np.linalg.norm(T[k])), 1e-12)
+        s0, s1 = (E0 - P[k]) @ t, (E1 - P[k]) @ t
+        m = (s0 * s1 < 0) | ((s0 == 0) & (s1 != 0))
+        if not m.any():
+            continue
+        f = s0[m] / (s0[m] - s1[m])
+        cuts.append(E0[m] + f[:, None] * (E1[m] - E0[m]))
+        at.append(np.full(int(m.sum()), k))
+    if not cuts:
+        return none
+    Q, at = np.vstack(cuts), np.concatenate(at)
+    st, a, b = spine_offsets(P, T, X, Q)
+    ok = st == at
+    return st[ok], a[ok], b[ok]
+
+
+def _hull(xy):
+    """Pure: the convex hull of 2D points, counter-clockwise (Andrew's monotone chain)."""
+    np = _np()
+    pts = sorted(set(map(tuple, np.round(np.asarray(xy, dtype=float), 12))))
+    if len(pts) < 3:
+        return np.asarray(pts, dtype=float).reshape(-1, 2)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for p in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], p) <= 0:
+            hi.pop()
+        hi.append(p)
+    return np.asarray(lo[:-1] + hi[:-1], dtype=float)
+
+
+def cut_outline(a, b, station, widths, depths, centre, angles: int = config.MEASURED_ANGLES):
+    """Pure (numpy, t164): each station's outline from the card's cut there (`card_slices`): the polar radius, from the
+    centre, of the cut's convex hull along each ray, in the half box (as `measured_outline`). The largest radius of the
+    points nearest a ray (`measured_outline`) reads the hypotenuse of a point beside the ray: on a cut, which has few
+    points, that widened the outline 3 % (Helen) to 20 % (the Goat's thick cards). A station without a cut, or a ray
+    that leaves the hull nowhere (the centre outside it), is filled as `measured_outline` fills them. Returns (K, angles)."""
+    np = _np()
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
+    C = np.asarray(centre, dtype=float).reshape(K, 2)
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    th = 2 * math.pi * np.arange(angles) / angles
+    dx, dy = np.cos(th), np.sin(th)
+    R = np.full((K, angles), -1.0)
+    for k in set(int(i) for i in st):
+        s_ = st == k
+        H = _hull(np.column_stack([A[s_] / hw[k] - C[k, 0], B[s_] / hd[k] - C[k, 1]]))
+        if len(H) < 3:
+            continue
+        p, q = H, np.roll(H, -1, axis=0)
+        e = q - p                                            # ray t d = p + s e: t, s by Cramer's rule
+        den = dx[:, None] * e[None, :, 1] - dy[:, None] * e[None, :, 0]
+        ok = np.abs(den) > 1e-12
+        den = np.where(ok, den, 1.0)
+        t = (p[None, :, 0] * e[None, :, 1] - p[None, :, 1] * e[None, :, 0]) / den
+        sp = (p[None, :, 0] * dy[:, None] - p[None, :, 1] * dx[:, None]) / den
+        hit = ok & (t > 0) & (sp >= -1e-9) & (sp <= 1 + 1e-9)
+        r = np.where(hit, t, -1.0).max(axis=1)
+        R[k] = r
+    have = (R >= 0).any(axis=1)
+    box = 1.0 / np.maximum(np.abs(np.cos(th)), np.abs(np.sin(th)))
+    for k in range(K):
+        got = np.flatnonzero(R[k] >= 0)
+        if 0 < len(got) < angles:
+            r2 = R[k, got] ** 2
+            xs = np.concatenate([got - angles, got, got + angles]).astype(float)
+            R[k] = np.sqrt(np.interp(np.arange(angles, dtype=float), xs, np.concatenate([r2, r2, r2])))
+    if have.any():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            R[k] = R[idx[np.argmin(np.abs(idx - k))]]
+    else:
+        R[:] = box
+    return np.clip(R, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+
+
+def _slice_widths(P, T, X, E0, E1, stations):
+    np = _np()
+    st, a, b = card_slices(P, T, X, E0, E1, stations)
+    w = np.full(len(P), np.nan)
+    d = np.full(len(P), np.nan)
+    for k in set(int(i) for i in stations):
+        s_ = st == k
+        if s_.sum() > 1:
+            w[k], d[k] = float(np.ptp(a[s_])), float(np.ptp(b[s_]))
+    return w, d
+
+
+def measured_sliced(points, tangents, axes, widths, depths, twists, samples, e0, e1, run_on: int = 0,
+                    at_start: bool = False, share: float = config.MEASURED_SLICE_SHARE,
+                    blend: float = config.MEASURED_SLICE_BLEND):
+    """Pure (numpy, t164; the user via 077, 2026-12-09: "the original mesh is already pointed, but Measure does not see
+    it"): a measured record's stations followed down to the card's point. Over the last `share` of the record (by arc,
+    from the tip end) each station's section is the card's own cut by its plane (`card_slices`): width / depth the
+    cut's extent across the width axis / through it, outline and centre from the cut's points. The samples nearest a
+    station spread half a spacing either side, so where the card narrows fast the station read its wide part (Helen's
+    last spine stations 1.5-2.2 x the card). The first `blend` of that span goes from the samples' section to the cut's
+    (widths linearly, outlines as R^2). Only the samples' outline is smoothed along the stations (`measured_smooth`):
+    smoothed, the cuts' outlines widened the last stations up to 2.25 x (hair_back_16); the cut's own shape and centre
+    are smoothed in the cut's box, which does not widen it. No stations are added and none moved onto the cut's
+    middle (tried: tail corners p95 39 -> 62-125 deg on Helen): the HDA reads a spine by point index
+    (`primuv(.., set(u, 0, 0))`) while the outline keys are by arc, so uneven stations put sections in the wrong place,
+    and Helen's strands have ~1.9 cm segments, coarser than any denser station. The `run_on` last
+    stations (`measured_tip`'s, past the spine's end) never widen towards the point, and the last of them is the point
+    (`MEASURED_TIP_WIDTH_MIN` of the last spine station, the outline of the station before). `at_start`: the tip is the
+    first station (a flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, outline, centre, added),
+    u the arc share, `added` always 0 (kept for the callers). Without edges: the samples' section, as before t164."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    W = np.asarray(widths, dtype=float).reshape(-1)
+    D = np.asarray(depths, dtype=float).reshape(-1)
+    Tw = np.asarray(twists, dtype=float).reshape(-1)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+    E0 = np.asarray(e0, dtype=float).reshape(-1, 3)
+    E1 = np.asarray(e1, dtype=float).reshape(-1, 3)
+
+    def arc(Q):
+        s_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+        return s_ / s_[-1] if s_[-1] > 0 else np.linspace(0.0, 1.0, len(Q))
+
+    if at_start:
+        out = measured_sliced(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S, E0, E1, run_on=run_on,
+                              share=share, blend=blend)
+        Pn, Tn, Xn, Wn, Dn, Twn, _u, R, C, added = out
+        Pn = Pn[::-1]
+        return (Pn, -Tn[::-1], Xn[::-1], Wn[::-1], Dn[::-1], Twn[::-1], arc(Pn), R[::-1], C[::-1], added)
+    K = len(P)
+    past = np.zeros(K, bool)
+    if run_on:
+        past[K - int(run_on):] = True
+    if K < 3 or len(E0) == 0:
+        st, a, b = spine_offsets(P, T, X, S)
+        C = measured_centre(a, b, st, W, D)
+        return P, T, X, W, D, Tw, arc(P), measured_outline(a, b, st, W, D, centre=C), C, 0
+    u = arc(P)
+    f = np.clip((u - (1.0 - share)) / max(blend, 1e-12), 0.0, 1.0)
+    region = np.flatnonzero(f > 0)
+    ws, ds = _slice_widths(P, T, X, E0, E1, region)
+    have = np.isfinite(ws) & (ws > 0)
+    Wn, Dn = W.copy(), D.copy()
+    Wn[have] = (1 - f[have]) * W[have] + f[have] * ws[have]
+    hd = have & np.isfinite(ds) & (ds > 0)
+    Dn[hd] = (1 - f[hd]) * D[hd] + f[hd] * ds[hd]
+    last_spine = K - 1 - int(past.sum())
+    if past.any():
+        r = np.flatnonzero(past)
+        Wn[r] = np.minimum.accumulate(np.minimum(Wn[r], Wn[last_spine]))
+        Dn[r] = np.minimum.accumulate(np.minimum(Dn[r], Dn[last_spine]))
+        Wn[-1] = config.MEASURED_TIP_WIDTH_MIN * Wn[last_spine]
+        Dn[-1] = config.MEASURED_TIP_WIDTH_MIN * Dn[last_spine]
+    st, a, b = spine_offsets(P, T, X, S)
+    C = measured_centre(a, b, st, Wn, Dn)
+    R, C = measured_smooth(measured_outline(a, b, st, Wn, Dn, centre=C), C)   # the samples' noise (round 3)
+    sl_st, sl_a, sl_b = card_slices(P, T, X, E0, E1, region[have[region]])
+    if len(sl_st):
+        # the cut's own middle (its box), not its points' mean clipped to the half box: where the spine runs off the
+        # card near its end (hair_base_07) the clipped centre left the cut outside the box and the outline bulged to
+        # 2.4 x the card
+        hw, hd = _half_box(Wn, Dn)
+        Cl = np.zeros((K, 2))
+        got = np.zeros(K, bool)
+        for k in set(int(i) for i in sl_st):
+            s_ = sl_st == k
+            Cl[k] = (0.5 * (sl_a[s_].max() + sl_a[s_].min()) / hw[k], 0.5 * (sl_b[s_].max() + sl_b[s_].min()) / hd[k])
+            got[k] = True
+        if not got.all():
+            idx = np.flatnonzero(got)
+            for k in np.flatnonzero(~got):
+                Cl[k] = Cl[idx[np.argmin(np.abs(idx - k))]]
+        Cl = np.clip(Cl, -config.MEASURED_R_MAX, config.MEASURED_R_MAX)
+        # the cut's shape and centre smoothed along the stations as the samples' are (round 3: unsmoothed, the area
+        # map zigzagged the strands, tail corners p95 39 -> 54 deg on Helen); its size is W / D, not smoothed, and
+        # the shape is in the cut's own box (1 on its axes), so smoothing it does not widen the tip
+        Rl, Cl = measured_smooth(cut_outline(sl_a, sl_b, sl_st, Wn, Dn, Cl), Cl)
+        g = np.where(have, f, 0.0)[:, None]
+        R = np.sqrt((1 - g) * R * R + g * Rl * Rl)
+        C = (1 - g) * C + g * Cl
+    if past.any():
+        R[-1], C[-1] = R[-2], C[-2]      # the point: no section of its own
+    return P, T, X, Wn, Dn, Tw, u, R, C, 0

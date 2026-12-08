@@ -2425,6 +2425,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     farthest from the root, a side corner on hooked cards), and `fx_clump_tip` (`build_hda.VEX_CLUMP_TIP`, after the
     three clump levels, measured locks only) blends strands back to their pre-clump place over the last
     `config.MEASURED_TIP_UNCLUMP`: Hair Clump to the end spread the ends 1-2 cm.
+  - Sliced tip (t164, 2026-12-09, the user via 077: "the original mesh is already pointed, but Measure does not see
+    it"; `logic.measured_sliced`, `card_slices`, `cut_outline`, `adapter._piece_edges`): over the last
+    `MEASURED_SLICE_SHARE` (0.4) of the record each station's width / depth / outline is the card's own cut by the
+    station's plane (nearest-station cuts only), blended in over `MEASURED_SLICE_BLEND`. Cause: a station took every
+    sample within half a spacing (~1.5 cm on Helen's 77 cm locks), so the last spine stations read the card's wide part
+    (1.5-2.2 x; hair_back_11 3.10 cm where its card is 1.45). Stations are never added or moved (the HDA reads a spine
+    by point index, the outline by arc: uneven stations put sections elsewhere; tail corners p95 39 -> 62-125 deg).
+    KNOWN, the trade-off (sandbox `tests/t164_tip/`, sheets there): hair width at u 0.98 meets the card (hair_back_08
+    1.74 -> 0.96 cm, card 1.01), but where a card narrows at a shoulder the strands follow it inward in one or two
+    stations: tail corner p95 on Helen 38.7 -> 47.8 deg, strands over 60 deg 90 -> 2,159 (hair_back_08 35 -> 101,
+    hair_back_11 40 -> 106). A cap on the width's change per station is the option left to decide. The Goat's tails are
+    bad before this (p95 125 -> 152): run-on locks whose spine ends far from the card's point (hair_neck_19,
+    hair_top_40 4.2 cm gap, hair_top_03); that is the spine's step, not the slicing.
   - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and

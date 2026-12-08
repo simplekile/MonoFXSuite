@@ -2202,6 +2202,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
     dstarts = np.searchsorted(dpc[dorder], np.arange(dpc.max() + 2 if len(dpc) else 1))
     unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
     n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
+    edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
     today = _dt.date.today().isoformat()
     out: dict[int, model.Measured] = {}
     for i, prim in enumerate(raw.iterPrims()):
@@ -2221,6 +2222,16 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel, at_start=flip, vertices=verts)
         if added:
             U = Ux
+        e0, e1 = edges.get(int(pc), (DP[:0], DP[:0]))
+        if len(e0):
+            P, T, A, W, D, Tw, U, R, C, _n = logic.measured_sliced(
+                P, T, A, W, D, Tw, sel, e0, e1, run_on=added, at_start=flip)   # its own smoothing inside
+            out[lid] = model.Measured.make(
+                u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
+                outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
+                root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
+                date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
+            continue
         st, a, b = logic.spine_offsets(P, T, A, sel)
         C = logic.measured_centre(a, b, st, W, D)
         R = logic.measured_outline(a, b, st, W, D, centre=C)
@@ -2238,6 +2249,31 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
             root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
             date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
     return out
+
+
+def _piece_edges(geo, points, piece_of_point) -> dict:
+    """t164: {piece: (e0, e1)} the polygon edges of each piece of the hair mesh as modelled (`dist_from_root`), as
+    (n, 3) arrays of their end points, read in bulk (`grooming_masks._vertex_tables`)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    if not geo.intrinsicValue("primitivecount"):
+        return {}
+    vpr, vpt = grooming_masks._vertex_tables(geo)
+    n = len(vpr)
+    if n < 2:
+        return {}
+    first = np.r_[True, vpr[1:] != vpr[:-1]]
+    start = np.maximum.accumulate(np.where(first, np.arange(n), 0))
+    last = np.r_[vpr[1:] != vpr[:-1], True]
+    nxt = np.where(last, start, np.arange(n) + 1)
+    a, b = vpt, vpt[nxt]
+    keep = a != b
+    a, b = a[keep], b[keep]
+    pc = np.asarray(piece_of_point)[a]
+    order = np.argsort(pc, kind="stable")
+    a, b, pc = a[order], b[order], pc[order]
+    cut = np.flatnonzero(np.r_[True, pc[1:] != pc[:-1], True])
+    return {int(pc[i]): (points[a[i:j]], points[b[i:j]]) for i, j in zip(cut[:-1], cut[1:])}
 
 
 def unmeasured_ids(data: model.GroomData) -> list[int]:
