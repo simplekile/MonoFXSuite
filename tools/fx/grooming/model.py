@@ -795,13 +795,18 @@ class GroomData:
                 out *= m.strength
         return out
 
-    def bake_territory(self) -> dict[int, int]:
+    def bake_territory(self, known=None) -> dict[int, int]:
         """Keep an old scene's split (schema 10, `territory_bake`): per lock a Territory layer on that lock alone
         (Strength 1) with one paint layer, and the lock's Spread set to no limit (-1), so that with Share the
         owners are the split's (`logic.territory_bake` gives each paint layer's values: white where the lock owns
-        the skin). Returns {lock id: its paint layer's id}, for the adapter to write the values; clears the flag."""
+        the skin). `known`: the locks the old split holds (None: every lock); a lock it does not hold is new, made
+        by the edit the bake runs in (the first drawn lock after opening an older scene), and keeps the rule: baked,
+        its layer was empty and its Spread no limit, so it grew no hair. Returns {lock id: its paint layer's id},
+        for the adapter to write the values; clears the flag."""
         made = {}
         for lk in sorted(self.locks, key=lambda x: x.id):
+            if known is not None and lk.id not in known:
+                continue
             layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
             made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
             lk.overrides = {**lk.overrides, "spread_cm": -1.0}

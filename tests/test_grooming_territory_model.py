@@ -117,6 +117,18 @@ def test_bake_makes_one_territory_layer_per_lock_with_unlimited_spread():
     assert d.territory_bake is False
 
 
+def test_bake_leaves_a_lock_the_old_split_does_not_hold_to_the_rule():
+    """The first edit after opening an older scene is a drawn lock: the bake runs in that edit's write, after the
+    lock was added. Baked, it got an empty layer and Spread no limit and grew no hair (Goat, 083's GUI check)."""
+    d = model.GroomData.from_json(schema9())
+    new = d.add_drawn_lock("", [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0]], 1.0, 0.5, 0.5, "drawn_01")
+    made = d.bake_territory({1, 2, 3})
+    assert sorted(made) == [1, 2, 3]
+    assert "spread_cm" not in new.overrides
+    assert not any(new.id in m.locks for m in d.masks if m.kind == "territory")
+    assert d.territory_bake is False
+
+
 def test_bake_leaves_a_lock_own_other_settings():
     d = model.GroomData.from_json(schema9())
     d.lock(2).overrides = {"density": 80.0}

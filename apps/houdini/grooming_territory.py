@@ -613,7 +613,9 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         grooming_scalp.record(node, new)
     ids, ws, uneven = baked_tables(owners, weights)
     alive = {lk.id for lk in data.locks}
-    made = data.bake_territory()     # {lock id: paint layer id}; Spread no limit on every lock
+    # {lock id: paint layer id}, Spread no limit, for the locks the old split holds: a lock the edit running this
+    # bake has just made (a drawn lock, the first edit after opening the scene) is not in it and keeps the rule
+    made = data.bake_territory({lid for own in owners for lid in own})   # excluded locks own nothing: left out too
     # per lock its baked value per prim, then per scalp point (what the brush and the view show)
     per_lock = {lid: np.zeros(n, np.float64) for lid in made}
     for i, (own, w) in enumerate(zip(ids, ws)):
@@ -659,7 +661,9 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         new.setGlobalAttribValue(ga.ATTR_REGION_RULE, config.REGION_RULE)
     if new.findGlobalAttrib(ATTR_INPUTS) is None:
         new.addAttrib(hou.attribType.Global, ATTR_INPUTS, "")
-    new.setGlobalAttribValue(ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())}))
+    # the old split's locks only: a lock the running edit has just made is then "changed" for the local update that
+    # follows the bake, which gives it its skin (recorded, it was taken as split already and owned no prim)
+    new.setGlobalAttribValue(ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items()) if k in made}))
     if new.findGlobalAttrib(ga.ATTR_REGION_TOKEN) is None:
         new.addAttrib(hou.attribType.Global, ga.ATTR_REGION_TOKEN, "")
     new.setGlobalAttribValue(ga.ATTR_REGION_TOKEN, uuid.uuid4().hex)
