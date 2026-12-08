@@ -116,4 +116,4 @@ def test_controller_adds_an_influence_layer_on_the_selected_row() -> None:
 
 
 def test_mask_kinds_name_influence_as_a_parent_kind() -> None:
-    assert "influence" in config.MASK_KINDS and config.MASK_PARENT_KINDS == ("density", "influence")
+    assert "influence" in config.MASK_KINDS and config.MASK_PARENT_KINDS == ("density", "influence", "territory")

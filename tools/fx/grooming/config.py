@@ -123,6 +123,12 @@ REGION_WEIGHT_OVALS = 10.0
 # (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
 # Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
 INFLUENCE_BAND_CM = 10.0
+# Territory (docs/plans/grooming_territory.md, the user's pick 2026-12-08: only the root oval, a mesh gives none): a
+# lock's default territory is its root oval plus this many cm walked along the skin (setting `spread_cm`; a negative
+# value = no limit, what a bake of an old scene's owners sets). The one place the default is set
+TERRITORY_SPREAD_CM = 0.0
+TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0..this
+TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (wins open skin by distance / strength) from this, else Share
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
@@ -169,8 +175,10 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
 #             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
 #             and takes no density: the density code reads kind "density" only
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
-MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence", "territory")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence", "territory")   # rows that own a mask of paint / fill
+#   layers. "territory" (docs/plans/grooming_territory.md): where the locks it applies to may grow (its mask) and how
+#   strongly (`strength`); it replaces "influence" (schema 10 turns those into territory layers, off)
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number

@@ -1956,6 +1956,17 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
 # Territory layers' masks only arbitrate. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`).
 
 
+def territory_spread_cm(value: float) -> float | None:
+    """A lock's `spread_cm` setting as `territory_reach` reads it (in cm): a negative value = no limit (None)."""
+    return None if value < 0 else float(value)
+
+
+def territory_takes(value: float) -> bool:
+    """A lock's `territory_take` setting: Take (wins open skin by distance / strength) from
+    config.TERRITORY_TAKE_FROM, else Share (the default)."""
+    return value >= config.TERRITORY_TAKE_FROM
+
+
 def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
     """Per lock (of `only`, else every lock of `roots`), the prims it reaches, a sorted int array: the prims of its
     group inside its root oval (`oval_distance` <= 1; an oval on no prim: the group's prim nearest its root), and those

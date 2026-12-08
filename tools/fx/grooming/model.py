@@ -16,7 +16,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 10     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -24,6 +24,9 @@ SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # 9 (v0.3 W2B, note 50): Thickness -> Depth: `depth_cm`, `depths`, settings `depth_mult` /
                 # `depth_min` (were `thick_cm`, `thicks`, `thick_mult`, `thick_min`); a drawn lock's `width_ramp` /
                 # `depth_ramp` (note 51, absent = its Tip taper)
+                # 10 (v0.4 Territory, docs/plans/grooming_territory.md): settings `spread_cm` / `territory_take`,
+                # layer kind "territory" with `strength`; Influence layers become Territory layers turned off;
+                # `territory_bake` asks the adapter to keep an older scene's split (`GroomData.bake_territory`)
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -46,6 +49,11 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "influence_mode": 0.0,  # note 49 Influence Mode (the user, 2026-12-06): 0 Compete (takes skin from the others),
                             # 1 Overlap (grows on skin others own too, where its mesh lies over it; shares its density
                             # there by effective influence). Read as Overlap from 0.5
+    # Territory (docs/plans/grooming_territory.md; W1 stores them, the adapter reads them from W2 on): the lock's
+    # territory is its root oval plus `spread_cm` walked along the skin (negative = no limit); where territories
+    # overlap the locks Share, unless `territory_take` (from config.TERRITORY_TAKE_FROM) makes the lock Take
+    "spread_cm": config.TERRITORY_SPREAD_CM,
+    "territory_take": 0.0,
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -393,6 +401,9 @@ class MaskLayer:
     # a density layer read from a file of an older test build (schema 2 / 3 / 5): its mask layers blend as that
     # build's 0..1 mask did (`logic.legacy_mask`: black = no hair, white = D, Multiply / Min thin what is below)
     legacy: bool = False
+    # a territory layer's Strength (0..config.TERRITORY_STRENGTH_MAX): the locks it applies to claim skin this much
+    # more strongly where its mask is white (the layers on a lock multiply)
+    strength: float = 1.0
 
     def applies(self, lock_id: int, group_id: str) -> bool:
         """This density layer is owned by a row that lock is under (whatever `on` says)."""
@@ -437,6 +448,7 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
         else None,
         density=min(config.MASK_DENSITY_MAX, max(0.0, _number(raw.get("density"), config.MASK_DENSITY_DEFAULT))),
         legacy=bool(raw.get("legacy", False)) and raw.get("kind") == "density",
+        strength=min(config.TERRITORY_STRENGTH_MAX, max(0.0, _number(raw.get("strength"), 1.0))),
     )
 
 
@@ -520,6 +532,8 @@ class GroomData:
     effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
     sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
     section_id_high: int = -1
+    # schema 10: an older scene with locks, whose split the adapter keeps by `bake_territory` on its next write
+    territory_bake: bool = False
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -580,6 +594,37 @@ class GroomData:
         """The Influence layers (note 49), bottom first: they multiply Influence, they are not density."""
         return [m for m in self.masks if m.kind == "influence"]
 
+    def territory_layers(self, lock_id: int | None = None) -> list[MaskLayer]:
+        """The Territory layers, bottom first; with `lock_id` only those that apply to that lock (on or off)."""
+        out = [m for m in self.masks if m.kind == "territory"]
+        if lock_id is None:
+            return out
+        lk = self.lock(lock_id)
+        group = lk.group if lk is not None else ""
+        return [m for m in out if m.applies(lock_id, group)]
+
+    def territory_strength(self, lock_id: int) -> float:
+        """The lock's Strength: the product of the Strength of the Territory layers on it that are on (Q3:
+        multiply, as masks do); 1 with none. Each layer's mask scales it per point, which the adapter reads."""
+        out = 1.0
+        for m in self.territory_layers(lock_id):
+            if m.on:
+                out *= m.strength
+        return out
+
+    def bake_territory(self) -> dict[int, int]:
+        """Keep an old scene's split (schema 10, `territory_bake`): per lock a Territory layer on that lock alone
+        (Strength 1) with one paint layer, and the lock's Spread set to no limit (-1), so that with Share the
+        owners are the split's (`logic.territory_bake` gives each paint layer's values: white where the lock owns
+        the skin). Returns {lock id: its paint layer's id}, for the adapter to write the values; clears the flag."""
+        made = {}
+        for lk in sorted(self.locks, key=lambda x: x.id):
+            layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
+            made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
+            lk.overrides = {**lk.overrides, "spread_cm": -1.0}
+        self.territory_bake = False
+        return made
+
     def parent_layers(self) -> list[MaskLayer]:
         """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
         return [m for m in self.masks if m.kind in config.MASK_PARENT_KINDS]
@@ -593,12 +638,14 @@ class GroomData:
 
     def add_mask(self, name: str = "", mode: str = "normal", opacity: float = 1.0, scope: str = "all",
                  group: str = "", locks=(), kind: str = "paint", value: float = 1.0,
-                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> MaskLayer:
+                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT,
+                 strength: float = 1.0) -> MaskLayer:
         """A new layer; its id is never one a layer had before. `kind` "density": a density layer on top of the
         stack (`density`, opacity, owner); "paint" / "fill": a mask layer on top of density layer `parent`'s
         mask (`mode`, opacity, a fill layer's `value`); "influence": an Influence layer on top (owner, opacity; its
-        paint / fill layers make a mask from white that multiplies Influence, note 49)."""
-        if kind not in ("density", "paint", "fill", "influence"):
+        paint / fill layers make a mask from white that multiplies Influence, note 49); "territory": a Territory
+        layer on top (owner, `strength`; its paint / fill layers make the mask of where its locks may grow)."""
+        if kind not in ("density", "paint", "fill", "influence", "territory"):
             raise ValueError(f"layer kind {kind!r}")
         top = kind in config.MASK_PARENT_KINDS
         if not top:
@@ -608,14 +655,15 @@ class GroomData:
         layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
         taken = {m.name for m in self.masks}
         if not name:
-            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence"}[kind]
+            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence",
+                    "territory": "Territory"}[kind]
             n = len([m for m in self.masks if m.kind == kind and (top or m.parent == parent)]) + 1
             while f"{word} {n}" in taken:
                 n += 1
             name = f"{word} {n}"
         layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity, "scope": scope,
                              "group": group, "locks": list(locks), "kind": kind, "value": value,
-                             "parent": None if top else parent, "density": density})
+                             "parent": None if top else parent, "density": density, "strength": strength})
         if not top:
             layer.scope, layer.group, layer.locks = "all", "", []
         self.masks = _normalize(self.masks + [layer])
@@ -1209,6 +1257,7 @@ class GroomData:
             section_id_high=max([fx._int(raw.get("section_id_high"), -1, -1)]
                                 + [fx._int(x.get("id"), -1, -1) for x in _rows(raw.get("sections"))
                                    if isinstance(x, dict)]),
+            territory_bake=bool(raw.get("territory_bake", False)),
             schema=SCHEMA,
         )
 
@@ -1269,6 +1318,15 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # change, every value comes over as it was; the JSON on the node is rewritten only by the next edit
         raw = _thick_to_depth(raw)
         raw["schema"] = 9
+    if int(raw.get("schema", 9)) < 10:
+        # 9 -> 10 (v0.4 Territory): the split rule changes (root oval + Spread, Share), so a scene with locks keeps
+        # the split it has by a bake of each lock's owners (`territory_bake`, done by the adapter, which holds the
+        # split); Influence layers become Territory layers turned off, their masks kept
+        raw = dict(raw)
+        raw["territory_bake"] = bool(_rows(raw.get("locks")))
+        raw["masks"] = [dict(m, kind="territory", on=False) if isinstance(m, dict) and m.get("kind") == "influence"
+                        else m for m in _rows(raw.get("masks"))]
+        raw["schema"] = 10
     return raw
 
 

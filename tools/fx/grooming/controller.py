@@ -46,6 +46,8 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "influence": (0.0, 3.0),
     "max_reach_cm": (1.0, 100.0),
     "influence_mode": (0.0, 1.0),
+    "spread_cm": (-1.0, 20.0),
+    "territory_take": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
@@ -63,6 +65,8 @@ SETTING_LABELS: dict[str, str] = {
     "influence": "Influence",
     "max_reach_cm": "Max reach",
     "influence_mode": "Influence mode",
+    "spread_cm": "Spread",
+    "territory_take": "Overlap",
 }
 # Settings that are a menu, not a slider (the user, 2026-12-06: Influence mode as Compete / Overlap): (stored
 # value, word) per item. A stored value between items reads as the nearest one, a tie as the later one: Influence
@@ -70,6 +74,7 @@ SETTING_LABELS: dict[str, str] = {
 # 0-1 slider read the same.
 SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {
     "influence_mode": ((0.0, "Compete"), (1.0, "Overlap")),
+    "territory_take": ((0.0, "Share"), (1.0, "Take")),
 }
 
 
@@ -90,7 +95,11 @@ def setting_text(key: str, value: float) -> str:
 # mesh covers, shrinking one lock is Influence's job). A value a lock or group saved before is still read by the
 # split, only no longer shown or edited on its row.
 ADVANCED_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
-SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm"}
+# Territory settings (v0.4 W1, docs/plans/grooming_territory.md): stored and inherited, but the split reads them only
+# from W2 on and the panel shows them from W3; until then the panel lists them nowhere
+HIDDEN_SETTINGS: tuple[str, ...] = ("spread_cm", "territory_take")
+SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm",
+                                 "spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
@@ -129,6 +138,10 @@ SETTING_TIPS: dict[str, str] = {
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
                       "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
                       "over another (a fringe over the base). Update regions to apply",
+    "spread_cm": "How far the lock's skin reaches past its root area (Width x Depth at the root), in cm along the "
+                 "skin. 0: its root area only. Its hair mesh gives it no skin",
+    "territory_take": "Where the skin of several locks overlaps. Share: each grows there and they divide the "
+                      "density. Take: the lock takes the skin from the others, by distance and Strength",
 }
 
 DISPLAY_LABELS: dict[str, str] = {
@@ -605,6 +618,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         own, levels = self._own_level(data)
         settings, advanced = [], []
         for key in model.SETTING_KEYS:
+            if key in HIDDEN_SETTINGS:
+                continue
             value, source, mixed = self._value_and_source(data, key)
             if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS and source not in ("lock", "group", "mixed"):
                 continue        # t152: shown on a lock / group row only when it sets its own (a drawn lock does)

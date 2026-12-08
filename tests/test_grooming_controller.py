@@ -957,7 +957,8 @@ def test_panel_smoke(app, prefs) -> None:
 
     rows = ui._props_widget.findChildren(_SettingRow)
     # Max reach only on All locks, under Advanced (the user's pick, 2026-12-06)
-    assert [r.key for r in rows] == [k for k in ctl.SETTING_RANGES if k not in ctl.ADVANCED_SETTINGS]
+    assert [r.key for r in rows] == [k for k in ctl.SETTING_RANGES
+                                     if k not in ctl.ADVANCED_SETTINGS + ctl.HIDDEN_SETTINGS]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
     assert "density" in adapter.read_data(None).lock(2).overrides

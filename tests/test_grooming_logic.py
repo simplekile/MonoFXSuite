@@ -604,7 +604,7 @@ def _D(id, density=150.0, **kw):
 
 def test_the_model_is_density_layers_with_a_mask_each():
     assert config.MASK_MODES == ("normal", "multiply", "add", "subtract", "min", "max")
-    assert config.MASK_KINDS == ("base", "density", "paint", "fill", "influence")   # note 49: Influence layers
+    assert config.MASK_KINDS == ("base", "density", "paint", "fill", "influence", "territory")   # note 49: Influence layers
     assert config.MASK_DENSITY_PICKS == (0.0, 75.0, 150.0, 300.0)       # the quick picks are densities
     assert config.BRUSH_VALUE == 1.0 and config.MASK_BASE_ID == -1
     with pytest.raises(ValueError):
