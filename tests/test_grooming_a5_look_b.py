@@ -151,3 +151,26 @@ def test_tight_mode_under_320_px(app, prefs) -> None:  # noqa: F811
         assert all(ui._menus[n]._monofx_action.isVisible() for n in ("Locks", "Effects", "Help"))
     finally:
         ui.close()
+
+
+def test_role_sizes_hold_when_houdini_renames_the_panel(app, prefs) -> None:  # noqa: F811
+    """GUI Houdini renames a Python panel's root widget "QT_Feel" (t128 probe): the sheet is scoped by a property, so
+    the labels keep their role sizes (an objectName scope left every label at Houdini's 12 px)."""
+    from PySide6.QtWidgets import QLabel
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app, width=1100, scale=1.0)
+    try:
+        assert "#GroomingWindow" not in ui.styleSheet() and U.ROOT in ui.styleSheet()
+        ui.setObjectName("QT_Feel")
+        c.pick_cell("locks", 1, "skin")
+        app.processEvents()
+        sizes = {}
+        for lab in ui.findChildren(QLabel):
+            role = lab.property("role")
+            if role in ("title", "body", "small") and lab.isVisibleTo(ui):
+                lab.ensurePolished()
+                sizes.setdefault(role, set()).add(lab.font().pixelSize())
+        assert sizes.get("title") == {ui.z.px(U.TYPE["title"][0])}
+        assert sizes.get("small") == {ui.z.px(U.TYPE["small"][0])}
+    finally:
+        ui.close()

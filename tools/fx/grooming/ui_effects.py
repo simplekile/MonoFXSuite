@@ -118,32 +118,32 @@ def sheet(z) -> str:
     p = z.px
     b = K._border_px(z.scale)
     return f"""
-    QWidget#GroomingWindow QWidget#FxTabs {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxList {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxViewport {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QWidget#FxStatus {{ background: transparent; }}
-    QWidget#GroomingWindow QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
+    {U.ROOT} QWidget#FxTabs {{ background-color: {U.PANE}; }}
+    {U.ROOT} QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
+    {U.ROOT} QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
+    {U.ROOT} QWidget#FxList {{ background-color: {U.PANE}; }}
+    {U.ROOT} QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
+    {U.ROOT} QWidget#FxViewport {{ background-color: {U.PANE}; }}
+    {U.ROOT} QWidget#FxStatus {{ background: transparent; }}
+    {U.ROOT} QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
         border-radius: {p(5)}px; padding: 0px {p(6)}px; font-size: {p(13)}px; font-weight: 600; }}
-    QWidget#GroomingWindow QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
+    {U.ROOT} QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
         border-radius: {p(5)}px; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
-    QWidget#GroomingWindow QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
-    QWidget#GroomingWindow QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
-    QWidget#GroomingWindow QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
-    QWidget#GroomingWindow QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
-    QWidget#GroomingWindow QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
+    {U.ROOT} QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
+    {U.ROOT} QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
+    {U.ROOT} QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
+    {U.ROOT} QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
+    {U.ROOT} QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
+    {U.ROOT} QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
+    {U.ROOT} QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
         border-radius: 0px; padding: {p(5)}px {p(10)}px; color: {TEXT_LABEL}; font-size: {p(15)}px; }}
-    QWidget#GroomingWindow QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
+    {U.ROOT} QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
+    {U.ROOT} QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
         font-weight: 600; }}
 """
 

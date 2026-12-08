@@ -199,6 +199,13 @@ SWATCHES: tuple[tuple[float, float, float], ...] = (
 )
 
 COL_NAME, COL_STATUS, COL_EYE = range(3)
+
+# The window's own rules are scoped by a property, not by its objectName: Houdini renames a Python panel's root
+# widget "QT_Feel" once it is docked, so `QWidget#GroomingWindow ...` matched nothing in GUI Houdini (t128 probe:
+# every label at Houdini's 12 px, role sizes, the window background and the theme fonts never applied; offscreen
+# the name stays and they did)
+ROOT_PROP = "monofxPanel"
+ROOT = f'QWidget[{ROOT_PROP}="grooming"]'
 ROLE_ROW = Qt.ItemDataRole.UserRole + 1
 ROLE_ICON = Qt.ItemDataRole.UserRole + 2    # the eye icon, painted by _IconDelegate
 ROLE_QUIET = Qt.ItemDataRole.UserRole + 3   # True: the default state, drawn only on hover or selection
@@ -352,22 +359,22 @@ def _sheet(z: Sz) -> str:
     mono = TT.fonts(TT.current())[1]
     b = K._border_px(z.scale)   # a rounded control's border (the Loader's rule); dividers stay 1 px
     return f"""
-    QWidget#GroomingWindow {{ background: {BG_APP}; color: {TEXT_PRIMARY}; }}
-    QWidget#GroomingWindow QWidget {{ font-size: {p(16)}px; }}
+    {ROOT} {{ background: {BG_APP}; color: {TEXT_PRIMARY}; }}
+    {ROOT} QWidget {{ font-size: {p(16)}px; }}
     QWidget#TopBar, QWidget#ViewBar, QWidget#TreePane, QWidget#ActionBar {{ background: {PANE}; }}
     QWidget#PropsPane {{ background: {BG_APP}; }}
     QWidget#PaintStrip {{ background: #151a28; border-bottom: 1px solid {SEPARATOR}; }}
     QFrame[line="true"] {{ background: {SEPARATOR}; border: none; }}
     QLabel {{ color: {TEXT_PRIMARY}; background: transparent; }}
-    QWidget#GroomingWindow QLabel[role="title"] {{ {t["title"]} }}
-    QWidget#GroomingWindow QLabel[role="name"] {{ {t["name"]} }}
-    QWidget#GroomingWindow QLabel[role="body"] {{ {t["body"]} }}
-    QWidget#GroomingWindow QLabel[role="meta"] {{ {t["meta"]} }}
-    QWidget#GroomingWindow QLabel[role="small"] {{ {t["small"]} }}
-    QWidget#GroomingWindow QLabel[role="caps"] {{ {t["caps"]} }}
+    {ROOT} QLabel[role="title"] {{ {t["title"]} }}
+    {ROOT} QLabel[role="name"] {{ {t["name"]} }}
+    {ROOT} QLabel[role="body"] {{ {t["body"]} }}
+    {ROOT} QLabel[role="meta"] {{ {t["meta"]} }}
+    {ROOT} QLabel[role="small"] {{ {t["small"]} }}
+    {ROOT} QLabel[role="caps"] {{ {t["caps"]} }}
     QToolTip {{ background: {BG_RAISED}; color: {TEXT_PRIMARY}; border: 1px solid {LINE}; padding: {p(6)}px;
                 font-size: {p(14)}px; }}
-    QWidget#GroomingWindow QLabel[role="small"][value="true"] {{ color: {TEXT_PRIMARY}; }}
+    {ROOT} QLabel[role="small"][value="true"] {{ color: {TEXT_PRIMARY}; }}
     QSplitter::handle {{ background: {SEPARATOR}; }}
     QSplitter::handle:hover {{ background: {TEXT_META}; }}
 
@@ -458,9 +465,9 @@ def _sheet(z: Sz) -> str:
     QWidget#Measured {{ background: {PANE}; border: {b}px solid {LINE}; border-radius: {p(8)}px; }}
     QWidget#Banner {{ background: {BG_RAISED}; border: {b}px solid #34343c; border-radius: {p(7)}px; }}
 
-    QWidget#GroomingWindow QTreeWidget {{ background: {PANE}; border: none; outline: none; color: {TEXT_PRIMARY};
+    {ROOT} QTreeWidget {{ background: {PANE}; border: none; outline: none; color: {TEXT_PRIMARY};
                    font-size: {p(16)}px; }}
-    QWidget#GroomingWindow QTreeWidget {{ alternate-background-color: {PANE}; }}
+    {ROOT} QTreeWidget {{ alternate-background-color: {PANE}; }}
 
     QScrollArea {{ background: {BG_APP}; border: none; }}
     QScrollBar:vertical, QScrollBar:horizontal {{ background: transparent; border: none; margin: 2px; }}
@@ -471,8 +478,8 @@ def _sheet(z: Sz) -> str:
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 
-    QWidget#GroomingWindow QLabel[parmlabel="true"] {{ color: {TEXT_LABEL}; font-weight: 400; }}
-    QWidget#GroomingWindow QLabel[parmlabel="true"][own="true"] {{ color: {TEXT_PRIMARY}; font-weight: 600; }}
+    {ROOT} QLabel[parmlabel="true"] {{ color: {TEXT_LABEL}; font-weight: 400; }}
+    {ROOT} QLabel[parmlabel="true"][own="true"] {{ color: {TEXT_PRIMARY}; font-weight: 600; }}
     QLineEdit[value="true"] {{ font-family: "{mono}"; font-size: {p(15)}px; }}
     QWidget#FolderTabs {{ border-bottom: {p(2)}px solid {FTAB_ON}; background: transparent; }}
     QToolButton#FolderTab {{ background: {FTAB_OFF}; color: {TEXT_PRIMARY}; border: none; border-radius: 0px;
@@ -501,7 +508,7 @@ def _theme_sheet(z: Sz) -> str:
     body, _mono = TT.fonts(t)
     chevron = _image("chevron-down", p(14), t["chev"])
     return f"""
-    QWidget#GroomingWindow, QWidget#GroomingWindow QWidget {{ font-family: "{body}"; }}
+    {ROOT}, {ROOT} QWidget {{ font-family: "{body}"; }}
     QPushButton, QToolButton {{ background: {t["button"]}; color: {t["buttonFg"]}; border: {b}px solid {t["button"]};
                                border-radius: {p(3)}px; }}
     QPushButton:hover, QToolButton:hover {{ background: {t["buttonHigh"]}; border-color: {t["buttonHigh"]}; }}
@@ -1762,6 +1769,7 @@ class GroomingUI(QWidget):
     def __init__(self, parent: QWidget | None = None, docked: bool = False):
         super().__init__(parent)
         self.setObjectName("GroomingWindow")
+        self.setProperty(ROOT_PROP, "grooming")   # the sheet's scope (ROOT): Houdini renames the object
         self.setWindowTitle(config.WINDOW_TITLE)
         self._docked = docked
         self._callbacks: dict[str, Callable[..., Any]] = {}

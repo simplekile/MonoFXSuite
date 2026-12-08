@@ -4945,5 +4945,9 @@ tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards
   Locks / Effects tabs are each row's Skin / Guide cells, effect rows are tree items (`stack_key`; eye column,
   name), solo is Alt+click on the eye, opacity is Properties' Opacity row, Paint and Edit points come from the Tools
   menu. Its helpers checked offscreen with real mouse events on the tree; the GUI run waits for the user's go.
-- Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels do not show (the
-  Properties title "hair_back_04" draws at body size); offscreen they do.
+- Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels did not show (the
+  Properties title "hair_back_04" drew at body size); offscreen they did. Cause (t128 probe, `gui_b/probe`): Houdini
+  renames a docked Python panel's root widget `QT_Feel`, so every `QWidget#GroomingWindow ...` rule matched nothing
+  live (every label at Houdini's 12 px; the window background and theme fonts never applied either). The sheet is now
+  scoped by a property (`ui.ROOT`, `QWidget[monofxPanel="grooming"]`). Offscreen grabs before / after differ only in
+  the folder tabs, now at their own 14 px (the generic 16 px rule, more specific with an id, had hidden it offscreen).
