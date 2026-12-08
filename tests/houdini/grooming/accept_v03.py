@@ -654,7 +654,29 @@ TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen
 
 def step_territory():
     r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES]
-            + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+            + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc")),
+               job("territory_handles", "accept_territory_handles.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+    th = r["territory_handles"]
+    if th.get("error") or not th.get("done"):
+        add("terr_handles_ran", False, (th.get("error") or "not done")[-1500:], evidence="territory_handles.json")
+    else:
+        cs = th["cases"]
+        # a shape edit moves the lock's carried mesh, so its own distance to the skin (owner_dist, the panel's "thin
+        # under floating mesh") is measured again; owners, reach, weights and divisors stay
+        add("terr_handles_nonroot_keep_split",
+            all(cs[n]["key_same"] and cs[n]["regions"]["points"] == 0
+                and set(cs[n]["arrays_differ"]) <= {"owner_dist"} for n in ("mid", "tip")),
+            {n: cs[n] for n in ("mid", "tip")},
+            "a middle / tip handle moved 0.3 cm: the lock's Root area key the same, 0 prims decided again, the split's "
+            "arrays as before (owner_dist aside)",
+            "t160 item 2: the root frame came from the whole spine and re-split Goat's lock 63", "territory_handles.json")
+        add("terr_handles_local_is_full",
+            all(cs[n]["local_vs_full"] == {} and cs[n]["regions"]["mode"] == "local"
+                and cs[n]["regions"]["points"] < th["prims"] for n in ("root", "exclusive", "spread_1cm")),
+            {n: cs[n] for n in ("root", "exclusive", "spread_1cm")},
+            "root handle, Exclusive, Root spread 1 cm on a baked lock: the local split equals a full split of the same "
+            "edit in every point array, deciding fewer prims than the scalp's",
+            "t160 item 4: a baked lock's edit decided the whole scalp", "territory_handles.json")
     fd = r["territory_first_draw"]
     if fd.get("error") or not fd.get("done"):
         add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="territory_first_draw.json")

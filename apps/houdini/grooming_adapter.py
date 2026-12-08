@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as _dt
 import getpass
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -817,9 +818,30 @@ def read_data(node) -> model.GroomData:
     return model.GroomData.from_json(data_text(node), legacy=grooming_fx.legacy_of(node))
 
 
+_LIVE = {"depth": 0}
+
+
+class live_writes:
+    """`with live_writes():` writes made inside (a drag's ticks, undo off) store the data and split nothing (t160,
+    077's speed round): the drag's release puts the data from before it back and writes once, and that write splits
+    what changed since the stored data, as any edit does. A tick cooked the split (0.1-1 s on Helen / Goat)."""
+
+    def __enter__(self):
+        _LIVE["depth"] += 1
+        return self
+
+    def __exit__(self, *exc):
+        _LIVE["depth"] -= 1
+        return False
+
+
 def write_data(node, data: model.GroomData, label: str) -> None:
     """Store `groom_data`; one undo step named `label`. When the edit named locks whose root, root oval, group or
-    mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step."""
+    mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step.
+    Inside `live_writes` the data is stored and nothing is split."""
+    if _LIVE["depth"]:
+        node.parm(config.DATA_PARM).set(data.to_json())
+        return
     pending = data.pending_split(take=True)
     if pending != model.ALL_LOCKS:
         moved = _split_inputs_changed(node, data)
@@ -894,6 +916,13 @@ def write_data_live(node, data: model.GroomData) -> None:
     to where the drag started."""
     with hou.undos.disabler():
         node.parm(config.DATA_PARM).set(data.to_json())
+
+
+def drag_carry(node, scale: dict | None) -> bool:
+    """The panel's Width / Depth drag drawn light (t160): {lock: (width, depth) x of the value before the drag}, None
+    ends it; nothing is written or cooked (`grooming_carry.panel_preview`). False: no viewer to draw in."""
+    from apps.houdini import grooming_carry
+    return grooming_carry.panel_preview(node, scale)
 
 
 def lock_infos(node) -> list[LockInfo]:
@@ -1308,14 +1337,65 @@ def _new_frozen(centroids, owners, mesh_near):
     # how high each owner's mesh lies over the prim (scene units, -1 unknown): the panel's "thin under
     # floating mesh" reads it without cooking region_mesh on every edit
     frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
-    # W3: the owners' mesh distances in bulk, the single owner in one call; the two arrays still a call a point (hou
-    # has no bulk setter for array attributes)
+    # W3: the owners' mesh distances in bulk, the single owner in one call; the two arrays in one go too
+    # (`set_point_arrays`: a call a point was 0.2 s of Helen's Update regions)
     dists = owner_dists(owners, mesh_near)
     frozen.setPointIntAttribValues(config.ATTR_LOCK_OWNER, [own[0] if own else config.NO_OWNER for own in owners])
-    for pt, own, od in zip(frozen.points(), owners, dists):
-        pt.setAttribValue(ATTR_LOCK_OWNERS, own)
-        pt.setAttribValue(ATTR_OWNER_DIST, od)
+    set_point_arrays(frozen, {ATTR_LOCK_OWNERS: owners, ATTR_OWNER_DIST: dists})
     return frozen
+
+
+_ARRAY_TMP = "__mfx_arr"
+
+
+def set_point_arrays(geo, values: dict, points: Sequence[int] | None = None) -> None:
+    """Set point array attributes in bulk: {name: per point a list} for `points` (else every point, in order). Each
+    attribute must exist already (`addArrayAttrib`); its type (int / float) decides how the values are stored. hou has
+    no bulk setter for array attributes and `Point.setAttribValue` a point cost 3 us (Helen's Update regions: 122 k
+    calls, 0.39 s); here the values go flat onto the detail with their offsets and one detail wrangle (a SOP verb, run
+    once) gives each point its slice. The same values as a call a point: an int array stays int, a float array is
+    stored at the attribute's own precision either way."""
+    if not values:
+        return
+    import numpy as np
+    n = geo.intrinsicValue("pointcount")
+    rows = list(range(n)) if points is None else [int(i) for i in points]
+    if not rows:
+        return
+    code = ['int rows[] = detail(0, "%s_rows");' % _ARRAY_TMP]
+    made = [_ARRAY_TMP + "_rows"]
+    geo.addArrayAttrib(hou.attribType.Global, _ARRAY_TMP + "_rows", hou.attribData.Int)
+    geo.setGlobalAttribValue(_ARRAY_TMP + "_rows", rows)
+    for k, (name, lists) in enumerate(values.items()):
+        a = geo.findPointAttrib(name)
+        if a is None:
+            raise ValueError(f"no point attribute {name}")
+        is_int = a.dataType() == hou.attribData.Int
+        lists = list(lists)
+        if len(lists) != len(rows):
+            raise ValueError(f"{name}: {len(lists)} lists for {len(rows)} points")
+        counts = np.fromiter(map(len, lists), np.int64, len(lists))
+        off = np.zeros(len(lists) + 1, np.int64)
+        np.cumsum(counts, out=off[1:])
+        flat = np.fromiter(itertools.chain.from_iterable(lists), np.int64 if is_int else np.float64, int(off[-1]))
+        vn, on = f"{_ARRAY_TMP}_v{k}", f"{_ARRAY_TMP}_o{k}"
+        geo.addArrayAttrib(hou.attribType.Global, vn, hou.attribData.Int if is_int else hou.attribData.Float)
+        geo.addArrayAttrib(hou.attribType.Global, on, hou.attribData.Int)
+        geo.setGlobalAttribValue(vn, flat.tolist())
+        geo.setGlobalAttribValue(on, off.tolist())
+        made += [vn, on]
+        t = "int" if is_int else "float"
+        code.append('{ %s v[] = detail(0, "%s"); int o[] = detail(0, "%s");' % (t, vn, on)
+                    + ' for (int r = 0; r < len(rows); r++) setpointattrib(0, "%s", rows[r], v[o[r]:o[r + 1]]); }'
+                    % name)
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")      # an Attribute Wrangle is this verb with a snippet
+    verb.setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": "\n".join(code)})
+    out = hou.Geometry()
+    verb.execute(out, [geo])
+    for name in made:
+        out.findGlobalAttrib(name).destroy()
+    geo.clear()
+    geo.merge(out)
 
 
 

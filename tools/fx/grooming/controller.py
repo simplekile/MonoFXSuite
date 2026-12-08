@@ -167,6 +167,10 @@ MATCH_LABELS: dict[str, str] = {"unsure": "check match", "new": "new", "ok": "ok
 
 # Every undo step of the tool says whose it is, the same as the HDA's buttons (adapter.UNDO_PREFIX)
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
+# t160 (077's speed round): settings a drag shows light (carried strands, no cook) and settings only the split reads
+# (a tick shows nothing; the release writes and splits once)
+CARRY_KEYS = ("width_mult", "depth_mult")
+SPLIT_ONLY_KEYS = ("spread_cm", "territory_take")
 
 # The defaults level is the tree's root group: every group sits inside it
 ALL_LOCKS = "All locks"
@@ -265,7 +269,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         self._drag_preview = True             # dragged locks grow light (adapter.set_drag_preview)
         self._drag_origin_new = False
         self._drag_warned = False
-        self._drag_factor: float | None = None   # the strand fraction a drag shows (logic.drag_factor)
+        self._drag_factor: float | None = None
+        self._carrying = False                  # t160: a Width / Depth drag is drawn light (adapter.drag_carry)   # the strand fraction a drag shows (logic.drag_factor)
         self._radial_said = False   # the panel asked once to pick the radial menu by hand
         if node is not None:
             self.set_node(node)
@@ -872,6 +877,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 self._drag_warned = True
                 self.view.set_message("Deform is on: the value applies when you let go. Turn Deform off to see it live")
             return False
+        if key in SPLIT_ONLY_KEYS:
+            return True                         # t160: nothing shows until the split, which the release makes once
         try:
             data = self.data()
             if self._drag_origin is None:
@@ -882,6 +889,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 return False
             for lv in levels:
                 lv[key] = float(value)
+            if key in CARRY_KEYS and self._carry_tick(data, key):
+                return True
             # While dragging, the locks being changed regrow at their real strand count with fewer points a
             # strand (a tick on one Helen lock ~0.14 s); a selection of more than DRAG_STRAND_BUDGET strands
             # (a group) at a fraction of them, which the panel says. The release restores the data from
@@ -907,6 +916,29 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             return False
         return True
 
+    def _carry_tick(self, data: model.GroomData, key: str) -> bool:
+        """t160 (077's speed round item 1): a Width / Depth drag draws the selected locks light (a few dozen strands
+        and the outline scaled across, `adapter.drag_carry`): nothing written, nothing cooked until the release.
+        False when the adapter cannot (no viewer): the live write runs as before."""
+        carry = getattr(self.adapter, "drag_carry", None)
+        if carry is None or self._drag_origin is None:
+            return False
+        origin = model.GroomData.from_json(self._drag_origin)
+        scale = {}
+        for i in self.lock_ids_of(data, self.selection):
+            a, b = origin.resolve(i), data.resolve(i)
+            w0, d0 = float(a.get("width_mult", 1.0)), float(a.get("depth_mult", 1.0))
+            scale[i] = (float(b.get("width_mult", 1.0)) / w0 if w0 > 0 else 1.0,
+                        float(b.get("depth_mult", 1.0)) / d0 if d0 > 0 else 1.0)
+        if not scale:
+            return False
+        try:
+            ok = bool(carry(self.node, scale))
+        except Exception:
+            ok = False
+        self._carrying = self._carrying or ok
+        return ok
+
     def _drag_strands(self, data: model.GroomData, ids: list[int], key: str, value: float) -> float:
         """Strands the dragged locks have at this tick's value (a density drag changes their count)."""
         total = 0.0
@@ -927,6 +959,14 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         origin, self._drag_origin = self._drag_origin, None
         self._drag_warned = False
         self._drag_factor = None
+        if self._carrying:
+            self._carrying = False
+            carry = getattr(self.adapter, "drag_carry", None)
+            if carry is not None and self.node is not None:
+                try:
+                    carry(self.node, None)
+                except Exception:
+                    pass
         light = getattr(self.adapter, "set_drag_preview", None)
         if origin is not None and light is not None and self.node is not None:
             light(self.node, None)          # the release grows them in full

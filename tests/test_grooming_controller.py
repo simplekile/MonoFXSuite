@@ -661,6 +661,38 @@ def test_slider_drag_follows_live_and_is_one_undo_step(env) -> None:
     assert adapter.light is None                                                   # full again after
 
 
+def test_width_drag_is_drawn_light_and_writes_once_on_release(env) -> None:
+    # t160: a Width / Depth drag writes and cooks nothing per tick; the adapter draws the locks scaled across
+    adapter, view, c = env
+    adapter.deform = (True, False)
+    drawn = []
+    adapter.drag_carry = lambda node, scale: drawn.append(None if scale is None else dict(scale)) or True
+    c.select_locks([1])
+    writes, live = len(adapter.writes), getattr(adapter, "live", 0)
+    assert c.preview_value("width_mult", 1.5) and c.preview_value("width_mult", 2.0)
+    assert drawn == [{1: (1.5, 1.0)}, {1: (2.0, 1.0)}]
+    assert getattr(adapter, "live", 0) == live and len(adapter.writes) == writes     # nothing written
+    assert getattr(adapter, "light", None) is None                                   # no lock regrown light
+    c.set_value("width_mult", 2.0)                                                   # the release: one step
+    assert drawn[-1] is None and len(adapter.writes) == writes + 1
+    assert adapter.read_data(adapter.node).lock(1).overrides["width_mult"] == 2.0
+    # without a viewer the adapter says no: the live write runs as before
+    adapter.drag_carry = lambda node, scale: False
+    assert c.preview_value("depth_mult", 1.2)
+    assert adapter.read_data(adapter.node).lock(1).overrides["depth_mult"] == 1.2
+
+
+def test_root_spread_drag_writes_nothing_until_release(env) -> None:
+    adapter, view, c = env
+    adapter.deform = (True, False)
+    c.select_locks([1])
+    text, writes = adapter.text, len(adapter.writes)
+    assert c.preview_value("spread_cm", 0.5)
+    assert adapter.text == text and len(adapter.writes) == writes
+    c.set_value("spread_cm", 0.5)
+    assert len(adapter.writes) == writes + 1
+
+
 def test_slider_drag_with_anim_on_applies_on_release_and_poll_keeps_the_slider(env) -> None:
     adapter, view, c = env
     adapter.deform = (True, True)              # Anim on: a tick would deform the whole groom

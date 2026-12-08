@@ -3057,6 +3057,23 @@ if (uneven) {
     M[K - 1] = (D[K - 1] - D[K - 2]) / (2 * (sh[K - 1] - sh[K - 2]));
     for (int k = 1; k < K - 1; k++) M[k] = (D[k + 1] - D[k - 1]) / (sh[k + 1] - sh[k - 1]);
 }
+// the root frame (root_oval, the Root area's oval) reads the root segment's handles only (t160). root_oval took the
+// edited spine's first step and its axis made square to it: a lock turned "edited" by a mid or tip handle got a root
+// oval ~0.07 deg off the unedited one (Goat hair_top_35), and the first step also reads handle 2 through the cubic's
+// f^2 / f^3 terms, so the lock was split again. Now: root and next handle where they were -> the measured spine's
+// own root frame, as root_oval reads an unedited spine (bit for bit); else that frame turned by the derivative of the
+// move at the root (uniform: 0.5 (D1 - D0) a segment; uneven: M[0]), which reads D0 and D1 alone
+vector tm = normalize(P[1] - P[0]);
+vector am = A[0];
+if (length(D[0]) <= %(still)s && length(D[1]) <= %(still)s) {
+    v@root_tan = tm;
+    v@root_axis = am;
+} else {
+    vector dm = uneven ? M[0] : 0.5 * (D[1] - D[0]) * (K - 1);
+    vector rt = normalize(tm + dm / L);
+    v@root_tan = rt;
+    v@root_axis = qrotate(dihedral(tm, rt), am);
+}
 int kk = 0;
 for (int i = 0; i < n; i++) {
     if (uneven) {
@@ -3173,6 +3190,15 @@ float wf = haspointattrib(0, "edit_wf") ? point(0, "edit_wf", p0) : 1.0;
 float tf = haspointattrib(0, "edit_tf") ? point(0, "edit_tf", p0) : 1.0;
 vector t = normalize(point(0, "P", pts[1]) - point(0, "P", p0));
 vector a = point(0, "lock_axis", p0);
+// an edited spine's frame at the root from the root segment's handles only (spine_edit's root_tan / root_axis): a
+// handle further along changes no root oval, so no split. Unedited spines keep the measured spine's first step
+if (hasprimattrib(0, "root_tan")) {
+    vector rt = prim(0, "root_tan", @primnum);
+    if (length(rt) > 0.5) {
+        t = rt;
+        a = prim(0, "root_axis", @primnum);
+    }
+}
 float tl[] = f[]@edit_tilt;
 float tilt = len(tl) > 0 ? tl[0] : 0.0;
 vector m = cross(t, a);

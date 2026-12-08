@@ -564,7 +564,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Code: `apps/houdini/grooming_masks.py` (storage, `cook_mask_read`, `ScalpBrush`, `PaintSession`, the layer
     functions; the adapter re-exports them) and `apps/houdini/grooming_paint_state.py` (the viewer state). The
     panel is not built yet: it calls `mask_*`, `paint_enter` / `paint_exit`, `set_brush` and sets `HOOKS`.
-  - There is no `attribwrangle` SOP verb (it is an HDA): VEX cannot be run on a `hou.Geometry` without a node.
+  - There is no `attribwrangle` SOP verb (it is an HDA), but the `attribvop` verb runs a VEX snippet on a
+    `hou.Geometry` (`setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": code})`; vexsrc 0-2 fail to compile, VEX
+    strings in double quotes; the first compile in a session ~0.08 s): `grooming_adapter.set_point_arrays` (t160).
     `attribpromote`, `normal`, `attribtransfer` have verbs. Topology in bulk: a point and a prim number
     attribute promoted to vertices and read with `vertexIntAttribValuesAsString` (`_vertex_tables`); one hou
     call per vertex of the fine scalp is over a second.
@@ -2400,3 +2402,51 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and
     `tests/t157_measured_v03x/` (byte-equal without Measure).
+- Speed round t160 (077's speed round, 2026-12-08, branch `claude/grooming-v03x-measured`; sandbox `tests/t160_speed2/`):
+  - Point array attributes in bulk: hou has no bulk setter for array attributes. `grooming_adapter.set_point_arrays(geo,
+    {name: lists}, points=)` writes every list of a call as flat detail arrays + offsets and one detail VEX snippet run
+    by the `attribvop` verb (`setpointattrib` with a slice per row), then merges the result back (`geo.clear()` +
+    `merge`: earlier `hou.Point` objects of that geometry are stale after it). `_write_full` / `_write_local` / `bake`
+    / `_carry_bake` use it: Helen's Update regions write 0.80 -> 0.53 s, `update()` 1.25 -> 0.77 s.
+    `logic.territory_reach_lists` is numpy (argsort by prim, bincount).
+  - Root frame from the root segment (item 2): `spine_edit` writes prim `root_tan` / `root_axis`, the frame at the
+    spine's first point after the edit (measured where the first two points did not move; else the tangent turned by
+    the root segment's move, the axis by the same turn), and `VEX_ROOT_OVAL` / `_root_frame` read them. Before, the
+    frame came from the whole cooked spine, so a middle or tip handle turned the root oval ~0.1 deg and re-split the lock
+    (Goat lock 63). A non-root handle now leaves the lock's Root area key, its owners, reach, weights and divisors as
+    they were; only its `owner_dist` (its carried mesh's distance to the skin) is measured again. Check:
+    `accept_territory_handles.py` (accept_v03 step `territory`: `terr_handles_nonroot_keep_split`).
+  - Local split of a lock that grows on a mask (item 4): `logic.territory_update(before=)` takes per changed lock its
+    (root, oval, Take, Strength) before (`grooming_territory.inputs_before`, read back from the stored keys; a lock whose
+    group or mask changed is left out and splits as any change). A prim's owners depend only on the locks that GROW
+    there (`territory_owners` rule 1), so only the prims where such a lock grew before or grows now, or whose reach
+    changed, are decided again. A baked lock (Spread no limit) reaches its whole group; its root handle or Exclusive
+    decided all 24,320 Helen prims, now ~2,400. Equal to the full split in every point array (pytest
+    `test_local_update_with_inputs_before_equals_full_on_baked_locks`, 60 random edits; hython `terr_handles_local_is_full`
+    on Helen: root handle, Exclusive, Root spread 1 cm, 0 values differ). Goat Exclusive 4.14 -> 0.79 s, Helen root handle
+    (overlap off) 1.08 -> 0.49 s.
+  - Drag preview (item 1): nothing is written or cooked while a handle (viewer state) or a Width / Depth field (panel)
+    is dragged. `tools/fx/grooming/carry.py` (pure) binds 48 of the lock's cached strands (`carry.PREVIEW_STRANDS`) and
+    its made outline to its spine once (a share along it, an offset in its frame); each tick places them on the new
+    spine (the frame turned by the tangent's shortest turn, as `spine_edit`) or scales them across (Width / Depth).
+    `apps/houdini/grooming_carry.py` draws it: `DragPreview` (topology built once, a tick copies it and sets P from one
+    buffer) for the state's `d_carry_lines` / `d_carry_faces`, `panel_preview` (SimpleDrawables, `adapter.drag_carry`)
+    for the panel's `controller.CARRY_KEYS`. Strands come from the LockCache (`latest` of hair / hair_preview / drag),
+    never cooked for it; a lock with none shows spine and outline. Headless: bind 70-100 ms once, a tick 1.2-1.4 ms; the
+    carried spine is the real result's (0 cm). The old geometry of the lock stays drawn under the preview until release.
+    `controller.SPLIT_ONLY_KEYS` (Root spread, Exclusive) write nothing while dragged: nothing shows until the split.
+    The state's live ticks (mesh view, Live hair) run inside `adapter.live_writes()`: `write_data` stores the data and
+    splits nothing (Helen root handle tick 0.26 -> 0.055 s, Goat 0.54 -> 0.14 s); the release writes once and splits.
+    Found on the way: in 611a75d a live tick on an older scene baked the split, and the release put back the unbaked
+    data over the baked regions, so the release's bake failed ("An attribute with this name already exists"). A tick
+    no longer splits, so that cannot happen.
+  - Left (measured, not built): Goat pays ~0.33 s per update whatever it decides (`parts` 0.18 s of which `masks`
+    0.15 s: 76 baked layers read and checked against their digest every update; `write` 0.08 s); caching the masks per
+    split state is the next lever for P10 on Goat. Goat's Update regions (full) is 3.1 s, 2.1 s of it the write of
+    95,456 points' reach lists (a baked scene lists every lock of a group at each prim).
+  - Parallel lock cooking (out of this round's scope; what was found): the per-lock loop is already a compiled block
+    with For-Each `multithread` (W3), so locks that miss the cache cook side by side. A one-lock edit gains nothing from
+    it: after this round Helen's mid handle is 0.24 s with 0.08 s of node cook (`lock_keys` 24 ms, `drawn_locks` 9,
+    `fx_stack` 8, `assign_locks` 8, `region_mesh` 6) and 0.09 s of split (owner_dist), the rest Python and the panel; a
+    root handle adds the loop (`loop_compile_end` 87 ms for the lock and the neighbours whose skin changed). What is left
+    to parallelise is serial Python outside the loop (`lock_keys`, the split), not lock cooking.

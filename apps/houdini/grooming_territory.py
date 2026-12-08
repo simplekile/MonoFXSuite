@@ -101,6 +101,31 @@ def oval_changes(changed, old_keys: dict, new_keys: dict) -> dict:
     return out
 
 
+def inputs_before(changed, old_keys: dict, new_keys: dict, skip=()) -> dict:
+    """{lock: (root, oval, take, strength) before} for the changed locks whose group and mask are what they were
+    (`logic.territory_update`'s `before`: a root moved, Take / Share, Strength, Spread): only the skin where such a lock
+    grew before or grows now is decided again. A key that does not read back, a lock that came or went, another group
+    or another mask: left out (split as any change)."""
+    import ast
+    out = {}
+    for lid in changed:
+        if lid in skip:
+            continue
+        a, b = old_keys.get(lid), new_keys.get(lid)
+        if a is None or b is None or a == b:
+            continue
+        try:
+            ka, kb = ast.literal_eval(a), ast.literal_eval(b)
+            ov = ast.literal_eval(ka[1])
+        except (ValueError, SyntaxError, TypeError, IndexError):
+            continue
+        if ka[2] != kb[2] or ka[6] != kb[6]:
+            continue
+        out[int(lid)] = (tuple(float(x) for x in ka[0]), logic.Oval(*ov) if len(ov) == 4 else float(ov[0]),
+                         bool(ka[4]), float(ka[5]))
+    return out
+
+
 def oval_locks(spread: dict) -> list[int]:
     """The locks whose territory is their root oval alone (Spread 0, `parts`' spread): the network keeps every root of
     theirs inside the oval (root_pick), so the hair stands where the territory is (the user's call, 2026-12-08)."""
@@ -374,10 +399,12 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
         rule_ch = {lid for lid in ch if old_keys.get(lid) != p["keys"].get(lid)}
         if rule_ch:
             old_lists = frozen.pointIntListAttribValues(ATTR_REACH)
+            oval_only = oval_changes(rule_ch, old_keys, p["keys"])
             idx, own, lists, w, dv = logic.territory_update(
                 p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
                 p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
-                oval_only=oval_changes(rule_ch, old_keys, p["keys"]), divide=p["divide"], with_divs=True)
+                oval_only=oval_only, divide=p["divide"], with_divs=True,
+                before=inputs_before(rule_ch, old_keys, p["keys"], skip=oval_only))
         else:
             idx, own, lists, w, dv = [], [], [], [], []
         t2 = time.perf_counter()
@@ -470,29 +497,29 @@ def _common(node, data, p, frozen) -> None:
     node.parm(config.DATA_PARM).set(data.to_json())
 
 
-def _set_divs(frozen, pts, rows, divs) -> None:
+def _set_divs(frozen, rows, divs, arrays: dict) -> None:
     """`owner_div` per point of `rows`: what each owner's density is divided by there ([] = the weights / owner count
-    say it, as before). Added only once some prim has one: a split of baked locks alone stays without it."""
+    say it, as before). Added only once some prim has one: a split of baked locks alone stays without it. The values
+    go into `arrays` ({name: per row a list}) for the caller's one `set_point_arrays`."""
     ga = _ga()
     has = frozen.findPointAttrib(ga.ATTR_OWNER_DIV) is not None
     if not has and not any(divs):
         return
     if not has:
         frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_DIV, hou.attribData.Float)
-    for i, dv in zip(rows, divs):
-        pts[i].setAttribValue(ga.ATTR_OWNER_DIV, [float(x) for x in dv])
+    arrays[ga.ATTR_OWNER_DIV] = [[float(x) for x in dv] for dv in divs]
 
 
 def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=()) -> None:
     ga = _ga()
     frozen = hou.Geometry(frozen)
-    pts = frozen.points()
-    old_own = {i: list(pts[i].intListAttribValue(ga.ATTR_LOCK_OWNERS)) for i in idx}
+    all_own = frozen.pointIntListAttribValues(ga.ATTR_LOCK_OWNERS)       # read in bulk, not a point at a time
     has_d = frozen.findPointAttrib(ga.ATTR_OWNER_DIST) is not None
+    all_d = frozen.pointFloatListAttribValues(ga.ATTR_OWNER_DIST) if has_d else ()
     old_d = {}
     if has_d:
         for i in idx:
-            old_d[i] = dict(zip(old_own[i], pts[i].floatListAttribValue(ga.ATTR_OWNER_DIST)))
+            old_d[i] = dict(zip(all_own[i], all_d[i]))
     has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
     if not has_w and any(weights):
         frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
@@ -502,24 +529,28 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
     at = {i: own for i, own in zip(idx, owners)}
     more = []
     if has_d and changed:
-        all_own = frozen.pointIntListAttribValues(ga.ATTR_LOCK_OWNERS)
         inside = set(idx)
         more = [i for i, own in enumerate(all_own) if i not in inside and not changed.isdisjoint(own)]
         for i in more:
             at[i] = list(all_own[i])
-            old_d[i] = dict(zip(at[i], pts[i].floatListAttribValue(ga.ATTR_OWNER_DIST)))
+            old_d[i] = dict(zip(at[i], all_d[i]))
     dists = _owner_dists(node, at, old_d, set(changed)) if has_d else {}
-    for i, own, ls, w in zip(idx, owners, lists, weights):
-        if old_own[i] != own:
-            pts[i].setAttribValue(ga.ATTR_LOCK_OWNERS, own)
-            pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-        pts[i].setAttribValue(ATTR_REACH, ls)
-        if has_w:
-            pts[i].setAttribValue(ga.ATTR_OWNER_WEIGHT, [float(x) for x in w])
-    for i in list(idx) + more:
-        if i in dists:
-            pts[i].setAttribValue(ga.ATTR_OWNER_DIST, dists[i])
-    _set_divs(frozen, pts, idx, list(divs) or [[] for _ in idx])
+    if idx:
+        # the single owner in bulk, the arrays in one go (`set_point_arrays`): a call a point cost seconds when an
+        # edit reached the whole scalp (a baked lock's Spread has no limit)
+        single = list(frozen.pointIntAttribValues(config.ATTR_LOCK_OWNER))
+        for i, own in zip(idx, owners):
+            single[i] = own[0] if own else config.NO_OWNER
+        frozen.setPointIntAttribValues(config.ATTR_LOCK_OWNER, single)
+    rows = list(idx)
+    arrays = {ga.ATTR_LOCK_OWNERS: [list(own) for own in owners], ATTR_REACH: [list(ls) for ls in lists]}
+    if has_w:
+        arrays[ga.ATTR_OWNER_WEIGHT] = [[float(x) for x in w] for w in weights]
+    _set_divs(frozen, rows, list(divs) or [[] for _ in idx], arrays)
+    ga.set_point_arrays(frozen, arrays, rows)
+    drows = [i for i in rows + more if i in dists]
+    if drows:
+        ga.set_point_arrays(frozen, {ga.ATTR_OWNER_DIST: [dists[i] for i in drows]}, drows)
     _common(node, data, p, frozen)
 
 
@@ -532,14 +563,12 @@ def _write_full(node, data, p, old, owners, lists, weights, divs=()) -> None:
     mn = _measure(node, set())       # every lock: owner_dist of a whole new split
     frozen = ga._new_frozen(centroids, owners, mn if mn is not None else logic.MeshNear.from_lists([[]] * len(owners)))
     frozen.addArrayAttrib(hou.attribType.Point, ATTR_REACH, hou.attribData.Int)
+    arrays = {ATTR_REACH: [list(ls) for ls in lists]}
     if any(weights):
         frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
-    has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
-    for pt, ls, w in zip(frozen.points(), lists, weights):
-        pt.setAttribValue(ATTR_REACH, ls)
-        if has_w and w:
-            pt.setAttribValue(ga.ATTR_OWNER_WEIGHT, [float(x) for x in w])
-    _set_divs(frozen, frozen.points(), range(len(owners)), list(divs) or [[] for _ in owners])
+        arrays[ga.ATTR_OWNER_WEIGHT] = [[float(x) for x in w] if w else [] for w in weights]
+    _set_divs(frozen, range(len(owners)), list(divs) or [[] for _ in owners], arrays)
+    ga.set_point_arrays(frozen, arrays)       # one go: a call a point was 0.4 s of Helen's Update regions
     if old is not None and old.intrinsicValue("pointcount") == len(owners) and ga._same_scalp(old, centroids):
         _carry_bake(old, frozen)
     grooming_scalp.record(node, frozen)
@@ -552,13 +581,11 @@ def _carry_bake(src, dst) -> None:
     dst.addArrayAttrib(hou.attribType.Point, ATTR_BAKED, hou.attribData.Int)
     ids = src.pointIntListAttribValues(ATTR_BAKED)
     ws = src.pointFloatListAttribValues(ATTR_BAKED_W) if src.findPointAttrib(ATTR_BAKED_W) else None
+    arrays = {ATTR_BAKED: [list(x) for x in ids]}
     if ws is not None:
         dst.addArrayAttrib(hou.attribType.Point, ATTR_BAKED_W, hou.attribData.Float)
-    for k, pt in enumerate(dst.points()):
-        if ids[k]:
-            pt.setAttribValue(ATTR_BAKED, list(ids[k]))
-            if ws is not None:
-                pt.setAttribValue(ATTR_BAKED_W, list(ws[k]))
+        arrays[ATTR_BAKED_W] = [list(w) if own else [] for own, w in zip(ids, ws)]
+    _ga().set_point_arrays(dst, arrays)
     for name in (ATTR_BAKED_LAYERS, ATTR_BAKED_TOKEN):
         if src.findGlobalAttrib(name) is not None:
             if dst.findGlobalAttrib(name) is None:
@@ -601,14 +628,13 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         new = ga._new_frozen(sinfo["centroids"], owners, logic.MeshNear.from_lists([[]] * n))
         for k in (ga.ATTR_REGION_RULE,):
             new.setGlobalAttribValue(k, ga.region_rule(frozen))
+        arrays = {}
         if dists is not None:
-            for pt, d in zip(new.points(), dists):
-                pt.setAttribValue(ga.ATTR_OWNER_DIST, list(d))
+            arrays[ga.ATTR_OWNER_DIST] = [list(d) for d in dists]
         if weights is not None and any(len(w) for w in weights):
             new.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
-            for pt, w in zip(new.points(), weights):
-                if len(w):
-                    pt.setAttribValue(ga.ATTR_OWNER_WEIGHT, list(w))
+            arrays[ga.ATTR_OWNER_WEIGHT] = [list(w) for w in weights]
+        ga.set_point_arrays(new, arrays)
         from apps.houdini import grooming_scalp
         grooming_scalp.record(node, new)
     ids, ws, uneven = baked_tables(owners, weights)
@@ -632,13 +658,11 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         md.a[pid] = np.ones(npts, np.float32)
         record[str(pid)] = {"lock": int(lid), "digest": digest(md.v[pid], md.a[pid])}
     new.addArrayAttrib(hou.attribType.Point, ATTR_BAKED, hou.attribData.Int)
+    arrays = {ATTR_BAKED: [list(own) for own in ids]}
     if uneven:
         new.addArrayAttrib(hou.attribType.Point, ATTR_BAKED_W, hou.attribData.Float)
-    for pt, own, w in zip(new.points(), ids, ws):
-        if own:
-            pt.setAttribValue(ATTR_BAKED, own)
-            if uneven:
-                pt.setAttribValue(ATTR_BAKED_W, w)
+        arrays[ATTR_BAKED_W] = [list(w) if own else [] for own, w in zip(ids, ws)]
+    ga.set_point_arrays(new, arrays)
     for name, val in ((ATTR_BAKED_LAYERS, json.dumps(record)), (ATTR_BAKED_TOKEN, uuid.uuid4().hex)):
         if new.findGlobalAttrib(name) is None:
             new.addAttrib(hou.attribType.Global, name, "")
@@ -651,9 +675,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
                                   p["spread"], p["adjacency"])
     lists = logic.territory_reach_lists(reach, n)
     new.addArrayAttrib(hou.attribType.Point, ATTR_REACH, hou.attribData.Int)
-    for pt, ls in zip(new.points(), lists):
-        if ls:
-            pt.setAttribValue(ATTR_REACH, ls)
+    ga.set_point_arrays(new, {ATTR_REACH: [list(ls) for ls in lists]})
     rule_own, _w = logic.territory_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                           reach, p["take"], p["strength"], p["mask"])
     differ = sum(1 for a, b in zip(owners, rule_own) if set(a) != set(b))

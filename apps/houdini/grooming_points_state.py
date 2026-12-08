@@ -72,6 +72,7 @@ GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable ra
 GRIP_HIT_PX = 5.0                  # a press within this (x the UI scale) of a grip takes it
 GRIP_OUT = 1.4                     # grips sit this far out of the ring (x its radius): on it, the ring's far point (where
 #                                    a ring is grabbed) was a grip, t100 GUI h2 / b6b
+CARRY_FACE_ALPHA = 0.18           # t160: the dragged locks' outline while they are dragged (no cook)
 HL_PICK_ALPHA = 0.22               # B7': the picked locks' shapes, yellow (Houdini's picked colour), faint
 LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
 RING_PX = 2.0                      # the tilt ring's radius, x the disc's (px on screen, seen face on)
@@ -324,6 +325,14 @@ def _watch_scene() -> None:
         LIVE["scene_cb"] = True
 
 
+class _Nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 def _geo_drawable(viewer, kind, name, **params):
     params.setdefault("fade_factor", 1.0)        # drawn over the hair, wherever it lies in depth
     d = hou.GeometryDrawable(viewer, kind, STATE.replace(":", "_") + "_" + name, params=params)
@@ -455,8 +464,14 @@ class PointsTool(object):
         self.d_core = _geo_drawable(v, G.Point, "disc_core", style=dot,
                                     radius=config.HANDLE_CORE_PX * config.HANDLE_DRAW_RATIO)
         self.d_box = _geo_drawable(v, G.Line, "box", color1=_vec4(WHITE), line_width=1.5, use_cd=False)
-        self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_under, self.d_spine, self.d_hover, self.d_rings,
-                          self.d_grip_w, self.d_grip_t, self.d_ring, self.d_fill, self.d_core, self.d_box]
+        # t160: the dragged locks, light (a few dozen strands and the outline carried onto the new spine)
+        self.d_carry_faces = _geo_drawable(v, G.Face, "carry_faces", color1=_vec4(YELLOW, CARRY_FACE_ALPHA),
+                                           use_cd=False)
+        self.d_carry_lines = _geo_drawable(v, G.Line, "carry_lines", color1=_vec4(YELLOW, 0.9), line_width=1.0,
+                                           use_cd=False)
+        self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_carry_faces, self.d_carry_lines, self.d_under,
+                          self.d_spine, self.d_hover, self.d_rings, self.d_grip_w, self.d_grip_t, self.d_ring,
+                          self.d_fill, self.d_core, self.d_box]
         for d in self.drawables:
             if d is not self.d_box:
                 d.setTransform(self.xf)
@@ -895,6 +910,8 @@ class PointsTool(object):
         """Spines, discs and the hover outline (rings are placed in onDraw: their size follows the zoom)."""
         if not self.drawables or self.node is None:
             return
+        if not (isinstance(self.cur, dict) and self.cur.get("carry") is not None):
+            self._carry_clear(None)             # t160: no drag holds the light preview (released, cancelled)
         rec = pk.STATE
         editing = rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT
         W = self.worlds()
@@ -1921,6 +1938,7 @@ class PointsTool(object):
             c.update(kind="move", lock=lid, k=k, moved_handles=moved, start={i: self.locks[i]["world"].copy()
                                                                             for i in self.order},
                      normal=c["ray"][1].copy())
+            self._carry_start(c, [j for j in moved if j in self.locks])
             if self.handle is not None:
                 with hou.undos.disabler():
                     self.handle.show(False)
@@ -2062,6 +2080,45 @@ class PointsTool(object):
             self._draw_box()
             self._redraw_viewport()
 
+    def _carry_start(self, c: dict, ids: list) -> None:
+        """t160 (077's speed round item 1): bind the dragged locks once (`grooming_carry.DragPreview`: their cooked
+        strands from the cache and their outline), so each tick draws them on the new spine with no cook."""
+        if not ids or self.node is None:
+            return
+        t0 = time.perf_counter()
+        try:
+            from apps.houdini import grooming_carry
+            c["carry"] = grooming_carry.DragPreview(self.node, ids)
+        except Exception:
+            _note(traceback.format_exc())
+            return
+        STATS["carry_bind_s"] = round(time.perf_counter() - t0, 4)
+
+    def _carry_tick(self, c: dict) -> None:
+        dp = c.get("carry")
+        if dp is None:
+            return
+        t0 = time.perf_counter()
+        try:
+            spines = {j: self._preview_spine(self.locks[j], w) for j, w in self.preview.items()
+                      if j in dp.locks and j in self.locks}
+            lines, faces = dp.geometry(spines)
+            self.d_carry_lines.setGeometry(lines)
+            self.d_carry_faces.setGeometry(faces)
+        except Exception:
+            _note(traceback.format_exc())
+            c.pop("carry", None)
+            return
+        STATS.setdefault("carry_ticks", []).append(round(time.perf_counter() - t0, 4))
+        del STATS["carry_ticks"][:-200]
+
+    def _carry_clear(self, c: dict | None) -> None:
+        if c is not None:
+            c.pop("carry", None)
+        if self.drawables:
+            self.d_carry_lines.setGeometry(hou.Geometry())
+            self.d_carry_faces.setGeometry(hou.Geometry())
+
     def _live_mesh(self, rec: dict, worlds: dict) -> None:
         """B7' item 14 (the user: no visible delay in mesh-only view): while every edited lock is drawn as its mesh, a
         drag writes the handles with undo off and cooks, so the made mesh follows the drag (it is made from the spine
@@ -2090,8 +2147,9 @@ class PointsTool(object):
         t0 = time.perf_counter()
         self.writing = True
         try:
-            with hou.undos.disabler():
-                if relative:
+            live = getattr(_ga(), "live_writes", None)
+            with hou.undos.disabler(), (live() if live is not None else _Nothing()):
+                if relative:                    # t160: a tick splits nothing; the release's write does, once
                     parm.set(rec["data0"])
                 write()
             self.node.cook()
@@ -2141,6 +2199,7 @@ class PointsTool(object):
                     roots[j] = tuple(map(float, w[0]))
             self.preview[j] = w
         c["roots"] = roots
+        self._carry_tick(c)
         self.redraw()
         self._live_mesh(c, {i: w for i, w in self.preview.items()})
 
@@ -2187,6 +2246,7 @@ class PointsTool(object):
             elif kind == "box":
                 self._box_release(c)
         finally:
+            self._carry_clear(c)
             self.preview = {}
             self.tilt_preview = 0.0
             self.tilt_signs = {}

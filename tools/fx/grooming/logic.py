@@ -2063,10 +2063,20 @@ def _components(np, adjacency, allowed):
 def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
     """Per prim, the locks reaching it (sorted ids): what the split stores so the next edit re-decides only the skin of
     the locks that changed (`territory_update`), without any earlier split kept in memory."""
-    out: list[list[int]] = [[] for _ in range(n)]
-    for lid in sorted(reach):
-        for i in reach[lid].tolist():
-            out[i].append(lid)
+    import numpy as np
+    lids = sorted(reach)
+    if not lids:
+        return [[] for _ in range(n)]
+    prim = np.concatenate([np.asarray(reach[lid], np.int64).ravel() for lid in lids])
+    lock = np.repeat(np.asarray(lids, np.int64), [np.asarray(reach[lid]).size for lid in lids])
+    order = np.argsort(prim, kind="stable")          # lids go in sorted, so each prim's list stays sorted
+    counts = np.bincount(prim, minlength=n)
+    ends = np.cumsum(counts).tolist()
+    flat = lock[order].tolist()
+    out, a = [], 0
+    for e in ends:
+        out.append(flat[a:e])
+        a = e
     return out
 
 
@@ -2179,7 +2189,7 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
                      take=(), strength=None, mask=None, with_weights=False, oval_only=None,
-                     divide=None, with_divs=False):
+                     divide=None, with_divs=False, before=None):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
     stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
@@ -2189,6 +2199,12 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
     outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
     decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
+    `before`: {lock: (root, oval, take, strength) before} for changed locks whose group and mask are as they were (any
+    other input may have changed: a root moved, Take / Share, Strength, Spread). A prim's owners depend on the locks that
+    GROW there (`territory_owners` rule 1) and nothing else, so only the prims where such a lock grew before or grows
+    now, or where its reach changed, are decided again; the rest is what a full split gives, bit for bit. A baked lock
+    (Spread no limit) reaches its whole group but grows only on its baked skin and its oval: a root handle or Exclusive
+    on it decided 24,320 prims on Helen, now its skin and its two ovals (t160).
     `divide` / `with_divs`: as `territory_owners`; with both flags the divisors come last."""
     import numpy as np
     ch = {int(i) for i in changed}
@@ -2197,9 +2213,11 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
                  if int(k) in ch and int(k) in roots and int(k) not in take_s}
     new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
-    full_ch = ch - set(oval_only)
+    before = {int(k): v for k, v in (before or {}).items()
+              if int(k) in ch and int(k) in roots and int(k) not in oval_only}
+    full_ch = ch - set(oval_only) - set(before)
     cand = set()
-    old_of: dict[int, set] = {lid: set() for lid in oval_only}
+    old_of: dict[int, set] = {lid: set() for lid in (*oval_only, *before)}
     for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
         if not ls:
             continue
@@ -2209,17 +2227,36 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
             if lid in ls:
                 at.add(i)
     for lid, a in new.items():
-        if lid not in oval_only:
+        if lid not in oval_only and lid not in before:
             cand.update(a.tolist())
     if oval_only:
         P = _as_points(np, scalp_points)
         grp = _as_groups(np, point_groups)
-        for lid, before in oval_only.items():
+        for lid, fp_was in oval_only.items():
             cand |= old_of[lid] ^ set(new[lid].tolist())
             rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
             if len(rows):
-                for fp in (before, radii.get(lid, 0.0)):
+                for fp in (fp_was, radii.get(lid, 0.0)):
                     cand.update(rows[_oval_distance_rows(P[rows], roots[lid], fp) <= 1.0].tolist())
+    if before:
+        P = _as_points(np, scalp_points)
+        grp = _as_groups(np, point_groups)
+        st = strength or {}
+        for lid, (root0, fp0, _take0, s0) in before.items():
+            now = np.asarray(new[lid], dtype=np.int64).reshape(-1)
+            cand |= old_of[lid] ^ set(now.tolist())
+            mk = (mask or {}).get(lid)
+            g = groups_of.get(lid, "")
+            was = np.fromiter(sorted(old_of[lid]), dtype=np.int64, count=len(old_of[lid]))
+            for at, r, fp, sv in ((was, root0, fp0, float(s0)),
+                                  (now, roots[lid], radii.get(lid, 0.0), float(st.get(lid, 1.0)))):
+                at = at[grp[at] == g] if len(at) else at
+                if not len(at):
+                    continue
+                # where it grows, as territory_owners rule 1 reads it (inside its oval, or Strength x mask above 0)
+                inside = _oval_distance_rows(P[at], r, fp) <= 1.0
+                e = np.full(len(at), sv) if mk is None else sv * np.asarray(mk, dtype=np.float64)[at]
+                cand.update(at[inside | (e > 0.0)].tolist())
     import itertools
     idx = sorted(cand)
     n = len(old_lists)

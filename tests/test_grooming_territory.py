@@ -253,3 +253,72 @@ def test_an_oval_change_of_a_lock_without_limit_redecides_only_its_two_ovals():
     idx, _own, _l = logic.territory_update(P, G, roots, radii, gof, spread, adj, lists0, {2}, take={2},
                                            oval_only={2: oval(2.0)})
     assert len(idx) == 40
+
+
+def _grid(n=72, w=12):
+    P = [(float(i % w), float(i // w), 0.0) for i in range(n)]
+    pairs = [(i, i + 1) for i in range(n) if (i + 1) % w and i + 1 < n] + [(i, i + w) for i in range(n - w)]
+    return P, ["g"] * n, logic.Adjacency(n, pairs, P)
+
+
+def test_local_update_with_inputs_before_equals_full_on_baked_locks():
+    # `before` (t160): a baked lock (Spread no limit, a mask of its old skin) whose root, Take, Strength or Spread
+    # changed re-decides only where it grew before or grows now, and gives the full split's owners, weights and lists
+    import random
+    rnd = random.Random(11)
+    P, G, adj = _grid()
+    n = len(P)
+    ids = list(range(1, 8))
+    roots = {l: (rnd.uniform(0, 11), rnd.uniform(0, 5), 0.0) for l in ids}
+    radii = {l: oval(rnd.uniform(0.4, 1.4)) for l in ids}
+    spread = {l: (None if l % 2 else rnd.choice([0.0, 1.0, 2.5])) for l in ids}
+    gof = {l: "g" for l in ids}
+    mask = {l: [1.0 if rnd.random() < 0.25 else 0.0 for _ in range(n)] for l in ids if l % 2}
+    strength = {l: 1.0 for l in ids}
+    take = {3}
+    reach0 = logic.territory_reach(P, G, roots, radii, gof, spread, adj)
+    own0, w0 = logic.territory_owners(P, G, roots, radii, gof, reach0, take=take, strength=strength, mask=mask)
+    lists0 = logic.territory_reach_lists(reach0, n)
+    small = 0
+    for trial in range(60):
+        lid = rnd.choice(ids)
+        was = (roots[lid], radii[lid], lid in take, strength[lid])
+        roots2, spread2, strength2, take2 = dict(roots), dict(spread), dict(strength), set(take)
+        kind = trial % 4
+        if kind == 0:
+            roots2[lid] = (roots[lid][0] + rnd.uniform(-2, 2), roots[lid][1] + rnd.uniform(-2, 2), 0.0)
+        elif kind == 1:
+            take2 ^= {lid}
+        elif kind == 2:
+            strength2[lid] = rnd.choice([0.0, 0.5, 1.0, 2.0])
+        else:
+            spread2[lid] = rnd.choice([None, 0.0, 1.0, 2.5])
+        got = logic.territory_update(P, G, roots2, radii, gof, spread2, adj, lists0, {lid}, take=take2,
+                                     strength=strength2, mask=mask, with_weights=True, before={lid: was})
+        idx, own_at, lists_at, w_at = got
+        full_reach = logic.territory_reach(P, G, roots2, radii, gof, spread2, adj)
+        full, fw = logic.territory_owners(P, G, roots2, radii, gof, full_reach, take=take2, strength=strength2,
+                                          mask=mask)
+        own1, w1, lists1 = [list(o) for o in own0], [list(x) for x in w0], [list(x) for x in lists0]
+        for i, o, rl, ww in zip(idx, own_at, lists_at, w_at):
+            own1[i], lists1[i], w1[i] = o, rl, ww
+        assert own1 == full, (trial, kind, lid)
+        assert w1 == fw, (trial, kind, lid)
+        assert lists1 == logic.territory_reach_lists(full_reach, n)
+        small += len(idx) < n
+        roots, spread, strength, take, own0, w0, lists0 = roots2, spread2, strength2, take2, own1, w1, lists1
+    assert small > 30
+
+
+def test_a_root_move_of_a_baked_lock_redecides_its_skin_and_ovals_only():
+    P, G, adj = strip(40)
+    roots = {1: (5.0, 0, 0), 2: (30.0, 0, 0)}
+    radii = {1: oval(1.0), 2: oval(1.0)}
+    gof = {1: "g", 2: "g"}
+    spread = {1: None, 2: None}
+    mask = {1: [1.0 if 3 <= i <= 9 else 0.0 for i in range(40)], 2: [1.0 if i >= 25 else 0.0 for i in range(40)]}
+    lists0 = logic.territory_reach_lists(logic.territory_reach(P, G, roots, radii, gof, spread, adj), 40)
+    roots2 = {**roots, 1: (6.0, 0, 0)}
+    idx, _o, _l = logic.territory_update(P, G, roots2, radii, gof, spread, adj, lists0, {1}, mask=mask,
+                                         before={1: (roots[1], radii[1], False, 1.0)})
+    assert set(idx) == set(range(3, 10))
