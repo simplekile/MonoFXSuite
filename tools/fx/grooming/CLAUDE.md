@@ -2382,3 +2382,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - W4 GUI check (plan "W4 kết quả", sandbox `tests/t154_territory_w4/`): every name the panel asks through `_call(name)`
     must be exported by the adapter (a name only in `grooming_masks` made the panel say "update the suite"; a test reads
     the names now).
+- v0.3.x Measured (the user's split 2026-12-08: making / drawing locks is v0.3.x, sim / export / publish v0.4; plan
+  `docs/plans/grooming_v0_3.md` "v0.3.x Measured"; ported by 083 from v0.4 W1, branch `claude/grooming-v03x-measured`):
+  - A lock of the mesh may hold `measured` (`model.Measured`, schema 11; 10 is Territory): its card measured once
+    (stations, width, depth, twist, 32-ray outline, centre, root gap), and it then grows from that record, never from
+    its modelled piece (`inject_measured`, piece -1, its piece in `mesh_piece`). An unmeasured lock writes no key.
+  - Only the artist measures (the user's pick, "Chi khi bam"): the lock menu's Measure from the mesh / Measure again
+    from the mesh, on the lock or the picked locks, one undo step (`measure_locks`, `measure_again`; Measure again asks
+    once when it drops Section edits, the controller's `_measure_armed`). Detect never measures, so a scene stays byte
+    for byte as it was until someone measures.
+  - Pointed tips: the record runs on past the spine's end to the card's own vertex (`logic.measured_tip(vertices=)`,
+    the piece's points from `dist_from_root`: nearest the last station, farthest past it along its tangent; never the
+    farthest from the root, a side corner on hooked cards), and `fx_clump_tip` (`build_hda.VEX_CLUMP_TIP`, after the
+    three clump levels, measured locks only) blends strands back to their pre-clump place over the last
+    `config.MEASURED_TIP_UNCLUMP`: Hair Clump to the end spread the ends 1-2 cm.
+  - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
+  - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
+    `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and
+    `tests/t157_measured_v03x/` (byte-equal without Measure).

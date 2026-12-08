@@ -4872,3 +4872,37 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   earlier "Houdini exits in f1" was the GUI script's own QTreeWidgetItemIterator (notes). Not tested: the user's own
   flicker as they saw it (the measured refresh repaints nothing now, but their exact action is not known), undo of a
   setting in the GUI, accept_v03 (hython never loads the panel; the adapter changed only the drawn name).
+
+### v0.3.x Measured (083, 2026-12-08; branch `claude/grooming-v03x-measured` from `claude/grooming-v03x-root-area` b3f479e; sandbox `tests/t157_measured_v03x/`, `tests/t156_w1tips/`)
+
+The user split the versions (2026-12-08): making and drawing locks is v0.3.x, sim / export / publish v0.4, so v0.4 W1
+Measured (with its pointed tips) ships in v0.3.x. Ported from `claude/grooming-v04-w1-measured-8f3878` (956bad0 split by
+hand, then f612d7b 19d5143 63d6ece 89cfd08 ddd5901 00a6dab fd345a0 0cc548f 9dfc5a9); the HDA rebuilt from
+`build_hda.py`, `CACHE_NET_VERSION` + `measured-1`.
+- **Schema 11** (10 is Territory): a mesh lock's `measured` (`model.Measured`, with its per-station `centre`); 10 -> 11
+  changes only the number and an unmeasured lock writes no key. A lock's `motion`, the rig record `rig`, `rig_pending`,
+  the bone helpers and the rig mesh stay in v0.4 (its schema moves to 12).
+- **Only the artist measures** (the user's pick, "Chi khi bam"): Detect never measures. The lock row menu has Measure
+  from the mesh (unmeasured locks of the mesh) and Measure again from the mesh (measured ones), on the lock or the picked
+  locks, one undo step; Measure again asks once when it would drop Section edits, a second click on the same locks goes
+  on. No offer line yet.
+- **Network**: the measured / `mesh_piece` reads, `inject_measured`, `fx_clump_tip` after the clump levels; W1's own
+  `hair_wired` switch dropped for t151's `hair_mesh_wired`.
+
+Checks:
+- pytest grooming 1544 passed.
+- Without Measure, output 1 single-threaded, b3f479e against the port: goat_try, helen_edited, helen_v01 the same
+  SHA-1 (`t157_measured_v03x/out/eq_*`).
+- accept_v03 `--only territory,scalp_only,crumb`: 37 of 38. `scalp_only_first_draw_splits` (the first drawn lock on a
+  scalp alone makes no split: regions_points 0) fails on b3f479e too (`accept_ref`), so it comes with the Root area
+  branch, not the port.
+- Measured Helen edited (`t156_w1tips/out_p1`, the same numbers as v0.4 W1's t6, file for file):
+  - The ends meet one point: their spread around their centre is 0.006 cm at the median and 0.035 at worst.
+  - Ends to the record's point, p90: 0.007 cm at the median and 0.040 at worst. All 61 locks are under 0.05. back_20
+    (flipped) and bang_11 (moved by an edit) are read at their spine's end.
+  - Against `tipwidth.py`'s mesh point, 12 hooked or slanted cards are over 0.05 (back_12 0.73), because their point is
+    not one vertex.
+  - grooming-check gives the same 8 fails and values as on v0.4 W1, with limits unchanged: lock_kink 96.1,
+    width_start_off 0.51, width_mid_off 0.465, lock_turned 0.231, lock_outside 0.452, fill_w 0.681, fill_d 2.14,
+    section_bare_over_even 0.137. Their causes are the plan v0.4 W1 "Round 3" / "Pointed tips" paragraphs: the root
+    zone and the filled section.
