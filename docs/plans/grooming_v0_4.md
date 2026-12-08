@@ -1147,7 +1147,7 @@ lesson: "files do not overlap" was wrong once).
 |---| --- |---|---|---|---|---|
 | **W0 Spikes** | ✅ 6 spike + anim sạch fadf38d; P7 chốt: zone theo loại lock | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
-| **W1 Measured conversion** | ⏸ hold; item 15 ✅ bafab54, tâm trạm còn 8 lỗi (ddd5901) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
+| **W1 Measured conversion** | ◐ 083 (resumed for pointed tips); item 15 ✅ bafab54, còn 8 lỗi (ddd5901) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ⏸ hold (091); gom cùng W1 khi tiếp | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
@@ -1463,6 +1463,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   roots in a line on the border, hair_bang_08: 15 coincident pairs) on its branch with a test. The user also said
   "Lọn vẫn chưa nhọn đầu": 097's fix (c525fcc) covers new drawn locks only; mesh locks still stop on a flat line
   (v0.3 note 19), whose fix the user chose as the lock's own measured sections (P6, v0.4 W1, on hold).
+  Then the user picked that fix ("1"): W1 Measured resumes in 083 (lead merged in, measured sections to the
+  mesh's tip, the 8 fails, t109's tip numbers on Helen); 083 says whether it lands in v0.3.x or v0.4, the user decides.
 
 - **2026-12-07, S-ROOT on a clean anim done (t136 + t135 `out_clean/`):** branch
   `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT on a clean anim" in section 4. Clean anim = W2's rig mesh
