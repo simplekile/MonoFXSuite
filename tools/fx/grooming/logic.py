@@ -2061,89 +2061,143 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
       4. Take: outside every oval, the Take lock with the least d / e wins (d in its oval's frame, `oval_distance`; a tie
          to the lowest id); a Take lock never takes skin inside another lock's oval.
     Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e (inside its
-    own oval its Strength only), [] where they are all equal (the density divided evenly, nothing to store)."""
+    own oval its Strength only), [] where they are all equal (the density divided evenly, nothing to store).
+    Per lock at once (`_oval_distance_rows`, `_dist_rows`: Python's float steps), then per prim only the pairs that
+    grow: a baked scene reaches every prim of a group with every lock (t155: 3.5 s per prim and lock on Helen)."""
     import numpy as np
     P = _as_points(np, scalp_points)
     n = len(P)
     rows = np.arange(n, dtype=np.int64) if rows is None else np.asarray(rows, dtype=np.int64).reshape(-1)
+    m = len(rows)
     pos = np.full(n, -1, dtype=np.int64)
-    pos[rows] = np.arange(len(rows))
+    pos[rows] = np.arange(m)
     take = {int(i) for i in take}
     strength = strength or {}
     mask = mask or {}
-    m = len(rows)
-    cand: list[list[int]] = [[] for _ in range(m)]
+    grp = _as_groups(np, point_groups)
+    ks, ls, ds, es, ins, rds = [], [], [], [], [], []
     for lid in sorted(reach):
         if lid not in roots:
             continue
-        at = pos[np.asarray(reach[lid], dtype=np.int64)]
-        for k in at[at >= 0].tolist():
-            cand[k].append(lid)
-    grp = _as_groups(np, point_groups)
+        at = np.asarray(reach[lid], dtype=np.int64).reshape(-1)
+        k = pos[at]
+        keep = k >= 0
+        at, k = at[keep], k[keep]
+        if not len(at):
+            continue
+        same = grp[at] == groups_of.get(lid, "")
+        at, k = at[same], k[same]
+        if not len(at):
+            continue
+        d = _oval_distance_rows(P[at], roots[lid], radii.get(lid, 0.0))
+        s = float(strength.get(lid, 1.0))
+        inside = d <= 1.0
+        mk = mask.get(lid)
+        e = np.full(len(at), s) if mk is None else s * np.asarray(mk, dtype=np.float64)[at]
+        e = np.where(inside, s, e)
+        grow = inside | (e > 0.0)
+        if not grow.any():
+            continue
+        at, k, d, e, inside = at[grow], k[grow], d[grow], e[grow], inside[grow]
+        ks.append(k)
+        ls.append(np.full(len(k), lid, dtype=np.int64))
+        ds.append(d)
+        es.append(e)
+        ins.append(inside)
+        rds.append(_dist_rows(np, P[at], np.asarray(roots[lid], dtype=np.float64)[None, :])[:, 0])
+    if not ks:
+        return [[] for _ in range(m)], [[] for _ in range(m)]
+    k = np.concatenate(ks)
+    lk = np.concatenate(ls)
+    d = np.concatenate(ds)
+    e = np.concatenate(es)
+    inside = np.concatenate(ins)
+    rd = np.concatenate(rds)
+    is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
+    has_ov = np.zeros(m, dtype=bool)
+    has_ov[k[inside]] = True
+    keep = inside | ~is_take
+    tk = np.nonzero(is_take & ~inside & ~has_ov[k])[0]
+    if len(tk):
+        score = d[tk] / e[tk]
+        o = np.lexsort((lk[tk], score, k[tk]))
+        first = np.ones(len(o), dtype=bool)
+        first[1:] = k[tk][o][1:] != k[tk][o][:-1]
+        keep[tk[o[first]]] = True
+    sel = np.nonzero(keep)[0]
+    o = sel[np.lexsort((lk[sel], rd[sel], k[sel]))]
+    kk, ll, ee = k[o], lk[o].tolist(), e[o].tolist()
+    cuts = np.searchsorted(kk, np.arange(m + 1)).tolist()
     owners: list[list[int]] = []
     weights: list[list[float]] = []
-    for k, i in enumerate(rows.tolist()):
-        p = P[i]
-        ov, rest = [], []
-        for lid in cand[k]:
-            if groups_of.get(lid, "") != grp[i]:
-                continue
-            d = oval_distance(p, roots[lid], radii.get(lid, 0.0))
-            s = float(strength.get(lid, 1.0))
-            if d <= 1.0:
-                ov.append((lid, d, s))
-                continue
-            mk = mask.get(lid)
-            e = s * (float(mk[i]) if mk is not None else 1.0)
-            if e > 0.0:
-                rest.append((lid, d, e))
-        own = [(lid, e) for lid, _d, e in ov]
-        own += [(lid, e) for lid, _d, e in rest if lid not in take]
-        if not ov:
-            best = None
-            for lid, d, e in rest:
-                if lid in take:
-                    sc = d / e
-                    if best is None or sc < best[0] or (sc == best[0] and lid < best[1]):
-                        best = (sc, lid, e)
-            if best is not None:
-                own.append((best[1], best[2]))
-        own.sort(key=lambda t: (_dist(p, roots[t[0]]), t[0]))
-        owners.append([lid for lid, _e in own])
-        ws = [float(e) for _lid, e in own]
+    for j in range(m):
+        a, b = cuts[j], cuts[j + 1]
+        owners.append(ll[a:b])
+        ws = ee[a:b]
         weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
     return owners, weights
 
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None):
+                     take=(), strength=None, mask=None, with_weights=False, oval_only=None):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
     stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
-    their owners, their reach lists); the rest of the split stays as it is, which is what a full split gives (a lock's
-    reach depends only on its own root, oval, group and Spread)."""
+    their owners, their reach lists), and their weights after them with `with_weights`; the rest of the split stays as
+    it is, which is what a full split gives (a lock's reach depends only on its own root, oval, group and Spread).
+    `oval_only`: {lock: its oval before} for changed Share locks whose root, group, Spread, Strength and mask are as
+    they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
+    outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
+    decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals)."""
     import numpy as np
     ch = {int(i) for i in changed}
+    take_s = {int(i) for i in take}
+    oval_only = {int(k): v for k, v in (oval_only or {}).items()
+                 if int(k) in ch and int(k) in roots and int(k) not in take_s}
     new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
-    cand = {i for i, ls in enumerate(old_lists) if ls and not ch.isdisjoint(ls)}
-    for a in new.values():
-        cand.update(a.tolist())
+    full_ch = ch - set(oval_only)
+    cand = set()
+    old_of: dict[int, set] = {lid: set() for lid in oval_only}
+    for i, ls in enumerate(old_lists):
+        if not ls:
+            continue
+        for lid in ls:
+            if lid in full_ch:
+                cand.add(i)
+                break
+        if oval_only:
+            for lid in ls:
+                if lid in old_of:
+                    old_of[lid].add(i)
+    for lid, a in new.items():
+        if lid not in oval_only:
+            cand.update(a.tolist())
+    if oval_only:
+        P = _as_points(np, scalp_points)
+        grp = _as_groups(np, point_groups)
+        for lid, before in oval_only.items():
+            cand |= old_of[lid] ^ set(new[lid].tolist())
+            rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
+            if len(rows):
+                for fp in (before, radii.get(lid, 0.0)):
+                    cand.update(rows[_oval_distance_rows(P[rows], roots[lid], fp) <= 1.0].tolist())
     idx = sorted(cand)
     pos = {i: k for k, i in enumerate(idx)}
     lists = [[lid for lid in old_lists[i] if lid not in ch and lid in roots] for i in idx]
     for lid, a in new.items():
         for i in a.tolist():
-            lists[pos[i]].append(lid)
+            if i in pos:
+                lists[pos[i]].append(lid)
     lists = [sorted(x) for x in lists]
     reach: dict[int, list[int]] = {}
     for i, ls in zip(idx, lists):
         for lid in ls:
             reach.setdefault(lid, []).append(i)
     reach_a = {lid: np.asarray(v, dtype=np.int64) for lid, v in reach.items()}
-    owners, _w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
-                                  rows=idx)
-    return idx, owners, lists
+    owners, w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
+                                 rows=idx)
+    return (idx, owners, lists, w) if with_weights else (idx, owners, lists)
 
 
 def territory_bake(owners, lock_ids) -> dict:

@@ -178,3 +178,29 @@ def test_local_update_touches_only_the_changed_lock_area():
     roots2 = {**roots, 1: (7.0, 0, 0)}
     idx, _own, _l = logic.territory_update(P, G, roots2, radii, gof, {1: 1.0, 2: 1.0}, adj, lists0, {1})
     assert set(idx) == set(range(3, 10))
+
+
+def test_an_oval_change_of_a_lock_without_limit_redecides_only_its_two_ovals():
+    # a baked lock (Spread no limit) reaches its whole group: Width re-decides only where its oval's inside changed
+    P, G, adj = strip(40)
+    roots = {1: (5.0, 0, 0), 2: (30.0, 0, 0)}
+    radii = {1: oval(1.0), 2: oval(1.0)}
+    gof = {1: "g", 2: "g"}
+    spread = {1: None, 2: None}
+    reach0 = logic.territory_reach(P, G, roots, radii, gof, spread, adj)
+    lists0 = logic.territory_reach_lists(reach0, 40)
+    own0, _w = logic.territory_owners(P, G, roots, radii, gof, reach0, take={2})
+    radii2 = {**radii, 1: oval(3.0)}
+    idx, own, lists = logic.territory_update(P, G, roots, radii2, gof, spread, adj, lists0, {1}, take={2},
+                                             oval_only={1: oval(1.0)})
+    assert set(idx) == set(range(2, 9))
+    full_reach = logic.territory_reach(P, G, roots, radii2, gof, spread, adj)
+    full, _w = logic.territory_owners(P, G, roots, radii2, gof, full_reach, take={2})
+    own1 = [list(o) for o in own0]
+    for i, o in zip(idx, own):
+        own1[i] = o
+    assert own1 == full
+    # a Take lock's distance counts everywhere: no shortcut for it
+    idx, _own, _l = logic.territory_update(P, G, roots, radii, gof, spread, adj, lists0, {2}, take={2},
+                                           oval_only={2: oval(2.0)})
+    assert len(idx) == 40
