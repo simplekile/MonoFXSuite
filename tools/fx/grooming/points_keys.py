@@ -85,17 +85,17 @@ ALL_HOTKEY = "Ctrl+A"
 # B7' item 13 (the user, 2026-12-03): lock operations, each one undo step, each a state hotkey (Houdini's own Ctrl + C /
 # V / D and Del would run first): op -> (keys key_action reads, Houdini's hotkey spelling, menu label)
 LOCK_OPS = {
-    "duplicate": (("ctrl+d",), "Ctrl+D", "Duplicate lock (Ctrl + D)"),
-    "copy": (("ctrl+c",), "Ctrl+C", "Copy lock (Ctrl + C)"),
-    "paste_lock": (("ctrl+v",), "Ctrl+V", "Paste lock at the mouse (Ctrl + V)"),
-    "paste_shape": (("ctrl+shift+v",), "Ctrl+Shift+V", "Paste shape on the picked locks (Ctrl + Shift + V)"),
-    "remove": (("del", "delete"), "Del", "Remove: exclude from hair / delete a drawn lock (Del)"),
+    "duplicate": (("ctrl+d",), "Ctrl+D", "Duplicate lock"),
+    "copy": (("ctrl+c",), "Ctrl+C", "Copy lock"),
+    "paste_lock": (("ctrl+v",), "Ctrl+V", "Paste lock at the mouse"),
+    "paste_shape": (("ctrl+shift+v",), "Ctrl+Shift+V", "Paste shape on the picked locks"),
+    "remove": (("del", "delete"), "Del", "Remove"),
 }
 # t147 (the Goat's menus, layout A, the user's pick 2026-12-07): blocks under the step's own items, the same in both
 # steps: View, the lock operations, Hair, Remove. Each acts on the picked locks (the lock under the mouse when none is
 # picked). F frames them (the hotkey of view_frame, as Paint's F); I isolates them (the key filter, `viewport_key`).
-VIEW_ITEMS = (("view_isolate", "Isolate the picked locks (I)"), ("view_hide", "Hide the picked locks"),
-              ("view_frame", "Frame the picked locks (F)"))
+VIEW_ITEMS = (("view_isolate", "Isolate the picked locks"), ("view_hide", "Hide the picked locks"),
+              ("view_frame", "Frame the picked locks"))
 HAIR_ITEMS = (("hair_flip", "Flip root"), ("hair_exclude", "Exclude from hair"), ("hair_reset_shape", "Reset shape"))
 FRAME_HOTKEY = "F"
 # the orientation of Houdini's xform handle on the picks (B7', the user): `points_view.ORIENTS`
@@ -1196,45 +1196,185 @@ def toolbar_change(parm: str, value, now: dict) -> list[tuple]:
     return []
 
 
+# ---- the viewport's right-click menu (t164, menu A: the user's pick, 2026-12-09) ----
+# One template holds both steps (`menu_tree`); `onMenuPreOpen` shows one step's nodes. Keys show only in Houdini's hotkey
+# column, never in a label: an item's hotkey is the state's own bound command ("own", its default key) or, for a key
+# Houdini or the application filter handles, Houdini's own symbol, shown there and nothing more ("houdini").
+
+MENU_SEP = ("sep",)
+HANDLE_STRIP, ORIENT_STRIP = "handle_mode", "orient"
+HANDLE_STRIP_MODES = ("move", "rotate", "scale", SECTION_MODE)
+MENU_MODE_LABELS = {"move": "Move", "rotate": "Rotate", "scale": "Scale", SECTION_MODE: "Section (width, depth, tilt)"}
+HANDLES_MENU, ORIENT_MENU, LOCK_MENU, HAIR_MENU, TOOLS_MENU = ("menu_handles", "menu_orient", "menu_lock",
+                                                               "menu_hair", "menu_tools")
+LESS_HOTKEY = "-"
+ISOLATE_HOTKEY = "I"
+# item id -> ("own", default key) | ("houdini", Houdini's symbol for that key)
+MENU_HOTKEYS = {
+    "mode_move": ("houdini", "h.pane.gview.state.new_move"),
+    "mode_rotate": ("houdini", "h.pane.gview.state.new_rotate"),
+    "mode_scale": ("houdini", "h.pane.gview.state.new_scale"),
+    "mode_section": ("own", SECTION_HOTKEY),
+    "edit": ("houdini", "h.pane.gview.accept"),
+    "pick_all": ("own", ALL_HOTKEY),
+    "pick_none": ("houdini", "h.pane.gview.state.new_view"),
+    "handles_less": ("own", LESS_HOTKEY),
+    "handles_more": ("own", MORE_HOTKEY),
+    "falloff_less": ("own", FALLOFF_LESS_HOTKEY),
+    "falloff_more": ("own", FALLOFF_MORE_HOTKEY),
+    "view_isolate": ("own", ISOLATE_HOTKEY),
+    "view_frame": ("own", FRAME_HOTKEY),
+    "tool_" + TOOL_DRAW: ("own", TOOL_KEYS[TOOL_DRAW]),
+    "tool_" + TOOL_PAINT: ("own", TOOL_KEYS[TOOL_PAINT]),
+    "select": ("houdini", "h.pane.gview.state.new_view"),
+    **{f"op_{op}": ("own", hot) for op, (_k, hot, _l) in LOCK_OPS.items()},
+}
+_BOTH = (STEP_SELECT, STEP_EDIT)
+_EDIT = (STEP_EDIT,)
+_SELECT = (STEP_SELECT,)
+
+
+def menu_tree() -> list:
+    """Menu A as one template (both steps): nodes ("item" | "toggle", id, label, steps), ("strip", id, heading,
+    [(item id, label)], steps), ("menu", id, label, [nodes], steps), `MENU_SEP`. Its order puts a step's items in
+    every block between separators (a block hidden in one step would leave two separators next to each other): Select
+    has Edit the picked locks where Edit has the handle modes, and Edit's Back sits beside Tools."""
+    tools = dict((i, l) for i, l, _icon in TOOL_ITEMS)
+    return [
+        ("strip", HANDLE_STRIP, "Handle", [(f"mode_{m}", MENU_MODE_LABELS[m]) for m in HANDLE_STRIP_MODES], _EDIT),
+        ("item", "redraw_next", "Redraw, next drag", _EDIT),
+        ("item", "edit", "Edit the picked locks", _SELECT),
+        MENU_SEP,
+        ("item", "pick_all", {STEP_SELECT: "Pick all locks", STEP_EDIT: "Pick all handles"}, _BOTH),
+        ("item", "pick_none", "Pick no lock", _SELECT),
+        ("item", "pick_no_handle", "Pick no handle", _EDIT),
+        ("toggle", "pick_through", "Pick through", _BOTH),
+        MENU_SEP,
+        ("menu", HANDLES_MENU, "Handles and falloff", [
+            ("item", "handles_less", "One handle fewer", _EDIT),
+            ("item", "handles_more", "One handle more", _EDIT),
+            ("item", "falloff_less", "Falloff: one handle fewer", _EDIT),
+            ("item", "falloff_more", "Falloff: one handle more", _EDIT),
+            MENU_SEP,
+            ("toggle", "live_hair", "Live hair while dragging", _EDIT)], _EDIT),
+        ("menu", ORIENT_MENU, "Orientation", [
+            ("strip", ORIENT_STRIP, "Orientation", [(f"orient_{o}", ORIENT_LABELS[o]) for o in ORIENTS], _EDIT)],
+         _EDIT),
+        ("item", "reset_tilt", "Reset tilt", _EDIT),
+        ("item", "reset_section", "Reset width and depth", _EDIT),
+    ] + [("item", i, t, _BOTH) for i, t in VIEW_ITEMS] + [
+        MENU_SEP,
+        ("menu", LOCK_MENU, "Lock", [("item", f"op_{op}", label, _BOTH)
+                                     for op, (_k, _h, label) in LOCK_OPS.items() if op != "remove"], _BOTH),
+        ("menu", HAIR_MENU, "Hair", [("item", i, t, _BOTH) for i, t in HAIR_ITEMS], _BOTH),
+        MENU_SEP,
+        ("item", "op_remove", LOCK_OPS["remove"][2], _BOTH),
+        MENU_SEP,
+        ("menu", TOOLS_MENU, "Tools", [("item", "tool_" + t, tools[t], _BOTH) for t in TOOL_KEYS], _BOTH),
+        ("item", "select", "Back to picking locks", _EDIT),
+    ]
+
+
+def node_label(node, step: str) -> str:
+    label = node[2]
+    return label.get(step, next(iter(label.values()))) if isinstance(label, dict) else label
+
+
+def menu_hotkey_text(item: str) -> str:
+    """The key the hotkey column shows for an item ("" for none): the own command's default key, or the key Houdini
+    binds to its symbol."""
+    kind, value = MENU_HOTKEYS.get(item, ("", ""))
+    if kind == "own":
+        return value
+    return {"h.pane.gview.state.new_move": "T", "h.pane.gview.state.new_rotate": "R",
+            "h.pane.gview.state.new_scale": "E", "h.pane.gview.accept": "Enter",
+            "h.pane.gview.state.new_view": "Esc"}.get(value, "")
+
+
+def menu_layout(step: str = STEP_EDIT, tree: list | None = None) -> list:
+    """The menu a step shows: `menu_tree` without the other step's nodes; ("sep",) / ("item" | "toggle", id, label,
+    key) / ("strip", id, heading, [(id, label, key)]) / ("menu", id, label, [nodes])."""
+    out = []
+    for node in menu_tree() if tree is None else tree:
+        if node == MENU_SEP:
+            out.append(MENU_SEP)
+            continue
+        kind, ident = node[0], node[1]
+        if step not in node[-1]:
+            continue
+        if kind == "strip":
+            out.append((kind, ident, node[2], [(i, t, menu_hotkey_text(i)) for i, t in node[3]]))
+        elif kind == "menu":
+            out.append((kind, ident, node[2], menu_layout(step, node[3])))
+        else:
+            out.append((kind, ident, node_label(node, step), menu_hotkey_text(ident)))
+    return out
+
+
 def menu_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
-    """The right-click menu: (item id, label, hotkey or ""). No letter key is bound by the state any more: T / R / E
-    are Houdini's handle modes (the user, 2026-11-30); N, Shift + N, Enter, minus and plus come as key events
-    (`key_action`), so they show in labels only."""
-    return [item for block in menu_blocks(step) for item in block]
+    """Every choice a step's menu has, submenus and strips opened: (item id, label, the key its hotkey column
+    shows)."""
+    def walk(nodes):
+        for node in nodes:
+            if node == MENU_SEP:
+                continue
+            if node[0] == "strip":
+                yield from node[3]
+            elif node[0] == "menu":
+                yield from walk(node[3])
+            else:
+                yield node[1:4]
+    return list(walk(menu_layout(step)))
 
 
-def menu_blocks(step: str = STEP_EDIT) -> list[list[tuple[str, str, str]]]:
-    """`menu_items` in its blocks (t147, layout A): the step's own items, View, the lock operations, Hair, Remove. The
-    state's template puts a separator between blocks; only the first block differs between the steps."""
-    common = [[(i, t, "") for i, t in VIEW_ITEMS],
-              [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items() if op != "remove"],
-              [(i, t, "") for i, t in HAIR_ITEMS],
-              [(f"op_{op}", label, "") for op, (_k, _h, label) in LOCK_OPS.items() if op == "remove"]]
-    return [step_own_items(step)] + common
+def menu_blocks(step: str = STEP_EDIT) -> list[list]:
+    """A step's top level in its blocks (between separators)."""
+    blocks: list = [[]]
+    for node in menu_layout(step):
+        if node == MENU_SEP:
+            blocks.append([])
+        else:
+            blocks[-1].append(node)
+    return blocks
 
 
 def step_own_items(step: str = STEP_EDIT) -> list[tuple[str, str, str]]:
-    """The items only one step has (Select: picking locks; Edit: the handles)."""
-    if step == STEP_SELECT:
-        return [("pick_all", "Pick all locks (Ctrl + A)", ""), ("pick_none", "Pick no lock (Esc)", ""),
-                ("edit", "Edit the picked locks (Enter)", ""), ("pick_through", "Pick through", "")]
-    items = [(f"mode_{m}", f"Handle: {MODE_LABELS[m]}" + (" (U)" if m == SECTION_MODE else ""), "")
-             for m in MODES if m != "redraw"]
-    items += [("redraw_next", "Redraw, next drag", "")]
-    items += [("falloff_less", "Falloff: one handle fewer ([)", ""), ("falloff_more", "Falloff: one handle more (])", "")]
-    items += [("reset_tilt", "Reset tilt", ""), ("reset_section", "Reset width and depth", "")]
-    items += [(f"orient_{o}", f"Orientation: {ORIENT_LABELS[o]}", "") for o in ORIENTS]
-    items += [("pick_all", "Pick all handles (Ctrl + A)", ""), ("pick_none", "Pick no handle", "")]
-    items += [("handles_less", "One handle fewer (-)", ""), ("handles_more", "One handle more (+)", "")]
-    items += [("pick_through", "Pick through", ""), ("live_hair", "Live hair while dragging", ""),
-              ("select", "Back to picking locks (Esc)", "")]
-    return items
+    """The choices only one step has (Select: Edit the picked locks, Pick no lock; Edit: the handles)."""
+    other = {i for i, _t, _k in menu_items(STEP_EDIT if step == STEP_SELECT else STEP_SELECT)}
+    return [x for x in menu_items(step) if x[0] not in other]
 
 
 def step_item_ids(step: str = STEP_EDIT) -> set[str]:
-    """The menu items a step shows (t145, the Goat's item 15: Select listed every Edit item too): its own
-    `menu_items` and the tools (L / B), which every step has."""
-    return {item for item, _t, _k in menu_items(step)} | {"tool_" + t for t in TOOL_KEYS}
+    """Every node id a step shows (t145, the Goat's item 15): items, toggles, strips and submenus."""
+    def walk(nodes):
+        for node in nodes:
+            if node == MENU_SEP:
+                continue
+            yield node[1]
+            if node[0] == "strip":
+                yield from (i for i, _t, _k in node[3])
+            elif node[0] == "menu":
+                yield from walk(node[3])
+    return set(walk(menu_layout(step)))
+
+
+def menu_node_ids() -> set[str]:
+    """Every node id of the template (both steps)."""
+    return step_item_ids(STEP_SELECT) | step_item_ids(STEP_EDIT)
+
+
+def strip_choice(strip: str, value) -> str | None:
+    """The item a radio strip's `onMenuAction` names (Houdini passes the new index; an id is taken too)."""
+    items = {HANDLE_STRIP: [f"mode_{m}" for m in HANDLE_STRIP_MODES],
+             ORIENT_STRIP: [f"orient_{o}" for o in ORIENTS]}.get(strip)
+    if not items:
+        return None
+    if isinstance(value, str) and value in items:
+        return value
+    try:
+        return items[int(value)]
+    except (TypeError, ValueError, IndexError):
+        return None
 
 
 def hair_labels(locks: list) -> dict:
@@ -1247,13 +1387,21 @@ def hair_labels(locks: list) -> dict:
 
 
 def menu_labels(step: str = STEP_EDIT) -> dict:
-    """{item id: label} for the menu `onMenuPreOpen` shows in a step: the template holds each id once (Select's first),
-    so Edit's pick items said "locks" (t97 nit 1); the step's own label for each of its items, the others' unchanged."""
+    """{node id: label} `onMenuPreOpen` sets in a step (pick_all says locks or handles, t97 nit 1)."""
     out = {}
-    for s in (STEP_SELECT, STEP_EDIT):
-        for item, text, _k in menu_items(s):
-            out.setdefault(item, text)
-    out.update({item: text for item, text, _k in menu_items(step)})
+
+    def walk(nodes):
+        for node in nodes:
+            if node == MENU_SEP:
+                continue
+            if node[0] == "strip":
+                out.update({i: t for i, t, _k in node[3]})
+            elif node[0] == "menu":
+                out[node[1]] = node[2]
+                walk(node[3])
+            else:
+                out[node[1]] = node[2]
+    walk(menu_layout(step))
     return out
 
 
@@ -1306,6 +1454,8 @@ def menu_fields(item: str) -> dict:
         return {"through": "toggle"}
     if item == "live_hair":
         return {"live_hair": "toggle"}
+    if item.startswith("tool_") and item[5:] in TOOL_KEYS:
+        return {"tool": item[5:]}
     if item.startswith("op_") and item[3:] in LOCK_OPS:
         return {"op": item[3:]}
     if item in dict(VIEW_ITEMS):
@@ -1313,7 +1463,8 @@ def menu_fields(item: str) -> dict:
     if item in dict(HAIR_ITEMS):
         return {"hair": item[5:]}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
-            "pick_all": {"pick": "all"}, "pick_none": {"pick": "none"}, "edit": {"step": "enter"},
+            "pick_all": {"pick": "all"}, "pick_none": {"pick": "none"}, "pick_no_handle": {"pick": "none"},
+            "edit": {"step": "enter"},
             "select": {"step": "esc"}}.get(item, {})
 
 
@@ -1346,7 +1497,10 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "click_lock", "click_handle", "box_pick", "key_pick", "step_event", "drag_targets", "key_action",
            "filter_takes", "point_in_box", "segment_crosses_box", "spine_in_box", "box_locks", "box_handles",
            "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
-           "menu_labels", "step_item_ids", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
+           "menu_labels", "step_item_ids", "MENU_SEP", "HANDLE_STRIP", "ORIENT_STRIP",
+           "HANDLE_STRIP_MODES", "MENU_MODE_LABELS", "HANDLES_MENU", "ORIENT_MENU", "LOCK_MENU", "HAIR_MENU",
+           "TOOLS_MENU", "LESS_HOTKEY", "ISOLATE_HOTKEY", "MENU_HOTKEYS", "menu_tree", "node_label", "menu_hotkey_text",
+           "menu_layout", "menu_node_ids", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
            "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",

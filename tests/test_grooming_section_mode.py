@@ -100,7 +100,7 @@ def test_the_hud_names_the_mode_and_has_section_rows() -> None:
 
 def test_menu_has_section_and_falloff_items() -> None:
     items = {i: t for i, t, _k in pk.menu_items(pk.STEP_EDIT)}
-    assert items["mode_section"] == "Handle: Section (U)"
+    assert items["mode_section"] == "Section (width, depth, tilt)"      # t164 (menu A): U in the hotkey column
     assert pk.menu_fields("mode_section") == {"mode": "section"}
     assert pk.menu_fields("falloff_less") == {"falloff": -1} and pk.menu_fields("falloff_more") == {"falloff": 1}
 
@@ -184,7 +184,7 @@ def test_live_hair_is_a_menu_toggle_of_the_tool_record() -> None:
     assert "live_hair" in {i for i, _t, _k in pk.menu_items(pk.STEP_EDIT)}
     assert pk.menu_fields("live_hair") == {"live_hair": "toggle"}
     act = _method("PointsTool", "onMenuAction")
-    assert "pk.update(live_hair=not pk.STATE.live_hair)" in act
+    assert "else not pk.STATE.live_hair)" in act and 'states[item]["value"] = bool(pk.STATE.live_hair)' in         _method("PointsTool", "onMenuPreOpen")
 
 
 from test_grooming_controller import app, prefs  # noqa: E402,F401  (pytest fixtures)

@@ -183,7 +183,9 @@ def test_drag_mode_has_no_held_rotate_scale_key():
     assert pk.drag_mode("rotate", held="", shift=True) == "rotate"
     assert pk.drag_mode("bogus") == "move"
     assert not hasattr(pk, "KEY_HOLD") and "hold_rotate" not in [i for i, _l, _k in pk.menu_items()]
-    assert all(k == "" for _i, _l, k in pk.menu_items(pk.STEP_EDIT) + pk.menu_items(pk.STEP_SELECT))
+    # t164 (menu A): keys only in the hotkey column, never in a label
+    assert not any("(" in t for _i, t, _k in pk.menu_items(pk.STEP_EDIT) + pk.menu_items(pk.STEP_SELECT)
+                   if not t.startswith("Section"))
 
 
 def test_the_key_filter_keeps_only_esc():
@@ -458,10 +460,9 @@ def test_edits_menu_labels_say_handles():
     """t97 nit 1: the template holds pick_all / pick_none once (Select's label); onMenuPreOpen relabels them by step."""
     edit = pk.menu_labels(pk.STEP_EDIT)
     select = pk.menu_labels(pk.STEP_SELECT)
-    assert edit["pick_all"] == "Pick all handles (Ctrl + A)" and edit["pick_none"] == "Pick no handle"
-    assert select["pick_all"] == "Pick all locks (Ctrl + A)" and select["pick_none"] == "Pick no lock (Esc)"
-    every = {i for st in (pk.STEP_SELECT, pk.STEP_EDIT) for i, _l, _k in pk.menu_items(st)}
-    assert set(edit) == set(select) == every
+    assert edit["pick_all"] == "Pick all handles" and edit["pick_no_handle"] == "Pick no handle"
+    assert select["pick_all"] == "Pick all locks" and select["pick_none"] == "Pick no lock"
+    assert "pick_none" not in edit and "pick_no_handle" not in select     # t164: Esc shows on Select's only
     assert all("handle" not in t.lower() or "handle" in i for i, t in select.items() if i.startswith("pick"))
 
 

@@ -1496,25 +1496,33 @@ class PointsTool(object):
             LIVE["menu_open"] = True
             LIVE["menu_mouse"] = self.last_mouse       # where Paste lock puts a lock from the menu
             STATS["menu_open"] = STATS.get("menu_open", 0) + 1
+            # t164 (menu A): Houdini calls this once per menu (the top level, each submenu, each radio strip), each
+            # with its own items; one template holds both steps, each step shows its own nodes (t145)
+            step = pk.STATE.step
+            own = pk.step_item_ids(step)
+            labels = pk.menu_labels(step)
+            menu_id = kwargs.get("menu")
+            menu_states = kwargs.get("menu_states")
+            if menu_id in (pk.HANDLE_STRIP, pk.ORIENT_STRIP) and menu_states is not None:
+                try:
+                    menu_states["visible"] = menu_id in own
+                    menu_states["value"] = ("mode_" + (pk.STATE.mode if pk.STATE.mode in pk.HANDLE_STRIP_MODES
+                                                       else "move") if menu_id == pk.HANDLE_STRIP
+                                            else "orient_" + pk.STATE.orient)
+                except (KeyError, TypeError):
+                    pass
             states = kwargs.get("menu_item_states")
             if states is None:
                 return
-            # t145 (the Goat's item 15): each step shows its own items (the template holds both steps' items once)
-            own = pk.step_item_ids(pk.STATE.step)
-            for item in pk.menu_labels(pk.STATE.step):
+            for item in pk.menu_node_ids():
                 try:
                     states[item]["visible"] = item in own
-                except (KeyError, TypeError):
-                    pass
-            for item, text in pk.menu_labels(pk.STATE.step).items():
-                if item == "pick_through":
-                    text += ": on" if pk.STATE.through else ": off (only locks in front)"
-                elif item == "live_hair":
-                    text += ": on" if pk.STATE.live_hair else ": off (live in a mesh view only)"
-                elif item == "orient_" + pk.STATE.orient:
-                    text += "  (now)"
-                try:
-                    states[item]["label"] = text
+                    if item in labels:
+                        states[item]["label"] = labels[item]
+                    if item == "pick_through":
+                        states[item]["value"] = bool(pk.STATE.through)
+                    elif item == "live_hair":
+                        states[item]["value"] = bool(pk.STATE.live_hair)
                 except (KeyError, TypeError):
                     pass
             self._menu_lock_states(states)
@@ -1538,8 +1546,13 @@ class PointsTool(object):
                 return
             if self.cur is not None or self.hdrag is not None or pk.STATE.tool != pk.TOOL_POINTS:
                 return
+            if item in (pk.HANDLE_STRIP, pk.ORIENT_STRIP):
+                item = pk.strip_choice(item, kwargs.get(item)) or ""
             asked = pk.menu_fields(item)
-            if asked.get("mode") == pk.SECTION_MODE:
+            if asked.get("mode") in ("move", "rotate", "scale"):
+                # t164 (menu A): Houdini's handle mode from the menu, as T / R / E
+                self.set_handle_mode(asked["mode"])
+            elif asked.get("mode") == pk.SECTION_MODE:
                 # U (its hotkey) or the menu: Section on; again: back to Houdini's handle (Move)
                 pk.update(mode="move" if self._section_mode() else pk.SECTION_MODE, held="")
                 self._mode_changed()
@@ -1556,9 +1569,11 @@ class PointsTool(object):
             elif "orient" in asked:
                 set_orient(asked["orient"])
             elif "through" in asked:
-                set_through(not pk.STATE.through)
+                on = kwargs.get(item)
+                set_through(bool(on) if isinstance(on, (bool, int)) else not pk.STATE.through)
             elif "live_hair" in asked:
-                pk.update(live_hair=not pk.STATE.live_hair)
+                on = kwargs.get(item)
+                pk.update(live_hair=bool(on) if isinstance(on, (bool, int)) else not pk.STATE.live_hair)
                 _say("MONO Grooming: live hair while dragging " + ("on: every drag cooks the hair it changes"
                                                                   if pk.STATE.live_hair else "off"))
             elif "reset" in asked:
@@ -1734,6 +1749,20 @@ class PointsTool(object):
             LIVE["menu_mouse"] = None
             self.lock_op(action)
         return True
+
+    def set_handle_mode(self, mode: str) -> None:
+        """t164 (menu A): Move / Rotate / Scale from the menu: Houdini's xform handle to that mode
+        (`applySettings`, checked in H22: the rings show) and the record, leaving Section as T / R / E do."""
+        try:
+            if self.handle is not None:
+                self.handle.applySettings(" ".join(f"{m}({int(m == {'move': 'translate'}.get(mode, mode))})"
+                                                   for m in ("translate", "rotate", "scale")))
+        except Exception:
+            _note(traceback.format_exc())
+        STATS["handle_mode"] = (STATS.get("handle_mode", []) + [{"menu": mode}])[-20:]
+        if pk.STATE.mode != mode or pk.STATE.held:
+            pk.update(mode=mode, held="")
+            self._mode_changed()
 
     def _sync_handle_mode(self, key: str = "") -> None:
         """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): read from Houdini's handle settings
@@ -3083,6 +3112,29 @@ def bind_toolbar(t) -> None:
                             button_icon={"reset_tilt": "BUTTONS_reload", "reset_shape": "BUTTONS_reload"}.get(parm))
 
 
+def _build_menu(menu, nodes, hotkeys: dict) -> None:
+    """`pk.menu_tree` into a `hou.ViewerStateMenu` (both steps; `onMenuPreOpen` hides the other step's nodes)."""
+    for node in nodes:
+        if node == pk.MENU_SEP:
+            menu.addSeparator()
+            continue
+        kind, ident = node[0], node[1]
+        label = pk.node_label(node, pk.STEP_EDIT)
+        if kind == "strip":
+            first = node[3][0][0]
+            menu.addRadioStrip(ident, node[2], first)
+            for item, text in node[3]:
+                menu.addRadioStripItem(ident, item, text, hotkey=hotkeys.get(item, ""))
+        elif kind == "menu":
+            sub = hou.ViewerStateMenu(ident, label)
+            _build_menu(sub, node[3], hotkeys)
+            menu.addMenu(sub)
+        elif kind == "toggle":
+            menu.addToggleItem(ident, label, False, hotkey=hotkeys.get(ident, ""))
+        else:
+            menu.addActionItem(ident, label, hotkey=hotkeys.get(ident, ""))
+
+
 def template():
     """The state's template: named after the node type, so it is the node's own state (Enter in the viewport,
     `enterCurrentNodeState`), with Houdini's xform handle bound dynamically."""
@@ -3091,74 +3143,28 @@ def template():
     t.bindIcon("SOP_edit")
     t.bindHandle("xform", HANDLE, cache_previous_parms=True)
     bind_toolbar(t)
-    # the right-click menu: no letter hotkeys (keys come through onKeyTransitEvent), no handle modes (Houdini's own
-    # handle menu and T / R / E have them). One exception, "+" (Shift + =): Houdini's viewport binds it to "Turn On
-    # Viewport Subdivision", which ran before the state saw the key (t96, real keys); as the hotkey of the state's
-    # "handles_more" item Houdini runs the item instead (`onMenuAction`), as Paint's F.
-    more = HOTKEY_CONTEXT + ".handles_more"
-    every = HOTKEY_CONTEXT + ".pick_all"
+    # t164 (menu A, the user's pick 2026-12-09): every key shows in the menu's hotkey column only
+    # (`pk.MENU_HOTKEYS`). "own": a command of the state with its default key: Houdini runs the item on that key
+    # (+ was Houdini's "Turn On Viewport Subdivision" (t96), Ctrl + A / C / V / D and Del its own (B7'), U [ ] - L B F
+    # are free where the state runs). I is the application filter's first (`_viewport_key`), so its command only
+    # shows the key. "houdini": Houdini's own symbol for a key it or the filter handles (T / R / E, Enter, Esc), shown
+    # beside the item that does the same.
     keys = hou.PluginHotkeyDefinitions()
     keys.addContext(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
     keys.addCommandCategory(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
-    keys.addCommand(more, "One handle more", "One handle more on each edited lock")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, more, [pk.MORE_HOTKEY])
-    # B7': Ctrl + A picks all (the user), as the hotkey of the menu's "pick_all" so Houdini's own Ctrl + A does not
-    # run first (the way + was, t96)
-    keys.addCommand(every, "Pick all", "Every shown lock (Select) or every handle of the edited locks (Edit)")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, every, [pk.ALL_HOTKEY])
-    # B7' item 13: the lock operations, each the hotkey of its menu item (Houdini's Ctrl + C / V / D, Del ran first)
-    op_keys = {}
-    for op, (_k, hot, label) in pk.LOCK_OPS.items():
-        cmd = HOTKEY_CONTEXT + ".op_" + op
-        keys.addCommand(cmd, label, label)
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys["op_" + op] = cmd
-    # v0.3 B3 (the user's pick A): U = Section mode, [ / ] = falloff, each the hotkey of its menu item (t110
-    # section_mode/hotkeys.txt: free in Houdini's default keymap where the state runs)
-    for item, label, hot in (("mode_section", "Handle: Section", pk.SECTION_HOTKEY),
-                             ("falloff_less", "Falloff: one handle fewer", pk.FALLOFF_LESS_HOTKEY),
-                             ("falloff_more", "Falloff: one handle more", pk.FALLOFF_MORE_HOTKEY)):
+    labels = {**pk.menu_labels(pk.STEP_SELECT), **pk.menu_labels(pk.STEP_EDIT)}
+    hotkeys = {}
+    for item, (kind, value) in pk.MENU_HOTKEYS.items():
+        if kind == "houdini":
+            hotkeys[item] = value
+            continue
         cmd = HOTKEY_CONTEXT + "." + item
-        keys.addCommand(cmd, label, label)
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys[item] = cmd
-    # W1 (P5, the user 2026-12-05): L = Draw lock, B = Paint, each the hotkey of a menu item (free viewport keys)
-    for tool, hot in pk.TOOL_KEYS.items():
-        item = "tool_" + tool
-        cmd = HOTKEY_CONTEXT + "." + item
-        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
-        keys.addCommand(cmd, label, label + " (MONO Grooming)")
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys[item] = cmd
-    # t147: F frames the picked locks, the hotkey of view_frame (as Paint's F; Houdini's own F frames a selection
-    # the state does not use)
-    cmd = HOTKEY_CONTEXT + ".view_frame"
-    keys.addCommand(cmd, "Frame the picked locks", "Frame the picked locks (MONO Grooming)")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [pk.FRAME_HOTKEY])
-    op_keys["view_frame"] = cmd
+        keys.addCommand(cmd, labels.get(item, item), labels.get(item, item) + " (MONO Grooming)")
+        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [value])
+        hotkeys[item] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
-    seen = set()
-
-    def add(item, text):
-        if item in seen or (item.startswith("mode_") and item != "mode_section"):
-            return
-        seen.add(item)
-        menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
-                           else op_keys.get(item, ""))
-    # t147 (layout A): the template holds both steps' own items first (onMenuPreOpen shows one step's), then the
-    # blocks both steps share, a separator between them
-    for step in (pk.STEP_SELECT, pk.STEP_EDIT):
-        for item, text, _key_ in pk.step_own_items(step):
-            add(item, text)
-    for block in pk.menu_blocks(pk.STEP_SELECT)[1:]:
-        menu.addSeparator()
-        for item, text, _key_ in block:
-            add(item, text)
-    menu.addSeparator()
-    for tool in pk.TOOL_KEYS:
-        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
-        menu.addActionItem("tool_" + tool, f"{label} ({pk.TOOL_KEYS[tool]})", hotkey=op_keys["tool_" + tool])
+    _build_menu(menu, pk.menu_tree(), hotkeys)
     t.bindMenu(menu)
     return t
 

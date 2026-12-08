@@ -85,15 +85,18 @@ def test_the_two_hotkeys_are_plus_and_ctrl_a():
     # W1 (P5): one more loop, L = Draw lock and B = Paint
     assert pk.TOOL_KEYS == {"draw": "L", "paint": "B"}
     # t147: one more, F = Frame the picked locks (the hotkey of view_frame, as Paint binds F)
-    assert SRC.count("addDefaultBinding(") == 6 and "[pk.FRAME_HOTKEY]" in SRC and pk.FRAME_HOTKEY == "F"
-    assert "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
-    assert (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == ("U", "[", "]")
-    assert "pk.SECTION_HOTKEY" in SRC and "pk.FALLOFF_LESS_HOTKEY" in SRC and "pk.FALLOFF_MORE_HOTKEY" in SRC
-    assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
-        "duplicate", "copy", "paste_lock", "paste_shape", "remove"}
-    assert pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
-    assert pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
-    assert "hotkey=more if item == 'handles_more' else every if item == 'pick_all'" in SRC
+    # t164 (menu A): one loop binds every own key of `pk.MENU_HOTKEYS` (I and "-" join them)
+    assert SRC.count("addDefaultBinding(") == 1 and "addDefaultBinding(HOTKEY_CONTEXT, cmd, [value])" in SRC
+    assert pk.FRAME_HOTKEY == "F" and (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == (
+        "U", "[", "]")
+    assert set(pk.LOCK_OPS) == {"duplicate", "copy", "paste_lock", "paste_shape", "remove"}
+    own = {i: k for i, (kind, k) in pk.MENU_HOTKEYS.items() if kind == "own"}
+    assert own["handles_more"] == pk.MORE_HOTKEY == "Shift+=" and pk.handle_step(pk.MORE_HOTKEY) == 1
+    assert own["pick_all"] == pk.ALL_HOTKEY == "Ctrl+A" and pk.key_action(pk.ALL_HOTKEY, pk.STEP_SELECT) == "all"
+    assert own["mode_section"] == "U" and own["view_frame"] == "F" and own["tool_draw"] == "L"
+    assert own["op_remove"] == "Del" and own["handles_less"] == "-" and own["view_isolate"] == "I"
+    # never a letter Houdini or the filter handles: T / R / E / Y / Q show Houdini's own symbol, never a binding
+    assert not {k.lower() for k in own.values()} & set(pk.HOUDINI_TOOL_KEYS)
 
 
 def test_one_writer_of_the_view_and_no_geometry_selection():

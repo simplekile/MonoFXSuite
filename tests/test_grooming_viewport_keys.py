@@ -61,4 +61,6 @@ def test_the_state_filter_maps_every_key_it_must_take():
 
 
 def test_the_view_menu_names_i():
-    assert dict(pk.VIEW_ITEMS)["view_isolate"].endswith("(I)")
+    # t164 (menu A): I shows in the hotkey column, not in the label
+    assert dict(pk.VIEW_ITEMS)["view_isolate"] == "Isolate the picked locks"
+    assert pk.menu_hotkey_text("view_isolate") == "I"
