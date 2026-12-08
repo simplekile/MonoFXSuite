@@ -64,3 +64,35 @@ def test_the_view_menu_names_i():
     # t164 (menu A): I shows in the hotkey column, not in the label
     assert dict(pk.VIEW_ITEMS)["view_isolate"] == "Isolate the picked locks"
     assert pk.menu_hotkey_text("view_isolate") == "I"
+
+
+def test_a_taken_mode_key_sets_the_record_and_houdinis_handle():
+    """t164 real keys: with the handle parked (Section, or before a placement enables it again) the filter takes T / R
+    / E and the state sets the mode on its record AND on Houdini's handle (R after Section left the HUD on Rotate and
+    the handle on Scale); the "pick a handle" line only when no handle is picked."""
+    with open(os.path.join(ROOT, "apps", "houdini", "grooming_points_state.py"), encoding="utf-8") as fh:
+        text = fh.read()
+    body = text[text.index("def _viewport_key("):text.index("def _key_filter(")]
+    assert "state.set_handle_mode(pk.MODE_KEYS[letter])" in body
+    assert "picked = bool(state.picks.handle_list())" in body and "if not picked:" in body
+
+
+def test_set_handle_mode_leaves_section_and_sets_the_handle(monkeypatch):
+    import sys
+    import types
+    from unittest import mock
+    monkeypatch.setitem(sys.modules, "hou", sys.modules.get("hou") or mock.MagicMock())
+    from apps.houdini import grooming_points_state as S
+    rec = pk.ToolRecord()
+    monkeypatch.setattr(pk, "STATE", rec)
+    pk.update(rec, mode=pk.SECTION_MODE)
+    calls = []
+    handle = types.SimpleNamespace(applySettings=lambda text: calls.append(text))
+    me = types.SimpleNamespace(handle=handle, _mode_changed=lambda: calls.append("changed"))
+    S.PointsTool.set_handle_mode(me, "rotate")
+    assert rec.mode == "rotate" and calls == ["translate(0) rotate(1) scale(0)", "changed"]
+    S.PointsTool.set_handle_mode(me, "move")
+    assert rec.mode == "move" and calls[-2:] == ["translate(1) rotate(0) scale(0)", "changed"]
+    calls.clear()
+    S.PointsTool.set_handle_mode(me, "move")             # the same mode: the handle again, nothing else
+    assert calls == ["translate(1) rotate(0) scale(0)"]

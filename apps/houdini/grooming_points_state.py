@@ -285,12 +285,14 @@ def _viewport_key(letter: str, kind, event) -> bool:
         LIVE["menu_mouse"] = state.last_mouse   # none picked: the lock under the mouse, as the menu's Isolate
         _defer(lambda: state.menu_lock_action("isolate"))
     elif letter in pk.MODE_KEYS and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
-        # Edit with the handle parked: the mode is the state's to set (T / R / E leave Section as before)
-        was_section = state._section_mode()
+        # Edit with the handle parked (Section, no handle picked, or the moment before a placement enables it again):
+        # the state sets the mode, on its record AND on Houdini's handle, which never got the key (t164 real keys:
+        # R after Section left the HUD on Rotate and the handle on Scale). T / R / E leave Section, as its line says.
+        picked = bool(state.picks.handle_list())
 
         def mode_key():
-            state._sync_handle_mode(letter)
-            if not was_section:
+            state.set_handle_mode(pk.MODE_KEYS[letter])
+            if not picked:
                 _say(pk.viewport_key_message(letter, rec.tool, rec.step))
         _defer(mode_key)
     else:
