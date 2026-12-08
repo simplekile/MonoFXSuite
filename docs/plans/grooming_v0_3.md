@@ -4934,6 +4934,13 @@ tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards
   The panel's minimum width is 260 px (it was 400).
 - Checks: pytest `-k grooming` 1,573 passed (new `tests/test_grooming_a5_look_b.py`); offscreen grabs 300 / 400 / 760 /
   1100 at 1 and 1.5, lock / group / guide, MonoFX palette and Houdini's Default and Polar Bear (`grabs_b/`, no overflow);
-  contrast 25 new pairs ("MONO Grooming A5 B"), all pass. No hython accept step reads the panel. GUI real input:
-  `accept_v03_gui.py` p10 opens the Effects tab first and p10b checks theme, tabs, the Hidden checkbox, the row and
-  tight mode; not run yet (the GUI lock was held by the user's own try).
+  contrast 25 new pairs ("MONO Grooming A5 B"), all pass. No hython accept step reads the panel.
+- GUI, real input (the user's go via 077, 2026-12-09; sandbox `t128_a5_rest/a5b_gui.py`, `gui_b/s1`, `gui_b/s15`):
+  7 of 7 at UI 1.0 and 1.5 on the secondary monitor. The panel's background sampled live is the theme's (#2d2d2d,
+  Default), the four tabs show one page each and the pick is remembered (not in groom_data), Hidden clicked twice is
+  one undo step each, 0.35 typed into Clump's field (left of its slider) is one step, the row reads its 534 strands and
+  grows, and the docked panel at 278 / 418 px goes tight (indent 7 / 11, "…" opens Locks / Effects / Help) and back.
+- `accept_v03_gui.py`'s p-steps drive the B3 panel (`_fx_stack`, `_fx_tab_buttons`), which A5 replaced: they raise
+  AttributeError on this branch (seen in t128 `gui/full`), so its p10b was not the check; the steps need porting to A5.
+- Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels do not show (the
+  Properties title "hair_back_04" draws at body size); offscreen they do.
