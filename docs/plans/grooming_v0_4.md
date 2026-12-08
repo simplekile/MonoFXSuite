@@ -376,6 +376,21 @@ add-on's operator UI path (its session was driven directly), real ARP / Helen's 
   sessions' hython processes (up to 12, 0.5-5.7 GB each) ran through every timing; ratios between variants are
   what to read, not absolute seconds.
 
+#### S-SHOT addendum: Configure Guide Deform, Point Deform per lock (t156, 2026-12-08; `docs/plans/grooming_guide_deform_spike.md`)
+
+- **The path S-SHOT did not test.** Capture once at publish (guidedeform::2.0, Point Deform, mode Capture, Piece
+  Attribute `piece`, capture kept as `pCaptPts` / `pCaptWeights`), rest groom one BasisCurves prim per hair-mesh prim,
+  and in the shot a `rest` primvar on the anim publish's hair-mesh prims + Configure Guide Deform (Point Deform,
+  deformer = that prim): Karma deforms at render, no per-frame hair file. It follows the hair driver, not the head,
+  which is what sank (b) and (c).
+- **Numbers** (Helen sh020, today's shot deform as reference, frames 10-120): SOP Point Deform with piece p95
+  0.04-0.055 cm, p99 0.12-0.15, max 0.66-0.97, 0 locks over 1 cm; without piece max 3.3-4.9 cm. Karma render at frame
+  60 against the cache: mean pixel difference 1.4 / 255, 0.6 % of pixels over 20. Against the lead's rule: p95 passes
+  (< 0.1 cm), max does not (0.97 > 0.5 cm); render time not measured properly yet.
+- **Open:** capture size (Maximum Points 100 made the rest layer 1.5 GB), motion blur, XPU, Goat, edited / drawn
+  locks (today's FK path), and, once W2-W5 exist, the animated made mesh as the deformer instead of the hair driver.
+  Wave W5b.
+
 ### S-SKEL: UsdSkel and FBX out of Houdini 22, into Blender 5.2, with ARP names (t133)
 
 - **Question.** Which Houdini 22 nodes write the hair rig as UsdSkel and FBX (KineFX: skeleton from points, Joint
@@ -1138,6 +1153,7 @@ lesson: "files do not overlap" was wrong once).
 | **W4 Export** | ⏸ hold (091); gom cùng W1 khi tiếp | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | ⏸ hold; logic ✅ b4ec13a, network dở ở 094 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
+| **W5b Render-time deform** | ○ spike ✅ bc04075 (t156) | 1) finish the spike: Maximum Points 8-16 (capture size, match), motion blur, XPU, Goat, edited / drawn locks, render time and memory; 2) Publish writes the per-lock capture, the groom split per hair-mesh prim and the hair mesh rest; 3) MonoFX Loader: `rest` on the anim's hair mesh + Configure Guide Deform, a switch "Deform at render / Cache" (Cache by default until a real shot render is approved), falls back to the cache when the anim's point count changes or a lock cannot follow | sandbox (1); `grooming_adapter.py` (publish), `build_hda.py` (capture), `tools/fx/anim_loader/` + `anim_loader_adapter.py` (3) | S (1) + M (2) + M (2) | (1) none; (2)-(3) the user's go after (1); W5 if the made mesh is the deformer | W1-W4 |
 | **W6 Sim fallback** | ○ | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
@@ -1489,6 +1505,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   replaces the Influence layer: a per-skin-cell mask like density (white = this lock may grow, black = not, a
   neighbour may), with Influence (strength), spread cm (folds Max reach) and take / share (folds Overlap) as the
   layer's parms; the 3-meaning Influence slider and the below-1 give-up rule go. 098 makes 2-3 mockups first.
+- **2026-12-08, render-time deform goes into v0.4 (the user: "Cho vào plan v4").** The lead's t156 spike (after the
+  market survey, `docs/research/grooming_market_2026-12.md` on 104's branch): Point Deform captured per lock, run by
+  Karma through Configure Guide Deform, matches today's shot cache (p95 0.05 cm) with no per-frame hair file. Wave
+  W5b in section 6 (finish the spike, publish, loader); held with the rest of v0.4.
 - **2026-12-08, Territory W2+W3 merged, W4 checked; two rule changes (the user: "Đồng ý 1 2").** W2 (4b4c586) +
   W3 (5ce6601) merged into `claude/territory-w4` (7b53cac, pytest 2149); W4 by 103 on `claude/territory-w4-check-63cd13`
   (2 fixes d96256a / 5fc46c6, accept --only territory 12/12, old scenes byte-equal). Decided: (1) a lock's roots are
