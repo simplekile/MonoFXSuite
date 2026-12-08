@@ -1949,6 +1949,206 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
     return out
 
 
+# ---- Territory (v0.4, docs/plans/grooming_territory.md; the user's picks, 2026-12-08) ----
+# A lock's territory is its root oval plus its Spread (cm on the panel, scene units here) walked along the skin; a mesh
+# lying over the skin gives no territory ("thường đó là do artist kéo mesh nhanh ko căn hết đc"). Where territories
+# overlap the locks Share by default (each grows there, the density divided by Strength x mask); Take, Strength and the
+# Territory layers' masks only arbitrate. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`).
+
+
+def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
+    """Per lock (of `only`, else every lock of `roots`), the prims it reaches, a sorted int array: the prims of its
+    group inside its root oval (`oval_distance` <= 1; an oval on no prim: the group's prim nearest its root), and those
+    within `spread[lock]` of them walked over `adjacency` through prims of its group. Spread 0 (or no adjacency): the
+    oval only; None or negative: every prim of its group linked to the oval (no limit, what a baked lock gets)."""
+    import heapq
+    import numpy as np
+    P = _as_points(np, scalp_points)
+    grp = _as_groups(np, point_groups)
+    out: dict[int, object] = {}
+    rows_of: dict = {}
+    comp_of: dict = {}
+    ids = sorted(roots) if only is None else sorted(int(i) for i in only if i in roots)
+    for lid in ids:
+        g = groups_of.get(lid, "")
+        if g not in rows_of:
+            rows_of[g] = np.nonzero(grp == g)[0]
+        rows = rows_of[g]
+        if not len(rows):
+            out[lid] = np.zeros(0, dtype=np.int64)
+            continue
+        d = _oval_distance_rows(P[rows], roots[lid], radii.get(lid, 0.0))
+        seeds = rows[d <= 1.0]
+        if not len(seeds):
+            dd = ((P[rows] - np.asarray(roots[lid], dtype=np.float64)) ** 2).sum(axis=1)
+            seeds = rows[[int(np.argmin(dd))]]
+        cut = spread.get(lid, 0.0)
+        if adjacency is None or (cut is not None and 0.0 <= float(cut) <= 0.0):
+            out[lid] = np.sort(seeds).astype(np.int64)
+            continue
+        if cut is None or float(cut) < 0.0:          # no limit: the pieces of the group holding the oval
+            if g not in comp_of:
+                comp_of[g] = _components(np, adjacency, grp == g)
+            lab = comp_of[g]
+            out[lid] = rows[np.isin(lab[rows], np.unique(lab[seeds]))].astype(np.int64)
+            continue
+        cut = float(cut)
+        ok = grp == g
+        dist = {int(i): 0.0 for i in seeds.tolist()}
+        heap = [(0.0, i) for i in sorted(dist)]
+        while heap:
+            dv, i = heapq.heappop(heap)
+            if dv > dist.get(i, math.inf):
+                continue
+            for j, w in adjacency.neighbours(i):
+                nd = dv + w
+                if nd <= cut and ok[j] and nd < dist.get(j, math.inf):
+                    dist[j] = nd
+                    heapq.heappush(heap, (nd, j))
+        out[lid] = np.asarray(sorted(dist), dtype=np.int64)
+    return out
+
+
+def _components(np, adjacency, allowed):
+    """A label per prim (-1 where not `allowed`): the prims linked over `adjacency` through allowed prims."""
+    n = len(allowed)
+    lab = np.full(n, -1, dtype=np.int64)
+    c = 0
+    for s0 in np.nonzero(allowed)[0].tolist():
+        if lab[s0] >= 0:
+            continue
+        lab[s0] = c
+        stack = [s0]
+        while stack:
+            i = stack.pop()
+            for j, _w in adjacency.neighbours(i):
+                if allowed[j] and lab[j] < 0:
+                    lab[j] = c
+                    stack.append(j)
+        c += 1
+    return lab
+
+
+def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
+    """Per prim, the locks reaching it (sorted ids): what the split stores so the next edit re-decides only the skin of
+    the locks that changed (`territory_update`), without any earlier split kept in memory."""
+    out: list[list[int]] = [[] for _ in range(n)]
+    for lid in sorted(reach):
+        for i in reach[lid].tolist():
+            out[i].append(lid)
+    return out
+
+
+def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach, take=(), strength=None, mask=None,
+                     rows=None):
+    """(owners, weights) per prim (of `rows`, else every prim) by the Territory rule over `reach` (`territory_reach`,
+    or {lock: prims} for at least those rows):
+      1. inside a lock's root oval: that lock, whatever its mask;
+      2. a lock grows only where it reaches and its effective strength e = Strength x mask there is above 0 (`strength`
+         per lock, default 1; `mask` per lock, a factor per prim of the whole scalp, default 1);
+      3. Share (every lock not in `take`) grows wherever it may;
+      4. Take: outside every oval, the Take lock with the least d / e wins (d in its oval's frame, `oval_distance`; a tie
+         to the lowest id); a Take lock never takes skin inside another lock's oval.
+    Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e (inside its
+    own oval its Strength only), [] where they are all equal (the density divided evenly, nothing to store)."""
+    import numpy as np
+    P = _as_points(np, scalp_points)
+    n = len(P)
+    rows = np.arange(n, dtype=np.int64) if rows is None else np.asarray(rows, dtype=np.int64).reshape(-1)
+    pos = np.full(n, -1, dtype=np.int64)
+    pos[rows] = np.arange(len(rows))
+    take = {int(i) for i in take}
+    strength = strength or {}
+    mask = mask or {}
+    m = len(rows)
+    cand: list[list[int]] = [[] for _ in range(m)]
+    for lid in sorted(reach):
+        if lid not in roots:
+            continue
+        at = pos[np.asarray(reach[lid], dtype=np.int64)]
+        for k in at[at >= 0].tolist():
+            cand[k].append(lid)
+    grp = _as_groups(np, point_groups)
+    owners: list[list[int]] = []
+    weights: list[list[float]] = []
+    for k, i in enumerate(rows.tolist()):
+        p = P[i]
+        ov, rest = [], []
+        for lid in cand[k]:
+            if groups_of.get(lid, "") != grp[i]:
+                continue
+            d = oval_distance(p, roots[lid], radii.get(lid, 0.0))
+            s = float(strength.get(lid, 1.0))
+            if d <= 1.0:
+                ov.append((lid, d, s))
+                continue
+            mk = mask.get(lid)
+            e = s * (float(mk[i]) if mk is not None else 1.0)
+            if e > 0.0:
+                rest.append((lid, d, e))
+        own = [(lid, e) for lid, _d, e in ov]
+        own += [(lid, e) for lid, _d, e in rest if lid not in take]
+        if not ov:
+            best = None
+            for lid, d, e in rest:
+                if lid in take:
+                    sc = d / e
+                    if best is None or sc < best[0] or (sc == best[0] and lid < best[1]):
+                        best = (sc, lid, e)
+            if best is not None:
+                own.append((best[1], best[2]))
+        own.sort(key=lambda t: (_dist(p, roots[t[0]]), t[0]))
+        owners.append([lid for lid, _e in own])
+        ws = [float(e) for _lid, e in own]
+        weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
+    return owners, weights
+
+
+def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
+                     take=(), strength=None, mask=None):
+    """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
+    their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
+    stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
+    their owners, their reach lists); the rest of the split stays as it is, which is what a full split gives (a lock's
+    reach depends only on its own root, oval, group and Spread)."""
+    import numpy as np
+    ch = {int(i) for i in changed}
+    new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
+                          only=[i for i in ch if i in roots])
+    cand = {i for i, ls in enumerate(old_lists) if ls and not ch.isdisjoint(ls)}
+    for a in new.values():
+        cand.update(a.tolist())
+    idx = sorted(cand)
+    pos = {i: k for k, i in enumerate(idx)}
+    lists = [[lid for lid in old_lists[i] if lid not in ch and lid in roots] for i in idx]
+    for lid, a in new.items():
+        for i in a.tolist():
+            lists[pos[i]].append(lid)
+    lists = [sorted(x) for x in lists]
+    reach: dict[int, list[int]] = {}
+    for i, ls in zip(idx, lists):
+        for lid in ls:
+            reach.setdefault(lid, []).append(i)
+    reach_a = {lid: np.asarray(v, dtype=np.int64) for lid, v in reach.items()}
+    owners, _w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
+                                  rows=idx)
+    return idx, owners, lists
+
+
+def territory_bake(owners, lock_ids) -> dict:
+    """Old scenes (the user's pick, 2026-12-08: keep their look): per lock a mask over the prims, 1 where the stored split
+    gives it the prim, 0 elsewhere. With unlimited Spread and Share for every baked lock, `territory_owners` gives the
+    same owners (t153 W0: Goat 0 / 95,456 prims differ, 399,302 strands as before; Spread = Max reach lost 1,942)."""
+    import numpy as np
+    n = len(owners)
+    out = {int(lid): np.zeros(n, dtype=np.float64) for lid in lock_ids}
+    for i, own in enumerate(owners):
+        for lid in own:
+            if lid in out:
+                out[lid][i] = 1.0
+    return out
+
+
 def _has_numpy() -> bool:
     try:
         import numpy  # noqa: F401
