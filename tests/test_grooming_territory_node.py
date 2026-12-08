@@ -103,3 +103,21 @@ def test_an_oval_alone_changed_is_read_back_from_the_keys():
     got = gt.oval_changes({1, 2, 3, 4, 5}, old, new)
     assert got == {1: ov1}
     assert gt.oval_changes({2}, {2: old[2]}, {2: old[2]}) == {2: 0.5}       # named, nothing changed
+
+
+def test_a_stroke_on_baked_layers_names_only_the_prims_touched_now_or_at_the_last_split():
+    key = lambda m: gt.lock_key((0.0, 0.0, 0.0), 0.5, "g", None, False, 1.0, m)
+    old_keys, new_keys = {1: key("a"), 2: key("a"), 3: key("a")}, {1: key("b"), 2: key("b"), 3: key("a")}
+    sig = gt.mask_signature([7], [7])
+    assert sig == "7b" and gt.mask_signature([7, 8], [7]) == "7b,8"
+    old = {"locks": {"1": sig, "2": "8"}, "touched": {"7": [4, 5]}}
+    got = gt.mask_changes({1, 2}, old_keys, new_keys, old, {1: sig, 2: "8"}, {7: np.array([5, 6])})
+    assert got == {1: [4, 5, 6]}          # 2 is under a layer that is not baked: split as any change
+    # a layer added, turned off or not baked any more, or another input changed: not a stroke
+    assert gt.mask_changes({1}, old_keys, new_keys, old, {1: "7b,9b"}, {}) == {}
+    assert gt.mask_changes({1}, old_keys, new_keys, {}, {1: sig}, {}) == {}
+    moved = {1: gt.lock_key((0.0, 0.0, 1.0), 0.5, "g", None, False, 1.0, "b")}
+    assert gt.mask_changes({1}, old_keys, moved, old, {1: sig}, {}) == {}
+    rec = __import__("json").loads(gt.masks_record({1: sig, 2: ""}, {7: np.array([3]), 8: np.zeros(0)}))
+    assert rec == {"locks": {"1": "7b"}, "touched": {"7": [3]}}
+

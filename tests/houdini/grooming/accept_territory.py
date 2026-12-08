@@ -9,7 +9,10 @@
 2. Edits after the bake (Width, a handle, Spread 1 cm, Take): each local split equals the full rule (owner lists) on
    every prim the full rule agrees with the baked split, so prims whose owner SET is off the rule after an edit <= the
    bake's `differ` (the owners' order may stay the saved split's where nothing was decided again: `order_off_rule`).
-3. Undo of the four edits: outputs and owners back to the baked scene's.
+3. A stroke (value 1, 1 cm) on lock a's baked paint layer, 4 cm at most from its root where it has no skin: only prims
+   near the stroke change and only by gaining lock a, only a few prims are decided again, and prims off the full rule
+   stay at most the bake's `differ` (an older split's prims are not moved to the rule by a stroke far from them).
+4. Undo of the five edits: outputs and owners back to the baked scene's.
 """
 from __future__ import annotations
 
@@ -18,6 +21,8 @@ import json
 import sys
 import time
 import traceback
+
+import numpy as np
 
 SUITE, SCENE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 sys.path.insert(0, SUITE)
@@ -138,9 +143,33 @@ try:
         s["order_off_rule"] = sum(1 for x, y in zip(s["owners"], full) if list(x) != list(y))
         R["steps"].append(short(s))
         save()
-    for _ in range(4):
+    from apps.houdini import grooming_masks as gm
+    d3 = ga.read_data(node)
+    _l, paint = gt.pick_layer(d3, [a.id])
+    s0 = snap("before stroke")
+    P = np.frombuffer(node.parm(ga.PARM_REGIONS).evalAsGeometry().pointFloatAttribValuesAsString("P"),
+                      np.float32).reshape(-1, 3)
+    root = np.asarray(gt.parts(node, d3)["roots"][a.id], np.float32)
+    free = np.nonzero(np.array([a.id not in o for o in s0["owners"]])
+                      & (np.linalg.norm(P - root, axis=1) * U < 4.0))[0]
+    centre = P[free[0]] if len(free) else root
+    t = time.perf_counter()
+    gm.mask_stroke(node, paint.id, [list(map(float, centre))], radius_cm=1.0, value=1.0)
+    s = snap("stroke a")
+    s["s"] = round(time.perf_counter() - t, 3)
+    s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
+    ch = [i for i, (x, y) in enumerate(zip(s0["owners"], s["owners"])) if set(x) != set(y)]
+    s["changed"] = len(ch)
+    s["changed_far_cm"] = round(float((np.linalg.norm(P[ch] - centre, axis=1) * U).max()), 3) if ch else 0.0
+    s["only_gain_a"] = all(set(s["owners"][i]) - set(s0["owners"][i]) <= {a.id}
+                           and set(s0["owners"][i]) <= set(s["owners"][i]) for i in ch)
+    s["off_rule"] = sum(1 for x, y in zip(s["owners"], full_rule()) if set(x) != set(y))
+    R["steps"].append(short(s))
+    R["stroke"] = short(s)
+    save()
+    for _ in range(5):
         hou.undos.performUndo()
-    back = snap("undo x4")
+    back = snap("undo x5")
     R["steps"].append(short(back))
     R["undo_vs_baked"] = compare(baked, back)
     R["errors"] = alib.node_errors(node)[:6]

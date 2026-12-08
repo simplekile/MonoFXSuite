@@ -36,6 +36,7 @@ ATTR_BAKED = "territory_baked"            # point int array: the owners a bake k
 ATTR_BAKED_W = "territory_baked_w"        # point float array: their weights over the largest (1 each when even)
 ATTR_BAKED_LAYERS = "territory_baked_layers"   # detail JSON {paint layer id: {"lock": id, "digest": values' digest}}
 ATTR_BAKED_TOKEN = "territory_baked_token"     # detail string: which bake (the per-prim tables are kept by it)
+ATTR_MASKS = "territory_masks"            # detail JSON {"locks": {lock id: its layers}, "touched": {layer id: [prims]}}
 BAKED_NAME = "Baked split"
 BAKE_TEXT = "Regions kept as Territory layers ({n} locks)"
 
@@ -89,6 +90,48 @@ def oval_changes(changed, old_keys: dict, new_keys: dict) -> dict:
             continue
         out[int(lid)] = logic.Oval(*ov) if len(ov) == 4 else float(ov[0])
     return out
+
+
+def mask_signature(layer_ids: Sequence[int], baked: Iterable[int]) -> str:
+    """The Territory layers a lock is under, in order, each marked "b" while it reads as baked (`baked_layer_values`)."""
+    b = set(baked)
+    return ",".join(f"{i}b" if i in b else str(i) for i in layer_ids)
+
+
+def mask_changes(changed, old_keys: dict, new_keys: dict, old_masks: dict, new_sigs: dict, touched: dict) -> dict:
+    """{lock: prims} for the changed locks whose key differs only in its mask, under the same layers as at the last split,
+    all of them baked layers (`logic.territory_update`'s `mask_only`): the prims a stroke touched now or at the last
+    split (`touched`, `old_masks["touched"]`: per layer the prims whose value is not the bake's), the only ones whose
+    mask can differ from the last split's. Any other mask change is left out (split as any change)."""
+    import ast
+    old_sigs = old_masks.get("locks") or {}
+    old_touched = old_masks.get("touched") or {}
+    out = {}
+    for lid in changed:
+        a, b = old_keys.get(lid), new_keys.get(lid)
+        sig = new_sigs.get(lid, "")
+        if a is None or b is None or not sig or old_sigs.get(str(lid)) != sig:
+            continue
+        if any(not t.endswith("b") for t in sig.split(",")):
+            continue
+        try:
+            ka, kb = ast.literal_eval(a), ast.literal_eval(b)
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        if len(ka) != len(kb) or ka[:-1] != kb[:-1]:
+            continue
+        prims: set[int] = set()
+        for t in sig.split(","):
+            prims.update(int(i) for i in touched.get(int(t[:-1]), ()))
+            prims.update(int(i) for i in old_touched.get(t[:-1], ()))
+        out[int(lid)] = sorted(prims)
+    return out
+
+
+def masks_record(sigs: dict, touched: dict) -> str:
+    """`territory_masks` of a split: each lock's layers (`mask_signature`) and each baked layer's touched prims."""
+    return json.dumps({"locks": {str(k): v for k, v in sorted(sigs.items()) if v},
+                       "touched": {str(k): [int(i) for i in v] for k, v in sorted(touched.items()) if len(v)}})
 
 
 def changed_locks(named, old_keys: dict, new_keys: dict) -> set[int]:
@@ -218,7 +261,11 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
         if st != 1.0:
             strength[lid] = st
     t1 = time.perf_counter()
-    mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen, md)
+    info: dict = {}
+    mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen, md, info)
+    on = [m for m in data.territory_layers() if m.on]
+    sigs = {lid: mask_signature([m.id for m in on if m.applies(lid, groups_of.get(lid, ""))], info.get("baked", ()))
+            for lid in roots} if on else {}
     keys = {}
     for lid in roots:
         m = mask.get(lid)
@@ -228,30 +275,36 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     adjacency = ga._scalp_adjacency(scalp, centroids, sinfo["vt"]) if need_adj else None
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
             "groups_of": groups_of, "spread": spread, "take": frozenset(take), "strength": strength, "mask": mask,
-            "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"],
+            "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"], "mask_sigs": sigs,
+            "touched": info.get("touched", {}),
             "times": {"inputs": round(t1 - t0, 4), "masks": round(time.perf_counter() - t1, 4)}}
 
 
-def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=None, md=None) -> dict:
+def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=None, md=None, info=None) -> dict:
     """Per lock under a Territory layer that is on, its mask per prim (the product of those layers' results; a prim
-    reads the mean of its corners, a baked layer as baked its prims' own values). {} with no such layer."""
+    reads the mean of its corners, a baked layer as baked its prims' own values). {} with no such layer. `info` gets
+    "baked" (the layers read as baked) and "touched" (`baked_layer_values`)."""
     from apps.houdini import grooming_masks
     layers = [m for m in data.territory_layers() if m.on]
     if not layers:
         return {}
     if md is None:
         md = grooming_masks.read_masks(node, scalp=scalp)
-    baked = baked_layer_values(node, data, md, frozen, n_prims, vt)
+    touched: dict = {}
+    baked = baked_layer_values(node, data, md, frozen, n_prims, vt, touched)
+    if info is not None:
+        info.update(baked=set(baked), touched=touched)
     vprim, vpoint = vt
     return grooming_masks.territory_by_prim(data, md, vprim, vpoint, n_prims, {lk.id: lk.group for lk in data.locks},
                                             baked)
 
 
-def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None) -> dict:
+def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=None) -> dict:
     """{Territory layer id: its result per prim} for the layers a bake made that still hold their one paint layer
     (normal, full opacity, on): the split's own per-prim owners (`territory_baked`) on every prim whose corners all keep
     the bake's values, the mean of its corners where the brush changed one (`vt`: the fine scalp's vertex tables; without
-    them a layer reads as baked only while every value is). So a stroke changes the lock's skin near the stroke only."""
+    them a layer reads as baked only while every value is). So a stroke changes the lock's skin near the stroke only.
+    `touched` gets per layer read as baked the prims read from their corners (empty while every value is the bake's)."""
     if frozen is None or frozen.findGlobalAttrib(ATTR_BAKED_LAYERS) is None:
         return {}
     if frozen.intrinsicValue("pointcount") != n_prims:
@@ -280,13 +333,17 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None) -> dict:
                 continue
             vprim, vpoint = vt
             kept = (md.v[pid] == baked_point_values(np, w, vprim, vpoint, md.n)) & (md.a[pid] == 1.0)
-            touched = np.bincount(vprim, weights=(~kept)[vpoint].astype(np.float64), minlength=n_prims) > 0
+            touched_at = np.bincount(vprim, weights=(~kept)[vpoint].astype(np.float64), minlength=n_prims) > 0
             corners = np.maximum(np.bincount(vprim, minlength=n_prims), 1).astype(np.float64)
             res = md.influence_of(data, layer)
             mean = np.bincount(vprim, weights=res[vpoint], minlength=n_prims) / corners
-            out[layer.id] = np.where(touched, mean, 1.0 - layer.opacity * (1.0 - w))
+            out[layer.id] = np.where(touched_at, mean, 1.0 - layer.opacity * (1.0 - w))
+            if touched is not None:
+                touched[layer.id] = np.nonzero(touched_at)[0]
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
+        if touched is not None:
+            touched[layer.id] = np.zeros(0, np.int64)
     return out
 
 
@@ -343,6 +400,7 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     p = parts(node, data, frozen)
     n = len(p["centroids"])
     old_keys = json.loads(frozen.attribValue(ATTR_INPUTS) or "{}") if frozen.findGlobalAttrib(ATTR_INPUTS) else None
+    old_masks = json.loads(frozen.attribValue(ATTR_MASKS) or "{}") if frozen.findGlobalAttrib(ATTR_MASKS) else {}
     local = (not full and changed != model.ALL_LOCKS and old_keys is not None and frozen.findPointAttrib(ATTR_REACH)
              and frozen.intrinsicValue("pointcount") == n and ga._same_scalp(frozen, p["centroids"]))
     t1 = time.perf_counter()
@@ -357,7 +415,8 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
             idx, own, lists, w = logic.territory_update(
                 p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
                 p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
-                oval_only=oval_changes(rule_ch, old_keys, p["keys"]))
+                oval_only=oval_changes(rule_ch, old_keys, p["keys"]),
+                mask_only=mask_changes(rule_ch, old_keys, p["keys"], old_masks, p["mask_sigs"], p["touched"]))
         else:
             idx, own, lists, w = [], [], [], []
         t2 = time.perf_counter()
@@ -429,7 +488,8 @@ def _common(node, data, p, frozen) -> None:
     frozen.setGlobalAttribValue(ga.ATTR_WHORL_LOCKS, sorted(whorl))
     frozen.setGlobalAttribValue(ga.ATTR_WHORL_CENTRES, [v for lid in sorted(whorl) for v in whorl[lid]])
     for name, val in ((ga.ATTR_REGION_TOKEN, uuid.uuid4().hex),
-                      (ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())}))):
+                      (ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())})),
+                      (ATTR_MASKS, masks_record(p["mask_sigs"], p["touched"]))):
         if frozen.findGlobalAttrib(name) is None:
             frozen.addAttrib(hou.attribType.Global, name, "")
         frozen.setGlobalAttribValue(name, val)
@@ -614,6 +674,9 @@ def bake(node, data: model.GroomData, frozen) -> dict:
     if new.findGlobalAttrib(ATTR_INPUTS) is None:
         new.addAttrib(hou.attribType.Global, ATTR_INPUTS, "")
     new.setGlobalAttribValue(ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())}))
+    if new.findGlobalAttrib(ATTR_MASKS) is None:
+        new.addAttrib(hou.attribType.Global, ATTR_MASKS, "")
+    new.setGlobalAttribValue(ATTR_MASKS, masks_record(p["mask_sigs"], p["touched"]))
     if new.findGlobalAttrib(ga.ATTR_REGION_TOKEN) is None:
         new.addAttrib(hou.attribType.Global, ga.ATTR_REGION_TOKEN, "")
     new.setGlobalAttribValue(ga.ATTR_REGION_TOKEN, uuid.uuid4().hex)

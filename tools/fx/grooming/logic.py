@@ -2157,7 +2157,7 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
 
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None, with_weights=False, oval_only=None):
+                     take=(), strength=None, mask=None, with_weights=False, oval_only=None, mask_only=None):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
     stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
@@ -2166,17 +2166,22 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     `oval_only`: {lock: its oval before} for changed Share locks whose root, group, Spread, Strength and mask are as
     they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
     outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
-    decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals)."""
+    decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
+    `mask_only`: {lock: prims} for changed locks whose only change is their mask on those prims (a stroke on a baked
+    layer): the reach does not read the mask and a prim's owners read only its own mask, so only those prims (and any
+    whose reach changed) are decided again (a stroke on baked Goat 95,456 prims -> the stroke's)."""
     import numpy as np
     ch = {int(i) for i in changed}
     take_s = {int(i) for i in take}
     oval_only = {int(k): v for k, v in (oval_only or {}).items()
                  if int(k) in ch and int(k) in roots and int(k) not in take_s}
+    mask_only = {int(k): v for k, v in (mask_only or {}).items()
+                 if int(k) in ch and int(k) in roots and int(k) not in oval_only}
     new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
-    full_ch = ch - set(oval_only)
+    full_ch = ch - set(oval_only) - set(mask_only)
     cand = set()
-    old_of: dict[int, set] = {lid: set() for lid in oval_only}
+    old_of: dict[int, set] = {lid: set() for lid in (*oval_only, *mask_only)}
     for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
         if not ls:
             continue
@@ -2186,8 +2191,11 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
             if lid in ls:
                 at.add(i)
     for lid, a in new.items():
-        if lid not in oval_only:
+        if lid not in oval_only and lid not in mask_only:
             cand.update(a.tolist())
+    for lid, at in mask_only.items():
+        cand |= old_of[lid] ^ set(new[lid].tolist())
+        cand.update(int(i) for i in at)
     if oval_only:
         P = _as_points(np, scalp_points)
         grp = _as_groups(np, point_groups)

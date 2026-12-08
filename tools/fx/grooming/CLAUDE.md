@@ -2318,8 +2318,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     takes the group colour only at 1). Outputs 0 / 1 are the same in every Color by. After reopening a scene saved in
     Territory the drawables come back on the first split write or set_display.
     Paint by selection: `grooming_masks.territory_layer(node, scope, group, locks)` -> (Territory layer, paint layer),
-    making the missing ones in one undo step; one lock reuses its bake. Painting a baked layer ends its as-baked
-    reading: the lock's mask is then the paint layer's point values, a prim the mean of its corners, so it can grow
-    one ring of prims past its baked skin.
+    making the missing ones in one undo step; one lock reuses its bake. A stroke on a baked layer: prims whose
+    corners all keep the bake's values still read the bake's per-prim owners, a prim the brush reached reads its
+    corners' mean (`baked_layer_values`); before that fix the first stroke made the whole lock grow one ring of prims.
+    The split decides again only the prims the brush reached now or at the last split (`mask_changes` ->
+    `territory_update(mask_only=)`, record `territory_masks`: each lock's layers, each baked layer's touched prims),
+    when the lock is under the same layers, all read as baked, and nothing but its mask changed. Re-deciding the lock's
+    whole reach (its group) cost 4 s a stroke on Goat and moved Helen edited's 28 old-split prims to the rule, 16 cm
+    from the stroke; now 0.46 / 0.20 s, prims within 1.3 cm.
   - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
     `tests/test_grooming_territory*.py`.
