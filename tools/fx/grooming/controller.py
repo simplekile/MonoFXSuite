@@ -146,7 +146,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Click a lock", "Edit it: it shows its real strands, the others x-ray"),
     ("F", "Frame the locks being edited in the viewport (nothing selected: the whole groom)"),
     ("X", "X-ray off / on: see the selection inside the real groom"),
-    ("I", "Isolate the selection (again: show all)"),
+    ("I", "In the panel only: isolate the selection (again: show all); over the viewport I is Houdini's"),
     ("Esc", "Leave isolate, else deselect: the whole groom as strands"),
     ("Alt+click an eye", "Show only that lock or group (again: the eyes as they were)"),
     ("Right-click a row", "Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
@@ -327,6 +327,27 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return None
         return tuple(sorted(ids)) if ids else None
 
+    def _prune_isolate(self, data: model.GroomData) -> tuple[int, ...] | None:
+        """The isolate, without locks the data no longer holds (t145, the Goat's item 12: the panel once read
+        "Isolated:" with no lock and every lock was hidden). Ids gone (a drawn lock deleted or undone while
+        isolated) leave the isolate; none left ends it, so an isolate never hides every lock."""
+        ids = self._read_isolate()
+        if not ids:
+            return None
+        live = {lk.id for lk in data.locks}
+        keep = tuple(i for i in ids if i in live)
+        if keep == ids:
+            return ids
+        call = getattr(self.adapter, "set_isolate", None)
+        if call is not None:
+            try:
+                call(self.node, list(keep) or None)
+            except Exception:
+                pass
+        if not keep:
+            self.view.set_message("Isolate ended: its locks are gone; every lock shows again")
+        return keep or None
+
     def node_path(self) -> str:
         path = getattr(self.node, "path", None)
         return path() if callable(path) else str(self.node or "")
@@ -376,7 +397,7 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         data = data or self.data()
         self._last_json = data.to_json()
         self._data = data
-        self.isolated = self._read_isolate()
+        self.isolated = self._prune_isolate(data)
         self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
         key = self._infos_key(data)
         if key != self._infos_for:      # an eye, a display or the order measures nothing new
@@ -429,8 +450,9 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             self.selection = (SEL_LOCKS, kept) if kept else (SEL_NONE, ())
         elif kind == SEL_GROUP and not any(lk.group == ids[0] for lk in data.locks) and data.group(ids[0]) is None:
             self.selection = (SEL_NONE, ())
-        elif kind == SEL_ORPHAN and not any(o.id == ids[0] for o in data.orphans):
-            self.selection = (SEL_NONE, ())
+        elif kind == SEL_ORPHAN:
+            kept = tuple(i for i in ids if any(o.id == i for o in data.orphans))
+            self.selection = (SEL_ORPHAN, kept) if kept else (SEL_NONE, ())
         elif kind == SEL_LAYER and data.mask(ids[0]) is None:   # deleted, or undone away
             if self.paint_layer_id == ids[0]:
                 self.paint_off()
@@ -552,14 +574,20 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             return {"kind": SEL_NONE, "title": "", "settings": [], "measured": [],
                     "overview": overview, "attribs": attribs, "shortcuts": SHORTCUTS}
         if kind == SEL_ORPHAN:
-            o = next(o for o in data.orphans if o.id == ids[0])
+            picked = [o for o in data.orphans if o.id in ids]
+            if len(picked) > 1:          # t145: several missing locks: their names, Delete acts on all of them
+                return {"kind": kind, "title": f"{len(picked)} missing locks",
+                        "subtitle": "No longer in the hair mesh; settings kept until deleted or given to a lock",
+                        "settings": [], "measured": [("Missing", _names([o.name or f"lock {o.id}" for o in picked], 6))],
+                        "targets": [], "orphan_ids": [o.id for o in picked]}
+            o = picked[0]
             kept = ", ".join(f"{SETTING_LABELS[k]} {setting_text(k, v)}" for k, v in model.numeric(o.overrides).items()
                              if k in SETTING_LABELS) + (", Section" if model.SECTION_SETTING in o.overrides else "")
             kept = kept.lstrip(", ") or "none"
             return {"kind": kind, "title": o.name or f"lock {o.id}",
                     "subtitle": f"Missing lock from {o.group or 'no group'}: no longer in the hair mesh",
                     "settings": [], "measured": [("Kept settings", kept)],
-                    "targets": [(lk.id, lk.name, lk.match) for lk in data.locks]}
+                    "targets": self.give_targets(data, o), "orphan_ids": [o.id]}
         own, levels = self._own_level(data)
         settings, advanced = [], []
         for key in model.SETTING_KEYS:
@@ -1022,6 +1050,31 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         new = sum(lk.match == "new" for lk in data.locks) if data.orphans else 0
         return new, sum(lk.match == "unsure" for lk in data.locks)
 
+    @staticmethod
+    def give_targets(data: model.GroomData, orphan: model.Orphan) -> list[tuple[int, str, str, str]]:
+        """Where a missing lock's settings may go (t145, the Goat's item 20b: the list held all 79 locks, new ones
+        first by name, and hair_top_03 defaulted to hair_neck_22 of another group): (lock id, name, match, "offer"
+        | "other"). Offered: locks Detect marked new or to check (not drawn, not left out of the hair), those of
+        the missing lock's group first, each part nearest its root first (by name for an orphan kept before its root
+        was); every other lock after them as "other" ("Other locks..." in the panel)."""
+        def dist(lk: model.Lock) -> float:
+            if orphan.root is None or lk.drawn:
+                return math.inf
+            return sum((a - b) ** 2 for a, b in zip(lk.root, orphan.root))
+
+        def order(lk: model.Lock):
+            return (lk.group != orphan.group, dist(lk), lk.name)
+        offer = [lk for lk in data.locks if lk.match in ("new", "unsure") and not lk.drawn and not lk.excluded]
+        rest = [lk for lk in data.locks if lk not in offer]
+        return ([(lk.id, lk.name, lk.match, "offer") for lk in sorted(offer, key=order)]
+                + [(lk.id, lk.name, lk.match, "other") for lk in sorted(rest, key=order)])
+
+    def give_targets_of(self, orphan_id: int) -> list[tuple[int, str, str, str]]:
+        """`give_targets` for a missing lock by id ([] when it is gone)."""
+        data = self.data()
+        orphan = next((o for o in data.orphans if o.id == orphan_id), None)
+        return self.give_targets(data, orphan) if orphan is not None else []
+
     def reassign_orphan(self, orphan_id: int, lock_id: int) -> bool:
         """An orphan's settings and the density layers it owned go to *lock_id* (usually a lock detect
         marked new), and the orphan leaves the list. The lock keeps its id and its name (the hair-mesh piece's name, which the next
@@ -1033,11 +1086,27 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
             lk = data.lock(lock_id)
             if orphan is None or lk is None:
                 return False
+            # t145: the lock's own settings the missing lock also sets are replaced (named on the line), the rest
+            # stay (`GroomData.reassign_orphan` merges)
+            def said(key, value):
+                return f"{SETTING_LABELS[key]} {setting_text(key, value)}" if key in SETTING_LABELS else key
+            own = model.numeric(lk.overrides)
+            theirs = model.numeric(orphan.overrides)
+            replaced = [f"{said(k, own[k])} -> {setting_text(k, theirs[k]) if k in SETTING_LABELS else theirs[k]}"
+                        for k in sorted(own) if k in theirs and theirs[k] != own[k]]
+            if model.SECTION_SETTING in lk.overrides and model.SECTION_SETTING in orphan.overrides \
+                    and lk.overrides[model.SECTION_SETTING] != orphan.overrides[model.SECTION_SETTING]:
+                replaced.append("Section")
+            kept = [said(k, own[k]) for k in sorted(own) if k not in theirs]
             # its settings and the density layers it owned (v0.2a: a layer owned by a lock follows it)
             layers = data.reassign_orphan(orphan_id, lock_id) or []
             holder["text"] = f"{orphan.name or orphan.id} reassigned to lock {lk.id}"
             if layers:
                 holder["text"] += f" with its {len(layers)} density layer{'s' if len(layers) != 1 else ''}"
+            if replaced:
+                holder["text"] += f"; replaced {lk.name}'s own " + ", ".join(replaced)
+            if kept:
+                holder["text"] += f"; kept {lk.name}'s own " + ", ".join(kept)
 
         ok = self._edit(f"{UNDO_PREFIX}reassign orphan {orphan_id}", change)
         if ok:
@@ -1047,16 +1116,32 @@ class GroomController(CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMi
         return ok
 
     def delete_orphan(self, orphan_id: int) -> bool:
-        def change(data: model.GroomData):
-            orphan = next((o for o in data.orphans if o.id == orphan_id), None)
-            if orphan is None:
-                return False
-            data.orphans.remove(orphan)
+        return self.delete_orphans([orphan_id])
 
-        ok = self._edit(f"{UNDO_PREFIX}delete orphan {orphan_id}", change)
+    def delete_orphans(self, orphan_ids) -> bool:
+        """t145 (the Goat's item 19): every delete path acts on the selection, one undo step for all of them."""
+        ids = [int(i) for i in orphan_ids]
+        holder: dict = {}
+
+        def change(data: model.GroomData):
+            gone = [o for o in data.orphans if o.id in ids]
+            if not gone:
+                return False
+            data.orphans = [o for o in data.orphans if o.id not in ids]
+            holder["names"] = [o.name or f"lock {o.id}" for o in gone]
+
+        label = f"delete orphan {ids[0]}" if len(ids) == 1 else f"delete {len(ids)} missing locks"
+        ok = self._edit(f"{UNDO_PREFIX}{label}", change)
         if ok:
-            self.view.set_message(f"Missing lock {orphan_id} deleted (Ctrl+Z brings it back)")
+            names = holder["names"]
+            self.view.set_message(f"Missing lock {names[0]} deleted (Ctrl+Z brings it back)" if len(names) == 1 else
+                                  f"Deleted {len(names)} missing locks: {_names(names, 4)} (Ctrl+Z brings them back)")
         return ok
+
+    def delete_all_orphans(self) -> bool:
+        """The Missing locks header's Delete all missing: every missing lock, one undo step."""
+        data = self.data()
+        return bool(data.orphans) and self.delete_orphans([o.id for o in data.orphans])
 
     @staticmethod
     def _count(kind: str, ids) -> str:
@@ -1949,6 +2034,9 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("confirm", controller.confirm_matches)
     ui.on("reassign_orphan", controller.reassign_orphan)
     ui.on("delete_orphan", controller.delete_orphan)
+    ui.on("delete_orphans", controller.delete_orphans)
+    ui.on("delete_all_orphans", controller.delete_all_orphans)
+    ui.on("give_targets", controller.give_targets_of)
     ui.on("detect", controller.detect)
     ui.on("split_regions", controller.split_regions)
     ui.on("set_display", controller.set_display)

@@ -3,6 +3,24 @@
 ## [Unreleased]
 
 
+## [0.1.51] - 2026-12-07
+
+### Houdini
+- **MONO Grooming, Edit points**: **L** and the viewport menu's **Draw lock** inside Edit points now start Draw lock instead of ending the tool, in both the Select and Edit steps. The radial menu's **Edit points** and **Isolate selected locks** work. The viewport menu lists only the current step's items.
+- **MONO Grooming, picking**: a lock left out of the hair (excluded) is no longer picked by a click, a box or Ctrl+A, so Ctrl+A then Del no longer deletes locks you cannot see. Deleting several locks says how many went.
+- **MONO Grooming, panel**: **Del** in the panel's tree deletes the selected drawn locks, layer or missing locks (it did nothing in Houdini). Missing locks: delete every selected one in one undo step, **Delete all missing** from the Missing locks header, one short header menu. **Give settings** offers new or unsure locks nearest first (others under "Other locks..."), keeps the target's own settings and says which ones it replaced. An isolate whose locks are gone ends instead of hiding every lock. The keys list says **I** works in the panel only.
+- **MONO Grooming, Paint**: the scalp no longer shows a white and dark patchwork when Paint starts, and Esc puts the viewport's network and Display's scalp back as they were.
+
+
+## [0.1.50] - 2026-12-07
+
+### Houdini
+- **MONO Grooming, small mesh pieces**: a stray scrap of the hair mesh (a spine under 0.5 cm, far shorter than the real locks) no longer becomes a lock and no longer takes a patch of scalp and grows long hair there (on the Goat a 0.02 cm piece grew 54,000 strands). Detect leaves it out and says so. In a scene detected before, it grows nothing and its patch stays bare until you run **Detect locks** again.
+- **MONO Grooming, winding mesh warning**: a hair mesh piece whose spine zigzags over it is named in a warning, so it can be redrawn.
+- **MONO Grooming, speed**: changing a lock's root Width or Depth updates the regions in under 1 s on a dense character (the Goat: about 12 s before). The first such edit after opening a scene still splits every region (about 9-10 s there).
+- **MONO Grooming, panel**: All locks, every group and every lock is a row with a **Skin** and a **Guide** cell; the picked cell's layers or effects open under the row and one toolbar acts on it. The Effects tab is gone: effects are added, reordered, hidden, soloed and masked in the Guide stacks. Group rows show a folder icon and how many locks they hold.
+
+
 ## [0.1.49] - 2026-12-07
 
 ### Houdini

@@ -674,7 +674,11 @@ else if (hasprimattrib(0, "owner_w")) {
 
 VEX_REGION_MESH = """// per scalp prim of SCALP_FINE: how far each lock's hair mesh (same group) lies from its centroid,
 // for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it); a drawn
-// lock (no piece) by its spine and width
+// lock (no piece) by its spine and width. `region_mesh_ids` (hidden, set by update_regions with undo off): only these
+// locks, "" every lock (a local update measures again only the locks whose mesh moved)
+string only_s = chs("../region_mesh_ids");
+int only[];
+if (only_s != "") foreach (string t; split(only_s, " ")) append(only, atoi(t));
 vector c = 0;
 int pts[] = primpoints(0, @primnum);
 foreach (int p; pts) c += point(0, "P", p);
@@ -684,6 +688,7 @@ int ids[]; float ds[];
 for (int sp = 0; sp < nprimitives(2); sp++) {
     int lid = prim(2, "lock_id", sp);
     if (lid < 0) continue;
+    if (only_s != "" && find(only, lid) < 0) continue;
     string lg = prim(2, "group", sp);
     if (g != "" && lg != g) continue;
     int hp; vector uv;
@@ -4756,6 +4761,8 @@ PARM_HELP: dict[str, str] = {
     "deform_active": INTERNAL + "Shot deform on and an animated hair mesh wired in.",
     config.DATA_PARM: INTERNAL + "the groom (locks, groups, settings, layers, effects) as JSON; the panel writes it.",
     "regions": INTERNAL + "the scalp shared out between the locks (Update regions).",
+    "region_mesh_ids": INTERNAL + "the locks region_mesh measures, empty for every lock (set by the regions' local "
+                       "update, undo off).",
     config.MASK_PARM: INTERNAL + "what is painted on the mask layers, per scalp point.",
     "publish_path": INTERNAL + "the groom's last publish file.",
     "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
@@ -4994,6 +5001,10 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     regions = hou.DataParmTemplate("regions", "Regions", 1, data_parm_type=hou.dataParmType.Geometry)
     regions.hide(True)
     ptg.append(regions)
+    # the regions' local update (update_regions): region_mesh measures only these locks ("" every lock), undo off
+    rm_ids = hou.StringParmTemplate("region_mesh_ids", "Locks region_mesh measures", 1)
+    rm_ids.hide(True)
+    ptg.append(rm_ids)
     # v0.2a: what is painted on the density mask layers (per fine-scalp point; the layer list is in groom_data)
     masks = hou.DataParmTemplate(config.MASK_PARM, "Mask layers", 1, data_parm_type=hou.dataParmType.Geometry)
     masks.hide(True)

@@ -376,6 +376,21 @@ add-on's operator UI path (its session was driven directly), real ARP / Helen's 
   sessions' hython processes (up to 12, 0.5-5.7 GB each) ran through every timing; ratios between variants are
   what to read, not absolute seconds.
 
+#### S-SHOT addendum: Configure Guide Deform, Point Deform per lock (t156, 2026-12-08; `docs/plans/grooming_guide_deform_spike.md`)
+
+- **The path S-SHOT did not test.** Capture once at publish (guidedeform::2.0, Point Deform, mode Capture, Piece
+  Attribute `piece`, capture kept as `pCaptPts` / `pCaptWeights`), rest groom one BasisCurves prim per hair-mesh prim,
+  and in the shot a `rest` primvar on the anim publish's hair-mesh prims + Configure Guide Deform (Point Deform,
+  deformer = that prim): Karma deforms at render, no per-frame hair file. It follows the hair driver, not the head,
+  which is what sank (b) and (c).
+- **Numbers** (Helen sh020, today's shot deform as reference, frames 10-120): SOP Point Deform with piece p95
+  0.04-0.055 cm, p99 0.12-0.15, max 0.66-0.97, 0 locks over 1 cm; without piece max 3.3-4.9 cm. Karma render at frame
+  60 against the cache: mean pixel difference 1.4 / 255, 0.6 % of pixels over 20. Against the lead's rule: p95 passes
+  (< 0.1 cm), max does not (0.97 > 0.5 cm); render time not measured properly yet.
+- **Open:** capture size (Maximum Points 100 made the rest layer 1.5 GB), motion blur, XPU, Goat, edited / drawn
+  locks (today's FK path), and, once W2-W5 exist, the animated made mesh as the deformer instead of the hair driver.
+  Wave W5b.
+
 ### S-SKEL: UsdSkel and FBX out of Houdini 22, into Blender 5.2, with ARP names (t133)
 
 - **Question.** Which Houdini 22 nodes write the hair rig as UsdSkel and FBX (KineFX: skeleton from points, Joint
@@ -1130,14 +1145,15 @@ lesson: "files do not overlap" was wrong once).
 
 | Wave | Trạng thái | What | Files | Size | Needs | Parallel with |
 |---| --- |---|---|---|---|---|
-| **W0 Spikes** | ✅ 6 spike + anim sạch fadf38d; P7 chờ anh chọn lần 3 | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
+| **W0 Spikes** | ✅ 6 spike + anim sạch fadf38d; P7 chốt: zone theo loại lock | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
-| **W1 Measured conversion** | ◐ 083 vòng 2: tâm mỗi trạm (grooming-check còn 12 lỗi) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
+| **W1 Measured conversion** | ◐ 083 (resumed for pointed tips); item 15 ✅ bafab54, còn 8 lỗi (ddd5901) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
-| **W4 Export** | ◐ 091 | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
+| **W4 Export** | ⏸ hold (091); gom cùng W1 khi tiếp | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
-| **W5 Shot** | ◐ logic ✅ b4ec13a (090); network chờ W3 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
+| **W5 Shot** | ⏸ hold; logic ✅ b4ec13a, network dở ở 094 | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
+| **W5b Render-time deform** | ○ spike ✅ bc04075 (t156) | 1) finish the spike: Maximum Points 8-16 (capture size, match), motion blur, XPU, Goat, edited / drawn locks, render time and memory; 2) Publish writes the per-lock capture, the groom split per hair-mesh prim and the hair mesh rest; 3) MonoFX Loader: `rest` on the anim's hair mesh + Configure Guide Deform, a switch "Deform at render / Cache" (Cache by default until a real shot render is approved), falls back to the cache when the anim's point count changes or a lock cannot follow | sandbox (1); `grooming_adapter.py` (publish), `build_hda.py` (capture), `tools/fx/anim_loader/` + `anim_loader_adapter.py` (3) | S (1) + M (2) + M (2) | (1) none; (2)-(3) the user's go after (1); W5 if the made mesh is the deformer | W1-W4 |
 | **W6 Sim fallback** | ○ | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
@@ -1607,6 +1623,16 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-08, Root area coverage left as it is (the user: "Để vậy đi").** 103's Helen pictures (sandbox
+  `t154_territory_w4/gui6/`): on the new rule (every lock Root spread 0, no bake) Helen's ovals cover 12 % of the
+  scalp, 22,930 strands against today's baked 99,929 (Root spread 1 cm: 78,353, 73 % bare). No coverage change: old
+  scenes keep their bake, the rule stays. 103 fixes the edge pile-up found there (an oval past the scalp edge put
+  roots in a line on the border, hair_bang_08: 15 coincident pairs) on its branch with a test. The user also said
+  "Lọn vẫn chưa nhọn đầu": 097's fix (c525fcc) covers new drawn locks only; mesh locks still stop on a flat line
+  (v0.3 note 19), whose fix the user chose as the lock's own measured sections (P6, v0.4 W1, on hold).
+  Then the user picked that fix ("1"): W1 Measured resumes in 083 (lead merged in, measured sections to the
+  mesh's tip, the 8 fails, t109's tip numbers on Helen); 083 says whether it lands in v0.3.x or v0.4, the user decides.
+
 - **2026-12-07, S-ROOT on a clean anim done (t136 + t135 `out_clean/`):** branch
   `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT on a clean anim" in section 4. Clean anim = W2's rig mesh
   turned per ring by the transfer tube's rotation since the rest frame, FK with rest lengths: no method kink, stretch
@@ -1635,6 +1661,66 @@ counted: the production pilot after the release, and any spike that sends a deci
   network RIG_SKEL / RIG_SKIN / RIG_BONES_SHOW, UI mockup A). Left for later: the HUD joint name (`joint_near` ready),
   a GUI pass, P8's per-lock side override. To check at item 5: Helen gets 18 l / 18 r / 26 x, her bangs and base
   inside P8's 1 cm centre band; compare with the hand-made side list before W4 freezes names at the first publish.
+- **2026-12-07, the user's try of 095's build (goat_try.hiplc), v0.3 asks:** (1) a click on a group row's cell
+  expands its lock layers unasked; (2) the UI still flickers on an edit; (3) a new drawn lock should take its
+  group's name (hair_top_NN, not drawn_NN): these three to 095. (4) Edits and parm changes still cook slowly, Mesh
+  display no faster (is the skin too big?): session 096. (5) Locks have no pointed tip (the outline stays wide to
+  the end): session 097, which proposes the fix before building it.
+- **2026-12-08, one v0.3.x release via 095 (the user: "One release via 095").** 095 merges 096's
+  `claude/grooming-cook-speed` (draw a lock 5.3 -> 1.85 s, edit after undo 7.2 -> 2.0 s, hython, byte-equal output)
+  and 097's `claude/grooming-lock-tips` (new drawn locks taper 0, picks A + B), runs pytest and accept `--only` the
+  touched steps, then prepares. Release only on the user's word in 095. Open: the first region edit after opening
+  a scene is still 7-15 s; Region subdivisions 2 -> 1 is the user's / artists' call.
+- **2026-12-08, influence / overlap review (the user: "phần influence, overlap hơi rối; chân tóc không bám theo
+  shape nữa").** Session 098 (from `claude/grooming-v03x-goat-menus`) explains how a lock takes skin (Compete,
+  Overlap, Max reach, mesh limit, influence layers, density split), proposes 2-3 simpler setups for the user to pick
+  (no code before the pick), and traces roots leaving their lock's shape on the Goat. Open as a v0.3.x speed item:
+  the Overlap step runs over the whole scalp on every region edit.
+- **2026-12-08, influence direction (the user: "Ok" to two steps).** v0.3.x: option C in 098 (new drawn lock
+  Compete + Influence 1 + its neighbour's Max reach, Max reach shown on the lock's row, clearer tooltip, "% roots
+  outside the oval" line), released together with 099's scalp-only input (10c2d89). Later (v0.4): a Territory layer
+  replaces the Influence layer: a per-skin-cell mask like density (white = this lock may grow, black = not, a
+  neighbour may), with Influence (strength), spread cm (folds Max reach) and take / share (folds Overlap) as the
+  layer's parms; the 3-meaning Influence slider and the below-1 give-up rule go. 098 makes 2-3 mockups first.
+- **2026-12-08, render-time deform goes into v0.4 (the user: "Cho vào plan v4").** The lead's t156 spike (after the
+  market survey, `docs/research/grooming_market_2026-12.md` on 104's branch): Point Deform captured per lock, run by
+  Karma through Configure Guide Deform, matches today's shot cache (p95 0.05 cm) with no per-frame hair file. Wave
+  W5b in section 6 (finish the spike, publish, loader); held with the rest of v0.4.
+- **2026-12-08, Territory W2+W3 merged, W4 checked; two rule changes (the user: "Đồng ý 1 2").** W2 (4b4c586) +
+  W3 (5ce6601) merged into `claude/territory-w4` (7b53cac, pytest 2149); W4 by 103 on `claude/territory-w4-check-63cd13`
+  (2 fixes d96256a / 5fc46c6, accept --only territory 12/12, old scenes byte-equal). Decided: (1) a lock's roots are
+  scattered inside its root oval, same strand count (17-27 % fell outside by up to 0.34 cm, the cell size);
+  (2) Share adds: each lock keeps its full density in an overlap; Take beats Share, inside an oval overlap too
+  (today Take never enters another lock's oval, so at Spread 0 it did nothing). 103 does both. Open: what a Territory
+  layer does at Spread 0 (a lock reaches only its oval and always grows there, so painting changes nothing) and the
+  group stroke speed (1.1 s Helen / 3.9 s Goat). Then the user dropped Territory layers ("Bỏ terr"): the oval decides
+  where roots grow, density paint cuts, one per-lock overlap toggle decides who keeps an overlap; Spread goes to
+  Advanced; the Color by view stays; old scenes keep the bake as hidden frozen data. Visible names (the user's pick of the lead's
+  proposal): the toggle "Exclusive", "Root spread (cm)", view "Color by Root area"; internal names unchanged.
+- **2026-12-08, Territory picked: mockup D (the user: "the best").** B's data model + C's painting: Spread (cm) and
+  Take / Share are lock settings inheriting All locks -> group -> lock like Density; a Territory layer = mask +
+  Strength under its lock or group row; view "Color by Territory" (each lock's skin and oval); paint follows the
+  selection (a lock paints its own layer, made on first use; a group its group's). Design in
+  `docs/plans/grooming_influence_review.md` section 5 (098's branch). v0.4 work, on hold with v0.4; no code yet.
+  Option C (5781f6f, with 099's scalp-only input) ships as the next v0.3.x after PR #88.
+- **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
+  resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
+  next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
+  Running v0.3 work: 093 (12 GUI fixes), then 095 (new menus, layout A).
+- **2026-12-07, merge order (the user: "After W1 part 1", "Do them later").** W1 and W4 go into the lead together once
+  083's grooming-check is clean (8 fails left): W1 first, HDA rebuilt, then W4 with 091's resolution
+  (shared notes `w4_083_merge_i15.md`). 083's item 15 publish part is done (29751f4 + bafab54, pushed). 088's W3
+  leftovers (HUD joint name, GUI pass, P8) wait until the v0.3 patches are out.
+- **2026-12-07, v0.3 first (the user: "vậy ưu tiên v03, UI mới cũng v03.x").** v0.3 work goes before v0.4:
+  bug fixes, speed and the new panel / menu items asked from the Goat (viewport Isolate / Hide / Frame / Include,
+  lock Duplicate / Copy / Move to group, group Rename / Delete / Exclude, keep the old name on Give settings) ship
+  as v0.3.x patches through main, not in v0.4. After each v0.3.x release the lead merges main into
+  `claude/grooming-v04-lead`. v0.4 sessions keep running but yield the GUI lock and session slots to v0.3 work.
+- **2026-12-07, P7 decided (the user's pick: "Zone per lock kind").** The root zone is set per lock kind: back and
+  base locks 10 % of the strand blended over 10 % (they pass every limit on both clean anims); the bangs get their own
+  zone, decided on the first real bang anim (sh020's bangs fail every zone on the transfer-made anim). Until then the
+  bangs use 3 / 9 cm, the closest measured on sh020, and say so in the per-lock report. W5's network half carries a
+  zone per lock kind (kind from the lock's group / side, as W3 reads it) instead of one 10 % / 30 % default.
 - **2026-12-07, P7 after the pinned re-run (the user: "Judge on a clean anim").** P7's zone is judged on a test anim
   without the cards' faults (rest = the groom's rest, no rest-pose bend, no crumple); until then W5 uses 10 % / 30 %
   as its default (the only zone passing sh025). The pin is not built (roots already meet 0.0086 cm). 080 makes the
@@ -1667,6 +1753,65 @@ counted: the production pilot after the release, and any spike that sends a deci
   each edit, `_write_weights` 0.55 s (99k `setAttribValue`), `overlap_owners` 0.68 s, `region_candidates` 0.62 s.
   Repro `t137_goat_groom/scripts/time_edits.py`. Ideas: shrink only near the changed prims, cache the split parts,
   write weights from a string, no re-split when only the tip widened.
+  (6) L inside Edit points ends the tool instead of starting Draw lock (GUI, Houdini 22.0.466, main 9f7252a, scene
+  `t137_goat_groom/work/char_Goat_Little_grooming_v001.hiplc`): Houdini's Select comes back and the status reads "Edit
+  points / Draw lock ended, the select tool was picked" (`grooming_points_state.py` ~3104); Tools › Draw lock works.
+  Suspects: the state's `pk.TOOL_KEYS` binding (~2806) against the workspace L hotkey (`grooming_workspace.py` ~204) or
+  Houdini's own. UX note: a drawn lock joins group "main" even when that group is hidden, so it draws no hair.
+  More (same session): L works with no tool on and fails in both Edit points steps; B through the same `pk.TOOL_KEYS`
+  works, so Houdini's own L in the viewer is the suspect (`points_keys.py` ~56 says L was checked free). (7) The radial
+  menu (C) › Edit points does nothing (twice; panel Tools › Edit points and Enter work). (8) Ctrl+A in the Select step
+  picks excluded mesh locks (52 picked, 3 drawn not excluded), and a click near a drawn lock picked an excluded one too:
+  a bug unless excluded locks are meant to be pickable for Include. Once, Del in the Select step did nothing (not
+  reproduced).
+  Round 2 (same session and scene): (6) corrected: the viewport right-click item "Draw lock (L)" inside Edit points ends
+  the tool the same way, so it is the state's own switch points -> draw (`tool_draw`), not Houdini taking L; radial (C)
+  › Edit points and › Isolate selected locks do nothing either (radial › Draw lock from no tool works); likely one
+  cause. (9) Panel tree: Del does nothing (1 or 2 drawn locks selected, focus in the tree); the trash button and the
+  row menu's Delete drawn lock work, several locks in one undo step: the `QShortcut(Key_Delete, tree,
+  WidgetShortcut)` (`ui.py` ~1800) never fires in Houdini. (10) Viewport Ctrl+A then Del in Edit points deleted 12
+  drawn locks at once, forehead_01..08 among them (drawn but excluded, no hair): hidden replacement locks go unseen;
+  no result line for a multi-delete (one delete says "Deleted X; its skin to Y"). Ctrl+Z restores all. (11) I over the
+  viewport is Houdini's own (dives into the HDA's network); the KEYS list says "I Isolate the selection" without
+  "panel only". (12) Once the panel showed "Isolated:" with an empty list, every lock hidden, without I (after Esc
+  presses around Edit points / Draw lock; not reproduced). (13) drawn_02 (3.4 cm, 222 strands) drew nothing while
+  selected, no strands, no tube, isolated too; its tube showed once another lock was selected (not dug into).
+  (14) Missing locks: Delete only one at a time (row menu → `delete_orphan(one id)`); the Missing locks header menu
+  has only "Give settings of X to"; panel Del (`SP.delete_selected`) skips orphans: no batch delete. (15) Menus: the
+  viewport menu in the Select step lists every Edit-step item too; the viewport menu has no Isolate, Hide, Frame,
+  Include / Exclude, Flip root, Reset shape; the lock-row menu has no Duplicate, Copy / Paste, Move to group; the
+  group menu has no Rename, Delete, Exclude group. Worked: I / Esc in the panel, Alt+click an eye (solo and back), row
+  Isolate, F in the panel, multi-delete from the menu and trash button, Ctrl+Z, radial › Draw lock.
+  Lead: (6)(7)(8)(9)(10)(12)(13)(14) are bugs for card 093; (11) a KEYS-list wording fix there; (15) is feature asks
+  for the user to pick (v0.4 panel work, not a v0.3 patch).
+  Round 3, Paint / Erase (drawn_01 › New density layer D = 0 › New paint layer): (16) Esc out of Paint in the viewport
+  left the scalp hidden (only strands, tool Houdini's View) with Display › X-ray ticked though X was never pressed;
+  X-ray off did not bring the head back, Display › Scalp did. Expected: Esc restores the display from before Paint.
+  (17) Entering Paint with Scalp shows: Layer drew a patchwork of white and dark faces on an all-black layer (legend
+  "dark: not painted"), through the first stroke; after the first Ctrl+click erase it drew right (uninitialised
+  colours or z-fighting). (18) Panel Del does nothing on a selected density layer either (same tree QShortcut as
+  (9)); row menu Delete works. Worked: B starts Paint, LMB paints and the D = 0 layer removes strands under it, wheel
+  radius (1 → 2.14 cm), Ctrl+click erase, F swaps Paint / Erase (HUD and bar follow), bar Eraser box, radial › Erase,
+  right-click menu (Paint/Erase, Scalp shows, Radius, Grey 0.5), panel Scalp tabs Layer / Result / Roots, Fill white,
+  Invert, Clear, Ctrl+Z / Ctrl+Shift+Z one step per stroke. Not tested: Ctrl+Shift+drag radius, Softness (the test
+  tool cannot hold a modifier during a drag). Lead: (16)(17)(18) go into card 093.
+  (19) Missing locks in batch, repro (hair mesh rewired to a 1-point Add SOP, Detect: Locks 11 drawn + Missing 68,
+  "missing 68"): the Missing locks header shows only the groom info and its menu is 68 "Give settings of X to ›"
+  submenus in two screen-high columns, no Delete all / Give all; with 5 missing selected the properties show only
+  the first, Del does nothing, the trash is disabled (tooltip names layers and drawn locks only), the row menu's
+  Delete missing lock and the properties' Delete remove one only (properties: the first, and the selection drops).
+  68 locks take 68 deletes. Each delete is its own undo step and undo brought all 79 back with overrides
+  (hair_neck_04 density 49.82, influence 0). Ask: every delete path acts on the selection (one undo step), Delete
+  all missing on the header, one short header menu. Card 093 item 7 widened to this.
+  (20) Give settings (missing → lock), repro: Transform SOPs before input 1 move hair_neck_04 and hair_top_03 by 1.5x
+  their length, Detect: missing ids 5 / 31, new hair_neck_22 (127) / hair_top_41 (128). Works both ways (properties
+  and row submenu), target goes ok, undo restores. Issues: (a) a target with its own settings loses them silently
+  (`model.reassign_orphan`: `lk.overrides = dict(orphan.overrides)`; hair_top_03 → hair_neck_05 replaced {density
+  34.71, influence 0, influence_mode 0} with {density 661.16, depth_mult 1.25}); (b) the drop-down and submenu list
+  all 79 locks, excluded and drawn too, new ones first by name: hair_top_03 defaulted to hair_neck_22 (another group);
+  wanted: new / unsure locks, nearest of the same group first, the rest under "Other locks…"; (c) the target keeps its
+  new name (by design per the docstring); a "keep the old name" choice is a feature ask. Lead: (a)(b) into card 093,
+  (c) for the user.
 - **2026-12-07, S-ANIM and S-ROOT done (t134, t135):** branch `claude/grooming-v04-s-anim-root-5ec895`, blocks
   "S-ANIM result" and "S-ROOT result" in section 4. S-ANIM: transfer T-a meets its 0.1 cm (sh025 0 / 2,806, sh020
   1 / 7,381 lock-frames) but its tube kinks at the root on sh025; the Blender anim publishes 61 tubes x 192 points at

@@ -2114,6 +2114,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `Run` and takes its rows out of `NOT_HERE`; the limits there and in `qc_metrics.SHOT_LIMITS` are the plan's and are
   held equal by `tests/test_grooming_accept_v04.py`. The module must import without `hou`. Shot metrics (grooming-check
   section 1b) grade every pair of frames and every strand; "nothing measured" fails.
+- **A crumb of the hair mesh is not a lock** (v0.3 patch, 2026-12-07, t139). Skin no root oval covers goes to the hair
+  mesh lying nearest it, whatever that mesh's size: the Goat's 0.02 cm neck piece (nearest other mesh 3.2 cm away) held
+  180 cm2 and grew 53,988 strands (26,994 by area + 26,994 start extras, its skin being all "floating"). Rule
+  `logic.crumb_flags`: spine under `config.CRUMB_CM` 0.5 AND under `CRUMB_SHARE` 0.1 of the longest piece (wrong Units
+  must not drop real locks). Shortest real lock: Goat 10.6 cm, Helen 13.2 cm. Detect makes no lock of it; a lock an
+  older Detect stored grows nothing (`assign_pieces(crumbs=)`, so its skin is bare until Detect) and Detect removes it,
+  not as missing. Preflight and the assign SOP warn; it is not counted as undetected. Crumbs still count in
+  `unique_names` (a per-lock-named mesh holding a crumb loses its name, as before).
+- Preflight also warns when a spine winds over its mesh (`logic.winds`: turns over 400 deg AND longer than 1.7 x the
+  piece's bbox diagonal). The Goat's forehead tuft (two-tipped crescent): 48 cm, 478 deg, 1.94; real locks at most
+  340 deg, 1.51. Warning only: such a mesh is a model error the user redraws (the user, 2026-12-07); no tool-side fix. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
+  Check: `accept_v03.py --only crumb`, `tests/test_grooming_crumb.py`.
 - A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
   first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
   delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
@@ -2206,3 +2218,54 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh's rest lengths, ring 0 riding the scalp: no stretch or kink from the method, the cards' rest bend and root lift
   dropped; a card's bending motion stays. Sandbox `t136_clean_anim/out/<shot>/rig_mesh.$F4.bgeo.sc` for W5 / W7. W2's
   root ring sits up to 2.55 cm off the scalp at rest and turns with the hair: strand roots must come from the zone.
+- Local region update speed (v0.3 patch, 2026-12-07; sandbox `tests/t144_regions_speed/`): a Width / Depth edit on
+  char_Goat_Little (76 locks, 95 k skin prims) cost 6 s in the GUI and 10-15 s in hython; the answer is the same to the
+  byte (both Goat scenes, 12 edits single-threaded, regions / data / outputs 0 and 1 against the build before; pytest's
+  local = full trials). What it keeps, and why each is safe:
+  - `_LAST_SPLIT[12]` `given`: per lock under 1 the skin it gave up, with its key; reused for a lock whose root, oval,
+    group, Influence, mask and first-split territory are the same (`_shrink_given(reuse=)`).
+  - `region_mesh` cooks only the locks whose inputs changed (hidden parm `region_mesh_ids`, set and reset with undo
+    off around one cook; per lock key: its piece's prims, points and P, or a drawn lock's spine; the scalp's digest):
+    their columns are spliced into the last `MeshNear` after checking the layout, else a full cook. Nothing changed: a
+    NEW MeshNear on the same arrays (callers compare the mesh before and now by position, never by identity: the same
+    object skipped region_candidates' mesh pass, 12 points off).
+  - The fine scalp (`_scalp_info`: vertex tables, centres, groups, digest, a per-scalp cache dict) while SCALP_FINE has
+    not cooked again and P is the same; centres and groups are `logic.ScalpList` (a list keeping its read-only numpy
+    array and a `memo`: `_roots_on_skin`'s prim per root). Per-scalp caches in logic: each root's distance column,
+    oval cover, past-reach column (`region_candidates`, `overlap_owners`).
+  - `MeshNear.matrix` (`_mesh_matrix`, read-only, one per MeshNear) and `.uniform`; `_write_split` keeps the owners
+    and weights it froze (`_LAST_SPLIT[13]` / `[14]`) and compares lists instead of reading 95 k points back.
+  - `update_regions` pauses Python's cyclic GC (its full collections cost 0.05-0.2 s at random); everything else is
+    the same arithmetic in numpy, broadcast in the same order (`_OvalRows`, `_nearest_cells`, mask arrays in
+    `_shrink_again`): a min / argmin of the same values, never a sum in another order.
+  - Not done (risky for byte-equality): caching `_settle` / `_shrink_again` across edits.
+  - hython, `t144/py/timing.py`, medians of 5 (machine at ~20 % load from other sessions): v001 Width 0.90 s, Depth
+    0.89 s; ctl_infl1 Width 0.74 s, Depth 0.80 s (before: ~12 s / ~7-8 s). The first edit of a session is still a full
+    split (8.9-9.8 s): the last split's inputs live only in memory. Influence edits on v001 ran 1.2-1.4 s
+    single-threaded (not the target; the shrink's settle on ~16 k given points dominates).
+- t145, v0.3 patch for the Goat's GUI findings 6-20 (`docs/plans/grooming_v0_4.md` on the v0.4 lead branch):
+  - Never change the viewer's state from inside the points state's own callback (`onMenuAction`, the menu-item keys
+    L / B): `_defer` the `gw.toolbar("set_tool", ...)` call. Done inline, Houdini took the state change for the artist's
+    pick, `_came_back` ended the tool ("Edit points / Draw lock ended, the select tool was picked"). Points <-> Draw
+    keeps the viewer in the node's state: `_end_shape_tool(keep_viewer=True)` -> `exit_tool("switch", False)`.
+  - The viewport menu shows only the step's own items (`points_keys.step_item_ids`, `onMenuPreOpen` sets "visible").
+  - `pickable()` leaves out excluded locks unless already picked: a click, a box or Ctrl+A never takes a lock that
+    grows no hair (Ctrl+A then Del deleted 8 excluded drawn locks unseen). A multi-delete says "Removed N locks".
+  - Panel Del: a `QShortcut` on the tree never fires in Houdini (its own Delete wins). `_LayerTree` accepts the
+    `ShortcutOverride` and handles Delete / Backspace in `keyPressEvent` -> `GroomingUI._delete_key`.
+  - Missing locks act on the whole selection: `delete_orphans(ids)` one undo step with a result line, header "Select
+    all missing" / "Delete all missing" (`delete_all_orphans`), several selected show one Properties. Give settings
+    (decision for the Goat's 8a): the missing lock's settings are MERGED into the target's own overrides (a setting
+    both have takes the missing lock's value) and the line names what was replaced. Offered first: new / unsure locks,
+    same group, nearest by `Orphan.root` (kept at Detect, written to JSON only when known); every other lock under
+    "Other locks...".
+  - The isolate drops ids that are no longer locks on refresh (`_prune_isolate`); none left ends it, so the panel never
+    reads "Isolated:" over an empty list.
+  - Paint: the scalp drawable is coloured before it is made (made white and coloured after, it drew a white / dark
+    patchwork until the first stroke); Esc puts the viewer back in the network it showed before Paint
+    (`_pwd_back`) and draws Display's scalp / source overlays again (`_restore_display`).
+  - The KEYS list says I is panel only (over the viewport I is Houdini's: it dives into the HDA).
+  - Not changed (the user's call): new menu items (viewport Isolate / Hide / Frame / Include, lock Duplicate / Copy /
+    Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
+    "main" even when that group is hidden, so it draws no hair: noted only.
+  Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.

@@ -772,7 +772,9 @@ def install_tree_tools(ui) -> None:
 
 def delete_selected(ui) -> None:
     props = ui._props or {}
-    if props.get("kind") == "layer":
+    if props.get("kind") == "orphan" and props.get("orphan_ids"):   # t145: every selected missing lock
+        ui._fire("delete_orphans", list(props["orphan_ids"]))
+    elif props.get("kind") == "layer":
         ui._fire("delete_layer")
     elif props.get("drawn_ids"):
         ui._fire("delete_drawn", list(props["drawn_ids"]))
@@ -783,10 +785,15 @@ def update_tree_tools(ui, props: dict) -> None:
     if trash is None or props.get("kind") == "layer":
         return
     drawn = props.get("drawn_ids") or []
-    trash.setEnabled(bool(drawn))
+    missing = (props.get("orphan_ids") or []) if props.get("kind") == "orphan" else []
+    trash.setEnabled(bool(drawn) or bool(missing))
+    if missing:       # t145: missing locks are deleted from the trash too, every selected one
+        trash.setToolTip(f"Delete {len(missing)} missing locks (Del): their settings go; Ctrl+Z brings them back"
+                         if len(missing) > 1 else "Delete missing lock (Del): its settings go; Ctrl+Z brings it back")
+        return
     trash.setToolTip("Delete drawn lock (Del): its skin goes back to its neighbours; Ctrl+Z brings it back" if drawn
-                     else "Delete: the layer (Del); a density layer goes with its mask; a drawn lock. Ctrl+Z brings"
-                          " it back")
+                     else "Delete: the layer (Del); a density layer goes with its mask; a drawn lock; missing locks."
+                          " Ctrl+Z brings it back")
 
 
 def row_menu(ui, row: dict, menu: QMenu, ids: list[int]) -> None:
