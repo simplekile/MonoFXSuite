@@ -507,6 +507,7 @@ MEASURED_TIP_MIN_SAMPLES = 8
 MEASURED_TIP_MIN_SHARE = 0.25
 MEASURED_TIP_MAX_SHARE = 0.2           # a run-on is at most this share of the spine's length (a curled cap's far side
                                        # lies past its end too; only samples nearest the last station count)
+MEASURED_TIP_STATIONS_MIN = 3
 MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
