@@ -131,7 +131,7 @@ INFLUENCE_BAND_CM = 10.0
 # value = no limit, what a bake of an old scene's owners sets). The one place the default is set
 TERRITORY_SPREAD_CM = 0.0
 TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0..this
-TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (wins open skin by distance / strength) from this, else Share
+TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (has an overlap alone) from this, else Share (adds its density)
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 4     # 3: footprints on the skin, whorls recorded; 4 (v0.4): Territory (root oval + Spread, Share / Take)

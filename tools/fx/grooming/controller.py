@@ -146,9 +146,10 @@ SETTING_TIPS: dict[str, str] = {
     "spread_cm": "How far the lock's skin reaches past its root area (Width x Depth at the root), in cm along the "
                  "skin. 0: its root area only; no limit: a scene from before Territory, kept as it grew (its "
                  "Territory layer says where). Its hair mesh gives it no skin. A Territory layer can take skin away",
-    "territory_take": "Where the skin of several locks overlaps. Share: each grows there and they divide the "
-                      "density. Take: the lock takes the skin from the others, by distance and its Territory "
-                      "layers' Strength",
+    "territory_take": "Where the skin of several locks overlaps, root areas too. Share: each grows there at its "
+                      "own full density, so the overlap is as dense as all of them together. Take: the lock has the "
+                      "overlap alone and the Share locks do not grow there; between Take locks the nearer one wins, "
+                      "weighed by its Territory layers' Strength",
 }
 
 DISPLAY_LABELS: dict[str, str] = {

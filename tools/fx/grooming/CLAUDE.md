@@ -2289,7 +2289,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `_LAST_SPLIT` / `SPLIT_HISTORY` describe the rule before (`config.REGION_RULE_BAKED` 3); `logic.region_owners` and
   friends stay only for older tests.
   - Rule (`logic.territory_*`): a lock reaches its root oval plus Spread walked along the skin (`spread_cm`, default 0;
-    -1 = its whole group piece); Share by default, Take wins by d / e outside ovals; Territory layers give e = Strength x
+    -1 = its whole group piece); Share by default, Take wins by d / e (inside ovals too since W4's follow-up); Territory layers give e = Strength x
     mask. A mesh gives no territory (the user's call). `REGION_RULE` 4.
   - The frozen split carries what the next edit needs, never memory: point `territory_reach` (locks reaching the prim)
     and detail `territory_inputs` (per lock `lock_key`: root, oval, group, Spread, Take, Strength, mask digest). An edit
@@ -2326,6 +2326,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     when the lock is under the same layers, all read as baked, and nothing but its mask changed. Re-deciding the lock's
     whole reach (its group) cost 4 s a stroke on Goat and moved Helen edited's 28 old-split prims to the rule, 16 cm
     from the stroke; now 0.46 / 0.20 s, prims within 1.3 cm.
+  - After W4 (the user's calls via lead 077, 2026-12-08; plan "Sau W4"): Share ADDS, Take beats Share everywhere.
+    Every Share owner of a prim keeps its full density there (frozen point `owner_div`, 1 per adding owner, read by
+    `region_prims` -> density = sum d_k / div_k and by `region_cut` -> `share_w`); where a Take lock grows the Take lock
+    of least d / e owns the prim alone, inside another lock's root oval too. Baked owners (`divide`, from
+    `baked_layer_values`: baked value > 0 and not touched by a brush) still divide among themselves by e, so an old
+    scene's frozen split has no `owner_div` and opens byte-equal (Goat, Helen edited, Helen v01 checked).
+    `owner_div` is written only when a prim has a non-baked owner beside others.
+  - Spread 0 locks keep every root inside the root oval: the split writes detail `territory_oval` (lock ids) and
+    `territory_oval_frames` (11 floats a lock: root, a, b, half axes), `whorl_tag` puts them on the spine (`oval_only`,
+    `oval_*`, in the cache key only when on) and `root_pick` moves each root outside the oval (own roots: the whole
+    strand and skinprim; start roots: `start_pos`) to the best of `OVAL_FILL_TRIES` (12) candidates on the lock's
+    skin inside the oval, farthest from the roots already there. Same count; Helen hair_base_22 55 / 152 outside ->
+    0, Goat hair_tail_07 38 / 141 -> 0. Use the split's oval, never the network's `fp_*` footprint: it sits ~3 mm
+    and ~10 deg off `logic.root_oval`, and moving into it left 41 roots outside. Not moved: whorl roots, density
+    layer roots (`hairgen_layers`); `thin_order` orders start roots by their place before the move.
   - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
     `tests/test_grooming_territory*.py`.
   - W4 GUI check (plan "W4 kết quả", sandbox `tests/t154_territory_w4/`): every name the panel asks through `_call(name)`

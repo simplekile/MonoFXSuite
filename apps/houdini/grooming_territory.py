@@ -3,7 +3,10 @@ the bake of an older scene's split, the Color by Territory view and Paint by sel
 
 The rule is `logic.territory_*` (W1): a lock's territory is its root oval plus its Spread (`spread_cm`, walked along the
 skin; default `config.TERRITORY_SPREAD_CM` 0), overlapping territories Share unless a lock Takes (`territory_take`),
-Territory layers (mask x Strength) arbitrate. A mesh gives no territory (the user's call, 2026-12-08).
+Territory layers (mask x Strength) arbitrate. A mesh gives no territory (the user's call, 2026-12-08). Share adds: each
+owner keeps its full density (`owner_div` 1), an older scene's baked owners still divide among themselves; Take has an
+overlap alone, inside root ovals too; a Spread 0 lock's roots stay inside its root oval (`territory_oval`, root_pick)
+(the user's calls after W4, 2026-12-08).
 
 What the frozen split holds for the next edit (no memory of an earlier split, the W0 prototype t153): per point the locks
 reaching it (`territory_reach`), per lock the inputs it was split with (detail `territory_inputs`). An edit re-decides only
@@ -37,6 +40,8 @@ ATTR_BAKED_W = "territory_baked_w"        # point float array: their weights ove
 ATTR_BAKED_LAYERS = "territory_baked_layers"   # detail JSON {paint layer id: {"lock": id, "digest": values' digest}}
 ATTR_BAKED_TOKEN = "territory_baked_token"     # detail string: which bake (the per-prim tables are kept by it)
 ATTR_MASKS = "territory_masks"            # detail JSON {"locks": {lock id: its layers}, "touched": {layer id: [prims]}}
+ATTR_OVAL = "territory_oval"              # detail int array: the locks of Spread 0, whose roots stay inside their root oval
+ATTR_OVAL_FRAMES = "territory_oval_frames"   # detail float array: per lock of ATTR_OVAL its root, a, b, sa, sb (11)
 BAKED_NAME = "Baked split"
 BAKE_TEXT = "Regions kept as Territory layers ({n} locks)"
 
@@ -96,6 +101,28 @@ def mask_signature(layer_ids: Sequence[int], baked: Iterable[int]) -> str:
     """The Territory layers a lock is under, in order, each marked "b" while it reads as baked (`baked_layer_values`)."""
     b = set(baked)
     return ",".join(f"{i}b" if i in b else str(i) for i in layer_ids)
+
+
+def oval_locks(spread: dict) -> list[int]:
+    """The locks whose territory is their root oval alone (Spread 0, `parts`' spread): the network keeps every root of
+    theirs inside the oval (root_pick), so the hair stands where the territory is (the user's call, 2026-12-08)."""
+    return sorted(int(k) for k, v in spread.items() if v is not None and float(v) == 0.0)
+
+
+def oval_frames(lock_ids, roots: dict, radii: dict) -> list[float]:
+    """Per lock of `lock_ids` the root oval the rule split it by: its root on the skin, width axis a, depth axis b,
+    half Width sa, half Depth sb (11 floats; a radius r: a circle, a / b any pair across). The network keeps the
+    lock's roots inside THIS oval: its own footprint (region_frame's fp_*) is laid from the root's nearest point of the
+    lock's region and the spine's axis, up to 3 mm and 10 degrees from it (t154 W4, Helen hair_base_22)."""
+    out: list[float] = []
+    for lid in lock_ids:
+        fp = radii[lid]
+        if isinstance(fp, logic.Oval):
+            a, b, sa, sb = fp.a, fp.b, fp.sa, fp.sb
+        else:
+            a, b, sa, sb = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), float(fp), float(fp)
+        out.extend([*map(float, roots[lid]), *map(float, a), *map(float, b), float(sa), float(sb)])
+    return out
 
 
 def lock_signatures(data: model.GroomData, on_layers, lock_ids, baked) -> dict:
@@ -286,14 +313,14 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
             "groups_of": groups_of, "spread": spread, "take": frozenset(take), "strength": strength, "mask": mask,
             "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"], "mask_sigs": sigs,
-            "touched": info.get("touched", {}),
+            "touched": info.get("touched", {}), "divide": info.get("divide", {}),
             "times": {"inputs": round(t1 - t0, 4), "masks": round(time.perf_counter() - t1, 4)}}
 
 
 def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=None, md=None, info=None) -> dict:
     """Per lock under a Territory layer that is on, its mask per prim (the product of those layers' results; a prim
     reads the mean of its corners, a baked layer as baked its prims' own values). {} with no such layer. `info` gets
-    "baked" (the layers read as baked) and "touched" (`baked_layer_values`)."""
+    "baked" (the layers read as baked), "touched" and "divide" (`baked_layer_values`)."""
     from apps.houdini import grooming_masks
     layers = [m for m in data.territory_layers() if m.on]
     if not layers:
@@ -301,20 +328,23 @@ def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=N
     if md is None:
         md = grooming_masks.read_masks(node, scalp=scalp)
     touched: dict = {}
-    baked = baked_layer_values(node, data, md, frozen, n_prims, vt, touched)
+    divide: dict = {}
+    baked = baked_layer_values(node, data, md, frozen, n_prims, vt, touched, divide)
     if info is not None:
-        info.update(baked=set(baked), touched=touched)
+        info.update(baked=set(baked), touched=touched, divide=divide)
     vprim, vpoint = vt
     return grooming_masks.territory_by_prim(data, md, vprim, vpoint, n_prims, {lk.id: lk.group for lk in data.locks},
                                             baked)
 
 
-def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=None) -> dict:
+def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=None, divide=None) -> dict:
     """{Territory layer id: its result per prim} for the layers a bake made that still hold their one paint layer
     (normal, full opacity, on): the split's own per-prim owners (`territory_baked`) on every prim whose corners all keep
     the bake's values, the mean of its corners where the brush changed one (`vt`: the fine scalp's vertex tables; without
     them a layer reads as baked only while every value is). So a stroke changes the lock's skin near the stroke only.
-    `touched` gets per layer read as baked the prims read from their corners (empty while every value is the bake's)."""
+    `touched` gets per layer read as baked the prims read from their corners (empty while every value is the bake's);
+    `divide` per baked lock the prims where it still holds its baked skin (baked value above 0, not touched): there its
+    density is divided among the baked owners as the older scene did (`logic.territory_owners`' `divide`)."""
     if frozen is None or frozen.findGlobalAttrib(ATTR_BAKED_LAYERS) is None:
         return {}
     if frozen.intrinsicValue("pointcount") != n_prims:
@@ -350,10 +380,14 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=No
             out[layer.id] = np.where(touched_at, mean, 1.0 - layer.opacity * (1.0 - w))
             if touched is not None:
                 touched[layer.id] = np.nonzero(touched_at)[0]
+            if divide is not None:
+                divide[int(r["lock"])] = (w > 0) & ~touched_at
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
         if touched is not None:
             touched[layer.id] = np.zeros(0, np.int64)
+        if divide is not None:
+            divide[int(r["lock"])] = w > 0
     return out
 
 
@@ -422,24 +456,26 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
         rule_ch = {lid for lid in ch if old_keys.get(lid) != p["keys"].get(lid)}
         if rule_ch:
             old_lists = frozen.pointIntListAttribValues(ATTR_REACH)
-            idx, own, lists, w = logic.territory_update(
+            idx, own, lists, w, dv = logic.territory_update(
                 p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
                 p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
                 oval_only=oval_changes(rule_ch, old_keys, p["keys"]),
-                mask_only=mask_changes(rule_ch, old_keys, p["keys"], old_masks, p["mask_sigs"], p["touched"]))
+                mask_only=mask_changes(rule_ch, old_keys, p["keys"], old_masks, p["mask_sigs"], p["touched"]),
+                divide=p["divide"], with_divs=True)
         else:
-            idx, own, lists, w = [], [], [], []
+            idx, own, lists, w, dv = [], [], [], [], []
         t2 = time.perf_counter()
-        _write_local(node, data, p, frozen, idx, own, lists, w, ch)
+        _write_local(node, data, p, frozen, idx, own, lists, w, ch, dv)
         out.update(mode="local", points=len(idx), locks=sorted(rule_ch), named=sorted(ch - rule_ch))
     else:
         reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
         lists = logic.territory_reach_lists(reach, n)
-        own, w = logic.territory_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
-                                        reach, p["take"], p["strength"], p["mask"])
+        own, w, dv = logic.territory_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"],
+                                            p["groups_of"], reach, p["take"], p["strength"], p["mask"],
+                                            divide=p["divide"], with_divs=True)
         t2 = time.perf_counter()
-        _write_full(node, data, p, frozen, own, lists, w)
+        _write_full(node, data, p, frozen, own, lists, w, dv)
         out.update(mode="full", points=n)
     out["s"] = round(time.perf_counter() - t0, 3)
     out["phases"] = {**p["times"], "parts": round(t1 - t0, 4), "rule": round(t2 - t1, 4),
@@ -503,13 +539,33 @@ def _common(node, data, p, frozen) -> None:
         if frozen.findGlobalAttrib(name) is None:
             frozen.addAttrib(hou.attribType.Global, name, "")
         frozen.setGlobalAttribValue(name, val)
+    oval = oval_locks(p["spread"])
+    if oval or frozen.findGlobalAttrib(ATTR_OVAL) is not None:
+        if frozen.findGlobalAttrib(ATTR_OVAL) is None:
+            frozen.addArrayAttrib(hou.attribType.Global, ATTR_OVAL, hou.attribData.Int)
+            frozen.addArrayAttrib(hou.attribType.Global, ATTR_OVAL_FRAMES, hou.attribData.Float)
+        frozen.setGlobalAttribValue(ATTR_OVAL, oval)
+        frozen.setGlobalAttribValue(ATTR_OVAL_FRAMES, oval_frames(oval, p["roots"], p["radii"]))
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(ga.PARM_REGIONS).set(frozen)
     node.parm(config.DATA_PARM).set(data.to_json())
 
 
-def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed) -> None:
+def _set_divs(frozen, pts, rows, divs) -> None:
+    """`owner_div` per point of `rows`: what each owner's density is divided by there ([] = the weights / owner count
+    say it, as before). Added only once some prim has one: a split of baked locks alone stays without it."""
+    ga = _ga()
+    has = frozen.findPointAttrib(ga.ATTR_OWNER_DIV) is not None
+    if not has and not any(divs):
+        return
+    if not has:
+        frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_DIV, hou.attribData.Float)
+    for i, dv in zip(rows, divs):
+        pts[i].setAttribValue(ga.ATTR_OWNER_DIV, [float(x) for x in dv])
+
+
+def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=()) -> None:
     ga = _ga()
     frozen = hou.Geometry(frozen)
     pts = frozen.points()
@@ -545,10 +601,11 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed) ->
     for i in list(idx) + more:
         if i in dists:
             pts[i].setAttribValue(ga.ATTR_OWNER_DIST, dists[i])
+    _set_divs(frozen, pts, idx, list(divs) or [[] for _ in idx])
     _common(node, data, p, frozen)
 
 
-def _write_full(node, data, p, old, owners, lists, weights) -> None:
+def _write_full(node, data, p, old, owners, lists, weights, divs=()) -> None:
     """A new frozen split: owners, reach lists, weights where some prim has them, owner_dist measured for every lock
     (`region_mesh` in full), whorls, the scalp record; a bake's tables carried while the scalp is the same."""
     ga = _ga()
@@ -564,6 +621,7 @@ def _write_full(node, data, p, old, owners, lists, weights) -> None:
         pt.setAttribValue(ATTR_REACH, ls)
         if has_w and w:
             pt.setAttribValue(ga.ATTR_OWNER_WEIGHT, [float(x) for x in w])
+    _set_divs(frozen, frozen.points(), range(len(owners)), list(divs) or [[] for _ in owners])
     if old is not None and old.intrinsicValue("pointcount") == len(owners) and ga._same_scalp(old, centroids):
         _carry_bake(old, frozen)
     grooming_scalp.record(node, frozen)

@@ -696,6 +696,9 @@ def _region_tables(top, geo) -> dict:
     weights = _owner_weights(geo)
     if weights is not None:
         h.update(repr(weights).encode())
+    divs = _owner_divs(geo)
+    if divs is not None:
+        h.update(b"div" + repr(divs).encode())
     key = h.digest()
     hit = _REGION_POINTS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -717,13 +720,20 @@ def _region_tables(top, geo) -> dict:
         verts[lock_id] = np.nonzero(inside[vertex_prim])[0]
         by_lock[lock_id] = np.unique(vertex_point[verts[lock_id]])
     divisor = None
-    if weights is not None:
+    if weights is not None or divs is not None:
         # note 49 Overlap: per lock, what its density is divided by on each of its prims (all weights / its own; the
-        # number of owners where the prim has no weights), as the network's region_cut writes share_w
+        # number of owners where the prim has no weights), as the network's region_cut writes share_w; v0.4 Territory:
+        # the split's own divisors (owner_div: Share adds, 1) where a prim has them
         divisor = {}
-        for pr, (own, w) in enumerate(zip(geo.primIntListAttribValues("lock_owners"), weights)):
+        lists = geo.primIntListAttribValues("lock_owners")
+        for pr, own in enumerate(lists):
+            w = weights[pr] if weights is not None else ()
+            dv = divs[pr] if divs is not None else ()
             for k, lock_id in enumerate(own):
-                d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
+                if len(dv) == len(own) and own:
+                    d = float(dv[k])
+                else:
+                    d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
                 divisor.setdefault(lock_id, []).append(d)
         divisor = {k: np.asarray(v, dtype=np.float64) for k, v in divisor.items()}
     tables = {"points": by_lock, "verts": verts, "prims": {k: np.asarray(v, dtype=np.int64) for k, v in prims_of.items()},
@@ -752,6 +762,9 @@ def region_keys(top, geo) -> dict[int, tuple]:
     weights = _owner_weights(geo)      # note 49 Overlap: the weights change each owner's part of a prim
     if weights is not None:
         h.update(repr(weights).encode())
+    divs = _owner_divs(geo)             # v0.4 Territory: so do the split's divisors
+    if divs is not None:
+        h.update(b"div" + repr(divs).encode())
     key = h.digest()
     hit = _REGION_KEYS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -781,6 +794,14 @@ def _owner_weights(geo):
     if geo.findPrimAttrib("owner_w") is None:
         return None
     return [tuple(w) for w in geo.primFloatListAttribValues("owner_w")]
+
+
+def _owner_divs(geo):
+    """v0.4 Territory: the prim `owner_div` lists of SCALP_REGIONS (per prim what each owner's density is divided by,
+    [] where the weights / owner count say it), None when the split carries none (an older scene's)."""
+    if geo.findPrimAttrib("owner_div") is None:
+        return None
+    return [tuple(w) for w in geo.primFloatListAttribValues("owner_div")]
 
 
 def layer_divisor(tables: dict, layer: model.MaskLayer, data: model.GroomData):

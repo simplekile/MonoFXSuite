@@ -135,3 +135,31 @@ def test_a_group_layer_is_in_the_signature_of_its_locks_even_on_a_scalp_without_
     sigs = gt.lock_signatures(d, [baked, grp], [1, 2, 3], {baked.id})
     assert sigs == {1: f"{baked.id}b,{grp.id}", 2: f"{grp.id}", 3: ""}
     assert gt.lock_signatures(d, [], [1, 2], ()) == {}
+
+
+def test_oval_locks_are_the_locks_of_spread_zero_with_the_oval_the_rule_split_them_by():
+    """the user's call (2026-12-08): a Spread 0 lock's roots stay inside its root oval. The split lists those locks
+    and their ovals (root on the skin, a, b, sa, sb) for the network: its own footprint lies up to 3 mm and 10 degrees
+    off (t154 W4, Helen hair_base_22: 41 of 152 roots outside the rule's oval)."""
+    assert gt.oval_locks({1: 0.0, 2: None, 3: 0.5, 4: 0.0}) == [1, 4]
+    ov = logic.Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.5, 0.2)
+    got = gt.oval_frames([4, 1], {1: (1.0, 2.0, 3.0), 4: (0.0, 0.0, 0.0)}, {1: ov, 4: 0.3})
+    assert len(got) == 22
+    assert got[11:] == [1.0, 2.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.2]
+    assert got[9:11] == [0.3, 0.3]                        # a radius: a circle
+
+
+def test_the_network_reads_the_names_the_split_writes():
+    """grooming_territory writes, the HDA's VEX reads: the oval list and frames (whorl_tag), the owners' divisors
+    (region_prims, region_cut: Share adds)"""
+    import pathlib
+    import re
+    from apps.houdini import grooming_adapter as ga
+    build = (pathlib.Path(__file__).resolve().parents[1] / "tools/fx/grooming/build_hda.py").read_text("utf-8")
+
+    def vex(name):
+        return re.search(name + r' = r?"""(.*?)"""', build, re.S).group(1)
+    assert f'"{gt.ATTR_OVAL}"' in vex("VEX_WHORL_TAG") and f'"{gt.ATTR_OVAL_FRAMES}"' in vex("VEX_WHORL_TAG")
+    assert f'"{ga.ATTR_OWNER_DIV}"' in vex("VEX_REGION_PRIMS") and '"owner_div"' in vex("VEX_REGION_CUT")
+    assert '"oval_only"' in vex("VEX_ROOT_PICK") and '"oval_sa"' in vex("VEX_ROOT_PICK")
+    assert {"oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb"} <= ga._KEY_SKIP_ATTRIBS

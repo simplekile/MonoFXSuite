@@ -1962,8 +1962,8 @@ def territory_spread_cm(value: float) -> float | None:
 
 
 def territory_takes(value: float) -> bool:
-    """A lock's `territory_take` setting: Take (wins open skin by distance / strength) from
-    config.TERRITORY_TAKE_FROM, else Share (the default)."""
+    """A lock's `territory_take` setting: Take (has an overlap alone, inside root ovals too; between Take locks by
+    distance / strength) from config.TERRITORY_TAKE_FROM, else Share (the default: adds its density in an overlap)."""
     return value >= config.TERRITORY_TAKE_FROM
 
 
@@ -2069,17 +2069,23 @@ def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
 
 
 def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach, take=(), strength=None, mask=None,
-                     rows=None):
+                     rows=None, divide=None, with_divs=False):
     """(owners, weights) per prim (of `rows`, else every prim) by the Territory rule over `reach` (`territory_reach`,
     or {lock: prims} for at least those rows):
-      1. inside a lock's root oval: that lock, whatever its mask;
-      2. a lock grows only where it reaches and its effective strength e = Strength x mask there is above 0 (`strength`
-         per lock, default 1; `mask` per lock, a factor per prim of the whole scalp, default 1);
-      3. Share (every lock not in `take`) grows wherever it may;
-      4. Take: outside every oval, the Take lock with the least d / e wins (d in its oval's frame, `oval_distance`; a tie
-         to the lowest id); a Take lock never takes skin inside another lock's oval.
-    Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e (inside its
-    own oval its Strength only), [] where they are all equal (the density divided evenly, nothing to store).
+      1. a lock grows where it reaches and either the prim is inside its root oval (whatever its mask) or its effective
+         strength e = Strength x mask there is above 0 (`strength` per lock, default 1; `mask` per lock, a factor per
+         prim of the whole scalp, default 1; inside its own oval e is its Strength);
+      2. where a Take lock (`take`) grows, the Take lock with the least d / e has the prim alone (d in its oval's frame,
+         `oval_distance`, <= 1 inside its oval; a tie to the lowest id), inside root ovals too: a Share lock does not
+         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap);
+      3. elsewhere every Share lock that grows there owns the prim, and each keeps its own full density: an overlap of
+         two Share locks is as dense as both added together (the user's call, 2026-12-08: Share adds, it does not split).
+    Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e, [] where
+    they are all equal. `divide` ({lock: bool per prim of the whole scalp}): where a lock's skin is an older scene's
+    baked split, whose owners still divide the density among themselves as that scene did (by their e, evenly where
+    equal). With `with_divs` a third list, per prim what each owner's density is divided by there (1 for an owner that
+    adds, sum of the baked owners' e over its own for a baked one), [] where there is one owner or every owner is baked
+    (the split's weights / owner count say it, as before), so an old scene's split reads as it did.
     Per lock at once (`_oval_distance_rows`, `_dist_rows`: Python's float steps), then per prim only the pairs that
     grow: a baked scene reaches every prim of a group with every lock (t155: 3.5 s per prim and lock on Helen)."""
     import numpy as np
@@ -2093,7 +2099,8 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     strength = strength or {}
     mask = mask or {}
     grp = _as_groups(np, point_groups)
-    ks, ls, ds, es, ins, rds = [], [], [], [], [], []
+    divide = divide or {}
+    ks, ls, ds, es, rds, bks = [], [], [], [], [], []
     for lid in sorted(reach):
         if lid not in roots:
             continue
@@ -2121,43 +2128,56 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
         ls.append(np.full(len(k), lid, dtype=np.int64))
         ds.append(d)
         es.append(e)
-        ins.append(inside)
         rds.append(_dist_rows(np, P[at], np.asarray(roots[lid], dtype=np.float64)[None, :])[:, 0])
+        dv = divide.get(lid)
+        bks.append(np.zeros(len(at), dtype=bool) if dv is None else np.asarray(dv, dtype=bool)[at])
     if not ks:
-        return [[] for _ in range(m)], [[] for _ in range(m)]
+        empty = [[] for _ in range(m)], [[] for _ in range(m)]
+        return (*empty, [[] for _ in range(m)]) if with_divs else empty
     k = np.concatenate(ks)
     lk = np.concatenate(ls)
     d = np.concatenate(ds)
     e = np.concatenate(es)
-    inside = np.concatenate(ins)
     rd = np.concatenate(rds)
+    bk = np.concatenate(bks)
     is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
-    has_ov = np.zeros(m, dtype=bool)
-    has_ov[k[inside]] = True
-    keep = inside | ~is_take
-    tk = np.nonzero(is_take & ~inside & ~has_ov[k])[0]
+    keep = ~is_take
+    tk = np.nonzero(is_take)[0]
     if len(tk):
-        score = d[tk] / e[tk]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            score = np.where(e[tk] > 0.0, d[tk] / np.where(e[tk] > 0.0, e[tk], 1.0), np.inf)
         o = np.lexsort((lk[tk], score, k[tk]))
         first = np.ones(len(o), dtype=bool)
         first[1:] = k[tk][o][1:] != k[tk][o][:-1]
         keep[tk[o[first]]] = True
+        has_take = np.zeros(m, dtype=bool)
+        has_take[k[tk]] = True
+        keep &= is_take | ~has_take[k]
     sel = np.nonzero(keep)[0]
     o = sel[np.lexsort((lk[sel], rd[sel], k[sel]))]
-    kk, ll, ee = k[o], lk[o].tolist(), e[o].tolist()
+    kk, ll, ee, bb = k[o], lk[o].tolist(), e[o].tolist(), bk[o].tolist()
     cuts = np.searchsorted(kk, np.arange(m + 1)).tolist()
     owners: list[list[int]] = []
     weights: list[list[float]] = []
+    divs: list[list[float]] = []
     for j in range(m):
         a, b = cuts[j], cuts[j + 1]
         owners.append(ll[a:b])
         ws = ee[a:b]
         weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
-    return owners, weights
+        if with_divs:
+            bs = bb[a:b]
+            if len(ws) < 2 or all(bs):
+                divs.append([])
+            else:
+                sb = sum(w for w, x in zip(ws, bs) if x)
+                divs.append([sb / max(w, 1e-12) if x else 1.0 for w, x in zip(ws, bs)])
+    return (owners, weights, divs) if with_divs else (owners, weights)
 
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None, with_weights=False, oval_only=None, mask_only=None):
+                     take=(), strength=None, mask=None, with_weights=False, oval_only=None, mask_only=None,
+                     divide=None, with_divs=False):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
     stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
@@ -2169,7 +2189,8 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
     `mask_only`: {lock: prims} for changed locks whose only change is their mask on those prims (a stroke on a baked
     layer): the reach does not read the mask and a prim's owners read only its own mask, so only those prims (and any
-    whose reach changed) are decided again (a stroke on baked Goat 95,456 prims -> the stroke's)."""
+    whose reach changed) are decided again (a stroke on baked Goat 95,456 prims -> the stroke's).
+    `divide` / `with_divs`: as `territory_owners`; with both flags the divisors come last."""
     import numpy as np
     ch = {int(i) for i in changed}
     take_s = {int(i) for i in take}
@@ -2234,9 +2255,11 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     fl, at = ll[o], pp[o]
     cut = np.nonzero(np.diff(fl))[0] + 1
     reach_a = {int(f[0]): a for f, a in zip(np.split(fl, cut), np.split(at, cut)) if len(f)}
-    owners, w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
-                                 rows=idx)
-    return (idx, owners, lists, w) if with_weights else (idx, owners, lists)
+    got = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
+                           rows=idx, divide=divide, with_divs=with_divs)
+    owners, w = got[0], got[1]
+    out = (idx, owners, lists) + ((w,) if with_weights else ()) + ((got[2],) if with_divs else ())
+    return out
 
 
 def territory_bake(owners, lock_ids) -> dict:

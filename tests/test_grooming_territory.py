@@ -85,11 +85,60 @@ def test_take_wins_outside_ovals_by_distance_over_strength():
     assert own[9] == [1]                                   # d 4 / 3 beats d 2 / 1
 
 
-def test_take_never_takes_another_lock_oval():
+def test_take_beats_share_inside_another_lock_oval():
+    """the user's call (2026-12-08): Take wins where shapes overlap, inside a Share lock's oval too"""
     P, G, adj = strip()
     own, _w = owners_of(P, G, adj, {1: (5.0, 0, 0), 2: (8.0, 0, 0)}, {1: oval(1.0), 2: oval(1.0)}, {1: 6.0, 2: 0.0},
-                        take={1}, strength={1: 10.0})
-    assert own[8] == [2] and own[7] == [2]
+                        take={1})
+    assert own[7] == [1] and own[8] == [1] and own[9] == [1]
+    assert own[5] == [1]
+
+
+def test_take_wins_where_two_root_ovals_overlap_at_spread_zero():
+    P, G, adj = strip()
+    roots, radii = {1: (5.0, 0, 0), 2: (7.0, 0, 0)}, {1: oval(1.5), 2: oval(1.5)}
+    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0})
+    assert own[6] == [1, 2] or own[6] == [2, 1]             # Share both: an overlap
+    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0}, take={2})
+    assert own[6] == [2] and own[5] == [1] and own[7] == [2]
+    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0}, take={1, 2}, strength={1: 3.0})
+    assert own[6] == [1]                                   # both Take: least d / e (1 / 3 beats 1 / 1)
+
+
+def test_share_adds_its_full_density_where_it_overlaps():
+    """divisors: 1 for every owner of a new split (Share adds), none for one owner"""
+    P, G, adj = strip()
+    reach = logic.territory_reach(P, G, {1: (5.0, 0, 0), 2: (7.0, 0, 0)}, {1: oval(1.5), 2: oval(1.5)},
+                                  {1: "g", 2: "g"}, {1: 0.0, 2: 0.0}, adj)
+    own, w, div = logic.territory_owners(P, G, {1: (5.0, 0, 0), 2: (7.0, 0, 0)}, {1: oval(1.5), 2: oval(1.5)},
+                                         {1: "g", 2: "g"}, reach, with_divs=True)
+    assert sorted(own[6]) == [1, 2] and div[6] == [1.0, 1.0]
+    assert own[5] == [1] and div[5] == []
+    assert all(x == [] for x in w)
+
+
+def test_baked_owners_still_divide_and_a_new_owner_adds():
+    """an older scene's baked split keeps dividing among its own owners; a lock that is not baked there adds"""
+    P, G, adj = strip(12)
+    old = [[], [1], [1], [1, 2], [2], [2], [], [3], [3, 1], [3], [], []]
+    roots = {1: (2.0, 0, 0), 2: (4.0, 0, 0), 3: (8.0, 0, 0)}
+    radii = {l: oval(0.4) for l in roots}
+    masks = logic.territory_bake(old, sorted(roots))
+    divide = {l: [v > 0 for v in masks[l]] for l in roots}
+    gof = {l: "g" for l in roots}
+    reach = logic.territory_reach(P, G, roots, radii, gof, {l: None for l in roots}, adj)
+    own, w, div = logic.territory_owners(P, G, roots, radii, gof, reach, mask=masks, divide=divide, with_divs=True)
+    assert [sorted(o) for o in own] == [sorted(o) for o in old]
+    assert all(x == [] for x in div)                        # every owner baked: the split's own count divides
+    roots4 = {**roots, 4: (3.0, 0, 0)}
+    radii4 = {**radii, 4: oval(0.4)}
+    gof4 = {**gof, 4: "g"}
+    reach4 = logic.territory_reach(P, G, roots4, radii4, gof4, {**{l: None for l in roots}, 4: 0.0}, adj)
+    own, w, div = logic.territory_owners(P, G, roots4, radii4, gof4, reach4, mask=masks, divide=divide,
+                                         with_divs=True)
+    assert own[3] == [4, 1, 2] or sorted(own[3]) == [1, 2, 4]
+    got = dict(zip(own[3], div[3]))
+    assert got == {4: 1.0, 1: 2.0, 2: 2.0}
 
 
 def test_share_joins_inside_another_oval():

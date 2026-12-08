@@ -31,6 +31,21 @@ Trên mỗi ô skin p của group của lock L:
 
 Bỏ: thanh Influence (3 nghĩa), menu Influence Mode, Max reach trong Advanced, luật nhả dưới 1 (`_shrink_*`).
 
+**Luật đang chạy (anh chốt sau W4, qua lead 077, 2026-12-08; `logic.territory_owners`)**, thay mục 1, 4, 5 ở trên:
+
+1. Lock mọc ở ô p khi với tới p và p trong oval gốc của nó (bất kể mặt nạ) hoặc e = Strength x m > 0.
+2. **Take thắng Share**: ô có lock Take mọc thì chỉ lock Take có d / e nhỏ nhất giữ ô (d trong khung oval, <= 1 trong
+   oval của nó), **kể cả trong oval gốc** của lock khác; lock Share không mọc ở đó. Ở Spread 0 (mặc định) Take chỉ có
+   nghĩa ở chỗ hai oval chồng nhau, đúng cách anh làm (mặc định chồng hết, chỉ phân xử chỗ hình chồng).
+3. **Share cộng, không chia**: mọi lock Share mọc ở p đều giữ đủ mật độ của mình, chỗ hai lock Share chồng dày bằng tổng
+   hai lock (`owner_div` 1 cho mỗi chủ; network `region_cut` lấy `share_w` từ đó).
+4. Cảnh cũ: chủ "nướng" (`territory_baked`, chưa bị cọ chạm) vẫn chia mật độ với nhau như cảnh cũ (theo e, đều khi bằng
+   nhau); chủ không nướng trên cùng ô thì cộng. Ô chỉ có chủ nướng không ghi `owner_div`, network đọc như trước.
+5. **Lock Spread 0 giữ mọi gốc trong oval gốc**: split ghi `territory_oval` + `territory_oval_frames` (oval luật dùng:
+   gốc trên skin, a, b, nửa trục); `whorl_tag` đưa lên spine (`oval_only`, `oval_*`), `root_pick` dời mỗi gốc ngoài oval
+   vào trong, trên skin của lock, chỗ xa các gốc đã có nhất (best-candidate, 12 lần thử): giữ số sợi, gốc vẫn đều. Gốc
+   whorl không dời; gốc của lớp density (`hairgen_layers`) không dời.
+
 ## Câu hỏi cần chốt (W0 đo để trả lời)
 
 - **Q1, lock mesh không dưới lớp nào**: anh mô tả "chỉ oval + lan cm". Hôm nay lock mesh lấy skin chủ yếu theo
@@ -335,7 +350,8 @@ Goat hair_top_35; lock vẽ: Helen drawn_01, Goat forehead_03.
 
 Luật đúng (mọi ô của lock có tâm trong oval), nhưng gốc rải trên cả ô: ô skin chỗ đó ~0.2 cm² (~0.45 cm cạnh) so với
 oval sâu 0.6 cm, nên 27-17 % gốc nằm ngoài viền oval tới ~0.34 cm. Muốn "gốc nằm trong oval" đúng nghĩa thì cần cắt gốc
-theo oval khi rải hoặc ô mịn hơn: quyết định của anh / lead, chưa sửa.
+theo oval khi rải hoặc ô mịn hơn: quyết định của anh / lead, chưa sửa. **Đã sửa sau W4** (anh chốt: giữ số sợi, dời gốc
+vào oval): xem "Sau W4: hai quyết định của anh".
 
 ### Sơn Territory, Take / Share, Strength
 
@@ -359,6 +375,7 @@ theo oval khi rải hoặc ô mịn hơn: quyết định của anh / lead, chư
   (`territory_owners` bước 3), lock Share luôn được giữ, Take chỉ giành với lock Take khác. Tooltip panel nói "Take: the
   lock takes the skin from the others". Đặt Take thêm cho hàng xóm: Helen hair_base_14 -> 10 ô đổi, hair_base_22 66 -> 107
   sợi; Goat hair_tail_03 -> 68 ô đổi (1,494 -> 1,587, hair_tail_01 1,141 -> 1,079). Luật hay tooltip đúng: anh / lead chốt.
+  **Đã đổi sau W4** (anh chốt: Take thắng Share, cả trong oval; Share cộng): xem "Sau W4: hai quyết định của anh".
 - Strength lớp của hair_base_22 (Take, trong oval chung với lock Share): 0.3 / 1 / 3 -> 83 / 107 / 130 sợi, hàng xóm
   giảm tương ứng; mỗi lần 0.36-0.38 s (5 ô).
 - Color by Territory: menu và drawable chạy (xám đậm trọc, màu lock, trắng chung, oval theo màu lock). Trắng dưới shading
@@ -384,3 +401,44 @@ theo oval khi rải hoặc ô mịn hơn: quyết định của anh / lead, chư
 - Nét cọ thật trong viewport (chuột): chỉ lệnh adapter của một nét (`mask_stroke`) + controller; Draw lock state thật.
 - Hình cận lock: `frameBoundingBox` trong flipbook không canh giữa lock (hình cận lệch khung); hình toàn đầu dùng được.
 - Shot deform; Helen v01 sau Update regions; Goat group stroke sau fix chỉ đo thời gian và 0 ô lệch luật.
+
+### Sau W4: hai quyết định của anh (qua lead 077, 2026-12-08)
+
+Luật mới ghi ở mục "Luật đang chạy" (phần Luật). Code: `logic.territory_owners` (Take thắng Share cả trong oval, Share
+cộng, `owner_div`), `grooming_territory` (`territory_oval` / `territory_oval_frames`, `_set_divs`), `build_hda`
+(`region_prims` / `region_cut` đọc `owner_div`, `whorl_tag` + `root_pick` dời gốc vào oval), cache key (`oval_*`,
+`CACHE_NET_VERSION` ...-oval-1). Tooltip Take viết lại. Sandbox `t154_territory_w4/fu/` (`fu.py`, `out/*.json`, `pics/`).
+
+**1. Gốc trong oval (lock Spread 0, giữ số sợi).** hython, cảnh đã bake, vẽ lock mới A (rank 60), so dời gốc tắt / bật:
+
+| cảnh | lock | sợi tắt / bật | gốc ngoài oval tắt | bật | d max tắt / bật |
+|---|---|---:|---:|---:|---:|
+| Helen edited | hair_base_22 | 152 / 152 | 55 (36 %) | 0 | 1.84 / 0.989 |
+| Goat | hair_tail_07 | 141 / 141 | 38 (27 %) | 0 | 1.80 / 0.995 |
+
+Helen 152 sợi (W4: 66) vì Share giờ cộng: 5 ô của lock đều chung với lock nướng. Goat ra hair_tail_07 (W4 là main_01):
+`draw_lock` đặt group theo skin nhiều nhất, cùng nét. Gốc dời về đúng oval của luật (`logic.root_oval`); oval riêng
+của network (`fp_*`) lệch ~3 mm và ~10 độ, dời theo nó còn 41 gốc ngoài. Hình: `fu/pics/helen_roots_in_oval.png`,
+`goat_roots_in_oval.png` (khung oval, cm; đỏ ngoài, xanh trong).
+
+**2. Share cộng, Take thắng Share.** Vẽ thêm lock B = nét của A dời dọc trục a của oval A:
+
+- Helen, dời 0.8 cm: chồng 1 ô (0.21 cm²), `owner_div` [1, 1, 2, 2] (A, B cộng; 2 lock nướng chia nhau như cũ). Share:
+  A giữ 152 sợi (17 gốc trên ô chung), B 96 (38). B Take: B một mình giữ ô, A 120 sợi, 0 gốc trên ô; B 96.
+- Goat, cùng nét (dời 0): hai oval trùng hẳn, 6 ô chung, `owner_div` [1, 1]. Share: A 141, B 141 (chỗ chung dày gấp đôi).
+  B Take: B giữ cả 6 ô, **A còn 0 sợi** (mọi skin của A nằm trong oval B). Dời 0.2 / 0.5 / 0.8 cm: 0 ô chung (gốc sau khi
+  bám skin cách nhau 0.62 cm ở 0.2; ô Goat ~0.4 cm, các ô của A và B xen nhau, không tâm ô nào trong cả hai oval).
+- Mọi lock trong các lần chạy: 0 gốc ngoài oval.
+
+**Cảnh cũ vẫn byte-equal.** Bake không ghi lại chủ (`territory_baked` giữ split cũ); chủ nướng chia nhau như cũ (`divide`
+từ `baked_layer_values`), split cũ không có `owner_div` nên network đọc `owner_w` / số chủ như trước; lock nướng có Spread
+-1 nên không lock nào vào `territory_oval`, root_pick không dời gốc. Đo đơn luồng (`HOUDINI_MAXTHREADS=1`, `fu/bake.py`):
+Goat, Helen edited, Helen v01: output 0 / 1 byte-equal, 0 ô đổi tập chủ, không lock đổi số sợi.
+
+**Kiểm.** pytest 2156 pass / 14 skip. `accept_v03 --only territory`: 12 / 12 pass + 1 not_here (`t154_territory_w4/accept3/`).
+
+**Chưa làm / chưa kiểm.**
+- Gốc whorl và gốc lớp density (`hairgen_layers`) không dời vào oval; `thin_order` xếp gốc start theo chỗ trước khi dời.
+- Take có thể làm lock Share trọc hẳn (Goat ở trên); Take có Spread > 0 cũng lấy hết ô của lock Share trong reach.
+- Điểm 3 (sơn Territory ở Spread 0, tốc độ nét group): anh đang quyết, không đổi.
+- GUI (nét chuột thật, nhìn viewport): chưa chạy cho hai đổi này; hình là plot từ số gốc, không phải flipbook.

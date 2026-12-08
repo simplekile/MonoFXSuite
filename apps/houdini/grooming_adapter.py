@@ -62,6 +62,7 @@ NODE_SCALP_REGIONS = "SCALP_REGIONS" # scalp prims with lock_owners (shared when
 ATTR_OWNER_DIST = "owner_dist"
 ATTR_LOCK_OWNERS = "lock_owners"     # int array: every lock growing hair on a scalp prim
 ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners' weights where they divide the density
+ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Territory)
                                      # unevenly (Territory: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
@@ -112,6 +113,8 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
                      config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
                                                             # lock has uneven handles)
+                     "oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb",   # v0.4 Territory: in the key
+                                                            # only for a lock of oval_only 1 (cook_lock_keys)
                      *grooming_fx.KEY_SKIP_ATTRIBS}         # v0.3: the stack reaches the key as `fx_key`
 # Spine point attributes left out of a lock's key: B7''s width / thickness factors (edit_section) follow from the
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
@@ -121,7 +124,7 @@ _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
 MERGED_MODE = "merged:"
-CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-9-depth-1"      # bump when the per-lock network changes what it makes
+CACHE_NET_VERSION = "partial-1-root-spread-6-mask-23-spine-2-tip-b7-fx-9-depth-1-oval-1"      # bump when the per-lock network changes what it makes
 
 DEFAULT_GROUP = "main"
 UNDO_PREFIX = "MONO Grooming: "
@@ -2399,6 +2402,11 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # before the attribute existed (no recook of the groom for a new, empty attribute)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
+    # v0.4 Territory: a lock of Spread 0 keeps its roots inside its root oval (whorl_tag's oval_only, root_pick); in the
+    # key only when on, so the first such lock in a scene does not recook every other lock
+    ovals = column("oval_only", 0)
+    oval_cols = [(name, [prim.attribValue(name) for prim in geo.iterPrims()])
+                 for name in ("oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb") if geo.findPrimAttrib(name) is not None]
     sections = []           # B7': (attribute, values by prim) of the width / thickness multipliers, the same way
     for name in (config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK, config.ATTR_EDIT_SHARE):
         at = geo.findPrimAttrib(name)
@@ -2476,6 +2484,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         parts.append(int(drag))
         if tilts[row]:
             parts.append((config.ATTR_EDIT_TILT, tilts[row]))
+        if ovals[row]:
+            parts.append(("oval_only", 1, tuple((name, values[row]) for name, values in oval_cols)))
         for name, values in sections:
             if values[row]:
                 parts.append((name, values[row]))
