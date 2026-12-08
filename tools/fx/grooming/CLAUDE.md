@@ -11,9 +11,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).
 - Node icon (the user's pick, 2026-12-04, made with Codex CLI): `icons/mono_grooming.png`, embedded by the build as
-  the HDA section `IconImage` (`setIcon("opdef:.?IconImage")`), so it needs no icon folder. Outside the HDA (the
-  shelf) it is `opdef:/mono::Sop/grooming::0.1?IconImage`: a namespaced type puts its namespace BEFORE the category;
-  `opdef:/Sop/mono::grooming::0.1?...` is "Invalid file name". MONO Brow / Lash use the same family and rule.
+  the HDA section `IconImage.png` (`build_hda.ICON_SECTION`, `icon_spec`), so it needs no icon folder. The spec is
+  spelled out, `opdef:/mono::Sop/grooming::0.1?IconImage.png`, in the HDA and on the shelf: a namespaced type puts its
+  namespace BEFORE the category (`opdef:/Sop/mono::grooming::0.1?...` is "Invalid file name"). Until 2026-12-09 the
+  section was `IconImage` with `opdef:.?IconImage` and the node drew NO icon (the user's report): Houdini reads an icon
+  section by its name's extension, a name without one as a .pic (SideFX's own `IconImage` sections are PIC), and
+  `hou.qt.Icon` cannot resolve `opdef:.`. Check a new icon with `hou.qt.Icon(spec)` in a GUI Houdini (hython has no
+  `hou.qt`); `tests/test_hda_icon_sections.py` holds the names. MONO Brow / Lash use the same family and rule.
 - What the user set lives as JSON in the node's hidden `groom_data` parm (`model.GroomData`): a parm, so
   edits are undoable and saved with the hip. Measured lock shape lives on the geometry, never in the JSON.
   Settings resolve built-in â†’ `defaults` â†’ group â†’ lock.

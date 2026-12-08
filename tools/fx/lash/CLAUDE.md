@@ -3,7 +3,8 @@
 - Spec, measurements and decisions: `docs/plans/lash_v0_1.md`. Core `tools/fx/lash/core.py` (numpy, no hou), Houdini
   side `apps/houdini/lash_adapter.py`, HDA built by `tools/fx/lash/build_hda.py` into `otls/mono_lash.hdalc`
   (PythonModule `from apps.houdini.lash_adapter import *`: every callback the HDA names is in `__all__`). Icon
-  `icons/mono_lash.png`, embedded as an `IconImage` section.
+  `icons/mono_lash.png`, embedded as the `IconImage.png` section (the name keeps the extension: see the
+  grooming notes).
 - One node, both lids (Upper / Lower tabs, parms `up_*` / `dn_*`). Ramps have no defaults in a parm template: a new
   node gets the YN preset and the width profile from `on_created`.
 - Lids: input 2 curves (per eye an upper and a lower line, or one closed loop, drawn either way), else Lid Edges (an

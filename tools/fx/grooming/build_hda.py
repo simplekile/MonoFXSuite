@@ -55,6 +55,15 @@ from tools.fx.grooming import config  # noqa: E402
 from tools.fx.grooming import effects_net  # noqa: E402
 
 DEFAULT_OUT = os.path.join(SUITE, "otls", "mono_grooming.hdalc")
+ICON_SECTION = "IconImage.png"      # the embedded node icon (a PNG: the name keeps its extension)
+
+
+def icon_spec(node_type, section: str = ICON_SECTION) -> str:
+    """The icon of an HDA type as SideFX writes it: opdef:/<namespace>::<Category>/<name>::<version>?<section>."""
+    _scope, ns, name, ver = node_type.nameComponents()
+    cat = node_type.category().name()
+    path = (f"{ns}::" if ns else "") + f"{cat}/{name}" + (f"::{ver}" if ver else "")
+    return f"opdef:/{path}?{section}"
 
 # ---------------------------------------------------------------------------
 # VEX
@@ -5211,9 +5220,12 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     at = text.index("    parm {")
     ds.setContents(text[:at] + labels + "\n" + text[at:])
     # the node's own icon, embedded so it needs no icon folder (tools/fx/grooming/icons)
+    # the section's name ends in .png: Houdini reads an icon section by its extension, and one without (IconImage)
+    # is read as a .pic, so a PNG there drew no icon (hou.qt.Icon: 'does not exist'; SideFX's IconImage are PIC)
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "mono_grooming.png"), "rb") as f:
-        definition.addSection("IconImage", f.read())
-    definition.setIcon("opdef:.?IconImage")
+        definition.addSection(ICON_SECTION, f.read())
+    # spelled out (opdef:/<namespace>::Sop/<name>::<version>?...): hou.qt.Icon and the shelf cannot resolve 'opdef:.'
+    definition.setIcon(icon_spec(definition.nodeType()))
     definition.setComment("MONO Grooming v0.1, built by tools/fx/grooming/build_hda.py")
     definition.addSection("Help", help_section())   # before the On* sections; W1 (note 59): F1 opens it; the parms' help words
     definition.addSection("OnLoaded", ON_LOADED)
