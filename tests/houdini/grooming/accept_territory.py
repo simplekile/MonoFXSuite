@@ -130,7 +130,9 @@ try:
     d2 = ga.read_data(node)
     R["after_bake"] = {"flag": d2.territory_bake, "territory_layers": len(d2.territory_layers()),
                        "spread_unlimited": sum(1 for lk in d2.locks if lk.overrides.get("spread_cm") == -1),
-                       "locks": len(d2.locks)}
+                       "locks": len(d2.locks),
+                       # an excluded lock owns nothing in the old split, so nothing is baked for it (t158)
+                       "baked_locks": sum(1 for lk in d2.locks if not lk.excluded)}
     R["baked_vs_full_rule"] = sum(1 for a, b in zip(baked["owners"], full_rule()) if set(a) != set(b))
     save()
     locks = [lk for lk in d2.locks if not lk.excluded]

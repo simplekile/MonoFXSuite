@@ -667,3 +667,26 @@ Update regions trên node mới.
 12 skip. `accept_v03 --only territory,scalp_only,crumb`: 37 pass, 1 not_here (i8, GUI). Lock vẽ đầu: split 24,320 điểm,
 hai lock 143 / 142 sợi.
 **Chưa kiểm.** GUI; Detect lần đầu trên groom có mesh mới (cùng đường code, chưa chạy riêng).
+
+### Sau W4: lock vẽ đầu tiên trên cảnh chưa bake (lead 077, 2026-12-08; 083 tìm trong GUI; sandbox `t158_first_draw_bake/`)
+
+**Lỗi.** Mở cảnh cũ (chưa bake), sửa đầu tiên là vẽ một lock: lock mới có Spread -1 (không giới hạn), không ô nào, 0 sợi
+(goat_try hair_tail_07, helen_edited hair_base_22); lock vẽ thứ hai thì đúng. Có ở b3f479e, b23f527, b9e3e8a.
+**Nguyên nhân** (hai chỗ trong `grooming_territory.bake`, chạy trong lần ghi của chính lock vẽ, sau khi lock đã được thêm):
+- `GroomData.bake_territory` nướng mọi lock của data, cả lock mới: lớp Territory rỗng (lock mới không có trong split cũ)
+  và Spread -1, nên lock không bao giờ có da;
+- sửa riêng chỗ trên chưa đủ: bản ghi `territory_inputs` của bake có cả key của lock mới, nên bước cập nhật cục bộ ngay
+  sau bake coi lock mới đã chia rồi (0 ô, sợi chỉ từ oval: helen_edited 43, Goat 37).
+**Sửa.** `bake_territory(known)` chỉ nướng các lock split cũ có (`known` = mọi lock trong `lock_owners`); bản ghi inputs
+chỉ ghi các lock đã nướng. Lock bị Exclude không có ô nào trong split cũ nên không còn được nướng (Goat: 3 / 79, đều 0
+sợi): đầu ra như cũ, và nếu bật lại lock đó thì nó theo rule, không bị lớp rỗng giữ ở 0 sợi.
+**Số.** Lock vẽ đầu sau khi mở: helen_edited 0 -> 143 sợi (5 ô), Goat 0 -> 142 sợi (6 ô), không còn Spread -1.
+**Kiểm.**
+- Test model `test_bake_leaves_a_lock_the_old_split_does_not_hold_to_the_rule`; bước accept mới
+  `terr_first_draw_keeps_the_rule` (helen_edited; hỏng trên b23f527: 0 sợi, Spread -1).
+- `terr_*_bake_layers` giờ đếm lock không Exclude (Helen không có lock Exclude nên số như cũ; Goat 76 = 79 - 3).
+- pytest 2151 pass / 12 skip; `accept_v03 --only territory,scalp_only,crumb` 38 pass, 1 not_here (i8, GUI); chạy lại
+  territory sau khi sửa check: 23 pass.
+- Bake Goat bằng đúng cảnh đã lưu (out0 / out1, 0 ô khác chủ). Byte-equal so với b3f479e (`accept_v03_eq`, 1 luồng,
+  cảnh `t157/work`): goat_try, helen_edited, helen_v01 cùng SHA-1, không lock nào khác.
+**Chưa kiểm.** GUI; Paste / Duplicate / Detect làm sửa đầu tiên trên cảnh chưa bake (cùng đường code, chưa chạy riêng).

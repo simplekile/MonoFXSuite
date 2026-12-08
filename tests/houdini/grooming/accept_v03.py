@@ -653,7 +653,21 @@ TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen
 
 
 def step_territory():
-    r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES], JOBS)
+    r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES]
+            + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+    fd = r["territory_first_draw"]
+    if fd.get("error") or not fd.get("done"):
+        add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="territory_first_draw.json")
+    else:
+        add("terr_first_draw_keeps_the_rule",
+            bool(fd["bake_before"] and not fd["bake_after"] and fd["baked_are_the_held_locks"]
+                 and not fd["unheld_not_excluded"] and fd["old_spread_unlimited"] == fd["old_held"]
+                 and "spread_cm" not in fd["new_overrides"]
+                 and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0),
+            {k: v for k, v in fd.items() if k not in ("baked_locks", "suite")},
+            "the bake keeps every old lock's split and leaves the new lock to the rule: it owns skin and grows hair",
+            "first edit after opening an older scene is a drawn lock (083's GUI check, Goat: 0 strands)",
+            "territory_first_draw.json")
     for tag, _scene in TERRITORY_SCENES:
         v = r[f"territory_{tag}"]
         ev = f"territory_{tag}.json"
@@ -664,9 +678,11 @@ def step_territory():
         add(f"terr_{tag}_bake_byte_equal", bool(bv["out0_same"] and bv["out1_same"] and bv["owner_sets_differ"] == 0),
             {"baked_vs_saved": bv, "bake": v.get("bake")}, "outputs 0 / 1 byte-equal, 0 prims with other owners",
             "the bake keeps an older scene's split (the user's pick, 2026-12-08)", ev)
-        add(f"terr_{tag}_bake_layers", bool(not ab["flag"] and ab["territory_layers"] == ab["locks"]
-                                            and ab["spread_unlimited"] == ab["locks"]), ab,
-            "a hidden frozen skin and Root spread no limit per lock, flag cleared", "", ev)
+        n_baked = ab.get("baked_locks", ab["locks"])
+        add(f"terr_{tag}_bake_layers", bool(not ab["flag"] and ab["territory_layers"] == n_baked
+                                            and ab["spread_unlimited"] == n_baked), ab,
+            "a hidden frozen skin and Root spread no limit per lock the old split holds (excluded ones own nothing),"
+            " flag cleared", "", ev)
         differ = (v.get("bake") or {}).get("differ", 0)
         edits = [s for s in v["steps"] if "off_rule" in s and s["step"] not in ("width c", "root spread c 0")]
         add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
