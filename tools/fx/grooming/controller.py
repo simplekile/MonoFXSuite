@@ -1711,6 +1711,49 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         return self._lock_flag("set_root_flip", ids, flip,
                                "Root flipped" if flip else "Root at the end nearer the scalp")
 
+    # ------------------------------------------------------------------
+    # v0.4 W1: measured locks (plan 5.1; the panel parts wait for A5: the offer line, the shape chooser's
+    # "Measured", the lock row menu's "Measure again from the mesh")
+    # ------------------------------------------------------------------
+    def measure_offer(self) -> str:
+        """The offer line ("N locks still follow the modelled mesh: Measure locks"), "" when none does."""
+        call = getattr(self.adapter, "measure_offer", None)
+        if call is None or self.node is None:
+            return ""
+        return self._run("Measure locks", lambda: call(self.node)) or ""
+
+    def measure_locks(self, ids=None) -> bool:
+        """Measure locks: the mesh locks not measured yet (or *ids*) grow from their measured card, one undo step."""
+        call = getattr(self.adapter, "measure_locks", None)
+        if call is None or self.node is None:
+            return False
+        got = self._run("Measure locks", lambda: call(self.node, None if ids is None else [int(i) for i in ids]))
+        if got is None:
+            return False
+        self.refresh()
+        n, missing = len(got["measured"]), len(got["missing"])
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''}"
+                              + (f"; {missing} not on the hair mesh" if missing else ""))
+        return n > 0
+
+    def measure_again(self, ids, drop_edits: bool = False) -> bool:
+        """Measure again from the mesh. A lock with Section edits needs a second call with *drop_edits* (the
+        warn line first, the publish-risk pattern)."""
+        call = getattr(self.adapter, "measure_again", None)
+        ids = [int(i) for i in (ids or [])]
+        if call is None or self.node is None or not ids:
+            return False
+        got = self._run("Measure again", lambda: call(self.node, ids, drop_edits))
+        if got is None:
+            return False
+        if got["needs_confirm"]:
+            self.view.set_message(got["warn"], error=True)
+            return False
+        self.refresh()
+        n = len(got["measured"])
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''} again from the mesh")
+        return n > 0
+
     def set_excluded(self, ids, excluded: bool) -> bool:
         """No hair for these locks (an accessory, a floating piece); mesh and guide still show them."""
         return self._lock_flag("set_excluded", ids, excluded,

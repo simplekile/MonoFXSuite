@@ -732,7 +732,9 @@ for (int sp = 0; sp < nprimitives(2); sp++) {
         if (haspointattrib(2, "edit_wf")) w *= primuv(2, "edit_wf", sp, uv);
         d = max(d - 0.5 * w, 0.0);
     } else {
-        d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv);
+        // v0.4 W1: a measured lock's piece is `mesh_piece` (its spine has piece -1)
+        int mpc = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);
+        d = xyzdist(1, "@piece=" + itoa(mpc), c, hp, uv);
         if (hp < 0) continue;
     }
     append(ids, lid); append(ds, d);
@@ -965,6 +967,14 @@ if (!fp_out(0, c)) {
     int hp; vector huv;
     float dm = xyzdist(2, "@piece=" + itoa(prim(1, "piece", 0)), c, hp, huv);
     if (hp >= 0) { float pu = primuv(2, "pu", hp, huv); uj = clamp(fl ? 1 - pu : pu, 0, %(umax)s); }
+    else if (prim(1, "measured", 0)) {
+        // v0.4 W1: a measured lock reads no mesh: its card is the spine and its width there (as region_mesh reads a
+        // drawn lock), so skin far under it starts the lock as skin far under its modelled piece did
+        int sq; vector suv;
+        dm = max(xyzdist(1, c, sq, suv) - 0.5 * primuv(1, "lock_width", 0, suv), 0.0);
+        uj = clamp(suv.x, 0, %(umax)s);
+        hp = sq;
+    }
     float fc = chf("../root_far_cm") / u;
     if (fc > 0 && hp >= 0) fw = smooth(fc * (1 - %(soft)s), fc * (1 + %(soft)s), dm);
 }
@@ -1678,6 +1688,11 @@ if (jl < 1) {
             int hp; vector huv;
             xyzdist(3, jown, r, hp, huv);
             if (hp >= 0) { float pu = primuv(3, "pu", hp, huv); u0 = clamp(jfl ? 1 - pu : pu, 0, %(umax)s); }
+            else if (prim(2, "measured", 0)) {      // v0.4 W1: a measured lock's join on its spine (no mesh read)
+                int sq; vector suv;
+                xyzdist(2, r, sq, suv);
+                u0 = clamp(suv.x, 0, %(umax)s);
+            }
         } else {
             int sq; vector suv;
             xyzdist(2, r, sq, suv);
@@ -2797,7 +2812,7 @@ float w0 = prim(0, "fx_sw", pr);
 if (w0 <= 0) return;
 float p[] = detail(2, "fx_p");
 float RF[] = detail(2, "fx_r");
-int drawn_lk = prim(1, "drawn", 0);
+int drawn_lk = prim(1, "drawn", 0) || prim(1, "measured", 0);   // v0.4 W1: a measured lock as a drawn one
 if (!drawn_lk && p[FX_P0] < 0.5) return;           // a mesh lock follows its card unless Override mesh
 int nv = primvertexcount(0, pr), iv = vertexprimindex(0, pointvertex(0, @ptnum));
 float us = nv > 1 ? float(iv) / (nv - 1) : 0.0;
@@ -2900,7 +2915,8 @@ VEX_MESH_COLOR = """// mesh display: lock of the piece from the spines, hidden (
 // card (B7', prim card_lock) by its lock id
 int k = point(0, "piece", primpoint(0, @primnum, 0));
 int cl = hasprimattrib(0, "card_lock") ? prim(0, "card_lock", @primnum) : -1;
-int sp = cl >= 0 ? findattribval(1, "prim", "lock_id", cl) : findattribval(1, "prim", "piece", k);
+string pa = hasprimattrib(1, "mesh_piece") ? "mesh_piece" : "piece";   // v0.4 W1: a measured lock's piece
+int sp = cl >= 0 ? findattribval(1, "prim", "lock_id", cl) : findattribval(1, "prim", pa, k);
 int on = sp >= 0 ? prim(1, "shown", sp) : 1;
 int m = sp >= 0 ? prim(1, "disp", sp) : chi("../display_eff");
 if (on == 0 || m != 0) { removeprim(0, @primnum, 1); return; }   // only the locks shown as mesh
@@ -3068,8 +3084,9 @@ VEX_MESH_CARRY = """// the carried mesh (v0.2b): each point of an EDITED lock's 
 // date).
 i@carried = 0;
 if (f@pu < 0) return;
-int s0 = findattribval(1, "prim", "piece", i@piece);
-int s1 = findattribval(2, "prim", "piece", i@piece);
+string pa = hasprimattrib(2, "mesh_piece") ? "mesh_piece" : "piece";   // v0.4 W1: a measured lock's piece
+int s0 = findattribval(1, "prim", pa, i@piece);
+int s1 = findattribval(2, "prim", pa, i@piece);
 if (s0 < 0 || s1 < 0) return;
 if (prim(2, "edited", s1) == 0) return;
 int fl = prim(1, "root_flip", s0);
@@ -3167,6 +3184,8 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     if (prim(1, "lock_id", pr) < 0) continue;
     int drawn_lk = prim(1, "drawn", pr);
     int pc = drawn_lk ? -1 : prim(1, "piece", pr);
+    // v0.4 W1: a measured lock (piece -1, its card's section stored) is built as a drawn lock is: centred, its ring
+    int sec_lk = drawn_lk || prim(1, "measured", pr);
     int pts[] = primpoints(1, pr);
     int n = len(pts);
     if (n < 2) continue;
@@ -3185,7 +3204,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     string pre = hasprimattrib(2, "gfx_n") ? "g" : "";      // the whole stack, never the soloed view
     float fsec[];
     if (fp >= 0) fsec = prim(2, pre + "fx_sec", fp);
-    int sec = len(fsec) >= 3 && fsec[0] > 0 && (drawn_lk || fsec[1] > 0);
+    int sec = len(fsec) >= 3 && fsec[0] > 0 && (sec_lk || fsec[1] > 0);
     int full = sec && fsec[2] > 0;
     // a reshaped lock's ring: only the rays its shape needs (effects_net.section_rays: the outline simplified within
     // SECTION_RING_TOL of the unit box), the same rays on every ring of the lock (t113 nit 3: 128 a ring, 6,146 prims)
@@ -3309,7 +3328,7 @@ VEX_PIECE_U = """// the shot deform's capture of a lock's strands at rest (v0.2b
 int lid = i@lock_id;
 int sp = findattribval(2, "prim", "lock_id", lid);
 if (sp < 0) return;
-int pc = prim(2, "piece", sp);
+int pc = hasprimattrib(2, "mesh_piece") ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);   // v0.4 W1
 if (pc < 0) return;
 string grp = "@piece=" + itoa(pc);
 int pts[] = primpoints(0, @primnum);
@@ -3356,7 +3375,7 @@ int maxlid = -1;
 for (int sp = 0; sp < nl; sp++) maxlid = max(maxlid, prim(2, "lock_id", sp));
 for (int l = 0; l <= maxlid; l++) addprim(0, "polyline");
 for (int sp = 0; sp < nl; sp++) {
-    int lid = prim(2, "lock_id", sp), pc = prim(2, "piece", sp);
+    int lid = prim(2, "lock_id", sp), pc = hasprimattrib(2, "mesh_piece") ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);
     if (pc < 0) continue;
     int mp[] = expandpointgroup(1, "@piece=" + itoa(pc));
     int n = len(mp);

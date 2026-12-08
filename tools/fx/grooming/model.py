@@ -371,6 +371,25 @@ def clean_measured(raw) -> "Measured | None":
         return None
 
 
+def measured_digest(m: Measured, flip: bool = False) -> str:
+    """A short digest of a measured record (and the lock's root end): in the lock's key, so Measure again grows it anew."""
+    import hashlib
+    text = json.dumps([m.__dict__, bool(flip)], sort_keys=True, separators=(",", ":"))
+    return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+
+
+def measured_section(spec: dict, m: Measured, flip: bool = False) -> dict:
+    """v0.4 W1: a measured lock's resolved section, its "auto" keys read as "measured" (the stored card, plan 5.1:
+    Section default "Measured"), every measured key carrying the record's digest (`measured_digest`)."""
+    out = json.loads(json.dumps(spec))
+    dg = measured_digest(m, flip)
+    for k in out["keys"]:
+        if k["shape"] in (config.SECTION_AUTO, config.SECTION_MEASURED):
+            k["shape"] = config.SECTION_MEASURED
+            k["measured"] = dg
+    return out
+
+
 @dataclass
 class Lock:
     """One lock. `source` "mesh": detected from a hair mesh piece; "drawn" (v0.2b): drawn on the skin by the
@@ -1241,10 +1260,12 @@ class GroomData:
         if lk is None:
             raise KeyError(lock_id)
         settings, section = self.resolve(lock_id), self.resolve_section(lock_id)
+        if lk.is_measured:
+            section = measured_section(section, lk.measured, lk.root_flip)
         masked = {m.parent for m in self.masks if m.kind in config.EFFECT_MASK_KINDS}
         out = []
         for e in self.effects:
-            if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn, set(solo)):
+            if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn or lk.is_measured, set(solo)):
                 continue
             out.append(fx.LockEffect(id=e.id, kind=e.kind, params=fx.resolved_params(e, settings, section),
                                      opacity=e.opacity, amount=e.amount, variation=e.variation, seed=e.seed,
@@ -1683,6 +1704,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS",
+    "measured_digest", "measured_section",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
     "dropped_masks", "converted_masks", "dropped_text", "base_layer",
 ]

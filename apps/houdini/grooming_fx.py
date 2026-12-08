@@ -142,7 +142,8 @@ def lock_arrays(data: model.GroomData, lock_id: int, unit_cm: float, layers: dic
     stack = [e for e in data.lock_stack(lock_id, solo) if effects_net.acts(e)]
     digests = {e.id: layers.get(e.id, {}).get(lock_id, "") for e in stack if e.masked}
     reach = effects_net.reaching_stack(stack, digests)
-    row = effects_net.pack_lock(reach, unit_cm, outlines)
+    lk = data.lock(lock_id)
+    row = effects_net.pack_lock(reach, unit_cm, outlines, lk.measured if lk.is_measured else None, lk.root_flip)
     # the stack under the top effect (B2 round 8): with 2 effects or more its strands are kept (LockCache "under:"), so
     # an edit of the top effect loads them and runs that effect alone
     # W3: one effect has one too, the strands before any effect (config.FX_NO_EFFECT_KEY): adding the first effect on top
