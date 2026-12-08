@@ -61,3 +61,92 @@ Bỏ: thanh Influence (3 nghĩa), menu Influence Mode, Max reach trong Advanced,
 pytest (logic thuần trước), accept `--only` bước bị đụng, GUI trên màn phụ (khoá `gui.lock`), hình từ flipbook /
 offscreen. Byte-equal: không có; luật đổi. Thay vào đó: cảnh cũ đọc sang giữ regions (Goat, Helen v01 / edited),
 số sợi từng lock trước / sau.
+
+## W0 kết quả (session t153, 2026-12-08)
+
+HEAD 73d84b6 (code = 5781f6f), hython, frame rest, Region subdivisions 2 (Goat 95,456 ô skin, Helen 24,320). Không sửa
+code sản phẩm: luật viết lại trong sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t153_territory/` (`py/terr.py` luật,
+`py/spike.py` / `spike2.py` đo, `py/timing.py` bản thử update cục bộ, `py/plot_def.py` hình; số trong `out/`, hình
+trong `pics/`). Cảnh: bản sao `goat_try`, `helen_v01`, `helen_edited` (từ t152), mở trong bộ nhớ, không lưu đè.
+"Hôm nay" của Goat = split đã lưu (= Update regions bây giờ, 0 ô khác); của Helen = Update regions bây giờ (split
+đã lưu của helen_v01 không có `region_rule`, của helen_edited làm trước luật oval: khác 20,505 / 9,986 ô).
+
+### Q1 anh chốt (qua lead 077): mặc định = đúng shape, Spread 0, chồng nhau thì Share
+
+Lãnh thổ mặc định của lock = shape của nó trên skin: lock mesh = oval gốc + chỗ mesh của nó nằm trên skin (mesh
+limit hôm nay: trong 0.1 cm của mesh gần nhất); lock vẽ = oval. Spread 0. Mọi chỗ chồng: Share (chia mật độ đều).
+Không lock nào phủ: trọc.
+
+| | Goat hôm nay | Goat mặc định mới | Helen edited hôm nay | Helen edited mới | Helen v01 hôm nay | Helen v01 mới |
+|---|---:|---:|---:|---:|---:|---:|
+| skin các group có lock, cm² | 6,348 | | 636.4 | | 636.4 | |
+| có chủ, cm² | 1,780 | 5,853 | 636.4 | 635.0 | 636.4 | 636.4 |
+| trọc, cm² | 4,568 | 495 | 0 | 1.4 (26 ô) | 0 | 0 |
+| chồng (2+ lock), cm² / ô | 212.5 / 1,724 | 1,069 / 18,893 | 73.7 / 1,391 | 162.8 / 9,603 | 72.9 / 1,376 | 159.8 / 9,552 |
+| skin có chủ ngoài shape của chủ | 59 % | 0 % | 0.5 % | 0 % | 0 % | 0 % |
+| sợi cả groom | 399,302 | 1,491,187 | 99,925 | 99,957 | 99,927 | 100,155 |
+| sợi / lock, mới chia hôm nay: trung vị (min-max) | | 1.45 (0.07-18.3) | | 1.00 (0.12-1.41) | | 1.00 (0.72-1.38) |
+| lock trong 0.8-1.25 lần | | 10 / 76 | | 56 / 62 | | 55 / 61 |
+
+- **Helen gần như không đổi**: 56 / 62 lock trong ±25 % sợi; tổng sợi của Helen gần như cố định ở mọi biến thể (~99.9k),
+  phân bố mới là cái đổi. Lệch nhiều nhất: hair_back_13 +41 %, hair_back_05 -21 %, và lock vẽ `drawn_01` 538 -> 64
+  (chỉ còn oval; hôm nay nó lấy skin bằng luật dự phòng).
+- **Goat đổi mạnh theo hướng NHIỀU tóc hơn, không trọc hơn**: mesh của các lock Goat phủ gần hết thân (5,853 / 6,348
+  cm²); Goat hôm nay để mọi lock Influence 0 nên chỉ mọc quanh oval. hair_neck_20 13,093 -> 220,996 sợi, hair_neck_06
+  6,089 -> 111,459; lock vẽ trán còn oval: forehead_03 753 -> 325. Hình: `pics/goat_default_vs_today.png`,
+  `pics/helen_edited_default_vs_today.png` (xám trọc, màu một lock, trắng 2+ lock). Cảnh Goat cũ không bị đổi nhờ bake
+  (dưới); chỉ cảnh mới dựng kiểu Goat mới mọc theo mesh.
+- Cách (b) "chỉ oval + Spread" (đo trước khi chốt) làm hỏng Helen như đã biết: Spread 2.5 cm trọc 3,245 / 24,320 ô,
+  41 % skin có chủ nằm dưới mesh lock khác (hôm nay 35 %... 74 % với b), sợi 99.9k -> 56.6k. Không dùng.
+
+### Đọc cảnh cũ: bake owners (sửa lại dòng của plan)
+
+- Bake = mỗi lock một lớp Territory trắng đúng ở các ô nó đang có trong split đã lưu, đen chỗ khác; lock có ô chung
+  -> Share. **Spread phải để không giới hạn**, không phải Max reach: Spread đo dọc skin từ oval, Max reach đo đường
+  thẳng từ gốc, nên Spread = Max reach mất 1,942 ô của Goat. Với Spread không giới hạn (mặt nạ đã giới hạn vùng):
+  Goat 0 / 95,456 ô khác tập chủ, 399,302 sợi như cũ, cook trúng cache lock (0.2 s: khoá từng lock không đổi).
+  Thứ tự owner trong list khác ở 555 ô (`lock_owner` = owner đầu, chỉ đổi màu Color by / khoá bảng vùng, không đổi sợi).
+  Thời gian bake: 1.0 s Goat, 0.2 s Helen.
+- Trên split làm trước luật oval (helen_edited) bake lệch 28 ô: ô nằm trong oval của một lock mà split cũ không cho nó;
+  luật mới luôn cho oval. Split làm bằng luật hôm nay thì không lệch.
+- Cảnh toàn Influence 1 Compete (Helen) mà không bake: Take + Spread 0 + vùng mesh cho ra split khác Update regions
+  hôm nay 544 / 24,320 ô (helen_edited) / 473 (helen_v01), 26 ô trọc: các ô luật hôm nay giao bằng luật dự phòng (quá 10
+  lần oval, mesh gần nhất). Đề xuất: bake mọi cảnh có split theo luật hiện tại (giữ đúng look); cảnh có split cũ hơn
+  (không `region_rule`, như helen_v01) vốn đã "out of date", Update regions theo luật mới.
+
+### Độ trễ khi sửa lock (bản thử update cục bộ theo luật mặc định)
+
+Bản thử (`py/timing.py`, thay `update_regions`): split lưu thêm trên node mỗi ô các lock có shape phủ nó (point int
+array) và mỗi lock gốc + oval lúc split (detail). Sửa lock L: lock đổi = L + lock có gốc / oval khác bản lưu; ô tính
+lại = ô shape cũ của chúng (đọc từ node) + ô shape mới. Không cần split cũ trong bộ nhớ. Shape của lock khác chỉ đổi
+ở chỗ mesh của L là gần nhất (cũ hoặc mới), nằm trong hai tập đó, nên kết quả đúng như tính toàn skin: **0 ô lệch** sau
+mọi lần sửa (so với luật đầy đủ). Đường panel headless như t148 (controller, set_value / set_points / draw_lock),
+trung vị 5 lần, hython:
+
+| thao tác | Goat hôm nay | Goat mới | Helen edited hôm nay | Helen edited mới |
+|---|---:|---:|---:|---:|
+| Width (lock mesh) | 0.97 s | 0.42 s | 0.28 s | 0.19 s |
+| kéo handle giữa (lock mesh) | 1.24 s | 0.59 s | 0.40 s | 0.32 s |
+| kéo handle (lock vẽ) | 1.15 s | 0.60 s | 0.35 s | 0.28 s |
+| vẽ lock mới (rồi undo) | 2.00 s | 0.46 s | 0.41 s | 0.24 s |
+| lần sửa vùng đầu sau khi mở | 8.19 s | 2.51 s | 2.47 s | 0.97 s |
+
+Phần vùng của Goat: Width 0.66 -> 0.10 s (ô tính lại 16,570 -> 49), handle 0.93 -> 0.22 s; còn lại là cook (~0.3 s).
+**Chỗ vẫn tính toàn skin**: (1) lần sửa đầu: `region_mesh` đo khoảng cách mesh của MỌI lock tới skin (Goat 1.44 s,
+Helen 0.48 s), vì bản đo trước chỉ giữ trong bộ nhớ; muốn bỏ thì lưu khoảng cách mesh theo lock trên node hoặc đo chỉ
+lock đổi; (2) khoảng cách mesh gần nhất mỗi ô (`minimum.reduceat` trên mọi mục, ~0.01 s); (3) đọc danh sách shape mỗi ô
+(0.007 s Goat); (4) mở cảnh cũ lần đầu: một lần tính toàn bộ + bake (3.9 s Goat, 1.0 s Helen, một lần rồi lưu).
+Chưa đo: lock có Spread > 0 (đi dọc skin: Dijkstra Python, Goat 2.5 cm cả 76 lock 0.6-0.9 s toàn skin; một lock chỉ vùng
+của nó), Take có mặt nạ, GUI thật.
+
+### Q2, Q3
+
+- Q2: theo Q1 anh chốt, Spread mặc định 0 cho mọi lock. Số tham khảo (Goat, lock mesh Spread 0, chỉ lock vẽ lan):
+  lock vẽ Spread 1 / 2.5 / 4 cm: trọc 15,888 / 14,534 / 12,671 ô; tổng sợi gần như không đổi (1.51 M).
+- Q3 (nhân Strength hay lấy lớp gần nhất): số không phân xử (Strength chỉ có tác dụng khi artist chọn Take). Đề xuất
+  nhân, như mặt nạ, chưa đo.
+
+### Chưa kiểm
+
+GUI (chỉ hython, đường controller headless); bản thử chỉ có luật mặc định (Share, Spread 0, không mặt nạ); sợi của bake
+mới đo trên Goat (Helen chỉ so tập chủ); shot deform; Spread > 0 cục bộ.
