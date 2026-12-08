@@ -134,7 +134,12 @@ Sources read for this plan:
 
 ## 1. Scope
 
-In v0.4:
+**2026-12-08, the user's split ("V03 tôi muốn mọi thứ liên quan tới vẽ lọn là xong hết, v04 lo phần sim, export,
+publish"):** everything about making / drawing locks ships in v0.3.x: item 1 below (Measured conversion, pointed
+tips) and the Root area (Territory) work. v0.4 keeps items 2-7 and W5b: rig mesh, bones, export, publish, shot, sim.
+W1a's schema is split accordingly: `Lock.measured` goes to v0.3.x; `motion`, the rig record and `rig_pending` stay v0.4.
+
+In v0.4 (as first planned; item 1 moved to v0.3.x, see above):
 1. **Measured conversion** (note 42): each mesh lock's card measured once into the lock; Section "Measured".
 2. **Rig mesh with stable topology**: the made mesh exported for rig / anim, ring and side counts frozen per lock,
    UV map `groom_id`, point attribute `lock_id`.
@@ -1455,6 +1460,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   The Plan tab of the plan-board pane reads that column.
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
+
+- **2026-12-08, v0.3.x / v0.4 split (the user).** v0.3.x = everything about drawing / making locks; v0.4 = sim,
+  export, publish (section 1). So: Root area (103's `claude/territory-w4-check-63cd13`, v0.3.x-based) goes to main
+  on the v0.3.x line, not through this lead; 103 was stopped from merging the lead into it. W1 Measured (083, built on
+  v0.4's network and schema) has to be ported to the v0.3.x line without the rig record; 083 finishes the
+  one-point tips first. This lead later takes main in.
 
 - **2026-12-08, Root area coverage left as it is (the user: "Để vậy đi").** 103's Helen pictures (sandbox
   `t154_territory_w4/gui6/`): on the new rule (every lock Root spread 0, no bake) Helen's ovals cover 12 % of the
