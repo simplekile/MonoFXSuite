@@ -653,3 +653,17 @@ không whorl, 0 ngoài oval).
 
 **Chưa kiểm.** Ca phủ một phần (cặp cách 0.3 cm) chỉ có trong GUI, chưa thành bước accept; lock có lớp density; Shot deform
 bật; grooming-check cả groom.
+
+### Sau W4: split đầu tiên trên node chưa có split (lead 077, 2026-12-08; sandbox `t155_scalp_first_draw/`)
+
+**Lỗi.** accept_v03 `scalp_only_first_draw_splits` hỏng từ W2 (083 tìm ra, có và không có Measured như nhau): groom chỉ có
+scalp, lock vẽ đầu tiên không tạo split (0 điểm), lock 1 mọc cả 95,419 sợi, Update regions cũng ra "0/2 locks, 0 skin prims".
+**Nguyên nhân:** W2 cho `split_regions` đi qua `grooming_territory.update(full=True)`, mà `update` trả "none" khi node chưa
+có split, kể cả khi `full`. Nên split đầu tiên không bao giờ được tạo: lock vẽ đầu của groom chỉ scalp (t151), Detect lần đầu,
+Update regions trên node mới.
+**Sửa:** `update` với `full` trên node chưa có split chia đủ từ đầu (`_write_full`, không có split cũ); một sửa cục bộ
+(không `full`) trên node chưa có split vẫn không làm gì.
+**Kiểm.** Test mới `test_a_full_split_on_a_node_with_no_split_makes_the_first_one` (hỏng khi bỏ sửa). pytest 2150 pass /
+12 skip. `accept_v03 --only territory,scalp_only,crumb`: 37 pass, 1 not_here (i8, GUI). Lock vẽ đầu: split 24,320 điểm,
+hai lock 143 / 142 sợi.
+**Chưa kiểm.** GUI; Detect lần đầu trên groom có mesh mới (cùng đường code, chưa chạy riêng).
