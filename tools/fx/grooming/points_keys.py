@@ -907,6 +907,20 @@ def hud_send(on_screen: dict | None, rec: ToolRecord, values: dict) -> tuple[dic
     return (None if want == on_screen else want), {k: v for k, v in values.items() if k in ids}
 
 
+def hud_plan(viewer_state: str | None, ours: str, on_screen: dict | None, rec: ToolRecord, values: dict
+             ) -> tuple[dict | None, dict | None, dict | None]:
+    """What `show` sends the viewer's HUD: (template to send first or None, values or None, the template on screen
+    after). The HUD belongs to the viewer's current state: while that is not this tool (`ours`), nothing goes out and
+    nothing is known to be on screen, so the template goes up again first when the tool is back. The user's test
+    (2026-12-09, Helen, PR #88 to 053988b alike): the viewer was back in sopview while the module still held the
+    state (entered twice, left once), and every `show` sent the Edit rows to sopview's HUD: KeyError 'locks' on
+    each one."""
+    if viewer_state != ours:
+        return None, None, None
+    template, kept = hud_send(on_screen, rec, values)
+    return template, kept, (template if template is not None else on_screen)
+
+
 def falloff_text(n: int) -> str:
     return "off" if not n else f"{int(n)} handle{'s' if int(n) != 1 else ''} each side"
 

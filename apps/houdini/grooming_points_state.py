@@ -1053,12 +1053,22 @@ class PointsTool(object):
             (z[0], z[1], z[2], 0), (pos[0] + lift[0], pos[1] + lift[1], pos[2] + lift[2], 1))) * self.xf)
 
     # ---- the HUD, the bar and the status line (one source: points_keys.STATE) ----
+    def _viewer_state(self) -> str | None:
+        try:
+            return self.scene_viewer.currentState()
+        except Exception:
+            return None
+
     def _hud_template(self) -> None:
         try:
+            if self._viewer_state() != STATE:   # another state's HUD (`pk.hud_plan`): `show` puts ours up when back
+                self._hud_sent = None
+                return
             template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
+            self._hud_sent = None
             _note(traceback.format_exc())
 
     def _hud_locks(self) -> dict:
@@ -1093,13 +1103,16 @@ class PointsTool(object):
         # only the rows the HUD shows now (the template follows the step and the handle mode, v0.3 Section)
         # (note 26: the record's tool / step / mode may have moved without a template switch, by the panel, Draw lock
         # ending or an undo; Houdini raised KeyError 'locks' on every update: that template goes up first)
-        template, values = pk.hud_send(self._hud_sent, rec, values)
+        # and only while the viewer runs this tool: its HUD is the current state's (the user's test, 2026-12-09:
+        # sopview's HUD got the Edit rows' values, KeyError 'locks' on every show)
+        template, values, self._hud_sent = pk.hud_plan(self._viewer_state(), STATE, self._hud_sent, rec, values)
         try:
             if template is not None:
                 self.scene_viewer.hudInfo(template=template)
-                self._hud_sent = template
-            self.scene_viewer.hudInfo(values=values)
+            if values is not None:
+                self.scene_viewer.hudInfo(values=values)
         except Exception:
+            self._hud_sent = None           # not known what is on screen: the template goes up again first
             _note(traceback.format_exc())
         STATS["hud"] = values
         self._show_toolbar(rec, info)
