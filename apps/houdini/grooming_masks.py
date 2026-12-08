@@ -374,6 +374,38 @@ def influence_by_prim(data: model.GroomData, md: "MaskData", vertex_prim, vertex
     return out or None
 
 
+def territory_by_prim(data: model.GroomData, md: "MaskData", vertex_prim, vertex_point, n_prims: int,
+                      lock_groups: dict[int, str], baked: dict | None = None) -> dict:
+    """v0.4 Territory layers: per lock id, its mask on each prim of the fine scalp (the product of the results of the
+    Territory layers that are on and owned by a row the lock is under: paint / fill over white, then opacity, as an
+    Influence layer's; a prim reads the mean of its corners). `baked`: {layer id: result per prim} for the layers a
+    bake made, still as baked (`grooming_territory.baked_layer_values`). Only locks some layer reaches; {} with none."""
+    np = _np()
+    layers = [m for m in data.territory_layers() if m.on]
+    if not layers:
+        return {}
+    baked = baked or {}
+    corners = None
+    per_layer = {}
+    for m in layers:
+        if m.id in baked:
+            per_layer[m.id] = np.asarray(baked[m.id], dtype=np.float64)
+            continue
+        if corners is None:
+            corners = np.maximum(np.bincount(vertex_prim, minlength=n_prims), 1).astype(np.float64)
+        pt = md.influence_of(data, m)
+        per_layer[m.id] = np.bincount(vertex_prim, weights=pt[vertex_point], minlength=n_prims) / corners
+    out = {}
+    for lid, grp in lock_groups.items():
+        f = None
+        for m in layers:
+            if m.applies(lid, grp):
+                f = per_layer[m.id] if f is None else f * per_layer[m.id]
+        if f is not None:
+            out[lid] = f
+    return out
+
+
 def layers_for_view(masks: Sequence[model.MaskLayer], layer_id: int | None) -> list[model.MaskLayer]:
     """The density layers whose result the scalp shows while mask layer `layer_id` is painted, in the order they
     apply: the "all locks" layers and the ones with the owner of the painted layer's density layer (what a lock
@@ -624,10 +656,11 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
 
 
 def _influence_update(node, before: model.GroomData, after: model.GroomData) -> None:
-    """Note 49: an edit that may change an Influence layer's result (a stroke, a fill, a layer added, deleted, moved,
-    turned on or off, its opacity or owner) splits again the skin of the locks under it, by the local region update
-    (in the same undo step). Nothing when neither state has an Influence layer."""
-    reach = before.influence_layers() + after.influence_layers()
+    """v0.4: an edit that may change a Territory layer's result (a stroke, a fill, a layer added, deleted, moved,
+    turned on or off, its opacity, Strength or owner) splits again the skin of the locks under it, by the local region
+    update (in the same undo step; a lock whose mask is the same is left alone). Nothing when neither state has a
+    Territory layer. (Note 49's Influence layers became Territory layers, schema 10.)"""
+    reach = before.territory_layers() + after.territory_layers()
     if not reach:
         return
     locks = {lk.id for lk in after.locks if any(m.applies(lk.id, lk.group) for m in reach)}
@@ -1298,8 +1331,9 @@ class PaintSession:
 
 def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, scope: str = "all",
              group: str = "", locks: Iterable[int] = (), kind: str | None = None, value: float = 1.0,
-             parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> int:
-    """A new layer; returns its id. `kind` (None: "density" without a `parent`, "paint" with one):
+             parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT, strength: float = 1.0) -> int:
+    """A new layer; returns its id. "territory" (v0.4): a Territory layer on top, its owner and `strength`; its paint /
+    fill layers make the mask of where its locks may grow. `kind` (None: "density" without a `parent`, "paint" with one):
     "density": a density layer on top of the stack: `density` (D, strands / cm2), `opacity`, and its owner
     (`scope`: every lock, a `group`, or `locks`). Its mask is black until a mask layer is added and painted, so
     a new density layer changes nothing.
@@ -1310,11 +1344,11 @@ def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, s
     kind = kind or ("density" if parent is None else "paint")
     if mode not in config.MASK_MODES or scope not in config.MASK_SCOPES:
         raise ValueError(f"layer mode {mode!r} / scope {scope!r}")
-    if kind not in ("density", "paint", "fill", "influence"):
+    if kind not in ("density", "paint", "fill", "influence", "territory"):
         raise ValueError(f"layer kind {kind!r}")
     data = _read(node)
-    layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density)
-    word = {"density": "density", "influence": "influence"}.get(kind, "mask")
+    layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density, strength)
+    word = {"density": "density", "influence": "influence", "territory": "Territory"}.get(kind, "mask")
     _write(node, f"Add {word} layer {layer.name}", data=data)
     return layer.id
 
@@ -1330,7 +1364,7 @@ def mask_remove(node, layer_id: int) -> bool:
     md = read_masks(node)
     for i in gone:
         md.drop(i)
-    word = {"density": "density", "influence": "influence"}.get(layer.kind, "mask")
+    word = {"density": "density", "influence": "influence", "territory": "Territory"}.get(layer.kind, "mask")
     _write(node, f"Delete {word} layer {layer.name}", data=data, md=md)
     return True
 
@@ -1346,7 +1380,8 @@ def mask_move(node, layer_id: int, index: int, parent: int | None | str = "keep"
 
 def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = None, mode: str | None = None,
              opacity: float | None = None, scope: str | None = None, group: str | None = None,
-             locks: Iterable[int] | None = None, value: float | None = None, density: float | None = None) -> bool:
+             locks: Iterable[int] | None = None, value: float | None = None, density: float | None = None,
+             strength: float | None = None) -> bool:
     """Change a layer's row: any of name, on, opacity; a density layer's `density` (strands / cm2) and owner
     (scope with its group or locks); a mask layer's blend `mode` and a fill layer's `value` (0..1). One undo
     step; False when nothing changed. The automatic layer has no settings of its own (ValueError): its density
@@ -1377,6 +1412,8 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
             layer.locks = sorted({int(i) for i in locks})
         if density is not None and layer.kind == "density":
             layer.density = min(config.MASK_DENSITY_MAX, max(0.0, float(density)))
+        if strength is not None and layer.kind == "territory":
+            layer.strength = min(config.TERRITORY_STRENGTH_MAX, max(0.0, float(strength)))
     else:
         if mode is not None:
             layer.mode = mode
@@ -1384,7 +1421,7 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
             layer.value = min(1.0, max(0.0, float(value)))
     if layer == before:
         return False
-    what = [k for k in ("name", "on", "mode", "opacity", "scope", "group", "locks", "value", "density")
+    what = [k for k in ("name", "on", "mode", "opacity", "scope", "group", "locks", "value", "density", "strength")
             if getattr(layer, k) != getattr(before, k)]
     _write(node, f"Layer {layer.name}: {', '.join(what)}", data=data)
     return True

@@ -131,7 +131,12 @@ TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0.
 TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (wins open skin by distance / strength) from this, else Share
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
-REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
+REGION_RULE = 4     # 3: footprints on the skin, whorls recorded; 4 (v0.4): Territory (root oval + Spread, Share / Take)
+REGION_RULE_BAKED = 3   # a rule 3 split is kept by a bake into Territory layers (grooming_territory.bake), never redone
+# Color by Territory (grooming_territory.set_view): skin no lock grows on, skin several locks share; root ovals lifted
+TERRITORY_BARE_CD = (0.32, 0.32, 0.34)
+TERRITORY_SHARED_CD = (0.95, 0.95, 0.95)
+TERRITORY_OVAL_LIFT_CM = 0.05
 # Whorl (logic.whorls): a lock whose root has WHORL_MIN_LOCKS - 1 other roots within WHORL_RADIUS_CM starts
 # at a whorl; it gets extra roots inside WHORL_DISK_CM of the whorl's centre, enough for its start's
 # cross-section at the set density (build_hda root_spread). The approved Helen v006: 17.5 % of its roots

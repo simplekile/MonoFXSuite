@@ -57,6 +57,8 @@ NODE_SCALP_FINE = "SCALP_FINE"       # scalp after the bilinear subdivision used
 NODE_SCALP_REGIONS = "SCALP_REGIONS" # scalp prims with lock_owners (shared when stacked), share, density, area_cm2
 ATTR_OWNER_DIST = "owner_dist"
 ATTR_LOCK_OWNERS = "lock_owners"     # int array: every lock growing hair on a scalp prim
+ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners' weights where they divide the density
+                                     # unevenly (Territory: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
@@ -825,16 +827,17 @@ def write_data(node, data: model.GroomData, label: str) -> None:
 
 
 def _regions_by_older_rule(node) -> bool:
-    """The node holds a split made by an older rule (`config.REGION_RULE`), which `update_regions` leaves alone."""
+    """The node holds a split made by a rule older than the one a bake keeps (`config.REGION_RULE_BAKED`), which
+    `update_regions` leaves alone (a rule 3 split is baked into Territory layers on the next write)."""
     parm = node.parm(PARM_REGIONS)
     frozen = parm.evalAsGeometry() if parm is not None else None
-    return frozen is not None and bool(frozen.intrinsicValue("pointcount")) and region_rule(frozen) < config.REGION_RULE
+    return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
+            and region_rule(frozen) < config.REGION_RULE_BAKED)
 
 
-# what of a lock the split reads, directly or through its carried mesh (region_mesh reads the mesh moved by the lock's
-# edit, which the mesh limit reads): the lead's call 2026-12-06, an Influence change and a shape edit anywhere along
-# the lock update the regions too
-_SPLIT_SETTINGS = ("influence", "max_reach_cm", "influence_mode", "width_mult", "depth_mult", "length_mult")
+# what of a lock the split reads (Territory: root, oval, group, Spread, Take; `grooming_territory` also finds a changed
+# lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
+_SPLIT_SETTINGS = ("spread_cm", "territory_take", "width_mult", "depth_mult", "length_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 
@@ -1230,305 +1233,55 @@ def _root_frame(spines, prim) -> tuple[float, float, tuple, tuple]:
 
 
 def split_regions(node) -> None:
-    """Recompute and freeze the growth regions, clear `regions_stale`. One undo step.
-
-    Per prim of the subdivided scalp (`SCALP_FINE`), at its centroid: the locks whose footprint covers
-    it (logic.region_owners: note 49's root oval, Width x Depth at the root handle turned by the tilt), else the
-    lock whose hair mesh lies nearest over it (`region_mesh`, layers within REGION_MESH_SHARE_CM
-    share), else the nearest lock; stacked locks share. Frozen as one point per prim with `lock_owners`
-    (int array) and the detail `region_rule` (config.REGION_RULE)."""
+    """Update regions: split the whole skin again by the Territory rule (v0.4, `grooming_territory`: each lock's root
+    oval plus its Spread along the skin, Share / Take, Territory layers) and freeze it, clear `regions_stale`. One undo
+    step. Frozen as one point per fine scalp prim with `lock_owners` (int array), the locks reaching it
+    (`territory_reach`), `owner_weight` where Strength x mask divide the density unevenly, and the detail `region_rule`
+    (config.REGION_RULE). An older scene's split is baked first (`grooming_territory.bake`), so its look stays."""
     data = read_data(node)
-    parts = _split_parts(node, data)
-    owners, compete = _owners_full(parts)
     with hou.undos.group(UNDO_PREFIX + "Update regions"):
-        _write_split(node, data, parts, owners, None, compete=compete, first=_split.stats.get("first"),
-                     given=_split.stats.get("given"))
-    roots, centroids = parts["roots"], parts["centroids"]
+        res = update_regions(node, data, model.ALL_LOCKS, full=True)
+    regions = node.parm(PARM_REGIONS).evalAsGeometry()
+    owners = regions.pointIntListAttribValues(ATTR_LOCK_OWNERS) if regions is not None else []
     grown = {lid for own in owners for lid in own}
     shared = sum(1 for own in owners if len(own) > 1)
-    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(roots)} locks, {len(centroids)} skin"
-            f" prims, {shared} shared")
+    bare = sum(1 for own in owners if not own)
+    _status(f"{config.HDA_LABEL}: regions updated for {len(grown)}/{len(data.locks)} locks, {len(owners)} skin"
+            f" prims, {shared} shared, {bare} bare" + (f" ({res['s']:.2f} s)" if res.get("s") else ""))
 
 
-_LAST_SPLIT: dict[int, tuple] = {}   # node session id -> (region_token, mesh distances, lock groups) of the split
-# node session id -> {region_token: entry} of the last few splits written (the latest last). An undo or a redo puts an
-# older frozen split back; its entry still describes it (nothing changes an entry once written: a local update copies
-# what it starts from, region_mesh copies the distances it splices), so the next edit updates locally instead of
-# splitting in full (t148: Goat's Width after an undo 4.4-4.7 s of update_regions, a drawn lock after an undo ~3.5 s)
-_SPLIT_HISTORY: dict[int, dict] = {}
-
-
-def _split_entry(sid: int, token: str):
-    """The kept inputs of the split frozen with `token` (`_LAST_SPLIT`'s layout), None when not kept."""
-    last = _LAST_SPLIT.get(sid)
-    if last is not None and last[0] == token:
-        return last
-    return _SPLIT_HISTORY.get(sid, {}).get(token) if token else None
-
-
-def _keep_split(sid: int, entry: tuple) -> None:
-    _LAST_SPLIT[sid] = entry
-    kept = _SPLIT_HISTORY.setdefault(sid, {})
-    kept.pop(entry[0], None)
-    kept[entry[0]] = entry
-    while len(kept) > config.SPLIT_HISTORY:
-        kept.pop(next(iter(kept)))
-
-
-def update_regions(node, data: model.GroomData, changed) -> dict:
-    """Note 30 (the user, 2026-12-04): after locks were added, deleted, or had their root, root oval (Width / Depth
-    at the root), group or mesh changed, split again only the skin those changes can reach
-    (`logic.region_owners_local`: the same owners as a full split). A full split when the change is every lock
-    (Detect), when the scalp's prim count changed, or when this session has not split this node yet (the mesh
-    distances before the change are kept only in memory). Nothing when there is no split yet or it was made with
-    an older rule (Update regions stays the way to those). Call inside the edit's undo group; writes the regions
-    and the data. Returns {"mode": "local" | "full" | "none", "points": prims split again, "s": seconds}.
-    Python's cyclic garbage collector is paused meanwhile: the split makes ~10^5 small lists a pass, and its full
-    collections (scanning every object Houdini's Python holds) cost Goat's local update 0.05-0.2 s at random. Reference
-    counting still frees everything; nothing here makes cycles."""
+def update_regions(node, data: model.GroomData, changed, full: bool = False) -> dict:
+    """Note 30 by the Territory rule (v0.4, `grooming_territory.update`): after locks were added, deleted, or had their
+    root, root oval, group, Spread, Take / Share or Territory mask changed, split again only the skin those locks reach
+    now or reached before (the same owners as a full split: a lock's territory depends only on its own root, oval,
+    group and Spread). What the next edit needs is stored on the split (`territory_reach`, `territory_inputs`), never in
+    memory, so the first edit after opening a scene, an undo or a redo update locally too. A full split when `full`,
+    or the split has no reach lists yet or lies on another scalp. Nothing when there is no split yet or it was made
+    with an older rule (Update regions stays the way to those). A pending bake runs first. Call inside the edit's undo
+    group; writes the regions and the data. Returns {"mode": "local" | "full" | "none", "points", "s", ...}.
+    Python's cyclic garbage collector is paused meanwhile (its full collections cost 0.05-0.2 s at random, t144)."""
     import gc
+    from apps.houdini import grooming_territory
     was = gc.isenabled()
     gc.disable()
     try:
-        return _update_regions(node, data, changed)
+        out = grooming_territory.update(node, data, changed, full=full)
     finally:
         if was:
             gc.enable()
-
-
-def _update_regions(node, data: model.GroomData, changed) -> dict:
-    import time
-    t0 = time.perf_counter()
-    parm = node.parm(PARM_REGIONS)
-    frozen = parm.evalAsGeometry() if parm is not None else None
-    if frozen is None or not len(frozen.iterPoints()):
-        return {"mode": "none", "points": 0, "s": 0.0}
-    if frozen.findGlobalAttrib(ATTR_REGION_RULE) is None or frozen.attribValue(ATTR_REGION_RULE) != config.REGION_RULE:
-        return {"mode": "none", "points": 0, "s": 0.0}
-    parts = _split_parts(node, data)
-    n = len(parts["centroids"])
-    token = frozen.attribValue(ATTR_REGION_TOKEN) if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) else ""
-    last = _split_entry(node.sessionId(), token)
-    if (changed == model.ALL_LOCKS or len(frozen.iterPoints()) != n or not token or last is None or last[0] != token
-            or not _same_scalp(frozen, parts["centroids"]) or len(last) < 12 or (last[8] and last[10] is None)):
-        owners, compete = _owners_full(parts)
-        _write_split(node, data, parts, owners, None, compete=compete, first=_split.stats.get("first"),
-                     given=_split.stats.get("given"))
-        out = {"mode": "full", "points": n}
-    else:
-        st: dict = {}
-        # note 49 Overlap (pick 2, 2026-12-06): every lock, Overlap ones too, takes its own skin in the Compete split;
-        # the Overlap locks are added after it where they grow over the others. The local split starts from the last
-        # Compete owners (kept in memory with the split: its owners when no lock overlapped then). The Compete split
-        # reads no lock's mode, so a change of which locks are in Overlap (a new lock drawn under defaults in Overlap,
-        # the Goat's: t148, every draw split in full, ~3.5-4.5 s) updates locally too: Overlap is added again in full
-        old = (last[10] if last[8] else last[13] if len(last) > 13 and last[13] is not None and len(last[13]) == n
-               else frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS))     # the owners the last write froze
-        # every lock whose split inputs differ from the last split's, named or not (a Width edit higher up reshapes
-        # the lock's mesh, which the mesh limit reads; a tilt at the root turns its oval): the local split stays the
-        # full split's answer
-        plain = _changed_since(last, parts)
-        # the shrink's first split sees Influence under 1 as 1: a lock moved only below 1 changes nothing there, its
-        # skin given up is decided again from the first split anyway (the slider dragged below 1)
-        moved = (set(changed) - plain) | _changed_since(last, parts, raised=True)
-        compete = logic.region_owners_local(
-            parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"], parts["prim_groups"],
-            old, moved, parts["mesh_near"], parts["share"],      # read only
-            influence=parts["influence"], reach=parts["reach"], mesh_over=parts["over"],
-            mesh_over_max=parts["over_max"], influence_mask=parts["influence_mask"], mesh_old=last[1],
-            groups_old=last[2], stats=st, nearest_old=last[7], roots_old=last[3], reach_old=last[6],
-            oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"], shrink=True,
-            first_old=last[11], adjacency=parts["adjacency"], given_old=last[12] if len(last) > 12 else None,
-            cache=parts["scalp_cache"])
-        owners = _with_overlap(parts, compete)
-        _write_split(node, data, parts, owners, st.get("idx", []), frozen, st.get("nearest"), compete=compete,
-                     first=st.get("first"), given=st.get("given"), last=last)
-        out = {"mode": "local", "points": st.get("points", 0), "locks": sorted(moved)}
-    out["s"] = round(time.perf_counter() - t0, 3)
     update_regions.last = out
     return out
 
 
+update_regions.last = {}
+
+
 def _same_scalp(frozen, centroids) -> bool:
-    """The split was made on this scalp: its points are the prim centres now (W2C carries a split to another scalp in
-    the cook, the stored one stays on the old: owners by point there would be another prim's)."""
+    """True while the frozen split's points are these prim centres (same scalp, same prim order)."""
     import numpy as np
     fp = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
     c = logic._as_points(np, centroids).astype(np.float32)
     return fp.shape == c.shape and bool(np.array_equal(fp, c))
-
-
-def _owners_full(parts) -> tuple[list[list[int]], list[list[int]]]:
-    """(owners, Compete owners): the Compete split of every lock (Overlap ones take their own skin there too), then
-    the Overlap locks added where they grow over the others."""
-    st: dict = {}
-    compete = logic.region_owners(parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
-                                  parts["prim_groups"], parts["mesh_near"], parts["share"],
-                                  influence=parts["influence"], reach=parts["reach"],
-                                  mesh_over=parts["over"], mesh_over_max=parts["over_max"],
-                                  influence_mask=parts["influence_mask"], stats=st,
-                                  oval_max=config.REGION_WEIGHT_OVALS, past_band=parts["band"],
-                                  shrink=True, adjacency=parts["adjacency"])
-    owners = _with_overlap(parts, compete, st)
-    _split.stats = st
-    return owners, compete
-
-
-def _with_overlap(parts, owners, stats=None) -> list[list[int]]:
-    """Note 49 Overlap: the Compete `owners` (every lock, Overlap ones on their own skin too: pick 2, 2026-12-06) with
-    every Overlap lock added where it grows over the others too (logic.overlap_owners)."""
-    if not parts["overlap"]:
-        return owners
-    return logic.overlap_owners(owners, parts["centroids"], parts["roots"], parts["radii"], parts["groups_of"],
-                                parts["prim_groups"], parts["mesh_near"], parts["overlap"],
-                                influence=parts["influence"], reach=parts["reach"],
-                                influence_mask=parts["influence_mask"], stats=stats, mesh_over=parts["over"],
-                                mesh_over_max=parts["over_max"], cache=parts.get("scalp_cache"))
-
-
-def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None, compete=None, first=None,
-                 given=None, last=None) -> None:
-    """Freeze `owners` as the regions parm and clear `regions_stale` (in the caller's undo group). `idx` None: a
-    new frozen geometry; else only those points of `frozen` (a copy) are written again. `compete`: the Compete owners
-    `owners` were made from (note 49 Overlap: kept for the next local update, and its points weigh as Compete's).
-    `first`: the split before any lock under Influence 1 gave skin up (`logic.region_owners`' `stats["first"]`),
-    which the next local update starts from. `given`: per lock under 1 the skin it gave up (`stats["given"]`), which
-    the next local update keeps for locks whose inputs did not change. `last`: the `_LAST_SPLIT` entry of `frozen`
-    (its token): the owners and weights it holds, compared as lists instead of read back from it (Goat: ~0.05 s)."""
-    import uuid
-    roots, centroids, mesh_near = parts["roots"], parts["centroids"], parts["mesh_near"]
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    whorl = logic.whorls(roots, config.WHORL_RADIUS_CM / uc, config.WHORL_MIN_LOCKS)
-    token = uuid.uuid4().hex
-    if idx is None:
-        frozen = _new_frozen(centroids, owners, mesh_near)
-    else:
-        frozen = hou.Geometry(frozen)
-        if frozen.findPointAttrib(ATTR_OWNER_DIST) is None:
-            frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_DIST, hou.attribData.Float)
-        sub = [owners[i] for i in idx]
-        dists = owner_dists(sub, mesh_near.take(list(idx)))
-        pts = frozen.points()
-        held = last is not None and len(last) > 14 and last[13] is not None and len(last[13]) == len(owners)
-        # the owners `frozen` holds, as lists (what the last write wrote, by its token), else read from it
-        old = last[13] if held else [list(o) for o in frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)]
-        for i, own, od in zip(idx, sub, dists):
-            pts[i].setAttribValue(ATTR_OWNER_DIST, od)
-            if old[i] != own:
-                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
-                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-        # every_lock's additions may sit outside idx only where the old split had them too, and an Overlap lock (note
-        # 49) is added anywhere its mesh lies: compare all points
-        in_idx = set(idx)
-        out_idx = [i for i, (a, own) in enumerate(zip(old, owners)) if a != own and i not in in_idx]
-        if out_idx:
-            for i, od in zip(out_idx, owner_dists([owners[i] for i in out_idx], mesh_near.take(out_idx))):
-                own = owners[i]
-                pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
-                pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
-                pts[i].setAttribValue(ATTR_OWNER_DIST, od)
-        # owner_dist where an owner's mesh distance changed but the owners did not (t148): a full split writes it from
-        # the mesh now, and so does this, so the frozen split is the full split's whatever path made it
-        done = in_idx.union(out_idx)
-        redo = [i for i in _owner_dist_moved(last[1] if last is not None else None, mesh_near, owners, frozen)
-                if i not in done]
-        if redo:
-            for i, od in zip(redo, owner_dists([owners[i] for i in redo], mesh_near.take(redo))):
-                pts[i].setAttribValue(ATTR_OWNER_DIST, od)
-    weights = _write_weights(frozen, parts, owners, compete,
-                             last[14] if idx is not None and last is not None and len(last) > 14 else _UNKNOWN)
-    frozen.setGlobalAttribValue(ATTR_REGION_RULE, config.REGION_RULE)
-    frozen.setGlobalAttribValue(ATTR_WHORL_LOCKS, sorted(whorl))
-    frozen.setGlobalAttribValue(ATTR_WHORL_CENTRES, [v for lid in sorted(whorl) for v in whorl[lid]])
-    if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) is None:
-        frozen.addAttrib(hou.attribType.Global, ATTR_REGION_TOKEN, "")
-    frozen.setGlobalAttribValue(ATTR_REGION_TOKEN, token)
-    if idx is None:     # W2C (notes 33 / 37): the scalp it is made on, to carry it to another; a local update keeps
-        grooming_scalp.record(node, frozen)    # the record (update_regions splits in full on another scalp)
-    data.clear_stale()
-    data.pending_split(take=True)
-    node.parm(PARM_REGIONS).set(frozen)
-    node.parm(config.DATA_PARM).set(data.to_json())
-    lp = parts
-    if nearest is None:
-        nearest = logic._nearest_points(centroids, lp["prim_groups"], lp["roots"], lp["groups_of"])
-    _keep_split(node.sessionId(), (token, lp["mesh_near"], dict(lp["groups_of"]), dict(lp["roots"]),
-                                     dict(lp["radii"]), dict(lp["influence"]), dict(lp["reach"]), dict(nearest),
-                                     frozenset(parts["overlap"]), dict(lp["influence_mask"] or {}),
-                                     None if compete is None or not parts["overlap"] else compete,   # read only
-                                     first, given, owners, weights))
-
-
-ATTR_OWNER_WEIGHT = "owner_weight"   # note 49 Overlap: per frozen point its owners' weights, only while a lock overlaps
-
-
-_UNKNOWN = object()
-
-
-def _write_weights(frozen, parts, owners, compete=None, held=_UNKNOWN):
-    """Note 49 Overlap: the point float array `owner_weight` (logic.owner_weights: per point its owners' weights where
-    an Overlap lock was added over the Compete owners `compete`, [] elsewhere) while some lock is in Overlap; none
-    otherwise, so the groom is the Compete split's as before. `held`: the weights `frozen` holds as last written (a
-    list, None for none), else read from it. Returns the weights (None: none)."""
-    w = logic.owner_weights(owners, parts["overlap"], parts["influence"], parts["influence_mask"], compete)
-    a = frozen.findPointAttrib(ATTR_OWNER_WEIGHT)
-    if w is None:
-        if a is not None:
-            a.destroy()
-        return None
-    from array import array
-    if a is None:
-        frozen.addArrayAttrib(hou.attribType.Point, ATTR_OWNER_WEIGHT, hou.attribData.Float)
-        old = None
-    elif held is not _UNKNOWN and held is not None and len(held) == len(w):
-        old = held      # as written: an equal value stores the same float32
-    else:   # a local update: only the points whose weights change (hou has no bulk setter for an array attribute; 99 k
-        old = [array("f", o).tolist() for o in frozen.pointFloatListAttribValues(ATTR_OWNER_WEIGHT)]   # calls: 0.55 s
-    pts = frozen.points()
-    for i, wi in enumerate(w):
-        if old is not None and (old[i] == wi or (len(old[i]) == len(wi) and old[i] == array("f", wi).tolist())):
-            continue    # the value stored (float32) is the one it would write
-        pts[i].setAttribValue(ATTR_OWNER_WEIGHT, wi)
-    return w
-
-
-def _changed_since(last, parts, raised=False) -> set[int]:
-    """Locks whose root, root oval, group, Influence, its limit or mesh distances differ from the split `last`
-    (`_LAST_SPLIT`), added and removed ones included. `raised`: Influence and its mask as the first split of the
-    shrink sees them (`logic._raised`: under 1 counts as 1), so a lock moved only below 1 is not in it."""
-    import numpy as np
-    _tok, mesh0, groups0, roots0, radii0, infl0, lim0, _near = last[:8]
-    out: set[int] = set(roots0) ^ set(parts["roots"])
-    # note 49 Influence layers: a lock whose mask changed (painted, filled, a layer on / off, its owner)
-    mask0, mask1 = (last[9] if len(last) > 9 else {}), (parts["influence_mask"] or {})
-    infl1 = parts["influence"]
-    if raised:
-        infl0, mask0 = logic._raised(infl0, mask0 or None)
-        infl1, mask1 = logic._raised(infl1, mask1 or None)
-    for lid in set(mask0) | set(mask1):
-        a, b = mask0.get(lid), mask1.get(lid)
-        if a is None or b is None or len(a) != len(b) or not np.array_equal(a, b):
-            out.add(lid)
-    for lid in set(roots0) & set(parts["roots"]):
-        if (roots0[lid] != parts["roots"][lid] or radii0.get(lid) != parts["radii"].get(lid)
-                or groups0.get(lid) != parts["groups_of"].get(lid) or infl0.get(lid) != infl1.get(lid)
-                or lim0.get(lid) != parts["reach"].get(lid)):
-            out.add(lid)
-    m1 = parts["mesh_near"]
-    if (len(mesh0.start) == len(m1.start) and np.array_equal(mesh0.start, m1.start)
-            and np.array_equal(mesh0.lock, m1.lock)):
-        diff = mesh0.dist != m1.dist
-        out.update(int(x) for x in np.unique(m1.lock[diff]).tolist())
-    else:
-        ids = sorted(set(mesh0.lock.tolist()) | set(m1.lock.tolist()))
-        col = {lid: k for k, lid in enumerate(ids)}
-        n0, n1 = len(mesh0.start) - 1, len(m1.start) - 1
-        if n0 != n1:
-            return out | set(ids)
-        a, b = logic._mesh_matrix(mesh0, n0, col), logic._mesh_matrix(m1, n1, col)
-        same = (a == b) | (~np.isfinite(a) & ~np.isfinite(b))
-        out.update(ids[k] for k in np.nonzero(~same.all(axis=0))[0].tolist())
-    return out
 
 
 def _new_frozen(centroids, owners, mesh_near):
@@ -1650,129 +1403,6 @@ def _prim_centres(scalp, has_group: bool, vt=None):
     return centroids, groups
 
 
-_REGION_MESH: dict = {}   # node session id -> what region_mesh measured last: its inputs' keys and the MeshNear
-
-
-def _region_mesh_inputs(spines, mesh, scalp_digest):
-    """What region_mesh reads, as keys: (the spine prims' (lock id, group, piece, drawn) in order, {lock id: key of what
-    its column reads}, the scalp's key). A piece lock's column reads its mesh piece (MESH_CARRIED's prims of that
-    piece and their points); a drawn lock's its spine prim (P, lock_width, edit_wf); every column the scalp (P, its
-    prims, `group`: `scalp_digest`). None when a lock id shows twice."""
-    import hashlib
-    import numpy as np
-    n_sp = spines.intrinsicValue("primitivecount")
-
-    def ints(geo, name, n):
-        return (np.frombuffer(geo.primIntAttribValuesAsString(name), np.int32) if geo.findPrimAttrib(name) is not None
-                else np.zeros(n, np.int32))
-    lids = ints(spines, config.ATTR_LOCK_ID, n_sp)
-    pieces = ints(spines, "piece", n_sp)
-    drawn = ints(spines, "drawn", n_sp)
-    groups = (spines.primStringAttribValues("group") if spines.findPrimAttrib("group") is not None else ("",) * n_sp)
-    order = tuple(zip(lids.tolist(), groups, pieces.tolist(), drawn.tolist()))
-    live = [o[0] for o in order if o[0] >= 0]
-    if len(set(live)) != len(live):
-        return None
-    keys: dict[int, bytes] = {}
-    # drawn locks: their spine prim's points and the attributes the VEX reads there
-    if any(o[3] and o[0] >= 0 for o in order):
-        sv_prim, sv_point = grooming_masks._vertex_tables(spines)
-        cols = []
-        for name in ("P", "lock_width", "edit_wf"):
-            if spines.findPointAttrib(name) is not None:
-                a = np.frombuffer(spines.pointFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "pt", a.reshape(spines.intrinsicValue("pointcount"), -1)))
-            elif spines.findVertexAttrib(name) is not None:
-                a = np.frombuffer(spines.vertexFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "vx", a.reshape(spines.intrinsicValue("vertexcount"), -1)))
-            elif spines.findPrimAttrib(name) is not None:
-                a = np.frombuffer(spines.primFloatAttribValuesAsString(name), np.float32)
-                cols.append((name, "pr", a.reshape(n_sp, -1)))
-        for sp, (lid, _g, _p, dr) in enumerate(order):
-            if lid < 0 or not dr:
-                continue
-            at = np.nonzero(sv_prim == sp)[0]
-            h = hashlib.sha1(sv_point[at].tobytes())
-            for name, cls, a in cols:
-                h.update(name.encode() + cls.encode())
-                h.update((a[sv_point[at]] if cls == "pt" else a[at] if cls == "vx" else a[sp:sp + 1]).tobytes())
-            keys[lid] = h.digest()
-    # piece locks: their piece of the mesh (prims of that piece, their points in vertex order, those points' P)
-    if any(not o[3] and o[0] >= 0 for o in order):
-        mv_prim, mv_point = grooming_masks._vertex_tables(mesh)
-        n_mp = mesh.intrinsicValue("primitivecount")
-        mpiece = ints(mesh, "piece", n_mp)
-        P = np.frombuffer(mesh.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
-        v_piece = mpiece[mv_prim]
-        vo = np.argsort(v_piece, kind="stable")
-        vp, vprm, vpt = v_piece[vo], mv_prim[vo], mv_point[vo]
-        bounds = np.concatenate([[0], np.nonzero(np.diff(vp))[0] + 1, [len(vp)]])
-        by_piece = {}
-        for a, b in zip(bounds[:-1], bounds[1:]):
-            if b > a:
-                h = hashlib.sha1(vprm[a:b].tobytes() + vpt[a:b].tobytes() + P[vpt[a:b]].tobytes())
-                by_piece[int(vp[a])] = h.digest()
-        for lid, _g, pc, dr in order:
-            if lid >= 0 and not dr:
-                keys[lid] = by_piece.get(int(pc), b"")
-    return order, keys, scalp_digest
-
-
-def _region_mesh_near(node, spines, scalp_digest) -> "logic.MeshNear":
-    """`region_mesh` as one logic.MeshNear. A lock's column depends only on its own mesh piece (a drawn lock: its spine)
-    and the scalp, so when the spine prims are as before only the locks whose inputs changed are measured again
-    (`region_mesh_ids`) and their columns put in the last result's place (Goat: 0.97 s for 79 locks to measure, one
-    lock edited). An HDA without the parm, a first call or another lock list: every lock."""
-    import numpy as np
-    inner = _inner(node, NODE_REGION_MESH)
-    parm = node.parm(PARM_REGION_MESH_IDS)
-    if parm is None:
-        inner.cook()
-        return _mesh_near(inner.geometry())
-    got = _region_mesh_inputs(spines, _cooked(node, NODE_MESH_CARRIED), scalp_digest)
-    sid = node.sessionId()
-    last = _REGION_MESH.get(sid)
-    redo = None
-    if got is not None and last is not None and last["order"] == got[0] and last["scalp"] == got[2]:
-        redo = sorted(lid for lid, k in got[1].items() if last["keys"].get(lid) != k)
-    mn = None
-    if redo is not None and len(redo) * 2 <= len(got[1]):
-        if not redo:     # a new object on the same arrays: callers compare the mesh before and now
-            old = last["mesh"]
-            mn = logic.MeshNear(old.dist, old.lock, np.diff(old.start))
-            mn.uniform, mn.matrix = old.uniform, old.matrix     # the same arrays: the same matrix
-        else:
-            with hou.undos.disabler():
-                parm.set(" ".join(str(i) for i in redo))
-            try:
-                inner.cook()
-                part = _mesh_near(inner.geometry())
-            finally:
-                with hou.undos.disabler():
-                    parm.set("")
-            # each prim lists its locks in the spine prims' order: the measured locks' entries are where they were, so
-            # they take the new distances in place; a lock listed at other prims than before (an emptied piece): all
-            old = last["mesh"]
-            n = len(old.start) - 1
-            at = np.isin(old.lock, np.asarray(redo, dtype=np.int64))
-            pt_old = np.repeat(np.arange(n, dtype=np.int64), np.diff(old.start))[at]
-            pt_new = np.repeat(np.arange(n, dtype=np.int64), np.diff(part.start))
-            if len(part.start) == n + 1 and np.array_equal(pt_old, pt_new) and np.array_equal(old.lock[at], part.lock):
-                dist = old.dist.copy()
-                dist[at] = part.dist
-                mn = logic.MeshNear(dist, old.lock, np.diff(old.start))
-                mn.uniform = old.uniform        # the same locks at the same places
-    if mn is None:
-        with hou.undos.disabler():
-            if parm.eval():
-                parm.set("")
-        inner.cook()
-        mn = _mesh_near(inner.geometry())
-    if got is not None:
-        _REGION_MESH[sid] = {"order": got[0], "keys": got[1], "scalp": got[2], "mesh": mn}
-    return mn
-
-
 def _mesh_near(near) -> "logic.MeshNear":
     """`region_mesh`'s per-prim (mesh_dist, mesh_lock) lists as one logic.MeshNear, read in bulk."""
     import itertools
@@ -1791,28 +1421,6 @@ def _mesh_near(near) -> "logic.MeshNear":
         d = np.fromiter((x for dd, kk in zip(dists, locks) for x in dd[:len(kk)]), np.float64, int(counts.sum()))
         k = np.fromiter((x for dd, kk in zip(dists, locks) for x in kk[:len(dd)]), np.int64, int(counts.sum()))
     return logic.MeshNear(d, k, counts)
-
-
-def _owner_dist_moved(mesh_old, mesh_near, owners, frozen) -> list[int]:
-    """Points whose `owner_dist` (owner_dists of their owners) may differ from what `frozen` holds, made on `mesh_old`
-    (the split it froze): where an owner's entry in the mesh distances changed. Another layout of the distances (a lock
-    added or removed): every point whose value differs from the one stored."""
-    import numpy as np
-    from array import array
-    mn = mesh_near if isinstance(mesh_near, logic.MeshNear) else logic.MeshNear.from_lists(mesh_near)
-    n = len(owners)
-    if (mesh_old is not None and len(mesh_old.start) == len(mn.start) and np.array_equal(mesh_old.start, mn.start)
-            and np.array_equal(mesh_old.lock, mn.lock)):
-        diff = np.nonzero(mesh_old.dist != mn.dist)[0]
-        if not len(diff):
-            return []
-        pt = np.searchsorted(mn.start, diff, side="right") - 1
-        return sorted({p for p, lid in zip(pt.tolist(), mn.lock[diff].tolist()) if lid in owners[p]})
-    if frozen.findPointAttrib(ATTR_OWNER_DIST) is None:
-        return list(range(n))
-    now = owner_dists(owners, mn)
-    held = frozen.pointFloatListAttribValues(ATTR_OWNER_DIST)
-    return [i for i in range(n) if len(held[i]) != len(now[i]) or list(held[i]) != array("f", now[i]).tolist()]
 
 
 def owner_dists(owners, mesh_near) -> list[list[float]]:
@@ -1846,122 +1454,6 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
         out.append([float(v) for v in vals[a:a + c]])
         a += c
     return out
-
-
-def _split_parts(node, data, influence_mask=None) -> dict:
-    """What the split rule reads, from the spines as cooked (locks not in `data` left out): prim centres and groups,
-    the locks' roots on the skin, root ovals, groups, Influence and its limit, each prim's mesh distances
-    (logic.MeshNear) and the mesh tolerances in scene units."""
-    spines = _cooked(node, NODE_SPINES)        # v0.2b: after the edit (a moved root) and with the drawn locks
-    scalp = _cooked(node, NODE_SCALP_FINE)
-    roots: dict[int, tuple[float, float, float]] = {}
-    radii: dict = {}
-    excluded = {lk.id for lk in data.locks if lk.excluded}   # grows no hair: takes no scalp from another lock
-    # note 49 (the user, 2026-12-04): a lock's footprint is its root oval, Width x Depth at the root handle turned by the
-    # tilt (the network's root_oval: fp_w / fp_d / fp_axis / fp_tan on SPINES), laid on the skin below (logic.root_oval)
-    frames: dict[int, tuple] = {}
-    for prim in spines.iterPrims():
-        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
-        if lid < 0 or lid in excluded or data.lock(lid) is None:   # not in the data (a drawn lock being deleted)
-            continue
-        roots[lid] = tuple(prim.attribValue("root"))  # type: ignore[assignment]
-        frames[lid] = _root_frame(spines, prim)
-    has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
-    sinfo = _scalp_info(node, scalp, has_group)
-    centroids, prim_groups = sinfo["centroids"], sinfo["groups"]
-    adjacency = _scalp_adjacency(scalp, centroids, sinfo["vt"])
-    if influence_mask is None and any(m.on for m in data.influence_layers()):
-        # note 49 Influence layers (the user's pick (a), 2026-12-06): per lock under one, Influence x their result
-        vprim, vpoint = grooming_masks._vertex_tables(scalp)
-        influence_mask = grooming_masks.influence_by_prim(
-            data, grooming_masks.read_masks(node, scalp=scalp), vprim, vpoint, len(centroids),
-            {lk.id: lk.group for lk in data.locks})
-    roots, normals = _roots_on_skin(roots, centroids, scalp, with_normals=True)
-    influence: dict[int, float] = {}
-    reach: dict[int, float] = {}
-    overlap: set[int] = set()
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    for lid, (w, d, axis, tan) in frames.items():
-        if lid in roots:
-            radii[lid] = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
-            # note 49 weighted (the user, 2026-12-06): the open skin by distance in the root oval's frame / Influence
-            s = data.resolve(lid)
-            influence[lid] = s.get("influence", 1.0)
-            # Max reach (the user, 2026-12-06): cm on the panel, a straight line from the root; scene units here
-            cm = s.get("max_reach_cm", model.BUILTIN_DEFAULTS["max_reach_cm"])
-            reach[lid] = None if cm is None or cm <= 0 else float(cm) / uc
-            if s.get("influence_mode", 0.0) >= 0.5:    # note 49 Influence Mode Overlap
-                overlap.add(lid)
-    reach = logic.reach_floor(reach, radii)     # Max reach never cuts the lock's own root oval (pick 3)
-    if has_group:
-        groups_of = {lk.id: lk.group for lk in data.locks}
-    else:  # scalp without regions: every prim may grow any lock
-        groups_of = {lid: "" for lid in roots}
-    # in bulk: one hou call per prim (24 k on Helen) cost most of a drawn lock's delete (t82: 5 s in the panel); W3:
-    # flat arrays (logic.MeshNear), no tuple per entry (1.5 M on Helen); only the locks whose mesh moved are measured
-    mesh_near = _region_mesh_near(node, spines, sinfo["digest"])
-    # note 49 (the user, 2026-12-06): skin no root oval covers goes to a lock of its group by distance in its root
-    # oval's frame over its Influence (the weighted rule), but only to a lock whose own mesh lies over that skin (the
-    # test before note 49: within REGION_MESH_OVER_CM of the nearest mesh). Without the mesh limit the crown's skin
-    # 6 cm from hair_back_19's root went to hair_bang_13, whose root was 21 cm away and whose roots then crossed over
-    # to its mesh. Skin no passing lock can take keeps the rule before note 49 (nearest mesh).
-    uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    share = config.REGION_MESH_SHARE_CM / uc
-    over = config.REGION_MESH_OVER_CM / uc
-    over_max = config.REGION_MESH_OVER_MAX_CM / uc
-    # pick 1 (the user's "grow by distance", 2026-12-06): past its mesh a lock above Influence 1 grows (Influence - 1)
-    # x this from the skin it holds, in scene units
-    band = config.INFLUENCE_BAND_CM / uc
-    return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii,
-            "groups_of": groups_of, "influence": influence, "reach": reach, "mesh_near": mesh_near,
-            "share": share, "over": over, "over_max": over_max, "band": band, "influence_mask": influence_mask,
-            "adjacency": adjacency, "scalp_cache": sinfo["cache"],
-            "overlap": frozenset(overlap)}
-
-
-def _split(node, data, only=None, influence_mask=None):
-    """The split rule of Update regions on the spines as cooked (locks not in `data` left out): (prim centres,
-    owners per prim, each prim's mesh distances, the locks' roots on the skin). `only`: the prim indices to give
-    owners to (v0.2b: a deleted drawn lock's skin back to its neighbours); the whole scalp still places the roots.
-    `influence_mask`: per lock id, a factor per scalp prim (note 49: Influence = parm x mask; none yet feeds it)."""
-    full = _split_parts(node, data, influence_mask)
-    p = full        # note 49 Overlap (pick 2): every lock competes for its own skin, then the Overlap locks are added
-    centroids, mesh_near, roots = full["centroids"], full["mesh_near"], full["roots"]
-    stats: dict = {}
-    _split.stats = stats
-    kw = dict(influence=p["influence"], reach=p["reach"], mesh_over=p["over"],
-              mesh_over_max=p["over_max"], stats=stats, oval_max=config.REGION_WEIGHT_OVALS, past_band=p["band"],
-              shrink=True)
-    if only is not None:
-        idx = list(only)
-        # pick 1's band grows from the territory on the whole scalp, not on these prims alone
-        kw["territory"] = logic.band_territory(centroids, p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
-                                               mesh_near, p["influence"], p["reach"], p["over"], p["over_max"])
-        sub = mesh_near.take(idx)
-        sub_mask = None if influence_mask is None else {k: [v[i] for i in idx] for k, v in influence_mask.items()}
-        if (logic._shrinks(p["roots"], p["influence"], p["influence_mask"], True)
-                or any(float(v) > 1.0 for v in p["influence"].values())):
-            # a lock under Influence 1 gives skin up by its depth, a lock above 1 keeps its growth linked: whole scalp
-            kw.pop("territory")
-            whole = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"],
-                                        p["mesh_near"], p["share"], every_lock=False,
-                                        influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
-            owners = [whole[i] for i in idx]
-        else:
-            owners = logic.region_owners([centroids[i] for i in idx], p["roots"], p["radii"], p["groups_of"],
-                                         [p["prim_groups"][i] for i in idx], p["mesh_near"].take(idx), p["share"],
-                                         every_lock=False, influence_mask=sub_mask, **kw)
-        if full["overlap"]:
-            owners = logic.overlap_owners(owners, [centroids[i] for i in idx], roots, full["radii"],
-                                          full["groups_of"], [full["prim_groups"][i] for i in idx], sub,
-                                          full["overlap"], influence=full["influence"], reach=full["reach"],
-                                          influence_mask=sub_mask, stats=stats, mesh_over=full["over"],
-                                          mesh_over_max=full["over_max"])
-        return [centroids[i] for i in idx], owners, sub, roots
-    owners = logic.region_owners(centroids, p["roots"], p["radii"], p["groups_of"], p["prim_groups"], p["mesh_near"],
-                                 p["share"], influence_mask=p["influence_mask"], adjacency=p["adjacency"], **kw)
-    owners = _with_overlap(full, owners, stats)
-    return centroids, owners, mesh_near, roots
 
 
 def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_FRACTION) -> None:
@@ -2702,7 +2194,7 @@ def mark_old_regions(node) -> bool:
     """A scene whose regions were split by an older rule (config.REGION_RULE) shows them out of date,
     with the reason, until Update regions. No undo step (called while loading). True when marked."""
     frozen = node.parm(PARM_REGIONS).evalAsGeometry() if node.parm(PARM_REGIONS) is not None else None
-    if frozen is None or not frozen.intrinsicValue("pointcount") or region_rule(frozen) >= config.REGION_RULE:
+    if frozen is None or not frozen.intrinsicValue("pointcount") or region_rule(frozen) >= config.REGION_RULE_BAKED:
         return False
     data = read_data(node)
     if data.regions_stale and OLD_REGIONS_WHY in data.stale_why:
