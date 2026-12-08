@@ -16,6 +16,10 @@ process (accept_v03.py step `territory`, single-threaded for the byte compares):
 4. Root spread 0 on c trims its old skin to its root area: every prim c holds is in its reach (`territory_reach`), it
    holds fewer prims, and prims off the full rule stay at most the bake's `differ`.
 5. Undo of the six edits: outputs and owners back to the baked scene's.
+6. Roots laid on the oval (t154 fx1): the scene on the rule (not baked, every lock Spread 0): no two roots of a lock
+   closer than 0.02 cm and none outside its oval (whorl roots included); a lock drawn at the scalp's front edge (its
+   oval hangs past it): the same, and its count = density x the scalp inside its oval; two overlapping locks, B
+   Exclusive: no root of A inside B's oval.
 """
 from __future__ import annotations
 
@@ -197,6 +201,158 @@ try:
     R["steps"].append(short(back))
     R["undo_vs_baked"] = compare(baked, back)
     R["errors"] = alib.node_errors(node)[:6]
+    save()
+
+    # 6. Roots laid on the oval (t154 fx1, lead 077 2026-12-08): the scene on the rule (not baked, every lock Spread 0)
+    def roots_by_lock():
+        """{lock id: roots (N, 3)} from output 0 (rest), its packed prims unpacked, nothing selected."""
+        g = node.geometry(0)
+        ids = g.primIntAttribValues("lock_id")
+        out: dict = {}
+        for k, pr in enumerate(g.prims()):
+            prims = [pr]
+            xf = None
+            if isinstance(pr, hou.PackedPrim):
+                prims, xf = pr.getEmbeddedGeometry().prims(), pr.fullTransform()
+            for c in prims:
+                if isinstance(c, hou.Face) and c.numVertices() > 0:
+                    p0 = c.vertex(0).point().position()
+                    out.setdefault(int(ids[k]), []).append(tuple(p0 * xf if xf is not None else p0))
+        return {k: np.asarray(v, dtype=float) for k, v in out.items()}
+
+    def close_pairs(r, lim_cm=0.02):
+        if len(r) < 2:
+            return 0
+        d = np.sqrt(((r[:, None, :] - r[None, :, :]) ** 2).sum(-1)) * U
+        return int(((d < lim_cm).sum() - len(r)) // 2)
+
+    def outside(r, lid, p):
+        return int(sum(logic.oval_distance(tuple(x), tuple(p["roots"][lid]), p["radii"][lid]) > 1 + 1e-6 for x in r))
+
+    def skin_in_oval_cm2(lid, p, k=6):
+        """The fine scalp's area inside the lock's oval (each prim's share by k x k points over it)."""
+        root, fp = tuple(p["roots"][lid]), p["radii"][lid]
+        scalp = p["scalp"]
+        reach = 1.2 * max(fp.sa, fp.sb)
+        cs = np.asarray(p["centroids"], dtype=float)
+        near = np.nonzero(np.sqrt(((cs - np.asarray(root)) ** 2).sum(1)) < reach + 0.02)[0]
+        prims = scalp.prims()
+        total = 0.0
+        for i in near:
+            pr = prims[int(i)]
+            vs = [np.asarray(v.point().position()) for v in pr.vertices()]
+            tris = [(vs[0], vs[j], vs[j + 1]) for j in range(1, len(vs) - 1)]
+            for a0, a1, a2 in tris:
+                area = 0.5 * np.linalg.norm(np.cross(a1 - a0, a2 - a0))
+                inside = n = 0
+                for ii in range(k):
+                    for jj in range(k - ii):
+                        u_, v_ = (ii + 1 / 3) / k, (jj + 1 / 3) / k
+                        q = a0 + (a1 - a0) * u_ + (a2 - a0) * v_
+                        inside += logic.oval_distance(tuple(q), root, fp) <= 1
+                        n += 1
+                total += area * inside / max(n, 1)
+        return total * U * U
+
+    ov: dict = {}
+    d6 = ga.read_data(node)
+    d6.territory_bake = False
+    ga.write_data(node, d6, "accept un-bake")
+    for lk in d6.locks:
+        lk.overrides.pop("spread_cm", None)
+    ga.write_data(node, d6, "accept spread 0")
+    ga.split_regions(node)
+    ga.select_locks(node, [])
+    if node.parm("shot_deform") is not None:      # roots at rest (helen_v01 is saved with Shot deform on)
+        ov["shot_deform_was"] = int(node.evalParm("shot_deform"))
+        node.parm("shot_deform").set(0)
+    # the layout itself: Root pull moves roots toward the mesh after it, by design (helen_v01 is saved at 0.85: 1008
+    # roots off their oval, 11,205 pairs < 0.02 cm, every one from fit_root's pull, t154 fx1)
+    ov["root_pull_was"] = float(node.evalParm("root_pull"))
+    node.parm("root_pull").set(0.0)
+    ov["lock_root_pull"] = sum(1 for lk in d6.locks if lk.overrides.get("root_pull"))
+    node.cook(force=True)
+    f6 = node.parm(ga.PARM_REGIONS).evalAsGeometry()
+    ov["split_rule"] = ga.region_rule(f6) if f6 is not None else None
+    ov["split_ovals"] = len(f6.attribValue(gt.ATTR_OVAL)) if f6 is not None and f6.findGlobalAttrib(gt.ATTR_OVAL) else 0
+    p6 = gt.parts(node, ga.read_data(node))
+    rb = roots_by_lock()
+    ovals = [lid for lid in rb if p6["spread"].get(lid, 0.0) == 0.0 and lid in p6["radii"]]
+    ov["locks"] = len(rb)
+    ov["oval_locks"] = len(ovals)
+    ov["strands"] = int(sum(len(v) for v in rb.values()))
+    pairs = {lid: close_pairs(rb[lid]) for lid in ovals}
+    outs = {lid: outside(rb[lid], lid, p6) for lid in ovals}
+    ov["close_pairs"] = sum(pairs.values())
+    ov["close_pairs_worst"] = sorted(((v, k) for k, v in pairs.items() if v), reverse=True)[:5]
+    ov["outside"] = sum(outs.values())
+    ov["outside_worst"] = sorted(((v, k) for k, v in outs.items() if v), reverse=True)[:5]
+    R["oval_roots"] = ov
+    save()
+    # a drawn lock whose oval hangs past the scalp's edge: the front-most border point of the fine scalp
+    scalp = p6["scalp"]
+    P6 = np.asarray(scalp.pointFloatAttribValues("P")).reshape(-1, 3)
+    cnt: dict = {}
+    for pr in scalp.prims():
+        vs = [v.point().number() for v in pr.vertices()]
+        for i in range(len(vs)):
+            e = tuple(sorted((vs[i], vs[(i + 1) % len(vs)])))
+            cnt[e] = cnt.get(e, 0) + 1
+    border = sorted({a for e, c_ in cnt.items() if c_ == 1 for a in e})
+    edge = P6[border[int(np.argmax(P6[border, 2]))]] if border else None
+    if edge is not None:
+        out_dir = (edge - P6.mean(0)) / np.linalg.norm(edge - P6.mean(0))
+        stroke = [(edge + out_dir * (s_ * 0.4 / U) + np.array([0.0, -1.0 / U, 0.0]) * s_).tolist()
+                  for s_ in np.arange(8) / 7.0 * 6.0]
+        made = ga.draw_lock(node, stroke)
+        e_id = made["id"]
+        ga.select_locks(node, [])
+        node.cook(force=True)
+        pe = gt.parts(node, ga.read_data(node))
+        re_ = roots_by_lock().get(e_id, np.zeros((0, 3)))
+        fp = pe["radii"][e_id]
+        dens = float(ga.read_data(node).resolve(e_id).get("density", 0.0))
+        on_skin = skin_in_oval_cm2(e_id, pe)
+        R["edge_lock"] = {"name": ga.read_data(node).lock(e_id).name, "strands": int(len(re_)),
+                          "close_pairs": close_pairs(re_), "outside": outside(re_, e_id, pe),
+                          "oval_cm2": round(float(np.pi * fp.sa * fp.sb * U * U), 4), "skin_in_oval_cm2": round(on_skin, 4),
+                          "density": dens, "expected": round(dens * on_skin, 1),
+                          "root_to_edge_cm": round(float(np.linalg.norm(np.asarray(pe["roots"][e_id]) - edge) * U), 4)}
+        save()
+    # Exclusive: two overlapping Share locks of one group; B Exclusive -> no root of A inside B's oval
+    rng = np.random.default_rng(1)
+    g2 = rng.uniform(-1, 1, (300, 2))
+    g2 = g2[(g2 ** 2).sum(1) <= 1]
+    best = None
+    names6 = {lk.id: lk for lk in ga.read_data(node).locks}
+    for i, A in enumerate(ovals):
+        for B in ovals[i + 1:]:
+            if names6[A].group != names6[B].group:
+                continue
+            ra, rb_ = np.asarray(p6["roots"][A]), np.asarray(p6["roots"][B])
+            fa = p6["radii"][A]
+            if np.linalg.norm(ra - rb_) > 2 * (fa.sa + p6["radii"][B].sa):
+                continue
+            pts = ra + np.outer(g2[:, 0] * fa.sa, fa.a) + np.outer(g2[:, 1] * fa.sb, fa.b)
+            share = float(np.mean([logic.oval_distance(tuple(x), tuple(rb_), p6["radii"][B]) <= 1 for x in pts]))
+            if 0.1 < share < 0.8 and (best is None or share > best[0]):
+                best = (share, A, B)
+    if best is not None:
+        _sh, A, B = best
+        before_a = sum(logic.oval_distance(tuple(x), tuple(p6["roots"][B]), p6["radii"][B]) <= 1 for x in rb[A])
+        setting(B, "territory_take", 1.0)
+        ga.select_locks(node, [])
+        node.cook(force=True)
+        px = gt.parts(node, ga.read_data(node))
+        rx = roots_by_lock()
+        R["exclusive"] = {"A": names6[A].name, "B": names6[B].name, "share_of_A": round(_sh, 3),
+                          "A_in_B_share": int(before_a),
+                          "A_in_B_exclusive": int(sum(logic.oval_distance(tuple(x), tuple(px["roots"][B]),
+                                                                          px["radii"][B]) <= 1 for x in rx.get(A, ()))),
+                          "A_strands": [int(len(rb[A])), int(len(rx.get(A, ())))],
+                          "B_strands": [int(len(rb[B])), int(len(rx.get(B, ())))],
+                          "close_pairs": close_pairs(rx.get(A, np.zeros((0, 3)))) + close_pairs(rx.get(B, np.zeros((0, 3))))}
+    R["errors_after_oval"] = alib.node_errors(node)[:6]
     R["done"] = True
 except Exception:
     R["error"] = traceback.format_exc()

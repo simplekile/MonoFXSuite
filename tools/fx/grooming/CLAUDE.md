@@ -2355,10 +2355,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     in): a rim prim with its centre outside the oval got no root, the oval had holes (Helen hair_base_22: largest empty
     circle 0.22 cm) and roots piled on the rim. After: 0.13 cm (Helen, at the oval's thin tip) / 0.07 cm (Goat),
     nearest neighbour min 0.053 / 0.061 cm (was 0.035 / 0.031), 143 / 142 roots for density x area 141.
-    Use the split's oval, never the network's `fp_*` footprint (~3 mm and ~10 deg off `logic.root_oval`). Not moved:
-    whorl roots (at their whorl) and density layer roots (`hairgen_layers` scatters over the region prims, whose
-    centres are in the oval: a root on a rim prim can stand up to half a prim past it; read from the code, not
-    measured). Baked locks (Root spread -1) and Spread > 0 keep the per-prim path; old scenes have no
+    Use the split's oval, never the network's `fp_*` footprint (~3 mm and ~10 deg off `logic.root_oval`).
+    A whorl lock's extra roots (`whorl_n`) are kept for the share of the whorl's disc (`WHORL_DISK_CM`) on the oval
+    (the disc's density x the oval's skin within it) and laid out with the own roots; the rest are dropped, and
+    `root_place` leaves them where root_pick put them (t154 fx1): left on the sunflower round the whorl and pushed onto
+    the lock's region, they piled on its edge (Helen un-baked: hair_bang_08's 57 whorl roots, 27 outside its oval, 15
+    pairs at one place; 2,097 root pairs < 0.02 cm over the 62 locks, every one from whorl roots; after: 0).
+    A Share lock drops its samples inside an Exclusive lock's oval (`territory_oval_frames` of the frozen split's
+    `territory_take_locks`, Spread 0 ones), also on prims the rule gave it by their centre: hair_bang_07 kept 9 roots
+    in hair_bang_08's Exclusive oval (cells ~0.16 cm, oval 0.24 cm deep), now 0. Not moved: density layer roots
+    (`hairgen_layers` scatters over the region prims, whose centres are in the oval: a root on a rim prim can stand up
+    to half a prim past it; read from the code, not measured). Baked locks (Root spread -1) and Spread > 0 keep the per-prim path; old scenes have no
     `territory_oval` and open byte-equal.
   - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
     `tests/test_grooming_territory*.py`.

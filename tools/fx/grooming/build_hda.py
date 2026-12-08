@@ -845,6 +845,14 @@ if (prim(1, "oval_only", 0)) {
         int takes[] = detail(3, "territory_take_locks");
         string lg = prim(1, "group", 0);
         int hasg = haspointattrib(2, "group");
+        // the Exclusive locks' ovals (Spread 0, the frozen split's territory_oval_frames): a Share lock's sample inside
+        // one is not its own, even on a prim the rule gave it by its centre (cells ~0.16 cm against ovals 0.24 cm deep:
+        // t154 W4, hair_bang_07 kept 9 roots in hair_bang_08's Exclusive oval, 6 once its whorl roots stayed on its oval)
+        int tov[] = detail(3, "territory_oval");
+        float tfr[] = detail(3, "territory_oval_frames");
+        int tex[];
+        if (find(takes, me) < 0)
+            foreach (int tl; takes) { int at = find(tov, tl); if (tl != me && at >= 0 && len(tfr) >= (at + 1) * 11) append(tex, at * 11); }
         float est = max(1.0, dens * max(sf, 1e-6) * M_PI * osa * osb * u * u);
         float want = clamp(%(per)s * est, %(smin)s, %(smax)s);
         float h = sqrt(M_PI * osa * osb / want);
@@ -873,6 +881,13 @@ if (prim(1, "oval_only", 0)) {
                     ok = cx * cx + cy * cy + cz * cz > 1;           // a rim prim: the rule gave it by its centre
                     foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
                     if (ok && hasg && lg != "" && point(2, "group", primpoint(2, p, 0)) != lg) ok = 0;
+                }
+                foreach (int b; tex) {
+                    vector ta = set(tfr[b + 3], tfr[b + 4], tfr[b + 5]), tb = set(tfr[b + 6], tfr[b + 7], tfr[b + 8]);
+                    vector dt = s - set(tfr[b], tfr[b + 1], tfr[b + 2]);
+                    float tx = dot(dt, ta) / tfr[b + 9], ty = dot(dt, tb) / tfr[b + 10];
+                    float tz = dot(dt, normalize(cross(ta, tb))) / max(tfr[b + 9], tfr[b + 10]);
+                    if (tx * tx + ty * ty + tz * tz <= 1) { ok = 0; break; }
                 }
                 if (!ok) continue;
                 float wgt = 1.0 / max(abs(dot(snn, on)), 0.2);       // the skin's area under the sample
@@ -1688,17 +1703,30 @@ for (int k = wn + sn; k < n; k++) if (isf[k] && kst < np) slot[k] = kst++;
 for (int k = wn; k < wn + sn; k++) if (kst < np) slot[k] = kst++;
 // v0.4 (the user, via lead 077, 2026-12-08): a lock of Spread 0 (oval_only, whorl_tag) has its roots spread evenly
 // over its root oval: region_frame's samples (oval_pts: the oval on the skin where the lock may grow, oval_pw the skin
-// area each stands for) and its count (density x that area). Every own root (whorl roots stay at their whorl) takes a
-// place: Mitchell's best-candidate start over the samples (%(tries)d tries a root), then %(lloyd)d Lloyd steps (each
-// place moves to the weighted centre of the samples nearest it), so the roots stand at an even spacing to the rim and
-// none piles on it. Seeds by the lock id: the same every cook. An own root moves its whole straight strand and takes
-// the region prim nearest its place (skinprim).
+// area each stands for) and its count (density x that area). Every own root takes a place: Mitchell's best-candidate
+// start over the samples (%(tries)d tries a root), then %(lloyd)d Lloyd steps (each place moves to the weighted centre
+// of the samples nearest it), so the roots stand at an even spacing to the rim and none piles on it. Seeds by the lock
+// id: the same every cook. An own root moves its whole straight strand and takes the region prim nearest its place
+// (skinprim).
+// A whorl lock's extra roots (whorl_n, root_place's disc of %(wdisk)s cm round the whorl's centre) are kept only for
+// the share of that disc on the oval (the disc's density x the oval's skin within it) and laid out with the own roots;
+// the rest are dropped. Their disc pushed onto the lock's region piled them on its edge, outside the oval (t154 fx1,
+// Helen hair_bang_08 un-baked: 57 whorl roots, 27 outside the oval, 15 pairs at one place; its 85 own roots: none).
+int wk = wn;
 if (ovl) {
     float opw[] = detail(1, "oval_pw");
     int ns = len(ovs);
     vector oc = prim(2, "oval_c", 0), oa = prim(2, "oval_a", 0), ob = prim(2, "oval_b", 0);
     float osa = prim(2, "oval_sa", 0), osb = prim(2, "oval_sb", 0);
+    if (wn > 0) {
+        vector wcen = prim(2, "whorl_c", 0);
+        float wr = %(wdisk)s / uc, inw = 0, wall = 0;
+        for (int i = 0; i < ns; i++) { wall += opw[i]; if (distance(ovs[i], wcen) <= wr) inw += opw[i]; }
+        float din = detail(1, "oval_cm2") * inw / max(wall, 1e-12);          // the disc's skin on the oval, cm2
+        wk = min(wn, int(rint(wn * din / (M_PI * %(wdisk)s * %(wdisk)s))));
+    }
     int ks[];
+    for (int k = 0; k < wk; k++) append(ks, k);
     for (int k = wn; k < n; k++) append(ks, k);
     int nr = len(ks);
     if (nr > 0) {
@@ -1806,7 +1834,7 @@ int drop[];
 for (int k = 0; k < n; k++) {
     int pr = o[k];
     int isw = k < wn, isx = k >= wn && k < wn + sn;
-    if (isx && slot[k] < 0) { append(drop, pr); continue; }
+    if ((isx && slot[k] < 0) || (isw && k >= wk)) { append(drop, pr); continue; }
     int ist = slot[k] >= 0;
     setprimattrib(0, "whorl_root", pr, isw);
     setprimattrib(0, "start_extra", pr, isx);
@@ -1817,7 +1845,7 @@ for (int k = 0; k < n; k++) {
 }
 foreach (int pr; drop) removeprim(0, pr, 1);
 """ % {"dmax": config.START_DENSITY_MAX, "umax": JOIN_MAX_U, "tries": OVAL_FILL_TRIES,
-       "lloyd": OVAL_LLOYD_STEPS}
+       "lloyd": OVAL_LLOYD_STEPS, "wdisk": config.WHORL_DISK_CM}
 
 VEX_ROOT_PLACE = """// per strand (a prim wrangle: the lookups run in parallel; one detail wrangle cost 1.1 s on Helen):
 // where its root ends up (v@root_at), where along its lock it joins it (fit_u0, before root_spread
@@ -1832,7 +1860,11 @@ float uc = max(chf("../unit_cm"), 1e-6);
 vector r = point(0, "P", primpoint(0, pr, 0));
 // a whorl root: over the skin within %(wdisk)s cm of the whorl's centre, joining at u 0
 int extra = i@start_root;
-if (extra) {
+// a lock laid over its root oval (region_frame's oval_pw): root_pick laid its whorl roots out with its own on the
+// oval; they stay there (the disc below pushed them onto the region's edge, t154 fx1) and still start the lock
+float ovpw[] = detail(1, "oval_pw");
+int ovl = prim(2, "oval_only", 0) && len(ovpw) > 0;
+if (extra && !ovl) {
     // a start root of a lock not at a whorl: within the footprint round the lock's root
     int atw = i@whorl_root;
     vector wc = atw ? prim(2, "whorl_c", 0) : detail(1, "fp_c"), wnrm = {0, 1, 0};

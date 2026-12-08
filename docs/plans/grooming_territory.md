@@ -12,7 +12,7 @@ ngay trên nhánh của 098 (sau 5781f6f), không chờ release. Không push / P
 | W1 Model + logic | Setting `spread_cm`, `territory_mode`; lớp `territory` (Strength); schema mới + đọc cảnh cũ; `region_owners` / local update theo luật mới; pytest | pytest pass; luật cũ chỉ còn ở đường đọc cảnh cũ | ✅ 100 · 5346c8a |
 | W2 Adapter + network | `_split_parts` đọc mặt nạ Territory; local update; thuộc tính cho Color by Territory; Paint theo lựa chọn (`grooming_masks`); accept bước mới | accept `--only` bước mới pass; Goat / Helen mở ra giống look (số sợi trước / sau) | ✅ 101 · 4b4c586 |
 | W3 Panel | Hàng setting Spread / Take-Share; lớp Territory dưới hàng lock / group; view Color by Territory; nút Paint theo lựa chọn; bỏ Influence, menu Overlap, Max reach Advanced | grab offscreen 400 / 760 / 1100, contrast, checklist dcc-panel-design | ✅ 102 · 5ce6601 |
-| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ✅ bfaecac (GUI Helen edited + Goat, mục "W4 GUI thật") |
+| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ◐ GUI xong (bfaecac); sửa gốc whorl trên oval + rò Exclusive (mục "Sau W4: gốc whorl và rò Exclusive"), chờ lead |
 
 ## Luật (bản đề xuất, W0 đo rồi chốt)
 
@@ -558,3 +558,61 @@ thay đổi này; nên đo gốc lock nướng mesh của Helen trong khung oval
 
 **Chưa kiểm.** Nhìn tóc mọc trong viewport ở cận cảnh (flipbook chụp xa, plot là từ toạ độ gốc); lock whorl
 Spread 0; lock có lớp density; Helen v01 trong GUI (chỉ headless).
+
+### Sau W4: gốc whorl và rò Exclusive (lead 077, 2026-12-08; sandbox `t154_territory_w4/fx1/`)
+
+**Lỗi thấy.** Helen edited bỏ nướng (mọi lock Spread 0, như hình 5a / 5b): hair_bang_08 có 15 cặp gốc trùng chỗ và
+32 cặp gần hơn 0.02 cm; hair_bang_07 4 và 20. Lead đoán oval thò ra ngoài mép scalp. Đo thì không phải: gốc của hai lock
+cách mép scalp ~7 cm.
+
+**Nguyên nhân.** Hai lock là lock whorl: ngoài 85 gốc riêng (150 x 0.5675 cm², đúng density x diện tích) có 57 gốc
+whorl (`whorl_n`, whorl_fill x mặt cắt đầu lock). `root_pick` chỉ trải gốc riêng lên oval (85 gốc: 0 cặp gần, 0 gốc ngoài
+oval). Gốc whorl vẫn đặt theo đĩa hướng dương 0.7 cm quanh tâm whorl (nằm ngoài oval, khoảng cách oval 1.57) rồi
+`root_place` chiếu lên region của lock (3 ô), nên dồn lên mép region: 27 / 57 gốc ngoài oval (tới 2.0), 24 cặp < 0.02 cm,
+15 cặp trùng. Cả cảnh: 2,097 cặp < 0.02 cm trên 62 lock, tất cả từ gốc whorl. Mẫu trên oval không lỗi: 3,383 mẫu,
+không mẫu trùng, cách nhau 0.012-0.013 cm.
+
+**Sửa** (`build_hda` root_pick, root_place, region_frame; `CACHE_NET_VERSION` ...-oval-3):
+- Lock Spread 0 có whorl: giữ số gốc whorl theo phần đĩa whorl nằm trên oval (mật độ đĩa x diện tích skin của oval trong
+  đĩa), bỏ phần còn lại; gốc giữ lại trải đều cùng gốc riêng (Lloyd), vẫn là gốc bắt đầu lock (nối ở u 0);
+  `root_place` không đặt lại theo đĩa.
+- Rò Exclusive: lock Share bỏ mẫu nằm trong oval của lock Exclusive (Spread 0, khung oval của split đông), cả trên ô
+  luật cho nó theo tâm. Trước: hair_bang_07 còn 9 gốc trong oval hair_bang_08 Exclusive (ô ~0.16 cm, oval sâu 0.24 cm).
+- Không đổi luật phủ (Root spread 0 mặc định). Lock nướng, Spread > 0 giữ đường cũ.
+
+**Số** (Helen edited bỏ nướng, headless, `fx1/out/before_*`, `after_*`, `after2_excl`):
+
+| | trước | sau |
+|---|---:|---:|
+| Cặp gốc < 0.02 cm, cả 62 lock (Share) | 2,097 | 0 |
+| hair_bang_08: sợi / cặp < 0.02 / trùng / ngoài oval | 142 / 32 / 15 / 27 | 103 / 0 / 0 / 0 |
+| hair_bang_07: sợi / cặp < 0.02 / trùng / ngoài oval | 143 / 20 / 4 / 25 | 104 / 0 / 0 / 0 |
+| Tổng sợi, Share | 22,930 | 21,398 |
+| B (bang_08) Exclusive: A sợi / gốc A trong oval B | 100 / 9 (hình 5b) | 47 / 0 |
+| B Exclusive: cặp < 0.02 cm cả cảnh | 2,374 | 0 |
+
+- hair_bang_08 103 = 85 gốc riêng + 18 gốc whorl (phần đĩa trên oval). Số sợi = density x diện tích skin trong oval cho
+  gốc riêng; gốc whorl cộng thêm như trước, chỉ phần trên oval.
+- Tổng sợi Share giảm 1,532: gốc whorl có đĩa ngoài oval bị bỏ. Câu hỏi phủ (22,930 / 99,929) là của anh, chưa đổi.
+- Hình (plot từ toạ độ gốc, output 0): `fx1/pics/helen_5a_pair_share_fixed.png` (A 104, 44 gốc vùng chung; B 103, 40),
+  `fx1/pics/helen_5b_pair_bang08_exclusive_fixed.png` (A 47, 0 gốc vùng chung; B 103, 40).
+
+**Kiểm.** pytest 2149 pass / 12 skip. `accept_v03 --only territory` (`fx1/accept7/`, 121 / 131 s): 20 / 20 pass
++ 1 not_here. Bước mới của `accept_territory.py` (mục 6): cảnh theo luật, mọi lock Spread 0: 0 cặp < 0.02 cm và 0 gốc ngoài oval (gồm gốc whorl);
+lock vẽ ở mép trước của scalp (oval thò ra ngoài): 0 cặp, 0 ngoài, số sợi = density x diện tích scalp trong oval; hai
+lock chồng nhau, B Exclusive: 0 gốc của A trong oval B. Mục 6 đo ở rest (Shot deform tắt) và Root pull 0.
+
+| | helen_edited | helen_v01 |
+|---|---|---|
+| Mọi lock Spread 0: sợi / cặp < 0.02 cm / ngoài oval | 21,398 / 0 / 0 | 21,308 / 0 / 0 |
+| Lock vẽ ở mép trước (gốc cách mép 0.16 cm): sợi / density x scalp trong oval | 113 / 112.2 (0.748 của 0.943 cm²) | 113 / 112.2 |
+| hair_base_10 Exclusive: gốc hair_base_07 trong oval B, Share -> Exclusive | 199 -> 0 | 199 -> 0 |
+
+**Thấy thêm, chưa sửa (quyết định của anh / lead).**
+- Root pull to mesh kéo gốc về mesh sau khi rải (fit_root, chiếu lên region của lock): helen_v01 lưu ở 0.85, nên khi bỏ
+  nướng có 11,205 cặp < 0.02 cm và 1,008 gốc ngoài oval, đều từ bước kéo (gốc cuối = fit_root; root_at của lock 16:
+  0 cặp, 0 ngoài). Có nên giữ gốc Spread 0 trong oval khi Root pull > 0 không thì anh chốt.
+- Lock mà mọi ô của nó bị lock Exclusive lấy (ô thô, tâm trong oval kia) ra 0 sợi, dù phần oval còn lại nằm trên ô
+  viền trống: helen hair_base_07 dưới hair_base_10 (18 % oval của A ngoài oval B, A 253 -> 0 sợi). Như Goat ở W4.
+
+**Chưa kiểm.** GUI (hình là plot từ toạ độ gốc, headless); Goat (không chạy lại); lock có lớp density.

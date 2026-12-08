@@ -702,6 +702,25 @@ def step_territory():
         add(f"terr_{tag}_undo_back", bool(v["undo_vs_baked"]["out0_same"] and v["undo_vs_baked"]["out1_same"]
                                           and v["undo_vs_baked"]["owner_sets_differ"] == 0 and not v.get("errors")),
             v["undo_vs_baked"], "6 undos: outputs and owners as baked", "", ev)
+        # roots laid on the oval (t154 fx1, lead 077 2026-12-08): whorl roots stayed on a disc round the whorl pushed
+        # onto the lock's region (Helen hair_bang_08 un-baked: 27 roots outside its oval, 15 pairs at one place)
+        ov = v.get("oval_roots") or {}
+        add(f"terr_{tag}_oval_roots_even", bool(ov.get("oval_locks") and ov.get("close_pairs") == 0
+                                                and ov.get("outside") == 0 and ov.get("lock_root_pull") == 0
+                                                and not v.get("errors_after_oval")),
+            ov, "on the rule, every lock Spread 0, Root pull 0 (it moves roots toward the mesh by design): 0 root pairs "
+                "closer than 0.02 cm, 0 roots outside their oval", "whorl roots too", ev)
+        el = v.get("edge_lock") or {}
+        add(f"terr_{tag}_edge_lock", bool(el and el["close_pairs"] == 0 and el["outside"] == 0
+                                          and el["skin_in_oval_cm2"] < 0.9 * el["oval_cm2"]
+                                          and abs(el["strands"] - el["expected"]) <= max(3.0, 0.1 * el["expected"])),
+            el, "a lock drawn at the scalp's front edge: 0 pairs < 0.02 cm, 0 outside, strands = density x the scalp "
+                "inside its oval (+-10 %, at least 3)", "its oval hangs past the edge", ev)
+        ex = v.get("exclusive") or {}
+        add(f"terr_{tag}_exclusive_no_leak", bool(ex and ex["A_in_B_share"] > 0 and ex["A_in_B_exclusive"] == 0
+                                                  and ex["close_pairs"] == 0),
+            ex, "B Exclusive: 0 roots of A inside B's oval (some while both Share), 0 close pairs",
+            "t154 W4: 9 of A's roots stayed in B's area", ev)
 
 
 NOT_HERE = {
