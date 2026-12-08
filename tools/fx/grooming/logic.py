@@ -3991,6 +3991,98 @@ def outline_rays(radii, rays: int = config.SECTION_RAYS):
     return np.sqrt(R[j] ** 2 * (1 - f) + R[(j + 1) % k] ** 2 * f)
 
 
+def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_start: bool = False):
+    """Pure (numpy, v0.4 W1, pointed tips): the spine run on past its tip end to the card's own point. The mesh's
+    spine stops short of the point (Helen: 0.4-1.6 cm, where the card is still wide), and `spine_offsets` folds the
+    samples past the end onto the last station, so the hair stopped on a flat line as wide as the card. The point is
+    `config.MEASURED_TIP_PCT` of the samples' reach past the end along its tangent; new stations at about the spine's
+    spacing follow the samples' centroid there, each with the width / depth of the samples near it (their extent
+    across the width axis / through it, as lock_width is measured, scaled to agree with the last spine stations),
+    down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point. `at_start`: the tip is the first point (a
+    flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc length share."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    W = np.asarray(widths, dtype=float).reshape(-1)
+    D = np.asarray(depths, dtype=float).reshape(-1)
+    Tw = np.asarray(twists, dtype=float).reshape(-1)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+
+    def arc_u(Q):
+        s_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+        return s_ / s_[-1] if s_[-1] > 0 else np.linspace(0.0, 1.0, len(Q))
+
+    if at_start:
+        out = measured_tip(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S)
+        Pn, Tn, Xn, Wn, Dn, Twn, _u, added = out
+        Pn, Tn = Pn[::-1], -Tn[::-1]
+        return Pn, Tn, Xn[::-1], Wn[::-1], Dn[::-1], Twn[::-1], arc_u(Pn), added
+    K = len(P)
+    none = (P, T, X, W, D, Tw, arc_u(P) if K > 1 else np.zeros(K), 0)
+    if K < 3 or len(S) == 0:
+        return none
+    step = float(np.linalg.norm(np.diff(P, axis=0), axis=1).mean())
+    t = T[-1] / max(float(np.linalg.norm(T[-1])), 1e-12)
+    e = (S - P[-1]) @ t
+    # only the card's own end: samples nearest the last station (a curled cap's far side lies past the end as well)
+    past = (e > 0) & (spine_offsets(P, T, X, S)[0] == K - 1)
+    if int(past.sum()) < config.MEASURED_TIP_MIN_SAMPLES:
+        return none
+    L = min(float(np.percentile(e[past], config.MEASURED_TIP_PCT)),
+            config.MEASURED_TIP_MAX_SHARE * step * (K - 1))
+    if step <= 0 or L < config.MEASURED_TIP_MIN_SHARE * step:
+        return none
+    n = max(1, int(math.ceil(L / step)))
+    at = np.linspace(0.0, L, n + 1)[1:]
+    h = 0.5 * L / n
+    x0 = X[-1] - t * float(X[-1] @ t)
+    x0 /= max(float(np.linalg.norm(x0)), 1e-12)
+    m0 = np.cross(t, x0)
+    lat = S - P[-1] - e[:, None] * t           # each sample's place across the end's tangent
+    newP, ext_a, ext_b = [], [], []
+    prev = np.zeros(3)
+    for j, ej in enumerate(at):
+        sel = past & (np.abs(e - ej) <= h) if j < n - 1 else past & (e >= ej - h)
+        c = lat[sel].mean(axis=0) if sel.any() else prev
+        prev = c
+        newP.append(P[-1] + ej * t + c)
+        a_, b_ = (lat[sel] - c) @ x0, (lat[sel] - c) @ m0
+        ext_a.append(float(a_.max() - a_.min()) if sel.sum() > 1 else 0.0)
+        ext_b.append(float(b_.max() - b_.min()) if sel.sum() > 1 else 0.0)
+    # the scale between the samples' extent and the spine's width / depth, read on the last three spine stations
+    st, a, b = spine_offsets(P, T, X, S)
+    fw, fd = [], []
+    for k in range(max(0, K - 3), K):
+        s_ = st == k
+        if s_.sum() > 1:
+            if np.ptp(a[s_]) > 0:
+                fw.append(W[k] / np.ptp(a[s_]))
+            if np.ptp(b[s_]) > 0:
+                fd.append(D[k] / np.ptp(b[s_]))
+    kw = float(np.clip(np.median(fw), 0.5, 2.0)) if fw else 1.0
+    kd = float(np.clip(np.median(fd), 0.5, 2.0)) if fd else 1.0
+    wmin, dmin = config.MEASURED_TIP_WIDTH_MIN * W[-1], config.MEASURED_TIP_WIDTH_MIN * D[-1]
+    Wx = np.minimum(np.maximum(np.asarray(ext_a) * kw, wmin), W[-1])
+    Dx = np.minimum(np.maximum(np.asarray(ext_b) * kd, dmin), D[-1])
+    Wx[-1], Dx[-1] = wmin, dmin                 # the point
+    Wx = np.minimum.accumulate(Wx)              # never wider towards the point
+    Dx = np.minimum.accumulate(Dx)
+    Pn = np.vstack([P, np.asarray(newP)])
+    Tn = np.vstack([T, np.zeros((n, 3))])
+    for k in range(K, K + n):           # the spine's own stations keep theirs
+        d = Pn[min(k + 1, K + n - 1)] - Pn[max(k - 1, 0)]
+        ln = float(np.linalg.norm(d))
+        Tn[k] = d / ln if ln > 0 else Tn[k - 1]
+    Xn = np.vstack([X, np.zeros((n, 3))])
+    for k in range(K, K + n):
+        x = X[-1] - Tn[k] * float(X[-1] @ Tn[k])
+        ln = float(np.linalg.norm(x))
+        Xn[k] = x / ln if ln > 0 else Xn[k - 1]
+    return (Pn, Tn, Xn, np.concatenate([W, Wx]), np.concatenate([D, Dx]), np.concatenate([Tw, np.full(n, Tw[-1])]),
+            arc_u(Pn), n)
+
+
 def spine_offsets(points, tangents, axes, samples):
     """Pure (numpy): each sample's place against a spine (K points with their tangent and width axis): its nearest
     station (the nearest point on the polyline, rounded to the station there) and its offset there along the width

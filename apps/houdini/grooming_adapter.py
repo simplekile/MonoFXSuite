@@ -2127,12 +2127,19 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         sel = SP[order[starts[pc]:starts[pc + 1]]] if 0 <= pc < len(starts) - 1 else SP[:0]
         P, T, A = arrays["P"][pts], arrays["tangentu"][pts], arrays["lock_axis"][pts]
         W, D = arrays["lock_width"][pts], arrays["lock_thick"][pts]
+        U, Tw = arrays["curveu"][pts], arrays["lock_twist"][pts]
+        # pointed tips (2026-12-08): the record runs on past the spine's tip end to the card's own point
+        lk = data.lock(lid)
+        P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel,
+                                                          at_start=bool(lk is not None and lk.root_flip))
+        if added:
+            U = Ux
         st, a, b = logic.spine_offsets(P, T, A, sel)
         C = logic.measured_centre(a, b, st, W, D)
         R = logic.measured_outline(a, b, st, W, D, centre=C)
         R, C = logic.measured_smooth(R, C)     # round 3: sampling noise along the stations (config)
         out[lid] = model.Measured.make(
-            u=arrays["curveu"][pts], points=P, tangent=T, axis=A, width=W, depth=D, twist=arrays["lock_twist"][pts],
+            u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
             outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
             root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
             date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
