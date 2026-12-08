@@ -2104,6 +2104,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   extent (its outline is copied, so a scale over several stations pinched a card whose recorded width grows at the end),
   and keep the last station's outline and centre. A centre or outline measured on the run-on's few samples tangled the
   strands; a straight path to slab centroids zigzagged. Helen: ends to the mesh's point 0.15 -> 0.03 mid widths.
+  Round 2 (the user: the mesh's tip gathers into one point): the run-on ends exactly on the card's own vertex
+  (`measured_tip(vertices=)`, the piece's points from `dist_from_root`: nearest the last station, farthest past it
+  along its tangent; never the farthest from the root, a side corner on hooked cards), and `fx_clump_tip`
+  (`VEX_CLUMP_TIP`, after the clump levels, measured locks only) blends strands back to their pre-clump place over the
+  last `config.MEASURED_TIP_UNCLUMP` of the lock: Hair Clump to the end spread the ends 1-2 cm. Ends now meet the
+  record's point within 0.04 cm on all 61 Helen locks. Numbers: the plan's "Pointed tips, round 2".
 - A groom with no hair mesh (v0.4 acceptance item 15): the HDA needs only input 1, the scalp (`min_num_inputs=1`);
   Detect without input 2 reads and writes nothing and says `config.DETECT_NO_MESH` (`grooming_adapter.detect`,
   `hair_mesh_wired`; `DetectReport.no_mesh`, the controller shows it). An Attribute Delete whose names are all absent

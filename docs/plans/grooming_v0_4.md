@@ -1398,6 +1398,39 @@ new: width_start_off_worst 0.51 (0.5, hair_bang_17; 0.47 at round 3). Traced (`s
 pytest grooming 1617 passed. accept_v04 `--only i1,i15` (`t156_w1tips/out_accept`): as at t144, every v0.3 scene
 equal but Helen fresh (converted by Detect's measure), i15 5/5, i15_publish not_here.
 
+**Pointed tips, round 2 (083, the user on back_08 / bang_11 / base_03, 2026-12-08: "the original mesh's tip gathers
+into a single point"; sandbox `t156_w1tips`, `run_all.sh t6`, `scripts/tipwidth.py`).** Traced with Clump 0: the ends
+then met the record's point at p90 0.012-0.031 cm, so the section already converged and two things kept the tip blunt.
+(1) **Hair Clump** pulled each strand toward its clump to the end and spread the ends (back_08 p90 1.2 cm, max 2.1).
+The effects pass now blends a measured lock's strands back to their pre-clump place over the lock's last
+`config.MEASURED_TIP_UNCLUMP` (0.1, smooth in lock u = lerp(fit_u0, 1, i/(n-1))), after the three clump levels
+(`build_hda.VEX_CLUMP_TIP`, node `fx_clump_tip`, only where the spine has prim `measured`: drawn and unmeasured locks
+are unchanged). (2) **The record stopped short of the point**: a 99th percentile of the end's 4000 samples left
+back_08 0.34 cm short. Measure now reads the card's own points (`dist_from_root`, by piece) and the run-on ends
+exactly on the vertex nearest the last station that lies farthest past it along its tangent
+(`logic.measured_tip(vertices=)`, or `point=`); the samples still set the widths. The farthest vertex from the root
+(dist, dA, dR) was wrong on hooked or slanted cards (bang_04 2.4 cm behind the end). The smoothing (3 stations), the
+outline floor and the run-on's length were not the cause (with Clump 0 the ends already met).
+
+Helen edited, rest, 61 measured locks, cm:
+
+| | today | measured |
+|---|---|---|
+| ends around their own centre, max (median / worst lock) | 0.413 / 1.872 | 0.006 / 0.035 |
+| ends to the record's point, p90 (median / worst) | 0.818 | 0.007 / 0.040 (61 of 61 under 0.05; back_20, flipped, and bang_11, moved by an edit, read at their spine's end) |
+| ends to the mesh point as `tipwidth.py` picks it (the final record's last station), p90 | 0.812 / 4.10 | 0.009 / 0.73 (49 of 61 under 0.05) |
+
+The 12 locks over 0.05 against `tipwidth.py`'s point are hooked or slanted cards (back_12 / 02 / 16 / 11, base_11 / 13,
+bang_04 / 05, back_08): their vertices past the end lie 0.4-0.9 cm to one side (bang_04: all at 0.73-0.86 cm across,
+the card's point is at its edge), and the two rules (station before and after the run-on) pick different vertices.
+On such a card the point is not one clear vertex; bang_04's tip turns sideways to it (sheet). Width along the last
+30 % (p2-98 across the width axis, u windows 0.7 / 0.8 / 0.9 / 0.95 / 1.0): within the mesh's on every lock at 0.8,
+over it on 3 at 0.7 (back_20 1.35x), 1 at 0.9, 2 at 0.95 (base_12 1.44x, base_07 1.37x) and 10 at 1.0 (base_07 2.18x,
+base_12 1.74x; the 1.0 window holds few mesh samples). Depth is often over the mesh's (back_08 at 0.8: 3.08 against
+2.02): the record's depth floor (`depth_min`) and the filled section, as in round 1. Close-ups (mesh / today / measured,
+flat and turned, `TIPZOOM=0.7`): `t156_w1tips/out_t6/close70/sheet_<lock>.png` for back_08 / 05 / 12, base_03, bang_04
+/ 11. grooming-check t6: the same 8 fails, same values (limits unchanged, left as asked).
+
 **Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
 the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check

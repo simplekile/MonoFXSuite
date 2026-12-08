@@ -247,3 +247,26 @@ def test_measured_tip_ignores_a_curled_caps_far_side():
     assert 11.7 < out[0][-1, 1] <= 12.0
     capped = logic.measured_tip(P, T, A, W, D, Tw, np.vstack([S, far]))
     assert capped[0][-1, 1] <= 10.0 + config.MEASURED_TIP_MAX_SHARE * 10.0 + 1e-9
+
+
+def test_measured_tip_ends_on_the_point_it_is_given():
+    """2026-12-08 (the user: "the mesh's tip gathers into a single point"): given the card's own point (the mesh's
+    vertex farthest along it), the run-on ends exactly there, also off the spine's line, for a flipped lock too."""
+    P, T, A, W, D, Tw = _spine()
+    S = _tapered_card()
+    pt = np.array([0.3, 12.0, 0.1])
+    out = logic.measured_tip(P, T, A, W, D, Tw, S, point=pt)
+    assert out[-1] >= 3 and np.allclose(out[0][-1], pt)
+    rev = logic.measured_tip(P[::-1], -T[::-1], A[::-1], W[::-1], D[::-1], Tw[::-1], S, at_start=True, point=pt)
+    assert np.allclose(rev[0][0], pt) and rev[-1] == out[-1]
+    behind = logic.measured_tip(P, T, A, W, D, Tw, S, point=np.array([0.0, 9.0, 0.0]))   # behind the end: samples
+    assert np.allclose(behind[0][-1], logic.measured_tip(P, T, A, W, D, Tw, S)[0][-1])
+
+
+def test_measured_tip_takes_the_cards_point_from_its_vertices():
+    """The card's point is its vertex nearest the last station farthest past it, not a sample's percentile."""
+    P, T, A, W, D, Tw = _spine()
+    S = _tapered_card()
+    V = np.array([[0.2, 11.9, 0.0], [0.0, 11.0, 0.1], [-0.5, 10.4, 0.0], [0.0, 0.0, 0.0]])
+    out = logic.measured_tip(P, T, A, W, D, Tw, S, vertices=V)
+    assert np.allclose(out[0][-1], V[0])

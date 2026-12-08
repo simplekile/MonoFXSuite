@@ -1848,6 +1848,27 @@ function vector[] tilt_strand(vector P[]; float u0; float ub) {
 }
 """
 
+# v0.4 W1, pointed tips (the user, 2026-12-08: "the mesh's tip gathers into a single point"): Hair Clump pulls each
+# strand towards its clump's curve all the way to the end, which spread a measured lock's ends 0.2-1.9 cm round the
+# card's point (with Clump 0 they met it within 0.04 cm, t156). Over the lock's last MEASURED_TIP_UNCLUMP (by the
+# point's place along the lock, u = lerp(u0, 1, i / (n - 1)), as strand_tilt reads it) each point of a measured lock
+# goes back to where it was before the clump levels (input 1), smoothly; any other lock: nothing is written
+VEX_CLUMP_TIP = """
+if (!prim(2, "measured", 0)) return;
+int pts[] = primpoints(0, @primnum);
+int pre[] = primpoints(1, @primnum);
+int n = len(pts);
+if (n < 2 || len(pre) != n) return;
+float a = 1.0 - @SHARE@;
+float u0 = f@fit_u0;
+for (int i = 1; i < n; i++) {
+    float w = smooth(a, 1.0, lerp(u0, 1.0, float(i) / (n - 1)));
+    if (w <= 0) continue;
+    vector p0 = point(0, "P", pts[i]), p1 = point(1, "P", pre[i]);
+    setpointattrib(0, "P", pts[i], lerp(p0, p1, w));
+}
+""".replace("@SHARE@", repr(float(config.MEASURED_TIP_UNCLUMP)))
+
 VEX_STRAND_TILT_APPLY = VEX_TILT_FN + VEX_STRAND_TILT + """// strand_tilt (a prim wrangle after hairclump, input 1 the
 // lock's spine): no tilt on the lock, nothing is written (the groom as before, byte for byte)
 float tl0[] = prim(1, "edit_tilt", 0);
@@ -3559,6 +3580,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     made.append(c3)
     l3 = nd("switch", "fx_clump_l3", [l2, c3])
     l3.parm("input").setExpression('if(detail("../%s", "fx_levels", 0) >= 3, 1, 0)' % cur.name())
+    l3 = w("fx_clump_tip", VEX_CLUMP_TIP, PRIM, [l3, blend, begin])      # v0.4 W1: a measured lock's ends meet
     # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
     tilt = w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])
     # 4 Length, 5 Frizz: v0.2b's length_frizz in two (P is float32 between them: the same bytes)
