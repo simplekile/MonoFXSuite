@@ -2593,11 +2593,12 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         C = logic.measured_centre(a, b, st, W, D)
         R = logic.measured_outline(a, b, st, W, D, centre=C)
         if added:
-            # the run-on's stations sit at the samples' centroid (centre 0) and keep the last spine station's outline:
-            # their width is near 0, where a few stray samples gave rays at the clip and the strands tangled
+            # the run-on's stations keep the last spine station's outline and centre (in the half box, so the centre's
+            # offset shrinks with the width to the point): their width is near 0, where a few stray samples gave rays
+            # at the clip and the strands tangled; a centre of 0 there moved hair_base_03's hair 0.23 cm at once
             tip = slice(0, added) if lk is not None and lk.root_flip else slice(len(R) - added, len(R))
             last = added if lk is not None and lk.root_flip else len(R) - added - 1
-            R[tip], C[tip] = R[last], 0.0
+            R[tip], C[tip] = R[last], C[last]
         R, C = logic.measured_smooth(R, C)     # round 3: sampling noise along the stations (config)
         out[lid] = model.Measured.make(
             u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,

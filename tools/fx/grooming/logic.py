@@ -3686,7 +3686,7 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
     samples past the end onto the last station, so the hair stopped on a flat line as wide as the card. The point is
     `config.MEASURED_TIP_PCT` of the samples' reach past the end along its tangent; new stations follow a quadratic
     curve from the end, along its tangent, to the samples' centroid at the point, each with the width / depth of the samples near it (their extent
-    across the width axis / through it, as lock_width is measured, scaled to agree with the last spine stations),
+    across the width axis / through it, as lock_width is measured, scaled to agree with the last spine station),
     down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point; the new stations are half the spine's
     spacing apart, at least `MEASURED_TIP_STATIONS_MIN`. `at_start`: the tip is the first point (a
     flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc length share."""
@@ -3745,18 +3745,17 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
         a_, b_ = (lat[sel] - c) @ x0, (lat[sel] - c) @ m0
         ext_a.append(float(a_.max() - a_.min()) if sel.sum() > 1 else 0.0)
         ext_b.append(float(b_.max() - b_.min()) if sel.sum() > 1 else 0.0)
-    # the scale between the samples' extent and the spine's width / depth, read on the last three spine stations
+    # the scale between the samples' extent and the spine's width / depth, read on the last spine station: the new
+    # stations take its outline, so the hair keeps the width it has there (hair_base_03's last stations record 2.3-2.8
+    # cm where its card narrows from 2.1 to 1.3: a scale of three stations pinched the hair by a third at once)
     st, a, b = spine_offsets(P, T, X, S)
-    fw, fd = [], []
-    for k in range(max(0, K - 3), K):
-        s_ = st == k
-        if s_.sum() > 1:
-            if np.ptp(a[s_]) > 0:
-                fw.append(W[k] / np.ptp(a[s_]))
-            if np.ptp(b[s_]) > 0:
-                fd.append(D[k] / np.ptp(b[s_]))
-    kw = float(np.clip(np.median(fw), 0.5, 2.0)) if fw else 1.0
-    kd = float(np.clip(np.median(fd), 0.5, 2.0)) if fd else 1.0
+    s_ = st == K - 1
+    kw = kd = 1.0
+    if s_.sum() > 1:
+        if np.ptp(a[s_]) > 0:
+            kw = float(np.clip(W[-1] / np.ptp(a[s_]), *config.MEASURED_TIP_SCALE))
+        if np.ptp(b[s_]) > 0:
+            kd = float(np.clip(D[-1] / np.ptp(b[s_]), *config.MEASURED_TIP_SCALE))
     wmin, dmin = config.MEASURED_TIP_WIDTH_MIN * W[-1], config.MEASURED_TIP_WIDTH_MIN * D[-1]
     Wx = np.minimum(np.maximum(np.asarray(ext_a) * kw, wmin), W[-1])
     Dx = np.minimum(np.maximum(np.asarray(ext_b) * kd, dmin), D[-1])
