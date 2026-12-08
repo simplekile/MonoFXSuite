@@ -43,6 +43,10 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
 from tools.fx.grooming import config, logic, model
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
+# Color by Territory is drawn by this adapter (`set_display(node, mode, "territory")`): the panel offers it only while
+# this is true (lead 077's contract with W3; the same as `config.TERRITORY_VIEW`).
+TERRITORY_VIEW = config.TERRITORY_VIEW
+
 # Internal nodes of the HDA the adapter reads (names fixed by build_hda.py).
 NODE_SPINES_RAW = "SPINES_RAW"       # one spine per hair-mesh piece, measured, no lock ids yet
 NODE_SPINES_LOCKS = "SPINES_LOCKS"   # spines with lock_id / name / group and resolved settings

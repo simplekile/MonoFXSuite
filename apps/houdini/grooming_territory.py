@@ -786,7 +786,7 @@ def refresh_view(node) -> None:
 def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()) -> tuple[int, int]:
     """Paint by selection (the user's pick D): (Territory layer id, paint layer id) of a lock selection (`scope`
     "locks": a layer on exactly those locks, a lock's bake "Baked split" first) or a group (`scope` "group"), making
-    whichever of the two is missing (ONE undo step, "Territory layer <name>"; nothing when both exist). The panel then
+    whichever of the two is missing (ONE undo step, "Add territory layer <name>"; nothing when both exist). The panel then
     calls `paint_enter(node, paint id)`. Painting a baked layer ends its as-baked reading."""
     ga = _ga()
     from apps.houdini import grooming_masks
@@ -814,7 +814,7 @@ def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()
         layer = data.add_mask(name=name, kind="territory", scope=scope, group=group if scope == "group" else "",
                               locks=ids)
     paint = data.add_mask(kind="paint", parent=layer.id)
-    grooming_masks._write(node, f"Territory layer {layer.name}", data=data)
+    grooming_masks._write(node, f"Add territory layer {layer.name}", data=data)
     return layer.id, paint.id
 
 
