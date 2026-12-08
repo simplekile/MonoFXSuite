@@ -27,7 +27,7 @@ MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add"
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
-                              "base": "Automatic", "influence": "Influence layer"}
+                              "base": "Automatic", "influence": "Influence layer", "territory": "Territory layer"}
 # W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
 VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
@@ -161,6 +161,18 @@ class LayersMixin:
             n_mask = len(data.mask_layers(layer.id))
             mask_words = f"{n_mask} layer{'s' if n_mask != 1 else ''}"
             names = [m.name for m in data.mask_layers(layer.id)]
+            if layer.kind == "territory":
+                # v0.4 W1: stored, the split reads it from W2 on, its own panel comes in W3 (grooming_territory.md)
+                props.update({
+                    "subtitle": f"{KIND_WORDS['territory']}, {owner_name(data, layer)}, its mask: {mask_words}",
+                    "details": [("Kind", KIND_WORDS["territory"] + ", not density"),
+                                ("Owner", owner_name(data, layer)),
+                                ("Mask", ", ".join(names) if names else "no layer yet"),
+                                ("Strength", f"{layer.strength:g}"),
+                                ("State", "on" if layer.on else "off (it was an Influence layer)")],
+                    "owners": [label for label, _o in owners], "owner_index": index,
+                })
+                return props
             if layer.kind == "influence":
                 # note 49 (the user's pick (a), 2026-12-06): it multiplies Influence; it is not density
                 props.update({
@@ -209,7 +221,8 @@ class LayersMixin:
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
         of_infl = parent is not None and parent.kind == "influence"
-        what = (" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else ""
+        what = ((" (x Influence)" if of_infl else " (Territory)" if parent.kind == "territory"
+                 else f" ({parent.density:g} / cm²)") if parent else "")
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
                         + what

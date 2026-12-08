@@ -81,6 +81,8 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
         # the value alone (the column is narrow: "40.4 /c…" was cut); the unit is in the cell's tooltip
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")
         parts.append((text, TEXT_PRIMARY))
+    elif kind == "territory":
+        parts.append(("Territory" + ("" if row["on"] else ", off"), TEXT_LABEL))
     elif kind == "influence":
         # note 49: says what it is, not a density (the user: make it read as a different kind)
         parts.append(("× Influence" + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else ""), TEXT_LABEL))
@@ -118,6 +120,10 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
                                     " (double click or F2 renames)")
         item.setToolTip(U.COL_STATUS, f"Density: {row['density']:g} strands / cm² where its mask is white, opacity"
                                       f" {round(row['opacity'] * 100)}%")
+    elif kind == "territory":
+        icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
+        item.setToolTip(U.COL_NAME, "Territory layer: where the locks under its owner may grow (its mask) and how"
+                                    " strongly (Strength); adds no hair (double click or F2 renames)")
     elif kind == "influence":
         icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
         item.setToolTip(U.COL_NAME, "Influence layer: multiplies the Influence of the locks under its owner where its"
@@ -304,7 +310,7 @@ def show_row_bar(ui, props: dict) -> None:
     z = ui.z
     icon = QLabel()
     name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+            "influence": "target", "territory": "target"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(15), ACCENT if layer.get("painting") else TEXT_LABEL))
     bar.head_lay.addWidget(icon)
     title = U._label(layer["name"], "name")
@@ -323,6 +329,8 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(U._label("/cm²", "small"))
     elif layer["layer"] == "influence":
         lay.addWidget(U._label("× Influence", "small"))
+    elif layer["layer"] == "territory":
+        lay.addWidget(U._label("Territory", "small"))
     else:
         combo = U._Combo()
         combo.setMinimumContentsLength(6)
@@ -457,7 +465,7 @@ def _head(ui, props: dict, painting: bool) -> None:
     layer = props["layer"]
     icon = QLabel()
     name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+            "influence": "target", "territory": "target"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(18), ACCENT if painting else TEXT_LABEL))
     row.addWidget(icon)
     title = U._label(props["title"], "title")
