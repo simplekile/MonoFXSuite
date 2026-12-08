@@ -1494,7 +1494,8 @@ class _SettingRow(QWidget):
     PREVIEW_MS = 120
 
     def __init__(self, s: dict, z: Sz, on_set: Callable[[str, float], None], on_reset: Callable[[str], None],
-                 on_preview: Callable[[str, float], None] | None = None, compact: bool = False, level: str = ""):
+                 on_preview: Callable[[str, float], None] | None = None, compact: bool = False, level: str = "",
+                 tight: bool = False):
         super().__init__()
         self._level = level   # "lock" / "group" / "defaults": what "set here" is called in the source column
         self._on_preview = on_preview
@@ -1514,8 +1515,16 @@ class _SettingRow(QWidget):
         self._value = float(s["value"]) * self._scale
         self._mixed = bool(s.get("mixed"))
         own = bool(s["resettable"])
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(z.px(4), z.px(2), z.px(2), z.px(2))   # Houdini's parm rows: ~30 px
+        # tight (under TIGHT_PX of layout width): the name on a line of its own above the field and slider, as the
+        # effect editor's rows; beside them a 398 px pane at UI 1.5 (265 layout px) scrolled Properties sideways (t128)
+        outer = QVBoxLayout(self) if tight else None
+        lay = QHBoxLayout() if tight else QHBoxLayout(self)
+        if outer is not None:
+            outer.setContentsMargins(z.px(4), z.px(2), z.px(2), z.px(4))
+            outer.setSpacing(z.px(2))
+            lay.setContentsMargins(0, 0, 0, 0)
+        else:
+            lay.setContentsMargins(z.px(4), z.px(2), z.px(2), z.px(2))   # Houdini's parm rows: ~30 px
         lay.setSpacing(z.px(6 if compact else 10))
 
         # A5 look B (t128): Houdini's parm row: the name right-aligned in a label column, bold when set here; the value
@@ -1531,10 +1540,15 @@ class _SettingRow(QWidget):
         if s.get("choices"):    # a menu row has no slider to line up: a longer name ("Where others are") takes room
             # the body font as the stylesheet sets it (sizeHint is not polished yet), + a few px: Houdini runs wide
             width = max(width, QFontMetrics(z.font("body")).horizontalAdvance(s["label"]) + z.px(8))
-        name.setFixedWidth(width)
         if s.get("tip"):
             name.setToolTip(s["tip"])
-        lay.addWidget(name)
+        if outer is not None:
+            name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            outer.addWidget(name)
+            outer.addLayout(lay)
+        else:
+            name.setFixedWidth(width)
+            lay.addWidget(name)
         self._name = name
 
         self.slider = self.field = self.combo = None
@@ -2466,6 +2480,9 @@ class GroomingUI(QWidget):
                 self.show_tree(self._tree_rows)
             if self._props and not self._settings_open:   # the effect editor's rows put their name above
                 self.show_properties(self._props)
+            # the version field and Publish under the icons: on one line they asked 399 px at UI 1.5 (t128)
+            self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if tight else
+                                          QBoxLayout.Direction.LeftToRight)
         narrow = self.width() < z.px(NARROW_PX)
         if narrow == self._narrow:
             self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)
@@ -2487,7 +2504,8 @@ class GroomingUI(QWidget):
         tree_w = self._tree_width(w)
         self._body.setSizes([int(h * 0.45), int(h * 0.55)] if narrow else [tree_w, max(w - tree_w, 1)])
         self._view_lay.setDirection(QBoxLayout.Direction.LeftToRight)
-        self._action_lay.setDirection(QBoxLayout.Direction.LeftToRight)   # icons, version, Publish fit one line
+        self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if self._tight else   # tight: Publish under
+                                      QBoxLayout.Direction.LeftToRight)
         self._props_lay.setContentsMargins(z.px(14 if narrow else 22), z.px(14), z.px(12 if narrow else 18), z.px(14))
         self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)   # the view controls get the room first
         self._show_node_label()
@@ -2945,7 +2963,8 @@ class GroomingUI(QWidget):
             row = _SettingRow(
                 s, z, lambda key, value: self._fire("set_value", key, value),
                 lambda key: self._fire("reset_value", key),
-                lambda key, value: self._fire("preview_value", key, value), compact=compact, level=level)
+                lambda key, value: self._fire("preview_value", key, value), compact=compact, level=level,
+                tight=bool(getattr(self, "_tight", False)))
             self._setting_rows[s["key"]] = row
             return row
 
