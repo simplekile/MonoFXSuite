@@ -1456,6 +1456,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-08, Root area coverage left as it is (the user: "Để vậy đi").** 103's Helen pictures (sandbox
+  `t154_territory_w4/gui6/`): on the new rule (every lock Root spread 0, no bake) Helen's ovals cover 12 % of the
+  scalp, 22,930 strands against today's baked 99,929 (Root spread 1 cm: 78,353, 73 % bare). No coverage change: old
+  scenes keep their bake, the rule stays. 103 fixes the edge pile-up found there (an oval past the scalp edge put
+  roots in a line on the border, hair_bang_08: 15 coincident pairs) on its branch with a test. The user also said
+  "Lọn vẫn chưa nhọn đầu": 097's fix (c525fcc) covers new drawn locks only; mesh locks still stop on a flat line
+  (v0.3 note 19), whose fix the user chose as the lock's own measured sections (P6, v0.4 W1, on hold).
+
 - **2026-12-07, S-ROOT on a clean anim done (t136 + t135 `out_clean/`):** branch
   `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT on a clean anim" in section 4. Clean anim = W2's rig mesh
   turned per ring by the transfer tube's rotation since the rest frame, FK with rest lengths: no method kink, stretch
