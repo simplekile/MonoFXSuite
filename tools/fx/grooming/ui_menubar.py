@@ -63,10 +63,37 @@ def build_menu_bar(ui) -> QMenuBar:
         menu.setTitle(name)
         menu.setToolTipsVisible(True)
         menu.aboutToShow.connect(lambda m=menu, f=fill: (m.clear(), f(ui, m)))
-        bar.addMenu(menu)
         menus[name] = menu
+        menu._monofx_action = bar.addMenu(menu)
+    # A5 look B, tight (under 320 px of layout width): the last menus sit behind "…" (`set_tight`)
+    more = ui._menu()
+    more.setTitle("…")
+    more.setToolTip("More menus")
+    more.menuAction().setToolTip("More menus")
+    fills = {"Locks": _fill_locks, "Effects": _fill_effects, "Help": _fill_help}
+    for name in TIGHT_MORE:   # their own submenus: a QMenu's action is one, hiding it on the bar hid it here too
+        sub = ui._menu()
+        sub.setTitle(name)
+        sub.setToolTipsVisible(True)
+        sub.aboutToShow.connect(lambda m=sub, f=fills[name]: (m.clear(), f(ui, m)))
+        more.addMenu(sub)
+    ui._more_action = bar.addMenu(more)
+    ui._more_action.setVisible(False)
     ui._menus = menus
     return bar
+
+
+TIGHT_MORE = ("Locks", "Effects", "Help")   # behind "…" in tight mode
+
+
+def set_tight(ui, tight: bool) -> None:
+    """Tight: Locks, Effects and Help go behind "…" (a menu of the three); else each on the bar."""
+    menus = getattr(ui, "_menus", None)
+    if not menus:
+        return
+    for name in TIGHT_MORE:
+        menus[name]._monofx_action.setVisible(not tight)
+    ui._more_action.setVisible(bool(tight))
 
 
 def fill(ui, name: str) -> QMenu:

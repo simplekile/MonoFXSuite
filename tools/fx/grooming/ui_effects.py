@@ -785,11 +785,15 @@ def _row(ui, label: str, widget: QWidget, tip: str = "") -> QWidget:
     holder = QWidget()
     holder.setProperty("setting", True)
     holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    h = QHBoxLayout(holder)
+    tight = bool(getattr(ui, "_tight", False))   # A5 look B, tight: the name above (Masks, Along strand need ~200 px)
+    h = QVBoxLayout(holder) if tight else QHBoxLayout(holder)
     h.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
-    h.setSpacing(z.px(10))
+    h.setSpacing(z.px(2 if tight else 10))
     name = U._label(label, "body")
-    name.setFixedWidth(z.px(108 if ui._compact() else 150))
+    if not tight:
+        name.setFixedWidth(U.label_width(z, ui._compact()))
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)   # A5 look B: Houdini's parm row
+    name.setProperty("parmlabel", True)
     if tip:
         name.setToolTip(tip)
     h.addWidget(name)
@@ -1258,11 +1262,13 @@ def mask_props(ui, props: dict) -> None:
     lay.insertWidget(2, box)
 
 
-def lock_extras(ui, props: dict) -> None:
-    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock"."""
+def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> None:
+    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock".
+    A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`)."""
     U = _ui()
-    z, lay = ui.z, ui._props_lay
-    sec = props.get("section_row")
+    z = ui.z
+    lay = lay if lay is not None else ui._props_lay
+    sec = props.get("section_row") if "section" in parts else None
     if sec:
         b = QToolButton()
         b.setIcon(K._crisp_icon("fx-section", z.px(14), TEXT_LABEL))
@@ -1285,11 +1291,16 @@ def lock_extras(ui, props: dict) -> None:
         hh.addWidget(b)
         hh.addStretch(1)
         lay.addWidget(_row(ui, "Section", holder, "The cross-section shape of the strands (Section shape effect)"))
-    here = props.get("effects_here")
+    here = props.get("effects_here") if "effects" in parts else None
     if here:
-        lay.addWidget(_caps(ui, "Effects on this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
-                            else "Effects on these locks", U._label("top acts last", "small")))
-        lay.addWidget(ui_line())
+        head = QWidget()
+        hh = QHBoxLayout(head)
+        hh.setContentsMargins(z.px(4), z.px(2), 0, z.px(4))
+        hh.addWidget(U._label("On this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
+                              else "On these locks", "small"))
+        hh.addStretch(1)
+        hh.addWidget(U._label("top acts last", "small"))
+        lay.addWidget(head)
         for r in here:
             row = QToolButton()
             row.setProperty("flat", True)

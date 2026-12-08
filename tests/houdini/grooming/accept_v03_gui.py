@@ -1055,6 +1055,9 @@ def p10_lock_properties():
     here = (ui()._props or {}).get("effects_here") or []
     srow = (ui()._props or {}).get("section_row")
     panel_shot("p10_lock")
+    tabs = ui()._props_tabs     # A5 look B: "Effects on this lock" is the Effects folder tab
+    if tabs is not None and not tabs.buttons["effects"].isChecked():
+        yield from g_click(widget_global(tabs.buttons["effects"]), settle=700)
     name = eff(FX["kink"]).name
     target = props_button(lambda b: b.text().strip() == name)
     ui()._scroll.ensureWidgetVisible(target)
@@ -1064,6 +1067,57 @@ def p10_lock_properties():
           ui()._fx_stack.currentIndex() == 1 and S["c"].selection == ("effect", (FX["kink"],)) and
           S["c"].reach_from == ("locks", (lid,)), here=[(r["name"], r["why"]) for r in here], section=srow,
           selection=S["c"].selection, reach=S["c"].reach_from)
+
+
+@step("full", "scale")
+def p10b_look_b():
+    """A5 look B (t128): Houdini's theme on the panel, the folder tabs (one page, remembered), the checkboxes (one
+    undo step each), the lock row's strands and grows icon, tight mode under 320 px of layout width."""
+    from tools.fx.grooming import theme_tokens as TT
+    from tools.fx.grooming import ui as U
+    yield from ensure_tab(0)
+    lid = S["ID"]["hair_back_04"]
+    yield from g_click(tree_row("locks", lid), settle=1000)
+    tokens = TT.current()
+    pal = TT.palette(tokens) if tokens else {}
+    check("p10b_theme_from_houdini", bool(tokens) and U.BG_APP == pal.get("BG_APP") and
+          "Source Sans Pro" in ui().styleSheet(), roles=TT.read_pluto(), bg=U.BG_APP)
+    tabs = ui()._props_tabs
+    seen = {}
+    for key in ("measured", "advanced", "settings"):
+        yield from g_click(widget_global(ui()._props_tabs.buttons[key]), settle=600)
+        seen[key] = [k for k, w in ui()._props_pages.items() if w.isVisible()]
+    pref = U.load_prefs().get(U.PREF_PROPS_TAB)
+    check("p10b_folder_tabs_one_page_remembered", tabs is not None and all(v == [k] for k, v in seen.items()) and
+          pref == "settings" and "props_tab" not in S["node"].parm("groom_data").unexpandedString(),
+          seen=seen, pref=pref)
+    rows = []
+    for _ in range(2):
+        box = next(b for b in ui()._props_widget.findChildren(QtWidgets.QCheckBox)
+                   if b.text().strip() == "Hidden" and b.isVisible())
+        before = undo_labels()
+        yield from g_click(widget_global(box), settle=1200)
+        rows.append({"visible": data().lock(lid).visible, "new_undo": new_labels(before)})
+    check("p10b_hidden_checkbox_one_step_each", [r["visible"] for r in rows] == [False, True] and
+          all(len(r["new_undo"]) == 1 for r in rows), rows=rows)
+    row = ui()._rows[("locks", lid)].data(U.COL_NAME, U.ROLE_ROW)
+    parts = U._RowDelegate.parts(row)
+    check("p10b_row_strands_and_grows", row.get("strands") is not None and parts[0][0] == f"{row['strands']:,}" and
+          U._RowDelegate.grows(row) is True, strands=row.get("strands"), parts=parts)
+    panel_shot("p10b_look_b")
+    pane = next(t for t in hou.ui.paneTabs() if t.type() == hou.paneTabType.PythonPanel).pane()
+    frac, mw_w = pane.getSplitFraction(), hou.qt.mainWindow().width()
+    pane.setSplitFraction(int(280 * ui().z.scale / U.UI_SIZES.get(ui()._ui_size, 1.0)) / float(mw_w))   # docked
+    pump(8)
+    yield 800
+    yield from g_click(tree_row("locks", lid), settle=800)
+    tight = (ui()._tight, ui()._more_action.isVisible(), ui()._tree.indentation())
+    panel_shot("p10b_tight")
+    pane.setSplitFraction(frac)
+    pump(8)
+    yield 800
+    check("p10b_tight_under_320", tight[0] is True and tight[1] and tight[2] == ui().z.px(U.TIGHT_INDENT) and
+          not ui()._tight, tight=tight, width_after=ui().width())
 
 
 @step("full", "scale")

@@ -2090,6 +2090,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
   `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
   (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- A5 look B (the user's pick "B", built t128, 2026-12-09; the plan's "Note 63: A5 look B built"): Houdini's own colours
+  come from its `pluto_<role>` app properties through `theme_tokens.py` (guards as A5, the module names rebound by
+  `ui.apply_theme`; outside Houdini nothing changes): a new palette colour needs a line in `theme_tokens.palette` or it
+  stays MonoFX's in Houdini. Properties are folder tabs (`_FolderTabs`, pref `props_tab`, every page built so in-place
+  updates still find their rows); tight below `TIGHT_PX` 320 of layout width. A `_WrapRow` answers its height through
+  its grid (`_WrapGrid.heightForWidth`): Qt asks a widget's layout, so the widget's own heightForWidth left it 0 high.
 - Local region update speed (v0.3 patch, 2026-12-07; sandbox `tests/t144_regions_speed/`): a Width / Depth edit on
   char_Goat_Little (76 locks, 95 k skin prims) cost 6 s in the GUI and 10-15 s in hython; the answer is the same to the
   byte (both Goat scenes, 12 edits single-threaded, regions / data / outputs 0 and 1 against the build before; pytest's

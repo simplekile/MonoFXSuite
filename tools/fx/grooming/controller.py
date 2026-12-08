@@ -505,6 +505,11 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             return tuple(g.color) if g else (0.6, 0.6, 0.6)  # type: ignore[return-value]
         return lock_color(lock.id)
 
+    def _strands_of(self, lock_id: int) -> int | None:
+        """The strands a lock grows as last measured (`lock_infos`), None before a measure."""
+        info = self._infos.get(lock_id)
+        return int(info.strands) if info is not None else None
+
     def tree_rows(self, data: model.GroomData) -> list[dict]:
         """All locks (the defaults: the view shows the groups inside it), then group › lock rows, then
         Missing locks. Locks of a group the data does not list still get a row (named by the group id),
@@ -528,11 +533,17 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 "isolated_out": isolated is not None and lk.id not in isolated,
                 "isolated_in": isolated is not None and lk.id in isolated,
                 "root_flip": lk.root_flip, "excluded": lk.excluded,
+                # A5 look B: the strands it grows (lock_infos, the last cook), None before the first measure
+                "strands": self._strands_of(lk.id),
                 # "new" only while a missing lock's settings could go to it; "unsure" always asks
                 "badges": (["edited"] if lk.overrides else []) + ([lk.match] if lk.match == "unsure" or
                                                                    (lk.match == "new" and data.orphans) else []),
             } for lk in locks]
             badges = ["edited"] if g and g.overrides else []
+            if any(c["strands"] is not None for c in children):
+                group_strands = sum(c["strands"] or 0 for c in children if not c["excluded"])
+            else:
+                group_strands = None
             if any("unsure" in c["badges"] for c in children):
                 badges.append("unsure")
             if any("new" in c["badges"] for c in children):
@@ -544,12 +555,12 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 "isolated_out": isolated is not None and not any(lk.id in isolated for lk in locks),
                 "isolated_in": isolated is not None and any(lk.id in isolated for lk in locks),
                 "badges": badges, "meta": f"{len(locks)} lock{'s' if len(locks) != 1 else ''}",
-                "count": len(locks),
+                "count": len(locks), "strands": group_strands,
                 "children": children,
             })
             if gid == config.DELETED_GROUP:   # t147: after Missing locks, at the tree's top level, as Missing locks
                 deleted_row = rows.pop()
-                deleted_row.update(deleted=True, badges=[], display=None,
+                deleted_row.update(deleted=True, badges=[], display=None, strands=None,
                                    meta=f"{len(locks)} of deleted groups, no hair; Move to group brings one back")
         if data.orphans:
             rows.append({
@@ -561,6 +572,9 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             })
         if deleted_row is not None and deleted_row["children"]:
             rows.append(deleted_row)
+        counted = [r["strands"] for r in rows if r.get("kind") == SEL_GROUP and not r.get("deleted")
+                   and r.get("strands") is not None]
+        rows[0]["strands"] = sum(counted) if counted else None
         return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
 
     @staticmethod
