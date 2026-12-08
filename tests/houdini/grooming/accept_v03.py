@@ -645,6 +645,38 @@ def step_scalp_only():
         "wired again, output 1 as before", "", "scalp_only.json")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Territory W2 (docs/plans/grooming_territory.md): an older scene's split baked, outputs byte-equal; local == full rule
+# ---------------------------------------------------------------------------------------------------------------------
+TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen_v01.hiplc"))
+
+
+def step_territory():
+    r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES], JOBS)
+    for tag, _scene in TERRITORY_SCENES:
+        v = r[f"territory_{tag}"]
+        ev = f"territory_{tag}.json"
+        if v.get("error") or not v.get("done"):
+            add(f"terr_{tag}_ran", False, (v.get("error") or "not done")[-1500:], evidence=ev)
+            continue
+        bv, ab = v["baked_vs_saved"], v["after_bake"]
+        add(f"terr_{tag}_bake_byte_equal", bool(bv["out0_same"] and bv["out1_same"] and bv["owner_sets_differ"] == 0),
+            {"baked_vs_saved": bv, "bake": v.get("bake")}, "outputs 0 / 1 byte-equal, 0 prims with other owners",
+            "the bake keeps an older scene's split (the user's pick, 2026-12-08)", ev)
+        add(f"terr_{tag}_bake_layers", bool(not ab["flag"] and ab["territory_layers"] == ab["locks"]
+                                            and ab["spread_unlimited"] == ab["locks"]), ab,
+            "a Territory layer and Spread no limit per lock, flag cleared", "", ev)
+        differ = (v.get("bake") or {}).get("differ", 0)
+        edits = [s for s in v["steps"] if "off_rule" in s]
+        add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
+            {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
+             for s in edits},
+            f"prims off the full rule <= the bake's differ ({differ})", "local split after each edit", ev)
+        add(f"terr_{tag}_undo_back", bool(v["undo_vs_baked"]["out0_same"] and v["undo_vs_baked"]["out1_same"]
+                                          and v["undo_vs_baked"]["owner_sets_differ"] == 0 and not v.get("errors")),
+            v["undo_vs_baked"], "4 undos: outputs and owners as baked", "", ev)
+
+
 NOT_HERE = {
     "i8_gui_real_input": ("B3", "the panel's GUI steps with real input at UI 1.0 and 1.5 on the secondary monitor: "
                                 "B3's GUI pass, 32 of 32 (plan block 'B3 panel: real-input GUI pass'); a GUI run needs "
@@ -654,7 +686,7 @@ NOT_HERE = {
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
                      ("fx", step_fx), ("crumb", step_crumb),
-                     ("scalp_only", step_scalp_only)):
+                     ("scalp_only", step_scalp_only), ("territory", step_territory)):
         if want(step):
             C.log("step", step)
             C.run(f"step_{step}", fn)
