@@ -253,29 +253,3 @@ def test_an_oval_change_of_a_lock_without_limit_redecides_only_its_two_ovals():
     idx, _own, _l = logic.territory_update(P, G, roots, radii, gof, spread, adj, lists0, {2}, take={2},
                                            oval_only={2: oval(2.0)})
     assert len(idx) == 40
-
-
-def test_a_mask_change_of_a_lock_without_limit_redecides_only_where_the_mask_changed():
-    # a stroke on a baked lock's layer: its reach is the whole group, but only the stroked prims are decided again
-    P, G, adj = strip(40)
-    roots = {1: (5.0, 0, 0), 2: (30.0, 0, 0)}
-    radii = {1: oval(1.0), 2: oval(1.0)}
-    gof = {1: "g", 2: "g"}
-    spread = {1: None, 2: None}
-    m1 = [1.0 if i < 18 else 0.0 for i in range(40)]
-    m2 = [0.0 if i < 18 else 1.0 for i in range(40)]
-    reach0 = logic.territory_reach(P, G, roots, radii, gof, spread, adj)
-    lists0 = logic.territory_reach_lists(reach0, 40)
-    own0, _w = logic.territory_owners(P, G, roots, radii, gof, reach0, mask={1: m1, 2: m2})
-    m1b = list(m1)
-    m1b[20] = m1b[21] = 1.0
-    idx, own, _l = logic.territory_update(P, G, roots, radii, gof, spread, adj, lists0, {1}, mask={1: m1b, 2: m2},
-                                          mask_only={1: [20, 21]})
-    assert idx == [20, 21]
-    assert own == [[2, 1], [2, 1]]
-    full, _w = logic.territory_owners(P, G, roots, radii, gof, reach0, mask={1: m1b, 2: m2})
-    own1 = [list(o) for o in own0]
-    for i, o in zip(idx, own):
-        own1[i] = o
-    assert own1 == full
-

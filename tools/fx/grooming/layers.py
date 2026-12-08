@@ -27,7 +27,7 @@ MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add"
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
-                              "base": "Automatic", "influence": "Influence layer", "territory": "Territory layer"}
+                              "base": "Automatic", "influence": "Influence layer"}
 # W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
 VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
@@ -89,8 +89,7 @@ class LayersMixin:
     def layer_row(self, data: model.GroomData, layer: model.MaskLayer) -> dict:
         row = {"kind": SEL_LAYER, "id": layer.id, "layer": layer.kind, "name": layer.name, "on": layer.on,
                "density": layer.density, "opacity": layer.opacity, "mode": layer.mode, "value": layer.value,
-               "legacy": layer.legacy, "painting": layer.id == self.paint_layer_id, "masks": [],
-               "strength": layer.strength}
+               "legacy": layer.legacy, "painting": layer.id == self.paint_layer_id, "masks": []}
         if layer.kind in config.MASK_PARENT_KINDS:
             row["masks"] = [self.layer_row(data, m) for m in reversed(data.mask_layers(layer.id))]
             row["parent_on"] = True
@@ -100,9 +99,10 @@ class LayersMixin:
         return row
 
     def layers_of(self, data: model.GroomData, key: tuple) -> list[dict]:
-        """The density (and Territory, v0.4) layers under one lock-tree row, top first (the upper one wins); All
-        locks ends with the locked Automatic row."""
-        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers()) if owner_key(d) == key]
+        """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the locked
+        Automatic row. A bake's frozen skin (kind "territory", schema 10) is data the split reads, never a row."""
+        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers())
+                if owner_key(d) == key and d.kind != "territory"]
         if key == ("all",):
             base = next((m for m in data.masks if m.kind == "base"), None) or model.base_layer()
             rows.append(self.layer_row(data, base))
@@ -162,27 +162,6 @@ class LayersMixin:
             n_mask = len(data.mask_layers(layer.id))
             mask_words = f"{n_mask} layer{'s' if n_mask != 1 else ''}"
             names = [m.name for m in data.mask_layers(layer.id)]
-            if layer.kind == "territory":
-                # v0.4 (the user's pick D, 2026-12-08): where its locks may grow (its mask) and how strongly they take
-                # skin (Strength, read by Take); it adds and takes no density
-                props.update({
-                    "subtitle": f"{KIND_WORDS['territory']}, {owner_name(data, layer)}, its mask: {mask_words}",
-                    "details": [("Kind", KIND_WORDS["territory"] + ", not density"),
-                                ("Owner", owner_name(data, layer)),
-                                ("Mask", ", ".join(names) if names else "no layer yet (all white: no change)"),
-                                ("White", "its locks may grow there, within their Spread"),
-                                ("Black", "they may not; another lock can"),
-                                ("Root areas", "never changed: a lock keeps its own root area")]
-                               + ([] if layer.on else [("State", "off: the locks grow as if it were not there")]),
-                    "owners": [label for label, _o in owners], "owner_index": index,
-                    "owner_help": {"all": "every lock may grow only where it is white",
-                                   "group": "the group's locks may grow only where it is white",
-                                   "locks": "this lock may grow only where it is white"}[layer.scope],
-                    "strength_range": (0.0, config.TERRITORY_STRENGTH_MAX),
-                    "note": "Strength counts where locks set to Take meet: the stronger takes the skin. Layers on one "
-                            "lock multiply (its own, its group's, All locks'). The regions update as you paint.",
-                })
-                return props
             if layer.kind == "influence":
                 # note 49 (the user's pick (a), 2026-12-06): it multiplies Influence; it is not density
                 props.update({
@@ -231,8 +210,7 @@ class LayersMixin:
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
         of_infl = parent is not None and parent.kind == "influence"
-        what = ((" (x Influence)" if of_infl else " (Territory)" if parent.kind == "territory"
-                 else f" ({parent.density:g} / cm²)") if parent else "")
+        what = ((" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else "")
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
                         + what
@@ -347,162 +325,6 @@ class LayersMixin:
                               " layer is painted or filled: add a paint layer")
         return lid
 
-    # ------------------------------------------------------------------
-    # Territory (v0.4, docs/plans/grooming_territory.md; the user's pick D, 2026-12-08): a Territory layer is a mask
-    # (white: its locks may grow there, black: they may not, another lock can) and a Strength, under its lock or group
-    # row like a density layer. Paint territory paints the selection's own layer, made (once) when it has none.
-    # ------------------------------------------------------------------
-    def _territory_owner(self, data: model.GroomData, kind: str | None = None, ids=None) -> dict | str:
-        """The owner Paint territory works on: one lock, a group, or All locks; else why not (a sentence)."""
-        if kind is None:
-            kind, ids = self.selection
-        if kind == "locks":
-            if len(ids) != 1:
-                return "Select one lock (or its group) to paint its Territory"
-            return {"scope": "locks", "group": "", "locks": [ids[0]]}
-        if kind == "group":
-            return {"scope": "group", "group": ids[0], "locks": []}
-        if kind == "defaults":
-            return {"scope": "all", "group": "", "locks": []}
-        return "Select a lock or a group to paint its Territory"
-
-    @staticmethod
-    def _owner_words(data: model.GroomData, owner: dict) -> str:
-        probe = model.MaskLayer(id=-2, name="", kind="territory", scope=owner["scope"], group=owner["group"],
-                                locks=list(owner["locks"]))
-        return owner_name(data, probe)
-
-    @staticmethod
-    def _owner_key_of(owner: dict) -> tuple:
-        if owner["scope"] == "group":
-            return ("group", owner["group"])
-        if owner["scope"] == "locks":
-            return ("locks", owner["locks"][0] if owner["locks"] else None)
-        return ("all",)
-
-    def territory_of(self, data: model.GroomData, owner: dict) -> tuple[model.MaskLayer | None,
-                                                                          model.MaskLayer | None]:
-        """(the owner's Territory layer, the top paint layer of its mask): the upper one when it has several,
-        None where there is none."""
-        key = self._owner_key_of(owner)
-        layers = [m for m in data.territory_layers() if owner_key(m) == key]
-        if not layers:
-            return None, None
-        layer = layers[-1]
-        paints = [m for m in data.mask_layers(layer.id) if m.kind == "paint"]
-        return layer, (paints[-1] if paints else None)
-
-    def _territory_on(self, data: model.GroomData, kind: str, ids) -> list[model.MaskLayer]:
-        """The Territory layers that act on the selected row: a lock's own, its group's and All locks' (one lock);
-        a group's and All locks' (a group); All locks' (All locks)."""
-        if kind == "locks" and len(ids) == 1:
-            return data.territory_layers(ids[0])
-        if kind == "group":
-            return [m for m in data.territory_layers() if owner_key(m) in (("group", ids[0]), ("all",))]
-        if kind == "defaults":
-            return [m for m in data.territory_layers() if owner_key(m) == ("all",)]
-        return []
-
-    def territory_props(self, data: model.GroomData, kind: str, ids, outside: list) -> dict:
-        """The TERRITORY section of a lock / group / All locks (mockup D): the layers on it, Outside root area,
-        Paint territory, and whether the viewport is coloured by territory. {} for any other selection."""
-        if kind not in ("locks", "group", "defaults"):
-            return {}
-        words = []
-        for m in reversed(self._territory_on(data, kind, ids)):       # top first, as the tree lists them
-            key = owner_key(m)
-            who = ("its own" if key[0] == "locks" else "the group's" if kind == "group" and key[0] == "group"
-                   else owner_name(data, m) + ("'" if owner_name(data, m).endswith("s") else "'s"))
-            words.append(f"{m.name} ({who}, Strength {m.strength:g}" + ("" if m.on else ", off") + ")")
-        info = []
-        if kind != "locks" or len(ids) == 1:
-            info.append(("Layers on it", "; ".join(words) if words else "none: root area and Spread only"))
-        info += outside
-        owner = self._territory_owner(data, kind, ids)
-        paint = {"text": "Paint territory", "enabled": isinstance(owner, dict), "has_layer": False}
-        if isinstance(owner, dict):
-            layer, _p = self.territory_of(data, owner)
-            paint["has_layer"] = layer is not None
-            who = self._owner_words(data, owner)
-            paint["tip"] = (f"Paint where {who} may grow: white yes, black no (another lock can). "
-                            + (f"Paints {layer.name}" if layer is not None else
-                               "Makes its Territory layer first (one undo step)") + ". Esc ends")
-        else:
-            paint["tip"] = owner
-        return {"territory_info": info, "territory_paint": paint,
-                "territory_view": getattr(self, "color_by", "") == "territory"}
-
-    def paint_territory_layer(self, layer_id: int) -> bool:
-        """The Territory layer's own Paint button: its top paint layer (one made when it has none, one undo step)."""
-        data = self.data()
-        layer = data.mask(layer_id)
-        if layer is None or layer.kind != "territory":
-            return False
-        paints = [m for m in data.mask_layers(layer.id) if m.kind == "paint"]
-        if not paints:
-            add = self._call("mask_add")
-            if add is None or self.node is None:
-                return False
-            pid = self._layer_run(f"Paint {layer.name}", lambda: add(self.node, kind="paint", parent=layer.id,
-                                                                     value=1.0))
-            if pid is None:
-                return False
-            paints = [self.data().mask(pid)]
-        owner = {"scope": layer.scope, "group": layer.group, "locks": list(layer.locks)}
-        return self.paint_territory(owner, (layer, paints[-1]))
-
-    def paint_territory(self, owner: dict | None = None, found=None) -> bool:
-        """Paint the Territory of the selection (mockup D): its own layer and that layer's paint layer, both made in
-        one undo step (`adapter.territory_layer`) when missing, then Paint on it."""
-        data = self.data()
-        owner = owner or self._territory_owner(data)
-        if isinstance(owner, str):
-            self.view.set_message(owner, error=True)
-            return False
-        who = self._owner_words(data, owner)
-        layer, paint = found or self.territory_of(data, owner)
-        made = False
-        if paint is None:
-            make = self._call("territory_layer")
-            if make is None or self.node is None:
-                return False
-            got = self._layer_run(f"Territory of {who}", lambda: make(self.node, **owner))
-            if not got:
-                return False
-            data = self.data()
-            layer, paint = data.mask(got[0]), data.mask(got[1])
-            made = True
-        self.select_layer(paint.id)
-        self.view.set_selection(self.selection)
-        if not self.paint_on(paint.id, quiet=True):
-            return False
-        self.view.set_message((f"New {layer.name} on {who}. " if made else "")
-                              + f"Painting the Territory of {who}: white, it may grow there; black, it may not"
-                              " (another lock can). LMB paints, Ctrl+LMB the other way, Esc ends; each stroke is"
-                              " one undo step")
-        return True
-
-    def add_territory_layer(self) -> int | None:
-        """A new Territory layer on the selected row (its tree tool and right-click menu), as a density layer."""
-        add = self._call("mask_add")
-        if add is None or self.node is None:
-            return None
-        data = self.data()
-        owner = self._new_owner(data)
-        if isinstance(owner, str):
-            self.view.set_message(owner.replace("density layer", "Territory layer"), error=True)
-            return None
-        lid = self._layer_run("New territory layer", lambda: add(self.node, kind="territory", **owner))
-        if lid is None:
-            return None
-        data = self.data()
-        layer = data.mask(lid)
-        self.select_layer(lid)
-        self.view.set_selection(self.selection)
-        self.view.set_message(f"New Territory layer {layer.name} on {owner_name(data, layer)}. Its mask is white, so "
-                              "nothing changes until it is painted darker: add a paint layer, or Paint territory")
-        return lid
-
     def add_mask_layer(self, kind: str = "paint") -> int | None:
         add = self._call("mask_add")
         if add is None or self.node is None:
@@ -579,7 +401,8 @@ class LayersMixin:
             return False
         if layer.kind in config.MASK_PARENT_KINDS:
             same = [d.id for d in data.parent_layers()]
-            mine = [d.id for d in data.parent_layers() if owner_key(d) == owner_key(layer)]
+            mine = [d.id for d in data.parent_layers()      # a bake's frozen skin is no row: never a step
+                    if owner_key(d) == owner_key(layer) and d.kind != "territory"]
             k = mine.index(layer.id)
             other = (mine[k + 1] if k + 1 < len(mine) else None) if up else (mine[k - 1] if k > 0 else None)
             index = same.index(other) if other is not None else None
@@ -633,8 +456,6 @@ class LayersMixin:
             parts.append(f"blend {MODE_LABELS.get(layer.mode, layer.mode)}")
         if "value" in fields:
             parts.append(f"value {layer.value:g}")
-        if "strength" in fields:
-            parts.append(f"Strength {layer.strength:g}")
         if {"scope", "group", "locks"} & set(fields):
             parts.append(f"owner {owner_name(data, layer)}")
         return f"{layer.name}: " + ", ".join(parts)

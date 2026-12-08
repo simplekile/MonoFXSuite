@@ -1952,8 +1952,10 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
 # ---- Territory (v0.4, docs/plans/grooming_territory.md; the user's picks, 2026-12-08) ----
 # A lock's territory is its root oval plus its Spread (cm on the panel, scene units here) walked along the skin; a mesh
 # lying over the skin gives no territory ("thường đó là do artist kéo mesh nhanh ko căn hết đc"). Where territories
-# overlap the locks Share by default (each grows there, the density divided by Strength x mask); Take, Strength and the
-# Territory layers' masks only arbitrate. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`).
+# overlap the locks Share by default (each grows there at its full density); a Take lock (the panel's Exclusive) has the
+# overlap alone. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`): a baked lock's frozen skin is its
+# `mask` here (Strength stays 1: the panel has no Territory layers since 2026-12-08). Panel names: Root spread for
+# Spread, Exclusive for Take, Color by Root area for the view.
 
 
 def territory_spread_cm(value: float) -> float | None:
@@ -2176,7 +2178,7 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
 
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None, with_weights=False, oval_only=None, mask_only=None,
+                     take=(), strength=None, mask=None, with_weights=False, oval_only=None,
                      divide=None, with_divs=False):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
@@ -2187,22 +2189,17 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
     outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
     decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
-    `mask_only`: {lock: prims} for changed locks whose only change is their mask on those prims (a stroke on a baked
-    layer): the reach does not read the mask and a prim's owners read only its own mask, so only those prims (and any
-    whose reach changed) are decided again (a stroke on baked Goat 95,456 prims -> the stroke's).
     `divide` / `with_divs`: as `territory_owners`; with both flags the divisors come last."""
     import numpy as np
     ch = {int(i) for i in changed}
     take_s = {int(i) for i in take}
     oval_only = {int(k): v for k, v in (oval_only or {}).items()
                  if int(k) in ch and int(k) in roots and int(k) not in take_s}
-    mask_only = {int(k): v for k, v in (mask_only or {}).items()
-                 if int(k) in ch and int(k) in roots and int(k) not in oval_only}
     new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
-    full_ch = ch - set(oval_only) - set(mask_only)
+    full_ch = ch - set(oval_only)
     cand = set()
-    old_of: dict[int, set] = {lid: set() for lid in (*oval_only, *mask_only)}
+    old_of: dict[int, set] = {lid: set() for lid in oval_only}
     for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
         if not ls:
             continue
@@ -2212,11 +2209,8 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
             if lid in ls:
                 at.add(i)
     for lid, a in new.items():
-        if lid not in oval_only and lid not in mask_only:
+        if lid not in oval_only:
             cand.update(a.tolist())
-    for lid, at in mask_only.items():
-        cand |= old_of[lid] ^ set(new[lid].tolist())
-        cand.update(int(i) for i in at)
     if oval_only:
         P = _as_points(np, scalp_points)
         grp = _as_groups(np, point_groups)

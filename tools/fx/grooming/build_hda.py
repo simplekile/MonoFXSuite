@@ -4482,9 +4482,9 @@ PARM_HELP: dict[str, str] = {
                     "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
                     "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
                     "playing.",
-    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). Territory: the "
+    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). Root area: the "
                 "skin coloured by who grows there (grey none, the lock's colour, white shared) and each lock's root "
-                "oval outlined, the hair in its lock colours. View only: it changes nothing in the groom or what is "
+                "area outlined, the hair in its lock colours. View only: it changes nothing in the groom or what is "
                 "published.",
     "detect": "Finds the locks in the hair mesh (input 2): every connected piece becomes a lock with its root, spine "
               "and cross-sections. Locks already there keep their settings; a lock that moved or changed is matched "
@@ -4702,7 +4702,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     playing.hide(True)
     ptg.append(playing)
     ptg.append(hou.MenuParmTemplate("color_by", "Color by", menu_items=config.COLOR_BY,
-                                    menu_labels=("Lock", "Group", "Territory"), default_value=0))
+                                    menu_labels=("Lock", "Group", "Root area"), default_value=0))
     detect = hou.ButtonParmTemplate("detect", "Detect locks", script_callback=cb.format("detect"),
                                     script_callback_language=hou.scriptLanguage.Python)
     detect.setJoinWithNext(True)

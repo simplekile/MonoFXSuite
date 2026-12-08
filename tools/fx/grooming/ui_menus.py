@@ -207,10 +207,6 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
     menu.addSeparator()
     menu.addAction(_icon(ui, "handles"), "Edit points    Enter").triggered.connect(
         lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("set_tool", S.TOOL_POINTS)))
-    act = menu.addAction(_icon(ui, "target"), "Paint territory")   # v0.4, mockup D: its own layer, made once
-    act.setEnabled(len(ids) == 1)
-    act.setToolTip("Paint where this lock may grow (white) or not (black); its Territory layer is made the first time")
-    act.triggered.connect(lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("paint_territory")))
     drawn = _picked(ui, row, "drawn")
     if drawn:
         menu.addAction(_icon(ui, "trash", TEXT_ERROR), "Delete drawn lock    Del").triggered.connect(
@@ -239,8 +235,6 @@ def group_menu(ui, item, row: dict, menu: QMenu) -> None:
     act.triggered.connect(lambda: ui._fire("set_group_excluded", gid, not all_out))
     menu.addAction(_icon(ui, "rotate-ccw"), "Reset settings").triggered.connect(
         lambda: (ui._fire("select", kind, tuple(ids)), ui._fire("reset_settings")))
-    menu.addAction(_icon(ui, "target"), "Paint territory").triggered.connect(   # v0.4, mockup D: the group's layer
-        lambda: (ui._fire("select", kind, tuple(ids)), ui._fire("paint_territory")))
     menu.addSeparator()
     act = menu.addAction(_icon(ui, "folder-x", TEXT_ERROR), "Delete group")
     act.setToolTip("Deletes its drawn locks; its locks of the mesh go to Deleted locks, without hair (Ctrl+Z brings"

@@ -58,22 +58,6 @@ def test_oval_ring_is_closed_and_round():
     assert len(pts) == 17 and np.allclose(pts[0], pts[-1])
     d = pts - np.array([1.0, 2.1, 3.0])
     assert np.allclose(np.linalg.norm(d, axis=1), 0.5)
-
-
-def test_paint_by_selection_finds_the_layer_of_exactly_that_selection():
-    d = data_with_locks()
-    assert gt.pick_layer(d, [1]) == (None, None)
-    one = d.add_mask(kind="territory", scope="locks", locks=[1])
-    two = d.add_mask(kind="territory", scope="locks", locks=[1, 2])
-    grp = d.add_mask(kind="territory", scope="group", group="g")
-    paint = d.add_mask(kind="paint", parent=two.id)
-    assert gt.pick_layer(d, [1]) == (one, None)
-    assert gt.pick_layer(d, [2, 1]) == (two, paint)
-    assert gt.pick_layer(d, [], group="g") == (grp, None)
-    assert gt.pick_layer(d, [], group="h") == (None, None)
-    assert gt.pick_layer(d, [3]) == (None, None)
-
-
 def test_territory_by_prim_multiplies_the_layers_a_lock_is_under():
     d = data_with_locks()
     a = d.add_mask(kind="territory", scope="locks", locks=[1])
@@ -103,40 +87,6 @@ def test_an_oval_alone_changed_is_read_back_from_the_keys():
     got = gt.oval_changes({1, 2, 3, 4, 5}, old, new)
     assert got == {1: ov1}
     assert gt.oval_changes({2}, {2: old[2]}, {2: old[2]}) == {2: 0.5}       # named, nothing changed
-
-
-def test_a_stroke_on_baked_layers_names_only_the_prims_touched_now_or_at_the_last_split():
-    key = lambda m: gt.lock_key((0.0, 0.0, 0.0), 0.5, "g", None, False, 1.0, m)
-    old_keys, new_keys = {1: key("a"), 2: key("a"), 3: key("a")}, {1: key("b"), 2: key("b"), 3: key("a")}
-    sig = gt.mask_signature([7], [7])
-    assert sig == "7b" and gt.mask_signature([7, 8], [7]) == "7b,8"
-    old = {"locks": {"1": sig, "2": "8"}, "touched": {"7": [4, 5]}}
-    got = gt.mask_changes({1, 2}, old_keys, new_keys, old, {1: sig, 2: "8"}, {7: np.array([5, 6])})
-    assert got == {1: [4, 5, 6]}          # 2 is under a layer that is not baked: split as any change
-    # a layer added, turned off or not baked any more, or another input changed: not a stroke
-    assert gt.mask_changes({1}, old_keys, new_keys, old, {1: "7b,9b"}, {}) == {}
-    assert gt.mask_changes({1}, old_keys, new_keys, {}, {1: sig}, {}) == {}
-    moved = {1: gt.lock_key((0.0, 0.0, 1.0), 0.5, "g", None, False, 1.0, "b")}
-    assert gt.mask_changes({1}, old_keys, moved, old, {1: sig}, {}) == {}
-    rec = __import__("json").loads(gt.masks_record({1: sig, 2: ""}, {7: np.array([3]), 8: np.zeros(0)}))
-    assert rec == {"locks": {"1": "7b"}, "touched": {"7": [3]}}
-
-
-
-def test_a_group_layer_is_in_the_signature_of_its_locks_even_on_a_scalp_without_groups():
-    """t154 W4 (Helen: the scalp has no `group` attribute, so the rule sees one group ""): the masks apply a group's
-    Territory layer by each lock's own group, so the signature must too. Without it a stroke on a new group layer over
-    baked locks read as "a stroke on baked layers only" and decided again only the baked layer's touched prims: 9 prims
-    under the stroke kept a lock whose mask there was 0."""
-    d = data_with_locks(3)
-    d.locks[2].group = "h"
-    baked = d.add_mask(name="Territory l1", kind="territory", scope="locks", locks=[1])
-    grp = d.add_mask(name="Territory g", kind="territory", scope="group", group="g")
-    sigs = gt.lock_signatures(d, [baked, grp], [1, 2, 3], {baked.id})
-    assert sigs == {1: f"{baked.id}b,{grp.id}", 2: f"{grp.id}", 3: ""}
-    assert gt.lock_signatures(d, [], [1, 2], ()) == {}
-
-
 def test_oval_locks_are_the_locks_of_spread_zero_with_the_oval_the_rule_split_them_by():
     """the user's call (2026-12-08): a Spread 0 lock's roots stay inside its root oval. The split lists those locks
     and their ovals (root on the skin, a, b, sa, sb) for the network: its own footprint lies up to 3 mm and 10 degrees

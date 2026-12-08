@@ -1,20 +1,21 @@
-"""Territory W2 acceptance (docs/plans/grooming_territory.md), one older scene in its own process (accept_v03.py step
-`territory`, single-threaded for the byte compares):
+"""Root areas ("Territory" in the code) W2 acceptance (docs/plans/grooming_territory.md), one older scene in its own
+process (accept_v03.py step `territory`, single-threaded for the byte compares):
 
     hython accept_territory.py <suite> <scene.hiplc> <out.json>
 
 1. The bake (`grooming_territory.bake`, what the first region edit after opening an older scene runs first): outputs 0
-   and 1 byte-equal (P, every attribute, topology) to the scene as saved, owner sets 0 prims different, each lock a
-   Territory layer, Spread no limit; `differ` = prims whose owners the full rule would give otherwise (an older split's).
-2. Edits after the bake (Width, a handle, Spread 1 cm, Take): each local split equals the full rule (owner lists) on
-   every prim the full rule agrees with the baked split, so prims whose owner SET is off the rule after an edit <= the
+   and 1 byte-equal (P, every attribute, topology) to the scene as saved, owner sets 0 prims different, each lock its
+   hidden frozen skin, Root spread no limit; `differ` = prims whose owners the full rule would give otherwise (an
+   older split's).
+2. Edits after the bake (Width, a handle, Root spread 1 cm, Exclusive): each local split equals the full rule (owner
+   lists) on every prim the full rule agrees with the baked split, so prims whose owner SET is off the rule after an edit <= the
    bake's `differ` (the owners' order may stay the saved split's where nothing was decided again: `order_off_rule`).
-3. A stroke (value 1, 1 cm) on lock c's baked paint layer (no edit before touched c: Spread no limit, Share), 4 cm at
-   most from its root where it has no skin: only prims near the stroke change and only by gaining lock c, only a few prims are decided again, and prims off the full rule
-   stay at most the bake's `differ` (an older split's prims are not moved to the rule by a stroke far from them).
-4. A stroke (value 0, 1 cm) on a new Territory layer of lock c's group, on skin c holds outside its oval: no prim within 3 cm
-   of it off the full rule (t154: the group layer was missing from the locks' signatures on a scalp without groups).
-5. Undo of the seven edits: outputs and owners back to the baked scene's.
+3. Lock c's frozen skin (no edit before touched c: Root spread no limit, Exclusive off): a brush on it is refused and
+   changes nothing (the user dropped Territory layers, 2026-12-08); a Width edit of c keeps every prim c held (its
+   old skin stays, its new root area is added).
+4. Root spread 0 on c trims its old skin to its root area: every prim c holds is in its reach (`territory_reach`), it
+   holds fewer prims, and prims off the full rule stay at most the bake's `differ`.
+5. Undo of the six edits: outputs and owners back to the baked scene's.
 """
 from __future__ import annotations
 
@@ -148,57 +149,51 @@ try:
         save()
     from apps.houdini import grooming_masks as gm
     d3 = ga.read_data(node)
-    _l, paint = gt.pick_layer(d3, [c.id])
-    s0 = snap("before stroke")
+    frozen = [m for m in d3.masks if m.parent is not None and (d3.mask(m.parent) or m).kind == "territory"
+              and c.id in (d3.mask(m.parent).locks or ())]
+    s0 = snap("before c")
     P = np.frombuffer(node.parm(ga.PARM_REGIONS).evalAsGeometry().pointFloatAttribValuesAsString("P"),
                       np.float32).reshape(-1, 3)
     root = np.asarray(gt.parts(node, d3)["roots"][c.id], np.float32)
-    free = np.nonzero(np.array([c.id not in o for o in s0["owners"]])
-                      & (np.linalg.norm(P - root, axis=1) * U < 4.0))[0]
-    centre = P[free[0]] if len(free) else root
-    t = time.perf_counter()
-    gm.mask_stroke(node, paint.id, [list(map(float, centre))], radius_cm=1.0, value=1.0)
-    s = snap("stroke c")
-    s["s"] = round(time.perf_counter() - t, 3)
-    s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
-    ch = [i for i, (x, y) in enumerate(zip(s0["owners"], s["owners"])) if set(x) != set(y)]
-    s["changed"] = len(ch)
-    s["changed_far_cm"] = round(float((np.linalg.norm(P[ch] - centre, axis=1) * U).max()), 3) if ch else 0.0
-    s["only_gain_c"] = all(set(s["owners"][i]) - set(s0["owners"][i]) <= {c.id}
-                           and set(s0["owners"][i]) <= set(s["owners"][i]) for i in ch)
-    s["off_rule"] = sum(1 for x, y in zip(s["owners"], full_rule()) if set(x) != set(y))
-    R["steps"].append(short(s))
-    R["stroke"] = short(s)
+    refused = None
+    if frozen:
+        try:
+            gm.mask_stroke(node, frozen[0].id, [list(map(float, root))], radius_cm=1.0, value=0.0)
+            refused = False
+        except ValueError as exc:
+            refused = str(exc)
+    s = snap("brush on c's frozen skin")
+    R["frozen_skin"] = {"layers": len(frozen), "refused": refused, "unchanged": compare(s0, s)}
     save()
-    # 5. a stroke (value 0, 1 cm) on a NEW Territory layer of lock c's group, on skin c holds outside its oval (t154 W4:
-    # on a scalp without a group attribute the group layer was missing from the locks' signatures, the stroke was taken
-    # for one on baked layers only, and prims under it kept c where its mask was 0)
-    d4 = ga.read_data(node)
-    s0 = snap("before group stroke")
-    p4 = gt.parts(node, d4)
-    fp = p4["radii"][c.id]
-    own_c = np.nonzero(np.array([c.id in o for o in s0["owners"]])
-                       & np.array([logic.oval_distance(tuple(x), p4["roots"][c.id], fp) > 1.6 for x in P]))[0]
-    gcentre = P[own_c[np.argmin(np.linalg.norm(P[own_c] - root, axis=1))]] if len(own_c) else root
-    t = time.perf_counter()
-    with hou.undos.group("accept group layer"):
-        _gl, gpaint = gm.territory_layer(node, "group", c.group)
-    gm.mask_stroke(node, gpaint, [list(map(float, gcentre))], radius_cm=1.0, value=0.0)
-    s = snap("group stroke c")
-    s["s"] = round(time.perf_counter() - t, 3)
-    s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
-    full = full_rule()
-    off = [i for i, (x, y) in enumerate(zip(s["owners"], full)) if set(x) != set(y)]
-    s["off_rule"] = len(off)
-    s["off_rule_near_cm3"] = int((np.linalg.norm(P[off] - gcentre, axis=1) * U < 3.0).sum()) if off else 0
-    s["changed"] = sum(1 for x, y in zip(s0["owners"], s["owners"]) if set(x) != set(y))
-    s["c_lost"] = sum(1 for x, y in zip(s0["owners"], s["owners"]) if c.id in x and c.id not in y)
-    R["steps"].append(short(s))
-    R["group_stroke"] = short(s)
-    save()
-    for _ in range(7):
+
+    def held(own):
+        return {i for i, o in enumerate(own) if c.id in o}
+
+    for label, key, val in (("width c", "width_mult", 1.15), ("root spread c 0", "spread_cm", 0.0)):
+        before = snap("before " + label)
+        t = time.perf_counter()
+        setting(c.id, key, val)
+        s = snap(label)
+        s["s"] = round(time.perf_counter() - t, 3)
+        s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
+        hb, ha = held(before["owners"]), held(s["owners"])
+        s["c_prims"] = [len(hb), len(ha)]
+        s["c_lost"] = len(hb - ha)
+        s["c_gained"] = len(ha - hb)
+        s["off_rule"] = sum(1 for x, y in zip(s["owners"], full_rule()) if set(x) != set(y))
+        if key == "spread_cm":
+            p = gt.parts(node, ga.read_data(node), node.parm(ga.PARM_REGIONS).evalAsGeometry())
+            reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
+                                          p["spread"], p["adjacency"], only=[c.id])[c.id]
+            s["c_outside_root_area"] = len(ha - set(int(i) for i in reach))
+            R["spread_zero"] = short(s)
+        else:
+            R["shape_edit"] = short(s)
+        R["steps"].append(short(s))
+        save()
+    for _ in range(6):
         hou.undos.performUndo()
-    back = snap("undo x7")
+    back = snap("undo x6")
     R["steps"].append(short(back))
     R["undo_vs_baked"] = compare(baked, back)
     R["errors"] = alib.node_errors(node)[:6]

@@ -65,8 +65,8 @@ SETTING_LABELS: dict[str, str] = {
     "influence": "Influence",
     "max_reach_cm": "Max reach",
     "influence_mode": "Influence mode",
-    "spread_cm": "Spread",
-    "territory_take": "Where others are",
+    "spread_cm": "Root spread",
+    "territory_take": "Exclusive",
 }
 # Settings that are a menu, not a slider (the user, 2026-12-06: Influence mode as Compete / Overlap): (stored
 # value, word) per item. A stored value between items reads as the nearest one, a tie as the later one: Influence
@@ -74,7 +74,9 @@ SETTING_LABELS: dict[str, str] = {
 # 0-1 slider read the same.
 SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {
     "influence_mode": ((0.0, "Compete"), (1.0, "Overlap")),
-    "territory_take": ((1.0, "Take"), (0.0, "Share")),   # mockup D's order: Take first
+    # the per-lock overlap toggle (the user's name, 2026-12-08): off (default) the locks that overlap both grow and
+    # their density adds; on, only this lock grows there
+    "territory_take": ((0.0, "Off"), (1.0, "On")),
 }
 
 
@@ -93,17 +95,15 @@ def setting_text(key: str, value: float) -> str:
     return _fmt(float(value) * SETTING_SCALE.get(key, 1.0)) + ("°" if key == "twist_add" else "")
 
 
-# Territory (v0.4, docs/plans/grooming_territory.md, the user's pick D 2026-12-08): Spread and Where others are (Take /
-# Share) are lock settings inherited like Density, shown in their own TERRITORY section above SETTINGS
-# (props["territory"]). Max reach sits there too, only on a row whose level sets its own (t152's rule, C): it is no
-# longer on All locks' Advanced, which is gone.
-TERRITORY_SETTINGS: tuple[str, ...] = ("spread_cm", "territory_take", "max_reach_cm")
+# v0.4 root areas (docs/plans/grooming_territory.md; the user, 2026-12-08: no more Territory layers or section):
+# Exclusive (`territory_take`) is a setting like Density; Root spread (`spread_cm`, default 0) sits under Advanced,
+# folded, with Max reach, which shows only on a row whose level sets its own (t152's rule, C)
+ADVANCED_SETTINGS: tuple[str, ...] = ("spread_cm", "max_reach_cm")
 OWN_ONLY_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
-ADVANCED_SETTINGS: tuple[str, ...] = ()     # kept for readers of the name; nothing is under Advanced any more
 # Influence, its mode (Compete / Overlap) and the Influence layer were replaced by Territory: stored values of older
 # scenes are kept (schema 10 bakes their split) but the panel lists them nowhere
 HIDDEN_SETTINGS: tuple[str, ...] = ("influence", "influence_mode")
-# A stored value below 0 read as a word: Spread -1 = no limit (what the bake of an older scene's split sets)
+# A stored value below 0 read as a word: Root spread -1 = no limit (what the bake of an older scene's split sets)
 NEGATIVE_WORDS: dict[str, str] = {"spread_cm": "no limit"}
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm",
                                  "spread_cm": "cm"}
@@ -111,7 +111,8 @@ SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_sk
 # measured twist)
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
-    "density": "Strands per cm² of skin (Hair Generate › Density); stacked locks share it",
+    "density": "Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add "
+               "unless one is Exclusive",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
@@ -138,29 +139,28 @@ SETTING_TIPS: dict[str, str] = {
                  "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
                  "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin the lock can grow from, in cm in a straight line from its root, whatever "
-                    "Spread says. It never cuts the lock's own root area. Shown only where this level sets its own",
+                    "Root spread says. It never cuts the lock's own root area. Shown only where this level sets its own",
     "influence_mode": "Compete: the lock takes its skin from its neighbours. Overlap: it also grows on skin "
                       "other locks own, wherever its mesh lies over the skin (within Max reach), and shares the "
                       "density there by Influence (1 and 1: half each; 1 and 0.5: 2/3 and 1/3), for a layer lying "
                       "over another (a fringe over the base). Update regions to apply",
-    "spread_cm": "How far the lock's skin reaches past its root area (Width x Depth at the root), in cm along the "
-                 "skin. 0: its root area only; no limit: a scene from before Territory, kept as it grew (its "
-                 "Territory layer says where). Its hair mesh gives it no skin. A Territory layer can take skin away",
-    "territory_take": "Where the skin of several locks overlaps, root areas too. Share: each grows there at its "
-                      "own full density, so the overlap is as dense as all of them together. Take: the lock has the "
-                      "overlap alone and the Share locks do not grow there; between Take locks the nearer one wins, "
-                      "weighed by its Territory layers' Strength",
+    "spread_cm": "How far past its root area (Width x Depth at the root) the lock may grow, in cm along the skin, "
+                 "to fill bald gaps between locks. 0: the root area only. No limit: a lock of a scene made before "
+                 "root areas, which keeps the skin it grew on",
+    "territory_take": "Where this lock overlaps others, only this lock grows. Off: the locks that overlap all grow "
+                      "there and their density adds. Between two Exclusive locks the nearer one wins",
 }
 
 DISPLAY_LABELS: dict[str, str] = {
     "mesh": "Mesh", "guide": "Guides", "hair_preview": "Hair preview", "hair": "Hair",
 }
-COLOR_BY_LABELS: dict[str, str] = {"lock": "Lock", "territory": "Territory", "group": "Group"}   # mockup D's order
+# "territory" is Color by Root area (the user's name, 2026-12-08); the key stays for saved scenes
+COLOR_BY_LABELS: dict[str, str] = {"lock": "Lock", "territory": "Root area", "group": "Group"}   # mockup D's order
 
 
 def territory_view() -> bool:
-    """Can the node draw Color by Territory? W2 (network) sets `config.TERRITORY_VIEW = True` and adds "territory"
-    to `config.COLOR_BY` (index 2, the HDA's menu item); until then the panel says "update the suite"."""
+    """Can the node draw Color by Root area (`config.COLOR_BY` "territory", index 2, the HDA's menu item)? Until it
+    can, the panel says "update the suite"."""
     return bool(getattr(config, "TERRITORY_VIEW", False)) and "territory" in config.COLOR_BY
 # Match states as the panel words them ("unsure" is the data's word)
 MATCH_LABELS: dict[str, str] = {"unsure": "check match", "new": "new", "ok": "ok"}
@@ -630,14 +630,14 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                     "settings": [], "measured": [("Kept settings", kept)],
                     "targets": self.give_targets(data, o), "orphan_ids": [o.id]}
         own, levels = self._own_level(data)
-        settings, advanced, territory = [], [], []
+        settings, advanced = [], []
         for key in model.SETTING_KEYS:
             if key in HIDDEN_SETTINGS:
                 continue
             value, source, mixed = self._value_and_source(data, key)
             if key in OWN_ONLY_SETTINGS and not any(key in lv for lv in levels) and source != "mixed":
                 continue        # t152: shown only where this level sets its own (a drawn lock does)
-            (territory if key in TERRITORY_SETTINGS else settings).append({
+            (advanced if key in ADVANCED_SETTINGS else settings).append({
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
@@ -677,8 +677,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         outside = self._outside_oval_row(data, ids[0]) if kind == SEL_LOCKS and len(ids) == 1 else []
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
-                                        "measured": measured, "attribs": attribs, "territory": territory,
-                                        **self.territory_props(data, kind, ids, outside)})
+                                        "measured": measured + outside, "attribs": attribs})
         return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
@@ -1317,9 +1316,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         mode = mode or self.display_mode
         color_by = color_by or self.color_by
         if color_by == "territory" and not territory_view():
-            # v0.4 W3: the panel offers it; the node draws it once the network has it (W2 sets
-            # config.TERRITORY_VIEW = True with "territory" in config.COLOR_BY and the HDA's menu item)
-            self.view.set_message("Color by Territory needs a newer MONO Grooming node: update the suite", error=True)
+            self.view.set_message("Color by Root area needs a newer MONO Grooming node: update the suite", error=True)
             self.view.set_display_state(self.display_mode, self.color_by)
             return False
         if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
@@ -1332,8 +1329,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         self.display_mode, self.color_by = mode, color_by
         self.view.set_display_state(mode, color_by)
         if recolor and color_by == "territory":
-            self.view.set_message("Color by Territory: each lock's skin in its colour, its root area outlined, bare "
-                                  "skin grey; view only")
+            self.view.set_message("Color by Root area: each lock's skin in its colour, its root area outlined, "
+                                  "bare skin grey, skin several locks grow on white; view only")
         if recolor:
             self.view.show_tree(self.tree_rows(self.data()))
             self.view.set_selection(self.selection)
@@ -2138,9 +2135,6 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("refresh", controller.refresh)
     # density layers (v0.2a)
     ui.on("add_density_layer", controller.add_density_layer)
-    ui.on("add_territory_layer", controller.add_territory_layer)
-    ui.on("paint_territory", lambda: controller.paint_territory())
-    ui.on("paint_territory_layer", controller.paint_territory_layer)
     ui.on("add_mask_layer", controller.add_mask_layer)
     ui.on("delete_layer", controller.delete_layer)
     ui.on("move_layer", controller.move_layer)

@@ -271,27 +271,27 @@ def test_defaults_edit_and_mixed_source(env) -> None:
 
 
 def test_max_reach_only_where_a_level_sets_its_own(env) -> None:
-    """v0.4 Territory (mockup D): Advanced is gone; Max reach shows in the TERRITORY section only on a row whose level
+    """v0.4 (the user, 2026-12-08): Max reach shows under Advanced, beside Root spread, only on a row whose level
     sets its own (t152's rule, the user's pick C), All locks included, never where it is only inherited."""
     adapter, view, c = env
     c.select(ctl.SEL_DEFAULTS)
-    assert not view.props["advanced"]
-    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"] + view.props["territory"]]
+    assert [s["key"] for s in view.props["advanced"]] == ["spread_cm"]
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"] + view.props["advanced"]]
     data = adapter.read_data(None)
     data.defaults["max_reach_cm"] = 30.0
     data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
     adapter.write_data(None, data, "older build")
     c.select(ctl.SEL_DEFAULTS)
-    assert [s["value"] for s in view.props["territory"] if s["key"] == "max_reach_cm"] == [30.0]
+    assert [s["value"] for s in view.props["advanced"] if s["key"] == "max_reach_cm"] == [30.0]
     c.select_locks([2])
-    row = [s for s in view.props["territory"] if s["key"] == "max_reach_cm"]
+    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
     assert len(row) == 1 and row[0]["value"] == 12.0 and row[0]["source"] == "lock" and row[0]["resettable"]
     assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
     for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
         select()
-        assert "max_reach_cm" not in [s["key"] for s in view.props["territory"]]
+        assert "max_reach_cm" not in [s["key"] for s in view.props["advanced"]]
     c.select_locks([1, 2])          # one sets its own: shown, "mixed"
-    row = [s for s in view.props["territory"] if s["key"] == "max_reach_cm"]
+    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
     assert len(row) == 1 and row[0]["mixed"]
     assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
     assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
@@ -955,9 +955,9 @@ def test_panel_smoke(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
 
     rows = ui._props_widget.findChildren(_SettingRow)
-    # v0.4: TERRITORY first (Spread, Where others are; Max reach only where set), then SETTINGS; no Influence
-    assert [r.key for r in rows] == ["spread_cm", "territory_take"] + [
-        k for k in ctl.SETTING_RANGES if k not in ctl.HIDDEN_SETTINGS + ctl.TERRITORY_SETTINGS]
+    # v0.4 (2026-12-08): SETTINGS with Exclusive, then Advanced (Root spread; Max reach only where set); no Influence
+    assert [r.key for r in rows] == [
+        k for k in ctl.SETTING_RANGES if k not in ctl.HIDDEN_SETTINGS + ctl.ADVANCED_SETTINGS] + ["spread_cm"]
     rows = [r for r in rows if r.key == "density"]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
@@ -1548,20 +1548,20 @@ def _take_row(ui):
 
 
 def test_influence_and_its_mode_are_gone_from_the_panel(app, prefs) -> None:
-    """v0.4 Territory: Influence and Compete / Overlap are not listed anywhere; Spread and Where others are are."""
+    """v0.4: Influence and Compete / Overlap are not listed anywhere; Exclusive and Root spread are."""
     adapter, ui, c = _panel(app)
     for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, ["back"]),
                    lambda: c.select(ctl.SEL_DEFAULTS)):
         select()
         app.processEvents()
-        keys = [k for part in ("settings", "advanced", "territory") for k in
+        keys = [k for part in ("settings", "advanced") for k in
                 (s["key"] for s in ui._props.get(part) or [])]
         assert "influence" not in keys and "influence_mode" not in keys
-        assert [s["key"] for s in ui._props["territory"]][:2] == ["spread_cm", "territory_take"]
+        assert "territory_take" in keys and [s["key"] for s in ui._props["advanced"]][:1] == ["spread_cm"]
     ui.close()
 
 
-def test_where_others_are_is_a_take_share_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+def test_exclusive_is_an_off_on_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
     adapter, ui, c = _panel(app)
     for select, read in ((lambda: c.select_locks([1]), lambda d: d.lock(1).overrides),
                          (lambda: c.select(ctl.SEL_GROUP, ["back"]), lambda d: d.group("back").overrides),
@@ -1570,15 +1570,15 @@ def test_where_others_are_is_a_take_share_menu_on_a_lock_a_group_and_all_locks(a
         app.processEvents()
         row = _take_row(ui)
         assert row.slider is None and row.field is None
-        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Take", "Share"]
-        assert row.combo.currentText() == "Share"                 # the default: overlapping locks share
+        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Off", "On"]
+        assert row.combo.currentText() == "Off"                   # the default: overlapping locks both grow
         n = len(adapter.writes)
-        row.combo.setCurrentIndex(0)                              # one pick: one undo step, stored as 1
+        row.combo.setCurrentIndex(1)                              # one pick: one undo step, stored as 1
         assert len(adapter.writes) == n + 1
         assert read(adapter.read_data(None))["territory_take"] == 1.0
         app.processEvents()
         row = _take_row(ui)
-        assert row.combo.currentText() == "Take" and row.reset_actions()
+        assert row.combo.currentText() == "On" and row.reset_actions()
     ui.close()
 
 

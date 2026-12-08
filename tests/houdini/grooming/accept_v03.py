@@ -646,7 +646,8 @@ def step_scalp_only():
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Territory W2 (docs/plans/grooming_territory.md): an older scene's split baked, outputs byte-equal; local == full rule
+# Root areas W2 (docs/plans/grooming_territory.md, "territory" in the code): an older scene's split baked, outputs
+# byte-equal; local == full rule
 # ---------------------------------------------------------------------------------------------------------------------
 TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen_v01.hiplc"))
 
@@ -665,37 +666,42 @@ def step_territory():
             "the bake keeps an older scene's split (the user's pick, 2026-12-08)", ev)
         add(f"terr_{tag}_bake_layers", bool(not ab["flag"] and ab["territory_layers"] == ab["locks"]
                                             and ab["spread_unlimited"] == ab["locks"]), ab,
-            "a Territory layer and Spread no limit per lock, flag cleared", "", ev)
+            "a hidden frozen skin and Root spread no limit per lock, flag cleared", "", ev)
         differ = (v.get("bake") or {}).get("differ", 0)
-        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] not in ("stroke c", "group stroke c")]
+        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] not in ("width c", "root spread c 0")]
         add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
             {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
              for s in edits},
             f"prims off the full rule <= the bake's differ ({differ})", "local split after each edit", ev)
-        st = v.get("stroke") or {}
-        if st and st["regions"].get("mode") == "none":     # an older split (helen_v01) stays as it is
-            ok = st["changed"] == 0
+        fz = v.get("frozen_skin") or {}
+        add(f"terr_{tag}_frozen_skin_refused", bool(fz.get("layers") and fz.get("refused")
+                                                    and fz["unchanged"]["out0_same"] and fz["unchanged"]["out1_same"]
+                                                    and fz["unchanged"]["owner_sets_differ"] == 0),
+            fz, "a brush on lock c's frozen skin is refused, nothing changes",
+            "no Territory layers (the user, 2026-12-08)", ev)
+        se, sz = v.get("shape_edit") or {}, v.get("spread_zero") or {}
+        older = se.get("regions", {}).get("mode") == "none"      # an older split (helen_v01) stays as it is
+        if older:
+            ok = se.get("c_lost") == 0 and se.get("c_gained") == 0
         else:
-            ok = bool(st and st["changed"] and st["only_gain_c"] and st["changed_far_cm"] <= 3.0
-                      and st["regions"]["points"] <= 500 and st["off_rule"] <= differ)
-        add(f"terr_{tag}_stroke_local", ok,
-            {k: st.get(k) for k in ("changed", "changed_far_cm", "only_gain_c", "off_rule", "regions", "s")},
-            f"a 1 cm stroke: prims change within 3 cm, only gaining the lock, <= 500 decided again, off rule <= {differ}"
-            " (an older split: nothing changes)",
-            "a stroke on a baked Territory layer", ev)
-        gs = v.get("group_stroke") or {}
-        if gs and gs["regions"].get("mode") == "none":
-            ok = gs["changed"] == 0
+            ok = bool(se and se["c_lost"] == 0 and se["off_rule"] <= differ)
+        add(f"terr_{tag}_edit_keeps_skin", ok,
+            {k: se.get(k) for k in ("c_prims", "c_lost", "c_gained", "off_rule", "regions", "s")},
+            f"a Width edit of baked lock c: it loses no prim, off rule <= {differ} (an older split: nothing changes)",
+            "a baked lock keeps its old skin through an edit", ev)
+        if older:
+            ok = sz.get("c_lost") == 0 and sz.get("c_gained") == 0
         else:
-            ok = bool(gs and gs["c_lost"] and gs["off_rule_near_cm3"] == 0 and gs["off_rule"] <= differ)
-        add(f"terr_{tag}_group_stroke", ok,
-            {k: gs.get(k) for k in ("changed", "c_lost", "off_rule", "off_rule_near_cm3", "regions", "s")},
-            f"a 1 cm black stroke on a new group layer: lock c loses skin there, 0 prims off the full rule within 3 cm,"
-            f" off rule <= {differ} (an older split: nothing changes)",
-            "t154 W4: a group layer on a scalp without groups", ev)
+            ok = bool(sz and sz["c_outside_root_area"] == 0 and sz["c_prims"][1] < sz["c_prims"][0]
+                      and sz["off_rule"] <= differ)
+        add(f"terr_{tag}_spread_zero_trims", ok,
+            {k: sz.get(k) for k in ("c_prims", "c_lost", "c_gained", "c_outside_root_area", "off_rule", "regions",
+                                    "s")},
+            f"Root spread 0 on c: every prim it holds is in its root area, fewer prims, off rule <= {differ}"
+            " (an older split: nothing changes)", "Root spread trims a baked lock's old skin", ev)
         add(f"terr_{tag}_undo_back", bool(v["undo_vs_baked"]["out0_same"] and v["undo_vs_baked"]["out1_same"]
                                           and v["undo_vs_baked"]["owner_sets_differ"] == 0 and not v.get("errors")),
-            v["undo_vs_baked"], "7 undos: outputs and owners as baked", "", ev)
+            v["undo_vs_baked"], "6 undos: outputs and owners as baked", "", ev)
 
 
 NOT_HERE = {

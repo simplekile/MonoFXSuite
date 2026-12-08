@@ -1252,8 +1252,8 @@ class _LayerTree(QTreeWidget):
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
-# Properties keys whose setting rows a value refresh sets in place (t147); "territory": v0.4
-IN_PLACE_KEYS = ("settings", "advanced", "territory")
+# Properties keys whose setting rows a value refresh sets in place (t147)
+IN_PLACE_KEYS = ("settings", "advanced")
 
 
 class _SettingRow(QWidget):
@@ -2614,7 +2614,6 @@ class GroomingUI(QWidget):
             lay.addWidget(self._measured_box(props["measured"]))
             self._attribs_line(props)
             lay.addSpacing(z.px(18))
-        L.territory_section(self, props)   # v0.4 (mockup D): Spread, Where others are, its layers, Paint territory
         if props.get("settings"):
             head = QHBoxLayout()
             head.addWidget(_label("SETTINGS", "caps"))
@@ -2641,7 +2640,8 @@ class GroomingUI(QWidget):
                     lambda key, value: self._fire("preview_value", key, value), compact=self._compact())
                 self._setting_rows[s["key"]] = row
                 lay.addWidget(row)
-        if props.get("advanced"):   # All locks only (the user's pick, 2026-12-06: Max reach), folded at first
+        E.lock_extras(self, props)   # v0.3: the Section row, Effects on this lock
+        if props.get("advanced"):   # Root spread, Max reach where a level sets its own; last, folded at first
             from tools.fx.grooming import ui_layers as LY
             adv = LY._section(self, "Advanced", "advanced", default_open=False)
             for s in props["advanced"]:
@@ -2651,7 +2651,6 @@ class GroomingUI(QWidget):
                     lambda key, value: self._fire("preview_value", key, value), compact=self._compact())
                 self._setting_rows[s["key"]] = row
                 adv.addWidget(row)
-        E.lock_extras(self, props)   # v0.3: the Section row, Effects on this lock
         lay.addStretch(1)
         self._props_shown = props
         QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
@@ -2894,19 +2893,10 @@ class GroomingUI(QWidget):
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
         self._color_by = color_by
-        if color_by != "territory":
-            self._color_back = color_by   # Color by Territory's toggle goes back to it
         self._display_combo.setCurrentIndex(max(0, self._display_combo.findData(mode)))
         shown = "influence" if self._influence_on and self._color_combo.findData("influence") >= 0 else color_by
         self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(shown)))
         self._filling = False
-        btn = getattr(self, "_territory_view_btn", None)   # Properties' Color by Territory follows (a refusal too)
-        try:
-            if btn is not None and btn.isChecked() != (color_by == "territory"):
-                btn.setChecked(color_by == "territory")
-                btn.setIcon(_lucide_icon("target", self.z.px(15), ACCENT if color_by == "territory" else TEXT_LABEL))
-        except RuntimeError:   # its Properties were rebuilt
-            self._territory_view_btn = None
 
     # v0.3 effects stack (ui_effects.py)
     def show_effects(self, rows: list[dict], head: dict) -> None:

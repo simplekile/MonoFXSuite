@@ -132,13 +132,13 @@ def test_bake_masks_match_the_paint_layers():
     assert list(masks[1]) == [1.0, 1.0, 0.0, 0.0] and list(masks[2]) == [0.0, 1.0, 0.0, 0.0]
 
 
-def test_panel_shows_a_migrated_territory_layer(app, prefs):
-    """Until the Territory panel (W3), a Territory layer (an Influence layer turned off by schema 10) still shows as a
-    row, with its properties and bar, and is never taken for a density layer."""
+def test_a_migrated_influence_layer_is_kept_but_never_a_row(app, prefs):
+    """Schema 10 turns an Influence layer into a Territory layer, turned off; the user dropped Territory layers
+    (2026-12-08), so it stays in the data (a scene saved again keeps it) and shows nowhere in the panel."""
     from test_grooming_layers import LayerAdapter
     from tools.fx.grooming import controller as ctl
     from tools.fx.grooming.layers import SEL_LAYER
-    from tools.fx.grooming.ui import COL_NAME, GroomingUI
+    from tools.fx.grooming.ui import GroomingUI
 
     adapter = LayerAdapter()
     data = adapter.read_data(None)
@@ -153,14 +153,7 @@ def test_panel_shows_a_migrated_territory_layer(app, prefs):
     ui.resize(1100, 800)
     ui.show()
     app.processEvents()
-    row = ui._rows[(SEL_LAYER, t.id)]
-    assert row.text(COL_NAME) == "Was influence"
-    c.select_layer(t.id)
-    app.processEvents()
-    props = c.properties(adapter.read_data(None))
-    assert dict(props["details"])["Kind"].startswith("Territory layer")
-    assert "density" not in props
-    c.select_layer(p.id)
-    app.processEvents()
-    assert "Territory" in c.properties(adapter.read_data(None))["subtitle"]
+    assert (SEL_LAYER, t.id) not in ui._rows and (SEL_LAYER, p.id) not in ui._rows
+    kept = adapter.read_data(None)
+    assert kept.mask(t.id).kind == "territory" and kept.mask(p.id).parent == t.id
     ui.close()

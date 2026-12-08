@@ -442,3 +442,44 @@ Goat, Helen edited, Helen v01: output 0 / 1 byte-equal, 0 ô đổi tập chủ,
 - Take có thể làm lock Share trọc hẳn (Goat ở trên); Take có Spread > 0 cũng lấy hết ô của lock Share trong reach.
 - Điểm 3 (sơn Territory ở Spread 0, tốc độ nét group): anh đang quyết, không đổi.
 - GUI (nét chuột thật, nhìn viewport): chưa chạy cho hai đổi này; hình là plot từ số gốc, không phải flipbook.
+
+### Sau W4: bỏ lớp Territory, tên hiển thị mới (anh, qua lead 077, 2026-12-08)
+
+**Bỏ lớp Territory.** Panel không còn hàng lớp Territory, Strength, Paint territory (menu lock / group, New layer).
+Cắt vùng thì dùng density paint; chỗ gốc mọc đến từ oval gốc và Root spread. Adapter từ chối mọi sửa trên lớp đông của
+bake (`grooming_masks._not_frozen`: thêm dưới, xoá, dời, đặt, cọ). Bỏ cùng: `territory_layer`, `pick_layer`,
+`paint_layer_for`, `lock_signatures` / `mask_changes` / bản ghi `territory_masks`, `territory_update(mask_only=)`,
+`_influence_update`, `territory_props`, mục TERRITORY của panel, và các test / bước accept của chúng
+(`terr_*_stroke_local`, `terr_*_group_stroke`).
+
+**Cảnh cũ.** Bake (schema 10) giữ nguyên: mỗi lock một lớp Territory ẩn + một lớp paint (da đông), split đọc
+`territory_baked` khi digest còn khớp; panel không hiện gì của nó. Lớp Influence cũ mà schema 10 đổi thành Territory
+(tắt) vẫn nằm trong data, không hiện. Sửa một lock nướng: reach là cả group, nó mọc ở chỗ reach tới và (trong oval
+hoặc da đông > 0), nên đổi shape vẫn giữ da cũ, thêm vùng gốc mới; đặt Root spread thì da cũ bị cắt còn tới chừng đó
+ngoài vùng gốc (0: chỉ vùng gốc); Reset Root spread về 0 (kế thừa).
+
+**Tên hiển thị** (tên nội bộ giữ, cảnh cũ mở được):
+
+| nội bộ | hiển thị | chỗ |
+|---|---|---|
+| `territory_take` | Exclusive (Off / On, mặc định Off) | SETTINGS của lock / group / All locks |
+| `spread_cm` | Root spread (cm), mặc định 0 | Advanced (gập, cuối Properties) |
+| Color by "territory" | Root area | Color by mục 2 (HDA + panel) |
+
+Không còn chữ Territory / Take / Share hiển thị (test `test_grooming_territory_panel.py` quét Properties và nhãn
+panel). Tooltip Density sửa: chồng nhau thì cộng, trừ khi một lock Exclusive. Advanced dời xuống cuối (sau Effects on
+this lock): đặt sau SETTINGS thì dòng Section trông như nằm trong Advanced.
+
+**Kiểm.**
+- pytest 2149 pass / 12 skip.
+- Bake đơn luồng (`t154_territory_w4/fu2/`, `HOUDINI_MAXTHREADS=1`): Goat (79 lock, 92 s), Helen edited (62, 46 s),
+  Helen v01 (61, 59 s): output 0 / 1 byte-equal, 0 ô đổi tập chủ, không lock đổi số sợi.
+- Accept `--only territory` (`t154_territory_w4/accept4/`, 93 s): **14 / 14 pass** + 1 not_here. Helen edited, lock c
+  = hair_bang_12 (nướng): cọ lên da đông bị từ chối, 0 byte đổi; Width 1.15 giữ 13 / 13 ô (mất 0, 7 điểm tính lại,
+  0.17 s); Root spread 0 còn 7 ô, 0 ô ngoài vùng gốc, 0 ô lệch luật (0.81 s); 6 undo về đúng byte lúc bake. Helen v01
+  (split cũ, mode none): không đổi gì. Bước bake / local / undo như accept3.
+- Grab offscreen 400 / 760 / 1100 x 1 / 1.5 (`t154_territory_w4/grabs/out/`, `w4_lock_*`, `w4_baked_*`, `w4_all_*`,
+  thêm `*_tall_w760_s1` cho thấy Advanced): 0 tràn; ô nhỏ chỉ là nút xoá của ô Filter và nút tràn menubar của Qt (có
+  từ trước).
+
+**Chưa kiểm.** GUI thật (chuột, viewport) cho bản bỏ lớp; HDA build lại chỉ đổi nhãn Color by, chưa mở trong GUI.

@@ -98,14 +98,14 @@ def test_panel_shows_outside_root_area_for_one_lock() -> None:
     view = tc.RecordingView()
     c = ctl.GroomController(adapter, view, adapter.node)
     c.select_locks([2])
-    assert ("Outside root area", "61 % of its skin") in view.props["territory_info"]   # v0.4: TERRITORY section
+    assert ("Outside root area", "61 % of its skin") in view.props["measured"]
     n = len(adapter.asked)
     c.select_locks([2])                       # same data: read once
     assert len(adapter.asked) == n
     c.select_locks([1])                       # owns no skin: no row
-    assert not any(k == "Outside root area" for k, _v in view.props["territory_info"])
+    assert not any(k == "Outside root area" for k, _v in view.props["measured"])
     c.select_locks([1, 2])                    # several locks: no row
-    assert not any(k == "Outside root area" for k, _v in view.props["territory_info"])
+    assert not any(k == "Outside root area" for k, _v in view.props["measured"])
 
 
 def test_influence_tip_says_zero_is_not_always_the_oval() -> None:

@@ -1,9 +1,9 @@
-"""MONO Grooming v0.4 Territory on the node (W2, docs/plans/grooming_territory.md): the split rule, its local update,
-the bake of an older scene's split, the Color by Territory view and Paint by selection.
+"""MONO Grooming v0.4 root areas on the node (W2, docs/plans/grooming_territory.md; "Territory" inside the code): the
+split rule, its local update, the bake of an older scene's split and the Color by Root area view.
 
 The rule is `logic.territory_*` (W1): a lock's territory is its root oval plus its Spread (`spread_cm`, walked along the
-skin; default `config.TERRITORY_SPREAD_CM` 0), overlapping territories Share unless a lock Takes (`territory_take`),
-Territory layers (mask x Strength) arbitrate. A mesh gives no territory (the user's call, 2026-12-08). Share adds: each
+skin; Root spread in the panel, default `config.TERRITORY_SPREAD_CM` 0), overlapping territories Share unless a lock
+Takes (`territory_take`, the panel's Exclusive). A mesh gives no territory (the user's call, 2026-12-08). Share adds: each
 owner keeps its full density (`owner_div` 1), an older scene's baked owners still divide among themselves; Take has an
 overlap alone, inside root ovals too; a Spread 0 lock's roots stay inside its root oval (`territory_oval`, root_pick)
 (the user's calls after W4, 2026-12-08).
@@ -14,9 +14,12 @@ the prims a changed lock reached before or reaches now (`logic.territory_update`
 when its inputs differ from the record.
 
 A bake (`territory_bake` on the data, schema 10) keeps an older scene's split: the stored owners stay as they are (outputs
-0 / 1 the same to the byte), each lock gets a Territory layer with one paint layer, and the split's own per-prim owners
-(`territory_baked`, their weights `territory_baked_w`) stand in for that paint layer while its values are the ones the
-bake wrote (a paint layer lives on the scalp's points, the split on its prims: no point values give the prims back).
+0 / 1 the same to the byte), each lock gets its frozen skin, stored as a hidden Territory layer with one paint layer
+(no row in the panel, no edit: the adapter refuses them, the user's call 2026-12-08 that dropped Territory layers), and
+the split's own per-prim owners (`territory_baked`, their weights `territory_baked_w`) stand in for that paint layer while
+its values are the ones the bake wrote (a paint layer lives on the scalp's points, the split on its prims: no point values
+give the prims back). A baked lock has Root spread "no limit": it keeps that skin, plus its root area, through any edit
+of its shape; a Root spread set on it trims the skin to that far past its root area (0: the root area alone).
 """
 from __future__ import annotations
 
@@ -24,7 +27,7 @@ import hashlib
 import json
 import time
 import uuid
-from typing import Iterable, Sequence
+from typing import Sequence
 
 try:
     import hou  # type: ignore
@@ -39,11 +42,10 @@ ATTR_BAKED = "territory_baked"            # point int array: the owners a bake k
 ATTR_BAKED_W = "territory_baked_w"        # point float array: their weights over the largest (1 each when even)
 ATTR_BAKED_LAYERS = "territory_baked_layers"   # detail JSON {paint layer id: {"lock": id, "digest": values' digest}}
 ATTR_BAKED_TOKEN = "territory_baked_token"     # detail string: which bake (the per-prim tables are kept by it)
-ATTR_MASKS = "territory_masks"            # detail JSON {"locks": {lock id: its layers}, "touched": {layer id: [prims]}}
 ATTR_OVAL = "territory_oval"              # detail int array: the locks of Spread 0, whose roots stay inside their root oval
 ATTR_OVAL_FRAMES = "territory_oval_frames"   # detail float array: per lock of ATTR_OVAL its root, a, b, sa, sb (11)
 BAKED_NAME = "Baked split"
-BAKE_TEXT = "Regions kept as Territory layers ({n} locks)"
+BAKE_TEXT = "Regions of an older build kept as each lock's skin ({n} locks)"
 
 _BAKED_CACHE: dict = {}   # (node session id, bake token, prims) -> {lock id: weight per prim}
 
@@ -97,12 +99,6 @@ def oval_changes(changed, old_keys: dict, new_keys: dict) -> dict:
     return out
 
 
-def mask_signature(layer_ids: Sequence[int], baked: Iterable[int]) -> str:
-    """The Territory layers a lock is under, in order, each marked "b" while it reads as baked (`baked_layer_values`)."""
-    b = set(baked)
-    return ",".join(f"{i}b" if i in b else str(i) for i in layer_ids)
-
-
 def oval_locks(spread: dict) -> list[int]:
     """The locks whose territory is their root oval alone (Spread 0, `parts`' spread): the network keeps every root of
     theirs inside the oval (root_pick), so the hair stands where the territory is (the user's call, 2026-12-08)."""
@@ -123,54 +119,6 @@ def oval_frames(lock_ids, roots: dict, radii: dict) -> list[float]:
             a, b, sa, sb = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), float(fp), float(fp)
         out.extend([*map(float, roots[lid]), *map(float, a), *map(float, b), float(sa), float(sb)])
     return out
-
-
-def lock_signatures(data: model.GroomData, on_layers, lock_ids, baked) -> dict:
-    """{lock: `mask_signature` of the Territory layers on it} ({} with none on), a group's layer by the lock's own group
-    in `data`, as `masks_by_prim` applies it: on a scalp without a `group` attribute the rule's `groups_of` is "" for
-    every lock, and a group layer read through it was missing from its locks' signatures (t154 W4: a stroke on a new
-    group layer over baked locks was taken for a stroke on baked layers only, and the prims under it kept their owner)."""
-    if not on_layers:
-        return {}
-    group_of = {lk.id: lk.group for lk in data.locks}
-    return {lid: mask_signature([m.id for m in on_layers if m.applies(lid, group_of.get(lid, ""))], baked)
-            for lid in lock_ids}
-
-
-def mask_changes(changed, old_keys: dict, new_keys: dict, old_masks: dict, new_sigs: dict, touched: dict) -> dict:
-    """{lock: prims} for the changed locks whose key differs only in its mask, under the same layers as at the last split,
-    all of them baked layers (`logic.territory_update`'s `mask_only`): the prims a stroke touched now or at the last
-    split (`touched`, `old_masks["touched"]`: per layer the prims whose value is not the bake's), the only ones whose
-    mask can differ from the last split's. Any other mask change is left out (split as any change)."""
-    import ast
-    old_sigs = old_masks.get("locks") or {}
-    old_touched = old_masks.get("touched") or {}
-    out = {}
-    for lid in changed:
-        a, b = old_keys.get(lid), new_keys.get(lid)
-        sig = new_sigs.get(lid, "")
-        if a is None or b is None or not sig or old_sigs.get(str(lid)) != sig:
-            continue
-        if any(not t.endswith("b") for t in sig.split(",")):
-            continue
-        try:
-            ka, kb = ast.literal_eval(a), ast.literal_eval(b)
-        except (ValueError, SyntaxError, TypeError):
-            continue
-        if len(ka) != len(kb) or ka[:-1] != kb[:-1]:
-            continue
-        prims: set[int] = set()
-        for t in sig.split(","):
-            prims.update(int(i) for i in touched.get(int(t[:-1]), ()))
-            prims.update(int(i) for i in old_touched.get(t[:-1], ()))
-        out[int(lid)] = sorted(prims)
-    return out
-
-
-def masks_record(sigs: dict, touched: dict) -> str:
-    """`territory_masks` of a split: each lock's layers (`mask_signature`) and each baked layer's touched prims."""
-    return json.dumps({"locks": {str(k): v for k, v in sorted(sigs.items()) if v},
-                       "touched": {str(k): [int(i) for i in v] for k, v in sorted(touched.items()) if len(v)}})
 
 
 def changed_locks(named, old_keys: dict, new_keys: dict) -> set[int]:
@@ -244,23 +192,6 @@ def oval_ring(root, oval, normal, n: int = 48, lift: float = 0.0) -> list[tuple[
     return pts
 
 
-def pick_layer(data: model.GroomData, lock_ids: Sequence[int] = (), group: str | None = None):
-    """Paint by selection (the user's pick D): the Territory layer the selection paints and its paint layer, (layer,
-    paint) or (None, None) when none exists yet. One lock: a layer on that lock alone (its bake first); several: a layer
-    on exactly those locks; a group: the group's layer."""
-    ids = sorted({int(i) for i in lock_ids})
-    for layer in data.territory_layers():
-        if group is not None and not ids:
-            ok = layer.scope == "group" and layer.group == group
-        else:
-            ok = layer.scope == "locks" and sorted(layer.locks) == ids
-        if not ok:
-            continue
-        kids = [m for m in data.mask_layers(layer.id) if m.kind == "paint"]
-        return layer, (kids[-1] if kids else None)
-    return None, None
-
-
 # ---------------------------------------------------------------------------
 # what the rule reads
 # ---------------------------------------------------------------------------
@@ -302,7 +233,6 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     t1 = time.perf_counter()
     info: dict = {}
     mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen, md, info)
-    sigs = lock_signatures(data, [m for m in data.territory_layers() if m.on], roots, info.get("baked", ()))
     keys = {}
     for lid in roots:
         m = mask.get(lid)
@@ -312,39 +242,36 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     adjacency = ga._scalp_adjacency(scalp, centroids, sinfo["vt"]) if need_adj else None
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
             "groups_of": groups_of, "spread": spread, "take": frozenset(take), "strength": strength, "mask": mask,
-            "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"], "mask_sigs": sigs,
-            "touched": info.get("touched", {}), "divide": info.get("divide", {}),
+            "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"], "divide": info.get("divide", {}),
             "times": {"inputs": round(t1 - t0, 4), "masks": round(time.perf_counter() - t1, 4)}}
 
 
 def masks_by_prim(node, data: model.GroomData, scalp, vt, n_prims: int, frozen=None, md=None, info=None) -> dict:
     """Per lock under a Territory layer that is on, its mask per prim (the product of those layers' results; a prim
     reads the mean of its corners, a baked layer as baked its prims' own values). {} with no such layer. `info` gets
-    "baked" (the layers read as baked), "touched" and "divide" (`baked_layer_values`)."""
+    "baked" (the layers read as baked) and "divide" (`baked_layer_values`)."""
     from apps.houdini import grooming_masks
     layers = [m for m in data.territory_layers() if m.on]
     if not layers:
         return {}
     if md is None:
         md = grooming_masks.read_masks(node, scalp=scalp)
-    touched: dict = {}
     divide: dict = {}
-    baked = baked_layer_values(node, data, md, frozen, n_prims, vt, touched, divide)
+    baked = baked_layer_values(node, data, md, frozen, n_prims, divide)
     if info is not None:
-        info.update(baked=set(baked), touched=touched, divide=divide)
+        info.update(baked=set(baked), divide=divide)
     vprim, vpoint = vt
     return grooming_masks.territory_by_prim(data, md, vprim, vpoint, n_prims, {lk.id: lk.group for lk in data.locks},
                                             baked)
 
 
-def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=None, divide=None) -> dict:
+def baked_layer_values(node, data, md, frozen, n_prims: int, divide=None) -> dict:
     """{Territory layer id: its result per prim} for the layers a bake made that still hold their one paint layer
-    (normal, full opacity, on): the split's own per-prim owners (`territory_baked`) on every prim whose corners all keep
-    the bake's values, the mean of its corners where the brush changed one (`vt`: the fine scalp's vertex tables; without
-    them a layer reads as baked only while every value is). So a stroke changes the lock's skin near the stroke only.
-    `touched` gets per layer read as baked the prims read from their corners (empty while every value is the bake's);
-    `divide` per baked lock the prims where it still holds its baked skin (baked value above 0, not touched): there its
-    density is divided among the baked owners as the older scene did (`logic.territory_owners`' `divide`)."""
+    (normal, full opacity, on) with the values the bake wrote: the split's own per-prim owners (`territory_baked`).
+    Nothing paints them (no panel row, the adapter refuses an edit), so a layer whose values differ (a build before
+    2026-12-08 let a brush reach it) reads as any mask. `divide` per baked lock the prims where it holds its baked skin
+    (baked value above 0): there its density is divided among the baked owners as the older scene did
+    (`logic.territory_owners`' `divide`)."""
     if frozen is None or frozen.findGlobalAttrib(ATTR_BAKED_LAYERS) is None:
         return {}
     if frozen.intrinsicValue("pointcount") != n_prims:
@@ -352,7 +279,6 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=No
     rec = json.loads(frozen.attribValue(ATTR_BAKED_LAYERS) or "{}")
     if not rec:
         return {}
-    np = _np()
     out = {}
     tables = None
     for layer in data.territory_layers():
@@ -369,23 +295,8 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, vt=None, touched=No
         if w is None:
             continue
         if digest(md.v[pid], md.a[pid]) != r.get("digest"):
-            if vt is None:
-                continue
-            vprim, vpoint = vt
-            kept = (md.v[pid] == baked_point_values(np, w, vprim, vpoint, md.n)) & (md.a[pid] == 1.0)
-            touched_at = np.bincount(vprim, weights=(~kept)[vpoint].astype(np.float64), minlength=n_prims) > 0
-            corners = np.maximum(np.bincount(vprim, minlength=n_prims), 1).astype(np.float64)
-            res = md.influence_of(data, layer)
-            mean = np.bincount(vprim, weights=res[vpoint], minlength=n_prims) / corners
-            out[layer.id] = np.where(touched_at, mean, 1.0 - layer.opacity * (1.0 - w))
-            if touched is not None:
-                touched[layer.id] = np.nonzero(touched_at)[0]
-            if divide is not None:
-                divide[int(r["lock"])] = (w > 0) & ~touched_at
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
-        if touched is not None:
-            touched[layer.id] = np.zeros(0, np.int64)
         if divide is not None:
             divide[int(r["lock"])] = w > 0
     return out
@@ -444,24 +355,21 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     p = parts(node, data, frozen)
     n = len(p["centroids"])
     old_keys = json.loads(frozen.attribValue(ATTR_INPUTS) or "{}") if frozen.findGlobalAttrib(ATTR_INPUTS) else None
-    old_masks = json.loads(frozen.attribValue(ATTR_MASKS) or "{}") if frozen.findGlobalAttrib(ATTR_MASKS) else {}
     local = (not full and changed != model.ALL_LOCKS and old_keys is not None and frozen.findPointAttrib(ATTR_REACH)
              and frozen.intrinsicValue("pointcount") == n and ga._same_scalp(frozen, p["centroids"]))
     t1 = time.perf_counter()
     if local:
         old_keys = {int(k): v for k, v in old_keys.items()}
         ch = changed_locks(changed, old_keys, p["keys"])
-        # the rule reads a lock only through its key: a named lock whose key is the same (a handle along the lock, a
-        # mask edit naming every lock under a layer) changes no owner; it is still named for its owner_dist
+        # the rule reads a lock only through its key: a named lock whose key is the same (a handle along the lock)
+        # changes no owner; it is still named for its owner_dist
         rule_ch = {lid for lid in ch if old_keys.get(lid) != p["keys"].get(lid)}
         if rule_ch:
             old_lists = frozen.pointIntListAttribValues(ATTR_REACH)
             idx, own, lists, w, dv = logic.territory_update(
                 p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
                 p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
-                oval_only=oval_changes(rule_ch, old_keys, p["keys"]),
-                mask_only=mask_changes(rule_ch, old_keys, p["keys"], old_masks, p["mask_sigs"], p["touched"]),
-                divide=p["divide"], with_divs=True)
+                oval_only=oval_changes(rule_ch, old_keys, p["keys"]), divide=p["divide"], with_divs=True)
         else:
             idx, own, lists, w, dv = [], [], [], [], []
         t2 = time.perf_counter()
@@ -534,8 +442,7 @@ def _common(node, data, p, frozen) -> None:
     frozen.setGlobalAttribValue(ga.ATTR_WHORL_LOCKS, sorted(whorl))
     frozen.setGlobalAttribValue(ga.ATTR_WHORL_CENTRES, [v for lid in sorted(whorl) for v in whorl[lid]])
     for name, val in ((ga.ATTR_REGION_TOKEN, uuid.uuid4().hex),
-                      (ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())})),
-                      (ATTR_MASKS, masks_record(p["mask_sigs"], p["touched"]))):
+                      (ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())}))):
         if frozen.findGlobalAttrib(name) is None:
             frozen.addAttrib(hou.attribType.Global, name, "")
         frozen.setGlobalAttribValue(name, val)
@@ -742,9 +649,6 @@ def bake(node, data: model.GroomData, frozen) -> dict:
     if new.findGlobalAttrib(ATTR_INPUTS) is None:
         new.addAttrib(hou.attribType.Global, ATTR_INPUTS, "")
     new.setGlobalAttribValue(ATTR_INPUTS, json.dumps({str(k): v for k, v in sorted(p["keys"].items())}))
-    if new.findGlobalAttrib(ATTR_MASKS) is None:
-        new.addAttrib(hou.attribType.Global, ATTR_MASKS, "")
-    new.setGlobalAttribValue(ATTR_MASKS, masks_record(p["mask_sigs"], p["touched"]))
     if new.findGlobalAttrib(ga.ATTR_REGION_TOKEN) is None:
         new.addAttrib(hou.attribType.Global, ga.ATTR_REGION_TOKEN, "")
     new.setGlobalAttribValue(ga.ATTR_REGION_TOKEN, uuid.uuid4().hex)
@@ -761,7 +665,7 @@ bake.last = {}
 
 
 # ---------------------------------------------------------------------------
-# Color by Territory (view only) and Paint by selection
+# Color by Root area (view only; "territory" in the code)
 # ---------------------------------------------------------------------------
 
 _VIEW: dict = {}   # node path -> its drawables
@@ -849,46 +753,3 @@ def refresh_view(node) -> None:
             set_view(node, view_wanted(node))
     except Exception:  # noqa: BLE001  (a view must not undo a split)
         pass
-
-
-def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()) -> tuple[int, int]:
-    """Paint by selection (the user's pick D): (Territory layer id, paint layer id) of a lock selection (`scope`
-    "locks": a layer on exactly those locks, a lock's bake "Baked split" first) or a group (`scope` "group"), making
-    whichever of the two is missing (ONE undo step, "Add territory layer <name>"; nothing when both exist). The panel then
-    calls `paint_enter(node, paint id)`. Painting a baked layer ends its as-baked reading."""
-    ga = _ga()
-    from apps.houdini import grooming_masks
-    if scope not in ("locks", "group"):
-        raise ValueError(f"Territory layer scope {scope!r}")
-    ids = sorted({int(i) for i in locks}) if scope == "locks" else []
-    data = ga.read_data(node)
-    if scope == "locks" and not ids:
-        raise ValueError("Paint Territory needs a lock selected")
-    for lid in ids:
-        if data.lock(lid) is None:
-            raise KeyError(lid)
-    if scope == "group" and data.group(group) is None:
-        raise KeyError(group)
-    layer, paint = pick_layer(data, ids, group if scope == "group" else None)
-    if layer is not None and paint is not None:
-        return layer.id, paint.id
-    if layer is None:
-        if ids:
-            names = [data.lock(i).name for i in ids]
-            name = f"Territory {names[0]}" if len(names) == 1 else f"Territory {len(names)} locks"
-        else:
-            g = data.group(group)
-            name = f"Territory {g.name if g is not None and g.name else group}"
-        layer = data.add_mask(name=name, kind="territory", scope=scope, group=group if scope == "group" else "",
-                              locks=ids)
-    paint = data.add_mask(kind="paint", parent=layer.id)
-    grooming_masks._write(node, f"Add territory layer {layer.name}", data=data)
-    return layer.id, paint.id
-
-
-def paint_layer_for(node, lock_ids: Iterable[int] = (), group: str | None = None) -> int:
-    """`territory_layer`'s paint layer for these locks, else this group."""
-    ids = list(lock_ids)
-    if not ids and group is None:
-        raise ValueError("Paint Territory needs a lock or a group selected")
-    return territory_layer(node, "locks" if ids else "group", group or "", ids)[1]

@@ -652,20 +652,6 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
             node.parm(config.DATA_PARM).set(data.to_json())
-        _influence_update(node, before, data or before)
-
-
-def _influence_update(node, before: model.GroomData, after: model.GroomData) -> None:
-    """v0.4: an edit that may change a Territory layer's result (a stroke, a fill, a layer added, deleted, moved,
-    turned on or off, its opacity, Strength or owner) splits again the skin of the locks under it, by the local region
-    update (in the same undo step). Nothing when neither state has a Territory layer. No lock is named: each lock's
-    split inputs record its mask's digest, so the update finds the locks whose mask changed (naming every lock under a
-    layer re-measured all of them: on a baked Goat each of 79 locks has one, 5 s a stroke). (Note 49's Influence layers
-    became Territory layers, schema 10.)"""
-    if not (before.territory_layers() or after.territory_layers()):
-        return
-    from apps.houdini import grooming_adapter as ga
-    ga.update_regions(node, _read(node), set())
 
 
 def _require_parm(node) -> None:
@@ -1351,9 +1337,8 @@ class PaintSession:
 
 def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, scope: str = "all",
              group: str = "", locks: Iterable[int] = (), kind: str | None = None, value: float = 1.0,
-             parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT, strength: float = 1.0) -> int:
-    """A new layer; returns its id. "territory" (v0.4): a Territory layer on top, its owner and `strength`; its paint /
-    fill layers make the mask of where its locks may grow. `kind` (None: "density" without a `parent`, "paint" with one):
+             parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> int:
+    """A new layer; returns its id. `kind` (None: "density" without a `parent`, "paint" with one):
     "density": a density layer on top of the stack: `density` (D, strands / cm2), `opacity`, and its owner
     (`scope`: every lock, a `group`, or `locks`). Its mask is black until a mask layer is added and painted, so
     a new density layer changes nothing.
@@ -1364,11 +1349,13 @@ def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, s
     kind = kind or ("density" if parent is None else "paint")
     if mode not in config.MASK_MODES or scope not in config.MASK_SCOPES:
         raise ValueError(f"layer mode {mode!r} / scope {scope!r}")
-    if kind not in ("density", "paint", "fill", "influence", "territory"):
+    if kind not in ("density", "paint", "fill", "influence"):   # no Territory layers (the user, 2026-12-08)
         raise ValueError(f"layer kind {kind!r}")
     data = _read(node)
-    layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density, strength)
-    word = {"density": "density", "influence": "influence", "territory": "Territory"}.get(kind, "mask")
+    if parent is not None:
+        _not_frozen(data, _layer_or_raise(data, parent))
+    layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density)
+    word = {"density": "density", "influence": "influence"}.get(kind, "mask")
     _write(node, f"Add {word} layer {layer.name}", data=data)
     return layer.id
 
@@ -1380,11 +1367,12 @@ def mask_remove(node, layer_id: int) -> bool:
     layer = data.mask(layer_id)
     if layer is None:
         return False
+    _not_frozen(data, layer)
     gone = data.remove_mask(layer_id)
     md = read_masks(node)
     for i in gone:
         md.drop(i)
-    word = {"density": "density", "influence": "influence", "territory": "Territory"}.get(layer.kind, "mask")
+    word = {"density": "density", "influence": "influence"}.get(layer.kind, "mask")
     _write(node, f"Delete {word} layer {layer.name}", data=data, md=md)
     return True
 
@@ -1394,14 +1382,14 @@ def mask_move(node, layer_id: int, index: int, parent: int | None | str = "keep"
     automatic layer stays under them all and cannot be moved), a mask layer inside its density layer's mask
     or, with `parent`, into another density layer's mask."""
     data = _read(node)
+    _not_frozen(data, _layer_or_raise(data, layer_id))
     data.move_mask(layer_id, index, parent)
     _write(node, "Reorder layers", data=data)
 
 
 def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = None, mode: str | None = None,
              opacity: float | None = None, scope: str | None = None, group: str | None = None,
-             locks: Iterable[int] | None = None, value: float | None = None, density: float | None = None,
-             strength: float | None = None) -> bool:
+             locks: Iterable[int] | None = None, value: float | None = None, density: float | None = None) -> bool:
     """Change a layer's row: any of name, on, opacity; a density layer's `density` (strands / cm2) and owner
     (scope with its group or locks); a mask layer's blend `mode` and a fill layer's `value` (0..1). One undo
     step; False when nothing changed. The automatic layer has no settings of its own (ValueError): its density
@@ -1412,6 +1400,7 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
         raise KeyError(layer_id)
     if layer.kind == "base":
         raise ValueError("the automatic layer has no settings of its own: its density is each lock's Density")
+    _not_frozen(data, layer)
     if mode is not None and mode not in config.MASK_MODES:
         raise ValueError(f"layer mode {mode!r}")
     if scope is not None and scope not in config.MASK_SCOPES:
@@ -1432,8 +1421,6 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
             layer.locks = sorted({int(i) for i in locks})
         if density is not None and layer.kind == "density":
             layer.density = min(config.MASK_DENSITY_MAX, max(0.0, float(density)))
-        if strength is not None and layer.kind == "territory":
-            layer.strength = min(config.TERRITORY_STRENGTH_MAX, max(0.0, float(strength)))
     else:
         if mode is not None:
             layer.mode = mode
@@ -1441,7 +1428,7 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
             layer.value = min(1.0, max(0.0, float(value)))
     if layer == before:
         return False
-    what = [k for k in ("name", "on", "mode", "opacity", "scope", "group", "locks", "value", "density", "strength")
+    what = [k for k in ("name", "on", "mode", "opacity", "scope", "group", "locks", "value", "density")
             if getattr(layer, k) != getattr(before, k)]
     _write(node, f"Layer {layer.name}: {', '.join(what)}", data=data)
     return True
@@ -1454,18 +1441,21 @@ def _layer_or_raise(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     return layer
 
 
+def _not_frozen(data: model.GroomData, layer: model.MaskLayer) -> None:
+    """A bake's frozen skin (a "territory" layer and its paint layer, schema 10) is data the split reads, not a layer
+    anyone edits: the user dropped Territory layers (2026-12-08), and a value changed on it would no longer read as
+    the bake's (`grooming_territory.baked_layer_values`)."""
+    top = data.mask(layer.parent) if layer.parent is not None else layer
+    if layer.kind == "territory" or (top is not None and top.kind == "territory"):
+        raise ValueError(f"layer {layer.name!r} is a lock's skin kept from an older build: it cannot be edited")
+
+
 def _paint_layer(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     layer = _layer_or_raise(data, layer_id)
+    _not_frozen(data, layer)
     if layer.kind not in model.PAINT_KINDS:   # a density mask's paint layer, or an effect's (v0.3)
         raise ValueError(f"layer {layer.name!r} is a {layer.kind} layer: only a paint layer of a mask holds paint")
     return layer
-
-
-def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()) -> tuple[int, int]:
-    """Paint by selection (v0.4 Territory): (Territory layer id, paint layer id) for a lock selection (`scope` "locks")
-    or a group (`scope` "group"), making whichever is missing in one undo step (`grooming_territory.territory_layer`)."""
-    from apps.houdini import grooming_territory
-    return grooming_territory.territory_layer(node, scope, group, locks)
 
 
 def mask_fill(node, layer_id: int, value: float = 1.0) -> None:
