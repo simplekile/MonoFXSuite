@@ -1468,6 +1468,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   the Edit points right-click menu (icons, grouped sections). Trạng thái: ◐ 076 (A5 rest), ◐ 083 (keys, menu).
   The user picked B (Folder tabs) of 076's three looks (sheets `tests/t128_a5_rest/sheet/sheet_a6_{default,polar}.png`;
   076 and the lead had recommended A). Node icons fixed by 083 (31e9df8: section `IconImage.png`, Brow and Lash too).
+  083 since: key leaks T/R/E/Y/Q/I (412fc27; real OS keys not yet tried), Scalp / Source mesh back after a state
+  change (bf2dae7), Measured tip sliced from the card (5bc545f: judged on hair_bang, the user's word: hair_back's cards
+  really are blunt; Helen's strands over 60° 90 -> 2,159 to split by group; slope cap proposed, not built), section
+  guide at picked handles (9f65fe7). Edit points menu: H22 draws no icons in a state menu; the user picked mockup A
+  (grouped, no glyphs, `tests/t164_tip/menu/mockup_A_grouped.png`).
 
 - **2026-12-09, later: Multiply effect and drawn Strand locks (the user's ok; design first, after 083's queue).**
   v0.3.x wave, not v0.4. Start: the user asked whether density could be made up automatically where a non-root
