@@ -655,7 +655,26 @@ TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen
 def step_territory():
     r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES]
             + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc")),
-               job("territory_handles", "accept_territory_handles.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+               job("territory_handles", "accept_territory_handles.py", SUITE, sc("helen_edited.hiplc")),
+               job("territory_share", "accept_territory_share.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+    ts = r["territory_share"]
+    if ts.get("error") or not ts.get("done"):
+        add("terr_share_ran", False, (ts.get("error") or "not done")[-1500:], evidence="territory_share.json")
+    else:
+        mv = ts["moves"]
+        add("terr_share_root_cooks_one",
+            len(mv) == 4 and all(not m["extra"] for m in mv) and ts["shared_prims"] > 0,
+            {"shared_prims": ts["shared_prims"],
+             "moves": [{k: m[k] for k in ("lock", "cooked", "whorl_changed", "extra", "edit_s", "regions")} for m in mv]},
+            "overlap on (every lock Share, Spread 0): a root handle moved 0.3 cm and back, on two locks, cooks the moved "
+            "lock again and a lock whose whorl changed, no other",
+            "t160, 077's addition: a Share lock crossing another lock's oval recooked it (oval_ctx read every owner)",
+            "territory_share.json")
+        add("terr_share_cached_is_fresh",
+            not ts["differ_from_fresh"] and ts["locks"] > 0,
+            {k: ts[k] for k in ("differ_from_fresh", "differ_from_start", "locks")},
+            "after the moves every lock's strands (points, counts) are byte for byte a fresh cook of the whole groom",
+            "the locks left cached must be what the rule makes now", "territory_share.json")
     th = r["territory_handles"]
     if th.get("error") or not th.get("done"):
         add("terr_handles_ran", False, (th.get("error") or "not done")[-1500:], evidence="territory_handles.json")

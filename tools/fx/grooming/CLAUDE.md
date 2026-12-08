@@ -2444,6 +2444,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     0.15 s: 76 baked layers read and checked against their digest every update; `write` 0.08 s); caching the masks per
     split state is the next lever for P10 on Goat. Goat's Update regions (full) is 3.1 s, 2.1 s of it the write of
     95,456 points' reach lists (a baked scene lists every lock of a group at each prim).
+  - Overlap on, a Spread 0 Share lock's edit (077's addition, the user: "even with full hair, overlap on needs no
+    region at all"). Traced what such a lock's cook reads from the split: `whorl_tag` its oval frame
+    (`territory_oval_frames`: root on the skin, a, b, sa, sb, Python float64 from `parts`), `oval_bare`, and `oval_ctx`
+    (a hash of the owners round its oval, in its cache key); `region_cut` its prims (`lock_owners`) and `share_w`
+    (`owner_div`); `region_frame` per oval sample whether it owns the prim, the rim prims' Exclusive owners and the
+    Exclusive ovals; `whorl_tag` the whorls (`logic.whorls` over every root). Its own skin and frame come from the
+    split, so the split still runs for its root handle: a live VEX frame would not be byte-equal (float32 against
+    `parts`' float64), and the local split costs 0.05 s on Helen. What cost the time was the neighbours: `oval_ctx`
+    hashed every owner round a lock's oval, so a Share lock moving over it changed its key and it cooked again,
+    though Share adds and its hair is the same (`region_cut`'s `share_w` reads `owner_div`, 1 either way;
+    `region_frame` reads only whether the lock owns a prim and its Exclusive owners). `oval_ctx` now hashes per prim
+    only "this lock owns it" and its Exclusive owners. Measured, single thread, every lock Share Spread 0: Helen
+    hair_back_01's root handle cooked 9 locks (4.6-4.9 s), now 1 (0.7 s); Goat hair_neck_05 4 locks (1.1 s), now 1
+    (0.66 s); a lock in a whorl still cooks the whorl's locks (their centre moves with it). Every lock's strands after
+    the moves are byte for byte a fresh cook and the 611a75d / d15254a build's (Helen 62, Goat 76 locks). Check:
+    `accept_territory_share.py` (accept_v03 step `territory`: `terr_share_root_cooks_one`, `terr_share_cached_is_fresh`).
+    Not skipped: `update_regions` itself (0.05 s Helen, 0.13 s Goat), the whorl's locks.
   - Parallel lock cooking (out of this round's scope; what was found): the per-lock loop is already a compiled block
     with For-Each `multithread` (W3), so locks that miss the cache cook side by side. A one-lock edit gains nothing from
     it: after this round Helen's mid handle is 0.24 s with 0.08 s of node cook (`lock_keys` 24 ms, `drawn_locks` 9,

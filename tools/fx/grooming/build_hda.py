@@ -1055,17 +1055,21 @@ if (hasdetailattrib(1, "territory_oval")) {
         setprimattrib(0, "oval_b", @primnum, set(fr[b + 6], fr[b + 7], fr[b + 8]));
         setprimattrib(0, "oval_sa", @primnum, fr[b + 9]);
         setprimattrib(0, "oval_sb", @primnum, fr[b + 10]);
-        // what region_frame reads round the oval besides the lock's own skin (the rim prims' owners, the Exclusive
-        // locks): one number, in the lock's cache key, so a neighbour taking the rim recooks this lock
+        // what region_frame reads round the oval besides the lock's own skin: per prim whether this lock owns it and
+        // its Exclusive owners (a rim prim is free unless an Exclusive lock holds it; Share owners never decide
+        // anything here). One number, in the lock's cache key, so an Exclusive neighbour taking the rim recooks this
+        // lock and a Share lock moving over it does not: Share adds, its hair is the same (t160, 077's addition: a
+        // root drag of a Spread 0 Share lock recooked every lock whose oval it crossed)
         int tk[] = detail(1, "territory_take_locks");
         float rr = 1.6 * max(fr[b + 9], fr[b + 10]);
         int near[] = pcfind(1, "P", set(fr[b], fr[b + 1], fr[b + 2]), rr, 100000);
         int hsh = 17, mine = 0;
         foreach (int q; near) {
             int own[] = point(1, "lock_owners", q);
-            hsh = (hsh * 31 + q + 1) % 16777213;
-            foreach (int o; own) hsh = (hsh * 31 + o * 2 + (find(tk, o) >= 0) + 3) % 16777213;
-            if (find(own, i@lock_id) >= 0) mine = 1;
+            int me = find(own, i@lock_id) >= 0;
+            hsh = (hsh * 31 + q * 2 + me + 1) % 16777213;
+            foreach (int o; own) if (find(tk, o) >= 0) hsh = (hsh * 31 + o + 3) % 16777213;
+            if (me) mine = 1;
         }
         setprimattrib(0, "oval_ctx", @primnum, hsh);
         // a lock that owns no prim (an Exclusive lock took every one: their centres lie in its oval, t154 fx2, Helen
