@@ -4904,5 +4904,5 @@ Checks:
     not one vertex.
   - grooming-check gives the same 8 fails and values as on v0.4 W1, with limits unchanged: lock_kink 96.1,
     width_start_off 0.51, width_mid_off 0.465, lock_turned 0.231, lock_outside 0.452, fill_w 0.681, fill_d 2.14,
-    section_bare_over_even 0.137. Their causes are the plan v0.4 W1 "Round 3" / "Pointed tips" paragraphs: the root
-    zone and the filled section.
+    section_bare_over_even 0.137. Their causes (the root zone, the filled section against a
+    card) are traced in `docs/plans/grooming_v0_4.md` W1 "Round 3" / "Pointed tips" on `claude/grooming-v04-w1-measured-8f3878`.
