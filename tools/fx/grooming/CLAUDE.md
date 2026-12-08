@@ -2467,3 +2467,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `fx_stack` 8, `assign_locks` 8, `region_mesh` 6) and 0.09 s of split (owner_dist), the rest Python and the panel; a
     root handle adds the loop (`loop_compile_end` 87 ms for the lock and the neighbours whose skin changed). What is left
     to parallelise is serial Python outside the loop (`lock_keys`, the split), not lock cooking.
+- Mesh display cooks (t163, the user's test 2026-12-09 on 053988b: "with Mesh display on, it still cooks something", and
+  a handle drag stutters there where Hair display is smooth; sandbox `tests/t163_mesh_cook/`, hython + perfMon, the
+  panel's path):
+  - The viewport's merge `display_fast` read the packed hair whatever the display, so every edit in Mesh display cooked
+    `hair_packed`, `lock_keys` (20-90 ms on Helen), `PREVIEW`, `SCALP_REGIONS` and the per-lock loop with no hair to
+    draw. `hair_in_use` (a switch on `display_modes`' `any_hair`: a shown lock drawn as hair or preview) takes the hair
+    branch out, as `mesh_in_use` / `guide_in_use` do for theirs. The panel's Properties (`geo_stats`, after each edit)
+    read `lock_keys` too: it answers nothing while `hair_in_use` is off. Check: accept_v03 step `mesh_display`
+    (`accept_mesh_display.py`, Helen and Goat: a handle, Width, density, Exclusive, a lock picked cook no hair-branch
+    node; the made mesh follows the shape edits; Hair display draws the hair again).
+  - A handle drag in Mesh display wrote and cooked the groom every LIVE_MESH_S on top of the carried preview (B7' item
+    14's live mesh, ~0.1-0.16 s a tick on Helen, the made mesh of every lock in it): it now draws the carried preview
+    only (the made outline and spine follow the drag) and writes once at release, as in Hair display. Houdini's T / R /
+    E handle binds the carried preview too. Live hair still asks for the live write; a Section drag (no carried
+    preview) keeps it.
+  - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
+    detail wrangle, density and other edits that change no mesh included. Not changed here.

@@ -791,6 +791,27 @@ def step_territory():
             "t154 fx2: A had 0 strands when B took every prim of it", ev)
 
 
+# t163 (the user's test, 2026-12-09: "with Mesh display on, it still cooks something"): every lock drawn as its mesh, an
+# edit cooks no node of the hair branch (display_fast read the packed hair whatever the display)
+def step_mesh_display():
+    r = run([job(f"mesh_display_{tag}", "accept_mesh_display.py", SUITE, sc(scene))
+             for tag, scene in (("helen", "helen_edited.hiplc"), ("goat", "goat_try.hiplc"))], JOBS)
+    for tag in ("helen", "goat"):
+        v, ev = r[f"mesh_display_{tag}"], f"mesh_display_{tag}.json"
+        if v.get("error") or not v.get("done"):
+            add(f"mesh_display_{tag}_ran", False, (v.get("error") or "not done")[-1500:], evidence=ev)
+            continue
+        e = v["edits"]
+        add(f"mesh_display_{tag}_no_strand_cook",
+            bool(v["strand_nodes"]) and all(not x["strand_cooked"] for x in e.values())
+            and all(x["made_mesh_cooked"] > 0 for x in e.values() if x["shape"]) and v["hair_back"]["prims"] > 0,
+            {"edits": e, "strand_nodes": v["strand_nodes"], "hair_back": v["hair_back"]},
+            "Mesh display: a handle, Width, density, Exclusive and a lock picked cook no node of the hair branch "
+            "(packed hair, lock_keys, PREVIEW, the per-lock loop); the made mesh follows the shape edits; Hair display "
+            "draws the hair again",
+            "the user: Mesh display still cooked the hair branch on every edit (lock_keys, PREVIEW, hair_packed)", ev)
+
+
 NOT_HERE = {
     "i8_gui_real_input": ("B3", "the panel's GUI steps with real input at UI 1.0 and 1.5 on the secondary monitor: "
                                 "B3's GUI pass, 32 of 32 (plan block 'B3 panel: real-input GUI pass'); a GUI run needs "
@@ -800,7 +821,8 @@ NOT_HERE = {
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
                      ("fx", step_fx), ("crumb", step_crumb),
-                     ("scalp_only", step_scalp_only), ("territory", step_territory)):
+                     ("scalp_only", step_scalp_only), ("territory", step_territory),
+                     ("mesh_display", step_mesh_display)):
         if want(step):
             C.log("step", step)
             C.run(f"step_{step}", fn)

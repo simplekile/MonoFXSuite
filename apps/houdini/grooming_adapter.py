@@ -3036,6 +3036,11 @@ def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
         if sop is None:
             return {}
         _HAIR_PACKED_PATHS[node.sessionId()] = sop.path()
+    shown = node.node("hair_in_use")
+    if shown is not None and not shown.evalParm("input"):
+        # t163: no shown lock is drawn as hair (Mesh, Guides): nothing of the hair is shown, and reading the keys cooked
+        # lock_keys, PREVIEW and SCALP_REGIONS on every edit in Mesh display (the panel's Properties after each one)
+        return {}
     want = None if lock_ids is None else {int(i) for i in lock_ids}
     cache = hair_cache()
     sid = node.sessionId()

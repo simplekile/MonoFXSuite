@@ -2941,6 +2941,7 @@ for (int i = 0; i < nprimitives(0); i++) {
 }
 i@any_mesh = m[0];
 i@any_guide = m[1];
+i@any_hair = m[2] || m[3];
 """
 
 VEX_MESH_COLOR = """// mesh display: lock of the piece from the spines, hidden (and isolated-out) locks removed; a drawn lock's proxy
@@ -4468,7 +4469,12 @@ def build_network(sub) -> None:
     # locks drawn as strands
     packed_col = _wrangle(sub, "hair_packed_color", VEX_HAIR_COLOR + _vex_ghost(2, "i@lock_id", "prim"),
                           PRIM, [packed, spines, focus])
-    disp_fast = _node(sub, "merge", "display_fast", [mesh_col, guide_col, packed_col])
+    # t163 (the user: "Mesh display still cooks something"): with no lock shown as hair or preview the viewport reads
+    # nothing of the hair branch. The merge cooked hair_packed, so lock_keys, PREVIEW, SCALP_REGIONS and the hair
+    # loop on every edit in Mesh display (Helen: 20-60 ms an edit, most of a drag tick's cook besides the made mesh)
+    packed_in = _node(sub, "switch", "hair_in_use", [nothing_shown, packed_col])
+    packed_in.parm("input").setExpression('detail("../display_modes", "any_hair", 0)')
+    disp_fast = _node(sub, "merge", "display_fast", [mesh_col, guide_col, packed_in])
     section("Display")
 
     # ---- shot deform: the animated hair mesh, from a packed USD import too ----

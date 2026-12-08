@@ -910,7 +910,7 @@ class PointsTool(object):
         """Spines, discs and the hover outline (rings are placed in onDraw: their size follows the zoom)."""
         if not self.drawables or self.node is None:
             return
-        if not (isinstance(self.cur, dict) and self.cur.get("carry") is not None):
+        if not any(isinstance(c, dict) and c.get("carry") is not None for c in (self.cur, self.hdrag)):
             self._carry_clear(None)             # t160: no drag holds the light preview (released, cancelled)
         rec = pk.STATE
         editing = rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT
@@ -2136,7 +2136,13 @@ class PointsTool(object):
         """B7' item 14 (the user: no visible delay in mesh-only view): while every edited lock is drawn as its mesh, a
         drag writes the handles with undo off and cooks, so the made mesh follows the drag (it is made from the spine
         and section: no hair grows in that view). The data before the drag is kept in `rec["data0"]` and put back
-        before the release's write, which is the one undo step. Never in a view that draws hair (unless Live hair)."""
+        before the release's write, which is the one undo step. Never in a view that draws hair (unless Live hair).
+        t163 (the user, 2026-12-09: a handle drag stutters in Mesh display, smooth in Hair): a drag holding the carried
+        preview (`_carry_start`: the made outline and the spine follow it at ~2-6 ms a tick) writes nothing until the
+        release, in Mesh display as in Hair. A live tick cooked the groom (~0.1 s on Helen, the made mesh of every
+        lock); Live hair still asks for it."""
+        if rec.get("carry") is not None and not pk.STATE.live_hair:
+            return
         if worlds:
             self._live_write(rec, list(worlds), lambda: self._set_points({i: w.copy() for i, w in worlds.items()},
                                                                          "move"))
@@ -2705,6 +2711,7 @@ class PointsTool(object):
                       "pairs": pairs, "events": 0, "mods": [], "worlds": None, "committed": False,
                       "pivot": None if self.pivot_world is None else self.pivot_world.copy(),
                       "cooks0": self.node.cookCount(), "set_mode": self._settings_mode()}
+        self._carry_start(self.hdrag, [i for i in dict.fromkeys(i for i, _k in pairs)])   # t163: as a disc drag
 
     def _settings_mode(self):
         """The mode Houdini's handle is in now (its translate / rotate / scale settings), None when unreadable."""
@@ -2772,6 +2779,7 @@ class PointsTool(object):
                 h["worlds"] = worlds
                 self.preview = {i: w.copy() for i, w in worlds.items()}
                 self._live_mesh(h, worlds)
+            self._carry_tick(h)                     # t163: back at the start too (an empty preview: as bound)
             self.redraw()
             h.setdefault("ms", []).append((time.perf_counter() - t0) * 1000.0)
             h["cooks"] = self.node.cookCount() - h["cooks0"]
