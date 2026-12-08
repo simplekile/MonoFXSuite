@@ -1356,6 +1356,48 @@ centreline p95 median 0.735 cm, max 6.73, 53 / 62 over 0.2; input 1 unwired == w
   - width_mid_off_worst 0.476 (0.45), tip_end_wide_worst 1.568 (1.5, base_07), section_bare_over_even 0.075 (0.05):
     not traced.
 
+**Pointed tips (083, the user's pick "1", 2026-12-08; commits 00a6dab, fd345a0, 0cc548f; sandbox `t156_w1tips`).** The
+mesh's spine stops 0.4-1.6 cm short of the card's point and `spine_offsets` folds the samples past the end onto the
+last station, so the hair stopped on a flat line as wide as the card. Measure now runs the record on to the point
+(`logic.measured_tip`, `config.MEASURED_TIP_*`): the point is the 99th percentile of the end samples' reach along the
+last tangent (only samples whose nearest station is the last: a curled cap's far side lies past the end too), at most
+0.2 of the spine's length; new stations at half the spine's spacing (at least 3) follow a quadratic curve from the end,
+along its tangent, to the end samples' centroid; their width / depth are the samples' extent there scaled by the last
+station's recorded width over its own samples' extent (0.5-4), down to 0.02 of it at the point, never wider towards
+it; they keep the last station's outline and centre (in the half box: the centre's offset shrinks with the width). A
+flipped lock runs on at its first point. Helen edited, rest (`run_all.sh t4`; t109's metrics, median (p90 over locks),
+judged against today's mesh point, mid width and spine):
+
+| | today | measured, pointed |
+|---|---|---|
+| strand ends to the mesh's point / mid width | 0.152 (0.364) | 0.032 (0.090) |
+| strand ends to the mesh's point, p90 cm | 0.758 (2.016) | 0.203 (0.412) |
+| spread of the ends / mid width | 0.222 (0.551) | 0.031 (0.079) |
+| where strands end, p10 of u (median, p10) | 1.0 (0.986) | 1.0 (1.0) |
+
+Sheets (mesh, today, measured; flat and turned): `t156_w1tips/out_t4/look/sheet_<lock>.png` for hair_back_08 / _05,
+hair_base_03, hair_bang_04 / _11. back_08, back_05, bang_11 come to a point; bang_04's point turns sideways because its
+card's own point lies 0.69 cm off the spine's line 0.75 cm past its end; base_03 still has a group of edge strands
+turning ~85 deg at 0.78-0.84 of their length (the card's last stations, before the run-on). Frames (a shot) not
+measured: the shot deform of measured locks is still untested (below).
+
+grooming-check, helen_edited converted (t4, limits unchanged): **8 fails**. tip_end_wide passes (1.57 -> 1.23, base_07);
+new: width_start_off_worst 0.51 (0.5, hair_bang_17; 0.47 at round 3). Traced (`scripts/diag_mid.py`, `diag_tip.py`):
+  - **Root zone.** Of hair_base_03's 233 strands with a corner over 60 deg, the median sits at 0.06 of the strand: the
+    rise from the skin roots into the section, built as a drawn lock's (no mesh), not the tip. lock_kink (back_03 96),
+    lock_turned (base_06 0.23, was base_03 0.47) and width_start_off come from there.
+  - **A filled section against a card.** The record's section matches the card's samples per station (hair_back_08:
+    the hair's extent across 0.92-1.0 of the samples'), but the hair FILLS the outline while the card's points lie on
+    its surface: across the width sqrt(12 var) reads 0.71-0.80 of the card's per station, and grooming-check's tenths
+    read 0.62 median (today 0.80): width_mid_off 0.46, fill_w 0.68. On a curved card the polar outline from the centre
+    fills the concave side: hair_bang_19's hair is 1.5-1.9 cm deep at 0.1-0.4 of the lock where its card and record
+    are 0.6 (fill_d 2.14). A crescent cannot be a star-shaped outline; a fix is an inner radius per ray (a schema
+    change, W1a) or a fill that keeps the hair at the outline's rim. Not built: the lead / the user decide.
+  - lock_outside (base_13 0.45), section_bare_over_even 0.137: not traced.
+
+pytest grooming 1617 passed. accept_v04 `--only i1,i15` (`t156_w1tips/out_accept`): as at t144, every v0.3 scene
+equal but Helen fresh (converted by Detect's measure), i15 5/5, i15_publish not_here.
+
 **Not tested.** The shot deform of measured locks (capture by `mesh_piece`, needs the mesh wired); a groom with input 1
 unwired from the start (Detect needs the mesh; only "measure, then unwire" was run); Measure again on a scene in the GUI;
 the controller hooks (no panel calls them yet); sh020 / sh025 / helen_v01 converted (only helen_edited); grooming-check

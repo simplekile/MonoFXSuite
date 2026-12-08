@@ -2097,7 +2097,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   its "base groom" with Section off, where a measured lock is only the ellipse about its spine, not its card.
   Round 3: records are smoothed along the stations at measure time (`logic.measured_smooth`,
   `config.MEASURED_SMOOTH_STATIONS`), and grooming-check's base groom keeps Section (artist shapes off) when a lock is
-  measured. What still fails on converted Helen: the plan's W1 "Round 3" paragraph.
+  measured. What still fails on converted Helen: the plan's W1 "Round 3" and "Pointed tips" paragraphs.
+  Pointed tips (2026-12-08): Measure runs each record on past the spine's tip end to the card's own point
+  (`logic.measured_tip`, `config.MEASURED_TIP_*`; a flipped lock at its first point): the new stations follow a curve
+  to the end samples' centroid, take the samples' extent scaled by the LAST station's width over its own samples'
+  extent (its outline is copied, so a scale over several stations pinched a card whose recorded width grows at the end),
+  and keep the last station's outline and centre. A centre or outline measured on the run-on's few samples tangled the
+  strands; a straight path to slab centroids zigzagged. Helen: ends to the mesh's point 0.15 -> 0.03 mid widths.
 - A groom with no hair mesh (v0.4 acceptance item 15): the HDA needs only input 1, the scalp (`min_num_inputs=1`);
   Detect without input 2 reads and writes nothing and says `config.DETECT_NO_MESH` (`grooming_adapter.detect`,
   `hair_mesh_wired`; `DetectReport.no_mesh`, the controller shows it). An Attribute Delete whose names are all absent
