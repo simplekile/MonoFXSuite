@@ -118,32 +118,32 @@ def sheet(z) -> str:
     p = z.px
     b = K._border_px(z.scale)
     return f"""
-    QWidget#GroomingWindow QWidget#FxTabs {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
-    QWidget#GroomingWindow QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
-    QWidget#GroomingWindow QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
-    QWidget#GroomingWindow QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxList {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
-    QWidget#GroomingWindow QWidget#FxViewport {{ background-color: {U.PANE}; }}
-    QWidget#GroomingWindow QWidget#FxStatus {{ background: transparent; }}
-    QWidget#GroomingWindow QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
+    {U.ROOT} QWidget#FxTabs {{ background-color: {U.PANE}; }}
+    {U.ROOT} QFrame#FxRow {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxRow:hover {{ background-color: {K.FLAT_HOVER}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxRow[selected="true"]:hover {{ background-color: {K.SELECTED_HOVER}; }}
+    {U.ROOT} QFrame#FxDivider {{ background-color: {U.PANE}; border: none; border-bottom: 1px solid {U.ROW_LINE}; }}
+    {U.ROOT} QFrame#FxDivider[selected="true"] {{ background-color: {U.SELECTED}; }}
+    {U.ROOT} QFrame#FxDividerLine {{ background: {U.SEPARATOR}; border: none; }}
+    {U.ROOT} QWidget#FxList {{ background-color: {U.PANE}; }}
+    {U.ROOT} QScrollArea#FxScroll {{ background-color: {U.PANE}; border: none; }}
+    {U.ROOT} QWidget#FxViewport {{ background-color: {U.PANE}; }}
+    {U.ROOT} QWidget#FxStatus {{ background: transparent; }}
+    {U.ROOT} QLabel#FxChip {{ color: {TEXT_LABEL}; border: {b}px solid {CHIP_BORDER};
         border-radius: {p(5)}px; padding: 0px {p(6)}px; font-size: {p(13)}px; font-weight: 600; }}
-    QWidget#GroomingWindow QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
+    {U.ROOT} QToolButton#FxSolo {{ background: transparent; border: none; padding: 0px;
         border-radius: {p(5)}px; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
-    QWidget#GroomingWindow QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
-    QWidget#GroomingWindow QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
-    QWidget#GroomingWindow QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
-    QWidget#GroomingWindow QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
-    QWidget#GroomingWindow QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
-    QWidget#GroomingWindow QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
+    {U.ROOT} QToolButton#FxSolo:hover {{ background: {K.FLAT_PRESSED}; }}
+    {U.ROOT} QToolButton#FxSolo:checked {{ background: {K.CHECKED}; color: {ACCENT}; }}
+    {U.ROOT} QLabel#FxScrub {{ color: {TEXT_PRIMARY}; font-size: {p(14)}px; }}
+    {U.ROOT} QLabel#FxScrub[off="true"] {{ color: {U.DIM}; }}
+    {U.ROOT} QLabel#FxScrub:hover {{ background: {K.FLAT_PRESSED}; border-radius: {p(4)}px; }}
+    {U.ROOT} QFrame#FxDrop {{ background: {ACCENT}; border: none; }}
+    {U.ROOT} QToolButton#FxTab {{ background: transparent; border: none; border-bottom: {b}px solid transparent;
         border-radius: 0px; padding: {p(5)}px {p(10)}px; color: {TEXT_LABEL}; font-size: {p(15)}px; }}
-    QWidget#GroomingWindow QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
-    QWidget#GroomingWindow QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
+    {U.ROOT} QToolButton#FxTab:hover {{ color: {TEXT_PRIMARY}; background: {K.FLAT_HOVER}; }}
+    {U.ROOT} QToolButton#FxTab:checked {{ color: {TEXT_PRIMARY}; border-bottom: {b}px solid {ACCENT};
         font-weight: 600; }}
 """
 
@@ -785,11 +785,15 @@ def _row(ui, label: str, widget: QWidget, tip: str = "") -> QWidget:
     holder = QWidget()
     holder.setProperty("setting", True)
     holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-    h = QHBoxLayout(holder)
+    tight = bool(getattr(ui, "_tight", False))   # A5 look B, tight: the name above (Masks, Along strand need ~200 px)
+    h = QVBoxLayout(holder) if tight else QHBoxLayout(holder)
     h.setContentsMargins(z.px(4), z.px(4), z.px(2), z.px(4))
-    h.setSpacing(z.px(10))
+    h.setSpacing(z.px(2 if tight else 10))
     name = U._label(label, "body")
-    name.setFixedWidth(z.px(108 if ui._compact() else 150))
+    if not tight:
+        name.setFixedWidth(U.label_width(z, ui._compact()))
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)   # A5 look B: Houdini's parm row
+    name.setProperty("parmlabel", True)
     if tip:
         name.setToolTip(tip)
     h.addWidget(name)
@@ -1258,11 +1262,13 @@ def mask_props(ui, props: dict) -> None:
     lay.insertWidget(2, box)
 
 
-def lock_extras(ui, props: dict) -> None:
-    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock"."""
+def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> None:
+    """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock".
+    A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`)."""
     U = _ui()
-    z, lay = ui.z, ui._props_lay
-    sec = props.get("section_row")
+    z = ui.z
+    lay = lay if lay is not None else ui._props_lay
+    sec = props.get("section_row") if "section" in parts else None
     if sec:
         b = QToolButton()
         b.setIcon(K._crisp_icon("fx-section", z.px(14), TEXT_LABEL))
@@ -1285,11 +1291,16 @@ def lock_extras(ui, props: dict) -> None:
         hh.addWidget(b)
         hh.addStretch(1)
         lay.addWidget(_row(ui, "Section", holder, "The cross-section shape of the strands (Section shape effect)"))
-    here = props.get("effects_here")
+    here = props.get("effects_here") if "effects" in parts else None
     if here:
-        lay.addWidget(_caps(ui, "Effects on this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
-                            else "Effects on these locks", U._label("top acts last", "small")))
-        lay.addWidget(ui_line())
+        head = QWidget()
+        hh = QHBoxLayout(head)
+        hh.setContentsMargins(z.px(4), z.px(2), 0, z.px(4))
+        hh.addWidget(U._label("On this lock" if len(props.get("state", {}).get("lock_ids", [1])) <= 1
+                              else "On these locks", "small"))
+        hh.addStretch(1)
+        hh.addWidget(U._label("top acts last", "small"))
+        lay.addWidget(head)
         for r in here:
             row = QToolButton()
             row.setProperty("flat", True)

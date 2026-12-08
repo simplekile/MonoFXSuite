@@ -4911,3 +4911,51 @@ Checks:
     width_start_off 0.51, width_mid_off 0.465, lock_turned 0.231, lock_outside 0.452, fill_w 0.681, fill_d 2.14,
     section_bare_over_even 0.137. Their causes (the root zone, the filled section against a
     card) are traced in `docs/plans/grooming_v0_4.md` W1 "Round 3" / "Pointed tips" on `claude/grooming-v04-w1-measured-8f3878`.
+
+### Note 63: A5 look B built (t128, 2026-12-09; branch `claude/grooming-v03x-a5-rest`; sandbox `tests/t128_a5_rest/`)
+
+The user's pick "B" of the A5 rest boards (via 077): the Properties rows as A, Houdini's folder tabs, the menus and view
+tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards.
+- Colours: `theme_tokens.py` reads Houdini 22's `pluto_<role>` QApplication properties (`read_pluto`), derives the
+  panel's tokens with A5's guards (`derive`: checkedSurfaceFg the best of its own / black / white under 4.5:1; inactive,
+  placeholder, meta, label, headerFg 4.5:1; pick, chev, checkedFg, mark and the status colours 3:1) and rebinds the
+  palette names in every panel module (`apply`; `ui.apply_theme`). Outside Houdini, or in a Houdini without the
+  properties, the MonoFX palette stays as it was. A theme change (`appThemeChanged`) recolours the open panel. In
+  Houdini's theme the fonts are Houdini's own (Source Sans Pro, values in Source Code Pro).
+- Properties: the head (title, Kind / Group / Shape / Effects as right-aligned keys), Hidden / Flip root / Exclude from
+  hair as checkboxes with Reset shape, then four folder tabs, Settings / Measured / Effects / Advanced. One page shows at
+  a time; the last one picked is view state (panel prefs `props_tab`), never in `groom_data`. Every page is built, so a
+  value edit still updates in place (t147). Setting rows: name right-aligned on the label column (150 px, 108 compact),
+  the value field before the slider, the source in a column of its own when not compact.
+- Lock rows: the strands count first (a group: the sum of its locks that grow hair), the lock count in the tooltip, a
+  grows-hair icon at the right edge (Houdini's SCENEGRAPH active icons, Lucide power / power-off outside Houdini).
+- Tight (under 320 px of layout width: 320 at UI 1, 480 px at 1.5): counts and words go to the tooltips, levels indent
+  8 px, Locks / Effects / Help sit behind "…", the asset name hides, the effect editor's rows put their name above.
+  The panel's minimum width is 260 px (it was 400).
+- Checks: pytest `-k grooming` 1,573 passed (new `tests/test_grooming_a5_look_b.py`); offscreen grabs 300 / 400 / 760 /
+  1100 at 1 and 1.5, lock / group / guide, MonoFX palette and Houdini's Default and Polar Bear (`grabs_b/`, no overflow);
+  contrast 25 new pairs ("MONO Grooming A5 B"), all pass. No hython accept step reads the panel.
+- GUI, real input (the user's go via 077, 2026-12-09; sandbox `t128_a5_rest/a5b_gui.py`, `gui_b/s1`, `gui_b/s15`):
+  7 of 7 at UI 1.0 and 1.5 on the secondary monitor. The panel's background sampled live is the theme's (#2d2d2d,
+  Default), the four tabs show one page each and the pick is remembered (not in groom_data), Hidden clicked twice is
+  one undo step each, 0.35 typed into Clump's field (left of its slider) is one step, the row reads its 534 strands and
+  grows, and the docked panel at 278 / 418 px goes tight (indent 7 / 11, "…" opens Locks / Effects / Help) and back.
+- `accept_v03_gui.py`'s p-steps drive the B3 panel (`_fx_stack`, `_fx_tab_buttons`), which A5 replaced: they raise
+  AttributeError on this branch (seen in t128 `gui/full`), so its p10b was not the check. Ported to A5 (t128): the
+  Locks / Effects tabs are each row's Skin / Guide cells, effect rows are tree items (`stack_key`; eye column,
+  name), solo is Alt+click on the eye, opacity is Properties' Opacity row, Paint and Edit points come from the Tools
+  menu. Its helpers checked offscreen with real mouse events on the tree; the GUI run waits for the user's go.
+  GUI run (t128 `gui_a5/s1`, `s15`, the user's go 2026-12-09): p01-p11 pass at UI 1.0 (22 checks) and at 1.5 but
+  for p10b's folder tab Advanced (a click landed on Measured) and its tight check (the 398 px pane stays tight at
+  1.5: the check now expects that); s0_setup at 1.5 still wants 401 px of a 398 px pane; p13 passes. Open: p12
+  (F2 / Del after Edit points went to Houdini: "Set Keys on All Channels") and s14-s18 (Edit points ran but a
+  double-click on the hair picked no lock, then R left the state): Edit points' picking is 083's area.
+  Sliders are grabbed on their handle's style rect (`slider_point`): at 100% x = width missed it.
+  Font fix checked live: a5b_gui s7, the panel named `QT_Feel`, every role at its size (title 20, body 14, small 13,
+  caps 12 at UI 1.0), 8 of 8 with the look B steps.
+- Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels did not show (the
+  Properties title "hair_back_04" drew at body size); offscreen they did. Cause (t128 probe, `gui_b/probe`): Houdini
+  renames a docked Python panel's root widget `QT_Feel`, so every `QWidget#GroomingWindow ...` rule matched nothing
+  live (every label at Houdini's 12 px; the window background and theme fonts never applied either). The sheet is now
+  scoped by a property (`ui.ROOT`, `QWidget[monofxPanel="grooming"]`). Offscreen grabs before / after differ only in
+  the folder tabs, now at their own 14 px (the generic 16 px rule, more specific with an id, had hidden it offscreen).

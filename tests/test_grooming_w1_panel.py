@@ -24,7 +24,8 @@ def test_menu_bar_has_the_menus_of_board_b(app, prefs) -> None:  # noqa: F811
     from tools.fx.grooming import ui_menubar as MB
     adapter, ui, c = _panel(app)
     try:
-        assert [a.text() for a in ui._menu_bar.actions()] == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
+        shown = [a.text() for a in ui._menu_bar.actions() if a.isVisible()]   # "…" waits hidden for tight mode
+        assert shown == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
         file_ = [a.text() for a in MB.fill(ui, "File").actions() if a.text()]
         assert file_[:4] == ["Detect locks", "Update regions", "Fit to the new scalp", "Publish"] and "Font size" in file_
         display = [a.text().split("\t")[0] for a in MB.fill(ui, "Display").actions() if a.text()]

@@ -1,0 +1,176 @@
+"""A5 look B (t128): Houdini's own theme colours with the A5 guards, Properties as Houdini folder tabs, the strands
+count and grows-hair icon on the lock rows, and tight mode under 320 px."""
+from __future__ import annotations
+
+import types
+
+import pytest
+
+from tools.fx.grooming import theme_tokens as TT
+
+pytest.importorskip("PySide6")
+
+from test_grooming_effects_panel import _panel, app, prefs  # noqa: E402,F401
+
+# Two themes of the shape Houdini 22 sets (pluto_<role>), one dark and one light whose label, meta and checked
+# colours read under the guards' ratios before they are guarded.
+DARK = {"bg": "#3a3a3a", "fg": "#e0e0e0", "label": "#5a5a5a", "field": "#2a2a2a", "viewSurface": "#333333",
+        "highlightSurface": "#4a5a7a", "primary": "#ffaa33", "button": "#4a4a4a", "checkedBase": "#303030",
+        "checkedFg": "#353535", "checkedSurface": "#4a4a4a", "checkedSurfaceFg": "#505050",
+        "hcs_ThemeAmber": "#3a3a30"}
+LIGHT = {"bg": "#d8d8d8", "fg": "#202020", "label": "#b0b0b0", "field": "#f0f0f0", "viewSurface": "#e4e4e4",
+         "highlightSurface": "#8fb0ec", "primary": "#e8e8e8", "button": "#c8c8c8"}
+
+
+@pytest.mark.parametrize("roles", [DARK, LIGHT], ids=["dark", "light"])
+def test_derive_keeps_the_a5_guards(roles) -> None:
+    t = TT.derive(roles)
+    rows = [t["view"], t["viewAlt"], t["bg"]]
+    assert all(TT.ratio(t["inactive"], b) >= 4.5 for b in rows)
+    assert all(TT.ratio(t["pick"], b) >= 3.0 for b in (t["sel"], t["view"], t["viewAlt"]))
+    assert all(TT.ratio(t["chev"], b) >= 3.0 for b in (t["view"], t["viewAlt"], t["sel"]))
+    assert TT.ratio(t["placeholder"], t["field"]) >= 4.5
+    assert all(TT.ratio(t["meta"], b) >= 4.5 for b in (t["bg"], t["view"], t["viewAlt"], t["surface"]))
+    assert all(TT.ratio(t["label"], b) >= 4.5 for b in (t["bg"], t["surface"]))
+    assert TT.ratio(t["headerFg"], t["header"]) >= 4.5
+    assert TT.ratio(t["checkedFg"], t["checkedBase"]) >= 3.0
+    assert TT.ratio(t["mark"], t["sel"]) >= 3.0
+    assert t["light"] == ("1" if roles is LIGHT else "")
+    if roles is DARK:
+        assert TT.ratio(t["checkedSurfaceFg"], t["checkedSurface"]) >= 4.5
+        assert all(TT.ratio(t["st_warn"], b) >= 3.0 for b in (t["bg"], t["view"], t["sel"]))
+    # every palette name the panel paints with gets a colour
+    assert set(TT.palette(t)) <= set(TT.PALETTE_NAMES)
+
+
+def test_apply_rebinds_the_palette_names_and_restores_them() -> None:
+    mod = types.ModuleType("fake_palette")
+    mod.BG_APP, mod.TEXT_PRIMARY, mod.OTHER = "#111111", "#eeeeee", "keep"
+    try:
+        assert TT.apply([mod], TT.derive(DARK))
+        assert TT.current() is not None
+        assert mod.BG_APP == TT.palette(TT.current())["BG_APP"] and mod.OTHER == "keep"
+        assert TT.fonts(TT.current())[0] == "Source Sans Pro"
+    finally:
+        TT.restore([mod])
+    assert (mod.BG_APP, mod.TEXT_PRIMARY) == ("#111111", "#eeeeee") and TT.current() is None
+    assert TT.fonts(None) == ("Inter", "Consolas")
+
+
+def test_outside_houdini_nothing_changes(app) -> None:  # noqa: F811
+    assert TT.read_pluto(app) is None
+    assert TT.on_theme_change(lambda: None) is None
+
+
+def test_the_panel_takes_houdinis_theme_and_gives_it_back(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtGui import QColor
+    from tools.fx.grooming import ui as U
+    before = U.TEXT_PRIMARY
+    for k, v in DARK.items():
+        app.setProperty("pluto_" + k, QColor(v))
+    try:
+        adapter, ui, c = _panel(app)
+        try:
+            assert TT.current() is not None and U.TEXT_PRIMARY != before
+            assert "Source Sans Pro" in ui.styleSheet()   # Houdini's own fonts come with its colours
+        finally:
+            ui.close()
+    finally:
+        for k in DARK:
+            app.setProperty("pluto_" + k, None)
+        U.apply_theme()
+    assert TT.current() is None and U.TEXT_PRIMARY == before
+
+
+def test_properties_are_folder_tabs_one_shown_and_remembered(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming import controller as ctl
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        c.pick_cell(ctl.SEL_LOCKS, 1, "skin")
+        app.processEvents()
+        tabs = ui._props_tabs
+        assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects", "advanced"]
+        assert tabs.buttons["settings"].isChecked()
+        shown = [k for k, w in ui._props_pages.items() if w.isVisible()]
+        assert shown == ["settings"]
+        tabs.buttons["measured"].click()
+        app.processEvents()
+        assert [k for k, w in ui._props_pages.items() if w.isVisible()] == ["measured"]
+        assert U.load_prefs().get(U.PREF_PROPS_TAB) == "measured"
+        assert "props_tab" not in repr(vars(adapter.read_data(adapter.node)))   # view state, never in groom_data
+        # another lock, and a new panel, open on the same tab
+        c.pick_cell(ctl.SEL_LOCKS, 2, "skin")
+        app.processEvents()
+        assert ui._props_tabs.buttons["measured"].isChecked()
+        assert [k for k, w in ui._props_pages.items() if w.isVisible()] == ["measured"]
+    finally:
+        ui.close()
+    adapter2, ui2, c2 = _panel(app)
+    try:
+        c2.pick_cell(ctl.SEL_LOCKS, 1, "skin")
+        app.processEvents()
+        assert ui2._props_tabs.buttons["measured"].isChecked()
+    finally:
+        ui2.close()
+        U.save_prefs({})
+
+
+def test_lock_rows_show_strands_and_whether_they_grow_hair(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        row = ui._rows[("locks", 1)].data(U.COL_NAME, U.ROLE_ROW)
+        if row.get("strands") is not None:
+            assert U._RowDelegate.parts(row)[0][0] == f"{row['strands']:,}"
+        assert U._RowDelegate.grows(row) is True
+        assert U._RowDelegate.grows(dict(row, excluded=True)) is False
+        assert "Grows hair" in ui._rows[("locks", 1)].toolTip(U.COL_STATUS)
+    finally:
+        ui.close()
+
+
+def test_tight_mode_under_320_px(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app, width=1100, scale=1.0)
+    try:
+        assert not ui._tight
+        ui.resize(300, 900)
+        app.processEvents()
+        assert ui._tight
+        assert ui._tree.indentation() == ui.z.px(U.TIGHT_INDENT)
+        assert ui._more_action.isVisible()
+        assert not any(ui._menus[n]._monofx_action.isVisible() for n in ("Locks", "Effects", "Help"))
+        row = ui._rows[("locks", 1)].data(U.COL_NAME, U.ROLE_ROW)
+        assert all(t == U.SP.WARN_ICON for t, _c in U._RowDelegate.parts(row, tight=True))
+        group = next(it for k, it in ui._rows.items() if k[0] == "group")
+        assert " lock" in group.toolTip(U.COL_NAME)   # the counts moved to the name's tooltip
+        ui.resize(1100, 900)
+        app.processEvents()
+        assert not ui._tight and not ui._more_action.isVisible()
+        assert all(ui._menus[n]._monofx_action.isVisible() for n in ("Locks", "Effects", "Help"))
+    finally:
+        ui.close()
+
+
+def test_role_sizes_hold_when_houdini_renames_the_panel(app, prefs) -> None:  # noqa: F811
+    """GUI Houdini renames a Python panel's root widget "QT_Feel" (t128 probe): the sheet is scoped by a property, so
+    the labels keep their role sizes (an objectName scope left every label at Houdini's 12 px)."""
+    from PySide6.QtWidgets import QLabel
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app, width=1100, scale=1.0)
+    try:
+        assert "#GroomingWindow" not in ui.styleSheet() and U.ROOT in ui.styleSheet()
+        ui.setObjectName("QT_Feel")
+        c.pick_cell("locks", 1, "skin")
+        app.processEvents()
+        sizes = {}
+        for lab in ui.findChildren(QLabel):
+            role = lab.property("role")
+            if role in ("title", "body", "small") and lab.isVisibleTo(ui):
+                lab.ensurePolished()
+                sizes.setdefault(role, set()).add(lab.font().pixelSize())
+        assert sizes.get("title") == {ui.z.px(U.TYPE["title"][0])}
+        assert sizes.get("small") == {ui.z.px(U.TYPE["small"][0])}
+    finally:
+        ui.close()

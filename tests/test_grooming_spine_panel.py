@@ -790,7 +790,10 @@ def test_panel_rows_words_icon_and_filter(app, prefs) -> None:
     words = [t for t, _c in U._RowDelegate.parts(row5)]
     assert words[-2:] == ["drawn", SP.WARN_ICON]
     groups = [it.data(U.COL_NAME, U.ROLE_ROW) for k, it in ui._rows.items() if k[0] == "group"]
-    assert groups and all(U._RowDelegate.parts(g)[0][0].endswith((" lock", " locks")) for g in groups)
+    # A5 look B: a group's first word is its strands when known, else its lock count (then in the tooltip)
+    assert groups and all(U._RowDelegate.parts(g)[0][0] == (f"{g['strands']:,}" if g.get("strands") is not None
+                                                            else f"{g['count']} lock{'s' if g['count'] != 1 else ''}")
+                          for g in groups)
     assert S.AT_REST_TIP in ui._rows[("locks", 5)].toolTip(U.COL_STATUS)
     assert U.FILTER_WORDS["edited"](row1) and not U.FILTER_WORDS["own"](row1)
     row2 = ui._rows[("locks", 2)].data(U.COL_NAME, U.ROLE_ROW)
@@ -991,7 +994,8 @@ def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
     hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("bold: set here"))
     assert hint.text() == "bold: set here, grey: inherited"    # W1 (note 21): the rest is its tooltip
     assert "The last column: levels below" in hint.toolTip()
-    assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
+    # A5 look B: indented under the fields (a left margin of the label column); its text still wraps
+    assert hint.wordWrap() and hint.minimumSizeHint().width() - hint.contentsMargins().left() < ui.z.px(150)
     ui.close()
 
 
