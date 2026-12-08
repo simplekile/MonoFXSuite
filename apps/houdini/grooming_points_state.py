@@ -66,6 +66,7 @@ CYAN, RED, YELLOW, WHITE = (0.45, 0.95, 1.0), (1.0, 0.35, 0.35), (1.0, 0.85, 0.1
 DARK = (0.04, 0.05, 0.06)
 DISC_ALPHA = 0.65
 TILT_RGB = (1.0, 0.651, 0.957)     # #ffa6f4
+GUIDE_DEPTH_RGB = (0.72, 0.72, 0.76)  # t164: the section guide's depth axis (neutral, dashed)
 HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
 LIVE_MESH_S = 0.03                 # B7' item 14: a mesh-only view's drag writes the handles at most this often
 GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
@@ -456,6 +457,8 @@ class PointsTool(object):
         self.section_preview = None  # B7': (which, factor) while a grip is dragged
         self.hl_cache: dict = {}    # B7': lock id -> its highlight geometry
         self._hud_sent = None       # note 26: the HUD template this state last put up (None: not known)
+        self.guide_shapes: dict = {}   # t164: (lock, k) -> (made mesh key, its section shape) for the guide
+        self.guide_key = None
 
     # ---- entering and leaving ----
     def onEnter(self, kwargs):
@@ -528,6 +531,8 @@ class PointsTool(object):
         self.d_core = _geo_drawable(v, G.Point, "disc_core", style=dot,
                                     radius=config.HANDLE_CORE_PX * config.HANDLE_DRAW_RATIO)
         self.d_box = _geo_drawable(v, G.Line, "box", color1=_vec4(WHITE), line_width=1.5, use_cd=False)
+        # t164: the true-size section guide at each picked handle (the made mesh's cut there)
+        self.d_guide = _geo_drawable(v, G.Line, "section_guide", line_width=2.0)
         # t160: the dragged locks, light (a few dozen strands and the outline carried onto the new spine)
         self.d_carry_faces = _geo_drawable(v, G.Face, "carry_faces", color1=_vec4(YELLOW, CARRY_FACE_ALPHA),
                                            use_cd=False)
@@ -535,7 +540,7 @@ class PointsTool(object):
                                            use_cd=False)
         self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_carry_faces, self.d_carry_lines, self.d_under,
                           self.d_spine, self.d_hover, self.d_rings, self.d_grip_w, self.d_grip_t, self.d_ring,
-                          self.d_fill, self.d_core, self.d_box]
+                          self.d_fill, self.d_core, self.d_box, self.d_guide]
         for d in self.drawables:
             if d is not self.d_box:
                 d.setTransform(self.xf)
@@ -1069,6 +1074,7 @@ class PointsTool(object):
     def onDraw(self, kwargs):
         try:
             handle = kwargs["draw_handle"]
+            self._draw_guides()
             if self.node is not None and pk.STATE.step == pk.STEP_EDIT and pk.STATE.tool == pk.TOOL_POINTS \
                     and self._section_mode():
                 M, _size = self._matrix()
@@ -1103,6 +1109,73 @@ class PointsTool(object):
                 self.d_grip_t.setGeometry(hou.Geometry())
             for d in self.drawables:
                 d.draw(handle)
+        except Exception:
+            _note(traceback.format_exc())
+
+    def _guide_shapes(self, pairs) -> dict:
+        """t164: {(lock, k): section shape} of the picked handles, from the made mesh cut at each handle's plane
+        (`points_view.section_cut` / `section_shape`): what the cook grows there, record, factors and twist included.
+        Read again only when the made mesh cooked again and no drag runs (a drag keeps the shape and moves it with the
+        handle: the made mesh has not cooked yet)."""
+        dragging = (self.hdrag is not None or self.cur is not None or self.section_preview is not None
+                    or self.tilt_preview)
+        key = _ga()._SHAPES_CACHE.get("all", (None,))[0]
+        need = [pr for pr in pairs if pr not in self.guide_shapes or
+                (not dragging and self.guide_shapes[pr][0] != key)]
+        if need and not dragging:
+            ids = sorted({i for i, _k in need})
+            try:
+                P, T, L = _ga().lock_shapes(self.node, ids)
+                key = _ga()._SHAPES_CACHE.get("all", (None,))[0]
+            except Exception:
+                P, T, L = None, None, None
+                _note(traceback.format_exc())
+            W = self.worlds()
+            for i, k in need:
+                shape = None
+                if P is not None:
+                    t, a = self._frame_at(i, k)
+                    cut = pv.section_cut(P, T[L == i], W[i][k], t)
+                    shape = pv.section_shape(cut, W[i][k], t, a, self._tilt(i, k))
+                self.guide_shapes[(i, k)] = (key, shape)
+        out = {}
+        for pr in pairs:
+            got = self.guide_shapes.get(pr)
+            if got is not None and got[1] is not None:
+                out[pr] = got[1]
+        return out
+
+    def _draw_guides(self) -> None:
+        """t164 (the user via 077: "the shape of W x D and T reflects the handle's actual size and angle"): at each
+        picked handle in Edit, an ellipse of the section's real width x depth at its real angle, the width axis solid
+        in the picked colour, the depth axis dashed neutral; a grip drag's factor and a tilt drag size and turn it
+        live. No text."""
+        try:
+            t0 = time.perf_counter()
+            rec = pk.STATE
+            pairs = []
+            if self.node is not None and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
+                pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+            wx = tx = 1.0
+            if self.section_preview is not None:
+                which, f = self.section_preview
+                wx, tx = (f, 1.0) if which == "width" else (1.0, f)
+            W = self.worlds() if pairs else {}
+            key = (repr(pairs), tuple(tuple(map(float, W[i][k])) for i, k in pairs), wx, tx, self.tilt_preview,
+                   _ga()._SHAPES_CACHE.get("all", (None,))[0] if pairs else None)
+            if key == self.guide_key:
+                return
+            self.guide_key = key
+            shapes = self._guide_shapes(pairs) if pairs else {}
+            polys, cols = [], []
+            for (i, k), shape in shapes.items():
+                t, a = self._frame_at(i, k)
+                tilt = self._tilt(i, k) + self.tilt_preview * self.tilt_signs.get((i, k), 1.0)
+                g = pv.section_guide(W[i][k], t, a, shape, tilt, wx, tx)
+                polys += [list(g["ellipse"]) + [g["ellipse"][0]], g["width"]] + list(g["depth"])
+                cols += [YELLOW, YELLOW] + [GUIDE_DEPTH_RGB] * len(g["depth"])
+            self.d_guide.setGeometry(self._lines(polys, colours=cols) if polys else hou.Geometry())
+            STATS["guide_ms"] = (STATS.get("guide_ms", []) + [round(1000.0 * (time.perf_counter() - t0), 2)])[-50:]
         except Exception:
             _note(traceback.format_exc())
 

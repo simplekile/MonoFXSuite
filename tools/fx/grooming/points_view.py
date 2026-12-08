@@ -211,6 +211,109 @@ def grip_points(center, tangent, axis, radius: float, tilt: float = 0.0, width_x
             ("thick", 1): c + e * radius * thick_x, ("thick", -1): c - e * radius * thick_x}
 
 
+def section_cut(points, tris, center, tangent) -> np.ndarray:
+    """t164 (the user via 077: "the shape of W x D and T reflects the handle's actual size and angle"): the lock's made
+    mesh (`points`, triangles `tris`, node space) cut by the plane through `center` normal to `tangent`: the points
+    of the one connected piece of the cut nearest `center` (a card folded back crosses the plane again further off;
+    that piece is another place's). (n, 3), empty when the plane misses the mesh. Pure numpy: edges are cut once each,
+    so the segments of two triangles meet in one point and the pieces are joined by shared edges."""
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tris, dtype=int).reshape(-1, 3)
+    if not len(T):
+        return np.zeros((0, 3))
+    c = np.asarray(center, dtype=float)
+    n = unit(tangent)
+    used = np.unique(T)
+    d = np.zeros(len(P))
+    d[used] = (P[used] - c) @ n
+    E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
+    side = d[E[:, 0]] * d[E[:, 1]] < 0
+    hit = d[E] == 0
+    cross = side | (hit[:, 0] ^ hit[:, 1]) & ~(hit[:, 0] & hit[:, 1])
+    if not cross.any():
+        return np.zeros((0, 3))
+    edges, inv = np.unique(E, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    ecross = np.zeros(len(edges), bool)
+    ecross[inv[cross]] = True
+    ids = np.flatnonzero(ecross)
+    a, b = edges[ids, 0], edges[ids, 1]
+    da, db = d[a], d[b]
+    w = np.where(np.abs(da - db) > 0, da / np.where(da - db == 0, 1, da - db), 0.0)
+    X = P[a] + (P[b] - P[a]) * w[:, None]
+    slot = -np.ones(len(edges), int)
+    slot[ids] = np.arange(len(ids))
+    per = slot[inv.reshape(3, -1).T]                 # per triangle: its 3 edges' cut points (-1: not cut)
+    parent = np.arange(len(ids))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for row in per:
+        got = row[row >= 0]
+        for j in got[1:]:
+            ra, rb = root(got[0]), root(j)
+            if ra != rb:
+                parent[rb] = ra
+    roots = np.array([root(i) for i in range(len(ids))])
+    near = roots[int(np.argmin(np.linalg.norm(X - c, axis=1)))]
+    return X[roots == near]
+
+
+def section_shape(cut, center, tangent, axis, tilt: float = 0.0) -> dict | None:
+    """t164: what the section guide draws from a cut (`section_cut`), in the handle's frame: {"angle": the cut's
+    width direction from the (tilted) width axis, radians, "width", "depth": its extents along that direction and
+    across it, "offset": (along the width axis, along the thickness side) of the box centre from `center`}. The
+    direction is the cut's own principal axis when it is clearly flat (spread ratio over 1.15), else the tilted axis
+    (a round cut has no direction of its own). None for a cut of under 3 points."""
+    X = np.asarray(cut, dtype=float).reshape(-1, 3)
+    if len(X) < 3:
+        return None
+    t, a, b = frame_at(tangent, axis)
+    d0 = math.cos(tilt) * a + math.sin(tilt) * b
+    e0 = np.cross(t, d0)
+    Q = X - np.asarray(center, dtype=float)
+    u, v = Q @ d0, Q @ e0
+    m = np.column_stack([u - u.mean(), v - v.mean()])
+    ev, vec = np.linalg.eigh(m.T @ m)
+    ang = 0.0
+    if ev[0] <= 0 or ev[1] / max(ev[0], 1e-30) > 1.15 ** 2:
+        ang = math.atan2(vec[1, 1], vec[0, 1])
+        if ang > math.pi / 2:
+            ang -= math.pi
+        elif ang < -math.pi / 2:
+            ang += math.pi
+    ca, sa = math.cos(ang), math.sin(ang)
+    pu, pv_ = u * ca + v * sa, -u * sa + v * ca
+    cu, cv = 0.5 * (pu.min() + pu.max()), 0.5 * (pv_.min() + pv_.max())
+    return {"angle": ang, "width": float(np.ptp(pu)), "depth": float(np.ptp(pv_)),
+            "offset": (cu * ca - cv * sa, cu * sa + cv * ca)}
+
+
+def section_guide(center, tangent, axis, shape: dict, tilt: float = 0.0, width_x: float = 1.0,
+                  depth_x: float = 1.0, n: int = 48, dashes: int = 7) -> dict:
+    """t164: the section guide's lines (node space) for one handle: {"ellipse": (n, 3) closed, "width": (2, 3) the
+    width axis end to end, "depth": [(2, 3) ...] the depth axis as `dashes` dashes}. `shape` from `section_shape`;
+    `tilt` the handle's tilt now (a tilt drag's preview included), `width_x` / `depth_x` a grip drag's factor."""
+    t, a, b = frame_at(tangent, axis)
+    d0 = math.cos(tilt) * a + math.sin(tilt) * b
+    e0 = np.cross(t, d0)
+    ang = shape["angle"]
+    d = math.cos(ang) * d0 + math.sin(ang) * e0
+    e = np.cross(t, d)
+    ou, ov = shape["offset"]
+    c = np.asarray(center, dtype=float) + ou * d0 + ov * e0
+    rw, rd = 0.5 * shape["width"] * width_x, 0.5 * shape["depth"] * depth_x
+    th = np.linspace(0.0, 2.0 * math.pi, n, endpoint=False)
+    ellipse = c + rw * np.cos(th)[:, None] * d + rd * np.sin(th)[:, None] * e
+    k = max(int(dashes), 1)
+    cuts = np.linspace(-rd, rd, 2 * k)
+    dash = [np.array([c + cuts[2 * i] * e, c + cuts[2 * i + 1] * e]) for i in range(k)]
+    return {"ellipse": ellipse, "width": np.array([c - rw * d, c + rw * d]), "depth": dash}
+
+
 def section_factor(center_px, press_px, now_px, ctrl: bool = False, lo: float = 0.05, hi: float = 20.0) -> float:
     """B7': a grip drag's multiplier: how far the mouse is from the handle on screen over how far the press was
     (outwards widens, inwards thins), within lo..hi; Ctrl: steps of 0.1."""
@@ -660,7 +763,7 @@ def orient_axes(mode: str, tangent=None, axis=None, tilt: float = 0.0, skin_norm
     return np.eye(3)
 
 
-__all__ = ["mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
+__all__ = ["section_cut", "section_shape", "section_guide", "mode_from_settings", "snap_roots", "near_centre", "view_matrix", "project", "unproject", "pixel_size", "in_front", "nearest_disc", "segment_distance",
            "nearest_spine", "screen_spines", "screen_handles", "unit", "frame_at", "ring_points", "tick_points",
            "ring_distance", "dial_degrees", "tilt_sign", "unwrap_degrees", "handle_pivot", "moved_handles",
            "is_identity", "handle_mode", "key_text", "view_rule", "STRONG", "ScreenMesh", "ribbon", "triangulate",

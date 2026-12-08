@@ -2137,6 +2137,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     "Other locks...".
   - The isolate drops ids that are no longer locks on refresh (`_prune_isolate`); none left ends it, so the panel never
     reads "Isolated:" over an empty list.
+  - Section guide (t164, 2026-12-09, the user via 077: "I don't need the numbers. What I want is that the shape of
+    W x D and T reflects the handle's actual size and angle"): at each picked handle in Edit an ellipse of the
+    section's real width x depth at its real angle, width axis solid in the picked colour, depth axis dashed neutral,
+    no text (`_draw_guides`, drawable `section_guide`). The size and angle are the MADE MESH's own cut at the handle's
+    plane (`points_view.section_cut`: the connected piece nearest the handle; `section_shape`: its principal axis when
+    clearly flat, else the tilted axis), so a measured record, width_mult, the handle's factor, twist and tilt are all
+    in it as the cook has them. A grip drag's factor and a tilt drag size / turn it live; the cut is read again only
+    after the made mesh cooks with no drag running. Helen, GUI: first draw 138 ms (the made mesh read once), a tick
+    3.1-3.5 ms with 6 handles. Against the hair at that plane (p1-99 of the strands' cut), hair_back_11 measured /
+    hair_back_05 not: width +14 to +23 % / +11 to +22 %, depth +14 to +17 % / +33 to +103 % (the guide is the card;
+    the strands are fitted inside it). Pytest `tests/test_grooming_section_guide.py`.
   - Display > Scalp / Source mesh across a viewer state change (t164, 2026-12-09, the user's report: Scalp ticked, Esc
     out of Edit points, the scalp gone, entering again did not bring it back). Measured in GUI Houdini 22: a viewer
     state change disables (`enabled()` False) every `hou.SimpleDrawable` of the viewer made before it, ENTERING a
