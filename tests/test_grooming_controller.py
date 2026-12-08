@@ -1583,7 +1583,8 @@ def test_where_others_are_is_a_take_share_menu_on_a_lock_a_group_and_all_locks(a
 
 
 def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
-    """A lock baked from an older scene has Spread -1: the field says "no limit", the slider sits at 0."""
+    """A lock baked from an older scene has Spread -1: the field says "∞" (the words did not fit), the tooltip
+    "No limit", the slider sits at its far end (0 would read as oval only)."""
     adapter, ui, c = _panel(app)
     d = adapter.read_data(None)
     d.lock(1).overrides["spread_cm"] = -1.0
@@ -1596,7 +1597,9 @@ def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     row = next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "spread_cm")
-    assert row.field.text() == "no limit" and row.slider.value() == 0
+    assert row.field.text() == "∞" and row.field.toolTip().startswith("No limit")
+    from tools.fx.grooming.ui import SLIDER_STEPS
+    assert row.slider.value() == SLIDER_STEPS
     assert ctl.setting_text("spread_cm", -1.0) == "no limit" and ctl.setting_text("spread_cm", 2.5) == "2.5"
     n = len(adapter.writes)
     row.field.setText("2")

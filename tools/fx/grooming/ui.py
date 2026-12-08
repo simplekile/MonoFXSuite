@@ -1292,7 +1292,11 @@ class _SettingRow(QWidget):
             if s["unit"] else ""
         name = _label(f'{s["label"]}{unit}', "body")
         name.setTextFormat(Qt.TextFormat.RichText)
-        name.setFixedWidth(z.px(108 if compact else 150))   # compact: a narrow docked panel
+        width = z.px(108 if compact else 150)               # compact: a narrow docked panel
+        if s.get("choices"):    # a menu row has no slider to line up: a longer name ("Where others are") takes room
+            # the body font as the stylesheet sets it (sizeHint is not polished yet), + a few px: Houdini runs wide
+            width = max(width, QFontMetrics(z.font("body")).horizontalAdvance(s["label"]) + z.px(8))
+        name.setFixedWidth(width)
         if s.get("tip"):
             name.setToolTip(s["tip"])
         lay.addWidget(name)
@@ -1376,6 +1380,8 @@ class _SettingRow(QWidget):
                  else f"Inherited from {name_of}. ")
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
+        if self.key in NEGATIVE_WORDS and float(s["value"]) < 0:
+            self.where = f"{NEGATIVE_WORDS[self.key].capitalize()} (∞). " + self.where
         (self.combo or self.field).setToolTip(self.where)
         self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
 
@@ -1434,12 +1440,15 @@ class _SettingRow(QWidget):
         menu.exec(self.mapToGlobal(pos))
 
     def _text(self) -> str:
-        """The field's text: the number, or a word for a value below 0 (Spread -1: no limit)."""
+        """The field's text: the number, or "∞" for a value below 0 (Spread -1: no limit; the words did not fit the
+        70 px field, t154). The tooltip says it in words."""
         if self.key in NEGATIVE_WORDS and self._value < 0:
-            return NEGATIVE_WORDS[self.key]
+            return "∞"
         return _fmt(self._value)
 
     def _to_steps(self, value: float) -> int:
+        if self.key in NEGATIVE_WORDS and value < 0:     # no limit: past the slider's far end, not at 0 (= oval only)
+            return SLIDER_STEPS
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
