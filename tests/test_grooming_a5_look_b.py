@@ -179,7 +179,7 @@ def test_role_sizes_hold_when_houdini_renames_the_panel(app, prefs) -> None:  # 
 def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: F811
     """t128 GUI: docked at 398 px at UI 1.5 (265 layout px) the panel asked 401 px (Publish beside the version field)
     and Properties scrolled sideways (setting rows with their name beside the field). Tight: both stack."""
-    from PySide6.QtWidgets import QBoxLayout
+    from PySide6.QtWidgets import QBoxLayout, QWidget
     from tools.fx.grooming import ui as U
     scale_before = U.houdini_scale
     adapter, ui, c = _panel(app, width=398, scale=1.5)
@@ -194,6 +194,11 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
             # the rows fit the pane (the whole pane is not checked here: pytest's fonts draw boxes, wider than
             # Houdini's; with Houdini's fonts, QT_QPA_FONTDIR, Properties ask 263-275 px of the 387 there are)
             assert max(r.minimumSizeHint().width() for r in rows) <= ui._scroll.viewport().width(), kind
+        c.pick_cell("locks", 1, "skin")
+        app.processEvents()
+        if "measured" in ui._props_pages:      # Measured: one column, wrapped (the real names scrolled it sideways)
+            box = ui._props_pages["measured"].findChild(QWidget, "Measured")
+            assert box.layout().columnCount() == 1
         ui.resize(1100, 900)
         app.processEvents()
         assert not ui._tight and ui._action_lay.direction() == QBoxLayout.Direction.LeftToRight

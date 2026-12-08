@@ -3176,12 +3176,17 @@ class GroomingUI(QWidget):
         grid.setContentsMargins(z.px(14), z.px(10), z.px(14), z.px(10))
         grid.setHorizontalSpacing(z.px(18))
         grid.setVerticalSpacing(z.px(10))
-        cols = 2 if self._compact() else 3
+        # tight: one column, the words wrapped (t128 GUI: at 398 px, UI 1.5, two columns of the real names scrolled
+        # Properties 119 px sideways and moved the folder tabs under the mouse)
+        tight = bool(getattr(self, "_tight", False))
+        cols = 1 if tight else 2 if self._compact() else 3
         for n, (name, value) in enumerate(measured):
             cell = QVBoxLayout()
             cell.setSpacing(z.px(1))
-            cell.addWidget(_label(value, "name"))
-            cell.addWidget(_label(name, "small"))
+            for text, role in ((value, "name"), (name, "small")):
+                lab = _label(text, role)
+                lab.setWordWrap(tight)
+                cell.addWidget(lab)
             grid.addLayout(cell, n // cols, n % cols)
         for c in range(cols):
             grid.setColumnStretch(c, 1)
