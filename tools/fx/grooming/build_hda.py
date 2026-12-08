@@ -673,7 +673,18 @@ f[]@surface_keys = sk;
 VEX_REGION_CUT = """// only this lock's region (the prims it owns alone or shares)
 int id = prim(1, "lock_id", 0);
 int k = find(i[]@lock_owners, id);
-if (k < 0) removeprim(0, @primnum, 1);
+int bare = k < 0 && prim(1, "oval_only", 0) && prim(1, "oval_bare", 0);
+if (bare) {
+    // v0.4: a Spread 0 lock owning no prim (whorl_tag's oval_bare) keeps the prims whose centre lies within 1.5 x its
+    // oval: hairgen needs skin to scatter its count on; root_pick lays the roots on region_frame's samples, which keep
+    // only skin it may grow on (no Exclusive lock, its group). Without them it had no hair (Helen hair_base_07)
+    vector oc = prim(1, "oval_c", 0), oa = prim(1, "oval_a", 0), ob = prim(1, "oval_b", 0);
+    float osa = max(prim(1, "oval_sa", 0), 1e-9), osb = max(prim(1, "oval_sb", 0), 1e-9);
+    vector d = primuv(0, "P", @primnum, {0.5, 0.5, 0}) - oc;
+    float x = dot(d, oa) / osa, y = dot(d, ob) / osb, z = dot(d, normalize(cross(oa, ob))) / max(osa, osb);
+    if (x * x + y * y + z * z > 2.25) removeprim(0, @primnum, 1);
+}
+else if (k < 0) removeprim(0, @primnum, 1);
 // note 49 Overlap: share_w, what this lock's density is divided by on the prim (all weights / its own): 1 + 1 gives 2,
 // 1 + 0.5 gives 1.5 to the first and 3 to the second. Only where the split carries weights (some lock in Overlap)
 // or divisors (v0.4 Territory, owner_div: Share adds, 1); elsewhere the steps below divide by share, the number of
@@ -879,7 +890,14 @@ if (prim(1, "oval_only", 0)) {
                     vector pc = primuv(2, "P", p, {0.5, 0.5, 0}) - oc;
                     float cx = dot(pc, oa) / osa, cy = dot(pc, ob) / osb, cz = dot(pc, on) / max(osa, osb);
                     ok = cx * cx + cy * cy + cz * cz > 1;           // a rim prim: the rule gave it by its centre
-                    foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
+                    // held only by Exclusive locks with an oval: the part of the prim outside their ovals is free (the
+                    // test against tex below drops what lies inside). Rejected whole, a lock under a partial cover lost
+                    // the free part of its oval on their prims (t154 gui7, Helen drawn pair 0.3 cm apart: 78 roots
+                    // where density x free area is 95)
+                    int xo = len(own) > 0 && len(tex) > 0;
+                    foreach (int o; own) if (find(takes, o) < 0 || find(tov, o) < 0) xo = 0;
+                    if (xo) ok = 1;
+                    else foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
                     if (ok && hasg && lg != "" && point(2, "group", primpoint(2, p, 0)) != lg) ok = 0;
                 }
                 foreach (int b; tex) {
@@ -901,6 +919,12 @@ if (prim(1, "oval_only", 0)) {
             f@oval_cm2 = acm;
             f@lock_strands = dens * acm;
             f@own_n = max(1, rint(f@lock_strands * sf));
+        }
+        else {
+            // no skin left on the oval (an Exclusive lock covers all of it, t154 fx2 Goat: A under B on the same
+            // stroke): the lock grows nothing; root_pick removes hairgen's one strand
+            i@oval_empty = 1;
+            f@lock_strands = 0; f@own_n = 0; f@whorl_n = 0;
         }
     }
 }
@@ -1023,13 +1047,17 @@ if (hasdetailattrib(1, "territory_oval")) {
         int tk[] = detail(1, "territory_take_locks");
         float rr = 1.6 * max(fr[b + 9], fr[b + 10]);
         int near[] = pcfind(1, "P", set(fr[b], fr[b + 1], fr[b + 2]), rr, 100000);
-        int hsh = 17;
+        int hsh = 17, mine = 0;
         foreach (int q; near) {
             int own[] = point(1, "lock_owners", q);
             hsh = (hsh * 31 + q + 1) % 16777213;
             foreach (int o; own) hsh = (hsh * 31 + o * 2 + (find(tk, o) >= 0) + 3) % 16777213;
+            if (find(own, i@lock_id) >= 0) mine = 1;
         }
         setprimattrib(0, "oval_ctx", @primnum, hsh);
+        // a lock that owns no prim (an Exclusive lock took every one: their centres lie in its oval, t154 fx2, Helen
+        // hair_base_07 under hair_base_10) still grows on the rest of its oval: region_cut keeps the prims round it
+        setprimattrib(0, "oval_bare", @primnum, !mine);
     }
 }
 """
@@ -1614,6 +1642,10 @@ int oval_out(vector p, c, a, b; float sa, sb) {
 // lock's whole length (i@start_root). Input 1 is the lock's region followed by the whole skin (pick_skin): note 49
 // (2026-12-06) made the region round the root the root oval (Helen's caps: 0.84 x 0.27 cm), which held a third of
 // the starts the old footprint disc did, and hair_base_16 / 17 started with 280 / 301 of ~2,400 far roots.
+if (prim(2, "oval_only", 0) && detail(1, "oval_empty", 0)) {     // region_frame: no skin left on the oval
+    for (int pr = nprimitives(0) - 1; pr >= 0; pr--) removeprim(0, pr, 1);
+    return;
+}
 int n = nprimitives(0), wn = int(detail(1, "whorl_n")), sn = int(detail(1, "start_x"));
 int lid = prim(2, "lock_id", 0);
 // v0.4: a lock laid over its root oval (region_frame's oval_pts) gets no start disc: its roots go over the oval below
@@ -1737,8 +1769,16 @@ if (ovl) {
             sx[i] = set(dot(d, oa), dot(d, ob));
             x0 = min(x0, sx[i].x); y0 = min(y0, sx[i].y); x1 = max(x1, sx[i].x); y1 = max(y1, sx[i].y);
         }
-        float ar = 0;
-        foreach (float w; opw) ar += w;
+        // Root pull on a Spread 0 lock (t154 fx2, the user via lead 077): the roots go denser toward the lock's root
+        // (the oval's centre, where its mesh starts), at most 1 + 6 x pull times the weight at the rim, so they stay
+        // on the oval and apart (Lloyd: the spacing goes as 1 / sqrt(weight)). Pulled after the layout (fit_root)
+        // they left the oval and bunched: helen_v01 (pull 0.85) 1,008 roots outside, 11,205 pairs < 0.02 cm.
+        float pul = clamp(chf("../root_pull"), 0, 1);
+        float lw[]; resize(lw, ns);
+        for (int i = 0; i < ns; i++) {
+            float dn = sqrt(pow(sx[i].x / osa, 2) + pow(sx[i].y / osb, 2));
+            lw[i] = opw[i] * (1 + 6 * pul * max(0, 1 - dn));
+        }
         float cs = max(sqrt((x1 - x0 + 1e-9) * (y1 - y0 + 1e-9) / nr), 1e-9);
         int GX = clamp(int((x1 - x0) / cs) + 1, 1, 512), GY = clamp(int((y1 - y0) / cs) + 1, 1, 512);
         cs = max((x1 - x0) / GX, (y1 - y0) / GY) + 1e-9;
@@ -1791,7 +1831,7 @@ if (ovl) {
                     if (best >= 0 && bd <= (r * cs) * (r * cs)) break;
                 }
                 if (best < 0) continue;
-                acc[best] += opw[i] * sx[i]; wsum[best] += opw[i]; cen[best] += opw[i] * ovs[i];
+                acc[best] += lw[i] * sx[i]; wsum[best] += lw[i]; cen[best] += lw[i] * ovs[i];
             }
             for (int c = 0; c < GX * GY; c++) head[c] = -1;
             resize(nxt, nr);
@@ -1968,6 +2008,8 @@ vector c0 = place(u0, s, t, aw, pz, wm, tm, cm, fl, tmin);
 // how far it has to go (root_converge x the offset, at least root_blend of the lock, at most half), so a wide region
 // leaves the scalp in a gentle fan, the way hair gathers into a clump, not in a corner.
 float pull = clamp(chf("../root_pull"), 0, 1);
+float ovw[] = detail(2, "oval_pw");
+if (prim(1, "oval_only", 0) && len(ovw) > 0) pull = 0;   // root_pick laid its pull out on the oval (t154 fx2)
 if (pull > 0 && nprimitives(2) > 0) {
     int rp; vector ruv;
     xyzdist(2, lerp(root, c0, pull), rp, ruv);

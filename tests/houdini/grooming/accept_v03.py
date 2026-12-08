@@ -706,10 +706,10 @@ def step_territory():
         # onto the lock's region (Helen hair_bang_08 un-baked: 27 roots outside its oval, 15 pairs at one place)
         ov = v.get("oval_roots") or {}
         add(f"terr_{tag}_oval_roots_even", bool(ov.get("oval_locks") and ov.get("close_pairs") == 0
-                                                and ov.get("outside") == 0 and ov.get("lock_root_pull") == 0
+                                                and ov.get("outside") == 0
                                                 and not v.get("errors_after_oval")),
-            ov, "on the rule, every lock Spread 0, Root pull 0 (it moves roots toward the mesh by design): 0 root pairs "
-                "closer than 0.02 cm, 0 roots outside their oval", "whorl roots too", ev)
+            ov, "on the rule, every lock Spread 0, at the scene's Root pull: 0 root pairs closer than 0.02 cm, 0 roots "
+                "outside their oval", "whorl roots too; helen_v01 Root pull 0.85", ev)
         el = v.get("edge_lock") or {}
         add(f"terr_{tag}_edge_lock", bool(el and el["close_pairs"] == 0 and el["outside"] == 0
                                           and el["skin_in_oval_cm2"] < 0.9 * el["oval_cm2"]
@@ -721,6 +721,17 @@ def step_territory():
                                                   and ex["close_pairs"] == 0),
             ex, "B Exclusive: 0 roots of A inside B's oval (some while both Share), 0 close pairs",
             "t154 W4: 9 of A's roots stayed in B's area", ev)
+        if ex:
+            n_a, want = ex["A_strands"][1], ex["A_expected"]
+            ok = ex["A_outside"] == 0 and (want < 3 and n_a <= 3 or (n_a >= 0.9 * want and (ex["A_whorl"]
+                                                                                           or n_a <= 1.1 * want)))
+        else:
+            ok = False
+        add(f"terr_{tag}_exclusive_keeps_free", ok,
+            {k: ex.get(k) for k in ("A", "B", "A_strands", "A_free_cm2", "A_density", "A_expected", "A_whorl",
+                                    "A_outside")},
+            "A keeps density x its oval's skin outside B's oval (+-10 %; a whorl lock at least that), 0 outside",
+            "t154 fx2: A had 0 strands when B took every prim of it", ev)
 
 
 NOT_HERE = {

@@ -229,8 +229,9 @@ try:
     def outside(r, lid, p):
         return int(sum(logic.oval_distance(tuple(x), tuple(p["roots"][lid]), p["radii"][lid]) > 1 + 1e-6 for x in r))
 
-    def skin_in_oval_cm2(lid, p, k=6):
-        """The fine scalp's area inside the lock's oval (each prim's share by k x k points over it)."""
+    def skin_in_oval_cm2(lid, p, k=6, minus=None):
+        """The fine scalp's area inside the lock's oval (each prim's share by k x k points over it), less what lies in
+        lock `minus`'s oval."""
         root, fp = tuple(p["roots"][lid]), p["radii"][lid]
         scalp = p["scalp"]
         reach = 1.2 * max(fp.sa, fp.sb)
@@ -249,7 +250,9 @@ try:
                     for jj in range(k - ii):
                         u_, v_ = (ii + 1 / 3) / k, (jj + 1 / 3) / k
                         q = a0 + (a1 - a0) * u_ + (a2 - a0) * v_
-                        inside += logic.oval_distance(tuple(q), root, fp) <= 1
+                        inside += (logic.oval_distance(tuple(q), root, fp) <= 1
+                                   and (minus is None
+                                        or logic.oval_distance(tuple(q), tuple(p["roots"][minus]), p["radii"][minus]) > 1))
                         n += 1
                 total += area * inside / max(n, 1)
         return total * U * U
@@ -266,11 +269,9 @@ try:
     if node.parm("shot_deform") is not None:      # roots at rest (helen_v01 is saved with Shot deform on)
         ov["shot_deform_was"] = int(node.evalParm("shot_deform"))
         node.parm("shot_deform").set(0)
-    # the layout itself: Root pull moves roots toward the mesh after it, by design (helen_v01 is saved at 0.85: 1008
-    # roots off their oval, 11,205 pairs < 0.02 cm, every one from fit_root's pull, t154 fx1)
-    ov["root_pull_was"] = float(node.evalParm("root_pull"))
-    node.parm("root_pull").set(0.0)
-    ov["lock_root_pull"] = sum(1 for lk in d6.locks if lk.overrides.get("root_pull"))
+    # at the scene's own Root pull (helen_v01 0.85: before t154 fx2 fit_root pulled the roots off the layout, 1,008
+    # outside their oval and 11,205 pairs < 0.02 cm; now root_pick lays the pull out on the oval)
+    ov["root_pull"] = float(node.evalParm("root_pull"))
     node.cook(force=True)
     f6 = node.parm(ga.PARM_REGIONS).evalAsGeometry()
     ov["split_rule"] = ga.region_rule(f6) if f6 is not None else None
@@ -352,6 +353,14 @@ try:
                           "A_strands": [int(len(rb[A])), int(len(rx.get(A, ())))],
                           "B_strands": [int(len(rb[B])), int(len(rx.get(B, ())))],
                           "close_pairs": close_pairs(rx.get(A, np.zeros((0, 3)))) + close_pairs(rx.get(B, np.zeros((0, 3))))}
+        # A keeps roots on the part of its oval no Exclusive oval covers: density x that area (t154 fx2: a lock whose
+        # every prim B took had no hair, Helen hair_base_07 under hair_base_10)
+        free = skin_in_oval_cm2(A, px, minus=B)
+        wt = node.node("whorl_tag").geometry()
+        wh = {int(i): int(w) for i, w in zip(wt.primIntAttribValues("lock_id"), wt.primIntAttribValues("whorl"))}             if wt.findPrimAttrib("whorl") is not None else {}
+        dens_a = float(ga.read_data(node).resolve(A).get("density", 0.0))
+        R["exclusive"].update(A_free_cm2=round(free, 4), A_density=dens_a, A_expected=round(dens_a * free, 1),
+                              A_whorl=bool(wh.get(A)), A_outside=outside(rx.get(A, np.zeros((0, 3))), A, px))
     R["errors_after_oval"] = alib.node_errors(node)[:6]
     R["done"] = True
 except Exception:

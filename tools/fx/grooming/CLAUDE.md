@@ -2363,7 +2363,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     pairs at one place; 2,097 root pairs < 0.02 cm over the 62 locks, every one from whorl roots; after: 0).
     A Share lock drops its samples inside an Exclusive lock's oval (`territory_oval_frames` of the frozen split's
     `territory_take_locks`, Spread 0 ones), also on prims the rule gave it by their centre: hair_bang_07 kept 9 roots
-    in hair_bang_08's Exclusive oval (cells ~0.16 cm, oval 0.24 cm deep), now 0. Not moved: density layer roots
+    in hair_bang_08's Exclusive oval (cells ~0.16 cm, oval 0.24 cm deep), now 0.
+    A lock under an Exclusive lock keeps roots on the part of its oval no Exclusive oval covers, count = density x
+    that skin (the user, via lead 077, 2026-12-08; t154 fx2 / gui7): region_frame takes samples on prims held only by
+    Exclusive locks with an oval (the per-sample oval test drops what lies in theirs; rejected whole, a drawn pair 0.3
+    cm apart gave A 78 roots for 95); a lock owning no prim at all (`oval_bare` from `whorl_tag`: every prim's centre
+    lies in an Exclusive oval) gets the prims within 1.5 x its oval from `region_cut`, so hairgen has skin to scatter
+    on (helen_v01 hair_base_07 under hair_base_10: 0 -> 38); with no sample left (`oval_empty`, the same stroke) root_pick
+    removes every strand. Root pull (`root_pull` > 0) on a Spread 0 lock: fit_root does not pull the root (it would leave
+    the oval: helen_v01 at 0.85 had 1,008 roots outside and 11,205 pairs < 0.02 cm); root_pick weights its layout
+    towards the oval's middle by the pull instead (`lw` = sample area x (1 + 6 x pull x (1 - r))), still inside the
+    oval with no near pairs. Not moved: density layer roots
     (`hairgen_layers` scatters over the region prims, whose centres are in the oval: a root on a rim prim can stand up
     to half a prim past it; read from the code, not measured). Baked locks (Root spread -1) and Spread > 0 keep the per-prim path; old scenes have no
     `territory_oval` and open byte-equal.

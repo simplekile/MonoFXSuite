@@ -12,7 +12,7 @@ ngay trên nhánh của 098 (sau 5781f6f), không chờ release. Không push / P
 | W1 Model + logic | Setting `spread_cm`, `territory_mode`; lớp `territory` (Strength); schema mới + đọc cảnh cũ; `region_owners` / local update theo luật mới; pytest | pytest pass; luật cũ chỉ còn ở đường đọc cảnh cũ | ✅ 100 · 5346c8a |
 | W2 Adapter + network | `_split_parts` đọc mặt nạ Territory; local update; thuộc tính cho Color by Territory; Paint theo lựa chọn (`grooming_masks`); accept bước mới | accept `--only` bước mới pass; Goat / Helen mở ra giống look (số sợi trước / sau) | ✅ 101 · 4b4c586 |
 | W3 Panel | Hàng setting Spread / Take-Share; lớp Territory dưới hàng lock / group; view Color by Territory; nút Paint theo lựa chọn; bỏ Influence, menu Overlap, Max reach Advanced | grab offscreen 400 / 760 / 1100, contrast, checklist dcc-panel-design | ✅ 102 · 5ce6601 |
-| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ◐ GUI xong (bfaecac); sửa gốc whorl trên oval + rò Exclusive (mục "Sau W4: gốc whorl và rò Exclusive"), chờ lead |
+| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ✅ GUI xong (bfaecac); sửa whorl / rò Exclusive (d7dc84c), Root pull và lock dưới Exclusive (mục "Sau W4: Root pull và lock dưới Exclusive") |
 
 ## Luật (bản đề xuất, W0 đo rồi chốt)
 
@@ -608,7 +608,7 @@ lock chồng nhau, B Exclusive: 0 gốc của A trong oval B. Mục 6 đo ở re
 | Lock vẽ ở mép trước (gốc cách mép 0.16 cm): sợi / density x scalp trong oval | 113 / 112.2 (0.748 của 0.943 cm²) | 113 / 112.2 |
 | hair_base_10 Exclusive: gốc hair_base_07 trong oval B, Share -> Exclusive | 199 -> 0 | 199 -> 0 |
 
-**Thấy thêm, chưa sửa (quyết định của anh / lead).**
+**Thấy thêm (đã sửa sau, anh chốt "Ok làm đi": mục "Sau W4: Root pull và lock dưới Exclusive").**
 - Root pull to mesh kéo gốc về mesh sau khi rải (fit_root, chiếu lên region của lock): helen_v01 lưu ở 0.85, nên khi bỏ
   nướng có 11,205 cặp < 0.02 cm và 1,008 gốc ngoài oval, đều từ bước kéo (gốc cuối = fit_root; root_at của lock 16:
   0 cặp, 0 ngoài). Có nên giữ gốc Spread 0 trong oval khi Root pull > 0 không thì anh chốt.
@@ -616,3 +616,40 @@ lock chồng nhau, B Exclusive: 0 gốc của A trong oval B. Mục 6 đo ở re
   viền trống: helen hair_base_07 dưới hair_base_10 (18 % oval của A ngoài oval B, A 253 -> 0 sợi). Như Goat ở W4.
 
 **Chưa kiểm.** GUI (hình là plot từ toạ độ gốc, headless); Goat (không chạy lại); lock có lớp density.
+
+### Sau W4: Root pull và lock dưới Exclusive (anh "Ok làm đi", qua lead 077, 2026-12-08; sandbox `t154_territory_w4/fx2/`, `fx3/`, `gui7/`)
+
+**Sửa** (`build_hda` whorl_tag, region_cut, region_frame, root_pick, fit_root; `CACHE_NET_VERSION` ...-oval-6):
+- Root pull > 0 trên lock Spread 0: fit_root không kéo gốc nữa (kéo về mesh là ra khỏi oval). root_pick dồn bố cục gốc
+  về giữa oval theo Root pull (trọng số mẫu x (1 + 6 x pull x (1 - r)), r là bán kính oval chuẩn hoá): gốc vẫn trong oval,
+  vẫn đều, không cặp gần.
+- Lock dưới lock Exclusive giữ gốc trên phần oval không oval Exclusive nào phủ, số sợi = density x diện tích skin phần đó:
+  - lock không còn ô nào (`oval_bare`: tâm mọi ô của nó nằm trong oval Exclusive) lấy các ô trong 1.5 x oval của nó
+    (`region_cut`) để hairgen có skin;
+  - mẫu oval được đặt cả trên ô chỉ lock Exclusive (có oval) giữ, phép thử theo từng mẫu bỏ phần trong oval Exclusive.
+    Trước đó bỏ cả ô: cặp vẽ cách 0.3 cm ra A 78 gốc, density x phần trống là 95 (tìm trong GUI, sửa ngay);
+  - không còn mẫu nào (`oval_empty`, vẽ cùng nét): root_pick bỏ mọi sợi (trước khi sửa Goat còn 278 sợi, 151 ngoài oval).
+
+**Số.**
+
+| | trước | sau |
+|---|---:|---:|
+| helen_v01 bỏ nướng, Root pull 0.85: gốc ngoài oval / cặp < 0.02 cm | 1,008 / 11,205 | 0 / 0 |
+| helen_v01 hair_base_07 dưới hair_base_10 Exclusive: sợi (18 % oval trống, 0.1975 cm², density x = 29.6, lock whorl) | 0 | 43, 0 ngoài oval |
+| GUI Helen edited, cặp vẽ cách 0.3 cm, B Exclusive: A sợi / density x phần trống (0.634 cm²) | 78 (trước sửa ô Exclusive) | 98 / 95.1 |
+| GUI Goat, cặp cách 0.3 cm: A sợi / density x phần trống (0.854 cm²) | | 129 / 128.0 |
+| GUI Helen edited và Goat, cùng nét: A sợi | | 0 / 0 (phần trống 0) |
+
+- GUI (`gui7/`, Houdini GUI trên màn phụ, panel thật, Root pull 0.85 đặt trên node): mọi lock vẽ 0 gốc ngoài oval, gốc gần
+  nhất 0.048-0.063 cm; 0 gốc của A trong oval B. Helen: A 143 khi Share (45 gốc trong vùng chung), 98 khi B Exclusive.
+  Flipbook: `gui7/pics/helen_edited_pair_helen_shift03.png`, `goat_try_pair_goat_shift03.png`, `*_same.png`.
+- Lần vẽ đầu tiên trên cảnh cũ chạy bake (`territory_bake`) lúc ghi data, nên lock vừa vẽ cũng bị đặt Spread "no limit"
+  (Helen: hair_base_22 ra 61 sợi, 27 ngoài oval, vì đi đường cũ). Ngoài phạm vi việc này, chưa sửa; GUI vẽ một cặp bỏ
+  đi trước rồi mới đo.
+
+**Kiểm.** pytest 2149 pass / 12 skip. `accept_v03 --only territory` (`fx3/accept/`): 23 / 23 pass. accept_territory mục 6
+đo ở Root pull của cảnh (helen_v01 0.85), thêm `exclusive_keeps_free` (A >= 0.9 x density x phần trống, <= 1.1 x khi
+không whorl, 0 ngoài oval).
+
+**Chưa kiểm.** Ca phủ một phần (cặp cách 0.3 cm) chỉ có trong GUI, chưa thành bước accept; lock có lớp density; Shot deform
+bật; grooming-check cả groom.
