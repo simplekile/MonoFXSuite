@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, later: the rest of A5 to 076 (the user: "làm nốt A5").** Left from A5: pluto theme tokens,
+  Properties / menu bar / view bar / action bar (still A4), strand count and grows-hair icon on lock rows, tight mode
+  under 320 px. 076 on a new branch from `claude/grooming-v03x-measured`, mockups first for the user's pick, keeping
+  off 083's state files. Also to 083 the same day: Scalp gone after Esc, T / I keys leaving the state, and mockups of
+  the Edit points right-click menu (icons, grouped sections). Trạng thái: ◐ 076 (A5 rest), ◐ 083 (keys, menu).
+
 - **2026-12-09, later: Multiply effect and drawn Strand locks (the user's ok; design first, after 083's queue).**
   v0.3.x wave, not v0.4. Start: the user asked whether density could be made up automatically where a non-root
   handle widens a lock (strands thin out); a "Fill" effect alone was judged too small ("tách sợi như vậy mà chỉ
