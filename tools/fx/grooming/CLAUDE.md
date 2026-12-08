@@ -2341,14 +2341,25 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `baked_layer_values`: baked value > 0) still divide among themselves by e, so an old
     scene's frozen split has no `owner_div` and opens byte-equal (Goat, Helen edited, Helen v01 checked).
     `owner_div` is written only when a prim has a non-baked owner beside others.
-  - Spread 0 locks keep every root inside the root oval: the split writes detail `territory_oval` (lock ids) and
-    `territory_oval_frames` (11 floats a lock: root, a, b, half axes), `whorl_tag` puts them on the spine (`oval_only`,
-    `oval_*`, in the cache key only when on) and `root_pick` moves each root outside the oval (own roots: the whole
-    strand and skinprim; start roots: `start_pos`) to the best of `OVAL_FILL_TRIES` (12) candidates on the lock's
-    skin inside the oval, farthest from the roots already there. Same count; Helen hair_base_22 55 / 152 outside ->
-    0, Goat hair_tail_07 38 / 141 -> 0. Use the split's oval, never the network's `fp_*` footprint: it sits ~3 mm
-    and ~10 deg off `logic.root_oval`, and moving into it left 41 roots outside. Not moved: whorl roots, density
-    layer roots (`hairgen_layers`); `thin_order` orders start roots by their place before the move.
+  - Spread 0 locks (not baked) have their roots laid on the root oval itself (the user via lead 077, 2026-12-08). The
+    split writes detail `territory_oval` (lock ids), `territory_oval_frames` (11 floats a lock: root, a, b, half
+    axes) and `territory_take_locks` (the Exclusive locks); `whorl_tag` puts them on the spine (`oval_only`,
+    `oval_*`, `oval_ctx` = a hash of the owners and Exclusive flags of the frozen points round the oval; in the cache
+    key only when on). `region_frame` (inputs: region, spine, SCALP_REGIONS, frozen) lays a grid of samples over the
+    oval on the skin (`OVAL_SAMPLES_PER_ROOT` 40 a root, 400-12000), keeps those where the lock may grow (a prim it
+    owns, or a rim prim whose centre is outside the oval, in its group, that no Exclusive lock holds), writes
+    `oval_pts` / `oval_pw` (skin area per sample) and sets the count to density x that area (`oval_cm2`); `region_start`
+    gives no start extras. `root_pick` puts every own root on the samples: Mitchell's best candidate
+    (`OVAL_FILL_TRIES`), then `OVAL_LLOYD_STEPS` (12) Lloyd steps, the place = its samples' weighted centre put back on
+    the skin; skinprim = the nearest region prim. Seeded by the lock id. Before (per skin prim, roots outside pulled
+    in): a rim prim with its centre outside the oval got no root, the oval had holes (Helen hair_base_22: largest empty
+    circle 0.22 cm) and roots piled on the rim. After: 0.13 cm (Helen, at the oval's thin tip) / 0.07 cm (Goat),
+    nearest neighbour min 0.053 / 0.061 cm (was 0.035 / 0.031), 143 / 142 roots for density x area 141.
+    Use the split's oval, never the network's `fp_*` footprint (~3 mm and ~10 deg off `logic.root_oval`). Not moved:
+    whorl roots (at their whorl) and density layer roots (`hairgen_layers` scatters over the region prims, whose
+    centres are in the oval: a root on a rim prim can stand up to half a prim past it; read from the code, not
+    measured). Baked locks (Root spread -1) and Spread > 0 keep the per-prim path; old scenes have no
+    `territory_oval` and open byte-equal.
   - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
     `tests/test_grooming_territory*.py`.
   - W4 GUI check (plan "W4 kết quả", sandbox `tests/t154_territory_w4/`): every name the panel asks through `_call(name)`

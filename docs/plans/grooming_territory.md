@@ -483,3 +483,42 @@ this lock): đặt sau SETTINGS thì dòng Section trông như nằm trong Advan
   từ trước).
 
 **Chưa kiểm.** GUI thật (chuột, viewport) cho bản bỏ lớp; HDA build lại chỉ đổi nhãn Color by, chưa mở trong GUI.
+
+### Sau W4: gốc rải thẳng trên oval (anh duyệt, qua lead 077, 2026-12-08)
+
+**Nguyên nhân lỗ trong oval.** Gốc rải theo từng ô skin của lock; lock chỉ có ô có tâm trong oval; ô ~0.45 cm so với
+oval sâu 0.6 cm. Ô vắt qua viền mà tâm ngoài thì không có gốc nào, nên một phần oval trọc (Helen hair_base_22, bên
+trái); root_pick chỉ kéo gốc ngoài vào trong nên gốc dồn sát viền.
+
+**Đổi.** Lock Spread 0, không nướng: `region_frame` rải lưới mẫu trên oval (trên skin, đúng oval của luật), giữ mẫu ở
+chỗ lock được mọc (ô của nó, hoặc ô viền có tâm ngoài oval, cùng group, không lock Exclusive nào giữ); số sợi = density
+x diện tích skin của các mẫu đó, không còn sợi start thêm. `root_pick` đặt mọi gốc riêng lên các mẫu: best-candidate
+rồi 12 bước Lloyd, chỗ cuối là tâm có trọng số của các mẫu của nó, đặt lại lên skin. Seed theo lock id. Khoá cache
+thêm `oval_ctx` (chủ và cờ Exclusive của các điểm quanh oval) để lock bị hàng xóm lấy viền thì nấu lại. Lock nướng và
+Spread > 0 giữ đường cũ. Code: `build_hda` (region_frame, region_start, root_pick, whorl_tag), `grooming_territory`
+(`territory_take_locks`), adapter (`oval_ctx`, `CACHE_NET_VERSION` ...-oval-2). Sandbox `t154_territory_w4/fu3/`.
+
+**Số** (lock vẽ mới A, như `fu/pics`; cm, khung oval; "viền" = gốc có rho > 0.95, "đều" = N x (1 - 0.95²)):
+
+| | gốc | density x area | vòng trống lớn nhất | NN min / median | viền / đều | ngoài oval |
+|---|---:|---:|---:|---:|---:|---:|
+| Helen hair_base_22 trước | 152 | 141.4 | 0.223 | 0.035 / 0.055 | 13 / 14.8 | 0 |
+| Helen hair_base_22 sau | 143 | 141.4 | 0.126 | 0.053 / 0.073 | 5 / 13.9 | 0 |
+| Goat hair_tail_07 trước | 141 | 141.4 | 0.216 | 0.031 / 0.060 | 12 / 13.7 | 0 |
+| Goat hair_tail_07 sau | 142 | 141.4 | 0.069 | 0.061 / 0.077 | 3 / 13.8 | 0 |
+
+- Khoảng đều sqrt(area / N) ~0.081 cm. Vòng trống 0.126 cm của Helen ở mũi hẹp bên phải oval (x 0.96, y -0.08).
+- Viền ít hơn "đều": dải rho > 0.95 chỉ dày 0.015-0.05 cm, mỏng hơn nửa khoảng cách gốc; gốc đều (Lloyd) đứng cách
+  viền ~nửa khoảng, không dồn lên viền. "Đều" ở đây là rải ngẫu nhiên đều, không phải chuẩn cho Lloyd.
+- Số sợi: 143 / 142 so với 141.4 (diện tích phẳng); diện tích trên skin lớn hơn chút vì skin nghiêng so với oval.
+- Chồng nhau (lock B vẽ dời 0.8 cm ở Helen, trùng nét ở Goat): Share: Helen A 143, B 143 (A 11, B 31 gốc trên ô chung);
+  Goat A 142, B 142. B Exclusive: Helen A 116, 0 gốc trên ô chung; Goat A 0 (mọi skin của A trong oval B), B 142.
+  Mọi lần: 0 gốc ngoài oval.
+- Gốc whorl: không dời, vẫn ở whorl. Gốc lớp density (`hairgen_layers`): rải theo ô của region (tâm trong oval), nên
+  có thể lố viền tới nửa ô; đọc từ code, chưa đo.
+- Hình: `t154_territory_w4/fu3/pics/helen_roots_before_after.png`, `goat_roots_before_after.png`.
+
+**Kiểm.** pytest 2149 pass / 12 skip. Bake đơn luồng (`fu4/`): Goat, Helen edited, Helen v01 byte-equal, 0 ô đổi chủ,
+không lock đổi số sợi. `accept_v03 --only territory` (`accept5/`, 103 s): 14 / 14 pass + 1 not_here.
+
+**Chưa kiểm.** GUI thật; nhìn tóc trong viewport (hình là plot từ toạ độ gốc); lock whorl Spread 0; lock có lớp density.

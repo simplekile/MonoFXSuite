@@ -44,6 +44,8 @@ ATTR_BAKED_LAYERS = "territory_baked_layers"   # detail JSON {paint layer id: {"
 ATTR_BAKED_TOKEN = "territory_baked_token"     # detail string: which bake (the per-prim tables are kept by it)
 ATTR_OVAL = "territory_oval"              # detail int array: the locks of Spread 0, whose roots stay inside their root oval
 ATTR_OVAL_FRAMES = "territory_oval_frames"   # detail float array: per lock of ATTR_OVAL its root, a, b, sa, sb (11)
+ATTR_OVAL_TAKE = "territory_take_locks"     # detail int array: the Exclusive locks (Take), written with ATTR_OVAL: an
+                                            # oval lock's roots stay off the skin of its oval an Exclusive lock holds
 BAKED_NAME = "Baked split"
 BAKE_TEXT = "Regions of an older build kept as each lock's skin ({n} locks)"
 
@@ -451,7 +453,10 @@ def _common(node, data, p, frozen) -> None:
         if frozen.findGlobalAttrib(ATTR_OVAL) is None:
             frozen.addArrayAttrib(hou.attribType.Global, ATTR_OVAL, hou.attribData.Int)
             frozen.addArrayAttrib(hou.attribType.Global, ATTR_OVAL_FRAMES, hou.attribData.Float)
+        if frozen.findGlobalAttrib(ATTR_OVAL_TAKE) is None:
+            frozen.addArrayAttrib(hou.attribType.Global, ATTR_OVAL_TAKE, hou.attribData.Int)
         frozen.setGlobalAttribValue(ATTR_OVAL, oval)
+        frozen.setGlobalAttribValue(ATTR_OVAL_TAKE, sorted(int(i) for i in p["take"]))
         frozen.setGlobalAttribValue(ATTR_OVAL_FRAMES, oval_frames(oval, p["roots"], p["radii"]))
     data.clear_stale()
     data.pending_split(take=True)

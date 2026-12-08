@@ -733,6 +733,13 @@ START_SPAN = 0.3       # the lock's start whose cross-section a whorl lock's ext
 
 JOIN_MAX_U = 0.8    # a strand joins its lock before this far along it, so it keeps some length
 
+# v0.4: the samples region_frame lays over a Spread 0 lock's root oval (per root, bounds) and the relaxation steps
+# root_pick spreads its roots over them with
+OVAL_SAMPLES_PER_ROOT = 40
+OVAL_SAMPLES_MIN = 400
+OVAL_SAMPLES_MAX = 12000
+OVAL_LLOYD_STEPS = 12
+
 VEX_REGION_FRAME = ("""// region frame: centroid, principal axes on the scalp, half extents
 int n = npoints(0);
 if (n == 0) return;
@@ -822,7 +829,68 @@ float sf = prim(1, "strand_factor", 0);
 f@whorl_n = wh ? rint(dens * sstart * sf * chf("../whorl_fill")) : 0;
 f@own_n = max(1, rint(f@lock_strands * sf));
 i@whorl = wh;
-""") % {"span": START_SPAN, "umax": JOIN_MAX_U}
+// v0.4 (the user, via lead 077, 2026-12-08): a lock whose roots stay in its root oval (oval_only, whorl_tag; Spread 0,
+// not baked) has its roots laid on the oval itself, not per skin prim. Per prim, a rim prim whose centre lies outside
+// the oval was not the lock's and got no root, and root_pick only pulled the roots outside inwards: holes inside the
+// oval, roots piled on its rim (t154, Helen hair_base_22). Here: a grid of samples over the oval on the skin (as the
+// rule reads it, logic._oval_z), each where the lock may grow: a prim it owns, or a rim prim (centre outside the oval)
+// no Exclusive lock holds, in its group. Count = density x their area on the skin (oval_cm2); root_pick spreads the
+// roots evenly over the samples (oval_pts, oval_pw: the skin area a sample stands for).
+if (prim(1, "oval_only", 0)) {
+    vector oc = prim(1, "oval_c", 0), oa = prim(1, "oval_a", 0), ob = prim(1, "oval_b", 0);
+    float osa = prim(1, "oval_sa", 0), osb = prim(1, "oval_sb", 0);
+    if (osa > 0 && osb > 0 && npoints(2) > 0) {
+        vector on = normalize(cross(oa, ob));
+        int me = prim(1, "lock_id", 0);
+        int takes[] = detail(3, "territory_take_locks");
+        string lg = prim(1, "group", 0);
+        int hasg = haspointattrib(2, "group");
+        float est = max(1.0, dens * max(sf, 1e-6) * M_PI * osa * osb * u * u);
+        float want = clamp(%(per)s * est, %(smin)s, %(smax)s);
+        float h = sqrt(M_PI * osa * osb / want);
+        int nx = int(ceil(osa / h)), ny = int(ceil(osb / h));
+        vector opts[];
+        float opw[];
+        float acm = 0;
+        for (int iy = -ny; iy <= ny; iy++) {
+            for (int ix = -nx; ix <= nx; ix++) {
+                float x = ix * h, y = iy * h;
+                if ((x / osa) * (x / osa) + (y / osb) * (y / osb) > 1) continue;
+                vector q = oc + oa * x + ob * y;
+                int p; vector uv;
+                xyzdist(2, q, p, uv);
+                if (p < 0) continue;
+                vector s = primuv(2, "P", p, uv), snn = normalize(prim_normal(2, p, uv.x, uv.y)), off = q - s;
+                if (length(off - dot(off, snn) * snn) > 0.5 * h) continue;      // past the skin's edge
+                vector d = s - oc;
+                float ox = dot(d, oa) / osa, oy = dot(d, ob) / osb, oz = dot(d, on) / max(osa, osb);
+                if (ox * ox + oy * oy + oz * oz > 1) continue;
+                int own[] = prim(2, "lock_owners", p);
+                int ok = find(own, me) >= 0;
+                if (!ok) {
+                    vector pc = primuv(2, "P", p, {0.5, 0.5, 0}) - oc;
+                    float cx = dot(pc, oa) / osa, cy = dot(pc, ob) / osb, cz = dot(pc, on) / max(osa, osb);
+                    ok = cx * cx + cy * cy + cz * cz > 1;           // a rim prim: the rule gave it by its centre
+                    foreach (int o; own) if (find(takes, o) >= 0) ok = 0;   // an Exclusive lock holds it alone
+                    if (ok && hasg && lg != "" && point(2, "group", primpoint(2, p, 0)) != lg) ok = 0;
+                }
+                if (!ok) continue;
+                float wgt = 1.0 / max(abs(dot(snn, on)), 0.2);       // the skin's area under the sample
+                append(opts, s); append(opw, wgt);
+                acm += wgt * h * h * u * u;
+            }
+        }
+        if (len(opts) > 0) {
+            v[]@oval_pts = opts;
+            f[]@oval_pw = opw;
+            f@oval_cm2 = acm;
+            f@lock_strands = dens * acm;
+            f@own_n = max(1, rint(f@lock_strands * sf));
+        }
+    }
+}
+""") % {"span": START_SPAN, "umax": JOIN_MAX_U, "per": OVAL_SAMPLES_PER_ROOT, "smin": OVAL_SAMPLES_MIN,
+        "smax": OVAL_SAMPLES_MAX}
 
 VEX_FP_OUT = r"""// note 49: outside a lock's root oval (region_frame's fp_*, on input g): what "distance to fp_c > fp_r" was
 int fp_out(int g; vector p) {
@@ -897,6 +965,9 @@ foreach (int pr; mps) {
 float R = chf("../start_target") * (mt > 0 ? m3 / mt : 0.3);
 float ex = R < 0.29 ? (R * ht - h3) / (0.3 - R) : own;
 f@start_x = clamp(rint(ex), 0, 2 * own);
+// v0.4: a lock whose roots stay in its root oval has its whole count laid over the oval (root_pick): no extras
+vector ovs[] = detail(0, "oval_pts");
+if (prim(1, "oval_only", 0) && len(ovs) > 0) f@start_x = 0;
 """
 
 VEX_MESH_SU = """// each hair-mesh prim: where along its lock's spine it lies (SPINES_RAW, not flipped) and its area, for
@@ -932,6 +1003,18 @@ if (hasdetailattrib(1, "territory_oval")) {
         setprimattrib(0, "oval_b", @primnum, set(fr[b + 6], fr[b + 7], fr[b + 8]));
         setprimattrib(0, "oval_sa", @primnum, fr[b + 9]);
         setprimattrib(0, "oval_sb", @primnum, fr[b + 10]);
+        // what region_frame reads round the oval besides the lock's own skin (the rim prims' owners, the Exclusive
+        // locks): one number, in the lock's cache key, so a neighbour taking the rim recooks this lock
+        int tk[] = detail(1, "territory_take_locks");
+        float rr = 1.6 * max(fr[b + 9], fr[b + 10]);
+        int near[] = pcfind(1, "P", set(fr[b], fr[b + 1], fr[b + 2]), rr, 100000);
+        int hsh = 17;
+        foreach (int q; near) {
+            int own[] = point(1, "lock_owners", q);
+            hsh = (hsh * 31 + q + 1) % 16777213;
+            foreach (int o; own) hsh = (hsh * 31 + o * 2 + (find(tk, o) >= 0) + 3) % 16777213;
+        }
+        setprimattrib(0, "oval_ctx", @primnum, hsh);
     }
 }
 """
@@ -1518,6 +1601,9 @@ int oval_out(vector p, c, a, b; float sa, sb) {
 // the starts the old footprint disc did, and hair_base_16 / 17 started with 280 / 301 of ~2,400 far roots.
 int n = nprimitives(0), wn = int(detail(1, "whorl_n")), sn = int(detail(1, "start_x"));
 int lid = prim(2, "lock_id", 0);
+// v0.4: a lock laid over its root oval (region_frame's oval_pts) gets no start disc: its roots go over the oval below
+vector ovs[] = detail(1, "oval_pts");
+int ovl = prim(2, "oval_only", 0) && len(ovs) > 0;
 vector fc = detail(1, "fp_c");
 float uc = max(chf("../unit_cm"), 1e-6);
 if (wn >= n) { wn = 0; sn = 0; }
@@ -1559,7 +1645,7 @@ for (int k = wn + sn; k < n; k++) {
     int pt = primpoint(0, o[k], 0);
     int spr = haspointattrib(0, "skinprim") ? point(0, "skinprim", pt) : prim(0, "skinprim", o[k]);
     float fw = spr >= 0 ? prim(1, "far_w", spr) : 0.0;
-    int fr = rand(set(o[k], 3.7, lid)) < fw || ujs[k] > jl;
+    int fr = !ovl && (rand(set(o[k], 3.7, lid)) < fw || ujs[k] > jl);
     if (fr) { isf[k] = 1; nf++; }
 }
 int m = sn + nf;
@@ -1600,76 +1686,109 @@ int slot[]; resize(slot, n);
 for (int k = 0; k < n; k++) slot[k] = -1;
 for (int k = wn + sn; k < n; k++) if (isf[k] && kst < np) slot[k] = kst++;
 for (int k = wn; k < wn + sn; k++) if (kst < np) slot[k] = kst++;
-// v0.4 Territory (the user's call, 2026-12-08): a lock of Spread 0 (oval_only, whorl_tag) has the skin of its root oval
-// alone, and every root of it stays inside that oval. hairgen scatters over whole prims (a prim is the lock's when its
-// centre is in the oval) and the start fill lays a disc, so 17-27 %% of a new drawn lock's roots stood outside (t154
-// W4). Each of those moves inside, onto the lock's own skin (the region's prims, share > 0), to the best of
-// %(tries)d random places in the oval: the one farthest from the roots already there (Mitchell's best-candidate fill,
-// the neighbours found on a grid). The lock keeps its strand count and its roots stay even. A start root moves its
-// place (start_pos); an own root moves its whole straight strand and takes the region prim under it (skinprim). Whorl
-// roots stay at their whorl.
-if (prim(2, "oval_only", 0)) {
+// v0.4 (the user, via lead 077, 2026-12-08): a lock of Spread 0 (oval_only, whorl_tag) has its roots spread evenly
+// over its root oval: region_frame's samples (oval_pts: the oval on the skin where the lock may grow, oval_pw the skin
+// area each stands for) and its count (density x that area). Every own root (whorl roots stay at their whorl) takes a
+// place: Mitchell's best-candidate start over the samples (%(tries)d tries a root), then %(lloyd)d Lloyd steps (each
+// place moves to the weighted centre of the samples nearest it), so the roots stand at an even spacing to the rim and
+// none piles on it. Seeds by the lock id: the same every cook. An own root moves its whole straight strand and takes
+// the region prim nearest its place (skinprim).
+if (ovl) {
+    float opw[] = detail(1, "oval_pw");
+    int ns = len(ovs);
+    vector oc = prim(2, "oval_c", 0), oa = prim(2, "oval_a", 0), ob = prim(2, "oval_b", 0);
     float osa = prim(2, "oval_sa", 0), osb = prim(2, "oval_sb", 0);
-    vector oc = prim(2, "oval_c", 0), ofa = prim(2, "oval_a", 0), ofb = prim(2, "oval_b", 0);
-    vector at[]; resize(at, n);
-    int live[]; resize(live, n);
-    int outk[];
-    int nown = 0;
-    for (int k = wn; k < n; k++) {
-        if (k < wn + sn && slot[k] < 0) continue;      // an extra left without a place: dropped below
-        vector r = slot[k] >= 0 ? sp[slot[k]] : point(0, "P", primpoint(0, o[k], 0));
-        at[k] = r; live[k] = 1; nown++;
-        if (oval_out(r, oc, ofa, ofb, osa, osb)) append(outk, k);
-    }
-    if (len(outk) > 0 && osa > 0 && osb > 0) {
-        float h = sqrt(M_PI * osa * osb / max(nown, 1));
-        float R = 1.05 * max(osa, osb);
-        int G = clamp(int(2 * R / h) + 1, 1, 400);
-        float cs = 2 * R / G;
-        int head[]; resize(head, G * G);
-        for (int c = 0; c < G * G; c++) head[c] = -1;
-        int nxt[]; vector gp[];
-        for (int k = wn; k < n; k++) {
-            if (!live[k] || oval_out(at[k], oc, ofa, ofb, osa, osb)) continue;
-            vector d = at[k] - oc;
-            int c = clamp(int((dot(d, ofb) + R) / cs), 0, G - 1) * G + clamp(int((dot(d, ofa) + R) / cs), 0, G - 1);
-            append(gp, at[k]); append(nxt, head[c]); head[c] = len(gp) - 1;
+    int ks[];
+    for (int k = wn; k < n; k++) append(ks, k);
+    int nr = len(ks);
+    if (nr > 0) {
+        vector2 sx[]; resize(sx, ns);
+        float x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;
+        for (int i = 0; i < ns; i++) {
+            vector d = ovs[i] - oc;
+            sx[i] = set(dot(d, oa), dot(d, ob));
+            x0 = min(x0, sx[i].x); y0 = min(y0, sx[i].y); x1 = max(x1, sx[i].x); y1 = max(y1, sx[i].y);
         }
-        int reach = max(1, int(ceil(2 * h / cs)));
-        float cap = 4 * h * h, tol = 0.25 * h;
+        float ar = 0;
+        foreach (float w; opw) ar += w;
+        float cs = max(sqrt((x1 - x0 + 1e-9) * (y1 - y0 + 1e-9) / nr), 1e-9);
+        int GX = clamp(int((x1 - x0) / cs) + 1, 1, 512), GY = clamp(int((y1 - y0) / cs) + 1, 1, 512);
+        cs = max((x1 - x0) / GX, (y1 - y0) / GY) + 1e-9;
+        vector2 g[]; resize(g, 0);
+        int head[]; resize(head, GX * GY);
+        int nxt[];
+        for (int c = 0; c < GX * GY; c++) head[c] = -1;
+        // best-candidate start
+        for (int j = 0; j < nr; j++) {
+            int bi = -1; float bd = -1;
+            for (int t = 0; t < %(tries)d; t++) {
+                int i = min(ns - 1, int(rand(set(float(lid), float(j), t + 0.5)) * ns));
+                float dm = 1e30;
+                if (len(g) > 0) {
+                    int cx = clamp(int((sx[i].x - x0) / cs), 0, GX - 1), cy = clamp(int((sx[i].y - y0) / cs), 0, GY - 1);
+                    for (int r = 0; r < max(GX, GY); r++) {
+                        for (int yy = max(cy - r, 0); yy <= min(cy + r, GY - 1); yy++)
+                            for (int xx = max(cx - r, 0); xx <= min(cx + r, GX - 1); xx++) {
+                                if (max(abs(xx - cx), abs(yy - cy)) != r) continue;
+                                for (int e = head[yy * GX + xx]; e >= 0; e = nxt[e]) dm = min(dm, length2(sx[i] - g[e]));
+                            }
+                        if (dm <= (r * cs) * (r * cs)) break;
+                    }
+                }
+                if (dm > bd) { bd = dm; bi = i; }
+            }
+            append(g, sx[bi]);
+            int c = clamp(int((sx[bi].y - y0) / cs), 0, GY - 1) * GX + clamp(int((sx[bi].x - x0) / cs), 0, GX - 1);
+            append(nxt, head[c]); head[c] = len(g) - 1;
+        }
+        // Lloyd steps over the samples; the last one keeps each place's samples' centre on the skin (3D)
+        vector cen[]; resize(cen, nr);
+        float cw[]; resize(cw, nr);
+        for (int it = 0; it < %(lloyd)d; it++) {
+            vector2 acc[]; resize(acc, nr);
+            float wsum[]; resize(wsum, nr);
+            resize(cen, 0); resize(cen, nr);
+            for (int i = 0; i < ns; i++) {
+                int cx = clamp(int((sx[i].x - x0) / cs), 0, GX - 1), cy = clamp(int((sx[i].y - y0) / cs), 0, GY - 1);
+                int best = -1; float bd = 1e30;
+                for (int r = 0; r < max(GX, GY); r++) {
+                    for (int yy = max(cy - r, 0); yy <= min(cy + r, GY - 1); yy++)
+                        for (int xx = max(cx - r, 0); xx <= min(cx + r, GX - 1); xx++) {
+                            if (max(abs(xx - cx), abs(yy - cy)) != r) continue;
+                            for (int e = head[yy * GX + xx]; e >= 0; e = nxt[e]) {
+                                float dd = length2(sx[i] - g[e]);
+                                if (dd < bd) { bd = dd; best = e; }
+                            }
+                        }
+                    if (best >= 0 && bd <= (r * cs) * (r * cs)) break;
+                }
+                if (best < 0) continue;
+                acc[best] += opw[i] * sx[i]; wsum[best] += opw[i]; cen[best] += opw[i] * ovs[i];
+            }
+            for (int c = 0; c < GX * GY; c++) head[c] = -1;
+            resize(nxt, nr);
+            for (int j = 0; j < nr; j++) {
+                if (wsum[j] > 0) { g[j] = acc[j] / wsum[j]; cen[j] /= wsum[j]; }
+                else cen[j] = oc + oa * g[j].x + ob * g[j].y;
+                cw[j] = wsum[j];
+                int c = clamp(int((g[j].y - y0) / cs), 0, GY - 1) * GX + clamp(int((g[j].x - x0) / cs), 0, GX - 1);
+                nxt[j] = head[c]; head[c] = j;
+            }
+        }
         int hasp = haspointattrib(0, "skinprim"), hasr = hasprimattrib(0, "skinprim");
         int uvp = hasp ? attribsize(0, "point", "skinprimuv") : 0, uvr = hasr ? attribsize(0, "primitive", "skinprimuv") : 0;
-        foreach (int k; outk) {
-            vector best = 0;
-            float bs = -1;
-            int brp = -1; vector buv = 0;
-            for (int t = 0; t < 4 * %(tries)d; t++) {
-                if (t >= %(tries)d && bs >= 0) break;
-                float uu = rand(set(float(lid), float(k), t * 2 + 0.5)), vv = rand(set(float(lid), float(k), t * 2 + 1.5));
-                float rr = sqrt(uu), th = 2 * M_PI * vv;
-                vector q = oc + ofa * (osa * rr * cos(th)) + ofb * (osb * rr * sin(th));
-                int rp; vector ruv;
-                xyzdist(1, "@share>0", q, rp, ruv);
-                if (rp < 0) continue;
-                vector s = primuv(1, "P", rp, ruv), qn = prim_normal(1, rp, ruv), off = q - s;
-                if (length(off - dot(off, qn) * qn) > tol || oval_out(s, oc, ofa, ofb, osa, osb)) continue;
-                vector d = s - oc;
-                int gx = clamp(int((dot(d, ofa) + R) / cs), 0, G - 1), gy = clamp(int((dot(d, ofb) + R) / cs), 0, G - 1);
-                float m2 = cap;
-                for (int yy = max(gy - reach, 0); yy <= min(gy + reach, G - 1); yy++)
-                    for (int xx = max(gx - reach, 0); xx <= min(gx + reach, G - 1); xx++)
-                        for (int e = head[yy * G + xx]; e >= 0; e = nxt[e]) m2 = min(m2, distance2(s, gp[e]));
-                if (m2 > bs) { bs = m2; best = s; brp = rp; buv = ruv; }
-            }
-            if (bs < 0) continue;            // no place inside on the lock's skin: the root stays
-            vector d = best - oc;
-            int c = clamp(int((dot(d, ofb) + R) / cs), 0, G - 1) * G + clamp(int((dot(d, ofa) + R) / cs), 0, G - 1);
-            append(gp, best); append(nxt, head[c]); head[c] = len(gp) - 1;
-            if (slot[k] >= 0) { sp[slot[k]] = best; continue; }
-            int pr = o[k];
+        for (int j = 0; j < nr; j++) {
+            // the centre of its samples, put back on the skin (the whole skin: a rim prim is not in the region)
+            int sp2; vector suv2;
+            xyzdist(1, cen[j], sp2, suv2);
+            vector best = sp2 >= 0 ? primuv(1, "P", sp2, suv2) : cen[j];
+            int brp; vector buv;
+            xyzdist(1, "@share>0", best, brp, buv);
+            int pr = o[ks[j]];
             int pts[] = primpoints(0, pr);
             vector dl = best - point(0, "P", pts[0]);
             foreach (int p; pts) setpointattrib(0, "P", p, point(0, "P", p) + dl);
+            if (brp < 0) continue;
             if (hasp) {
                 setpointattrib(0, "skinprim", pts[0], brp);
                 if (uvp == 2) setpointattrib(0, "skinprimuv", pts[0], set(buv.x, buv.y));
@@ -1697,7 +1816,8 @@ for (int k = 0; k < n; k++) {
     if (ist) setprimattrib(0, "start_pos", pr, sp[slot[k]]);
 }
 foreach (int pr; drop) removeprim(0, pr, 1);
-""" % {"dmax": config.START_DENSITY_MAX, "umax": JOIN_MAX_U, "tries": OVAL_FILL_TRIES}
+""" % {"dmax": config.START_DENSITY_MAX, "umax": JOIN_MAX_U, "tries": OVAL_FILL_TRIES,
+       "lloyd": OVAL_LLOYD_STEPS}
 
 VEX_ROOT_PLACE = """// per strand (a prim wrangle: the lookups run in parallel; one detail wrangle cost 1.1 s on Helen):
 // where its root ends up (v@root_at), where along its lock it joins it (fit_u0, before root_spread
@@ -3918,7 +4038,8 @@ def build_network(sub) -> None:
     body_from = set(sub.children())
     begin = _node(sub, "block_begin", "foreach_begin", [to_cook], method=1, blockpath="../foreach_end")
     cut = _wrangle(sub, "region_cut", VEX_REGION_CUT, PRIM, [regions, begin])
-    frame0 = _wrangle(sub, "region_frame", VEX_REGION_FRAME, DETAIL, [cut, begin])
+    # v0.4: the whole skin with its owners (2) and the frozen split's Exclusive locks (3) for a Spread 0 lock's oval
+    frame0 = _wrangle(sub, "region_frame", VEX_REGION_FRAME, DETAIL, [cut, begin, regions, frozen])
     # the root steps read the mesh as modelled (mesh_pu), not MESH_CARRIED: an edit with the root handle in place
     # moves no root (the plan, After 037b's recheck)
     join = _wrangle(sub, "region_join", VEX_REGION_JOIN, PRIM, [frame0, begin, mesh_pu])
