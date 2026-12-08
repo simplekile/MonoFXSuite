@@ -12,7 +12,7 @@ ngay trên nhánh của 098 (sau 5781f6f), không chờ release. Không push / P
 | W1 Model + logic | Setting `spread_cm`, `territory_mode`; lớp `territory` (Strength); schema mới + đọc cảnh cũ; `region_owners` / local update theo luật mới; pytest | pytest pass; luật cũ chỉ còn ở đường đọc cảnh cũ | ✅ 100 · 5346c8a |
 | W2 Adapter + network | `_split_parts` đọc mặt nạ Territory; local update; thuộc tính cho Color by Territory; Paint theo lựa chọn (`grooming_masks`); accept bước mới | accept `--only` bước mới pass; Goat / Helen mở ra giống look (số sợi trước / sau) | ✅ 101 · 4b4c586 |
 | W3 Panel | Hàng setting Spread / Take-Share; lớp Territory dưới hàng lock / group; view Color by Territory; nút Paint theo lựa chọn; bỏ Influence, menu Overlap, Max reach Advanced | grab offscreen 400 / 760 / 1100, contrast, checklist dcc-panel-design | ✅ 102 · 5ce6601 |
-| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ◐ ghép W2+W3 vào claude/territory-w4, pytest 2149 pass |
+| W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ✅ bfaecac (GUI Helen edited + Goat, mục "W4 GUI thật") |
 
 ## Luật (bản đề xuất, W0 đo rồi chốt)
 
@@ -522,3 +522,39 @@ Spread > 0 giữ đường cũ. Code: `build_hda` (region_frame, region_start, r
 không lock đổi số sợi. `accept_v03 --only territory` (`accept5/`, 103 s): 14 / 14 pass + 1 not_here.
 
 **Chưa kiểm.** GUI thật; nhìn tóc trong viewport (hình là plot từ toạ độ gốc); lock whorl Spread 0; lock có lớp density.
+
+### W4 GUI thật trên bản cuối (bfaecac, 2026-12-08)
+
+Houdini GUI trên màn phụ (gui.lock, prefs riêng `houdini22.0`, fxhoudini MCP), panel dock thật, mọi thao tác qua
+controller / widget của panel. Hình: flipbook viewport và grab offscreen của panel, không chụp màn hình. Sandbox
+`t154_territory_w4/gui5/` (`out/gui_*.json`, `pics/`), helper `py/w5g.py`.
+
+| | Helen edited | Goat |
+|---|---|---|
+| Chữ cũ (Territory / Take / Share / Strength) trên nhãn, nút, tooltip, menu, dòng cây | 0 | 0 |
+| Exclusive (Off / On, mặc định Off), Root spread trong Advanced, Color by root area | có, chạy | có, chạy |
+| Sửa đầu tiên sau khi mở (Width 1.1, gồm bake) | hair_bang_11 177 -> 180 sợi, lock khác không đổi, 2.0 s | hair_top_10, 0 lock đổi số sợi, 399302 sợi giữ nguyên, 5.2 s |
+| Lock nướng: Width | hair_bang_12 13 -> 13 ô, mất 0 | hair_top_12 193 -> 213 ô, mất 0 (giữ skin cũ + vùng gốc) |
+| Lock nướng: Root spread 0 | 13 -> 7 ô, 0 ô ngoài oval | 213 -> 173 ô, 0 ô ngoài oval, 0 gốc ngoài oval |
+| Lock vẽ mới A: gốc / density x area / ngoài oval | 143 / 141.4 / 0 | 142 / 141.4 / 0 |
+| A: vòng trống lớn nhất / NN min (cm) | 0.126 / 0.053 | 0.068 / 0.061 |
+| Share (B dời 0.8 cm / trùng nét) | A 143, B 143 | A 142, B 142 |
+| B Exclusive | A 116, B 143, 0 ô chung | A 0, B 142 |
+| Width, median 5 (s) | 0.269 | 0.856 |
+| Handle lock mesh / lock vẽ, median 5 (s) | 0.281 / 0.263 | 0.841 / 0.728 |
+| Vẽ lock mới / xoá, median 5 (s) | 0.554 / 0.214 | 0.933 / 0.597 |
+
+Số gốc, vòng trống và Share / Exclusive trùng với lần chạy headless (`fu3/`). Exclusive On / Off và Root spread 0.5
+qua widget: lưu đúng, cập nhật region "local" chỉ lock đó (0.11 s). Cảnh cũ mở không đổi: bake byte-equal ở `fu2/`,
+`fu4/` (headless); trong GUI lần sửa đầu chỉ đổi lock được sửa.
+
+Hình: `gui5/pics/helen_edited_AB_roots.png`, `goat_try_AB_roots.png` (gốc trong khung oval),
+`*_colorby_rootarea_AB.png` (flipbook Color by root area), `*_panel_*.png` (panel), `helen_edited_0{1,2}_*.png`
+(lock nướng trước / sau Root spread 0).
+
+**Thấy thêm, ngoài W4, chưa sửa.** helen_edited có anim nối (`anim_wired` 1) mà Shot deform tắt: output 1 vẫn để
+các lock mesh ở chỗ shot (x 78, y 30, z 331, từ input 2 `OUT_HAIR_ANIM`), lock vẽ và scalp ở rest. Có từ trước
+thay đổi này; nên đo gốc lock nướng mesh của Helen trong khung oval không được (đếm ô thì được, ở trên).
+
+**Chưa kiểm.** Nhìn tóc mọc trong viewport ở cận cảnh (flipbook chụp xa, plot là từ toạ độ gốc); lock whorl
+Spread 0; lock có lớp density; Helen v01 trong GUI (chỉ headless).
