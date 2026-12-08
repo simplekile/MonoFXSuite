@@ -1489,6 +1489,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   replaces the Influence layer: a per-skin-cell mask like density (white = this lock may grow, black = not, a
   neighbour may), with Influence (strength), spread cm (folds Max reach) and take / share (folds Overlap) as the
   layer's parms; the 3-meaning Influence slider and the below-1 give-up rule go. 098 makes 2-3 mockups first.
+- **2026-12-08, Territory picked: mockup D (the user: "the best").** B's data model + C's painting: Spread (cm) and
+  Take / Share are lock settings inheriting All locks -> group -> lock like Density; a Territory layer = mask +
+  Strength under its lock or group row; view "Color by Territory" (each lock's skin and oval); paint follows the
+  selection (a lock paints its own layer, made on first use; a group its group's). Design in
+  `docs/plans/grooming_influence_review.md` section 5 (098's branch). v0.4 work, on hold with v0.4; no code yet.
+  Option C (5781f6f, with 099's scalp-only input) ships as the next v0.3.x after PR #88.
 - **2026-12-07, v0.4 on hold (the user: "v04 cứ hold đã, tập trung v03").** No new v0.4 work until the user
   resumes it. 094 (W5 network) and 091 (W4) commit what they have and stop; W1 round 4 (card 096) withdrawn, the
   next step is in 083's "Round 3" paragraph (section turn / centre clip on bang_16, bang_19, base_13; back_03 kink).
