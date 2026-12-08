@@ -510,6 +510,8 @@ MEASURED_TIP_MAX_SHARE = 0.2           # a run-on is at most this share of the s
 MEASURED_TIP_STATIONS_MIN = 3
 MEASURED_TIP_SCALE = (0.5, 4.0)       # the last station's recorded width over its samples' extent, kept within
                                        # this (hair_base_03: 2.2)
+MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
+                                       # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
 MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

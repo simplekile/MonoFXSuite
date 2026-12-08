@@ -3991,7 +3991,8 @@ def outline_rays(radii, rays: int = config.SECTION_RAYS):
     return np.sqrt(R[j] ** 2 * (1 - f) + R[(j + 1) % k] ** 2 * f)
 
 
-def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_start: bool = False):
+def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_start: bool = False, point=None,
+                 vertices=None):
     """Pure (numpy, v0.4 W1, pointed tips): the spine run on past its tip end to the card's own point. The mesh's
     spine stops short of the point (Helen: 0.4-1.6 cm, where the card is still wide), and `spine_offsets` folds the
     samples past the end onto the last station, so the hair stopped on a flat line as wide as the card. The point is
@@ -4000,7 +4001,12 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
     across the width axis / through it, as lock_width is measured, scaled to agree with the last spine station),
     down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point; the new stations are half the spine's
     spacing apart, at least `MEASURED_TIP_STATIONS_MIN`. `at_start`: the tip is the first point (a
-    flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc length share."""
+    flipped lock). `vertices`: the card's own points (the user, 2026-12-08, "the mesh's tip gathers into a single
+    point"): its point is the vertex nearest the last station that lies farthest past it along its tangent, and the
+    run-on ends exactly there; the samples set only the widths (a percentile of 4000 samples stopped 0.34 cm short of
+    hair_back_08's point; the vertex farthest along the mesh from the root is a side corner on a hooked or slanted
+    card, 2.4 cm behind hair_bang_04's). `point` gives the point itself. Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc
+    length share."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
     T = np.asarray(tangents, dtype=float).reshape(-1, 3)
@@ -4015,7 +4021,7 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
         return s_ / s_[-1] if s_[-1] > 0 else np.linspace(0.0, 1.0, len(Q))
 
     if at_start:
-        out = measured_tip(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S)
+        out = measured_tip(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S, point=point, vertices=vertices)
         Pn, Tn, Xn, Wn, Dn, Twn, _u, added = out
         Pn, Tn = Pn[::-1], -Tn[::-1]
         return Pn, Tn, Xn[::-1], Wn[::-1], Dn[::-1], Twn[::-1], arc_u(Pn), added
@@ -4030,8 +4036,16 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
     past = (e > 0) & (spine_offsets(P, T, X, S)[0] == K - 1)
     if int(past.sum()) < config.MEASURED_TIP_MIN_SAMPLES:
         return none
-    L = min(float(np.percentile(e[past], config.MEASURED_TIP_PCT)),
-            config.MEASURED_TIP_MAX_SHARE * step * (K - 1))
+    pt = None if point is None else np.asarray(point, dtype=float).reshape(3)
+    if pt is None and vertices is not None and len(vertices):
+        V = np.asarray(vertices, dtype=float).reshape(-1, 3)
+        Vk = V[spine_offsets(P, T, X, V)[0] == K - 1]
+        if len(Vk):
+            pt = Vk[int(np.argmax((Vk - P[-1]) @ t))]
+    if pt is not None and float((pt - P[-1]) @ t) <= 0:
+        pt = None                               # the spine already reaches past it: the samples decide
+    reach = float(np.percentile(e[past], config.MEASURED_TIP_PCT)) if pt is None else float((pt - P[-1]) @ t)
+    L = min(reach, config.MEASURED_TIP_MAX_SHARE * step * (K - 1))
     if step <= 0 or L < config.MEASURED_TIP_MIN_SHARE * step:
         return none
     n = max(config.MEASURED_TIP_STATIONS_MIN, int(math.ceil(2.0 * L / step)))   # half the spacing: a smooth narrowing
@@ -4045,6 +4059,8 @@ def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_sta
     # (slab centroids alone zigzag on a wide card end: hair_base_03 turned 40-80 deg from one station to the next)
     end_sel = past & (e >= L - 2 * h)
     c_tip = lat[end_sel].mean(axis=0) if end_sel.any() else np.zeros(3)
+    if pt is not None and L >= reach:
+        c_tip = (pt - P[-1]) - reach * t         # the card's own point, across the end's tangent
     q0, q1, q2 = P[-1], P[-1] + 0.5 * L * t, P[-1] + L * t + c_tip
     newP, ext_a, ext_b = [], [], []
     for j, ej in enumerate(at):

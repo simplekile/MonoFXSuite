@@ -2114,6 +2114,12 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
     pieces = _prim_values(raw, "piece", "i")
     g0s, g1s = _prim_values(raw, "root_gap0", "f"), _prim_values(raw, "root_gap1", "f")
     v0s, v1s = _prim_values(raw, "root_gap_v0", "v"), _prim_values(raw, "root_gap_v1", "v")
+    # each piece's own points (dist_from_root holds the hair mesh with `piece`): its point is one of them (pointed tips)
+    dg = _cooked(node, "dist_from_root")
+    DP = _point_array(dg, "P", 3).astype(float)
+    dpc = np.asarray(dg.pointIntAttribValues("piece"), dtype=np.int64)
+    dorder = np.argsort(dpc, kind="stable")
+    dstarts = np.searchsorted(dpc[dorder], np.arange(dpc.max() + 2 if len(dpc) else 1))
     unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
     n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
     today = _dt.date.today().isoformat()
@@ -2130,8 +2136,9 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         U, Tw = arrays["curveu"][pts], arrays["lock_twist"][pts]
         # pointed tips (2026-12-08): the record runs on past the spine's tip end to the card's own point
         lk = data.lock(lid)
-        P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel,
-                                                          at_start=bool(lk is not None and lk.root_flip))
+        flip = bool(lk is not None and lk.root_flip)
+        verts = DP[dorder[dstarts[pc]:dstarts[pc + 1]]] if 0 <= pc < len(dstarts) - 1 else DP[:0]
+        P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel, at_start=flip, vertices=verts)
         if added:
             U = Ux
         st, a, b = logic.spine_offsets(P, T, A, sel)
