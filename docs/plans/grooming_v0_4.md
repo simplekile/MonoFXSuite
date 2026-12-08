@@ -1465,6 +1465,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   (v0.3 note 19), whose fix the user chose as the lock's own measured sections (P6, v0.4 W1, on hold).
   Then the user picked that fix ("1"): W1 Measured resumes in 083 (lead merged in, measured sections to the
   mesh's tip, the 8 fails, t109's tip numbers on Helen); 083 says whether it lands in v0.3.x or v0.4, the user decides.
+  103 fixed the pile-up (d7dc84c: whorl roots laid on a disc whose centre lay off the oval, not the scalp edge; 2,097
+  near pairs -> 0; Exclusive leak 9 -> 0). Then the user said yes ("Ok làm đi") to two more: a Spread 0 lock's roots stay
+  in its oval under Root pull > 0 (helen_v01 0.85: 1,008 outside, 11,205 near pairs), and a lock under an Exclusive
+  one keeps roots on the part of its oval nobody takes (hair_base_07 under hair_base_10: 18 % free, 0 strands): to 103.
 
 - **2026-12-07, S-ROOT on a clean anim done (t136 + t135 `out_clean/`):** branch
   `claude/grooming-v04-s-anim-root-5ec895`, block "S-ROOT on a clean anim" in section 4. Clean anim = W2's rig mesh
