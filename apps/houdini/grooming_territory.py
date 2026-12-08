@@ -98,6 +98,18 @@ def mask_signature(layer_ids: Sequence[int], baked: Iterable[int]) -> str:
     return ",".join(f"{i}b" if i in b else str(i) for i in layer_ids)
 
 
+def lock_signatures(data: model.GroomData, on_layers, lock_ids, baked) -> dict:
+    """{lock: `mask_signature` of the Territory layers on it} ({} with none on), a group's layer by the lock's own group
+    in `data`, as `masks_by_prim` applies it: on a scalp without a `group` attribute the rule's `groups_of` is "" for
+    every lock, and a group layer read through it was missing from its locks' signatures (t154 W4: a stroke on a new
+    group layer over baked locks was taken for a stroke on baked layers only, and the prims under it kept their owner)."""
+    if not on_layers:
+        return {}
+    group_of = {lk.id: lk.group for lk in data.locks}
+    return {lid: mask_signature([m.id for m in on_layers if m.applies(lid, group_of.get(lid, ""))], baked)
+            for lid in lock_ids}
+
+
 def mask_changes(changed, old_keys: dict, new_keys: dict, old_masks: dict, new_sigs: dict, touched: dict) -> dict:
     """{lock: prims} for the changed locks whose key differs only in its mask, under the same layers as at the last split,
     all of them baked layers (`logic.territory_update`'s `mask_only`): the prims a stroke touched now or at the last
@@ -263,9 +275,7 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     t1 = time.perf_counter()
     info: dict = {}
     mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen, md, info)
-    on = [m for m in data.territory_layers() if m.on]
-    sigs = {lid: mask_signature([m.id for m in on if m.applies(lid, groups_of.get(lid, ""))], info.get("baked", ()))
-            for lid in roots} if on else {}
+    sigs = lock_signatures(data, [m for m in data.territory_layers() if m.on], roots, info.get("baked", ()))
     keys = {}
     for lid in roots:
         m = mask.get(lid)

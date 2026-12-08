@@ -121,3 +121,17 @@ def test_a_stroke_on_baked_layers_names_only_the_prims_touched_now_or_at_the_las
     rec = __import__("json").loads(gt.masks_record({1: sig, 2: ""}, {7: np.array([3]), 8: np.zeros(0)}))
     assert rec == {"locks": {"1": "7b"}, "touched": {"7": [3]}}
 
+
+
+def test_a_group_layer_is_in_the_signature_of_its_locks_even_on_a_scalp_without_groups():
+    """t154 W4 (Helen: the scalp has no `group` attribute, so the rule sees one group ""): the masks apply a group's
+    Territory layer by each lock's own group, so the signature must too. Without it a stroke on a new group layer over
+    baked locks read as "a stroke on baked layers only" and decided again only the baked layer's touched prims: 9 prims
+    under the stroke kept a lock whose mask there was 0."""
+    d = data_with_locks(3)
+    d.locks[2].group = "h"
+    baked = d.add_mask(name="Territory l1", kind="territory", scope="locks", locks=[1])
+    grp = d.add_mask(name="Territory g", kind="territory", scope="group", group="g")
+    sigs = gt.lock_signatures(d, [baked, grp], [1, 2, 3], {baked.id})
+    assert sigs == {1: f"{baked.id}b,{grp.id}", 2: f"{grp.id}", 3: ""}
+    assert gt.lock_signatures(d, [], [1, 2], ()) == {}
