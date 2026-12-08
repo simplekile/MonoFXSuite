@@ -15,8 +15,9 @@ viewer state (as `brush_keys.py` is to Paint's).
   redesign" and "Spikes S1-S4 run"):
   - Two steps. Select: a click on hair picks a lock, a drag from empty space boxes locks (a lock is in the box when
     its spine crosses it, `box_locks`); Enter edits the picks, a double-click edits that one lock alone. Edit: the
-    picked locks show their handles; a click or box picks handles; a click on another lock's hair does nothing (its
-    tooltip says Esc picks other locks). Esc: Edit -> Select (picks kept) -> tool off (`step_event`).
+    picked locks show their handles; a click or box picks handles; a click on another lock's hair does nothing, a
+    double-click on it edits it instead (Shift: as well, `edit_switch`; the user, 2026-12-09). Esc: Edit -> Select
+    (picks kept) -> tool off (`step_event`).
   - Modifiers as Houdini's viewport (`pick_mode`): none replaces, Shift adds, Ctrl removes, Ctrl + Shift toggles; N
     picks all (every shown lock / every handle of the edited locks), Shift + N none (`key_pick`). A plain click on
     empty space picks nothing (Houdini's rule; Shift / Ctrl on empty space change nothing).
@@ -461,15 +462,35 @@ def _with_handles(picks: Picks, pairs: list) -> Picks:
     return Picks(picks.locks, out)
 
 
+OTHER_LOCK_HINT = "Double-click edits it (Shift: as well)"
+
+
+def edit_switch(picks: Picks, hit: int | None, add: bool = False):
+    """A double-click in Edit on lock `hit` (the user, 2026-12-09: "while editing one lock, double-clicking another lock
+    should edit that lock straight away"). The picks to edit, or None (nothing to change):
+    - another lock: it alone is edited, no handle picked; with `add` (Shift) it joins the edited locks, their picked
+      handles kept;
+    - one of several edited locks: that lock alone, its picked handles kept (`solo`, B7' item 12); with `add` nothing.
+    The handle mode (Move / Section) and the view stay: only the picks change, one pick step as any pick."""
+    if hit is None:
+        return None
+    hit = int(hit)
+    if hit not in picks.locks:
+        if add:
+            return Picks(list(picks.locks) + [hit], {lk: list(v) for lk, v in picks.handles.items()})
+        return Picks([hit], {})
+    return None if add else solo(picks, hit)
+
+
 def click_lock(step: str, picks: Picks, hit: int | None, shift: bool = False, ctrl: bool = False):
     """A click (no drag) on hair, `hit` the lock under it or None (empty space). Returns (picks, message).
     Select: the lock picked by the modifiers (`pick_mode`); a plain click on empty space picks nothing. Edit: the
-    locks never change (Edit never picks another lock); a click on another lock says Esc picks other locks; a plain
+    locks never change on a click (a double-click switches, `edit_switch`); a click on another lock says so; a plain
     click on empty space or on an edited lock's hair drops the picked handles."""
     mode = pick_mode(shift, ctrl)
     if step == STEP_EDIT:
         if hit is not None and int(hit) not in picks.locks:
-            return picks.copy(), "Esc picks other locks"
+            return picks.copy(), OTHER_LOCK_HINT
         if mode == PICK_REPLACE:
             return Picks(picks.locks), ""
         return picks.copy(), ""
@@ -517,7 +538,7 @@ def solo(picks: Picks, hit: int | None):
 
 def step_event(step: str, picks: Picks, event: str, hit: int | None = None):
     """Select <-> Edit. `event`: "enter" (Select with locks picked -> Edit them), "double" (a double-click on lock
-    `hit`: in Select, Edit that lock alone; in Edit, nothing: Edit never picks another lock), "esc" (Edit -> Select
+    `hit`: in Select, Edit that lock alone; in Edit, nothing here: `edit_switch` decides), "esc" (Edit -> Select
     with the picks kept; Select with locks picked -> none picked (B7', the user 2026-12-03); Select with none ->
     `STEP_OFF`). Returns (step, picks); the picks change only by a double-click or Esc in Select, each then one pick
     undo step."""
@@ -683,7 +704,7 @@ def lock_tooltip(info: dict, step: str = STEP_SELECT, editing: Iterable[int] = (
     other locks."""
     name = str(info.get("name", ""))
     if step == STEP_EDIT and info.get("id") not in list(editing):
-        return f"{name}\nEsc picks other locks"
+        return f"{name}\nDouble-click edits it; Shift + double-click edits it as well"
     facts = ["edited" if info.get("edited") else "not edited"]
     if info.get("count"):
         facts.append(f"{int(info['count'])} handles")
@@ -832,7 +853,7 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
                      {"id": "handles", "label": "Handles", "key": "- / +", "value": ""}],
             [{"id": "move", "label": "Move the picked: drag a handle", "key": "LMB drag"},
              {"id": "ops", "label": "Paste shape on the picked", "key": "Ctrl+Shift+V"},
-             {"id": "solo", "label": "Edit one of the locks", "key": "double-click"},
+             {"id": "solo", "label": "Edit another lock", "key": "double-click"},
              # v0.3: tilt, width and thickness are dragged in Section mode (U), not on the rings here
              {"id": "section", "label": "Tilt, width, depth: Section mode", "key": "U"}] + in_place,
             picking + [{"id": "box", "label": "Box", "key": "LMB drag"}], esc)}
@@ -1264,7 +1285,7 @@ def status_text(rec: ToolRecord, n_locks: int) -> str:
                     "Shift + drag width, Ctrl + Shift + drag depth; [ / ] falloff; T / R / E: Houdini's handle")
         if rec.step == STEP_EDIT:
             return ("MONO Grooming: Edit points. Pick handles and drag them (T / R / E: move, rotate, scale); "
-                    "U: Section, tilt and width; - / + handles; Esc picks other locks")
+                    "U: Section, tilt and width; - / + handles; double-click another lock edits it")
         if n_locks == 0:
             return "MONO Grooming: Edit points. Pick locks: click their hair or drag a box; Esc ends"
         return ("MONO Grooming: Edit points. Enter edits the picked locks, a double-click edits one; "

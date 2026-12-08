@@ -1782,23 +1782,34 @@ class PointsTool(object):
         return used
 
     def onMouseDoubleClickEvent(self, kwargs):
-        """A double-click on a lock in Select edits it alone (in Edit nothing: Edit never picks another lock)."""
+        """A double-click on a lock in Select edits it alone. In Edit (the user, 2026-12-09) it edits the lock under the
+        mouse straight away, whichever is drawn (hair, mesh or outline: `_lock_at`), no handle picked; Shift adds it to
+        the edited locks; on one of several edited locks it edits that one alone (B7' item 12). The mode and the view
+        stay (`pk.edit_switch`)."""
         try:
             if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             dev = kwargs["ui_event"].device()
             M, size = self._matrix()
             lid = self._lock_at(M, size, (float(dev.mouseX()), float(dev.mouseY())))
-            STATS["double"] = {"hit": lid, "step": pk.STATE.step}
+            shift = bool(dev.isShiftKey())
+            STATS["double"] = {"hit": lid, "step": pk.STATE.step, "shift": shift}
             if pk.STATE.step == pk.STEP_EDIT:
-                # B7' item 12: with several locks, a double-click edits that one alone; Esc brings the others back
-                one = pk.solo(LIVE.get("solo_from") or self.picks, lid)
-                if one is None:
+                other = lid is not None and int(lid) not in self.picks.locks
+                if other:
+                    new = pk.edit_switch(self.picks, lid, add=shift)
+                    LIVE.pop("solo_from", None)     # a new lock to edit: Esc goes back to Select with it picked
+                    why = "double-click: edit another lock" + (" as well" if shift else "")
+                else:
+                    # B7' item 12: with several locks, a double-click edits that one alone; Esc brings the others back
+                    new = None if shift else pk.solo(LIVE.get("solo_from") or self.picks, lid)
+                    if new is not None and not LIVE.get("solo_from"):
+                        LIVE["solo_from"] = self.picks.copy()
+                    why = "double-click: one lock"
+                if new is None:
                     return False
-                if not LIVE.get("solo_from"):
-                    LIVE["solo_from"] = self.picks.copy()
                 self.cur = None
-                self._write_picks(one, "double-click: one lock")
+                self._write_picks(new, why)
                 return True
             if lid is None:
                 return False
