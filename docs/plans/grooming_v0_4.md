@@ -1470,6 +1470,13 @@ counted: the production pilot after the release, and any spike that sends a deci
   103 had already merged the lead (c3a756c), so the v0.3.x Root area is branch `claude/grooming-v03x-root-area` at
   b3f479e. The user: Measure only on the artist's click ("Chỉ khi bấm"), Detect never measures, scenes byte-equal.
   083 ports Measured onto `claude/grooming-v03x-measured` from that branch (schema 10 Territory, 11 Measured; v0.4 12).
+  Port done and checked (611a75d: + 103's first-split b23f527 and first-draw 03ec81a fixes; pytest, accept 39/39,
+  byte-equal without Measure, GUI pass). Speed against PR #88 (083, notes `speed_v03x_b9e3e8a_vs_pr88.md`): most edits
+  faster (Goat handle 1.0 -> 0.5 s GUI), slower: Helen Update regions 0.54 -> 1.0 s (per-point Python writes), Exclusive
+  3.9 s on Goat and Helen's root drag with overlap off (baked locks recompute the whole scalp); defect: a non-root
+  handle turns the root frame and re-splits (Goat). The user wants 50 ms per action; agreed meaning ("1"): live preview
+  under 50 ms while dragging (the split and full cook wait for release), full result under 0.3 s, plus the three fixes.
+  083 builds it on the same branch. Parallel lock cooking is a later, separate job.
 
 - **2026-12-08, Root area coverage left as it is (the user: "Để vậy đi").** 103's Helen pictures (sandbox
   `t154_territory_w4/gui6/`): on the new rule (every lock Root spread 0, no bake) Helen's ovals cover 12 % of the
