@@ -1489,6 +1489,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   replaces the Influence layer: a per-skin-cell mask like density (white = this lock may grow, black = not, a
   neighbour may), with Influence (strength), spread cm (folds Max reach) and take / share (folds Overlap) as the
   layer's parms; the 3-meaning Influence slider and the below-1 give-up rule go. 098 makes 2-3 mockups first.
+- **2026-12-08, Territory W2+W3 merged, W4 checked; two rule changes (the user: "Đồng ý 1 2").** W2 (4b4c586) +
+  W3 (5ce6601) merged into `claude/territory-w4` (7b53cac, pytest 2149); W4 by 103 on `claude/territory-w4-check-63cd13`
+  (2 fixes d96256a / 5fc46c6, accept --only territory 12/12, old scenes byte-equal). Decided: (1) a lock's roots are
+  scattered inside its root oval, same strand count (17-27 % fell outside by up to 0.34 cm, the cell size);
+  (2) Share adds: each lock keeps its full density in an overlap; Take beats Share, inside an oval overlap too
+  (today Take never enters another lock's oval, so at Spread 0 it did nothing). 103 does both. Open: what a Territory
+  layer does at Spread 0 (a lock reaches only its oval and always grows there, so painting changes nothing) and the
+  group stroke speed (1.1 s Helen / 3.9 s Goat).
 - **2026-12-08, Territory picked: mockup D (the user: "the best").** B's data model + C's painting: Spread (cm) and
   Take / Share are lock settings inheriting All locks -> group -> lock like Density; a Territory layer = mask +
   Strength under its lock or group row; view "Color by Territory" (each lock's skin and oval); paint follows the
