@@ -1999,7 +1999,7 @@ def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread,
             continue
         if cut is None or float(cut) < 0.0:          # no limit: the pieces of the group holding the oval
             if g not in comp_of:
-                comp_of[g] = _components(np, adjacency, grp == g)
+                comp_of[g] = _components_cached(np, adjacency, grp == g, g)
             lab = comp_of[g]
             out[lid] = rows[np.isin(lab[rows], np.unique(lab[seeds]))].astype(np.int64)
             continue
@@ -2018,6 +2018,24 @@ def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread,
                     heapq.heappush(heap, (nd, j))
         out[lid] = np.asarray(sorted(dist), dtype=np.int64)
     return out
+
+
+def _components_cached(np, adjacency, allowed, key):
+    """`_components`, kept on the adjacency (the adapter keeps one per scalp) while `allowed` is the same: a baked lock
+    reaches its whole group, and the walk over Goat's 95,456 prims cost 0.13 s on every edit."""
+    cache = getattr(adjacency, "_components", None)
+    if cache is None:
+        cache = {}
+        try:
+            adjacency._components = cache
+        except AttributeError:
+            return _components(np, adjacency, allowed)
+    got = cache.get(key)
+    if got is not None and np.array_equal(got[0], allowed):
+        return got[1]
+    lab = _components(np, adjacency, allowed)
+    cache[key] = (allowed.copy(), lab)
+    return lab
 
 
 def _components(np, adjacency, allowed):
@@ -2159,17 +2177,14 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     full_ch = ch - set(oval_only)
     cand = set()
     old_of: dict[int, set] = {lid: set() for lid in oval_only}
-    for i, ls in enumerate(old_lists):
+    for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
         if not ls:
             continue
-        for lid in ls:
-            if lid in full_ch:
-                cand.add(i)
-                break
-        if oval_only:
-            for lid in ls:
-                if lid in old_of:
-                    old_of[lid].add(i)
+        if full_ch and not full_ch.isdisjoint(ls):
+            cand.add(i)
+        for lid, at in old_of.items():
+            if lid in ls:
+                at.add(i)
     for lid, a in new.items():
         if lid not in oval_only:
             cand.update(a.tolist())
@@ -2190,11 +2205,14 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
             if i in pos:
                 lists[pos[i]].append(lid)
     lists = [sorted(x) for x in lists]
-    reach: dict[int, list[int]] = {}
-    for i, ls in zip(idx, lists):
-        for lid in ls:
-            reach.setdefault(lid, []).append(i)
-    reach_a = {lid: np.asarray(v, dtype=np.int64) for lid, v in reach.items()}
+    import itertools
+    lens = np.fromiter(map(len, lists), dtype=np.int64, count=len(lists))
+    flat = np.fromiter(itertools.chain.from_iterable(lists), dtype=np.int64, count=int(lens.sum()))
+    at = np.repeat(np.asarray(idx, dtype=np.int64), lens)
+    o = np.argsort(flat, kind="stable")
+    flat, at = flat[o], at[o]
+    cut = np.nonzero(np.diff(flat))[0] + 1
+    reach_a = {int(f[0]): a for f, a in zip(np.split(flat, cut), np.split(at, cut)) if len(f)}
     owners, w = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
                                  rows=idx)
     return (idx, owners, lists, w) if with_weights else (idx, owners, lists)
