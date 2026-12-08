@@ -8,8 +8,8 @@ ngay trên nhánh của 098 (sau 5781f6f), không chờ release. Không push / P
 
 | Việc | Nội dung | Xong khi | Trạng thái |
 |---|---|---|---|
-| W0 Spike luật | Luật Territory thuần numpy trong `logic` (mục "Luật"), nướng split cũ thành mặt nạ, đo trên Goat / Helen | số sợi từng lock, % gốc ngoài oval, thời gian; quyết câu hỏi Q1-Q3 | ○ |
-| W1 Model + logic | Setting `spread_cm`, `territory_mode`; lớp `territory` (Strength); schema mới + đọc cảnh cũ; `region_owners` / local update theo luật mới; pytest | pytest pass; luật cũ chỉ còn ở đường đọc cảnh cũ | ○ |
+| W0 Spike luật | Luật Territory thuần numpy trong `logic` (mục "Luật", Q1 đã chốt), nướng split cũ thành mặt nạ, đo trên Goat / Helen | số sợi từng lock, % gốc ngoài shape, skin trọc, thời gian; quyết Q3 | ◐ 100 |
+| W1 Model + logic | Setting `spread_cm`, `territory_mode`; lớp `territory` (Strength); schema mới + đọc cảnh cũ; `region_owners` / local update theo luật mới; pytest | pytest pass; luật cũ chỉ còn ở đường đọc cảnh cũ | ◐ 100 |
 | W2 Adapter + network | `_split_parts` đọc mặt nạ Territory; local update; thuộc tính cho Color by Territory; Paint theo lựa chọn (`grooming_masks`); accept bước mới | accept `--only` bước mới pass; Goat / Helen mở ra giống look (số sợi trước / sau) | ○ |
 | W3 Panel | Hàng setting Spread / Take-Share; lớp Territory dưới hàng lock / group; view Color by Territory; nút Paint theo lựa chọn; bỏ Influence, menu Overlap, Max reach Advanced | grab offscreen 400 / 760 / 1100, contrast, checklist dcc-panel-design | ○ |
 | W4 Kiểm | GUI trên màn phụ (vẽ lock, sơn vùng lock, sơn vùng group), flipbook, grooming-check, accept các bước bị đụng | báo số + hình cho anh | ○ |
@@ -33,13 +33,13 @@ Bỏ: thanh Influence (3 nghĩa), menu Influence Mode, Max reach trong Advanced,
 
 ## Câu hỏi cần chốt (W0 đo để trả lời)
 
-- **Q1, lock mesh không dưới lớp nào**: anh mô tả "chỉ oval + lan cm". Hôm nay lock mesh lấy skin chủ yếu theo
-  "mesh của nó nằm trên skin" (mesh limit). Chia theo khoảng cách gốc đơn thuần đã từng làm fringe Helen hỏng: 19/61
-  lock trọc, 59 % gốc nằm dưới mesh lock khác. Đề xuất (tốt nhất): lock mesh có **vùng tự động** = chỗ mesh của nó
-  nằm trên skin (như hôm nay), coi như một lớp trắng sẵn; lớp Territory sơn lên trên để sửa. Lock vẽ (không mesh):
-  oval + Spread. W0 đo cả hai cách trên Helen và Goat.
-- **Q2, Spread mặc định**: đề xuất 2.5 cm cho lock vẽ (như forehead Goat), lock mesh không giới hạn trong vùng tự
-  động của nó + Spread ngoài vùng đó. W0 đo.
+- **Q1, CHỐT (anh, qua lead 077, 2026-12-08): lãnh thổ mặc định = đúng shape của lock trên skin.** Lock mesh: chỗ mesh
+  của nó nằm trên skin; lock vẽ: oval / shape của nó. **Spread mặc định 0**: không lan ra ngoài shape. Ô skin không
+  shape nào phủ: **trọc**. Hai shape chồng lên nhau: mặc định **Share hoàn toàn** (cả hai mọc, chia mật độ). Take / Share,
+  Strength và lớp Territory chỉ dùng khi artist muốn phân xử một chỗ. Luật mục "Luật" đổi theo: bước 3 (tầm lan) mặc
+  định 0 cm; bước 4 (Take) chỉ khi artist chọn Take; ô ngoài mọi shape trọc. W0 đo trên Goat / Helen: số sợi, skin
+  trọc, gốc ngoài shape, so với hôm nay.
+- **Q2, Spread mặc định**: đã chốt theo Q1: 0 cm cho mọi lock.
 - **Q3, Strength khi nhiều lớp**: nhân Strength của các lớp, hay lấy lớp gần nhất (lock > group > All)? Đề xuất
   nhân, như mặt nạ.
 
