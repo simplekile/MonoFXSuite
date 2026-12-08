@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, _lucide_icon
-from tools.fx.grooming import logic
+from tools.fx.grooming import config, logic
 from tools.fx.grooming.layers import GB_RANGE, MODE_LABELS, MODE_SHORT, SEL_LAYER, VIEW_LABELS
 
 LUCIDE.update({
@@ -82,7 +82,8 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")
         parts.append((text, TEXT_PRIMARY))
     elif kind == "territory":
-        parts.append(("Territory" + ("" if row["on"] else ", off"), TEXT_LABEL))
+        # mockup D: its Strength in the status column, as a density layer shows its D
+        parts.append((f"{row.get('strength', 1.0):g}" + ("" if row["on"] else ", off"), TEXT_LABEL))
     elif kind == "influence":
         # note 49: says what it is, not a density (the user: make it read as a different kind)
         parts.append(("× Influence" + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else ""), TEXT_LABEL))
@@ -122,8 +123,10 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
                                       f" {round(row['opacity'] * 100)}%")
     elif kind == "territory":
         icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
-        item.setToolTip(U.COL_NAME, "Territory layer: where the locks under its owner may grow (its mask) and how"
-                                    " strongly (Strength); adds no hair (double click or F2 renames)")
+        item.setToolTip(U.COL_NAME, "Territory layer: where the locks under its owner may grow (its mask: white yes,"
+                                    " black no) and how strongly they take skin (Strength); it adds no hair (double"
+                                    " click or F2 renames)")
+        item.setToolTip(U.COL_STATUS, f"Strength {row.get('strength', 1.0):g}" + ("" if row["on"] else ", off"))
     elif kind == "influence":
         icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
         item.setToolTip(U.COL_NAME, "Influence layer: multiplies the Influence of the locks under its owner where its"
@@ -184,8 +187,9 @@ def build_tree_tools(ui, head: QHBoxLayout) -> None:
     ui._layer_tools = {
         "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
                         "add_density_layer"),
-        "influence": tool("target", "New influence layer: on the selected row; its mask multiplies the locks'"
-                                    " Influence (not density)", "add_influence_layer"),
+        "territory": tool("target", "New Territory layer: on the selected row; its mask says where the locks may"
+                                    " grow (not density). Paint territory makes and paints it in one go",
+                          "add_territory_layer"),
         "paint": tool("plus", "New paint layer: in the selected density layer's mask (a fill layer: right click)",
                       "add_mask_layer", "paint"),
         "up": tool("chevron-up", "Move up: the layer (the upper layer wins)", "move_layer", True),
@@ -202,13 +206,13 @@ def update_tree_tools(ui, props: dict) -> None:
         return
     layer = props.get("layer") if props.get("kind") == SEL_LAYER else None
     kind = layer["layer"] if layer else None
-    tools["paint"].setEnabled(kind in ("density", "influence", "paint", "fill"))
+    tools["paint"].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
     for name in ("up", "down", "delete"):
-        tools[name].setEnabled(kind in ("density", "influence", "paint", "fill"))
+        tools[name].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
     one = not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1)
     tools["density"].setEnabled(one)
-    if "influence" in tools:
-        tools["influence"].setEnabled(one)
+    if "territory" in tools:
+        tools["territory"].setEnabled(one)
 
 
 class _RowBar(QWidget):
@@ -330,7 +334,11 @@ def show_row_bar(ui, props: dict) -> None:
     elif layer["layer"] == "influence":
         lay.addWidget(U._label("× Influence", "small"))
     elif layer["layer"] == "territory":
-        lay.addWidget(U._label("Territory", "small"))
+        lay.addWidget(U._label("Strength", "small"))
+        lay.addWidget(_field(ui, f"{layer.get('strength', 1.0):g}", 52, "Strength: how strongly its locks take skin"
+                             " where they Take (layers on one lock multiply)",
+                             lambda v: ui._fire("set_layer", lid, strength=max(0.0, min(
+                                 config.TERRITORY_STRENGTH_MAX, v)))))
     else:
         combo = U._Combo()
         combo.setMinimumContentsLength(6)
@@ -340,7 +348,7 @@ def show_row_bar(ui, props: dict) -> None:
         combo.setToolTip("How this layer blends with the mask under it")
         combo.currentIndexChanged.connect(lambda _i: ui._fire("set_layer", lid, mode=combo.currentData()))
         lay.addWidget(combo)
-    if layer["layer"] != "base":
+    if layer["layer"] not in ("base", "territory"):   # a Territory layer has no opacity: its mask says it all
         lay.addWidget(_field(ui, f"{round(layer['opacity'] * 100)}%", 62, "Opacity, %",
                              lambda v: ui._fire("set_layer", lid, opacity=max(0.0, min(100.0, v)) / 100.0)))
     bar.fit()
@@ -592,6 +600,26 @@ def _clear_button(ui) -> QToolButton:
     return cl
 
 
+def _paint_territory_button(ui, text: str, tip: str, event: str, *args) -> QWidget:
+    """Paint territory (mockup D): one button, a paint icon, the brush on the selection's Territory mask."""
+    z = ui.z
+    b = QToolButton()
+    b.setText("  " + text)
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    b.setIcon(_lucide_icon("brush", z.px(15), TEXT_LABEL))
+    b.setToolTip(tip)
+    b.setAccessibleName(text)
+    b.setMinimumHeight(z.px(28))
+    b.clicked.connect(lambda: ui._fire(event, *args))
+    holder = QWidget()
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(z.px(4), z.px(6), 0, z.px(4))
+    row.addWidget(b)
+    row.addStretch(1)
+    holder.button = b
+    return holder
+
+
 def layer_props(ui, props: dict) -> None:
     """Properties of the selected layer, as the Loader's inspector (the user's pick "C", t74): information first
     (Details, label / value rows), then what is set (Values / Brush), foldable sections remembered per viewer.
@@ -616,11 +644,21 @@ def layer_props(ui, props: dict) -> None:
                                 " button, or right-click a row."))
         lay.addStretch(1)
         return
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         sec = _section(ui, "Details", "details")
         sec.addWidget(_rows(ui, details))
         sec = _section(ui, "Values", "values")
-        if kind == "density":
+        if kind == "territory":   # v0.4 (mockup D): Strength on the layer, Spread / Take-Share on the locks
+            lo, hi = props.get("strength_range", (0.0, 10.0))
+            sec.addWidget(_ValueRow(ui, "Strength", layer.get("strength", 1.0), lo, hi,
+                                    lambda v: ui._fire("set_layer", lid, strength=v), clamp=True,
+                                    tip="How strongly its locks take skin where they are set to Take: the stronger"
+                                        " wins. Layers on one lock multiply. 1: as without the layer"))
+            if props.get("note"):
+                sec.addWidget(_note(ui, props["note"]))
+            sec.addWidget(_paint_territory_button(ui, "Paint this layer", "Paint its mask: white, its locks may"
+                                                  " grow there; black, they may not", "paint_territory_layer", lid))
+        elif kind == "density":
             lo, hi = props.get("range", (0.0, 400.0))
             sec.addWidget(_ValueRow(ui, "Density", layer["density"], lo, hi,
                                     lambda v: ui._fire("set_layer", lid, density=v), unit="/cm²",
@@ -869,8 +907,8 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
     if kind == "base":
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
+        menu.addAction(_lucide_icon("target", z.px(15)), "New territory layer").triggered.connect(
+            lambda: ui._fire("add_territory_layer"))
         return
     if kind == "paint":
         menu.addAction(_lucide_icon("brush", z.px(15)), "Paint" if not row.get("painting") else "Paint off").triggered.connect(
@@ -883,11 +921,11 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
         lambda: ui._fire("add_mask_layer", "paint"))
     menu.addAction(_lucide_icon("paint-bucket", z.px(15)), "New fill layer").triggered.connect(
         lambda: ui._fire("add_mask_layer", "fill"))
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
+        menu.addAction(_lucide_icon("target", z.px(15)), "New territory layer").triggered.connect(
+            lambda: ui._fire("add_territory_layer"))
     menu.addSeparator()
     on = row.get("on", True)
     menu.addAction(_lucide_icon("eye-off" if on else "eye", z.px(15)), "Turn off" if on else "Turn on").triggered.connect(
@@ -965,3 +1003,59 @@ def close_settings(ui) -> None:
 __all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "build_tree_tools", "layer_menu", "layer_props",
            "make_layer_item", "set_paint_state", "show_row_bar", "show_settings", "update_tree_tools"]
 
+
+
+# ---------------------------------------------------------------------------
+# TERRITORY section of a lock / group / All locks (v0.4, mockup D, the user's pick 2026-12-08)
+# ---------------------------------------------------------------------------
+def territory_section(ui, props: dict) -> None:
+    """Above SETTINGS: Spread and Where others are (Take / Share) as setting rows (inherited like Density), the
+    layers on the row and Outside root area, then Paint territory. The head carries Color by Territory (view state)."""
+    rows = props.get("territory") or []
+    info = props.get("territory_info") or []
+    paint = props.get("territory_paint")
+    if not rows and not info and not paint:
+        return
+    U = _ui()
+    z = ui.z
+    lay = ui._props_lay
+    head = QHBoxLayout()
+    head.setContentsMargins(z.px(4), 0, 0, z.px(4))
+    head.addWidget(U._label("TERRITORY", "caps"))
+    head.addStretch(1)
+    on = bool(props.get("territory_view"))
+    view = QToolButton()
+    view.setText("  Color by Territory")
+    view.setProperty("toggle", True)
+    view.setCheckable(True)
+    view.setChecked(on)
+    view.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    view.setIcon(_lucide_icon("target", z.px(15), ACCENT if on else TEXT_LABEL))
+    view.setToolTip("Color the viewport by territory: each lock's skin in its colour, its root area outlined, bare"
+                    " skin grey (view only, not saved; also Display > Color by)")
+    view.setAccessibleName("Color by Territory")
+    view.clicked.connect(lambda checked: ui._fire("set_display", None,
+                                                  "territory" if checked else getattr(ui, "_color_back", "lock")))
+    head.addWidget(view)
+    ui._territory_view_btn = view
+    holder = QWidget()
+    holder.setLayout(head)
+    lay.addWidget(holder)
+    lay.addWidget(U._line())
+    for s in rows:
+        row = U._SettingRow(
+            s, z, lambda key, value: ui._fire("set_value", key, value),
+            lambda key: ui._fire("reset_value", key),
+            lambda key, value: ui._fire("preview_value", key, value), compact=ui._compact())
+        ui._setting_rows[s["key"]] = row
+        lay.addWidget(row)
+    if info:
+        lay.addSpacing(z.px(6))
+        lay.addWidget(_rows(ui, info))
+    if paint:
+        w = _paint_territory_button(ui, paint.get("text", "Paint territory"), paint.get("tip", ""),
+                                    "paint_territory")
+        w.button.setEnabled(bool(paint.get("enabled")))
+        ui._territory_paint_btn = w.button
+        lay.addWidget(w)
+    lay.addSpacing(z.px(18))

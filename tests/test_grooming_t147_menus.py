@@ -367,7 +367,7 @@ def test_lock_menu_is_layout_a(panel) -> None:
     words = [t for t in texts if t]
     assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
-                     "Reset settings", "Reset shape", "Edit points    Enter"]
+                     "Reset settings", "Reset shape", "Edit points    Enter", "Paint territory"]
     assert texts.count("") == 3   # separators between the blocks
     assert all(not a.icon().isNull() for a in menu.actions() if a.text())
     paste = next(a for a in menu.actions() if a.text() == "Paste settings")
@@ -396,7 +396,8 @@ def test_group_menu_is_layout_a_and_delete_is_red(panel) -> None:
     adapter, ui, c = panel
     menu, texts = _menu_texts(ui, (ctl.SEL_GROUP, "back"))
     assert [t for t in texts if t] == ["Hide", "Isolate    I", "Frame    F", "Display", "Rename    F2", "Color",
-                                       "Paste settings", "Exclude group from hair", "Reset settings", "Delete group"]
+                                       "Paste settings", "Exclude group from hair", "Reset settings",
+                                       "Paint territory", "Delete group"]
     next(a for a in menu.actions() if a.text() == "Exclude group from hair").trigger()
     _menu, texts = _menu_texts(ui, (ctl.SEL_GROUP, "back"))
     assert "Include group in hair" in texts
