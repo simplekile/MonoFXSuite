@@ -476,6 +476,16 @@ MEASURED_KEY_TOL = 0.01
 # outline moved ~20 % station to station and Section's area map zigzagged the strands (stack kink 109 deg); sigma 3
 # cleared that and section_outside (round 2's diagnostic, t136 qc_sm3)
 MEASURED_SMOOTH_STATIONS = 3.0
+# v0.4 W1 (2026-12-08, the user's pick for pointed mesh-lock tips, v0.3 note 19): the record runs on past the spine's
+# tip end to the mesh's own point (`logic.measured_tip`): Helen's spines stop 0.4-1.6 cm short of it, where the card is
+# still wide, so the hair stopped on a flat line. The point = this percentile of the samples' reach past the end;
+# no extension when fewer samples than MIN lie past the end or the reach is under SHARE of a station's spacing
+MEASURED_TIP_PCT = 99.0
+MEASURED_TIP_MIN_SAMPLES = 8
+MEASURED_TIP_MIN_SHARE = 0.25
+MEASURED_TIP_MAX_SHARE = 0.2           # a run-on is at most this share of the spine's length (a curled cap's far side
+                                       # lies past its end too; only samples nearest the last station count)
+MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
 # v0.4 acceptance item 15: a groom with no hair mesh (drawn locks only): Detect changes nothing and says so

@@ -185,3 +185,65 @@ def test_measured_smooth_keeps_a_steady_card_and_calms_noise():
     assert np.abs(np.diff(R2, axis=0)).mean() < 0.3 * np.abs(np.diff(Rn, axis=0)).mean()
     R3, C3 = logic.measured_smooth(Rn[:1], C[:1])
     assert np.allclose(R3, Rn[:1]) and np.allclose(logic.measured_smooth(Rn, C, 0)[0], Rn)
+
+
+def _tapered_card(n=6000, tip=12.0, seed=0):
+    """Samples of a flat card along +y from 0 to `tip`, width 2 at the root narrowing to 0 at the tip (x across,
+    z through, thickness 0.4 x its width)."""
+    rng = np.random.default_rng(seed)
+    y = rng.uniform(0, tip, n)
+    w = 2.0 * (1 - y / tip)
+    return np.stack([rng.uniform(-0.5, 0.5, n) * w, y, rng.uniform(-0.5, 0.5, n) * 0.4 * w], 1)
+
+
+def _spine(k=11, end=10.0):
+    y = np.linspace(0, end, k)
+    P = np.stack([np.zeros(k), y, np.zeros(k)], 1)
+    w = 2.0 * (1 - y / 12.0)
+    return P, np.tile([0.0, 1, 0], (k, 1)), np.tile([1.0, 0, 0], (k, 1)), w, 0.4 * w, np.zeros(k)
+
+
+def test_measured_tip_runs_on_to_the_cards_point():
+    """2026-12-08 (pointed tips): a spine that stops 2 short of the card's point is run on to it, narrowing to it."""
+    P, T, A, W, D, Tw = _spine()
+    S = _tapered_card()
+    Pn, Tn, An, Wn, Dn, Twn, u, added = logic.measured_tip(P, T, A, W, D, Tw, S)
+    assert added >= 2 and len(Pn) == 11 + added
+    assert np.allclose(Pn[:11], P) and np.allclose(Tn[:11], T) and np.allclose(Wn[:11], W)
+    assert 11.7 < Pn[-1, 1] <= 12.0 and abs(Pn[-1, 0]) < 0.1
+    assert Wn[-1] == pytest.approx(config.MEASURED_TIP_WIDTH_MIN * W[-1]) and np.all(np.diff(Wn[10:]) <= 1e-12)
+    assert Wn[11] < W[-1] and np.all(np.diff(Dn[10:]) <= 1e-12)
+    assert u[0] == 0 and u[-1] == pytest.approx(1.0) and np.all(np.diff(u) > 0)
+    assert np.allclose(np.linalg.norm(Tn, axis=1), 1) and np.allclose(np.einsum("ij,ij->i", Tn, An), 0, atol=1e-9)
+
+
+def test_measured_tip_leaves_a_spine_that_reaches_the_point():
+    P, T, A, W, D, Tw = _spine(end=12.0 - 0.01)
+    out = logic.measured_tip(P, T, A, W, D, Tw, _tapered_card())
+    assert out[-1] == 0 and np.allclose(out[0], P)
+
+
+def test_measured_tip_at_the_start_for_a_flipped_lock():
+    P, T, A, W, D, Tw = _spine()
+    S = _tapered_card()
+    rev = logic.measured_tip(P[::-1], -T[::-1], A[::-1], W[::-1], D[::-1], Tw[::-1], S, at_start=True)
+    fwd = logic.measured_tip(P, T, A, W, D, Tw, S)
+    assert rev[-1] == fwd[-1]
+    assert np.allclose(rev[0][::-1], fwd[0]) and np.allclose(rev[3][::-1], fwd[3])
+    assert np.allclose(-rev[1][::-1], fwd[1])       # the tangents keep the record's direction (tip to root)
+
+
+def test_measured_tip_ignores_a_curled_caps_far_side():
+    """A card curled back over itself (Helen's base caps): its far side lies past the spine's end along the last
+    tangent but is nearest other stations; only the end's own samples set the point, within the share cap."""
+    P, T, A, W, D, Tw = _spine()
+    S = _tapered_card()
+    far = S[S[:, 1] < 6] + np.array([0.0, 0.0, 0.0])
+    far[:, 1] = 30.0 - far[:, 1]          # a strip at y 24..30, nearest the end station only through y
+    far[:, 0] += 5.0                      # beside the spine: its nearest station is the last
+    far2 = S[S[:, 1] < 6].copy()
+    far2[:, 2] += 3.0                     # behind the root half, past nothing: never counted
+    out = logic.measured_tip(P, T, A, W, D, Tw, np.vstack([S, far2]))
+    assert 11.7 < out[0][-1, 1] <= 12.0
+    capped = logic.measured_tip(P, T, A, W, D, Tw, np.vstack([S, far]))
+    assert capped[0][-1, 1] <= 10.0 + config.MEASURED_TIP_MAX_SHARE * 10.0 + 1e-9
