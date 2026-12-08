@@ -6,7 +6,8 @@ level, blocks in the same order everywhere, a line between them:
 
     lock row   Hide / Isolate I / Frame F / Display ›
                Duplicate Ctrl+D / Copy settings / Paste settings of <lock> / Move to group ›
-               Confirm match / Flip root / Exclude from hair / Reset settings / Reset shape
+               Confirm match / Flip root / Exclude from hair / Reset settings / Reset shape /
+               Measure from the mesh (Measure again from the mesh; locks of the mesh, v0.3.x Measured)
                Edit points Enter / Delete drawn lock Del
     group row  Hide / Isolate I / Frame F / Display ›
                Rename F2 / Color › / Paste settings of <lock> / Exclude group (Include group) / Reset settings
@@ -52,6 +53,9 @@ LUCIDE.setdefault("tag", '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-
                          '<circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>')
 LUCIDE.setdefault("sprout", '<path d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 '
                             '1 5a5 5 0 0 1-1 3"/><path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4"/><path d="M5 21h14"/>')
+LUCIDE.setdefault("ruler", '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 '
+                           '1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 '
+                           '2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>')
 LUCIDE.setdefault("archive", '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 '
                              '0 2-2V8"/><path d="M10 12h4"/>')
 
@@ -103,6 +107,15 @@ def _picked(ui, row: dict, key: str | None = None) -> list:
     same = [r for r in ui._selected_rows() if r.get("kind") == row["kind"]]
     rows = same if any(r["id"] == row["id"] for r in same) else [row]
     return [r["id"] for r in rows if key is None or r.get(key)]
+
+
+def _row_of(ui, lock_id) -> dict:
+    """The lock row of this id (picked rows first; {} when the panel has none)."""
+    for r in ui._selected_rows():
+        if r.get("kind") == SEL_LOCKS and r["id"] == lock_id:
+            return r
+    item = getattr(ui, "_rows", {}).get((SEL_LOCKS, lock_id))
+    return (item.data(_U().COL_NAME, _U().ROLE_ROW) or {}) if item is not None else {}
 
 
 def _groups(ui) -> list[dict]:
@@ -204,6 +217,17 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
     act = menu.addAction(_icon(ui, "untilt"), "Reset shape")
     act.setEnabled(bool(edited))
     act.triggered.connect(lambda: ui._fire("reset_shape", edited))
+    # Measured (v0.3.x): a lock of the mesh grows from its card measured once, only when the artist asks (one undo
+    # step, the lock or the picked locks); a measured one may be measured again (its Section edits asked first)
+    mesh = [i for i in _picked(ui, row) if not _row_of(ui, i).get("drawn")]
+    fresh = [i for i in mesh if not _row_of(ui, i).get("measured")]
+    again = [i for i in mesh if _row_of(ui, i).get("measured")]
+    if fresh:
+        menu.addAction(_icon(ui, "ruler"), "Measure from the mesh").triggered.connect(
+            lambda: ui._fire("measure_locks", fresh))
+    if again:
+        menu.addAction(_icon(ui, "refresh"), "Measure again from the mesh").triggered.connect(
+            lambda: ui._fire("measure_again", again))
     menu.addSeparator()
     menu.addAction(_icon(ui, "handles"), "Edit points    Enter").triggered.connect(
         lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("set_tool", S.TOOL_POINTS)))

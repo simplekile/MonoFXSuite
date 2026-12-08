@@ -258,6 +258,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         self.xray = True        # selected: the others see-through bands (False: every lock as strands)
         self._solo_before: dict | None = None   # eyes before an Alt+click, put back by the next one
         self._publish_armed: tuple | None = None      # what the publish warning named; a 2nd click goes on
+        self._measure_armed: tuple | None = None      # the locks Measure again warned about; a 2nd click goes on
         self.unit_cm = DEFAULT_UNIT_CM
         self._drag_origin: str | None = None   # groom_data before a slider drag (preview_value)
         self._infos_for: str | None = None    # _infos_key of the data lock_infos was read for
@@ -1712,8 +1713,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                                "Root flipped" if flip else "Root at the end nearer the scalp")
 
     # ------------------------------------------------------------------
-    # v0.4 W1: measured locks (plan 5.1; the panel parts wait for A5: the offer line, the shape chooser's
-    # "Measured", the lock row menu's "Measure again from the mesh")
+    # Measured locks (v0.3.x, from v0.4 W1, plan 5.1): only the artist's click measures (the user's pick
+    # 2026-12-08); the lock row menu's "Measure from the mesh" / "Measure again from the mesh"
     # ------------------------------------------------------------------
     def measure_offer(self) -> str:
         """The offer line ("N locks still follow the modelled mesh: Measure locks"), "" when none does."""
@@ -1743,10 +1744,14 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         ids = [int(i) for i in (ids or [])]
         if call is None or self.node is None or not ids:
             return False
+        key = tuple(sorted(ids))
+        drop_edits = drop_edits or self._measure_armed == key     # the second click on the same locks goes on
+        self._measure_armed = None
         got = self._run("Measure again", lambda: call(self.node, ids, drop_edits))
         if got is None:
             return False
         if got["needs_confirm"]:
+            self._measure_armed = key
             self.view.set_message(got["warn"], error=True)
             return False
         self.refresh()
@@ -2208,6 +2213,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("step_handles", controller.step_handles)
     ui.on("handles_auto", controller.handles_auto)
     ui.on("reset_shape", controller.reset_shape)
+    ui.on("measure_locks", controller.measure_locks)      # v0.3.x Measured: the lock menu, a lock or the selection
+    ui.on("measure_again", controller.measure_again)
     ui.on("set_drawn_value", controller.set_drawn_value)
     ui.on("delete_drawn", controller.delete_drawn)
     ui.on("drawn_selected", controller.drawn_selected)

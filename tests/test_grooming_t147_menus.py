@@ -367,7 +367,7 @@ def test_lock_menu_is_layout_a(panel) -> None:
     words = [t for t in texts if t]
     assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
-                     "Reset settings", "Reset shape", "Edit points    Enter"]
+                     "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter"]
     assert texts.count("") == 3   # separators between the blocks
     assert all(not a.icon().isNull() for a in menu.actions() if a.text())
     paste = next(a for a in menu.actions() if a.text() == "Paste settings")
@@ -610,3 +610,49 @@ def test_a_drawn_lock_is_named_after_its_group() -> None:
     assert p(None, None) == "drawn" and p(config.DELETED_GROUP, config.DELETED_GROUP_NAME) == "drawn"
     taken = ["hair_top_01", "hair_top_03", "drawn_01"]
     assert logic.lock_name(p("hair_top", "hair_top"), taken) == "hair_top_04"
+
+
+# ---- Measure (v0.3.x Measured: only the artist's click measures, the user's pick 2026-12-08) ----
+def _measure_adapter(adapter):
+    calls = []
+
+    def measure_locks(node, ids=None):
+        d = adapter.read_data(None)
+        got = [i for i in ids if d.lock(i) is not None and not d.lock(i).drawn]
+        calls.append(("measure", list(ids)))
+        return {"measured": got, "missing": []}
+
+    def measure_again(node, ids, drop_edits=False):
+        calls.append(("again", list(ids), drop_edits))
+        if not drop_edits:
+            return {"measured": [], "missing": [], "needs_confirm": True, "warn": "drops the Section edits"}
+        return {"measured": list(ids), "missing": [], "needs_confirm": False, "warn": ""}
+    adapter.measure_locks, adapter.measure_again = measure_locks, measure_again
+    return calls
+
+
+def test_measure_from_the_lock_menu_measures_that_lock(panel) -> None:
+    adapter, ui, c = panel
+    calls = _measure_adapter(adapter)
+    menu, _ = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
+    next(a for a in menu.actions() if a.text() == "Measure from the mesh").trigger()
+    assert calls == [("measure", [1])]
+
+
+def test_a_drawn_lock_has_no_measure_and_a_measured_one_measures_again(panel) -> None:
+    adapter, ui, c = panel
+    _menu, texts = _menu_texts(ui, (ctl.SEL_LOCKS, 5))
+    assert "Measure from the mesh" not in texts and "Measure again from the mesh" not in texts
+    from tools.fx.grooming import ui as U
+    item = ui._rows[(ctl.SEL_LOCKS, 1)]
+    item.setData(U.COL_NAME, U.ROLE_ROW, dict(item.data(U.COL_NAME, U.ROLE_ROW), measured=True))
+    _menu, texts = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
+    assert "Measure again from the mesh" in texts and "Measure from the mesh" not in texts
+
+
+def test_measure_again_asks_once_then_the_second_click_goes_on(panel) -> None:
+    adapter, ui, c = panel
+    calls = _measure_adapter(adapter)
+    assert not c.measure_again([1])
+    assert c.measure_again([1])
+    assert calls == [("again", [1], False), ("again", [1], True)]
