@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer
@@ -1784,6 +1785,8 @@ class GroomingUI(QWidget):
         self._icons: list[tuple[Any, str, str, int]] = []  # (button, icon, colour, px at size 1)
         self._icon_buttons: list[QToolButton] = []   # 28 px icon buttons, sized again with the UI size
         self._message_full = ""   # the result line's whole text (the label may show it cut to two lines)
+        self._child_focus: tuple[QWidget | None, float] = (None, 0.0)   # `_focus_back`
+        QApplication.instance().focusChanged.connect(self._note_focus)
         prefs = load_prefs()
         self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
         apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
@@ -2569,6 +2572,32 @@ class GroomingUI(QWidget):
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
         self._fire("hidden")   # the viewport draws every lock in its colour again
+
+    # Docked in Houdini, a press anywhere in the panel ends with Houdini's own setFocus on the panel's root widget
+    # (its "QT_Feel"), a few ms after Qt gave the clicked widget the focus: F2, typed names and Del then went to
+    # Houdini's hotkeys ("Set Keys on All Channels", t128 A5 GUI p12). The root takes nothing itself, so the focus
+    # goes back to the widget that took it on that press.
+    FOCUS_BACK_S = 0.25
+
+    def _note_focus(self, _old, new) -> None:
+        try:
+            if new is not None and new is not self and self.isAncestorOf(new):
+                self._child_focus = (new, time.perf_counter())
+        except RuntimeError:     # this panel's C++ object is gone
+            pass
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        w, t = self._child_focus
+        if w is not None and time.perf_counter() - t < self.FOCUS_BACK_S:
+            QTimer.singleShot(0, lambda w=w: self._focus_back(w))
+
+    def _focus_back(self, w) -> None:
+        try:
+            if QApplication.focusWidget() is self and w.isVisible() and self.isAncestorOf(w):
+                w.setFocus(Qt.FocusReason.MouseFocusReason)
+        except RuntimeError:     # the widget was deleted meanwhile
+            pass
 
     def _fire(self, event: str, *args, **kwargs) -> None:
         cb = self._callbacks.get(event)
