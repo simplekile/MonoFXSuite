@@ -150,3 +150,51 @@ của nó), Take có mặt nạ, GUI thật.
 
 GUI (chỉ hython, đường controller headless); bản thử chỉ có luật mặc định (Share, Spread 0, không mặt nạ); sợi của bake
 mới đo trên Goat (Helen chỉ so tập chủ); shot deform; Spread > 0 cục bộ.
+
+### Q1 chốt lại (anh, qua lead 077): chỉ oval + Spread, mesh không cho lãnh thổ
+
+Anh: mesh thường do artist kéo nhanh, không căn hết được, nên lãnh thổ mặc định của MỌI lock (mesh và vẽ) = oval gốc +
+Spread (mặc định 0); chồng: Share; cảnh cũ vẫn bake owners (Spread không giới hạn). Bảng trên (theo shape) không còn
+là mặc định. Đo lại, HEAD c8166c0 (luật = `logic.territory_*` của 7e381ff), hython, rest, Region subdivisions 2, mọi
+lock cùng Spread, Share; "hôm nay" như trên. Sợi / lock: tỉ lệ mới chia hôm nay.
+
+| Spread | Goat trọc cm² | Goat sợi | Goat trung vị | Goat lock ±25 % | Helen ed. trọc cm² | Helen ed. sợi | Helen ed. trung vị | Helen ed. lock ±25 % | Helen v01 trọc cm² | Helen v01 sợi |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hôm nay | 4,568 | 399,302 | 1 | 76 / 76 | 0 | 99,925 | 1 | 62 / 62 | 0 | 99,927 |
+| 0 | 5,689 | 226,839 | 0.33 | 9 | 561 | 15,841 | 0.30 | 23 | 561 | 15,746 |
+| 1 cm | 5,279 | 322,299 | 0.63 | 20 | 462 | 30,677 | 0.57 | 7 | 466 | 30,098 |
+| 2 cm | 4,784 | 436,954 | 0.85 | 25 | 339 | 49,106 | 0.99 | 7 | 349 | 47,544 |
+| 2.5 cm | 4,553 | 491,774 | 0.96 | 24 | 289 | 56,606 | 1.11 | 8 | 303 | 54,422 |
+| 3 cm | 4,322 | 545,373 | 1.05 | 25 | 243 | 63,463 | 1.21 | 9 | 263 | 60,452 |
+| 4 cm | 3,878 | 649,177 | 1.13 | 26 | 153 | 76,912 | 1.49 | 6 | 183 | 72,437 |
+| 6 cm | 3,101 | 828,704 | 1.47 | 19 | 27 | 95,942 | 1.61 | 5 | 49 | 92,605 |
+
+(skin các group có lock: Goat 6,348 cm², Helen 636.4 cm². Sợi Helen không cố định như ở bảng shape: mật độ theo diện
+tích có chủ.)
+
+- **Goat**: Spread 2.5 cm cho trọc như hôm nay (4,553 / 4,568 cm²), trung vị sợi / lock 0.96, nhưng chỉ 24 / 76 lock
+  trong ±25 %: hôm nay mỗi lock Goat mọc theo luật Compete quanh oval, mới thì Share đều quanh oval; chồng 868 cm²
+  (hôm nay 213).
+- **Helen: Spread phải ~6 cm** mới gần hết trọc (27 cm² helen_edited, 49 cm² v01; hôm nay 0), và lúc đó 96 % ô có 2+
+  lock (Share chồng gần khắp đầu), chỉ 5 / 62 lock trong ±25 % sợi, trung vị 1.61. Oval Helen nhỏ so với skin: Spread 0
+  để trọc 87 % ô. Không Spread nào giữ được phân bố Helen hôm nay (tốt nhất 23 / 62 ở Spread 0, khi đó tổng sợi còn
+  16 %). Cảnh Helen cũ vẫn đúng nhờ bake; chỗ khác là cảnh mới dựng kiểu Helen (mesh phủ cả đầu) sẽ trọc tới khi artist
+  tăng Spread / vẽ lớp Territory.
+- Hình: `pics/goat_oval_vs_today.png` (hôm nay, Spread 0, 2.5 cm), `pics/helen_edited_oval_vs_today.png` (hôm nay, 0,
+  2.5, 6 cm): xám trọc, màu một lock, trắng 2+ lock.
+- Theo điều kiện của lead (Spread cần > 3 cm thì báo trước): Helen cần ~6 cm, đã báo lead kèm hình.
+
+Độ trễ (bản thử update cục bộ của luật chỉ oval, Spread 0, cùng đường panel headless, trung vị 5 lần; HEAD 7e381ff):
+
+| thao tác | Goat hôm nay | Goat chỉ oval | Helen edited hôm nay | Helen edited chỉ oval |
+|---|---:|---:|---:|---:|
+| Width | 0.97 s | 0.30 s | 0.28 s | 0.13 s |
+| kéo handle giữa (lock mesh) | 1.24 s | 0.29 s | 0.40 s | 0.18 s |
+| kéo handle (lock vẽ) | 1.15 s | 0.38 s | 0.35 s | 0.23 s |
+| vẽ lock mới (rồi undo) | 2.00 s | 0.31 s | 0.41 s | 0.16 s |
+| lần sửa vùng đầu sau khi mở | 8.19 s | 0.75 s | 2.47 s | 0.38 s |
+
+0 ô lệch so với luật đầy đủ sau mọi lần sửa. Không còn `region_mesh` (mesh không cho lãnh thổ): phần vùng còn ~0.06 s
+(Goat: đọc input 0.02, gốc / oval 0.003, luật 0.007 trên 6-26 ô, ghi 0.02); phần còn lại là cook Groom. Chỗ vẫn toàn
+skin: thông tin skin (centroid, group: 0.006 s) và đọc danh sách lock phủ mỗi ô (0.002 s). Chưa đo: Spread > 0 cục bộ
+(Dijkstra từ oval của lock đổi, trên vùng của nó), Take, mặt nạ, GUI thật.
