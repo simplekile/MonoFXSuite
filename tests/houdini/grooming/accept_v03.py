@@ -667,7 +667,7 @@ def step_territory():
                                             and ab["spread_unlimited"] == ab["locks"]), ab,
             "a Territory layer and Spread no limit per lock, flag cleared", "", ev)
         differ = (v.get("bake") or {}).get("differ", 0)
-        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] != "stroke c"]
+        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] not in ("stroke c", "group stroke c")]
         add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
             {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
              for s in edits},
@@ -683,9 +683,19 @@ def step_territory():
             f"a 1 cm stroke: prims change within 3 cm, only gaining the lock, <= 500 decided again, off rule <= {differ}"
             " (an older split: nothing changes)",
             "a stroke on a baked Territory layer", ev)
+        gs = v.get("group_stroke") or {}
+        if gs and gs["regions"].get("mode") == "none":
+            ok = gs["changed"] == 0
+        else:
+            ok = bool(gs and gs["c_lost"] and gs["off_rule_near_cm3"] == 0 and gs["off_rule"] <= differ)
+        add(f"terr_{tag}_group_stroke", ok,
+            {k: gs.get(k) for k in ("changed", "c_lost", "off_rule", "off_rule_near_cm3", "regions", "s")},
+            f"a 1 cm black stroke on a new group layer: lock c loses skin there, 0 prims off the full rule within 3 cm,"
+            f" off rule <= {differ} (an older split: nothing changes)",
+            "t154 W4: a group layer on a scalp without groups", ev)
         add(f"terr_{tag}_undo_back", bool(v["undo_vs_baked"]["out0_same"] and v["undo_vs_baked"]["out1_same"]
                                           and v["undo_vs_baked"]["owner_sets_differ"] == 0 and not v.get("errors")),
-            v["undo_vs_baked"], "5 undos: outputs and owners as baked", "", ev)
+            v["undo_vs_baked"], "7 undos: outputs and owners as baked", "", ev)
 
 
 NOT_HERE = {

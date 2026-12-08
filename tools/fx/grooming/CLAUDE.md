@@ -2328,3 +2328,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     from the stroke; now 0.46 / 0.20 s, prims within 1.3 cm.
   - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
     `tests/test_grooming_territory*.py`.
+  - W4 GUI check (plan "W4 kết quả", sandbox `tests/t154_territory_w4/`): every name the panel asks through `_call(name)`
+    must be exported by the adapter (`territory_layer` was only in `grooming_masks`: Paint territory on a group said
+    "update the suite"; a test reads the names now). A lock's layer signature (`lock_signatures`) applies a group layer by
+    the lock's group in `data`, as the masks do, never by the rule's `groups_of` ("" on a scalp without a `group`
+    attribute: Helen, Goat): read through it, a stroke on a new group layer passed for a baked-only stroke and the prims
+    under it kept their owner. A stroke on a layer that is not baked re-decides the reach of every lock under it (a baked
+    scene: the whole skin, Goat 3.8 s a stroke).

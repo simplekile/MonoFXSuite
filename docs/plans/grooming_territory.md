@@ -291,3 +291,96 @@ về đúng byte lúc bake.
   cạnh lock nướng có Spread 0 (mặc định), không phải -1. Có nên copy không là quyết định của anh / lead.
 - Helen v01 (split trước rule 3) không cập nhật cục bộ tới khi Update regions.
 - Shot deform, Goat sợi sau sửa (chỉ so tập chủ và hash output).
+
+## W4 kết quả (session kiểm W4, nhánh `claude/territory-w4-check-63cd13` từ 7b53cac, 2026-12-08)
+
+Houdini 22.0.466 GUI trên màn phụ (DELL U2720Q, `gui.lock`, prefs riêng, PID riêng), điều khiển qua fxhoudini MCP gọi
+controller của panel docked (không chuột / phím thật), đa luồng. Sandbox `E:/01 Dev/sandbox/claude/grooming/tests/t154_territory_w4/`
+(cảnh copy từ t155 trong `work/`, module kiểm `py/w4.py` / `py/w4g.py`, số trong `out/`, hình flipbook + grab panel trong
+`pics/`). Hai lỗi tìm thấy, đã sửa có test: d96256a, 5fc46c6 (dưới).
+
+### Cảnh cũ mở ra (bake, GUI đa luồng)
+
+| cảnh | sợi trước / sau | out0 / out1 | tập chủ khác | lock đổi số sợi | bake |
+|---|---:|---|---:|---:|---:|
+| goat_try | 399,302 / 399,302 | byte-equal / byte-equal | 0 | 0 / 76 | 3.0 s (79 lớp) |
+| helen_edited | 99,929 / 99,929 | byte-equal / byte-equal | 0 | 0 / 62 | 0.85 s (`differ` 28) |
+| helen_v01 | 95,464 / 95,464 | byte-equal / byte-equal | 0 | 0 / 61 | 0.53 s (rule cũ, `differ` 613) |
+
+Sửa đầu tiên sau khi mở (Width 1.1 qua panel, gồm bake): Helen 2.1 s (vùng 0.82), chỉ hair_bang_11 đổi sợi (177 -> 180);
+Goat 5.0 s (vùng 2.96), không lock nào đổi sợi. Dòng trạng thái không có câu "Influence converted to Territory layers
+(N locks)" mục "Đọc cảnh cũ" nói: panel chỉ nói việc vừa làm ("Lock width × = 1.1 on hair_bang_11").
+
+### Độ trễ (GUI, trung vị 5 lần: lệnh panel + cook output 0; viewport chưa vẽ trong lúc đo)
+
+| thao tác | Helen GUI | Helen W2 headless | Goat GUI | Goat W2 headless |
+|---|---:|---:|---:|---:|
+| Width (lock mesh) | 0.29 (vùng 0.13) | 0.29 | 0.78 (0.40) | 0.76 |
+| kéo handle giữa (lock mesh) | 0.27 (0.11) | 0.41 | 0.72 (0.42) | 0.73 |
+| kéo handle lock vẽ | 0.27 (0.13) | 0.36 | 0.79 (0.43) | 0.75 |
+| vẽ lock mới | 0.57 (0.10) | 0.33 | 0.90 (0.33) | 0.74 |
+| nét cọ lớp nướng của lock | 0.48 / 0.41 | 0.42 | 0.91 / 0.67 | 1.24 |
+| nét cọ lớp group mới (sau fix) | 1.14 (24,320 ô) | | 3.8-3.9 (95,456 ô) | |
+| Take lần đầu trên lock nướng | 0.98 | | 3.9 | 4.1 |
+
+Vẽ lock mới chậm hơn headless ~0.2 s ở cả hai (hook ghi của Draw lock + refresh panel). Lock mesh đo: Helen hair_bang_11,
+Goat hair_top_35; lock vẽ: Helen drawn_01, Goat forehead_03.
+
+### Lock vẽ mới (Spread 0 mặc định)
+
+| cảnh | lock | oval (nửa trục) | ô có | tâm ô xa nhất (d oval) | sợi | gốc ngoài oval | xa nhất ngoài viền |
+|---|---|---|---:|---:|---:|---:|---:|
+| Helen | hair_base_22 | 1.0 x 0.3 cm | 5 | 0.95 | 66 | 18 (d max 1.50) | 0.34 cm |
+| Goat | main_01 | 1.0 x 0.3 cm | 3 | 0.64 | 160 | 27 (d max 1.59) | |
+
+Luật đúng (mọi ô của lock có tâm trong oval), nhưng gốc rải trên cả ô: ô skin chỗ đó ~0.2 cm² (~0.45 cm cạnh) so với
+oval sâu 0.6 cm, nên 27-17 % gốc nằm ngoài viền oval tới ~0.34 cm. Muốn "gốc nằm trong oval" đúng nghĩa thì cần cắt gốc
+theo oval khi rải hoặc ô mịn hơn: quyết định của anh / lead, chưa sửa.
+
+### Sơn Territory, Take / Share, Strength
+
+- Lock (Paint territory trên lock nướng, dùng lại lớp "Baked split"): nét trắng 1 cm cho Helen hair_base_05 thêm 11 ô
+  (3,822 -> 3,885 sợi, hair_base_02 nhường 63), xa nhất 1.17 cm; Goat hair_top_12 thêm 10 ô (20,235 -> 20,569). Nét đen
+  0.8 cm trong ô của lock, ngoài oval: Helen 1 ô bỏ lock (thành trọc: lock khác nướng có mặt nạ 0 ở đó), Goat 0 ô. Mặt nạ
+  nhạt dần ở rìa cọ còn > 0 nên lock vẫn mọc (Share chỉ chia mật độ theo e, một mình thì không giảm): nét đen mềm gần như
+  không đổi gì cho tới khi đen hẳn.
+- Group (Paint theo lựa chọn trên group): **lỗi 1** — "This MONO Grooming adapter has no territory_layer: update the
+  suite": panel W3 gọi `adapter.territory_layer`, W2 để hàm trong `grooming_masks` không export qua adapter (test panel
+  stub adapter). Lock trên chạy được chỉ vì lớp đã có. Sửa d96256a (+ test mọi tên `_call(...)` của panel có trong adapter).
+- **Lỗi 2** — nét đen trên lớp group mới của hair_back (Helen): 9 ô dưới nét vẫn giữ hair_back_11 dù mặt nạ = 0 (10 ô lệch
+  luật đầy đủ quanh nét). Nguyên nhân: `parts()` ghi chữ ký lớp của lock bằng `groups_of` của luật, = "" khi skin không có
+  thuộc tính `group` (Helen, Goat), còn mặt nạ áp lớp group theo group của lock trong data; nét bị coi là "nét chỉ trên lớp
+  nướng" (`mask_only`) và chỉ tính lại ô nướng bị chạm. Sửa 5fc46c6 (`lock_signatures`, test). Sau fix: 0 ô lệch luật; Goat 0.
+- Giá của fix: lớp group / All / nhiều lock không nướng không đi `mask_only`, mỗi nét tính lại cả reach của lock dưới
+  lớp, ở cảnh nướng (Spread không giới hạn, skin không group) là cả skin: Helen 1.14 s, Goat 3.8-3.9 s mỗi nét; và kéo các
+  ô split cũ không theo luật về luật (Helen 28 ô, xa tới 15 cm). Muốn nhanh: lưu giá trị lớp không nướng lúc split để biết
+  ô nào nét chạm (như `touched` của lớp nướng). Chưa làm: việc riêng, báo lead.
+- Take: Take trên một lock khi hàng xóm Share không đổi ô nào (Helen hair_base_22, Goat hair_tail_01: 0 ô): theo code
+  (`territory_owners` bước 3), lock Share luôn được giữ, Take chỉ giành với lock Take khác. Tooltip panel nói "Take: the
+  lock takes the skin from the others". Đặt Take thêm cho hàng xóm: Helen hair_base_14 -> 10 ô đổi, hair_base_22 66 -> 107
+  sợi; Goat hair_tail_03 -> 68 ô đổi (1,494 -> 1,587, hair_tail_01 1,141 -> 1,079). Luật hay tooltip đúng: anh / lead chốt.
+- Strength lớp của hair_base_22 (Take, trong oval chung với lock Share): 0.3 / 1 / 3 -> 83 / 107 / 130 sợi, hàng xóm
+  giảm tương ứng; mỗi lần 0.36-0.38 s (5 ô).
+- Color by Territory: menu và drawable chạy (xám đậm trọc, màu lock, trắng chung, oval theo màu lock). Trắng dưới shading
+  ra xám nhạt, vẫn phân biệt được với xám trọc 0.32.
+
+### grooming-check và accept
+
+- `qc_metrics` (helen_edited, ref v006): FAIL 1 check, `root_spacing_low` 0.40 (ref 0.51, giới hạn 0.45); mọi check khác ok.
+  Cùng cảnh với suite trước Territory (0.1.52, `t152_new_drawn/base_suite`): bảng check trùng từng dòng, nên lỗi có sẵn từ
+  trước trên cảnh này, không do Territory (outputs byte-equal). `qc/helen_edited*/qc_report.md`. `qc_capture` (hình GUI)
+  không chạy: hình của W4 là flipbook ở `pics/`.
+- `accept_v03 --only territory` thêm bước `terr_*_group_stroke` (nét đen 1 cm trên lớp group mới của lock c: c mất ô ở
+  đó, 0 ô lệch luật trong 3 cm). **12 / 12 pass** (+1 not_here), `t154_territory_w4/accept2/`:
+  helen_edited: bake byte-equal, 4 sửa đúng luật (<= 28), nét lớp nướng 30 ô trong 1.32 cm, nét lớp group hair_bang mới: c mất
+  1 ô, 0 ô lệch luật (tính lại 24,320 ô, vùng 1.56 s), 7 undo về đúng byte; helen_v01: split cũ, không đổi gì. Lần chạy
+  trước (`accept/`) fail 2 check `local_is_the_rule` chỉ vì bộ đếm bước chưa loại bước mới; đã sửa. Chưa chạy bước mới
+  trên code trước fix 5fc46c6 (pytest của fix có kiểm phần thuần).
+
+### Chưa kiểm
+
+- Mở lại cảnh lưu ở Color by Territory: drawable cũ cùng đường dẫn node còn trong `_VIEW` từ lần mở trước, nên "hiện lại"
+  không kết luận được; cũng thấy drawable của cảnh trước có thể còn sau khi mở cảnh khác cùng đường dẫn node.
+- Nét cọ thật trong viewport (chuột): chỉ lệnh adapter của một nét (`mask_stroke`) + controller; Draw lock state thật.
+- Hình cận lock: `frameBoundingBox` trong flipbook không canh giữa lock (hình cận lệch khung); hình toàn đầu dùng được.
+- Shot deform; Helen v01 sau Update regions; Goat group stroke sau fix chỉ đo thời gian và 0 ô lệch luật.

@@ -12,7 +12,9 @@
 3. A stroke (value 1, 1 cm) on lock c's baked paint layer (no edit before touched c: Spread no limit, Share), 4 cm at
    most from its root where it has no skin: only prims near the stroke change and only by gaining lock c, only a few prims are decided again, and prims off the full rule
    stay at most the bake's `differ` (an older split's prims are not moved to the rule by a stroke far from them).
-4. Undo of the five edits: outputs and owners back to the baked scene's.
+4. A stroke (value 0, 1 cm) on a new Territory layer of lock c's group, on skin c holds outside its oval: no prim within 3 cm
+   of it off the full rule (t154: the group layer was missing from the locks' signatures on a scalp without groups).
+5. Undo of the seven edits: outputs and owners back to the baked scene's.
 """
 from __future__ import annotations
 
@@ -168,9 +170,35 @@ try:
     R["steps"].append(short(s))
     R["stroke"] = short(s)
     save()
-    for _ in range(5):
+    # 5. a stroke (value 0, 1 cm) on a NEW Territory layer of lock c's group, on skin c holds outside its oval (t154 W4:
+    # on a scalp without a group attribute the group layer was missing from the locks' signatures, the stroke was taken
+    # for one on baked layers only, and prims under it kept c where its mask was 0)
+    d4 = ga.read_data(node)
+    s0 = snap("before group stroke")
+    p4 = gt.parts(node, d4)
+    fp = p4["radii"][c.id]
+    own_c = np.nonzero(np.array([c.id in o for o in s0["owners"]])
+                       & np.array([logic.oval_distance(tuple(x), p4["roots"][c.id], fp) > 1.6 for x in P]))[0]
+    gcentre = P[own_c[np.argmin(np.linalg.norm(P[own_c] - root, axis=1))]] if len(own_c) else root
+    t = time.perf_counter()
+    with hou.undos.group("accept group layer"):
+        _gl, gpaint = gm.territory_layer(node, "group", c.group)
+    gm.mask_stroke(node, gpaint, [list(map(float, gcentre))], radius_cm=1.0, value=0.0)
+    s = snap("group stroke c")
+    s["s"] = round(time.perf_counter() - t, 3)
+    s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
+    full = full_rule()
+    off = [i for i, (x, y) in enumerate(zip(s["owners"], full)) if set(x) != set(y)]
+    s["off_rule"] = len(off)
+    s["off_rule_near_cm3"] = int((np.linalg.norm(P[off] - gcentre, axis=1) * U < 3.0).sum()) if off else 0
+    s["changed"] = sum(1 for x, y in zip(s0["owners"], s["owners"]) if set(x) != set(y))
+    s["c_lost"] = sum(1 for x, y in zip(s0["owners"], s["owners"]) if c.id in x and c.id not in y)
+    R["steps"].append(short(s))
+    R["group_stroke"] = short(s)
+    save()
+    for _ in range(7):
         hou.undos.performUndo()
-    back = snap("undo x5")
+    back = snap("undo x7")
     R["steps"].append(short(back))
     R["undo_vs_baked"] = compare(baked, back)
     R["errors"] = alib.node_errors(node)[:6]
