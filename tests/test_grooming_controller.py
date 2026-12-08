@@ -272,7 +272,8 @@ def test_defaults_edit_and_mixed_source(env) -> None:
 
 def test_max_reach_only_on_all_locks_under_advanced(env) -> None:
     """The user's pick (2026-12-06): Max reach leaves the lock and group rows; All locks keeps it under Advanced,
-    default 25 cm. A value a lock or group saved before is still read by the split."""
+    default 25 cm. A value a lock or group sets of its own shows on its row (t152, the user's pick C, 2026-12-08: a
+    drawn lock takes its neighbour's), one that only inherits does not."""
     adapter, view, c = env
     c.select(ctl.SEL_DEFAULTS)
     assert [s["key"] for s in view.props["advanced"]] == ["max_reach_cm"]
@@ -283,9 +284,16 @@ def test_max_reach_only_on_all_locks_under_advanced(env) -> None:
     data = adapter.read_data(None)
     data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
     adapter.write_data(None, data, "older build")
-    for select in (lambda: c.select_locks([2]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
+    c.select_locks([2])
+    row = [s for s in view.props["settings"] if s["key"] == "max_reach_cm"]
+    assert len(row) == 1 and row[0]["value"] == 12.0 and row[0]["source"] == "lock" and row[0]["resettable"]
+    assert not view.props["advanced"]
+    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
         select()
         assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]] and not view.props["advanced"]
+    c.select_locks([1, 2])          # one sets its own: shown, "mixed"
+    row = [s for s in view.props["settings"] if s["key"] == "max_reach_cm"]
+    assert len(row) == 1 and row[0]["mixed"]
     assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
     assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
 

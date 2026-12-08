@@ -3142,6 +3142,43 @@ def _cached_hair(sop, with_prim: bool = False):
         sop.addWarning(f"{missing} locks have no hair in the cache: change Display and back to cook them")
 
 
+def outside_oval(node, lock_ids: Sequence[int]) -> dict[int, float]:
+    """t152 (the user's pick C): per lock, the share of its skin in the frozen split that lies outside its root oval
+    (`logic.share_outside_oval`, its root moved onto the skin as the split does). Locks owning no skin, or with no
+    split yet, are left out. Reads only: the spines and the fine scalp as cooked, the frozen split."""
+    import numpy as np
+    frozen = node.parm(PARM_REGIONS).evalAsGeometry()
+    if frozen is None or not len(frozen.iterPoints()):
+        return {}
+    data = read_data(node)
+    want = {int(i) for i in lock_ids if data.lock(int(i)) is not None}
+    if not want:
+        return {}
+    spines = _cooked(node, NODE_SPINES)
+    scalp = _cooked(node, NODE_SCALP_FINE)
+    roots, frames = {}, {}
+    for prim in spines.iterPrims():
+        lid = prim.intAttribValue(config.ATTR_LOCK_ID)
+        if lid in want:
+            roots[lid] = tuple(prim.attribValue("root"))
+            frames[lid] = _root_frame(spines, prim)
+    if not roots:
+        return {}
+    sinfo = _scalp_info(node, scalp, scalp.findPointAttrib(config.ATTR_GROUP) is not None)
+    roots, normals = _roots_on_skin(roots, sinfo["centroids"], scalp, with_normals=True)
+    P = np.frombuffer(frozen.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
+    owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
+    weights = frozen.pointFloatListAttribValues(ATTR_OWNER_WEIGHT) \
+        if frozen.findPointAttrib(ATTR_OWNER_WEIGHT) is not None else None
+    out = {}
+    for lid, (w, d, axis, tan) in frames.items():
+        fp = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
+        s = logic.share_outside_oval(P, owners, lid, roots[lid], fp, weights)
+        if s is not None:
+            out[lid] = s
+    return out
+
+
 def geo_stats(node, lock_ids: Sequence[int] | None = None) -> dict:
     """What the hair of these locks (None: every lock that grows) holds as the node shows it now: locks,
     prims (one strand each), points, and the attribute names by class. Read from the per-lock cache
@@ -4730,6 +4767,10 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         prefix = logic.drawn_lock_prefix(group, g.name if g is not None else None, DRAWN_PREFIX)
         name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
+    # t152 (the user's pick C): the nearest lock's Influence Mode, Influence and Max reach (its group first), not All
+    # locks' (Goat: Overlap, Influence 0, 6 cm made a lock drawn on the forehead cover it)
+    nb = logic.drawn_neighbour(Q0, group, [(x.id, x.group, x.root) for x in data.locks if x.id != lk.id])
+    lk.overrides.update(logic.new_drawn_overrides(data.resolve(lk.id), data.resolve(nb) if nb is not None else None))
     if edit is not None:
         edit(lk)
     data.pending_split(take=True)
@@ -5347,7 +5388,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

@@ -2268,3 +2268,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     groom_data and the frozen regions as saved, after a drawn lock and after its Width edit) on both Goat scenes and
     Helen v01 / edited (numbers in the t151 notes). Checks: pytest `tests/test_grooming_optional_hair.py`; accept_v03
     `--only scalp_only` (`accept_v03_scalp_only.py`, Helen v01: a scalp-only node and the scene's groom unwired).
+- v0.3.x patch t152, a new drawn lock grows as its neighbour (the user's pick C of the Influence review, 2026-12-08;
+  `docs/plans/grooming_influence_review.md` sections 1, 4b; sandbox `tests/t152_new_drawn/`):
+  - `_new_drawn` (draw, duplicate, paste) gives the new lock the resolved Influence Mode, Influence and Max reach of the
+    nearest root of its group, else of any lock (`logic.drawn_neighbour`, `NEIGHBOUR_SETTINGS`, `new_drawn_overrides`:
+    written only where it differs from what the lock inherits). It took All locks' before: Goat's say Overlap, 0, 6 cm
+    while its forehead drawn locks say Compete, 0, 2.5, so a lock drawn on the forehead took skin up to 6.2 cm away
+    (3,581 strands; now 1,226 within 2.6 cm). A first build forced Compete + Influence 1: on the crown, among locks at 0,
+    every lock's given-up skin went to it (8,999 strands, 99 % outside its oval): do not force Influence 1 again.
+  - Max reach shows on a lock / group's settings only when that level (or one of several selected locks) sets its own;
+    All locks keeps it under Advanced. `adapter.outside_oval(node, ids)` (read only: spines, fine scalp, frozen split)
+    is the share of a lock's frozen skin outside its root oval, weighted by `owner_weight`; the panel's "Outside root
+    area" for one selected lock, kept per data text. An Influence layer over locks at Influence 0 says "No effect on"
+    them (`layers.influence_zero_locks`): it only multiplies Influence.
+  - Roots outside the oval at Influence below 1 (forehead_03 61 %) are the rule's step 3, unchanged here (review
+    section 1); the Territory design for v0.4 (section 5) replaces it.

@@ -2363,6 +2363,59 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
     return "_".join(words) or fallback
 
 
+# t152 (the user's pick C, 2026-12-08; review docs/plans/grooming_influence_review.md): a new drawn lock grows as the
+# lock beside it does: its Influence Mode, Influence and Max reach, whatever All locks says. On Goat All locks said
+# Overlap, Influence 0, Max reach 6 while the forehead's drawn locks had Compete, 0, 2.5: a lock drawn there took skin
+# up to 6.2 cm from its 2 x 0.6 cm oval (98 % of its roots outside it) and covered the forehead. Forcing Compete and
+# Influence 1 instead (the first build) fixed the forehead but on the crown, among locks at 0, the skin they give up
+# went to the new lock: 8,999 strands, 99 % outside its oval (the lead's call, 2026-12-08: the neighbour's values).
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("influence_mode", "influence", "max_reach_cm")
+
+
+def drawn_neighbour(root, group: str, locks) -> int | None:
+    """The lock a new drawn lock takes its Max reach from: the nearest root of its own group, else the nearest root
+    of any lock. `locks`: (id, group, root) with root None for a lock without one. None when no lock has a root."""
+    best: dict[bool, tuple[float, int]] = {}
+    for lid, g, r in locks:
+        if r is None:
+            continue
+        d = sum((float(a) - float(b)) ** 2 for a, b in zip(root, r))
+        key = g == group
+        if key not in best or (d, lid) < best[key]:
+            best[key] = (d, lid)
+    pick = best.get(True) or best.get(False)
+    return None if pick is None else pick[1]
+
+
+def new_drawn_overrides(own: dict[str, float], neighbour: dict[str, float] | None) -> dict[str, float]:
+    """The overrides a new drawn lock gets (t152): its neighbour's resolved `NEIGHBOUR_SETTINGS`, only those its own
+    resolved settings `own` (All locks, its group) do not already give. No neighbour: none (All locks' values)."""
+    if neighbour is None:
+        return {}
+    return {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+
+
+def share_outside_oval(P, owners, lock_id: int, root, fp, weights=None) -> float | None:
+    """t152: the share of a lock's skin outside its root oval (`oval_distance` > 1), skin = the frozen split's points
+    it owns, a shared point counted by its weight there (`weights`, per point one per owner, else 1 / owners). Roots
+    are spread by skin, so this is about the share of its roots outside. None when it owns no skin."""
+    import numpy as np
+    idx, w = [], []
+    for i, own in enumerate(owners):
+        if lock_id in own:
+            k = list(own).index(lock_id)
+            ws = weights[i] if weights is not None and i < len(weights) and len(weights[i]) == len(own) else None
+            idx.append(i)
+            w.append(float(ws[k]) if ws is not None else 1.0 / len(own))
+    if not idx:
+        return None
+    W = np.asarray(w, dtype=np.float64)
+    if W.sum() <= 0:
+        return None
+    d = _oval_distance_rows(np.asarray(P, dtype=np.float64)[np.asarray(idx)], root, fp)
+    return float(W[d > 1.0].sum() / W.sum())
+
+
 # ---------------------------------------------------------------------------
 # v0.2a density layers (docs/plans/grooming_v0_2.md; the model: config.MASK_MODES). Every function takes plain
 # floats or numpy arrays (one number per scalp point), so the HDA's mask_read, the brush and the tests share

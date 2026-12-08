@@ -4,6 +4,9 @@
 
 ### Houdini
 - **MONO Grooming, hair mesh optional**: the node now needs only the **Scalp (UV)** input. With no **Hair mesh (rest)** wired it grooms locks drawn on the skin: Draw lock, Width and the other settings, Update regions, density layers and Publish work as usual, with no error on the node. **Detect locks** is greyed out and one line under the result line says why (it would otherwise mark every mesh lock missing); the HDA's Detect button says the same on the status bar. A groom with its hair mesh wired is unchanged.
+- **MONO Grooming, new drawn locks**: a lock you draw (or duplicate, or paste) now grows the way the lock beside it does: it takes the **Influence mode**, **Influence** and **Max reach** of the nearest lock of its group (else the nearest lock), instead of All locks' values. On the Goat, whose forehead locks reach 2.5 cm while All locks says 6 cm, a lock drawn on the forehead no longer covers it (3,581 strands reaching 6.2 cm from its root before, 1,226 reaching 2.6 cm now). Locks already in the scene keep their settings.
+- **MONO Grooming, Max reach**: a lock or group that sets its own Max reach now shows it on its settings (All locks still has it under Advanced).
+- **MONO Grooming, Influence**: a selected lock's properties show **Outside root area**, the share of its skin outside its root oval (about the share of its roots). The Influence tooltip says that 0 keeps only the root oval only where the neighbours can take the rest. An Influence layer over locks at Influence 0 says it has no effect on them (a layer only lowers Influence).
 
 ## [0.1.52] - 2026-12-08
 

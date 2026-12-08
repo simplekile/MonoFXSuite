@@ -185,6 +185,62 @@ v0.4, không làm riêng. Nếu chọn B thì lớp density và lớp "chỗ đ�
 Em đề xuất **C ngay cho v0.3.x** (sửa đúng cái anh vấp: lock vẽ mới phủ trán), rồi **A hoặc B cho v0.4** khi anh
 muốn Influence 0 thật sự là "chỉ oval".
 
+## 4b. Anh chọn (2026-12-08): C cho v0.3.x, rồi "Territory" cho v0.4
+
+**C đã làm** (t152, nhánh của 098, cùng bản với 099 "chỉ cần scalp"): lock vẽ / duplicate / paste mới nhận
+Influence Mode, Influence và Max reach của lock gần gốc nhất cùng group, không có thì lock gần nhất bất kỳ
+(`logic.drawn_neighbour`, `new_drawn_overrides`; chỉ ghi khi khác giá trị thừa hưởng). Bản đầu ép Compete +
+Influence 1: trán ổn nhưng lock vẽ trên đỉnh (cạnh hair_top_10, các lock ở 0) nhận hết skin hàng xóm nhả ra, 8,999
+sợi, 99 % ngoài oval; lead đổi sang "lấy cách mọc của lock bên cạnh". Max reach riêng hiện trên hàng lock / group; tooltip Influence; lớp Influence báo
+"No effect on ..." với lock Influence 0; dòng "Outside root area" (`adapter.outside_oval`, phần skin của lock ngoài
+oval, gần bằng phần gốc tóc ngoài oval).
+
+Đo (goat_try, frame rest, hython; vẽ như t150; "không vẽ" là cùng bản này):
+
+| Lock vẽ | Sợi trước t152 | ép Compete + 1 | bản giao | % gốc ngoài oval | xa nhất | hàng xóm mất |
+|---|---|---|---|---|---|---|
+| trán, cạnh forehead_04 (nhận Compete, 0, 2.5 cm) | 3,581 | 1,252 | 1,226 | 96 % | 2.63 cm | forehead_03 / 04 / 05: -153 / -100 / -156 |
+| đỉnh, cạnh hair_top_10 (thừa hưởng All locks: không ghi gì) | 6,165 | 8,999 | 6,165 | 99 % | 6.29 cm | hair_top_10 -1,667; hair_top_40 +1,528 |
+
+Lock trên đỉnh giống hệt bản trước (hàng xóm của nó không có giá trị riêng). 96-99 % gốc ngoài oval là luật dưới 1
+(mục 1), C không sửa nó; dòng Outside root area cho artist thấy.
+
+Dòng "Outside root area" đếm skin, không đếm gốc: forehead_03 64 % skin ngoài oval, 51 % gốc (gốc đầu lock và
+dưới mesh nổi không rải đều theo skin). Đọc 0.02 s một lock trên Goat, 0.10 s lần đầu trên Helen v01.
+
+## 5. Territory (thiết kế cho v0.4, chưa code)
+
+Ý anh: **lớp Territory thay lớp Influence.** Mặt nạ theo ô skin như lớp density: trắng = lock được mọc, đen = không
+(lock khác mọc vào được), xám = giành yếu hơn. Thông số trên lớp: **Strength** (= Influence, nhân mặt nạ), **Spread**
+cm (gộp Max reach và dải lan trên 1), **Take / Share** (gộp Compete / Overlap). Lock không nằm dưới lớp nào: chỉ oval
++ Spread, Take, Strength 1. Bỏ: thanh Influence ba nghĩa, menu Overlap riêng, Max reach trong Advanced, luật nhả dưới 1.
+Lớp density giữ nguyên (đen = trọc).
+
+Ba mockup (panel dock 400 px, scale 1; file `t152_new_drawn/mockups/territory.html` trong sandbox):
+
+- **A, lớp giữ luật**: Strength / Spread / Take-Share nằm trên lớp Territory (như D và opacity của lớp density);
+  hàng lock không có gì. Ít điều khiển nhất; một lớp cho cả group thì mọi lock cùng một Spread; lock cần riêng thì
+  cần lớp riêng.
+- **B, lock giữ tầm lan, lớp chỉ là mặt nạ**: Spread và Take / Share là setting của lock (thừa hưởng All locks ->
+  group -> lock như Density); lớp Territory chỉ có mặt nạ và Strength. Lớp của group và Spread riêng từng lock đi
+  cùng nhau.
+- **C, sơn vùng của lock đang chọn**: view "Color by Territory" tô vùng từng lock và viền oval; chọn lock rồi Paint
+  tự tạo (một lần) lớp Territory của nó; thanh dưới cây có Spread / Strength / Take-Share của lock đó. Trực tiếp
+  nhất, nhiều lớp nhỏ, việc build lớn nhất (view + state mới).
+
+**Đọc cảnh cũ sang:**
+- Influence 1, Compete: không lớp, Take, Spread = Max reach của nó.
+- Influence trên 1: Strength = Influence, Spread = (Influence - 1) x 10 cm (dải hôm nay), không quá Max reach.
+- Overlap: Share.
+- Influence giữa 0 và 1 (Goat: cả 80 lock ở 0): không công thức nào cho cùng vùng skin (hôm nay skin nhả ra đổi
+  chủ). Đề xuất: khi mở cảnh, **nướng split hiện tại thành một lớp Territory mỗi group** (trắng chỗ lock của group
+  đang mọc, đen chỗ khác), regions giữ byte-equal; artist sơn lại sau. Dòng trạng thái báo "Influence converted to
+  Territory layers".
+- Lớp Influence cũ: mặt nạ của nó thành mặt nạ lớp Territory x Strength.
+
+**Câu hỏi cho anh:** một lớp Territory cho cả group thì mỗi lock có cần Spread cm riêng không (B, C: có; A: một giá
+trị cho cả lớp)?
+
 ## Chưa kiểm
 
 - Cảnh mới hơn mà anh thấy lỗi (anh chưa lưu; `goat_try.hiplc` vẫn là bản 19:52 ngày 2026-12-07): em tái hiện bằng

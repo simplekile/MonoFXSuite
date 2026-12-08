@@ -114,7 +114,11 @@ SETTING_TIPS: dict[str, str] = {
     "influence": "How far the lock's skin reaches past where the plain split puts its edge (skin goes to the lock "
                  "it is nearest to in sizes of its root area: Width × Depth at the root, turned by the tilt). 1: "
                  "the plain split. Below 1 the lock gives up skin from its edge inwards to its neighbours: the "
-                 "outer (1 - Influence) of its depth (0.5: the outer half, 0: all but its own root area). Up to 1 the lock takes only "
+                 "outer (1 - Influence) of its depth (0.5: the outer half, 0: all but its own root area). The skin it gives up "
+                 "is split again between its neighbours as at 1, so 0 keeps only its root area only where its "
+                 "neighbours can take the rest: next to other locks below 1 it can still grow outside it (Outside "
+                 "root area says how much). An Influence layer only lowers this value, so it changes nothing on a "
+                 "lock at 0. Up to 1 the lock takes only "
                  "skin its own hair lies over; above 1 also skin under a neighbour's hair, within (Influence - 1) x "
                  "10 cm of its own (1.5: 5 cm, 2: 10 cm). Max reach still applies. Update regions to apply",
     "max_reach_cm": "The farthest skin any lock can grow from, in cm in a straight line from its root, whatever "
@@ -601,10 +605,10 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         own, levels = self._own_level(data)
         settings, advanced = [], []
         for key in model.SETTING_KEYS:
-            if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS:
-                continue
             value, source, mixed = self._value_and_source(data, key)
-            (advanced if key in ADVANCED_SETTINGS else settings).append({
+            if key in ADVANCED_SETTINGS and kind != SEL_DEFAULTS and source not in ("lock", "group", "mixed"):
+                continue        # t152: shown on a lock / group row only when it sets its own (a drawn lock does)
+            (advanced if key in ADVANCED_SETTINGS and kind == SEL_DEFAULTS else settings).append({
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
@@ -641,10 +645,29 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             details.append(("Viewport", state["note"]))
         measured, attribs = self._with_geometry(self._measured(kind, infos),
                                                 None if kind == SEL_DEFAULTS else self.lock_ids_of(data, self.selection))
+        if kind == SEL_LOCKS and len(ids) == 1:
+            measured += self._outside_oval_row(data, ids[0])
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
                                         "measured": measured, "attribs": attribs})
         return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
+
+    def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
+        """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
+        (`adapter.outside_oval`), kept per lock and data text: it reads the frozen split, which only a write moves."""
+        read = getattr(self.adapter, "outside_oval", None)
+        if read is None or self.node is None:
+            return []
+        key = (lock_id, data.to_json())
+        memo = self.__dict__.setdefault("_outside_memo", {})
+        if key not in memo:
+            try:
+                memo.clear()
+                memo[key] = read(self.node, [lock_id]).get(lock_id)
+            except Exception:
+                memo[key] = None
+        share = memo[key]
+        return [] if share is None else [("Outside root area", f"{share * 100:.0f} % of its skin")]
 
     def _with_geometry(self, measured: list[tuple[str, str]], lock_ids) -> tuple[list[tuple[str, str]], str]:
         """The measured cells plus what the hair geometry holds (adapter.geo_stats): the real strand

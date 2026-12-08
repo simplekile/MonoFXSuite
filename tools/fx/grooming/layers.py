@@ -181,6 +181,13 @@ class LayersMixin:
                             "skin keeps Influence as it is. It adds or takes no hair: the regions move, the "
                             "regions update as you paint.",
                 })
+                zero = influence_zero_locks(data, layer)
+                if zero:
+                    # t152 (the user's pick C): a layer multiplies Influence, so on a lock at 0 it does nothing
+                    names = _names_short([lk.name for lk in zero])
+                    props["details"].append(("No effect on", names))
+                    props["note"] = (f"No effect on {names}: Influence 0, and this layer only lowers Influence. "
+                                     "Raise their Influence for it to act. ") + props["note"]
                 return props
             props.update({
                 "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}"
@@ -854,3 +861,22 @@ class LayersMixin:
             notes.append(info["lookup_text"][0].upper() + info["lookup_text"][1:])
         if notes:
             self.view.set_message("; ".join(notes), error=True)
+
+
+def influence_zero_locks(data: model.GroomData, layer: model.MaskLayer) -> list[model.Lock]:
+    """t152: the locks under an Influence layer's owner whose Influence resolves to 0 (or less): the layer multiplies
+    Influence, so it changes nothing on them."""
+    if layer.scope == "group":
+        locks = [lk for lk in data.locks if lk.group == layer.group]
+    elif layer.scope == "locks":
+        locks = [lk for lk in (data.lock(i) for i in layer.locks) if lk is not None]
+    else:
+        locks = list(data.locks)
+    return [lk for lk in locks if not lk.excluded and data.resolve(lk.id).get("influence", 1.0) <= 0.0]
+
+
+def _names_short(names: list[str], most: int = 4) -> str:
+    """Names joined by commas, the rest counted ("a, b, c, d and 5 more")."""
+    if len(names) <= most:
+        return ", ".join(names)
+    return ", ".join(names[:most]) + f" and {len(names) - most} more"
