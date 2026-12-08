@@ -194,7 +194,32 @@ def measured_tables(measured, flip: bool = False):
         n = R.shape[1]
         u = 1.0 - u[::-1]
         R = R[::-1][:, (-np.arange(n)) % n]
-    return u, R
+    keep = merged_stations(u, R)
+    return u[keep], R[keep]
+
+
+def merged_stations(u, R, tol: float = config.MEASURED_KEY_TOL) -> list[int]:
+    """v0.4 W1 round 2: the stations kept as section keys, ends always: a station is left out when its outline is
+    within `tol` (largest radius off on any ray) of the outlines of the kept stations either side, blended by u as
+    `keys_at` blends them (Douglas-Peucker along the lock). Fewer keys, fewer rays to blend in made_mesh."""
+    import numpy as np
+    n = len(u)
+    if n <= 2:
+        return list(range(n))
+    keep = {0, n - 1}
+    todo = [(0, n - 1)]
+    while todo:
+        i, j = todo.pop()
+        if j - i < 2:
+            continue
+        f = ((u[i + 1:j] - u[i]) / max(u[j] - u[i], 1e-12))[:, None]
+        err = np.max(np.abs(R[i + 1:j] - (R[i] + (R[j] - R[i]) * f)), axis=1)
+        k = int(np.argmax(err))
+        if err[k] > tol:
+            m = i + 1 + k
+            keep.add(m)
+            todo += [(i, m), (m, j)]
+    return sorted(keep)
 
 
 def section_keys(spec: dict, outlines: dict | None, measured=None,

@@ -453,11 +453,13 @@ if (i@root_flip == 0) return;
 int pts[] = primpoints(0, @primnum);
 int n = len(pts);
 if (n < 2) return;
-vector P[], A[], TG[]; float W[], TK[], TW[], U[], MW[], AL[], AH[], ML[], MH[];
+vector P[], A[], TG[]; float W[], TK[], TW[], U[], MW[], AL[], AH[], ML[], MH[], CX[], CY[];
 int has_mw = haspointattrib(0, "mesh_w");
 int has_ext = haspointattrib(0, "mesh_alo");
+int has_mc = haspointattrib(0, "meas_cx");      // a measured lock's section centre (v0.4 W1)
 foreach (int p; pts) {
     float mw = has_mw ? point(0, "mesh_w", p) : 0.0; append(MW, mw);
+    if (has_mc) { float cx = point(0, "meas_cx", p), cy = point(0, "meas_cy", p); append(CX, cx); append(CY, cy); }
     if (has_ext) {
         float v0 = point(0, "mesh_alo", p), v1 = point(0, "mesh_ahi", p), v2 = point(0, "mesh_mlo", p);
         float v3 = point(0, "mesh_mhi", p);
@@ -480,6 +482,7 @@ for (int i = 0; i < n; i++) {
         setpointattrib(0, "mesh_alo", p, AL[j]); setpointattrib(0, "mesh_ahi", p, AH[j]);
         setpointattrib(0, "mesh_mlo", p, -MH[j]); setpointattrib(0, "mesh_mhi", p, -ML[j]);
     }
+    if (has_mc) { setpointattrib(0, "meas_cx", p, CX[j]); setpointattrib(0, "meas_cy", p, -CY[j]); }
     setpointattrib(0, "lock_thick", p, TK[j]);
     setpointattrib(0, "lock_twist", p, TW[n - 1] - TW[j]);   // an angle around the reversed tangent
     setpointattrib(0, "curveu", p, 1 - U[j]);
@@ -2723,6 +2726,10 @@ function float[] sec_box(int sp; float uu; int drawn_lk) {
             if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
         }
     }
+    if (haspointattrib(sp, "meas_cx")) {        // v0.4 W1: a measured lock's section about its card's centre
+        float mx = primuv(sp, "meas_cx", 0, uv) * 0.5 * (x1 - x0), my = primuv(sp, "meas_cy", 0, uv) * 0.5 * (y1 - y0);
+        x0 += mx; x1 += mx; y0 += my; y1 += my;
+    }
     return array(x0, x1, y0, y1);
 }
 // the keys blended at uu (keys of prim `tp` of input `tb`, names `pre`fx_sec_*): R table and the aspect (-1: the
@@ -3195,6 +3202,7 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
     float tmin = prim(1, "depth_min", pr);
     int hw = haspointattrib(1, "edit_wf");
     int has_ext = haspointattrib(1, "mesh_alo");
+    int has_mc = haspointattrib(1, "meas_cx");
     float wm_ = prim(1, "width_mult", pr), tm_ = prim(1, "depth_mult", pr);
     if (wm_ <= 0) wm_ = 1;
     if (tm_ <= 0) tm_ = 1;
@@ -3234,6 +3242,10 @@ for (int pr = 0; pr < nprimitives(1); pr++) {
             y0 = min(y0, point(1, "mesh_mlo", p) * tmul); y1 = max(y1, point(1, "mesh_mhi", p) * tmul);
             float want = tmin * (x1 - x0);
             if (y1 - y0 < want) { float mid = 0.5 * (y0 + y1); y0 = mid - 0.5 * want; y1 = mid + 0.5 * want; }
+        }
+        if (has_mc) {                           // v0.4 W1: a measured lock's section about its card's centre
+            float mx = point(1, "meas_cx", p) * 0.5 * (x1 - x0), my = point(1, "meas_cy", p) * 0.5 * (y1 - y0);
+            x0 += mx; x1 += mx; y0 += my; y1 += my;
         }
         if (sec) {
             float asp;

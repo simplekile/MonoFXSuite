@@ -3885,28 +3885,62 @@ def thick_floor(width, thick, share: float, s=0.0):
 # v0.4 W1a / W1: the measured conversion (docs/plans/grooming_v0_4.md 5.1, block "W1a model contract")
 # ---------------------------------------------------------------------------------------------------------------------
 
-def measured_outline(a, b, station, widths, depths, angles: int = config.MEASURED_ANGLES):
+def _half_box(widths, depths):
+    np = _np()
+    W = np.asarray(widths, dtype=float)
+    D = np.asarray(depths, dtype=float)
+    return np.maximum(0.5 * W, 1e-12), np.maximum(0.5 * np.maximum(D, 1e-3 * W), 1e-12)
+
+
+def measured_centre(a, b, station, widths, depths):
+    """Pure (numpy, v0.4 W1 round 2): each station's section centre, the mean of its samples' place in the station's
+    half box ((a / (w / 2), b / (d / 2)), as `measured_outline` reads them): the card's centroid in the spine frame,
+    1 = the half width / depth. A station with no sample takes the nearest station's that has one; with none at all
+    the spine (0, 0). Kept within -1..1. Returns a (K, 2) array."""
+    np = _np()
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
+    C = np.zeros((K, 2))
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    n = np.zeros(K)
+    if len(st):
+        ok = (st >= 0) & (st < K) & np.isfinite(A) & np.isfinite(B)
+        st, A, B = st[ok], A[ok], B[ok]
+        np.add.at(C[:, 0], st, A / hw[st])
+        np.add.at(C[:, 1], st, B / hd[st])
+        np.add.at(n, st, 1.0)
+    have = n > 0
+    C[have] /= n[have, None]
+    if have.any() and not have.all():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            C[k] = C[idx[np.argmin(np.abs(idx - k))]]
+    return np.clip(C, -1.0, 1.0)
+
+
+def measured_outline(a, b, station, widths, depths, angles: int = config.MEASURED_ANGLES, centre=None):
     """Pure (numpy): each station's outline as `angles` polar radii (plan 5.1) from samples of the card. `a`, `b`: each
     sample's offset from its station's spine point along the width axis and along tangent x axis (scene units);
     `station`: its station index; `widths` / `depths`: each station's full width / depth. A sample at (a, b) lies at
     (a / (w / 2), b / (d / 2)) in the station's half box; each ray (angle 2 pi j / angles, 0 along the width axis)
     takes the largest radius of the samples nearest it. A ray no sample is nearest is filled from its neighbours (R^2
     linear in the angle, the section tables' model), a station with no sample from the nearest station that has one,
-    and with none at all the box. Radii are kept within config.MEASURED_R_MIN..MAX. Returns a (K, angles) array."""
+    and with none at all the box. Radii are kept within config.MEASURED_R_MIN..MAX. `centre` (K, 2), in the half box
+    (`measured_centre`): the rays start there instead of at the spine point. Returns a (K, angles) array."""
     np = _np()
-    W = np.asarray(widths, dtype=float)
-    D = np.asarray(depths, dtype=float)
-    K = len(W)
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
     st = np.asarray(station, dtype=int)
     A = np.asarray(a, dtype=float)
     B = np.asarray(b, dtype=float)
-    hw = np.maximum(0.5 * W, 1e-12)
-    hd = np.maximum(0.5 * np.maximum(D, 1e-3 * W), 1e-12)
+    C = np.zeros((K, 2)) if centre is None else np.asarray(centre, dtype=float).reshape(K, 2)
     R = np.full((K, angles), -1.0)
     if len(st):
         ok = (st >= 0) & (st < K) & np.isfinite(A) & np.isfinite(B)
         st, A, B = st[ok], A[ok], B[ok]
-        x, y = A / hw[st], B / hd[st]
+        x, y = A / hw[st] - C[st, 0], B / hd[st] - C[st, 1]
         r = np.hypot(x, y)
         j = np.rint(np.mod(np.arctan2(y, x), 2 * math.pi) / (2 * math.pi) * angles).astype(int) % angles
         np.maximum.at(R, (st, j), r)

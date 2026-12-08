@@ -483,11 +483,15 @@ UNDO_EFFECT: dict[str, str] = {
 
 # ---- Measured (v0.3.x, from v0.4 W1a; docs/plans/grooming_v0_4.md, blocks "W1a model contract" and W1) ----
 # Measured conversion (plan 5.1): a mesh lock's card measured once into the lock (`model.Measured`). Its outline is
-# the polar radius at MEASURED_ANGLES equal angles about the spine, in the half width x half depth box (1 = the box's
-# edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
+# the polar radius at MEASURED_ANGLES equal angles about its section centre (`centre`, schema 11; the spine before), in
+# the half width x half depth box (1 = the box's edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
 SECTION_MEASURED = "measured"          # a shape key's shape: the lock's own measured outline at that place
 MEASURED_ANGLES = 32
 MEASURED_R_MIN = 0.05                  # an outline radius is kept within these (a sector with no sample interpolated)
 MEASURED_R_MAX = 4.0
+# v0.4 W1 round 2: the stations a measured lock's section keys keep (effects_net.measured_tables): a station whose
+# outline is within this of the line between the kept stations either side (largest radius off, 1 = the half box) is
+# left out, so a lock whose card keeps its shape carries a few keys, not one a station
+MEASURED_KEY_TOL = 0.01
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

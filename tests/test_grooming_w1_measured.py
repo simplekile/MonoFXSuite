@@ -156,3 +156,17 @@ def test_unmeasured_ids_and_section_edits():
     assert ga.MEASURE_OFFER.format(n=2).startswith("2 locks")
     assert config.UNDO_MEASURE.startswith(config.HDA_LABEL) and config.UNDO_MEASURE_AGAIN.startswith(config.HDA_LABEL)
     assert not math.isnan(model.measured_section(fx.section_auto(), d.lock(1).measured)["keys"][0]["u"])
+
+
+def test_near_equal_stations_merge():
+    """Round 2: a station whose outline lies on the blend of the kept stations either side is no key of its own."""
+    n = config.SECTION_RAYS
+    u = np.linspace(0, 1, 9)
+    R = np.ones((9, n)) + u[:, None] * 0.2                  # a straight blend: the ends alone
+    assert effects_net.merged_stations(u, R) == [0, 8]
+    R2 = np.ones((9, n)) + np.minimum(u, 0.5)[:, None] * 0.2     # a knee at the middle station: kept
+    assert effects_net.merged_stations(u, R2) == [0, 4, 8]
+    R3 = R.copy()
+    R3[4] += 0.5 * config.MEASURED_KEY_TOL                  # within the tolerance: merged
+    assert effects_net.merged_stations(u, R3) == [0, 8]
+    assert effects_net.merged_stations(u[:2], R[:2]) == [0, 1]

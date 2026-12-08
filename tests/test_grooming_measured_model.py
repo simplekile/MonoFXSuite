@@ -145,3 +145,49 @@ def test_spine_offsets_straight_spine():
     assert np.allclose(a, [0.5, -0.3, 0.0])
     # tangent (0, 1, 0) x axis (1, 0, 0) = (0, 0, -1)
     assert np.allclose(b, [0.0, -0.2, 0.0])
+
+
+# ---- schema 11: the section centre (v0.4 W1 round 2) ----
+
+def test_schema10_record_reads_centred_on_the_spine():
+    m = _record()
+    raw = dict(m.__dict__)
+    raw.pop("centre")
+    d = model.GroomData.from_json(json.dumps({"schema": 10, "locks": [{"id": 1, "name": "a", "group": "g",
+                                                                       "measured": raw}]}))
+    assert d.schema == 11
+    got = d.lock(1).measured
+    assert got is not None and got.centre == "" and got.rows("centre") == [(0.0, 0.0)] * m.k
+    assert model.GroomData.from_json(d.to_json()).lock(1).measured == got
+
+
+def test_centre_round_trip_and_counts():
+    k = 5
+    C = np.stack([np.linspace(-0.3, 0.3, k), np.full(k, 0.1)], 1)
+    m = model.Measured.make(**{"u": np.linspace(0, 1, k),
+                               "points": np.zeros((k, 3)) + np.arange(k)[:, None], "tangent": np.tile([0, 1, 0], (k, 1)),
+                               "axis": np.tile([1, 0, 0], (k, 1)), "width": np.ones(k), "depth": np.ones(k) * 0.2,
+                               "twist": np.zeros(k), "outline": np.ones((k, config.MEASURED_ANGLES)), "centre": C})
+    assert np.allclose(m.rows("centre"), C.astype(np.float32))
+    assert model.clean_measured(dict(m.__dict__)) == m
+    assert model.clean_measured(dict(m.__dict__, centre="0 0 1")) is None
+
+
+def test_measured_centre_and_outline_about_it():
+    rng = np.random.default_rng(4)
+    K, n = 3, 30000
+    th = rng.uniform(0, 2 * math.pi, n)
+    rr = np.sqrt(rng.uniform(0, 1, n))
+    st = rng.integers(0, K, n)
+    W, D = np.full(K, 2.0), np.full(K, 0.5)
+    # an ellipse card whose centre sits 0.4 of the half width off the spine
+    a, b = rr * np.cos(th) * 1.0 + 0.4, rr * np.sin(th) * 0.25 - 0.05
+    C = logic.measured_centre(a, b, st, W, D)
+    assert np.allclose(C, [[0.4, -0.2]] * K, atol=0.02)
+    R = logic.measured_outline(a, b, st, W, D, centre=C)
+    assert np.allclose(R, 1.0, atol=0.04)
+    off = logic.measured_outline(a, b, st, W, D)
+    assert off.max() > 1.3                                  # about the spine: lopsided
+    none = logic.measured_centre([0.5], [0.0], [1], [2.0] * 3, [0.5] * 3)
+    assert np.allclose(none, [[0.5, 0.0]] * 3)            # no sample: the nearest station's
+    assert np.allclose(logic.measured_centre([], [], [], [1.0, 1.0], [1.0, 1.0]), 0.0)
