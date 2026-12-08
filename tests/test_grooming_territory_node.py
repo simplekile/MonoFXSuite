@@ -113,3 +113,36 @@ def test_the_network_reads_the_names_the_split_writes():
     assert f'"{ga.ATTR_OWNER_DIV}"' in vex("VEX_REGION_PRIMS") and '"owner_div"' in vex("VEX_REGION_CUT")
     assert '"oval_only"' in vex("VEX_ROOT_PICK") and '"oval_sa"' in vex("VEX_ROOT_PICK")
     assert {"oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb"} <= ga._KEY_SKIP_ATTRIBS
+
+
+def test_a_full_split_on_a_node_with_no_split_makes_the_first_one(monkeypatch):
+    """accept_v03 scalp_only_first_draw_splits: Update regions (Detect's first split, a scalp-only groom's first drawn
+    lock) on a node with no split yet must split in full; `update` returned "none" there, so a fresh node never got one."""
+    class Parm:
+        def evalAsGeometry(self):
+            return None
+
+    class Node:
+        def parm(self, name):
+            return Parm()
+
+    class GA:
+        PARM_REGIONS = "regions"
+
+    written = []
+    monkeypatch.setattr(gt, "_ga", lambda: GA)
+    monkeypatch.setattr(gt, "parts", lambda node, data, frozen=None: {
+        "centroids": [(0.0, 0.0, 0.0)] * 2, "prim_groups": ["g", "g"], "roots": {1: (0.0, 0.0, 0.0)},
+        "radii": {1: 1.0}, "groups_of": {1: "g"}, "spread": {1: None}, "adjacency": None, "take": frozenset(),
+        "strength": {}, "mask": {}, "divide": {}, "keys": {1: "k"}, "times": {}})
+    monkeypatch.setattr(logic, "territory_reach", lambda *a, **k: "reach")
+    monkeypatch.setattr(logic, "territory_reach_lists", lambda reach, n: [[1]] * n)
+    monkeypatch.setattr(logic, "territory_owners", lambda *a, **k: ([[1], [1]], [[], []], [[], []]))
+    monkeypatch.setattr(gt, "_write_full", lambda node, data, p, old, own, lists, w, dv: written.append((old, own)))
+    monkeypatch.setattr(gt, "refresh_view", lambda node: None)
+    d = data_with_locks(1)
+    assert gt.update(Node(), d, model.ALL_LOCKS, full=False)["mode"] == "none"   # an edit still needs a split first
+    assert not written
+    out = gt.update(Node(), d, model.ALL_LOCKS, full=True)
+    assert out["mode"] == "full" and out["points"] == 2
+    assert written == [(None, [[1], [1]])]

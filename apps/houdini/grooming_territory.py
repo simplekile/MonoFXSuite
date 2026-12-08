@@ -349,14 +349,20 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
             frozen = parm.evalAsGeometry()
         else:
             data.territory_bake = False
-    if not has:
+    if not has and not full:
         return {"mode": "none", "points": 0, "s": 0.0, **out}
-    rule = ga.region_rule(frozen)
+    if not has:
+        # the first split (Update regions, Detect's first, a scalp-only groom's first drawn lock, t151): a full split
+        # from nothing. Returning "none" here left a fresh node with no split at all (accept_v03
+        # scalp_only_first_draw_splits: 0 skin prims, every strand grown by one lock)
+        frozen = None
+    rule = ga.region_rule(frozen) if frozen is not None else config.REGION_RULE
     if rule < config.REGION_RULE and not full:
         return {"mode": "none", "points": 0, "s": round(time.perf_counter() - t0, 3), **out}
     p = parts(node, data, frozen)
     n = len(p["centroids"])
-    old_keys = json.loads(frozen.attribValue(ATTR_INPUTS) or "{}") if frozen.findGlobalAttrib(ATTR_INPUTS) else None
+    old_keys = (json.loads(frozen.attribValue(ATTR_INPUTS) or "{}")
+                if frozen is not None and frozen.findGlobalAttrib(ATTR_INPUTS) else None)
     local = (not full and changed != model.ALL_LOCKS and old_keys is not None and frozen.findPointAttrib(ATTR_REACH)
              and frozen.intrinsicValue("pointcount") == n and ga._same_scalp(frozen, p["centroids"]))
     t1 = time.perf_counter()
