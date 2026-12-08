@@ -33,7 +33,7 @@ from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask
     brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_dropped, mask_fill, mask_invert,
     mask_move, mask_problem,
     mask_rebake, mask_remove, mask_set, mask_stroke, mask_values, masks_from_publish, paint_enter, paint_exit,
-    paint_layer, set_brush,
+    paint_layer, set_brush, territory_layer,
 )
 from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's effects_* functions)
     effects_add, effects_mask_add, effects_mask_move, effects_move, effects_network, effects_outline_add,
@@ -4908,4 +4908,6 @@ __all__ = [
     "effects_solo", "effects_solo_ids", "effects_view", "effects_view_id", "effects_network",
     # v0.3 W2C: the scalp's grid and a new scalp (apps/houdini/grooming_scalp.py; notes 33 / 36 / 37)
     "grid_info", "set_grid", "scalp_change", "fit_to_new_scalp",
+    # v0.4 Territory: Paint by selection (the panel's Paint territory) and the setting rows' node settings
+    "territory_layer", "set_node_setting",
 ]

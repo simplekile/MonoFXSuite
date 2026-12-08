@@ -332,6 +332,21 @@ def test_adapter_api_is_complete():
     assert logic.LockInfo is ga.LockInfo
 
 
+def test_adapter_has_every_function_the_panel_calls():
+    """The panel's commands go through `_call(name)` = getattr(adapter, name): a name the adapter does not export
+    makes the panel say "update the suite" (t154 W4: Paint territory on a group, `territory_layer` lived only in
+    grooming_masks; the panel's tests stub the adapter, so they did not see it)."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / "tools" / "fx" / "grooming"
+    names = set()
+    for f in ("controller.py", "layers.py"):
+        names |= set(re.findall(r'_call\("([a-z_]+)"\)', (root / f).read_text(encoding="utf-8")))
+    assert "territory_layer" in names
+    missing = sorted(n for n in names if n not in ga.__all__ or not callable(getattr(ga, n, None)))
+    assert missing == []
+
+
 def test_detect_twice_on_unchanged_unnamed_short_locks_is_ok():
     """2 cm locks in a metre scene with float32-like roots: stored unrounded, so Detect again is ok."""
     import random
