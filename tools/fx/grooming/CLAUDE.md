@@ -2140,7 +2140,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Paint: the scalp drawable is coloured before it is made (made white and coloured after, it drew a white / dark
     patchwork until the first stroke); Esc puts the viewer back in the network it showed before Paint
     (`_pwd_back`) and draws Display's scalp / source overlays again (`_restore_display`).
-  - The KEYS list says I is panel only (over the viewport I is Houdini's: it dives into the HDA).
+  - The KEYS list said I is panel only (over the viewport I is Houdini's: it dives into the HDA). Since t164 I over
+    the viewport isolates too, while Edit points is on (below).
+  - Viewport keys while Edit points / Draw lock is on (t164, 2026-12-09, the user's report: T after drawing a lock
+    started Houdini's Move tool and left the state; I left it too). The state's application key filter
+    (`_KeyFilter`, `_viewport_key`) takes T / R / E / Y / Q / I over the viewer before Houdini's hotkeys
+    (ShortcutOverride accepted, KeyPress consumed), by `points_keys.viewport_key(letter, tool, step, handle_shown)`:
+    T / R / E / Y pass to Houdini only in Edit with the handle shown AND enabled (a parked handle is disabled); else
+    they are taken: T / R / E set the HUD's mode (and leave Section), the rest say why on the status line
+    (`viewport_key_message`). Q (repeat the last tool) is always taken. I isolates the picked locks (again = every
+    lock) through the menu's own action; in Draw it is taken. Ctrl / Alt / Meta combos and text fields are left
+    alone. Why a filter: with the handle hidden or disabled, `enterTranslateToolState()` (what T runs) switched the
+    viewer out of our state; Houdini's hotkeys never reach `onKeyEvent`. Posted QKeyEvents pass the filter but do
+    not trigger Houdini's hotkeys, so a GUI test checks the filter's record (`STATS["viewport_keys"]`), with the
+    cursor faked by `LIVE["test_cursor"]` (never `QCursor.setPos`: it moves the artist's mouse). Pytest
+    `tests/test_grooming_viewport_keys.py`.
   - Not changed (the user's call): new menu items (viewport Isolate / Hide / Frame / Include, lock Duplicate / Copy /
     Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
     "main" even when that group is hidden, so it draws no hair: noted only.

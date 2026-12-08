@@ -181,7 +181,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("Click a lock", "Edit it: it shows its real strands, the others x-ray"),
     ("F", "Frame the locks being edited in the viewport (nothing selected: the whole groom)"),
     ("X", "X-ray off / on: see the selection inside the real groom"),
-    ("I", "In the panel only: isolate the selection (again: show all); over the viewport I is Houdini's"),
+    ("I", "Isolate the selection (again: show all), in the panel and over the viewport while Edit points is on"),
     ("Esc", "Leave isolate, else deselect: the whole groom as strands"),
     ("Alt+click an eye", "Show only that lock or group (again: the eyes as they were)"),
     ("Right-click a row", "Display, Flip root, Exclude from hair, Confirm match, group color"),

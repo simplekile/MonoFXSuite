@@ -238,6 +238,65 @@ def _mode_key_seen(key: str) -> None:
         _note(traceback.format_exc())
 
 
+VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i"}   # Qt.Key_T ... Key_I
+
+
+def _key_once(letter: str) -> bool:
+    """True for the first sight of a press of `letter`: the filter sees each keystroke at the window and the widget."""
+    now = time.perf_counter()
+    seen = LIVE.setdefault("key_at", {})
+    if now - seen.get(letter, -1e9) < ESC_SAME_S:
+        return False
+    seen[letter] = now
+    return True
+
+
+def _viewport_key(letter: str, kind, event) -> bool:
+    """t164: a T / R / E / Y / Q / I over the viewer while the tool is on (`points_keys.viewport_key`). True when the
+    filter takes it: Houdini's Move / Rotate / Scale tool, its repeat-last-tool or the network editor's jump never
+    run, so the grooming tool stays; I isolates the picked locks."""
+    QtCore, QtGui, QtWidgets = _qt()
+    state = running()
+    if state is None:
+        return False
+    focus = QtWidgets.QApplication.focusWidget()
+    if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+        return False
+    if not state.scene_viewer.qtScreenGeometry().contains(LIVE.get("test_cursor") or QtGui.QCursor.pos()):
+        return False                            # a key over another pane is that pane's (a GUI test sets test_cursor)
+    try:
+        # shown AND enabled: a parked handle (Section, nothing picked) is shown but disabled, and Houdini's translate
+        # tool left the state over it (t164, `enterTranslateToolState` with the handle disabled went to "edit")
+        shown = state.handle is not None and bool(state.handle.visible()) and bool(state.handle.isEnabled())
+    except hou.Error:
+        shown = False
+    rec = pk.STATE
+    what = pk.viewport_key(letter, rec.tool, rec.step, shown)
+    if what is None:
+        return False
+    if kind == QtCore.QEvent.ShortcutOverride:
+        event.accept()                          # its KeyPress comes next, and is taken too
+        return True
+    if event.isAutoRepeat() or not _key_once(letter):
+        return True
+    STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, what, rec.tool, rec.step, shown)])[-20:]
+    if what == pk.VIEWPORT_ISOLATE:
+        LIVE["menu_mouse"] = state.last_mouse   # none picked: the lock under the mouse, as the menu's Isolate
+        _defer(lambda: state.menu_lock_action("isolate"))
+    elif letter in pk.MODE_KEYS and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
+        # Edit with the handle parked: the mode is the state's to set (T / R / E leave Section as before)
+        was_section = state._section_mode()
+
+        def mode_key():
+            state._sync_handle_mode(letter)
+            if not was_section:
+                _say(pk.viewport_key_message(letter, rec.tool, rec.step))
+        _defer(mode_key)
+    else:
+        _defer(lambda: _say(pk.viewport_key_message(letter, rec.tool, rec.step)))
+    return True
+
+
 def _key_filter():
     got = LIVE.get("key_filter")
     if got is not None:
@@ -245,14 +304,19 @@ def _key_filter():
     QtCore, _QtGui, QtWidgets = _qt()
 
     class _KeyFilter(QtCore.QObject):
-        """Esc only (`points_keys.FILTER_KEYS`): Edit -> Select -> off, from anywhere in Houdini's window. Every
-        other key reaches the state through onKeyTransitEvent."""
+        """Esc (`points_keys.FILTER_KEYS`): Edit -> Select -> off, from anywhere in Houdini's window; over the viewer
+        T / R / E / Y / Q while no handle is shown and I (`_viewport_key`, t164). Every other key reaches the state
+        through onKeyTransitEvent."""
 
         def eventFilter(self, obj, event):
             try:
                 kind = event.type()
                 if kind not in (QtCore.QEvent.KeyPress, QtCore.QEvent.ShortcutOverride):
                     return False
+                vk = VIEWPORT_QT_KEYS.get(int(event.key()))
+                if vk and _on() and not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
+                                                              QtCore.Qt.MetaModifier)) and                         _viewport_key(vk, kind, event):
+                    return True             # t164: T / R / E / Y / Q with no handle shown, I: never Houdini's
                 letter = MODE_QT_KEYS.get(int(event.key()))
                 if letter and kind == QtCore.QEvent.KeyPress and not event.isAutoRepeat() and _on() and \
                         not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |

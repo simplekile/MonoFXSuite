@@ -93,8 +93,8 @@ LOCK_OPS = {
 }
 # t147 (the Goat's menus, layout A, the user's pick 2026-12-07): blocks under the step's own items, the same in both
 # steps: View, the lock operations, Hair, Remove. Each acts on the picked locks (the lock under the mouse when none is
-# picked). F frames them (the hotkey of view_frame, as Paint's F); I stays the panel's (the state has no I).
-VIEW_ITEMS = (("view_isolate", "Isolate the picked locks"), ("view_hide", "Hide the picked locks"),
+# picked). F frames them (the hotkey of view_frame, as Paint's F); I isolates them (the key filter, `viewport_key`).
+VIEW_ITEMS = (("view_isolate", "Isolate the picked locks (I)"), ("view_hide", "Hide the picked locks"),
               ("view_frame", "Frame the picked locks (F)"))
 HAIR_ITEMS = (("hair_flip", "Flip root"), ("hair_exclude", "Exclude from hair"), ("hair_reset_shape", "Reset shape"))
 FRAME_HOTKEY = "F"
@@ -606,6 +606,46 @@ def key_action(key_string: str, step: str, auto_repeat: bool = False) -> str | N
 def filter_takes(key_string: str) -> bool:
     """The application key filter takes this key (Esc only, t91 S1: a filter on R saw each keystroke twice)."""
     return key_name(key_string) in FILTER_KEYS
+
+
+# t164 (the user's reports via 077, 2026-12-09: T after drawing a lock, I over the viewport, both left the tool):
+# Houdini's viewer binds T / R / E to its own Move / Rotate / Scale tools (`h.pane.gview.state.new_move` ...), Y to
+# the handle's cycle and Q to "repeat the last tool". With the state's handle shown they switch the handle (Edit,
+# `_place_handle` keeps it shown, parked when it is not wanted); with no handle shown (Select, Draw lock, our own
+# drag) they start Houdini's tool and the grooming tool ends. I is the network editor's "jump" and Houdini's state
+# changes run before the state sees the key, so the application filter takes them first.
+HOUDINI_TOOL_KEYS = ("t", "r", "e", "y", "q")
+ISOLATE_KEY = "i"
+VIEWPORT_TAKE, VIEWPORT_ISOLATE = "take", "isolate"
+
+
+def viewport_key(letter: str, tool: str, step: str, handle_shown: bool) -> str | None:
+    """What the application filter does with a plain letter pressed over the viewer while the grooming tool is on:
+    "isolate" (I: the picked locks, again every lock, as the panel's I), "take" (T / R / E / Y / Q while no handle of
+    the state is shown and enabled: swallowed, Houdini's tool never starts), None (left to Houdini: its handle's
+    T / R / E / Y). `handle_shown`: shown AND enabled (a parked handle is shown but disabled)."""
+    if tool not in (TOOL_POINTS, TOOL_DRAW):
+        return None
+    k = (letter or "").lower()
+    if k == ISOLATE_KEY:
+        return VIEWPORT_ISOLATE if tool == TOOL_POINTS else VIEWPORT_TAKE
+    if k in HOUDINI_TOOL_KEYS:
+        if tool == TOOL_POINTS and step == STEP_EDIT and handle_shown and k != "q":
+            return None
+        return VIEWPORT_TAKE
+    return None
+
+
+def viewport_key_message(letter: str, tool: str, step: str) -> str:
+    """The status line for a T / R / E / Y / Q the filter took."""
+    k = (letter or "").lower()
+    if k == "q":
+        return "MONO Grooming: Q (repeat the last tool) is off while the tool is on"
+    if tool == TOOL_DRAW:
+        return "MONO Grooming: " + k.upper() + " is off while drawing a lock: Edit points (Enter) moves handles"
+    if step != STEP_EDIT:
+        return "MONO Grooming: " + k.upper() + " moves picked handles: Enter edits the picked locks first"
+    return "MONO Grooming: " + k.upper() + ": pick a handle first"
 
 
 # ---- the box: a lock is in it when its spine crosses it (the designer's proposal, t90) ----
@@ -1311,4 +1351,6 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
            "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",
            "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
-           "toolbar_enabled", "toolbar_text", "toolbar_change"]
+           "toolbar_enabled", "toolbar_text", "toolbar_change",
+           "HOUDINI_TOOL_KEYS", "ISOLATE_KEY", "VIEWPORT_TAKE", "VIEWPORT_ISOLATE", "viewport_key",
+           "viewport_key_message"]
