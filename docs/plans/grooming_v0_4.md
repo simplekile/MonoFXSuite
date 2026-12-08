@@ -1461,6 +1461,17 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, later: lock utility tools (the user: "note lại làm các tool utility, chưa cần").** Not now. Backlog,
+  v0.3.x (making locks): Straighten (a lock's spine towards its root-to-tip line, keeping length, root, sections,
+  tilt and the Measured record; an amount 0-1; on the picked locks; one undo step), and other one-click lock
+  utilities found in use. Today it is done by dragging handles with Falloff.
+- **2026-12-09, the user's test of 053988b (083, on `claude/grooming-v03x-measured`):** HUD KeyError 'locks' on Enter
+  fixed (70e0809); Mesh display no longer cooks the hair branch and drags as light as Hair (7aa24c5). Queued in 083:
+  double-click another lock switches the edit to it; Measure follows the card's own taper to its vertex (the tip was a
+  forced pencil point); at each picked handle a true-size W x D section (measured outline when measured), width solid /
+  depth dashed, turned by the real tilt, no numbers (the user's call: "tôi đâu cần quan tâm số"); then a mockup of how
+  the other locks show while editing (outline / ghost / dim / nearby / hidden).
+
 - **2026-12-08, v0.3.x / v0.4 split (the user).** v0.3.x = everything about drawing / making locks; v0.4 = sim,
   export, publish (section 1). So: Root area (103's `claude/territory-w4-check-63cd13`, v0.3.x-based) goes to main
   on the v0.3.x line, not through this lead; 103 was stopped from merging the lead into it. W1 Measured (083, built on
