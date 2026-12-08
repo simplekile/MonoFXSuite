@@ -228,6 +228,13 @@ Ba mockup (panel dock 400 px, scale 1; file `t152_new_drawn/mockups/territory.ht
   tự tạo (một lần) lớp Territory của nó; thanh dưới cây có Spread / Strength / Take-Share của lock đó. Trực tiếp
   nhất, nhiều lớp nhỏ, việc build lớn nhất (view + state mới).
 
+**Anh chọn (2026-12-08, "tôi cần tốt nhất"): D = B + C**, mockup D trong cùng file. Spread và Take / Share là setting
+của lock, thừa hưởng All locks -> group -> lock như Density (B); lớp Territory là mặt nạ + Strength, nằm dưới hàng lock
+hoặc group của nó, gập lại như lớp density. Từ C: view "Color by Territory" (vùng từng lock và viền oval, luôn xem
+được), và Paint theo lựa chọn: chọn lock thì tạo (một lần) rồi sơn lớp của lock, chọn group thì lớp của group.
+Không có lớp nào: chỉ oval + Spread, Take, Strength 1. Đây là bản làm lâu nhất (setting mới, view mới, Paint nối với
+lựa chọn); v0.4, chưa code. Câu hỏi Spread cm riêng mỗi lock: D trả lời có (thừa hưởng, lock đặt riêng được).
+
 **Đọc cảnh cũ sang:**
 - Influence 1, Compete: không lớp, Take, Spread = Max reach của nó.
 - Influence trên 1: Strength = Influence, Spread = (Influence - 1) x 10 cm (dải hôm nay), không quá Max reach.
