@@ -1466,6 +1466,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   under 320 px. 076 on a new branch from `claude/grooming-v03x-measured`, mockups first for the user's pick, keeping
   off 083's state files. Also to 083 the same day: Scalp gone after Esc, T / I keys leaving the state, and mockups of
   the Edit points right-click menu (icons, grouped sections). Trạng thái: ◐ 076 (A5 rest), ◐ 083 (keys, menu).
+  The user picked B (Folder tabs) of 076's three looks (sheets `tests/t128_a5_rest/sheet/sheet_a6_{default,polar}.png`;
+  076 and the lead had recommended A). Node icons fixed by 083 (31e9df8: section `IconImage.png`, Brow and Lash too).
 
 - **2026-12-09, later: Multiply effect and drawn Strand locks (the user's ok; design first, after 083's queue).**
   v0.3.x wave, not v0.4. Start: the user asked whether density could be made up automatically where a non-root
