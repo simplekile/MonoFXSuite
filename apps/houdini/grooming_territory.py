@@ -337,14 +337,20 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     if local:
         old_keys = {int(k): v for k, v in old_keys.items()}
         ch = changed_locks(changed, old_keys, p["keys"])
-        old_lists = frozen.pointIntListAttribValues(ATTR_REACH)
-        idx, own, lists, w = logic.territory_update(
-            p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"], p["adjacency"],
-            old_lists, ch, p["take"], p["strength"], p["mask"], with_weights=True,
-            oval_only=oval_changes(ch, old_keys, p["keys"]))
+        # the rule reads a lock only through its key: a named lock whose key is the same (a handle along the lock, a
+        # mask edit naming every lock under a layer) changes no owner; it is still named for its owner_dist
+        rule_ch = {lid for lid in ch if old_keys.get(lid) != p["keys"].get(lid)}
+        if rule_ch:
+            old_lists = frozen.pointIntListAttribValues(ATTR_REACH)
+            idx, own, lists, w = logic.territory_update(
+                p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
+                p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
+                oval_only=oval_changes(rule_ch, old_keys, p["keys"]))
+        else:
+            idx, own, lists, w = [], [], [], []
         t2 = time.perf_counter()
         _write_local(node, data, p, frozen, idx, own, lists, w, ch)
-        out.update(mode="local", points=len(idx), locks=sorted(ch))
+        out.update(mode="local", points=len(idx), locks=sorted(rule_ch), named=sorted(ch - rule_ch))
     else:
         reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
@@ -357,6 +363,7 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     out["s"] = round(time.perf_counter() - t0, 3)
     out["phases"] = {**p["times"], "parts": round(t1 - t0, 4), "rule": round(t2 - t1, 4),
                      "write": round(time.perf_counter() - t2, 4)}
+    refresh_view(node)
     return out
 
 
@@ -603,6 +610,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
     res = {"locks": len(made), "differ": differ, "s": round(time.perf_counter() - t0, 3), "alive": len(alive)}
     bake.last = res
     ga._status(f"{config.HDA_LABEL}: " + BAKE_TEXT.format(n=len(made)))
+    refresh_view(node)
     return res
 
 
@@ -683,33 +691,61 @@ def view_on(node) -> bool:
     return bool(_VIEW.get(node.path()))
 
 
-def paint_layer_for(node, lock_ids: Iterable[int] = (), group: str | None = None) -> int:
-    """Paint by selection: the paint layer the brush paints for these locks (or this group), made with its Territory
-    layer the first time (ONE undo step, "Territory layer <name>"). Returns the paint layer's id; the panel then calls
-    `paint_enter(node, id)`. A lock's bake ("Baked split") is its layer; painting it ends its as-baked reading."""
+def view_wanted(node) -> bool:
+    """The node's Color by is Territory (`config.COLOR_BY` item "territory")."""
+    parm = node.parm("color_by")
+    return (parm is not None and "territory" in config.COLOR_BY
+            and parm.eval() == config.COLOR_BY.index("territory"))
+
+
+def refresh_view(node) -> None:
+    """After the split changed: draw Color by Territory again while the node shows it (and a UI is up). Never fails
+    the edit."""
+    try:
+        if hou is not None and hou.isUIAvailable() and (view_on(node) or view_wanted(node)):
+            set_view(node, view_wanted(node))
+    except Exception:  # noqa: BLE001  (a view must not undo a split)
+        pass
+
+
+def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()) -> tuple[int, int]:
+    """Paint by selection (the user's pick D): (Territory layer id, paint layer id) of a lock selection (`scope`
+    "locks": a layer on exactly those locks, a lock's bake "Baked split" first) or a group (`scope` "group"), making
+    whichever of the two is missing (ONE undo step, "Territory layer <name>"; nothing when both exist). The panel then
+    calls `paint_enter(node, paint id)`. Painting a baked layer ends its as-baked reading."""
     ga = _ga()
     from apps.houdini import grooming_masks
-    ids = sorted({int(i) for i in lock_ids})
+    if scope not in ("locks", "group"):
+        raise ValueError(f"Territory layer scope {scope!r}")
+    ids = sorted({int(i) for i in locks}) if scope == "locks" else []
     data = ga.read_data(node)
-    if not ids and group is None:
-        raise ValueError("Paint Territory needs a lock or a group selected")
+    if scope == "locks" and not ids:
+        raise ValueError("Paint Territory needs a lock selected")
     for lid in ids:
         if data.lock(lid) is None:
             raise KeyError(lid)
-    if group is not None and not ids and data.group(group) is None:
+    if scope == "group" and data.group(group) is None:
         raise KeyError(group)
-    layer, paint = pick_layer(data, ids, group)
-    if paint is not None:
-        return paint.id
-    if ids:
-        names = [data.lock(i).name for i in ids]
-        name = f"Territory {names[0]}" if len(names) == 1 else f"Territory {len(names)} locks"
-    else:
-        g = data.group(group)
-        name = f"Territory {g.name if g is not None and g.name else group}"
+    layer, paint = pick_layer(data, ids, group if scope == "group" else None)
+    if layer is not None and paint is not None:
+        return layer.id, paint.id
     if layer is None:
-        layer = data.add_mask(name=name, kind="territory", scope="group" if not ids else "locks",
-                              group=group or "", locks=ids)
+        if ids:
+            names = [data.lock(i).name for i in ids]
+            name = f"Territory {names[0]}" if len(names) == 1 else f"Territory {len(names)} locks"
+        else:
+            g = data.group(group)
+            name = f"Territory {g.name if g is not None and g.name else group}"
+        layer = data.add_mask(name=name, kind="territory", scope=scope, group=group if scope == "group" else "",
+                              locks=ids)
     paint = data.add_mask(kind="paint", parent=layer.id)
     grooming_masks._write(node, f"Territory layer {layer.name}", data=data)
-    return paint.id
+    return layer.id, paint.id
+
+
+def paint_layer_for(node, lock_ids: Iterable[int] = (), group: str | None = None) -> int:
+    """`territory_layer`'s paint layer for these locks, else this group."""
+    ids = list(lock_ids)
+    if not ids and group is None:
+        raise ValueError("Paint Territory needs a lock or a group selected")
+    return territory_layer(node, "locks" if ids else "group", group or "", ids)[1]

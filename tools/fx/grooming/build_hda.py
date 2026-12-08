@@ -2509,7 +2509,7 @@ i@clump_id = i@lock_id * %d + i@clumpid;
 
 VEX_COLOR_POINTS = """// display colour by lock or by group
 int pr = pointprims(0, @ptnum)[0];
-vector c = chi("../color_by") == 0 ? prim(0, "lock_cd", pr) : prim(0, "group_cd", pr);
+vector c = chi("../color_by") == 1 ? prim(0, "group_cd", pr) : prim(0, "lock_cd", pr);
 v@Cd = c;
 """
 
@@ -2519,7 +2519,7 @@ int sp = findattribval(1, "prim", "lock_id", i@lock_id);
 vector c = {0.25, 0.25, 0.25};
 if (sp >= 0) {
     vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
-    c = chi("../color_by") == 0 ? lc : gc;
+    c = chi("../color_by") == 1 ? gc : lc;
 }
 v@Cd = c;
 """
@@ -2530,7 +2530,7 @@ int sp = findattribval(1, "prim", "lock_id", i@card_lock);
 vector c = {0.25, 0.25, 0.25};
 if (sp >= 0) {
     vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
-    c = chi("../color_by") == 0 ? lc : gc;
+    c = chi("../color_by") == 1 ? gc : lc;
 }
 v@Cd = lerp(c, %(tint)s, %(mix)s);
 f@Alpha = chf("../xray_opacity");
@@ -2580,7 +2580,7 @@ int m = sp >= 0 ? prim(1, "disp", sp) : chi("../display_eff");
 if (on == 0 || m != 0) { removeprim(0, @primnum, 1); return; }   // only the locks shown as mesh
 i@lock_id = sp >= 0 ? prim(1, "lock_id", sp) : -1;
 vector c = {0.25, 0.25, 0.25};
-if (sp >= 0) c = chi("../color_by") == 0 ? prim(1, "lock_cd", sp) : prim(1, "group_cd", sp);
+if (sp >= 0) c = chi("../color_by") == 1 ? prim(1, "group_cd", sp) : prim(1, "lock_cd", sp);
 v@Cd = c;
 """
 
@@ -4350,8 +4350,10 @@ PARM_HELP: dict[str, str] = {
                     "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
                     "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
                     "playing.",
-    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). View only: it "
-                "changes nothing in the groom or what is published.",
+    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). Territory: the "
+                "skin coloured by who grows there (grey none, the lock's colour, white shared) and each lock's root "
+                "oval outlined, the hair in its lock colours. View only: it changes nothing in the groom or what is "
+                "published.",
     "detect": "Finds the locks in the hair mesh (input 2): every connected piece becomes a lock with its root, spine "
               "and cross-sections. Locks already there keep their settings; a lock that moved or changed is matched "
               "by its root and shape. Takes a few seconds on a full head. One undo step.",
@@ -4568,7 +4570,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     playing.hide(True)
     ptg.append(playing)
     ptg.append(hou.MenuParmTemplate("color_by", "Color by", menu_items=config.COLOR_BY,
-                                    menu_labels=("Lock", "Group"), default_value=0))
+                                    menu_labels=("Lock", "Group", "Territory"), default_value=0))
     detect = hou.ButtonParmTemplate("detect", "Detect locks", script_callback=cb.format("detect"),
                                     script_callback_language=hou.scriptLanguage.Python)
     detect.setJoinWithNext(True)

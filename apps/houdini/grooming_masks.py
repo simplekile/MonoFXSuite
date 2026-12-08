@@ -658,15 +658,14 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
 def _influence_update(node, before: model.GroomData, after: model.GroomData) -> None:
     """v0.4: an edit that may change a Territory layer's result (a stroke, a fill, a layer added, deleted, moved,
     turned on or off, its opacity, Strength or owner) splits again the skin of the locks under it, by the local region
-    update (in the same undo step; a lock whose mask is the same is left alone). Nothing when neither state has a
-    Territory layer. (Note 49's Influence layers became Territory layers, schema 10.)"""
-    reach = before.territory_layers() + after.territory_layers()
-    if not reach:
+    update (in the same undo step). Nothing when neither state has a Territory layer. No lock is named: each lock's
+    split inputs record its mask's digest, so the update finds the locks whose mask changed (naming every lock under a
+    layer re-measured all of them: on a baked Goat each of 79 locks has one, 5 s a stroke). (Note 49's Influence layers
+    became Territory layers, schema 10.)"""
+    if not (before.territory_layers() or after.territory_layers()):
         return
-    locks = {lk.id for lk in after.locks if any(m.applies(lk.id, lk.group) for m in reach)}
-    if locks:
-        from apps.houdini import grooming_adapter as ga
-        ga.update_regions(node, _read(node), locks)
+    from apps.houdini import grooming_adapter as ga
+    ga.update_regions(node, _read(node), set())
 
 
 def _require_parm(node) -> None:
@@ -1439,6 +1438,13 @@ def _paint_layer(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     if layer.kind not in model.PAINT_KINDS:   # a density mask's paint layer, or an effect's (v0.3)
         raise ValueError(f"layer {layer.name!r} is a {layer.kind} layer: only a paint layer of a mask holds paint")
     return layer
+
+
+def territory_layer(node, scope: str, group: str = "", locks: Iterable[int] = ()) -> tuple[int, int]:
+    """Paint by selection (v0.4 Territory): (Territory layer id, paint layer id) for a lock selection (`scope` "locks")
+    or a group (`scope` "group"), making whichever is missing in one undo step (`grooming_territory.territory_layer`)."""
+    from apps.houdini import grooming_territory
+    return grooming_territory.territory_layer(node, scope, group, locks)
 
 
 def mask_fill(node, layer_id: int, value: float = 1.0) -> None:

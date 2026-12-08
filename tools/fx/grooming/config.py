@@ -24,7 +24,10 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
-COLOR_BY: tuple[str, ...] = ("lock", "group")
+COLOR_BY: tuple[str, ...] = ("lock", "group", "territory")
+# v0.4 Territory W2: Color by Territory (the HDA's `color_by` item 2) colours the skin by who grows there and draws
+# each lock's root oval (`grooming_territory.set_view`); the hair keeps its lock colours. The panel checks this flag
+TERRITORY_VIEW = True
 PLAY_DISPLAY: tuple[str, ...] = ("same", "guide", "hair_preview")  # index = the DISPLAY_MODES index it caps at
 PREVIEW_FRACTION = 0.10
 PREVIEW_MAX_STRANDS = 20_000

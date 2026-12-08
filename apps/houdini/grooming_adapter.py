@@ -1457,13 +1457,17 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
 
 
 def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_FRACTION) -> None:
-    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group; `preview` = hair_preview fraction."""
+    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group/territory (Territory: the skin coloured by who
+    grows there and the root ovals, drawn over the viewers by `grooming_territory.set_view`); `preview` = hair_preview
+    fraction."""
     if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
         raise ValueError(f"display {mode!r} / colour by {color_by!r}")
     with hou.undos.group(UNDO_PREFIX + "Display"):
         node.parm(PARM_DISPLAY).set(config.DISPLAY_MODES.index(mode))
         node.parm(PARM_COLOR_BY).set(config.COLOR_BY.index(color_by))
         node.parm(PARM_PREVIEW).set(float(preview))
+    from apps.houdini import grooming_territory
+    grooming_territory.set_view(node, color_by == "territory")
 
 
 def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
