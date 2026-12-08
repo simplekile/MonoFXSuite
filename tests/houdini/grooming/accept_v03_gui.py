@@ -786,6 +786,25 @@ def g_menubar_pick(menu, text, settle=900):
     yield from g_menu_pick(text, settle=settle)
 
 
+def slider_point(sl, frac=None):
+    """The global point of a slider's handle (frac None) or of where the handle sits at `frac` of the range: the
+    handle's own rect from the style, so a slider at 100% is grabbed on its handle, not past it (t128 GUI: x = width
+    missed it and the drag changed nothing)."""
+    opt = QtWidgets.QStyleOptionSlider()
+    sl.initStyleOption(opt)
+    st = sl.style()
+    hr = st.subControlRect(QtWidgets.QStyle.ComplexControl.CC_Slider, opt, QtWidgets.QStyle.SubControl.SC_SliderHandle, sl)
+    if frac is None:
+        p = hr.center()
+    else:
+        gr = st.subControlRect(QtWidgets.QStyle.ComplexControl.CC_Slider, opt, QtWidgets.QStyle.SubControl.SC_SliderGroove,
+                               sl)
+        span = max(1, gr.width() - hr.width())
+        p = QtCore.QPoint(gr.left() + hr.width() // 2 + int(round(span * frac)), hr.center().y())
+    g = sl.mapToGlobal(p)
+    return (float(g.x()), float(g.y()))
+
+
 def param_row(label):
     return next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
 
@@ -934,15 +953,12 @@ def p04_opacity_scrub():
     value, one undo step each."""
     eid = FX["curl"]
     yield from g_click(row_point("effect", eid, "name"), settle=900)
-    U = U_mod()
     sl = param_row("Opacity").slider
     ui()._scroll.ensureWidgetVisible(sl)
     pump(3)
-    r = sl.rect()
-    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / float(U.SLIDER_STEPS))), r.height() // 2))
-    x1 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * 0.7), r.height() // 2))
+    x0, x1 = slider_point(sl), slider_point(sl, 0.7)
     before = undo_labels()
-    yield from g_drag(line((float(x0.x()), float(x0.y())), (float(x1.x()), float(x1.y())), 12), settle=1500)
+    yield from g_drag(line(x0, x1, 12), settle=1500)
     o1 = eff(eid).opacity
     lab1 = new_labels(before)
     field = param_row("Opacity").field
@@ -1023,16 +1039,13 @@ def p06_masks_and_paint():
 @step("full", "scale")
 def p07_params():
     eid = FX["curl"]
-    U = U_mod()
     yield from g_click(row_point("effect", eid, "name"), settle=900)
     sl = param_row("Turns").slider
     ui()._scroll.ensureWidgetVisible(sl)
     pump(3)
-    r = sl.rect()
-    x0 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * (sl.value() / float(U.SLIDER_STEPS))), r.height() // 2))
-    x1 = sl.mapToGlobal(QtCore.QPoint(int(r.width() * 0.45), r.height() // 2))
+    x0, x1 = slider_point(sl), slider_point(sl, 0.45)
     before = undo_labels()
-    yield from g_drag(line((float(x0.x()), float(x0.y())), (float(x1.x()), float(x1.y())), 14), settle=1800)
+    yield from g_drag(line(x0, x1, 14), settle=1800)
     turns = eff(eid).params["turns_per_cm"]
     lab = new_labels(before)
     warn = next(r["warn"] for r in S["c"].effect_rows(data()) if r["id"] == eid)
@@ -1214,8 +1227,9 @@ def p10b_look_b():
     pane.setSplitFraction(frac)
     pump(8)
     yield 800
+    wide_px = U.TIGHT_PX * ui().z.scale / U.UI_SIZES.get(ui()._ui_size, 1.0)   # at UI 1.5 the 398 px pane stays tight
     check("p10b_tight_under_320", tight[0] is True and tight[1] and tight[2] == ui().z.px(U.TIGHT_INDENT) and
-          not ui()._tight, tight=tight, width_after=ui().width())
+          ui()._tight == (ui().width() < wide_px), tight=tight, width_after=ui().width(), tight_after=ui()._tight)
 
 
 @step("full", "scale")
