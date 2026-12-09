@@ -143,6 +143,12 @@ INFLUENCE_BAND_CM = 10.0
 TERRITORY_SPREAD_CM = 0.0
 TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0..this
 TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (has an overlap alone) from this, else Share (adds its density)
+# t168 (Helen's hair_bang_07 under Exclusive, its roots split): Exclusive locks whose roots are stacked (either root inside
+# the other's root oval) both grow where the prim lies in their own oval, instead of the least d / e alone, which gave
+# a small oval rooted inside a large one the large lock's middle (logic.territory_owners). On those prims each
+# owner's density is divided by their count (owner_div), so the stack is as dense as one lock (False: each adds)
+TERRITORY_STACKED = True
+TERRITORY_STACKED_DIVIDE = True
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
 REGION_RULE = 4     # 3: footprints on the skin, whorls recorded; 4 (v0.4): Territory (root oval + Spread, Share / Take)

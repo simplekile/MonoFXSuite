@@ -2644,3 +2644,22 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     preview) keeps it.
   - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
     detail wrangle, density and other edits that change no mesh included. Not changed here.
+- t168, hair_bang_07's roots (lead 105 after the user's report, 2026-12-09; sandbox `tests/t168_bang07/`):
+  - Measure fan: a rail lock's strand (`rail_n` > 0, not flipped) kept hairgen's scatter point as its root.
+    `fit_to_lock` returned before writing any point and `strand_smooth`'s rail branch took `R[0]` from point 0, so the
+    root `fit_root` had moved (start roots, far roots, `root_at`) never reached the strand: roots under floating mesh
+    fanned back across the skin. Now `fit_to_lock` writes `fit_root` on point 0 of a rail strand and `strand_smooth`
+    starts the rail path from `root`. The user's scene: joins past 0.25 of the lock 1,783 -> 104, root corners over
+    60 deg 8,182 -> 2,359, tips over 60 deg 106 -> 80, strand count the same; Helen (`t165_loops/py/hair.py`) over
+    60 deg 134 -> 132; a groom without rails byte-equal. Check: `tests/test_grooming_rail_roots.py`.
+  - Exclusive on stacked locks (`config.TERRITORY_STACKED`): Take gave each prim to the lock with least d / e, so two
+    locks of one group whose root lies inside the other's oval (fringe layers) cut each other's oval in two, and a
+    width edit moved that cut: the roots split. Now a Take lock also keeps the prims of its own oval (d <= 1) that a
+    stacked partner won (`logic._stacked_takes`: same group, either root inside the other's oval); side-by-side locks
+    are split as before. On such a prim `owner_div` is the owner count (`TERRITORY_STACKED_DIVIDE`; False adds, +5 %
+    strands), and `region_frame` divides its oval samples by it. The live scene: locks owning under half of their
+    oval 38 -> 1, oval roots with no skin 529 -> 4, strands 102,360 -> 102,563, bang_07 17 / 17 of its oval.
+    Check: `tests/test_grooming_territory.py` (t168 tests), accept_v03 step `territory`.
+  - Seen, not changed: `region_join`'s measured branch takes the card as a round tube of radius width / 2, so a wide
+    flat card counts skin up to ~3 cm away as under it (bang_07, Spread no limit: 54 prims). A width x thickness box
+    was tried: strands -6 %, hair_base_08 over 60 deg 132 -> 188; dropped.

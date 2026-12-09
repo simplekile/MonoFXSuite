@@ -870,6 +870,7 @@ if (prim(1, "oval_only", 0)) {
         int takes[] = detail(3, "territory_take_locks");
         string lg = prim(1, "group", 0);
         int hasg = haspointattrib(2, "group");
+        int hasdiv = hasprimattrib(2, "owner_div");
         // the Exclusive locks' ovals (Spread 0, the frozen split's territory_oval_frames): a Share lock's sample inside
         // one is not its own, even on a prim the rule gave it by its centre (cells ~0.16 cm against ovals 0.24 cm deep:
         // t154 W4, hair_bang_07 kept 9 roots in hair_bang_08's Exclusive oval, 6 once its whorl roots stayed on its oval)
@@ -923,6 +924,13 @@ if (prim(1, "oval_only", 0)) {
                 }
                 if (!ok) continue;
                 float wgt = 1.0 / max(abs(dot(snn, on)), 0.2);       // the skin's area under the sample
+                // t168: what this lock's density is divided by on the prim (owner_div: stacked Exclusive locks divide
+                // their shared oval), so a sample there stands for that share of its skin; 1 elsewhere, as before
+                if (hasdiv) {
+                    float dv[] = prim(2, "owner_div", p);
+                    int at = find(own, me);
+                    if (at >= 0 && len(dv) == len(own)) wgt /= max(dv[at], 1.0);
+                }
                 append(opts, s); append(opw, wgt);
                 acm += wgt * h * h * u * u;
             }
