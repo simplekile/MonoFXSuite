@@ -186,3 +186,16 @@ def test_the_toolbar_is_bound_from_points_keys_and_calls_the_panel():
     assert "pk.toolbar_change(" in changed and "gw.toolbar(*call)" in changed
     shown = _method("PointsTool", "_show_toolbar")
     assert "_setCurrentStateParm" in shown and "pk.toolbar_visible(" in shown and "pk.toolbar_enabled(" in shown
+
+
+def test_the_tools_line_is_the_states_prompt_sent_when_it_changes():
+    """t172 (the user: Houdini's status line flickers while Edit points is on): the tool's line is the viewer state's
+    prompt (`setPromptMessage`, which Houdini keeps while the state runs), sent only when its text changes and cleared
+    when the state closes; `show()` never writes the status message, which Houdini's own prompt took turns with."""
+    show = _method("PointsTool", "show")
+    assert "setStatusMessage" not in show and "self._prompt(pk.status_text(" in show
+    prompt = _method("PointsTool", "_prompt")
+    assert "if text == self.prompt:" in prompt and "setPromptMessage(text, hou.promptMessageType.Prompt)" in prompt
+    assert prompt.index("if text == self.prompt:") < prompt.index("setPromptMessage")
+    assert "clearPromptMessage()" in _method("PointsTool", "_close")
+    assert "self.prompt = None" in _method("PointsTool", "__init__")

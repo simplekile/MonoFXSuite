@@ -459,6 +459,7 @@ class PointsTool(object):
         self.scene_viewer = scene_viewer
         self.node = None
         self.passive = False
+        self.prompt = None          # t172: the prompt this state put on the status line (None: none)
         self.picks = pk.Picks()
         self.locks: dict = {}       # edited lock id -> {"world", "frame", "origin", "axes", "measured", "count", ...}
         self.order: list = []       # edited ids with handles, in pick order
@@ -657,6 +658,12 @@ class PointsTool(object):
             except hou.Error:
                 pass
         self._hide_tip()
+        if self.prompt:
+            try:
+                self.scene_viewer.clearPromptMessage()
+            except hou.Error:
+                pass
+        self.prompt = None
         if not _on():
             _watch_keys(False)
 
@@ -1350,12 +1357,25 @@ class PointsTool(object):
             _note(traceback.format_exc())
         STATS["hud"] = values
         self._show_toolbar(rec, info)
-        text = pk.status_text(rec, len(rec.lock_ids))
-        if text:
-            try:
-                hou.ui.setStatusMessage(text, hou.severityType.Message)
-            except hou.Error:
-                pass
+        self._prompt(pk.status_text(rec, len(rec.lock_ids)))
+
+    def _prompt(self, text: str) -> None:
+        """t172 (the user: the status line flickers while Edit points is on): what the tool asks for goes on the line
+        as the viewer state's PROMPT (`setPromptMessage`), which Houdini keeps and puts back itself while the state
+        runs, and only when the text changes. A `hou.ui.setStatusMessage` on every update shared the line with
+        Houdini's own prompt for the state, and the two took turns. One-off messages still go through `_say`."""
+        text = text or ""
+        if text == self.prompt:
+            return
+        try:
+            if text:
+                self.scene_viewer.setPromptMessage(text, hou.promptMessageType.Prompt)
+            else:
+                self.scene_viewer.clearPromptMessage()
+            self.prompt = text
+            STATS["prompts"] = STATS.get("prompts", 0) + 1
+        except hou.Error:
+            self.prompt = None
 
     def _show_toolbar(self, rec, info: dict) -> None:
         """W1 (P3 T): the operation toolbar from the tool record and the panel's strip (one source with the panel):
