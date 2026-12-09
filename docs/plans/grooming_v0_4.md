@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, no release until v0.3 is complete (the user: "đợi hoàn thiện v03").** v0.1.52 is not tagged or
+  published: main (46160f8) already holds #89, so v0.1.52's notes would miss most of what ships. The next release
+  is one version with full notes (the #88 section plus #89's Measured / edge loops / rails / Territory / A5 panel and
+  the v0.3 work still to come), prepared when v0.3 is done.
+
 - **2026-12-09, #88 and #89 merged to main (the user: "Merge #88 và #89").** #88 (release v0.1.52, 15c6a7d), then
   #89 retargeted to main (v0.3.x Measured, edge loops, rails, Territory, A5 panel; 46160f8). Left: `release.ps1
   publish` for v0.1.52 at origin/main (the user's word); #89's changelog lacks the loops / rails notes (add before
