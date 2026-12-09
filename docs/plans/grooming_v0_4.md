@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, X-ray mode picked (the user: "Ok thay cho dim").** While editing, the other locks show by a switch
+  Ghost (default) / Outline / Nearby / Hidden, plus an X-ray toggle for the edited lock. Ghost = smooth shaded, no
+  wire, translucent, in each lock's own colour at 0.2 (it takes Dim's place, which kept lock colours; sheet
+  `tests/t164_tip/xray/xray_modes_sheet.png` 08:21; grey 0.15 / 0.3 are the other tiles). 083 builds it after its
+  s17 / s18 / p13 fixes. Trạng thái: ○ 083.
+
 - **2026-12-09, lead 077 hands over to a new lead (the user's ok; skill `.claude/skills/lead-coordination`).** 077 ran
   long (context summarised once). Where things stand:
   - Branch `claude/grooming-v03x-measured` (083, not pushed), head 17394c7 on 81fb794 (076's A5 rest merged: c19b633,
