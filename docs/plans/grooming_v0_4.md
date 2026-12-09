@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, build Shading and Look test (the user: "Làm cả hai").** To 107 on
+  `claude/grooming-hair-shading-spike-ad8718`, in order: (1) the Shading display, VEX point Cd calibrated to Karma Hair
+  (note 62); (2) Look test, a Solaris stage + light presets rendered by husk XPU into the panel. Mockups first for the
+  user's pick (A5 kit, dcc-panel-design). HDA regions: 107 the display colour, 106 the strand path. Trạng thái: ◐ 107.
+
 - **2026-12-09, hair shading spike (107, sandbox `t166_shading/`, NOTES.md; no suite code).** Helen publish 4.19 M
   points, H22.0.466, RTX 4090. (1) VEX melanin -> Cd on the display: 0.017 s full, lights and shadows light the curves;
   needs a melanin lookup measured from Karma Hair. (2) A material on curves in the SOP viewport is not drawn (Cd only);
