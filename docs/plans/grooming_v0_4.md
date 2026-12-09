@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, hair shading spike (107, sandbox `t166_shading/`, NOTES.md; no suite code).** Helen publish 4.19 M
+  points, H22.0.466, RTX 4090. (1) VEX melanin -> Cd on the display: 0.017 s full, lights and shadows light the curves;
+  needs a melanin lookup measured from Karma Hair. (2) A material on curves in the SOP viewport is not drawn (Cd only);
+  in Solaris VK a standard / preview surface draws with a highlight, Karma Hair draws white; one GUI check left (steps
+  in NOTES.md, the user's yes first). (3) Karma Hair CPU + XPU fine, MaterialX Chiang grey on XPU; 1280x1600 XPU 11 s
+  at 64 spp, 32 s at 256; CPU 7.5-13.5 min. 107's recommendation: "Shading" display = (1) calibrated to Karma Hair,
+  ~2 days; "Look test" = (3) a Solaris stage + light presets, husk XPU into the panel (~6 s preview), ~3-4 days.
+  Trạng thái: ○ shading build (the user's pick).
+
 - **2026-12-09, build strands on the rails into the HDA (the user: "Làm vào HDA").** To 106 on
   `claude/grooming-v03x-measure-loops-e752f6`. Schema (lead's call): the v0.3.x line takes 12 for the rail data, as it
   reaches main first; **v0.4's rig record moves from 12 to 13** when this lead takes main in. Also the Goat tube cards'
