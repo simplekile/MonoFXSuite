@@ -1460,6 +1460,15 @@ counted: the production pilot after the release, and any spike that sends a deci
   The Plan tab of the plan-board pane reads that column.
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
+- 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
+  on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
+  round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
+  (the first press holds the main thread), so the lock is picked but Edit is not entered; 2/2 runs on the new build,
+  passes on the old. Sent to 109. Fails on both builds (stale scripts or older bugs, not round 4): v02b 25/63
+  (handles, R / Esc, tilt field: written for v0.2b), v03 s17 falloff, t147 f1 Properties jump, lb_hotkeys h1.
+  t145 all pass. Results: sandbox `tests/t173_gui_round4/out/`.
+  Trạng thái: ◐ 109 fixes d1; ○ update the v02b script to today's UI.
+
 
 - **2026-12-10, design v13 and the states sheet.** v13 (`grooming_redesign_v13.png`) replaces v12 for 112: Skin stack
   sample without Influence; two marks per setting (solid bar set on this lock, hollow bar set on its group, tooltip
