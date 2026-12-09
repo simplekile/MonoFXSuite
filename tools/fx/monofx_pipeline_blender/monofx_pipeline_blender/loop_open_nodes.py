@@ -8,7 +8,8 @@ stretched; a length factor made every vertex slide along the loop when one contr
 A loop vertex is ``e`` off the rest curve (the Bezier does not pass through every vertex). The
 lid facing it sits at ``Pair Total - t``; as the two close, ``e`` fades with the distance between
 them, so closed lids meet on the curve instead of keeping the upper and lower offsets apart. Other vertices take the ``d`` of the loop vertex at the end of their shortest path along the surface (not the nearest in space) times a smoothstep falloff of the
-distance along the surface (Shortest Edge Paths, edge cost = length) up to Radius. With Slide on
+distance along the surface (Shortest Edge Paths, edge cost = length) up to Radius, measured from the loop
+and the held loops (``Hold Attribute`` > 0.5: selected beside the loop, they move fully). With Slide on
 Sphere every vertex keeps its rest distance to Pivot; a vertex on the Mirror plane keeps its
 coordinate on the mirror axis.
 """
@@ -18,7 +19,7 @@ from __future__ import annotations
 import bpy
 
 GROUP_NAME = "MonoFX Loop Open"
-NODES_VERSION = 3
+NODES_VERSION = 4
 END_ATTR = ".mfx_lo_end"  # internal: never leaves the node group
 END_PASSES = 12  # pointer-jumping passes: paths up to 2**12 edges
 CURVE_RESOLUTION = 32  # Bezier resolution of the rig's curves: evaluated points per segment
@@ -34,6 +35,7 @@ INPUTS = (
     ("Mirror Axis", "NodeSocketInt"),
     ("Mirror Origin", "NodeSocketFloat"),
     ("Pair Total", "NodeSocketFloat"),
+    ("Hold Attribute", "NodeSocketString"),
 )
 
 
@@ -246,18 +248,33 @@ def _build(ng: bpy.types.NodeTree) -> None:
     ev = g.node("GeometryNodeInputMeshEdgeVertices")
     edge_len = g.vmath("DISTANCE", ev.outputs["Position 1"], ev.outputs["Position 2"], out=1)
     g.link(edge_len, sp.inputs["Edge Cost"])
+    # held loops (selected beside the curve's loop) move fully: the falloff starts after them
+    hold = g.node("GeometryNodeInputNamedAttribute", data_type="FLOAT")
+    g.link(gi.outputs["Hold Attribute"], hold.inputs["Name"])
+    hold_on = g.node("FunctionNodeCompare", data_type="FLOAT", operation="GREATER_THAN")
+    g.link(hold.outputs["Attribute"], hold_on.inputs["A"])
+    hold_on.inputs["B"].default_value = 0.5
+    held = g.node("FunctionNodeBooleanMath", operation="AND")
+    g.link(hold.outputs["Exists"], held.inputs[0])
+    g.link(hold_on.outputs["Result"], held.inputs[1])
+    band = g.node("FunctionNodeBooleanMath", operation="OR")
+    g.link(loop, band.inputs[0])
+    g.link(held.outputs[0], band.inputs[1])
+    sp_fall = g.node("GeometryNodeInputShortestEdgePaths")
+    g.link(band.outputs[0], sp_fall.inputs["End Vertex"])
+    g.link(edge_len, sp_fall.inputs["Edge Cost"])
     mr = g.node("ShaderNodeMapRange", data_type="FLOAT", interpolation_type="SMOOTHSTEP", clamp=True)
-    g.link(sp.outputs["Total Cost"], mr.inputs["Value"])
+    g.link(sp_fall.outputs["Total Cost"], mr.inputs["Value"])
     mr.inputs["From Min"].default_value = 0.0
     g.link(gi.outputs["Radius"], mr.inputs["From Max"])
     mr.inputs["To Min"].default_value = 1.0
     mr.inputs["To Max"].default_value = 0.0
     reach = g.node("FunctionNodeCompare", data_type="INT", operation="NOT_EQUAL")
-    g.link(sp.outputs["Next Vertex Index"], reach.inputs["A"])
+    g.link(sp_fall.outputs["Next Vertex Index"], reach.inputs["A"])
     reach.inputs["B"].default_value = -1
     reach_or = g.node("FunctionNodeBooleanMath", operation="OR")
     g.link(reach.outputs["Result"], reach_or.inputs[0])
-    g.link(loop, reach_or.inputs[1])
+    g.link(band.outputs[0], reach_or.inputs[1])
     weight = g.math("MULTIPLY", mr.outputs["Result"], reach_or.outputs[0])
     disp = g.vmath("SCALE", near_d, scale=weight)
     moved = g.vmath("ADD", pos, disp)

@@ -261,3 +261,84 @@ def test_open_direction_facing_up_goes_to_plus_y():
     ctrl = np.array([[-np.cos(2 * np.pi * t), 0.0, 1.0] for t in ts])
     d = lo.open_direction(ctrl, True, 3, pivot=np.zeros(3), mirror_axis=-1)
     assert np.allclose(d, [0, 1, 0], atol=1e-6)
+
+
+def _polar(rings=4, segs=16, half=False):
+    """Concentric rings (ring 0 the smallest, radius 1 + r) of quads; half: x >= 0 only, ends on x = 0."""
+    if half:
+        angs = np.linspace(-np.pi / 2, np.pi / 2, segs + 1)
+    else:
+        angs = np.linspace(0, 2 * np.pi, segs, endpoint=False)
+    n = len(angs)
+    pos = np.array([[(1 + r) * np.cos(a), 0.0, (1 + r) * np.sin(a)] for r in range(rings) for a in angs])
+    pos[np.abs(pos[:, 0]) < 1e-9, 0] = 0.0
+    vid = lambda r, i: r * n + i  # noqa: E731
+    edges, faces = [], []
+    last = n if not half else n - 1
+    for r in range(rings):
+        for i in range(last):
+            edges.append((vid(r, i), vid(r, (i + 1) % n)))
+    for r in range(rings - 1):
+        for i in range(n):
+            edges.append((vid(r, i), vid(r + 1, i)))
+        for i in range(last):
+            j = (i + 1) % n
+            faces.append((vid(r, i), vid(r, j), vid(r + 1, j), vid(r + 1, i)))
+    return pos, edges, faces, n
+
+
+def _within(sel, edges, faces):
+    s = set(sel)
+    return [e for e in edges if e[0] in s and e[1] in s], [f for f in faces if all(v in s for v in f)]
+
+
+def test_band_single_loop_is_itself():
+    pos, edges, faces, n = _polar()
+    sel = list(range(n, 2 * n))
+    e, f = _within(sel, edges, faces)
+    verts, ledges = lo.band_loop(sel, e, f, pos, None)
+    assert sorted(verts) == sel and len(ledges) == n
+
+
+def test_band_picks_the_smallest_boundary_loop():
+    pos, edges, faces, n = _polar(rings=4)
+    sel = list(range(n, 4 * n))  # rings 1, 2, 3
+    e, f = _within(sel, edges, faces)
+    verts, ledges = lo.band_loop(sel, e, f, pos, None)
+    assert sorted(verts) == list(range(n, 2 * n))
+    order, closed = lo.order_loop(verts, ledges)
+    assert closed and len(order) == n
+
+
+def test_band_two_loops_apart_refused():
+    pos, edges, faces, n = _polar(rings=4)
+    sel = list(range(0, n)) + list(range(2 * n, 3 * n))
+    e, f = _within(sel, edges, faces)
+    try:
+        lo.band_loop(sel, e, f, pos, None)
+    except lo.LoopError:
+        return
+    raise AssertionError("two loops with a gap are refused")
+
+
+def test_band_half_mouth_leaves_out_the_seam():
+    pos, edges, faces, n = _polar(rings=3, segs=8, half=True)
+    sel = list(range(0, 3 * n))
+    e, f = _within(sel, edges, faces)
+    mirror = lo.Mirror(axis=0, origin=0.0, tol=1e-4)
+    verts, ledges = lo.band_loop(sel, e, f, pos, mirror)
+    assert sorted(verts) == list(range(0, n))
+    order, closed = lo.order_loop(verts, ledges)
+    assert not closed and {order[0], order[-1]} == {0, n - 1}
+
+
+def test_band_refuses_a_patch():
+    pos, edges, faces, n = _polar(rings=2, segs=4)
+    sel = [0, 1, 4, 5]  # one quad: no loop at all
+    e, f = _within(sel, edges, faces)
+    try:
+        verts, ledges = lo.band_loop(sel, e, f, pos, None)
+        lo.order_loop(verts, ledges)
+    except lo.LoopError:
+        return
+    raise AssertionError("a single quad is not a loop")

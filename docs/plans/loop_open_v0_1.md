@@ -172,6 +172,23 @@ so Save Shape Key names the key `<rig>_wide`.
   around the fitted pivot, which bends a large opening back.
   Checks: `test_open_wide` (a slit opened, the split follows Upper share, Open puts it back) and the logic tests.
 
+### Several loops: hold the lip's volume (the user's ask, 2026-12-09: "chọn nhiều hơn 1 loop ... giữ volume môi")
+
+With one loop, the rings beside it follow with the smoothstep falloff, so a lip opened wide gets thinner: on Helen
+(Open Wide 0.5, Upper share 0.3) the lower lip, contact loop to three rings out, went from 5.07 to 6.44 mm (+27 %),
+a thin sliver. Now Build takes loops side by side (the user's pick over a Hold slider):
+- `loop_open_logic.band_loop`: the band's boundary is its edges with at most one fully selected face beside them
+  (edges on the Mirror plane left out, so a half band gives two chains). One piece = one loop (as before); two =
+  a band, the smaller (bounding box) is the opening's edge and gets the curve; a patch (one piece, faces inside)
+  and loops with a gap are refused. Build tries the selected edges as one loop first, so a plain loop builds as
+  before.
+- The other selected vertices are stored as `mfx_lo_<rig>_hold` (1.0); the node group (input Hold Attribute)
+  measures the falloff from the loop and the held vertices (a second Shortest Edge Paths), so they move fully with
+  the loop vertex they reach along the surface. Remove takes the attribute off.
+- Helen, contact loop + three lip loops (240 vertices): the lower lip 5.07 to 5.18 mm (+2 %), the lip stays round;
+  0 of 898 faces flipped. Sphere test: the outer loop of a three-loop band moves 1.02x the curve's loop (0.48x
+  without the band). Checks: `test_band`, the `test_band_*` logic tests.
+
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 
 ```

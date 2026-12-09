@@ -556,6 +556,44 @@ def test_open_wide() -> None:
     check("open wide: Open puts it back", np.abs(evaluated_positions(ob) - base).max() < 1e-5)
 
 
+def test_band() -> None:
+    """Several loops selected (the user's ask, 2026-12-09: keep the lip's volume): the curve goes on
+    the smallest, the others move with it fully, the falloff starts after the band."""
+    def ratio(ob, inner, outer):
+        base = base_positions(ob)
+        bpy.ops.object.monofx_loop_open_close(rig=loop_open.find_rigs(ob)[0])
+        ev = evaluated_positions(ob)
+        m = np.linalg.norm(ev - base, axis=1)
+        return float(m[outer].mean() / max(m[inner].mean(), 1e-12))
+
+    fresh()
+    ob = sphere()
+    r4, r5, r6 = (ring_near_top(ob, i) for i in (4, 5, 6))
+    build(ob, r4)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    single = ratio(ob, r4, r6)
+
+    fresh()
+    ob = sphere()
+    res = build(ob, r4 + r5 + r6)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = loop_open.find_rigs(ob)[0] if loop_open.find_rigs(ob) else ""
+    check("band: build", res == {"FINISHED"} and rig != "", res)
+    if not rig:
+        return
+    t = loop_params(ob, rig)
+    check("band: the curve is on the smallest loop", sorted(np.where(t >= 0)[0].tolist()) == sorted(r4))
+    held = loop_open.hold_name(rig)
+    h = np.array([d.value for d in ob.data.attributes[held].data]) if held in ob.data.attributes else None
+    check("band: the other loops are held", h is not None and set(np.where(h > 0.5)[0]) == set(r5 + r6))
+    band = ratio(ob, r4, r6)
+    check("band: the outer loop moves with the curve", band > 0.97, band)
+    check("band: more than without the band", band > single + 0.05, (band, single))
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.monofx_loop_open_remove(rig=rig)
+    check("band: Remove takes the hold attribute off", held not in ob.data.attributes)
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
 test_review_fixes()
@@ -567,6 +605,7 @@ test_half_mouth()
 test_user_test_fixes()
 test_lips_touching()
 test_open_wide()
+test_band()
 
 if FAILED:
     print("FAILED:", ", ".join(FAILED))

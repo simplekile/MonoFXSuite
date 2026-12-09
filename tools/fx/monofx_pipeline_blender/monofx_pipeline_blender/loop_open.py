@@ -30,6 +30,11 @@ def attr_name(rig: str) -> str:
     return f"mfx_lo_{rig}_t"
 
 
+def hold_name(rig: str) -> str:
+    """Point attribute: 1 on the loops selected beside the curve's loop (they move with it fully)."""
+    return f"mfx_lo_{rig}_hold"
+
+
 def find_rigs(ob) -> list[str]:
     if ob is None or ob.type != "MESH":
         return []
@@ -191,8 +196,20 @@ class MONOFX_OT_loop_open_build(Operator):
         sel_e = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.select]
         pos = np.array([tuple(v.co) for v in bm.verts], dtype=float)
         mirror = _mirror(ob)
+        held: list[int] = []
         try:
-            order, closed = lo.order_loop(sel_v, sel_e)
+            try:
+                order, closed = lo.order_loop(sel_v, sel_e)
+            except lo.LoopError:
+                # several loops side by side: the curve on the opening's edge, the rest held
+                sv = set(sel_v)
+                edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges
+                         if e.verts[0].index in sv and e.verts[1].index in sv]
+                faces = [tuple(v.index for v in f.verts) for f in bm.faces
+                         if all(v.index in sv for v in f.verts)]
+                loop_v, loop_e = lo.band_loop(sel_v, edges, faces, pos, mirror)
+                order, closed = lo.order_loop(loop_v, loop_e)
+                held = sorted(sv - set(loop_v))
             lo.check_open_ends(pos[order], closed, mirror)
             fr = lo.loop_frame(order, pos, closed, mirror)
         except lo.LoopError as e:
@@ -264,6 +281,14 @@ class MONOFX_OT_loop_open_build(Operator):
         vals = np.full(len(ob.data.vertices), -1.0)
         vals[fr.order] = lo.polyline_params(pos[fr.order], _evaluated_points(context, rest), closed)
         attr.data.foreach_set("value", vals)
+        hname = hold_name(rig)
+        if hname in ob.data.attributes:
+            ob.data.attributes.remove(ob.data.attributes[hname])
+        if held:
+            hattr = ob.data.attributes.new(hname, "FLOAT", "POINT")
+            hv = np.zeros(len(ob.data.vertices))
+            hv[held] = 1.0
+            hattr.data.foreach_set("value", hv)
 
         ng = loop_open_nodes.ensure_node_group()
         mod = ob.modifiers.new(MOD_PREFIX + rig, "NODES")
@@ -272,6 +297,7 @@ class MONOFX_OT_loop_open_build(Operator):
             ("Curve", live),
             ("Rest Curve", rest),
             ("T Attribute", name),
+            ("Hold Attribute", hname if held else ""),
             ("Radius", 0.5 * fr.width),
             ("Slide on Sphere", closed),
             ("Pivot", piv),
@@ -283,7 +309,8 @@ class MONOFX_OT_loop_open_build(Operator):
         ob.modifiers.move(len(ob.modifiers) - 1, 0)
 
         context.view_layer.objects.active = ob
-        self.report({"INFO"}, f"Loop Open rig {rig}: {len(pts)} controls")
+        extra = f", {len(held)} vertices held" if held else ""
+        self.report({"INFO"}, f"Loop Open rig {rig}: {len(pts)} controls{extra}")
         return {"FINISHED"}
 
 
@@ -555,9 +582,10 @@ class MONOFX_OT_loop_open_remove(_RigOp, Operator):
         mod = _modifier(ob, rig)
         if mod is not None:
             ob.modifiers.remove(mod)
-        attr = ob.data.attributes.get(attr_name(rig))
-        if attr is not None:
-            ob.data.attributes.remove(attr)
+        for name in (attr_name(rig), hold_name(rig)):
+            attr = ob.data.attributes.get(name)
+            if attr is not None:
+                ob.data.attributes.remove(attr)
         self.report({"INFO"}, f"Removed Loop Open rig {rig}")
         return {"FINISHED"}
 

@@ -67,6 +67,64 @@ def order_loop(sel_verts: list[int], sel_edges: list[tuple[int, int]]) -> tuple[
     return order, closed
 
 
+def band_loop(
+    sel_verts: list[int], edges: list[tuple[int, int]], faces: list[tuple[int, ...]], pos: np.ndarray,
+    mirror: Mirror | None,
+) -> tuple[list[int], list[tuple[int, int]]]:
+    """The loop the curve goes on when several loops are selected (a band, to hold the lip's volume).
+
+    ``edges`` / ``faces``: the mesh's edges and faces whose vertices are all selected. The band's
+    boundary is its edges with at most one selected face beside them, leaving out edges on the Mirror
+    plane (a half band's seam): one piece for one loop, two for a band, the smaller (bounding box)
+    being the opening's edge. One piece with selected faces inside is a patch; loops with a gap
+    between them are refused.
+    """
+    count: dict[tuple[int, int], int] = {}
+    for f in faces:
+        for a, b in zip(f, f[1:] + f[:1]):
+            key = (min(a, b), max(a, b))
+            count[key] = count.get(key, 0) + 1
+
+    def on_plane(v: int) -> bool:
+        return mirror is not None and abs(float(pos[v][mirror.axis]) - mirror.origin) <= mirror.tol
+
+    boundary = [
+        (a, b) for a, b in edges
+        if count.get((min(a, b), max(a, b)), 0) <= 1 and not (on_plane(a) and on_plane(b))
+    ]
+    nbrs: dict[int, set[int]] = {}
+    for a, b in boundary:
+        nbrs.setdefault(a, set()).add(b)
+        nbrs.setdefault(b, set()).add(a)
+    pieces: list[set[int]] = []
+    seen: set[int] = set()
+    for v in nbrs:
+        if v in seen:
+            continue
+        piece, stack = set(), [v]
+        while stack:
+            x = stack.pop()
+            if x in piece:
+                continue
+            piece.add(x)
+            stack.extend(nbrs[x] - piece)
+        seen |= piece
+        pieces.append(piece)
+    if not pieces:
+        raise LoopError("Select an edge loop (eye or mouth opening)")
+    if len(pieces) == 1 and faces:
+        raise LoopError("Select loops, not a patch: the selection has no hole")
+    if len(pieces) > 2 or (len(pieces) == 2 and not faces):
+        raise LoopError("Select one loop, or loops next to each other (no gap between them)")
+
+    def size(piece: set[int]) -> float:
+        p = pos[sorted(piece)]
+        return float(np.linalg.norm(p.max(axis=0) - p.min(axis=0)))
+
+    best = min(pieces, key=size)
+    return sorted(best), [e for e in boundary if e[0] in best and e[1] in best]
+
+
 def check_open_ends(pos: np.ndarray, closed: bool, mirror: Mirror | None) -> None:
     if closed:
         return
