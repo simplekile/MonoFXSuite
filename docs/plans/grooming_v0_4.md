@@ -1461,6 +1461,18 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, design v13 and the states sheet.** v13 (`grooming_redesign_v13.png`) replaces v12 for 112: Skin stack
+  sample without Influence; two marks per setting (solid bar set on this lock, hollow bar set on its group, tooltip
+  names the group; the tab counts the lock's own); "Stack: <lock> › Skin"; overlap "Custom" when no preset matches;
+  a 3 px light bar under picked tabs / segmented buttons (5.6-6.6:1); the Strength mask button's tooltip and painted
+  state. To fix in v14: the LAYER head has no influence button (layers, plus, up, down, trash); a Fill layer is a mask
+  of a density layer, so it reads "its layer is off" under one that is off. For the code: Density's tooltip "beyond the
+  slider's range" when the value is past it; tooltips on "edited" and the own-settings dot. States sheet
+  (`grooming_states_v01.png`) sent back: no tool row in the panel since W1 (tools run from the viewport toolbar and the
+  Tools menu), the real Isolate and solo-publish sentences (the latter reworded), "armed" amber from the theme; its
+  proposals (dim rows outside isolate, solo ring + "held by solo", "mixed" on several locks, "Include in hair" in the
+  row menu, "editing") clash with no code. Trạng thái: ✅ v13; ◐ v14 + states v02 (design session).
+
 - **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
   grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
   outside the "Undo cache, GB" limit and not shown (frozen splits, fx rows, mesh colour, whole merges, made meshes), a
