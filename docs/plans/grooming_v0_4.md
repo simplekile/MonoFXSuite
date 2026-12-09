@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, build strands on the rails into the HDA (the user: "Làm vào HDA").** To 106 on
+  `claude/grooming-v03x-measure-loops-e752f6`. Schema (lead's call): the v0.3.x line takes 12 for the rail data, as it
+  reaches main first; **v0.4's rig record moves from 12 to 13** when this lead takes main in. Also the Goat tube cards'
+  inner strands ending inside the end face and neck_19's strays. Trạng thái: ◐ 106 (rails into HDA).
+
 - **2026-12-09, strands on the rails: the try works, not built (106; sandbox `t165_loops/py/rails_try.py`, sheets
   `sheets_r5/`, `sheets_r5g/`; branch still 14e9248).** Offline on round 1's groom: each strand takes a place across
   the card once (a fractional rail index + depth at 0.55 of the lock) and runs on its two neighbouring rails to where
