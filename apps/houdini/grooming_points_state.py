@@ -640,7 +640,7 @@ class PointsTool(object):
         if name == config.PICKS_PARM:
             self.picks_stale = True
             _defer(self.refresh)
-        elif name in (config.DATA_PARM, "regions", "isolate_ids"):
+        elif name in (config.DATA_PARM, config.MEASURED_PARM, "regions", "isolate_ids"):
             self.stale = True
             _defer(self.refresh)
         elif name == config.EDIT_XRAY_PARM:
@@ -2404,7 +2404,17 @@ class PointsTool(object):
         if not rec["live_mesh"]:
             return
         parm = self.node.parm(config.DATA_PARM)
-        rec.setdefault("data0", parm.unexpandedString())
+        if "data0" not in rec:
+            rec["data0"] = parm.unexpandedString()
+            # t169 round 2: the dragged locks grow as a slider drag's do (fewer points a strand, the first tick's
+            # automatic roots kept); `_live_back` ends it, so the release grows them in full
+            light = getattr(_ga(), "set_drag_preview", None)
+            if light is not None:
+                try:
+                    light(self.node, [int(i) for i in ids], 1.0)
+                    rec["drag_ids"] = list(ids)
+                except Exception:
+                    _note(traceback.format_exc())
         t0 = time.perf_counter()
         self.writing = True
         try:
@@ -2424,6 +2434,13 @@ class PointsTool(object):
 
     def _live_back(self, rec: dict | None) -> None:
         """The data as it was before a live drag (undo off), before its one undo step or when it is cancelled."""
+        if rec and rec.pop("drag_ids", None) is not None and self.node is not None:
+            light = getattr(_ga(), "set_drag_preview", None)
+            if light is not None:
+                try:
+                    light(self.node, None)
+                except Exception:
+                    _note(traceback.format_exc())
         if not rec or "data0" not in rec or self.node is None:
             return
         self.writing = True

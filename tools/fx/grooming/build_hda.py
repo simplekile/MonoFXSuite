@@ -5259,6 +5259,7 @@ PARM_HELP: dict[str, str] = {
     "scalp_wired": INTERNAL + "1 while an animated scalp is wired into input 4.",
     "deform_active": INTERNAL + "Shot deform on and an animated hair mesh wired in.",
     config.DATA_PARM: INTERNAL + "the groom (locks, groups, settings, layers, effects) as JSON; the panel writes it.",
+    config.MEASURED_PARM: INTERNAL + "the measured locks' records (Measure locks) as JSON, apart from Groom data.",
     "regions": INTERNAL + "the scalp shared out between the locks (Update regions).",
     "region_mesh_ids": INTERNAL + "the locks region_mesh measures, empty for every lock (set by the regions' local "
                        "update, undo off).",
@@ -5505,6 +5506,10 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     data = hou.StringParmTemplate(config.DATA_PARM, "Groom data", 1, tags={"editor": "1"})
     data.hide(True)
     ptg.append(data)
+    # t169: the measured locks' records apart (grooming_store): an edit's undo step copies only the groom_data text
+    measured = hou.StringParmTemplate(config.MEASURED_PARM, "Measured locks", 1, tags={"editor": "1"})
+    measured.hide(True)
+    ptg.append(measured)
     regions = hou.DataParmTemplate("regions", "Regions", 1, data_parm_type=hou.dataParmType.Geometry)
     regions.hide(True)
     ptg.append(regions)

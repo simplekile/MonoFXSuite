@@ -2714,3 +2714,32 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The sample and dense scenes are not byte-stable from run to run at 3093be9 either (single-threaded: 2-3 states,
     12-53 locks, points ~1e-7 apart); an eq check there passes when every run of the new build equals some run of the
     old one (`py/bisect_saved.py` in the sandbox).
+- Edit speed t169 round 3 (2026-12-09, lead 105: "build all three"; sandbox `tests/t169_edit_speed/`, breakdown in the
+  shared notes `t169b_edit_breakdown.md`):
+  - Houdini copies a string parm's text into the undo step: setting Helen's 3 MB `groom_data` cost 0.15 s with undo,
+    0.012 s without. The measured locks' records (3.0 of the 3.1 MB) now live in their own hidden parm
+    `config.MEASURED_PARM` (`measured_data`: per lock id its record, `model.measured_text` / `measured_records`),
+    `groom_data` keeps the rest (`to_json(measured=False)`). `apps/houdini/grooming_store.py` is the ONE reader and
+    writer of the pair: `read(node)` keeps the parsed data per node keyed by both texts and hands out a clone (a
+    deepcopy sharing the measured records, which are never changed in place, only replaced: ~2 ms), `store(node,
+    data)` sets each parm only when its text changed (an edit's undo step holds ~80 KB). A node without the parm
+    keeps the full JSON in `groom_data`; a scene saved before opens (the records stay in `groom_data` until the first
+    write). `measured_data` is in `_KEY_SKIP_PARMS` and the viewer states' parm callbacks. Never `parm.set(data.to_json())`
+    again: it puts the 3 MB back into `groom_data` and the undo step.
+  - Territory guard (`grooming_territory.keys_hold`, a guard on WHEN, not the rule): a local update whose named locks
+    keep their root, root oval, group, Influence, Take, strength and mask digest (the stored `ATTR_INPUTS` key, its
+    cheap prefix first) splits nothing (mode "same", `guard`). Twist, a mid handle, a section past the root skip it;
+    width / depth at the root and root moves still run it. Their `owner_dist` (no hair node reads it: `far_w` comes
+    from `mesh_pu`) is measured with the next split that names them (`_DIST_BEHIND`, in memory). KNOWN: until then
+    the panel's "Thin under floating mesh" cell of such a lock reads the split's last measure.
+  - Automatic roots' key (`auto_key`): only what the root steps read (`AUTO_PRIM_ATTRIBS`, `AUTO_OVAL_ATTRIBS` with
+    oval_only, `AUTO_POINT_ATTRIBS` P / lock_width / lock_thick, region, mesh piece keys, factor, capture, drag, the
+    node's parms; `AUTO_KEY_VERSION`). It held every prim attribute, so a twist or a section laid the roots out again
+    (root_pick ~0.3 s on a Spread 0 lock). `test_the_automatic_roots_key_lists_every_read_of_the_lock` reads the root
+    steps' VEX and wiring and hairgen's expressions from `build_hda.py` and fails on a read of the lock not listed:
+    add a new read there and to the lists together. hython `py/auto_eq.py` (sandbox): after twist / section / width /
+    mid / clump the cached roots give the same strands as a regrow from an empty cache, bit for bit.
+  - Drag ticks keep the automatic roots of the drag's first tick (`_DRAG_HOLD`, per node / lock / slot; cleared by
+    `set_drag_preview` when a drag starts or ends): the release grows the lock in full with its roots laid out again,
+    equal to the same edit made without a drag (hython `py/drag.py`). The viewer state's live handle / twist / section
+    drags now go through `set_drag_preview` too (`_live_write` / `_live_back`), so they grow light like a slider drag.

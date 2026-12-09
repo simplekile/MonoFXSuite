@@ -7,6 +7,9 @@ from __future__ import annotations
 HDA_TYPE = "mono::grooming::0.1"
 HDA_LABEL = "MONO Grooming"
 DATA_PARM = "groom_data"            # hidden multi-line string parm holding GroomData JSON
+# t169: the measured locks' records (3 of Helen's 3.1 MB) in a parm of their own, so an edit's undo step copies
+# only the small groom_data (Houdini copies a string parm's text into the undo step: 0.14 s for 3 MB)
+MEASURED_PARM = "measured_data"
 WINDOW_TITLE = "MONO Grooming"
 
 # Geometry attributes (the contract between the HDA network and the tool).

@@ -34,6 +34,7 @@ try:
 except ImportError:  # pragma: no cover - pure parts are tested without Houdini
     hou = None
 
+from apps.houdini import grooming_store
 from tools.fx.grooming import config, logic, model
 
 ATTR_REACH = "territory_reach"            # point int array: the locks reaching this prim (sorted ids)
@@ -373,6 +374,61 @@ def _baked_tables(node, frozen) -> dict:
 # the split on the node
 # ---------------------------------------------------------------------------
 
+_DIST_BEHIND: dict = {}     # node session id -> locks named by an edit the guard let pass: owner_dist not measured since
+
+
+def keys_hold(node, data: model.GroomData, named: set, frozen) -> bool:
+    """t169 round 2: every named lock's split key (`lock_key`, from the spines as cooked) is the one the split recorded,
+    so the rule would change no owner. Reads only the named locks' roots and ovals (the masks in full, as `parts`);
+    False whenever unsure (a lock gone, excluded, unrecorded, another scalp): the edit then splits as before."""
+    ga = _ga()
+    if frozen.findGlobalAttrib(ATTR_INPUTS) is None or frozen.findPointAttrib(ATTR_REACH) is None:
+        return False
+    old = json.loads(frozen.attribValue(ATTR_INPUTS) or "{}")
+    if not named or any(str(lid) not in old for lid in named):
+        return False
+    for lid in named:
+        lk = data.lock(lid)
+        if lk is None or lk.excluded:
+            return False
+    spines = ga._cooked(node, ga.NODE_SPINES)
+    scalp = ga._cooked(node, ga.NODE_SCALP_FINE)
+    has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
+    sinfo = ga._scalp_info(node, scalp, has_group)
+    centroids = sinfo["centroids"]
+    if frozen.intrinsicValue("pointcount") != len(centroids) or not ga._same_scalp(frozen, centroids):
+        return False
+    roots, frames = {}, {}
+    ids = spines.primIntAttribValues(config.ATTR_LOCK_ID)
+    for i, lid in enumerate(ids):
+        if lid in named:
+            prim = spines.prim(i)
+            roots[lid] = tuple(prim.attribValue("root"))
+            frames[lid] = ga._root_frame(spines, prim)
+    if set(roots) != set(named):
+        return False
+    roots, normals = ga._roots_on_skin(roots, centroids, scalp, with_normals=True)
+    uc = max(float(node.evalParm("unit_cm")), 1e-6)
+    parts_of = {}
+    for lid in named:      # everything but the mask first: a Width or a root move ends here, before the masks are read
+        w, d, axis, tan = frames[lid]
+        oval = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
+        s = data.resolve(lid)
+        cm = logic.territory_spread_cm(float(s.get("spread_cm", config.TERRITORY_SPREAD_CM)))
+        parts_of[lid] = (roots[lid], oval, data.lock(lid).group if has_group else "", None if cm is None else cm / uc,
+                         logic.territory_takes(float(s.get("territory_take", 0.0))), data.territory_strength(lid))
+        head = lock_key(*parts_of[lid], "")
+        if not old[str(lid)].startswith(head[:-len("'')")]):
+            return False
+    mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen)
+    for lid in named:
+        m = mask.get(lid)
+        key = lock_key(*parts_of[lid], _digest_kept(("mask", node.sessionId(), lid), m) if m is not None else "")
+        if key != old[str(lid)]:
+            return False
+    return True
+
+
 def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     """The Territory split after an edit (note 30's local update by the new rule). `changed`: the locks named by the
     edit, or model.ALL_LOCKS. A full split when asked, when the split has no reach lists yet or lies on another scalp;
@@ -401,6 +457,18 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     rule = ga.region_rule(frozen) if frozen is not None else config.REGION_RULE
     if rule < config.REGION_RULE and not full:
         return {"mode": "none", "points": 0, "s": round(time.perf_counter() - t0, 3), **out}
+    sid = node.sessionId() if hasattr(node, "sessionId") else id(node)
+    if (not full and changed != model.ALL_LOCKS and changed and frozen is not None and "bake" not in out
+            and keys_hold(node, data, set(changed), frozen)):
+        # t169 round 2: no named lock's key changed (a twist off the root, a handle along the lock, a section past the
+        # root): the rule changes no owner, so nothing is split; their owner_dist is measured with the next split that
+        # names them (`_DIST_BEHIND`)
+        _DIST_BEHIND.setdefault(sid, set()).update(int(x) for x in changed)
+        return {"mode": "same", "points": 0, "s": round(time.perf_counter() - t0, 3), "locks": [],
+                "named": sorted(changed), "guard": True, **out}
+    if changed != model.ALL_LOCKS and changed is not None and _DIST_BEHIND.get(sid):
+        changed = set(changed) | {lid for lid in _DIST_BEHIND[sid] if data.lock(lid) is not None}
+    _DIST_BEHIND.pop(sid, None)
     p = parts(node, data, frozen)
     n = len(p["centroids"])
     old_keys = (json.loads(frozen.attribValue(ATTR_INPUTS) or "{}")
@@ -515,9 +583,7 @@ def _common(node, data, p, frozen) -> None:
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(ga.PARM_REGIONS).set(frozen)
-    text = data.to_json()
-    if node.parm(config.DATA_PARM).unexpandedString() != text:     # t169: the same text set again recooked the spines
-        node.parm(config.DATA_PARM).set(text)
+    grooming_store.store(node, data)     # t169: the same text is not set again (it recooked the spines)
 
 
 def _set_divs(frozen, rows, divs, arrays: dict) -> None:
@@ -720,7 +786,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         new.addAttrib(hou.attribType.Global, ga.ATTR_REGION_TOKEN, "")
     new.setGlobalAttribValue(ga.ATTR_REGION_TOKEN, uuid.uuid4().hex)
     node.parm(ga.PARM_REGIONS).set(new)
-    node.parm(config.DATA_PARM).set(data.to_json())
+    grooming_store.store(node, data)
     res = {"locks": len(made), "differ": differ, "s": round(time.perf_counter() - t0, 3), "alive": len(alive)}
     bake.last = res
     ga._status(f"{config.HDA_LABEL}: " + BAKE_TEXT.format(n=len(made)))

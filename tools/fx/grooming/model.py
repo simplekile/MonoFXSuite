@@ -370,6 +370,55 @@ class Measured:
         return out
 
 
+def measured_raw(m: "Measured") -> dict:
+    """A record as stored: `method`, `note`, `rails` only when set (t165: a record made before stays as it was)."""
+    out = asdict(m)
+    for name in ("method", "note", "rails"):
+        if not out.get(name):
+            out.pop(name, None)
+    return out
+
+
+_MEASURED_TEXT: dict[int, tuple] = {}     # id(record) -> (record, its JSON): records are never changed in place
+_MEASURED_READ: list = []                 # [(text, {lock id: record})], the last ones read
+
+
+def measured_text(data: "GroomData") -> str:
+    """t169: the measured locks' records, by lock id, as `config.MEASURED_PARM` stores them ("" when no lock is
+    measured). Each record's JSON is made once (a record is replaced whole, never changed in place)."""
+    rows = []
+    for lk in sorted(data.locks, key=lambda x: x.id):
+        m = lk.measured
+        if m is None or lk.source != config.SOURCE_MESH:
+            continue
+        hit = _MEASURED_TEXT.get(id(m))
+        if hit is None or hit[0] is not m:
+            if len(_MEASURED_TEXT) > 4096:
+                _MEASURED_TEXT.clear()
+            hit = (m, json.dumps(measured_raw(m), ensure_ascii=False, sort_keys=True))
+            _MEASURED_TEXT[id(m)] = hit
+        rows.append('"%d": %s' % (lk.id, hit[1]))
+    return "{\n" + ",\n".join(rows) + "\n}" if rows else ""
+
+
+def measured_records(text: str) -> dict:
+    """The records of a `measured_text` by lock id (kept for the last few texts read: the same objects come back,
+    so `measured_text` finds their JSON made)."""
+    for t, recs in _MEASURED_READ:
+        if t == text:
+            return recs
+    raw = json.loads(text)
+    recs = {}
+    for k, v in raw.items():
+        m = clean_measured(v)
+        if m is not None:
+            recs[int(k)] = m
+            _MEASURED_TEXT[id(m)] = (m, json.dumps(measured_raw(m), ensure_ascii=False, sort_keys=True))
+    _MEASURED_READ.insert(0, (text, recs))
+    del _MEASURED_READ[4:]
+    return recs
+
+
 def clean_measured(raw) -> "Measured | None":
     """A stored `measured` record: None when absent or not usable (wrong types or counts, a number that is not finite:
     the lock then follows its card as before, and the panel offers Measure locks); `NewerRecord` for a field this build
@@ -1439,7 +1488,9 @@ class GroomData:
         self.sections.remove(s)
 
     # ---- (de)serialise ----
-    def to_json(self) -> str:
+    def to_json(self, measured: bool = True) -> str:
+        """`measured` False: without the measured records (t169: they live in `config.MEASURED_PARM`,
+        `measured_text`)."""
         out = asdict(self)
         for o in out.get("orphans", []):
             if o.get("root") is None:
@@ -1447,7 +1498,7 @@ class GroomData:
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
-            if lk.get("measured") is None:
+            if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
                 for name in ("method", "note", "rails"):   # t165: only when set (a record made before stays as it was)
@@ -1456,14 +1507,23 @@ class GroomData:
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
-    def from_json(cls, text: str | None, legacy: dict | None = None) -> "GroomData":
+    def from_json(cls, text: str | None, legacy: dict | None = None, measured: str | None = None) -> "GroomData":
         """`legacy`: the node's v0.2b parms the base effects take when an older `groom_data` is migrated
         (config.LEGACY_EFFECT_PARMS keys; their defaults when None). A stored stack of a kind or field this build
-        does not know raises `effects.NewerEffect` (a ValueError), as a newer schema does."""
+        does not know raises `effects.NewerEffect` (a ValueError), as a newer schema does. `measured`: the
+        records stored apart (`measured_text`); a text that is not empty gives every lock of the mesh its record
+        there (none when it has none), "" or None leaves the records `text` holds (data stored before t169)."""
         if not text or not text.strip():
-            return cls()
-        raw = migrate(json.loads(text), legacy)
-        out = cls._from_raw(raw)
+            out = cls()
+        else:
+            raw = migrate(json.loads(text), legacy)
+            out = cls._from_raw(raw)
+        if measured and measured.strip():
+            recs = measured_records(measured)
+            for lk in out.locks:
+                lk.measured = recs.get(lk.id) if lk.source == config.SOURCE_MESH else None
+        if not text or not text.strip():
+            return out
         for lk in out.locks:            # a drawn lock saved before `drawn_curve`: as drawn = as it is now
             if lk.drawn and not lk.drawn_curve:
                 lk.drawn_curve = list(lk.curve)

@@ -89,3 +89,54 @@ def test_region_divisors_equal_the_loop():
         assert set(want) == set(got)
         for k in want:
             assert got[k].dtype == np.float64 and np.array_equal(want[k], got[k]), (trial, k)
+
+
+# --- t169 round 2: the automatic roots' key holds everything their steps read of the lock -------------------------
+
+def _build_src():
+    from pathlib import Path
+    return (Path(__file__).resolve().parents[1] / "tools" / "fx" / "grooming" / "build_hda.py").read_text("utf-8")
+
+
+def _vex(src, name):
+    import re
+    i = src.index("\n" + name + " = ") + 1
+    m = re.search(r"\n(?=[A-Z_][A-Z0-9_]* = )", src[i + 5:])
+    body = src[i:i + 5 + m.start()]
+    for part in re.findall(r"\b(VEX_[A-Z0-9_]+)\b", body.split("=", 1)[1]):     # VEX_X = VEX_Y + ...: the parts too
+        if part != name and ("\n" + part + " = ") in src:
+            body += _vex(src, part)
+    return body
+
+
+# the steps that make a lock's automatic roots: node name -> (its VEX, which input is the lock's begin prim)
+_AUTO_STEPS = {"region_cut": ("VEX_REGION_CUT", 1), "region_frame": ("VEX_REGION_FRAME", 1),
+               "region_join": ("VEX_REGION_JOIN", 1), "region_start": ("VEX_REGION_START", 1),
+               "region_density": ("VEX_REGION_DENSITY", None), "root_pick": ("VEX_ROOT_PICK", 2)}
+
+
+def test_the_automatic_roots_key_lists_every_read_of_the_lock():
+    import re
+    from apps.houdini import grooming_adapter as ga
+    src = _build_src()
+    listed = set(ga.AUTO_PRIM_ATTRIBS) | set(ga.AUTO_OVAL_ATTRIBS) | {"strand_factor", "drag_seg"}   # f, drag
+    # the steps are wired as listed (the begin input where the table says)
+    for node, (var, begin) in _AUTO_STEPS.items():
+        m = re.search(r'_wrangle\(sub, "%s", %s, \w+, \[([^\]]*)\]\)' % (node, var), src)
+        assert m, node
+        ins = [x.strip() for x in m.group(1).split(",")]
+        assert (ins.index("begin") if "begin" in ins else None) == begin, (node, ins)
+    for node, (var, begin) in _AUTO_STEPS.items():
+        if begin is None:
+            continue
+        body = _vex(src, var)
+        prims = set(re.findall(r'\b(?:prim|hasprimattrib)\(\s*%d\s*,\s*"(\w+)"' % begin, body))
+        points = set(re.findall(r'\b(?:point|primuv|haspointattrib)\(\s*%d\s*,\s*"(\w+)"' % begin, body))
+        assert prims <= listed, (node, sorted(prims - listed))
+        assert points <= set(ga.AUTO_POINT_ATTRIBS), (node, sorted(points - set(ga.AUTO_POINT_ATTRIBS)))
+        # no read by a name held in a variable, which the lines above could not see
+        assert not re.search(r'\b(?:prim|point|primuv)\(\s*%d\s*,\s*[^"\s]' % begin, body), node
+    # hairgen's expressions (between hairgen and root_pick in the build)
+    seg = src[src.index('hairgen = _node(sub, "hairgen::2.0", "hairgen"'):src.index('pick = _wrangle(sub, "root_pick"')]
+    reads = set(re.findall(r'prim\("\.\./foreach_begin", 0, "(\w+)"', seg))
+    assert reads <= listed, sorted(reads - listed)

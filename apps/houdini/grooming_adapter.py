@@ -27,7 +27,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from apps.houdini import grooming_fx, grooming_masks, grooming_scalp
+from apps.houdini import grooming_fx, grooming_masks, grooming_scalp, grooming_store
 from apps.houdini.grooming_scalp import (  # noqa: F401  (v0.3 W2C, notes 33 / 36 / 37: the panel's Scalp grid)
     fit_to_new_scalp, grid_info, scalp_change, set_grid)
 from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask functions; the HDA's mask_read)
@@ -97,7 +97,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 
 # Parms whose value never reaches the per-lock hair cook (display, publish, deform, what the geometry
 # already carries): left out of the cache key, so changing them recooks no lock.
-_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
+_KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASURED_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
                    PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
                    PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
@@ -128,6 +128,16 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "shade_
 # prim arrays above, which are in the key when not empty; the factors exist on every spine once one lock has some,
 # and reading them would recook every lock the first time a handle gets a width
 _KEY_SKIP_POINT_ATTRIBS = {config.ATTR_EDIT_WF, config.ATTR_EDIT_TF}
+# t169 round 2: what the loop's automatic-root steps read of a lock (the For-Each's begin prim and its points), the
+# whole of a lock's `auto_key` beside the node's parms, its region, its mesh piece, its factor, capture and drag:
+# region_cut, region_frame, region_join, region_start, region_density, hairgen (its expressions) and root_pick
+# (`tests/test_grooming_edit_speed.py` reads their VEX and expressions and fails on a read not listed here). A twist
+# off the root, an fx setting, a section past what the strand count reads keep the lock's automatic roots.
+AUTO_PRIM_ATTRIBS = ("density", "fp_axis", "fp_d", "fp_w", "group", "join_limit", "lock_id", "lock_len", "measured",
+                     "piece", "root", "root_flip", "whorl", "whorl_c")
+AUTO_OVAL_ATTRIBS = ("oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_bare")   # with oval_only on
+AUTO_POINT_ATTRIBS = ("P", "lock_width", "lock_thick")
+AUTO_KEY_VERSION = "auto-2"
 _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
@@ -826,7 +836,7 @@ def data_text(node) -> str:
 def read_data(node) -> model.GroomData:
     """The node's groom_data; an older schema migrates with the node's own v0.2b clump / frizz parms (B1: the base
     effects take them, so the network gets the floats the parms gave)."""
-    return model.GroomData.from_json(data_text(node), legacy=grooming_fx.legacy_of(node))
+    return grooming_store.read(node, legacy=grooming_fx.legacy_of(node))
 
 
 _LIVE = {"depth": 0}
@@ -851,7 +861,7 @@ def write_data(node, data: model.GroomData, label: str) -> None:
     mesh changed (`data.mark_stale(..., ids)`, note 30), the regions near them are split again in the same step.
     Inside `live_writes` the data is stored and nothing is split."""
     if _LIVE["depth"]:
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         return
     pending = data.pending_split(take=True)
     if pending != model.ALL_LOCKS:
@@ -868,7 +878,7 @@ def write_data(node, data: model.GroomData, label: str) -> None:
             # t169: the split's write clears the note anyway (`grooming_territory._common`); cleared here, its second
             # store of the data is the same text and is skipped, so the spines are not cooked twice for one edit
             data.clear_stale()
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         if pending:
             update_regions(node, data, pending)
 
@@ -914,7 +924,7 @@ def _split_inputs_changed(node, data: model.GroomData) -> set[int]:
     if parm is None or not parm.eval():
         return set()
     try:
-        before = model.GroomData.from_json(node.parm(config.DATA_PARM).eval())
+        before = grooming_store.read(node)
     except Exception:    # an unreadable older store: the edit's own marks decide
         return set()
     a, b = _split_fingerprints(before), _split_fingerprints(data)
@@ -939,7 +949,7 @@ def write_data_live(node, data: model.GroomData) -> None:
     final value with write_data, after putting the value from before the drag back, so one undo returns
     to where the drag started."""
     with hou.undos.disabler():
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
 
 
 def drag_carry(node, scale: dict | None) -> bool:
@@ -1674,6 +1684,9 @@ def set_shot_deform(node, on: bool) -> None:
         _set_playing(node, playing_flag(playing, _deforming(node)))
 
 
+_DRAG_HOLD: dict = {}      # (node session id, lock, auto slot) -> the automatic roots' key of the drag's first tick
+
+
 def set_drag_preview(node, lock_ids: Sequence[int] | None, factor: float = 1.0) -> None:
     """While a slider drags: these locks grow at `factor` of their strands (1: their real count,
     `logic.drag_factor`) with DRAG_SEGMENTS points a strand; the rest keep their display. None clears it
@@ -1682,6 +1695,9 @@ def set_drag_preview(node, lock_ids: Sequence[int] | None, factor: float = 1.0) 
     p = node.parm(PARM_DRAG_PREVIEW)
     if p is None:
         return
+    sid = node.sessionId()
+    for k in [k for k in _DRAG_HOLD if k[0] == sid]:      # a drag starts or ends: its kept roots go
+        del _DRAG_HOLD[k]
     with hou.undos.disabler():
         p.set(format_isolate(lock_ids))
         f = node.parm(PARM_DRAG_FACTOR)
@@ -2819,7 +2835,7 @@ def mark_old_regions(node) -> bool:
         return False
     data.mark_stale(OLD_REGIONS_WHY)
     with hou.undos.disabler():
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
     return True
 
 
@@ -2989,6 +3005,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
               and a.name() not in _KEY_SKIP_POINT_ATTRIBS]
     parrays = [np.frombuffer(geo.pointFloatAttribValuesAsString(a.name()), dtype=np.float32).reshape(-1, a.size())
                for a in pattrs]
+    auto_parrays = [arr for a, arr in zip(pattrs, parrays) if a.name() in AUTO_POINT_ATTRIBS]
     rattrs = sorted((a for a in geo.primAttribs() if a.name() not in _KEY_SKIP_ATTRIBS), key=lambda a: a.name())
     n_prims = geo.intrinsicValue("primitivecount")
     columns = []                    # per attribute its values by prim, read in one call
@@ -3008,6 +3025,19 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
                 else geo.primIntAttribValues(name) if a.dataType() == hou.attribData.Int
                 else geo.primStringAttribValues(name))
         columns.append((name, list(flat) if size == 1 else [tuple(flat[i * size:(i + 1) * size]) for i in range(n_prims)]))
+
+    # t169 round 2: the automatic roots' own columns (AUTO_PRIM_ATTRIBS), read whatever the skip list says
+    auto_columns = []
+    for name in AUTO_PRIM_ATTRIBS:
+        at = geo.findPrimAttrib(name)
+        if at is not None:
+            auto_columns.append((name, [prim.attribValue(at) for prim in geo.iterPrims()]
+                                 if at.isArrayType() or at.size() > 1 else
+                                 list(geo.primFloatAttribValues(name) if at.dataType() == hou.attribData.Float
+                                      else geo.primIntAttribValues(name) if at.dataType() == hou.attribData.Int
+                                      else geo.primStringAttribValues(name))))
+    auto_ovals = [(name, [prim.attribValue(name) for prim in geo.iterPrims()])
+                  for name in AUTO_OVAL_ATTRIBS if geo.findPrimAttrib(name) is not None]
 
     def column(name, default):
         return list(geo.primIntAttribValues(name)) if geo.findPrimAttrib(name) is not None else [default] * n_prims
@@ -3105,11 +3135,29 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         for name, values in sections:
             if values[row]:
                 parts.append((name, values[row]))
-        # the lock's automatic roots read everything above and no layer: their own key (cook_auto_store)
-        akey = lock_key(parts)
+        # the lock's automatic roots: their own key (cook_auto_store), of what their steps read (AUTO_PRIM_ATTRIBS) and
+        # no layer and no effect (t169 round 2: it was every prim attribute, so a twist laid out the roots again)
+        aparts: list[Any] = [AUTO_KEY_VERSION, shared, lock_key(x for name, values in auto_columns
+                                                                for x in (name, values[row]))]
+        aparts.extend(arr[idx].tobytes() for arr in auto_parrays)
+        aparts.append(rk.get(lid, ()))
+        aparts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())
+        aparts.extend((f, cap, int(drag)))
+        if ovals[row]:
+            aparts.append(("oval_only", 1, tuple((name, values[row]) for name, values in auto_ovals)))
+        akey = lock_key(aparts)
         akeys.append(akey)
         # 0 not kept, 1 kept, 2 kept with the order they are thinned in (thin_u: made the first time a layer
         # covers the lock, thin_store)
+        if drag:
+            # t169 round 2: a drag's ticks keep the automatic roots of its first tick (the release, not a drag, grows
+            # the lock in full and lays them out again); `set_drag_preview` forgets them when a drag starts or ends
+            hold = (sid, lid, AUTO_MODE + lock_mode)
+            kept = _DRAG_HOLD.get(hold)
+            if kept is not None and cache.get(sid, lid, AUTO_MODE + lock_mode, kept) is not None:
+                akey = akeys[-1] = kept
+            else:
+                _DRAG_HOLD[hold] = akey
         held = cache.get(sid, lid, AUTO_MODE + lock_mode, akey)
         aflags.append(0 if held is None else 2 if held.findPrimAttrib("thin_u") is not None else 1)
         mset = mask_sets[lid] if 0 <= lid < len(mask_sets) else -1
@@ -4939,11 +4987,11 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
     data.pending_split(take=True)
     has_regions = frozen is not None and len(frozen.iterPoints()) > 0
     with hou.undos.group(label):
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         res = update_regions(node, data, {lk.id}) if has_regions else {"mode": "none"}
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
-            node.parm(config.DATA_PARM).set(data.to_json())
+            grooming_store.store(node, data)
             if not has_regions and not hair_wired(node):
                 # t151: with no hair mesh there is no Detect to make the first split, so the first drawn lock makes
                 # it, in the same undo step (as Detect does); with a mesh wired nothing changes
@@ -5229,12 +5277,12 @@ def delete_drawn_locks(node, lock_ids: Iterable[int]) -> dict:
     took: set[int] = set()
     data.pending_split(take=True)
     with hou.undos.group(config.UNDO_SPINE["delete"]):
-        node.parm(config.DATA_PARM).set(data.to_json())
+        grooming_store.store(node, data)
         # note 30: the skin they held, and only what their going can change, split again (the full split's owners)
         res = update_regions(node, data, set(done)) if before is not None else {"mode": "none"}
         if res["mode"] == "none":
             data.regions_stale, data.stale_why = stale_before
-            node.parm(config.DATA_PARM).set(data.to_json())
+            grooming_store.store(node, data)
     if before is not None and res["mode"] != "none":
         after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
         if len(after) == len(before):

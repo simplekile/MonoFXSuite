@@ -45,7 +45,8 @@ def legacy_of(node) -> dict:
 
 
 def read_data(node) -> model.GroomData:
-    return model.GroomData.from_json(node.parm(config.DATA_PARM).unexpandedString(), legacy=legacy_of(node))
+    from apps.houdini import grooming_store
+    return grooming_store.read(node, legacy=legacy_of(node))
 
 
 def solo_ids(node) -> tuple[int, ...]:

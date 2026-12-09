@@ -423,7 +423,8 @@ def layers_for_view(masks: Sequence[model.MaskLayer], layer_id: int | None) -> l
 # ---------------------------------------------------------------------------
 
 def _read(node) -> model.GroomData:
-    return model.GroomData.from_json(node.parm(config.DATA_PARM).unexpandedString())
+    from apps.houdini import grooming_store
+    return grooming_store.read(node)
 
 
 def _scalp(node):
@@ -651,7 +652,8 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
             keep = [m.id for m in (data or before).masks if m.kind in model.PAINT_KINDS]   # effect paint too
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
-            node.parm(config.DATA_PARM).set(data.to_json())
+            from apps.houdini import grooming_store
+            grooming_store.store(node, data)
 
 
 def _require_parm(node) -> None:
