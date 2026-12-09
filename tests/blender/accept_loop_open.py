@@ -485,6 +485,40 @@ def test_user_test_fixes() -> None:
     check("fix: round loop corners along x", abs(d[0]) / np.linalg.norm(d) > 0.97, d)
 
 
+def test_lips_touching() -> None:
+    """Helen (2026-12-09): a vertex of the lower lip lying against the upper lip follows the lower lip.
+
+    Each vertex follows the loop vertex at the end of its path along the surface, not the nearest one in
+    space: with spatial nearest, Helen's lower lip went up 2.8 mm with the upper lip and the mouth would
+    not open.
+    """
+    fresh()
+    ob = eye_with_hole()
+    ring = hole_ring(ob)
+    build(ob, ring)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = loop_open.find_rigs(ob)[0]
+    t = loop_params(ob, rig)
+    pos = base_positions(ob)
+    rs = set(ring)
+    low = min((i for i in ring if t[i] >= 0), key=lambda i: abs(t[i] - 0.75))
+    up = min((i for i in ring if t[i] >= 0), key=lambda i: abs(t[i] - 0.25))
+    out = next(e.vertices[1] if e.vertices[0] == low else e.vertices[0] for e in ob.data.edges
+               if low in e.vertices and (set(e.vertices) - {low}).pop() not in rs)
+    lay = pos[up] + 0.25 * (pos[low] - pos[up])  # against the upper lid, one edge from the lower
+    ob.data.vertices[out].co = Vector(lay)
+    mod = ob.modifiers[loop_open.MOD_PREFIX + rig]
+    loop_open_nodes.set_input(mod, "Radius", 2.0)
+    base = base_positions(ob)
+    ctrl = loop_open._controls(loop_open._curve(ob, rig))[2]
+    ctrl.location += Vector(tuple(0.2 * (pos[up] - pos[low]) / np.linalg.norm(pos[up] - pos[low])))
+    ev = evaluated_positions(ob)
+    check("lips touching: the upper lid opens", np.linalg.norm(ev[up] - base[up]) > 0.05,
+          np.linalg.norm(ev[up] - base[up]))
+    moved = float(np.linalg.norm(ev[out] - base[out]))
+    check("lips touching: lower lip vertex stays with the lower lid", moved < 1e-4, moved)
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
 test_review_fixes()
@@ -494,6 +528,7 @@ test_speed()
 test_operators()
 test_half_mouth()
 test_user_test_fixes()
+test_lips_touching()
 
 if FAILED:
     print("FAILED:", ", ".join(FAILED))

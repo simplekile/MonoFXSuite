@@ -7,7 +7,7 @@ k + 1), so a vertex keeps its place between the same two controls however the cu
 stretched; a length factor made every vertex slide along the loop when one control moved.
 A loop vertex is ``e`` off the rest curve (the Bezier does not pass through every vertex). The
 lid facing it sits at ``Pair Total - t``; as the two close, ``e`` fades with the distance between
-them, so closed lids meet on the curve instead of keeping the upper and lower offsets apart. Other vertices take their nearest loop vertex's ``d`` times a smoothstep falloff of the
+them, so closed lids meet on the curve instead of keeping the upper and lower offsets apart. Other vertices take the ``d`` of the loop vertex at the end of their shortest path along the surface (not the nearest in space) times a smoothstep falloff of the
 distance along the surface (Shortest Edge Paths, edge cost = length) up to Radius. With Slide on
 Sphere every vertex keeps its rest distance to Pivot; a vertex on the Mirror plane keeps its
 coordinate on the mirror axis.
@@ -18,7 +18,9 @@ from __future__ import annotations
 import bpy
 
 GROUP_NAME = "MonoFX Loop Open"
-NODES_VERSION = 2
+NODES_VERSION = 3
+END_ATTR = ".mfx_lo_end"  # internal: never leaves the node group
+END_PASSES = 12  # pointer-jumping passes: paths up to 2**12 edges
 CURVE_RESOLUTION = 32  # Bezier resolution of the rig's curves: evaluated points per segment
 
 INPUTS = (
@@ -191,26 +193,58 @@ def _build(ng: bpy.types.NodeTree) -> None:
     offset = g.vmath("SUBTRACT", pos0, rest_t)
     d = g.vmath("SUBTRACT", g.vmath("SUBTRACT", live_t, rest_t), g.vmath("SCALE", offset, scale=fade))
 
-    # nearest loop vertex's d
-    sep = g.node("GeometryNodeSeparateGeometry", domain="POINT")
-    g.link(geo, sep.inputs["Geometry"])
-    g.link(loop, sep.inputs["Selection"])
-    loop_geo = sep.outputs["Selection"]
-    near = g.node("GeometryNodeSampleNearest", domain="POINT")
-    g.link(loop_geo, near.inputs["Geometry"])
-    pos = g.node("GeometryNodeInputPosition").outputs["Position"]
-    g.link(pos, near.inputs["Sample Position"])
+    # the loop vertex each vertex follows: the end of its shortest path along the surface (not the
+    # nearest in space: Helen's lower lip lies against the upper one and went up with it)
+    sp = g.node("GeometryNodeInputShortestEdgePaths")
+    g.link(loop, sp.inputs["End Vertex"])
+    index = g.node("GeometryNodeInputIndex").outputs["Index"]
+    no_next = g.node("FunctionNodeCompare", data_type="INT", operation="LESS_THAN")
+    g.link(sp.outputs["Next Vertex Index"], no_next.inputs["A"])
+    no_next.inputs["B"].default_value = 0
+    stop = g.node("FunctionNodeBooleanMath", operation="OR")
+    g.link(no_next.outputs["Result"], stop.inputs[0])
+    g.link(loop, stop.inputs[1])
+    first = g.node("GeometryNodeSwitch", input_type="INT")
+    g.link(stop.outputs[0], first.inputs["Switch"])
+    g.link(sp.outputs["Next Vertex Index"], first.inputs["False"])
+    g.link(index, first.inputs["True"])
+    store = g.node("GeometryNodeStoreNamedAttribute", data_type="INT", domain="POINT")
+    g.link(geo, store.inputs["Geometry"])
+    store.inputs["Name"].default_value = END_ATTR
+    g.link(first.outputs["Output"], store.inputs["Value"])
+    # pointer jumping: end = end[end], each pass doubles the path covered
+    ri = g.node("GeometryNodeRepeatInput")
+    ro = g.node("GeometryNodeRepeatOutput")
+    ri.pair_with_output(ro)
+    ri.inputs["Iterations"].default_value = END_PASSES
+    g.link(store.outputs["Geometry"], ri.inputs["Geometry"])
+    end_now = g.node("GeometryNodeInputNamedAttribute", data_type="INT")
+    end_now.inputs["Name"].default_value = END_ATTR
+    jump = g.node("GeometryNodeSampleIndex", data_type="INT", domain="POINT")
+    g.link(ri.outputs["Geometry"], jump.inputs["Geometry"])
+    g.link(end_now.outputs["Attribute"], jump.inputs["Value"])
+    g.link(end_now.outputs["Attribute"], jump.inputs["Index"])
+    step = g.node("GeometryNodeStoreNamedAttribute", data_type="INT", domain="POINT")
+    g.link(ri.outputs["Geometry"], step.inputs["Geometry"])
+    step.inputs["Name"].default_value = END_ATTR
+    g.link(jump.outputs["Value"], step.inputs["Value"])
+    g.link(step.outputs["Geometry"], ro.inputs["Geometry"])
+    end_attr = g.node("GeometryNodeInputNamedAttribute", data_type="INT")
+    end_attr.inputs["Name"].default_value = END_ATTR
+    end = g.node("GeometryNodeSampleIndex", data_type="INT", domain="POINT")
+    g.link(ro.outputs["Geometry"], end.inputs["Geometry"])
+    g.link(end_attr.outputs["Attribute"], end.inputs["Value"])
+    g.link(index, end.inputs["Index"])
     at = g.node("GeometryNodeSampleIndex", data_type="FLOAT_VECTOR", domain="POINT")
-    g.link(loop_geo, at.inputs["Geometry"])
+    g.link(geo, at.inputs["Geometry"])
     g.link(d, at.inputs["Value"])
-    g.link(near.outputs["Index"], at.inputs["Index"])
+    g.link(end.outputs["Value"], at.inputs["Index"])
     near_d = at.outputs["Value"]
+    pos = g.node("GeometryNodeInputPosition").outputs["Position"]
 
     # falloff by distance along the surface
     ev = g.node("GeometryNodeInputMeshEdgeVertices")
     edge_len = g.vmath("DISTANCE", ev.outputs["Position 1"], ev.outputs["Position 2"], out=1)
-    sp = g.node("GeometryNodeInputShortestEdgePaths")
-    g.link(loop, sp.inputs["End Vertex"])
     g.link(edge_len, sp.inputs["Edge Cost"])
     mr = g.node("ShaderNodeMapRange", data_type="FLOAT", interpolation_type="SMOOTHSTEP", clamp=True)
     g.link(sp.outputs["Total Cost"], mr.inputs["Value"])

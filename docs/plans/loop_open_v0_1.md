@@ -96,7 +96,8 @@ tool during modelling.
 
 - Displacement of a loop vertex: `d = sample(curve, t) - rest` (Sample Curve by factor on the live curve). At rest
   `d = 0`, so the mesh is unchanged until a control moves.
-- Other vertices: displacement of the nearest loop vertex (Sample Nearest on the loop points), times a falloff
+- Other vertices: displacement of the loop vertex at the end of their shortest path along the surface (see "On
+  Helen" below; it was the nearest loop vertex in space), times a falloff
   weight from the **distance along the surface** to the loop (Shortest Edge Paths with the loop as end vertices,
   edge cost = length), smoothstep to 0 at Radius. Default Radius = 0.5 x the loop's width (corner to corner).
   Distance along the surface keeps the other lip and the nose still (anti-goal 3).
@@ -132,6 +133,27 @@ Trying the built tool on an eye with an opening and a half mouth found five prob
 
 Also: `loop_open_nodes.set_input` tags the mesh for update; a script's change of a modifier input was not
 re-evaluated by itself.
+
+### On Helen (2026-12-09, the user's "test thử trên model helen", then "Sửa luôn")
+
+Tried on a copy of `char_Helen_uv_v019_clean.blend` (`Geo_Head`, 5,839 vertices, Subdivision 2; eye and mouth
+are not holes, they fold inward): her left eye's lid rim (28 vertices) and the mouth's lip-contact loop (60 vertices;
+she is modelled with the lips closed).
+- **Mouth did not open.** A vertex followed its nearest loop vertex *in space* (Sample Nearest): the lower lip's
+  inner edge lies 0.36 mm from the upper lip's loop vertex and 1.9 mm from its own, so it went up 2.8 mm with the
+  upper lip and the opening became a flat wall with creases at the corners. Now a vertex follows the loop vertex
+  at the end of its shortest path along the surface: the Shortest Edge Paths already used for the falloff, its
+  Next Vertex Index followed to the end by pointer jumping (a Repeat zone, `END_PASSES` 12 passes = paths up to
+  4,096 edges, an internal attribute that never leaves the group). Helen: that lip edge goes down 4.8 mm with its
+  lip, the mouth opens on the teeth; flipped faces 0 of 778 (were 8), and the eye's 11 of 875 went to 0 too (the
+  wrinkle on the lower lid by the inner corner is gone). 204k-vertex head: 0.075 s an evaluation.
+  Check: `test_lips_touching` (a lower-lid vertex laid against the upper lid; it moved 0.15 before, 0 now).
+- Eye, measured: closed gap 0.7 mm at most (median 0.28 mm) on a 15.7 mm opening; no lid-rim vertex inside the
+  sclera or cornea; nothing beyond Radius moves; 0.035 s an evaluation with Subdivision.
+- Left as they are: the pivot fitted from the lid is 6 mm off the eyeball's centre (`Geo_Eyes_Sclera` holds both
+  eyes, so selecting it as the eyeball gives its origin, not this eye's centre); a small kink in the closed upper
+  lid by the outer corner; a shape key at 0.5 moves the lid in a straight line through the eyeball (a shape key
+  interpolates linearly; an in-between key would fix it).
 
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 
