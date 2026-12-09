@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, edit speed in the GUI (107, t168, 3093be9, hand-densified Helen; notes `t168_edit_speed.md`).** Lock
+  edits take 1.5-2.2 s (t160: 0.2-0.7 s); live hair while dragging 0.6 fps; the carried preview 234 fps. Costs: the
+  lock's regrow 0.6-0.86 s (2.7-4.7 s on the first edit after a load); the Territory local update in every write_data
+  0.45-0.7 s, also for twist / section edits that move no root (`_owner_dists` -> `_measure` 0.32 s, `_mesh_near`
+  0.12 s); lock_keys and region_mesh/attribvop1 0.17-0.37 s each on every edit; Measure 1.15 s; Shade on +0-0.6 s.
+  Blocker found: `grooming_territory.bake()` adds `territory_baked` without checking it exists, so a scene with
+  `territory_bake: true` and the attribute already there fails every edit: to 108 (same file). Speed work: the user's
+  call. Trạng thái: ◐ 108 (bake bug).
+
 - **2026-12-09, root-area rules reviewed; cleanup to 108 (the user: "Giao 108 dọn luôn").** On main the Territory rule
   (REGION_RULE 4) reads only the root oval, Root spread, Exclusive (Take) and density paint; Influence and Influence
   mode (Compete / Overlap) are hidden and unused (old baked scenes only). Found: Max reach still shows under Advanced
