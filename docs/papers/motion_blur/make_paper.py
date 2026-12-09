@@ -61,11 +61,34 @@ ABL_COLS = [
 ]
 
 
-def mean_over_frames(scene, variant, region):
-    src = MCG if variant == "mcguire" else ABL
+def _mean(src, scene, variant, region):
     rows = src.get(scene, {}).get(variant, {})
     vals = [r[region] for r in rows.values() if region in r and np.isfinite(r[region])]
     return float(np.mean(vals)) if vals else float("nan")
+
+
+def mcg_runs(scene):
+    # paper_mcguire.py writes one variant per (k, soft z): mcguire_k20_s0.02 ...
+    return [v for v in MCG.get(scene, {}) if v.startswith("mcguire_")]
+
+
+def mean_over_frames(scene, variant, region):
+    if variant == "mcguire":
+        # the best of the runs per region (Section 5.1)
+        v = [_mean(MCG, scene, r, region) for r in mcg_runs(scene)]
+        v = [x for x in v if np.isfinite(x)]
+        if region.endswith(" light"):
+            run = mcg_best_run(scene)
+            return _mean(MCG, scene, run, region) if run else float("nan")
+        return min(v) if v else float("nan")
+    return _mean(ABL, scene, variant, region)
+
+
+def mcg_best_run(scene):
+    # the run with the lowest whole-frame error, for measures that are not errors (light)
+    runs = [(_mean(MCG, scene, r, "frame"), r) for r in mcg_runs(scene)]
+    runs = [x for x in runs if np.isfinite(x[0])]
+    return min(runs)[1] if runs else None
 
 
 def vmb(scene, region):
@@ -86,27 +109,66 @@ def fmt(v, digits=4):
 
 
 def bold_min(vals, digits=4):
+    # bold only once every cell that applies is measured: a lone measured cell is not "best"
     finite = [v for v in vals if ok(v)]
-    best = min(finite) if finite else None
+    best = min(finite) if finite and all(v is None or ok(v) for v in vals) else None
     return [("\\textbf{" + fmt(v, digits) + "}") if best is not None and ok(v) and abs(v - best) < 0.5 * 10 ** -digits
             else fmt(v, digits) for v in vals]
 
 
+def lens_err(variant, region="lens"):
+    if variant == "mcguire":
+        v = [MCG["lens"][r]["f0"][region] for r in MCG.get("lens", {}) if r.startswith("mcguire_")]
+        return min(v) if v else float("nan")
+    return ABL.get("lens", {}).get(variant, {}).get("f0", {}).get(region, np.nan)
+
+
+def method_err(method, scene, region):
+    return vmb(scene, region) if method == "vmb" else mean_over_frames(scene, method, region)
+
+
+def gap(method):
+    """Fraction of the input's error a method removes, mean over the main table's regions; NaN until all measured."""
+    g = []
+    for scene, region, _ in MAIN_ROWS:
+        e_in, e = mean_over_frames(scene, "input", region), method_err(method, scene, region)
+        if not (ok(e_in) and ok(e)) or e_in <= 0:
+            return float("nan")
+        g.append((e_in - e) / e_in)
+    return float(np.mean(g))
+
+
+def best_count():
+    n = 0
+    for scene, region, _ in MAIN_ROWS:
+        vals = {m: method_err(m, scene, region) for m in ("vmb", "mcguire", "one", "final")}
+        if not all(ok(v) for v in vals.values()):
+            return None
+        n += vals["final"] <= min(vals.values()) + 1e-9
+    return n
+
+
 def table_main():
     lines = [r"\begin{table*}[t]", r"\caption{Mean $|$result $-$ truth$|$ per region (mean over the frames of each scene;"
-             r" lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales."
+             r" lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales. McGuire"
+             r" 2012: the best of six runs ($k$ 20 / 100, depth softness 0.25 / 1 / 2\,\%) per region."
              r" One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep"
-             r" sparks' area over the truth's (1 is right).}", r"\label{tab:main}", r"\small",
+             r" sparks' area over the truth's (1 is right). Gap closed: $(e_\mathrm{input} - e)/e_\mathrm{input}$,"
+             r" mean over the regions above it. Bold where the best beats the next by more than the spread over"
+             r" frames.}", r"\label{tab:main}", r"\small",
              r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
              r"Scene, region & Input & VMB & McGuire 2012 & Ours, one vector & Ours \\", r"\midrule"]
     for scene, region, label in MAIN_ROWS:
         vals = [mean_over_frames(scene, "input", region), vmb(scene, region), mean_over_frames(scene, "mcguire", region),
                 mean_over_frames(scene, "one", region), mean_over_frames(scene, "final", region)]
         lines.append(f"{label} & " + " & ".join(bold_min(vals)) + r" \\")
+    gaps = [gap(m) for m in ("input", "vmb", "mcguire", "one", "final")]
+    lines.append("Gap closed, mean over these regions & " + " & ".join(
+        f"{100 * g:.0f}\\,\\%" if ok(g) else TBD for g in gaps) + r" \\")
     lines.append(r"\midrule")
-    lens = [ABL.get("lens", {}).get("input", {}).get("f0", {}).get("lens", np.nan), np.nan,
-            MCG.get("lens", {}).get("mcguire", {}).get("f0", {}).get("lens", np.nan), np.nan,
-            ABL.get("lens", {}).get("final", {}).get("f0", {}).get("lens", np.nan)]
+    lines.append(r"Held-out scenes (measured once) & \multicolumn{5}{c}{\tbd} \\")
+    lines.append(r"\midrule")
+    lens = [lens_err("input"), np.nan, lens_err("mcguire"), np.nan, lens_err("final")]
     lines.append("Lens plate (card past the lens) & " + " & ".join(bold_min(lens)) + r" \\")
     for key, label in (("spin", "Spin, two squares overlapping (180$^\\circ$)"),
                        ("spin_wide", "Spin, two squares overlapping (360$^\\circ$)")):
@@ -195,21 +257,18 @@ def table_ablation():
 
 
 def table_sh025():
-    lines = [r"\begin{table}[t]", r"\caption{sh025 f35, error in the fast region against Karma's 3D blur, at each step"
-             r" of the development (builds of the time), and the final build.}", r"\label{tab:sh025}", r"\small",
+    lines = [r"\begin{table}[!htbp]", r"\caption{Development history on sh025 f35: error in the fast region against"
+             r" Karma's 3D blur after each step, each from the build of its time (not comparable with the final"
+             r" build's number, which is in Table~\ref{tab:main}).}", r"\label{tab:history}", r"\small",
              r"\begin{tabular}{@{}lr@{}}", r"\toprule", r"Step & Fast region \\", r"\midrule"]
     for label, v in ST["sh025_history"]:
         lines.append(f"{label} & {v:.4f}" + r" \\")
-    lines.append(r"\midrule")
-    mcg, ours = (f"{SH['mcguire']['fast']:.4f}", f"\\textbf{{{SH['MB']['fast']:.4f}}}") if SH else (TBD, TBD)
-    lines.append(f"McGuire 2012 as published & {mcg}" + r" \\")
-    lines.append(f"Final build (this paper) & {ours}" + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
     return "\n".join(lines)
 
 
 def table_timing():
-    lines = [r"\begin{table}[t]", r"\caption{Cost per frame of the filter alone (headless Fusion 21.2, RTX 4090)."
+    lines = [r"\begin{table}[!htbp]", r"\caption{Cost per frame of the filter alone (headless Fusion 21.2, RTX 4090)."
              r" Deep spark plate, 360$^\circ$ shutter.}", r"\label{tab:timing}", r"\small",
              r"\begin{tabular}{@{}lrrr@{}}", r"\toprule", r"Resolution & Samples & Max Blur & ms / frame \\", r"\midrule"]
     if not isinstance(TIM, list) or not TIM:
@@ -225,7 +284,7 @@ NEGATIVE = [
     ("Per-pixel jittered tile", "dotted rims, 0.82\\,\\% speckled pixels", "Tile Blend: 0.32\\,\\%"),
     ("More samples against speckle (256)", "0.73\\,\\% speckled", "not a sample-count problem"),
     ("Straight to Blender's full-frame vectors", "arc 0.0094 vs 0.0083 (one vector)", "parabola: 0.0059"),
-    ("Exact line test for the path", "worse", "samples follow the tile's path"),
+    ("Exact segment test for the path", "worse (number not kept)", "samples follow the tile's path"),
     ("Second neighbour-max direction for still pixels", "fan edge 0.0154 $\\to$ 0.0151", "too small for its cost"),
     ("Vector median instead of mean", "blotches where two layers mix", "mean"),
     ("VecMean before the Edge pass", "sparks edge 0.0141 $\\to$ 0.0166", "after it: 0.0142"),
@@ -239,6 +298,32 @@ NEGATIVE = [
     ("Bend gate at 0.02--0.4$\\times$ softness", "sparks gain what fan 60 loses", "kept 0.1"),
     ("Card pixels by their own vector", "lens 0.0006 $\\to$ 0.0015", "loses the soft rim"),
 ]
+
+
+SCENES = [
+    # name, size, frames, shutter, renderer / truth, what moves, used in development
+    ("2D plates", "960$\\times$540", "1", "0.5--1.0", "exact", "square, spin, arc, lens", "yes"),
+    ("Blender 3D", "960$\\times$540", "\\bFrames", "0.5", "Cycles", "torus, sphere, cube", "yes"),
+    ("Fans", "960$\\times$540", "\\fanFrames", "0.5", "Cycles", "20, 60$^\\circ$/frame", "yes"),
+    ("Fountain", "960$\\times$540", "\\pFrames", "0.5", "Cycles", "sparks, debris", "yes"),
+    ("Curl flow", "960$\\times$540", "\\curlFrames", "0.5", "Cycles", "10\\,000 particles", "yes"),
+    ("Deep sparks", "960$\\times$540", "\\pFrames", "1.0", "Cycles", "sparks at 3--24\\,m", "yes"),
+    ("Fusion 3D", "960$\\times$540", "11", "0.5", "Renderer3D", "particles, camera", "yes"),
+    ("sh025 f35", "1920$\\times$1080", "1", "0.5", "Karma", "hair, cloth, props", "yes"),
+    ("Held-out", "\\tbd", "\\tbd", "\\tbd", "Cycles, Karma", "\\tbd", "no"),
+]
+
+
+def table_scenes():
+    lines = [r"\begin{table}[t]", r"\caption{Scenes. Speeds (99th percentile and maximum, px over the shutter) are"
+             r" \tbd. ``Dev'': used while the filter was built.}", r"\label{tab:scenes}", r"\footnotesize",
+             r"\setlength{\tabcolsep}{3pt}",
+             r"\begin{tabular}{@{}llllll@{}}", r"\toprule", r"Scene & Frames & Shutter & Truth & Moving & Dev \\",
+             r"\midrule"]
+    for name, _size, frames, shutter, truth, moving, dev in SCENES:
+        lines.append(f"{name} & {frames} & {shutter} & {truth} & {moving} & {dev}" + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    return "\n".join(lines)
 
 
 def table_negative():
@@ -268,7 +353,21 @@ def numbers():
     m["sixteen"], m["sixtyfour"] = f"{ST['plate_S16']['edge']:.4f}", f"{ST['plate_S64']['edge']:.4f}"
     m["energySixteen"] = f"{100 * ST['plate_S16']['energy']:.2f}\\,\\%"
     m["energySixtyfour"] = f"{100 * ST['plate_S64']['energy']:.2f}\\,\\%"
-    m["lensOurs"] = fmt(ABL.get("lens", {}).get("final", {}).get("f0", {}).get("lens", np.nan))
+    m["lensOurs"] = fmt(lens_err("final"))
+    m["lensInput"] = fmt(lens_err("input"))
+    mc = [mean_over_frames("deep", "mcguire", r) for r in regs]
+    m["deepLightMcg"] = f"{min(mc):.2f}--{max(mc):.2f}" if all(np.isfinite(mc)) else TBD
+    pct = lambda g: f"{100 * g:.0f}\\,\\%" if ok(g) else TBD
+    m["gapOurs"], m["gapMcg"], m["gapVmb"] = pct(gap("final")), pct(gap("mcguire")), pct(gap("vmb"))
+    n = best_count()
+    m["bestCount"] = f"{n} of {len(MAIN_ROWS)}" if n is not None else TBD
+    lo, hi = ST["vmb_spark_light"]
+    m["vmbSparkLight"] = f"{lo:.1f}--{hi:.1f}$\\times$"
+    ps = MCG.get("plate", {})
+    m["mcgSixteen"] = fmt(ps.get("S16", {}).get("edge", np.nan))
+    m["mcgSixtyfour"] = fmt(ps.get("S64", {}).get("edge", np.nan))
+    e = [ps.get(k, {}).get("energy", np.nan) for k in ("S16", "S64")]
+    m["mcgEnergy"] = " and ".join(f"{100 * x:.2f}\\,\\%" for x in e) if all(np.isfinite(e)) else TBD
     d = ST["dof"]
     m["dofMbFirst"], m["dofDofFirst"], m["dofMbAlone"] = f"{d['mb_first']:.4f}", f"{d['dof_first']:.4f}", f"{d['mb_alone']:.4f}"
     sys.path.insert(0, str(ROOT / "tests" / "fusion"))
@@ -370,7 +469,7 @@ def main():
         crops_and_flip()
         FLIP = load("flip.json")
     for name, text in (("table_main", table_main()), ("table_depth", table_depth()), ("table_ablation", table_ablation()),
-                       ("table_sh025", table_sh025()), ("table_timing", table_timing()),
+                       ("table_sh025", table_sh025()), ("table_timing", table_timing()), ("table_scenes", table_scenes()),
                        ("table_negative", table_negative()), ("numbers", numbers())):
         (GEN / f"{name}.tex").write_text(text + "\n", encoding="utf-8", newline="\n")
     if "--pdf" in sys.argv:

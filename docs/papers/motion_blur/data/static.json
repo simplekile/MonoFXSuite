@@ -1,19 +1,78 @@
 {
  "_source": "tests/fusion/accept_motion_blur.py --passthrough ... --curl at commit dede9ed (ALL PASS, 2026-12-10), and the Fusion 3D comparison (11 frames) with the same build",
- "plate_S16": {"edge": 0.0359, "energy": 1.00014},
- "plate_S64": {"edge": 0.0357, "energy": 0.99987},
- "arc": {"two": 0.0042, "one": 0.0066},
- "spin": {"input": 0.0917, "vmb": 0.0539, "ours": 0.0162, "one": 0.0164, "region": "two squares overlapping, 180 deg"},
- "spin_wide": {"input": 0.0854, "vmb": 0.0732, "ours": 0.0235, "one": 0.0236, "region": "two squares overlapping, 360 deg"},
- "dof": {"mb_alone": 0.0164, "mb_first": 0.0218, "dof_first": 0.0286, "vmb_then_dof": 0.0546, "region": "sparks"},
- "fusion3d": {"input": 0.1132, "vmb": 0.0523, "ours": 0.0225, "one": 0.0308, "frames": 11},
+ "plate_S16": {
+  "edge": 0.0359,
+  "energy": 1.00014
+ },
+ "plate_S64": {
+  "edge": 0.0357,
+  "energy": 0.99987
+ },
+ "arc": {
+  "two": 0.0042,
+  "one": 0.0066
+ },
+ "spin": {
+  "input": 0.0917,
+  "vmb": 0.0539,
+  "ours": 0.0162,
+  "one": 0.0164,
+  "region": "two squares overlapping, 180 deg"
+ },
+ "spin_wide": {
+  "input": 0.0854,
+  "vmb": 0.0732,
+  "ours": 0.0235,
+  "one": 0.0236,
+  "region": "two squares overlapping, 360 deg"
+ },
+ "dof": {
+  "mb_alone": 0.0164,
+  "mb_first": 0.0218,
+  "dof_first": 0.0286,
+  "vmb_then_dof": 0.0546,
+  "region": "sparks"
+ },
+ "fusion3d": {
+  "input": 0.1132,
+  "vmb": 0.0523,
+  "ours": 0.0225,
+  "one": 0.0308,
+  "frames": 11
+ },
  "sh025_history": [
-  ["Fusion VectorMotionBlur, best setting", 0.0690],
-  ["first version (Max Blur 64, tile seams, grain)", 0.0728],
-  ["Max Blur 200, samples grow with the blur", 0.0663],
-  ["no per-pixel sample jitter", 0.0660],
-  ["path test", 0.0610],
-  ["reach-tested neighbour max", 0.0573],
-  ["extra gather directions", 0.0548]
- ]
+  [
+   "Fusion VectorMotionBlur, best setting",
+   0.069
+  ],
+  [
+   "first version (Max Blur 64, tile seams, grain)",
+   0.0728
+  ],
+  [
+   "Max Blur 200, samples grow with the blur",
+   0.0663
+  ],
+  [
+   "no per-pixel sample jitter",
+   0.066
+  ],
+  [
+   "path test",
+   0.061
+  ],
+  [
+   "reach-tested neighbour max",
+   0.0573
+  ],
+  [
+   "extra gather directions",
+   0.0548
+  ]
+ ],
+ "vmb_spark_light": [
+  1.11,
+  1.81
+ ],
+ "_vmb_spark_light": "VectorMotionBlur at XScale = shutter, light in the sparks' area / truth: fountain 1.108-1.127 (frames 12/20/28), deep sparks 1.617-1.814 (frame 12), accept_motion_blur.py at dede9ed"
 }

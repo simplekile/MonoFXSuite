@@ -1,32 +1,35 @@
 \begin{table*}[t]
-\caption{Mean $|$result $-$ truth$|$ per region (mean over the frames of each scene; lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales. One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep sparks' area over the truth's (1 is right).}
+\caption{Mean $|$result $-$ truth$|$ per region (mean over the frames of each scene; lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales. McGuire 2012: the best of six runs ($k$ 20 / 100, depth softness 0.25 / 1 / 2\,\%) per region. One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep sparks' area over the truth's (1 is right). Gap closed: $(e_\mathrm{input} - e)/e_\mathrm{input}$, mean over the regions above it. Bold where the best beats the next by more than the spread over frames.}
 \label{tab:main}
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
 Scene, region & Input & VMB & McGuire 2012 & Ours, one vector & Ours \\
 \midrule
-Torus inside & \tbd & \tbd & \textbf{0.0201} & \tbd & \tbd \\
-Cube behind column, inside & \tbd & \tbd & \textbf{0.0105} & \tbd & \tbd \\
-Sphere in depth, edge & \tbd & \tbd & \textbf{0.0127} & \tbd & \tbd \\
-Fan 60$^\circ$/f, inside & \tbd & \tbd & \textbf{0.1353} & \tbd & \tbd \\
-Fan 60$^\circ$/f, edge & \tbd & \tbd & \textbf{0.0376} & \tbd & \tbd \\
-Fountain sparks, edge & \tbd & \tbd & \textbf{0.1026} & \tbd & \tbd \\
-Fountain debris, edge & \tbd & \tbd & \textbf{0.2079} & \tbd & \tbd \\
-Curl flow, inside & \tbd & \tbd & \textbf{0.0374} & \tbd & \tbd \\
-Curl flow, edge & \tbd & \tbd & \textbf{0.0563} & \tbd & \tbd \\
-Deep sparks near, edge & \tbd & \tbd & \textbf{0.1941} & \tbd & \tbd \\
-Deep sparks mid, edge & \tbd & \tbd & \textbf{0.2770} & \tbd & \tbd \\
-Deep sparks far, edge & \tbd & \tbd & \textbf{0.3498} & \tbd & \tbd \\
-Deep debris, inside & \tbd & \tbd & \textbf{0.0915} & \tbd & \tbd \\
+Torus inside & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Cube behind column, inside & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Sphere in depth, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Fan 60$^\circ$/f, inside & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Fan 60$^\circ$/f, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Fountain sparks, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Fountain debris, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Curl flow, inside & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Curl flow, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Deep sparks near, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Deep sparks mid, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Deep sparks far, edge & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Deep debris, inside & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Gap closed, mean over these regions & \tbd & \tbd & \tbd & \tbd & \tbd \\
 \midrule
-Lens plate (card past the lens) & \tbd & \tbd & \textbf{0.1287} & \tbd & \tbd \\
+Held-out scenes (measured once) & \multicolumn{5}{c}{\tbd} \\
+\midrule
+Lens plate (card past the lens) & \tbd & \tbd & \tbd & \tbd & \tbd \\
 Spin, two squares overlapping (180$^\circ$) & 0.0917 & 0.0539 & -- & 0.0164 & \textbf{0.0162} \\
 Spin, two squares overlapping (360$^\circ$) & 0.0854 & 0.0732 & -- & 0.0236 & \textbf{0.0235} \\
 Fusion 3D, 11 frames, whole frame & 0.1132 & 0.0523 & -- & 0.0308 & \textbf{0.0225} \\
 sh025 f35 (Karma), fast region & \tbd & \tbd & \tbd & -- & \tbd \\
 \midrule
-Deep sparks, light / truth & \tbd & \tbd & 1.45--1.65 & \tbd & \tbd \\
+Deep sparks, light / truth & \tbd & \tbd & \tbd & \tbd & \tbd \\
 HDR-FLIP, mean over all scenes & \tbd & \tbd & \tbd & \tbd & \tbd \\
 \bottomrule
 \end{tabular}

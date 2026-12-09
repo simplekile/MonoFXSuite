@@ -10,7 +10,7 @@ Cone + cylinder weights, $1/|V|$ centre & 64 samples worse than 16 (0.071 vs 0.0
 Per-pixel jittered tile & dotted rims, 0.82\,\% speckled pixels & Tile Blend: 0.32\,\% \\
 More samples against speckle (256) & 0.73\,\% speckled & not a sample-count problem \\
 Straight to Blender's full-frame vectors & arc 0.0094 vs 0.0083 (one vector) & parabola: 0.0059 \\
-Exact line test for the path & worse & samples follow the tile's path \\
+Exact segment test for the path & worse (number not kept) & samples follow the tile's path \\
 Second neighbour-max direction for still pixels & fan edge 0.0154 $\to$ 0.0151 & too small for its cost \\
 Vector median instead of mean & blotches where two layers mix & mean \\
 VecMean before the Edge pass & sparks edge 0.0141 $\to$ 0.0166 & after it: 0.0142 \\

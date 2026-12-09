@@ -87,7 +87,6 @@ def reconstruct(image, vel, depth, k=20, samples=32, soft_z=0.02, seed=0):
         f = _soft_depth(zY, depth, soft)
         b = _soft_depth(depth, zY, soft)
         a = f * _cone(dist, lenY) + b * _cone(dist, lenX) + _cylinder(dist, lenY) * _cylinder(dist, lenX) * 2.0
-        a = np.where((sx == xx) & (sy == yy), 0.0, a)
         wsum = wsum + a
         csum = csum + cY * a[..., None]
     out = csum / wsum[..., None]
