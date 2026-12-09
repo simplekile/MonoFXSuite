@@ -705,6 +705,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             subtitle = ("Lock, " if len(locks) == 1 else "Locks, ") + in_group
             details = [("Kind", "Lock" if len(locks) == 1 else f"{len(locks)} locks"),
                        ("Group" if len(groups) == 1 else "Groups", in_group)]
+            if len(locks) == 1 and locks[0].is_measured:      # t165: how its card was read
+                details.append(("Measured by", model.measured_by(locks[0].measured)))
             if len(locks) == 1 and (locks[0].match == "unsure" or (locks[0].match == "new" and data.orphans)):
                 subtitle += f", {MATCH_LABELS.get(locks[0].match, locks[0].match)}"
                 details.append(("Match", MATCH_LABELS.get(locks[0].match, locks[0].match)))
@@ -1818,17 +1820,35 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             return ""
         return self._run("Measure locks", lambda: call(self.node)) or ""
 
+    def measure_method(self) -> str:
+        """t165: how Measure reads a card, the artist's pick (File > Measure locks by, saved per user): "loop" (the
+        default, edge loops; a card that is not a loop strip falls back to samples by itself) or "sample"."""
+        pick = getattr(self.view, "measure_method", None)
+        method = pick() if callable(pick) else config.MEASURE_DEFAULT
+        return method if method in config.MEASURE_METHODS else config.MEASURE_DEFAULT
+
+    def _measure_call(self, call, *args):
+        """The adapter's measure call with the picked method (an adapter without the argument: as before t165)."""
+        try:
+            return call(*args, method=self.measure_method())
+        except TypeError as e:
+            if "method" not in str(e):
+                raise
+            return call(*args)
+
     def measure_locks(self, ids=None) -> bool:
         """Measure locks: the mesh locks not measured yet (or *ids*) grow from their measured card, one undo step."""
         call = getattr(self.adapter, "measure_locks", None)
         if call is None or self.node is None:
             return False
-        got = self._run("Measure locks", lambda: call(self.node, None if ids is None else [int(i) for i in ids]))
+        got = self._run("Measure locks", lambda: self._measure_call(
+            call, self.node, None if ids is None else [int(i) for i in ids]))
         if got is None:
             return False
         self.refresh()
         n, missing = len(got["measured"]), len(got["missing"])
-        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''}"
+        by = got.get("by") or ""
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''}" + (f": {by}" if by else "")
                               + (f"; {missing} not on the hair mesh" if missing else ""))
         return n > 0
 
@@ -1842,7 +1862,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         key = tuple(sorted(ids))
         drop_edits = drop_edits or self._measure_armed == key     # the second click on the same locks goes on
         self._measure_armed = None
-        got = self._run("Measure again", lambda: call(self.node, ids, drop_edits))
+        got = self._run("Measure again", lambda: self._measure_call(call, self.node, ids, drop_edits))
         if got is None:
             return False
         if got["needs_confirm"]:
@@ -1851,7 +1871,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
             return False
         self.refresh()
         n = len(got["measured"])
-        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''} again from the mesh")
+        by = got.get("by") or ""
+        self.view.set_message(f"Measured {n} lock{'s' if n != 1 else ''} again from the mesh" + (f": {by}" if by else ""))
         return n > 0
 
     def set_excluded(self, ids, excluded: bool) -> bool:

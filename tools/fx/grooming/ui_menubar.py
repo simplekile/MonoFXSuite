@@ -120,6 +120,8 @@ def _fill_file(ui, m: QMenu) -> None:
     m.addMenu(ui._settings_menus["font"])
     m.addMenu(ui._settings_menus["xray"])
     m.addMenu(ui._settings_menus["others"])
+    if "measure" in ui._settings_menus:        # t165
+        m.addMenu(ui._settings_menus["measure"])
     _act(m, "Node settings and undo cache…", fn=lambda: ui.show_settings(ui._ask("settings_info") or {}))
     if not ui._docked:
         m.addSeparator()

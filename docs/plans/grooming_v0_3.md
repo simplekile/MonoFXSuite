@@ -4912,6 +4912,37 @@ Checks:
     section_bare_over_even 0.137. Their causes (the root zone, the filled section against a
     card) are traced in `docs/plans/grooming_v0_4.md` W1 "Round 3" / "Pointed tips" on `claude/grooming-v04-w1-measured-8f3878`.
 
+#### Measure by edge loops (106, t165, 2026-12-09; branch `claude/grooming-v03x-measure-loops-e752f6` from ca15665; sandbox `tests/t165_loops/`)
+
+The user (2026-12-09): "để 2 cách, mặc định đọc theo loop". Two methods, the artist's pick in Settings > "Measure locks
+by" (Edge loops default, Samples); each record says which it used (`method`, and `note` when a card fell back).
+
+| Việc | Trạng thái |
+|---|---|
+| Count clean loop strips (Helen 60 / 61, Goat 64 / 68) | ✅ 106 |
+| Loop method, fallback to Samples with the reason, menu + pref | ✅ 106 |
+| Tip of blunt cards (`tip_keep`, `MEASURED_LOOP_TIP_SLOPE`) | ✅ 106 |
+| Numbers, sheets, byte-equal | ✅ 106 |
+| GUI check of the menu and Properties "Measured by" | ○ |
+
+- **Loop**: a card of quads only whose loops run along it as a chain (`logic.card_rings`): each loop a section, the
+  stations re-spaced evenly by arc (`logic.loop_record`). Fallback reasons seen: triangles (hair_bang_18, hair_top_25),
+  loops not across the lock (hair_top_09 / 13), loops covering too little (hair_neck_03).
+- **Numbers** (ca15665 Samples -> Loop, Measure again on every mesh lock, `t165_loops/out/hair_*_before|after4.json`):
+  Helen strands over 60 deg in the last 30 % 2,159 -> 134 (p95 47.8 -> 43.8, max 172 -> 66); hair_bang_05 34 -> 0,
+  hair_bang_04 21 -> 0, hair_bang_07 7 -> 0 (p95 94.5 / 74.5 / 46.4 -> 24.4 / 24.2 / 6.8 deg); the Goat 257,912 ->
+  27,608 (p95 152 -> 65). Measure: Helen 8.3 s (Samples 7.5), Goat 4.3 s.
+- **Hair width near the tip** (u 0.98, width cm, card / hair): bang_05 0.67 / 0.48 -> 0.71 / 0.60, bang_04 0.69 / 0.53 ->
+  0.71 / 0.55, bang_07 0.26 / 0.24 -> 0.36 / 0.30. KNOWN trade-off on blunt back cards: the tip keeps width (taper at
+  most 0.5 a side per unit), so the hair ends 1-3.6 cm short of the card's vertex (hair_back_08 / 11) and back_08's
+  hair at 0.98 is 5.25 cm against its card's 2.87. Tips down to the vertex gave 1,440 over 60 (hair_back_11 1,295).
+  hair_base_08 0 -> 134: its card pinches 2.6 -> 0.8 cm between u 0.90 and 0.95.
+- **Byte-equal**: helen_edited without Measure and a copy measured by ca15665 (Samples, `work/helen_sample.hiplc`):
+  groom_data text identical, record digests identical, output 1 takes the same two states (SHA-1 of P + lock_id)
+  with either build, each seen from both (the known hairclump variance, 1 float step on 50 / 5,613 points).
+- Checks: pytest grooming 1626 passed, 5 skipped (`tests/test_grooming_measure_loops.py` new). Not run: GUI (the menu,
+  Properties), accept_v03.
+
 ### Note 63: A5 look B built (t128, 2026-12-09; branch `claude/grooming-v03x-a5-rest`; sandbox `tests/t128_a5_rest/`)
 
 The user's pick "B" of the A5 rest boards (via 077): the Properties rows as A, Houdini's folder tabs, the menus and view

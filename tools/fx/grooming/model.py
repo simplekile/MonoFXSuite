@@ -281,7 +281,10 @@ class Measured:
                width axis and tangent x axis (1 = the half width / depth); the outline's rays start there, and the
                network places the section about it. Absent (a schema 10 record): 0 0, the spine
     `date` (ISO), `piece` (the mesh piece's name), `samples` (measure_samples) and `unit_cm` say what it was measured
-    from. Anything not in this list is refused (`NewerRecord`)."""
+    from. `method` (t165): "loop" read by the card's edge loops (`logic.loop_record`), "sample" by samples, "" a record
+    made before t165 (samples); `note`: why a Loop measure fell back to samples ("it has triangles"), else "". Both are
+    written only when set, so a record made before them keeps its bytes. Anything not in this list is refused
+    (`NewerRecord`)."""
     date: str = ""
     piece: str = ""
     samples: int = 0
@@ -298,6 +301,8 @@ class Measured:
     root_gap: str = "0 0"
     root_gap_v: str = "0 0 0 0 0 0"
     centre: str = ""
+    method: str = ""
+    note: str = ""
 
     def values(self, name: str) -> tuple[float, ...]:
         """One array, flat. `centre` of a record made before it (empty): 0 0 a station, the spine."""
@@ -315,7 +320,7 @@ class Measured:
     @classmethod
     def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
              root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
-             unit_cm: float = 1.0, centre=None) -> "Measured":
+             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "") -> "Measured":
         """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
         keeps."""
         def flat(rows):
@@ -332,7 +337,7 @@ class Measured:
                 axis=_encode(flat(axis)), width=_encode(flat(width)), depth=_encode(flat(depth)),
                 twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
                 root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)),
-                centre=_encode(flat(centre)) if centre is not None else "")
+                centre=_encode(flat(centre)) if centre is not None else "", method=str(method), note=str(note))
         out = clean_measured(asdict(m))
         if out is None:
             raise ValueError("not a measured lock record")
@@ -370,14 +375,19 @@ def clean_measured(raw) -> "Measured | None":
             want = n * k if name in MEASURED_ARRAYS else n
             if len(_decode(text)) != want:
                 return None
-        for name in ("date", "piece"):
+        for name in ("date", "piece", "method", "note"):
             if not isinstance(raw.get(name, ""), str):
                 return None
+        if raw.get("method", "") not in ("",) + config.MEASURE_METHODS:
+            raise NewerRecord(f"a measured lock was measured by {raw.get('method')!r}: made by a newer MonoFX Suite; "
+                              "update it")
         u = _decode(out["u"])
         if any(b < a for a, b in zip(u, u[1:])):
             return None
         return Measured(date=raw.get("date", ""), piece=raw.get("piece", ""), samples=samples, unit_cm=float(unit),
-                        k=k, **out)
+                        k=k, method=raw.get("method", ""), note=raw.get("note", ""), **out)
+    except NewerRecord:
+        raise
     except ValueError:
         return None
 
@@ -385,13 +395,35 @@ def clean_measured(raw) -> "Measured | None":
 _DIGESTS: dict = {}
 
 
+def measured_by(m: "Measured | None") -> str:
+    """t165: how a record was measured, as the panel says it: "Edge loops", "Samples", or "Samples (<why the card was
+    not read by its loops>)"; "" for no record."""
+    if m is None:
+        return ""
+    if m.method == config.MEASURE_LOOP:
+        return config.MEASURE_LABELS[config.MEASURE_LOOP]
+    label = config.MEASURE_LABELS[config.MEASURE_SAMPLE]
+    return f"{label} ({m.note})" if m.note else label
+
+
+def _record_fields(m: Measured) -> dict:
+    """A record's fields as stored: `method` / `note` only when set (t165), so a record made before them keeps its
+    digest and its bytes."""
+    out = dict(m.__dict__)
+    for name in ("method", "note"):
+        if not out.get(name):
+            out.pop(name, None)
+    return out
+
+
 def measured_digest(m: Measured, flip: bool = False) -> str:
     """A short digest of a measured record (and the lock's root end): in the lock's key, so Measure again grows it anew."""
-    key = (tuple(m.__dict__.items()), bool(flip))      # str hashes are cached: a lookup, not a dump, per cook
+    fields = _record_fields(m)
+    key = (tuple(fields.items()), bool(flip))      # str hashes are cached: a lookup, not a dump, per cook
     hit = _DIGESTS.get(key)
     if hit is None:
         import hashlib
-        text = json.dumps([m.__dict__, bool(flip)], sort_keys=True, separators=(",", ":"))
+        text = json.dumps([fields, bool(flip)], sort_keys=True, separators=(",", ":"))
         hit = hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
         if len(_DIGESTS) > 1024:
             _DIGESTS.clear()
@@ -1368,6 +1400,10 @@ class GroomData:
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
             if lk.get("measured") is None:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
+            else:
+                for name in ("method", "note"):         # t165: only when set (a record made before stays as it was)
+                    if not lk["measured"].get(name):
+                        lk["measured"].pop(name, None)
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
@@ -1730,7 +1766,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS",
-    "measured_digest", "measured_section",
+    "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
     "dropped_masks", "converted_masks", "dropped_text", "base_layer",
 ]

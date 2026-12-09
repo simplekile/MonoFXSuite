@@ -534,5 +534,25 @@ MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of
 # strands (the HDA reads a spine by point index, the outline by arc; tail corners p95 39 -> 62-125 deg on Helen).
 MEASURED_SLICE_SHARE = 0.4
 MEASURED_SLICE_BLEND = 0.1
+# t165 (the user, 2026-12-09: "để 2 cách, mặc định đọc theo loop"): Measure has two methods. Loop (default) reads a card
+# that is a clean quad strip or tube by its own edge loops across it (`logic.card_rings`, `logic.loop_record`): each
+# section is a loop's (width, depth, twist, outline, centre), the tip the card's own vertex past the last loop, and the
+# stations are spaced evenly along the arc (the HDA reads a spine by point index, the outline by arc). Sample is the
+# method before (bands, measure_samples, sliced tip); a card that is not a clean loop strip falls back to it by itself
+# and the record says why (`Measured.note`). The pick is the artist's (panel prefs `measure_method`, File > Measure by).
+MEASURE_LOOP = "loop"
+MEASURE_SAMPLE = "sample"
+MEASURE_METHODS = (MEASURE_LOOP, MEASURE_SAMPLE)
+MEASURE_DEFAULT = MEASURE_LOOP
+MEASURE_LABELS = {MEASURE_LOOP: "Edge loops", MEASURE_SAMPLE: "Samples"}
+MEASURED_LOOP_MIN = 4                  # fewer loops across the card than this: not a loop strip
+MEASURED_LOOP_COVER = 0.5              # the loops' strip must hold at least this share of the card's faces
+MEASURED_LOOP_ACROSS_COS = 0.5         # a loop is across the lock when its plane's normal is within 60 deg of the lock
+MEASURED_LOOP_ACROSS_SHARE = 0.9       # ... for at least this share of the loops (the end ones may lean)
+MEASURED_LOOP_SMOOTH = 1.0             # a loop record's outline and centre smoothed along the stations (sigma, stations)
+# A blunt card end (short past its last loop): the tip's half-width falls at most this much per unit of length
+# (tan ~27 deg). hair_back_11 (5 cm wide, 0.9 cm past its last loop) narrowed to a point there and its strands
+# kinked: 426 strands over 60 deg with Sample, 1,295 with a point.
+MEASURED_LOOP_TIP_SLOPE = 0.5
 UNDO_MEASURE = "MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

@@ -1,0 +1,192 @@
+"""t165: Measure by the card's own edge loops (`logic.card_rings`, `logic.loop_record`), the record's `method` / `note`,
+and the method passed from the panel. Samples stays as it was; an old record keeps its bytes and digest."""
+from __future__ import annotations
+
+import json
+import types
+
+import numpy as np
+import pytest
+
+from apps.houdini import grooming_adapter as ga
+from tools.fx.grooming import config, logic, model
+
+
+def _box_card(n: int = 8, width: float = 2.0, depth: float = 0.5, step: float = 1.0, tip: float | None = None):
+    """A box strip along z: `n` rectangular loops of 4 points, closed by a quad at the root and at the tip; with
+    `tip` the last loop is followed by a single point that far past it (a pointed tip, four quads... as triangles,
+    so the card is no longer clean) unless None."""
+    P = []
+    for i in range(n):
+        z = i * step
+        hw, hd = width / 2, depth / 2
+        P += [(-hw, -hd, z), (hw, -hd, z), (hw, hd, z), (-hw, hd, z)]
+    F = []
+    for i in range(n - 1):
+        a, b = 4 * i, 4 * (i + 1)
+        for j in range(4):
+            F.append([a + j, a + (j + 1) % 4, b + (j + 1) % 4, b + j])
+    F.append([3, 2, 1, 0])
+    last = 4 * (n - 1)
+    if tip is None:
+        F.append([last, last + 1, last + 2, last + 3])
+    else:
+        P.append((0.0, 0.0, (n - 1) * step + tip))
+        t = len(P) - 1
+        for j in range(4):
+            F.append([last + j, last + (j + 1) % 4, t])
+    return F, np.asarray(P, float)
+
+
+def test_a_clean_box_strip_is_read_by_its_loops():
+    F, P = _box_card(8)
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    assert cr.why == ""
+    assert len(cr.rings) == 6                         # the end quads close the card: their points are the caps
+    assert sorted(cr.cap0) == [0, 1, 2, 3] and sorted(cr.cap1) == [28, 29, 30, 31]
+    centres = np.array([P[r].mean(0) for r in cr.rings])
+    assert np.all(np.diff(centres[:, 2]) > 0)        # starts at the end nearest `first`
+
+
+def test_the_chain_starts_at_the_end_nearest_first():
+    F, P = _box_card(8)
+    cr = logic.card_rings(F, P, first=P[-4:].mean(0))
+    centres = np.array([P[r].mean(0) for r in cr.rings])
+    assert np.all(np.diff(centres[:, 2]) < 0)
+
+
+def test_triangles_fall_back_with_a_reason():
+    F, P = _box_card(8, tip=1.0)
+    assert logic.card_rings(F, P).why == "it has triangles"
+
+
+def test_too_few_loops_fall_back():
+    F, P = _box_card(4)
+    why = logic.card_rings(F, P).why
+    assert why and "loops" in why
+
+
+def test_no_faces():
+    assert logic.card_rings([], np.zeros((0, 3))).why == "no faces"
+
+
+def test_loop_record_spaces_stations_evenly_and_reads_the_section():
+    F, P = _box_card(10, width=2.0, depth=0.5)
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    SP, T, SA, SW, SD, Tw, u, SR, SC = logic.loop_record(P, cr, 24)
+    assert len(SP) == 24
+    seg = np.linalg.norm(np.diff(SP, axis=0), axis=1)
+    assert seg.max() - seg.min() < 1e-6 * seg.mean() + 1e-9      # even along the arc
+    mid = slice(4, 20)
+    assert np.allclose(SW[mid], 2.0, atol=1e-6)
+    assert np.allclose(SD[mid], 0.5, atol=1e-6)
+    assert np.allclose(np.abs(T[mid, 2]), 1.0, atol=1e-6)
+    assert np.allclose(Tw, Tw[0], atol=1e-6)                     # a straight box does not twist
+    assert u[0] == pytest.approx(0.0) and u[-1] == pytest.approx(1.0)
+
+
+def test_a_blunt_tip_keeps_its_width_and_middle():
+    """A blunt end (1 cm past the last loop of a 4 cm card): the tip narrows only as `tip_keep` lets it and ends on
+    the cap's middle, not on a corner (hair_back_11 narrowed to a point in the first build: 1,295 strands over 60 deg
+    against Sample's 426)."""
+    F, P = _box_card(10, width=4.0, depth=0.5)
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    SP, T, SA, SW, SD, *_ = logic.loop_record(P, cr, 24)
+    assert SW[-1] == pytest.approx(4.0 * logic.tip_keep(4.0, 1.0), rel=1e-6)
+    assert np.allclose(SP[:, :2], 0.0, atol=1e-9)
+
+
+def test_tip_keep_limits_the_taper():
+    lo = config.MEASURED_TIP_WIDTH_MIN
+    assert logic.tip_keep(5.0, 0.0) == 1.0
+    assert logic.tip_keep(5.0, 0.9) == pytest.approx(1 - 2 * config.MEASURED_LOOP_TIP_SLOPE * 0.9 / 5.0)
+    assert logic.tip_keep(0.3, 2.0) == lo                        # pointed: down to the vertex
+    assert logic.tip_keep(0.0, 1.0) == lo
+
+
+# ---- the record: method / note, old records unchanged ----
+
+def _record(**kw) -> model.Measured:
+    k = 5
+    u = np.linspace(0, 1, k)
+    return model.Measured.make(
+        date="2026-12-09", piece="Geo_X", samples=0, unit_cm=1.0, u=u, points=np.stack([u, u * 0, u * 0], 1),
+        tangent=np.tile([1, 0, 0], (k, 1)), axis=np.tile([0, 1, 0], (k, 1)), width=np.ones(k), depth=np.ones(k) * 0.2,
+        twist=np.zeros(k), outline=np.ones((k, config.MEASURED_ANGLES)), **kw)
+
+
+def test_an_old_record_keeps_its_digest_and_bytes():
+    old = _record()
+    assert old.method == "" and old.note == ""
+    d = model.GroomData(asset="a")
+    d.locks.append(model.Lock(id=1, name="x", group="g", measured=old))
+    text = d.to_json()
+    rec = json.loads(text)["locks"][0]["measured"]
+    assert "method" not in rec and "note" not in rec
+    again = model.GroomData.from_json(text)
+    assert again.to_json() == text
+    assert model.measured_digest(again.lock(1).measured) == model.measured_digest(old)
+
+
+def test_method_and_note_round_trip_and_change_the_digest():
+    rec = _record(method="sample", note="it has triangles")
+    d = model.GroomData(asset="a")
+    d.locks.append(model.Lock(id=1, name="x", group="g", measured=rec))
+    back = model.GroomData.from_json(d.to_json()).lock(1).measured
+    assert (back.method, back.note) == ("sample", "it has triangles")
+    assert model.measured_digest(back) != model.measured_digest(_record())
+
+
+def test_an_unknown_method_is_a_newer_record():
+    rec = _record(method="loop")
+    d = model.GroomData(asset="a")
+    d.locks.append(model.Lock(id=1, name="x", group="g", measured=rec))
+    raw = json.loads(d.to_json())
+    raw["locks"][0]["measured"]["method"] = "voxels"
+    with pytest.raises(model.NewerRecord):
+        model.clean_measured(raw["locks"][0]["measured"])
+
+
+def test_measured_by_words():
+    assert model.measured_by(None) == ""
+    assert model.measured_by(_record(method="loop")) == "Edge loops"
+    assert model.measured_by(_record(method="sample")) == "Samples"
+    assert model.measured_by(_record()) == "Samples"
+    assert model.measured_by(_record(method="sample", note="it has triangles")) == "Samples (it has triangles)"
+
+
+def test_measure_summary():
+    d = model.GroomData(asset="a")
+    d.locks += [model.Lock(id=1, name="a1", group="g", measured=_record(method="loop")),
+                model.Lock(id=2, name="a2", group="g", measured=_record(method="loop")),
+                model.Lock(id=3, name="a3", group="g", measured=_record(method="sample", note="it has triangles")),
+                model.Lock(id=4, name="a4", group="g")]
+    assert ga.measure_summary(d, [1, 2, 3, 4]) == "2 by edge loops, 1 by samples (a3: it has triangles)"
+    assert ga.measure_summary(d, [4]) == ""
+
+
+def test_measure_records_refuses_an_unknown_method():
+    with pytest.raises(ValueError):
+        ga.measure_records(None, None, "voxels")
+
+
+# ---- the panel passes the method ----
+
+def test_controller_passes_the_method_and_falls_back_for_old_adapters():
+    from tools.fx.grooming import controller as cmod
+    c = cmod.GroomController.__new__(cmod.GroomController)
+    c.view = types.SimpleNamespace(measure_method=lambda: "sample")
+    seen = {}
+
+    def new(*a, method=None):
+        seen["m"] = method
+        return "ok"
+
+    assert c._measure_call(new, 1) == "ok" and seen["m"] == "sample"
+
+    def old(*a):
+        return "old"
+
+    assert c._measure_call(old, 1) == "old"
+    c.view = types.SimpleNamespace()
+    assert c.measure_method() == config.MEASURE_DEFAULT == "loop"

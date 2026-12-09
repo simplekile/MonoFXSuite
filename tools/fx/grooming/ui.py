@@ -248,6 +248,12 @@ OTHERS_TIPS: dict[str, str] = {
     "Nearby": "Only the outlines of locks within %g cm of the ones you edit" % config.NEARBY_CM,
     "Hidden": "Draw only the locks you edit",
 }
+# File > Measure locks by (t165, the user 2026-12-09: "để 2 cách, mặc định đọc theo loop"): what each method reads
+MEASURE_TIPS: dict[str, str] = {
+    config.MEASURE_LOOP: "Read each card by its own edge loops across it, its tip at the card's point (a card that is "
+                         "not a clean quad strip is measured by samples, and Properties say why)",
+    config.MEASURE_SAMPLE: "Read each card from points spread over its faces (the method before; for any mesh)",
+}
 UI_SIZES: dict[str, float] = {"Small": 0.8, "Medium": 0.9, "Large": 1.0, "Larger": 1.15, "Largest": 1.3,
                               "Huge": 1.5}
 DEFAULT_UI_SIZE = "Medium"
@@ -2003,6 +2009,20 @@ class GroomingUI(QWidget):
         save_prefs(prefs)
         self._fire("set_others_mode", name)
 
+    def measure_method(self) -> str:
+        """t165: how Measure reads a card ("loop" / "sample"), the artist's pick saved for this user."""
+        return self._measure_method
+
+    def set_measure_method(self, name: str) -> None:
+        """How the next Measure reads a card, saved for this user: changes nothing in the groom (no undo step) until
+        a Measure."""
+        if name not in config.MEASURE_METHODS:
+            return
+        self._measure_method = name
+        prefs = load_prefs()
+        prefs["measure_method"] = name
+        save_prefs(prefs)
+
     def set_edit_xray(self, on: bool) -> None:
         """The edited locks drawn as a wire over everything while Edit points runs, saved for this user."""
         self._edit_xray = bool(on)
@@ -2084,6 +2104,9 @@ class GroomingUI(QWidget):
         if self._others_mode not in config.OTHERS_MODES:
             self._others_mode = config.OTHERS_DEFAULT
         self._edit_xray = bool(load_prefs().get("edit_xray", False))
+        self._measure_method = load_prefs().get("measure_method", config.MEASURE_DEFAULT)
+        if self._measure_method not in config.MEASURE_METHODS:
+            self._measure_method = config.MEASURE_DEFAULT
         self._top_view = QWidget()   # wide: the view controls (Display, Color by, Deform, Isolate, X-ray) go here
         tv = QHBoxLayout(self._top_view)
         tv.setContentsMargins(0, 0, 0, 0)
@@ -2121,11 +2144,22 @@ class GroomingUI(QWidget):
         exr.triggered.connect(lambda on: self.set_edit_xray(on))
         others.aboutToShow.connect(lambda: [a.setChecked(a.text() == self._others_mode or
                                                          (a is exr and self._edit_xray)) for a in others.actions()])
+        # t165: how Measure reads a card (saved for this user; nothing changes until a Measure)
+        measure = menu.addMenu("Measure locks by")
+        measure.setToolTipsVisible(True)
+        for key in config.MEASURE_METHODS:
+            act = measure.addAction(config.MEASURE_LABELS[key])
+            act.setCheckable(True)
+            act.setData(key)
+            act.setToolTip(MEASURE_TIPS[key])
+            act.triggered.connect(lambda _c=False, k=key: self.set_measure_method(k))
+        measure.aboutToShow.connect(lambda: [a.setChecked(a.data() == self._measure_method)
+                                             for a in measure.actions()])
         menu.addSeparator()
         menu.addAction(_lucide_icon("sliders", self.z.px(15)), "Node settings and undo cache…").triggered.connect(
             lambda: self.show_settings(self._ask("settings_info") or {}))
         self._settings_btn.setMenu(menu)
-        self._settings_menus = {"font": fonts, "xray": xray, "others": others}
+        self._settings_menus = {"font": fonts, "xray": xray, "others": others, "measure": measure}
         self._settings_btn.setVisible(False)    # W1: File holds the settings now
         lay.addWidget(self._settings_btn)
         self._dock_btn = self._icon_button("panel-right", "Dock: put the panel in a Houdini pane tab (drag the tab out"

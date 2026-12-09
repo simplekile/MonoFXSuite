@@ -2201,12 +2201,18 @@ def _point_array(geo, name: str, size: int):
     return a.reshape(-1, size) if size > 1 else a
 
 
-def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, model.Measured]:
+def measure_records(node, lock_ids: Iterable[int] | None = None,
+                    method: str = config.MEASURE_DEFAULT) -> dict[int, model.Measured]:
     """{lock id: Measured} of these mesh locks (None: every mesh lock whose piece the mesh has), measured from the
-    hair mesh as Detect sees it (SPINES_RAW, before the root flip and settings) and its face samples (the
-    `measure_samples` points of the piece): each station's width, depth, twist and the outline (`logic.spine_offsets`,
-    `logic.measured_outline`). A lock whose piece the mesh does not have is left out. Reads only; no undo."""
+    hair mesh as Detect sees it (SPINES_RAW, before the root flip and settings). `method` "loop" (t165, the default):
+    a card that is a clean loop strip (`logic.card_rings`) is read by its own edge loops (`logic.loop_record`, as many
+    stations as SPINES_RAW, evenly along the arc); any other card, and every card with "sample", by its face samples
+    (the `measure_samples` points of the piece): each station's width, depth, twist and the outline
+    (`logic.spine_offsets`, `logic.measured_outline`, the sliced tip). The record says which (`method`, and `note` why
+    a Loop fell back). A lock whose piece the mesh does not have is left out. Reads only; no undo."""
     import numpy as np
+    if method not in config.MEASURE_METHODS:
+        raise ValueError(f"unknown measure method {method!r}")
     raw = _cooked(node, NODE_SPINES_RAW)
     data = read_data(node)
     names = _prim_values(raw, "mesh_name", "s") or [""] * len(raw.iterPrims())
@@ -2236,6 +2242,8 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
     unit = float(node.evalParm("unit_cm")) if node.parm("unit_cm") is not None else 100.0
     n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
     edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
+    faces = _piece_faces(dg, dpc) if method == config.MEASURE_LOOP else {}
+    round_section = float(node.evalParm("round_section")) if node.parm("round_section") is not None else 0.15
     today = _dt.date.today().isoformat()
     out: dict[int, model.Measured] = {}
     for i, prim in enumerate(raw.iterPrims()):
@@ -2252,6 +2260,27 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         lk = data.lock(lid)
         flip = bool(lk is not None and lk.root_flip)
         verts = DP[dorder[dstarts[pc]:dstarts[pc + 1]]] if 0 <= pc < len(dstarts) - 1 else DP[:0]
+        gaps = dict(root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
+                    root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
+                    date=today, piece=names[i] or uniq[i], unit_cm=unit)
+        note = ""
+        if method == config.MEASURE_LOOP:
+            got = faces.get(int(pc))
+            if got is None:
+                note = "no faces"
+            else:
+                local, fcs = got
+                cr = logic.card_rings(fcs, DP[local], first=P[0])
+                note = cr.why
+                if not note:
+                    LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
+                        DP[local], cr, len(P), tip_at_start=flip, round_section=round_section)
+                    out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
+                                                   twist=LTw, outline=LR, centre=LC, samples=0,
+                                                   method=config.MEASURE_LOOP, **gaps)
+                    continue
+        tag = dict(method=config.MEASURE_SAMPLE, note=note) if method == config.MEASURE_LOOP else \
+            dict(method=config.MEASURE_SAMPLE)
         P, T, A, W, D, Tw, Ux, added = logic.measured_tip(P, T, A, W, D, Tw, sel, at_start=flip, vertices=verts)
         if added:
             U = Ux
@@ -2261,9 +2290,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
                 P, T, A, W, D, Tw, sel, e0, e1, run_on=added, at_start=flip)   # its own smoothing inside
             out[lid] = model.Measured.make(
                 u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
-                outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
-                root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
-                date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
+                outline=R, samples=n_samples, centre=C, **gaps, **tag)
             continue
         st, a, b = logic.spine_offsets(P, T, A, sel)
         C = logic.measured_centre(a, b, st, W, D)
@@ -2278,9 +2305,29 @@ def measure_records(node, lock_ids: Iterable[int] | None = None) -> dict[int, mo
         R, C = logic.measured_smooth(R, C)     # round 3: sampling noise along the stations (config)
         out[lid] = model.Measured.make(
             u=U, points=P, tangent=T, axis=A, width=W, depth=D, twist=Tw,
-            outline=R, root_gap=(g0s[i] if g0s else 0.0, g1s[i] if g1s else 0.0),
-            root_gap_v=(v0s[i] if v0s else (0.0, 0.0, 0.0), v1s[i] if v1s else (0.0, 0.0, 0.0)),
-            date=today, piece=names[i] or uniq[i], samples=n_samples, unit_cm=unit, centre=C)
+            outline=R, samples=n_samples, centre=C, **gaps, **tag)
+    return out
+
+
+def _piece_faces(geo, piece_of_point) -> dict:
+    """t165: {piece: (its points' numbers, its faces as lists of indices into them)} of the hair mesh as modelled
+    (`dist_from_root`), read in bulk (`grooming_masks._vertex_tables`)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    if not geo.intrinsicValue("primitivecount"):
+        return {}
+    vpr, vpt = grooming_masks._vertex_tables(geo)
+    if not len(vpr):
+        return {}
+    cut = np.flatnonzero(np.r_[True, vpr[1:] != vpr[:-1], True])
+    first = vpt[cut[:-1]]
+    pcs = np.asarray(piece_of_point)[first]
+    out: dict = {}
+    for pc in np.unique(pcs):
+        prs = np.flatnonzero(pcs == pc)
+        pts = np.unique(np.concatenate([vpt[cut[r]:cut[r + 1]] for r in prs]))
+        index = {int(p): j for j, p in enumerate(pts)}
+        out[int(pc)] = (pts, [[index[int(p)] for p in vpt[cut[r]:cut[r + 1]]] for r in prs])
     return out
 
 
@@ -2323,8 +2370,35 @@ def measure_offer(node) -> str:
     return MEASURE_OFFER.format(n=n) if n else ""
 
 
-def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None) -> list[int]:
-    recs = measure_records(node, lock_ids)
+def measured_by(m: model.Measured | None) -> str:
+    """How a record was measured, as the panel says it (`model.measured_by`)."""
+    return model.measured_by(m)
+
+
+def measure_summary(data: model.GroomData, ids: Iterable[int]) -> str:
+    """Pure (t165): how the locks just measured were read, for the result line: "3 by edge loops, 1 by samples
+    (hair_bang_18: it has triangles)"; "" when none."""
+    loop, sample, why = 0, 0, []
+    for i in ids:
+        lk = data.lock(int(i))
+        if lk is None or lk.measured is None:
+            continue
+        if lk.measured.method == config.MEASURE_LOOP:
+            loop += 1
+        else:
+            sample += 1
+            if lk.measured.note:
+                why.append(f"{lk.name}: {lk.measured.note}")
+    parts = ([f"{loop} by edge loops"] if loop else []) + ([f"{sample} by samples"] if sample else [])
+    text = ", ".join(parts)
+    if why:
+        text += " (" + "; ".join(why[:3]) + ("; ..." if len(why) > 3 else "") + ")"
+    return text
+
+
+def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None,
+                  method: str = config.MEASURE_DEFAULT) -> list[int]:
+    recs = measure_records(node, lock_ids, method)
     for lid, rec in recs.items():
         lk = data.lock(lid)
         if lk is not None and not lk.drawn:
@@ -2332,19 +2406,22 @@ def _measure_into(node, data: model.GroomData, lock_ids: Iterable[int] | None) -
     return sorted(recs)
 
 
-def measure_locks(node, lock_ids: Iterable[int] | None = None) -> dict:
-    """"Measure locks" (plan P1 (a)): the mesh locks not measured yet (or these) measured from the mesh, one undo
-    step (config.UNDO_MEASURE). Returns {"measured": [ids], "missing": [ids the mesh has no piece for]}."""
+def measure_locks(node, lock_ids: Iterable[int] | None = None, method: str = config.MEASURE_DEFAULT) -> dict:
+    """"Measure locks" (plan P1 (a)): the mesh locks not measured yet (or these) measured from the mesh by `method`
+    (t165: "loop", falling back to samples per card, or "sample"), one undo step (config.UNDO_MEASURE). Returns
+    {"measured": [ids], "missing": [ids the mesh has no piece for], "by": how they were read (`measure_summary`)}."""
     data = read_data(node)
     want = unmeasured_ids(data) if lock_ids is None else [int(i) for i in lock_ids]
     if not want:
-        return {"measured": [], "missing": []}
-    got = _measure_into(node, data, want)
+        return {"measured": [], "missing": [], "by": ""}
+    got = _measure_into(node, data, want, method)
     if got:
         write_data(node, data, config.UNDO_MEASURE)
     missing = sorted(set(want) - set(got))
-    _status(f"{config.HDA_LABEL}: measured {len(got)} locks" + (f", {len(missing)} not on the mesh" if missing else ""))
-    return {"measured": got, "missing": missing}
+    by = measure_summary(data, got)
+    _status(f"{config.HDA_LABEL}: measured {len(got)} locks" + (f" ({by})" if by else "")
+            + (f", {len(missing)} not on the mesh" if missing else ""))
+    return {"measured": got, "missing": missing, "by": by}
 
 
 MEASURE_AGAIN_WARN = ("Measure again drops the Section edits of {names}: click Measure again from the mesh once more "
@@ -2357,7 +2434,8 @@ def section_edits(lk: model.Lock) -> bool:
     return model.SECTION_SETTING in lk.overrides or bool(lk.widths) or bool(lk.depths)
 
 
-def measure_again(node, lock_ids: Iterable[int], drop_edits: bool = False) -> dict:
+def measure_again(node, lock_ids: Iterable[int], drop_edits: bool = False,
+                  method: str = config.MEASURE_DEFAULT) -> dict:
     """"Measure again from the mesh" (plan 5.1, lock row menu in A5): these mesh locks measured anew, one undo step
     (config.UNDO_MEASURE_AGAIN). A lock with Section edits is measured only with `drop_edits` (the panel's second
     click after the warn line), which drops them: {"needs_confirm": True, "warn": line} otherwise, nothing changed.
@@ -2366,16 +2444,17 @@ def measure_again(node, lock_ids: Iterable[int], drop_edits: bool = False) -> di
     ids = [int(i) for i in lock_ids if data.lock(int(i)) is not None and not data.lock(int(i)).drawn]
     edited = [data.lock(i) for i in ids if section_edits(data.lock(i))]
     if edited and not drop_edits:
-        return {"measured": [], "missing": [], "needs_confirm": True,
+        return {"measured": [], "missing": [], "needs_confirm": True, "by": "",
                 "warn": MEASURE_AGAIN_WARN.format(names=", ".join(lk.name for lk in edited))}
-    got = _measure_into(node, data, ids)
+    got = _measure_into(node, data, ids, method)
     for lid in got:
         lk = data.lock(lid)
         lk.overrides.pop(model.SECTION_SETTING, None)
         lk.widths, lk.depths = [], []
     if got:
         write_data(node, data, config.UNDO_MEASURE_AGAIN)
-    return {"measured": got, "missing": sorted(set(ids) - set(got)), "needs_confirm": False, "warn": ""}
+    return {"measured": got, "missing": sorted(set(ids) - set(got)), "needs_confirm": False, "warn": "",
+            "by": measure_summary(data, got)}
 
 
 def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
@@ -5350,7 +5429,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

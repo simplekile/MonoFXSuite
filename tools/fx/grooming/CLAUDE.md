@@ -2469,6 +2469,31 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     hair_back_11 40 -> 106). A cap on the width's change per station is the option left to decide. The Goat's tails are
     bad before this (p95 125 -> 152): run-on locks whose spine ends far from the card's point (hair_neck_19,
     hair_top_40 4.2 cm gap, hair_top_03); that is the spine's step, not the slicing.
+  - Measure by edge loops (t165, 2026-12-09, the user: "để 2 cách, mặc định đọc theo loop"; sandbox
+    `tests/t165_loops/`): two methods, Settings > "Measure locks by" Edge loops (default) / Samples (panel prefs
+    `measure_method`, no undo step; `controller.measure_method` passes it to `measure_locks` / `measure_again`).
+    Loop (`logic.card_rings`, `loop_record`): a card of quads only, manifold, whose one family of closed loops runs
+    along it as a chain (at least `MEASURED_LOOP_MIN` loops, across the lock, never turning back, covering
+    `MEASURED_LOOP_COVER` of its faces; the family that travels farthest for its loops' size); each loop is a section
+    (centre, width axis carried along, width / depth, 32-ray outline, box centre), the spine runs root cap's middle ->
+    loop centres -> tip, and the stations are re-spaced evenly by arc (the HDA reads the spine by index, the outline by
+    arc). Any other card falls back to Samples, per lock, with the reason in the record (`Measured.method` "loop" /
+    "sample", `note`; Properties "Measured by", the result line "58 by edge loops, 3 by samples (hair_bang_18: it has
+    triangles)"). Samples is the method before (bands, 4,000 samples, sliced tip), unchanged. Old records have no
+    `method`: they read "Samples", write no key, keep their bytes and digest (`model._record_fields`); an unknown
+    method is `NewerRecord`. Clean cards: Helen 60 / 61, the Goat 64 / 68.
+    The tip (`logic.tip_keep`): the record runs on to as far as the tip cap reaches, its width narrowing at most
+    `MEASURED_LOOP_TIP_SLOPE` (0.5 a side per unit of length), and leaves the axis toward the cap's far half as much
+    as it narrows. A tip down to the vertex on blunt back cards (hair_back_11 5 cm wide, its rounded cap 0.9 cm long)
+    bent their strands: 1,295 over 60 deg against Samples' 426; the far half's middle as the tip on a lopsided cap: 822.
+    Numbers (ca15665 Samples -> Loop, Measure again on every mesh lock): Helen strands over 60 deg in their last 30 %
+    2,159 -> 134, tail corner p95 47.8 -> 43.8 deg, max 172 -> 66; bang_05 34 -> 0, bang_04 21 -> 0, bang_07 7 -> 0.
+    The Goat 257,912 -> 27,608, p95 152 -> 65. Measure takes 8.3 s on Helen (Samples 7.5), 4.3 s on the Goat.
+    KNOWN, the trade-off: a blunt card's hair ends short of the card's vertex (hair_back_08 / 11 ends 1-3.6 cm off,
+    hair at u 0.98 wider than the card: back_08 5.25 cm against 2.87); fringe ends 0.03-0.06 cm off (Samples 0.01-0.02).
+    hair_base_08 0 -> 134 over 60 deg: its card narrows 2.6 -> 0.8 cm between u 0.90 and 0.95, which Loop follows
+    more closely. Checks: pytest `tests/test_grooming_measure_loops.py`; sandbox `t165_loops/` (`py/hair.py`,
+    `py/compare.py`, `py/byteq.py`, sheets in `sheets_helen/`).
   - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and

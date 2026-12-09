@@ -4384,3 +4384,392 @@ def measured_sliced(points, tangents, axes, widths, depths, twists, samples, e0,
     if past.any():
         R[-1], C[-1] = R[-2], C[-2]      # the point: no section of its own
     return P, T, X, Wn, Dn, Tw, u, R, C, 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# t165: Measure by the card's own edge loops (the user, 2026-12-09: "để 2 cách, mặc định đọc theo loop")
+# ---------------------------------------------------------------------------------------------------------------------
+
+class CardRings(NamedTuple):
+    """A card read as a strip of edge loops (`card_rings`): `rings` the loops across it (point index arrays, each in
+    its own order round the loop), first to last from the end nearest the spine's first point; `cap0` / `cap1` the
+    card's points past the first / last loop (empty arrays for an open end); `why` "" or why it is not a loop strip
+    (then `rings` is empty)."""
+    rings: list
+    cap0: object
+    cap1: object
+    why: str
+
+
+def _edge_loops(faces, n_points: int):
+    """Pure: the edge loops of a quad mesh: from each edge on through every point that has 4 quads round it, onto the
+    edge opposite (sharing no face with the one it came by); a loop stops at any other point. Returns ([(points,
+    closed)], neighbours per point)."""
+    adj = [set() for _ in range(n_points)]
+    pairs = [set() for _ in range(n_points)]      # per point, its neighbours that share a face corner with it
+    quads_at = [0] * n_points
+    for f in faces:
+        n = len(f)
+        for i in range(n):
+            a, v, b = f[i - 1], f[i], f[(i + 1) % n]
+            adj[v].add(a)
+            adj[v].add(b)
+            pairs[v].add((min(a, b), max(a, b)))
+            quads_at[v] += 1
+
+    def opposite(v: int, a: int):
+        if len(adj[v]) != 4 or quads_at[v] != 4:
+            return None
+        side = {u for p in pairs[v] if a in p for u in p}
+        c = [u for u in adj[v] if u not in side and u != a]
+        return c[0] if len(c) == 1 else None
+
+    seen: set = set()
+    loops = []
+    for a in range(n_points):
+        for b in sorted(adj[a]):
+            if (min(a, b), max(a, b)) in seen:
+                continue
+            seq = [a, b]
+            seen.add((min(a, b), max(a, b)))
+            closed = False
+            while True:
+                n = opposite(seq[-1], seq[-2])
+                if n is None:
+                    break
+                e = (min(seq[-1], n), max(seq[-1], n))
+                if n == seq[0]:
+                    seen.add(e)
+                    closed = True
+                    break
+                if e in seen:
+                    break
+                seen.add(e)
+                seq.append(n)
+            if not closed:
+                back = [b, a]
+                while True:
+                    n = opposite(back[-1], back[-2])
+                    if n is None:
+                        break
+                    e = (min(back[-1], n), max(back[-1], n))
+                    if e in seen:
+                        break
+                    seen.add(e)
+                    back.append(n)
+                seq = back[::-1][:-2] + seq
+            loops.append((seq, closed))
+    return loops, adj
+
+
+def _ring_centre(Q):
+    """A closed loop's centre: its edges' midpoints weighted by their length (its vertices' mean leans to where the
+    loop has more of them)."""
+    np = _np()
+    R = np.roll(Q, -1, axis=0)
+    ln = np.linalg.norm(R - Q, axis=1)
+    return ((Q + R) * 0.5 * ln[:, None]).sum(0) / ln.sum() if ln.sum() > 0 else Q.mean(0)
+
+
+def _newell(Q):
+    np = _np()
+    R = np.roll(Q, -1, axis=0)
+    n = np.cross(Q, R).sum(0)
+    ln = float(np.linalg.norm(n))
+    return n / ln if ln > 0 else n
+
+
+def card_rings(faces, points, first=None, min_loops: int = config.MEASURED_LOOP_MIN) -> CardRings:
+    """Pure (numpy, t165): a card (`faces`, point index lists into `points`) read by its own edge loops. Clean when
+    every face is a quad, no edge has more than two faces, and one family of closed loops runs along the card as a
+    chain (each loop next to the one before by a row of quads): at least `min_loops`, across the lock (each loop's
+    plane square to the chain within 60 deg, `MEASURED_LOOP_ACROSS_*`), never turning back (two steps of the chain
+    more than 90 deg apart) and holding `MEASURED_LOOP_COVER` of the faces. The family is the one whose chain travels
+    farthest for its loops' size (the loops round the card's length stay in its middle). `first`: the chain starts at
+    the end nearest it (the spine's first point). Caps: the points past the end loops, reached without crossing the
+    next loop."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    faces = [list(map(int, f)) for f in faces]
+    none = np.zeros(0, int)
+
+    def no(why):
+        return CardRings([], none, none, why)
+
+    if not faces:
+        return no("no faces")
+    sizes = {len(f) for f in faces}
+    if sizes != {4}:
+        return no("it has triangles" if 3 in sizes else "it has faces that are not quads")
+    count: dict = {}
+    for f in faces:
+        for a, b in zip(f, f[1:] + f[:1]):
+            e = (min(a, b), max(a, b))
+            count[e] = count.get(e, 0) + 1
+    if max(count.values()) > 2:
+        return no("edges shared by more than two faces")
+    loops, adj = _edge_loops(faces, len(P))
+    eid = {}
+    for i, (seq, closed) in enumerate(loops):
+        for a, b in zip(seq, seq[1:] + (seq[:1] if closed else [])):
+            eid[(min(a, b), max(a, b))] = i
+    parent = list(range(len(loops)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    nb = [set() for _ in loops]
+    for f in faces:
+        e = [eid[(min(a, b), max(a, b))] for a, b in zip(f, f[1:] + f[:1])]
+        for i, j in ((e[0], e[2]), (e[1], e[3])):
+            parent[find(i)] = find(j)
+            if i != j:
+                nb[i].add(j)
+                nb[j].add(i)
+    fams: dict = {}
+    for i, (seq, closed) in enumerate(loops):
+        if closed:
+            fams.setdefault(find(i), []).append(i)
+    best = None
+    for mem in fams.values():
+        sz = {}
+        for i in mem:
+            sz[len(loops[i][0])] = sz.get(len(loops[i][0]), 0) + 1
+        size = max(sz, key=lambda s: (sz[s], s))
+        keep = {i for i in mem if len(loops[i][0]) == size}
+        if len(keep) < 2:
+            continue
+
+        def far(s, keep=keep):
+            par = {s: None}
+            q = [s]
+            for x in q:
+                for j in sorted(nb[x]):
+                    if j in keep and j not in par:
+                        par[j] = x
+                        q.append(j)
+            return q[-1], par
+        a, _ = far(min(keep))
+        b, par = far(a)
+        chain = [b]
+        while par[chain[-1]] is not None:
+            chain.append(par[chain[-1]])
+        cen = np.asarray([_ring_centre(P[loops[i][0]]) for i in chain])
+        travel = float(np.linalg.norm(np.diff(cen, axis=0), axis=1).sum())
+        perim = float(np.mean([np.linalg.norm(np.roll(P[loops[i][0]], -1, 0) - P[loops[i][0]], axis=1).sum()
+                               for i in chain]))
+        score = travel / max(perim, 1e-12)
+        if best is None or score > best[0]:
+            best = (score, chain, cen, size)
+    if best is None:
+        return no("no closed loops across it")
+    _score, chain, cen, size = best
+    if len(chain) < min_loops:
+        return no(f"only {len(chain)} loops across it")
+    if (len(chain) - 1) * size < config.MEASURED_LOOP_COVER * len(faces):
+        return no("its loops cover too little of it")
+    if first is not None:
+        f0 = np.asarray(first, dtype=float).reshape(3)
+        if np.linalg.norm(cen[-1] - f0) < np.linalg.norm(cen[0] - f0):
+            chain, cen = chain[::-1], cen[::-1]
+    step = np.diff(cen, axis=0)
+    ln = np.linalg.norm(step, axis=1)
+    if (ln <= 0).any():
+        return no("two loops share a centre")
+    d = step / ln[:, None]
+    if (np.einsum("ij,ij->i", d[:-1], d[1:]) < 0).any():
+        return no("its loops turn back")
+    tan = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+    across = np.asarray([abs(float(_newell(P[loops[i][0]]) @ t)) for i, t in zip(chain, tan)])
+    if (across >= config.MEASURED_LOOP_ACROSS_COS).mean() < config.MEASURED_LOOP_ACROSS_SHARE:
+        return no("its loops are not across the lock")
+    rings = [np.asarray(loops[i][0], dtype=int) for i in chain]
+    used = set(int(v) for r in rings for v in r)
+
+    def cap(end, nxt):
+        block = used
+        start = [u for v in end for u in adj[int(v)] if u not in block]
+        out, seen_ = [], set(start)
+        q = list(start)
+        for x in q:
+            out.append(x)
+            for u in adj[x]:
+                if u not in block and u not in seen_:
+                    seen_.add(u)
+                    q.append(u)
+        return np.asarray(sorted(out), dtype=int)
+    c0 = cap(rings[0], rings[1])
+    c1 = cap(rings[-1], rings[-2])
+    if len(set(c0.tolist()) & set(c1.tolist())):
+        return no("its ends are joined")
+    return CardRings(rings, c0, c1, "")
+
+
+def tip_keep(size, past):
+    """The share of a card's last section its tip keeps: `size` the section's width (or depth), `past` how far the
+    card runs on past it. The half-width falls at most `config.MEASURED_LOOP_TIP_SLOPE` per unit of length, never
+    under `config.MEASURED_TIP_WIDTH_MIN` of the section (a pointed tip: the card's vertex)."""
+    lo = config.MEASURED_TIP_WIDTH_MIN
+    if size <= 1e-12:
+        return lo
+    return float(_np().clip(1.0 - 2.0 * config.MEASURED_LOOP_TIP_SLOPE * max(float(past), 0.0) / float(size), lo, 1.0))
+
+
+def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
+                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH):
+    """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
+    centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (as
+    spine_build's bands: a loop rounder than `round_section` keeps the one before's), width / depth its points'
+    extent along that axis / through it, the outline the polar radius of its hull about its box's middle
+    (`cut_outline`, half box), that middle as the centre. The spine runs through the loops' centres and on to the
+    card's points past the end loops: at the tip end (the last loop, or the first with `tip_at_start`) as far as its
+    farthest point past the loop, width and depth what `tip_keep` leaves of the loop's, off the loop's axis toward the
+    middle of the cap's far half (a pointed tip: the card's vertex) as much as the width narrows; at the root end
+    to its cap's middle, with the first loop's section. `stations` stations then lie evenly along that path's arc (the
+    HDA reads a spine by point index, the outline by arc: uneven stations put sections elsewhere), each section the two
+    loops' either side interpolated (outline as R^2), the outline and centre smoothed over `smooth` stations. Returns
+    (points, tangents, axes, widths, depths, twists, u, outline, centre)."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not isinstance(rings, CardRings):
+        rings = CardRings(list(rings), np.zeros(0, int), np.zeros(0, int), "")
+    loops = [P[np.asarray(r, dtype=int)] for r in rings.rings]
+    n = len(loops)
+    if n < 2:
+        raise ValueError("a loop record needs two loops at least")
+    cen = np.asarray([_ring_centre(Q) for Q in loops])
+    d = np.diff(cen, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    tan = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+
+    def transport(T):
+        t0 = T[0]
+        f = np.cross(t0, [0.0, 1.0, 0.0] if abs(t0[1]) < 0.9 else [1.0, 0.0, 0.0])
+        f /= max(float(np.linalg.norm(f)), 1e-12)
+        F1 = np.zeros_like(T)
+        for j, t in enumerate(T):
+            f = f - t * float(f @ t)
+            ln = float(np.linalg.norm(f))
+            f = f / ln if ln > 1e-12 else np.cross(t, [1.0, 0.0, 0.0]) / max(
+                float(np.linalg.norm(np.cross(t, [1.0, 0.0, 0.0]))), 1e-12)
+            F1[j] = f
+        return F1, np.cross(T, F1)
+
+    # per loop: the width axis (principal axis of its edges, length weighted) in the carried frame
+    F1, F2 = transport(tan)
+    TH = np.zeros(n)
+    for k, Q in enumerate(loops):
+        R_ = np.roll(Q, -1, axis=0)
+        mid, w = 0.5 * (Q + R_) - cen[k], np.linalg.norm(R_ - Q, axis=1)
+        x, y = mid @ F1[k], mid @ F2[k]
+        sxx, syy, sxy = float((w * x * x).sum()), float((w * y * y).sum()), float((w * x * y).sum())
+        th = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        aniso = math.sqrt((sxx - syy) ** 2 + 4 * sxy * sxy) / max(sxx + syy, 1e-20)
+        if k > 0:
+            if aniso < round_section:
+                th = TH[k - 1]
+            while th - TH[k - 1] > math.pi / 2:
+                th -= math.pi
+            while th - TH[k - 1] < -math.pi / 2:
+                th += math.pi
+        TH[k] = th
+    A = np.cos(TH)[:, None] * F1 + np.sin(TH)[:, None] * F2
+    B = np.cross(tan, A)
+    W, D, Cb = np.zeros(n), np.zeros(n), np.zeros((n, 2))
+    sa, sb, ss = [], [], []
+    for k, Q in enumerate(loops):
+        a, b = (Q - cen[k]) @ A[k], (Q - cen[k]) @ B[k]
+        W[k], D[k] = float(np.ptp(a)), float(np.ptp(b))
+        sa.append(a)
+        sb.append(b)
+        ss.append(np.full(len(a), k))
+    hw, hd = _half_box(W, D)
+    for k in range(n):
+        Cb[k] = (0.5 * (sa[k].max() + sa[k].min()) / hw[k], 0.5 * (sb[k].max() + sb[k].min()) / hd[k])
+    R = cut_outline(np.concatenate(sa), np.concatenate(sb), np.concatenate(ss), W, D, Cb)
+
+    # the path's nodes: the root end's cap middle, the loops, the tip end's farthest point (the card's vertex)
+    nodes_P, nodes_i, nodes_tip = list(cen), list(range(n)), [False] * n
+
+    def end_point(cap, k, out):
+        if cap is None or len(cap) == 0:
+            return None
+        V = P[np.asarray(cap, dtype=int)]
+        e = (V - cen[k]) @ out
+        return V, e
+
+    for at_start in (True, False):
+        k = 0 if at_start else n - 1
+        out = -tan[0] if at_start else tan[-1]
+        got = end_point(rings.cap0 if at_start else rings.cap1, k, out)
+        if got is None:
+            continue
+        V, e = got
+        if float(e.max()) <= 1e-9:
+            continue
+        tip = at_start == bool(tip_at_start)
+        if tip:
+            # the tip lies as far as the cap reaches; its width tapers no steeper than MEASURED_LOOP_TIP_SLOPE; it
+            # leaves the loop's axis for the middle of the cap's far half (a pointed cap: its vertex) by as much as
+            # the width narrows: a blunt, lopsided cap pulled toward its far side bent hair_back_11 (822 strands
+            # over 60 deg against 0 on the axis)
+            em = float(e.max())
+            keep_w = tip_keep(W[k], em)
+            keep_d = tip_keep(D[k], em)
+            far = V[e >= 0.5 * em]                      # the cap's far half: one vertex on a pointed tip
+            off = far.mean(axis=0) - cen[k]
+            side = (1.0 - keep_w) / (1.0 - config.MEASURED_TIP_WIDTH_MIN)
+            q = cen[k] + out * em + (off - out * float(off @ out)) * side
+            tip = (keep_w, keep_d)
+        else:
+            q = cen[k] + out * float(np.clip(e, 0.0, None).mean())
+            tip = None
+        if at_start:
+            nodes_P.insert(0, q)
+            nodes_i.insert(0, 0)
+            nodes_tip.insert(0, tip)
+        else:
+            nodes_P.append(q)
+            nodes_i.append(n - 1)
+            nodes_tip.append(tip)
+    NP = np.asarray(nodes_P)
+    NW, ND = W[nodes_i].copy(), D[nodes_i].copy()
+    for i, t in enumerate(nodes_tip):
+        if t:
+            NW[i] *= t[0]
+            ND[i] *= t[1]
+    NR, NC, NA = R[nodes_i], Cb[nodes_i], A[nodes_i]
+    seg = np.linalg.norm(np.diff(NP, axis=0), axis=1)
+    keep = np.r_[True, seg > 1e-12]
+    NP, NW, ND, NR, NC, NA = NP[keep], NW[keep], ND[keep], NR[keep], NC[keep], NA[keep]
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(NP, axis=0), axis=1))])
+    K = max(int(stations), 2)
+    at = np.linspace(0.0, s[-1], K)
+    j = np.clip(np.searchsorted(s, at, side="right") - 1, 0, len(s) - 2)
+    f = np.clip((at - s[j]) / np.maximum(s[j + 1] - s[j], 1e-30), 0.0, 1.0)
+    fc = f[:, None]
+    SP = NP[j] * (1 - fc) + NP[j + 1] * fc
+    SW = NW[j] * (1 - f) + NW[j + 1] * f
+    SD = ND[j] * (1 - f) + ND[j + 1] * f
+    SR = np.sqrt(NR[j] ** 2 * (1 - fc) + NR[j + 1] ** 2 * fc)
+    SC = NC[j] * (1 - fc) + NC[j + 1] * fc
+    a1 = NA[j + 1] * np.sign(np.einsum("ij,ij->i", NA[j], NA[j + 1]) + 1e-30)[:, None]
+    SA = NA[j] * (1 - fc) + a1 * fc
+    T = np.zeros_like(SP)
+    for k in range(K):
+        v = SP[min(k + 1, K - 1)] - SP[max(k - 1, 0)]
+        ln = float(np.linalg.norm(v))
+        T[k] = v / ln if ln > 0 else (T[k - 1] if k else tan[0])
+    SA = SA - T * np.einsum("ij,ij->i", SA, T)[:, None]
+    SA /= np.maximum(np.linalg.norm(SA, axis=1, keepdims=True), 1e-12)
+    G1, G2 = transport(T)
+    ang = np.unwrap(np.arctan2(np.einsum("ij,ij->i", SA, G2), np.einsum("ij,ij->i", SA, G1)) * 2.0) / 2.0
+    Tw = ang - ang[0]
+    SR, SC = measured_smooth(SR, SC, smooth)
+    SR = np.clip(SR, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+    u = at / at[-1] if at[-1] > 0 else np.linspace(0.0, 1.0, K)
+    return SP, T, SA, SW, SD, Tw, u, SR, SC
