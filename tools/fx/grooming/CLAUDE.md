@@ -2544,6 +2544,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     before. Sheets `t165_loops/sheets_r8/`, `sheets_r8h/` (hair only), `sheets_r8g/`. Byte-equal against 14e9248
     (`run_byteq4.sh`): Helen unmeasured, a round 2 Loop scene and a Sample scene keep their groom_data text, records,
     strand counts and ids; P equal, or off at 62-186 of ~3.5 M points by at most 2.5e-5 (the loop's run-to-run noise).
+  - OPEN (2026-12-09): Helen's mirrored twins hair_back_20 / back_12 and back_04 / back_02 swap which one gets rails
+    from one Measure to the next (the rail_turn gate sits on its edge for them); Helen's count over 60 deg stays 134
+    either way.
+  - Density on rail locks (the user, 2026-12-09: "bh cứ tăng tạm bằng tay thôi"): a lock on rails fills its card's
+    whole outline, so where the card widens it is sparser than round 1 (hair_back_20 at mid: 37 % of round 1's
+    density). No automatic count: counting from the rails' widest spread changes nothing (on rail locks the rails'
+    spread is the record's width x depth, ratio 0.97-1.11), and the pre-note-49 section floor on rail locks added
+    +15 % strands on Helen, +73 % on the Goat, raised the wrong locks and reached ~75 % of the need. For now the
+    artist raises the lock's Density by hand; the older sparseness of widening locks is for the planned Multiply
+    "Fill" effect. Hand-raised Helen for 107's shading test: t165 `work/helen_density_hand.hiplc`,
+    `out/helen_density_hand.json` (20 locks, Density 191-1846, each at ~the median strands per area at its widest
+    section; `py/hand_density.py`).
   - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and
