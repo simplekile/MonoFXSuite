@@ -1025,6 +1025,20 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	// yellow shard and pink marks inside the big card).
 	int skipX = mb_skip_card(skip, dX.z, dX.x);
 	if (skipX) { zX = 1.0e9f; lX = 0.5f; vX = to_float4_s(0.0f); dX.y = 0.0f; dX.z = 0.0f; }
+	// The slope of X's depth (the smaller one-sided step each way, 0 across an edge or at a peak). A surface
+	// seen at an angle changes depth along the path by more than Depth Softness (0.25 %), so its own pixels
+	// came out as in front / behind and were no longer averaged: the insides of solid objects lost 1-3 % when
+	// the softness went down from 2 % (fan 60 deg/frame 0.0588 -> 0.0603). Compared against X's surface
+	// carried on to Y, the same surface is level again (0.0566), particles packed close still are not.
+	float gzx = 0.0f, gzy = 0.0f;
+	if (!skipX) {
+		float zl = _tex2DVecN(dep, mb_clampi(x - 1, 0, params->width - 1), y, 15).x - zX;
+		float zr = _tex2DVecN(dep, mb_clampi(x + 1, 0, params->width - 1), y, 15).x - zX;
+		float zd = _tex2DVecN(dep, x, mb_clampi(y - 1, 0, params->height - 1), 15).x - zX;
+		float zu = _tex2DVecN(dep, x, mb_clampi(y + 1, 0, params->height - 1), 15).x - zX;
+		gzx = zr * zl < 0.0f ? (_fabs(zr) < _fabs(zl) ? zr : -zl) : 0.0f;
+		gzy = zu * zd < 0.0f ? (_fabs(zu) < _fabs(zd) ? zu : -zd) : 0.0f;
+	}
 	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
 	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
 	int K = 1;
@@ -1111,8 +1125,10 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		int kY = mb_nearest(vY.z - vY.x, vY.w - vY.y, P0, P1, P2, P3, P4, K);
 		float onY = (kY < 0 || kY == k) ? mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y) : 0.0f;
 		float onX = (kX < 0 || kX == k) ? mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y) : 0.0f;
-		float f = mb_front(dY.x, zX, params->depthSoft);   // Y in front of (or level with) X
-		float b = mb_front(zX, dY.x, params->depthSoft);   // X in front of Y
+		float zS = zX - gzx * ox_ - gzy * oy_;   // X's surface carried on to Y
+		zS = _clampf(zS, zX * 0.98f, zX * 1.02f);   // no further than the old 2 %
+		float f = mb_front(dY.x, zS, params->depthSoft);   // Y in front of (or level with) X
+		float b = mb_front(zS, dY.x, params->depthSoft);   // X in front of Y
 		float4 cY = behindY ? to_float4_s(0.0f) : _tex2DVecN(src, ix, iy, params->compOrder);
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
 		int cardXY = cardX && dY.z != 0.0f;

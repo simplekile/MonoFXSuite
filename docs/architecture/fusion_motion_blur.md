@@ -300,24 +300,30 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
 
   All three at 0.1 % give 0.0215, with sharpness 0.095 and light 0.998, as Cycles. Allowing a level
   neighbour only when it also moves alike barely helped (0.0359): in a curl flow, neighbours do move alike.
-  **The default is now 0.25 %** (was 2 %). Every acceptance check, frames as above:
+  **The default is now 0.25 %** (was 2 %).
 
-  | region (Fuse, two vectors) | 2 % | 0.25 % | 0.1 % |
+  At 0.25 % the inside of a solid surface lost 1-3 %: its own pixels, seen at an angle, differ in depth along
+  the path by more than 0.25 % and were taken as in front / behind instead of level. Fixed in the gather
+  (measured: Edge and VecMean at 2 % changed nothing for these, the gather's test did): Y is compared not with
+  X's depth but with X's surface carried on to Y, from X's depth slope (the smaller one-sided step each way,
+  0 across an edge or at a peak), moved no more than 2 %. Particles packed close are still apart: each is
+  its own surface. Every acceptance check, frames as above (Fuse, two vectors):
+
+  | region | 2 % | 0.25 % | 0.25 % + slope |
   |---|---|---|---|
-  | curl particles inside | 0.0189 | 0.0158 | 0.0157 |
-  | curl particles edge | 0.0262 | 0.0152 | 0.0143 |
-  | `--deep` sparks near inside | 0.2910 | 0.2552 | 0.2495 |
-  | `--deep` debris edge | 0.0440 | 0.0424 | 0.0429 |
-  | `--dof` MB alone vs Cycles MB | 0.0170 | 0.0163 | 0.0162 |
-  | `--blender3d` cube edge | 0.0040 | 0.0037 | 0.0037 |
-  | `--blender3d` torus inside | 0.0099 | 0.0102 | 0.0102 |
-  | `--fan` 60 deg/frame inside | 0.0470 | 0.0486 | 0.0488 |
-  | `--deep` debris inside | 0.0355 | 0.0363 | 0.0364 |
+  | curl particles inside | 0.0189 | 0.0158 | 0.0158 |
+  | curl particles edge | 0.0262 | 0.0152 | 0.0154 |
+  | `--blender3d` torus inside | 0.0099 | 0.0102 | 0.0100 |
+  | `--blender3d` cube inside | 0.0041 | 0.0041 | 0.0040 |
+  | `--fan` 20 deg/frame inside | 0.0140 | 0.0142 | 0.0140 |
+  | `--fan` 60 deg/frame inside | 0.0470 | 0.0486 | 0.0465 |
+  | `--deep` debris inside | 0.0355 | 0.0363 | 0.0358 |
+  | `--deep` sparks near inside | 0.2910 | 0.2552 | 0.2647 |
+  | `--dof` MB alone vs Cycles MB | 0.0170 | 0.0163 | 0.0165 |
 
-  Particles and edges gain. The inside of a solid surface loses 1-3 %: its own pixels, seen at an angle,
-  differ in depth by more than 0.25 % and are no longer averaged as one. Fusion 3D's 11 frames stay at
-  0.0225 at all three values (the cards there lie far apart in depth). 0.25 % over 0.1 % keeps that margin
-  for surfaces at a grazing angle; for a scene of large solid objects, 1-2 % is a little better.
+  Fusion 3D's 11 frames stay at 0.0225. Tried and left out: a level neighbour only when it moves alike
+  (0.0359 on curl f24 against 0.0215: in a curl flow neighbours do move alike), the slope only where the
+  motion is alike (no change).
   Shadows of the particles on the ground stay sharp (vector 0), as in `--deep`.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
