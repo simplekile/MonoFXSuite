@@ -1207,10 +1207,13 @@ class PointsTool(object):
                         q.setAttribValue("Cd", WHITE if key == hover_grip else (YELLOW if key[2] == "width" else CYAN))
                     self.d_grip_w.setGeometry(gw)
                     self.d_grip_t.setGeometry(gt)
-            else:
+            elif self.ring_key != "empty":
+                # t172c: emptied once, not on every draw (a new geometry each draw for nothing)
+                self.ring_key = "empty"
                 self.d_rings.setGeometry(hou.Geometry())
                 self.d_grip_w.setGeometry(hou.Geometry())
                 self.d_grip_t.setGeometry(hou.Geometry())
+            STATS["ondraw"] = STATS.get("ondraw", 0) + 1
             for d in self.drawables:
                 d.draw(handle)
         except Exception:

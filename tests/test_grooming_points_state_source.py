@@ -199,3 +199,12 @@ def test_the_tools_line_is_the_states_prompt_sent_when_it_changes():
     assert prompt.index("if text == self.prompt:") < prompt.index("setPromptMessage")
     assert "clearPromptMessage()" in _method("PointsTool", "_close")
     assert "self.prompt = None" in _method("PointsTool", "__init__")
+
+
+def test_an_idle_draw_does_not_empty_the_rings_again_every_time():
+    """t172c (CPU high with Edit points idle): outside Section the rings and grips were set to a new empty geometry on
+    every draw. They are emptied once (`ring_key` "empty") and drawn again when Section's key changes."""
+    draw = _method("PointsTool", "onDraw")
+    assert "elif self.ring_key != 'empty':" in draw
+    assert draw.index("elif self.ring_key != 'empty':") < draw.index("self.d_rings.setGeometry(hou.Geometry())")
+    assert "self.ring_key = 'empty'" in draw

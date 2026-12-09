@@ -1627,6 +1627,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     only when its text changes and cleared in `_close` (t172b, the user: the status line flickered while Edit points
     was on). Since 318a8f3 `show()` wrote it with `hou.ui.setStatusMessage` on every update, a line Houdini also
     writes the state's own prompt to. One-off messages still go through `_say` (status message).
+  - Nothing may loop with the mouse still (t172c, the user: CPU high with Edit points idle). The panel's poll draws
+    lost overlays again at most `OVERLAY_RETRIES` (2) times in a row for one tool, setting and viewer state
+    (`adapter.viewer_states`). Before, a viewer that disabled the new drawables at once got the scalp / source mesh
+    copied and drawn every 400 ms. `onDraw` empties the rings and grips once outside Section, not on every draw.
+    Probe in a GUI Houdini: `tests/houdini/grooming/probe_t172c_idle.py` (`mark()`, wait, `report()`).
   - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
     Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.
 - v0.2b Edit points redesign, B4' panel (2026-12-01; sandbox `tests/t95_b4_panel/`, `report.md` there; pytest
