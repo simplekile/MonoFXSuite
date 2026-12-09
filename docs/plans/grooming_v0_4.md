@@ -1461,6 +1461,10 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, slope cap picked (the user: "Làm slope cap").** 083's proposed cap for the hooks at the card's
+  shoulder (hair_bang_05 / 04 / 07: 34, 21, 7 strands over 60 deg) goes to 083 on `claude/grooming-v03x-measured`,
+  after the Ghost build (both touch `build_hda.py`). Trạng thái: ○ 083 (after Ghost).
+
 - **2026-12-09, lead 105 takes over from 077** (branch `claude/grooming-lead-105-b5a255`, from 88055dc). 083 told to
   send its final report to 105. 076 is done: its last fixes (1ca7345, c53e5d2, 962eee8: tight panel at UI 1.5, s0 /
   p10b pass) are already in `claude/grooming-v03x-measured`; its "needs input" mark is only its closing box, nothing
