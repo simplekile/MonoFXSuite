@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, X-ray modes built (083, ca15665 on `claude/grooming-v03x-measured`, not pushed).** Settings > Other
+  locks while editing: Ghost (default, made mesh smooth in the lock's colour at 0.2, replaces Dim) / Outline / Nearby
+  (wire of locks within 3 cm: 35 of 60 round hair_bang_01) / Hidden, plus "Edited locks in X-ray" (white wire over
+  everything). Panel prefs, set with undo off, applies in Edit points. pytest grooming 1625 passed; hython cook per mode
+  0.003-0.097 s; GUI grabs UI 1.0 `t164_tip/xray/modes/modes_sheet.png`. Accept suite not rerun. Trạng thái: ✅ ca15665
+  (X-ray); ◐ 083 slope cap.
+
 - **2026-12-09, slope cap picked (the user: "Làm slope cap").** 083's proposed cap for the hooks at the card's
   shoulder (hair_bang_05 / 04 / 07: 34, 21, 7 strands over 60 deg) goes to 083 on `claude/grooming-v03x-measured`,
   after the Ghost build (both touch `build_hda.py`). Trạng thái: ○ 083 (after Ghost).
