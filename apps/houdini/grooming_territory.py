@@ -597,12 +597,6 @@ def _carry_bake(src, dst) -> None:
 # bake of an older scene's split
 # ---------------------------------------------------------------------------
 
-def _point_array(geo, name: str, kind) -> None:
-    """A point array attribute, added only when the geometry has none of that name (addArrayAttrib raises then)."""
-    if geo.findPointAttrib(name) is None:
-        geo.addArrayAttrib(hou.attribType.Point, name, kind)
-
-
 def bake(node, data: model.GroomData, frozen) -> dict:
     """Keep the stored split (schema 10, the user's pick 2026-12-08): per lock a Territory layer with one paint layer
     (`GroomData.bake_territory`, Spread no limit), its values the lock's share of the prims round each scalp point
@@ -620,15 +614,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
     sinfo = ga._scalp_info(node, scalp, has_group)
     n = len(sinfo["centroids"])
     same = frozen.intrinsicValue("pointcount") == n and ga._same_scalp(frozen, sinfo["centroids"])
-    if same and frozen.findPointAttrib(ATTR_BAKED) is not None:
-        # baked already (t168: a copy of the data read before the bake and written after it, the pending flag back
-        # on): bake the split the first bake kept, not the owners the rule has given since; layers already there
-        # are reused (`GroomData.bake_territory`), every attribute is replaced, never added twice
-        owners = [list(o) for o in frozen.pointIntListAttribValues(ATTR_BAKED)]
-        weights = (frozen.pointFloatListAttribValues(ATTR_BAKED_W)
-                   if frozen.findPointAttrib(ATTR_BAKED_W) is not None else None)
-        new = hou.Geometry(frozen)
-    elif same:
+    if same:
         owners = [list(o) for o in frozen.pointIntListAttribValues(ga.ATTR_LOCK_OWNERS)]
         weights = (frozen.pointFloatListAttribValues(ga.ATTR_OWNER_WEIGHT)
                    if frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None else None)
@@ -646,7 +632,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         if dists is not None:
             arrays[ga.ATTR_OWNER_DIST] = [list(d) for d in dists]
         if weights is not None and any(len(w) for w in weights):
-            _point_array(new, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
+            new.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
             arrays[ga.ATTR_OWNER_WEIGHT] = [list(w) for w in weights]
         ga.set_point_arrays(new, arrays)
         from apps.houdini import grooming_scalp
@@ -671,13 +657,11 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         md.v[pid] = v
         md.a[pid] = np.ones(npts, np.float32)
         record[str(pid)] = {"lock": int(lid), "digest": digest(md.v[pid], md.a[pid])}
-    _point_array(new, ATTR_BAKED, hou.attribData.Int)
+    new.addArrayAttrib(hou.attribType.Point, ATTR_BAKED, hou.attribData.Int)
     arrays = {ATTR_BAKED: [list(own) for own in ids]}
     if uneven:
-        _point_array(new, ATTR_BAKED_W, hou.attribData.Float)
+        new.addArrayAttrib(hou.attribType.Point, ATTR_BAKED_W, hou.attribData.Float)
         arrays[ATTR_BAKED_W] = [list(w) if own else [] for own, w in zip(ids, ws)]
-    elif new.findPointAttrib(ATTR_BAKED_W) is not None:
-        new.findPointAttrib(ATTR_BAKED_W).destroy()
     ga.set_point_arrays(new, arrays)
     for name, val in ((ATTR_BAKED_LAYERS, json.dumps(record)), (ATTR_BAKED_TOKEN, uuid.uuid4().hex)):
         if new.findGlobalAttrib(name) is None:
@@ -690,7 +674,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
     reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                   p["spread"], p["adjacency"])
     lists = logic.territory_reach_lists(reach, n)
-    _point_array(new, ATTR_REACH, hou.attribData.Int)
+    new.addArrayAttrib(hou.attribType.Point, ATTR_REACH, hou.attribData.Int)
     ga.set_point_arrays(new, {ATTR_REACH: [list(ls) for ls in lists]})
     rule_own, _w = logic.territory_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                           reach, p["take"], p["strength"], p["mask"])

@@ -858,25 +858,11 @@ class GroomData:
         for lk in sorted(self.locks, key=lambda x: x.id):
             if known is not None and lk.id not in known:
                 continue
-            kept = self._baked_layer(lk.id)
-            if kept is not None:    # baked before (the flag back on from a copy of older data): the same layers
-                made[lk.id] = kept
-            else:
-                layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
-                made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
+            layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
+            made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
             lk.overrides = {**lk.overrides, "spread_cm": -1.0}
         self.territory_bake = False
         return made
-
-    def _baked_layer(self, lid: int) -> int | None:
-        """The paint layer a bake made for lock `lid` (a Territory layer on that lock alone holding a "Baked split"
-        paint layer), else None."""
-        for m in self.masks:
-            if m.kind == "territory" and m.scope == "locks" and list(m.locks) == [lid]:
-                for c in self.masks:
-                    if c.parent == m.id and c.kind == "paint" and c.name == "Baked split":
-                        return c.id
-        return None
 
     def parent_layers(self) -> list[MaskLayer]:
         """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
