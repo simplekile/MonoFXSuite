@@ -1461,6 +1461,16 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, strands on the rails: the try works, not built (106; sandbox `t165_loops/py/rails_try.py`, sheets
+  `sheets_r5/`, `sheets_r5g/`; branch still 14e9248).** Offline on round 1's groom: each strand takes a place across
+  the card once (a fractional rail index + depth at 0.55 of the lock) and runs on its two neighbouring rails to where
+  they end. Strands over 60 deg: back_08 0, back_11 0, bang_05 / 04 / 07 0, Goat top_10 / 11 / neck_20 0, neck_19 24
+  (round 1 6,907). Ends 0.004-0.10 cm (median) from the end edge; slanted ends come out as the mesh is. On the Goat's
+  tube cards inner strands end inside the end face. Building it: rail data in the record as offsets in the spine frame
+  (a schema bump: note v0.3.x is schema 11 and v0.4 already took 12), a rail path in `VEX_FIT` for Loop-measured
+  locks, checks of root join / clump-at-tip / length / frizz with strands ending at different u, HDA rebuild, full
+  runs. Whole-groom numbers and pytest not run. Trạng thái: ○ build rails strands (the user's pick).
+
 - **2026-12-09, strands follow the card's rails (the user: "thử đi").** Instead of bending the spine at a slanted
   tip, a Loop-measured clean strip grows each strand between its neighbouring rails, so it ends where they end on the
   card's end edge; the spine + sections record stays for the handles and carries the strands when edited. Try on
