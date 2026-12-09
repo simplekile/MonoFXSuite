@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, Measure by the card's edge loops (the user: "để 2 cách, mặc định đọc theo loop").** Measure gets two
+  methods: Loop (default) takes each section from the card's own edge loops (the tip = the last loop / vertex), stations
+  spaced evenly along the arc; Sample (today's: bands + 4,000 samples, sliced tip) stays, used where a card is not a
+  clean loop strip and pickable. It answers the bang_05 / 04 / 07 hook (the slope cap did not). To session 106 on
+  `claude/grooming-v03x-measured` from ca15665. Trạng thái: ◐ 106.
+
 - **2026-12-09, slope cap tried, not committed (083).** A width / depth cap of 20 deg over the sliced span
   (`logic.slope_capped`, sandbox `t164_tip/capbase/slopecap_try.diff`): Helen's strands over 60 deg 2,159 -> 1,639,
   but bang_05 only 34 -> 24, bang_07 7 -> 7, and some locks get worse (back_11 426 -> 510, base_19 0 -> 138). bang_05's
