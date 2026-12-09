@@ -1,176 +1,1001 @@
 {
+ "plate": {
+  "S16": {
+   "edge": 0.0428091474238278,
+   "energy": 1.0025897797237
+  },
+  "S64": {
+   "edge": 0.03780449705159358,
+   "energy": 1.002808896566849
+  }
+ },
+ "lens": {
+  "mcguire_k20_s0.0025": {
+   "f0": {
+    "lens": 0.1273342226343203,
+    "turn": 0.009710722940587262
+   }
+  },
+  "mcguire_k20_s0.01": {
+   "f0": {
+    "lens": 0.1273342226343203,
+    "turn": 0.009710722940587262
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f0": {
+    "lens": 0.1273342226343203,
+    "turn": 0.009710722940587262
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f0": {
+    "lens": 0.15020797300147382,
+    "turn": 0.009710722940587262
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f0": {
+    "lens": 0.15020797300147382,
+    "turn": 0.009710722940587262
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f0": {
+    "lens": 0.15020797300147382,
+    "turn": 0.009710722940587262
+   }
+  }
+ },
  "blender3d": {
-  "mcguire": {
+  "mcguire_k20_s0.0025": {
    "f10": {
-    "torus (spin, shading) inside": 0.020383543417490504,
-    "torus (spin, shading) edge": 0.006312925663209257,
-    "torus (spin, shading) light": 1.0049441940476302,
-    "sphere (curve, depth) inside": 0.010652279989407232,
-    "sphere (curve, depth) edge": 0.012014026592081416,
-    "sphere (curve, depth) light": 1.0216280341270205,
-    "cube (behind column) inside": 0.011167349065621836,
-    "cube (behind column) edge": 0.017976057105376923,
-    "cube (behind column) light": 1.0467077004178427,
-    "frame": 0.0014206496262701232
+    "torus (spin, shading) inside": 0.019187037705075766,
+    "torus (spin, shading) edge": 0.004636290162242126,
+    "torus (spin, shading) light": 1.0025727547438725,
+    "sphere (curve, depth) inside": 0.011120418902347374,
+    "sphere (curve, depth) edge": 0.010647869886441874,
+    "sphere (curve, depth) light": 1.0131342490125044,
+    "cube (behind column) inside": 0.011622917993095647,
+    "cube (behind column) edge": 0.013551281892073082,
+    "cube (behind column) light": 1.0313938303120678,
+    "frame": 0.0012946657262883235
    },
    "f23": {
-    "torus (spin, shading) inside": 0.0223203712998132,
-    "torus (spin, shading) edge": 0.006375762116713914,
-    "torus (spin, shading) light": 1.0052824777679477,
-    "sphere (curve, depth) inside": 0.014964009807497349,
-    "sphere (curve, depth) edge": 0.016712096937055745,
-    "sphere (curve, depth) light": 1.0073783413787687,
-    "cube (behind column) inside": 0.009753831108710491,
-    "cube (behind column) edge": 0.009962354299284786,
-    "cube (behind column) light": 1.0088077325520248,
-    "frame": 0.0015662548521394907
+    "torus (spin, shading) inside": 0.02216271449992669,
+    "torus (spin, shading) edge": 0.00471300782464775,
+    "torus (spin, shading) light": 1.0029043142527332,
+    "sphere (curve, depth) inside": 0.015056748783335155,
+    "sphere (curve, depth) edge": 0.014665732958217265,
+    "sphere (curve, depth) light": 1.0026991615777445,
+    "cube (behind column) inside": 0.01018094554804878,
+    "cube (behind column) edge": 0.008408760778128832,
+    "cube (behind column) light": 1.0074219635003039,
+    "frame": 0.0014938842164721568
    },
    "f37": {
-    "torus (spin, shading) inside": 0.017509919616865106,
-    "torus (spin, shading) edge": 0.00687762435929538,
-    "torus (spin, shading) light": 1.0043029554123495,
-    "sphere (curve, depth) inside": 0.012784775159427395,
-    "sphere (curve, depth) edge": 0.009326410421094286,
-    "sphere (curve, depth) light": 1.0094128493580323,
-    "frame": 0.0011343518137473462
+    "torus (spin, shading) inside": 0.014262200209142711,
+    "torus (spin, shading) edge": 0.004985922574595108,
+    "torus (spin, shading) light": 1.0018066924625872,
+    "sphere (curve, depth) inside": 0.013062159661042912,
+    "sphere (curve, depth) edge": 0.007588143001695987,
+    "sphere (curve, depth) light": 1.0055957588449187,
+    "frame": 0.0009919820220648614
+   }
+  },
+  "mcguire_k20_s0.01": {
+   "f10": {
+    "torus (spin, shading) inside": 0.019404187752916705,
+    "torus (spin, shading) edge": 0.004621556454281117,
+    "torus (spin, shading) light": 1.0025583204902064,
+    "sphere (curve, depth) inside": 0.011256406234878936,
+    "sphere (curve, depth) edge": 0.010573123538496744,
+    "sphere (curve, depth) light": 1.0132160086606006,
+    "cube (behind column) inside": 0.01167144218919468,
+    "cube (behind column) edge": 0.013626260973549562,
+    "cube (behind column) light": 1.0318858580929502,
+    "frame": 0.0013025374106033264
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.02216135674019281,
+    "torus (spin, shading) edge": 0.004695232904425203,
+    "torus (spin, shading) light": 1.0028595656770558,
+    "sphere (curve, depth) inside": 0.01500748829683785,
+    "sphere (curve, depth) edge": 0.01471790552858108,
+    "sphere (curve, depth) light": 1.0027179799977224,
+    "cube (behind column) inside": 0.010202547994444585,
+    "cube (behind column) edge": 0.008389509084454757,
+    "cube (behind column) light": 1.0071827305481749,
+    "frame": 0.001492817941615882
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.014380847426362923,
+    "torus (spin, shading) edge": 0.004997271302877059,
+    "torus (spin, shading) light": 1.0017926677246711,
+    "sphere (curve, depth) inside": 0.013087194619726093,
+    "sphere (curve, depth) edge": 0.0075497237289504195,
+    "sphere (curve, depth) light": 1.0054718545897332,
+    "frame": 0.0009952275351663518
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f10": {
+    "torus (spin, shading) inside": 0.019431313277566566,
+    "torus (spin, shading) edge": 0.0046380348559402085,
+    "torus (spin, shading) light": 1.0025178941281183,
+    "sphere (curve, depth) inside": 0.011182980208671528,
+    "sphere (curve, depth) edge": 0.010650299177666427,
+    "sphere (curve, depth) light": 1.0131361640651613,
+    "cube (behind column) inside": 0.011655661545329208,
+    "cube (behind column) edge": 0.013645925623874981,
+    "cube (behind column) light": 1.0319310281547178,
+    "frame": 0.0013034771096825304
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.022178387039824155,
+    "torus (spin, shading) edge": 0.004710754666243924,
+    "torus (spin, shading) light": 1.0028142374926514,
+    "sphere (curve, depth) inside": 0.014967579279659735,
+    "sphere (curve, depth) edge": 0.01478593205651834,
+    "sphere (curve, depth) light": 1.0027126248097462,
+    "cube (behind column) inside": 0.010153496498360039,
+    "cube (behind column) edge": 0.008417858440399174,
+    "cube (behind column) light": 1.006714540182321,
+    "frame": 0.0014933423308877817
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.014414416340779338,
+    "torus (spin, shading) edge": 0.005019328179915317,
+    "torus (spin, shading) light": 1.0017579538399506,
+    "sphere (curve, depth) inside": 0.013054733055006143,
+    "sphere (curve, depth) edge": 0.007576591313145094,
+    "sphere (curve, depth) light": 1.0053730395141858,
+    "frame": 0.000996231045380415
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f10": {
+    "torus (spin, shading) inside": 0.021235960853601,
+    "torus (spin, shading) edge": 0.005104127790814553,
+    "torus (spin, shading) light": 1.0033174366579272,
+    "sphere (curve, depth) inside": 0.0298146950589045,
+    "sphere (curve, depth) edge": 0.015151879867091761,
+    "sphere (curve, depth) light": 1.0098971196756623,
+    "cube (behind column) inside": 0.011557807850147444,
+    "cube (behind column) edge": 0.013556652496909004,
+    "cube (behind column) light": 1.0314913661498821,
+    "frame": 0.00165200394673056
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.02415677964776406,
+    "torus (spin, shading) edge": 0.005143948542365043,
+    "torus (spin, shading) light": 1.0037579672638801,
+    "sphere (curve, depth) inside": 0.026869638360656024,
+    "sphere (curve, depth) edge": 0.015080575544773312,
+    "sphere (curve, depth) light": 1.0031878493169524,
+    "cube (behind column) inside": 0.010131915119540789,
+    "cube (behind column) edge": 0.00840783532284032,
+    "cube (behind column) light": 1.007420022207893,
+    "frame": 0.0018394681739204981
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.015476196840000558,
+    "torus (spin, shading) edge": 0.0052058391218340406,
+    "torus (spin, shading) light": 1.002624638432305,
+    "sphere (curve, depth) inside": 0.013398331322418178,
+    "sphere (curve, depth) edge": 0.008102979972377628,
+    "sphere (curve, depth) light": 1.0061423660448154,
+    "frame": 0.0010428362948492601
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f10": {
+    "torus (spin, shading) inside": 0.02143323992214858,
+    "torus (spin, shading) edge": 0.0050816647881675265,
+    "torus (spin, shading) light": 1.0032855097703222,
+    "sphere (curve, depth) inside": 0.029869073234563996,
+    "sphere (curve, depth) edge": 0.015106619037078352,
+    "sphere (curve, depth) light": 1.0098882008369736,
+    "cube (behind column) inside": 0.011610819933046782,
+    "cube (behind column) edge": 0.013631877691475391,
+    "cube (behind column) light": 1.0319813308751489,
+    "frame": 0.0016584986205255645
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.024068078541042266,
+    "torus (spin, shading) edge": 0.005119027086418944,
+    "torus (spin, shading) light": 1.003690269821668,
+    "sphere (curve, depth) inside": 0.02685440295722166,
+    "sphere (curve, depth) edge": 0.015141907210087933,
+    "sphere (curve, depth) light": 1.0032581267233733,
+    "cube (behind column) inside": 0.010156458400921586,
+    "cube (behind column) edge": 0.008387892540913744,
+    "cube (behind column) light": 1.0071810678902493,
+    "frame": 0.0018369403148489577
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.01555885638091456,
+    "torus (spin, shading) edge": 0.005211281277687681,
+    "torus (spin, shading) light": 1.0025847904305245,
+    "sphere (curve, depth) inside": 0.01340729192024834,
+    "sphere (curve, depth) edge": 0.008053359804289867,
+    "sphere (curve, depth) light": 1.0060032458205053,
+    "frame": 0.001044513288533761
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f10": {
+    "torus (spin, shading) inside": 0.021457185315342985,
+    "torus (spin, shading) edge": 0.005094359001433348,
+    "torus (spin, shading) light": 1.0032343225043099,
+    "sphere (curve, depth) inside": 0.02984491288572019,
+    "sphere (curve, depth) edge": 0.015170858269152659,
+    "sphere (curve, depth) light": 1.0097759658327419,
+    "cube (behind column) inside": 0.011595414154899706,
+    "cube (behind column) edge": 0.01365155872204982,
+    "cube (behind column) light": 1.0320249834152972,
+    "frame": 0.001659799775878276
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.02406701250415143,
+    "torus (spin, shading) edge": 0.005128748186060453,
+    "torus (spin, shading) light": 1.0036340507836212,
+    "sphere (curve, depth) inside": 0.026845257207900063,
+    "sphere (curve, depth) edge": 0.015235198104260743,
+    "sphere (curve, depth) light": 1.0032640419323788,
+    "cube (behind column) inside": 0.010110138685618011,
+    "cube (behind column) edge": 0.008413785732311396,
+    "cube (behind column) light": 1.0067103161386122,
+    "frame": 0.001837882632870851
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.015590784447191601,
+    "torus (spin, shading) edge": 0.005229044364764442,
+    "torus (spin, shading) light": 1.0025393421280553,
+    "sphere (curve, depth) inside": 0.013376491577778295,
+    "sphere (curve, depth) edge": 0.008076283024271111,
+    "sphere (curve, depth) light": 1.0058992846065453,
+    "frame": 0.001045363271645165
    }
   }
  },
  "fan": {
-  "mcguire": {
+  "mcguire_k20_s0.0025": {
    "f10": {
-    "fan 20 deg/frame inside": 0.029068353850231182,
-    "fan 20 deg/frame edge": 0.02717918644784209,
-    "fan 20 deg/frame light": 1.0649689509878635,
-    "fan 60 deg/frame (post in front) inside": 0.14497649182753106,
-    "fan 60 deg/frame (post in front) edge": 0.04032033865811741,
-    "fan 60 deg/frame (post in front) light": 1.1143543754759937,
-    "frame": 0.004401132219883316
+    "fan 20 deg/frame inside": 0.0243948482514846,
+    "fan 20 deg/frame edge": 0.02425928399069791,
+    "fan 20 deg/frame light": 1.0266179557392976,
+    "fan 60 deg/frame (post in front) inside": 0.14442634024675893,
+    "fan 60 deg/frame (post in front) edge": 0.0363858800124108,
+    "fan 60 deg/frame (post in front) light": 1.084568632946202,
+    "frame": 0.004082405039239898
    },
    "f17": {
-    "fan 20 deg/frame inside": 0.029760362092463293,
-    "fan 20 deg/frame edge": 0.027368413519864594,
-    "fan 20 deg/frame light": 1.0622981780803256,
-    "fan 60 deg/frame (post in front) inside": 0.12601143672012682,
-    "fan 60 deg/frame (post in front) edge": 0.034961363476475264,
-    "fan 60 deg/frame (post in front) light": 1.085184928076595,
-    "frame": 0.0038925005329575268
+    "fan 20 deg/frame inside": 0.025923363774515353,
+    "fan 20 deg/frame edge": 0.024655955045291313,
+    "fan 20 deg/frame light": 1.0258664952775718,
+    "fan 60 deg/frame (post in front) inside": 0.12577178108137912,
+    "fan 60 deg/frame (post in front) edge": 0.031735707868369704,
+    "fan 60 deg/frame (post in front) light": 1.0603354729217311,
+    "frame": 0.003622632436886537
    },
    "f24": {
-    "fan 20 deg/frame inside": 0.029321199124775307,
-    "fan 20 deg/frame edge": 0.028110345175916412,
-    "fan 20 deg/frame light": 1.0634501513933006,
-    "fan 60 deg/frame (post in front) inside": 0.1349689332565405,
-    "fan 60 deg/frame (post in front) edge": 0.03748773614190255,
-    "fan 60 deg/frame (post in front) light": 1.107837075021962,
-    "frame": 0.0044850650939366465
+    "fan 20 deg/frame inside": 0.024856728170462795,
+    "fan 20 deg/frame edge": 0.025143350486898048,
+    "fan 20 deg/frame light": 1.0249737813092576,
+    "fan 60 deg/frame (post in front) inside": 0.13359014303488403,
+    "fan 60 deg/frame (post in front) edge": 0.03383397873002915,
+    "fan 60 deg/frame (post in front) light": 1.0857102144226116,
+    "frame": 0.0041655234198816485
+   }
+  },
+  "mcguire_k20_s0.01": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.024441996812654514,
+    "fan 20 deg/frame edge": 0.024331859944610738,
+    "fan 20 deg/frame light": 1.0269073304336935,
+    "fan 60 deg/frame (post in front) inside": 0.14545892367378455,
+    "fan 60 deg/frame (post in front) edge": 0.0364532768646551,
+    "fan 60 deg/frame (post in front) light": 1.0851677751760473,
+    "frame": 0.0040965167314069035
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.026005324753048984,
+    "fan 20 deg/frame edge": 0.02475770383849815,
+    "fan 20 deg/frame light": 1.026206450349653,
+    "fan 60 deg/frame (post in front) inside": 0.12696386915188204,
+    "fan 60 deg/frame (post in front) edge": 0.03187332422488592,
+    "fan 60 deg/frame (post in front) light": 1.061149330866456,
+    "frame": 0.0036418180185343154
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.024844466011549528,
+    "fan 20 deg/frame edge": 0.025205687864141787,
+    "fan 20 deg/frame light": 1.0251990468523273,
+    "fan 60 deg/frame (post in front) inside": 0.13449206038858885,
+    "fan 60 deg/frame (post in front) edge": 0.03397825367425613,
+    "fan 60 deg/frame (post in front) light": 1.0864307897782257,
+    "frame": 0.004184073522247093
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.024431173376237843,
+    "fan 20 deg/frame edge": 0.024343275875015606,
+    "fan 20 deg/frame light": 1.0269628901751535,
+    "fan 60 deg/frame (post in front) inside": 0.14591661559469735,
+    "fan 60 deg/frame (post in front) edge": 0.036488698924566874,
+    "fan 60 deg/frame (post in front) light": 1.0854791007012297,
+    "frame": 0.0041024238434841185
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.02599402310205292,
+    "fan 20 deg/frame edge": 0.024773894445488106,
+    "fan 20 deg/frame light": 1.0262689160586496,
+    "fan 60 deg/frame (post in front) inside": 0.12744546889994227,
+    "fan 60 deg/frame (post in front) edge": 0.031928449585084735,
+    "fan 60 deg/frame (post in front) light": 1.0614502577072384,
+    "frame": 0.0036487024712337536
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.024830926625042233,
+    "fan 20 deg/frame edge": 0.025215942719127485,
+    "fan 20 deg/frame light": 1.0252436751356717,
+    "fan 60 deg/frame (post in front) inside": 0.1348145867251685,
+    "fan 60 deg/frame (post in front) edge": 0.0340394831572198,
+    "fan 60 deg/frame (post in front) light": 1.0865930155317514,
+    "frame": 0.004190979455816049
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.04787224684316328,
+    "fan 20 deg/frame edge": 0.02980502128053936,
+    "fan 20 deg/frame light": 1.0232713736750392,
+    "fan 60 deg/frame (post in front) inside": 0.15634106945479528,
+    "fan 60 deg/frame (post in front) edge": 0.04798209116605747,
+    "fan 60 deg/frame (post in front) light": 1.0566087135099826,
+    "frame": 0.005124472578232039
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.05431286794591049,
+    "fan 20 deg/frame edge": 0.030950372326331046,
+    "fan 20 deg/frame light": 1.0210435361335812,
+    "fan 60 deg/frame (post in front) inside": 0.1451499584965119,
+    "fan 60 deg/frame (post in front) edge": 0.041565315738646406,
+    "fan 60 deg/frame (post in front) light": 1.0359307728037097,
+    "frame": 0.0046749457203895
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.046063495626934965,
+    "fan 20 deg/frame edge": 0.030621363337319126,
+    "fan 20 deg/frame light": 1.0209310213051237,
+    "fan 60 deg/frame (post in front) inside": 0.157728531893252,
+    "fan 60 deg/frame (post in front) edge": 0.043290830754512497,
+    "fan 60 deg/frame (post in front) light": 1.0584646120564385,
+    "frame": 0.005236888598795063
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.04807123583997237,
+    "fan 20 deg/frame edge": 0.029885974468345466,
+    "fan 20 deg/frame light": 1.0234827342692758,
+    "fan 60 deg/frame (post in front) inside": 0.15753789496138493,
+    "fan 60 deg/frame (post in front) edge": 0.048045054647062393,
+    "fan 60 deg/frame (post in front) light": 1.0571602140560858,
+    "frame": 0.005141068809170885
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.054434357936963905,
+    "fan 20 deg/frame edge": 0.03102175793926983,
+    "fan 20 deg/frame light": 1.0212656670590858,
+    "fan 60 deg/frame (post in front) inside": 0.14562924593427645,
+    "fan 60 deg/frame (post in front) edge": 0.04167300181512482,
+    "fan 60 deg/frame (post in front) light": 1.0364840233940615,
+    "frame": 0.004686955828767951
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.046422664151376566,
+    "fan 20 deg/frame edge": 0.030709863394384668,
+    "fan 20 deg/frame light": 1.021095160981117,
+    "fan 60 deg/frame (post in front) inside": 0.15845072796483806,
+    "fan 60 deg/frame (post in front) edge": 0.04340311966273839,
+    "fan 60 deg/frame (post in front) light": 1.0590383090873428,
+    "frame": 0.0052552713926696725
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.0480890115248994,
+    "fan 20 deg/frame edge": 0.02990073764001587,
+    "fan 20 deg/frame light": 1.023521335796655,
+    "fan 60 deg/frame (post in front) inside": 0.15794755935921115,
+    "fan 60 deg/frame (post in front) edge": 0.04808351168277619,
+    "fan 60 deg/frame (post in front) light": 1.0574652552920942,
+    "frame": 0.005147040864980572
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.05443844105631971,
+    "fan 20 deg/frame edge": 0.03103393150163438,
+    "fan 20 deg/frame light": 1.0213050064576814,
+    "fan 60 deg/frame (post in front) inside": 0.1457667854465338,
+    "fan 60 deg/frame (post in front) edge": 0.04171051559028198,
+    "fan 60 deg/frame (post in front) light": 1.0366341258732479,
+    "frame": 0.004690373826309708
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.04647219069029498,
+    "fan 20 deg/frame edge": 0.030725216407684306,
+    "fan 20 deg/frame light": 1.021125076965094,
+    "fan 60 deg/frame (post in front) inside": 0.1585890951856238,
+    "fan 60 deg/frame (post in front) edge": 0.04344173438752406,
+    "fan 60 deg/frame (post in front) light": 1.0591668604932911,
+    "frame": 0.00525961306483122
    }
   }
  },
  "particles": {
-  "mcguire": {
+  "mcguire_k20_s0.0025": {
    "f12": {
-    "sparks (emissive, fast) inside": 3.2713370710523346,
-    "sparks (emissive, fast) edge": 0.09187542536595508,
-    "sparks (emissive, fast) light": 1.2747136321768602,
-    "debris (tumbling) inside": 0.043913394731266146,
-    "debris (tumbling) edge": 0.161128430068671,
-    "debris (tumbling) light": 1.1515064157149024,
-    "frame": 0.023729407963660996
+    "sparks (emissive, fast) inside": 3.2523860266202576,
+    "sparks (emissive, fast) edge": 0.0748945104133362,
+    "sparks (emissive, fast) light": 1.1376131641247929,
+    "debris (tumbling) inside": 0.03729031350891662,
+    "debris (tumbling) edge": 0.1432903464373147,
+    "debris (tumbling) light": 1.0625029485236013,
+    "frame": 0.01948345352923329
    },
    "f20": {
-    "sparks (emissive, fast) inside": 3.1425648160055246,
-    "sparks (emissive, fast) edge": 0.11442036943540937,
-    "sparks (emissive, fast) light": 1.327736188359669,
-    "debris (tumbling) inside": 0.05302251608973774,
-    "debris (tumbling) edge": 0.21204979325985443,
-    "debris (tumbling) light": 1.2818849805201045,
-    "frame": 0.026721641202504438
+    "sparks (emissive, fast) inside": 3.136224318177781,
+    "sparks (emissive, fast) edge": 0.09023119703766677,
+    "sparks (emissive, fast) light": 1.1592280035560183,
+    "debris (tumbling) inside": 0.04530297588391648,
+    "debris (tumbling) edge": 0.17097296788551775,
+    "debris (tumbling) light": 1.146948844171873,
+    "frame": 0.021197634407080352
    },
    "f28": {
-    "sparks (emissive, fast) inside": 3.3876068706673275,
-    "sparks (emissive, fast) edge": 0.10138039838473412,
-    "sparks (emissive, fast) light": 1.306440659032247,
-    "debris (tumbling) inside": 0.04872580053712619,
-    "debris (tumbling) edge": 0.2504926517570253,
-    "debris (tumbling) light": 1.2247745110641959,
-    "frame": 0.02526870182869387
+    "sparks (emissive, fast) inside": 3.40741410278348,
+    "sparks (emissive, fast) edge": 0.08005083111792441,
+    "sparks (emissive, fast) light": 1.144452181468162,
+    "debris (tumbling) inside": 0.035354962458374606,
+    "debris (tumbling) edge": 0.21003862725161074,
+    "debris (tumbling) light": 1.1023175435663444,
+    "frame": 0.020043318736912438
+   }
+  },
+  "mcguire_k20_s0.01": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.3204634106705213,
+    "sparks (emissive, fast) edge": 0.07497073661277552,
+    "sparks (emissive, fast) light": 1.1384159550774653,
+    "debris (tumbling) inside": 0.03731578875901803,
+    "debris (tumbling) edge": 0.14326490354000349,
+    "debris (tumbling) light": 1.0629793048144507,
+    "frame": 0.01951025975530283
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.1740614240915597,
+    "sparks (emissive, fast) edge": 0.09061564345364422,
+    "sparks (emissive, fast) light": 1.1612050105862761,
+    "debris (tumbling) inside": 0.04592653625367199,
+    "debris (tumbling) edge": 0.17221160391060988,
+    "debris (tumbling) light": 1.150071251173825,
+    "frame": 0.021288590451769084
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.4584123344747777,
+    "sparks (emissive, fast) edge": 0.08017799843253993,
+    "sparks (emissive, fast) light": 1.1453253030601207,
+    "debris (tumbling) inside": 0.03535818360781001,
+    "debris (tumbling) edge": 0.21017962872075793,
+    "debris (tumbling) light": 1.1031127806077883,
+    "frame": 0.02007537721306446
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.331049742056,
+    "sparks (emissive, fast) edge": 0.07494927951340417,
+    "sparks (emissive, fast) light": 1.1384747346782162,
+    "debris (tumbling) inside": 0.037320091802759456,
+    "debris (tumbling) edge": 0.14320484010963755,
+    "debris (tumbling) light": 1.063233634502066,
+    "frame": 0.019506121204083016
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.178893311154048,
+    "sparks (emissive, fast) edge": 0.09073265075175521,
+    "sparks (emissive, fast) light": 1.1618065121850676,
+    "debris (tumbling) inside": 0.04650636318341838,
+    "debris (tumbling) edge": 0.17251419199374127,
+    "debris (tumbling) light": 1.1510081697179113,
+    "frame": 0.021315687289259373
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.466106608641397,
+    "sparks (emissive, fast) edge": 0.08018827557420573,
+    "sparks (emissive, fast) light": 1.1455349040375673,
+    "debris (tumbling) inside": 0.035413135741643696,
+    "debris (tumbling) edge": 0.21015996570997883,
+    "debris (tumbling) light": 1.103742480126805,
+    "frame": 0.02007802920107555
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.129967045940322,
+    "sparks (emissive, fast) edge": 0.09003177954250512,
+    "sparks (emissive, fast) light": 1.1407539852909243,
+    "debris (tumbling) inside": 0.04108682310254951,
+    "debris (tumbling) edge": 0.15696482727898173,
+    "debris (tumbling) light": 1.0728491099129867,
+    "frame": 0.023257701723144626
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.136224318177781,
+    "sparks (emissive, fast) edge": 0.11378451284973451,
+    "sparks (emissive, fast) light": 1.1621331764064549,
+    "debris (tumbling) inside": 0.04131349450793784,
+    "debris (tumbling) edge": 0.19068410086213547,
+    "debris (tumbling) light": 1.1276479626659914,
+    "frame": 0.026579810721261112
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.386242584324417,
+    "sparks (emissive, fast) edge": 0.09695531761869468,
+    "sparks (emissive, fast) light": 1.1451439587735994,
+    "debris (tumbling) inside": 0.06773418667141044,
+    "debris (tumbling) edge": 0.22617691337600426,
+    "debris (tumbling) light": 1.105965628801828,
+    "frame": 0.02418180361120641
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.2009942638738687,
+    "sparks (emissive, fast) edge": 0.09017133039213092,
+    "sparks (emissive, fast) light": 1.1414586210730506,
+    "debris (tumbling) inside": 0.04110194534831722,
+    "debris (tumbling) edge": 0.15719592685840558,
+    "debris (tumbling) light": 1.0736400137394508,
+    "frame": 0.02330086882596369
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.1740614240915597,
+    "sparks (emissive, fast) edge": 0.11405407015441496,
+    "sparks (emissive, fast) light": 1.1635302677961432,
+    "debris (tumbling) inside": 0.04128710353027747,
+    "debris (tumbling) edge": 0.19155641251865133,
+    "debris (tumbling) light": 1.1297677639206791,
+    "frame": 0.026644883425640056
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.4362913045517818,
+    "sparks (emissive, fast) edge": 0.09704034279999893,
+    "sparks (emissive, fast) light": 1.146053515636944,
+    "debris (tumbling) inside": 0.0676321838285098,
+    "debris (tumbling) edge": 0.22653005791081707,
+    "debris (tumbling) light": 1.108121310150149,
+    "frame": 0.024203575980478825
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.212048190857733,
+    "sparks (emissive, fast) edge": 0.09018142808748346,
+    "sparks (emissive, fast) light": 1.14156506020853,
+    "debris (tumbling) inside": 0.04110291341275479,
+    "debris (tumbling) edge": 0.1573671147710133,
+    "debris (tumbling) light": 1.0744305763899276,
+    "frame": 0.023304693560201057
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.178893311154048,
+    "sparks (emissive, fast) edge": 0.11417911461788881,
+    "sparks (emissive, fast) light": 1.1641524590796815,
+    "debris (tumbling) inside": 0.04126355010945848,
+    "debris (tumbling) edge": 0.19166691558507556,
+    "debris (tumbling) light": 1.1302392081046262,
+    "frame": 0.026673885289225967
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.4437122305852848,
+    "sparks (emissive, fast) edge": 0.09704847934619398,
+    "sparks (emissive, fast) light": 1.1462213081998704,
+    "debris (tumbling) inside": 0.06761710688088242,
+    "debris (tumbling) edge": 0.2266115154326042,
+    "debris (tumbling) light": 1.10876806048937,
+    "frame": 0.024205698178021436
    }
   }
  },
  "curl": {
-  "mcguire": {
+  "mcguire_k20_s0.0025": {
    "f12": {
-    "curl particles inside": 0.03830194500714058,
-    "curl particles edge": 0.058296087516962115,
-    "curl particles light": 1.0721447050234343,
-    "frame": 0.03580525064377374
+    "curl particles inside": 0.0399614590780876,
+    "curl particles edge": 0.05601475885976178,
+    "curl particles light": 1.0245400189672043,
+    "frame": 0.03458290113302839
    },
    "f24": {
-    "curl particles inside": 0.02861182930830944,
-    "curl particles edge": 0.052338609646866416,
-    "curl particles light": 1.0591720570770156,
-    "frame": 0.029850344869619416
+    "curl particles inside": 0.026740684999524325,
+    "curl particles edge": 0.04993052047215321,
+    "curl particles light": 1.0149452546645858,
+    "frame": 0.028455018964789303
    },
    "f36": {
-    "curl particles inside": 0.04516704110355548,
-    "curl particles edge": 0.05837469442171023,
-    "curl particles light": 1.0762774378669193,
-    "frame": 0.034501328640976034
+    "curl particles inside": 0.04848469216262679,
+    "curl particles edge": 0.05615217093532708,
+    "curl particles light": 1.026671848471549,
+    "frame": 0.03342233265338023
+   }
+  },
+  "mcguire_k20_s0.01": {
+   "f12": {
+    "curl particles inside": 0.039591855433578106,
+    "curl particles edge": 0.05612093505221867,
+    "curl particles light": 1.0248144632344627,
+    "frame": 0.034623476138735794
+   },
+   "f24": {
+    "curl particles inside": 0.02634258212147655,
+    "curl particles edge": 0.049951764307163894,
+    "curl particles light": 1.0151164427386816,
+    "frame": 0.028448543730196695
+   },
+   "f36": {
+    "curl particles inside": 0.047811886088490255,
+    "curl particles edge": 0.05621875400374371,
+    "curl particles light": 1.0268500583515956,
+    "frame": 0.03342821123448739
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f12": {
+    "curl particles inside": 0.039328113973312755,
+    "curl particles edge": 0.056061513964233534,
+    "curl particles light": 1.0247949181123608,
+    "frame": 0.0345745084860391
+   },
+   "f24": {
+    "curl particles inside": 0.026147442931258397,
+    "curl particles edge": 0.04989060978553956,
+    "curl particles light": 1.0151064957115008,
+    "frame": 0.028406420587763274
+   },
+   "f36": {
+    "curl particles inside": 0.04745973123633932,
+    "curl particles edge": 0.056151274422016645,
+    "curl particles light": 1.0268107497352903,
+    "frame": 0.03337456371735101
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f12": {
+    "curl particles inside": 0.04798698498348788,
+    "curl particles edge": 0.0592821452813512,
+    "curl particles light": 1.0263161493099837,
+    "frame": 0.03691406203791737
+   },
+   "f24": {
+    "curl particles inside": 0.04017902307954837,
+    "curl particles edge": 0.0549707734304239,
+    "curl particles light": 1.016623607843498,
+    "frame": 0.031806914669065
+   },
+   "f36": {
+    "curl particles inside": 0.06907500542099189,
+    "curl particles edge": 0.06555331524218017,
+    "curl particles light": 1.028110444610179,
+    "frame": 0.039583297607641024
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f12": {
+    "curl particles inside": 0.04771404046008501,
+    "curl particles edge": 0.059415035593022525,
+    "curl particles light": 1.0265654319955855,
+    "frame": 0.03697542884039799
+   },
+   "f24": {
+    "curl particles inside": 0.03994903482542765,
+    "curl particles edge": 0.055025453005319365,
+    "curl particles light": 1.0167373088586271,
+    "frame": 0.03182625283453872
+   },
+   "f36": {
+    "curl particles inside": 0.06867917067431391,
+    "curl particles edge": 0.0656634850463287,
+    "curl particles light": 1.0282845258476545,
+    "frame": 0.03962611169452568
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f12": {
+    "curl particles inside": 0.047545136575004594,
+    "curl particles edge": 0.05938510190551568,
+    "curl particles light": 1.026539043886024,
+    "frame": 0.0369487498529692
+   },
+   "f24": {
+    "curl particles inside": 0.03986796139866009,
+    "curl particles edge": 0.05500333592656041,
+    "curl particles light": 1.0167259685648342,
+    "frame": 0.03181054292178681
+   },
+   "f36": {
+    "curl particles inside": 0.06852890187206295,
+    "curl particles edge": 0.06564608056357694,
+    "curl particles light": 1.0282448616115325,
+    "frame": 0.03960953337937427
    }
   }
  },
  "deep": {
-  "mcguire": {
+  "mcguire_k20_s0.0025": {
    "f12": {
-    "sparks near (3-5 m) inside": 4.037851710010006,
-    "sparks near (3-5 m) edge": 0.1982684430547022,
-    "sparks near (3-5 m) light": 1.4838253789712574,
-    "sparks mid (8-12 m) inside": 3.087926402628631,
-    "sparks mid (8-12 m) edge": 0.2987107760486248,
-    "sparks mid (8-12 m) light": 1.580896662034235,
-    "sparks far (17-24 m) edge": 0.25950850979959106,
-    "sparks far (17-24 m) light": 1.5661802335647101,
-    "debris (3-24 m) inside": 0.0757964358990943,
-    "debris (3-24 m) edge": 0.3057218066023077,
-    "debris (3-24 m) light": 1.5501610181360086,
-    "frame": 0.1952624893033316
+    "sparks near (3-5 m) inside": 4.030882830353151,
+    "sparks near (3-5 m) edge": 0.16856943837632102,
+    "sparks near (3-5 m) light": 1.3519911967529614,
+    "sparks mid (8-12 m) inside": 3.162098426029399,
+    "sparks mid (8-12 m) edge": 0.2552131678557963,
+    "sparks mid (8-12 m) light": 1.414223341291486,
+    "sparks far (17-24 m) edge": 0.22507645668828818,
+    "sparks far (17-24 m) light": 1.382507142806606,
+    "debris (3-24 m) inside": 0.07529052200255285,
+    "debris (3-24 m) edge": 0.26539673816175796,
+    "debris (3-24 m) light": 1.4099994363295807,
+    "frame": 0.1679625998568381
    },
    "f20": {
-    "sparks near (3-5 m) inside": 4.920300730904647,
-    "sparks near (3-5 m) edge": 0.22370680936394693,
-    "sparks near (3-5 m) light": 1.486508576426659,
-    "sparks mid (8-12 m) inside": 4.365431307715916,
-    "sparks mid (8-12 m) edge": 0.26848894577727006,
-    "sparks mid (8-12 m) light": 1.5737668770942572,
-    "sparks far (17-24 m) edge": 0.4270208059195765,
-    "sparks far (17-24 m) light": 1.8058552072291427,
-    "debris (3-24 m) inside": 0.14276469345444132,
-    "debris (3-24 m) edge": 0.4277953281593021,
-    "debris (3-24 m) light": 1.5943239317981102,
-    "frame": 0.21238921994336368
+    "sparks near (3-5 m) inside": 4.908223180883878,
+    "sparks near (3-5 m) edge": 0.19270474436943286,
+    "sparks near (3-5 m) light": 1.3582159722962053,
+    "sparks mid (8-12 m) inside": 4.362202797595643,
+    "sparks mid (8-12 m) edge": 0.2300822595125638,
+    "sparks mid (8-12 m) light": 1.4150542094152614,
+    "sparks far (17-24 m) edge": 0.3673019715037529,
+    "sparks far (17-24 m) light": 1.5747896331798927,
+    "debris (3-24 m) inside": 0.14169841377279796,
+    "debris (3-24 m) edge": 0.37935357385609436,
+    "debris (3-24 m) light": 1.4508703796596367,
+    "frame": 0.18565684210601624
    },
    "f28": {
-    "sparks near (3-5 m) inside": 4.272407994731601,
-    "sparks near (3-5 m) edge": 0.16020907329511774,
-    "sparks near (3-5 m) light": 1.3911706384136626,
-    "sparks mid (8-12 m) inside": 3.511678778427617,
-    "sparks mid (8-12 m) edge": 0.2636810902070814,
-    "sparks mid (8-12 m) light": 1.5141409120063,
-    "sparks far (17-24 m) edge": 0.3627365601615842,
-    "sparks far (17-24 m) light": 1.585773177093805,
-    "debris (3-24 m) inside": 0.05593784678547961,
-    "debris (3-24 m) edge": 0.2582064292354534,
-    "debris (3-24 m) light": 1.5270592991905816,
-    "frame": 0.16306006581726565
+    "sparks near (3-5 m) inside": 4.254742113709099,
+    "sparks near (3-5 m) edge": 0.13645010824097276,
+    "sparks near (3-5 m) light": 1.27805427714457,
+    "sparks mid (8-12 m) inside": 3.608644780668842,
+    "sparks mid (8-12 m) edge": 0.22530312451425796,
+    "sparks mid (8-12 m) light": 1.3503575126962457,
+    "sparks far (17-24 m) edge": 0.314205032361938,
+    "sparks far (17-24 m) light": 1.3969953992194626,
+    "debris (3-24 m) inside": 0.05330127498965643,
+    "debris (3-24 m) edge": 0.22248015737655072,
+    "debris (3-24 m) light": 1.3818966362437877,
+    "frame": 0.14028549562522513
    }
-  }
- },
- "lens": {
-  "mcguire": {
-   "f0": {
-    "lens": 0.12872189562396516,
-    "turn": 0.01125603591625712
+  },
+  "mcguire_k20_s0.01": {
+   "f12": {
+    "sparks near (3-5 m) inside": 4.088453174409193,
+    "sparks near (3-5 m) edge": 0.16936640650225687,
+    "sparks near (3-5 m) light": 1.3555395072616216,
+    "sparks mid (8-12 m) inside": 3.2276540408085563,
+    "sparks mid (8-12 m) edge": 0.2565009455952624,
+    "sparks mid (8-12 m) light": 1.4185697875886478,
+    "sparks far (17-24 m) edge": 0.2259375913988647,
+    "sparks far (17-24 m) light": 1.3861365203651224,
+    "debris (3-24 m) inside": 0.07445989194585124,
+    "debris (3-24 m) edge": 0.2662981351707523,
+    "debris (3-24 m) light": 1.412419652973652,
+    "frame": 0.16885327798212368
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 4.955823371946577,
+    "sparks near (3-5 m) edge": 0.19363155842351137,
+    "sparks near (3-5 m) light": 1.3621304049065295,
+    "sparks mid (8-12 m) inside": 4.433701946851567,
+    "sparks mid (8-12 m) edge": 0.23144355878255593,
+    "sparks mid (8-12 m) light": 1.4198346796208505,
+    "sparks far (17-24 m) edge": 0.36925306805713154,
+    "sparks far (17-24 m) light": 1.5806323948783674,
+    "debris (3-24 m) inside": 0.14181533457595696,
+    "debris (3-24 m) edge": 0.38138339121082043,
+    "debris (3-24 m) light": 1.455732974973972,
+    "frame": 0.18666974049338705
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 4.32077449523736,
+    "sparks near (3-5 m) edge": 0.13711284872042076,
+    "sparks near (3-5 m) light": 1.281259385242037,
+    "sparks mid (8-12 m) inside": 3.6862348522898407,
+    "sparks mid (8-12 m) edge": 0.22658674230783457,
+    "sparks mid (8-12 m) light": 1.3548536498110475,
+    "sparks far (17-24 m) edge": 0.3156842530660905,
+    "sparks far (17-24 m) light": 1.4017841393183426,
+    "debris (3-24 m) inside": 0.05311037687316058,
+    "debris (3-24 m) edge": 0.22367504580678196,
+    "debris (3-24 m) light": 1.3858541941018352,
+    "frame": 0.14107046628474545
+   }
+  },
+  "mcguire_k20_s0.02": {
+   "f12": {
+    "sparks near (3-5 m) inside": 4.0971826765680746,
+    "sparks near (3-5 m) edge": 0.16938039861488277,
+    "sparks near (3-5 m) light": 1.3557967226678207,
+    "sparks mid (8-12 m) inside": 3.238488410477214,
+    "sparks mid (8-12 m) edge": 0.2565693028784783,
+    "sparks mid (8-12 m) light": 1.4190414524989727,
+    "sparks far (17-24 m) edge": 0.2260565901386696,
+    "sparks far (17-24 m) light": 1.3866940324931056,
+    "debris (3-24 m) inside": 0.07425792268354169,
+    "debris (3-24 m) edge": 0.266075353454367,
+    "debris (3-24 m) light": 1.4119793408601358,
+    "frame": 0.16890738375544734
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 4.9639995484263295,
+    "sparks near (3-5 m) edge": 0.19364601128623435,
+    "sparks near (3-5 m) light": 1.3625019089891173,
+    "sparks mid (8-12 m) inside": 4.443849244844038,
+    "sparks mid (8-12 m) edge": 0.23155805604024196,
+    "sparks mid (8-12 m) light": 1.4205305550561749,
+    "sparks far (17-24 m) edge": 0.369043433786851,
+    "sparks far (17-24 m) light": 1.5807732266611256,
+    "debris (3-24 m) inside": 0.14181765597389992,
+    "debris (3-24 m) edge": 0.3812479556741484,
+    "debris (3-24 m) light": 1.4556886852585345,
+    "frame": 0.18674875493570625
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 4.33290422663603,
+    "sparks near (3-5 m) edge": 0.1371697815374074,
+    "sparks near (3-5 m) light": 1.2816829034361026,
+    "sparks mid (8-12 m) inside": 3.6984065764289706,
+    "sparks mid (8-12 m) edge": 0.22674288877841317,
+    "sparks mid (8-12 m) light": 1.3555377742065613,
+    "sparks far (17-24 m) edge": 0.31581642510215524,
+    "sparks far (17-24 m) light": 1.4023993769321879,
+    "debris (3-24 m) inside": 0.053046815414228406,
+    "debris (3-24 m) edge": 0.22373469860095346,
+    "debris (3-24 m) light": 1.3862365677380482,
+    "frame": 0.1411526472520427
+   }
+  },
+  "mcguire_k100_s0.0025": {
+   "f12": {
+    "sparks near (3-5 m) inside": 2.537024570924357,
+    "sparks near (3-5 m) edge": 0.20161019901994048,
+    "sparks near (3-5 m) light": 1.3649442958398057,
+    "sparks mid (8-12 m) inside": 2.374915717856611,
+    "sparks mid (8-12 m) edge": 0.2812778594625051,
+    "sparks mid (8-12 m) light": 1.3357956562615365,
+    "sparks far (17-24 m) edge": 0.2844033957119285,
+    "sparks far (17-24 m) light": 1.5081796822030284,
+    "debris (3-24 m) inside": 0.11412328746205264,
+    "debris (3-24 m) edge": 0.279853400142307,
+    "debris (3-24 m) light": 1.2712727976461844,
+    "frame": 0.19378958429977172
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 2.7570632137050897,
+    "sparks near (3-5 m) edge": 0.24324425256518908,
+    "sparks near (3-5 m) light": 1.4223048479019147,
+    "sparks mid (8-12 m) inside": 1.754591718678678,
+    "sparks mid (8-12 m) edge": 0.270207967069252,
+    "sparks mid (8-12 m) light": 1.3592958598886657,
+    "sparks far (17-24 m) edge": 0.3996788562421051,
+    "sparks far (17-24 m) light": 1.417303999840318,
+    "debris (3-24 m) inside": 0.20962550022058496,
+    "debris (3-24 m) edge": 0.40430807822425524,
+    "debris (3-24 m) light": 1.4655351109111299,
+    "frame": 0.21936703822604836
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 2.314899225782436,
+    "sparks near (3-5 m) edge": 0.16303152883521868,
+    "sparks near (3-5 m) light": 1.3087612529136488,
+    "sparks mid (8-12 m) inside": 2.1797402093555185,
+    "sparks mid (8-12 m) edge": 0.244567012352232,
+    "sparks mid (8-12 m) light": 1.2888376971445372,
+    "sparks far (17-24 m) edge": 0.3151546227783542,
+    "sparks far (17-24 m) light": 1.2707262782764648,
+    "debris (3-24 m) inside": 0.13953274916764608,
+    "debris (3-24 m) edge": 0.2223840112353871,
+    "debris (3-24 m) light": 1.2025866757161567,
+    "frame": 0.16128993326736477
+   }
+  },
+  "mcguire_k100_s0.01": {
+   "f12": {
+    "sparks near (3-5 m) inside": 2.6359174773217804,
+    "sparks near (3-5 m) edge": 0.2024915227699777,
+    "sparks near (3-5 m) light": 1.3693375853263743,
+    "sparks mid (8-12 m) inside": 2.4306367359161003,
+    "sparks mid (8-12 m) edge": 0.28256270276358486,
+    "sparks mid (8-12 m) light": 1.3404210156239809,
+    "sparks far (17-24 m) edge": 0.285299659596571,
+    "sparks far (17-24 m) light": 1.511931951708409,
+    "debris (3-24 m) inside": 0.11226386410780809,
+    "debris (3-24 m) edge": 0.28101502900928665,
+    "debris (3-24 m) light": 1.2743982874267539,
+    "frame": 0.19486280279360313
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 2.896575353280953,
+    "sparks near (3-5 m) edge": 0.2441709335225021,
+    "sparks near (3-5 m) light": 1.4275297806336589,
+    "sparks mid (8-12 m) inside": 1.8575337233205984,
+    "sparks mid (8-12 m) edge": 0.27163359147695304,
+    "sparks mid (8-12 m) light": 1.3643552941710442,
+    "sparks far (17-24 m) edge": 0.40173952238290767,
+    "sparks far (17-24 m) light": 1.4238095414189484,
+    "debris (3-24 m) inside": 0.2089169979503206,
+    "debris (3-24 m) edge": 0.40740924047439336,
+    "debris (3-24 m) light": 1.4721235451811305,
+    "frame": 0.2207534864987947
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 2.4337318595507664,
+    "sparks near (3-5 m) edge": 0.1637468408945923,
+    "sparks near (3-5 m) light": 1.3133332463671434,
+    "sparks mid (8-12 m) inside": 2.2878283367400307,
+    "sparks mid (8-12 m) edge": 0.24583503494607345,
+    "sparks mid (8-12 m) light": 1.294704630671101,
+    "sparks far (17-24 m) edge": 0.31690581323392275,
+    "sparks far (17-24 m) light": 1.2768609294392879,
+    "debris (3-24 m) inside": 0.13822491368740167,
+    "debris (3-24 m) edge": 0.22350065692643037,
+    "debris (3-24 m) light": 1.2078556108889145,
+    "frame": 0.16224580122188914
+   }
+  },
+  "mcguire_k100_s0.02": {
+   "f12": {
+    "sparks near (3-5 m) inside": 2.657363320038334,
+    "sparks near (3-5 m) edge": 0.2026386711713421,
+    "sparks near (3-5 m) light": 1.3703160023728986,
+    "sparks mid (8-12 m) inside": 2.438826056304696,
+    "sparks mid (8-12 m) edge": 0.2827241217865387,
+    "sparks mid (8-12 m) light": 1.3416184378552154,
+    "sparks far (17-24 m) edge": 0.2855246652736071,
+    "sparks far (17-24 m) light": 1.5129506948946077,
+    "debris (3-24 m) inside": 0.11170152378376245,
+    "debris (3-24 m) edge": 0.2811375814347962,
+    "debris (3-24 m) light": 1.2751336303922416,
+    "frame": 0.1950415531650742
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 2.946062446388736,
+    "sparks near (3-5 m) edge": 0.24426105920522362,
+    "sparks near (3-5 m) light": 1.428512637530713,
+    "sparks mid (8-12 m) inside": 1.8780376766521398,
+    "sparks mid (8-12 m) edge": 0.2717935791649656,
+    "sparks mid (8-12 m) light": 1.3649142795805216,
+    "sparks far (17-24 m) edge": 0.4017168598932677,
+    "sparks far (17-24 m) light": 1.423458962662388,
+    "debris (3-24 m) inside": 0.20880501457126108,
+    "debris (3-24 m) edge": 0.4080218692496951,
+    "debris (3-24 m) light": 1.4731778817020114,
+    "frame": 0.2210640084628854
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 2.4655309534286842,
+    "sparks near (3-5 m) edge": 0.1640509932104868,
+    "sparks near (3-5 m) light": 1.3150722687182324,
+    "sparks mid (8-12 m) inside": 2.3088970316863033,
+    "sparks mid (8-12 m) edge": 0.24649886621103712,
+    "sparks mid (8-12 m) light": 1.2975277267996266,
+    "sparks far (17-24 m) edge": 0.3187273976723018,
+    "sparks far (17-24 m) light": 1.2833529785790252,
+    "debris (3-24 m) inside": 0.1406406524064551,
+    "debris (3-24 m) edge": 0.22400409483567532,
+    "debris (3-24 m) light": 1.211420387331099,
+    "frame": 0.1626094627691116
    }
   }
  }
