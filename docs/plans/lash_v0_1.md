@@ -37,6 +37,11 @@ Presets (`tools/fx/lash/presets.json`, 9-key ramps over u' from the first lash t
 middle and last lash. Counts are per lid of one eye, set to the lashes the character shows (XGen guide counts are
 lower); curl is the measured value x 15/14 (a 16-point resample reads ~7 % low).
 
+Preset names (the user's pick, 2026-12-09): named by look, the measured character kept as `source` in
+presets.json. Winged = YN (long, curled, flaring at the outer corner), Natural = LD (medium, longer outward),
+Short Dense = Su (short, the densest), Subtle = ShaJia (the shortest, little curl), Doll = ALS (longest, most
+curled, spiky lower clumps). A new node starts on Winged. The tables below keep the characters' names.
+
 | Char | Lid | Lashed u | Length (x width) | Elevation deg | Curl deg | Fan deg | Count | Clumps (v0.1) | Width cm |
 |---|---|---|---|---|---|---|---|---|---|
 | YN | upper | 0.12-0.94 | 0.24 / 0.38 / 0.35 | 7 / -15 / -6 | 60 / 102 / 91 | 6 / 14 / 43 | 160 | 26 | 0.02 |
@@ -88,7 +93,7 @@ Output: open polylines with the groom's hair attributes: prim `name` (default `E
 
 ## Parameters (about 32)
 
-Lashes tab: Preset (YN, LD, Su, ShaJia, ALS), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
+Lashes tab: Preset (Winged, Natural, Short Dense, Subtle, Doll), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
 Skin, Centimetres per Unit, Seed, Points per Strand (12).
 Upper and Lower tabs, each: Count (0 = none), Start, End, ramps Length (x eye width), Elevation, Curl, Fan, Density,
 Clumped, Clump Size + Variation, Clump Amount + Variation, Strays + Angle, Width (cm). Hair tab: Name, Group, Width Profile, Color, Deform Radius.
