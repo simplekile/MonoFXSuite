@@ -186,9 +186,9 @@ ga = ba.geometry()
 moved = np.array([pt.position() for pt in ga.points()]) - pc
 check(not ba.errors() and np.abs(moved - np.array([1, 2, 3])).max() < 1e-3, f"animated skin input moves the lashes ({np.abs(moved - np.array([1, 2, 3])).max():.2e})")
 
-lash.parm("preset").set("Su")
+lash.parm("preset").set("short_dense")
 lash.hdaModule().cb_apply_preset({"node": lash})
-check(lash.evalParm("up_count") == 254 and lash.evalParm("dn_count") == 90, "preset Su sets both lids")
+check(lash.evalParm("up_count") == 254 and lash.evalParm("dn_count") == 90, "preset Short Dense sets both lids")
 
 print("ALL OK" if not FAIL else f"{len(FAIL)} FAILED")
 sys.exit(1 if FAIL else 0)
