@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, sparse hair where a lock widens (107 found, 106 checked).** 15 Helen locks under 60 % of the median
+  strands per area at u 0.5 (`t166_shading/NOTES.md`). Most is older than the rails (back_12 / 02, bang_01, base_09
+  the same before): that is the planned Multiply "Fill" effect, left there. The rails made two worse (hair_back_20
+  spreads 4.79 x its root area, was 2.17 x; mid density 37 % of round 1; back_04 61 %): the strand count reads the
+  record's width x depth while rail hair fills the card's real outline. Lead sent that part to 106 as its defect.
+  Trạng thái: ◐ 106 (rail strand count).
+
 - **2026-12-09, Shading becomes a quick shade (the user to 107 directly; sheets `t166_shading/out/sheet_quick_shade.png`,
   `sheet_gui_width.png`).** Not a Karma-matched melanin display: level 3 = one hair colour, darker roots, lighter tips,
   per-strand random, plus a Kajiya-Kay highlight from the camera (full Helen 0.40-0.49 s, so recomputed when the camera
