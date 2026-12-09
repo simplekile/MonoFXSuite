@@ -91,6 +91,10 @@ def test_properties_are_folder_tabs_one_shown_and_remembered(app, prefs) -> None
         app.processEvents()
         tabs = ui._props_tabs
         assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects", "advanced"]
+        # the user's pick "A" (2026-12-09): one segmented control on one line, as Rest | Anim
+        assert isinstance(tabs.layout().itemAt(0).widget(), U._Segmented)
+        assert isinstance(ui._deform_btn, U._Segmented)
+        assert "font-weight: 600" not in ui.styleSheet().split("QFrame#Segmented QToolButton:checked")[1].split("}")[0]
         assert tabs.buttons["settings"].isChecked()
         shown = [k for k, w in ui._props_pages.items() if w.isVisible()]
         assert shown == ["settings"]
@@ -196,6 +200,8 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
             assert max(r.minimumSizeHint().width() for r in rows) <= ui._scroll.viewport().width(), kind
         c.pick_cell("locks", 1, "skin")
         app.processEvents()
+        tabs = ui._props_tabs.buttons       # short words on one line: Advanced is More, "2 set" a number
+        assert tabs["advanced"].text() == "More" and tabs["settings"].y() == tabs["advanced"].y()
         if "measured" in ui._props_pages:      # Measured: one column, wrapped (the real names scrolled it sideways)
             box = ui._props_pages["measured"].findChild(QWidget, "Measured")
             assert box.layout().columnCount() == 1

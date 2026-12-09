@@ -2099,6 +2099,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   stays MonoFX's in Houdini. Properties are folder tabs (`_FolderTabs`, pref `props_tab`, every page built so in-place
   updates still find their rows); tight below `TIGHT_PX` 320 of layout width. A `_WrapRow` answers its height through
   its grid (`_WrapGrid.heightForWidth`): Qt asks a widget's layout, so the widget's own heightForWidth left it 0 high.
+- Rest | Anim and Properties' folder tabs are one segmented control, `ui._Segmented` (the user's pick "A" of three
+  mockups, 2026-12-09: "the toggle is crude", "tabs sink into the background and sit on the separator"): a track in the
+  field colour, the picked cell in the checked colour, no outline, never bold (a bold cell is wider: a pick moved the
+  others, and bold tabs asked 436 px of a 387 px column at UI 1.5). The tabs share the column on one line, never
+  wrap; tight shortens Advanced to More and "2 set" to its number, smaller padding, no side margin (fits 327 of 387 px
+  at 398 / UI 1.5). Mockups and grabs: sandbox `tests/t128_a5_rest/mockups_toggle`, `seg_a`.
 - Local region update speed (v0.3 patch, 2026-12-07; sandbox `tests/t144_regions_speed/`): a Width / Depth edit on
   char_Goat_Little (76 locks, 95 k skin prims) cost 6 s in the GUI and 10-15 s in hython; the answer is the same to the
   byte (both Goat scenes, 12 edits single-threaded, regions / data / outputs 0 and 1 against the build before; pytest's

@@ -149,7 +149,6 @@ def palette(t: dict[str, str]) -> dict[str, str]:
         "CHECKED": t["checkedSurface"], "CHECKED_HOVER": mix(t["checkedSurface"], t["fg"], 0.1),
         "CHECKED_PRESSED": mix(t["checkedSurface"], INK, 0.15), "PRESSED": t["pressed"],
         "FLAT_HOVER": t["hover"], "FLAT_PRESSED": t["pressed"],
-        "FTAB_ON": t["button"], "FTAB_ON_FG": t["buttonFg"], "FTAB_OFF": t["surfaceHigh"],
         "CHECK_OFF": t["fieldButton"], "CHECK_ON": t["checkedBase"], "CHECK_MARK": t["checkedFg"],
         "CHECK_BORDER": t["fieldButton"],
     }

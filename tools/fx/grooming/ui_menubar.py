@@ -11,8 +11,7 @@ on filled. Anim is greyed while no animated hair mesh is wired in, its tooltip s
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMenu, QMenuBar, QSizePolicy, QToolButton, QWidget, QHBoxLayout
+from PySide6.QtWidgets import QMenu, QMenuBar, QSizePolicy, QToolButton, QWidget
 
 from tools.fx.grooming import config
 from tools.fx.grooming import spine as S
@@ -221,25 +220,19 @@ def _fill_help(ui, m: QMenu) -> None:
 # Rest | Anim
 # ---------------------------------------------------------------------------
 def build_rest_anim(ui) -> QWidget:
-    holder = QWidget()
-    holder.setObjectName("RestAnim")
-    lay = QHBoxLayout(holder)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(0)
+    """Rest | Anim as one segmented control (`ui._Segmented`, the user's pick "A", 2026-12-09: two outlined buttons
+    with an accent edge read crude)."""
+    from tools.fx.grooming import ui as U   # ui imports this module at its top: import it late
     cells = {}
-    for k, (key, text, tip) in enumerate((("rest", "Rest", REST_TIP), ("anim", "Anim", ANIM_TIP))):
+    for key, text, tip in (("rest", "Rest", REST_TIP), ("anim", "Anim", ANIM_TIP)):
         b = QToolButton()
         b.setText(text)
-        b.setCheckable(True)
-        b.setProperty("toggle", True)
-        b.setProperty("cell", True)
-        b.setProperty("seg", "left" if k == 0 else "right")
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(tip)
         b.setAccessibleName(text)
         b.clicked.connect(lambda _c=False, on=(key == "anim"): _clicked(ui, on))
-        lay.addWidget(b)
         cells[key] = b
+    holder = U._Segmented(ui.z, list(cells.values()))
+    holder.setAccessibleName("Rest or Anim")
     ui._rest_anim = cells
     set_rest_anim(ui, False, False)
     return holder

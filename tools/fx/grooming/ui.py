@@ -49,7 +49,7 @@ import os
 import sys
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (
@@ -211,11 +211,8 @@ ROLE_ICON = Qt.ItemDataRole.UserRole + 2    # the eye icon, painted by _IconDele
 ROLE_QUIET = Qt.ItemDataRole.UserRole + 3   # True: the default state, drawn only on hover or selection
 ROLE_EYE = Qt.ItemDataRole.UserRole + 4     # (icon name, colour) of the eye cell: a FAINT one is lighter on a selected row
 FAINT_ON_SELECTED = "#868694"   # FAINT on SELECTED / selected + hover is 2.1-2.4:1; this is 3.2:1 on selected + hover
-# A5 look B (t128): Houdini's folder tabs and checkboxes in the MonoFX palette; under Houdini's theme
-# `theme_tokens.palette` sets them from its tokens (open tab = button, checkbox = checkedBase / checkedFg)
-FTAB_ON = "#3a3a44"
-FTAB_ON_FG = "#ededf0"
-FTAB_OFF = "#1d1d22"
+# A5 look B (t128): checkboxes in the MonoFX palette; under Houdini's theme `theme_tokens.palette` sets them from
+# its tokens (checkedBase / checkedFg)
 CHECK_OFF = "#18181d"
 CHECK_ON = "#1f2a45"
 CHECK_MARK = "#5b8cff"
@@ -408,6 +405,14 @@ def _sheet(z: Sz) -> str:
     QToolButton[seg="left"] {{ border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-right-width: 1px; }}
     QToolButton[seg="mid"] {{ border-radius: 0px; border-left-width: 0px; border-right-width: 1px; }}
     QToolButton[seg="right"] {{ border-top-left-radius: 0px; border-bottom-left-radius: 0px; border-left-width: 0px; }}
+    QFrame#Segmented {{ background: {BG_RAISED}; border: none; border-radius: {p(5)}px; }}
+    QFrame#Segmented QToolButton {{ background: transparent; color: {TEXT_LABEL}; border: none; border-radius: {p(4)}px;
+                                    padding: {p(3)}px {p(10)}px; font-size: {p(14)}px; font-weight: 400; }}
+    QFrame#Segmented QToolButton:hover {{ background: {BG_HOVER}; color: {TEXT_PRIMARY}; }}
+    QFrame#Segmented QToolButton:checked {{ background: {K.CHECKED}; color: {TEXT_PRIMARY}; }}
+    QFrame#Segmented QToolButton:checked:hover {{ background: {K.CHECKED_HOVER}; }}
+    QFrame#Segmented QToolButton:disabled {{ background: transparent; color: {TEXT_META}; }}
+    QFrame#Segmented[tight="true"] QToolButton {{ padding: {p(3)}px {p(4)}px; font-size: {p(13)}px; }}
     QPushButton#Section {{ background: transparent; border: none; border-bottom: 1px solid {LINE}; border-radius: 0px;
                            color: {TEXT_LABEL}; text-align: left; padding: {p(3)}px 0px; font-size: {p(13)}px;
                            font-weight: 600; letter-spacing: 1px; }}
@@ -481,12 +486,6 @@ def _sheet(z: Sz) -> str:
     {ROOT} QLabel[parmlabel="true"] {{ color: {TEXT_LABEL}; font-weight: 400; }}
     {ROOT} QLabel[parmlabel="true"][own="true"] {{ color: {TEXT_PRIMARY}; font-weight: 600; }}
     QLineEdit[value="true"] {{ font-family: "{mono}"; font-size: {p(15)}px; }}
-    QWidget#FolderTabs {{ border-bottom: {p(2)}px solid {FTAB_ON}; background: transparent; }}
-    QToolButton#FolderTab {{ background: {FTAB_OFF}; color: {TEXT_PRIMARY}; border: none; border-radius: 0px;
-                            border-top-left-radius: {p(3)}px; border-top-right-radius: {p(3)}px;
-                            padding: {p(4)}px {p(9)}px; font-size: {p(14)}px; }}
-    QToolButton#FolderTab:hover {{ background: {BG_HOVER}; }}
-    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; }}
     QCheckBox {{ color: {TEXT_PRIMARY}; spacing: {p(7)}px; font-size: {p(15)}px; background: transparent;
                 min-height: {max(24, p(28))}px; }}
     QCheckBox::indicator {{ width: {p(14)}px; height: {p(14)}px; border: {b}px solid {CHECK_BORDER};
@@ -548,6 +547,12 @@ def _theme_sheet(z: Sz) -> str:
     QSlider[mixed="true"]::sub-page:horizontal {{ background: {t["field"]}; }}
     QWidget[setting="true"] {{ border-bottom: none; }}
     QWidget[setting="true"]:hover {{ background: {t["hover"]}; }}
+    QFrame#Segmented {{ background: {t["field"]}; }}
+    QFrame#Segmented QToolButton {{ background: transparent; color: {t["fg"]}; border: none; }}
+    QFrame#Segmented QToolButton:hover {{ background: {t["hover"]}; color: {t["fg"]}; }}
+    QFrame#Segmented QToolButton:checked {{ background: {t["checkedSurface"]}; color: {t["checkedSurfaceFg"]}; }}
+    QFrame#Segmented QToolButton:checked:hover {{ background: {TT.mix(t["checkedSurface"], t["fg"], 0.1)}; }}
+    QFrame#Segmented QToolButton:disabled {{ background: transparent; color: {t["dim"]}; }}
     QWidget#Measured {{ background: {t["surface"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
     QWidget#Banner {{ background: {t["surfaceHigh"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
 """
@@ -1450,15 +1455,42 @@ PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "E
 PREF_PROPS_TAB = "props_tab"
 
 
-class _FolderTabs(QWidget):
-    """Houdini's parameter folder tabs: a row of tabs over a line in the button colour, the open one filled with it.
-    Each tab may carry a count in the meta colour ("Settings  2 set", "Effects  4"). Clicking one calls
-    `on_pick(key)`; it wraps to a second line when the column is narrower than the tabs."""
+class _Segmented(QFrame):
+    """One segmented control (the user's pick "A", 2026-12-09, over a switch and underlined words; "the toggle is
+    crude", "tabs sink into the background and sit on the separator"): a track in the field colour, the picked cell
+    filled with the checked colour, no outline. Rest | Anim and Properties' folder tabs both use it. The fill alone
+    marks the pick, never bold: a bold cell is wider, and a pick moved the others (and bold tabs asked 436 px of a
+    387 px column at UI 1.5). *stretch*: the cells share the width. *tight*: smaller text and padding (a 398 px
+    pane at UI 1.5)."""
 
-    def __init__(self, z: Sz, tabs: list[tuple[str, str, str]], current: str, on_pick: Callable[[str], None]):
+    def __init__(self, z: Sz, buttons: list[QToolButton], stretch: bool = False, tight: bool = False):
+        super().__init__()
+        self.setObjectName("Segmented")
+        self.setProperty("tight", bool(tight))
+        lay = QHBoxLayout(self)
+        pad = z.px(2)
+        lay.setContentsMargins(pad, pad, pad, pad)
+        lay.setSpacing(0)
+        for b in buttons:
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding if stretch else QSizePolicy.Policy.Preferred,
+                            QSizePolicy.Policy.Fixed)
+            lay.addWidget(b)
+
+
+class _FolderTabs(QWidget):
+    """Properties' pages as one segmented control (`_Segmented`, the user's pick "A", 2026-12-09) across the
+    column: one line always, never wrapping onto the line under it. Each tab may carry a count ("Settings  2 set",
+    "Effects  4"); *tight* shortens the words (Advanced -> More, "Settings 2") so the four fit 265 layout px.
+    Clicking one calls `on_pick(key)`."""
+
+    SHORT = {"advanced": "More"}
+
+    def __init__(self, z: Sz, tabs: list[tuple[str, str, str]], current: str, on_pick: Callable[[str], None],
+                 tight: bool = False):
         super().__init__()
         self.setObjectName("FolderTabs")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.buttons: dict[str, QToolButton] = {}
         made = []
         for key, title, count in tabs:
@@ -1466,7 +1498,9 @@ class _FolderTabs(QWidget):
             b.setObjectName("FolderTab")
             b.setCheckable(True)
             b.setChecked(key == current)
-            b.setText(f"{title}  {count}" if count else title)
+            if tight:
+                title, count = self.SHORT.get(key, title), count.split(" ")[0]
+            b.setText((f"{title} {count}" if tight else f"{title}  {count}") if count else title)
             b.setAccessibleName(f"{title} tab")
             b.setToolTip({"settings": "The settings of the selection: bold = set here",
                           "measured": "Measured from the hair mesh in the last cook",
@@ -1476,9 +1510,10 @@ class _FolderTabs(QWidget):
             self.buttons[key] = b
             made.append(b)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(z.px(6), z.px(4), z.px(6), 0)
+        side = 0 if tight else z.px(6)    # tight: the column's own margin is enough (tabs asked 402 px of 387)
+        lay.setContentsMargins(side, z.px(4), side, z.px(6))
         lay.setSpacing(0)
-        lay.addWidget(_WrapRow(made, z.px(2)))
+        lay.addWidget(_Segmented(z, made, stretch=True, tight=tight))
 
     def set_current(self, key: str) -> None:
         for k, b in self.buttons.items():
@@ -3005,7 +3040,7 @@ class GroomingUI(QWidget):
             shown = [k for k, _t in PROPS_TABS if k in pages]
             current = self._props_tab if self._props_tab in pages else shown[0]
             tabs = _FolderTabs(z, [(k, t, counts.get(k, "")) for k, t in PROPS_TABS if k in pages], current,
-                               self.set_props_tab)
+                               self.set_props_tab, tight=bool(getattr(self, "_tight", False)))
             lay.addWidget(tabs)
             for k in shown:   # into the layout first: a widget shown without a parent is a window that flashes up
                 lay.addWidget(pages[k])
