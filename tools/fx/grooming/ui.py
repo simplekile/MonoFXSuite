@@ -1799,7 +1799,7 @@ class GroomingUI(QWidget):
         self._icons: list[tuple[Any, str, str, int]] = []  # (button, icon, colour, px at size 1)
         self._icon_buttons: list[QToolButton] = []   # 28 px icon buttons, sized again with the UI size
         self._message_full = ""   # the result line's whole text (the label may show it cut to two lines)
-        self._child_focus: tuple[QWidget | None, float] = (None, 0.0)   # `_focus_back`
+        self._child_focus: tuple[QWidget | None, float] = (None, 0.0)   # `event`
         QApplication.instance().focusChanged.connect(self._note_focus)
         prefs = load_prefs()
         self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
@@ -2596,7 +2596,9 @@ class GroomingUI(QWidget):
     # passed F2, typed names and Del on to its parent, Houdini's viewer pane, and its hotkeys ran ("Set Keys on All
     # Channels", t128 A5 GUI p12). The root hands its keys to the widget that had the focus last (the tree after a
     # row click). It never moves the focus back itself: done on the press, that left a real drag of a stack row
-    # hanging (the same GUI run, p05).
+    # hanging (the same GUI run, p05). The child's own `event` is called, not `sendEvent`: Qt passes a key the child
+    # does not take on to its parents, back to this root, which forwarded it again (083's rerun: an Alt looped
+    # 4,000 times in a millisecond, and the Esc of a Section drag never reached the tool).
     _KEY_EVENTS = (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
 
     def _note_focus(self, _old, new) -> None:
@@ -2619,7 +2621,7 @@ class GroomingUI(QWidget):
         if event.type() in self._KEY_EVENTS:
             w = self._key_target()
             if w is not None:
-                QApplication.sendEvent(w, event)
+                w.event(event)                   # no propagation: see the note above
                 if event.type() == QEvent.Type.ShortcutOverride:
                     return event.isAccepted()    # not taken: the panel's own shortcuts (Ctrl+Z ...) still run
                 return True                      # never on to Houdini's pane

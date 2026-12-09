@@ -188,3 +188,15 @@ def test_live_hair_is_a_menu_toggle_of_the_tool_record() -> None:
 
 
 from test_grooming_controller import app, prefs  # noqa: E402,F401  (pytest fixtures)
+
+
+def test_a_tilt_drag_turns_every_handle_of_a_lock_one_way() -> None:
+    """083's rerun s17: the falloff's neighbours took their own view sign, so handle 0 turned +10 deg while handles 1-3
+    went -20 / -30 / -20. One sign a lock: the handle dragged from, else the lock's first picked handle."""
+    signs = {(32, 2): -1.0, (32, 0): 1.0, (7, 1): 1.0, (7, 3): -1.0}
+    assert pk.lock_tilt_signs([(32, 2), (7, 1), (7, 3)], signs) == {32: -1.0, 7: 1.0}
+    assert pk.lock_tilt_signs([(32, 2), (7, 1), (7, 3)], signs, lead=(7, 3)) == {32: -1.0, 7: -1.0}
+    assert pk.lock_tilt_signs([], {}) == {}
+    weights = pk.falloff_weights([(32, 2)], {32: 5}, 2)
+    one = pk.lock_tilt_signs([(32, 2)], signs, lead=(32, 2))
+    assert {k: one[i] * w for (i, k), w in weights.items()} == {k: -w for (_i, k), w in weights.items()}

@@ -2163,18 +2163,24 @@ class PointsTool(object):
         widens, Ctrl + Shift thickens (`points_keys.section_drag`), weighted onto neighbours by the falloff. From an
         unpicked handle that handle becomes the pick, written with the drag at release (one undo step)."""
         pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        lead = None
         if c["kind"] == "disc":
             lid, k = c["hit"]
+            lead = (lid, k)
             if (lid, k) not in pairs:
                 new = pk.click_handle(self.picks, lid, k, c["shift"] and not c["ctrl"], False)
                 c["new_picks"] = new
                 pairs = [(i, kk) for i, kk in new.handle_list() if i in self.locks]
         which, _v = pk.section_drag(0.0, c["shift"], c["ctrl"], _ui_scale())
         c.update(kind="sdrag", which=which, value=0.0 if which == "tilt" else 1.0, pairs=pairs)
-        # v0.3 note 8: the tilt's sign follows the view, per handle (its tangent against the camera), so the part of
-        # the section the viewer watches turns the way the mouse goes, from the root side, the tip side or side-on
+        # v0.3 note 8: the tilt's sign follows the view (a handle's tangent against the camera), so the part of the
+        # section the viewer watches turns the way the mouse goes, from the root side, the tip side or side-on. ONE sign
+        # a lock for the drag (`points_keys.lock_tilt_signs`): the handle dragged from, else the lock's first picked;
+        # each handle's own sign twisted the lock under a falloff (083's rerun, s17)
         c["view"] = self._view_dirs()
-        self.tilt_signs = {(i, k): self._section_sign(i, k, c["view"]) for i, k in pairs} if which == "tilt" else {}
+        own = {(i, k): self._section_sign(i, k, c["view"]) for i, k in pairs} if which == "tilt" else {}
+        c["lock_signs"] = pk.lock_tilt_signs(pairs, own, lead)
+        self.tilt_signs = {(i, k): c["lock_signs"][i] for i, k in pairs if i in c["lock_signs"]}
         if not pairs:
             _say("MONO Grooming: pick handles first (click a disc, Ctrl + A all)")
 
@@ -2564,7 +2570,8 @@ class PointsTool(object):
 
     def _section_by(self, c, value: float):
         """{lock: {handle: radians added | multiplier}} a section drag at `value` writes: the picked handles' own, x the
-        falloff's weight on their neighbours (tilt signed per handle by the view, note 8); and the weights."""
+        falloff's weight on their neighbours (tilt signed by the view, one sign a lock: `lock_tilt_signs`); and the
+        weights."""
         import math
         which = c["which"]
         if "weights_raw" not in c:
@@ -2574,7 +2581,8 @@ class PointsTool(object):
         by: dict = {}
         for (i, k), w in weights.items():
             if which == "tilt":
-                sign = self.tilt_signs.get((i, k)) or self._section_sign(i, k, c.get("view"))
+                sign = (c.get("lock_signs") or {}).get(i) or self.tilt_signs.get((i, k)) or \
+                    self._section_sign(i, k, c.get("view"))
                 by.setdefault(i, {})[k] = math.radians(value) * w * sign
             else:
                 by.setdefault(i, {})[k] = value ** w

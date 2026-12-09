@@ -1016,6 +1016,20 @@ def section_tag(which: str, value: float, n_picked: int = 0, falloff: int = 0) -
     return head + ("  (" + ", ".join(more) + ")" if more else "")
 
 
+def lock_tilt_signs(pairs, signs: dict, lead=None) -> dict:
+    """{lock: sign} of a Section tilt drag: ONE sign a lock for the whole drag, the dragged handle's (`lead`) on its lock,
+    else the lock's first picked handle's (`signs`, the view's per handle, note 8). Every handle the drag moves on that
+    lock, the falloff's neighbours too, turns the same way: each neighbour's own view sign made a falloff drag twist
+    the lock (083's rerun, s17: handle 0 +10 deg while 1-3 went -20 / -30 / -20)."""
+    out: dict = {}
+    if lead is not None and tuple(lead) in signs:
+        out[lead[0]] = signs[tuple(lead)]
+    for i, k in pairs:
+        if i not in out and (i, k) in signs:
+            out[i] = signs[(i, k)]
+    return out
+
+
 def falloff_weights(pairs, counts: dict, n: int) -> dict:
     """{(lock, k): weight}: the picked handles 1, and with falloff `n` the handles up to n places from a picked one on
     the same lock 1 - d / (n + 1) (the largest when two picks reach one). `counts`: {lock: handle count}."""

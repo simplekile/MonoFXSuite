@@ -95,3 +95,33 @@ def test_the_root_moves_no_focus_itself(app, prefs) -> None:  # noqa: F811
         assert QApplication.focusWidget() is ui
     finally:
         ui.close()
+
+
+def test_a_key_the_tree_ignores_reaches_it_once(app, prefs) -> None:  # noqa: F811
+    """083's rerun: Qt passed a key the tree did not take (Alt) back up to the root, which forwarded it again, ~4,000
+    times in a millisecond; the Esc of a Section drag then never reached the tool."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtTest import QTest
+    _adapter, ui, _c = _panel(app)
+    tree = ui._tree
+    seen = []
+    own = tree.event
+
+    def counted(ev):
+        if ev.type() in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride):
+            seen.append(int(ev.type()))
+        return own(ev)
+    try:
+        _root_focused_after_a_tree_press(app, ui)
+        tree.event = counted
+        for key in (Qt.Key.Key_Alt, Qt.Key.Key_Escape):
+            seen.clear()
+            QTest.keyPress(ui, key)
+            QTest.keyRelease(ui, key)
+            _settle(app)
+            if key == Qt.Key.Key_Alt:          # Esc is a panel shortcut: its press never reaches the tree
+                assert seen.count(int(QEvent.Type.KeyPress)) == 1, (key, seen)
+            assert len(seen) <= 2, (key, seen)
+    finally:
+        del tree.event
+        ui.close()

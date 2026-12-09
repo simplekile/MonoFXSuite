@@ -1509,8 +1509,11 @@ def s18_unpicked_and_esc():
     yield from g_drag(line(a, (a[0] + 60 * _scale(), a[1]), 18), ms=20, settle=1600)
     t1 = tilts_deg(B)
     lab = new_labels(before)
+    # note 8: the view gives the sign; what the artist sees is the drag's tip ("Tilt -30 deg"), recorded as `signs`
+    last = (S["gps"].STATS.get("drags") or [{}])[-1]
+    sign = float((last.get("signs") or {}).get(f"{B},{k}", 1.0))
     check("s18_drag_from_unpicked_picks_and_tilts_one_step", sorted(picks().handles.get(B, [])) == [k] and
-          abs((t1[k] - t0[k]) - 30) <= 1.0 and abs(t1[2] - t0[2]) < 1e-6 and lab == [S["config"].UNDO_SPINE["tilt"]],
+          abs((t1[k] - t0[k]) - 30 * sign) <= 1.0 and abs(t1[2] - t0[2]) < 1e-6 and lab == [S["config"].UNDO_SPINE["tilt"]],
           picks=repr(picks()), delta=[round(x - y, 2) for x, y in zip(t1, t0)], new_undo=lab)
     snap = _snap([B])
     e = empty_spot()
