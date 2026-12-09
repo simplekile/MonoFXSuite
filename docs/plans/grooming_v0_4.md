@@ -1468,7 +1468,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   label renamed (5; Exclusive is replaced by the decided preset row + sliders); the next version prefilled (6); filter
   keywords, the Skin line, "Automatic" explained (7). Needs the user: (1) amber selection and the activation icon on
   every row, which is the user's pick of the Scene Graph grammar (v0.3). "Hair color" goes to 107's Viewport color.
-  Trạng thái: ○ (rename round); ? (1) the user.
+  Contrast addendum (screenshot pixels, to confirm with `contrast_check.py`): strand counts 3.69:1 (need 4.5);
+  a dimmed name on the amber selection 2.59:1 (full-contrast text on the selection); the excluded icon's grey
+  dot 1.6:1 (a glyph reaching 3:1 if (1)-after is picked). Mockup of (1): `E:/00 Project/.claude/mockups/
+  grooming_activation_icon_before_after.png`. Trạng thái: ○ (rename round); ? (1) the user.
 
 - **2026-12-10, two bugs from the user's GUI check, to 111 (the user: "Cho kiểm luôn").** (1) Edit points drag
   preview: the 48 carried strands leave the carried outline on a big bend (hair_bang_01, a kinked S). (2) A double-click
