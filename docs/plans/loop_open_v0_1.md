@@ -189,6 +189,16 @@ a thin sliver. Now Build takes loops side by side (the user's pick over a Hold s
   0 of 898 faces flipped. Sphere test: the outer loop of a three-loop band moves 1.02x the curve's loop (0.48x
   without the band). Checks: `test_band`, the `test_band_*` logic tests.
 
+### Update Loops (the user's ask, 2026-12-10: "ko sửa đc selection cho rig đã tạo à")
+
+Changing a rig's loops meant Remove then Build, which lost the name, Radius, Slide, Meet and the pivot. The rig
+row has **Update Loops** (refresh icon, Edit Mode on the rig's mesh): the selection is read first (a bad one is
+refused and the rig stays as it was), then the rig is removed and built again on the new loop or band with the same
+name, controls per side (`loop_open_logic.controls_per_side`), Radius, Slide on sphere, Meet, pivot location and
+modifier position; saved shape keys are not touched. The controls go back to rest: a new loop has other vertices,
+so a dragged pose cannot carry over (save it as a shape key first). A rig whose controls are shared with a
+duplicated mesh is refused (Remove and Build). One undo step; it stays in Edit Mode. Check: `test_update_loops`.
+
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 
 ```

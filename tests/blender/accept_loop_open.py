@@ -594,6 +594,70 @@ def test_band() -> None:
     check("band: Remove takes the hold attribute off", held not in ob.data.attributes)
 
 
+def test_update_loops() -> None:
+    """Update Loops (the user's ask, 2026-12-10): a built rig takes a new selection and keeps its
+    name, settings, pivot and saved shape keys."""
+    fresh()
+    ob = sphere()
+    r4, r5, r6 = (ring_near_top(ob, i) for i in (4, 5, 6))
+    build(ob, r4, name="Eye")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    mod = loop_open._modifier(ob, "Eye")
+    loop_open_nodes.set_input(mod, "Radius", 0.33)
+    loop_open_nodes.set_input(mod, "Slide on Sphere", False)
+    loop_open._curve(ob, "Eye")["monofx_meet"] = 0.7
+    piv = bpy.data.objects["LoopRig_Eye_pivot"]
+    piv.location = (0.0, 0.0, 0.1)
+    bpy.ops.object.monofx_loop_open_close(rig="Eye")
+    bpy.ops.object.monofx_loop_open_save_shape(rig="Eye")
+    n_obj = len(bpy.data.objects)
+
+    select_only(ob, r4 + r5)
+    has_op = hasattr(bpy.ops.mesh, "monofx_loop_open_update")
+    res = bpy.ops.mesh.monofx_loop_open_update(rig="Eye") if has_op else {"MISSING"}
+    bpy.ops.object.mode_set(mode="OBJECT")
+    check("update: finished", res == {"FINISHED"}, res)
+    if res != {"FINISHED"}:
+        return
+    mod = loop_open._modifier(ob, "Eye")
+    curve = loop_open._curve(ob, "Eye")
+    check("update: same rig, one only", loop_open.find_rigs(ob) == ["Eye"], loop_open.find_rigs(ob))
+    check("update: modifier on top", ob.modifiers[0] == mod)
+    check("update: Radius kept", abs(loop_open_nodes.get_input(mod, "Radius") - 0.33) < 1e-6)
+    check("update: Slide kept", loop_open_nodes.get_input(mod, "Slide on Sphere") == False)  # noqa: E712
+    check("update: Meet kept", abs(curve["monofx_meet"] - 0.7) < 1e-6)
+    piv = bpy.data.objects.get("LoopRig_Eye_pivot")
+    check("update: pivot kept", piv is not None and (piv.location - Vector((0, 0, 0.1))).length < 1e-6,
+          piv.location if piv else None)
+    check("update: controls per side kept", len(loop_open._controls(curve)) == 8)
+    check("update: no objects left over", len(bpy.data.objects) == n_obj, (len(bpy.data.objects), n_obj))
+    check("update: controls at rest", curve["monofx_state"] == ""
+          and np.abs(evaluated_positions(ob) - base_positions(ob)).max() < 1e-5)
+    held = loop_open.hold_name("Eye")
+    h = np.array([d.value for d in ob.data.attributes[held].data]) if held in ob.data.attributes else None
+    check("update: the new band is held", h is not None and set(np.where(h > 0.5)[0]) == set(r5))
+    check("update: saved shape key stays", ob.data.shape_keys.key_blocks.get("Eye_close") is not None)
+
+    select_only(ob, r6)
+    bpy.ops.mesh.monofx_loop_open_update(rig="Eye")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    t = loop_params(ob, "Eye")
+    check("update: one loop moves the curve", sorted(np.where(t >= 0)[0].tolist()) == sorted(r6))
+    check("update: one loop drops the hold", held not in ob.data.attributes)
+
+    patch = [i for i, p in enumerate(base_positions(ob)) if p[2] > 0.95]
+    select_only(ob, patch)
+    try:
+        res = bpy.ops.mesh.monofx_loop_open_update(rig="Eye")
+    except RuntimeError as e:
+        res = {"CANCELLED", str(e)}
+    bpy.ops.object.mode_set(mode="OBJECT")
+    t = loop_params(ob, "Eye")
+    check("update: a bad selection leaves the rig", "FINISHED" not in res
+          and sorted(np.where(t >= 0)[0].tolist()) == sorted(r6)
+          and len(bpy.data.objects) == n_obj, res)
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
 test_review_fixes()
@@ -606,6 +670,7 @@ test_user_test_fixes()
 test_lips_touching()
 test_open_wide()
 test_band()
+test_update_loops()
 
 if FAILED:
     print("FAILED:", ", ".join(FAILED))

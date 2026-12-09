@@ -219,6 +219,11 @@ def control_ts(closed: bool, k: int) -> np.ndarray:
     return np.linspace(0.0, 1.0, 2 * k + 3)
 
 
+def controls_per_side(n_controls: int, closed: bool) -> int:
+    """``k`` back from a rig's control count (the inverse of ``control_ts``)."""
+    return max(1, (n_controls - 2) // 2 if closed else (n_controls - 3) // 2)
+
+
 def control_pairs(closed: bool, k: int) -> list[tuple[int, int]]:
     last = 2 * k + 2
     pairs = [(i, last - i) for i in range(1, k + 1)]

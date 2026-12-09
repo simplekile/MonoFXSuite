@@ -174,6 +174,38 @@ def _ensure_object_mode(context: Context) -> None:
         bpy.ops.object.mode_set(mode="OBJECT")
 
 
+class _Selection:
+    """The selected loop (and the loops held beside it), read in Edit Mode before any change."""
+
+    def __init__(self, ob) -> None:
+        bm = bmesh.from_edit_mesh(ob.data)
+        bm.verts.ensure_lookup_table()
+        sel_v = [v.index for v in bm.verts if v.select]
+        sel_e = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.select]
+        pos = np.array([tuple(v.co) for v in bm.verts], dtype=float)
+        mirror = _mirror(ob)
+        held: list[int] = []
+        try:
+            order, closed = lo.order_loop(sel_v, sel_e)
+        except lo.LoopError:
+            # several loops side by side: the curve on the opening's edge, the rest held
+            sv = set(sel_v)
+            edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges
+                     if e.verts[0].index in sv and e.verts[1].index in sv]
+            faces = [tuple(v.index for v in f.verts) for f in bm.faces
+                     if all(v.index in sv for v in f.verts)]
+            loop_v, loop_e = lo.band_loop(sel_v, edges, faces, pos, mirror)
+            order, closed = lo.order_loop(loop_v, loop_e)
+            held = sorted(sv - set(loop_v))
+        lo.check_open_ends(pos[order], closed, mirror)
+        self.fr = lo.loop_frame(order, pos, closed, mirror)
+        self.pos = pos
+        self.closed = closed
+        self.mirror = mirror
+        self.held = held
+        self.ring_pts = pos[_rings(bm, self.fr.order)]
+
+
 class MONOFX_OT_loop_open_build(Operator):
     bl_idname = "mesh.monofx_loop_open_build"
     bl_label = "Build from Selected Loop"
@@ -190,32 +222,11 @@ class MONOFX_OT_loop_open_build(Operator):
 
     def execute(self, context: Context) -> set[str]:
         ob = context.active_object
-        bm = bmesh.from_edit_mesh(ob.data)
-        bm.verts.ensure_lookup_table()
-        sel_v = [v.index for v in bm.verts if v.select]
-        sel_e = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.select]
-        pos = np.array([tuple(v.co) for v in bm.verts], dtype=float)
-        mirror = _mirror(ob)
-        held: list[int] = []
         try:
-            try:
-                order, closed = lo.order_loop(sel_v, sel_e)
-            except lo.LoopError:
-                # several loops side by side: the curve on the opening's edge, the rest held
-                sv = set(sel_v)
-                edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges
-                         if e.verts[0].index in sv and e.verts[1].index in sv]
-                faces = [tuple(v.index for v in f.verts) for f in bm.faces
-                         if all(v.index in sv for v in f.verts)]
-                loop_v, loop_e = lo.band_loop(sel_v, edges, faces, pos, mirror)
-                order, closed = lo.order_loop(loop_v, loop_e)
-                held = sorted(sv - set(loop_v))
-            lo.check_open_ends(pos[order], closed, mirror)
-            fr = lo.loop_frame(order, pos, closed, mirror)
+            sel = _Selection(ob)
         except lo.LoopError as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
-        ring_pts = pos[_rings(bm, fr.order)]
 
         # The eyeball: another selected mesh that is not part of a rig.
         eyeball = next(
@@ -229,89 +240,154 @@ class MONOFX_OT_loop_open_build(Operator):
         if eyeball is not None:
             pivot = np.array(ob.matrix_world.inverted() @ eyeball.matrix_world.translation)
         else:
-            pivot, _r = lo.fit_sphere(ring_pts)
+            pivot, _r = lo.fit_sphere(sel.ring_pts)
 
         _ensure_object_mode(context)
         if eyeball is not None:
             eyeball.select_set(False)
 
         existing = set(find_rigs(ob))
-        rig = self.rig_name.strip() or lo.default_rig_name(float(pos[fr.order][:, 0].mean()), existing)
+        x_mean = float(sel.pos[sel.fr.order][:, 0].mean())
+        rig = self.rig_name.strip() or lo.default_rig_name(x_mean, existing)
         if rig in existing:
             rig = lo.unique_name(rig, existing)
-
-        k = self.controls_per_side
-        ts = lo.control_ts(closed, k)
-        lp = pos[fr.order]
-        pts = np.array([_point_at(lp, fr.t, closed, float(tv)) for tv in ts])
-        size = max(fr.width, 1e-4) * 0.06
-
-        coll = _rig_collection(context, f"LoopRig_{ob.name}_{rig}")
-        corners = (0, k + 1) if closed else (k + 1,)
-        live = _new_curve(f"LoopRig_{rig}_curve", pts, closed, ob, coll, corners)
-        rest = _new_curve(f"LoopRig_{rig}_rest", pts, closed, ob, coll, corners)
-        rest.hide_render = True
-        rest.hide_set(True)
-        live.hide_select = True
-        live.show_in_front = True
-        live.hide_render = True
-        for i, p in enumerate(pts):
-            e = _new_empty(f"LoopRig_{rig}_ctrl_{i}", p, "SPHERE", size, ob, coll)
-            e["monofx_rest"] = [float(x) for x in p]
-            e.hide_render = True
-            if not closed and mirror is not None and i in (0, len(pts) - 1):
-                e.lock_location[mirror.axis] = True
-            hook = live.modifiers.new(f"ctrl_{i}", "HOOK")
-            hook.object = e
-            hook.vertex_indices_set([3 * i, 3 * i + 1, 3 * i + 2])
-            hook.matrix_inverse = Matrix.Translation(-Vector(p))
-        piv = _new_empty(f"LoopRig_{rig}_pivot", pivot, "PLAIN_AXES", size * 2.0, ob, coll)
-        piv.hide_render = True
-
-        live["monofx_loop_rig"] = rig
-        live["monofx_closed"] = closed
-        live["monofx_meet"] = 0.3 if closed else 0.5
-        live["monofx_pairs"] = [x for pair in lo.control_pairs(closed, k) for x in pair]
-        live["monofx_state"] = ""
-
-        name = attr_name(rig)
-        if name in ob.data.attributes:
-            ob.data.attributes.remove(ob.data.attributes[name])
-        attr = ob.data.attributes.new(name, "FLOAT", "POINT")
-        vals = np.full(len(ob.data.vertices), -1.0)
-        vals[fr.order] = lo.polyline_params(pos[fr.order], _evaluated_points(context, rest), closed)
-        attr.data.foreach_set("value", vals)
-        hname = hold_name(rig)
-        if hname in ob.data.attributes:
-            ob.data.attributes.remove(ob.data.attributes[hname])
-        if held:
-            hattr = ob.data.attributes.new(hname, "FLOAT", "POINT")
-            hv = np.zeros(len(ob.data.vertices))
-            hv[held] = 1.0
-            hattr.data.foreach_set("value", hv)
-
-        ng = loop_open_nodes.ensure_node_group()
-        mod = ob.modifiers.new(MOD_PREFIX + rig, "NODES")
-        mod.node_group = ng
-        for key, value in (
-            ("Curve", live),
-            ("Rest Curve", rest),
-            ("T Attribute", name),
-            ("Hold Attribute", hname if held else ""),
-            ("Radius", 0.5 * fr.width),
-            ("Slide on Sphere", closed),
-            ("Pivot", piv),
-            ("Mirror Axis", mirror.axis if mirror else -1),
-            ("Mirror Origin", mirror.origin if mirror else 0.0),
-            ("Pair Total", float((len(pts) - (0 if closed else 1)) * loop_open_nodes.CURVE_RESOLUTION)),
-        ):
-            loop_open_nodes.set_input(mod, key, value)
-        ob.modifiers.move(len(ob.modifiers) - 1, 0)
-
-        context.view_layer.objects.active = ob
-        extra = f", {len(held)} vertices held" if held else ""
-        self.report({"INFO"}, f"Loop Open rig {rig}: {len(pts)} controls{extra}")
+        n = _make_rig(context, ob, rig, self.controls_per_side, sel, pivot)
+        extra = f", {len(sel.held)} vertices held" if sel.held else ""
+        self.report({"INFO"}, f"Loop Open rig {rig}: {n} controls{extra}")
         return {"FINISHED"}
+
+
+class MONOFX_OT_loop_open_update(Operator):
+    bl_idname = "mesh.monofx_loop_open_update"
+    bl_label = "Update Loops"
+    bl_description = (
+        "Build this rig again on the selected loops, keeping its name, Radius, Slide, Meet, pivot "
+        "and saved shape keys (the controls go back to rest)"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    rig: StringProperty(name="Rig", default="")
+
+    @classmethod
+    def poll(cls, context: Context) -> bool:
+        ob = context.active_object
+        return context.mode == "EDIT_MESH" and bool(find_rigs(ob))
+
+    def execute(self, context: Context) -> set[str]:
+        ob = context.active_object
+        rig = self.rig or find_rigs(ob)[0]
+        curve = _curve(ob, rig)
+        mod = _modifier(ob, rig)
+        if curve is None or mod is None:
+            self.report({"ERROR"}, f"No Loop Open rig {rig!r} on {ob.name}: Remove it and Build")
+            return {"CANCELLED"}
+        shared = _sharing_meshes(ob, curve)
+        if shared:
+            self.report({"ERROR"}, "Controls shared with " + ", ".join(o.name for o in shared)
+                        + ": Remove the rig and Build")
+            return {"CANCELLED"}
+        try:
+            sel = _Selection(ob)
+        except lo.LoopError as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+
+        keep = {key: loop_open_nodes.get_input(mod, key) for key in ("Radius", "Slide on Sphere")}
+        meet = curve.get("monofx_meet")
+        piv = next((o for o in curve.users_collection[0].objects if o.name.endswith("_pivot")), None)
+        pivot = np.array(piv.location) if piv is not None else lo.fit_sphere(sel.ring_pts)[0]
+        k = lo.controls_per_side(len(_controls(curve)), bool(curve.get("monofx_closed", True)))
+        index = list(ob.modifiers).index(mod)
+
+        _ensure_object_mode(context)
+        _remove_rig(ob, rig)
+        n = _make_rig(context, ob, rig, k, sel, pivot)
+        mod = _modifier(ob, rig)
+        for key, value in keep.items():
+            if value is not None:
+                loop_open_nodes.set_input(mod, key, value)
+        if meet is not None:
+            _curve(ob, rig)["monofx_meet"] = meet
+        ob.modifiers.move(0, min(index, len(ob.modifiers) - 1))
+        bpy.ops.object.mode_set(mode="EDIT")
+        extra = f", {len(sel.held)} vertices held" if sel.held else ""
+        self.report({"INFO"}, f"Loop Open rig {rig} updated: {n} controls{extra}")
+        return {"FINISHED"}
+
+
+def _make_rig(context: Context, ob, rig: str, k: int, sel: _Selection, pivot) -> int:
+    """Curve, controls, pivot, attributes and modifier of a new rig (Object Mode). Returns the
+    number of controls."""
+    fr, pos, closed, mirror, held = sel.fr, sel.pos, sel.closed, sel.mirror, sel.held
+    ts = lo.control_ts(closed, k)
+    lp = pos[fr.order]
+    pts = np.array([_point_at(lp, fr.t, closed, float(tv)) for tv in ts])
+    size = max(fr.width, 1e-4) * 0.06
+
+    coll = _rig_collection(context, f"LoopRig_{ob.name}_{rig}")
+    corners = (0, k + 1) if closed else (k + 1,)
+    live = _new_curve(f"LoopRig_{rig}_curve", pts, closed, ob, coll, corners)
+    rest = _new_curve(f"LoopRig_{rig}_rest", pts, closed, ob, coll, corners)
+    rest.hide_render = True
+    rest.hide_set(True)
+    live.hide_select = True
+    live.show_in_front = True
+    live.hide_render = True
+    for i, p in enumerate(pts):
+        e = _new_empty(f"LoopRig_{rig}_ctrl_{i}", p, "SPHERE", size, ob, coll)
+        e["monofx_rest"] = [float(x) for x in p]
+        e.hide_render = True
+        if not closed and mirror is not None and i in (0, len(pts) - 1):
+            e.lock_location[mirror.axis] = True
+        hook = live.modifiers.new(f"ctrl_{i}", "HOOK")
+        hook.object = e
+        hook.vertex_indices_set([3 * i, 3 * i + 1, 3 * i + 2])
+        hook.matrix_inverse = Matrix.Translation(-Vector(p))
+    piv = _new_empty(f"LoopRig_{rig}_pivot", pivot, "PLAIN_AXES", size * 2.0, ob, coll)
+    piv.hide_render = True
+
+    live["monofx_loop_rig"] = rig
+    live["monofx_closed"] = closed
+    live["monofx_meet"] = 0.3 if closed else 0.5
+    live["monofx_pairs"] = [x for pair in lo.control_pairs(closed, k) for x in pair]
+    live["monofx_state"] = ""
+
+    name = attr_name(rig)
+    if name in ob.data.attributes:
+        ob.data.attributes.remove(ob.data.attributes[name])
+    attr = ob.data.attributes.new(name, "FLOAT", "POINT")
+    vals = np.full(len(ob.data.vertices), -1.0)
+    vals[fr.order] = lo.polyline_params(pos[fr.order], _evaluated_points(context, rest), closed)
+    attr.data.foreach_set("value", vals)
+    hname = hold_name(rig)
+    if hname in ob.data.attributes:
+        ob.data.attributes.remove(ob.data.attributes[hname])
+    if held:
+        hattr = ob.data.attributes.new(hname, "FLOAT", "POINT")
+        hv = np.zeros(len(ob.data.vertices))
+        hv[held] = 1.0
+        hattr.data.foreach_set("value", hv)
+
+    ng = loop_open_nodes.ensure_node_group()
+    mod = ob.modifiers.new(MOD_PREFIX + rig, "NODES")
+    mod.node_group = ng
+    for key, value in (
+        ("Curve", live),
+        ("Rest Curve", rest),
+        ("T Attribute", name),
+        ("Hold Attribute", hname if held else ""),
+        ("Radius", 0.5 * fr.width),
+        ("Slide on Sphere", closed),
+        ("Pivot", piv),
+        ("Mirror Axis", mirror.axis if mirror else -1),
+        ("Mirror Origin", mirror.origin if mirror else 0.0),
+        ("Pair Total", float((len(pts) - (0 if closed else 1)) * loop_open_nodes.CURVE_RESOLUTION)),
+    ):
+        loop_open_nodes.set_input(mod, key, value)
+    ob.modifiers.move(len(ob.modifiers) - 1, 0)
+
+    context.view_layer.objects.active = ob
+    return len(pts)
 
 
 class _RigOp:
@@ -562,32 +638,37 @@ class MONOFX_OT_loop_open_remove(_RigOp, Operator):
         if rig not in find_rigs(ob):
             self.report({"ERROR"}, f"No Loop Open rig {rig!r} on {ob.name}")
             return {"CANCELLED"}
-        curve = _curve(ob, rig)  # None when deleted by hand: the rest still goes
-        shared = _sharing_meshes(ob, curve)
-        colls = list(curve.users_collection) if curve is not None and not shared else []
-        named = bpy.data.collections.get(f"LoopRig_{ob.name}_{rig}")
-        if named is not None and named not in colls and not shared:
-            colls.append(named)
-        for coll in colls:
-            if coll.name.startswith("LoopRig_"):
-                for o in list(coll.objects):
-                    data = o.data
-                    bpy.data.objects.remove(o, do_unlink=True)
-                    if data is not None and data.users == 0:
-                        bpy.data.curves.remove(data)
-                bpy.data.collections.remove(coll)
-        root = bpy.data.collections.get(ROOT_COLLECTION)
-        if root is not None and not root.children and not root.objects:
-            bpy.data.collections.remove(root)
-        mod = _modifier(ob, rig)
-        if mod is not None:
-            ob.modifiers.remove(mod)
-        for name in (attr_name(rig), hold_name(rig)):
-            attr = ob.data.attributes.get(name)
-            if attr is not None:
-                ob.data.attributes.remove(attr)
+        _remove_rig(ob, rig)
         self.report({"INFO"}, f"Removed Loop Open rig {rig}")
         return {"FINISHED"}
+
+
+def _remove_rig(ob, rig: str) -> None:
+    """Curve, controls, collection, modifier and attributes of ``rig`` go (Object Mode)."""
+    curve = _curve(ob, rig)  # None when deleted by hand: the rest still goes
+    shared = _sharing_meshes(ob, curve)
+    colls = list(curve.users_collection) if curve is not None and not shared else []
+    named = bpy.data.collections.get(f"LoopRig_{ob.name}_{rig}")
+    if named is not None and named not in colls and not shared:
+        colls.append(named)
+    for coll in colls:
+        if coll.name.startswith("LoopRig_"):
+            for o in list(coll.objects):
+                data = o.data
+                bpy.data.objects.remove(o, do_unlink=True)
+                if data is not None and data.users == 0:
+                    bpy.data.curves.remove(data)
+            bpy.data.collections.remove(coll)
+    root = bpy.data.collections.get(ROOT_COLLECTION)
+    if root is not None and not root.children and not root.objects:
+        bpy.data.collections.remove(root)
+    mod = _modifier(ob, rig)
+    if mod is not None:
+        ob.modifiers.remove(mod)
+    for name in (attr_name(rig), hold_name(rig)):
+        attr = ob.data.attributes.get(name)
+        if attr is not None:
+            ob.data.attributes.remove(attr)
 
 
 class MONOFX_OT_loop_open_select_controls(_RigOp, Operator):
@@ -657,6 +738,9 @@ def draw_loop_open_tab(layout, context: Context) -> None:
         head = col.row(align=True)
         head.label(text=rig, icon="MOD_CURVE")
         shared = _sharing_meshes(ob, curve)
+        upd = head.row(align=True)
+        upd.enabled = context.mode == "EDIT_MESH" and ob == context.active_object
+        upd.operator(MONOFX_OT_loop_open_update.bl_idname, icon="FILE_REFRESH", text="").rig = rig
         for idname, icon, text in (
             (MONOFX_OT_loop_open_select_controls.bl_idname, "RESTRICT_SELECT_OFF", ""),
             (MONOFX_OT_loop_open_remove.bl_idname, "X", ""),
@@ -686,6 +770,7 @@ def draw_loop_open_tab(layout, context: Context) -> None:
 
 classes = (
     MONOFX_OT_loop_open_build,
+    MONOFX_OT_loop_open_update,
     MONOFX_OT_loop_open_close,
     MONOFX_OT_loop_open_open,
     MONOFX_OT_loop_open_wide,

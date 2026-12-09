@@ -342,3 +342,9 @@ def test_band_refuses_a_patch():
     except lo.LoopError:
         return
     raise AssertionError("a single quad is not a loop")
+
+
+def test_controls_per_side_inverts_control_ts():
+    for closed in (True, False):
+        for k in range(1, 8):
+            assert lo.controls_per_side(len(lo.control_ts(closed, k)), closed) == k
