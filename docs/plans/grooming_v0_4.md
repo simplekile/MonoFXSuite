@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, lead review of the caches; 109 fixed it (`ea2f752`, not pushed).** The automatic roots' key (1de6212)
+  lacked `oval_ctx`: a Spread 0 Share lock kept old roots when an Exclusive neighbour changed (hair_base_13 beside
+  hair_base_12, Exclusive off: 66 cached strands, none on a regrow). Pre-existing too: `oval_ctx` hashed owners
+  only, not the Exclusive ovals' frames (B's root moved / widened: 66 vs 99, 99 vs 1,287 strands); it now hashes
+  them. Neither shows on the user's scene as saved (its Spread 0 locks are all Exclusive). After: 30 neighbour cases
+  equal to a regrow; the key test covers every input of the root steps. made_mesh's store drops gone nodes and keeps
+  256 MB a node (it could reach ~3 GB), apart from "Undo cache, GB". pytest 1658, no GUI. Note `t169e_review.md`.
+  Trạng thái: ✅ ea2f752 (109).
+
 - **2026-12-10, 109 round 3 done (`0b99e15`, not pushed).** `made_mesh` is a Python SOP that runs the same VEX only on
   locks whose key changed (`grooming_adapter.cook_made_mesh`); output 2 equal at every step. Mesh display edits
   0.73-0.93 -> 0.22-0.28 s, drag ticks ~0.78 -> ~0.21 s. Hair display unchanged (twist / section ~0.24, mid ~0.46,
