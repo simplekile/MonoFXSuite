@@ -656,7 +656,23 @@ def step_territory():
     r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES]
             + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc")),
                job("territory_handles", "accept_territory_handles.py", SUITE, sc("helen_edited.hiplc")),
-               job("territory_share", "accept_territory_share.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+               job("territory_share", "accept_territory_share.py", SUITE, sc("helen_edited.hiplc")),
+               job("territory_rebake", "accept_territory_rebake.py", SUITE, sc("helen_v01.hiplc"))], JOBS)
+    rb = r["territory_rebake"]
+    if rb.get("error") or not rb.get("done"):
+        add("terr_rebake_ran", False, (rb.get("error") or "not done")[-1500:], evidence="territory_rebake.json")
+    else:
+        st = {s["step"]: s for s in rb["steps"]}
+        n = st["first edit bakes"]["territory_layers"]
+        after = [st["edit after the stale data"], st["flag on the baked data"]]
+        add("terr_rebake_safe",
+            bool(rb["pending_on_load"] and n > 0 and rb["same_after_stale"] and rb["same_after_flag"]
+                 and all(not x["error"] and not x["flag"] and x["territory_layers"] == n and x["layers_twice"] == 0
+                         for x in after)),
+            {"steps": rb["steps"], "same_after_stale": rb["same_after_stale"], "same_after_flag": rb["same_after_flag"]},
+            "a bake asked again on a baked split (stale data written back, or the flag set on baked data): no error, "
+            "flag cleared, one Territory layer a baked lock, the kept owners the first bake's",
+            "t168, 107's find: every write raised 'An attribute with this name already exists'", "territory_rebake.json")
     ts = r["territory_share"]
     if ts.get("error") or not ts.get("done"):
         add("terr_share_ran", False, (ts.get("error") or "not done")[-1500:], evidence="territory_share.json")

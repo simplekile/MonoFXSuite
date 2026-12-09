@@ -117,6 +117,17 @@ def test_bake_makes_one_territory_layer_per_lock_with_unlimited_spread():
     assert d.territory_bake is False
 
 
+def test_a_second_bake_reuses_the_layers_of_the_first():
+    """t168 (107's find): the pending flag back on over baked data (set again, or a copy read before the bake and
+    written after it) bakes into the same layers, never a second Territory layer for a lock."""
+    d = model.GroomData.from_json(schema9())
+    first = d.bake_territory()
+    n = len(d.masks)
+    d.territory_bake = True
+    again = d.bake_territory()
+    assert again == first and len(d.masks) == n and d.territory_bake is False
+
+
 def test_bake_leaves_a_lock_the_old_split_does_not_hold_to_the_rule():
     """The first edit after opening an older scene is a drawn lock: the bake runs in that edit's write, after the
     lock was added. Baked, it got an empty layer and Spread no limit and grew no hair (Goat, 083's GUI check)."""
