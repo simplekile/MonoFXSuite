@@ -135,9 +135,12 @@ _KEY_SKIP_POINT_ATTRIBS = {config.ATTR_EDIT_WF, config.ATTR_EDIT_TF}
 # off the root, an fx setting, a section past what the strand count reads keep the lock's automatic roots.
 AUTO_PRIM_ATTRIBS = ("density", "fp_axis", "fp_d", "fp_w", "group", "join_limit", "lock_id", "lock_len", "measured",
                      "piece", "root", "root_flip", "whorl", "whorl_c")
-AUTO_OVAL_ATTRIBS = ("oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_bare")   # with oval_only on
+# with oval_only on; oval_ctx (whorl_tag) stands for what region_frame reads round the oval beyond the lock's own prims:
+# the split's owners there and its Exclusive locks (t169e, the lead's review: without it a neighbour turned Exclusive
+# loaded the lock's old roots)
+AUTO_OVAL_ATTRIBS = ("oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare")
 AUTO_POINT_ATTRIBS = ("P", "lock_width", "lock_thick")
-AUTO_KEY_VERSION = "auto-2"
+AUTO_KEY_VERSION = "auto-3"
 _CACHE_ATTR = "_mono_grooming_hair_cache"
 _PLAYBAR_ATTR = "_mono_grooming_playbar_callback"
 MERGED_LOCK = -1                     # LockCache slot of a whole merge (hair_cache / groom_cache), not a lock
@@ -3918,8 +3921,27 @@ def cook_outline_keep(sop, names, parms, tag: str = "", source: str = "made_outl
 
 _MADE_ATTR = "_monofx_grooming_made_mesh"
 MADE_KEEP_LOCKS = 4000      # lock meshes kept a node (each a few hundred points): every lock's now, the rest for undo
+# t169e (the lead's review): and at most this many bytes a node (`memoryusage`, an upper bound) beyond what the cook uses
+# now: Helen's 62 locks are ~50 MB a state of the whole mesh (~0.8 MB a lock), so 4000 entries could hold 3 GB outside
+# "Undo cache, GB"
+MADE_KEEP_BYTES = 256 * 2 ** 20
 MADE_VEX_NODE = "made_mesh_vex"     # the made mesh's VEX (build_hda.VEX_DRAWN_CARDS), kept on a wrangle never cooked
 _MADE_LOOP = "for (int pr = 0; pr < nprimitives(1); pr++) {"
+
+
+def made_store_bytes(node) -> int:
+    """What the node's kept made meshes hold, by Houdini's `memoryusage` intrinsic (shared attribute data counted in
+    each, so an upper bound)."""
+    return sum(int(g.intrinsicValue("memoryusage")) for g in _made_store().get(node.sessionId(), {}).values())
+
+
+def _made_sizes(node_id: int) -> dict:
+    """{lock key: bytes} of the node's kept made meshes (`MADE_KEEP_BYTES`), beside `_made_store`."""
+    every = getattr(sys, _MADE_ATTR + "_bytes", None)
+    if every is None:
+        every = {}
+        setattr(sys, _MADE_ATTR + "_bytes", every)
+    return every.setdefault(node_id, {})
 
 
 def _made_store() -> dict:
@@ -4075,7 +4097,12 @@ def cook_made_mesh(sop, names) -> None:
     spines = ins[1].geometry() if ins[1] is not None else None
     fx = ins[2].geometry() if ins[2] is not None else None
     code = _made_code(top, sop.node("../" + MADE_VEX_NODE).parm("snippet").unexpandedString())
-    store = _made_store().setdefault(top.sessionId(), OrderedDict())
+    every = _made_store()
+    for nid in [n for n in every if n != top.sessionId()]:     # nodes deleted, or from a scene loaded before
+        if hou.nodeBySessionId(nid) is None:
+            del every[nid]
+            _made_sizes(nid).clear()
+    store = every.setdefault(top.sessionId(), OrderedDict())
     tkey = "template:" + hashlib.sha1(code.encode()).hexdigest()
     tmpl = store.get(tkey)
     if tmpl is None:
@@ -4095,8 +4122,22 @@ def cook_made_mesh(sop, names) -> None:
     for k in keys:
         store.move_to_end(k)
         geo.merge(store[k])
-    while len(store) > MADE_KEEP_LOCKS + 1:
-        store.popitem(last=False)
+    sizes = _made_sizes(top.sessionId())
+    for k in list(sizes):
+        if k not in store:
+            del sizes[k]
+    for k in store:
+        if k not in sizes:
+            sizes[k] = int(store[k].intrinsicValue("memoryusage"))
+    used = set(keys) | {tkey}
+    total = sum(sizes.values())
+    for k in list(store):           # oldest first; never what this cook merged
+        if len(store) <= MADE_KEEP_LOCKS + 1 and total <= MADE_KEEP_BYTES:
+            break
+        if k in used:
+            continue
+        total -= sizes.pop(k, 0)
+        del store[k]
 
 
 def _EMPTY_FROZEN():

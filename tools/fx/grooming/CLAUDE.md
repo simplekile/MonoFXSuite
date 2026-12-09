@@ -2752,6 +2752,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       channel values, attribute lists, detail values). Output 2 and the publish mesh equal the wrangle's, per attribute
       and topology (`geo.data()` bytes differ between two runs of the same build, never compare those). Cache:
       `MADE_KEEP_LOCKS` per node.
+      A deleted node's (or a closed scene's) store goes on the next made_mesh cook, and a node keeps at most
+      `MADE_KEEP_BYTES` (256 MB, `memoryusage`) beyond what the cook merges: Helen's 62 locks are ~50 MB a state of
+      the whole mesh, outside "Undo cache, GB".
+  - t169e (the lead's review of 0b99e15): the automatic roots' key holds `oval_ctx` (AUTO_OVAL_ATTRIBS,
+    `AUTO_KEY_VERSION` auto-3). Without it a Spread 0 Share lock beside an Exclusive one kept its old roots when the
+    neighbour's Exclusive was turned off (Helen hair_base_13 by hair_base_12: 66 strands, regrown none). `oval_ctx`
+    now also hashes the frames of the Exclusive ovals that can reach the lock's oval: region_frame drops samples by
+    those frames, and a neighbour's root move or width changed no owner and kept the lock's hair key (66 strands
+    cached, 99 regrown; 1,287 after a wider root). `test_the_automatic_roots_key_lists_every_read_of_the_lock` now also
+    lists every read of the steps' other inputs (`_AUTO_OTHER_READS`: the split, the frozen split's detail, the mesh,
+    the skin) with what puts it in the key. Sandbox `py/nb_eq.py` (PREP_A_SHARE=1): an edit of a neighbour, every
+    lock's cached hair against a regrow from an empty cache.
     - Tried and dropped: root_pick's Spread 0 Lloyd steps split into a chain of wrangles (nearest root per sample in a
       point wrangle, the sums per root by `findattribval` in sample order, the grid in a detail wrangle). Bit-equal
       (single-thread runs), but slower: mid 471 -> 580-615 ms on hair_bang_07, since each wrangle in the per-lock loop

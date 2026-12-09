@@ -1080,6 +1080,22 @@ if (hasdetailattrib(1, "territory_oval")) {
             foreach (int o; own) if (find(tk, o) >= 0) hsh = (hsh * 31 + o + 3) % 16777213;
             if (me) mine = 1;
         }
+        // t169e (the lead's review, item 2): region_frame drops the samples inside every Exclusive lock's oval by the
+        // oval's frame, which owners alone do not show: a nudge of a neighbour's oval that moved no prim's owner kept
+        // this lock's key and its old roots (Helen hair_base_13 Share by hair_base_12: 66 strands, regrown 99). So the
+        // frames of the Exclusive ovals that can reach this one are in the number too
+        foreach (int o; tk) {
+            int at2 = find(ov, o);
+            if (o == i@lock_id || at2 < 0 || len(fr) < (at2 + 1) * 11) continue;
+            int c = at2 * 11;
+            if (distance(set(fr[c], fr[c + 1], fr[c + 2]), set(fr[b], fr[b + 1], fr[b + 2]))
+                > rr + 1.6 * max(fr[c + 9], fr[c + 10])) continue;
+            for (int k = 0; k < 11; k++) {
+                int qv = int(rint(fr[c + k] * 100000.0)) % 16777213;
+                if (qv < 0) qv += 16777213;
+                hsh = (hsh * 31 + qv) % 16777213;
+            }
+        }
         setprimattrib(0, "oval_ctx", @primnum, hsh);
         // a lock that owns no prim (an Exclusive lock took every one: their centres lie in its oval, t154 fx2, Helen
         // hair_base_07 under hair_base_10) still grows on the rest of its oval: region_cut keeps the prims round it

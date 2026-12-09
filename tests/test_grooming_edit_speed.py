@@ -115,6 +115,31 @@ _AUTO_STEPS = {"region_cut": ("VEX_REGION_CUT", 1), "region_frame": ("VEX_REGION
                "region_density": ("VEX_REGION_DENSITY", None), "root_pick": ("VEX_ROOT_PICK", 2)}
 
 
+# inputs of the automatic-root steps that are the chain itself: an earlier step's output (made from the same key)
+_AUTO_CHAIN = {"cut", "frame0", "join", "frame", "hairgen"}
+# t169e: every other input the steps read, (node, wire) -> {what is read: what puts it in the lock's automatic key}
+# ("<geometry>": positions / topology). pick_skin = region_start's output (the chain: its detail and prims) merged with
+# the fine scalp (its geometry)
+_RK = "rk: region_keys digests the split's points, area, owners, share and divisors; the lock's own prims summed"
+_SK = "sk: surface_keys, the lock's mesh piece (9 sums)"
+_CTX = "oval_ctx (whorl_tag, AUTO_OVAL_ATTRIBS): the owners of every prim round the oval and the Exclusive locks"
+_AUTO_OTHER_READS = {
+    ("region_cut", "regions"): {"owner_div": _RK, "owner_w": _RK, "P": _RK, "<geometry>": _RK},
+    ("region_frame", "regions"): {"lock_owners": _CTX, "group": _CTX + "; a point's group is the split's (rk)",
+                                  "P": _RK, "<geometry>": _RK},
+    ("region_frame", "frozen"): {"territory_take_locks": _CTX, "territory_oval": _CTX,
+                                 "territory_oval_frames": _CTX + ", and the frames of the Exclusive ovals within reach"},
+    ("region_join", "mesh_pu"): {"pu": _SK, "<geometry>": _SK},
+    ("region_start", "mesh_su"): {"su": _SK, "su_area": _SK},
+    ("root_pick", "mesh_pu"): {"pu": _SK, "<geometry>": _SK},
+    ("root_pick", "pick_skin"): {**{k: "the chain: region_frame / region_start's detail" for k in (
+        "fp_c", "fp_r", "lock_density", "oval_cm2", "oval_empty", "oval_pts", "oval_pw", "start_x", "whorl_n")},
+        "far_w": "the chain: region_join's prims",
+        "P": "the fine scalp at rest, as in the hair key: a new scalp means a new split (rk)",
+        "<geometry>": "the fine scalp at rest, as in the hair key: a new scalp means a new split (rk)"},
+}
+
+
 def test_the_automatic_roots_key_lists_every_read_of_the_lock():
     import re
     from apps.houdini import grooming_adapter as ga
@@ -136,6 +161,31 @@ def test_the_automatic_roots_key_lists_every_read_of_the_lock():
         assert points <= set(ga.AUTO_POINT_ATTRIBS), (node, sorted(points - set(ga.AUTO_POINT_ATTRIBS)))
         # no read by a name held in a variable, which the lines above could not see
         assert not re.search(r'\b(?:prim|point|primuv)\(\s*%d\s*,\s*[^"\s]' % begin, body), node
+    # every other input of the steps (t169e, the lead's review): a read is either of the chain (an earlier step's output,
+    # derived from the same key), or listed in _AUTO_OTHER_READS with what puts it in the key
+    wires = {}
+    for node, (var, begin) in _AUTO_STEPS.items():
+        m = re.search(r'_wrangle\(sub, "%s", %s, \w+, \[([^\]]*)\]\)' % (node, var), src)
+        wires[node] = [x.strip() for x in m.group(1).split(",")]
+    for node, (var, begin) in _AUTO_STEPS.items():
+        body = _vex(src, var)
+        for i, name in enumerate(wires[node]):
+            if i == begin or name in _AUTO_CHAIN:
+                continue
+            reads = set(re.findall(r'\b(?:prim|point|vertex|detail|primuv|hasprimattrib|haspointattrib|hasdetailattrib)'
+                                   r'\(\s*%d\s*,\s*"(\w+)"' % i, body))
+            geo = bool(re.search(r'\b(?:xyzdist|primuv|prim_normal|npoints|nprimitives|pcfind|nearpoint|primpoint|'
+                                 r'primpoints|pointprims)\(\s*%d\s*[,)]' % i, body))
+            other = _AUTO_OTHER_READS.get((node, name))
+            assert other is not None, (node, name, sorted(reads), "geometry" if geo else "")
+            assert reads <= set(other), (node, name, sorted(reads - set(other)))
+            assert not geo or "<geometry>" in other, (node, name, "reads its geometry, not listed")
+            assert all(other.values()), (node, name)
+            assert not re.search(r'\b(?:prim|point|detail|primuv)\(\s*%d\s*,\s*[^"\s]' % i, body), (node, name)
+    # the frozen split's detail read round an oval is in oval_ctx, which the automatic roots' key holds
+    assert "oval_ctx" in ga.AUTO_OVAL_ATTRIBS
+    tag = _vex(src, "VEX_WHORL_TAG")
+    assert 'find(ov, o)' in tag.split('setprimattrib(0, "oval_ctx"')[0].split("int hsh = 17")[1]   # the frames
     # hairgen's expressions (between hairgen and root_pick in the build)
     seg = src[src.index('hairgen = _node(sub, "hairgen::2.0", "hairgen"'):src.index('pick = _wrangle(sub, "root_pick"')]
     reads = set(re.findall(r'prim\("\.\./foreach_begin", 0, "(\w+)"', seg))
