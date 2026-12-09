@@ -839,6 +839,11 @@ def read_data(node) -> model.GroomData:
     return grooming_store.read(node, legacy=grooming_fx.legacy_of(node))
 
 
+def view_data(node) -> model.GroomData:
+    """`read_data` without the copy, for a cook that only reads the groom (`grooming_store.view`): never change it."""
+    return grooming_store.view(node, legacy=grooming_fx.legacy_of(node))
+
+
 _LIVE = {"depth": 0}
 
 
@@ -2155,7 +2160,7 @@ def cook_assign(sop) -> None:
     """Python SOP "assign": lock_id, name, group, colours, visibility and resolved settings per spine."""
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)     # t169 round 4: read only, no copy
     names = _prim_values(geo, "mesh_name", "s") or [""] * len(geo.iterPrims())
     uniq = unique_names(names)
     pieces = list(zip(uniq, _prim_values(geo, "root", "v"), _prim_values(geo, "length", "f")))
@@ -3911,6 +3916,189 @@ def cook_outline_keep(sop, names, parms, tag: str = "", source: str = "made_outl
     geo.merge(got)
 
 
+_MADE_ATTR = "_monofx_grooming_made_mesh"
+MADE_KEEP_LOCKS = 4000      # lock meshes kept a node (each a few hundred points): every lock's now, the rest for undo
+MADE_VEX_NODE = "made_mesh_vex"     # the made mesh's VEX (build_hda.VEX_DRAWN_CARDS), kept on a wrangle never cooked
+_MADE_LOOP = "for (int pr = 0; pr < nprimitives(1); pr++) {"
+
+
+def _made_store() -> dict:
+    """{node session id: OrderedDict(lock key -> frozen made mesh of that lock)}, on `sys` (survives a reload)."""
+    store = getattr(sys, _MADE_ATTR, None)
+    if store is None:
+        store = {}
+        setattr(sys, _MADE_ATTR, store)
+    return store
+
+
+def _made_code(top, code: str) -> str:
+    """The made mesh's detail wrangle as a verb's snippet: the node's channels read now (a verb has no node to read
+    `ch("../x")` from) and the loop over the spines turned into one over the prims the detail array `mm_only` names."""
+    import re
+
+    def chan(m):
+        fn, name = m.group(1), m.group(2)
+        p = top.parm(name)
+        if fn == "chs":
+            return json.dumps(p.evalAsString() if p is not None else "")
+        v = p.eval() if p is not None else 0
+        return repr(float(v)) if fn in ("ch", "chf") else str(int(v))
+    code = re.sub(r'\b(chs|chf|chi|ch)\("\.\./(\w+)"\)', chan, code)
+    if _MADE_LOOP not in code:
+        raise RuntimeError("made mesh: the VEX has no loop over the spines to restrict")
+    return code.replace(_MADE_LOOP, 'int mm_only[] = detail(0, "mm_only");\nforeach (int pr; mm_only) {', 1)
+
+
+def _made_run(code: str, spines, fx, prims) -> "hou.Geometry":
+    """The made mesh of the spine prims `prims` (in that order), by the wrangle's own VEX run as a SOP verb."""
+    g0 = hou.Geometry()
+    g0.addArrayAttrib(hou.attribType.Global, "mm_only", hou.attribData.Int)
+    g0.setGlobalAttribValue("mm_only", [int(p) for p in prims])
+    verb = hou.sopNodeTypeCategory().nodeVerb("attribvop")
+    verb.setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": code})
+    out = hou.Geometry()
+    verb.execute(out, [g0, spines, fx if fx is not None else hou.Geometry()])
+    a = out.findGlobalAttrib("mm_only")
+    if a is not None:
+        a.destroy()
+    return out
+
+
+def _made_columns(g, names, kind: str) -> list:
+    """[(name, per row bytes)] of the attributes in `names` of class `kind` ("pr" / "pt") of `g`, read in bulk."""
+    import numpy as np
+    out = []
+    attribs = g.primAttribs() if kind == "pr" else g.pointAttribs()
+    for a in sorted(attribs, key=lambda x: x.name()):
+        n = a.name()
+        if n not in names:
+            continue
+        dt = a.dataType()
+        if a.isArrayType():
+            if kind != "pr":
+                vals = [repr(p.attribValue(a)).encode() for p in g.iterPoints()]
+            elif dt in (hou.attribData.Float, hou.attribData.Int):
+                fl = dt == hou.attribData.Float
+                rows = g.primFloatListAttribValues(n) if fl else g.primIntListAttribValues(n)
+                vals = [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]
+            else:
+                vals = [repr(v).encode() for v in g.primStringListAttribValues(n)]
+            out.append((n, vals))
+            continue
+        if dt == hou.attribData.String:
+            vals = g.primStringAttribValues(n) if kind == "pr" else g.pointStringAttribValues(n)
+            out.append((n, [v.encode() for v in vals]))
+            continue
+        if dt == hou.attribData.Float:
+            raw = g.primFloatAttribValuesAsString(n) if kind == "pr" else g.pointFloatAttribValuesAsString(n)
+        else:
+            raw = g.primIntAttribValuesAsString(n) if kind == "pr" else g.pointIntAttribValuesAsString(n)
+        rows = g.intrinsicValue("primitivecount" if kind == "pr" else "pointcount")
+        out.append((n, np.frombuffer(raw, np.uint8).reshape(rows, -1) if rows else np.zeros((0, 1), np.uint8)))
+    return out
+
+
+def made_lock_keys(spines, fx, names, shared: str) -> tuple:
+    """(per spine prim its key, the prims' lock ids) for the made mesh: what VEX_DRAWN_CARDS reads of that lock only,
+    the spine prim's attributes, its points', the effects stack's prim of its lock id, on top of `shared` (the code,
+    the node's channels, which attributes exist and the detail values the code reads)."""
+    import numpy as np
+    from apps.houdini import grooming_masks
+    names = set(names)
+    n_prims = spines.intrinsicValue("primitivecount")
+    if not n_prims:
+        return [], []
+    lids = np.frombuffer(spines.primIntAttribValuesAsString(config.ATTR_LOCK_ID), np.int32)
+    vprim, vpoint = grooming_masks._vertex_tables(spines)
+    order = np.argsort(vprim, kind="stable")
+    pts = np.split(vpoint[order], np.cumsum(np.bincount(vprim, minlength=n_prims))[:-1])
+    pr_cols = _made_columns(spines, names, "pr")
+    pt_cols = _made_columns(spines, names, "pt")
+    fx_row: dict = {}
+    fx_cols: list = []
+    if fx is not None and fx.findPrimAttrib(config.ATTR_LOCK_ID) is not None:
+        for i, l in enumerate(np.frombuffer(fx.primIntAttribValuesAsString(config.ATTR_LOCK_ID), np.int32)):
+            fx_row.setdefault(int(l), i)
+        fx_cols = _made_columns(fx, names, "pr")
+    keys = []
+    for row in range(n_prims):
+        h = hashlib.sha1(shared.encode())
+        for n, vals in pr_cols:
+            h.update(n.encode())
+            v = vals[row]
+            h.update(v if isinstance(v, bytes) else v.tobytes())
+        idx = pts[row]
+        h.update(b"|pt%d|" % len(idx))
+        for n, vals in pt_cols:
+            h.update(n.encode())
+            if isinstance(vals, list):
+                for i in idx:
+                    h.update(vals[int(i)])
+            else:
+                h.update(vals[idx].tobytes())
+        f = fx_row.get(int(lids[row]))
+        h.update(b"|fx|" if f is not None else b"|no fx|")
+        if f is not None:
+            for n, vals in fx_cols:
+                h.update(n.encode())
+                v = vals[f]
+                h.update(v if isinstance(v, bytes) else v.tobytes())
+        keys.append(h.hexdigest())
+    return keys, [int(x) for x in lids]
+
+
+def made_shared_key(top, code: str, spines, fx, names) -> str:
+    """What every lock's made mesh shares: the verb's code (channels read in), which attributes exist on both inputs
+    (`has*attrib` branches), and the detail values the code reads (the effects' tables)."""
+    h = hashlib.sha1(code.encode())
+    for i, g in enumerate((spines, fx)):
+        h.update(b"|in%d|" % i)
+        if g is None:
+            continue
+        for kind, attribs in (("pt", g.pointAttribs()), ("pr", g.primAttribs()), ("dt", g.globalAttribs())):
+            for a in sorted(attribs, key=lambda x: x.name()):
+                h.update(f"{kind}:{a.name()}:{a.dataType()}:{a.size()}:{a.isArrayType()};".encode())
+                if kind == "dt" and a.name() in names:
+                    h.update(_attrib_bytes(g, kind, a))
+    return h.hexdigest()
+
+
+def cook_made_mesh(sop, names) -> None:
+    """Python SOP "made_mesh" (t169 round 4): the made mesh (B7' items 11 / 14) a lock at a time, each lock's kept by
+    what the VEX reads of it (`made_lock_keys`), so an edit builds only the locks it changed: the detail wrangle built
+    every lock's tube on each cook (650 ms on the dense Helen, single-threaded). The VEX is the wrangle's, run as a
+    verb on the locks not kept; the output is those meshes merged in spine order, byte for byte the wrangle's."""
+    geo = sop.geometry()
+    geo.clear()
+    top = sop.parent()
+    ins = list(sop.inputs()) + [None, None, None]
+    spines = ins[1].geometry() if ins[1] is not None else None
+    fx = ins[2].geometry() if ins[2] is not None else None
+    code = _made_code(top, sop.node("../" + MADE_VEX_NODE).parm("snippet").unexpandedString())
+    store = _made_store().setdefault(top.sessionId(), OrderedDict())
+    tkey = "template:" + hashlib.sha1(code.encode()).hexdigest()
+    tmpl = store.get(tkey)
+    if tmpl is None:
+        tmpl = _made_run(code, spines if spines is not None else hou.Geometry(), fx, []).freeze(read_only=True)
+        store[tkey] = tmpl
+    store.move_to_end(tkey)
+    geo.merge(tmpl)
+    if spines is None:
+        return
+    shared = made_shared_key(top, code, spines, fx, set(names))
+    keys, _lids = made_lock_keys(spines, fx, names, shared)
+    miss = [row for row, k in enumerate(keys) if k not in store]
+    if miss:
+        built = {row: _made_run(code, spines, fx, [row]).freeze(read_only=True) for row in miss}
+        for row, g in built.items():
+            store[keys[row]] = g
+    for k in keys:
+        store.move_to_end(k)
+        geo.merge(store[k])
+    while len(store) > MADE_KEEP_LOCKS + 1:
+        store.popitem(last=False)
+
+
 def _EMPTY_FROZEN():
     g = getattr(sys, "_monofx_grooming_empty_geo", None)
     if g is None:
@@ -5511,7 +5699,7 @@ def cook_drawn_locks(sop) -> None:
     import numpy as np
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)     # t169 round 4: read only, no copy
     drawn = [lk for lk in data.locks if lk.drawn and len(lk.curve) >= 2]
     flags = geo.primIntAttribValues(config.ATTR_EDITED) if geo.findPrimAttrib(config.ATTR_EDITED) else ()
     edited_ids = [lid for lid, e in zip(geo.primIntAttribValues(config.ATTR_LOCK_ID), flags) if e] if flags else []

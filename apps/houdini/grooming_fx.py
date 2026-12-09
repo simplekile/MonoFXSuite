@@ -49,6 +49,12 @@ def read_data(node) -> model.GroomData:
     return grooming_store.read(node, legacy=legacy_of(node))
 
 
+def view_data(node) -> model.GroomData:
+    """The groom as kept, for a cook that only reads it (`grooming_store.view`): never change it."""
+    from apps.houdini import grooming_store
+    return grooming_store.view(node, legacy=legacy_of(node))
+
+
 def solo_ids(node) -> tuple[int, ...]:
     p = node.parm(SOLO_PARM)
     if p is None:
@@ -98,7 +104,7 @@ def cook_fx_read(sop) -> None:
 
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)
     masked = sorted({m.parent for m in data.masks if m.kind in config.EFFECT_MASK_KINDS and m.parent is not None})
     masked = [eid for eid in masked if data.effect(eid) is not None]
     if not masked:
@@ -179,7 +185,7 @@ def cook_fx_stack(sop) -> None:
     geo = sop.geometry()
     ins = sop.inputs()
     regions = ins[1].geometry() if len(ins) > 1 and ins[1] is not None else None
-    data = read_data(top)
+    data = view_data(top)
     unit = float(top.evalParm("unit_cm")) if top.parm("unit_cm") is not None else 1.0
     layers = _layers_of(regions)
     solo = solo_view(solo_ids(top))

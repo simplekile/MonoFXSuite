@@ -2743,3 +2743,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `set_drag_preview` when a drag starts or ends): the release grows the lock in full with its roots laid out again,
     equal to the same edit made without a drag (hython `py/drag.py`). The viewer state's live handle / twist / section
     drags now go through `set_drag_preview` too (`_live_write` / `_live_back`), so they grow light like a slider drag.
+  - Round 4 (made mesh, root_pick, fixed nodes):
+    - `made_mesh` is a Python SOP (`cook_made_mesh`): it runs the VEX of the never-cooked wrangle `made_mesh_vex`
+      (VEX_DRAWN_CARDS, channels replaced by their values, its spine loop turned into `foreach` over the detail array
+      `mm_only`) as an attribvop verb on the locks whose key changed, and merges every lock's frozen tube in spine-prim
+      order after a template that defines the attributes. A lock's key (`made_lock_keys`): its spine prim's attributes,
+      its points' attributes (names from `build_hda.outline_reads()`), its fx_stack prim, plus the shared key (code,
+      channel values, attribute lists, detail values). Output 2 and the publish mesh equal the wrangle's, per attribute
+      and topology (`geo.data()` bytes differ between two runs of the same build, never compare those). Cache:
+      `MADE_KEEP_LOCKS` per node.
+    - Tried and dropped: root_pick's Spread 0 Lloyd steps split into a chain of wrangles (nearest root per sample in a
+      point wrangle, the sums per root by `findattribval` in sample order, the grid in a detail wrangle). Bit-equal
+      (single-thread runs), but slower: mid 471 -> 580-615 ms on hair_bang_07, since each wrangle in the per-lock loop
+      costs ~2-30 ms on its own (the grid detail wrangle ~25 ms for 1,000 roots). The attempt is in the sandbox
+      (`t169_edit_speed/out/r4/parallel_lloyd_attempt.diff`). Do not retry it as nodes inside the loop.
+    - Cooks that only read the groom (`cook_assign`, `cook_drawn_locks`, fx_read, fx_stack) take
+      `grooming_store.view` (the kept object, no deepcopy); never change what it returns. `read` still copies.
+    - Equality checks (sandbox `py/heq.py` per-lock strand hashes, `py/meq.py` mesh attributes): run strands with
+      HOUDINI_MAXTHREADS=1; with threads some whorl locks already differ between two runs of the base build.

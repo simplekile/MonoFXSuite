@@ -4471,7 +4471,12 @@ def build_network(sub) -> None:
     # lock's proxy card among them; nothing of the hair reads it), and output 2 "Mesh" = it, for modelling. The
     # modelled mesh (MESH_CARRIED) stays the input of the fit, the regions and the capture
     no_cards = _node(sub, "add", "no_cards")
-    cards = _wrangle(sub, "made_mesh", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
+    # t169 round 4: built a lock at a time and each lock's kept by what it reads (cook_made_mesh), so an edit builds
+    # the locks it changed; the VEX stays on a wrangle that nothing cooks (made_mesh_vex), run as a verb from there
+    _wrangle(sub, "made_mesh_vex", VEX_DRAWN_CARDS, DETAIL, [no_cards, spines])
+    cards = _node(sub, "python", "made_mesh", [no_cards, spines])
+    cards.parm("python").set("from apps.houdini import grooming_adapter\n"
+                             "grooming_adapter.cook_made_mesh(hou.pwd(), %r)\n" % (outline_reads()[0],))
     made = _node(sub, "null", "MADE_MESH", [cards])
     # the display draws it without uv (the modelled pieces lose theirs too: mesh_no_uv), so its merges match
     made_view = _node(sub, "attribdelete", "made_mesh_view", [made], vtxdel="uv")

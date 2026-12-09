@@ -140,3 +140,34 @@ def test_the_automatic_roots_key_lists_every_read_of_the_lock():
     seg = src[src.index('hairgen = _node(sub, "hairgen::2.0", "hairgen"'):src.index('pick = _wrangle(sub, "root_pick"')]
     reads = set(re.findall(r'prim\("\.\./foreach_begin", 0, "(\w+)"', seg))
     assert reads <= listed, sorted(reads - listed)
+
+
+def test_the_made_mesh_verb_runs_the_wrangles_own_vex_on_named_locks():
+    """t169 round 4: cook_made_mesh runs made_mesh_vex's VEX as a verb over the spine prims it names: the loop it
+    restricts is there once, and channels become the node's values."""
+    from apps.houdini import grooming_adapter as ga
+    src = _build_src()
+    body = _vex(src, "VEX_DRAWN_CARDS")
+    assert body.count(ga._MADE_LOOP) == 1
+
+    class _Parm:
+        def __init__(self, v):
+            self.v = v
+
+        def eval(self):
+            return self.v
+
+        def evalAsString(self):
+            return str(self.v)
+
+    class _Top:
+        def parm(self, name):
+            return {"mesh_sides": _Parm("4"), "unit_cm": _Parm(2.5)}.get(name)
+
+    code = ga._made_code(_Top(), 'int N = atoi(chs("../mesh_sides")); float u = chf("../unit_cm");\n' + ga._MADE_LOOP + "}")
+    assert 'atoi("4")' in code and "float u = 2.5;" in code
+    assert ga._MADE_LOOP not in code and 'foreach (int pr; mm_only)' in code
+    # the network: the Python SOP made_mesh and the wrangle holding the VEX, never cooked
+    assert '_wrangle(sub, "made_mesh_vex", VEX_DRAWN_CARDS, DETAIL' in src
+    assert 'cards = _node(sub, "python", "made_mesh"' in src
+

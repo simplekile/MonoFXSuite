@@ -37,17 +37,23 @@ def _key(node):
         return id(node)
 
 
-def read(node, legacy: dict | None = None) -> model.GroomData:
-    """The node's groom (`legacy`: as `GroomData.from_json`)."""
+def view(node, legacy: dict | None = None) -> model.GroomData:
+    """The node's groom as kept, NOT a copy: for a cook that only reads it (t169 round 4: the copy cost ~11 ms on the
+    dense Helen, twice a cook). Never change what this returns; `read` gives a copy to change."""
     main, mtext = texts(node)
     lkey = tuple(sorted(legacy.items())) if legacy else None
     key = _key(node)
     hit = _CACHE.get(key)
     if hit is not None and hit[2] == lkey and hit[0] == main and hit[1] == mtext:
-        return clone(hit[3])
+        return hit[3]
     data = model.GroomData.from_json(main, legacy=legacy, measured=mtext)
     _CACHE[key] = (main, mtext, lkey, data)
-    return clone(data)
+    return data
+
+
+def read(node, legacy: dict | None = None) -> model.GroomData:
+    """The node's groom (`legacy`: as `GroomData.from_json`), a copy the caller may change."""
+    return clone(view(node, legacy))
 
 
 def store_texts(node, data: model.GroomData) -> tuple[str, str | None]:
@@ -71,4 +77,4 @@ def store(node, data: model.GroomData) -> str:
     return main
 
 
-__all__ = ["texts", "clone", "read", "store", "store_texts"]
+__all__ = ["texts", "clone", "view", "read", "store", "store_texts"]
