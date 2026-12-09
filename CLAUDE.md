@@ -173,6 +173,11 @@
   Every `Program Files\Blender Foundation\Blender X.Y\blender.exe` with X >= 5 (bl_info "blender": (5, 0, 0)).
   `build.ps1` runs the add-on's own build first: that vendors `monofx_pipeline_common` into the add-on folder the
   installer ships, and stamps the suite's VERSION there as `SUITE_VERSION` (git-ignored).
+- Component `fusion` (only where Fusion Studio is: its `%APPDATA%\Blackmagic Design\Fusion` or a
+  `Program Files\Blackmagic Design\Fusion *\Fusion.exe`) copies every `apps/fusion/Fuses/*.fuse` (MonoFX DOF and
+  Motion Blur) into Fusion's user Fuses folder `%APPDATA%\Blackmagic Design\Fusion\Fuses` as [Files] (uninstall
+  removes them); Fusion reads Fuses at start. Resolve's Fusion page (its own Fuses folder) is not installed into
+  (`tests/test_installer_fusion_fuses.py`).
 - A release ships only `MonoFXSuite_Setup.exe` (the user's call, 2026-11-19): the add-on ZIP is no longer published,
   the Setup installs Blender too. The add-on's Check for Updates (`addon_updater`, logic in bpy-free `suite_updates`)
   compares the installed suite's version (the add-on folder's `SUITE_VERSION`, else the installer's VERSION for Monos
@@ -757,6 +762,13 @@
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
 - The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
   `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
+
+## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
+
+- Engine-style motion blur in the comp from an unblurred render, its motion vectors and depth: design, vector
+  conventions (Karma, Blender: Z, W are minus the motion to the next frame) and measurements in
+  `docs/architecture/fusion_motion_blur.md`. Test with `tests/fusion/accept_motion_blur.py` in a Fusion of its
+  own (never the artist's): Fusion 21.2 cannot open 8.3 short paths and ignores `-quit` after `-render`.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 
