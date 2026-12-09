@@ -1461,6 +1461,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, Measure by edge loops built (106, a432972 on `claude/grooming-v03x-measure-loops-e752f6` from
+  ca15665, not pushed).** Clean strips: Helen 60 / 61, Goat 64 / 68; the rest fall back to Samples with the reason.
+  Helen strands over 60 deg (last 30 %) 2,159 -> 134; bang_05 / 04 / 07 34 / 21 / 7 -> 0; Goat 257,912 -> 27,608.
+  Byte-equal without Measure and for Sample records; pytest 1626 passed. Lead's look at the sheets
+  (`t165_loops/sheets_helen/`): bang_05's hook gone; but hair_back_08 / back_11 end blunt 1-3.6 cm short of a card that
+  is pointed (back_08 at u 0.98: hair 5.25 cm, card 2.87); 106 calls it a KNOWN trade-off, for the user. Not tested:
+  GUI, accept_v03, Goat sheets. Trạng thái: ◐ 106 (back tips to pick).
+
 - **2026-12-09, Measure by the card's edge loops (the user: "để 2 cách, mặc định đọc theo loop").** Measure gets two
   methods: Loop (default) takes each section from the card's own edge loops (the tip = the last loop / vertex), stations
   spaced evenly along the arc; Sample (today's: bands + 4,000 samples, sliced tip) stays, used where a card is not a
