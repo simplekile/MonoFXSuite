@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, Exclusive = each lock keeps its whole oval (the user: "ko phải là exclusive là sẽ chồng hẳn lên nhau
+  kể cả trùng gốc à").** 108 found bang_07's split: stacked fringe locks share one root prim and the d/e cut between
+  Take locks gave its middle to small ovals rooted inside it (Helen: 2 locks in pieces, 20 lose their root prim, 38
+  keep under half their oval). The user's rule replaces 108's V1a / V1b: no cut between Exclusive locks; overlapping
+  Exclusive locks all grow in the overlap at full density, same root included; Share never grows in an Exclusive
+  oval. To 108. Trạng thái: ◐ 108.
+
 - **2026-12-09, hair_bang_07 root faults to 108 (the user: "Session mới").** The user's report: roots split under
   Exclusive when the width grows; a fan of hair from the scalp with Measure on, gone after Reset settings. 107's
   findings (note `t167_bang07_root_split_for_106.md`): stacked fringe neighbours own the middle of bang_07's root
