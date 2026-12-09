@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, hair_bang_07 root faults to 108 (the user: "Session mới").** The user's report: roots split under
+  Exclusive when the width grows; a fan of hair from the scalp with Measure on, gone after Reset settings. 107's
+  findings (note `t167_bang07_root_split_for_106.md`): stacked fringe neighbours own the middle of bang_07's root
+  oval under Take (5 of 26 regions points its own). 108 proposes the Exclusive rule with numbers before building.
+  107's quick shade (88f309d) and Viewport color schema 13 (3093be9) pushed, no PR yet. Trạng thái: ◐ 108.
+
 - **2026-12-09, no release until v0.3 is complete (the user: "đợi hoàn thiện v03").** v0.1.52 is not tagged or
   published: main (46160f8) already holds #89, so v0.1.52's notes would miss most of what ships. The next release
   is one version with full notes (the #88 section plus #89's Measured / edge loops / rails / Territory / A5 panel and
