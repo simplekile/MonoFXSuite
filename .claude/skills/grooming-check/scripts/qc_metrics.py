@@ -54,7 +54,7 @@ int own = -1, drawn = 0;
 if (haspointattrib(0, "P") && hasprimattrib(0, "lock_id") && npoints(2) > 0) {
     int sp = findattribval(2, "prim", "lock_id", i@lock_id);
     if (sp >= 0) {
-        own = prim(2, "piece", sp);
+        own = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);   // v0.4 W1
         if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);   // v0.2b: a lock drawn on the skin, no mesh
     }
 }
@@ -119,7 +119,7 @@ int lid = prim(0, "lock_id", pr);        // typed: an untyped prim() picks the w
 int sp = findattribval(2, "prim", "lock_id", lid);
 int drawn = 0;
 if (sp >= 0) {
-    own = prim(2, "piece", sp);
+    own = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);   // v0.4 W1
     if (hasprimattrib(2, "drawn")) drawn = prim(2, "drawn", sp);
 }
 i@qc_drawn = drawn;
@@ -241,6 +241,14 @@ LIMITS = {
                              "why": "the thinnest lock region's thin share"},
 }
 
+
+
+def _mesh_piece(pr) -> int:
+    """v0.4 W1: the modelled piece of a spine: a measured lock's spine has piece -1 and keeps it as `mesh_piece`."""
+    g = pr.geometry()
+    if g.findPrimAttrib("mesh_piece") is not None and g.findPrimAttrib("measured") is not None             and pr.attribValue("measured"):
+        return int(pr.attribValue("mesh_piece"))
+    return int(pr.attribValue("piece"))
 
 def log(*a):
     print(*a, flush=True)
@@ -454,7 +462,7 @@ def spine_arrays(sg):
         cu = np.array([q.attribValue("curveu") for q in pts])
         t = np.gradient(P, axis=0)
         t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
-        out[int(p.attribValue("lock_id"))] = (P, cu, t, int(p.attribValue("piece")))
+        out[int(p.attribValue("lock_id"))] = (P, cu, t, _mesh_piece(p))
     return out
 
 
@@ -586,7 +594,8 @@ foreach (int o; own) {
     int sp = findattribval(2, "prim", "lock_id", o);
     if (sp < 0) { i@qc_arch = 0; break; }
     int hp; vector uv;
-    float d = xyzdist(1, "@piece=" + itoa(prim(2, "piece", sp)), c, hp, uv) * uc;
+    int mpc = hasprimattrib(2, "mesh_piece") && prim(2, "measured", sp) ? prim(2, "mesh_piece", sp) : prim(2, "piece", sp);
+    float d = xyzdist(1, "@piece=" + itoa(mpc), c, hp, uv) * uc;
     if (d <= %(far)s) { i@qc_arch = 0; break; }
 }
 """
@@ -1253,7 +1262,7 @@ def mesh_fill(pos, starts, counts, lock_of_strand, sg, faces, unit_cm, skip=froz
     out = {}
     for pr in sg.prims():
         lid = int(pr.attribValue("lock_id"))
-        piece = int(pr.attribValue("piece"))
+        piece = _mesh_piece(pr)
         if lid in skip or piece < 0:
             continue
         sel = np.nonzero(lock_of_strand == lid)[0]
@@ -2161,7 +2170,13 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
         if rings is None:
             notes.append(f"lock {lid}: made mesh not in rings")
             continue
-        tables = fx.section_tables(le.params["value"], data.section_outlines())
+        lk_ = data.lock(lid)
+        if lk_ is not None and lk_.is_measured:     # v0.4 W1: "measured" keys are the stored card's stations
+            from tools.fx.grooming import effects_net as _fxn
+            tables = [(u_, np.asarray(R_), a_ if a_ >= 0 else None) for u_, R_, a_ in _fxn.section_keys(
+                le.params["value"], data.section_outlines(), lk_.measured, lk_.root_flip)]
+        else:
+            tables = fx.section_tables(le.params["value"], data.section_outlines())
         sel = np.nonzero(lock == lid)[0]
         X = np.concatenate([pos[starts[k]:starts[k] + counts[k]] for k in sel])
         strand = np.concatenate([np.full(counts[k], k) for k in sel])
@@ -2227,9 +2242,18 @@ def _section_checks(e, rows, g, keys_after, made_node, spines, data, unit_cm):
 
 def base_groom(data):
     """The groom data of v0.2b's chain: every added effect off, Section shape off and Clump at its first level (both
-    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits."""
-    keep = {e.id for e in data.effects if e.base and e.kind != "section"}
+    v0.3), Lock tilt / Length / Frizz as they are. The v0.2b checks measure this, with their limits.
+    v0.4 W1: a measured lock's card IS its measured section (plan 5.1: Section default "Measured"), as an unmeasured
+    lock's card is the ellipse about its spine; with Section off a measured lock was only that ellipse, not its card.
+    So when some lock is measured Section stays on with every shape the artist set taken off (defaults, groups,
+    locks): a measured lock runs its record, an unmeasured one today's section (Section does not run on it)."""
+    from tools.fx.grooming import model
+    measured = any(getattr(lk, "is_measured", False) for lk in data.locks)
+    keep = {e.id for e in data.effects if e.base and (e.kind != "section" or measured)}
     d = _with_effects_on(data, keep)
+    if measured:
+        for level in [d.defaults] + [g.overrides for g in d.groups] + [lk.overrides for lk in d.locks]:
+            level.pop(model.SECTION_SETTING, None)
     for e in d.effects:
         if e.kind == "clump" and e.base and len(e.params.get("levels") or []) > 1:
             e.params["levels"] = e.params["levels"][:1]
@@ -2365,7 +2389,7 @@ def main():
     report["profile"] = profile(hair, mesh, spines)
     cov_all, cov_piece = coverage(mesh, hair)
     report["ours"]["coverage"] = cov_all
-    piece_of = {int(p.attribValue("lock_id")): int(p.attribValue("piece")) for p in sg.prims()}
+    piece_of = {int(p.attribValue("lock_id")): _mesh_piece(p) for p in sg.prims()}
     locks = per_lock(ours, lock_names)
     unit0 = float(node.evalParm("unit_cm")) if node.parm("unit_cm") else 100.0
     strand_w, layered_locks = layer_strand_weights(node, hair.geometry(), unit0)

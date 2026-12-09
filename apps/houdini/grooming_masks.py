@@ -374,6 +374,38 @@ def influence_by_prim(data: model.GroomData, md: "MaskData", vertex_prim, vertex
     return out or None
 
 
+def territory_by_prim(data: model.GroomData, md: "MaskData", vertex_prim, vertex_point, n_prims: int,
+                      lock_groups: dict[int, str], baked: dict | None = None) -> dict:
+    """v0.4 Territory layers: per lock id, its mask on each prim of the fine scalp (the product of the results of the
+    Territory layers that are on and owned by a row the lock is under: paint / fill over white, then opacity, as an
+    Influence layer's; a prim reads the mean of its corners). `baked`: {layer id: result per prim} for the layers a
+    bake made, still as baked (`grooming_territory.baked_layer_values`). Only locks some layer reaches; {} with none."""
+    np = _np()
+    layers = [m for m in data.territory_layers() if m.on]
+    if not layers:
+        return {}
+    baked = baked or {}
+    corners = None
+    per_layer = {}
+    for m in layers:
+        if m.id in baked:
+            per_layer[m.id] = np.asarray(baked[m.id], dtype=np.float64)
+            continue
+        if corners is None:
+            corners = np.maximum(np.bincount(vertex_prim, minlength=n_prims), 1).astype(np.float64)
+        pt = md.influence_of(data, m)
+        per_layer[m.id] = np.bincount(vertex_prim, weights=pt[vertex_point], minlength=n_prims) / corners
+    out = {}
+    for lid, grp in lock_groups.items():
+        f = None
+        for m in layers:
+            if m.applies(lid, grp):
+                f = per_layer[m.id] if f is None else f * per_layer[m.id]
+        if f is not None:
+            out[lid] = f
+    return out
+
+
 def layers_for_view(masks: Sequence[model.MaskLayer], layer_id: int | None) -> list[model.MaskLayer]:
     """The density layers whose result the scalp shows while mask layer `layer_id` is painted, in the order they
     apply: the "all locks" layers and the ones with the owner of the painted layer's density layer (what a lock
@@ -620,20 +652,6 @@ def _write(node, label: str, data: model.GroomData | None = None, md: MaskData |
             node.parm(config.MASK_PARM).set(mask_geometry(node, md, keep))
         if data is not None:
             node.parm(config.DATA_PARM).set(data.to_json())
-        _influence_update(node, before, data or before)
-
-
-def _influence_update(node, before: model.GroomData, after: model.GroomData) -> None:
-    """Note 49: an edit that may change an Influence layer's result (a stroke, a fill, a layer added, deleted, moved,
-    turned on or off, its opacity or owner) splits again the skin of the locks under it, by the local region update
-    (in the same undo step). Nothing when neither state has an Influence layer."""
-    reach = before.influence_layers() + after.influence_layers()
-    if not reach:
-        return
-    locks = {lk.id for lk in after.locks if any(m.applies(lk.id, lk.group) for m in reach)}
-    if locks:
-        from apps.houdini import grooming_adapter as ga
-        ga.update_regions(node, _read(node), locks)
 
 
 def _require_parm(node) -> None:
@@ -664,6 +682,9 @@ def _region_tables(top, geo) -> dict:
     weights = _owner_weights(geo)
     if weights is not None:
         h.update(repr(weights).encode())
+    divs = _owner_divs(geo)
+    if divs is not None:
+        h.update(b"div" + repr(divs).encode())
     key = h.digest()
     hit = _REGION_POINTS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -685,13 +706,20 @@ def _region_tables(top, geo) -> dict:
         verts[lock_id] = np.nonzero(inside[vertex_prim])[0]
         by_lock[lock_id] = np.unique(vertex_point[verts[lock_id]])
     divisor = None
-    if weights is not None:
+    if weights is not None or divs is not None:
         # note 49 Overlap: per lock, what its density is divided by on each of its prims (all weights / its own; the
-        # number of owners where the prim has no weights), as the network's region_cut writes share_w
+        # number of owners where the prim has no weights), as the network's region_cut writes share_w; v0.4 Territory:
+        # the split's own divisors (owner_div: Share adds, 1) where a prim has them
         divisor = {}
-        for pr, (own, w) in enumerate(zip(geo.primIntListAttribValues("lock_owners"), weights)):
+        lists = geo.primIntListAttribValues("lock_owners")
+        for pr, own in enumerate(lists):
+            w = weights[pr] if weights is not None else ()
+            dv = divs[pr] if divs is not None else ()
             for k, lock_id in enumerate(own):
-                d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
+                if len(dv) == len(own) and own:
+                    d = float(dv[k])
+                else:
+                    d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
                 divisor.setdefault(lock_id, []).append(d)
         divisor = {k: np.asarray(v, dtype=np.float64) for k, v in divisor.items()}
     tables = {"points": by_lock, "verts": verts, "prims": {k: np.asarray(v, dtype=np.int64) for k, v in prims_of.items()},
@@ -720,6 +748,9 @@ def region_keys(top, geo) -> dict[int, tuple]:
     weights = _owner_weights(geo)      # note 49 Overlap: the weights change each owner's part of a prim
     if weights is not None:
         h.update(repr(weights).encode())
+    divs = _owner_divs(geo)             # v0.4 Territory: so do the split's divisors
+    if divs is not None:
+        h.update(b"div" + repr(divs).encode())
     key = h.digest()
     hit = _REGION_KEYS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -749,6 +780,14 @@ def _owner_weights(geo):
     if geo.findPrimAttrib("owner_w") is None:
         return None
     return [tuple(w) for w in geo.primFloatListAttribValues("owner_w")]
+
+
+def _owner_divs(geo):
+    """v0.4 Territory: the prim `owner_div` lists of SCALP_REGIONS (per prim what each owner's density is divided by,
+    [] where the weights / owner count say it), None when the split carries none (an older scene's)."""
+    if geo.findPrimAttrib("owner_div") is None:
+        return None
+    return [tuple(w) for w in geo.primFloatListAttribValues("owner_div")]
 
 
 def layer_divisor(tables: dict, layer: model.MaskLayer, data: model.GroomData):
@@ -1310,9 +1349,11 @@ def mask_add(node, name: str = "", mode: str = "normal", opacity: float = 1.0, s
     kind = kind or ("density" if parent is None else "paint")
     if mode not in config.MASK_MODES or scope not in config.MASK_SCOPES:
         raise ValueError(f"layer mode {mode!r} / scope {scope!r}")
-    if kind not in ("density", "paint", "fill", "influence"):
+    if kind not in ("density", "paint", "fill", "influence"):   # no Territory layers (the user, 2026-12-08)
         raise ValueError(f"layer kind {kind!r}")
     data = _read(node)
+    if parent is not None:
+        _not_frozen(data, _layer_or_raise(data, parent))
     layer = data.add_mask(name, mode, opacity, scope, group, locks, kind, value, parent, density)
     word = {"density": "density", "influence": "influence"}.get(kind, "mask")
     _write(node, f"Add {word} layer {layer.name}", data=data)
@@ -1326,6 +1367,7 @@ def mask_remove(node, layer_id: int) -> bool:
     layer = data.mask(layer_id)
     if layer is None:
         return False
+    _not_frozen(data, layer)
     gone = data.remove_mask(layer_id)
     md = read_masks(node)
     for i in gone:
@@ -1340,6 +1382,7 @@ def mask_move(node, layer_id: int, index: int, parent: int | None | str = "keep"
     automatic layer stays under them all and cannot be moved), a mask layer inside its density layer's mask
     or, with `parent`, into another density layer's mask."""
     data = _read(node)
+    _not_frozen(data, _layer_or_raise(data, layer_id))
     data.move_mask(layer_id, index, parent)
     _write(node, "Reorder layers", data=data)
 
@@ -1357,6 +1400,7 @@ def mask_set(node, layer_id: int, name: str | None = None, on: bool | None = Non
         raise KeyError(layer_id)
     if layer.kind == "base":
         raise ValueError("the automatic layer has no settings of its own: its density is each lock's Density")
+    _not_frozen(data, layer)
     if mode is not None and mode not in config.MASK_MODES:
         raise ValueError(f"layer mode {mode!r}")
     if scope is not None and scope not in config.MASK_SCOPES:
@@ -1397,8 +1441,18 @@ def _layer_or_raise(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     return layer
 
 
+def _not_frozen(data: model.GroomData, layer: model.MaskLayer) -> None:
+    """A bake's frozen skin (a "territory" layer and its paint layer, schema 10) is data the split reads, not a layer
+    anyone edits: the user dropped Territory layers (2026-12-08), and a value changed on it would no longer read as
+    the bake's (`grooming_territory.baked_layer_values`)."""
+    top = data.mask(layer.parent) if layer.parent is not None else layer
+    if layer.kind == "territory" or (top is not None and top.kind == "territory"):
+        raise ValueError(f"layer {layer.name!r} is a lock's skin kept from an older build: it cannot be edited")
+
+
 def _paint_layer(data: model.GroomData, layer_id: int) -> model.MaskLayer:
     layer = _layer_or_raise(data, layer_id)
+    _not_frozen(data, layer)
     if layer.kind not in model.PAINT_KINDS:   # a density mask's paint layer, or an effect's (v0.3)
         raise ValueError(f"layer {layer.name!r} is a {layer.kind} layer: only a paint layer of a mask holds paint")
     return layer

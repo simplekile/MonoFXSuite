@@ -7,6 +7,7 @@ only holds settings, groups, ids and names, and how settings resolve for a lock.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 from dataclasses import asdict, dataclass, field
@@ -16,7 +17,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 12     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -24,6 +25,14 @@ SCHEMA = 9      # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # 9 (v0.3 W2B, note 50): Thickness -> Depth: `depth_cm`, `depths`, settings `depth_mult` /
                 # `depth_min` (were `thick_cm`, `thicks`, `thick_mult`, `thick_min`); a drawn lock's `width_ramp` /
                 # `depth_ramp` (note 51, absent = its Tip taper)
+                # 10 (v0.4 Territory, docs/plans/grooming_territory.md): settings `spread_cm` / `territory_take`,
+                # layer kind "territory" with `strength`; Influence layers become Territory layers turned off;
+                # `territory_bake` asks the adapter to keep an older scene's split (`GroomData.bake_territory`)
+                # 11 (v0.3.x Measured): a mesh lock's `measured` (its card measured once, `Measured`, the artist's
+                # Measure locks), with `centre`, the card's section centre per station (the outline's rays start there; a
+                # record without it reads 0 0, the spine). A schema 10 file has none: every lock follows its card
+                # 12 (t165 round 3): a Loop record's `rails` (the card's lengthwise edges, `Measured.rails`); a schema 11
+                # file has none. The v0.4 line's rig record, planned as 12, moves to 13
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -46,6 +55,11 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "influence_mode": 0.0,  # note 49 Influence Mode (the user, 2026-12-06): 0 Compete (takes skin from the others),
                             # 1 Overlap (grows on skin others own too, where its mesh lies over it; shares its density
                             # there by effective influence). Read as Overlap from 0.5
+    # Territory (docs/plans/grooming_territory.md; W1 stores them, the adapter reads them from W2 on): the lock's
+    # territory is its root oval plus `spread_cm` walked along the skin (negative = no limit); where territories
+    # overlap the locks Share, unless `territory_take` (from config.TERRITORY_TAKE_FROM) makes the lock Take
+    "spread_cm": config.TERRITORY_SPREAD_CM,
+    "territory_take": 0.0,
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -228,6 +242,226 @@ def _json_default(o):
     raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
 
 
+class NewerRecord(ValueError):
+    """A stored record (a lock's `measured`) holding a field or a value this build does not know: refused like a
+    newer schema, never dropped (W1a)."""
+
+
+@functools.lru_cache(maxsize=8192)
+def _decode(text: str) -> tuple[float, ...]:
+    """A number string of a record ("1.5 -2 0.25") as floats; ValueError for anything else. Kept: a groom reads the
+    same strings on every cook."""
+    out = tuple(float(t) for t in text.split())
+    if not all(math.isfinite(v) for v in out):
+        raise ValueError("not finite")
+    return out
+
+
+def _encode(values, fmt: str = "%.9g") -> str:
+    """Numbers as one string ("%.9g": a float32 read back to the same float32)."""
+    return " ".join(fmt % float(v) for v in values)
+
+
+# numbers a station each in the arrays of `Measured` (the contract, plan block "W1a model contract")
+MEASURED_ARRAYS: dict[str, int] = {"u": 1, "points": 3, "tangent": 3, "axis": 3, "width": 1, "depth": 1, "twist": 1,
+                                   "outline": config.MEASURED_ANGLES, "centre": 2}
+MEASURED_FIXED: dict[str, int] = {"root_gap": 2, "root_gap_v": 6}
+
+
+@dataclass
+class Measured:
+    """A mesh lock's card measured once (v0.4 W1, plan 5.1): what the lock grows from instead of its modelled piece.
+    K stations = the spine points as the network measured them (SPINES_RAW, the root end Detect took first, before
+    `root_flip`, Root to skin, settings and edits, which apply after as to any mesh lock). Arrays are stored as number
+    strings (`values` / `rows` read them): K x 46 numbers a lock kept compact in `groom_data`.
+      u        K   curveu 0..1                    points   K x 3   the spine, rest scene space (scene units)
+      tangent  K x 3   unit                       axis     K x 3   the width axis, unit
+      width    K   full width (scene units)       depth    K   full depth (scene units)
+      twist    K   radians from the first band    outline  K x MEASURED_ANGLES  polar radii, half box (1 = its edge)
+      root_gap 2   the root / other end's edge off the skin; root_gap_v 2 x 3: the move putting it on the skin
+      centre   K x 2   (schema 11) the card's section centre (area centroid of its samples) in the half box along the
+               width axis and tangent x axis (1 = the half width / depth); the outline's rays start there, and the
+               network places the section about it. Absent (a schema 10 record): 0 0, the spine
+    `date` (ISO), `piece` (the mesh piece's name), `samples` (measure_samples) and `unit_cm` say what it was measured
+    from. `method` (t165): "loop" read by the card's edge loops (`logic.loop_record`), "sample" by samples, "" a record
+    made before t165 (samples); `note`: why a Loop measure fell back to samples ("it has triangles"), else "". Both are
+    written only when set, so a record made before them keeps its bytes.
+      rails    (schema 12, t165 round 3) a Loop record's card rails (`logic.rail_record`): [NT, NB, S, cap share], each
+               rail's share across the width, then (NT + NB) x S places (u, a, b), the top chain's rails then the bottom
+               one's; "" (any other record) = no
+               rails, the lock grows from its spine and sections as before. Written only when set.
+    Anything not in this list is refused (`NewerRecord`)."""
+    date: str = ""
+    piece: str = ""
+    samples: int = 0
+    unit_cm: float = 1.0
+    k: int = 0
+    u: str = ""
+    points: str = ""
+    tangent: str = ""
+    axis: str = ""
+    width: str = ""
+    depth: str = ""
+    twist: str = ""
+    outline: str = ""
+    root_gap: str = "0 0"
+    root_gap_v: str = "0 0 0 0 0 0"
+    centre: str = ""
+    method: str = ""
+    note: str = ""
+    rails: str = ""
+
+    def values(self, name: str) -> tuple[float, ...]:
+        """One array, flat. `centre` of a record made before it (empty): 0 0 a station, the spine."""
+        text = getattr(self, name)
+        if name == "centre" and not text:
+            return (0.0,) * (2 * self.k)
+        return _decode(text)
+
+    def rows(self, name: str) -> list[tuple[float, ...]]:
+        """One array a station (or a fixed record) a row."""
+        n = MEASURED_ARRAYS.get(name) or (3 if name == "root_gap_v" else 1)
+        v = self.values(name)
+        return [v[i:i + n] for i in range(0, len(v), n)]
+
+    @classmethod
+    def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
+             root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
+             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "", rails=None) -> "Measured":
+        """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
+        keeps."""
+        def flat(rows):
+            out = []
+            for r in rows:
+                if hasattr(r, "__len__"):
+                    out.extend(float(c) for c in r)
+                else:
+                    out.append(float(r))
+            return out
+        k = len(list(u))
+        m = cls(date=str(date), piece=str(piece), samples=int(samples), unit_cm=float(unit_cm), k=k,
+                u=_encode(flat(u)), points=_encode(flat(points)), tangent=_encode(flat(tangent)),
+                axis=_encode(flat(axis)), width=_encode(flat(width)), depth=_encode(flat(depth)),
+                twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
+                root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)),
+                centre=_encode(flat(centre)) if centre is not None else "", method=str(method), note=str(note),
+                rails=_encode(flat(rails)) if rails is not None and len(rails) else "")
+        out = clean_measured(asdict(m))
+        if out is None:
+            raise ValueError("not a measured lock record")
+        return out
+
+
+def clean_measured(raw) -> "Measured | None":
+    """A stored `measured` record: None when absent or not usable (wrong types or counts, a number that is not finite:
+    the lock then follows its card as before, and the panel offers Measure locks); `NewerRecord` for a field this build
+    does not know."""
+    if raw is None or not isinstance(raw, dict):
+        return None
+    known = {f for f in Measured.__dataclass_fields__}
+    extra = sorted(set(raw) - known)
+    if extra:
+        raise NewerRecord(f"a measured lock holds {', '.join(extra)}: made by a newer MonoFX Suite; update it")
+    try:
+        k = raw.get("k")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 2:
+            return None
+        unit = raw.get("unit_cm", 1.0)
+        samples = raw.get("samples", 0)
+        if isinstance(unit, bool) or not isinstance(unit, (int, float)) or not math.isfinite(unit) or unit <= 0:
+            return None
+        if isinstance(samples, bool) or not isinstance(samples, int):
+            return None
+        out = {}
+        for name, n in list(MEASURED_ARRAYS.items()) + list(MEASURED_FIXED.items()):
+            text = raw.get(name, Measured.__dataclass_fields__[name].default)
+            if not isinstance(text, str):
+                return None
+            out[name] = text
+            if name == "centre" and text == "":         # a schema 10 record: centred on the spine, kept as it was
+                continue
+            want = n * k if name in MEASURED_ARRAYS else n
+            if len(_decode(text)) != want:
+                return None
+        for name in ("date", "piece", "method", "note", "rails"):
+            if not isinstance(raw.get(name, ""), str):
+                return None
+        if raw.get("rails", "") and not rails_ok(_decode(raw["rails"])):
+            return None
+        if raw.get("method", "") not in ("",) + config.MEASURE_METHODS:
+            raise NewerRecord(f"a measured lock was measured by {raw.get('method')!r}: made by a newer MonoFX Suite; "
+                              "update it")
+        u = _decode(out["u"])
+        if any(b < a for a, b in zip(u, u[1:])):
+            return None
+        return Measured(date=raw.get("date", ""), piece=raw.get("piece", ""), samples=samples, unit_cm=float(unit),
+                        k=k, method=raw.get("method", ""), note=raw.get("note", ""), rails=raw.get("rails", ""),
+                        **out)
+    except NewerRecord:
+        raise
+    except ValueError:
+        return None
+
+
+_DIGESTS: dict = {}
+
+
+def measured_by(m: "Measured | None") -> str:
+    """t165: how a record was measured, as the panel says it: "Edge loops", "Samples", or "Samples (<why the card was
+    not read by its loops>)"; "" for no record."""
+    if m is None:
+        return ""
+    if m.method == config.MEASURE_LOOP:
+        return config.MEASURE_LABELS[config.MEASURE_LOOP]
+    label = config.MEASURE_LABELS[config.MEASURE_SAMPLE]
+    return f"{label} ({m.note})" if m.note else label
+
+
+def _record_fields(m: Measured) -> dict:
+    """A record's fields as stored: `method` / `note` only when set (t165), so a record made before them keeps its
+    digest and its bytes."""
+    out = dict(m.__dict__)
+    for name in ("method", "note", "rails"):
+        if not out.get(name):
+            out.pop(name, None)
+    return out
+
+
+def rails_ok(v) -> bool:
+    """A record's `rails` numbers hang together: two chains of 2 rails at least, 2 places at least, the count right."""
+    if len(v) < 4 or any(x != int(x) for x in v[:3]):
+        return False
+    nt, nb, ns = int(v[0]), int(v[1]), int(v[2])
+    return nt >= 2 and nb >= 2 and ns >= 2 and 0.0 < v[3] <= 1.0 and len(v) == 4 + (nt + nb) * (1 + ns * 3)
+
+
+def measured_digest(m: Measured, flip: bool = False) -> str:
+    """A short digest of a measured record (and the lock's root end): in the lock's key, so Measure again grows it anew."""
+    fields = _record_fields(m)
+    key = (tuple(fields.items()), bool(flip))      # str hashes are cached: a lookup, not a dump, per cook
+    hit = _DIGESTS.get(key)
+    if hit is None:
+        import hashlib
+        text = json.dumps([fields, bool(flip)], sort_keys=True, separators=(",", ":"))
+        hit = hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+        if len(_DIGESTS) > 1024:
+            _DIGESTS.clear()
+        _DIGESTS[key] = hit
+    return hit
+
+
+def measured_section(spec: dict, m: Measured, flip: bool = False) -> dict:
+    """v0.4 W1: a measured lock's resolved section, its "auto" keys read as "measured" (the stored card, plan 5.1:
+    Section default "Measured"), every measured key carrying the record's digest (`measured_digest`)."""
+    out = json.loads(json.dumps(spec))
+    dg = measured_digest(m, flip)
+    for k in out["keys"]:
+        if k["shape"] in (config.SECTION_AUTO, config.SECTION_MEASURED):
+            k["shape"] = config.SECTION_MEASURED
+            k["measured"] = dg
+    return out
+
+
 @dataclass
 class Lock:
     """One lock. `source` "mesh": detected from a hair mesh piece; "drawn" (v0.2b): drawn on the skin by the
@@ -285,6 +519,14 @@ class Lock:
     # t147 (Give settings, Keep the name): the mesh piece's name Detect matches this lock by, when the lock took
     # another name; "" = its `name` (written to the JSON only when set)
     mesh_name: str = ""
+    # v0.3.x Measured: the card measured once (plan 5.1); None = not measured, the lock follows its card (v0.3). A lock of the
+    # mesh only
+    measured: Measured | None = None
+
+    @property
+    def is_measured(self) -> bool:
+        """A lock of the mesh measured into itself (v0.4 W1): it grows from that, never from its modelled piece."""
+        return self.measured is not None and not self.drawn
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -393,6 +635,9 @@ class MaskLayer:
     # a density layer read from a file of an older test build (schema 2 / 3 / 5): its mask layers blend as that
     # build's 0..1 mask did (`logic.legacy_mask`: black = no hair, white = D, Multiply / Min thin what is below)
     legacy: bool = False
+    # a territory layer's Strength (0..config.TERRITORY_STRENGTH_MAX): the locks it applies to claim skin this much
+    # more strongly where its mask is white (the layers on a lock multiply)
+    strength: float = 1.0
 
     def applies(self, lock_id: int, group_id: str) -> bool:
         """This density layer is owned by a row that lock is under (whatever `on` says)."""
@@ -437,6 +682,7 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
         else None,
         density=min(config.MASK_DENSITY_MAX, max(0.0, _number(raw.get("density"), config.MASK_DENSITY_DEFAULT))),
         legacy=bool(raw.get("legacy", False)) and raw.get("kind") == "density",
+        strength=min(config.TERRITORY_STRENGTH_MAX, max(0.0, _number(raw.get("strength"), 1.0))),
     )
 
 
@@ -520,6 +766,8 @@ class GroomData:
     effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
     sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
     section_id_high: int = -1
+    # schema 10: an older scene with locks, whose split the adapter keeps by `bake_territory` on its next write
+    territory_bake: bool = False
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -580,6 +828,42 @@ class GroomData:
         """The Influence layers (note 49), bottom first: they multiply Influence, they are not density."""
         return [m for m in self.masks if m.kind == "influence"]
 
+    def territory_layers(self, lock_id: int | None = None) -> list[MaskLayer]:
+        """The Territory layers, bottom first; with `lock_id` only those that apply to that lock (on or off)."""
+        out = [m for m in self.masks if m.kind == "territory"]
+        if lock_id is None:
+            return out
+        lk = self.lock(lock_id)
+        group = lk.group if lk is not None else ""
+        return [m for m in out if m.applies(lock_id, group)]
+
+    def territory_strength(self, lock_id: int) -> float:
+        """The lock's Strength: the product of the Strength of the Territory layers on it that are on (Q3:
+        multiply, as masks do); 1 with none. Each layer's mask scales it per point, which the adapter reads."""
+        out = 1.0
+        for m in self.territory_layers(lock_id):
+            if m.on:
+                out *= m.strength
+        return out
+
+    def bake_territory(self, known=None) -> dict[int, int]:
+        """Keep an old scene's split (schema 10, `territory_bake`): per lock a Territory layer on that lock alone
+        (Strength 1) with one paint layer, and the lock's Spread set to no limit (-1), so that with Share the
+        owners are the split's (`logic.territory_bake` gives each paint layer's values: white where the lock owns
+        the skin). `known`: the locks the old split holds (None: every lock); a lock it does not hold is new, made
+        by the edit the bake runs in (the first drawn lock after opening an older scene), and keeps the rule: baked,
+        its layer was empty and its Spread no limit, so it grew no hair. Returns {lock id: its paint layer's id},
+        for the adapter to write the values; clears the flag."""
+        made = {}
+        for lk in sorted(self.locks, key=lambda x: x.id):
+            if known is not None and lk.id not in known:
+                continue
+            layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
+            made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
+            lk.overrides = {**lk.overrides, "spread_cm": -1.0}
+        self.territory_bake = False
+        return made
+
     def parent_layers(self) -> list[MaskLayer]:
         """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
         return [m for m in self.masks if m.kind in config.MASK_PARENT_KINDS]
@@ -593,12 +877,14 @@ class GroomData:
 
     def add_mask(self, name: str = "", mode: str = "normal", opacity: float = 1.0, scope: str = "all",
                  group: str = "", locks=(), kind: str = "paint", value: float = 1.0,
-                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> MaskLayer:
+                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT,
+                 strength: float = 1.0) -> MaskLayer:
         """A new layer; its id is never one a layer had before. `kind` "density": a density layer on top of the
         stack (`density`, opacity, owner); "paint" / "fill": a mask layer on top of density layer `parent`'s
         mask (`mode`, opacity, a fill layer's `value`); "influence": an Influence layer on top (owner, opacity; its
-        paint / fill layers make a mask from white that multiplies Influence, note 49)."""
-        if kind not in ("density", "paint", "fill", "influence"):
+        paint / fill layers make a mask from white that multiplies Influence, note 49); "territory": a Territory
+        layer on top (owner, `strength`; its paint / fill layers make the mask of where its locks may grow)."""
+        if kind not in ("density", "paint", "fill", "influence", "territory"):
             raise ValueError(f"layer kind {kind!r}")
         top = kind in config.MASK_PARENT_KINDS
         if not top:
@@ -608,14 +894,15 @@ class GroomData:
         layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
         taken = {m.name for m in self.masks}
         if not name:
-            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence"}[kind]
+            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence",
+                    "territory": "Territory"}[kind]
             n = len([m for m in self.masks if m.kind == kind and (top or m.parent == parent)]) + 1
             while f"{word} {n}" in taken:
                 n += 1
             name = f"{word} {n}"
         layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity, "scope": scope,
                              "group": group, "locks": list(locks), "kind": kind, "value": value,
-                             "parent": None if top else parent, "density": density})
+                             "parent": None if top else parent, "density": density, "strength": strength})
         if not top:
             layer.scope, layer.group, layer.locks = "all", "", []
         self.masks = _normalize(self.masks + [layer])
@@ -1050,10 +1337,12 @@ class GroomData:
         if lk is None:
             raise KeyError(lock_id)
         settings, section = self.resolve(lock_id), self.resolve_section(lock_id)
+        if lk.is_measured:
+            section = measured_section(section, lk.measured, lk.root_flip)
         masked = {m.parent for m in self.masks if m.kind in config.EFFECT_MASK_KINDS}
         out = []
         for e in self.effects:
-            if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn, set(solo)):
+            if not fx.runs_on(e, lk.id, lk.group, lk.tilted, section, lk.drawn or lk.is_measured, set(solo)):
                 continue
             out.append(fx.LockEffect(id=e.id, kind=e.kind, params=fx.resolved_params(e, settings, section),
                                      opacity=e.opacity, amount=e.amount, variation=e.variation, seed=e.seed,
@@ -1128,6 +1417,12 @@ class GroomData:
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
+            if lk.get("measured") is None:
+                lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
+            else:
+                for name in ("method", "note", "rails"):   # t165: only when set (a record made before stays as it was)
+                    if not lk["measured"].get(name):
+                        lk["measured"].pop(name, None)
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
@@ -1185,6 +1480,8 @@ class GroomData:
                     tilt=_tilts(lk.get("tilt")),
                     widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
                     shares=_shares(lk.get("shares")), mesh_name=str(lk.get("mesh_name") or ""),
+                    measured=clean_measured(lk.get("measured")) if _source(lk.get("source")) == config.SOURCE_MESH
+                    else None,
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -1209,6 +1506,7 @@ class GroomData:
             section_id_high=max([fx._int(raw.get("section_id_high"), -1, -1)]
                                 + [fx._int(x.get("id"), -1, -1) for x in _rows(raw.get("sections"))
                                    if isinstance(x, dict)]),
+            territory_bake=bool(raw.get("territory_bake", False)),
             schema=SCHEMA,
         )
 
@@ -1269,6 +1567,24 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # change, every value comes over as it was; the JSON on the node is rewritten only by the next edit
         raw = _thick_to_depth(raw)
         raw["schema"] = 9
+    if int(raw.get("schema", 9)) < 10:
+        # 9 -> 10 (v0.4 Territory): the split rule changes (root oval + Spread, Share), so a scene with locks keeps
+        # the split it has by a bake of each lock's owners (`territory_bake`, done by the adapter, which holds the
+        # split); Influence layers become Territory layers turned off, their masks kept
+        raw = dict(raw)
+        raw["territory_bake"] = bool(_rows(raw.get("locks")))
+        raw["masks"] = [dict(m, kind="territory", on=False) if isinstance(m, dict) and m.get("kind") == "influence"
+                        else m for m in _rows(raw.get("masks"))]
+        raw["schema"] = 10
+    if int(raw.get("schema", 10)) < 11:
+        # 10 -> 11 (v0.3.x Measured): a mesh lock's `measured` is new and set only by the artist's Measure locks. A
+        # schema 10 file has none, so every lock follows its card byte for byte; only the number changes
+        raw = dict(raw)
+        raw["schema"] = 11
+    if int(raw.get("schema", 11)) < 12:
+        # 11 -> 12 (t165 round 3): a Loop record may hold `rails`; a schema 11 file has none, so only the number changes
+        raw = dict(raw)
+        raw["schema"] = 12
     return raw
 
 
@@ -1472,6 +1788,8 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
+    "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
     "dropped_masks", "converted_masks", "dropped_text", "base_layer",
 ]

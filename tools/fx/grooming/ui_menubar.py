@@ -63,10 +63,37 @@ def build_menu_bar(ui) -> QMenuBar:
         menu.setTitle(name)
         menu.setToolTipsVisible(True)
         menu.aboutToShow.connect(lambda m=menu, f=fill: (m.clear(), f(ui, m)))
-        bar.addMenu(menu)
         menus[name] = menu
+        menu._monofx_action = bar.addMenu(menu)
+    # A5 look B, tight (under 320 px of layout width): the last menus sit behind "…" (`set_tight`)
+    more = ui._menu()
+    more.setTitle("…")
+    more.setToolTip("More menus")
+    more.menuAction().setToolTip("More menus")
+    fills = {"Locks": _fill_locks, "Effects": _fill_effects, "Help": _fill_help}
+    for name in TIGHT_MORE:   # their own submenus: a QMenu's action is one, hiding it on the bar hid it here too
+        sub = ui._menu()
+        sub.setTitle(name)
+        sub.setToolTipsVisible(True)
+        sub.aboutToShow.connect(lambda m=sub, f=fills[name]: (m.clear(), f(ui, m)))
+        more.addMenu(sub)
+    ui._more_action = bar.addMenu(more)
+    ui._more_action.setVisible(False)
     ui._menus = menus
     return bar
+
+
+TIGHT_MORE = ("Locks", "Effects", "Help")   # behind "…" in tight mode
+
+
+def set_tight(ui, tight: bool) -> None:
+    """Tight: Locks, Effects and Help go behind "…" (a menu of the three); else each on the bar."""
+    menus = getattr(ui, "_menus", None)
+    if not menus:
+        return
+    for name in TIGHT_MORE:
+        menus[name]._monofx_action.setVisible(not tight)
+    ui._more_action.setVisible(bool(tight))
 
 
 def fill(ui, name: str) -> QMenu:
@@ -92,6 +119,9 @@ def _fill_file(ui, m: QMenu) -> None:
     m.addSeparator()
     m.addMenu(ui._settings_menus["font"])
     m.addMenu(ui._settings_menus["xray"])
+    m.addMenu(ui._settings_menus["others"])
+    if "measure" in ui._settings_menus:        # t165
+        m.addMenu(ui._settings_menus["measure"])
     _act(m, "Node settings and undo cache…", fn=lambda: ui.show_settings(ui._ask("settings_info") or {}))
     if not ui._docked:
         m.addSeparator()
@@ -179,7 +209,6 @@ def _fill_effects(ui, m: QMenu) -> None:
     _act(m, "Effects tab", fn=ui.show_effects_tab)
     m.addSeparator()
     _act(m, "New density layer", fn=lambda: ui._fire("add_density_layer"))
-    _act(m, "New influence layer", fn=lambda: ui._fire("add_influence_layer"))
     _act(m, "New mask layer", fn=lambda: ui._fire("add_mask_layer"))
 
 

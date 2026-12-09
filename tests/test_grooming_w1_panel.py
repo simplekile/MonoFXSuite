@@ -24,7 +24,8 @@ def test_menu_bar_has_the_menus_of_board_b(app, prefs) -> None:  # noqa: F811
     from tools.fx.grooming import ui_menubar as MB
     adapter, ui, c = _panel(app)
     try:
-        assert [a.text() for a in ui._menu_bar.actions()] == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
+        shown = [a.text() for a in ui._menu_bar.actions() if a.isVisible()]   # "…" waits hidden for tight mode
+        assert shown == ["File", "Tools", "Display", "Locks", "Effects", "Help"]
         file_ = [a.text() for a in MB.fill(ui, "File").actions() if a.text()]
         assert file_[:4] == ["Detect locks", "Update regions", "Fit to the new scalp", "Publish"] and "Font size" in file_
         display = [a.text().split("\t")[0] for a in MB.fill(ui, "Display").actions() if a.text()]
@@ -163,5 +164,37 @@ def test_reset_settings_takes_every_override_of_the_picked_rows_in_one_step(app,
         assert all(key not in after.lock(i).overrides for i in ids)
         assert len(adapter.writes) == steps + 1 and "reset settings" in adapter.writes[-1]
         assert not c.reset_settings()       # nothing of their own left: said, nothing written
+    finally:
+        ui.close()
+
+
+def test_the_poll_draws_the_overlays_again_after_a_viewer_state_change(app, prefs) -> None:  # noqa: F811
+    """t164 (the user's report): Display > Scalp on, Esc out of Edit points, the scalp was gone and entering again did
+    not bring it back. A viewer state change disables the viewer's drawables (`adapter.overlays_lost`); the poll draws
+    them again whatever the step, never while Paint draws its own scalp, never when none is asked."""
+    adapter, ui, c = _panel(app)
+    try:
+        drawn, lost = [], [False]
+        adapter.set_overlays = lambda node, scalp, source: (drawn.append((scalp, source)), lost.__setitem__(0, False))
+        adapter.overlays_lost = lambda node: lost[0]
+        lost[0] = True
+        assert not c.poll_overlays() and drawn == []          # nothing asked: nothing drawn
+        c.set_overlay("scalp", True)
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n      # drawn and enabled: left alone
+        for step in ("enter Edit points", "Esc to Select", "Esc out of the state"):
+            lost[0] = True
+            c.poll()
+            assert drawn[-1] == (True, "off") and not lost[0], step
+        c.paint_layer_id = 99                                  # Paint draws its own scalp
+        lost[0] = True
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n
+        c.paint_layer_id = None
+        assert c.poll_overlays() and drawn[-1] == (True, "off")
+        c.set_overlay("scalp", False)
+        lost[0] = True
+        n = len(drawn)
+        assert not c.poll_overlays() and len(drawn) == n
     finally:
         ui.close()

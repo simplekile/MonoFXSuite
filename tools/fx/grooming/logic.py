@@ -1949,6 +1949,364 @@ def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old
     return out
 
 
+# ---- Territory (v0.4, docs/plans/grooming_territory.md; the user's picks, 2026-12-08) ----
+# A lock's territory is its root oval plus its Spread (cm on the panel, scene units here) walked along the skin; a mesh
+# lying over the skin gives no territory ("thường đó là do artist kéo mesh nhanh ko căn hết đc"). Where territories
+# overlap the locks Share by default (each grows there at its full density); a Take lock (the panel's Exclusive) has the
+# overlap alone. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`): a baked lock's frozen skin is its
+# `mask` here (Strength stays 1: the panel has no Territory layers since 2026-12-08). Panel names: Root spread for
+# Spread, Exclusive for Take, Color by Root area for the view.
+
+
+def territory_spread_cm(value: float) -> float | None:
+    """A lock's `spread_cm` setting as `territory_reach` reads it (in cm): a negative value = no limit (None)."""
+    return None if value < 0 else float(value)
+
+
+def territory_takes(value: float) -> bool:
+    """A lock's `territory_take` setting: Take (has an overlap alone, inside root ovals too; between Take locks by
+    distance / strength) from config.TERRITORY_TAKE_FROM, else Share (the default: adds its density in an overlap)."""
+    return value >= config.TERRITORY_TAKE_FROM
+
+
+def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
+    """Per lock (of `only`, else every lock of `roots`), the prims it reaches, a sorted int array: the prims of its
+    group inside its root oval (`oval_distance` <= 1; an oval on no prim: the group's prim nearest its root), and those
+    within `spread[lock]` of them walked over `adjacency` through prims of its group. Spread 0 (or no adjacency): the
+    oval only; None or negative: every prim of its group linked to the oval (no limit, what a baked lock gets)."""
+    import heapq
+    import numpy as np
+    P = _as_points(np, scalp_points)
+    grp = _as_groups(np, point_groups)
+    out: dict[int, object] = {}
+    rows_of: dict = {}
+    comp_of: dict = {}
+    ids = sorted(roots) if only is None else sorted(int(i) for i in only if i in roots)
+    for lid in ids:
+        g = groups_of.get(lid, "")
+        if g not in rows_of:
+            rows_of[g] = np.nonzero(grp == g)[0]
+        rows = rows_of[g]
+        if not len(rows):
+            out[lid] = np.zeros(0, dtype=np.int64)
+            continue
+        d = _oval_distance_rows(P[rows], roots[lid], radii.get(lid, 0.0))
+        seeds = rows[d <= 1.0]
+        if not len(seeds):
+            dd = ((P[rows] - np.asarray(roots[lid], dtype=np.float64)) ** 2).sum(axis=1)
+            seeds = rows[[int(np.argmin(dd))]]
+        cut = spread.get(lid, 0.0)
+        if adjacency is None or (cut is not None and 0.0 <= float(cut) <= 0.0):
+            out[lid] = np.sort(seeds).astype(np.int64)
+            continue
+        if cut is None or float(cut) < 0.0:          # no limit: the pieces of the group holding the oval
+            if g not in comp_of:
+                comp_of[g] = _components_cached(np, adjacency, grp == g, g)
+            lab = comp_of[g]
+            out[lid] = rows[np.isin(lab[rows], np.unique(lab[seeds]))].astype(np.int64)
+            continue
+        cut = float(cut)
+        ok = grp == g
+        dist = {int(i): 0.0 for i in seeds.tolist()}
+        heap = [(0.0, i) for i in sorted(dist)]
+        while heap:
+            dv, i = heapq.heappop(heap)
+            if dv > dist.get(i, math.inf):
+                continue
+            for j, w in adjacency.neighbours(i):
+                nd = dv + w
+                if nd <= cut and ok[j] and nd < dist.get(j, math.inf):
+                    dist[j] = nd
+                    heapq.heappush(heap, (nd, j))
+        out[lid] = np.asarray(sorted(dist), dtype=np.int64)
+    return out
+
+
+def _components_cached(np, adjacency, allowed, key):
+    """`_components`, kept on the adjacency (the adapter keeps one per scalp) while `allowed` is the same: a baked lock
+    reaches its whole group, and the walk over Goat's 95,456 prims cost 0.13 s on every edit."""
+    cache = getattr(adjacency, "_components", None)
+    if cache is None:
+        cache = {}
+        try:
+            adjacency._components = cache
+        except AttributeError:
+            return _components(np, adjacency, allowed)
+    got = cache.get(key)
+    if got is not None and np.array_equal(got[0], allowed):
+        return got[1]
+    lab = _components(np, adjacency, allowed)
+    cache[key] = (allowed.copy(), lab)
+    return lab
+
+
+def _components(np, adjacency, allowed):
+    """A label per prim (-1 where not `allowed`): the prims linked over `adjacency` through allowed prims."""
+    n = len(allowed)
+    lab = np.full(n, -1, dtype=np.int64)
+    c = 0
+    for s0 in np.nonzero(allowed)[0].tolist():
+        if lab[s0] >= 0:
+            continue
+        lab[s0] = c
+        stack = [s0]
+        while stack:
+            i = stack.pop()
+            for j, _w in adjacency.neighbours(i):
+                if allowed[j] and lab[j] < 0:
+                    lab[j] = c
+                    stack.append(j)
+        c += 1
+    return lab
+
+
+def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
+    """Per prim, the locks reaching it (sorted ids): what the split stores so the next edit re-decides only the skin of
+    the locks that changed (`territory_update`), without any earlier split kept in memory."""
+    import numpy as np
+    lids = sorted(reach)
+    if not lids:
+        return [[] for _ in range(n)]
+    prim = np.concatenate([np.asarray(reach[lid], np.int64).ravel() for lid in lids])
+    lock = np.repeat(np.asarray(lids, np.int64), [np.asarray(reach[lid]).size for lid in lids])
+    order = np.argsort(prim, kind="stable")          # lids go in sorted, so each prim's list stays sorted
+    counts = np.bincount(prim, minlength=n)
+    ends = np.cumsum(counts).tolist()
+    flat = lock[order].tolist()
+    out, a = [], 0
+    for e in ends:
+        out.append(flat[a:e])
+        a = e
+    return out
+
+
+def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach, take=(), strength=None, mask=None,
+                     rows=None, divide=None, with_divs=False):
+    """(owners, weights) per prim (of `rows`, else every prim) by the Territory rule over `reach` (`territory_reach`,
+    or {lock: prims} for at least those rows):
+      1. a lock grows where it reaches and either the prim is inside its root oval (whatever its mask) or its effective
+         strength e = Strength x mask there is above 0 (`strength` per lock, default 1; `mask` per lock, a factor per
+         prim of the whole scalp, default 1; inside its own oval e is its Strength);
+      2. where a Take lock (`take`) grows, the Take lock with the least d / e has the prim alone (d in its oval's frame,
+         `oval_distance`, <= 1 inside its oval; a tie to the lowest id), inside root ovals too: a Share lock does not
+         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap);
+      3. elsewhere every Share lock that grows there owns the prim, and each keeps its own full density: an overlap of
+         two Share locks is as dense as both added together (the user's call, 2026-12-08: Share adds, it does not split).
+    Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e, [] where
+    they are all equal. `divide` ({lock: bool per prim of the whole scalp}): where a lock's skin is an older scene's
+    baked split, whose owners still divide the density among themselves as that scene did (by their e, evenly where
+    equal). With `with_divs` a third list, per prim what each owner's density is divided by there (1 for an owner that
+    adds, sum of the baked owners' e over its own for a baked one), [] where there is one owner or every owner is baked
+    (the split's weights / owner count say it, as before), so an old scene's split reads as it did.
+    Per lock at once (`_oval_distance_rows`, `_dist_rows`: Python's float steps), then per prim only the pairs that
+    grow: a baked scene reaches every prim of a group with every lock (t155: 3.5 s per prim and lock on Helen)."""
+    import numpy as np
+    P = _as_points(np, scalp_points)
+    n = len(P)
+    rows = np.arange(n, dtype=np.int64) if rows is None else np.asarray(rows, dtype=np.int64).reshape(-1)
+    m = len(rows)
+    pos = np.full(n, -1, dtype=np.int64)
+    pos[rows] = np.arange(m)
+    take = {int(i) for i in take}
+    strength = strength or {}
+    mask = mask or {}
+    grp = _as_groups(np, point_groups)
+    divide = divide or {}
+    ks, ls, ds, es, rds, bks = [], [], [], [], [], []
+    for lid in sorted(reach):
+        if lid not in roots:
+            continue
+        at = np.asarray(reach[lid], dtype=np.int64).reshape(-1)
+        k = pos[at]
+        keep = k >= 0
+        at, k = at[keep], k[keep]
+        if not len(at):
+            continue
+        same = grp[at] == groups_of.get(lid, "")
+        at, k = at[same], k[same]
+        if not len(at):
+            continue
+        d = _oval_distance_rows(P[at], roots[lid], radii.get(lid, 0.0))
+        s = float(strength.get(lid, 1.0))
+        inside = d <= 1.0
+        mk = mask.get(lid)
+        e = np.full(len(at), s) if mk is None else s * np.asarray(mk, dtype=np.float64)[at]
+        e = np.where(inside, s, e)
+        grow = inside | (e > 0.0)
+        if not grow.any():
+            continue
+        at, k, d, e, inside = at[grow], k[grow], d[grow], e[grow], inside[grow]
+        ks.append(k)
+        ls.append(np.full(len(k), lid, dtype=np.int64))
+        ds.append(d)
+        es.append(e)
+        rds.append(_dist_rows(np, P[at], np.asarray(roots[lid], dtype=np.float64)[None, :])[:, 0])
+        dv = divide.get(lid)
+        bks.append(np.zeros(len(at), dtype=bool) if dv is None else np.asarray(dv, dtype=bool)[at])
+    if not ks:
+        empty = [[] for _ in range(m)], [[] for _ in range(m)]
+        return (*empty, [[] for _ in range(m)]) if with_divs else empty
+    k = np.concatenate(ks)
+    lk = np.concatenate(ls)
+    d = np.concatenate(ds)
+    e = np.concatenate(es)
+    rd = np.concatenate(rds)
+    bk = np.concatenate(bks)
+    is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
+    keep = ~is_take
+    tk = np.nonzero(is_take)[0]
+    if len(tk):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            score = np.where(e[tk] > 0.0, d[tk] / np.where(e[tk] > 0.0, e[tk], 1.0), np.inf)
+        o = np.lexsort((lk[tk], score, k[tk]))
+        first = np.ones(len(o), dtype=bool)
+        first[1:] = k[tk][o][1:] != k[tk][o][:-1]
+        keep[tk[o[first]]] = True
+        has_take = np.zeros(m, dtype=bool)
+        has_take[k[tk]] = True
+        keep &= is_take | ~has_take[k]
+    sel = np.nonzero(keep)[0]
+    o = sel[np.lexsort((lk[sel], rd[sel], k[sel]))]
+    kk, ll, ee, bb = k[o], lk[o].tolist(), e[o].tolist(), bk[o].tolist()
+    cuts = np.searchsorted(kk, np.arange(m + 1)).tolist()
+    owners: list[list[int]] = []
+    weights: list[list[float]] = []
+    divs: list[list[float]] = []
+    for j in range(m):
+        a, b = cuts[j], cuts[j + 1]
+        owners.append(ll[a:b])
+        ws = ee[a:b]
+        weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
+        if with_divs:
+            bs = bb[a:b]
+            if len(ws) < 2 or all(bs):
+                divs.append([])
+            else:
+                sb = sum(w for w, x in zip(ws, bs) if x)
+                divs.append([sb / max(w, 1e-12) if x else 1.0 for w, x in zip(ws, bs)])
+    return (owners, weights, divs) if with_divs else (owners, weights)
+
+
+def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
+                     take=(), strength=None, mask=None, with_weights=False, oval_only=None,
+                     divide=None, with_divs=False, before=None):
+    """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
+    their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
+    stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
+    their owners, their reach lists), and their weights after them with `with_weights`; the rest of the split stays as
+    it is, which is what a full split gives (a lock's reach depends only on its own root, oval, group and Spread).
+    `oval_only`: {lock: its oval before} for changed Share locks whose root, group, Spread, Strength and mask are as
+    they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
+    outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
+    decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
+    `before`: {lock: (root, oval, take, strength) before} for changed locks whose group and mask are as they were (any
+    other input may have changed: a root moved, Take / Share, Strength, Spread). A prim's owners depend on the locks that
+    GROW there (`territory_owners` rule 1) and nothing else, so only the prims where such a lock grew before or grows
+    now, or where its reach changed, are decided again; the rest is what a full split gives, bit for bit. A baked lock
+    (Spread no limit) reaches its whole group but grows only on its baked skin and its oval: a root handle or Exclusive
+    on it decided 24,320 prims on Helen, now its skin and its two ovals (t160).
+    `divide` / `with_divs`: as `territory_owners`; with both flags the divisors come last."""
+    import numpy as np
+    ch = {int(i) for i in changed}
+    take_s = {int(i) for i in take}
+    oval_only = {int(k): v for k, v in (oval_only or {}).items()
+                 if int(k) in ch and int(k) in roots and int(k) not in take_s}
+    new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
+                          only=[i for i in ch if i in roots])
+    before = {int(k): v for k, v in (before or {}).items()
+              if int(k) in ch and int(k) in roots and int(k) not in oval_only}
+    full_ch = ch - set(oval_only) - set(before)
+    cand = set()
+    old_of: dict[int, set] = {lid: set() for lid in (*oval_only, *before)}
+    for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
+        if not ls:
+            continue
+        if full_ch and not full_ch.isdisjoint(ls):
+            cand.add(i)
+        for lid, at in old_of.items():
+            if lid in ls:
+                at.add(i)
+    for lid, a in new.items():
+        if lid not in oval_only and lid not in before:
+            cand.update(a.tolist())
+    if oval_only:
+        P = _as_points(np, scalp_points)
+        grp = _as_groups(np, point_groups)
+        for lid, fp_was in oval_only.items():
+            cand |= old_of[lid] ^ set(new[lid].tolist())
+            rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
+            if len(rows):
+                for fp in (fp_was, radii.get(lid, 0.0)):
+                    cand.update(rows[_oval_distance_rows(P[rows], roots[lid], fp) <= 1.0].tolist())
+    if before:
+        P = _as_points(np, scalp_points)
+        grp = _as_groups(np, point_groups)
+        st = strength or {}
+        for lid, (root0, fp0, _take0, s0) in before.items():
+            now = np.asarray(new[lid], dtype=np.int64).reshape(-1)
+            cand |= old_of[lid] ^ set(now.tolist())
+            mk = (mask or {}).get(lid)
+            g = groups_of.get(lid, "")
+            was = np.fromiter(sorted(old_of[lid]), dtype=np.int64, count=len(old_of[lid]))
+            for at, r, fp, sv in ((was, root0, fp0, float(s0)),
+                                  (now, roots[lid], radii.get(lid, 0.0), float(st.get(lid, 1.0)))):
+                at = at[grp[at] == g] if len(at) else at
+                if not len(at):
+                    continue
+                # where it grows, as territory_owners rule 1 reads it (inside its oval, or Strength x mask above 0)
+                inside = _oval_distance_rows(P[at], r, fp) <= 1.0
+                e = np.full(len(at), sv) if mk is None else sv * np.asarray(mk, dtype=np.float64)[at]
+                cand.update(at[inside | (e > 0.0)].tolist())
+    import itertools
+    idx = sorted(cand)
+    n = len(old_lists)
+    idx_a = np.asarray(idx, dtype=np.int64)
+    pos = np.full(n, -1, dtype=np.int64)
+    pos[idx_a] = np.arange(len(idx_a))
+    # (prim, lock) pairs of the re-decided prims: the old lists without the changed locks, then the changed locks' reach
+    olds = [old_lists[i] for i in idx]
+    lens = np.fromiter(map(len, olds), dtype=np.int64, count=len(olds))
+    o_l = np.fromiter(itertools.chain.from_iterable(olds), dtype=np.int64, count=int(lens.sum()))
+    o_p = np.repeat(idx_a, lens)
+    gone = np.asarray(sorted(ch | {int(x) for x in np.unique(o_l).tolist() if int(x) not in roots}), dtype=np.int64)
+    keep = ~np.isin(o_l, gone) if len(gone) else np.ones(len(o_l), dtype=bool)
+    ps, ls_ = [o_p[keep]], [o_l[keep]]
+    for lid, a in new.items():
+        a = np.asarray(a, dtype=np.int64)
+        a = a[pos[a] >= 0]
+        ps.append(a)
+        ls_.append(np.full(len(a), lid, dtype=np.int64))
+    pp, ll = np.concatenate(ps), np.concatenate(ls_)
+    o = np.lexsort((ll, pp))
+    pp, ll = pp[o], ll[o]
+    cuts = np.searchsorted(pp, idx_a).tolist() + [len(pp)]
+    flat = ll.tolist()
+    lists = [flat[cuts[k]:cuts[k + 1]] for k in range(len(idx))]
+    o = np.argsort(ll, kind="stable")
+    fl, at = ll[o], pp[o]
+    cut = np.nonzero(np.diff(fl))[0] + 1
+    reach_a = {int(f[0]): a for f, a in zip(np.split(fl, cut), np.split(at, cut)) if len(f)}
+    got = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
+                           rows=idx, divide=divide, with_divs=with_divs)
+    owners, w = got[0], got[1]
+    out = (idx, owners, lists) + ((w,) if with_weights else ()) + ((got[2],) if with_divs else ())
+    return out
+
+
+def territory_bake(owners, lock_ids) -> dict:
+    """Old scenes (the user's pick, 2026-12-08: keep their look): per lock a mask over the prims, 1 where the stored split
+    gives it the prim, 0 elsewhere. With unlimited Spread and Share for every baked lock, `territory_owners` gives the
+    same owners (t153 W0: Goat 0 / 95,456 prims differ, 399,302 strands as before; Spread = Max reach lost 1,942)."""
+    import numpy as np
+    n = len(owners)
+    out = {int(lid): np.zeros(n, dtype=np.float64) for lid in lock_ids}
+    for i, own in enumerate(owners):
+        for lid in own:
+            if lid in out:
+                out[lid][i] = 1.0
+    return out
+
+
 def _has_numpy() -> bool:
     try:
         import numpy  # noqa: F401
@@ -2361,6 +2719,59 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
         return fallback
     words = (group_name or group_id).split()
     return "_".join(words) or fallback
+
+
+# t152 (the user's pick C, 2026-12-08; review docs/plans/grooming_influence_review.md): a new drawn lock grows as the
+# lock beside it does: its Influence Mode, Influence and Max reach, whatever All locks says. On Goat All locks said
+# Overlap, Influence 0, Max reach 6 while the forehead's drawn locks had Compete, 0, 2.5: a lock drawn there took skin
+# up to 6.2 cm from its 2 x 0.6 cm oval (98 % of its roots outside it) and covered the forehead. Forcing Compete and
+# Influence 1 instead (the first build) fixed the forehead but on the crown, among locks at 0, the skin they give up
+# went to the new lock: 8,999 strands, 99 % outside its oval (the lead's call, 2026-12-08: the neighbour's values).
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("influence_mode", "influence", "max_reach_cm")
+
+
+def drawn_neighbour(root, group: str, locks) -> int | None:
+    """The lock a new drawn lock takes its Max reach from: the nearest root of its own group, else the nearest root
+    of any lock. `locks`: (id, group, root) with root None for a lock without one. None when no lock has a root."""
+    best: dict[bool, tuple[float, int]] = {}
+    for lid, g, r in locks:
+        if r is None:
+            continue
+        d = sum((float(a) - float(b)) ** 2 for a, b in zip(root, r))
+        key = g == group
+        if key not in best or (d, lid) < best[key]:
+            best[key] = (d, lid)
+    pick = best.get(True) or best.get(False)
+    return None if pick is None else pick[1]
+
+
+def new_drawn_overrides(own: dict[str, float], neighbour: dict[str, float] | None) -> dict[str, float]:
+    """The overrides a new drawn lock gets (t152): its neighbour's resolved `NEIGHBOUR_SETTINGS`, only those its own
+    resolved settings `own` (All locks, its group) do not already give. No neighbour: none (All locks' values)."""
+    if neighbour is None:
+        return {}
+    return {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+
+
+def share_outside_oval(P, owners, lock_id: int, root, fp, weights=None) -> float | None:
+    """t152: the share of a lock's skin outside its root oval (`oval_distance` > 1), skin = the frozen split's points
+    it owns, a shared point counted by its weight there (`weights`, per point one per owner, else 1 / owners). Roots
+    are spread by skin, so this is about the share of its roots outside. None when it owns no skin."""
+    import numpy as np
+    idx, w = [], []
+    for i, own in enumerate(owners):
+        if lock_id in own:
+            k = list(own).index(lock_id)
+            ws = weights[i] if weights is not None and i < len(weights) and len(weights[i]) == len(own) else None
+            idx.append(i)
+            w.append(float(ws[k]) if ws is not None else 1.0 / len(own))
+    if not idx:
+        return None
+    W = np.asarray(w, dtype=np.float64)
+    if W.sum() <= 0:
+        return None
+    d = _oval_distance_rows(np.asarray(P, dtype=np.float64)[np.asarray(idx)], root, fp)
+    return float(W[d > 1.0].sum() / W.sum())
 
 
 # ---------------------------------------------------------------------------
@@ -3505,3 +3916,1274 @@ def thick_floor(width, thick, share: float, s=0.0):
     s = np.clip(np.asarray(s, dtype=float), -1.0, 1.0)
     want = max(float(share), 0.0) * np.asarray(width, dtype=float) * np.sqrt(np.maximum(1.0 - s * s, 0.0))
     return np.maximum(np.asarray(thick, dtype=float), want)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# v0.4 W1a / W1: the measured conversion (docs/plans/grooming_v0_4.md 5.1, block "W1a model contract")
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _half_box(widths, depths):
+    np = _np()
+    W = np.asarray(widths, dtype=float)
+    D = np.asarray(depths, dtype=float)
+    return np.maximum(0.5 * W, 1e-12), np.maximum(0.5 * np.maximum(D, 1e-3 * W), 1e-12)
+
+
+def measured_centre(a, b, station, widths, depths):
+    """Pure (numpy, v0.4 W1 round 2): each station's section centre, the mean of its samples' place in the station's
+    half box ((a / (w / 2), b / (d / 2)), as `measured_outline` reads them): the card's centroid in the spine frame,
+    1 = the half width / depth. A station with no sample takes the nearest station's that has one; with none at all
+    the spine (0, 0). Kept within -1..1. Returns a (K, 2) array."""
+    np = _np()
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
+    C = np.zeros((K, 2))
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    n = np.zeros(K)
+    if len(st):
+        ok = (st >= 0) & (st < K) & np.isfinite(A) & np.isfinite(B)
+        st, A, B = st[ok], A[ok], B[ok]
+        np.add.at(C[:, 0], st, A / hw[st])
+        np.add.at(C[:, 1], st, B / hd[st])
+        np.add.at(n, st, 1.0)
+    have = n > 0
+    C[have] /= n[have, None]
+    if have.any() and not have.all():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            C[k] = C[idx[np.argmin(np.abs(idx - k))]]
+    return np.clip(C, -1.0, 1.0)
+
+
+def measured_smooth(outline, centre, sigma: float = config.MEASURED_SMOOTH_STATIONS):
+    """(outline, centre) smoothed along the stations (rows): a Gaussian of `sigma` stations, normalised at the ends;
+    the outline is smoothed as R^2 (an area) and taken back to radii. sigma <= 0 or one station: returned as given."""
+    import numpy as np
+    R = np.asarray(outline, dtype=np.float64)
+    C = np.asarray(centre, dtype=np.float64)
+    n = len(R)
+    if sigma <= 0 or n < 2:
+        return R, C
+    i = np.arange(n, dtype=np.float64)
+    W = np.exp(-0.5 * ((i[:, None] - i[None, :]) / float(sigma)) ** 2)
+    W /= W.sum(1, keepdims=True)
+    return np.sqrt(W @ (R * R)), (W @ C if len(C) == n else C)
+
+
+def measured_outline(a, b, station, widths, depths, angles: int = config.MEASURED_ANGLES, centre=None):
+    """Pure (numpy): each station's outline as `angles` polar radii (plan 5.1) from samples of the card. `a`, `b`: each
+    sample's offset from its station's spine point along the width axis and along tangent x axis (scene units);
+    `station`: its station index; `widths` / `depths`: each station's full width / depth. A sample at (a, b) lies at
+    (a / (w / 2), b / (d / 2)) in the station's half box; each ray (angle 2 pi j / angles, 0 along the width axis)
+    takes the largest radius of the samples nearest it. A ray no sample is nearest is filled from its neighbours (R^2
+    linear in the angle, the section tables' model), a station with no sample from the nearest station that has one,
+    and with none at all the box. Radii are kept within config.MEASURED_R_MIN..MAX. `centre` (K, 2), in the half box
+    (`measured_centre`): the rays start there instead of at the spine point. Returns a (K, angles) array."""
+    np = _np()
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    C = np.zeros((K, 2)) if centre is None else np.asarray(centre, dtype=float).reshape(K, 2)
+    R = np.full((K, angles), -1.0)
+    if len(st):
+        ok = (st >= 0) & (st < K) & np.isfinite(A) & np.isfinite(B)
+        st, A, B = st[ok], A[ok], B[ok]
+        x, y = A / hw[st] - C[st, 0], B / hd[st] - C[st, 1]
+        r = np.hypot(x, y)
+        j = np.rint(np.mod(np.arctan2(y, x), 2 * math.pi) / (2 * math.pi) * angles).astype(int) % angles
+        np.maximum.at(R, (st, j), r)
+    th = 2 * math.pi * np.arange(angles) / angles
+    box = 1.0 / np.maximum(np.abs(np.cos(th)), np.abs(np.sin(th)))
+    have = (R >= 0).any(axis=1)
+    for k in range(K):
+        row = R[k]
+        got = np.flatnonzero(row >= 0)
+        if len(got) == 0 or len(got) == angles:
+            continue
+        r2 = row[got] ** 2
+        xs = np.concatenate([got - angles, got, got + angles]).astype(float)
+        R[k] = np.sqrt(np.interp(np.arange(angles, dtype=float), xs, np.concatenate([r2, r2, r2])))
+    if have.any():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            R[k] = R[idx[np.argmin(np.abs(idx - k))]]
+    else:
+        R[:] = box
+    return np.clip(R, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+
+
+def outline_rays(radii, rays: int = config.SECTION_RAYS):
+    """Pure (numpy): a measured outline (radii at len(radii) equal angles) at `rays` equal angles, R^2 linear in the
+    angle between its rays (effects.r_at's model), so a section key reads the same shape."""
+    np = _np()
+    R = np.asarray(radii, dtype=float)
+    k = len(R)
+    x = np.arange(rays) / rays * k
+    j = np.floor(x).astype(int) % k
+    f = x - np.floor(x)
+    return np.sqrt(R[j] ** 2 * (1 - f) + R[(j + 1) % k] ** 2 * f)
+
+
+def measured_tip(points, tangents, axes, widths, depths, twists, samples, at_start: bool = False, point=None,
+                 vertices=None):
+    """Pure (numpy, v0.4 W1, pointed tips): the spine run on past its tip end to the card's own point. The mesh's
+    spine stops short of the point (Helen: 0.4-1.6 cm, where the card is still wide), and `spine_offsets` folds the
+    samples past the end onto the last station, so the hair stopped on a flat line as wide as the card. The point is
+    `config.MEASURED_TIP_PCT` of the samples' reach past the end along its tangent; new stations follow a quadratic
+    curve from the end, along its tangent, to the samples' centroid at the point, each with the width / depth of the samples near it (their extent
+    across the width axis / through it, as lock_width is measured, scaled to agree with the last spine station),
+    down to `MEASURED_TIP_WIDTH_MIN` of the last station's at the point; the new stations are half the spine's
+    spacing apart, at least `MEASURED_TIP_STATIONS_MIN`. `at_start`: the tip is the first point (a
+    flipped lock). `vertices`: the card's own points (the user, 2026-12-08, "the mesh's tip gathers into a single
+    point"): its point is the vertex nearest the last station that lies farthest past it along its tangent, and the
+    run-on ends exactly there; the samples set only the widths (a percentile of 4000 samples stopped 0.34 cm short of
+    hair_back_08's point; the vertex farthest along the mesh from the root is a side corner on a hooked or slanted
+    card, 2.4 cm behind hair_bang_04's). `point` gives the point itself. Returns (points, tangents, axes, widths, depths, twists, u, added); u is the arc
+    length share."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    W = np.asarray(widths, dtype=float).reshape(-1)
+    D = np.asarray(depths, dtype=float).reshape(-1)
+    Tw = np.asarray(twists, dtype=float).reshape(-1)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+
+    def arc_u(Q):
+        s_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+        return s_ / s_[-1] if s_[-1] > 0 else np.linspace(0.0, 1.0, len(Q))
+
+    if at_start:
+        out = measured_tip(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S, point=point, vertices=vertices)
+        Pn, Tn, Xn, Wn, Dn, Twn, _u, added = out
+        Pn, Tn = Pn[::-1], -Tn[::-1]
+        return Pn, Tn, Xn[::-1], Wn[::-1], Dn[::-1], Twn[::-1], arc_u(Pn), added
+    K = len(P)
+    none = (P, T, X, W, D, Tw, arc_u(P) if K > 1 else np.zeros(K), 0)
+    if K < 3 or len(S) == 0:
+        return none
+    step = float(np.linalg.norm(np.diff(P, axis=0), axis=1).mean())
+    t = T[-1] / max(float(np.linalg.norm(T[-1])), 1e-12)
+    e = (S - P[-1]) @ t
+    # only the card's own end: samples nearest the last station (a curled cap's far side lies past the end as well)
+    past = (e > 0) & (spine_offsets(P, T, X, S)[0] == K - 1)
+    if int(past.sum()) < config.MEASURED_TIP_MIN_SAMPLES:
+        return none
+    pt = None if point is None else np.asarray(point, dtype=float).reshape(3)
+    if pt is None and vertices is not None and len(vertices):
+        V = np.asarray(vertices, dtype=float).reshape(-1, 3)
+        Vk = V[spine_offsets(P, T, X, V)[0] == K - 1]
+        if len(Vk):
+            pt = Vk[int(np.argmax((Vk - P[-1]) @ t))]
+    if pt is not None and float((pt - P[-1]) @ t) <= 0:
+        pt = None                               # the spine already reaches past it: the samples decide
+    reach = float(np.percentile(e[past], config.MEASURED_TIP_PCT)) if pt is None else float((pt - P[-1]) @ t)
+    L = min(reach, config.MEASURED_TIP_MAX_SHARE * step * (K - 1))
+    if step <= 0 or L < config.MEASURED_TIP_MIN_SHARE * step:
+        return none
+    n = max(config.MEASURED_TIP_STATIONS_MIN, int(math.ceil(2.0 * L / step)))   # half the spacing: a smooth narrowing
+    at = np.linspace(0.0, L, n + 1)[1:]
+    h = 0.5 * L / n
+    x0 = X[-1] - t * float(X[-1] @ t)
+    x0 /= max(float(np.linalg.norm(x0)), 1e-12)
+    m0 = np.cross(t, x0)
+    lat = S - P[-1] - e[:, None] * t           # each sample's place across the end's tangent
+    # the path: a quadratic curve leaving the end along its tangent and reaching the samples' centroid at the point
+    # (slab centroids alone zigzag on a wide card end: hair_base_03 turned 40-80 deg from one station to the next)
+    end_sel = past & (e >= L - 2 * h)
+    c_tip = lat[end_sel].mean(axis=0) if end_sel.any() else np.zeros(3)
+    if pt is not None and L >= reach:
+        c_tip = (pt - P[-1]) - reach * t         # the card's own point, across the end's tangent
+    q0, q1, q2 = P[-1], P[-1] + 0.5 * L * t, P[-1] + L * t + c_tip
+    newP, ext_a, ext_b = [], [], []
+    for j, ej in enumerate(at):
+        f = ej / L
+        q = (1 - f) ** 2 * q0 + 2 * (1 - f) * f * q1 + f * f * q2
+        c = q - P[-1] - ((q - P[-1]) @ t) * t      # the path's place across the end's tangent
+        newP.append(q)
+        sel = past & (np.abs(e - ej) <= h) if j < n - 1 else past & (e >= ej - h)
+        a_, b_ = (lat[sel] - c) @ x0, (lat[sel] - c) @ m0
+        ext_a.append(float(a_.max() - a_.min()) if sel.sum() > 1 else 0.0)
+        ext_b.append(float(b_.max() - b_.min()) if sel.sum() > 1 else 0.0)
+    # the scale between the samples' extent and the spine's width / depth, read on the last spine station: the new
+    # stations take its outline, so the hair keeps the width it has there (hair_base_03's last stations record 2.3-2.8
+    # cm where its card narrows from 2.1 to 1.3: a scale of three stations pinched the hair by a third at once)
+    st, a, b = spine_offsets(P, T, X, S)
+    s_ = st == K - 1
+    kw = kd = 1.0
+    if s_.sum() > 1:
+        if np.ptp(a[s_]) > 0:
+            kw = float(np.clip(W[-1] / np.ptp(a[s_]), *config.MEASURED_TIP_SCALE))
+        if np.ptp(b[s_]) > 0:
+            kd = float(np.clip(D[-1] / np.ptp(b[s_]), *config.MEASURED_TIP_SCALE))
+    wmin, dmin = config.MEASURED_TIP_WIDTH_MIN * W[-1], config.MEASURED_TIP_WIDTH_MIN * D[-1]
+    Wx = np.minimum(np.maximum(np.asarray(ext_a) * kw, wmin), W[-1])
+    Dx = np.minimum(np.maximum(np.asarray(ext_b) * kd, dmin), D[-1])
+    Wx[-1], Dx[-1] = wmin, dmin                 # the point
+    Wx = np.minimum.accumulate(Wx)              # never wider towards the point
+    Dx = np.minimum.accumulate(Dx)
+    Pn = np.vstack([P, np.asarray(newP)])
+    Tn = np.vstack([T, np.zeros((n, 3))])
+    for k in range(K, K + n):           # the spine's own stations keep theirs
+        d = Pn[min(k + 1, K + n - 1)] - Pn[max(k - 1, 0)]
+        ln = float(np.linalg.norm(d))
+        Tn[k] = d / ln if ln > 0 else Tn[k - 1]
+    Xn = np.vstack([X, np.zeros((n, 3))])
+    for k in range(K, K + n):
+        x = X[-1] - Tn[k] * float(X[-1] @ Tn[k])
+        ln = float(np.linalg.norm(x))
+        Xn[k] = x / ln if ln > 0 else Xn[k - 1]
+    return (Pn, Tn, Xn, np.concatenate([W, Wx]), np.concatenate([D, Dx]), np.concatenate([Tw, np.full(n, Tw[-1])]),
+            arc_u(Pn), n)
+
+
+def spine_offsets(points, tangents, axes, samples):
+    """Pure (numpy): each sample's place against a spine (K points with their tangent and width axis): its nearest
+    station (the nearest point on the polyline, rounded to the station there) and its offset there along the width
+    axis (a) and along tangent x axis (b), the frame interpolated along the segment. Returns (station, a, b)."""
+    np = _np()
+    P = np.asarray(points, dtype=float)
+    T = np.asarray(tangents, dtype=float)
+    X = np.asarray(axes, dtype=float)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+    if len(S) == 0 or len(P) < 2:
+        return np.zeros(0, int), np.zeros(0), np.zeros(0)
+    seg0, seg1 = P[:-1], P[1:]
+    d = seg1 - seg0
+    L2 = np.maximum(np.einsum("ij,ij->i", d, d), 1e-30)
+    best = np.full(len(S), np.inf)
+    bi = np.zeros(len(S), int)
+    bf = np.zeros(len(S))
+    for i in range(len(seg0)):         # K segments, every sample: a lock has ~4000 samples, 48 segments
+        f = np.clip(((S - seg0[i]) @ d[i]) / L2[i], 0.0, 1.0)
+        q = seg0[i] + f[:, None] * d[i]
+        dist = np.einsum("ij,ij->i", S - q, S - q)
+        m = dist < best
+        best[m], bi[m], bf[m] = dist[m], i, f[m]
+    c = P[bi] + bf[:, None] * d[bi]
+    t = T[bi] * (1 - bf)[:, None] + T[bi + 1] * bf[:, None]
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    x = X[bi] * (1 - bf)[:, None] + X[bi + 1] * bf[:, None]
+    x = x - t * np.einsum("ij,ij->i", x, t)[:, None]
+    x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+    m = np.cross(t, x)
+    off = S - c
+    station = np.where(bf < 0.5, bi, bi + 1)
+    return station, np.einsum("ij,ij->i", off, x), np.einsum("ij,ij->i", off, m)
+
+
+def card_slices(points, tangents, axes, e0, e1, stations=None):
+    """Pure (numpy, t164): the card's own cross-section at stations of a spine: its polygon edges (`e0` -> `e1`, (n, 3)
+    each) cut by each station's plane (through its point, normal to its tangent). A cut is kept only where the spine's
+    nearest station is that one (a curled card's other turn crosses the plane too). `stations`: the indices to cut
+    (None: all). Returns (station, a, b) of every cut kept, as `spine_offsets` gives samples."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    E0 = np.asarray(e0, dtype=float).reshape(-1, 3)
+    E1 = np.asarray(e1, dtype=float).reshape(-1, 3)
+    none = (np.zeros(0, int), np.zeros(0), np.zeros(0))
+    if len(P) < 2 or len(E0) == 0:
+        return none
+    want = range(len(P)) if stations is None else [int(k) for k in stations]
+    cuts, at = [], []
+    for k in want:
+        t = T[k] / max(float(np.linalg.norm(T[k])), 1e-12)
+        s0, s1 = (E0 - P[k]) @ t, (E1 - P[k]) @ t
+        m = (s0 * s1 < 0) | ((s0 == 0) & (s1 != 0))
+        if not m.any():
+            continue
+        f = s0[m] / (s0[m] - s1[m])
+        cuts.append(E0[m] + f[:, None] * (E1[m] - E0[m]))
+        at.append(np.full(int(m.sum()), k))
+    if not cuts:
+        return none
+    Q, at = np.vstack(cuts), np.concatenate(at)
+    st, a, b = spine_offsets(P, T, X, Q)
+    ok = st == at
+    return st[ok], a[ok], b[ok]
+
+
+def _hull(xy):
+    """Pure: the convex hull of 2D points, counter-clockwise (Andrew's monotone chain)."""
+    np = _np()
+    pts = sorted(set(map(tuple, np.round(np.asarray(xy, dtype=float), 12))))
+    if len(pts) < 3:
+        return np.asarray(pts, dtype=float).reshape(-1, 2)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for p in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], p) <= 0:
+            hi.pop()
+        hi.append(p)
+    return np.asarray(lo[:-1] + hi[:-1], dtype=float)
+
+
+def cut_outline(a, b, station, widths, depths, centre, angles: int = config.MEASURED_ANGLES):
+    """Pure (numpy, t164): each station's outline from the card's cut there (`card_slices`): the polar radius, from the
+    centre, of the cut's convex hull along each ray, in the half box (as `measured_outline`). The largest radius of the
+    points nearest a ray (`measured_outline`) reads the hypotenuse of a point beside the ray: on a cut, which has few
+    points, that widened the outline 3 % (Helen) to 20 % (the Goat's thick cards). A station without a cut, or a ray
+    that leaves the hull nowhere (the centre outside it), is filled as `measured_outline` fills them. Returns (K, angles)."""
+    np = _np()
+    hw, hd = _half_box(widths, depths)
+    K = len(hw)
+    C = np.asarray(centre, dtype=float).reshape(K, 2)
+    st = np.asarray(station, dtype=int)
+    A = np.asarray(a, dtype=float)
+    B = np.asarray(b, dtype=float)
+    th = 2 * math.pi * np.arange(angles) / angles
+    dx, dy = np.cos(th), np.sin(th)
+    R = np.full((K, angles), -1.0)
+    for k in set(int(i) for i in st):
+        s_ = st == k
+        H = _hull(np.column_stack([A[s_] / hw[k] - C[k, 0], B[s_] / hd[k] - C[k, 1]]))
+        if len(H) < 3:
+            continue
+        p, q = H, np.roll(H, -1, axis=0)
+        e = q - p                                            # ray t d = p + s e: t, s by Cramer's rule
+        den = dx[:, None] * e[None, :, 1] - dy[:, None] * e[None, :, 0]
+        ok = np.abs(den) > 1e-12
+        den = np.where(ok, den, 1.0)
+        t = (p[None, :, 0] * e[None, :, 1] - p[None, :, 1] * e[None, :, 0]) / den
+        sp = (p[None, :, 0] * dy[:, None] - p[None, :, 1] * dx[:, None]) / den
+        hit = ok & (t > 0) & (sp >= -1e-9) & (sp <= 1 + 1e-9)
+        r = np.where(hit, t, -1.0).max(axis=1)
+        R[k] = r
+    have = (R >= 0).any(axis=1)
+    box = 1.0 / np.maximum(np.abs(np.cos(th)), np.abs(np.sin(th)))
+    for k in range(K):
+        got = np.flatnonzero(R[k] >= 0)
+        if 0 < len(got) < angles:
+            r2 = R[k, got] ** 2
+            xs = np.concatenate([got - angles, got, got + angles]).astype(float)
+            R[k] = np.sqrt(np.interp(np.arange(angles, dtype=float), xs, np.concatenate([r2, r2, r2])))
+    if have.any():
+        idx = np.flatnonzero(have)
+        for k in np.flatnonzero(~have):
+            R[k] = R[idx[np.argmin(np.abs(idx - k))]]
+    else:
+        R[:] = box
+    return np.clip(R, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+
+
+def _slice_widths(P, T, X, E0, E1, stations):
+    np = _np()
+    st, a, b = card_slices(P, T, X, E0, E1, stations)
+    w = np.full(len(P), np.nan)
+    d = np.full(len(P), np.nan)
+    for k in set(int(i) for i in stations):
+        s_ = st == k
+        if s_.sum() > 1:
+            w[k], d[k] = float(np.ptp(a[s_])), float(np.ptp(b[s_]))
+    return w, d
+
+
+def measured_sliced(points, tangents, axes, widths, depths, twists, samples, e0, e1, run_on: int = 0,
+                    at_start: bool = False, share: float = config.MEASURED_SLICE_SHARE,
+                    blend: float = config.MEASURED_SLICE_BLEND):
+    """Pure (numpy, t164; the user via 077, 2026-12-09: "the original mesh is already pointed, but Measure does not see
+    it"): a measured record's stations followed down to the card's point. Over the last `share` of the record (by arc,
+    from the tip end) each station's section is the card's own cut by its plane (`card_slices`): width / depth the
+    cut's extent across the width axis / through it, outline and centre from the cut's points. The samples nearest a
+    station spread half a spacing either side, so where the card narrows fast the station read its wide part (Helen's
+    last spine stations 1.5-2.2 x the card). The first `blend` of that span goes from the samples' section to the cut's
+    (widths linearly, outlines as R^2). Only the samples' outline is smoothed along the stations (`measured_smooth`):
+    smoothed, the cuts' outlines widened the last stations up to 2.25 x (hair_back_16); the cut's own shape and centre
+    are smoothed in the cut's box, which does not widen it. No stations are added and none moved onto the cut's
+    middle (tried: tail corners p95 39 -> 62-125 deg on Helen): the HDA reads a spine by point index
+    (`primuv(.., set(u, 0, 0))`) while the outline keys are by arc, so uneven stations put sections in the wrong place,
+    and Helen's strands have ~1.9 cm segments, coarser than any denser station. The `run_on` last
+    stations (`measured_tip`'s, past the spine's end) never widen towards the point, and the last of them is the point
+    (`MEASURED_TIP_WIDTH_MIN` of the last spine station, the outline of the station before). `at_start`: the tip is the
+    first station (a flipped lock). Returns (points, tangents, axes, widths, depths, twists, u, outline, centre, added),
+    u the arc share, `added` always 0 (kept for the callers). Without edges: the samples' section, as before t164."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    X = np.asarray(axes, dtype=float).reshape(-1, 3)
+    W = np.asarray(widths, dtype=float).reshape(-1)
+    D = np.asarray(depths, dtype=float).reshape(-1)
+    Tw = np.asarray(twists, dtype=float).reshape(-1)
+    S = np.asarray(samples, dtype=float).reshape(-1, 3)
+    E0 = np.asarray(e0, dtype=float).reshape(-1, 3)
+    E1 = np.asarray(e1, dtype=float).reshape(-1, 3)
+
+    def arc(Q):
+        s_ = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+        return s_ / s_[-1] if s_[-1] > 0 else np.linspace(0.0, 1.0, len(Q))
+
+    if at_start:
+        out = measured_sliced(P[::-1], -T[::-1], X[::-1], W[::-1], D[::-1], Tw[::-1], S, E0, E1, run_on=run_on,
+                              share=share, blend=blend)
+        Pn, Tn, Xn, Wn, Dn, Twn, _u, R, C, added = out
+        Pn = Pn[::-1]
+        return (Pn, -Tn[::-1], Xn[::-1], Wn[::-1], Dn[::-1], Twn[::-1], arc(Pn), R[::-1], C[::-1], added)
+    K = len(P)
+    past = np.zeros(K, bool)
+    if run_on:
+        past[K - int(run_on):] = True
+    if K < 3 or len(E0) == 0:
+        st, a, b = spine_offsets(P, T, X, S)
+        C = measured_centre(a, b, st, W, D)
+        return P, T, X, W, D, Tw, arc(P), measured_outline(a, b, st, W, D, centre=C), C, 0
+    u = arc(P)
+    f = np.clip((u - (1.0 - share)) / max(blend, 1e-12), 0.0, 1.0)
+    region = np.flatnonzero(f > 0)
+    ws, ds = _slice_widths(P, T, X, E0, E1, region)
+    have = np.isfinite(ws) & (ws > 0)
+    Wn, Dn = W.copy(), D.copy()
+    Wn[have] = (1 - f[have]) * W[have] + f[have] * ws[have]
+    hd = have & np.isfinite(ds) & (ds > 0)
+    Dn[hd] = (1 - f[hd]) * D[hd] + f[hd] * ds[hd]
+    last_spine = K - 1 - int(past.sum())
+    if past.any():
+        r = np.flatnonzero(past)
+        Wn[r] = np.minimum.accumulate(np.minimum(Wn[r], Wn[last_spine]))
+        Dn[r] = np.minimum.accumulate(np.minimum(Dn[r], Dn[last_spine]))
+        Wn[-1] = config.MEASURED_TIP_WIDTH_MIN * Wn[last_spine]
+        Dn[-1] = config.MEASURED_TIP_WIDTH_MIN * Dn[last_spine]
+    st, a, b = spine_offsets(P, T, X, S)
+    C = measured_centre(a, b, st, Wn, Dn)
+    R, C = measured_smooth(measured_outline(a, b, st, Wn, Dn, centre=C), C)   # the samples' noise (round 3)
+    sl_st, sl_a, sl_b = card_slices(P, T, X, E0, E1, region[have[region]])
+    if len(sl_st):
+        # the cut's own middle (its box), not its points' mean clipped to the half box: where the spine runs off the
+        # card near its end (hair_base_07) the clipped centre left the cut outside the box and the outline bulged to
+        # 2.4 x the card
+        hw, hd = _half_box(Wn, Dn)
+        Cl = np.zeros((K, 2))
+        got = np.zeros(K, bool)
+        for k in set(int(i) for i in sl_st):
+            s_ = sl_st == k
+            Cl[k] = (0.5 * (sl_a[s_].max() + sl_a[s_].min()) / hw[k], 0.5 * (sl_b[s_].max() + sl_b[s_].min()) / hd[k])
+            got[k] = True
+        if not got.all():
+            idx = np.flatnonzero(got)
+            for k in np.flatnonzero(~got):
+                Cl[k] = Cl[idx[np.argmin(np.abs(idx - k))]]
+        Cl = np.clip(Cl, -config.MEASURED_R_MAX, config.MEASURED_R_MAX)
+        # the cut's shape and centre smoothed along the stations as the samples' are (round 3: unsmoothed, the area
+        # map zigzagged the strands, tail corners p95 39 -> 54 deg on Helen); its size is W / D, not smoothed, and
+        # the shape is in the cut's own box (1 on its axes), so smoothing it does not widen the tip
+        Rl, Cl = measured_smooth(cut_outline(sl_a, sl_b, sl_st, Wn, Dn, Cl), Cl)
+        g = np.where(have, f, 0.0)[:, None]
+        R = np.sqrt((1 - g) * R * R + g * Rl * Rl)
+        C = (1 - g) * C + g * Cl
+    if past.any():
+        R[-1], C[-1] = R[-2], C[-2]      # the point: no section of its own
+    return P, T, X, Wn, Dn, Tw, u, R, C, 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# t165: Measure by the card's own edge loops (the user, 2026-12-09: "để 2 cách, mặc định đọc theo loop")
+# ---------------------------------------------------------------------------------------------------------------------
+
+class CardRings(NamedTuple):
+    """A card read as a strip of edge loops (`card_rings`): `rings` the loops across it (point index arrays, each in
+    its own order round the loop), first to last from the end nearest the spine's first point; `cap0` / `cap1` the
+    card's points past the first / last loop (empty arrays for an open end); `why` "" or why it is not a loop strip
+    (then `rings` is empty)."""
+    rings: list
+    cap0: object
+    cap1: object
+    why: str
+
+
+def _edge_loops(faces, n_points: int):
+    """Pure: the edge loops of a quad mesh: from each edge on through every point that has 4 quads round it, onto the
+    edge opposite (sharing no face with the one it came by); a loop stops at any other point. Returns ([(points,
+    closed)], neighbours per point)."""
+    adj = [set() for _ in range(n_points)]
+    pairs = [set() for _ in range(n_points)]      # per point, its neighbours that share a face corner with it
+    quads_at = [0] * n_points
+    for f in faces:
+        n = len(f)
+        for i in range(n):
+            a, v, b = f[i - 1], f[i], f[(i + 1) % n]
+            adj[v].add(a)
+            adj[v].add(b)
+            pairs[v].add((min(a, b), max(a, b)))
+            quads_at[v] += 1
+
+    def opposite(v: int, a: int):
+        if len(adj[v]) != 4 or quads_at[v] != 4:
+            return None
+        side = {u for p in pairs[v] if a in p for u in p}
+        c = [u for u in adj[v] if u not in side and u != a]
+        return c[0] if len(c) == 1 else None
+
+    seen: set = set()
+    loops = []
+    for a in range(n_points):
+        for b in sorted(adj[a]):
+            if (min(a, b), max(a, b)) in seen:
+                continue
+            seq = [a, b]
+            seen.add((min(a, b), max(a, b)))
+            closed = False
+            while True:
+                n = opposite(seq[-1], seq[-2])
+                if n is None:
+                    break
+                e = (min(seq[-1], n), max(seq[-1], n))
+                if n == seq[0]:
+                    seen.add(e)
+                    closed = True
+                    break
+                if e in seen:
+                    break
+                seen.add(e)
+                seq.append(n)
+            if not closed:
+                back = [b, a]
+                while True:
+                    n = opposite(back[-1], back[-2])
+                    if n is None:
+                        break
+                    e = (min(back[-1], n), max(back[-1], n))
+                    if e in seen:
+                        break
+                    seen.add(e)
+                    back.append(n)
+                seq = back[::-1][:-2] + seq
+            loops.append((seq, closed))
+    return loops, adj
+
+
+def _ring_centre(Q):
+    """A closed loop's centre: its edges' midpoints weighted by their length (its vertices' mean leans to where the
+    loop has more of them)."""
+    np = _np()
+    R = np.roll(Q, -1, axis=0)
+    ln = np.linalg.norm(R - Q, axis=1)
+    return ((Q + R) * 0.5 * ln[:, None]).sum(0) / ln.sum() if ln.sum() > 0 else Q.mean(0)
+
+
+def _newell(Q):
+    np = _np()
+    R = np.roll(Q, -1, axis=0)
+    n = np.cross(Q, R).sum(0)
+    ln = float(np.linalg.norm(n))
+    return n / ln if ln > 0 else n
+
+
+def card_rings(faces, points, first=None, min_loops: int = config.MEASURED_LOOP_MIN) -> CardRings:
+    """Pure (numpy, t165): a card (`faces`, point index lists into `points`) read by its own edge loops. Clean when
+    every face is a quad, no edge has more than two faces, and one family of closed loops runs along the card as a
+    chain (each loop next to the one before by a row of quads): at least `min_loops`, across the lock (each loop's
+    plane square to the chain within 60 deg, `MEASURED_LOOP_ACROSS_*`), never turning back (two steps of the chain
+    more than 90 deg apart) and holding `MEASURED_LOOP_COVER` of the faces. The family is the one whose chain travels
+    farthest for its loops' size (the loops round the card's length stay in its middle). `first`: the chain starts at
+    the end nearest it (the spine's first point). Caps: the points past the end loops, reached without crossing the
+    next loop."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    faces = [list(map(int, f)) for f in faces]
+    none = np.zeros(0, int)
+
+    def no(why):
+        return CardRings([], none, none, why)
+
+    if not faces:
+        return no("no faces")
+    sizes = {len(f) for f in faces}
+    if sizes != {4}:
+        return no("it has triangles" if 3 in sizes else "it has faces that are not quads")
+    count: dict = {}
+    for f in faces:
+        for a, b in zip(f, f[1:] + f[:1]):
+            e = (min(a, b), max(a, b))
+            count[e] = count.get(e, 0) + 1
+    if max(count.values()) > 2:
+        return no("edges shared by more than two faces")
+    loops, adj = _edge_loops(faces, len(P))
+    eid = {}
+    for i, (seq, closed) in enumerate(loops):
+        for a, b in zip(seq, seq[1:] + (seq[:1] if closed else [])):
+            eid[(min(a, b), max(a, b))] = i
+    parent = list(range(len(loops)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    nb = [set() for _ in loops]
+    for f in faces:
+        e = [eid[(min(a, b), max(a, b))] for a, b in zip(f, f[1:] + f[:1])]
+        for i, j in ((e[0], e[2]), (e[1], e[3])):
+            parent[find(i)] = find(j)
+            if i != j:
+                nb[i].add(j)
+                nb[j].add(i)
+    fams: dict = {}
+    for i, (seq, closed) in enumerate(loops):
+        if closed:
+            fams.setdefault(find(i), []).append(i)
+    best = None
+    for mem in fams.values():
+        sz = {}
+        for i in mem:
+            sz[len(loops[i][0])] = sz.get(len(loops[i][0]), 0) + 1
+        size = max(sz, key=lambda s: (sz[s], s))
+        keep = {i for i in mem if len(loops[i][0]) == size}
+        if len(keep) < 2:
+            continue
+
+        def far(s, keep=keep):
+            par = {s: None}
+            q = [s]
+            for x in q:
+                for j in sorted(nb[x]):
+                    if j in keep and j not in par:
+                        par[j] = x
+                        q.append(j)
+            return q[-1], par
+        a, _ = far(min(keep))
+        b, par = far(a)
+        chain = [b]
+        while par[chain[-1]] is not None:
+            chain.append(par[chain[-1]])
+        cen = np.asarray([_ring_centre(P[loops[i][0]]) for i in chain])
+        travel = float(np.linalg.norm(np.diff(cen, axis=0), axis=1).sum())
+        perim = float(np.mean([np.linalg.norm(np.roll(P[loops[i][0]], -1, 0) - P[loops[i][0]], axis=1).sum()
+                               for i in chain]))
+        score = travel / max(perim, 1e-12)
+        if best is None or score > best[0]:
+            best = (score, chain, cen, size)
+    if best is None:
+        return no("no closed loops across it")
+    _score, chain, cen, size = best
+    if len(chain) < min_loops:
+        return no(f"only {len(chain)} loops across it")
+    if (len(chain) - 1) * size < config.MEASURED_LOOP_COVER * len(faces):
+        return no("its loops cover too little of it")
+    if first is not None:
+        f0 = np.asarray(first, dtype=float).reshape(3)
+        if np.linalg.norm(cen[-1] - f0) < np.linalg.norm(cen[0] - f0):
+            chain, cen = chain[::-1], cen[::-1]
+    step = np.diff(cen, axis=0)
+    ln = np.linalg.norm(step, axis=1)
+    if (ln <= 0).any():
+        return no("two loops share a centre")
+    d = step / ln[:, None]
+    if (np.einsum("ij,ij->i", d[:-1], d[1:]) < 0).any():
+        return no("its loops turn back")
+    tan = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+    across = np.asarray([abs(float(_newell(P[loops[i][0]]) @ t)) for i, t in zip(chain, tan)])
+    if (across >= config.MEASURED_LOOP_ACROSS_COS).mean() < config.MEASURED_LOOP_ACROSS_SHARE:
+        return no("its loops are not across the lock")
+    rings = [np.asarray(loops[i][0], dtype=int) for i in chain]
+    used = set(int(v) for r in rings for v in r)
+
+    def cap(end, nxt):
+        block = used
+        start = [u for v in end for u in adj[int(v)] if u not in block]
+        out, seen_ = [], set(start)
+        q = list(start)
+        for x in q:
+            out.append(x)
+            for u in adj[x]:
+                if u not in block and u not in seen_:
+                    seen_.add(u)
+                    q.append(u)
+        return np.asarray(sorted(out), dtype=int)
+    c0 = cap(rings[0], rings[1])
+    c1 = cap(rings[-1], rings[-2])
+    if len(set(c0.tolist()) & set(c1.tolist())):
+        return no("its ends are joined")
+    return CardRings(rings, c0, c1, "")
+
+
+class CardCutter:
+    """Pure (numpy, t165 round 2): a card cut by planes. `cut(c, t)` gives the cross-section of the card (`faces` of
+    `points`) by the plane through `c` normal to `t`: the crossing points of its edges, the piece of the cut nearest
+    `c` only (a curled card's other turn crosses the plane too), in order round the section; None when the plane
+    misses it. The card's lengthwise edges ("rails") are what the plane meets: a rail that has ended on the card's
+    end before the plane drops out, so a slanted or fanned end narrows section by section down to the vertex."""
+
+    def __init__(self, points, faces):
+        np = _np()
+        self.P = np.asarray(points, dtype=float).reshape(-1, 3)
+        index, rows = {}, []
+        fe = []
+        for f in faces:
+            ids = []
+            n = len(f)
+            for i in range(n):
+                a, b = int(f[i]), int(f[(i + 1) % n])
+                key = (a, b) if a < b else (b, a)
+                j = index.get(key)
+                if j is None:
+                    j = index[key] = len(rows)
+                    rows.append(key)
+                ids.append(j)
+            fe.append(ids)
+        self.E = np.asarray(rows, dtype=int).reshape(-1, 2)
+        self.faces_edges = fe
+        width = max(len(x) for x in fe) if fe else 0
+        self.FE = np.full((len(fe), width), -1, dtype=int)
+        for i, ids in enumerate(fe):
+            self.FE[i, :len(ids)] = ids
+        span = float(np.ptp(self.P, axis=0).max()) if len(self.P) else 1.0
+        self.eps = max(span, 1e-9) * 1e-9
+
+    def cut(self, c, t):
+        np = _np()
+        t = np.asarray(t, dtype=float)
+        t = t / max(float(np.linalg.norm(t)), 1e-12)
+        s = (self.P - np.asarray(c, dtype=float)) @ t
+        s = np.where(np.abs(s) < self.eps, self.eps, s)           # a point on the plane counts above it
+        s0, s1 = s[self.E[:, 0]], s[self.E[:, 1]]
+        hit = s0 * s1 < 0
+        if not hit.any():
+            return None
+        FE = self.FE
+        crossed = np.where(FE >= 0, hit[np.clip(FE, 0, None)], False)
+        rows = np.flatnonzero(crossed.sum(axis=1) >= 2)
+        nb = {}
+        for r in rows:
+            ids = [int(e) for e, h in zip(FE[r], crossed[r]) if h]
+            for i in range(0, len(ids) - 1, 2):
+                a, b = ids[i], ids[i + 1]
+                nb.setdefault(a, []).append(b)
+                nb.setdefault(b, []).append(a)
+        if not nb:
+            return None
+        e = np.asarray(sorted(nb), dtype=int)
+        f = s0[e] / (s0[e] - s1[e])
+        X = self.P[self.E[e, 0]] + f[:, None] * (self.P[self.E[e, 1]] - self.P[self.E[e, 0]])
+        at = {int(k): i for i, k in enumerate(e)}
+        seen, best, best_d = set(), None, None
+        for k in nb:
+            if k in seen:
+                continue
+            comp = []
+            stack = [k]
+            seen.add(k)
+            while stack:
+                v = stack.pop()
+                comp.append(v)
+                for w in nb[v]:
+                    if w not in seen:
+                        seen.add(w)
+                        stack.append(w)
+            dist = float(np.linalg.norm(X[[at[v] for v in comp]] - c, axis=1).min())
+            if best_d is None or dist < best_d:
+                best, best_d = comp, dist
+        ends = [v for v in best if len(nb[v]) == 1]
+        start = ends[0] if ends else best[0]
+        order, prev, v = [start], None, start
+        while True:
+            nxt = [w for w in nb[v] if w != prev and w not in order[-2:]]
+            nxt = [w for w in nxt if w != start or len(order) < 3]
+            if not nxt or nxt[0] == start:
+                break
+            prev, v = v, nxt[0]
+            if v in order:
+                break
+            order.append(v)
+        if len(order) < 3:
+            return None
+        return X[[at[v] for v in order]]
+
+
+def _cut_sections(cuts, cen, tan, axes):
+    """Pure (t165 round 2): sections from cross-sections `cuts` (their station points `cen`, tangents `tan`) read along
+    the given width `axes` (the loops' own, so the twist stays the loops'): width / depth the cut's extent along the
+    axis / through it, its box middle, its outline (`cut_outline`). A cut choosing its own axis turned hair_base_08's
+    sections up to 90 deg where the cuts began (2,213 strands over 60 deg). Returns (widths, depths, centres in the
+    half box, outlines)."""
+    np = _np()
+    n = len(cuts)
+    tan = np.asarray(tan, dtype=float)
+    A = np.asarray(axes, dtype=float)
+    A = A - tan * np.einsum("ij,ij->i", A, tan)[:, None]
+    A /= np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-12)
+    B = np.cross(tan, A)
+    W, D, C = np.zeros(n), np.zeros(n), np.zeros((n, 2))
+    sa, sb, ss = [], [], []
+    cen = np.asarray(cen, dtype=float)
+    for k, Q in enumerate(cuts):
+        a, b = (Q - cen[k]) @ A[k], (Q - cen[k]) @ B[k]
+        W[k], D[k] = float(np.ptp(a)), float(np.ptp(b))
+        sa.append(a)
+        sb.append(b)
+        ss.append(np.full(len(a), k))
+    hw, hd = _half_box(W, D)
+    for k in range(n):
+        C[k] = (0.5 * (sa[k].max() + sa[k].min()) / hw[k], 0.5 * (sb[k].max() + sb[k].min()) / hd[k])
+    R = cut_outline(np.concatenate(sa), np.concatenate(sb), np.concatenate(ss), W, D, C)
+    return W, D, C, R
+
+
+def tip_keep(size, past):
+    """The share of a card's last section its tip keeps: `size` the section's width (or depth), `past` how far the
+    card runs on past it. The half-width falls at most `config.MEASURED_LOOP_TIP_SLOPE` per unit of length, never
+    under `config.MEASURED_TIP_WIDTH_MIN` of the section (a pointed tip: the card's vertex)."""
+    lo = config.MEASURED_TIP_WIDTH_MIN
+    if size <= 1e-12:
+        return lo
+    return float(_np().clip(1.0 - 2.0 * config.MEASURED_LOOP_TIP_SLOPE * max(float(past), 0.0) / float(size), lo, 1.0))
+
+
+def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
+                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None):
+    """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
+    centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (as
+    spine_build's bands: a loop rounder than `round_section` keeps the one before's), width / depth its points'
+    extent along that axis / through it, the outline the polar radius of its hull about its box's middle
+    (`cut_outline`, half box), that middle as the centre. The spine runs through the loops' centres and on to the
+    card's points past the end loops: at the tip end (the last loop, or the first with `tip_at_start`) as far as its
+    farthest point past the loop, width and depth what `tip_keep` leaves of the loop's, off the loop's axis toward the
+    middle of the cap's far half (a pointed tip: the card's vertex) as much as the width narrows; at the root end
+    to its cap's middle, with the first loop's section. `stations` stations then lie evenly along that path's arc (the
+    HDA reads a spine by point index, the outline by arc: uneven stations put sections elsewhere), each section the two
+    loops' either side interpolated (outline as R^2), the outline and centre smoothed over `smooth` stations.
+    With the card's `faces` (round 2, the user's drawing of hair_back_08, 2026-12-09: "dựa theo các edge dọc lọn, thì
+    đây mới là hình dáng của lọn"): the spine runs on to the card's vertex, and over the last `MEASURED_LOOP_CUT_SHARE` a
+    section is the card's own cut by the station's plane (`CardCutter`: where its lengthwise edges are; one that has
+    ended on the card's end drops out) when that cut lies near the station and is no wider than the loops there.
+    Loops leaning along a slanted or fanned end read the slant as width; the cut reads the lock. Returns (points, tangents, axes, widths, depths,
+    twists, u, outline, centre)."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not isinstance(rings, CardRings):
+        rings = CardRings(list(rings), np.zeros(0, int), np.zeros(0, int), "")
+    loops = [P[np.asarray(r, dtype=int)] for r in rings.rings]
+    n = len(loops)
+    if n < 2:
+        raise ValueError("a loop record needs two loops at least")
+    cen = np.asarray([_ring_centre(Q) for Q in loops])
+    d = np.diff(cen, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    tan = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+
+    def transport(T):
+        t0 = T[0]
+        f = np.cross(t0, [0.0, 1.0, 0.0] if abs(t0[1]) < 0.9 else [1.0, 0.0, 0.0])
+        f /= max(float(np.linalg.norm(f)), 1e-12)
+        F1 = np.zeros_like(T)
+        for j, t in enumerate(T):
+            f = f - t * float(f @ t)
+            ln = float(np.linalg.norm(f))
+            f = f / ln if ln > 1e-12 else np.cross(t, [1.0, 0.0, 0.0]) / max(
+                float(np.linalg.norm(np.cross(t, [1.0, 0.0, 0.0]))), 1e-12)
+            F1[j] = f
+        return F1, np.cross(T, F1)
+
+    # per loop: the width axis (principal axis of its edges, length weighted) in the carried frame
+    F1, F2 = transport(tan)
+    TH = np.zeros(n)
+    for k, Q in enumerate(loops):
+        R_ = np.roll(Q, -1, axis=0)
+        mid, w = 0.5 * (Q + R_) - cen[k], np.linalg.norm(R_ - Q, axis=1)
+        x, y = mid @ F1[k], mid @ F2[k]
+        sxx, syy, sxy = float((w * x * x).sum()), float((w * y * y).sum()), float((w * x * y).sum())
+        th = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        aniso = math.sqrt((sxx - syy) ** 2 + 4 * sxy * sxy) / max(sxx + syy, 1e-20)
+        if k > 0:
+            if aniso < round_section:
+                th = TH[k - 1]
+            while th - TH[k - 1] > math.pi / 2:
+                th -= math.pi
+            while th - TH[k - 1] < -math.pi / 2:
+                th += math.pi
+        TH[k] = th
+    A = np.cos(TH)[:, None] * F1 + np.sin(TH)[:, None] * F2
+    B = np.cross(tan, A)
+    W, D, Cb = np.zeros(n), np.zeros(n), np.zeros((n, 2))
+    sa, sb, ss = [], [], []
+    for k, Q in enumerate(loops):
+        a, b = (Q - cen[k]) @ A[k], (Q - cen[k]) @ B[k]
+        W[k], D[k] = float(np.ptp(a)), float(np.ptp(b))
+        sa.append(a)
+        sb.append(b)
+        ss.append(np.full(len(a), k))
+    hw, hd = _half_box(W, D)
+    for k in range(n):
+        Cb[k] = (0.5 * (sa[k].max() + sa[k].min()) / hw[k], 0.5 * (sb[k].max() + sb[k].min()) / hd[k])
+    R = cut_outline(np.concatenate(sa), np.concatenate(sb), np.concatenate(ss), W, D, Cb)
+
+    # the path's nodes: the root end's cap middle, the loops, the tip end's farthest point (the card's vertex)
+    nodes_P, nodes_i, nodes_tip = list(cen), list(range(n)), [False] * n
+    cutter = CardCutter(P, faces) if faces is not None else None
+    step = float(np.linalg.norm(np.diff(cen, axis=0), axis=1).sum()) / max(int(stations) - 1, 1) if n > 1 else 0.0
+    # how far each loop leans from square to the chain (deg); a cap node counts as 90 (no loop there)
+    nodes_lean = [math.degrees(math.acos(min(1.0, abs(float(_newell(Q) @ tan[k]))))) for k, Q in enumerate(loops)]
+
+    def end_point(cap, k, out):
+        if cap is None or len(cap) == 0:
+            return None
+        V = P[np.asarray(cap, dtype=int)]
+        e = (V - cen[k]) @ out
+        return V, e
+
+    for at_start in (True, False):
+        k = 0 if at_start else n - 1
+        out = -tan[0] if at_start else tan[-1]
+        got = end_point(rings.cap0 if at_start else rings.cap1, k, out)
+        if got is None:
+            continue
+        V, e = got
+        if float(e.max()) <= 1e-9:
+            continue
+        tip = at_start == bool(tip_at_start)
+        if tip and cutter is not None:
+            # past the last loop the card's rails (its lengthwise edges) end one by one on its end edge: the path
+            # runs through the middle of what is left of the card at planes every half station, its section the
+            # rails still there, down to the last rail's end, the card's vertex (the user's drawing of hair_back_08,
+            # 2026-12-09). On hair_back_08 / 11 every rail runs root to tip and they end over 9.5 / 4.8 cm
+            em = float(e.max())
+            m = max(2, int(math.ceil(em / max(0.5 * step, 1e-12))))
+            cap_P, cap_tip = [], []
+            prev = cen[k]
+            for i in range(1, m):
+                Q = cutter.cut(cen[k] + out * (em * i / m), out)
+                if Q is None:
+                    continue
+                c = _ring_centre(Q)
+                if float(np.linalg.norm(c - prev)) > max(float(W[k]), float(D[k])):
+                    continue                                 # a piece of another turn of the card
+                a = Q - c
+                ax = A[k] - out * float(A[k] @ out)
+                ax /= max(float(np.linalg.norm(ax)), 1e-12)
+                bx = np.cross(out, ax)
+                cw, cd = float(np.ptp(a @ ax)), float(np.ptp(a @ bx))
+                cap_P.append(c)
+                cap_tip.append((min(1.0, max(cw / max(float(W[k]), 1e-12), config.MEASURED_TIP_WIDTH_MIN)),
+                                min(1.0, max(cd / max(float(D[k]), 1e-12), config.MEASURED_TIP_WIDTH_MIN))))
+                prev = c
+            cap_P.append(V[int(np.argmax(e))])
+            cap_tip.append((config.MEASURED_TIP_WIDTH_MIN, config.MEASURED_TIP_WIDTH_MIN))
+            if at_start:
+                cap_P, cap_tip = cap_P[::-1], cap_tip[::-1]
+                nodes_P[:0], nodes_i[:0], nodes_tip[:0] = cap_P, [0] * len(cap_P), cap_tip
+                nodes_lean[:0] = [90.0] * len(cap_P)
+            else:
+                nodes_P += cap_P
+                nodes_i += [n - 1] * len(cap_P)
+                nodes_tip += cap_tip
+                nodes_lean += [90.0] * len(cap_P)
+            continue
+        elif tip:
+            # the tip lies as far as the cap reaches; its width tapers no steeper than MEASURED_LOOP_TIP_SLOPE; it
+            # leaves the loop's axis for the middle of the cap's far half (a pointed cap: its vertex) by as much as
+            # the width narrows: a blunt, lopsided cap pulled toward its far side bent hair_back_11 (822 strands
+            # over 60 deg against 0 on the axis)
+            em = float(e.max())
+            keep_w = tip_keep(W[k], em)
+            keep_d = tip_keep(D[k], em)
+            far = V[e >= 0.5 * em]                      # the cap's far half: one vertex on a pointed tip
+            off = far.mean(axis=0) - cen[k]
+            side = (1.0 - keep_w) / (1.0 - config.MEASURED_TIP_WIDTH_MIN)
+            q = cen[k] + out * em + (off - out * float(off @ out)) * side
+            tip = (keep_w, keep_d)
+        else:
+            q = cen[k] + out * float(np.clip(e, 0.0, None).mean())
+            tip = None
+        if at_start:
+            nodes_P.insert(0, q)
+            nodes_i.insert(0, 0)
+            nodes_tip.insert(0, tip)
+            nodes_lean.insert(0, 90.0)
+        else:
+            nodes_P.append(q)
+            nodes_i.append(n - 1)
+            nodes_tip.append(tip)
+            nodes_lean.append(90.0)
+    NP = np.asarray(nodes_P)
+    NW, ND = W[nodes_i].copy(), D[nodes_i].copy()
+    for i, t in enumerate(nodes_tip):
+        if t:
+            NW[i] *= t[0]
+            ND[i] *= t[1]
+    NR, NC, NA = R[nodes_i], Cb[nodes_i], A[nodes_i]
+    seg = np.linalg.norm(np.diff(NP, axis=0), axis=1)
+    keep = np.r_[True, seg > 1e-12]
+    NP, NW, ND, NR, NC, NA = NP[keep], NW[keep], ND[keep], NR[keep], NC[keep], NA[keep]
+    NL = np.asarray(nodes_lean)[keep]
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(NP, axis=0), axis=1))])
+    K = max(int(stations), 2)
+    at = np.linspace(0.0, s[-1], K)
+    j = np.clip(np.searchsorted(s, at, side="right") - 1, 0, len(s) - 2)
+    f = np.clip((at - s[j]) / np.maximum(s[j + 1] - s[j], 1e-30), 0.0, 1.0)
+    fc = f[:, None]
+    SP = NP[j] * (1 - fc) + NP[j + 1] * fc
+    SW = NW[j] * (1 - f) + NW[j + 1] * f
+    SD = ND[j] * (1 - f) + ND[j + 1] * f
+    SR = np.sqrt(NR[j] ** 2 * (1 - fc) + NR[j + 1] ** 2 * fc)
+    SC = NC[j] * (1 - fc) + NC[j + 1] * fc
+    a1 = NA[j + 1] * np.sign(np.einsum("ij,ij->i", NA[j], NA[j + 1]) + 1e-30)[:, None]
+    SA = NA[j] * (1 - fc) + a1 * fc
+
+    def tangents(SP):
+        T = np.zeros_like(SP)
+        for k in range(K):
+            v = SP[min(k + 1, K - 1)] - SP[max(k - 1, 0)]
+            ln = float(np.linalg.norm(v))
+            T[k] = v / ln if ln > 0 else (T[k - 1] if k else tan[0])
+        return T
+
+    T = tangents(SP)
+    if faces is not None and K > 2:
+        # near the tip end each section is the card's cut by the station's plane where that cut is sane: near the
+        # station and no wider than the loops there (a cut square to the spine is never wider than a loop leaning
+        # along a slanted end). The spine stays the loops' (moving it to the cuts' centres folded hooked locks:
+        # the Goat's hair_neck_17-21, 160+ deg)
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(SP, axis=0), axis=1))])
+        uu = arc / max(float(arc[-1]), 1e-12)
+        share = config.MEASURED_LOOP_CUT_SHARE
+        zone = (uu <= share) if tip_at_start else (uu >= 1.0 - share)
+        last = 0 if tip_at_start else K - 1
+        lean = np.maximum(NL[j], NL[j + 1])                   # the loops either side of each station
+        got, cuts = [], []
+        for k in range(K):
+            if not zone[k] or k == last or k in (0, K - 1) or lean[k] < config.MEASURED_LOOP_CUT_LEAN:
+                continue
+            Q = cutter.cut(SP[k], T[k])
+            if Q is None:
+                continue
+            size = max(float(SW[k]), float(SD[k]))
+            if float(np.linalg.norm(_ring_centre(Q) - SP[k])) > 0.75 * size:
+                continue
+            got.append(k)
+            cuts.append(Q)
+        if got:
+            CW, CD, CC, CR = _cut_sections(cuts, SP[got], T[got], SA[got])
+            for i, k in enumerate(got):
+                if CW[i] > config.MEASURED_LOOP_CUT_WIDER * SW[k] or CD[i] > config.MEASURED_LOOP_CUT_WIDER * max(
+                        float(SD[k]), 0.5 * float(SW[k])):
+                    continue
+                SW[k], SD[k], SC[k], SR[k] = CW[i], CD[i], CC[i], CR[i]
+    SA = SA - T * np.einsum("ij,ij->i", SA, T)[:, None]
+    SA /= np.maximum(np.linalg.norm(SA, axis=1, keepdims=True), 1e-12)
+    G1, G2 = transport(T)
+    ang = np.unwrap(np.arctan2(np.einsum("ij,ij->i", SA, G2), np.einsum("ij,ij->i", SA, G1)) * 2.0) / 2.0
+    Tw = ang - ang[0]
+    SR, SC = measured_smooth(SR, SC, smooth)
+    SR = np.clip(SR, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(SP, axis=0), axis=1))])
+    u = arc / arc[-1] if arc[-1] > 0 else np.linspace(0.0, 1.0, K)
+    return SP, T, SA, SW, SD, Tw, u, SR, SC
+
+
+def card_rails(points, faces, rings: CardRings, grow):
+    """Pure (numpy, t165 round 3): a clean card's RAILS, its lengthwise edges: one a point of the first loop, on
+    through each next loop by the one edge joining it there, then past the last loop through the tip cap straight on
+    (the neighbour sharing no face with the point it came from) while `grow` (a value per point growing from the root
+    end to the tip, the HDA's `dist` along the mesh) grows and the run turns less than `MEASURED_RAIL_TURN` (a turn
+    runs along the end edge). Each rail ends on the card's end edge. Returns
+    (rails as point index lists, rings) or (None, why). The tip must be at the last loop's end."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    g = np.asarray(grow, dtype=float).reshape(-1)
+    turn = math.cos(math.radians(config.MEASURED_RAIL_TURN))
+    if not isinstance(rings, CardRings) or rings.why or len(rings.rings) < 2:
+        return None, "not a loop strip"
+    adj = [set() for _ in range(len(P))]
+    face_of = [set() for _ in range(len(P))]
+    for fi, f in enumerate(faces):
+        f = [int(v) for v in f]
+        for i, v in enumerate(f):
+            adj[v].add(f[i - 1])
+            adj[v].add(f[(i + 1) % len(f)])
+            face_of[v].add(fi)
+    rl = [[int(p) for p in r] for r in rings.rings]
+    rails = [[p] for p in rl[0]]
+    for k in range(1, len(rl)):
+        nxt = set(rl[k])
+        for r in rails:
+            c = adj[r[-1]] & nxt
+            if len(c) != 1:
+                return None, f"loop {k}: a rail meets it {len(c)} times"
+            r.append(c.pop())
+    for r in rails:
+        q, p = r[-2], r[-1]
+        for _ in range(len(P)):
+            opts = [x for x in adj[p] if x != q and not (face_of[x] & face_of[q])]
+            if len(opts) != 1 or g[opts[0]] <= g[p] + 1e-12:
+                break
+            a, b = P[p] - P[q], P[opts[0]] - P[p]
+            if float(a @ b) < turn * float(np.linalg.norm(a) * np.linalg.norm(b)):
+                break                                   # it turns along the end edge: the rail has ended
+            q, p = p, opts[0]
+            r.append(p)
+    return rails, len(rl)
+
+
+def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.MEASURED_RAIL_SAMPLES,
+                cap: int = config.MEASURED_RAIL_CAP, most: int = config.MEASURED_RAILS_MAX, tangents=None):
+    """Pure (numpy, t165 round 3): the rails (`card_rails`) as a record's `rails`: each rail at `samples` places (the
+    loops evenly by loop index, then `cap` places along its own run past the last loop, by arc), each place as (u, a,
+    b): u its nearest place on the spine (`spine` the K stations, u = station index / (K - 1), as the HDA reads a spine
+    by point index), a / b its offset there along the width axis (`axes`, the stations' axes) and the depth axis
+    (tangent x axis, `tangents` the record's own when given: the HDA's `lock_minor` is cross(tangentu, axis), and
+    near a tube's pole the spine's steps can run the other way, which mirrored the depth there), scene units. The rails are cut into two chains at the width axis's two ends at 0.55 of the
+    loops: the top chain (deeper side first by mean b) then the bottom one, each from the width axis's low end to its
+    high end, sharing those two rails. Flat: [NT, NB, S, cap share] + (NT + NB) shares + (NT + NB) x S x 3 numbers; the
+    cap share is the share of the places where the last loop sits; a rail's share is where it lies across the width
+    there (0 the low end, 1 the high end, growing along its chain): a strand at s takes the rails at that share in each
+    chain (by index the two chains' middles lay 2.5 cm apart on hair_back_08)."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    SP = np.asarray(spine, dtype=float).reshape(-1, 3)
+    SA = np.asarray(axes, dtype=float).reshape(-1, 3)
+    K = len(SP)
+    m = len(rails)
+    if m > most:
+        rails = [rails[i] for i in np.unique(np.linspace(0, m, most, endpoint=False).astype(int))]
+        m = len(rails)
+    S = max(int(samples), cap + 2)
+    body = S - cap
+    rows = np.zeros((m, S, 3))
+    xk = np.linspace(0.0, n_rings - 1, body)
+    for j, r in enumerate(rails):
+        R = P[np.asarray(r, dtype=int)]
+        for c in range(3):
+            rows[j, :body, c] = np.interp(xk, np.arange(n_rings), R[:n_rings, c])
+        tail = R[n_rings - 1:]
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(tail, axis=0), axis=1))])
+        at = np.linspace(0.0, 1.0, cap + 1)[1:] * arc[-1]
+        for c in range(3):
+            rows[j, body:, c] = np.interp(at, arc, tail[:, c]) if arc[-1] > 0 else tail[-1, c]
+    X = rows.reshape(-1, 3)
+    A0, B0 = SP[:-1], SP[1:]
+    E = B0 - A0
+    ee = np.maximum(np.einsum("ij,ij->i", E, E), 1e-30)
+    t = np.clip(np.einsum("nij,ij->ni", X[:, None, :] - A0[None], E) / ee[None], 0.0, 1.0)
+    near = A0[None] + t[..., None] * E[None]
+    dd = np.linalg.norm(near - X[:, None, :], axis=2)
+    # each rail follows the spine: a place looks for its nearest segment only from a little behind the last one on
+    # (`MEASURED_RAIL_TRACK` segments): the nearest of all jumped to another bend of a hooked lock (Goat hair_top_12:
+    # u 0.71 -> 0.89 between two places), and strands between those places cut across
+    dd = dd.reshape(m, S, -1)
+    seg = np.zeros((m, S), dtype=int)
+    back_n = config.MEASURED_RAIL_TRACK
+    for j in range(m):
+        prev = int(np.argmin(dd[j, 0]))
+        seg[j, 0] = prev
+        for k in range(1, S):
+            lo = max(prev - back_n, 0)
+            prev = lo + int(np.argmin(dd[j, k, lo:]))
+            seg[j, k] = prev
+    seg = seg.reshape(-1)
+    tt = t[np.arange(len(X)), seg]
+    c = near[np.arange(len(X)), seg]
+    u = (seg + tt) / max(K - 1, 1)
+    D = np.diff(SP, axis=0)
+    D /= np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-12)
+    T = np.vstack([D[:1], D[:-1] + D[1:], D[-1:]])
+    if tangents is not None and len(tangents) == K:
+        T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-12)
+    a1 = SA[seg + 1] * np.sign(np.einsum("ij,ij->i", SA[seg], SA[seg + 1]) + 1e-30)[:, None]
+    ax = SA[seg] * (1 - tt)[:, None] + a1 * tt[:, None]
+    tg = T[seg] * (1 - tt)[:, None] + T[seg + 1] * tt[:, None]
+    tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-12)
+    ax = ax - tg * np.einsum("ij,ij->i", ax, tg)[:, None]
+    ax /= np.maximum(np.linalg.norm(ax, axis=1, keepdims=True), 1e-12)
+    mn = np.cross(tg, ax)
+    a = np.einsum("ij,ij->i", X - c, ax).reshape(m, S)
+    b = np.einsum("ij,ij->i", X - c, mn).reshape(m, S)
+    u = u.reshape(m, S)
+    kb = int(round(0.55 * (body - 1)))
+    ja, jb = int(np.argmin(a[:, kb])), int(np.argmax(a[:, kb]))
+    one = [(ja + i) % m for i in range((jb - ja) % m + 1)]
+    two = [(ja - i) % m for i in range((ja - jb) % m + 1)]
+    if float(b[one].mean()) < float(b[two].mean()):
+        one, two = two, one
+    out = [float(len(one)), float(len(two)), float(S), (body - 1) / (S - 1)]
+    lo, hi = float(a[ja, kb]), float(a[jb, kb])
+    for ch in (one, two):
+        sh = np.maximum.accumulate(np.clip((a[ch, kb] - lo) / max(hi - lo, 1e-12), 0.0, 1.0))
+        sh[0], sh[-1] = 0.0, 1.0
+        out.extend(sh.tolist())
+    for j in one + two:
+        out.extend(np.stack([u[j], a[j], b[j]], axis=1).reshape(-1).tolist())
+    # the rails as the HDA puts them back (a place's spine point and frame by vertex-uniform u, `rail_at`): a nearest
+    # place that jumps between two bends of the spine comes back elsewhere, and the strands bend there
+    x = np.clip(u.reshape(-1), 0.0, 1.0) * (K - 1)
+    i0 = np.minimum(np.floor(x).astype(int), K - 2)
+    w = (x - i0)[:, None]
+    cb = SP[i0] * (1 - w) + SP[i0 + 1] * w
+    ab = SA[i0] * (1 - w) + SA[i0 + 1] * w
+    ab /= np.maximum(np.linalg.norm(ab, axis=1, keepdims=True), 1e-12)
+    tb = T[i0] * (1 - w) + T[i0 + 1] * w
+    tb /= np.maximum(np.linalg.norm(tb, axis=1, keepdims=True), 1e-12)
+    mb = np.cross(tb, ab)
+    mb /= np.maximum(np.linalg.norm(mb, axis=1, keepdims=True), 1e-12)
+    back = (cb + ab * a.reshape(-1, 1) + mb * b.reshape(-1, 1)).reshape(m, S, 3)
+    if rail_turn(back[one], back[two], out[4:4 + len(one)], out[4 + len(one):4 + len(one) + len(two)],
+                 out[3]) > config.MEASURED_RAIL_STRAND_TURN:
+        return None                                     # strands on these rails would bend: the spine's path instead
+    return out
+
+
+def rail_turn(top, bot, top_share, bot_share, cap_share, across: int = 9, deep: int = 5, n: int = 41,
+              top_u=None, joins=(0.0, 0.25, 0.5)) -> float:
+    """Pure (numpy, t165 round 3): the largest turn, in degrees, of a strand laid on the rails as the HDA's
+    `rail_place` lays it (`top` / `bot` the chains' rails at rest, (rails, S, 3); their shares across the width; the
+    cap share), over `across` x `deep` strands each re-spaced to `n` points by its own length as `strand_smooth` does;
+    with `top_u` (the top chain's u per place) also strands joining the lock at each u of `joins`, from where their
+    top rail reaches it (`rail_x0`): a strand joining halfway starts mid-rail, where a hooked lock's rails turn.
+    A card whose rails cross or stop at different places past the last loop (the Goat's tubes with a flat end face)
+    gives strands with corners: such a card keeps the spine's path."""
+    np = _np()
+    top, bot = np.asarray(top, float), np.asarray(bot, float)
+    S = top.shape[1]
+    xs = np.linspace(0.0, S - 1, (S - 1) * 4 + 1)
+
+    def chain(R, sh, f):
+        sh = np.asarray(sh, float)
+        i = int(np.clip(np.searchsorted(sh, f, side="right") - 1, 0, len(sh) - 2))
+        w = float(np.clip((f - sh[i]) / max(sh[i + 1] - sh[i], 1e-9), 0.0, 1.0))
+        return R[i] * (1 - w) + R[i + 1] * w
+
+    def at(line, x):
+        return np.stack([np.interp(x, np.arange(S), line[:, c]) for c in range(3)], axis=1)
+
+    e0 = cap_share * (S - 1)
+    g = np.clip((xs - e0) / max(S - 1 - e0, 1e-9), 0.0, 1.0)
+    g = g * g * (3 - 2 * g)
+    worst = 0.0
+    tsh = np.asarray(top_share, float)
+    for f in np.linspace(0.0, 1.0, across):
+        T, B = at(chain(top, top_share, f), xs), at(chain(bot, bot_share, f), xs)
+        starts = [0.0]
+        if top_u is not None:
+            jr = int(round(float(np.interp(f, tsh, np.arange(len(tsh))))))
+            ur = np.maximum.accumulate(np.asarray(top_u, float)[jr])
+            starts = sorted({float(np.interp(u0, ur, np.arange(S))) if u0 > ur[0] else 0.0 for u0 in joins})
+        for k0, x0 in [(k0, x0) for k0 in np.linspace(0.0, 1.0, deep) for x0 in starts]:
+            keep = xs >= x0 - 1e-9
+            if keep.sum() < 2:
+                continue
+            k = k0 + ((1.0 if k0 >= 0.5 else 0.0) - k0) * g
+            F = (B * (1 - k)[:, None] + T * k[:, None])[keep]
+            arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(F, axis=0), axis=1))])
+            if arc[-1] <= 0:
+                continue
+            want = np.linspace(0.0, arc[-1], n)
+            Q = np.stack([np.interp(want, arc, F[:, c]) for c in range(3)], axis=1)
+            v = np.diff(Q, axis=0)
+            L = np.linalg.norm(v, axis=1)
+            v = v[L > 1e-12] / L[L > 1e-12, None]
+            if len(v) > 1:
+                cos = np.clip(np.einsum("ij,ij->i", v[1:], v[:-1]), -1.0, 1.0)
+                worst = max(worst, float(np.degrees(np.arccos(cos.min()))))
+    return worst

@@ -313,7 +313,7 @@ def test_publish_record_fields():
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1234, "/obj/g/n", "22.0")
     assert rec["asset"] == "char_Helen" and rec["version"] == "v007"
     assert rec["locks"] == 1 and rec["strands"] == 1234 and rec["department"] == "grooming"
-    assert rec["masks"] == {} and rec["schema"] == 9
+    assert rec["masks"] == {} and rec["schema"] == 12
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1, "/obj/g/n", masks={"file": "m.bgeo"})
     assert rec["masks"] == {"file": "m.bgeo"}
 
@@ -330,6 +330,21 @@ def test_adapter_api_is_complete():
         assert callable(getattr(ga, name))
         assert name in ga.__all__ or name == "cook_mask_read"
     assert logic.LockInfo is ga.LockInfo
+
+
+def test_adapter_has_every_function_the_panel_calls():
+    """The panel's commands go through `_call(name)` = getattr(adapter, name): a name the adapter does not export
+    makes the panel say "update the suite" (t154 W4: a name that lived only in grooming_masks; the panel's tests
+    stub the adapter, so they did not see it)."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / "tools" / "fx" / "grooming"
+    names = set()
+    for f in ("controller.py", "layers.py"):
+        names |= set(re.findall(r'_call\("([a-z_]+)"\)', (root / f).read_text(encoding="utf-8")))
+    assert "mask_add" in names
+    missing = sorted(n for n in names if n not in ga.__all__ or not callable(getattr(ga, n, None)))
+    assert missing == []
 
 
 def test_detect_twice_on_unchanged_unnamed_short_locks_is_ok():
@@ -970,7 +985,7 @@ def test_latest_join_rule_is_in_root_pick_and_off_at_its_default():
     import pathlib
     build = (pathlib.Path(__file__).resolve().parents[1] / "tools/fx/grooming/build_hda.py").read_text("utf-8")
     assert 'float jl = hasprimattrib(2, "join_limit") ? prim(2, "join_limit", 0) : 1.0;' in build
-    assert "if (jl < 1) {" in build and "|| ujs[k] > jl;" in build
+    assert "if (jl < 1) {" in build and "|| ujs[k] > jl);" in build
     assert '_wrangle(sub, "root_pick", VEX_ROOT_PICK, DETAIL, [hairgen, pick_skin, begin, mesh_pu])' in build
     attrs = ga.lock_display_attribs(ga.model.GroomData(), [-1])
     assert attrs["join_limit"] == [1.0]

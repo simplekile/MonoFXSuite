@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY, _lucide_icon
-from tools.fx.grooming import logic
+from tools.fx.grooming import config, logic
 from tools.fx.grooming.layers import GB_RANGE, MODE_LABELS, MODE_SHORT, SEL_LAYER, VIEW_LABELS
 
 LUCIDE.update({
@@ -178,8 +178,6 @@ def build_tree_tools(ui, head: QHBoxLayout) -> None:
     ui._layer_tools = {
         "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
                         "add_density_layer"),
-        "influence": tool("target", "New influence layer: on the selected row; its mask multiplies the locks'"
-                                    " Influence (not density)", "add_influence_layer"),
         "paint": tool("plus", "New paint layer: in the selected density layer's mask (a fill layer: right click)",
                       "add_mask_layer", "paint"),
         "up": tool("chevron-up", "Move up: the layer (the upper layer wins)", "move_layer", True),
@@ -196,13 +194,11 @@ def update_tree_tools(ui, props: dict) -> None:
         return
     layer = props.get("layer") if props.get("kind") == SEL_LAYER else None
     kind = layer["layer"] if layer else None
-    tools["paint"].setEnabled(kind in ("density", "influence", "paint", "fill"))
+    tools["paint"].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
     for name in ("up", "down", "delete"):
-        tools[name].setEnabled(kind in ("density", "influence", "paint", "fill"))
+        tools[name].setEnabled(kind in config.MASK_PARENT_KINDS + ("paint", "fill"))
     one = not (props.get("kind") == "locks" and len(props.get("state", {}).get("ids", ())) > 1)
     tools["density"].setEnabled(one)
-    if "influence" in tools:
-        tools["influence"].setEnabled(one)
 
 
 class _RowBar(QWidget):
@@ -608,7 +604,7 @@ def layer_props(ui, props: dict) -> None:
                                 " button, or right-click a row."))
         lay.addStretch(1)
         return
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         sec = _section(ui, "Details", "details")
         sec.addWidget(_rows(ui, details))
         sec = _section(ui, "Values", "values")
@@ -861,8 +857,6 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
     if kind == "base":
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
         return
     if kind == "paint":
         menu.addAction(_lucide_icon("brush", z.px(15)), "Paint" if not row.get("painting") else "Paint off").triggered.connect(
@@ -875,11 +869,9 @@ def layer_menu(ui, row: dict, menu: QMenu) -> None:
         lambda: ui._fire("add_mask_layer", "paint"))
     menu.addAction(_lucide_icon("paint-bucket", z.px(15)), "New fill layer").triggered.connect(
         lambda: ui._fire("add_mask_layer", "fill"))
-    if kind in ("density", "influence"):
+    if kind in config.MASK_PARENT_KINDS:
         menu.addAction(_lucide_icon("layers", z.px(15)), "New density layer").triggered.connect(
             lambda: ui._fire("add_density_layer"))
-        menu.addAction(_lucide_icon("target", z.px(15)), "New influence layer").triggered.connect(
-            lambda: ui._fire("add_influence_layer"))
     menu.addSeparator()
     on = row.get("on", True)
     menu.addAction(_lucide_icon("eye-off" if on else "eye", z.px(15)), "Turn off" if on else "Turn on").triggered.connect(
@@ -956,4 +948,3 @@ def close_settings(ui) -> None:
 
 __all__ = ["add_layers", "expand_layers", "build_paint_strip", "build_row_bar", "build_tree_tools", "layer_menu", "layer_props",
            "make_layer_item", "set_paint_state", "show_row_bar", "show_settings", "update_tree_tools"]
-

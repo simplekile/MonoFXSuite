@@ -99,21 +99,5 @@ def test_influence_layer_does_not_change_density() -> None:
     assert all(np.array_equal(a, b) for a, b in zip(before, after))
 
 
-def test_controller_adds_an_influence_layer_on_the_selected_row() -> None:
-    adapter, view, c = _env()
-    c.select_group("fringe")
-    lid = c.add_influence_layer()
-    layer = adapter.read_data(None).mask(lid)
-    assert (layer.kind, layer.scope, layer.group) == ("influence", "group", "fringe")
-    assert adapter.calls == [("add", "influence", lid)]                   # one adapter call: one undo step
-    assert c.selection == (SEL_LAYER, (lid,))
-    assert "Influence layer" in view.messages[-1][0]
-    pid = c.add_mask_layer("paint")                                       # its mask layers go under it
-    assert adapter.read_data(None).mask(pid).parent == lid
-    c.select_locks([1, 2])
-    assert c.add_influence_layer() is None
-    assert "Influence layer" in view.messages[-1][0] and view.messages[-1][1]
-
-
 def test_mask_kinds_name_influence_as_a_parent_kind() -> None:
-    assert "influence" in config.MASK_KINDS and config.MASK_PARENT_KINDS == ("density", "influence")
+    assert "influence" in config.MASK_KINDS and config.MASK_PARENT_KINDS == ("density", "influence", "territory")

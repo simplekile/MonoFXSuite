@@ -10,7 +10,8 @@ The Python SOP `fx_stack` (apps/houdini/grooming_fx.py) writes, per keyed spine 
   fx_s      string[]   STR_STRIDE strings each: numbers hscript reads as doubles (hairclump's size and tightness:
                        the v0.2b node gave hairclump the parm's double, a float32 attribute would not be the same)
   fx_r      float[]    every ramp of the lock's stack, (u, v) pairs; an effect's slots give offset and key count
-  fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags
+  fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags (fx_sec: present,
+                       override mesh, full, and 1 when the lock grows on its card's rails, t165 round 3)
   fx_key    string     the effects' part of the lock's cache key (effects.lock_key: "" when nothing reaches it)
 
 Lengths are SCENE UNITS in the arrays (`unit_cm` = cm per scene unit): what the VEX compares with P. A base
@@ -162,44 +163,160 @@ def section_full(e: fx.LockEffect) -> bool:
 _TABLES: dict[str, list] = {}
 
 
-def section_keys(spec: dict, outlines: dict | None) -> list[tuple[float, list[float], float]]:
+def _key_table(k: dict, outlines: dict | None) -> list[float]:
+    key = json.dumps([k, (outlines or {}).get(int(k["shape"][len(config.SECTION_REF):]))
+                      if k["shape"].startswith(config.SECTION_REF) else None], sort_keys=True)
+    R = _TABLES.get(key)
+    if R is None:
+        try:
+            R = [float(x) for x in fx.key_table(k, outlines)]
+        except KeyError:
+            R = [float(x) for x in fx.box_table()]
+        if len(_TABLES) > 512:
+            _TABLES.clear()
+        _TABLES[key] = R
+    return R
+
+
+# v0.4 W1: a measured lock's expanded keys by (spec, outlines, record digest): built once, not on every cook (accept_v03's
+# recook steps took 2.7 s on a converted Helen rebuilding 61 x 25 stations each cook)
+_MEASURED_KEYS: dict[str, list] = {}
+
+
+def measured_tables(measured, flip: bool = False):
+    """v0.4 W1: (u, R) of a measured record's stations along the lock as the network grows it: u from the root, R the
+    outline at SECTION_RAYS rays (`logic.outline_rays`). A flipped lock (root_flip) reads its stations from the other
+    end, and its thickness side turns over (spine_flip), so each outline is mirrored across the width axis."""
+    import numpy as np
+    from tools.fx.grooming import logic
+    u = np.asarray(measured.values("u"), dtype=float)
+    R = np.asarray([logic.outline_rays(r) for r in measured.rows("outline")], dtype=float)
+    if flip:
+        n = R.shape[1]
+        u = 1.0 - u[::-1]
+        R = R[::-1][:, (-np.arange(n)) % n]
+    keep = merged_stations(u, R)
+    return u[keep], R[keep]
+
+
+def merged_stations(u, R, tol: float = config.MEASURED_KEY_TOL) -> list[int]:
+    """v0.4 W1 round 2: the stations kept as section keys, ends always: a station is left out when its outline is
+    within `tol` (largest radius off on any ray) of the outlines of the kept stations either side, blended by u as
+    `keys_at` blends them (Douglas-Peucker along the lock). Fewer keys, fewer rays to blend in made_mesh."""
+    import numpy as np
+    n = len(u)
+    if n <= 2:
+        return list(range(n))
+    keep = {0, n - 1}
+    todo = [(0, n - 1)]
+    while todo:
+        i, j = todo.pop()
+        if j - i < 2:
+            continue
+        f = ((u[i + 1:j] - u[i]) / max(u[j] - u[i], 1e-12))[:, None]
+        err = np.max(np.abs(R[i + 1:j] - (R[i] + (R[j] - R[i]) * f)), axis=1)
+        k = int(np.argmax(err))
+        if err[k] > tol:
+            m = i + 1 + k
+            keep.add(m)
+            todo += [(i, m), (m, j)]
+    return sorted(keep)
+
+
+def section_keys(spec: dict, outlines: dict | None, measured=None,
+                 flip: bool = False) -> list[tuple[float, list[float], float]]:
     """[(u, SECTION_RAYS radii, aspect or -1)] of a resolved section spec; a key naming a drawn outline that is gone
-    reads as today's section (B1: "a key naming a missing outline reads as auto"). Tables are kept by spec."""
+    reads as today's section (B1: "a key naming a missing outline reads as auto"). Tables are kept by spec.
+    v0.4 W1: with a lock's measured record, a "measured" key is the stored card: the keys come out at every station
+    and every spec key's u, each the spec keys blended there as `keys_at` blends them (a measured key read at that u)."""
+    keys = spec["keys"]
+    if measured is None or not any(k["shape"] == config.SECTION_MEASURED for k in keys):
+        out = []
+        for k in keys:
+            a = k.get("aspect")
+            out.append((float(k["u"]), _key_table(k, outlines), float(a) if a is not None else -1.0))
+        return out
+    from tools.fx.grooming import model
+    ckey = json.dumps([keys, outlines and {str(k): v for k, v in outlines.items()}, model.measured_digest(measured, flip)],
+                      sort_keys=True)
+    hit = _MEASURED_KEYS.get(ckey)
+    if hit is not None:
+        return hit
+    import numpy as np
+    mu, mR = measured_tables(measured, flip)
+
+    def m_at(x: float):
+        if x <= mu[0]:
+            return mR[0]
+        if x >= mu[-1]:
+            return mR[-1]
+        j = int(np.searchsorted(mu, x, side="right")) - 1
+        j = min(max(j, 0), len(mu) - 2)
+        f = (x - mu[j]) / max(mu[j + 1] - mu[j], 1e-9)
+        return mR[j] + (mR[j + 1] - mR[j]) * f
+
+    ku = [float(k["u"]) for k in keys]
+    ka = [float(k["aspect"]) if k.get("aspect") is not None else -1.0 for k in keys]
+    tabs = [None if k["shape"] == config.SECTION_MEASURED else np.asarray(_key_table(k, outlines)) for k in keys]
     out = []
-    for k in spec["keys"]:
-        key = json.dumps([k, (outlines or {}).get(int(k["shape"][len(config.SECTION_REF):]))
-                          if k["shape"].startswith(config.SECTION_REF) else None], sort_keys=True)
-        R = _TABLES.get(key)
-        if R is None:
-            try:
-                R = [float(x) for x in fx.key_table(k, outlines)]
-            except KeyError:
-                R = [float(x) for x in fx.box_table()]
-            if len(_TABLES) > 512:
-                _TABLES.clear()
-            _TABLES[key] = R
-        a = k.get("aspect")
-        out.append((float(k["u"]), R, float(a) if a is not None else -1.0))
+    for x in sorted(set(ku) | {float(v) for v in mu}):
+        nk = len(keys)
+        if x <= ku[0]:
+            i0 = i1 = 0
+            f = 0.0
+        elif x >= ku[-1]:
+            i0 = i1 = nk - 1
+            f = 0.0
+        else:
+            i0 = max(i for i in range(nk - 1) if ku[i] <= x)
+            i1 = i0 + 1
+            f = (x - ku[i0]) / max(ku[i1] - ku[i0], 1e-9)
+        R0 = m_at(x) if tabs[i0] is None else tabs[i0]
+        R1 = m_at(x) if tabs[i1] is None else tabs[i1]
+        a0, a1 = ka[i0], ka[i1]
+        asp = -1.0 if a0 < 0 and a1 < 0 else (a1 if a0 < 0 else (a0 if a1 < 0 else a0 + (a1 - a0) * f))
+        out.append((x, [float(v) for v in R0 + (R1 - R0) * f], asp))
+    if len(_MEASURED_KEYS) > 256:
+        _MEASURED_KEYS.clear()
+    _MEASURED_KEYS[ckey] = out
     return out
 
 
-def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None = None) -> dict:
-    """The arrays of one lock (module docstring). `stack`: the effects that reach it, bottom first."""
+def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None = None, measured=None,
+              flip: bool = False) -> dict:
+    """The arrays of one lock (module docstring). `stack`: the effects that reach it, bottom first. `measured` /
+    `flip`: a measured lock's record and root end (v0.4 W1: its "measured" section keys)."""
     kinds, p, s, ramps = [], [], [], []
     sec_u, sec_a, sec_R, sec = [], [], [], [0.0, 0.0, 0.0]
+    keys_obj = None
     for e in stack:
         pe, se = pack_effect(e, unit_cm, ramps)
         kinds.append(KIND_CODES[e.kind])
         p.extend(pe)
         s.extend(se)
         if e.kind == "section":
-            for u, R, a in section_keys(e.params["value"], outlines):
+            keys_obj = section_keys(e.params["value"], outlines, measured, flip)
+            for u, R, a in keys_obj:
                 sec_u.append(u)
                 sec_a.append(a)
                 sec_R.extend(R)
             sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
-    rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
-                        envelope=sec[0] > 0 and sec[2] <= 0) if sec_R else []
+            # t165 round 3: a Loop record with rails, every key the measured card: the strands stay on the rails
+            # (fx_section leaves them; a 4th number only then, so every other lock's arrays are as before)
+            if measured is not None and getattr(measured, "rails", "") and not flip and all(
+                    k["shape"] == config.SECTION_MEASURED for k in e.params["value"]["keys"]):
+                sec.append(1.0)
+    envelope = sec[0] > 0 and sec[2] <= 0
+    hit = _RAYS_BY_KEYS.get(id(keys_obj)) if sec_R else None
+    if hit is not None and hit[0] is keys_obj and hit[1] == envelope:
+        rays = list(hit[2])     # v0.4 W1: a measured lock's cached keys (the same list object): no digest of its tables
+    else:
+        rays = section_rays([sec_R[i:i + config.SECTION_RAYS] for i in range(0, len(sec_R), config.SECTION_RAYS)],
+                            envelope=envelope) if sec_R else []
+        if sec_R and measured is not None:
+            if len(_RAYS_BY_KEYS) > 512:
+                _RAYS_BY_KEYS.clear()
+            _RAYS_BY_KEYS[id(keys_obj)] = (keys_obj, envelope, list(rays))     # holds the list: its id stays its own
     return {"fx_n": len(kinds), "fx_kind": kinds, "fx_p": p, "fx_s": s, "fx_r": ramps,
             "fx_sec_u": sec_u, "fx_sec_a": sec_a, "fx_sec_R": sec_R, "fx_sec": sec, "fx_sec_rays": rays}
 
@@ -209,6 +326,8 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
 # prims a lock; ellipse -> 32 rays, rounded box 25, star 5 / 0.45 17-21, diamond 4-8)
 SECTION_RING_TOL = 0.005
 _RAYS: dict[bytes, list[int]] = {}
+_RAYS_ALL: dict[bytes, list[int]] = {}
+_RAYS_BY_KEYS: dict[int, tuple] = {}
 
 
 def _dp_closed(P, tol: float):
@@ -239,8 +358,15 @@ def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) 
     """The ray indices (of SECTION_RAYS) a reshaped lock's made-mesh ring keeps: the union over its keys' outlines of the
     rays a closed-polyline simplification within `tol` keeps (and, when the shape is partly applied, of the outer
     envelope's: the larger of today's box and the shape on each ray). The same rays on every ring of the lock."""
+    import hashlib
     import numpy as np
     k = config.SECTION_RAYS
+    # v0.4 W1: a measured lock has a key a station (25 on Helen, 1,525 tables a groom, past _RAYS' 512): its whole set
+    # is kept by one digest, so a cook looks it up once per lock
+    whole = hashlib.blake2b(b"".join(np.asarray(R, dtype=float).tobytes() for R in tables)
+                            + bytes([int(envelope)]) + repr(tol).encode(), digest_size=16).digest()
+    if whole in _RAYS_ALL:
+        return list(_RAYS_ALL[whole])
     th = 2 * math.pi * np.arange(k) / k
     out: set[int] = set()
     box = fx.box_table(k)
@@ -257,6 +383,9 @@ def section_rays(tables, envelope: bool = False, tol: float = SECTION_RING_TOL) 
             _RAYS[key] = sorted(hit)
             hit = _RAYS[key]
         out |= set(hit)
+    if len(_RAYS_ALL) > 512:
+        _RAYS_ALL.clear()
+    _RAYS_ALL[whole] = sorted(out)
     return sorted(out)
 
 

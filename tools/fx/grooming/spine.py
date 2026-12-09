@@ -634,6 +634,7 @@ class SpineMixin:
                     continue
                 child["shape_edited"] = lk.edited
                 child["drawn"] = lk.drawn
+                child["measured"] = lk.is_measured        # v0.3.x Measured: the lock menu's Measure / Measure again
                 child["at_rest"] = lk.drawn and at_rest
                 child["editing"] = lk.id in editing
         gone = no_lock_layers(data)

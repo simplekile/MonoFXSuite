@@ -93,11 +93,83 @@ def test_the_state_sends_values_only_through_hud_send():
     src = STATE_SRC.read_text(encoding="utf-8")
     assert src.count("hudInfo(values=") == 1
     show = _body(src, "show")
-    assert "pk.hud_send(" in show
-    assert show.index("pk.hud_send(") < show.index("hudInfo(values=")
+    assert "pk.hud_plan(" in show
+    assert show.index("pk.hud_plan(") < show.index("hudInfo(values=")
     assert "hudInfo(template=" in show          # the template the record needs goes first
     tpl = _body(src, "_hud_template")
     assert "self._hud_sent" in tpl
+    assert tpl.index("self._viewer_state() != STATE") < tpl.index("hudInfo(template=")
     opened = _body(src, "_open")                # entering: another state (Paint) may have put its own rows up
     assert opened.index("self._hud_sent = None") < opened.index("self._hud_template()")
     assert "self._hud_sent = None" in _body(src, "__init__")
+
+
+class FakeViewer:
+    """Houdini's viewer HUD as the user's traceback shows it (hutil panels.set): the rows are the last template sent
+    while the viewer ran a state, another state's rows replace them, and a value for an id not on screen raises."""
+
+    def __init__(self):
+        self.state = "sopview"
+        self.rows: set = set()
+        self.sent = []
+
+    def currentState(self):
+        return self.state
+
+    def switch(self, state, rows=()):
+        self.state, self.rows = state, set(rows)
+
+    def hudInfo(self, template=None, values=None):
+        if template is not None:
+            self.rows = pk.hud_ids(template)
+        if values is not None:
+            for k in values:
+                if k not in self.rows:
+                    raise KeyError(k)
+            self.sent.append(dict(values))
+
+
+def _show(viewer, on_screen, rec):
+    """`show`'s HUD part: pk.hud_plan, then the template, then the values."""
+    values = pk.hud_values(rec, _locks(), _picks())
+    template, values, on_screen = pk.hud_plan(viewer.currentState(), OURS, on_screen, rec, values)
+    if template is not None:
+        viewer.hudInfo(template=template)
+    if values is not None:
+        viewer.hudInfo(values=values)
+    return on_screen
+
+
+OURS = "mono::grooming::0.1"
+
+
+def test_the_viewer_back_in_sopview_gets_no_values_the_user_case():
+    """The user's test (2026-12-09): Edit points on hair_bang_01, the viewer back in sopview (its own empty HUD)
+    while the module still held the state; each show sent 'locks' there and Houdini raised KeyError 'locks'."""
+    rec = pk.ToolRecord()
+    rec.tool, rec.step, rec.mode = pk.TOOL_POINTS, pk.STEP_EDIT, "move"
+    rec.lock_ids = [1]
+    v = FakeViewer()
+    v.switch(OURS)
+    shown = _show(v, None, rec)                 # entered: the Edit rows, then their values
+    assert "locks" in v.rows and v.sent
+    v.switch("sopview", rows=())                # Houdini left the state without onExit
+    n = len(v.sent)
+    for _ in range(3):
+        shown = _show(v, shown, rec)            # no KeyError, nothing sent to sopview's HUD
+    assert len(v.sent) == n and shown is None
+    v.switch(OURS)                              # back (Enter): the template goes up again before the values
+    shown = _show(v, shown, rec)
+    assert len(v.sent) == n + 1 and shown == pk.hud_template(rec.tool, rec.step, rec.mode)
+
+
+def test_any_state_switch_never_raises():
+    """From every template on screen, through other states and back, for every record: no value without its row."""
+    others = [("sopview", ()), ("select", ()), ("paint", pk.hud_ids(bk.hud_template()))]
+    for rec in _records():
+        v = FakeViewer()
+        shown = None
+        for state, rows in [(OURS, ())] + others + [(OURS, ())]:
+            v.switch(state, rows)
+            shown = _show(v, shown, rec)
+            shown = _show(v, shown, rec)

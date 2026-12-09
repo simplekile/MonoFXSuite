@@ -367,7 +367,7 @@ def test_lock_menu_is_layout_a(panel) -> None:
     words = [t for t in texts if t]
     assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
-                     "Reset settings", "Reset shape", "Edit points    Enter"]
+                     "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter"]
     assert texts.count("") == 3   # separators between the blocks
     assert all(not a.icon().isNull() for a in menu.actions() if a.text())
     paste = next(a for a in menu.actions() if a.text() == "Paste settings")
@@ -396,7 +396,8 @@ def test_group_menu_is_layout_a_and_delete_is_red(panel) -> None:
     adapter, ui, c = panel
     menu, texts = _menu_texts(ui, (ctl.SEL_GROUP, "back"))
     assert [t for t in texts if t] == ["Hide", "Isolate    I", "Frame    F", "Display", "Rename    F2", "Color",
-                                       "Paste settings", "Exclude group from hair", "Reset settings", "Delete group"]
+                                       "Paste settings", "Exclude group from hair", "Reset settings",
+                                       "Delete group"]
     next(a for a in menu.actions() if a.text() == "Exclude group from hair").trigger()
     _menu, texts = _menu_texts(ui, (ctl.SEL_GROUP, "back"))
     assert "Include group in hair" in texts
@@ -489,16 +490,59 @@ def test_the_missing_locks_properties_have_the_same_tick(panel, prefs) -> None:
 from tools.fx.grooming import points_keys as pk  # noqa: E402
 
 
-def test_both_steps_share_layout_as_blocks_under_their_own_items() -> None:
+def _ids(nodes):
+    return [n[1] for n in nodes]
+
+
+def test_menu_a_layout_in_both_steps() -> None:
+    """t164 (menu A, the user's pick 2026-12-09): Handle modes on top, submenus for the less used groups, Back last;
+    Select the same order where its items apply. No block is empty in a step (no two separators side by side)."""
+    edit = pk.menu_blocks(pk.STEP_EDIT)
+    assert [_ids(b) for b in edit] == [
+        ["handle_mode", "redraw_next"], ["pick_all", "pick_no_handle", "pick_through"],
+        ["menu_handles", "menu_orient", "reset_tilt", "reset_section", "view_isolate", "view_hide", "view_frame"],
+        ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools", "select"]]
+    sel = pk.menu_blocks(pk.STEP_SELECT)
+    assert [_ids(b) for b in sel] == [
+        ["edit"], ["pick_all", "pick_none", "pick_through"], ["view_isolate", "view_hide", "view_frame"],
+        ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools"]]
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
-        blocks = pk.menu_blocks(step)
-        assert [i for i, _t, _k in blocks[1]] == ["view_isolate", "view_hide", "view_frame"]
-        assert [i for i, _t, _k in blocks[2]] == ["op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape"]
-        assert [i for i, _t, _k in blocks[3]] == ["hair_flip", "hair_exclude", "hair_reset_shape"]
-        assert [i for i, _t, _k in blocks[4]] == ["op_remove"]
-        assert pk.menu_items(step) == [x for b in blocks for x in b]
-        assert {"view_frame", "hair_exclude"} <= pk.step_item_ids(step)
-    assert pk.menu_blocks(pk.STEP_SELECT)[1:] == pk.menu_blocks(pk.STEP_EDIT)[1:]
+        assert all(pk.menu_blocks(step))
+        assert {"view_frame", "hair_exclude", "op_duplicate", "tool_draw"} <= pk.step_item_ids(step)
+    strip = edit[0][0]
+    assert strip[0] == "strip" and strip[2] == "Handle"
+    assert [i for i, _t, _k in strip[3]] == ["mode_move", "mode_rotate", "mode_scale", "mode_section"]
+    subs = {n[1]: n for b in edit for n in b if n[0] == "menu"}
+    inner = [n for n in subs["menu_handles"][3] if n != pk.MENU_SEP]
+    assert _ids(inner) == ["handles_less", "handles_more", "falloff_less", "falloff_more", "live_hair"]
+    assert subs["menu_orient"][3][0][0] == "strip" and [i for i, _t, _k in subs["menu_orient"][3][0][3]] == [
+        "orient_world", "orient_local", "orient_normal", "orient_view"]
+    assert _ids(subs["menu_lock"][3]) == ["op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape"]
+    assert _ids(subs["menu_hair"][3]) == ["hair_flip", "hair_exclude", "hair_reset_shape"]
+    assert _ids(subs["menu_tools"][3]) == ["tool_draw", "tool_paint"]
+
+
+def test_menu_a_keys_only_in_the_hotkey_column() -> None:
+    every = pk.menu_items(pk.STEP_SELECT) + pk.menu_items(pk.STEP_EDIT)
+    assert not [t for _i, t, _k in every if "(" in t and ")" in t and not t.startswith("Section")]
+    keys = {i: k for i, _t, k in every}
+    assert keys["mode_move"] == "T" and keys["mode_rotate"] == "R" and keys["mode_scale"] == "E"
+    assert keys["mode_section"] == "U" and keys["handles_less"] == "-" and keys["handles_more"] == "Shift+="
+    assert keys["falloff_less"] == "[" and keys["falloff_more"] == "]" and keys["pick_all"] == "Ctrl+A"
+    assert keys["view_isolate"] == "I" and keys["view_frame"] == "F" and keys["op_remove"] == "Del"
+    assert keys["op_paste_shape"] == "Ctrl+Shift+V" and keys["tool_draw"] == "L" and keys["tool_paint"] == "B"
+    assert keys["select"] == "Esc" and keys["pick_none"] == "Esc" and keys["edit"] == "Enter"
+    assert keys["pick_no_handle"] == ""          # Esc steps back to Select, it does not unpick
+    labels = {**pk.menu_labels(pk.STEP_SELECT)}
+    assert labels["pick_all"] == "Pick all locks" and pk.menu_labels(pk.STEP_EDIT)["pick_all"] == "Pick all handles"
+
+
+def test_strip_choices_name_their_item() -> None:
+    assert pk.strip_choice(pk.HANDLE_STRIP, 1) == "mode_rotate"
+    assert pk.strip_choice(pk.HANDLE_STRIP, "mode_section") == "mode_section"
+    assert pk.strip_choice(pk.ORIENT_STRIP, 2) == "orient_normal"
+    assert pk.strip_choice(pk.HANDLE_STRIP, 9) is None and pk.strip_choice("nope", 0) is None
+    assert pk.menu_fields("mode_rotate") == {"mode": "rotate"} and pk.menu_fields("pick_no_handle") == {"pick": "none"}
 
 
 def test_the_new_items_ask_for_their_action() -> None:
@@ -588,11 +632,10 @@ def test_viewport_menu_greys_and_words_follow_the_picks(state) -> None:
     assert said[-1] == "MONO Grooming: pick a lock first"
 
 
-def test_the_template_adds_the_blocks_and_binds_f() -> None:
+def test_the_template_builds_menu_a_and_binds_its_keys() -> None:
     import pathlib
     src = (pathlib.Path(__file__).resolve().parents[1] / "apps/houdini/grooming_points_state.py").read_text("utf-8")
-    assert "pk.menu_blocks(pk.STEP_SELECT)[1:]" in src and "pk.step_own_items(step)" in src
-    assert "[pk.FRAME_HOTKEY]" in src and 'op_keys["view_frame"] = cmd' in src
+    assert "_build_menu(menu, pk.menu_tree(), hotkeys)" in src and "pk.MENU_HOTKEYS.items()" in src
     assert src.count("t.bindHotkeyDefinitions(keys)") == 1
     assert 'self.menu_lock_action(asked.get("view") or asked["hair"])' in src
     assert "self._menu_lock_states(states)" in src
@@ -609,3 +652,49 @@ def test_a_drawn_lock_is_named_after_its_group() -> None:
     assert p(None, None) == "drawn" and p(config.DELETED_GROUP, config.DELETED_GROUP_NAME) == "drawn"
     taken = ["hair_top_01", "hair_top_03", "drawn_01"]
     assert logic.lock_name(p("hair_top", "hair_top"), taken) == "hair_top_04"
+
+
+# ---- Measure (v0.3.x Measured: only the artist's click measures, the user's pick 2026-12-08) ----
+def _measure_adapter(adapter):
+    calls = []
+
+    def measure_locks(node, ids=None):
+        d = adapter.read_data(None)
+        got = [i for i in ids if d.lock(i) is not None and not d.lock(i).drawn]
+        calls.append(("measure", list(ids)))
+        return {"measured": got, "missing": []}
+
+    def measure_again(node, ids, drop_edits=False):
+        calls.append(("again", list(ids), drop_edits))
+        if not drop_edits:
+            return {"measured": [], "missing": [], "needs_confirm": True, "warn": "drops the Section edits"}
+        return {"measured": list(ids), "missing": [], "needs_confirm": False, "warn": ""}
+    adapter.measure_locks, adapter.measure_again = measure_locks, measure_again
+    return calls
+
+
+def test_measure_from_the_lock_menu_measures_that_lock(panel) -> None:
+    adapter, ui, c = panel
+    calls = _measure_adapter(adapter)
+    menu, _ = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
+    next(a for a in menu.actions() if a.text() == "Measure from the mesh").trigger()
+    assert calls == [("measure", [1])]
+
+
+def test_a_drawn_lock_has_no_measure_and_a_measured_one_measures_again(panel) -> None:
+    adapter, ui, c = panel
+    _menu, texts = _menu_texts(ui, (ctl.SEL_LOCKS, 5))
+    assert "Measure from the mesh" not in texts and "Measure again from the mesh" not in texts
+    from tools.fx.grooming import ui as U
+    item = ui._rows[(ctl.SEL_LOCKS, 1)]
+    item.setData(U.COL_NAME, U.ROLE_ROW, dict(item.data(U.COL_NAME, U.ROLE_ROW), measured=True))
+    _menu, texts = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
+    assert "Measure again from the mesh" in texts and "Measure from the mesh" not in texts
+
+
+def test_measure_again_asks_once_then_the_second_click_goes_on(panel) -> None:
+    adapter, ui, c = panel
+    calls = _measure_adapter(adapter)
+    assert not c.measure_again([1])
+    assert c.measure_again([1])
+    assert calls == [("again", [1], False), ("again", [1], True)]

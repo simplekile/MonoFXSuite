@@ -4872,3 +4872,153 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   earlier "Houdini exits in f1" was the GUI script's own QTreeWidgetItemIterator (notes). Not tested: the user's own
   flicker as they saw it (the measured refresh repaints nothing now, but their exact action is not known), undo of a
   setting in the GUI, accept_v03 (hython never loads the panel; the adapter changed only the drawn name).
+
+### v0.3.x Measured (083, 2026-12-08; branch `claude/grooming-v03x-measured` from `claude/grooming-v03x-root-area` b3f479e; sandbox `tests/t157_measured_v03x/`, `tests/t156_w1tips/`)
+
+The user split the versions (2026-12-08): making and drawing locks is v0.3.x, sim / export / publish v0.4, so v0.4 W1
+Measured (with its pointed tips) ships in v0.3.x. Ported from `claude/grooming-v04-w1-measured-8f3878` (956bad0 split by
+hand, then f612d7b 19d5143 63d6ece 89cfd08 ddd5901 00a6dab fd345a0 0cc548f 9dfc5a9); the HDA rebuilt from
+`build_hda.py`, `CACHE_NET_VERSION` + `measured-1`.
+- **Schema 11** (10 is Territory): a mesh lock's `measured` (`model.Measured`, with its per-station `centre`); 10 -> 11
+  changes only the number and an unmeasured lock writes no key. A lock's `motion`, the rig record `rig`, `rig_pending`,
+  the bone helpers and the rig mesh stay in v0.4 (its schema moves to 12).
+- **Only the artist measures** (the user's pick, "Chi khi bam"): Detect never measures. The lock row menu has Measure
+  from the mesh (unmeasured locks of the mesh) and Measure again from the mesh (measured ones), on the lock or the picked
+  locks, one undo step; Measure again asks once when it would drop Section edits, a second click on the same locks goes
+  on. No offer line yet.
+- **Network**: the measured / `mesh_piece` reads, `inject_measured`, `fx_clump_tip` after the clump levels; W1's own
+  `hair_wired` switch dropped for t151's `hair_mesh_wired`.
+
+Checks:
+- pytest grooming 1544 passed.
+- Without Measure, output 1 single-threaded, b3f479e against the port: goat_try, helen_edited, helen_v01 the same
+  SHA-1 (`t157_measured_v03x/out/eq_*`).
+- accept_v03 `--only territory,scalp_only,crumb`: 37 of 38. `scalp_only_first_draw_splits` (the first drawn lock on a
+  scalp alone makes no split: regions_points 0) fails on b3f479e too (`accept_ref`), so it comes with the Root area
+  branch, not the port.
+- After merging the Root area fix b23f527 (`scalp_only_first_draw_splits`): accept_v03 `--only
+  territory,scalp_only,crumb` 38 of 38 (`t157_measured_v03x/accept2`). Against b23f527 without Measure, goat_try and
+  helen_v01 give the same SHA-1. helen_edited takes one of two states, 3744df... or 57ccbd..., with both b23f527 and
+  the port (each seen giving both). They differ only on lock 59: 22 points move 1.2e-5 cm, hairclump's known rare
+  variance on that lock (accept_v03 definition 1).
+- Measured Helen edited (`t156_w1tips/out_p1`, the same numbers as v0.4 W1's t6, file for file):
+  - The ends meet one point: their spread around their centre is 0.006 cm at the median and 0.035 at worst.
+  - Ends to the record's point, p90: 0.007 cm at the median and 0.040 at worst. All 61 locks are under 0.05. back_20
+    (flipped) and bang_11 (moved by an edit) are read at their spine's end.
+  - Against `tipwidth.py`'s mesh point, 12 hooked or slanted cards are over 0.05 (back_12 0.73), because their point is
+    not one vertex.
+  - grooming-check gives the same 8 fails and values as on v0.4 W1, with limits unchanged: lock_kink 96.1,
+    width_start_off 0.51, width_mid_off 0.465, lock_turned 0.231, lock_outside 0.452, fill_w 0.681, fill_d 2.14,
+    section_bare_over_even 0.137. Their causes (the root zone, the filled section against a
+    card) are traced in `docs/plans/grooming_v0_4.md` W1 "Round 3" / "Pointed tips" on `claude/grooming-v04-w1-measured-8f3878`.
+
+#### Measure by edge loops (106, t165, 2026-12-09; branch `claude/grooming-v03x-measure-loops-e752f6` from ca15665; sandbox `tests/t165_loops/`)
+
+The user (2026-12-09): "để 2 cách, mặc định đọc theo loop". Two methods, the artist's pick in Settings > "Measure locks
+by" (Edge loops default, Samples); each record says which it used (`method`, and `note` when a card fell back).
+
+| Việc | Trạng thái |
+|---|---|
+| Count clean loop strips (Helen 60 / 61, Goat 64 / 68) | ✅ 106 |
+| Loop method, fallback to Samples with the reason, menu + pref | ✅ 106 |
+| Tip of blunt cards (`tip_keep`, `MEASURED_LOOP_TIP_SLOPE`) | ✅ 106 |
+| Numbers, sheets, byte-equal | ✅ 106 |
+| Round 2: tip from the rails (the user's drawing of hair_back_08) | ✅ 106, 14e9248 |
+| Round 3: strands on the rails in the HDA (schema 12) | ◐ 106 fill fix committed; Goat hair_top_12 / 34, neck_19 open |
+| GUI check of the menu and Properties "Measured by" | ○ |
+
+- **Loop**: a card of quads only whose loops run along it as a chain (`logic.card_rings`): each loop a section, the
+  stations re-spaced evenly by arc (`logic.loop_record`). Fallback reasons seen: triangles (hair_bang_18, hair_top_25),
+  loops not across the lock (hair_top_09 / 13), loops covering too little (hair_neck_03).
+- **Numbers** (ca15665 Samples -> Loop, Measure again on every mesh lock, `t165_loops/out/hair_*_before|after4.json`):
+  Helen strands over 60 deg in the last 30 % 2,159 -> 134 (p95 47.8 -> 43.8, max 172 -> 66); hair_bang_05 34 -> 0,
+  hair_bang_04 21 -> 0, hair_bang_07 7 -> 0 (p95 94.5 / 74.5 / 46.4 -> 24.4 / 24.2 / 6.8 deg); the Goat 257,912 ->
+  27,608 (p95 152 -> 65). Measure: Helen 8.3 s (Samples 7.5), Goat 4.3 s.
+- **Hair width near the tip** (u 0.98, width cm, card / hair): bang_05 0.67 / 0.48 -> 0.71 / 0.60, bang_04 0.69 / 0.53 ->
+  0.71 / 0.55, bang_07 0.26 / 0.24 -> 0.36 / 0.30. KNOWN trade-off on blunt back cards: the tip keeps width (taper at
+  most 0.5 a side per unit), so the hair ends 1-3.6 cm short of the card's vertex (hair_back_08 / 11) and back_08's
+  hair at 0.98 is 5.25 cm against its card's 2.87. Tips down to the vertex gave 1,440 over 60 (hair_back_11 1,295).
+  hair_base_08 0 -> 134: its card pinches 2.6 -> 0.8 cm between u 0.90 and 0.95.
+- **Byte-equal**: helen_edited without Measure and a copy measured by ca15665 (Samples, `work/helen_sample.hiplc`):
+  groom_data text identical, record digests identical, output 1 takes the same two states (SHA-1 of P + lock_id)
+  with either build, each seen from both (the known hairclump variance, 1 float step on 50 / 5,613 points).
+- **Round 2, rails** (the user, 2026-12-09, `t165_loops/user_back_08_shape.png`: the outline is the lengthwise edges,
+  the end edge slants to the vertex): past the last loop the path runs through the middle of the plane cuts of the
+  card (the rails not yet ended) to the vertex; near the tip, sections from the cuts where the loops lean. after12
+  (`out/hair_*_after12.json`, `sheets_r3/`, `sheets_rails/`): Helen over 60 deg 2,390 (Samples 2,159, round 1 134);
+  hair_back_08 31 (Samples 564), tip 0.03-0.08 cm from the vertex, width at u 0.98 2.24 / card 2.70;
+  hair_back_11 842 (Samples 426, round 1 0), a notch at its end, width 2.48 / card 1.51; fringe 0; the Goat 87,367
+  (Samples 257,912, round 1 27,608). Open: back_11's end and the Goat's hair_top_10 / 11, hair_neck_19 / 20.
+- Checks: pytest grooming 1626 passed, 5 skipped (`tests/test_grooming_measure_loops.py` new). Not run: GUI (the menu,
+  Properties), accept_v03.
+- **Round 3, strands on the rails** (lead 105 after the user's "Làm vào HDA", 2026-12-09): a Loop record keeps its
+  card's rails as offsets in the spine's frame (`Measured.rails`, schema 12), the HDA lays a strand on them from its
+  join to the end edge (`fit_root`, `strand_smooth`, `fx_section` leaves it); a card whose rail strands would bend
+  (`logic.rail_turn` over 45 deg) keeps no rails and takes round 1's path. Notes in `tools/fx/grooming/CLAUDE.md`.
+  After 105's look at rails8 (hollow, fingers at the tip): a strand lies across the width by the rails' OFFSET, between
+  the two chains by its depth, its rails picked once at the middle of the loops; round 1's tip slope back for cards
+  without rails. rails10: Helen 134 = round 1, back_08 / 05 and the fringe 0, filled to the card's outline; the Goat
+  35,226 (round 1 27,608): every lock within a few strands of round 1 but hair_top_12 1,679 -> 8,455 and top_34
+  13 -> 836, which no rail measure tried tells apart from Helen's good cards (list in the notes), neck_19's strays
+  (round 1's path) as before, neck_20 back to 0.
+  The Goat is out of the done criteria (the user, 2026-12-09: "tạm ko test trên goat nữa, lưới hair mesh ở đó ko
+  chuẩn"): its hair cards are not clean, so top_12 / 34 and neck_19 are not followed; Helen is the reference. Density
+  on widening rail locks is raised by hand for now (notes).
+- **Schema numbers (for the v0.4 lead)**: the v0.3.x line takes `groom_data` schema 12 for the rails (it reaches main
+  first). v0.4's rig record (`motion`, `rig`, `rig_pending`), written as schema 12 on the v0.4 branch, MUST move to 13
+  when v0.4 takes main in: migration 11 -> 12 (rails, number only) then 12 -> 13 (rig), and its tests' schema asserts.
+  Records without rails, Sample records and unmeasured scenes keep their bytes (no `rails` field, no `rail_d` /
+  `rail_n` on the spines).
+
+### Note 63: A5 look B built (t128, 2026-12-09; branch `claude/grooming-v03x-a5-rest`; sandbox `tests/t128_a5_rest/`)
+
+The user's pick "B" of the A5 rest boards (via 077): the Properties rows as A, Houdini's folder tabs, the menus and view
+tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards.
+- Colours: `theme_tokens.py` reads Houdini 22's `pluto_<role>` QApplication properties (`read_pluto`), derives the
+  panel's tokens with A5's guards (`derive`: checkedSurfaceFg the best of its own / black / white under 4.5:1; inactive,
+  placeholder, meta, label, headerFg 4.5:1; pick, chev, checkedFg, mark and the status colours 3:1) and rebinds the
+  palette names in every panel module (`apply`; `ui.apply_theme`). Outside Houdini, or in a Houdini without the
+  properties, the MonoFX palette stays as it was. A theme change (`appThemeChanged`) recolours the open panel. In
+  Houdini's theme the fonts are Houdini's own (Source Sans Pro, values in Source Code Pro).
+- Properties: the head (title, Kind / Group / Shape / Effects as right-aligned keys), Hidden / Flip root / Exclude from
+  hair as checkboxes with Reset shape, then four folder tabs, Settings / Measured / Effects / Advanced. One page shows at
+  a time; the last one picked is view state (panel prefs `props_tab`), never in `groom_data`. Every page is built, so a
+  value edit still updates in place (t147). Setting rows: name right-aligned on the label column (150 px, 108 compact),
+  the value field before the slider, the source in a column of its own when not compact.
+- Lock rows: the strands count first (a group: the sum of its locks that grow hair), the lock count in the tooltip, a
+  grows-hair icon at the right edge (Houdini's SCENEGRAPH active icons, Lucide power / power-off outside Houdini).
+- Tight (under 320 px of layout width: 320 at UI 1, 480 px at 1.5): counts and words go to the tooltips, levels indent
+  8 px, Locks / Effects / Help sit behind "…", the asset name hides, the effect editor's rows put their name above.
+  The panel's minimum width is 260 px (it was 400).
+- Checks: pytest `-k grooming` 1,573 passed (new `tests/test_grooming_a5_look_b.py`); offscreen grabs 300 / 400 / 760 /
+  1100 at 1 and 1.5, lock / group / guide, MonoFX palette and Houdini's Default and Polar Bear (`grabs_b/`, no overflow);
+  contrast 25 new pairs ("MONO Grooming A5 B"), all pass. No hython accept step reads the panel.
+- GUI, real input (the user's go via 077, 2026-12-09; sandbox `t128_a5_rest/a5b_gui.py`, `gui_b/s1`, `gui_b/s15`):
+  7 of 7 at UI 1.0 and 1.5 on the secondary monitor. The panel's background sampled live is the theme's (#2d2d2d,
+  Default), the four tabs show one page each and the pick is remembered (not in groom_data), Hidden clicked twice is
+  one undo step each, 0.35 typed into Clump's field (left of its slider) is one step, the row reads its 534 strands and
+  grows, and the docked panel at 278 / 418 px goes tight (indent 7 / 11, "…" opens Locks / Effects / Help) and back.
+- `accept_v03_gui.py`'s p-steps drive the B3 panel (`_fx_stack`, `_fx_tab_buttons`), which A5 replaced: they raise
+  AttributeError on this branch (seen in t128 `gui/full`), so its p10b was not the check. Ported to A5 (t128): the
+  Locks / Effects tabs are each row's Skin / Guide cells, effect rows are tree items (`stack_key`; eye column,
+  name), solo is Alt+click on the eye, opacity is Properties' Opacity row, Paint and Edit points come from the Tools
+  menu. Its helpers checked offscreen with real mouse events on the tree; the GUI run waits for the user's go.
+  GUI run (t128 `gui_a5/s1`, `s15`, the user's go 2026-12-09): p01-p11 pass at UI 1.0 (22 checks) and at 1.5 but
+  for p10b's folder tab Advanced (a click landed on Measured) and its tight check (the 398 px pane stays tight at
+  1.5: the check now expects that); s0_setup at 1.5 still wants 401 px of a 398 px pane; p13 passes. Open: p12
+  (F2 / Del after Edit points went to Houdini: "Set Keys on All Channels") and s14-s18 (Edit points ran but a
+  double-click on the hair picked no lock, then R left the state): Edit points' picking is 083's area.
+  Sliders are grabbed on their handle's style rect (`slider_point`): at 100% x = width missed it.
+  UI 1.5 fixed (t128, 1ca7345 + c53e5d2): the panel asked 401 px (version field and Publish beside the icons,
+  399 px) and Properties scrolled sideways (setting rows 353-381 px; the Measured page's two columns of real
+  names by 119 px, which moved the folder tabs: the click on Advanced landed on Measured). Tight now stacks
+  Publish under the icons and each setting's name above its field, Measured is one wrapped column, an effect's
+  reason wraps. Rerun at 1.5: s0_setup (minimum 351 px) and p10b all pass, no sideways scroll on any page.
+  Font fix checked live: a5b_gui s7, the panel named `QT_Feel`, every role at its size (title 20, body 14, small 13,
+  caps 12 at UI 1.0), 8 of 8 with the look B steps.
+- Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels did not show (the
+  Properties title "hair_back_04" drew at body size); offscreen they did. Cause (t128 probe, `gui_b/probe`): Houdini
+  renames a docked Python panel's root widget `QT_Feel`, so every `QWidget#GroomingWindow ...` rule matched nothing
+  live (every label at Houdini's 12 px; the window background and theme fonts never applied either). The sheet is now
+  scoped by a property (`ui.ROOT`, `QWidget[monofxPanel="grooming"]`). Offscreen grabs before / after differ only in
+  the folder tabs, now at their own 14 px (the generic 16 px rule, more specific with an id, had hidden it offscreen).

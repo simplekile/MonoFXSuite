@@ -66,12 +66,14 @@ CYAN, RED, YELLOW, WHITE = (0.45, 0.95, 1.0), (1.0, 0.35, 0.35), (1.0, 0.85, 0.1
 DARK = (0.04, 0.05, 0.06)
 DISC_ALPHA = 0.65
 TILT_RGB = (1.0, 0.651, 0.957)     # #ffa6f4
+GUIDE_DEPTH_RGB = (0.72, 0.72, 0.76)  # t164: the section guide's depth axis (neutral, dashed)
 HL_HOVER_ALPHA = 0.18              # B7': the hovered lock's shape, white, faint
 LIVE_MESH_S = 0.03                 # B7' item 14: a mesh-only view's drag writes the handles at most this often
 GRIP_RADIUS = 5.0                  # B7': a width / thickness grip's drawable radius (~8 px at UI 1, see HANDLE_DRAW_RATIO)
 GRIP_HIT_PX = 5.0                  # a press within this (x the UI scale) of a grip takes it
 GRIP_OUT = 1.4                     # grips sit this far out of the ring (x its radius): on it, the ring's far point (where
 #                                    a ring is grabbed) was a grip, t100 GUI h2 / b6b
+CARRY_FACE_ALPHA = 0.18           # t160: the dragged locks' outline while they are dragged (no cook)
 HL_PICK_ALPHA = 0.22               # B7': the picked locks' shapes, yellow (Houdini's picked colour), faint
 LINE_RGB = (0.25, 0.55, 1.0)       # Draw lock's stroke preview
 RING_PX = 2.0                      # the tilt ring's radius, x the disc's (px on screen, seen face on)
@@ -237,6 +239,67 @@ def _mode_key_seen(key: str) -> None:
         _note(traceback.format_exc())
 
 
+VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i"}   # Qt.Key_T ... Key_I
+
+
+def _key_once(letter: str) -> bool:
+    """True for the first sight of a press of `letter`: the filter sees each keystroke at the window and the widget."""
+    now = time.perf_counter()
+    seen = LIVE.setdefault("key_at", {})
+    if now - seen.get(letter, -1e9) < ESC_SAME_S:
+        return False
+    seen[letter] = now
+    return True
+
+
+def _viewport_key(letter: str, kind, event) -> bool:
+    """t164: a T / R / E / Y / Q / I over the viewer while the tool is on (`points_keys.viewport_key`). True when the
+    filter takes it: Houdini's Move / Rotate / Scale tool, its repeat-last-tool or the network editor's jump never
+    run, so the grooming tool stays; I isolates the picked locks."""
+    QtCore, QtGui, QtWidgets = _qt()
+    state = running()
+    if state is None:
+        return False
+    focus = QtWidgets.QApplication.focusWidget()
+    if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)):
+        return False
+    if not state.scene_viewer.qtScreenGeometry().contains(LIVE.get("test_cursor") or QtGui.QCursor.pos()):
+        return False                            # a key over another pane is that pane's (a GUI test sets test_cursor)
+    try:
+        # shown AND enabled: a parked handle (Section, nothing picked) is shown but disabled, and Houdini's translate
+        # tool left the state over it (t164, `enterTranslateToolState` with the handle disabled went to "edit")
+        shown = state.handle is not None and bool(state.handle.visible()) and bool(state.handle.isEnabled())
+    except hou.Error:
+        shown = False
+    rec = pk.STATE
+    what = pk.viewport_key(letter, rec.tool, rec.step, shown)
+    if what is None:
+        return False
+    if kind == QtCore.QEvent.ShortcutOverride:
+        event.accept()                          # its KeyPress comes next, and is taken too
+        return True
+    if event.isAutoRepeat() or not _key_once(letter):
+        return True
+    STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, what, rec.tool, rec.step, shown)])[-20:]
+    if what == pk.VIEWPORT_ISOLATE:
+        LIVE["menu_mouse"] = state.last_mouse   # none picked: the lock under the mouse, as the menu's Isolate
+        _defer(lambda: state.menu_lock_action("isolate"))
+    elif letter in pk.MODE_KEYS and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
+        # Edit with the handle parked (Section, no handle picked, or the moment before a placement enables it again):
+        # the state sets the mode, on its record AND on Houdini's handle, which never got the key (t164 real keys:
+        # R after Section left the HUD on Rotate and the handle on Scale). T / R / E leave Section, as its line says.
+        picked = bool(state.picks.handle_list())
+
+        def mode_key():
+            state.set_handle_mode(pk.MODE_KEYS[letter])
+            if not picked:
+                _say(pk.viewport_key_message(letter, rec.tool, rec.step))
+        _defer(mode_key)
+    else:
+        _defer(lambda: _say(pk.viewport_key_message(letter, rec.tool, rec.step)))
+    return True
+
+
 def _key_filter():
     got = LIVE.get("key_filter")
     if got is not None:
@@ -244,14 +307,19 @@ def _key_filter():
     QtCore, _QtGui, QtWidgets = _qt()
 
     class _KeyFilter(QtCore.QObject):
-        """Esc only (`points_keys.FILTER_KEYS`): Edit -> Select -> off, from anywhere in Houdini's window. Every
-        other key reaches the state through onKeyTransitEvent."""
+        """Esc (`points_keys.FILTER_KEYS`): Edit -> Select -> off, from anywhere in Houdini's window; over the viewer
+        T / R / E / Y / Q while no handle is shown and I (`_viewport_key`, t164). Every other key reaches the state
+        through onKeyTransitEvent."""
 
         def eventFilter(self, obj, event):
             try:
                 kind = event.type()
                 if kind not in (QtCore.QEvent.KeyPress, QtCore.QEvent.ShortcutOverride):
                     return False
+                vk = VIEWPORT_QT_KEYS.get(int(event.key()))
+                if vk and _on() and not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
+                                                              QtCore.Qt.MetaModifier)) and                         _viewport_key(vk, kind, event):
+                    return True             # t164: T / R / E / Y / Q with no handle shown, I: never Houdini's
                 letter = MODE_QT_KEYS.get(int(event.key()))
                 if letter and kind == QtCore.QEvent.KeyPress and not event.isAutoRepeat() and _on() and \
                         not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
@@ -324,6 +392,14 @@ def _watch_scene() -> None:
         LIVE["scene_cb"] = True
 
 
+class _Nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 def _geo_drawable(viewer, kind, name, **params):
     params.setdefault("fade_factor", 1.0)        # drawn over the hair, wherever it lies in depth
     d = hou.GeometryDrawable(viewer, kind, STATE.replace(":", "_") + "_" + name, params=params)
@@ -383,6 +459,8 @@ class PointsTool(object):
         self.section_preview = None  # B7': (which, factor) while a grip is dragged
         self.hl_cache: dict = {}    # B7': lock id -> its highlight geometry
         self._hud_sent = None       # note 26: the HUD template this state last put up (None: not known)
+        self.guide_shapes: dict = {}   # t164: (lock, k) -> (made mesh key, its section shape) for the guide
+        self.guide_key = None
 
     # ---- entering and leaving ----
     def onEnter(self, kwargs):
@@ -455,8 +533,16 @@ class PointsTool(object):
         self.d_core = _geo_drawable(v, G.Point, "disc_core", style=dot,
                                     radius=config.HANDLE_CORE_PX * config.HANDLE_DRAW_RATIO)
         self.d_box = _geo_drawable(v, G.Line, "box", color1=_vec4(WHITE), line_width=1.5, use_cd=False)
-        self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_under, self.d_spine, self.d_hover, self.d_rings,
-                          self.d_grip_w, self.d_grip_t, self.d_ring, self.d_fill, self.d_core, self.d_box]
+        # t164: the true-size section guide at each picked handle (the made mesh's cut there)
+        self.d_guide = _geo_drawable(v, G.Line, "section_guide", line_width=2.0)
+        # t160: the dragged locks, light (a few dozen strands and the outline carried onto the new spine)
+        self.d_carry_faces = _geo_drawable(v, G.Face, "carry_faces", color1=_vec4(YELLOW, CARRY_FACE_ALPHA),
+                                           use_cd=False)
+        self.d_carry_lines = _geo_drawable(v, G.Line, "carry_lines", color1=_vec4(YELLOW, 0.9), line_width=1.0,
+                                           use_cd=False)
+        self.drawables = [self.d_hl_pick, self.d_hl_hover, self.d_carry_faces, self.d_carry_lines, self.d_under,
+                          self.d_spine, self.d_hover, self.d_rings, self.d_grip_w, self.d_grip_t, self.d_ring,
+                          self.d_fill, self.d_core, self.d_box, self.d_guide]
         for d in self.drawables:
             if d is not self.d_box:
                 d.setTransform(self.xf)
@@ -525,6 +611,7 @@ class PointsTool(object):
                 d.show(False)
             except hou.Error:
                 pass
+        self._xray_off()
         if self.handle is not None:
             try:
                 with hou.undos.disabler():
@@ -556,6 +643,8 @@ class PointsTool(object):
         elif name in (config.DATA_PARM, "regions", "isolate_ids"):
             self.stale = True
             _defer(self.refresh)
+        elif name == config.EDIT_XRAY_PARM:
+            _defer(self.redraw)                 # the panel's X-ray of the edited locks
 
     def refresh(self) -> None:
         """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture."""
@@ -895,6 +984,8 @@ class PointsTool(object):
         """Spines, discs and the hover outline (rings are placed in onDraw: their size follows the zoom)."""
         if not self.drawables or self.node is None:
             return
+        if not any(isinstance(c, dict) and c.get("carry") is not None for c in (self.cur, self.hdrag)):
+            self._carry_clear(None)             # t160: no drag holds the light preview (released, cancelled)
         rec = pk.STATE
         editing = rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT
         W = self.worlds()
@@ -940,7 +1031,61 @@ class PointsTool(object):
                               "picked": picked_locks, "pick_prims": g_pick.intrinsicValue("primitivecount")}
         self.ring_key = None                    # rings again on the next draw
         STATS["drawn_handles"] = sum(len(W[i]) for i in self.order) if editing else 0
+        self._xray_edited(editing)
         self._redraw_viewport()
+
+    def _xray_edited(self, editing: bool) -> None:
+        """X-ray of the edited locks (the panel's view setting `edit_xray`, the user's pick 2026-12-09): the picked
+        locks' made outline as a wire drawn over everything, so the lock reads inside the groom and behind the
+        others. A SimpleDrawable: only it draws in X-ray. Kept by the outline's cook and the locks."""
+        ids = sorted(i for i in self.picks.locks if i in self.shown)
+        on = editing and bool(ids) and self.node is not None and _ga().edit_xray(self.node)
+        if not on:
+            self._xray_off()
+            return
+        try:
+            sop = self.node.node("made_outline_lines")
+            g = sop.geometry() if sop is not None else None
+        except hou.Error:
+            g = None
+        if g is None:
+            self._xray_off()
+            return
+        key = (sop.cookCount(), tuple(ids))
+        if key != getattr(self, "xray_key", None) or getattr(self, "d_xray", None) is None:
+            np = _np()
+            out = hou.Geometry(g)
+            if out.findPrimAttrib("card_lock") is not None:
+                lk = np.frombuffer(out.primIntAttribValuesAsString("card_lock"), dtype=np.int32)
+                drop = np.nonzero(~np.isin(lk, ids))[0]
+                prims = out.prims()
+                out.deletePrims([prims[int(i)] for i in drop])
+            for a in ("Cd", "Alpha"):
+                for at in (out.findPrimAttrib(a), out.findPointAttrib(a)):
+                    if at is not None:
+                        at.destroy()
+            out.addAttrib(hou.attribType.Prim, "Cd", tuple(WHITE))
+            d = getattr(self, "d_xray", None)
+            if d is None:
+                d = hou.SimpleDrawable(self.scene_viewer, out, STATE.replace(":", "_") + "_edit_xray")
+                d.setXray(True)
+                d.setDrawOutline(False)
+                d.setTransform(self.xf)
+                d.enable(True)
+                self.d_xray = d
+            else:
+                d.setGeometry(out)
+            self.xray_key = key
+            STATS["edit_xray"] = {"locks": ids, "prims": out.intrinsicValue("primitivecount")}
+        self.d_xray.show(True)
+
+    def _xray_off(self) -> None:
+        d = getattr(self, "d_xray", None)
+        if d is not None:
+            try:
+                d.show(False)
+            except hou.Error:
+                pass
 
     def _shapes(self, ids) -> "hou.Geometry":
         """The drawn shapes of these locks as one geometry (each lock's kept in `hl_cache` until the next load)."""
@@ -988,6 +1133,7 @@ class PointsTool(object):
     def onDraw(self, kwargs):
         try:
             handle = kwargs["draw_handle"]
+            self._draw_guides()
             if self.node is not None and pk.STATE.step == pk.STEP_EDIT and pk.STATE.tool == pk.TOOL_POINTS \
                     and self._section_mode():
                 M, _size = self._matrix()
@@ -1025,6 +1171,73 @@ class PointsTool(object):
         except Exception:
             _note(traceback.format_exc())
 
+    def _guide_shapes(self, pairs) -> dict:
+        """t164: {(lock, k): section shape} of the picked handles, from the made mesh cut at each handle's plane
+        (`points_view.section_cut` / `section_shape`): what the cook grows there, record, factors and twist included.
+        Read again only when the made mesh cooked again and no drag runs (a drag keeps the shape and moves it with the
+        handle: the made mesh has not cooked yet)."""
+        dragging = (self.hdrag is not None or self.cur is not None or self.section_preview is not None
+                    or self.tilt_preview)
+        key = _ga()._SHAPES_CACHE.get("all", (None,))[0]
+        need = [pr for pr in pairs if pr not in self.guide_shapes or
+                (not dragging and self.guide_shapes[pr][0] != key)]
+        if need and not dragging:
+            ids = sorted({i for i, _k in need})
+            try:
+                P, T, L = _ga().lock_shapes(self.node, ids)
+                key = _ga()._SHAPES_CACHE.get("all", (None,))[0]
+            except Exception:
+                P, T, L = None, None, None
+                _note(traceback.format_exc())
+            W = self.worlds()
+            for i, k in need:
+                shape = None
+                if P is not None:
+                    t, a = self._frame_at(i, k)
+                    cut = pv.section_cut(P, T[L == i], W[i][k], t)
+                    shape = pv.section_shape(cut, W[i][k], t, a, self._tilt(i, k))
+                self.guide_shapes[(i, k)] = (key, shape)
+        out = {}
+        for pr in pairs:
+            got = self.guide_shapes.get(pr)
+            if got is not None and got[1] is not None:
+                out[pr] = got[1]
+        return out
+
+    def _draw_guides(self) -> None:
+        """t164 (the user via 077: "the shape of W x D and T reflects the handle's actual size and angle"): at each
+        picked handle in Edit, an ellipse of the section's real width x depth at its real angle, the width axis solid
+        in the picked colour, the depth axis dashed neutral; a grip drag's factor and a tilt drag size and turn it
+        live. No text."""
+        try:
+            t0 = time.perf_counter()
+            rec = pk.STATE
+            pairs = []
+            if self.node is not None and rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT:
+                pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+            wx = tx = 1.0
+            if self.section_preview is not None:
+                which, f = self.section_preview
+                wx, tx = (f, 1.0) if which == "width" else (1.0, f)
+            W = self.worlds() if pairs else {}
+            key = (repr(pairs), tuple(tuple(map(float, W[i][k])) for i, k in pairs), wx, tx, self.tilt_preview,
+                   _ga()._SHAPES_CACHE.get("all", (None,))[0] if pairs else None)
+            if key == self.guide_key:
+                return
+            self.guide_key = key
+            shapes = self._guide_shapes(pairs) if pairs else {}
+            polys, cols = [], []
+            for (i, k), shape in shapes.items():
+                t, a = self._frame_at(i, k)
+                tilt = self._tilt(i, k) + self.tilt_preview * self.tilt_signs.get((i, k), 1.0)
+                g = pv.section_guide(W[i][k], t, a, shape, tilt, wx, tx)
+                polys += [list(g["ellipse"]) + [g["ellipse"][0]], g["width"]] + list(g["depth"])
+                cols += [YELLOW, YELLOW] + [GUIDE_DEPTH_RGB] * len(g["depth"])
+            self.d_guide.setGeometry(self._lines(polys, colours=cols) if polys else hou.Geometry())
+            STATS["guide_ms"] = (STATS.get("guide_ms", []) + [round(1000.0 * (time.perf_counter() - t0), 2)])[-50:]
+        except Exception:
+            _note(traceback.format_exc())
+
     def _place_draw_ring(self, pos, nrm) -> None:
         radius = 0.5 * pk.STATE.width_cm / self.unit
         z = nrm.normalized()
@@ -1036,12 +1249,22 @@ class PointsTool(object):
             (z[0], z[1], z[2], 0), (pos[0] + lift[0], pos[1] + lift[1], pos[2] + lift[2], 1))) * self.xf)
 
     # ---- the HUD, the bar and the status line (one source: points_keys.STATE) ----
+    def _viewer_state(self) -> str | None:
+        try:
+            return self.scene_viewer.currentState()
+        except Exception:
+            return None
+
     def _hud_template(self) -> None:
         try:
+            if self._viewer_state() != STATE:   # another state's HUD (`pk.hud_plan`): `show` puts ours up when back
+                self._hud_sent = None
+                return
             template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
+            self._hud_sent = None
             _note(traceback.format_exc())
 
     def _hud_locks(self) -> dict:
@@ -1076,13 +1299,16 @@ class PointsTool(object):
         # only the rows the HUD shows now (the template follows the step and the handle mode, v0.3 Section)
         # (note 26: the record's tool / step / mode may have moved without a template switch, by the panel, Draw lock
         # ending or an undo; Houdini raised KeyError 'locks' on every update: that template goes up first)
-        template, values = pk.hud_send(self._hud_sent, rec, values)
+        # and only while the viewer runs this tool: its HUD is the current state's (the user's test, 2026-12-09:
+        # sopview's HUD got the Edit rows' values, KeyError 'locks' on every show)
+        template, values, self._hud_sent = pk.hud_plan(self._viewer_state(), STATE, self._hud_sent, rec, values)
         try:
             if template is not None:
                 self.scene_viewer.hudInfo(template=template)
-                self._hud_sent = template
-            self.scene_viewer.hudInfo(values=values)
+            if values is not None:
+                self.scene_viewer.hudInfo(values=values)
         except Exception:
+            self._hud_sent = None           # not known what is on screen: the template goes up again first
             _note(traceback.format_exc())
         STATS["hud"] = values
         self._show_toolbar(rec, info)
@@ -1329,25 +1555,33 @@ class PointsTool(object):
             LIVE["menu_open"] = True
             LIVE["menu_mouse"] = self.last_mouse       # where Paste lock puts a lock from the menu
             STATS["menu_open"] = STATS.get("menu_open", 0) + 1
+            # t164 (menu A): Houdini calls this once per menu (the top level, each submenu, each radio strip), each
+            # with its own items; one template holds both steps, each step shows its own nodes (t145)
+            step = pk.STATE.step
+            own = pk.step_item_ids(step)
+            labels = pk.menu_labels(step)
+            menu_id = kwargs.get("menu")
+            menu_states = kwargs.get("menu_states")
+            if menu_id in (pk.HANDLE_STRIP, pk.ORIENT_STRIP) and menu_states is not None:
+                try:
+                    menu_states["visible"] = menu_id in own
+                    menu_states["value"] = ("mode_" + (pk.STATE.mode if pk.STATE.mode in pk.HANDLE_STRIP_MODES
+                                                       else "move") if menu_id == pk.HANDLE_STRIP
+                                            else "orient_" + pk.STATE.orient)
+                except (KeyError, TypeError):
+                    pass
             states = kwargs.get("menu_item_states")
             if states is None:
                 return
-            # t145 (the Goat's item 15): each step shows its own items (the template holds both steps' items once)
-            own = pk.step_item_ids(pk.STATE.step)
-            for item in pk.menu_labels(pk.STATE.step):
+            for item in pk.menu_node_ids():
                 try:
                     states[item]["visible"] = item in own
-                except (KeyError, TypeError):
-                    pass
-            for item, text in pk.menu_labels(pk.STATE.step).items():
-                if item == "pick_through":
-                    text += ": on" if pk.STATE.through else ": off (only locks in front)"
-                elif item == "live_hair":
-                    text += ": on" if pk.STATE.live_hair else ": off (live in a mesh view only)"
-                elif item == "orient_" + pk.STATE.orient:
-                    text += "  (now)"
-                try:
-                    states[item]["label"] = text
+                    if item in labels:
+                        states[item]["label"] = labels[item]
+                    if item == "pick_through":
+                        states[item]["value"] = bool(pk.STATE.through)
+                    elif item == "live_hair":
+                        states[item]["value"] = bool(pk.STATE.live_hair)
                 except (KeyError, TypeError):
                     pass
             self._menu_lock_states(states)
@@ -1371,8 +1605,13 @@ class PointsTool(object):
                 return
             if self.cur is not None or self.hdrag is not None or pk.STATE.tool != pk.TOOL_POINTS:
                 return
+            if item in (pk.HANDLE_STRIP, pk.ORIENT_STRIP):
+                item = pk.strip_choice(item, kwargs.get(item)) or ""
             asked = pk.menu_fields(item)
-            if asked.get("mode") == pk.SECTION_MODE:
+            if asked.get("mode") in ("move", "rotate", "scale"):
+                # t164 (menu A): Houdini's handle mode from the menu, as T / R / E
+                self.set_handle_mode(asked["mode"])
+            elif asked.get("mode") == pk.SECTION_MODE:
                 # U (its hotkey) or the menu: Section on; again: back to Houdini's handle (Move)
                 pk.update(mode="move" if self._section_mode() else pk.SECTION_MODE, held="")
                 self._mode_changed()
@@ -1389,9 +1628,11 @@ class PointsTool(object):
             elif "orient" in asked:
                 set_orient(asked["orient"])
             elif "through" in asked:
-                set_through(not pk.STATE.through)
+                on = kwargs.get(item)
+                set_through(bool(on) if isinstance(on, (bool, int)) else not pk.STATE.through)
             elif "live_hair" in asked:
-                pk.update(live_hair=not pk.STATE.live_hair)
+                on = kwargs.get(item)
+                pk.update(live_hair=bool(on) if isinstance(on, (bool, int)) else not pk.STATE.live_hair)
                 _say("MONO Grooming: live hair while dragging " + ("on: every drag cooks the hair it changes"
                                                                   if pk.STATE.live_hair else "off"))
             elif "reset" in asked:
@@ -1567,6 +1808,20 @@ class PointsTool(object):
             LIVE["menu_mouse"] = None
             self.lock_op(action)
         return True
+
+    def set_handle_mode(self, mode: str) -> None:
+        """t164 (menu A): Move / Rotate / Scale from the menu: Houdini's xform handle to that mode
+        (`applySettings`, checked in H22: the rings show) and the record, leaving Section as T / R / E do."""
+        try:
+            if self.handle is not None:
+                self.handle.applySettings(" ".join(f"{m}({int(m == {'move': 'translate'}.get(mode, mode))})"
+                                                   for m in ("translate", "rotate", "scale")))
+        except Exception:
+            _note(traceback.format_exc())
+        STATS["handle_mode"] = (STATS.get("handle_mode", []) + [{"menu": mode}])[-20:]
+        if pk.STATE.mode != mode or pk.STATE.held:
+            pk.update(mode=mode, held="")
+            self._mode_changed()
 
     def _sync_handle_mode(self, key: str = "") -> None:
         """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): read from Houdini's handle settings
@@ -1752,23 +2007,34 @@ class PointsTool(object):
         return used
 
     def onMouseDoubleClickEvent(self, kwargs):
-        """A double-click on a lock in Select edits it alone (in Edit nothing: Edit never picks another lock)."""
+        """A double-click on a lock in Select edits it alone. In Edit (the user, 2026-12-09) it edits the lock under the
+        mouse straight away, whichever is drawn (hair, mesh or outline: `_lock_at`), no handle picked; Shift adds it to
+        the edited locks; on one of several edited locks it edits that one alone (B7' item 12). The mode and the view
+        stay (`pk.edit_switch`)."""
         try:
             if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             dev = kwargs["ui_event"].device()
             M, size = self._matrix()
             lid = self._lock_at(M, size, (float(dev.mouseX()), float(dev.mouseY())))
-            STATS["double"] = {"hit": lid, "step": pk.STATE.step}
+            shift = bool(dev.isShiftKey())
+            STATS["double"] = {"hit": lid, "step": pk.STATE.step, "shift": shift}
             if pk.STATE.step == pk.STEP_EDIT:
-                # B7' item 12: with several locks, a double-click edits that one alone; Esc brings the others back
-                one = pk.solo(LIVE.get("solo_from") or self.picks, lid)
-                if one is None:
+                other = lid is not None and int(lid) not in self.picks.locks
+                if other:
+                    new = pk.edit_switch(self.picks, lid, add=shift)
+                    LIVE.pop("solo_from", None)     # a new lock to edit: Esc goes back to Select with it picked
+                    why = "double-click: edit another lock" + (" as well" if shift else "")
+                else:
+                    # B7' item 12: with several locks, a double-click edits that one alone; Esc brings the others back
+                    new = None if shift else pk.solo(LIVE.get("solo_from") or self.picks, lid)
+                    if new is not None and not LIVE.get("solo_from"):
+                        LIVE["solo_from"] = self.picks.copy()
+                    why = "double-click: one lock"
+                if new is None:
                     return False
-                if not LIVE.get("solo_from"):
-                    LIVE["solo_from"] = self.picks.copy()
                 self.cur = None
-                self._write_picks(one, "double-click: one lock")
+                self._write_picks(new, why)
                 return True
             if lid is None:
                 return False
@@ -1921,6 +2187,7 @@ class PointsTool(object):
             c.update(kind="move", lock=lid, k=k, moved_handles=moved, start={i: self.locks[i]["world"].copy()
                                                                             for i in self.order},
                      normal=c["ray"][1].copy())
+            self._carry_start(c, [j for j in moved if j in self.locks])
             if self.handle is not None:
                 with hou.undos.disabler():
                     self.handle.show(False)
@@ -1953,18 +2220,24 @@ class PointsTool(object):
         widens, Ctrl + Shift thickens (`points_keys.section_drag`), weighted onto neighbours by the falloff. From an
         unpicked handle that handle becomes the pick, written with the drag at release (one undo step)."""
         pairs = [(i, k) for i, k in self.picks.handle_list() if i in self.locks]
+        lead = None
         if c["kind"] == "disc":
             lid, k = c["hit"]
+            lead = (lid, k)
             if (lid, k) not in pairs:
                 new = pk.click_handle(self.picks, lid, k, c["shift"] and not c["ctrl"], False)
                 c["new_picks"] = new
                 pairs = [(i, kk) for i, kk in new.handle_list() if i in self.locks]
         which, _v = pk.section_drag(0.0, c["shift"], c["ctrl"], _ui_scale())
         c.update(kind="sdrag", which=which, value=0.0 if which == "tilt" else 1.0, pairs=pairs)
-        # v0.3 note 8: the tilt's sign follows the view, per handle (its tangent against the camera), so the part of
-        # the section the viewer watches turns the way the mouse goes, from the root side, the tip side or side-on
+        # v0.3 note 8: the tilt's sign follows the view (a handle's tangent against the camera), so the part of the
+        # section the viewer watches turns the way the mouse goes, from the root side, the tip side or side-on. ONE sign
+        # a lock for the drag (`points_keys.lock_tilt_signs`): the handle dragged from, else the lock's first picked;
+        # each handle's own sign twisted the lock under a falloff (083's rerun, s17)
         c["view"] = self._view_dirs()
-        self.tilt_signs = {(i, k): self._section_sign(i, k, c["view"]) for i, k in pairs} if which == "tilt" else {}
+        own = {(i, k): self._section_sign(i, k, c["view"]) for i, k in pairs} if which == "tilt" else {}
+        c["lock_signs"] = pk.lock_tilt_signs(pairs, own, lead)
+        self.tilt_signs = {(i, k): c["lock_signs"][i] for i, k in pairs if i in c["lock_signs"]}
         if not pairs:
             _say("MONO Grooming: pick handles first (click a disc, Ctrl + A all)")
 
@@ -2062,11 +2335,56 @@ class PointsTool(object):
             self._draw_box()
             self._redraw_viewport()
 
+    def _carry_start(self, c: dict, ids: list) -> None:
+        """t160 (077's speed round item 1): bind the dragged locks once (`grooming_carry.DragPreview`: their cooked
+        strands from the cache and their outline), so each tick draws them on the new spine with no cook."""
+        if not ids or self.node is None:
+            return
+        t0 = time.perf_counter()
+        try:
+            from apps.houdini import grooming_carry
+            c["carry"] = grooming_carry.DragPreview(self.node, ids)
+        except Exception:
+            _note(traceback.format_exc())
+            return
+        STATS["carry_bind_s"] = round(time.perf_counter() - t0, 4)
+
+    def _carry_tick(self, c: dict) -> None:
+        dp = c.get("carry")
+        if dp is None:
+            return
+        t0 = time.perf_counter()
+        try:
+            spines = {j: self._preview_spine(self.locks[j], w) for j, w in self.preview.items()
+                      if j in dp.locks and j in self.locks}
+            lines, faces = dp.geometry(spines)
+            self.d_carry_lines.setGeometry(lines)
+            self.d_carry_faces.setGeometry(faces)
+        except Exception:
+            _note(traceback.format_exc())
+            c.pop("carry", None)
+            return
+        STATS.setdefault("carry_ticks", []).append(round(time.perf_counter() - t0, 4))
+        del STATS["carry_ticks"][:-200]
+
+    def _carry_clear(self, c: dict | None) -> None:
+        if c is not None:
+            c.pop("carry", None)
+        if self.drawables:
+            self.d_carry_lines.setGeometry(hou.Geometry())
+            self.d_carry_faces.setGeometry(hou.Geometry())
+
     def _live_mesh(self, rec: dict, worlds: dict) -> None:
         """B7' item 14 (the user: no visible delay in mesh-only view): while every edited lock is drawn as its mesh, a
         drag writes the handles with undo off and cooks, so the made mesh follows the drag (it is made from the spine
         and section: no hair grows in that view). The data before the drag is kept in `rec["data0"]` and put back
-        before the release's write, which is the one undo step. Never in a view that draws hair (unless Live hair)."""
+        before the release's write, which is the one undo step. Never in a view that draws hair (unless Live hair).
+        t163 (the user, 2026-12-09: a handle drag stutters in Mesh display, smooth in Hair): a drag holding the carried
+        preview (`_carry_start`: the made outline and the spine follow it at ~2-6 ms a tick) writes nothing until the
+        release, in Mesh display as in Hair. A live tick cooked the groom (~0.1 s on Helen, the made mesh of every
+        lock); Live hair still asks for it."""
+        if rec.get("carry") is not None and not pk.STATE.live_hair:
+            return
         if worlds:
             self._live_write(rec, list(worlds), lambda: self._set_points({i: w.copy() for i, w in worlds.items()},
                                                                          "move"))
@@ -2090,8 +2408,9 @@ class PointsTool(object):
         t0 = time.perf_counter()
         self.writing = True
         try:
-            with hou.undos.disabler():
-                if relative:
+            live = getattr(_ga(), "live_writes", None)
+            with hou.undos.disabler(), (live() if live is not None else _Nothing()):
+                if relative:                    # t160: a tick splits nothing; the release's write does, once
                     parm.set(rec["data0"])
                 write()
             self.node.cook()
@@ -2141,6 +2460,7 @@ class PointsTool(object):
                     roots[j] = tuple(map(float, w[0]))
             self.preview[j] = w
         c["roots"] = roots
+        self._carry_tick(c)
         self.redraw()
         self._live_mesh(c, {i: w for i, w in self.preview.items()})
 
@@ -2187,6 +2507,7 @@ class PointsTool(object):
             elif kind == "box":
                 self._box_release(c)
         finally:
+            self._carry_clear(c)
             self.preview = {}
             self.tilt_preview = 0.0
             self.tilt_signs = {}
@@ -2306,7 +2627,8 @@ class PointsTool(object):
 
     def _section_by(self, c, value: float):
         """{lock: {handle: radians added | multiplier}} a section drag at `value` writes: the picked handles' own, x the
-        falloff's weight on their neighbours (tilt signed per handle by the view, note 8); and the weights."""
+        falloff's weight on their neighbours (tilt signed by the view, one sign a lock: `lock_tilt_signs`); and the
+        weights."""
         import math
         which = c["which"]
         if "weights_raw" not in c:
@@ -2316,7 +2638,8 @@ class PointsTool(object):
         by: dict = {}
         for (i, k), w in weights.items():
             if which == "tilt":
-                sign = self.tilt_signs.get((i, k)) or self._section_sign(i, k, c.get("view"))
+                sign = (c.get("lock_signs") or {}).get(i) or self.tilt_signs.get((i, k)) or \
+                    self._section_sign(i, k, c.get("view"))
                 by.setdefault(i, {})[k] = math.radians(value) * w * sign
             else:
                 by.setdefault(i, {})[k] = value ** w
@@ -2632,6 +2955,7 @@ class PointsTool(object):
                       "pairs": pairs, "events": 0, "mods": [], "worlds": None, "committed": False,
                       "pivot": None if self.pivot_world is None else self.pivot_world.copy(),
                       "cooks0": self.node.cookCount(), "set_mode": self._settings_mode()}
+        self._carry_start(self.hdrag, [i for i in dict.fromkeys(i for i, _k in pairs)])   # t163: as a disc drag
 
     def _settings_mode(self):
         """The mode Houdini's handle is in now (its translate / rotate / scale settings), None when unreadable."""
@@ -2699,6 +3023,7 @@ class PointsTool(object):
                 h["worlds"] = worlds
                 self.preview = {i: w.copy() for i, w in worlds.items()}
                 self._live_mesh(h, worlds)
+            self._carry_tick(h)                     # t163: back at the start too (an empty preview: as bound)
             self.redraw()
             h.setdefault("ms", []).append((time.perf_counter() - t0) * 1000.0)
             h["cooks"] = self.node.cookCount() - h["cooks0"]
@@ -2854,6 +3179,29 @@ def bind_toolbar(t) -> None:
                             button_icon={"reset_tilt": "BUTTONS_reload", "reset_shape": "BUTTONS_reload"}.get(parm))
 
 
+def _build_menu(menu, nodes, hotkeys: dict) -> None:
+    """`pk.menu_tree` into a `hou.ViewerStateMenu` (both steps; `onMenuPreOpen` hides the other step's nodes)."""
+    for node in nodes:
+        if node == pk.MENU_SEP:
+            menu.addSeparator()
+            continue
+        kind, ident = node[0], node[1]
+        label = pk.node_label(node, pk.STEP_EDIT)
+        if kind == "strip":
+            first = node[3][0][0]
+            menu.addRadioStrip(ident, node[2], first)
+            for item, text in node[3]:
+                menu.addRadioStripItem(ident, item, text, hotkey=hotkeys.get(item, ""))
+        elif kind == "menu":
+            sub = hou.ViewerStateMenu(ident, label)
+            _build_menu(sub, node[3], hotkeys)
+            menu.addMenu(sub)
+        elif kind == "toggle":
+            menu.addToggleItem(ident, label, False, hotkey=hotkeys.get(ident, ""))
+        else:
+            menu.addActionItem(ident, label, hotkey=hotkeys.get(ident, ""))
+
+
 def template():
     """The state's template: named after the node type, so it is the node's own state (Enter in the viewport,
     `enterCurrentNodeState`), with Houdini's xform handle bound dynamically."""
@@ -2862,74 +3210,28 @@ def template():
     t.bindIcon("SOP_edit")
     t.bindHandle("xform", HANDLE, cache_previous_parms=True)
     bind_toolbar(t)
-    # the right-click menu: no letter hotkeys (keys come through onKeyTransitEvent), no handle modes (Houdini's own
-    # handle menu and T / R / E have them). One exception, "+" (Shift + =): Houdini's viewport binds it to "Turn On
-    # Viewport Subdivision", which ran before the state saw the key (t96, real keys); as the hotkey of the state's
-    # "handles_more" item Houdini runs the item instead (`onMenuAction`), as Paint's F.
-    more = HOTKEY_CONTEXT + ".handles_more"
-    every = HOTKEY_CONTEXT + ".pick_all"
+    # t164 (menu A, the user's pick 2026-12-09): every key shows in the menu's hotkey column only
+    # (`pk.MENU_HOTKEYS`). "own": a command of the state with its default key: Houdini runs the item on that key
+    # (+ was Houdini's "Turn On Viewport Subdivision" (t96), Ctrl + A / C / V / D and Del its own (B7'), U [ ] - L B F
+    # are free where the state runs). I is the application filter's first (`_viewport_key`), so its command only
+    # shows the key. "houdini": Houdini's own symbol for a key it or the filter handles (T / R / E, Enter, Esc), shown
+    # beside the item that does the same.
     keys = hou.PluginHotkeyDefinitions()
     keys.addContext(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
     keys.addCommandCategory(HOTKEY_CONTEXT, LABEL, "Edit points of MONO Grooming")
-    keys.addCommand(more, "One handle more", "One handle more on each edited lock")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, more, [pk.MORE_HOTKEY])
-    # B7': Ctrl + A picks all (the user), as the hotkey of the menu's "pick_all" so Houdini's own Ctrl + A does not
-    # run first (the way + was, t96)
-    keys.addCommand(every, "Pick all", "Every shown lock (Select) or every handle of the edited locks (Edit)")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, every, [pk.ALL_HOTKEY])
-    # B7' item 13: the lock operations, each the hotkey of its menu item (Houdini's Ctrl + C / V / D, Del ran first)
-    op_keys = {}
-    for op, (_k, hot, label) in pk.LOCK_OPS.items():
-        cmd = HOTKEY_CONTEXT + ".op_" + op
-        keys.addCommand(cmd, label, label)
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys["op_" + op] = cmd
-    # v0.3 B3 (the user's pick A): U = Section mode, [ / ] = falloff, each the hotkey of its menu item (t110
-    # section_mode/hotkeys.txt: free in Houdini's default keymap where the state runs)
-    for item, label, hot in (("mode_section", "Handle: Section", pk.SECTION_HOTKEY),
-                             ("falloff_less", "Falloff: one handle fewer", pk.FALLOFF_LESS_HOTKEY),
-                             ("falloff_more", "Falloff: one handle more", pk.FALLOFF_MORE_HOTKEY)):
+    labels = {**pk.menu_labels(pk.STEP_SELECT), **pk.menu_labels(pk.STEP_EDIT)}
+    hotkeys = {}
+    for item, (kind, value) in pk.MENU_HOTKEYS.items():
+        if kind == "houdini":
+            hotkeys[item] = value
+            continue
         cmd = HOTKEY_CONTEXT + "." + item
-        keys.addCommand(cmd, label, label)
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys[item] = cmd
-    # W1 (P5, the user 2026-12-05): L = Draw lock, B = Paint, each the hotkey of a menu item (free viewport keys)
-    for tool, hot in pk.TOOL_KEYS.items():
-        item = "tool_" + tool
-        cmd = HOTKEY_CONTEXT + "." + item
-        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
-        keys.addCommand(cmd, label, label + " (MONO Grooming)")
-        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
-        op_keys[item] = cmd
-    # t147: F frames the picked locks, the hotkey of view_frame (as Paint's F; Houdini's own F frames a selection
-    # the state does not use)
-    cmd = HOTKEY_CONTEXT + ".view_frame"
-    keys.addCommand(cmd, "Frame the picked locks", "Frame the picked locks (MONO Grooming)")
-    keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [pk.FRAME_HOTKEY])
-    op_keys["view_frame"] = cmd
+        keys.addCommand(cmd, labels.get(item, item), labels.get(item, item) + " (MONO Grooming)")
+        keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [value])
+        hotkeys[item] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
-    seen = set()
-
-    def add(item, text):
-        if item in seen or (item.startswith("mode_") and item != "mode_section"):
-            return
-        seen.add(item)
-        menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
-                           else op_keys.get(item, ""))
-    # t147 (layout A): the template holds both steps' own items first (onMenuPreOpen shows one step's), then the
-    # blocks both steps share, a separator between them
-    for step in (pk.STEP_SELECT, pk.STEP_EDIT):
-        for item, text, _key_ in pk.step_own_items(step):
-            add(item, text)
-    for block in pk.menu_blocks(pk.STEP_SELECT)[1:]:
-        menu.addSeparator()
-        for item, text, _key_ in block:
-            add(item, text)
-    menu.addSeparator()
-    for tool in pk.TOOL_KEYS:
-        label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]
-        menu.addActionItem("tool_" + tool, f"{label} ({pk.TOOL_KEYS[tool]})", hotkey=op_keys["tool_" + tool])
+    _build_menu(menu, pk.menu_tree(), hotkeys)
     t.bindMenu(menu)
     return t
 

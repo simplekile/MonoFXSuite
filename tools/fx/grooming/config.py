@@ -24,7 +24,10 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
-COLOR_BY: tuple[str, ...] = ("lock", "group")
+COLOR_BY: tuple[str, ...] = ("lock", "group", "territory")
+# v0.4 Territory W2: Color by Territory (the HDA's `color_by` item 2) colours the skin by who grows there and draws
+# each lock's root oval (`grooming_territory.set_view`); the hair keeps its lock colours. The panel checks this flag
+TERRITORY_VIEW = True
 PLAY_DISPLAY: tuple[str, ...] = ("same", "guide", "hair_preview")  # index = the DISPLAY_MODES index it caps at
 PREVIEW_FRACTION = 0.10
 PREVIEW_MAX_STRANDS = 20_000
@@ -72,6 +75,17 @@ XRAY_LEVELS: dict[str, float] = {"Light": 0.08, "Medium": 0.15, "Strong": 0.25, 
 XRAY_DEFAULT = "Medium"
 GHOST_TINT = (0.30, 0.31, 0.35)
 GHOST_MIX = 0.5               # how far the others' colour goes to GHOST_TINT
+# How the locks out of focus are drawn (the user's pick of the t164 X-ray sheet, 2026-12-09; a view state kept by the
+# panel, hidden parm `others_mode`): Ghost = each lock's made mesh, smooth shaded (point normals), no wire, in its own
+# colour, see-through at GHOST_SURFACE_ALPHA (sheet tile 12); Outline = P7 D's coloured wire; Nearby = that wire only
+# for the locks within NEARBY_CM of a lock in focus; Hidden = nothing. The X-ray of the edited lock (`edit_xray`)
+# draws the locks in focus as a wire over everything (the points state's X-ray drawable).
+OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden")
+OTHERS_DEFAULT = "Ghost"
+OTHERS_PARM = "others_mode"
+EDIT_XRAY_PARM = "edit_xray"
+GHOST_SURFACE_ALPHA = 0.2     # one surface a lock, not thousands of strands: a higher alpha than GHOST_ALPHA
+NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 
 # Publish layout (department name "grooming").
@@ -123,9 +137,20 @@ REGION_WEIGHT_OVALS = 10.0
 # (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
 # Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
 INFLUENCE_BAND_CM = 10.0
+# Territory (docs/plans/grooming_territory.md, the user's pick 2026-12-08: only the root oval, a mesh gives none): a
+# lock's default territory is its root oval plus this many cm walked along the skin (setting `spread_cm`; a negative
+# value = no limit, what a bake of an old scene's owners sets). The one place the default is set
+TERRITORY_SPREAD_CM = 0.0
+TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0..this
+TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (has an overlap alone) from this, else Share (adds its density)
 # Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
-REGION_RULE = 3     # 3: footprints on the skin, whorls recorded
+REGION_RULE = 4     # 3: footprints on the skin, whorls recorded; 4 (v0.4): Territory (root oval + Spread, Share / Take)
+REGION_RULE_BAKED = 3   # a rule 3 split is kept by a bake into Territory layers (grooming_territory.bake), never redone
+# Color by Territory (grooming_territory.set_view): skin no lock grows on, skin several locks share; root ovals lifted
+TERRITORY_BARE_CD = (0.32, 0.32, 0.34)
+TERRITORY_SHARED_CD = (0.95, 0.95, 0.95)
+TERRITORY_OVAL_LIFT_CM = 0.05
 # Whorl (logic.whorls): a lock whose root has WHORL_MIN_LOCKS - 1 other roots within WHORL_RADIUS_CM starts
 # at a whorl; it gets extra roots inside WHORL_DISK_CM of the whorl's centre, enough for its start's
 # cross-section at the set density (build_hda root_spread). The approved Helen v006: 17.5 % of its roots
@@ -169,8 +194,10 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
 #             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
 #             and takes no density: the density code reads kind "density" only
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence")
-MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence")   # rows that own a mask of paint / fill layers
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence", "territory")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence", "territory")   # rows that own a mask of paint / fill
+#   layers. "territory" (docs/plans/grooming_territory.md): where the locks it applies to may grow (its mask) and how
+#   strongly (`strength`); it replaces "influence" (schema 10 turns those into territory layers, off)
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number
@@ -264,6 +291,11 @@ DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the ti
 # A NEW drawn lock's Tip taper (t149, the user's pick 2026-12-07): 0, its hair ends in a point. 0.3 left the tip 30 %
 # of the root (a 2 cm lock 0.61 cm wide at its end). Locks already drawn keep the taper they stored (byte-equal).
 DRAWN_TAPER_NEW = 0.0
+# The hair mesh input is optional (v0.3.x, t151, the user's report on the Goat): a groom of drawn locks needs only
+# the scalp. With nothing wired Detect locks is off (it would call every lock of the mesh missing) and the panel
+# says so in one line; regions, density, Draw lock and Publish run as usual.
+NO_HAIR_MESH_TEXT = ("No hair mesh wired (input \"Hair mesh (rest)\"): Detect locks is off. Draw locks on the skin;"
+                     " wire a hair mesh to groom from it")
 # A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
 # multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
 # taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).
@@ -459,3 +491,88 @@ UNDO_EFFECT: dict[str, str] = {
     "section": "MONO Grooming: Section shape",
     "outline": "MONO Grooming: Drawn section",
 }
+
+# ---- Measured (v0.3.x, from v0.4 W1a; docs/plans/grooming_v0_4.md, blocks "W1a model contract" and W1) ----
+# Measured conversion (plan 5.1): a mesh lock's card measured once into the lock (`model.Measured`). Its outline is
+# the polar radius at MEASURED_ANGLES equal angles about its section centre (`centre`, schema 11; the spine before), in
+# the half width x half depth box (1 = the box's edge on the width / depth axis), angle 0 along the width axis, counter-clockwise towards tangent x axis.
+SECTION_MEASURED = "measured"          # a shape key's shape: the lock's own measured outline at that place
+MEASURED_ANGLES = 32
+MEASURED_R_MIN = 0.05                  # an outline radius is kept within these (a sector with no sample interpolated)
+MEASURED_R_MAX = 4.0
+# v0.4 W1 round 2: the stations a measured lock's section keys keep (effects_net.measured_tables): a station whose
+# outline is within this of the line between the kept stations either side (largest radius off, 1 = the half box) is
+# left out, so a lock whose card keeps its shape carries a few keys, not one a station
+MEASURED_KEY_TOL = 0.01
+# v0.4 W1 round 3: a measured outline and centre are smoothed along the lock's stations (Gaussian, this sigma in
+# stations; the outline as R^2, an area). Helen's cards give ~80 samples a station at measure_samples 4000: alone the
+# outline moved ~20 % station to station and Section's area map zigzagged the strands (stack kink 109 deg); sigma 3
+# cleared that and section_outside (round 2's diagnostic, t136 qc_sm3)
+MEASURED_SMOOTH_STATIONS = 3.0
+# v0.4 W1 (2026-12-08, the user's pick for pointed mesh-lock tips, v0.3 note 19): the record runs on past the spine's
+# tip end to the mesh's own point (`logic.measured_tip`): Helen's spines stop 0.4-1.6 cm short of it, where the card is
+# still wide, so the hair stopped on a flat line. The point = this percentile of the samples' reach past the end;
+# no extension when fewer samples than MIN lie past the end or the reach is under SHARE of a station's spacing
+MEASURED_TIP_PCT = 99.0
+MEASURED_TIP_MIN_SAMPLES = 8
+MEASURED_TIP_MIN_SHARE = 0.25
+MEASURED_TIP_MAX_SHARE = 0.2           # a run-on is at most this share of the spine's length (a curled cap's far side
+                                       # lies past its end too; only samples nearest the last station count)
+MEASURED_TIP_STATIONS_MIN = 3
+MEASURED_TIP_SCALE = (0.5, 4.0)       # the last station's recorded width over its samples' extent, kept within
+                                       # this (hair_base_03: 2.2)
+MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
+                                       # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
+MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
+# t164 (the user via 077, 2026-12-09: "the original mesh is already pointed, but Measure does not see it"): over the
+# last MEASURED_SLICE_SHARE of the record (by arc, from the tip) each station's section is the card's own cut by the
+# station's plane (`logic.measured_sliced`), not the samples nearest it: a station took every sample within half a
+# spacing (~1.5 cm on Helen's 77 cm locks), so where the card narrows to its point the last spine station read the
+# wide part, 1.5-2.2 x the card (hair_back_11 3.10 cm where its card is 1.45), and the run-on pinched the rest into a
+# point. The first MEASURED_SLICE_BLEND of that span blends from the samples' outline into the cuts. The stations
+# stay where they are: added ones (denser where the width changes fast) or ones moved onto the cut's middle bent the
+# strands (the HDA reads a spine by point index, the outline by arc; tail corners p95 39 -> 62-125 deg on Helen).
+MEASURED_SLICE_SHARE = 0.4
+MEASURED_SLICE_BLEND = 0.1
+# t165 (the user, 2026-12-09: "để 2 cách, mặc định đọc theo loop"): Measure has two methods. Loop (default) reads a card
+# that is a clean quad strip or tube by its own edge loops across it (`logic.card_rings`, `logic.loop_record`): each
+# section is a loop's (width, depth, twist, outline, centre), the tip the card's own vertex past the last loop, and the
+# stations are spaced evenly along the arc (the HDA reads a spine by point index, the outline by arc). Sample is the
+# method before (bands, measure_samples, sliced tip); a card that is not a clean loop strip falls back to it by itself
+# and the record says why (`Measured.note`). The pick is the artist's (panel prefs `measure_method`, File > Measure by).
+MEASURE_LOOP = "loop"
+MEASURE_SAMPLE = "sample"
+MEASURE_METHODS = (MEASURE_LOOP, MEASURE_SAMPLE)
+MEASURE_DEFAULT = MEASURE_LOOP
+MEASURE_LABELS = {MEASURE_LOOP: "Edge loops", MEASURE_SAMPLE: "Samples"}
+MEASURED_LOOP_MIN = 4                  # fewer loops across the card than this: not a loop strip
+MEASURED_LOOP_COVER = 0.5              # the loops' strip must hold at least this share of the card's faces
+MEASURED_LOOP_ACROSS_COS = 0.5         # a loop is across the lock when its plane's normal is within 60 deg of the lock
+MEASURED_LOOP_ACROSS_SHARE = 0.9       # ... for at least this share of the loops (the end ones may lean)
+MEASURED_LOOP_SMOOTH = 1.0             # a loop record's outline and centre smoothed along the stations (sigma, stations)
+# A blunt card end (short past its last loop): the tip's half-width falls at most this much per unit of length
+# (tan ~27 deg). hair_back_11 (5 cm wide, 0.9 cm past its last loop) narrowed to a point there and its strands
+# kinked: 426 strands over 60 deg with Sample, 1,295 with a point. Read only by a Loop record without rails (round 1's
+# path): round 2's 0.84 there turned the Goat's hair_neck_20 0 -> 433 (t165 round 3)
+MEASURED_LOOP_TIP_SLOPE = 0.5
+# t165 round 2 (the user's drawing of hair_back_08): over this last share of a loop record a section is the card's
+# own cut by the station's plane, when that cut is no wider than MEASURED_LOOP_CUT_WIDER x the loops' section there
+MEASURED_LOOP_CUT_SHARE = 0.4
+MEASURED_LOOP_CUT_WIDER = 1.15
+# ... and only where the loops lean this far (deg) from square to the lock, or past the last loop: on cards whose
+# loops stand square (the Goat's, 29 loops) a cut through the faceted card was noisier than the loops (hair_top_04
+# 2 -> 1,790 strands over 60 deg)
+MEASURED_LOOP_CUT_LEAN = 15.0
+# t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop record of a clean strip also keeps the card's RAILS, its
+# lengthwise edges followed loop to loop and on through the tip cap to the card's end edge (`logic.card_rails`); a
+# strand then runs between its two neighbouring rails to where they end (`logic.rail_record`, the HDA's rail path).
+# Each rail is kept at MEASURED_RAIL_SAMPLES places (the loops evenly, the cap past the last loop by MEASURED_RAIL_CAP
+# of them, by its own arc), at most MEASURED_RAILS_MAX rails (every other one past that)
+MEASURED_RAIL_SAMPLES = 32
+MEASURED_RAIL_CAP = 8
+MEASURED_RAILS_MAX = 64
+MEASURED_RAIL_TURN = 60.0               # deg: a rail's run past the last loop stops where it turns this much
+MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would turn more keeps the spine's path
+MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
+UNDO_MEASURE ="MONO Grooming: Measure locks"
+UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

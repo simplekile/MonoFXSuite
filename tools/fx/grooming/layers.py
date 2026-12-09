@@ -99,9 +99,10 @@ class LayersMixin:
         return row
 
     def layers_of(self, data: model.GroomData, key: tuple) -> list[dict]:
-        """The density (and Influence, note 49) layers under one lock-tree row, top first (the upper one wins); All
-        locks ends with the locked Automatic row."""
-        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers()) if owner_key(d) == key]
+        """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the locked
+        Automatic row. A bake's frozen skin (kind "territory", schema 10) is data the split reads, never a row."""
+        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers())
+                if owner_key(d) == key and d.kind != "territory"]
         if key == ("all",):
             base = next((m for m in data.masks if m.kind == "base"), None) or model.base_layer()
             rows.append(self.layer_row(data, base))
@@ -181,6 +182,13 @@ class LayersMixin:
                             "skin keeps Influence as it is. It adds or takes no hair: the regions move, the "
                             "regions update as you paint.",
                 })
+                zero = influence_zero_locks(data, layer)
+                if zero:
+                    # t152 (the user's pick C): a layer multiplies Influence, so on a lock at 0 it does nothing
+                    names = _names_short([lk.name for lk in zero])
+                    props["details"].append(("No effect on", names))
+                    props["note"] = (f"No effect on {names}: Influence 0, and this layer only lowers Influence. "
+                                     "Raise their Influence for it to act. ") + props["note"]
                 return props
             props.update({
                 "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}"
@@ -202,7 +210,7 @@ class LayersMixin:
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
         of_infl = parent is not None and parent.kind == "influence"
-        what = (" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else ""
+        what = ((" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else "")
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
                         + what
@@ -317,27 +325,6 @@ class LayersMixin:
                               " layer is painted or filled: add a paint layer")
         return lid
 
-    def add_influence_layer(self) -> int | None:
-        """Note 49 (the user's pick (a), 2026-12-06): a new Influence layer on the selected row, as a density layer."""
-        add = self._call("mask_add")
-        if add is None or self.node is None:
-            return None
-        data = self.data()
-        owner = self._new_owner(data)
-        if isinstance(owner, str):
-            self.view.set_message(owner.replace("density layer", "Influence layer"), error=True)
-            return None
-        lid = self._layer_run("New influence layer", lambda: add(self.node, kind="influence", **owner))
-        if lid is None:
-            return None
-        data = self.data()
-        layer = data.mask(lid)
-        self.select_layer(lid)
-        self.view.set_selection(self.selection)
-        self.view.set_message(f"New Influence layer {layer.name} on {owner_name(data, layer)}. Its mask is white, so "
-                              "Influence is as set until a mask layer is painted darker: add a paint layer")
-        return lid
-
     def add_mask_layer(self, kind: str = "paint") -> int | None:
         add = self._call("mask_add")
         if add is None or self.node is None:
@@ -414,7 +401,8 @@ class LayersMixin:
             return False
         if layer.kind in config.MASK_PARENT_KINDS:
             same = [d.id for d in data.parent_layers()]
-            mine = [d.id for d in data.parent_layers() if owner_key(d) == owner_key(layer)]
+            mine = [d.id for d in data.parent_layers()      # a bake's frozen skin is no row: never a step
+                    if owner_key(d) == owner_key(layer) and d.kind != "territory"]
             k = mine.index(layer.id)
             other = (mine[k + 1] if k + 1 < len(mine) else None) if up else (mine[k - 1] if k > 0 else None)
             index = same.index(other) if other is not None else None
@@ -854,3 +842,22 @@ class LayersMixin:
             notes.append(info["lookup_text"][0].upper() + info["lookup_text"][1:])
         if notes:
             self.view.set_message("; ".join(notes), error=True)
+
+
+def influence_zero_locks(data: model.GroomData, layer: model.MaskLayer) -> list[model.Lock]:
+    """t152: the locks under an Influence layer's owner whose Influence resolves to 0 (or less): the layer multiplies
+    Influence, so it changes nothing on them."""
+    if layer.scope == "group":
+        locks = [lk for lk in data.locks if lk.group == layer.group]
+    elif layer.scope == "locks":
+        locks = [lk for lk in (data.lock(i) for i in layer.locks) if lk is not None]
+    else:
+        locks = list(data.locks)
+    return [lk for lk in locks if not lk.excluded and data.resolve(lk.id).get("influence", 1.0) <= 0.0]
+
+
+def _names_short(names: list[str], most: int = 4) -> str:
+    """Names joined by commas, the rest counted ("a, b, c, d and 5 more")."""
+    if len(names) <= most:
+        return ", ".join(names)
+    return ", ".join(names[:most]) + f" and {len(names) - most} more"
