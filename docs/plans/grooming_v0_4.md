@@ -1461,6 +1461,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, 108 done (`claude/grooming-bang07-roots`, not pushed).** 94f73c3 Measure fan (strands start at the
+  placed root; user's scene: joins past 25 % 1,783 -> 104, root corners > 60 deg 8,182 -> 2,359; Helen over-60 134 ->
+  132); ca63f12 stacked Exclusive (kept; under-half ovals 38 -> 1, bare oval skin 529 -> 4, bang_07 one root cap);
+  23e1dbd Max reach hidden, a drawn lock copies Exclusive / Root spread; af13ec9 Exclusive keeps every root of its
+  group's other locks out of its oval at any Root spread (`take_keep` before `root_spread`; 2,363 -> 0). Bake fix
+  reverted (old-scene code goes in the rename). pytest 1,648, accept territory 28/28, no-Exclusive grooms byte-equal.
+  No GUI check. Trạng thái: ✅ af13ec9 (108); rename waits for 109.
+
 - **2026-12-09, whorls are tagged by hand, not detected (the user: "ko nên làm auto, có thể tag lọn nào là xoáy thì tốt
   hơn"; "Được, gộp đợt đổi tên").** `logic.whorls` (2+ other roots within `WHORL_RADIUS_CM` 1.5) goes. Select locks
   -> right-click **Make whorl** (named: Whorl 1, Crown...; several per groom), Add to / Remove from whorl, Delete
