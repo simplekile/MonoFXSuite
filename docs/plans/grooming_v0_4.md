@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, two bugs from the user's GUI check, to 111 (the user: "Cho kiểm luôn").** (1) Edit points drag
+  preview: the 48 carried strands leave the carried outline on a big bend (hair_bang_01, a kinked S). (2) A double-click
+  on a lock after Enter in the viewport ends the tool: its record says "the node is no longer selected" (x5), the node
+  deselected after `STATS["double"]` (Select, hit 21). Both on main. Trạng thái: ◐ 111.
+
 - **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
   b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
   `work/helen_live_check_r2.hiplc`, which the new Houdini opens (MCP 8101, secondary screen). pytest 1669 passed; one
