@@ -1709,6 +1709,8 @@ def paint_enter(node, layer_id: int) -> bool:
     Viewer (the layer functions and `mask_stroke` work without one)."""
     _require_parm(node)
     _paint_layer(_read(node), layer_id)
+    from apps.houdini import grooming_adapter     # t169f: the density and roots views read the split
+    grooming_adapter.ensure_split(node)
     PAINT["node"], PAINT["layer"] = node.path(), int(layer_id)
     if hou is None or not hou.isUIAvailable():
         return False

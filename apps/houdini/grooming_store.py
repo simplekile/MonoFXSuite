@@ -37,10 +37,10 @@ def _key(node):
         return id(node)
 
 
-def view(node, legacy: dict | None = None) -> model.GroomData:
+def view(node, legacy: dict | None = None, _texts: tuple | None = None) -> model.GroomData:
     """The node's groom as kept, NOT a copy: for a cook that only reads it (t169 round 4: the copy cost ~11 ms on the
     dense Helen, twice a cook). Never change what this returns; `read` gives a copy to change."""
-    main, mtext = texts(node)
+    main, mtext = _texts if _texts is not None else texts(node)
     lkey = tuple(sorted(legacy.items())) if legacy else None
     key = _key(node)
     hit = _CACHE.get(key)
@@ -49,6 +49,57 @@ def view(node, legacy: dict | None = None) -> model.GroomData:
     data = model.GroomData.from_json(main, legacy=legacy, measured=mtext)
     _CACHE[key] = (main, mtext, lkey, data)
     return data
+
+
+# t169f: the groom's top-level fields no per-lock cook reads (the skip list of `part_keys`'s shared digest; every other
+# field, a new one too, is in it). Why each: regions_stale / stale_why say what Update regions would redo (the panel);
+# the *_high counters only keep ids from being reused; orphans are missing locks, which grow nothing; asset names the
+# publish; schema is the text's format, the data read from it is digested.
+SHARED_SKIP = frozenset({"regions_stale", "stale_why", "id_high", "mask_id_high", "effect_id_high", "section_id_high",
+                         "orphans", "asset", "schema"})
+_PARTS: dict = {}     # node session id -> (main text, measured text, legacy key, (shared, {lock id: digest}))
+
+
+def part_keys(node, legacy: dict | None = None, _texts: tuple | None = None) -> tuple[str, dict]:
+    """(shared, {lock id: digest}) of the stored texts: `shared` digests every top-level field but `SHARED_SKIP` and
+    the measured records, a lock's digest its whole stored record. A per-lock cache keyed by both and the lock's other
+    inputs is never stale; an edit of one lock changes that lock's digest alone."""
+    import hashlib
+    import json
+    main, mtext = _texts if _texts is not None else texts(node)
+    lkey = tuple(sorted(legacy.items())) if legacy else None
+    key = _key(node)
+    hit = _PARTS.get(key)
+    if hit is not None and hit[2] == lkey and hit[0] == main and hit[1] == mtext:
+        return hit[3]
+    raw = json.loads(main) if main.strip() else {}
+    locks = raw.pop("locks", []) if isinstance(raw, dict) else []
+    shared = {k: v for k, v in raw.items() if k not in SHARED_SKIP} if isinstance(raw, dict) else raw
+    h = hashlib.sha1(json.dumps(shared, sort_keys=True, ensure_ascii=False).encode())
+    h.update(repr(lkey).encode())
+    h.update(hashlib.sha1(mtext.encode()).digest())
+    per = {}
+    for lk in locks:
+        per[int(lk.get("id", -1))] = hashlib.sha1(
+            json.dumps(lk, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    out = (h.hexdigest(), per)
+    _PARTS[key] = (main, mtext, lkey, out)
+    return out
+
+
+def measured_token(node):
+    """A token of the measured text `view` last read for the node ((length, hash): Python keeps a string's hash, so
+    after the first call it costs nothing), None when nothing was read yet."""
+    hit = _CACHE.get(_key(node))
+    if hit is None:
+        return None
+    return (len(hit[1]), hash(hit[1]))
+
+
+def view_parts(node, legacy: dict | None = None) -> tuple[model.GroomData, tuple[str, dict]]:
+    """`view` and `part_keys` from one read of the texts (a 3 MB measured text costs ~1 ms a read)."""
+    got = texts(node)
+    return view(node, legacy, _texts=got), part_keys(node, legacy, _texts=got)
 
 
 def read(node, legacy: dict | None = None) -> model.GroomData:
@@ -77,4 +128,4 @@ def store(node, data: model.GroomData) -> str:
     return main
 
 
-__all__ = ["texts", "clone", "view", "read", "store", "store_texts"]
+__all__ = ["texts", "clone", "view", "read", "store", "store_texts", "part_keys", "view_parts", "measured_token", "SHARED_SKIP"]

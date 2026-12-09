@@ -369,7 +369,7 @@ def test_the_mesh_display_merges_one_set_of_attributes():
     src = _build_src()
     assert '"mesh_card_attrs", "i@card_lock = -1; i@card_drawn = 0;"' in src
     assert '"mesh_no_uv", [pieces_cards], vtxdel="uv"' in src and '"mesh_with_cards", [pieces_nouv, drawn_cards]' in src
-    assert '"mesh_display_attribs", [mesh_col0], ptdel="piece"' in src
+    assert '"mesh_display_attribs", [col_pick], ptdel="piece"' in src   # t169f: after the per-lock colour or the wrangle
     assert '"display", [mesh_noname, guide_col, hair_col]' in src
 
 

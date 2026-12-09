@@ -602,3 +602,8 @@ MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would t
 MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
 UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
+
+# t169f: a Mesh display edit leaves the Territory split to catch up (grooming_adapter.split_pending): the hidden parm,
+# and how long the panel waits quiet before it catches up by itself
+SPLIT_PENDING_PARM = "split_pending"
+SPLIT_CATCH_UP_MS = 1000

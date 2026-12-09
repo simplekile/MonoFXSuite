@@ -4811,7 +4811,14 @@ def build_network(sub) -> None:
                          [mesh_show, shown, focus])
     # the display drops piece and the card attributes: on the mesh alone they (and uv, name) made
     # display / display_fast warn of a mis-match with the guides and the hair (B8')
-    mesh_col1 = _node(sub, "attribdelete", "mesh_display_attribs", [mesh_col0], ptdel="piece",
+    # t169f: the same VEX a lock at a time on the made mesh's parts, each kept (grooming_adapter.cook_mesh_color);
+    # the wrangle above runs only for "Show modelled mesh"
+    col_parts = _node(sub, "python", "mesh_color_parts", [made, shown, focus])
+    col_parts.parm("python").set("from apps.houdini import grooming_adapter\n"
+                                 "grooming_adapter.cook_mesh_color(hou.pwd())\n")
+    col_pick = _node(sub, "switch", "mesh_color_pick", [col_parts, mesh_col0])
+    col_pick.parm("input").setExpression('ch("../mesh_modelled")')
+    mesh_col1 = _node(sub, "attribdelete", "mesh_display_attribs", [col_pick], ptdel="piece",
                       primdel="card_drawn card_lock")
     mesh_col = _node(sub, "switch", "mesh_in_use", [nothing_shown, mesh_col1])
     mesh_col.parm("input").setExpression('detail("../display_modes", "any_mesh", 0)')
@@ -5288,6 +5295,7 @@ PARM_HELP: dict[str, str] = {
     "publish_path": INTERNAL + "the groom's last publish file.",
     "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
     "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
+    "split_pending": INTERNAL + "the Territory split a Mesh display edit left to catch up (locks, and the split it applies to).",
     "preview_ids": INTERNAL + "locks drawn light while a slider drags (view state).",
     "strand_ids": INTERNAL + "locks drawn as strands (view state).",
     "focus_ids": INTERNAL + "locks in focus, the others see-through (view state).",
@@ -5538,6 +5546,11 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     rm_ids = hou.StringParmTemplate("region_mesh_ids", "Locks region_mesh measures", 1)
     rm_ids.hide(True)
     ptg.append(rm_ids)
+    # t169f: the split a Mesh display edit left to catch up (grooming_adapter.split_pending): {"base": the region
+    # token of the split it applies to, "locks": [...]}, set in the edit's undo step, saved with the hip
+    pend = hou.StringParmTemplate(config.SPLIT_PENDING_PARM, "Split to catch up", 1)
+    pend.hide(True)
+    ptg.append(pend)
     # v0.2a: what is painted on the density mask layers (per fine-scalp point; the layer list is in groom_data)
     masks = hou.DataParmTemplate(config.MASK_PARM, "Mask layers", 1, data_parm_type=hou.dataParmType.Geometry)
     masks.hide(True)

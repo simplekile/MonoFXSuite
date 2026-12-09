@@ -115,6 +115,7 @@ from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
+    PENDING_HELP,
     COLOR_BY_LABELS,
     NEGATIVE_WORDS,
     DISPLAY_LABELS,
@@ -977,7 +978,8 @@ class _RowDelegate(QStyledItemDelegate):
     def parts(row: dict, tight: bool = False) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
         if row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
-            parts.insert(0, (f"{row['strands']:,}", TEXT_LABEL))
+            # t169f: greyed while the regions catch up with the last edit (the count is from before it)
+            parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
         elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
             n = row["count"]
             parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
@@ -2924,6 +2926,8 @@ class GroomingUI(QWidget):
             counts.append(f"{row['strands']:,} strands" + (" (left out of the hair)" if row.get("excluded") else ""))
         if row.get("count") is not None and row.get("strands") is not None:
             counts.append(f"{row['count']} lock{'s' if row['count'] != 1 else ''}")
+        if row.get("pending"):
+            counts.append(PENDING_HELP)
         if self._tight:
             counts += [t for t, _c in _RowDelegate.parts(row) if t != SP.WARN_ICON and t not in
                        {f"{row.get('strands') or 0:,}"}]

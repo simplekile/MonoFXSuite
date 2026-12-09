@@ -225,12 +225,21 @@ def _fmt(value: float) -> str:
     return f"{value:.3g}" if abs(value) < 1000 else f"{value:,.0f}"
 
 
-def _floating_row(cm2: float) -> list[tuple[str, str]]:
+def _floating_row(cm2: float, pending: bool = False) -> list[tuple[str, str]]:
     """The skin left thin on purpose under floating mesh: its roots start the lock, as a hand groom's do
-    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault."""
+    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault. `pending`: the
+    regions are catching up with the last edit, so the number is the one from before it (t169f)."""
     if cm2 < 0.05:
         return []
+    if pending:
+        return [("Thin under floating mesh", f"{_fmt(cm2)} cm² {PENDING_WORD}")]
     return [("Thin under floating mesh", f"{_fmt(cm2)} cm² (roots start the lock instead)")]
+
+
+# t169f: a Mesh display edit leaves the Territory split to catch up (a second or so, or as soon as something reads
+# it); meanwhile the numbers the split gives (strands, Thin under floating mesh) are the ones from before the edit
+PENDING_WORD = "(updating)"
+PENDING_HELP = "Regions are catching up with the last edit: this count is from before it and updates in a moment"
 
 
 def _cm(value: float) -> str:
@@ -458,7 +467,8 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         self._data = data
         self.isolated = self._prune_isolate(data)
         self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
-        key = self._infos_key(data)
+        self.split_pending = self._split_behind()
+        key = self._infos_key(data) + ("|pending" if self.split_pending else "")
         if key != self._infos_for:      # an eye, a display or the order measures nothing new
             try:
                 self._infos = {info.id: info for info in self.adapter.lock_infos(self.node)}
@@ -491,6 +501,14 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         if self._publish_armed is not None and self._publish_armed != self._publish_risks(data):
             self._publish_armed = None  # what was hidden changed: the warning no longer says what is true
             self.view.set_publish_warning("")
+
+    def _split_behind(self) -> bool:
+        """t169f: the regions are catching up with a Mesh display edit (the adapter's `split_behind`)."""
+        fn = getattr(self.adapter, "split_behind", None)
+        try:
+            return bool(fn(self.node)) if fn is not None and self.node is not None else False
+        except Exception:
+            return False
 
     @staticmethod
     def _infos_key(data: model.GroomData) -> str:
@@ -598,6 +616,10 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         counted = [r["strands"] for r in rows if r.get("kind") == SEL_GROUP and not r.get("deleted")
                    and r.get("strands") is not None]
         rows[0]["strands"] = sum(counted) if counted else None
+        if getattr(self, "split_pending", False):     # t169f: the counts are from before the last edit
+            for r in rows:
+                if r.get("strands") is not None:
+                    r["pending"] = True
         return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
 
     @staticmethod
@@ -850,20 +872,21 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         if not infos:
             return [("Measured", "not cooked yet")]
         u = self.unit_cm
+        pend = bool(getattr(self, "split_pending", False))
         if len(infos) == 1 and kind == SEL_LOCKS:
             i = infos[0]
             return [("Lock width", _cm(i.width * u)), ("Lock depth", _cm(i.thick * u)),
                     ("Length", _cm(i.length * u)), ("Twist", f"{math.degrees(i.twist):.0f}°"),
-                    ("Strands", f"{i.strands:,}"), ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(
-                        i.floating_cm2)
+                    ("Strands", f"{i.strands:,}" + (f" {PENDING_WORD}" if pend else "")),
+                    ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(i.floating_cm2, pend)
         n = len(infos)
         return [("Lock width, mean", _cm(sum(i.width for i in infos) / n * u)),
                 ("Lock depth, mean", _cm(sum(i.thick for i in infos) / n * u)),
                 ("Length, mean", _cm(sum(i.length for i in infos) / n * u)),
                 ("Locks", f"{n}"),
-                ("Strands", f"{sum(i.strands for i in infos):,}"),
+                ("Strands", f"{sum(i.strands for i in infos):,}" + (f" {PENDING_WORD}" if pend else "")),
                 ("Skin area", f"{_fmt(sum(i.region_area_cm2 for i in infos))} cm²")] + _floating_row(
-                    sum(i.floating_cm2 for i in infos))
+                    sum(i.floating_cm2 for i in infos), pend)
 
     # ------------------------------------------------------------------
     # Writing: one read, one change, one write (one undo step)
@@ -2186,7 +2209,8 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
                 self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
             return
         self._node_lost = False
-        if data.to_json() != self._last_json or self._read_isolate() != self.isolated:
+        if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
+                or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
         elif data.locks and not self._infos:  # opened before the first cook: measure once it has cooked
             try:

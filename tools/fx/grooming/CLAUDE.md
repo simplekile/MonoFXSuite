@@ -2773,3 +2773,30 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
       `grooming_store.view` (the kept object, no deepcopy); never change what it returns. `read` still copies.
     - Equality checks (sandbox `py/heq.py` per-lock strand hashes, `py/meq.py` mesh attributes): run strands with
       HOUDINI_MAXTHREADS=1; with threads some whorl locks already differ between two runs of the base build.
+- Edit speed t169 round 4f (2026-12-10, lead 105; sandbox `tests/t169_edit_speed/`, note `t169f_round4.md` in the shared
+  notes folder). Goal: a Mesh display release ~0.1 s.
+  - The Territory split may wait (`_defer_split`): a write that grows no hair (Mesh / Guides display, no lock growing),
+    with no Territory view and no Paint on the node, records the locks to split in the hidden `split_pending`
+    (JSON base token, locks, a nonce "n" a deferred step) instead of splitting. Valid = the parm empty, or no locks
+    and base = the stored split's token. Readers catch up first, undo off (`ensure_split` / `catch_up_split`):
+    a view change to hair or preview (`after_view_change` in `cook_display`, `set_display`, `set_isolate`, `undo`,
+    `set_shot_deform`), publish, OnLoaded, Paint, a save (BeforeSave hook), and the idle timer (`SPLIT_CATCH_UP_MS`).
+    The cook guard in `cook_lock_keys` refuses to grow hair from a split that is behind (`STALE_SPLIT_TEXT`).
+    The nonce: Houdini leaves a parm set to its own value out of an undo step, so an undo past a catch-up put back
+    nothing. Splits are kept by token in memory (`_FROZEN_BY_TOKEN`) so an undo restores the one it stood on; a new
+    session without it splits all. A node whose parm is empty never defers until a deferral happens (hython / farm
+    as before). The panel greys the row strand counts and says "(updating)" after Strands / Thin under floating
+    mesh while `split_behind`; the poll refreshes when it catches up.
+  - Per-lock caches: `merge_parts` (made mesh, mesh colour) keeps the last merge and overwrites the changed parts'
+    ranges when their topology and schema match (`part_signature`), else merges all; `mesh_color_parts` (Python SOP
+    before `mesh_display_attribs`, switch on `mesh_modelled`) runs VEX_MESH_COLOR per lock; fx_stack keys per lock
+    (`_stack_key`: shared digest, the lock's own digest, unit, every effect layer's digest of the lock, solo);
+    `grooming_store.part_keys` = (digest of everything but `SHARED_SKIP`, one digest a lock); measured injection is
+    cached by token. Byte caps: `STACK_KEEP_BYTES` 64 MB, `MESH_COLOR_KEEP_BYTES` 128 MB. A key takes everything
+    minus a skip list, never an allow list (`tests/test_grooming_round4f.py` fails on a read in no key).
+  - Equal to ea2f752: eq.py on 4 scenes (base itself differs run to run on plain / loop; a second base run equals the
+    new build byte for byte), meq, keq (keys and inputs per lock, 8 steps), nb_eq 30/30, defer_eq (undo / redo,
+    reopen with a split behind).
+  - hython medians (helen_live, ms, ea2f752 -> new), Mesh display: bang_07 root 322 -> 129, mid 213 -> 131, twist
+    208 -> 128, width 276 -> 119; bang_01 288 -> 137, 208 -> 127, 218 -> 124, 285 -> 120. Drag tick 223 -> 100 /
+    178 -> 128. The catch-up itself 90-94 ms (width, root), 14 ms (mid). Hair display unchanged within noise.
