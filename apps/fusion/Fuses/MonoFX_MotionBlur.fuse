@@ -1030,7 +1030,7 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 	// came out as in front / behind and were no longer averaged: the insides of solid objects lost 1-3 % when
 	// the softness went down from 2 % (fan 60 deg/frame 0.0588 -> 0.0603). Compared against X's surface
 	// carried on to Y, the same surface is level again (0.0566), particles packed close still are not.
-	float gzx = 0.0f, gzy = 0.0f;
+	float gzx = 0.0f, gzy = 0.0f, cvx = 0.0f, cvy = 0.0f;
 	if (!skipX) {
 		float zl = _tex2DVecN(dep, mb_clampi(x - 1, 0, params->width - 1), y, 15).x - zX;
 		float zr = _tex2DVecN(dep, mb_clampi(x + 1, 0, params->width - 1), y, 15).x - zX;
@@ -1038,6 +1038,8 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		float zu = _tex2DVecN(dep, x, mb_clampi(y + 1, 0, params->height - 1), 15).x - zX;
 		gzx = zr * zl < 0.0f ? (_fabs(zr) < _fabs(zl) ? zr : -zl) : 0.0f;
 		gzy = zu * zd < 0.0f ? (_fabs(zu) < _fabs(zd) ? zu : -zd) : 0.0f;
+		// the bend of X's depth: ~0 on a plane (fan blades, debris faces), large on a sphere (a spark)
+		cvx = _fabs(zr + zl); cvy = _fabs(zu + zd);
 	}
 	// the paths to walk: the neighbour max, the other directions crossing this tile, the pixel's own
 	float4 P0 = n, P1 = n, P2 = n, P3 = n, P4 = n;
@@ -1125,10 +1127,20 @@ __DEVICE__ float4 mb_gather_tile(__CONSTANTREF__ MbParams *params, __TEXTURE2D__
 		int kY = mb_nearest(vY.z - vY.x, vY.w - vY.y, P0, P1, P2, P3, P4, K);
 		float onY = (kY < 0 || kY == k) ? mb_on_path(ox_, oy_, vY.z - vY.x, vY.w - vY.y) : 0.0f;
 		float onX = (kX < 0 || kX == k) ? mb_on_path(ox_, oy_, vX.z - vX.x, vX.w - vX.y) : 0.0f;
-		float zS = zX - gzx * ox_ - gzy * oy_;   // X's surface carried on to Y
+		// X's surface carried on to Y, in 1 / z (straight on screen for a plane), only as far as it stays flat:
+		// carried over a spark's round edge, the next spark came out level with it (sparks near inside 0.3754 ->
+		// 0.3864 with the plain slope, 0.3791 gated by the bend; fan and debris keep the slope's gain).
+		float eS = 0.5f * (cvx * ox_ * ox_ + cvy * oy_ * oy_);
+		float wS = _clampf(2.0f - eS / (0.1f * params->depthSoft * zX), 0.0f, 1.0f);
+		float zS = zX / _fmaxf(1.0f + wS * (gzx * ox_ + gzy * oy_) / zX, 0.5f);
 		zS = _clampf(zS, zX * 0.98f, zX * 1.02f);   // no further than the old 2 %
-		float f = mb_front(dY.x, zS, params->depthSoft);   // Y in front of (or level with) X
-		float b = mb_front(zS, dY.x, params->depthSoft);   // X in front of Y
+		// A flat X whose neighbour moves differently (a tumbling chunk: its faces change depth over the shutter)
+		// gets 0.03 % more softness per pixel of motion difference: with 0.25 % alone the debris' insides showed
+		// streaks along the motion (deep particles f20, debris inside 0.0546; 2 %: 0.0535; this: 0.0537). Particles
+		// in one flow move alike and spheres are not flat, so neither gets it.
+		float sE = params->depthSoft + wS * 0.0003f * mb_len((vY.z - vY.x) - (vX.z - vX.x), (vY.w - vY.y) - (vX.w - vX.y));
+		float f = mb_front(dY.x, zS, sE);   // Y in front of (or level with) X
+		float b = mb_front(zS, dY.x, sE);   // X in front of Y
 		float4 cY = behindY ? to_float4_s(0.0f) : _tex2DVecN(src, ix, iy, params->compOrder);
 		// Y in front: Y's blur reaches X and covers it (composited over the rest below).
 		int cardXY = cardX && dY.z != 0.0f;

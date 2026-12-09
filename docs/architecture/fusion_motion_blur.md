@@ -309,18 +309,28 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   0 across an edge or at a peak), moved no more than 2 %. Particles packed close are still apart: each is
   its own surface. Every acceptance check, frames as above (Fuse, two vectors):
 
-  | region | 2 % | 0.25 % | 0.25 % + slope |
-  |---|---|---|---|
-  | curl particles inside | 0.0189 | 0.0158 | 0.0158 |
-  | curl particles edge | 0.0262 | 0.0152 | 0.0154 |
-  | `--blender3d` torus inside | 0.0099 | 0.0102 | 0.0100 |
-  | `--blender3d` cube inside | 0.0041 | 0.0041 | 0.0040 |
-  | `--fan` 20 deg/frame inside | 0.0140 | 0.0142 | 0.0140 |
-  | `--fan` 60 deg/frame inside | 0.0470 | 0.0486 | 0.0465 |
-  | `--deep` debris inside | 0.0355 | 0.0363 | 0.0358 |
-  | `--deep` sparks near inside | 0.2910 | 0.2552 | 0.2647 |
-  | `--dof` MB alone vs Cycles MB | 0.0170 | 0.0163 | 0.0165 |
+  | region | 2 % | 0.25 % | 0.25 % + slope | + bend gate, motion softness |
+  |---|---|---|---|---|
+  | curl particles inside | 0.0189 | 0.0158 | 0.0158 | 0.0158 |
+  | curl particles edge | 0.0262 | 0.0152 | 0.0154 | 0.0152 |
+  | `--blender3d` torus inside | 0.0099 | 0.0102 | 0.0100 | 0.0101 |
+  | `--blender3d` cube inside | 0.0041 | 0.0041 | 0.0040 | 0.0041 |
+  | `--fan` 20 deg/frame inside | 0.0140 | 0.0142 | 0.0140 | 0.0140 |
+  | `--fan` 60 deg/frame inside | 0.0470 | 0.0486 | 0.0465 | 0.0464 |
+  | `--deep` debris inside | 0.0355 | 0.0363 | 0.0358 | 0.0357 |
+  | `--deep` sparks near inside | 0.2910 | 0.2552 | 0.2647 | 0.2595 |
+  | `--dof` MB alone vs Cycles MB | 0.0170 | 0.0163 | 0.0165 | 0.0164 |
 
+  Two refinements (2026-12-10), last column. The slope is carried only while X's depth stays flat: its bend
+  (|zl + zr|, ~0 on a plane, large on a sphere) predicts the error of a straight extrapolation, and once that
+  passes 0.1 x the softness the slope fades out. Carried over a spark's round edge it made the next spark level
+  with it. The surface is carried in 1 / z, straight on screen for a plane. And a flat X gets 0.03 % more
+  softness per pixel of motion difference to Y: a tumbling chunk's faces change depth over the shutter, and at
+  0.25 % alone its inside showed streaks along the motion where Cycles is smooth. Particles in one flow move
+  alike and sparks are not flat, so neither is widened. Measured and left out: the bend gate at 0.02 x (sparks
+  a little better, fan 60 worse), softness growing with distance alone or with motion difference alone (both
+  cost the near sparks what they gave the debris), a level neighbour when the depth between is continuous (curl
+  edges 0.0203 -> 0.0232: packed particles pass it). The near sparks stay 1-2 % behind 0.25 % without the slope.
   Fusion 3D's 11 frames stay at 0.0225. Tried and left out: a level neighbour only when it moves alike
   (0.0359 on curl f24 against 0.0215: in a curl flow neighbours do move alike), the slope only where the
   motion is alike (no change).
