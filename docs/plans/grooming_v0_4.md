@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, panel design review (session "Tài liệu thiết kế UI", local_1bef8f62, at the user's request).** 7 findings
+  on the panel (capture of b750b51, hair_back_02, Settings). Triage: into the rename round as mockups for the user:
+  0-strand locks in WARN with reason, a unit on the count, one meaning for the dot (2); one word for excluded (3);
+  Latest join / Lock depth min / Root to skin to Advanced and the source column only when set (4); "Today's" section
+  label renamed (5; Exclusive is replaced by the decided preset row + sliders); the next version prefilled (6); filter
+  keywords, the Skin line, "Automatic" explained (7). Needs the user: (1) amber selection and the activation icon on
+  every row, which is the user's pick of the Scene Graph grammar (v0.3). "Hair color" goes to 107's Viewport color.
+  Trạng thái: ○ (rename round); ? (1) the user.
+
 - **2026-12-10, two bugs from the user's GUI check, to 111 (the user: "Cho kiểm luôn").** (1) Edit points drag
   preview: the 48 carried strands leave the carried outline on a big bend (hair_bang_01, a kinked S). (2) A double-click
   on a lock after Enter in the viewport ends the tool: its record says "the node is no longer selected" (x5), the node
