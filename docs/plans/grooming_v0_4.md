@@ -1465,7 +1465,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   Ghost (default) / Outline / Nearby / Hidden, plus an X-ray toggle for the edited lock. Ghost = smooth shaded, no
   wire, translucent, in each lock's own colour at 0.2 (it takes Dim's place, which kept lock colours; sheet
   `tests/t164_tip/xray/xray_modes_sheet.png` 08:21; grey 0.15 / 0.3 are the other tiles). 083 builds it after its
-  s17 / s18 / p13 fixes. Trạng thái: ○ 083.
+  s17 / s18 / p13 fixes. A viewer drawable draws no alpha (measured), so Ghost needs a display branch in the HDA
+  (a SOP branch, ms) rather than the state's drawables. Fixes done first (3ab703e): the panel's key forwarding looped
+  (~4,000 sends per key: p13's 22 min, s18's lost Esc), one tilt sign a lock per drag; accept_v03_gui UI 1.0 real
+  input s1r5 35/35 in 9 min, pytest 1604 passed. Trạng thái: ◐ 083 (Ghost build).
 
 - **2026-12-09, lead 077 hands over to a new lead (the user's ok; skill `.claude/skills/lead-coordination`).** 077 ran
   long (context summarised once). Where things stand:
