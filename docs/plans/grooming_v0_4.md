@@ -1475,7 +1475,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   and, in Mesh display, a release that writes and builds the lock's mesh and colour but defers the Territory split
   until a reader needs it (hair shown, outputs / publish read, Update regions, Color by Root area, idle); panel numbers
   from the split marked pending meanwhile. Targets: Mesh release ~0.1 s (today 0.22-0.28), hair edits minus ~75 ms.
-  Trạng thái: ◐ 109.
+  Done f56b5c0 (not pushed; note t169f_round4.md): Mesh release 208-322 -> 119-137 ms, drag tick 178-223 -> 100-128;
+  the deferred split catches up in ~90 ms (root / width), 14 ms (mid). Hair display about where it was (bang_07 root
+  664 -> 568, width 722 -> 658; bang_01 within noise): the split still runs at once there. eq / meq / keq / nb_eq
+  30/30 / defer_eq equal to ea2f752 (eq's plain / loop differences are the base's own run-to-run noise); pytest
+  1666. Panel while behind: counts in FAINT with a tooltip, "(updating)" in Properties. Not checked in the GUI.
+  Trạng thái: ✅ f56b5c0 (109); ○ GUI check.
 
 - **2026-12-10, panel design review (session "Tài liệu thiết kế UI", local_1bef8f62, at the user's request).** 7 findings
   on the panel (capture of b750b51, hair_back_02, Settings). Triage: into the rename round as mockups for the user:
