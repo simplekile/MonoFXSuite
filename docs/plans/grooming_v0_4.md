@@ -1483,7 +1483,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Detect, cooking and "can no longer be read" (today only on the result line; proposal: the panel body), shot anim,
   narrow layout (row tooltip joined with ", "). For the code: error text from `theme_tokens` "error"
   (hcs_ThemeRed), measured with contrast_check in Houdini.
-  Trạng thái: ✅ v14 + states v02 + v03 ("shot anim" without "·" left to fix).
+  Trạng thái: ✅ v14 + states v02 + v03 (final; every design sheet for 112 done).
 
 - **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
   grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
