@@ -64,8 +64,8 @@ have 3D blur, and the reference is the renderer.
 
 Our result is measurable: on scenes with renderer truth, measured per object, the filter described here closes
 \gapOurs{} of the gap between the unblurred input and the renderer's blur, against \gapMcg{} for McGuire et
-al.\ 2012 and \gapVmb{} for \vmb, at \costHd\,ms per 1080p frame. It holds on scenes not used during
-development (Section~\ref{sec:heldout}). We also report how the filter was built: every change was judged
+al.\ 2012 and \gapVmb{} for \vmb, at \costHd\,ms per 1080p frame. These scenes were used during development; scenes made afterwards are
+measured once in Section~\ref{sec:heldout}. We also report how the filter was built: every change was judged
 against the renderer, per object, inside and at the edge. Several changes that looked right lowered the
 error on the scene they were made for and raised it on another (Section~\ref{sec:process}). Our contributions are:
 \begin{itemize}
@@ -213,7 +213,8 @@ depth and path factors of Algorithm~\ref{alg:gather}. The pixel itself counts $1
 depend on $S_1$, which grows with the blur length (line 2: few samples on a 150\,px blur left grain on its
 edges). With these weights 16 and 64 samples give \sixteen{} and \sixtyfour{} on the same plate, and the
 energy over the frame is \energySixteen{} and \energySixtyfour. McGuire's cone and cylinder weights with the
-$1/|V|$ centre weight give \mcgSixteen{} and \mcgSixtyfour{} on that plate (energy \mcgEnergy). The idea of
+$1/|V|$ centre weight give \mcgSixteen{} and \mcgSixtyfour{} on that plate, an error that still moves by
+12\,\% with the sample count, and add light (energy \mcgEnergy). The idea of
 deriving gather weights from scatter coverage is Jimenez' \cite{jimenez2014}; what differs is the per-pixel
 density normalisation with an adaptive sample count, and the separate front layer below. Ablation:
 ``samples at $X$ + path'' changes the lookup, and ``front averaged'' the composite.
@@ -357,7 +358,7 @@ mean of per-frame means. Emissive sparks reach values of 3--5 inside, so errors 
 region. Across regions we report the \emph{gap closed}, $(e_{\mathrm{input}} - e)/e_{\mathrm{input}}$, averaged
 over regions. The light in an object's area against the truth catches added or lost energy, and the light
 profile along a streak catches errors that cancel. HDR-FLIP \cite{andersson2021hdrflip} on the whole frame is a
-second opinion. Bold marks the best value only where it beats the next by more than the spread over frames.
+second opinion. Bold marks the lowest value of a row once all its cells are measured (the spread over frames is \tbd).
 
 \paragraph{Baselines.} The input (no blur). Fusion's \vmb with XScale at the shutter and at twice the shutter
 on the per-frame vector; the better one is reported per region. McGuire et al.\ 2012, our CPU implementation of
@@ -392,10 +393,12 @@ sh025, numbers only).
 \input{generated/table_main}
 
 Table~\ref{tab:main} gives the main comparison. \vmb adds light wherever objects pass each other (deep spark
-light \deepLightVmb{} of the truth) and is worse than no blur at all inside sparks. McGuire 2012 adds light on
-sparks too (\deepLightMcg); at $k=20$ it cannot draw streaks longer than about 40\,px, and with $k$ raised its
-fixed-extent soft test merges packed particles (\tbd). \ours is best on \bestCount{} regions. Figure~\ref{fig:crops}
-shows crops.
+light \deepLightVmb{} of the truth) and is worse than no blur at all on the deep sparks' edges. McGuire 2012
+adds light on sparks too (\deepLightMcg), and even the best of its six settings is worse than no blur on the
+far sparks; at $k=20$ it cannot draw streaks longer than about 40\,px. \ours is below both baselines on
+\bestCount{} regions. Fed one centred vector instead of two, it is within 0.001 of the two-vector result on most
+regions and better on the torus; the second vector pays off on curved paths (deep sparks, the arc plate).
+Figure~\ref{fig:crops} shows crops.
 
 \begin{figure*}[t]
 \centering

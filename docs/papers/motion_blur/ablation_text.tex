@@ -1,2 +1,17 @@
-\tbd{} One sentence per row once \texttt{tests/fusion/paper\_ablation.py} has run on every scene: what each part
-buys, on which objects, and what it costs elsewhere.
+Four parts carry most of the result. Compositing the front layer instead of averaging it matters on every edge
+with something in front (spark edge 0.0178 $\to$ 0.0229, near sparks 0.0282 $\to$ 0.0344) and is what makes the
+lens plate work at all (0.0006 $\to$ 0.1749). The extra directions matter wherever motions cross (near spark edge
+0.0282 $\to$ 0.0551, debris 0.0477 $\to$ 0.0589). The lookup at $X$ minus the path matters on turning and tumbling
+objects (fan inside 0.0621 $\to$ 0.0720). The edge-vector repair matters on small fast objects (spark edge 0.0178
+$\to$ 0.0307). The 0.25\,\% softness matters on packed particles (curl edge 0.0202 $\to$ 0.0349 at 2\,\%).
+
+Other parts are narrow: the reach test helps sparks, the fast fan's edge and debris; the path test only near
+sparks; the revealed-background weight only debris; the lens path and cards only the lens plate; Tile Blend lowers
+the error by about 5\,\% on the curl flow, and its main purpose, removing dots, is not a mean error. Three rows say
+less than Section~\ref{sec:method} claims. Without the slope the depth test is worse only on the fast fan's
+inside (0.0621 $\to$ 0.0648) and slightly better on sparks, so on these scenes it buys little. The pixel's own
+path adds at most 3\,\% (fan inside). Vector clean-up makes the curl flow's edge worse here (0.0202 against
+0.0196 without it): these Cycles renders have clean vectors, and the noisy-vector case it was made for (hair at 4
+samples) is not in this table. Feeding the filter one centred vector instead of Blender's two changes little on
+these scenes and is even better on the torus (0.0123 against 0.0135); the parabola pays off on curved paths (near
+sparks 0.0309 $\to$ 0.0282, the arc plate).

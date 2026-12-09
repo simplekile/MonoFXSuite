@@ -6,8 +6,9 @@ headless Fusion only, one Fusion render at a time.
 
 | Item | Review | Trạng thái |
 |---|---|---|
-| Ablation, 14 variants, 5 scenes + lens (`tests/fusion/paper_ablation.py`) | essential | ◐ running |
-| McGuire 2012: published (no X-skip rule), k 20/100 × soft 0.25/1/2 %, line plate S16/S64 (`paper_mcguire.py`) | M3 | ◐ running |
+| Ablation, 14 variants, 5 scenes + lens (`tests/fusion/paper_ablation.py`) | essential | ✅ data/ablation.json |
+| McGuire 2012: published (no X-skip rule), k 20/100 × soft 0.25/1/2 %, line plate S16/S64 (`paper_mcguire.py`) | M3 | ✅ 6f887de |
+| Lens plate with one centred vector (ablation row "one" has no lens cell) | essential | ○ |
 | Regions recomputed from saved renders: edge = swept area (truth vs input > 0.01), region sizes, spread over frames, bold rule | M6 | ○ |
 | Gap closed per method, best count (make_paper.py does it once the cells are filled) | M1 | ○ |
 | sh025 f35 + 2-3 more frames, numbers only (`paper_sh025.py`); McGuire best of runs there too | essential, M6.7 | ○ |
@@ -19,7 +20,7 @@ headless Fusion only, one Fusion render at a time.
 | Tile Blend on/off flicker over a sequence | M6.8 | ○ |
 | Timing table (`paper_timing.py`) | essential | ○ |
 | Crops figure + HDR-FLIP (`make_paper.py --crops`) | essential | ○ |
-| Ablation paragraph (`ablation_text.tex`) from the numbers | essential | ○ |
+| Ablation paragraph (`ablation_text.tex`) from the numbers | essential | ✅ |
 | VMB: check Y scale follows XScale (Lock X/Y) in the comps | M4 | ○ |
 | Scene table speeds (99th percentile, max) | m5 | ○ |
 | DOIs for Guertin 2014 and the 1983-1985 SIGGRAPH papers, checked at the source | m7 | ○ |

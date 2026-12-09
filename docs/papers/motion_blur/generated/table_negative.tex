@@ -6,7 +6,7 @@
 \toprule
 Tried & Result & Why dropped \\
 \midrule
-Cone + cylinder weights, $1/|V|$ centre & 64 samples worse than 16 (0.071 vs 0.042), energy 100.6\,\% & depends on the sample count \\
+Cone + cylinder weights, $1/|V|$ centre, in our gather & 64 samples worse than 16 (0.071 vs 0.042), energy 100.6\,\% & depends on the sample count \\
 Per-pixel jittered tile & dotted rims, 0.82\,\% speckled pixels & Tile Blend: 0.32\,\% \\
 More samples against speckle (256) & 0.73\,\% speckled & not a sample-count problem \\
 Straight to Blender's full-frame vectors & arc 0.0094 vs 0.0083 (one vector) & parabola: 0.0059 \\

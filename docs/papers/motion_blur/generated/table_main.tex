@@ -1,35 +1,35 @@
 \begin{table*}[t]
-\caption{Mean $|$result $-$ truth$|$ per region (mean over the frames of each scene; lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales. McGuire 2012: the best of six runs ($k$ 20 / 100, depth softness 0.25 / 1 / 2\,\%) per region. One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep sparks' area over the truth's (1 is right). Gap closed: $(e_\mathrm{input} - e)/e_\mathrm{input}$, mean over the regions above it. Bold where the best beats the next by more than the spread over frames.}
+\caption{Mean $|$result $-$ truth$|$ per region (mean over the frames of each scene; lower is better, best in bold). VMB: Fusion's VectorMotionBlur at the better of two scales. McGuire 2012: the best of six runs ($k$ 20 / 100, depth softness 0.25 / 1 / 2\,\%) per region. One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep sparks' area over the truth's (1 is right). Gap closed: $(e_\mathrm{input} - e)/e_\mathrm{input}$, mean over the regions above it.}
 \label{tab:main}
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
 Scene, region & Input & VMB & McGuire 2012 & Ours, one vector & Ours \\
 \midrule
-Torus inside & \tbd & \tbd & 0.0185 & \tbd & \tbd \\
-Cube behind column, inside & \tbd & \tbd & 0.0108 & \tbd & \tbd \\
-Sphere in depth, edge & \tbd & \tbd & 0.0109 & \tbd & \tbd \\
-Fan 60$^\circ$/f, inside & \tbd & \tbd & 0.1346 & \tbd & \tbd \\
-Fan 60$^\circ$/f, edge & \tbd & \tbd & 0.0340 & \tbd & \tbd \\
-Fountain sparks, edge & \tbd & \tbd & 0.0817 & \tbd & \tbd \\
-Fountain debris, edge & \tbd & \tbd & 0.1748 & \tbd & \tbd \\
-Curl flow, inside & \tbd & \tbd & 0.0376 & \tbd & \tbd \\
-Curl flow, edge & \tbd & \tbd & 0.0540 & \tbd & \tbd \\
-Deep sparks near, edge & \tbd & \tbd & 0.1659 & \tbd & \tbd \\
-Deep sparks mid, edge & \tbd & \tbd & 0.2369 & \tbd & \tbd \\
-Deep sparks far, edge & \tbd & \tbd & 0.3022 & \tbd & \tbd \\
-Deep debris, inside & \tbd & \tbd & 0.0897 & \tbd & \tbd \\
-Gap closed, mean over these regions & \tbd & \tbd & \tbd & \tbd & \tbd \\
+Torus inside & 0.0753 & 0.0168 & 0.0185 & \textbf{0.0123} & 0.0135 \\
+Cube behind column, inside & 0.0466 & 0.0138 & 0.0108 & \textbf{0.0054} & \textbf{0.0054} \\
+Sphere in depth, edge & 0.0159 & 0.0083 & 0.0109 & \textbf{0.0053} & 0.0054 \\
+Fan 60$^\circ$/f, inside & 0.1921 & 0.0740 & 0.1346 & \textbf{0.0616} & 0.0621 \\
+Fan 60$^\circ$/f, edge & 0.0477 & 0.0257 & 0.0340 & 0.0179 & \textbf{0.0166} \\
+Fountain sparks, edge & 0.1021 & 0.0666 & 0.0817 & 0.0179 & \textbf{0.0178} \\
+Fountain debris, edge & 0.1973 & 0.1289 & 0.1748 & \textbf{0.0678} & 0.0679 \\
+Curl flow, inside & 0.1087 & 0.0344 & 0.0376 & 0.0211 & \textbf{0.0210} \\
+Curl flow, edge & 0.0811 & 0.0399 & 0.0540 & 0.0203 & \textbf{0.0202} \\
+Deep sparks near, edge & 0.1564 & 0.1874 & 0.1659 & 0.0309 & \textbf{0.0282} \\
+Deep sparks mid, edge & 0.2298 & 0.2462 & 0.2369 & 0.0467 & \textbf{0.0437} \\
+Deep sparks far, edge & 0.2818 & 0.2918 & 0.3022 & 0.0635 & \textbf{0.0599} \\
+Deep debris, inside & 0.1288 & 0.1487 & 0.0897 & \textbf{0.0472} & 0.0477 \\
+Gap closed, mean over these regions & 0\,\% & 34\,\% & 30\,\% & 75\,\% & 75\,\% \\
 \midrule
 Held-out scenes (measured once) & \multicolumn{5}{c}{\tbd} \\
 \midrule
-Lens plate (card past the lens) & \tbd & \tbd & 0.1273 & \tbd & \tbd \\
+Lens plate (card past the lens) & 0.1412 & \tbd & 0.1273 & \tbd & 0.0006 \\
 Spin, two squares overlapping (180$^\circ$) & 0.0917 & 0.0539 & -- & 0.0164 & \textbf{0.0162} \\
 Spin, two squares overlapping (360$^\circ$) & 0.0854 & 0.0732 & -- & 0.0236 & \textbf{0.0235} \\
 Fusion 3D, 11 frames, whole frame & 0.1132 & 0.0523 & -- & 0.0308 & \textbf{0.0225} \\
 sh025 f35 (Karma), fast region & \tbd & \tbd & \tbd & -- & \tbd \\
 \midrule
-Deep sparks, light / truth & \tbd & \tbd & 1.33--1.45 & \tbd & \tbd \\
+Deep sparks, light / truth & 0.94--1.00 & 1.60--1.74 & 1.33--1.45 & 0.99--0.99 & 0.98--0.99 \\
 HDR-FLIP, mean over all scenes & \tbd & \tbd & \tbd & \tbd & \tbd \\
 \bottomrule
 \end{tabular}

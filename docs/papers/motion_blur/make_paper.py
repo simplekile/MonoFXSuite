@@ -141,10 +141,11 @@ def gap(method):
 def best_count():
     n = 0
     for scene, region, _ in MAIN_ROWS:
-        vals = {m: method_err(m, scene, region) for m in ("vmb", "mcguire", "one", "final")}
+        # against the baselines only: "one" is our own filter fed one vector
+        vals = {m: method_err(m, scene, region) for m in ("vmb", "mcguire", "final")}
         if not all(ok(v) for v in vals.values()):
             return None
-        n += vals["final"] <= min(vals.values()) + 1e-9
+        n += vals["final"] < min(vals["vmb"], vals["mcguire"])
     return n
 
 
@@ -154,8 +155,7 @@ def table_main():
              r" 2012: the best of six runs ($k$ 20 / 100, depth softness 0.25 / 1 / 2\,\%) per region."
              r" One vector: ours fed one centred vector instead of Blender's two. Light: the light in the deep"
              r" sparks' area over the truth's (1 is right). Gap closed: $(e_\mathrm{input} - e)/e_\mathrm{input}$,"
-             r" mean over the regions above it. Bold where the best beats the next by more than the spread over"
-             r" frames.}", r"\label{tab:main}", r"\small",
+             r" mean over the regions above it.}", r"\label{tab:main}", r"\small",
              r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
              r"Scene, region & Input & VMB & McGuire 2012 & Ours, one vector & Ours \\", r"\midrule"]
     for scene, region, label in MAIN_ROWS:
@@ -280,7 +280,7 @@ def table_timing():
 
 
 NEGATIVE = [
-    ("Cone + cylinder weights, $1/|V|$ centre", "64 samples worse than 16 (0.071 vs 0.042), energy 100.6\\,\\%", "depends on the sample count"),
+    ("Cone + cylinder weights, $1/|V|$ centre, in our gather", "64 samples worse than 16 (0.071 vs 0.042), energy 100.6\\,\\%", "depends on the sample count"),
     ("Per-pixel jittered tile", "dotted rims, 0.82\\,\\% speckled pixels", "Tile Blend: 0.32\\,\\%"),
     ("More samples against speckle (256)", "0.73\\,\\% speckled", "not a sample-count problem"),
     ("Straight to Blender's full-frame vectors", "arc 0.0094 vs 0.0083 (one vector)", "parabola: 0.0059"),
