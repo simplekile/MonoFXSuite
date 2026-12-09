@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, rails tip round 2 (106, 14e9248, not pushed).** Past the last loop the spine runs through the card's
+  plane cuts down to the last rail's end; each section is spanned by the rails still there. hair_back_08 matches the
+  user's drawing (31 over 60 deg, ends 0.03-0.08 cm from the vertex, u 0.98 hair 2.24 / card 2.70). Worse:
+  hair_back_11 842 over 60 (round 1: 0), a folded notch at its end, wider than the card (2.48 / 1.51); Helen whole
+  2,390 (round 1: 134); Goat 87,367 (round 1: 27,608). bang_05 / 04 / 07 stay 0. pytest 1629 passed. Sheets
+  `t165_loops/sheets_r3/`. Trạng thái: ◐ 106 (rails kept or round 1: the user's pick).
+
 - **2026-12-09, a lock's shape comes from its lengthwise edges (the user, drawing on hair_back_08: "dựa theo các edge
   dọc lọn, thì đây mới là hình dáng của lọn"; `t165_loops/user_back_08_shape.png`).** The blunt back tips are not
   accepted. The card's end is a long slanted edge; each lengthwise rail ends on it at its own length, so the hair
