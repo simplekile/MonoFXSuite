@@ -4513,6 +4513,13 @@ def merge_parts(geo, slot, seq: list, part_of) -> str:
         if s is None:
             s = sigs[k] = part_signature(part_of(k))
         return s
+
+    def old_sig(r, i):          # the last merge's part i, from the part it kept (its key may be gone from the store)
+        k = r["seq"][i]
+        s = sigs.get(k)
+        if s is None:
+            s = sigs[k] = part_signature(r["parts"][i])
+        return s
     if rec is not None and rec["seq"] == seq:
         geo.merge(rec["geo"])
         return "whole"
@@ -4520,7 +4527,7 @@ def merge_parts(geo, slot, seq: list, part_of) -> str:
     if rec is not None and len(rec["seq"]) == len(seq) and not geo.intrinsicValue("pointcount"):
         rows = [i for i, (a, b) in enumerate(zip(rec["seq"], seq)) if a != b]
         if rows and len(rows) <= max(1, int(len(seq) * SPLICE_MAX_SHARE)) and all(
-                rec["sigs"][i] == sig(seq[i]) for i in rows):
+                old_sig(rec, i) == sig(seq[i]) for i in rows):
             geo.merge(rec["geo"])
             if _splice(geo, rec["offs"], rows, [part_of(seq[i]) for i in rows], [rec["parts"][i] for i in rows]):
                 mode = "splice"
@@ -4535,7 +4542,9 @@ def merge_parts(geo, slot, seq: list, part_of) -> str:
         c = (g.intrinsicValue("pointcount"), g.intrinsicValue("primitivecount"), g.intrinsicValue("vertexcount"))
         offs.append((at[0], c[0], at[1], c[1], at[2], c[2]))
         at = [at[0] + c[0], at[1] + c[1], at[2] + c[2]]
-    wholes[slot] = {"seq": list(seq), "geo": geo.freeze(read_only=True), "offs": offs, "sigs": [sig(k) for k in seq],
+    # signatures are made only for the parts a later splice compares (old and new of a changed row): every part's on a
+    # full merge cost ~90 ms on the cold made mesh, which Edit points' Enter waits for (t173 d1)
+    wholes[slot] = {"seq": list(seq), "geo": geo.freeze(read_only=True), "offs": offs,
                     "parts": [part_of(k) for k in seq]}     # frozen: a reference each, kept for the next splice
     keep = set(seq)
     for k in [k for k in sigs if k not in keep and len(sigs) > 4 * len(seq) + 64]:
