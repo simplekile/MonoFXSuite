@@ -22,7 +22,10 @@ HDA_TYPE = "mono::lash::0.1"
 HDA_LABEL = "MONO Lash"
 INPUT_LABELS = ("Skin (rest)", "Lid Curves (optional: upper + lower per eye, or a closed loop)",
                 "Animated Skin (optional)")
-PRESET_NAMES = ("YN", "LD", "Su", "ShaJia", "ALS")
+PRESET_NAMES = ("YN", "LD", "Su", "ShaJia", "ALS")   # menu tokens = keys of presets.json: saved nodes keep them
+# what the menu shows: the look, not the AOV character it was measured from (the user's pick, 2026-12-09)
+PRESET_LABELS = {"YN": "Long Winged", "LD": "Natural Short", "Su": "Dense Fine", "ShaJia": "Upright",
+                 "ALS": "Doll Clumped"}
 
 
 def _ramp(name, label, help_, flat=None):
@@ -52,7 +55,7 @@ def _parm_templates():
     st.setConditional(hou.parmCondType.DisableWhen, "{ npts >= 0 }")
     G.append(st)
     f = hou.FolderParmTemplate("lashes", "Lashes", folder_type=hou.folderType.Tabs)
-    f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(f"{p} (AOV)" for p in PRESET_NAMES),
+    f.addParmTemplate(hou.MenuParmTemplate("preset", "Preset", PRESET_NAMES, tuple(PRESET_LABELS[p] for p in PRESET_NAMES),
                                            script_callback="hou.phm().cb_apply_preset(kwargs)",
                                            script_callback_language=hou.scriptLanguage.Python,
                                            help="Picking a preset sets both lids' ramps and values (one undo step)."))

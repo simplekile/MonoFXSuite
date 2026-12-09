@@ -89,7 +89,8 @@ Output: open polylines with the groom's hair attributes: prim `name` (default `E
 
 ## Parameters (about 38)
 
-Lashes tab: Preset (YN, LD, Su, ShaJia, ALS), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
+Lashes tab: Preset (menu labels by look, the user's pick 2026-12-09: Long Winged = YN, Natural Short = LD, Dense Fine = Su,
+Upright = ShaJia, Doll Clumped = ALS; the tokens stay the characters' names, the keys of presets.json), Lid Edges, Length (x every Length ramp), Jitter (deg, 6), Keep off
 Skin, Centimetres per Unit, Seed, Points per Strand (12).
 Status (top, only while the cook warns). Upper and Lower tabs, each split into sub-tabs (the user's ask, 2026-12-06):
 Placement (Count, 0 = none; Start, End; Density ramp; Width cm and a Width Ramp along the lid, x Width:

@@ -28,6 +28,8 @@
   before. Presets store the extremes and normalised ramps; a test checks the ramps stay 0..1.
 - Width Ramp `<lid>_width` (Placement) x Width (cm) per strand (`thick` from `generate_lid`). Its template carries
   `rampfloatdefault` flat 1, so nodes saved before it read one width; a ramp added later needs the same tag.
+- Preset menu: tokens are the AOV characters (presets.json keys, what saved nodes hold), labels the look
+  (`build_hda.PRESET_LABELS`: Long Winged YN, Natural Short LD, Dense Fine Su, Upright ShaJia, Doll Clumped ALS).
 - Each lid tab has sub-tabs Placement, Length, Elevation, Curl, Fan, Clumps (folder names `<lid>_<name>_tab`).
 - Ramps read u' 0..1 from the first lash (Start) to the last (End). Length is x the eye's width (corner to corner),
   so presets carry over to any head size and unit; widths are in cm, divided by Centimetres per Unit.
