@@ -1512,6 +1512,43 @@ def test_settings_menu_holds_font_size_and_xray(app, prefs) -> None:
     ui.close()
 
 
+def test_other_locks_menu_saves_the_mode_and_the_edit_xray(app, prefs) -> None:
+    from tools.fx.grooming.ui import GroomingUI
+
+    adapter, ui, c = _panel(app)
+    modes, xr = [], []
+    adapter.set_others_mode = lambda node, mode: modes.append(mode)
+    adapter.set_edit_xray = lambda node, on: xr.append(on)
+    assert ui.others_mode() == ctl.config.OTHERS_DEFAULT == "Ghost" and ui.edit_xray_on() is False
+    menu = ui._settings_menus["others"]
+    assert [a.text() for a in menu.actions() if a.text()][:4] == list(ctl.config.OTHERS_MODES)
+    next(a for a in menu.actions() if a.text() == "Nearby").trigger()
+    assert modes[-1] == "Nearby" and prefs.load_prefs()["others"] == "Nearby"
+    next(a for a in menu.actions() if a.text() == "Edited locks in X-ray").trigger()
+    assert xr[-1] is True and prefs.load_prefs()["edit_xray"] is True
+    ui.close()
+    again = GroomingUI()                                             # kept for this user
+    assert again.others_mode() == "Nearby" and again.edit_xray_on() is True
+    again.close()
+    prefs.save_prefs({"others": "Dim"})                              # an unknown name: the default
+    old = GroomingUI()
+    assert old.others_mode() == "Ghost"
+    old.close()
+
+
+def test_a_node_takes_the_panels_other_locks_choice_on_load(app, prefs) -> None:
+    prefs.save_prefs({"others": "Hidden", "edit_xray": True})
+    adapter, ui, c = _panel(app)
+    modes, xr = [], []
+    adapter.set_others_mode = lambda node, mode: modes.append(mode)
+    adapter.set_edit_xray = lambda node, on: xr.append(on)
+    c.set_node(adapter.node)
+    assert modes[-1:] == ["Hidden"] and xr[-1:] == [True]
+    assert c.set_others_mode("Dim") is False                         # not a mode: nothing sent
+    assert modes[-1] == "Hidden"
+    ui.close()
+
+
 def test_tree_drop_places_map_to_the_controller(app, prefs) -> None:
     from PySide6.QtCore import QPoint
 

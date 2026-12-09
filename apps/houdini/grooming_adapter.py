@@ -99,7 +99,7 @@ PARM_PLAYING = "playing"             # hidden: 1 while the timeline plays (playb
 # already carries): left out of the cache key, so changing them recooks no lock.
 _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS, config.MASK_PARM, config.UNDO_CACHE_PARM, config.UNDO_DEFORM_PARM, PARM_DISPLAY, PARM_COLOR_BY, PARM_PREVIEW, "preview_max",
                    PARM_PUBLISH_PATH, PARM_PUBLISH_MESH_PATH, PARM_PUBLISH_VERSION, PARM_ISOLATE, PARM_DRAG_PREVIEW, PARM_STRANDS,
-                   PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY,
+                   PARM_FOCUS, PARM_DRAG_FACTOR, PARM_COOK_ALL, PARM_XRAY, config.OTHERS_PARM, config.EDIT_XRAY_PARM,
                    "shot_deform", "deform_active", "anim_wired",   # per lock: do_capture; deform_radius stays
                    PARM_DISPLAY_EFF, PARM_PLAYING, "play_display",
                    "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
@@ -1674,6 +1674,39 @@ def set_xray_opacity(node, alpha: float) -> None:
     if p is not None and abs(p.eval() - float(alpha)) > 1e-6:
         with hou.undos.disabler():
             p.set(float(alpha))
+
+
+def others_mode(node) -> str:
+    """How the locks out of focus are drawn (config.OTHERS_MODES); Outline on an HDA without the parm (P7 D)."""
+    p = node.parm(config.OTHERS_PARM)
+    if p is None:
+        return "Outline"
+    i = int(p.eval())
+    return config.OTHERS_MODES[i] if 0 <= i < len(config.OTHERS_MODES) else config.OTHERS_DEFAULT
+
+
+def set_others_mode(node, mode: str) -> None:
+    """The panel's choice for the locks out of focus: a view state, no undo step, no lock regrows."""
+    if mode not in config.OTHERS_MODES:
+        raise ValueError(f"others mode {mode!r}: one of {', '.join(config.OTHERS_MODES)}")
+    p = node.parm(config.OTHERS_PARM)
+    i = config.OTHERS_MODES.index(mode)
+    if p is not None and int(p.eval()) != i:
+        with hou.undos.disabler():
+            p.set(i)
+
+
+def edit_xray(node) -> bool:
+    p = node.parm(config.EDIT_XRAY_PARM)
+    return bool(p.eval()) if p is not None else False
+
+
+def set_edit_xray(node, on: bool) -> None:
+    """The panel's X-ray of the edited locks (the points state draws them over everything): view state, no undo."""
+    p = node.parm(config.EDIT_XRAY_PARM)
+    if p is not None and bool(p.eval()) != bool(on):
+        with hou.undos.disabler():
+            p.set(1 if on else 0)
 
 
 def set_focus(node, lock_ids: Sequence[int] | None) -> None:
@@ -3468,9 +3501,11 @@ def cook_hair_packed(sop) -> None:
     Locks in `strand_ids` are drawn as strands (the viewport draws no width ramp inside a packed prim):
     their packed prim stays, empty, so every lock keeps prim number = its place among the packed prims
     and a viewport selection of packed locks still means the same locks; their strands come after.
-    A lock out of focus is drawn as its made mesh's outline (P7 D, the user's pick 2026-12-05): input 2 holds one
-    packed fragment a lock by name (`made_outline_pack`, already ghost-coloured), embedded as it is; a lock with no
-    outline there keeps the see-through copy of its strands."""
+    A lock out of focus is drawn as `others_mode` says (config.OTHERS_MODES, the user's pick 2026-12-09): input 2
+    holds one packed fragment a lock by name, the smooth Ghost (`made_ghost_pack`) or P7 D's outline
+    (`made_outline_pack`), embedded as it is; Nearby keeps only the locks input 3 names (`made_near`), Hidden none
+    (their packed prims stay, empty, so prim numbers keep their locks); a lock with no fragment keeps the
+    see-through copy of its strands."""
     geo = sop.geometry()
     geo.clear()
     lid_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
@@ -3484,6 +3519,8 @@ def cook_hair_packed(sop) -> None:
     alpha = round(xray_opacity(sop.parent()), 4)
     empty = hou.Geometry().freeze(read_only=True) if strands or every else None
     outlines = _outline_fragments(sop) if focus else {}
+    others = others_mode(sop.parent()) if focus else "Outline"
+    near = _near_locks(sop) if others == "Nearby" else None
     unpacked = []
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
@@ -3508,6 +3545,8 @@ def cook_hair_packed(sop) -> None:
         if every or lid in strands:   # hair_packed_color gives them their colour, or the see-through grey
             prim.setEmbeddedGeometry(empty)
             unpacked.append(coloured)
+        elif focus and lid not in focus and (others == "Hidden" or (near is not None and lid not in near)):
+            prim.setEmbeddedGeometry(_EMPTY_FROZEN())
         elif focus and lid not in focus and name in outlines:
             prim.setEmbeddedGeometry(outlines[name])
         elif focus and lid not in focus:
@@ -3580,7 +3619,7 @@ def outline_key(geos, names, parm_values, tag: str = "") -> str:
     return h.hexdigest()
 
 
-def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
+def cook_outline_keep(sop, names, parms, tag: str = "", source: str = "made_outline_pack") -> None:
     """Python SOP "made_outline_keep" (W4, t122 item 1): made_outline_pack as it is, kept by what the made mesh
     and its outline read (`build_hda.outline_reads`) of its inputs (SPINES, fx_stack) and the node's parms. An edit
     that changes none of it gives the kept outline back and MADE_MESH is not cooked; the pack is read (and cooked)
@@ -3598,7 +3637,7 @@ def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
     store = _outline_store().setdefault(top.sessionId(), OrderedDict())
     got = store.get(key)
     if got is None:
-        src = sop.node("../made_outline_pack")
+        src = sop.node("../" + source)
         g = src.geometry() if src is not None else None
         got = g.freeze(read_only=True) if g is not None else hou.Geometry().freeze(read_only=True)
         store[key] = got
@@ -3607,6 +3646,28 @@ def cook_outline_keep(sop, names, parms, tag: str = "") -> None:
     else:
         store.move_to_end(key)
     geo.merge(got)
+
+
+def _EMPTY_FROZEN():
+    g = getattr(sys, "_monofx_grooming_empty_geo", None)
+    if g is None:
+        g = hou.Geometry().freeze(read_only=True)
+        setattr(sys, "_monofx_grooming_empty_geo", g)
+    return g
+
+
+def _near_locks(sop) -> set:
+    """Nearby: the lock ids input 3 (`made_near`) names, every lock with an outline point within NEARBY_CM of a lock
+    in focus."""
+    ins = sop.inputs()
+    if len(ins) < 4 or ins[3] is None:
+        return set()
+    g = ins[3].geometry()
+    if g is None or g.findPointAttrib("near_lock") is None:
+        return set()
+    import numpy as np
+    v = np.frombuffer(g.pointIntAttribValuesAsString("near_lock"), dtype=np.int32)
+    return set(int(x) for x in np.unique(v) if x >= 0)
 
 
 def _outline_fragments(sop) -> dict:
@@ -5289,7 +5350,7 @@ __all__ = [
     "undo_cache_usage",
     "find_nodes", "create_node", "read_data", "write_data", "write_data_live", "lock_infos", "detect", "split_regions",
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
-    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
+    "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",

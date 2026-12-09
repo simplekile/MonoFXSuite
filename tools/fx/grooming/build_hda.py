@@ -2918,6 +2918,37 @@ v@Cd = lerp(c, %(tint)s, %(mix)s);
 f@Alpha = chf("../xray_opacity");
 """ % {"tint": "{%s, %s, %s}" % config.GHOST_TINT, "mix": config.GHOST_MIX}
 
+VEX_GHOST_SURFACE = """// Ghost (the user's pick, t164 sheet tile 12): a made mesh face as the display draws a lock out of focus, smooth
+// shaded (the point normals made before), no wire, in the lock's own colour, see-through (Alpha, drawn inside a
+// packed prim only: cook_hair_packed embeds it); no uv
+int sp = findattribval(1, "prim", "lock_id", i@card_lock);
+vector c = {0.5, 0.5, 0.5};
+if (sp >= 0) {
+    vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
+    c = chi("../color_by") == 1 ? gc : lc;
+}
+v@Cd = c;
+f@Alpha = %(alpha)s;
+""" % {"alpha": config.GHOST_SURFACE_ALPHA}
+
+VEX_NEAR_FOCUS = """// Nearby: only the points of the locks in focus (focus_ids), for made_near's lookup
+string toks[] = split(chs("../focus_ids"));
+int pr[] = pointprims(0, @ptnum);
+int lk = prim(0, "card_lock", pr[0]);
+int keep = 0;
+foreach (string t; toks) if (atoi(t) == lk) keep = 1;
+if (!keep) removepoint(0, @ptnum);
+"""
+
+VEX_NEAR = """// Nearby: the lock of each outline point within NEARBY_CM of a lock in focus (-1 elsewhere); cook_hair_packed reads
+// the set
+float r = %(cm)s / max(chf("../unit_cm"), 1e-9);
+int pr[] = pointprims(0, @ptnum);
+int lk = prim(0, "card_lock", pr[0]);
+int got[] = pcfind(1, "P", @P, r, 1);
+i@near_lock = len(got) > 0 ? lk : -1;
+""" % {"cm": config.NEARBY_CM}
+
 VEX_FOCUS = """// the panel's selection (focus_ids): the other locks are drawn see-through (ghost_* wrangles)
 string toks[] = split(chs("../focus_ids"));
 int ids[];
@@ -3655,6 +3686,12 @@ def outline_vex_tag() -> str:
     """A short hash of the made mesh's and the outline's code: a rebuilt HDA never takes an outline kept before."""
     import hashlib
     return hashlib.sha1((VEX_DRAWN_CARDS + VEX_OUTLINE_COLOR).encode()).hexdigest()[:12]
+
+
+def ghost_vex_tag() -> str:
+    """The same for the Ghost drawing (its own code, and a tag that never equals the outline's: one store a node)."""
+    import hashlib
+    return "ghost-" + hashlib.sha1((VEX_DRAWN_CARDS + VEX_GHOST_SURFACE).encode()).hexdigest()[:12]
 
 
 def _wrangle(parent, name, code, cls, inputs=()):
@@ -4469,9 +4506,29 @@ def build_network(sub) -> None:
                             "grooming_adapter.cook_outline_keep(hou.pwd(), %r, %r, %r)\n"
                             % (names, parms, outline_vex_tag()))
     no_outline = _node(sub, "add", "no_outline")
-    outline_in = _node(sub, "switch", "outline_in_use", [no_outline, keep])
-    outline_in.parm("input").setExpression('if(strlen(chs("../focus_ids")) > 0, 1, 0)')
-    packed = _node(sub, "python", "hair_packed", [store, keys, outline_in])
+    # Ghost (the user's pick of the t164 sheet, 2026-12-09; config.OTHERS_MODES): the made mesh smooth shaded in each
+    # lock's colour, see-through, one packed fragment a lock as the outline; kept by the same rule (made_ghost_keep)
+    g_norm = _node(sub, "normal", "made_ghost_normals", [made_view], type=0)
+    g_col = _wrangle(sub, "made_ghost_color", VEX_GHOST_SURFACE, PRIM, [g_norm, spines])
+    _node(sub, "pack", "made_ghost_pack", [g_col], packbyname=1, nameattribute="name", packedfragments=0,
+          transfer_attributes="name")
+    g_keep = _node(sub, "python", "made_ghost_keep", [spines, fx_stack])
+    g_keep.parm("python").set("from apps.houdini import grooming_adapter\n"
+                              "grooming_adapter.cook_outline_keep(hou.pwd(), %r, %r, %r, %r)\n"
+                              % (names, parms, ghost_vex_tag(), "made_ghost_pack"))
+    # which drawing of the others hair_packed embeds: none with nothing in focus or Hidden; the ghost; the outline
+    # (Outline, Nearby)
+    outline_in = _node(sub, "switch", "outline_in_use", [no_outline, keep, g_keep])
+    outline_in.parm("input").setExpression(
+        'if(strlen(chs("../focus_ids")) == 0, 0, if(ch("../%s") == 0, 2, if(ch("../%s") == 3, 0, 1)))'
+        % (config.OTHERS_PARM, config.OTHERS_PARM))
+    # Nearby: the locks with an outline point within NEARBY_CM of a lock in focus (read only in that mode)
+    near_focus = _wrangle(sub, "made_near_focus", VEX_NEAR_FOCUS, POINT, [outline_lines])
+    near = _wrangle(sub, "made_near", VEX_NEAR, POINT, [outline_lines, near_focus])
+    near_in = _node(sub, "switch", "near_in_use", [no_outline, near])
+    near_in.parm("input").setExpression('if(strlen(chs("../focus_ids")) > 0 && ch("../%s") == 2, 1, 0)'
+                                        % config.OTHERS_PARM)
+    packed = _node(sub, "python", "hair_packed", [store, keys, outline_in, near_in])
     packed.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_hair_packed(hou.pwd())\n")
     # packed prims carry their colour inside (cook_hair_packed, see-through ones too); this colours the
@@ -4889,6 +4946,10 @@ PARM_HELP: dict[str, str] = {
     "fx_solo": INTERNAL + "the soloed effects (view state, never published).",
     config.PICKS_PARM: INTERNAL + "Edit points' picks (each pick is an undo step; cooks nothing).",
     "xray_opacity": INTERNAL + "X-ray opacity per strand of locks out of focus.",
+    "others_mode": INTERNAL + "How the locks out of focus are drawn: Ghost, Outline, Nearby, Hidden (the panel's "
+                   "view setting).",
+    "edit_xray": INTERNAL + "The locks in focus drawn as a wire over everything while Edit points runs (the panel's "
+                 "view setting).",
     "drag_factor": INTERNAL + "share of strands drawn on locks being dragged.",
     "cook_all": INTERNAL + "unused; kept so older scenes load without a warning.",
 }
@@ -5156,6 +5217,14 @@ def _parm_templates() -> hou.ParmTemplateGroup:
                                  default_value=(config.GHOST_ALPHA,), min=0.0, max=1.0)
     xray.hide(True)
     ptg.append(xray)
+    others = hou.IntParmTemplate(config.OTHERS_PARM, "Locks out of focus drawn as", 1,
+                                 default_value=(config.OTHERS_MODES.index(config.OTHERS_DEFAULT),), min=0,
+                                 max=len(config.OTHERS_MODES) - 1)
+    others.hide(True)
+    ptg.append(others)
+    exr = hou.ToggleParmTemplate(config.EDIT_XRAY_PARM, "Edited locks in X-ray", default_value=False)
+    exr.hide(True)
+    ptg.append(exr)
     drag_f = hou.FloatParmTemplate("drag_factor", "Strand fraction of dragged locks", 1, default_value=(1.0,))
     drag_f.hide(True)
     ptg.append(drag_f)

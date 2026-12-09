@@ -326,6 +326,12 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         level = getattr(self.view, "xray_level", None)
         if level is not None:
             self.set_xray(level())
+        others = getattr(self.view, "others_mode", None)
+        if others is not None:
+            self.set_others_mode(others())
+        exr = getattr(self.view, "edit_xray_on", None)
+        if exr is not None:
+            self.set_edit_xray(exr())
 
     def set_xray(self, level: str) -> bool:
         """X-ray strength of the locks out of focus (the artist's own choice, kept by the panel)."""
@@ -336,6 +342,21 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         if self.state_owns_view():   # one writer while Edit points is on: the level is set again when it ends
             return False
         return self._run("X-ray", lambda: call(self.node, alpha) or True) is not None
+
+    def set_others_mode(self, mode: str) -> bool:
+        """How the locks out of focus are drawn (config.OTHERS_MODES; the artist's choice, kept by the panel). A view
+        setting: no undo step, and Edit points does not write it, so it applies while the tool runs too."""
+        call = getattr(self.adapter, "set_others_mode", None)
+        if call is None or self.node is None or mode not in config.OTHERS_MODES:
+            return False
+        return self._run("Other locks", lambda: call(self.node, mode) or True) is not None
+
+    def set_edit_xray(self, on: bool) -> bool:
+        """The edited locks in X-ray while Edit points runs (the points state draws them)."""
+        call = getattr(self.adapter, "set_edit_xray", None)
+        if call is None or self.node is None:
+            return False
+        return self._run("X-ray", lambda: call(self.node, bool(on)) or True) is not None
 
     def data(self) -> model.GroomData:
         return self.adapter.read_data(self.node)
@@ -2242,6 +2263,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("confirm_all", controller.confirm_all)
     ui.on("solo_visible", controller.solo_visible)
     ui.on("set_xray", controller.set_xray)
+    ui.on("set_others_mode", controller.set_others_mode)
+    ui.on("set_edit_xray", controller.set_edit_xray)
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
     ui.on("set_overlay", controller.set_overlay)

@@ -38,4 +38,5 @@ def test_the_outline_key_leaves_out_what_only_the_hair_reads():
 def test_the_keep_reads_the_pack_and_is_what_the_display_switch_takes():
     src = open(_build_hda().__file__, encoding="utf-8").read()
     assert '"made_outline_keep", [spines, fx_stack]' in src            # the pack is not an input (cooked first)
-    assert '"outline_in_use", [no_outline, keep]' in src
+    assert '"outline_in_use", [no_outline, keep, g_keep]' in src       # Ghost (the default) is the third
+    assert '"made_ghost_keep", [spines, fx_stack]' in src

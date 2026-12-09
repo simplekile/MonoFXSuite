@@ -241,6 +241,13 @@ SLIDER_STEPS = 1000
 # ---------------------------------------------------------------------------
 # Font size of the panel on top of Houdini's own scale. Medium (the default) is what was called Small:
 # the user found Normal too big; prefs saved under the old names move by value (_UI_SIZE_RENAMED).
+# Settings > Other locks while editing: what each choice draws (the t164 sheet, the user's pick 2026-12-09)
+OTHERS_TIPS: dict[str, str] = {
+    "Ghost": "Each lock's shape, smooth and see-through in its own colour",
+    "Outline": "Each lock's outline as a thin wire",
+    "Nearby": "Only the outlines of locks within %g cm of the ones you edit" % config.NEARBY_CM,
+    "Hidden": "Draw only the locks you edit",
+}
 UI_SIZES: dict[str, float] = {"Small": 0.8, "Medium": 0.9, "Large": 1.0, "Larger": 1.15, "Largest": 1.3,
                               "Huge": 1.5}
 DEFAULT_UI_SIZE = "Medium"
@@ -1979,6 +1986,31 @@ class GroomingUI(QWidget):
         save_prefs(prefs)
         self._fire("set_xray", name)
 
+    def others_mode(self) -> str:
+        return self._others_mode
+
+    def edit_xray_on(self) -> bool:
+        return self._edit_xray
+
+    def set_others_mode(self, name: str) -> None:
+        """How the locks out of focus are drawn (Ghost / Outline / Nearby / Hidden), saved for this user and sent to
+        the node: a view setting, no undo step."""
+        if name not in config.OTHERS_MODES:
+            return
+        self._others_mode = name
+        prefs = load_prefs()
+        prefs["others"] = name
+        save_prefs(prefs)
+        self._fire("set_others_mode", name)
+
+    def set_edit_xray(self, on: bool) -> None:
+        """The edited locks drawn as a wire over everything while Edit points runs, saved for this user."""
+        self._edit_xray = bool(on)
+        prefs = load_prefs()
+        prefs["edit_xray"] = self._edit_xray
+        save_prefs(prefs)
+        self._fire("set_edit_xray", self._edit_xray)
+
     def set_ui_size(self, name: str) -> None:
         """The panel's own UI size (on top of Houdini's scale), saved for this user."""
         if name not in UI_SIZES:
@@ -2048,6 +2080,10 @@ class GroomingUI(QWidget):
         self._xray_level = load_prefs().get("xray", config.XRAY_DEFAULT)
         if self._xray_level not in config.XRAY_LEVELS:
             self._xray_level = config.XRAY_DEFAULT
+        self._others_mode = load_prefs().get("others", config.OTHERS_DEFAULT)
+        if self._others_mode not in config.OTHERS_MODES:
+            self._others_mode = config.OTHERS_DEFAULT
+        self._edit_xray = bool(load_prefs().get("edit_xray", False))
         self._top_view = QWidget()   # wide: the view controls (Display, Color by, Deform, Isolate, X-ray) go here
         tv = QHBoxLayout(self._top_view)
         tv.setContentsMargins(0, 0, 0, 0)
@@ -2070,11 +2106,26 @@ class GroomingUI(QWidget):
             act.setCheckable(True)
             act.triggered.connect(lambda _c=False, n=name: self.set_xray_level(n))
         xray.aboutToShow.connect(lambda: [a.setChecked(a.text() == self._xray_level) for a in xray.actions()])
+        # the user's pick of the t164 sheet (2026-12-09): how the other locks are drawn while some are edited, and the
+        # edited ones in X-ray
+        others = menu.addMenu("Other locks while editing")
+        for name in config.OTHERS_MODES:
+            act = others.addAction(name)
+            act.setCheckable(True)
+            act.setToolTip(OTHERS_TIPS[name])
+            act.triggered.connect(lambda _c=False, n=name: self.set_others_mode(n))
+        others.addSeparator()
+        exr = others.addAction("Edited locks in X-ray")
+        exr.setCheckable(True)
+        exr.setToolTip("Draw the locks you edit as a wire over everything, so they read inside the groom")
+        exr.triggered.connect(lambda on: self.set_edit_xray(on))
+        others.aboutToShow.connect(lambda: [a.setChecked(a.text() == self._others_mode or
+                                                         (a is exr and self._edit_xray)) for a in others.actions()])
         menu.addSeparator()
         menu.addAction(_lucide_icon("sliders", self.z.px(15)), "Node settings and undo cache…").triggered.connect(
             lambda: self.show_settings(self._ask("settings_info") or {}))
         self._settings_btn.setMenu(menu)
-        self._settings_menus = {"font": fonts, "xray": xray}
+        self._settings_menus = {"font": fonts, "xray": xray, "others": others}
         self._settings_btn.setVisible(False)    # W1: File holds the settings now
         lay.addWidget(self._settings_btn)
         self._dock_btn = self._icon_button("panel-right", "Dock: put the panel in a Houdini pane tab (drag the tab out"

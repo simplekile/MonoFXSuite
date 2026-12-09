@@ -611,6 +611,7 @@ class PointsTool(object):
                 d.show(False)
             except hou.Error:
                 pass
+        self._xray_off()
         if self.handle is not None:
             try:
                 with hou.undos.disabler():
@@ -642,6 +643,8 @@ class PointsTool(object):
         elif name in (config.DATA_PARM, "regions", "isolate_ids"):
             self.stale = True
             _defer(self.refresh)
+        elif name == config.EDIT_XRAY_PARM:
+            _defer(self.redraw)                 # the panel's X-ray of the edited locks
 
     def refresh(self) -> None:
         """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture."""
@@ -1028,7 +1031,61 @@ class PointsTool(object):
                               "picked": picked_locks, "pick_prims": g_pick.intrinsicValue("primitivecount")}
         self.ring_key = None                    # rings again on the next draw
         STATS["drawn_handles"] = sum(len(W[i]) for i in self.order) if editing else 0
+        self._xray_edited(editing)
         self._redraw_viewport()
+
+    def _xray_edited(self, editing: bool) -> None:
+        """X-ray of the edited locks (the panel's view setting `edit_xray`, the user's pick 2026-12-09): the picked
+        locks' made outline as a wire drawn over everything, so the lock reads inside the groom and behind the
+        others. A SimpleDrawable: only it draws in X-ray. Kept by the outline's cook and the locks."""
+        ids = sorted(i for i in self.picks.locks if i in self.shown)
+        on = editing and bool(ids) and self.node is not None and _ga().edit_xray(self.node)
+        if not on:
+            self._xray_off()
+            return
+        try:
+            sop = self.node.node("made_outline_lines")
+            g = sop.geometry() if sop is not None else None
+        except hou.Error:
+            g = None
+        if g is None:
+            self._xray_off()
+            return
+        key = (sop.cookCount(), tuple(ids))
+        if key != getattr(self, "xray_key", None) or getattr(self, "d_xray", None) is None:
+            np = _np()
+            out = hou.Geometry(g)
+            if out.findPrimAttrib("card_lock") is not None:
+                lk = np.frombuffer(out.primIntAttribValuesAsString("card_lock"), dtype=np.int32)
+                drop = np.nonzero(~np.isin(lk, ids))[0]
+                prims = out.prims()
+                out.deletePrims([prims[int(i)] for i in drop])
+            for a in ("Cd", "Alpha"):
+                for at in (out.findPrimAttrib(a), out.findPointAttrib(a)):
+                    if at is not None:
+                        at.destroy()
+            out.addAttrib(hou.attribType.Prim, "Cd", tuple(WHITE))
+            d = getattr(self, "d_xray", None)
+            if d is None:
+                d = hou.SimpleDrawable(self.scene_viewer, out, STATE.replace(":", "_") + "_edit_xray")
+                d.setXray(True)
+                d.setDrawOutline(False)
+                d.setTransform(self.xf)
+                d.enable(True)
+                self.d_xray = d
+            else:
+                d.setGeometry(out)
+            self.xray_key = key
+            STATS["edit_xray"] = {"locks": ids, "prims": out.intrinsicValue("primitivecount")}
+        self.d_xray.show(True)
+
+    def _xray_off(self) -> None:
+        d = getattr(self, "d_xray", None)
+        if d is not None:
+            try:
+                d.show(False)
+            except hou.Error:
+                pass
 
     def _shapes(self, ids) -> "hou.Geometry":
         """The drawn shapes of these locks as one geometry (each lock's kept in `hl_cache` until the next load)."""

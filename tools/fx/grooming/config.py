@@ -75,6 +75,17 @@ XRAY_LEVELS: dict[str, float] = {"Light": 0.08, "Medium": 0.15, "Strong": 0.25, 
 XRAY_DEFAULT = "Medium"
 GHOST_TINT = (0.30, 0.31, 0.35)
 GHOST_MIX = 0.5               # how far the others' colour goes to GHOST_TINT
+# How the locks out of focus are drawn (the user's pick of the t164 X-ray sheet, 2026-12-09; a view state kept by the
+# panel, hidden parm `others_mode`): Ghost = each lock's made mesh, smooth shaded (point normals), no wire, in its own
+# colour, see-through at GHOST_SURFACE_ALPHA (sheet tile 12); Outline = P7 D's coloured wire; Nearby = that wire only
+# for the locks within NEARBY_CM of a lock in focus; Hidden = nothing. The X-ray of the edited lock (`edit_xray`)
+# draws the locks in focus as a wire over everything (the points state's X-ray drawable).
+OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden")
+OTHERS_DEFAULT = "Ghost"
+OTHERS_PARM = "others_mode"
+EDIT_XRAY_PARM = "edit_xray"
+GHOST_SURFACE_ALPHA = 0.2     # one surface a lock, not thousands of strands: a higher alpha than GHOST_ALPHA
+NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 
 # Publish layout (department name "grooming").

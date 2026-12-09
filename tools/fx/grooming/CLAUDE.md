@@ -2071,6 +2071,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   A frizz edit with a lock in focus recooked every lock's made mesh before (~55 ms a release). The pack must not be
   wired as an input: a Python SOP cooks every input first. A new attribute the made mesh reads only needs a quoted
   name in its VEX. Check: hython `tests/houdini/grooming/accept_outline_keep.py`.
+- Other locks while editing (the user's pick of the t164 X-ray sheet, 2026-12-09; Settings > "Other locks while
+  editing", panel prefs `others` / `edit_xray`, sent to the hidden parms `others_mode` / `edit_xray`, undo off, in
+  `_KEY_SKIP_PARMS`, also while Edit points runs): **Ghost** (default; replaces the sheet's "Dim") = each lock's made
+  mesh with point normals, in its own colour, Alpha `GHOST_SURFACE_ALPHA` 0.2, packed per lock (`made_ghost_*`, kept
+  by `cook_outline_keep(..., source="made_ghost_pack")` with its own tag); **Outline** = P7 D's wire; **Nearby** =
+  that wire only for locks with an outline point within `NEARBY_CM` 3 of a lock in focus (`made_near`, `pcfind`,
+  read by `_near_locks`; 35 of 60 others round hair_bang_01, mostly the crown); **Hidden** = none (packed prims stay,
+  empty). The switch `outline_in_use` picks none / outline / ghost. Ghost is lit and translucent only because the
+  display embeds it inside packed prims: a SimpleDrawable or GeometryDrawable drew no alpha or flat (t164).
+  "Edited locks in X-ray" = the points state's SimpleDrawable (`_xray_edited`, `setXray`) of the picked locks'
+  `made_outline_lines`, white, redrawn on the parm's change. Grabs: sandbox `t164_tip/xray/modes/`.
 - L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
