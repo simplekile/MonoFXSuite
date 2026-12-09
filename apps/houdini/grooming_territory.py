@@ -189,6 +189,22 @@ def digest(*arrays) -> str:
     return h.hexdigest()
 
 
+_DIGESTS: dict = {}     # t169: memo key -> (the arrays last digested, their digest)
+
+
+def _digest_kept(key, *arrays) -> str:
+    """`digest(*arrays)`, kept per `key` while the arrays hold the same values: every edit digested each lock's mask
+    and each baked layer's paint again (124 digests of 24,320 values, ~0.03 s an edit on a baked Helen)."""
+    np = _np()
+    hit = _DIGESTS.get(key)
+    if hit is not None and len(hit[0]) == len(arrays) and all(
+            b.shape == np.shape(a) and np.array_equal(a, b) for a, b in zip(arrays, hit[0])):
+        return hit[1]
+    d = digest(*arrays)
+    _DIGESTS[key] = (tuple(np.array(a, copy=True) for a in arrays), d)
+    return d
+
+
 def overlay_colours(owners: Sequence[Sequence[int]], colours: dict[int, tuple]) -> list[tuple[float, float, float]]:
     """Color by Territory, per prim: grey where no lock grows, the lock's colour where one does, white where several
     share (the W0 pictures' key)."""
@@ -264,7 +280,8 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     for lid in roots:
         m = mask.get(lid)
         keys[lid] = lock_key(roots[lid], radii[lid], groups_of.get(lid, ""), spread[lid], lid in take,
-                             strength.get(lid, 1.0), digest(m) if m is not None else "")
+                             strength.get(lid, 1.0),
+                             _digest_kept(("mask", node.sessionId(), lid), m) if m is not None else "")
     need_adj = any(v is None or v > 0 for v in spread.values())
     adjacency = ga._scalp_adjacency(scalp, centroids, sinfo["vt"]) if need_adj else None
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
@@ -321,7 +338,7 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, divide=None) -> dic
         w = tables.get(int(r["lock"]))
         if w is None:
             continue
-        if digest(md.v[pid], md.a[pid]) != r.get("digest"):
+        if _digest_kept(("baked", node.sessionId(), pid), md.v[pid], md.a[pid]) != r.get("digest"):
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
         if divide is not None:
@@ -408,8 +425,12 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
         else:
             idx, own, lists, w, dv = [], [], [], [], []
         t2 = time.perf_counter()
-        _write_local(node, data, p, frozen, idx, own, lists, w, ch, dv)
-        out.update(mode="local", points=len(idx), locks=sorted(rule_ch), named=sorted(ch - rule_ch))
+        # t169: no key changed (a twist, a section width, a handle along a lock whose mesh stays): when the named locks'
+        # owner_dist comes out as stored too, the split is left as it is (a write and every node reading it, ~0.1 s)
+        wrote = _write_local(node, data, p, frozen, idx, own, lists, w, ch, dv,
+                             skip_same=not rule_ch and "bake" not in out)
+        out.update(mode="local" if wrote else "same", points=len(idx), locks=sorted(rule_ch),
+                   named=sorted(ch - rule_ch))
     else:
         reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
@@ -494,7 +515,9 @@ def _common(node, data, p, frozen) -> None:
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(ga.PARM_REGIONS).set(frozen)
-    node.parm(config.DATA_PARM).set(data.to_json())
+    text = data.to_json()
+    if node.parm(config.DATA_PARM).unexpandedString() != text:     # t169: the same text set again recooked the spines
+        node.parm(config.DATA_PARM).set(text)
 
 
 def _set_divs(frozen, rows, divs, arrays: dict) -> None:
@@ -510,9 +533,10 @@ def _set_divs(frozen, rows, divs, arrays: dict) -> None:
     arrays[ga.ATTR_OWNER_DIV] = [[float(x) for x in dv] for dv in divs]
 
 
-def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=()) -> None:
+def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=(), skip_same: bool = False) -> bool:
+    """The local split's write. `skip_same` (no owner changes): nothing is written when every owner_dist measured
+    again is the stored value and the stored inputs are these; returns whether it wrote."""
     ga = _ga()
-    frozen = hou.Geometry(frozen)
     all_own = frozen.pointIntListAttribValues(ga.ATTR_LOCK_OWNERS)       # read in bulk, not a point at a time
     has_d = frozen.findPointAttrib(ga.ATTR_OWNER_DIST) is not None
     all_d = frozen.pointFloatListAttribValues(ga.ATTR_OWNER_DIST) if has_d else ()
@@ -520,10 +544,6 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
     if has_d:
         for i in idx:
             old_d[i] = dict(zip(all_own[i], all_d[i]))
-    has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
-    if not has_w and any(weights):
-        frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
-        has_w = True
     # owner_dist: kept for owners that stay, measured for new owners and for the changed locks (their mesh may move)
     # wherever they own skin now; a changed lock's other points (outside idx) too
     at = {i: own for i, own in zip(idx, owners)}
@@ -535,6 +555,15 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
             at[i] = list(all_own[i])
             old_d[i] = dict(zip(at[i], all_d[i]))
     dists = _owner_dists(node, at, old_d, set(changed)) if has_d else {}
+    if (skip_same and not idx and all(dists.get(i) == list(all_d[i]) for i in more)
+            and frozen.findGlobalAttrib(ATTR_INPUTS) is not None
+            and frozen.attribValue(ATTR_INPUTS) == json.dumps({str(k): v for k, v in sorted(p["keys"].items())})):
+        return False
+    frozen = hou.Geometry(frozen)
+    has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
+    if not has_w and any(weights):
+        frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
+        has_w = True
     if idx:
         # the single owner in bulk, the arrays in one go (`set_point_arrays`): a call a point cost seconds when an
         # edit reached the whole scalp (a baked lock's Spread has no limit)
@@ -552,6 +581,7 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
     if drows:
         ga.set_point_arrays(frozen, {ga.ATTR_OWNER_DIST: [dists[i] for i in drows]}, drows)
     _common(node, data, p, frozen)
+    return True
 
 
 def _write_full(node, data, p, old, owners, lists, weights, divs=()) -> None:

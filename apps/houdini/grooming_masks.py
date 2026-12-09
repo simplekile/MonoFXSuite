@@ -680,54 +680,122 @@ def _region_tables(top, geo) -> dict:
             h.update(geo.primIntAttribValuesAsString(name))
     h.update(str(geo.intrinsicValue("pointcount")).encode())
     weights = _owner_weights(geo)
-    if weights is not None:
-        h.update(repr(weights).encode())
+    _hash_rows(h, b"w", weights)
     divs = _owner_divs(geo)
-    if divs is not None:
-        h.update(b"div" + repr(divs).encode())
+    _hash_rows(h, b"div", divs)
     key = h.digest()
     hit = _REGION_POINTS.get(top.sessionId())
     if hit is not None and hit[0] == key:
         return hit[1]
     np = _np()
     vertex_prim, vertex_point = _vertex_tables(geo)
-    prims_of: dict[int, list[int]] = {}
-    for pr, own in enumerate(geo.primIntListAttribValues("lock_owners")):
-        for lock_id in own:
-            prims_of.setdefault(lock_id, []).append(pr)
-    by_lock, verts = {}, {}
     n_prims = geo.intrinsicValue("primitivecount")
-    inside = np.zeros(n_prims, dtype=bool)
-    owners = np.zeros(n_prims, dtype=np.float32)
-    for lock_id, prims in prims_of.items():
-        inside[:] = False
-        inside[prims] = True
-        owners[prims] += 1
-        verts[lock_id] = np.nonzero(inside[vertex_prim])[0]
-        by_lock[lock_id] = np.unique(vertex_point[verts[lock_id]])
+    owner_lists = geo.primIntListAttribValues("lock_owners")
+    prims_of, verts, by_lock, owners = region_split_tables(np, owner_lists, n_prims, vertex_prim, vertex_point)
     divisor = None
     if weights is not None or divs is not None:
         # note 49 Overlap: per lock, what its density is divided by on each of its prims (all weights / its own; the
         # number of owners where the prim has no weights), as the network's region_cut writes share_w; v0.4 Territory:
         # the split's own divisors (owner_div: Share adds, 1) where a prim has them
-        divisor = {}
-        lists = geo.primIntListAttribValues("lock_owners")
-        for pr, own in enumerate(lists):
-            w = weights[pr] if weights is not None else ()
-            dv = divs[pr] if divs is not None else ()
-            for k, lock_id in enumerate(own):
-                if len(dv) == len(own) and own:
-                    d = float(dv[k])
-                else:
-                    d = (sum(w) / max(w[k], 1e-6)) if len(w) == len(own) and own else float(len(own))
-                divisor.setdefault(lock_id, []).append(d)
-        divisor = {k: np.asarray(v, dtype=np.float64) for k, v in divisor.items()}
+        divisor = region_divisors(np, owner_lists, weights, divs)
     tables = {"points": by_lock, "verts": verts, "prims": {k: np.asarray(v, dtype=np.int64) for k, v in prims_of.items()},
               "divisor": divisor,
               "owners": owners, "vertex_prim": vertex_prim, "vertex_point": vertex_point,
               "corners": np.maximum(np.bincount(vertex_prim, minlength=n_prims), 1).astype(np.float32)}
     _REGION_POINTS[top.sessionId()] = (key, tables)
     return tables
+
+
+def region_divisors(np, owner_lists, weights, divs) -> dict:
+    """Per lock what its density is divided by on each of its prims, in prim order (a lock listed twice on a prim
+    twice): the prim's `owner_div` where it lists one per owner, else all its weights / the lock's own where it lists one
+    per owner, else its owner count. The same numbers as the loop over every owner of every prim it replaces (t169: a prim's
+    weights are summed by Python's own sum())."""
+    import itertools
+    n = len(owner_lists)
+    cnt = np.fromiter(map(len, owner_lists), np.int64, n)
+    total = int(cnt.sum())
+    if not total:
+        return {}
+    flat = np.fromiter(itertools.chain.from_iterable(owner_lists), np.int64, total)
+    pr = np.repeat(np.arange(n, dtype=np.int64), cnt)
+    k = np.arange(total, dtype=np.int64) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+    out = cnt[pr].astype(np.float64)
+
+    def lists(rows):
+        if rows is None:
+            return None
+        c = np.fromiter(map(len, rows), np.int64, n)
+        f = np.fromiter(itertools.chain.from_iterable(rows), np.float64, int(c.sum()))
+        return c, f, np.cumsum(c) - c
+
+    w, d = lists(weights), lists(divs)
+    if w is not None:
+        wc, wf, ws = w
+        use = (wc == cnt)[pr]
+        if use.any():
+            # each prim's sum by Python's own sum(), which compensates since 3.12 (a plain left-to-right sum was 1 ulp
+            # off on some prims)
+            wsum = np.fromiter((sum(r) for r in weights), np.float64, n)
+            e = np.nonzero(use)[0]
+            out[e] = wsum[pr[e]] / np.maximum(wf[ws[pr[e]] + k[e]], 1e-6)
+    if d is not None:
+        dc, df, ds = d
+        e = np.nonzero((dc == cnt)[pr])[0]
+        out[e] = df[ds[pr[e]] + k[e]]
+    order = np.argsort(flat, kind="stable")
+    fl, vals = flat[order], out[order]
+    uniq, start = np.unique(fl, return_index=True)
+    bounds = np.append(start, len(fl))
+    return {int(l): vals[bounds[i]:bounds[i + 1]] for i, l in enumerate(uniq)}
+
+
+def region_split_tables(np, owner_lists, n_prims: int, vertex_prim, vertex_point):
+    """Per lock (in the order locks first appear by prim) its prims (int64, ascending, a lock listed twice on a prim
+    twice), its vertices (the vertices of its prims, ascending) and its points (unique, ascending); and per prim how many
+    distinct locks own it (float32). In a few sorts: a pass over the whole scalp per lock (62 on Helen) and the prims
+    walked in Python were 0.1 s of every edit that changed the split (t169)."""
+    import itertools
+    counts = np.fromiter((len(o) for o in owner_lists), np.int64, len(owner_lists))
+    flat = np.fromiter(itertools.chain.from_iterable(owner_lists), np.int64, int(counts.sum()))
+    owners = np.zeros(n_prims, dtype=np.float32)
+    if not len(flat):
+        return {}, {}, {}, owners
+    pr_of = np.repeat(np.arange(len(owner_lists), dtype=np.int64), counts)
+    order = np.argsort(flat, kind="stable")
+    lk_s, pr_s = flat[order], pr_of[order]
+    uniq, start = np.unique(lk_s, return_index=True)
+    bounds = np.append(start, len(lk_s))
+    seq = uniq[np.argsort(order[start], kind="stable")]          # locks by their first place in the lists
+    slot = {int(l): k for k, l in enumerate(uniq)}
+    # distinct (lock, prim) pairs: a prim's owner count and the vertices each lock has
+    keep = np.ones(len(lk_s), bool)
+    keep[1:] = (lk_s[1:] != lk_s[:-1]) | (pr_s[1:] != pr_s[:-1])
+    dl, dp = lk_s[keep], pr_s[keep]
+    owners += np.bincount(dp, minlength=n_prims)[:n_prims].astype(np.float32)
+    vorder = np.argsort(vertex_prim, kind="stable")
+    vcount = np.bincount(vertex_prim, minlength=n_prims)
+    vstart = np.concatenate([[0], np.cumsum(vcount)[:-1]])
+    rep = vcount[dp]
+    total = int(rep.sum())
+    run = np.repeat(np.cumsum(rep) - rep, rep)
+    vidx = vorder[np.repeat(vstart[dp], rep) + (np.arange(total, dtype=np.int64) - run)]
+    vl = np.repeat(dl, rep)
+    o = np.lexsort((vidx, vl))
+    vl, vidx = vl[o], vidx[o]
+    vb = np.searchsorted(vl, uniq, side="left"), np.searchsorted(vl, uniq, side="right")
+    pts = vertex_point[vidx]
+    span = int(vertex_point.max()) + 1 if len(vertex_point) else 1
+    pk = np.unique(vl * span + pts)
+    pl, pp = pk // span, pk % span
+    pb = np.searchsorted(pl, uniq, side="left"), np.searchsorted(pl, uniq, side="right")
+    prims_of, verts, by_lock = {}, {}, {}
+    for l in seq:
+        k = slot[int(l)]
+        prims_of[int(l)] = pr_s[bounds[k]:bounds[k + 1]]
+        verts[int(l)] = vidx[vb[0][k]:vb[1][k]]
+        by_lock[int(l)] = pp[pb[0][k]:pb[1][k]].astype(vertex_point.dtype)
+    return prims_of, verts, by_lock, owners
 
 
 _REGION_KEYS: dict[int, tuple[bytes, dict]] = {}     # node session id -> (digest of the split and the skin, keys)
@@ -745,12 +813,8 @@ def region_keys(top, geo) -> dict[int, tuple]:
                        ("share", geo.primIntAttribValuesAsString), ("owners_h", geo.primIntAttribValuesAsString)):
         if geo.findPrimAttrib(name) is not None:
             h.update(read(name))
-    weights = _owner_weights(geo)      # note 49 Overlap: the weights change each owner's part of a prim
-    if weights is not None:
-        h.update(repr(weights).encode())
-    divs = _owner_divs(geo)             # v0.4 Territory: so do the split's divisors
-    if divs is not None:
-        h.update(b"div" + repr(divs).encode())
+    _hash_rows(h, b"w", _owner_weights(geo))    # note 49 Overlap: the weights change each owner's part of a prim
+    _hash_rows(h, b"div", _owner_divs(geo))     # v0.4 Territory: so do the split's divisors
     key = h.digest()
     hit = _REGION_KEYS.get(top.sessionId())
     if hit is not None and hit[0] == key:
@@ -772,6 +836,18 @@ def region_keys(top, geo) -> dict[int, tuple]:
                         *(float(x) for x in c.sum(0)), *(float(x) for x in (c * weight[prims][:, None]).sum(0)))
     _REGION_KEYS[top.sessionId()] = (key, out)
     return out
+
+
+def _hash_rows(h, tag: bytes, rows) -> None:
+    """Adds per-prim float lists to a cache key: their lengths and values as bytes (t169: their repr() was ~0.02 s an
+    edit on a baked Helen)."""
+    if rows is None:
+        return
+    import itertools
+    np = _np()
+    n = np.fromiter(map(len, rows), np.int64, len(rows))
+    h.update(tag + n.tobytes())
+    h.update(np.fromiter(itertools.chain.from_iterable(rows), np.float64, int(n.sum())).tobytes())
 
 
 def _owner_weights(geo):

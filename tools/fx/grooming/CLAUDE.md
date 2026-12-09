@@ -2682,3 +2682,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     - A swatch button with a menu: the hair presets, Custom… (modeless QColorDialog), None (Reset).
     - Bold = set here; the tooltip says where an inherited value comes from.
     - One undo step a change (`ShadeMixin.set_viewport_color`); nothing to reset writes nothing.
+- Edit speed t169 (2026-12-09, lead 105's brief after 107's t168 GUI report; sandbox `tests/t169_edit_speed/`, notes in
+  the shared notes folder `t169_edit_speed.md`):
+  - Cause of the 3-5x: not a regression of the network. Plain Helen at 3093be9 edits as at t160 (0.23-0.46 s). The
+    dense Helen is slower because of its rail locks (schema 12 Loop records, bbdeb2f / d3de372): `lock_keys` repr'd
+    each lock's `rail_d` (~2,000 floats) three times (0.18 s an edit), `strand_smooth` looked the rails up by
+    `primuv` per strand point, and `fx_section_rank` ran its detail pass on rail locks it then left as they were.
+  - Fixes, all byte-equal: numeric array prim attributes go into `lock_keys` as bytes, digested once a lock;
+    `rail_spine` reads the spine's arrays once a strand and `rail_put` lerps them (`spine_v` / `spine_f`, the same
+    bits as primuv on an open polyline; `lerp()` is not); `rail_choose` picks the rails once a strand;
+    `fx_section_rank` returns at once where `fx_sec[3]` > 0. VEX trap met: a variable named `it` in `strand_smooth`
+    took the smoothing count of the same name and moved 3.8 M points (now `rit` / `rib` / `rft` / `rfb`).
+  - The split's tables (`grooming_masks.region_split_tables`, `region_divisors`) are numpy (pytest
+    `tests/test_grooming_edit_speed.py` holds them to the loops they replace; a prim's weights are summed with
+    Python's `sum()`, which compensates since 3.12: a left-to-right numpy sum was 1 ulp off); the cache keys hash the
+    weight / divisor lists as bytes (`_hash_rows`), not their repr.
+  - Territory local update (when, never the rule): `_write_local(skip_same=)` writes nothing (mode "same") when no
+    key changed and every owner_dist measured again equals the stored one; the data parm is set only when its text
+    changed (the same text recooked the spines); `write_data` clears the stale note before the first set
+    (`_split_updates`); each lock's mask digest and each baked layer's paint digest are kept while their arrays hold
+    the same values (`_digest_kept`); `_mesh_near` reads list lengths with `map(len)`.
+  - What an edit regrows (dense Helen, hair_back_08): width, mid handle, twist, section, draw: that lock only; root
+    handle: it and the 4 locks of its whorl (the whorl's membership reads roots within 1.5 cm). A Share edit already
+    touches no neighbour, so the lead's "Share fast path" adds no regrowth saving there; the dense scene is a baked
+    split (its old density divisors), outside that path's guard anyway.
+  - Numbers (hython, dense Helen, medians of 3, quiet machine; before 3093be9 / after): width 1.31 / 0.68, mid 0.95 /
+    0.57, root 1.13 / 0.74, twist 1.04 / 0.60, section 1.02 / 0.62, draw 0.87 / 0.69, measure 1.09 / 0.96, Update
+    regions 1.30 / 0.85, live tick 0.74 / 0.36, first edit of a session 1.53 / 1.12. Over 0.7 s: root (5 locks regrow),
+    measure (`measure_records` ~0.4 s of Python: `_piece_faces`, `card_rings`), Update regions (a full split), the
+    first edit (the scalp's adjacency, 0.17 s once). Timings swing 1.5x when another Houdini cooks: alternate runs.
+  - The sample and dense scenes are not byte-stable from run to run at 3093be9 either (single-threaded: 2-3 states,
+    12-53 locks, points ~1e-7 apart); an eq check there passes when every run of the new build equals some run of the
+    old one (`py/bisect_saved.py` in the sandbox).

@@ -864,9 +864,22 @@ def write_data(node, data: model.GroomData, label: str) -> None:
             # than the lock's own reason (075's check: Exclude on helen_v01 read "out of date: excluded from hair")
             data.stale_why = [w for w in data.stale_why if w != OLD_REGIONS_WHY]
             data.mark_stale(OLD_REGIONS_WHY)
+        elif pending and not data.territory_bake and _split_updates(node):
+            # t169: the split's write clears the note anyway (`grooming_territory._common`); cleared here, its second
+            # store of the data is the same text and is skipped, so the spines are not cooked twice for one edit
+            data.clear_stale()
         node.parm(config.DATA_PARM).set(data.to_json())
         if pending:
             update_regions(node, data, pending)
+
+
+def _split_updates(node) -> bool:
+    """`update_regions` will split (and so write the data with its stale note cleared): the node holds a split by the
+    current rule (`grooming_territory.update` returns "none" otherwise)."""
+    parm = node.parm(PARM_REGIONS)
+    frozen = parm.evalAsGeometry() if parm is not None else None
+    return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
+            and region_rule(frozen) >= config.REGION_RULE)
 
 
 def _regions_by_older_rule(node) -> bool:
@@ -1512,11 +1525,15 @@ def _mesh_near(near) -> "logic.MeshNear":
     import numpy as np
     dists = near.primFloatListAttribValues("mesh_dist")
     locks = near.primIntListAttribValues("mesh_lock")
-    counts = np.fromiter((min(len(d), len(k)) for d, k in zip(dists, locks)), np.int64, len(dists))
-    if len(dists) and int(counts.min()) == int(counts.max()) == len(dists[0]) == len(locks[0])             and all(len(d) == len(k) for d, k in zip(dists, locks)):
+    # t169: the lengths by map(len) (a generator a prim and an all() over them were ~0.03 s an edit)
+    nd = np.fromiter(map(len, dists), np.int64, len(dists))
+    nk = np.fromiter(map(len, locks), np.int64, len(locks))
+    same = bool(np.array_equal(nd, nk))
+    counts = nd if same else np.minimum(nd, nk)
+    if len(dists) and same and int(counts.min()) == int(counts.max()):
         # every prim lists every lock (Helen: 61 each): one 2D array, no generator over 1.5 M entries
         return logic.MeshNear(np.asarray(dists, np.float64).reshape(-1), np.asarray(locks, np.int64).reshape(-1), counts)
-    if all(len(d) == len(k) for d, k in zip(dists, locks)):
+    if same:
         n = int(counts.sum())
         d = np.fromiter(itertools.chain.from_iterable(dists), np.float64, n)
         k = np.fromiter(itertools.chain.from_iterable(locks), np.int64, n)
@@ -2977,6 +2994,13 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     columns = []                    # per attribute its values by prim, read in one call
     for a in rattrs:
         name, size = a.name(), a.size()
+        if a.isArrayType() and a.dataType() in (hou.attribData.Float, hou.attribData.Int):
+            # t169: numeric arrays (a measured lock's records: rail_d ~2,000 floats a lock) as bytes, read in one call;
+            # repr'd three times a lock they were most of lock_keys (0.18 s on the dense Helen)
+            fl = a.dataType() == hou.attribData.Float
+            rows = geo.primFloatListAttribValues(name) if fl else geo.primIntListAttribValues(name)
+            columns.append((name, [np.asarray(r, np.float64 if fl else np.int64).tobytes() for r in rows]))
+            continue
         if a.isArrayType() or a.dataType() not in (hou.attribData.Float, hou.attribData.Int, hou.attribData.String):
             columns.append((name, [prim.attribValue(a) for prim in geo.iterPrims()]))
             continue
@@ -3066,7 +3090,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         modes.append(lock_mode)
         piece = pieces[row]
         idx = spine_points[row]
-        parts: list[Any] = [shared, [(name, values[row]) for name, values in columns]]
+        # the lock's prim attributes digested once (the three keys below share them)
+        parts: list[Any] = [shared, lock_key(x for name, values in columns for x in (name, values[row]))]
         parts.extend(arr[idx].tobytes() for arr in parrays)
         parts.append(rk.get(lid, ()))
         parts.append(tuple(sk[piece * 9:piece * 9 + 9]) if piece >= 0 else ())

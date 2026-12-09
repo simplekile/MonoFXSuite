@@ -2049,17 +2049,60 @@ float rail_ready(float rd[]) {
     append(rd, uf);
     return uf;
 }
-vector rail_at(float rd[]; int j; float x; int ns; float wm; float tm) {
+// t169: the spine's point values a rail strand reads, taken once a strand (rail_spine) and looked up by hand (spine_v /
+// spine_f): ~2,500 primuv a strand were most of a rail lock's regrow. On an open polyline primuv is a * (1 - f) + b * f at
+// x = u (n - 1), bit for bit (checked on 200,000 places, vectors and floats); any other spine keeps primuv (ok 0)
+int rail_spine(vector SP[]; vector SA[]; vector SM[]; float SW[]; float ST[]) {
+    if (primintrinsic(1, "typename", 0) != "Poly" || primintrinsic(1, "closed", 0)) return 0;
+    int pts[] = primpoints(1, 0);
+    int n = len(pts);
+    if (n < 2) return 0;
+    resize(SP, n); resize(SA, n); resize(SM, n);
+    int hw = haspointattrib(1, "edit_wf");
+    resize(SW, hw ? n : 0); resize(ST, hw ? n : 0);
+    for (int i = 0; i < n; i++) {
+        SP[i] = point(1, "P", pts[i]);
+        SA[i] = point(1, "lock_axis", pts[i]);
+        SM[i] = point(1, "lock_minor", pts[i]);
+        if (hw) { SW[i] = point(1, "edit_wf", pts[i]); ST[i] = point(1, "edit_tf", pts[i]); }
+    }
+    return 1;
+}
+vector spine_v(vector A[]; float u) {
+    int n = len(A);
+    float x = u * (n - 1);
+    int i = clamp(int(floor(x)), 0, n - 2);
+    float f = x - i;
+    return A[i] * (1 - f) + A[i + 1] * f;
+}
+float spine_f(float A[]; float u) {
+    int n = len(A);
+    float x = u * (n - 1);
+    int i = clamp(int(floor(x)), 0, n - 2);
+    float f = x - i;
+    return A[i] * (1 - f) + A[i + 1] * f;
+}
+vector rail_at(float rd[]; int j; float x; int ns; float wm; float tm; int ok; vector SP[]; vector SA[]; vector SM[];
+               float SW[]; float ST[]) {
     int i = clamp(int(floor(x)), 0, ns - 2);
     float f = clamp(x - i, 0, 1);
     int b = 4 + int(rd[0] + rd[1]) + (j * ns + i) * 3;
     float u = lerp(rd[b], rd[b + 3], f), da = lerp(rd[b + 1], rd[b + 4], f), db = lerp(rd[b + 2], rd[b + 5], f);
-    vector uv = set(u, 0, 0), uw = set(max(u, rd[len(rd) - 1]), 0, 0);
-    vector c = primuv(1, "P", 0, uv);
-    vector a = normalize(primuv(1, "lock_axis", 0, uw));
-    vector m = normalize(primuv(1, "lock_minor", 0, uw));
     float fw = 1, ft = 1;
-    if (haspointattrib(1, "edit_wf")) { fw = primuv(1, "edit_wf", 0, uv); ft = primuv(1, "edit_tf", 0, uv); }
+    vector c, a, m;
+    if (ok) {
+        float w = max(u, rd[len(rd) - 1]);
+        c = spine_v(SP, u);
+        a = normalize(spine_v(SA, w));
+        m = normalize(spine_v(SM, w));
+        if (len(SW)) { fw = spine_f(SW, u); ft = spine_f(ST, u); }
+    } else {
+        vector uv = set(u, 0, 0), uw = set(max(u, rd[len(rd) - 1]), 0, 0);
+        c = primuv(1, "P", 0, uv);
+        a = normalize(primuv(1, "lock_axis", 0, uw));
+        m = normalize(primuv(1, "lock_minor", 0, uw));
+        if (haspointattrib(1, "edit_wf")) { fw = primuv(1, "edit_wf", 0, uv); ft = primuv(1, "edit_tf", 0, uv); }
+    }
     return c + a * (da * wm * fw) + m * (db * tm * ft);
 }
 // the fractional rail of a chain (first rail j0, n rails) at a share xs across the width (the rails' own shares)
@@ -2096,7 +2139,9 @@ float rail_frac(float rd[]; int j0; int n; float x; int ns; float want) {
 // the bottom and the top chain there: the card's volume filled as a section fills it. The rails it lies between are
 // picked ONCE, at the middle of the loops, and kept along the whole strand: rails' offsets cross where the rim rounds
 // and on the slanted end, and a pick made again at each place jumped between them (strands hooked, t165 round 3)
-vector rail_place(float rd[]; float x; float ss; float tt; float wm; float tm) {
+// t169: the pick depends on the strand alone (s), so a strand makes it once (rail_choose) and places each point with it
+// (rail_put); picked again at each of a strand's ~125 path points it was most of a rail lock's regrow
+void rail_choose(float rd[]; float ss; int it; float ft; int ib; float fb) {
     int nt = int(rd[0]), nb = int(rd[1]), ns = int(rd[2]);
     float xr = 0.5 * rd[3] * (ns - 1);
     float lo = 1e30, hi = -1e30;
@@ -2106,11 +2151,28 @@ vector rail_place(float rd[]; float x; float ss; float tt; float wm; float tm) {
         hi = max(hi, a);
     }
     float want = lerp(lo, hi, clamp((ss + 1) * 0.5, 0, 1));
-    float ft = rail_frac(rd, 0, nt, xr, ns, want), fb = rail_frac(rd, nt, nb, xr, ns, want);
-    int it = min(int(floor(ft)), nt - 2), ib = min(int(floor(fb)), nb - 2);
-    vector top = lerp(rail_at(rd, it, x, ns, wm, tm), rail_at(rd, it + 1, x, ns, wm, tm), ft - it);
-    vector bot = lerp(rail_at(rd, nt + ib, x, ns, wm, tm), rail_at(rd, nt + ib + 1, x, ns, wm, tm), fb - ib);
+    ft = rail_frac(rd, 0, nt, xr, ns, want);
+    fb = rail_frac(rd, nt, nb, xr, ns, want);
+    it = min(int(floor(ft)), nt - 2);
+    ib = min(int(floor(fb)), nb - 2);
+}
+vector rail_put(float rd[]; float x; int it; float ft; int ib; float fb; float tt; float wm; float tm; int ok;
+                vector SP[]; vector SA[]; vector SM[]; float SW[]; float ST[]) {
+    int nt = int(rd[0]), ns = int(rd[2]);
+    vector top = lerp(rail_at(rd, it, x, ns, wm, tm, ok, SP, SA, SM, SW, ST),
+                      rail_at(rd, it + 1, x, ns, wm, tm, ok, SP, SA, SM, SW, ST), ft - it);
+    vector bot = lerp(rail_at(rd, nt + ib, x, ns, wm, tm, ok, SP, SA, SM, SW, ST),
+                      rail_at(rd, nt + ib + 1, x, ns, wm, tm, ok, SP, SA, SM, SW, ST), fb - ib);
     return lerp(bot, top, clamp((tt + 1) * 0.5, 0, 1));
+}
+vector rail_place(float rd[]; float x; float ss; float tt; float wm; float tm) {
+    int it, ib;
+    float ft, fb;
+    rail_choose(rd, ss, it, ft, ib, fb);
+    vector SP[], SA[], SM[];
+    float SW[], ST[];
+    int ok = rail_spine(SP, SA, SM, SW, ST);
+    return rail_put(rd, x, it, ft, ib, fb, tt, wm, tm, ok, SP, SA, SM, SW, ST);
 }
 // the place along the rails where the strand joins the lock (u0): where its top rail's u reaches it
 float rail_x0(float rd[]; float ss; float u0) {
@@ -2355,8 +2417,14 @@ if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0) && n > 1) {
     int nf = max(2, int(ceil((x1 - x0) * 4)) + 1);
     vector F[]; resize(F, nf);
     float A[]; resize(A, nf);
+    int rit, rib;           // not `it`: that is strand_smooth's count above
+    float rft, rfb;
+    rail_choose(rd, s, rit, rft, rib, rfb);
+    vector SP[], SA[], SM[];
+    float SW[], ST[];
+    int sok = rail_spine(SP, SA, SM, SW, ST);
     for (int i = 0; i < nf; i++)
-        F[i] = rail_place(rd, lerp(x0, x1, float(i) / (nf - 1)), s, t, wm, tm);
+        F[i] = rail_put(rd, lerp(x0, x1, float(i) / (nf - 1)), rit, rft, rib, rfb, t, wm, tm, sok, SP, SA, SM, SW, ST);
     // past the last loop rails that ended on the slanted end stand while their neighbours run on to the vertex, and a
     // strand between them hooks: its path there is relaxed, its end kept on the end edge
     float xc = rd[3] * (rd[2] - 1);
@@ -2981,6 +3049,11 @@ if (n == 0) return;
 addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0);
 addprimattrib(0, "fx_sw", 0.0); addprimattrib(0, "fx_len", 0.0);
 float p[] = detail(1, "fx_p");
+// t169: none of this is read where fx_section moves no point of the lock (input 3 its spine, the same tests): a mesh lock
+// that follows its card (no Override mesh), a lock on its card's rails. Ranked anyway it was 0.2 s of a rail lock's
+// regrow; fx_section_clean deletes the four attributes either way
+float fsr0[] = prim(3, "fx_sec", 0);
+if ((!(prim(3, "drawn", 0) || prim(3, "measured", 0)) && p[FX_P0] < 0.5) || (len(fsr0) > 3 && fsr0[3] > 0)) return;
 float u0s[], ss[], tt[]; resize(u0s, n); resize(ss, n); resize(tt, n);
 for (int pr = 0; pr < n; pr++) {
     u0s[pr] = prim(0, "fit_u0", pr); ss[pr] = prim(0, "fit_s", pr); tt[pr] = prim(0, "fit_t", pr);
@@ -4014,7 +4087,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
         return n
 
     # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
-    rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut])
+    rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut, begin])
     sec = w("fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
     sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
     # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
