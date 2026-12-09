@@ -1488,7 +1488,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   that fit the current outline are carried (`carry.fits`), else spine + outline alone. (2) Enter enters the state
   for the current node even unselected, and presses left to Houdini picked; now a double-click is always consumed,
   a press right after it is ignored, and the node is reselected unless another node is. pytest 1640; GUI script
-  `accept_t172_dbl_gui.py` not run. Trạng thái: ✅ 9c95107 (111); ○ GUI check.
+  `accept_t172_dbl_gui.py` not run. In the user's check build (suite 24da144, scene `helen_live_check_r3`).
+  Trạng thái: ✅ 9c95107 (111); ◐ the user's GUI check.
 
 - **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
   b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
