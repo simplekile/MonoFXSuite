@@ -41,14 +41,34 @@ def _curves(geo, n: int):
 
 def cached_strands(node, lid: int, n: int = carry.PREVIEW_STRANDS):
     """A few of the lock's cooked strands from the per-lock cache (no cook): (points, counts) or None."""
+    got = list(_held_strands(node, lid, n))
+    return got[0] if got else None
+
+
+def _held_strands(node, lid: int, n: int = carry.PREVIEW_STRANDS):
+    """Every state the cache holds for the lock, newest first a mode (hair, hair_preview, drag): (points, counts)."""
     from apps.houdini import grooming_adapter as ga
     cache = ga.hair_cache()
     sid = node.sessionId()
     for mode in ("hair", "hair_preview", "drag"):
-        g = cache.latest(sid, int(lid), mode)
-        if g is not None and g.intrinsicValue("primitivecount"):
-            return _curves(g, n)
-    return None
+        held = cache._d.get((sid, int(lid), mode)) or {}
+        for key in reversed(list(held)):
+            g = held[key]
+            if g is not None and g.intrinsicValue("primitivecount"):
+                yield _curves(g, n)
+
+
+def bound_strands(node, lid: int, S, A, outline):
+    """t172: the newest held state of the lock's strands that fits its spine now (`carry.fits` against its bound
+    outline), bound to it; none fits: an empty bind (spine and outline only). Edited in Mesh / Guides display, a lock
+    cooks no hair, so the newest strands held can be an older shape's (the user's hair_bang_01: kinked strands off
+    the lock while its outline followed the drag)."""
+    np = _np()
+    for X, counts in _held_strands(node, lid):
+        b = carry.bind(X, S, A, counts)
+        if carry.fits(b, outline):
+            return b
+    return carry.bind(np.zeros((0, 3)), S, A, [])
 
 
 def _outline(node, lid: int):
@@ -79,11 +99,10 @@ class DragPreview:
         for lid, rec in spines.items():
             S = np.asarray(rec["spine"]["P"], dtype=np.float64)
             A = np.asarray(rec["spine"]["axis"], dtype=np.float64)
-            got = cached_strands(node, lid) if strands else None
-            X, counts = got if got is not None else (np.zeros((0, 3)), [])
             OP, OT = _outline(node, lid)
-            self.locks[int(lid)] = {"S": S, "A": A, "hair": carry.bind(X, S, A, counts),
-                                    "outline": carry.bind(OP, S, A), "tris": OT}
+            outline = carry.bind(OP, S, A)
+            hair = bound_strands(node, lid, S, A, outline) if strands else carry.bind(np.zeros((0, 3)), S, A, [])
+            self.locks[int(lid)] = {"S": S, "A": A, "hair": hair, "outline": outline, "tris": OT}
         self._templates()
 
     def _templates(self) -> None:

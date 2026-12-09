@@ -54,12 +54,14 @@ HOTKEY_CONTEXT = "h.pane.gview.state.sop." + hou.text.encode(STATE)   # Houdini'
 LIVE: dict = {"xray_on": True}     # "state": the running state object, "prev": the viewer's state before the tool
 STATS: dict = {"drags": [], "draws": [], "clicks": [], "keys": [], "events": 0, "enters": 0, "exits": 0,
                "came_back": 0, "errors": [], "ended": [], "esc": 0, "picks": [], "handle": [], "tilts": [],
-               "passive": 0}
+               "passive": 0, "reselected": 0, "mouse_trace": []}
 REENTER_MAX = 6
 REENTER_WINDOW_S = 2.0
 ESC_SAME_S = 0.15        # Esc seen again within this (window and widget, ShortcutOverride and KeyPress): one press
 USER_STATES = ("select", "view", "scriptselect", "xform", "edit", "scenegraphselect")
 DRAW_MIN_CM = 0.8        # a drawn stroke shorter than this draws nothing
+DOUBLE_PRESS_S = 0.6     # t172: a press this soon after a double-click, near it, is the double-click's own (never Houdini's)
+DOUBLE_PRESS_PX = 8.0
 
 # colours (t90 section 3; contrast measured there against Houdini's default background)
 CYAN, RED, YELLOW, WHITE = (0.45, 0.95, 1.0), (1.0, 0.35, 0.35), (1.0, 0.85, 0.1), (1.0, 1.0, 1.0)
@@ -122,6 +124,42 @@ def _on() -> bool:
 def _not_ours(node) -> str:
     from apps.houdini import grooming_paint_state as ps
     return ps._not_ours(node)
+
+
+def _keep_selected(node) -> str:
+    """t172: why the tool ends on `node` ("" when it goes on). Another node selected ends it (that node's tool is
+    wanted). Nothing selected does not: the viewer is in this node's state, so it is this node's; the node is selected
+    again, undo off. Houdini enters a node's state on Enter for the CURRENT node, selected or not (after Ctrl+Z
+    undid a selection, a click in the network editor's empty space), and a click Houdini handles itself (a press
+    the state leaves to its handle) can clear the selection: the tool then ended on the next press, a double-click's
+    first click (the user: "a double-click on a lock exits Edit points"; STATS["ended"] five times "the node is no
+    longer selected")."""
+    from apps.houdini import grooming_paint_state as ps
+    if node is None:
+        return "the node is gone"
+    if ps._others_selected(node):
+        return "another node is selected"
+    if not node.isSelected():
+        try:
+            with hou.undos.disabler():
+                node.setSelected(True, clear_all_selected=True)
+            STATS["reselected"] = STATS.get("reselected", 0) + 1
+        except hou.Error:
+            return "the node is no longer selected"
+    return ""
+
+
+def _trace(what: str, **info) -> None:
+    """t172: the last mouse events with the node's selection, for a GUI check of who deselects it."""
+    node = _node()
+    try:
+        sel = bool(node is not None and node.isSelected())
+        others = len([n for n in hou.selectedNodes() if node is None or n != node])
+    except hou.Error:
+        sel, others = None, None
+    STATS.setdefault("mouse_trace", []).append(dict(info, what=what, t=round(time.perf_counter(), 3),
+                                                    step=pk.STATE.step, selected=sel, others=others))
+    del STATS["mouse_trace"][:-80]
 
 
 def _ui_scale() -> float:
@@ -421,6 +459,8 @@ class PointsTool(object):
         self.scene_viewer = scene_viewer
         self.node = None
         self.passive = False
+        self.prompt = None          # t172: the prompt this state put on the status line (None: none)
+        self.bar_put: dict = {}     # t172c: toolbar parm -> the text last written with _setCurrentStateParm
         self.picks = pk.Picks()
         self.locks: dict = {}       # edited lock id -> {"world", "frame", "origin", "axes", "measured", "count", ...}
         self.order: list = []       # edited ids with handles, in pick order
@@ -619,6 +659,12 @@ class PointsTool(object):
             except hou.Error:
                 pass
         self._hide_tip()
+        if self.prompt:
+            try:
+                self.scene_viewer.clearPromptMessage()
+            except hou.Error:
+                pass
+        self.prompt = None
         if not _on():
             _watch_keys(False)
 
@@ -1162,10 +1208,13 @@ class PointsTool(object):
                         q.setAttribValue("Cd", WHITE if key == hover_grip else (YELLOW if key[2] == "width" else CYAN))
                     self.d_grip_w.setGeometry(gw)
                     self.d_grip_t.setGeometry(gt)
-            else:
+            elif self.ring_key != "empty":
+                # t172c: emptied once, not on every draw (a new geometry each draw for nothing)
+                self.ring_key = "empty"
                 self.d_rings.setGeometry(hou.Geometry())
                 self.d_grip_w.setGeometry(hou.Geometry())
                 self.d_grip_t.setGeometry(hou.Geometry())
+            STATS["ondraw"] = STATS.get("ondraw", 0) + 1
             for d in self.drawables:
                 d.draw(handle)
         except Exception:
@@ -1312,18 +1361,32 @@ class PointsTool(object):
             _note(traceback.format_exc())
         STATS["hud"] = values
         self._show_toolbar(rec, info)
-        text = pk.status_text(rec, len(rec.lock_ids))
-        if text:
-            try:
-                hou.ui.setStatusMessage(text, hou.severityType.Message)
-            except hou.Error:
-                pass
+        self._prompt(pk.status_text(rec, len(rec.lock_ids)))
+
+    def _prompt(self, text: str) -> None:
+        """t172 (the user: the status line flickers while Edit points is on): what the tool asks for goes on the line
+        as the viewer state's PROMPT (`setPromptMessage`), which Houdini keeps and puts back itself while the state
+        runs, and only when the text changes. A `hou.ui.setStatusMessage` on every update shared the line with
+        Houdini's own prompt for the state, and the two took turns. One-off messages still go through `_say`."""
+        text = text or ""
+        if text == self.prompt:
+            return
+        try:
+            if text:
+                self.scene_viewer.setPromptMessage(text, hou.promptMessageType.Prompt)
+            else:
+                self.scene_viewer.clearPromptMessage()
+            self.prompt = text
+            STATS["prompts"] = STATS.get("prompts", 0) + 1
+        except hou.Error:
+            self.prompt = None
 
     def _show_toolbar(self, rec, info: dict) -> None:
         """W1 (P3 T): the operation toolbar from the tool record and the panel's strip (one source with the panel):
         values, which fields show for this tool / step, and which wait for picked handles. Written as text with
         `_setCurrentStateParm` (t115 spike: the toolbar shows it at once; the state_parms dict alone does not reach
-        it); writing it calls no `onParmChangeEvent`."""
+        it). t172c: a write CAN come back as `onParmChangeEvent` (the hidden Tip taper did, measured), so a parm is
+        written only when its text changed (`bar_put`) and an echo of the record's value shows nothing again."""
         from apps.houdini import grooming_workspace as gw
         strip = gw.toolbar_strip() if rec.tool == pk.TOOL_POINTS else {}
         values = pk.toolbar_values(rec, strip, info)
@@ -1349,10 +1412,13 @@ class PointsTool(object):
             if value is None or put is None or not ours:
                 continue
             text = str(pk.TOOLS.index(value)) if name == "tool" else pk.toolbar_text(value)
+            if self.bar_put.get(name) == text:
+                continue                    # t172c: unchanged, not written again (every write is a parm event)
             try:
                 put(name, text)
+                self.bar_put[name] = text
             except hou.Error:
-                pass
+                self.bar_put.pop(name, None)
 
     def queue_show(self) -> None:
         if self.show_queued:
@@ -1372,6 +1438,9 @@ class PointsTool(object):
         try:
             name, value = kwargs["parm_name"], kwargs["parm_value"]
             STATS["toolbar"] = (STATS.get("toolbar", []) + [(name, value)])[-20:]
+            echo = pk.field_echo(name, value, pk.STATE)
+            if not echo:
+                self.bar_put.pop(name, None)    # the toolbar holds what came in: the next show writes the true value
             if name == "through":
                 on = bool(value) if not isinstance(value, str) else value.strip().lower() in ("1", "on", "true")
                 if on != pk.STATE.through:
@@ -1392,8 +1461,9 @@ class PointsTool(object):
             elif asked and "mode" not in asked:
                 pk.update(**asked)
                 self.queue_show()
-            else:
+            elif not echo:
                 self.queue_show()          # a refused value: the toolbar shows what is true again
+            # else: Houdini echoing the state's own write of the record's value (t172c: showing again for it looped)
         except Exception:
             _note(traceback.format_exc())
 
@@ -2015,10 +2085,13 @@ class PointsTool(object):
             if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             dev = kwargs["ui_event"].device()
+            mx, my = float(dev.mouseX()), float(dev.mouseY())
+            LIVE["double_at"] = (time.perf_counter(), mx, my)
             M, size = self._matrix()
-            lid = self._lock_at(M, size, (float(dev.mouseX()), float(dev.mouseY())))
+            lid = self._lock_at(M, size, (mx, my))
             shift = bool(dev.isShiftKey())
             STATS["double"] = {"hit": lid, "step": pk.STATE.step, "shift": shift}
+            _trace("double", x=mx, y=my, hit=lid)
             if pk.STATE.step == pk.STEP_EDIT:
                 other = lid is not None and int(lid) not in self.picks.locks
                 if other:
@@ -2031,19 +2104,19 @@ class PointsTool(object):
                     if new is not None and not LIVE.get("solo_from"):
                         LIVE["solo_from"] = self.picks.copy()
                     why = "double-click: one lock"
-                if new is None:
-                    return False
                 self.cur = None
-                self._write_picks(new, why)
+                if new is not None:
+                    self._write_picks(new, why)
                 return True
-            if lid is None:
-                return False
             self.cur = None
-            self._step_event("double", lid)
+            if lid is not None:
+                self._step_event("double", lid)
+            # t172: consumed even when it changes nothing: Houdini's own double-click (no selector here, so nothing of
+            # ours needs it) picks in the viewport and may change the node selection, which ends the tool
             return True
         except Exception:
             _note(traceback.format_exc())
-        return False
+        return True
 
     def _ray(self, ui_event):
         np = _np()
@@ -2100,10 +2173,13 @@ class PointsTool(object):
                 self.tip_timer.start(int(pk.HOVER_DELAY_S * 1000))
             return False
         if self.cur is None:
-            why = _not_ours(self.node)
+            why = _keep_selected(self.node)
+            _trace("press", x=mx, y=my, ended=why)
             if why:
                 _end(why)
                 return False
+            if self._double_press(mx, my):
+                return True
             if self.stale or self.picks_stale:
                 self.refresh()
             self._hide_tip()
@@ -2133,6 +2209,22 @@ class PointsTool(object):
             self._drag(c, mx, my, o, d, M)
         if not left or picked or reason == hou.uiEventReason.Changed:
             self._release(mx, my, M, size)
+        return True
+
+    def _double_press(self, mx: float, my: float) -> bool:
+        """t172: a press within DOUBLE_PRESS_S and DOUBLE_PRESS_PX of a double-click is that double-click's (Houdini
+        may send the second press again after `onMouseDoubleClickEvent`): consumed as nothing, so it is not left to
+        Houdini (in Edit a press on no handle is) and does not undo what the double-click did."""
+        at = LIVE.get("double_at")
+        if not at or time.perf_counter() - at[0] > DOUBLE_PRESS_S:
+            return False
+        if abs(mx - at[1]) > DOUBLE_PRESS_PX or abs(my - at[2]) > DOUBLE_PRESS_PX:
+            return False
+        if pk.STATE.step == pk.STEP_EDIT and self._edit_hit(self._matrix()[0], (mx, my)) is not None:
+            return False                    # a handle, ring or grip: the artist's next gesture, not the double-click's
+        self.cur = {"kind": pk.GESTURE_CANCELLED, "t0": time.perf_counter(), "events": 0, "moved": False,
+                    "press_px": (mx, my), "step": pk.STATE.step, "after_double": True}
+        _trace("double_press", x=mx, y=my)
         return True
 
     def _press(self, dev, mx, my, M, size, ui_event) -> bool:
@@ -3080,7 +3172,7 @@ class PointsTool(object):
             self.draw_ring.show(hit is not None)
             if not left:
                 return False
-            why = _not_ours(self.node)
+            why = _keep_selected(self.node)
             if why:
                 _end(why)
                 return False
@@ -3556,9 +3648,13 @@ def _came_back() -> None:
         node = _node()
         now = time.perf_counter()
         recent = [t for t in LIVE.get("reenters", []) if now - t < REENTER_WINDOW_S]
-        other = _not_ours(node)
-        if current in USER_STATES or len(recent) >= REENTER_MAX or other:
-            _end(other or f"the {current} tool was picked", leave_viewer=False)
+        if current in USER_STATES or len(recent) >= REENTER_MAX:
+            _end(f"the {current} tool was picked" if current in USER_STATES else "the viewport keeps leaving it",
+                 leave_viewer=False)
+            return
+        other = _keep_selected(node)            # t172: nothing selected is not a reason to end (selected again)
+        if other:
+            _end(other, leave_viewer=False)
             return
         LIVE["reenters"] = recent + [now]
         STATS["came_back"] += 1

@@ -1507,7 +1507,13 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         """t164: Display's scalp / source mesh drawn again when a viewer state change disabled them (Esc out of Edit
         points, entering it, Houdini's own tools: `adapter.overlays_lost`), so the drawing always follows the
         setting. Not while Paint is on: it draws its own scalp, and its exit draws them again (`_restore_display`).
-        True when they were drawn again."""
+        True when they were drawn again.
+
+        t172c: at most `OVERLAY_RETRIES` redraws in a row for one tool and setting. If the new drawables are disabled
+        again by the next tick, the poll stops trying until they stay drawn once, or the tool, the setting or a viewer's
+        state (`adapter.viewer_states`) changes.
+        Without this limit, a viewer that keeps disabling them got the scalp / source mesh copied and drawn again every
+        `SELECTION_POLL_MS`, with the mouse still."""
         o = getattr(self, "overlays", None)
         lost = getattr(self.adapter, "overlays_lost", None)
         draw = getattr(self.adapter, "set_overlays", None)
@@ -1515,13 +1521,29 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 or not (o.get("scalp") or o.get("source", "off") != "off")
                 or getattr(self, "paint_layer_id", None) is not None):
             return False
+        states = getattr(self.adapter, "viewer_states", None)
+        try:
+            viewers = states() if states is not None else ()
+        except Exception:
+            viewers = ()
+        key = (getattr(self, "tool", None), o.get("scalp"), o.get("source"), viewers)
+        tries = self.__dict__.get("_overlay_tries")
+        if tries is None or tries[0] != key:
+            tries = self.__dict__["_overlay_tries"] = [key, 0]
         try:
             if not lost(self.node):
+                tries[1] = 0
                 return False
+            if tries[1] >= self.OVERLAY_RETRIES:
+                return False
+            tries[1] += 1
             draw(self.node, o["scalp"], o["source"])
         except Exception:
             return False
+        self.overlay_redraws = getattr(self, "overlay_redraws", 0) + 1
         return True
+
+    OVERLAY_RETRIES = 2
 
     def _draw_overlays(self) -> bool:
         call = getattr(self.adapter, "set_overlays", None)
