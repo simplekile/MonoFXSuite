@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, overlap mockup B picked (the user, in 110).** A Preset row (Add | Blend | Split | Win) above the
+  Strength / Edge / Stack sliders; mockups and note in sandbox `t171_overlap_mockup/`. Built in the rename round.
+  108 closed with option C for hair_base_13's mid-lock joins: they happen only at the old Root spread -1 (0 at 1 cm on
+  the whole user's scene); the round-tube gap test (far_w) and `t168_bang07/far_mesh_piece.patch` are in 108's
+  hand-over note (a mesh-based gap doubled root / tip corners). Trạng thái: ✅ af13ec9 (108, final); ✅ mockup B (110).
+
 - **2026-12-09, build the overlap sliders in the rename round (the user: "Làm thanh trượt").** Strength / Edge / Stack
   replace Exclusive On/Off in the same session as the rename and the old-scene cleanup (after 108 / 109 land), so
   `territory_take` is renamed once. Mockups first (skill dcc-panel-design); default Stack 1 = today's Share. Exclusive
