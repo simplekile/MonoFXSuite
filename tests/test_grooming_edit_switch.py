@@ -26,3 +26,37 @@ def test_the_states_double_click_in_edit_switches_lock() -> None:
     assert "pk.edit_switch(self.picks, lid, add=shift)" in dbl and "shift = bool(dev.isShiftKey())" in dbl
     assert dbl.index('LIVE.pop("solo_from", None)') < dbl.index("pk.solo(")
     assert "self._write_picks(new, why)" in dbl
+
+
+def _function(name: str) -> str:
+    for node in ast.parse(STATE_SRC).body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return ast.get_source_segment(STATE_SRC, node)
+    raise KeyError(name)
+
+
+def test_a_double_click_is_always_consumed_and_its_press_never_reaches_houdini() -> None:
+    """t172 (the user: "a double-click on a lock exits Edit points"): the double-click is consumed whatever it changes
+    (Houdini's own double-click picks in the viewport), and a press right after it near it is the double-click's own,
+    taken as nothing rather than left to Houdini (in Edit a press on no handle is)."""
+    dbl = _source("PointsTool", "onMouseDoubleClickEvent")
+    body = dbl.split("pk.STATE.tool != pk.TOOL_POINTS:", 1)[1].split("return False", 1)[1]   # past the tool-off guard
+    assert "return False" not in body.split("except Exception", 1)[0]
+    assert body.rstrip().endswith("return True")
+    assert 'LIVE["double_at"]' in dbl
+    mouse = _source("PointsTool", "_mouse")
+    assert mouse.index("_keep_selected(self.node)") < mouse.index("self._double_press(mx, my)") < mouse.index(
+        "self._press(")
+    press = _source("PointsTool", "_double_press")
+    assert "pk.GESTURE_CANCELLED" in press and "DOUBLE_PRESS_S" in press and "self._edit_hit(" in press
+
+
+def test_nothing_selected_reselects_the_node_and_another_node_ends_the_tool() -> None:
+    """t172: the tool ends when ANOTHER node is selected; with nothing selected the viewer is still in this node's
+    state, so the node is selected again (undo off) at a press, a draw and when Houdini took the state away."""
+    keep = _function("_keep_selected")
+    assert "ps._others_selected(node)" in keep and "another node is selected" in keep
+    assert "hou.undos.disabler()" in keep and "node.setSelected(True, clear_all_selected=True)" in keep
+    assert "_not_ours(self.node)" not in STATE_SRC
+    assert "_keep_selected(node)" in _function("_came_back")
+    assert "_keep_selected(self.node)" in _source("PointsTool", "_mouse_draw")
