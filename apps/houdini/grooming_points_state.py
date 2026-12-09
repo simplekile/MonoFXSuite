@@ -2080,7 +2080,8 @@ class PointsTool(object):
         """A double-click on a lock in Select edits it alone. In Edit (the user, 2026-12-09) it edits the lock under the
         mouse straight away, whichever is drawn (hair, mesh or outline: `_lock_at`), no handle picked; Shift adds it to
         the edited locks; on one of several edited locks it edits that one alone (B7' item 12). The mode and the view
-        stay (`pk.edit_switch`)."""
+        stay (`pk.edit_switch`). In Edit, on empty space (no lock, handle, ring or grip) it leaves the lock as Esc
+        does (t172d)."""
         try:
             if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
@@ -2092,6 +2093,13 @@ class PointsTool(object):
             shift = bool(dev.isShiftKey())
             STATS["double"] = {"hit": lid, "step": pk.STATE.step, "shift": shift}
             _trace("double", x=mx, y=my, hit=lid)
+            if pk.STATE.step == pk.STEP_EDIT and lid is None and self._edit_hit(M, (mx, my)) is None:
+                # t172d (the user, 2026-12-10): a double-click on empty space leaves the lock, as Esc does (Select,
+                # the lock still picked; from a lock edited alone, the earlier picks). On a handle, ring or grip: nothing
+                self.cur = None
+                STATS["double"]["left"] = True
+                self._step_event("esc")
+                return True
             if pk.STATE.step == pk.STEP_EDIT:
                 other = lid is not None and int(lid) not in self.picks.locks
                 if other:

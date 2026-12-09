@@ -1623,6 +1623,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`_keep_selected`): with nothing selected the node is selected again, undo off (`STATS["reselected"]`), at a
     press, a draw and in `_came_back`. `STATS["mouse_trace"]` keeps each press / double-click with the selection.
     Which of these the user hit is not proven headless: GUI check `tests/houdini/grooming/accept_t172_dbl_gui.py`.
+  - In Edit, a double-click on empty space (no lock, handle, ring or grip) leaves the lock as Esc does: Select, the
+    lock still picked (from a lock edited alone, the earlier picks) (t172d, the user 2026-12-10). GUI check d6 in
+    `accept_t172_dbl_gui.py`.
   - The tool's line (`pk.status_text`) is the viewer state's prompt, `scene_viewer.setPromptMessage` (`_prompt`), sent
     only when its text changes and cleared in `_close` (t172b, the user: the status line flickered while Edit points
     was on). Since 318a8f3 `show()` wrote it with `hou.ui.setStatusMessage` on every update, a line Houdini also

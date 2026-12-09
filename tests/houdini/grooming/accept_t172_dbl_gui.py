@@ -21,6 +21,8 @@ the record had five ends "the node is no longer selected"):
      the shape before), Edit, a real drag of its middle handle: while the button is held the preview binds no strand
      of the older shape (0 strands) and its outline follows; released, one move written.
   d5 another node selected while the tool is on: a real click ends it ("another node is selected"), as before.
+  d6 (t172d, run after d3) in Edit, a real double-click on empty space: back to Select with the lock still picked, as
+     Esc, the tool on and the node selected.
 """
 from __future__ import annotations
 
@@ -361,6 +363,37 @@ def d4_drag_preview_after_a_mesh_edit():
     ga.set_display(node, "hair", "lock")
 
 
+def empty_place():
+    """A viewport place with no lock, handle, ring or grip under it (the state's own picks), near a corner."""
+    s = st()
+    M, size = s._matrix()
+    w, h = size
+    for fx, fy in ((0.08, 0.9), (0.92, 0.9), (0.08, 0.12), (0.92, 0.12), (0.5, 0.92), (0.2, 0.5), (0.8, 0.5)):
+        x, y = w * fx, h * fy
+        if s._lock_at(M, size, (x, y)) is None and s._edit_hit(M, (x, y)) is None:
+            return vp_to_global(x, y)
+    return None
+
+
+def d6_double_click_on_empty_space_leaves_the_lock():
+    """t172d (the user, 2026-12-10): in Edit a double-click on empty space leaves the lock as Esc does: Select, the
+    lock still picked, the tool on, the node selected."""
+    lid = S["lid"]
+    before = now_state()
+    if before["step"] != "edit":
+        yield from g_double(mid_hair(lid))
+        before = now_state()
+    gp = empty_place()
+    if gp is None:
+        check("d6_double_click_on_empty_space_leaves_the_lock", False, why="no empty place in the viewport")
+        return
+    yield from g_double(gp)
+    after = now_state()
+    check("d6_double_click_on_empty_space_leaves_the_lock", on(before) and before["step"] == "edit" and on(after)
+          and after["step"] == "select" and after["picks"] == [lid] and after["selected"], before=before,
+          after=after, double=S["gps"].STATS.get("double"), at=gp)
+
+
 def d5_another_node_still_ends_it():
     node = S["node"]
     yield from enter_tool()
@@ -374,8 +407,9 @@ def d5_another_node_still_ends_it():
     other.destroy()
 
 
-EXPECTED = 5
+EXPECTED = 6
 STEPS = [s0_open, d1_double_click_from_select, d2_double_click_again_and_in_edit, d3_deselected_then_double_click,
+         d6_double_click_on_empty_space_leaves_the_lock,
          d4_drag_preview_after_a_mesh_edit, d5_another_node_still_ends_it]
 
 
