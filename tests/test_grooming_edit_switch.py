@@ -60,3 +60,15 @@ def test_nothing_selected_reselects_the_node_and_another_node_ends_the_tool() ->
     assert "_not_ours(self.node)" not in STATE_SRC
     assert "_keep_selected(node)" in _function("_came_back")
     assert "_keep_selected(self.node)" in _source("PointsTool", "_mouse_draw")
+
+
+def test_a_double_click_on_empty_space_in_edit_leaves_the_lock_as_esc_does() -> None:
+    """t172d (the user, 2026-12-10: "a double-click outside should also leave the lock"): in Edit, a double-click on
+    no lock and no handle, ring or grip is Esc (Select with the lock still picked; from a lock edited alone, the
+    earlier picks), still consumed. A double-click on a lock keeps its rules (another lock, one lock alone)."""
+    dbl = _source("PointsTool", "onMouseDoubleClickEvent")
+    leave = "pk.STATE.step == pk.STEP_EDIT and lid is None and self._edit_hit(M, (mx, my)) is None"
+    assert leave in dbl
+    branch = dbl.split(leave, 1)[1].split("if pk.STATE.step == pk.STEP_EDIT:", 1)[0]
+    assert 'self._step_event("esc")' in branch and "return True" in branch
+    assert dbl.index(leave) < dbl.index("pk.edit_switch(")
