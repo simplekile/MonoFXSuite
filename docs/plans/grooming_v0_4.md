@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, build the overlap sliders in the rename round (the user: "Làm thanh trượt").** Strength / Edge / Stack
+  replace Exclusive On/Off in the same session as the rename and the old-scene cleanup (after 108 / 109 land), so
+  `territory_take` is renamed once. Mockups first (skill dcc-panel-design); default Stack 1 = today's Share. Exclusive
+  On today = Stack 0 + a high Strength; 108's stacked rule (ca63f12) and the leak guard (af13ec9) are its base.
+  Trạng thái: ○ sliders (with the rename).
+
 - **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
   0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
   up rails per point, `fx_section_rank` did discarded work on rail locks; Territory update writes nothing when the split
