@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, 109 round 2 done (`claude/grooming-edit-speed-9a4a90` 1de6212, not pushed).** groom_data's records
+  moved to `measured_data` with a cached store (`grooming_store`), a Territory guard (`keys_hold`), the automatic
+  roots keyed on what they read, drag ticks reuse the first tick's roots. Hair display, dense Helen: twist / section
+  0.66 -> 0.24 s, mid handle 0.67 -> 0.47, width 0.78 -> 0.63, drag tick 0.50 -> 0.23 s; byte-equal on 4 scenes,
+  pytest 1657, accept territory / persist / scalp_only 56. Mesh display is not realtime: ~0.8-0.9 s an edit, 650 ms
+  of it in `made_mesh` (`VEX_DRAWN_CARDS`, one detail wrangle rebuilding every lock). Left: made_mesh per lock,
+  a cheaper root_pick (mid / width), the fixed nodes (assign_locks / fx_stack / lock_keys ~75 ms) for < 0.1 s ticks,
+  and one GUI turn for the viewport draw. Note `t169c_round3.md`. Trạng thái: ✅ 1de6212 (109); ○ made_mesh, root_pick.
+
 - **2026-12-09, overlap mockup B picked (the user, in 110).** A Preset row (Add | Blend | Split | Win) above the
   Strength / Edge / Stack sliders; mockups and note in sandbox `t171_overlap_mockup/`. Built in the rename round.
   108 closed with option C for hair_base_13's mid-lock joins: they happen only at the old Root spread -1 (0 at 1 cm on
