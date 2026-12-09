@@ -1152,7 +1152,7 @@ lesson: "files do not overlap" was wrong once).
 |---| --- |---|---|---|---|---|
 | **W0 Spikes** | ✅ 6 spike + anim sạch fadf38d; P7 chốt: zone theo loại lock | S-UV, S-ORDER, S-SHOT, S-SKEL, S-ANIM, S-ROOT (section 4) | sandbox only, plan blocks | 6 x S-M (S-SHOT M, S-SKEL M) | the picks they need: none | each other; S-ORDER after S-UV's test mesh (day 1) |
 | **W1a Model contract** | ✅ 956bad0 | SCHEMA +1: `Lock.measured`, `Lock.motion`, rig record (`RigRecord`: slot, side, names, joints, R, S, first version, gone, renames), migration, pytest | `model.py`, `logic.py` (pure), tests | S | P1, P2 | W0 |
-| **W1 Measured conversion** | → v0.3.x; ◐ 083 port (tips ✅ 9dfc5a9, Measure khi bấm); loops + rails ✅ a518c4e (106, not pushed) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
+| **W1 Measured conversion** | → v0.3.x; ◐ 083 port (tips ✅ 9dfc5a9, Measure khi bấm); loops + rails ✅ a518c4e, on main via #89 (46160f8) | measuring at Detect, "Measured" section through S4's map, `fit_to_lock` skipped for measured locks, input 1 unwired check, Measure again | `build_hda.py` (measure + per-lock loop's fit region), `grooming_adapter.py` (Detect, measure op), `logic.py` | L (4) | W1a | W2 (other network region), W4b |
 | **W2 Rig mesh** | ✅ baf0f1b | output 3 with frozen R / S, point order, `groom_id`, `lock_id`, slots; deterministic in two processes | `build_hda.py` (new `rig_mesh` net after MADE_MESH), `logic.py` (slots), `config.py` | M (3) | W1a, S-UV, P9 | W1 |
 | **W3 Bones** | ✅ 3fad5e6 (088); còn HUD tên khớp, thử GUI | chains, names, sides, groups, end joints, weights, freeze / re-place, rename bones, gone chains; viewport chain toggle and pre-publish list on A5 | `build_hda.py` (KineFX net), new `tools/fx/grooming/rig.py` (names, record), `grooming_adapter.py`, A5 panel files (`kit/`, `ui.py`) | L (5) | W2, S-SKEL, P8, P10, P15; 076's A5 merged for the UI half | W1 (after W2 merged); W5 prep |
 | **W4 Export** | ⏸ hold (091); gom cùng W1 khi tiếp | rig USD + FBX + `rig_map.json` in Publish through StagedFiles | `grooming_adapter.py` (publish), `logic.py`, `build_hda.py` (export ROPs) | M (2) | W2, W3, S-SKEL, P4 | W4b |
@@ -1460,6 +1460,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   The Plan tab of the plan-board pane reads that column.
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
+
+- **2026-12-09, #88 and #89 merged to main (the user: "Merge #88 và #89").** #88 (release v0.1.52, 15c6a7d), then
+  #89 retargeted to main (v0.3.x Measured, edge loops, rails, Territory, A5 panel; 46160f8). Left: `release.ps1
+  publish` for v0.1.52 at origin/main (the user's word); #89's changelog lacks the loops / rails notes (add before
+  the next release); #84 (Detect fragments) conflicts with main, needs a rebase. Archived 076, 083 goat, 088,
+  100-103 (the user's yes).
 
 - **2026-12-09, Goat out of the tests for now (the user: "tạm ko test trên goat nữa, lưới hair mesh ở đó ko chuẩn").**
   Its hair cards are not clean, so Goat top_12 / 34 and the Goat whole-groom criterion no longer hold the rails
