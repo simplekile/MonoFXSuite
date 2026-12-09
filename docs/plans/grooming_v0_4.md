@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
+  grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
+  outside the "Undo cache, GB" limit and not shown (frozen splits, fx rows, mesh colour, whole merges, made meshes), a
+  failing catch-up that retries forever without its error, `_splice` blind to group membership. Design v12: sent back
+  the Influence layer (gone in v0.4) in the sample Skin stack, the legend that knows only "this lock" and "tool
+  default" (group-set values need their own mark), "Effects stack" on a Skin stack, a Custom state when the overlap
+  sliders match no preset, the picked-tab bar not visible, the Strength mask button's tooltip and state.
+  Trạng thái: ◐ 109 fixes; ◐ design v13.
+
 - **2026-12-10, panel design picked (the user, via the design session: "chọn A, làm cả hai đề xuất"; mockup v11,
   `E:/00 Project/.claude/mockups/grooming_redesign_v11.png`).** (1) A: no activation column, the eye column stays
   visibility; an excluded lock reads "excluded", muted name, "–" strands, Skin / Guide cells at ~0.35 opacity (still
