@@ -2185,7 +2185,12 @@ int pr = pointprims(0, @ptnum)[0];
 int nv = primvertexcount(0, pr);
 int iv = vertexprimindex(0, pointvertex(0, @ptnum));
 if (iv %% 2 == 1 && iv < nv - 1) return;
-if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0)) return;     // t165 round 3: strand_smooth lays it out
+if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0)) {     // t165 round 3: strand_smooth lays it out
+    // but its root goes where fit_root put it here (strand_smooth_apply leaves point 0 alone): left at hairgen's
+    // scatter, a start or far root moved to the lock's start fanned in from there (t168, Helen's hair_bang_07)
+    if (iv == 0) @P = prim(0, "fit_root", pr);
+    return;
+}
 float u = nv > 1 ? float(iv) / (nv - 1) : 0.0;
 float s = prim(0, "fit_s", pr), t = prim(0, "fit_t", pr), ub = prim(0, "fit_blend", pr);
 float u0 = prim(0, "fit_u0", pr);
@@ -2372,7 +2377,10 @@ if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0) && n > 1) {
         A[i] = i ? A[i - 1] + distance(F[i], F[i - 1]) : 0.0;
     float tot = max(A[nf - 1], 1e-12);
     vector R[]; resize(R, n);
-    R[0] = point(0, "P", pts[0]);
+    // the root where fit_root put it (root_place's root_at, Root pull / reach), never hairgen's scatter: a start or
+    // far root moved to the lock's start kept its scattered place as point 0 and fanned in from it (t168, Helen's
+    // hair_bang_07 with Root spread no limit: roots p95 7.6 cm from the lock's root)
+    R[0] = root;
     int j = 0;
     for (int i = 1; i < n; i++) {
         float v = float(i) / (n - 1), want = v * tot;
