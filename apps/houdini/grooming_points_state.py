@@ -460,6 +460,7 @@ class PointsTool(object):
         self.node = None
         self.passive = False
         self.prompt = None          # t172: the prompt this state put on the status line (None: none)
+        self.bar_put: dict = {}     # t172c: toolbar parm -> the text last written with _setCurrentStateParm
         self.picks = pk.Picks()
         self.locks: dict = {}       # edited lock id -> {"world", "frame", "origin", "axes", "measured", "count", ...}
         self.order: list = []       # edited ids with handles, in pick order
@@ -1384,7 +1385,8 @@ class PointsTool(object):
         """W1 (P3 T): the operation toolbar from the tool record and the panel's strip (one source with the panel):
         values, which fields show for this tool / step, and which wait for picked handles. Written as text with
         `_setCurrentStateParm` (t115 spike: the toolbar shows it at once; the state_parms dict alone does not reach
-        it); writing it calls no `onParmChangeEvent`."""
+        it). t172c: a write CAN come back as `onParmChangeEvent` (the hidden Tip taper did, measured), so a parm is
+        written only when its text changed (`bar_put`) and an echo of the record's value shows nothing again."""
         from apps.houdini import grooming_workspace as gw
         strip = gw.toolbar_strip() if rec.tool == pk.TOOL_POINTS else {}
         values = pk.toolbar_values(rec, strip, info)
@@ -1410,10 +1412,13 @@ class PointsTool(object):
             if value is None or put is None or not ours:
                 continue
             text = str(pk.TOOLS.index(value)) if name == "tool" else pk.toolbar_text(value)
+            if self.bar_put.get(name) == text:
+                continue                    # t172c: unchanged, not written again (every write is a parm event)
             try:
                 put(name, text)
+                self.bar_put[name] = text
             except hou.Error:
-                pass
+                self.bar_put.pop(name, None)
 
     def queue_show(self) -> None:
         if self.show_queued:
@@ -1433,6 +1438,9 @@ class PointsTool(object):
         try:
             name, value = kwargs["parm_name"], kwargs["parm_value"]
             STATS["toolbar"] = (STATS.get("toolbar", []) + [(name, value)])[-20:]
+            echo = pk.field_echo(name, value, pk.STATE)
+            if not echo:
+                self.bar_put.pop(name, None)    # the toolbar holds what came in: the next show writes the true value
             if name == "through":
                 on = bool(value) if not isinstance(value, str) else value.strip().lower() in ("1", "on", "true")
                 if on != pk.STATE.through:
@@ -1453,8 +1461,9 @@ class PointsTool(object):
             elif asked and "mode" not in asked:
                 pk.update(**asked)
                 self.queue_show()
-            else:
+            elif not echo:
                 self.queue_show()          # a refused value: the toolbar shows what is true again
+            # else: Houdini echoing the state's own write of the record's value (t172c: showing again for it looped)
         except Exception:
             _note(traceback.format_exc())
 

@@ -1082,6 +1082,29 @@ def field_change(parm: str, value, rec: ToolRecord) -> dict:
     return {} if math.isclose(new, getattr(rec, field), abs_tol=1e-6) else {field: new}
 
 
+def field_echo(parm: str, value, rec: ToolRecord) -> bool:
+    """t172c: True when a bar parm's change is Houdini echoing what the record already holds (the state's own write
+    of the toolbar, `_show_toolbar`), not something to show again. False for a value the record refused (a taper of
+    5 kept at 1: the toolbar must show the true value again) and for parms that are not fields.
+    The user saw Houdini's CPU high and its status line flicker with Edit points idle. The hidden Tip taper field,
+    written on every show, came back as a parm change of the same value, and the state showed again for it: ~225
+    events a second, 19 shows a second (each a viewport and HUD redraw)."""
+    if parm == "drag_mode":
+        try:
+            i = int(round(float(value)))
+        except (TypeError, ValueError):
+            i = MODES.index(value) if value in MODES else -1
+        return 0 <= i < len(MODES) and MODES[i] == rec.mode
+    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper"}.get(parm)
+    if field is None:
+        return False
+    try:
+        given = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(given) and math.isclose(given, float(getattr(rec, field)), abs_tol=1e-6)
+
+
 # ---- the operation toolbar (W1, P3 T, notes 1, 2, 16, 29): the four tools, then the tool's own parameters ----
 # Houdini's own toolbar above the viewport (`bindParameter`): the panel lost its Tool bar and Edit points strip. Each
 # entry: (parm, kind, label, help, shown for). Kinds: "tools" (the menu as an icon strip), "toggle", "int", "float",

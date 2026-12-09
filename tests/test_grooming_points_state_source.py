@@ -208,3 +208,16 @@ def test_an_idle_draw_does_not_empty_the_rings_again_every_time():
     assert "elif self.ring_key != 'empty':" in draw
     assert draw.index("elif self.ring_key != 'empty':") < draw.index("self.d_rings.setGeometry(hou.Geometry())")
     assert "self.ring_key = 'empty'" in draw
+
+
+def test_an_echo_of_the_toolbars_own_write_shows_nothing_again():
+    """t172c (measured in GUI Houdini, Edit points idle): `show()` wrote the hidden Tip taper field, Houdini sent it
+    back as `onParmChangeEvent`, and the state showed again for it: ~225 events and 19 shows a second. An echo
+    (`points_keys.field_echo`) queues no show, and `_show_toolbar` writes a parm only when its text changed."""
+    ev = _method("PointsTool", "onParmChangeEvent")
+    assert "echo = pk.field_echo(name, value, pk.STATE)" in ev
+    assert "elif not echo:" in ev and ev.count("self.queue_show()") == 3
+    bar = _method("PointsTool", "_show_toolbar")
+    assert "if self.bar_put.get(name) == text:" in bar and "self.bar_put[name] = text" in bar
+    assert bar.index("if self.bar_put.get(name) == text:") < bar.index("put(name, text)")
+    assert "self.bar_put: dict = {}" in _method("PointsTool", "__init__")
