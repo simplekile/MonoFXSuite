@@ -80,7 +80,18 @@ def save():
         json.dump(RES, fh, indent=1, default=str)
 
 
+def _plain(v):
+    """Facts as JSON takes them: the state's own records (a drag's `pairs`) have tuple keys, and json.dump raised
+    inside check(), so s17 logged no result at all (083's rerun)."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
+
+
 def check(name, ok, **facts):
+    facts = _plain(facts)
     RES["checks"][name] = {"ok": bool(ok), **facts}
     log("check", name=name, ok=bool(ok), **facts)
     save()
@@ -1325,7 +1336,9 @@ def s14_u_mode():
     hud = _hud()
     hidden = st() is not None and st().handle is not None and not st().handle.isEnabled()
     ring = _ring_hit(B, 2) if st() is not None else None
-    cell = ui()._section_cell.isChecked()
+    # W1: the strip is built but never shown (`ui_spine.show_tools` returns early with the menu bar), so its Section
+    # cell is never checked; the panel's Tools menu reads `_tool_state`
+    cell = bool((getattr(ui(), "_tool_state", None) or ((), {}))[1].get("section_mode"))
     shot("s14_section")
     panel_shot("s14_section")
     for k in ("w", "w", "m"):
@@ -1405,7 +1418,10 @@ def s15_drag_anywhere():
     t1 = tilts_deg(B)
     lab = new_labels(before)
     d = t1[2] - t0[2]
-    check("s15_drag_tilts_35_one_step", abs(d - 35) <= 1.0 and lab == [S["config"].UNDO_SPINE["tilt"]] and
+    # v0.3 note 8 (0907651): the tilt's sign follows the view, so a drag to the right may turn either way; the tip
+    # names the sign the drag writes
+    tip_sign = -1.0 if "Tilt -" in probe.get("tip", "") else 1.0
+    check("s15_drag_tilts_35_one_step", abs(d * tip_sign - 35) <= 1.0 and lab == [S["config"].UNDO_SPINE["tilt"]] and
           "Tilt" in probe.get("tip", "") and probe.get("cur", {}).get("kind") == "sdrag",
           delta_deg=d, new_undo=lab, probe=probe, others=[round(x - y, 3) for x, y in zip(t1, t0)])
     shot("s15_tilted")
@@ -1464,8 +1480,9 @@ def s17_falloff():
     yield from g_key("bracketleft", settle=600)
     yield from g_key("bracketleft", settle=900)
     want = {2: 30.0, 1: 20.0, 3: 20.0, 0: 10.0, 4: 10.0}
+    sign = -1.0 if len(d) > 2 and d[2] < 0 else 1.0     # note 8: the view decides the tilt's sign (s15)
     ok = fo == 2 and hud.get("falloff") == "2 handles each side" and len(lab) == 1 and \
-        all(abs(d[k] - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
+        all(abs(d[k] * sign - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
     check("s17_falloff_neighbours_one_step", ok, falloff=fo, hud=hud, delta=d, new_undo=lab,
           keys=S["gps"].STATS["keys"][-12:], menu=S["gps"].STATS.get("menu", [])[-8:], fo0=fo0,
           menu_new=S["gps"].STATS.get("menu", [])[m0:],

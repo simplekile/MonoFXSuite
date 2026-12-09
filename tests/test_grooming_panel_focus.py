@@ -1,15 +1,15 @@
-"""t128 A5 GUI p12: docked in Houdini, a press in the panel ends with Houdini's own setFocus on the panel's root
-widget a few ms after Qt gave the clicked widget the focus, so F2 / typed names / Del went to Houdini's hotkeys. The
-root hands the focus back to the widget that took it on that press (`GroomingUI._focus_back`)."""
+"""t128 A5 GUI p12: docked in Houdini, a press in the panel ends with Houdini's own setFocus on the panel's root widget
+a few ms after Qt gave the clicked widget the focus, so F2 / typed names / Del went on to Houdini's pane and its
+hotkeys. The root hands its keys to the widget that had the focus last (`GroomingUI.event`), and never moves the focus
+itself (moved on the press, a real drag of a stack row hung, p05)."""
 from __future__ import annotations
-
-import time
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from test_grooming_effects_panel import _panel, app, prefs  # noqa: E402,F401
+from test_grooming_effects_panel import _guide_item, _panel, app, prefs  # noqa: E402,F401
+from tools.fx.grooming.effects_panel import SEL_EFFECT  # noqa: E402
 
 
 def _settle(app, n=6):  # noqa: F811
@@ -17,36 +17,81 @@ def _settle(app, n=6):  # noqa: F811
         app.processEvents()
 
 
-def test_a_press_that_houdini_refocuses_on_the_root_keeps_the_tree(app, prefs) -> None:  # noqa: F811
+def _root_focused_after_a_tree_press(app, ui):  # noqa: F811
+    """Qt gives the tree the focus on the press, then Houdini's pane gives it to the panel's root."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
-    _adapter, ui, _c = _panel(app)
+    ui.activateWindow()
+    ui._tree.setFocus(Qt.FocusReason.MouseFocusReason)
+    _settle(app)
+    ui.setFocus(Qt.FocusReason.MouseFocusReason)
+    _settle(app)
+    if QApplication.focusWidget() is not ui:
+        pytest.skip("this platform gives no widget focus offscreen")
+
+
+def test_f2_on_the_root_renames_the_effect_in_the_tree(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractItemView, QApplication, QLineEdit
+    _adapter, ui, c = _panel(app)
     try:
-        ui.activateWindow()
-        ui._tree.setFocus(Qt.FocusReason.MouseFocusReason)     # Qt, on the press
+        c.pick_cell("defaults", "", "guide")
+        a = c.effects_add("kink")
         _settle(app)
-        ui.setFocus(Qt.FocusReason.MouseFocusReason)           # Houdini's pane, a few ms later
+        ui._tree.setCurrentItem(_guide_item(ui, SEL_EFFECT, a))
         _settle(app)
-        if QApplication.focusWidget() is None:
-            pytest.skip("this platform gives no widget focus offscreen")
-        assert QApplication.focusWidget() is ui._tree
+        _root_focused_after_a_tree_press(app, ui)
+        QTest.keyClick(ui, Qt.Key.Key_F2)
+        _settle(app)
+        assert ui._tree.state() == QAbstractItemView.State.EditingState
+        editor = QApplication.focusWidget()
+        assert isinstance(editor, QLineEdit)
+        editor.selectAll()
+        QTest.keyClicks(editor, "kinkb2")
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        _settle(app)
+        assert c.data().effect(a).name == "kinkb2"
     finally:
         ui.close()
 
 
-def test_the_root_keeps_the_focus_when_no_child_just_took_it(app, prefs) -> None:  # noqa: F811
-    from PySide6.QtCore import Qt
+def test_keys_on_the_root_never_go_on_to_its_parent(app, prefs) -> None:  # noqa: F811
+    """Houdini's viewer pane is the docked root's parent: a key the root passed on ran Houdini's hotkeys."""
+    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+    _adapter, ui, _c = _panel(app)
+    pane = QWidget()
+    seen = []
+
+    class Spy(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.Type.KeyPress:
+                seen.append(ev.key())
+            return False
+    spy = Spy()
+    try:
+        ui.setParent(pane)
+        pane.show()
+        ui.show()
+        pane.installEventFilter(spy)
+        _root_focused_after_a_tree_press(app, ui)
+        QTest.keyClicks(ui, "kin")
+        _settle(app)
+        assert seen == []
+    finally:
+        pane.removeEventFilter(spy)
+        ui.close()
+        pane.close()
+
+
+def test_the_root_moves_no_focus_itself(app, prefs) -> None:  # noqa: F811
     from PySide6.QtWidgets import QApplication
     _adapter, ui, _c = _panel(app)
     try:
-        ui.activateWindow()
-        ui._tree.setFocus(Qt.FocusReason.MouseFocusReason)
-        _settle(app)
-        if QApplication.focusWidget() is None:
-            pytest.skip("this platform gives no widget focus offscreen")
-        ui._child_focus = (ui._tree, time.perf_counter() - 1.0)   # taken long before: not this press
-        ui.setFocus(Qt.FocusReason.OtherFocusReason)
-        _settle(app)
+        _root_focused_after_a_tree_press(app, ui)
+        _settle(app, 12)
         assert QApplication.focusWidget() is ui
     finally:
         ui.close()

@@ -2574,10 +2574,12 @@ class GroomingUI(QWidget):
         self._fire("hidden")   # the viewport draws every lock in its colour again
 
     # Docked in Houdini, a press anywhere in the panel ends with Houdini's own setFocus on the panel's root widget
-    # (its "QT_Feel"), a few ms after Qt gave the clicked widget the focus: F2, typed names and Del then went to
-    # Houdini's hotkeys ("Set Keys on All Channels", t128 A5 GUI p12). The root takes nothing itself, so the focus
-    # goes back to the widget that took it on that press.
-    FOCUS_BACK_S = 0.25
+    # (its "QT_Feel"), a few ms after Qt gave the clicked widget the focus. The root takes no key itself, so Qt
+    # passed F2, typed names and Del on to its parent, Houdini's viewer pane, and its hotkeys ran ("Set Keys on All
+    # Channels", t128 A5 GUI p12). The root hands its keys to the widget that had the focus last (the tree after a
+    # row click). It never moves the focus back itself: done on the press, that left a real drag of a stack row
+    # hanging (the same GUI run, p05).
+    _KEY_EVENTS = (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
 
     def _note_focus(self, _old, new) -> None:
         try:
@@ -2586,18 +2588,24 @@ class GroomingUI(QWidget):
         except RuntimeError:     # this panel's C++ object is gone
             pass
 
-    def focusInEvent(self, event) -> None:  # noqa: N802
-        super().focusInEvent(event)
-        w, t = self._child_focus
-        if w is not None and time.perf_counter() - t < self.FOCUS_BACK_S:
-            QTimer.singleShot(0, lambda w=w: self._focus_back(w))
-
-    def _focus_back(self, w) -> None:
+    def _key_target(self) -> QWidget | None:
+        w = self._child_focus[0]
         try:
-            if QApplication.focusWidget() is self and w.isVisible() and self.isAncestorOf(w):
-                w.setFocus(Qt.FocusReason.MouseFocusReason)
+            if w is not None and QApplication.focusWidget() is self and w.isVisible() and self.isAncestorOf(w):
+                return w
         except RuntimeError:     # the widget was deleted meanwhile
             pass
+        return None
+
+    def event(self, event) -> bool:  # noqa: D401
+        if event.type() in self._KEY_EVENTS:
+            w = self._key_target()
+            if w is not None:
+                QApplication.sendEvent(w, event)
+                if event.type() == QEvent.Type.ShortcutOverride:
+                    return event.isAccepted()    # not taken: the panel's own shortcuts (Ctrl+Z ...) still run
+                return True                      # never on to Houdini's pane
+        return super().event(event)
 
     def _fire(self, event: str, *args, **kwargs) -> None:
         cb = self._callbacks.get(event)
