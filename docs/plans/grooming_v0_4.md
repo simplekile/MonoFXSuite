@@ -1475,7 +1475,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   armed Publish fill is hard-coded #8a5a12 (`ui.py` ~416), give it a `theme_tokens.palette` line (WARN /
   hcs_ThemeAmber) and measure its text again; several publish warnings join with "; ". Not drawn yet: Paint, Draw
   lock / Measure, orphan page, new / check, cooking and node errors, shot deform / X-ray, narrow layout.
-  Trạng thái: ✅ v13 + states v02; ◐ v14 (design session); ? one more states sheet (the user).
+  v14 (`grooming_redesign_v14.png`) replaces v13 for 112: LAYER head layers / plus / up / down / trash, the last four
+  dimmed with a lock picked; the Skin stack sample has an off density layer with its paint mask "its layer is off"
+  and a second density layer with a Fill mask under it.
+  Trạng thái: ✅ v14 + states v02; ? one more states sheet (the user).
 
 - **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
   grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
