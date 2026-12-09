@@ -4951,6 +4951,11 @@ tools on one row when wide, tight under 320 px, Houdini's theme with A5's guards
   (F2 / Del after Edit points went to Houdini: "Set Keys on All Channels") and s14-s18 (Edit points ran but a
   double-click on the hair picked no lock, then R left the state): Edit points' picking is 083's area.
   Sliders are grabbed on their handle's style rect (`slider_point`): at 100% x = width missed it.
+  UI 1.5 fixed (t128, 1ca7345 + c53e5d2): the panel asked 401 px (version field and Publish beside the icons,
+  399 px) and Properties scrolled sideways (setting rows 353-381 px; the Measured page's two columns of real
+  names by 119 px, which moved the folder tabs: the click on Advanced landed on Measured). Tight now stacks
+  Publish under the icons and each setting's name above its field, Measured is one wrapped column, an effect's
+  reason wraps. Rerun at 1.5: s0_setup (minimum 351 px) and p10b all pass, no sideways scroll on any page.
   Font fix checked live: a5b_gui s7, the panel named `QT_Feel`, every role at its size (title 20, body 14, small 13,
   caps 12 at UI 1.0), 8 of 8 with the look B steps.
 - Seen live, not from look B (t127's live grab has it too): in GUI Houdini the role sizes of labels did not show (the

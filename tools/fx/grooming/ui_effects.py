@@ -1316,7 +1316,12 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
             lh = QHBoxLayout(line)
             lh.setContentsMargins(0, 0, 0, 0)
             lh.addWidget(row, 1)
-            lh.addWidget(U._label(r["why"], "small"))
+            why = U._label(r["why"], "small")
+            if getattr(ui, "_tight", False):   # tight: the reason wraps under its own width (t128: 400 px at UI 1.5)
+                why.setWordWrap(True)
+                why.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                why.setMinimumWidth(ui.z.px(60))
+            lh.addWidget(why)
             lay.addWidget(line)
 
 

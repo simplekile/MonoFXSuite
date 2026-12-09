@@ -1206,13 +1206,20 @@ def p10b_look_b():
           "Source Sans Pro" in ui().styleSheet(), roles=TT.read_pluto(), bg=U.BG_APP)
     tabs = ui()._props_tabs
     seen = {}
+    where = {}
     for key in ("measured", "advanced", "settings"):
-        yield from g_click(widget_global(ui()._props_tabs.buttons[key]), settle=600)
+        b = ui()._props_tabs.buttons[key]
+        ui()._scroll.ensureWidgetVisible(b)     # wrapped on two lines at UI 1.5, the tabs can sit under the pane
+        pump(3)
+        b = ui()._props_tabs.buttons[key]
+        where[key] = {"at": widget_global(b), "child": getattr(QtWidgets.QApplication.widgetAt(
+            *[int(v) for v in widget_global(b)]), "text", lambda: "")(), "hscroll": ui()._scroll.horizontalScrollBar().value()}
+        yield from g_click(widget_global(b), settle=600)
         seen[key] = [k for k, w in ui()._props_pages.items() if w.isVisible()]
     pref = U.load_prefs().get(U.PREF_PROPS_TAB)
     check("p10b_folder_tabs_one_page_remembered", tabs is not None and all(v == [k] for k, v in seen.items()) and
           pref == "settings" and "props_tab" not in S["node"].parm("groom_data").unexpandedString(),
-          seen=seen, pref=pref)
+          seen=seen, pref=pref, where=where)
     rows = []
     for _ in range(2):
         box = next(b for b in ui()._props_widget.findChildren(QtWidgets.QCheckBox)
