@@ -1461,6 +1461,17 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
+  0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
+  up rails per point, `fx_section_rank` did discarded work on rail locks; Territory update writes nothing when the split
+  is unchanged and stops rehashing masks / baked paint. Still over 0.7 s: root handle (whorl neighbours regrow), Measure
+  0.96, Update regions 0.85, first edit 1.12. No separate Share fast path: edits already regrow only the edited lock.
+  Byte-equal (plain, loop); on sample / dense the base build itself is not deterministic run to run (12-53 locks,
+  ~1e-7), each new run matched a base run. pytest 1,656, accept territory 27/27 (+1 GUI-only). No GUI check.
+  Also 2026-12-09: the user's check Houdini (sandbox t170, merge 108 af13ec9 + 107 3093be9 as c2bb7b7, local only);
+  108 now fixes measured strands joining mid-lock when roots are off the card (hair_base_13, spread -1: 367 / 693).
+  Trạng thái: ✅ 0a022bc (109); ◐ 108 late join.
+
 - **2026-12-09, 108 done (`claude/grooming-bang07-roots`, not pushed).** 94f73c3 Measure fan (strands start at the
   placed root; user's scene: joins past 25 % 1,783 -> 104, root corners > 60 deg 8,182 -> 2,359; Helen over-60 134 ->
   132); ca63f12 stacked Exclusive (kept; under-half ovals 38 -> 1, bare oval skin 529 -> 4, bang_07 one root cap);
