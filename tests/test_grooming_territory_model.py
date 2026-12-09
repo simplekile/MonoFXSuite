@@ -79,9 +79,9 @@ def schema9(locks=True, masks=()):
 
 
 def test_schema_9_scene_with_locks_asks_for_a_bake():
-    assert model.SCHEMA == 11          # 10 Territory, 11 Measured
+    assert model.SCHEMA == 12          # 10 Territory, 11 Measured, 12 rails
     d = model.GroomData.from_json(schema9())
-    assert d.territory_bake is True and d.schema == 11
+    assert d.territory_bake is True and d.schema == 12
 
 
 def test_schema_9_scene_without_locks_needs_no_bake():

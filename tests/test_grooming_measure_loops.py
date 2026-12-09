@@ -246,3 +246,103 @@ def test_with_faces_the_tip_runs_down_the_rails_to_the_cards_vertex():
     turn = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", T[1:], T[:-1]), -1, 1)))
     assert turn.max() < 30.0
     assert np.all(np.diff(SW[-6:]) <= 1e-3)
+
+
+# ---- t165 round 3: the card's rails in the record ----
+
+def _rails_of_box(n: int = 10):
+    F, P = _box_card(n, width=2.0, depth=0.5)
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    rails, nr = logic.card_rails(P, F, cr, P[:, 2])
+    return F, P, cr, rails, nr
+
+
+def test_card_rails_follow_the_loops_one_edge_at_a_time():
+    F, P, cr, rails, nr = _rails_of_box()
+    assert nr == len(cr.rings) and len(rails) == 4
+    for r in rails:
+        assert len(r) == nr + 1 and r[-1] in set(cr.cap1)   # on past the last loop to the end edge, then stops
+        assert np.all(np.diff(P[r, 2]) > 0)
+        xy = P[r][:, :2]
+        assert np.allclose(xy, xy[0])                    # one lengthwise edge, not across
+
+
+def test_card_rails_refuse_a_card_not_read_by_its_loops():
+    F, P = _box_card(8, tip=1.0)
+    got, why = logic.card_rails(P, F, logic.card_rings(F, P), P[:, 2])
+    assert got is None and why
+
+
+def _decode_rails(v):
+    nt, nb, ns = int(v[0]), int(v[1]), int(v[2])
+    return nt, nb, ns, v[3], np.asarray(v[4 + nt + nb:]).reshape(nt + nb, ns, 3)
+
+
+def test_rail_record_offsets_put_the_rails_back_in_the_spines_frame():
+    F, P, cr, rails, nr = _rails_of_box()
+    SP, T, SA = logic.loop_record(P, cr, 24)[:3]
+    v = logic.rail_record(P, rails, nr, SP, SA, samples=12, cap=3)
+    nt, nb, ns, cap, D = _decode_rails(v)
+    assert ns == 12 and cap == pytest.approx(8 / 11)
+    assert nt + nb == len(rails) + 2                     # the two chains share the width axis's end rails
+    assert model.rails_ok(v)
+    K = len(SP)
+    for j in range(nt + nb):
+        for u, a, b in D[j]:
+            x = u * (K - 1)
+            i = min(int(np.floor(x)), K - 2)
+            f = x - i
+            c = SP[i] * (1 - f) + SP[i + 1] * f
+            ax = SA[i] * (1 - f) + SA[i + 1] * f
+            ax /= np.linalg.norm(ax)
+            mn = np.cross(T[i] * (1 - f) + T[i + 1] * f, ax)
+            mn /= np.linalg.norm(mn)
+            q = c + ax * a + mn * b
+            assert np.min(np.linalg.norm(P[:, :2] - q[:2], axis=1)) < 1e-6   # on a lengthwise edge of the box
+            assert abs(abs(a) - 1.0) < 1e-6 and abs(abs(b) - 0.25) < 1e-6   # the box's corners, width 2, depth 0.5
+    top, bot = D[:nt], D[nt:]
+    assert top[:, :, 2].mean() > bot[:, :, 2].mean()     # the top chain lies on the depth axis's + side
+    assert top[0, 0, 1] < 0 < top[-1, 0, 1] and bot[0, 0, 1] < 0 < bot[-1, 0, 1]   # each from -width to +width
+    sh = np.asarray(v[4:4 + nt + nb])
+    assert sh[0] == 0 and sh[nt - 1] == 1 and sh[nt] == 0 and sh[-1] == 1      # shares across the width, each chain
+    assert np.all(np.diff(sh[:nt]) >= 0) and np.all(np.diff(sh[nt:]) >= 0)
+
+
+def test_rails_round_trip_and_change_the_digest_while_a_record_without_keeps_its_bytes():
+    F, P, cr, rails, nr = _rails_of_box()
+    SP, T, SA = logic.loop_record(P, cr, 5)[:3]
+    v = logic.rail_record(P, rails, nr, SP, SA, samples=6, cap=2)
+    plain, with_rails = _record(method="loop"), _record(method="loop", rails=v)
+    assert plain.rails == "" and with_rails.rails
+    d = model.GroomData(asset="a")
+    d.locks.append(model.Lock(id=1, name="x", group="g", measured=plain))
+    assert "rails" not in json.loads(d.to_json())["locks"][0]["measured"]
+    d.locks[0].measured = with_rails
+    back = model.GroomData.from_json(d.to_json()).lock(1).measured
+    assert back.values("rails") == pytest.approx(v)
+    assert model.measured_digest(back) != model.measured_digest(plain)
+
+
+def test_broken_rails_drop_the_record():
+    raw = dict(_record(method="loop").__dict__)
+    raw["rails"] = "2 2 3 0.5 0 1 0 1 1 2 3"
+    assert model.clean_measured(raw) is None
+
+
+def test_schema_11_opens_as_12_with_nothing_else_changed():
+    out = model.migrate({"schema": 11, "locks": []})
+    assert out["schema"] == 12 == model.SCHEMA
+
+
+def test_rail_turn_is_small_on_straight_rails_and_large_where_they_cross():
+    np = pytest.importorskip("numpy")
+    S = 8
+    x = np.linspace(0.0, 1.0, S)
+    straight = np.array([[[w, 0.1, z] for z in x] for w in (-1.0, 0.0, 1.0)])
+    low = np.array([[[w, -0.1, z] for z in x] for w in (-1.0, 0.0, 1.0)])
+    sh = [0.0, 0.5, 1.0]
+    assert logic.rail_turn(straight, low, sh, sh, 0.75) < 15.0       # the cap takes inner strands out to the shell
+    crossed = straight.copy()
+    crossed[0, S // 2:, 0] = 1.0                      # the low rail jumps across the card halfway
+    crossed[2, S // 2:, 0] = -1.0
+    assert logic.rail_turn(crossed, low, sh, sh, 0.75) > config.MEASURED_RAIL_STRAND_TURN

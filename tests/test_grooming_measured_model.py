@@ -36,7 +36,7 @@ def _record(k: int = 5, seed: int = 0) -> model.Measured:
 
 def test_schema10_opens_unmeasured():
     d = model.GroomData.from_json(json.dumps(_schema10()))
-    assert d.schema == model.SCHEMA == 11
+    assert d.schema == model.SCHEMA == 12
     assert all(lk.measured is None and not lk.is_measured for lk in d.locks)
     assert '"measured"' not in d.to_json()          # an unmeasured lock writes no key: older data stays as it was
     assert d.lock(1).overrides == {"width_mult": 1.2}
@@ -46,7 +46,7 @@ def test_schema10_opens_unmeasured():
 def test_migrate_only_changes_the_number():
     raw = _schema10()
     out = model.migrate(json.loads(json.dumps(raw)))
-    assert out["schema"] == 11
+    assert out["schema"] == 12
     assert {k: v for k, v in out.items() if k != "schema"} == {k: v for k, v in raw.items() if k != "schema"}
 
 
@@ -155,7 +155,7 @@ def test_schema10_record_reads_centred_on_the_spine():
     raw.pop("centre")
     d = model.GroomData.from_json(json.dumps({"schema": 10, "locks": [{"id": 1, "name": "a", "group": "g",
                                                                        "measured": raw}]}))
-    assert d.schema == 11
+    assert d.schema == 12
     got = d.lock(1).measured
     assert got is not None and got.centre == "" and got.rows("centre") == [(0.0, 0.0)] * m.k
     assert model.GroomData.from_json(d.to_json()).lock(1).measured == got

@@ -2020,6 +2020,84 @@ for (int j = 0; j < ns; j++) {
 }
 """
 
+# t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop-measured lock with rails (prim array `rail_d` on its spine,
+# `model.Measured.rails`, and its count `rail_n`; none on any other spine) grows its strands on the card's rails, not
+# on the spine + sections: a strand at (s, t) runs between its two neighbouring rails of the top chain and of the
+# bottom chain (s: by rail index, t: between the chains), along them to where they end on the card's end edge, so a
+# slanted or pointed end comes out as the mesh is. Each rail place is an offset in the spine's frame at its own u,
+# so Edit points, tilt and the width / depth settings carry the strands as they carry any lock's. Past the last loop
+# a strand goes out to its chain (t to +-1): a tube's inner strands end on its end edge, not inside the end face.
+# fit_root places the strand's join (c0) on the rails; fit_to_lock leaves such a strand alone and strand_smooth lays
+# out all its points (it reads the array once a strand: a point wrangle would copy it once a point)
+VEX_RAIL_FN = """
+// rail_ready: the record's rails as read from the spine, with one number added at the end: the u past which the spine's
+// frame is its own. Root to skin bends the first root_skin of a lock whose root floats (a move fading along it) and
+// turns the tangent there, and the minor axis with it (the Goat's tubes: 9.6 cm, the minor reversed over the first
+// 6 stations): the rails read their frame no nearer the root than that, their place on the bent spine as it is
+float rail_ready(float rd[]) {
+    float uf = 0;
+    if (prim(1, "root_bent", 0) > 0) {
+        float L = prim(1, "root_skin", 0) / max(chf("../unit_cm"), 1e-6);
+        int sp[] = primpoints(1, 0);
+        int k = len(sp);
+        float acc = 0;
+        for (int i = 1; i < k; i++) {
+            vector pa = point(1, "P", sp[i]), pb = point(1, "P", sp[i - 1]);
+            acc += distance(pa, pb);
+            if (acc >= L) { uf = float(i) / max(k - 1, 1); break; }
+        }
+    }
+    append(rd, uf);
+    return uf;
+}
+vector rail_at(float rd[]; int j; float x; int ns; float wm; float tm) {
+    int i = clamp(int(floor(x)), 0, ns - 2);
+    float f = clamp(x - i, 0, 1);
+    int b = 4 + int(rd[0] + rd[1]) + (j * ns + i) * 3;
+    float u = lerp(rd[b], rd[b + 3], f), da = lerp(rd[b + 1], rd[b + 4], f), db = lerp(rd[b + 2], rd[b + 5], f);
+    vector uv = set(u, 0, 0), uw = set(max(u, rd[len(rd) - 1]), 0, 0);
+    vector c = primuv(1, "P", 0, uv);
+    vector a = normalize(primuv(1, "lock_axis", 0, uw));
+    vector m = normalize(primuv(1, "lock_minor", 0, uw));
+    float fw = 1, ft = 1;
+    if (haspointattrib(1, "edit_wf")) { fw = primuv(1, "edit_wf", 0, uv); ft = primuv(1, "edit_tf", 0, uv); }
+    return c + a * (da * wm * fw) + m * (db * tm * ft);
+}
+// the fractional rail of a chain (first rail j0, n rails) at a share xs across the width (the rails' own shares)
+float rail_pick(float rd[]; int j0; int n; float xs) {
+    int i = 0;
+    while (i < n - 2 && rd[4 + j0 + i + 1] < xs) i++;
+    float a = rd[4 + j0 + i], b = rd[4 + j0 + i + 1];
+    return i + clamp((xs - a) / max(b - a, 1e-9), 0, 1);
+}
+vector rail_place(float rd[]; float x; float ss; float tt; float wm; float tm) {
+    int nt = int(rd[0]), nb = int(rd[1]), ns = int(rd[2]);
+    float k = clamp((tt + 1) * 0.5, 0, 1);
+    float g = smooth(rd[3] * (ns - 1), ns - 1, x);
+    k = lerp(k, k >= 0.5 ? 1.0 : 0.0, g);
+    float xs = clamp((ss + 1) * 0.5, 0, 1);
+    float xt = rail_pick(rd, 0, nt, xs), xb = rail_pick(rd, nt, nb, xs);
+    int it = min(int(floor(xt)), nt - 2), ib = min(int(floor(xb)), nb - 2);
+    vector top = lerp(rail_at(rd, it, x, ns, wm, tm), rail_at(rd, it + 1, x, ns, wm, tm), xt - it);
+    vector bot = lerp(rail_at(rd, nt + ib, x, ns, wm, tm), rail_at(rd, nt + ib + 1, x, ns, wm, tm), xb - ib);
+    return lerp(bot, top, k);
+}
+// the place along the rails where the strand joins the lock (u0): where its top rail's u reaches it
+float rail_x0(float rd[]; float ss; float u0) {
+    int nt = int(rd[0]), ns = int(rd[2]);
+    int h = 4 + nt + int(rd[1]);
+    int j = int(rint(rail_pick(rd, 0, nt, clamp((ss + 1) * 0.5, 0, 1))));
+    float pu = rd[h + j * ns * 3];
+    if (u0 <= pu) return 0;
+    for (int i = 1; i < ns; i++) {
+        float uu = rd[h + (j * ns + i) * 3];
+        if (uu >= u0) return i - 1 + (u0 - pu) / max(uu - pu, 1e-9);
+        pu = uu;
+    }
+    return ns - 1;
+}
+"""
+
 VEX_FIT_ROOT = ("""// place the strand on the lock's own mesh surface (not on a flat ellipse: wide caps like Helen's
 // hair_base are curved), from its root on the scalp. (s, t) = where its root sits across the lock
 // (root_spread); the mesh offset at (u, s) comes from the surface cloud (input 3), then the lock's
@@ -2030,9 +2108,14 @@ VEX_FIT_ROOT = ("""// place the strand on the lock's own mesh surface (not on a 
 int pr = @primnum;
 vector root = v@root_at;                     // where root_place put it
 float s = f@fit_s, t = f@fit_t, u0 = f@fit_u0;
-""" + _FIT_PARAMS + _FIT_PLACE + """
+""" + _FIT_PARAMS + _FIT_PLACE + VEX_RAIL_FN + """
 
 vector c0 = place(u0, s, t, aw, pz, wm, tm, cm, fl, tmin);
+if (prim(1, "rail_n", 0) > 0 && !fl) {       // t165 round 3: a lock with rails joins them there
+    float rd[] = prim(1, "rail_d", 0);
+    rail_ready(rd);
+    c0 = rail_place(rd, rail_x0(rd, s, u0), s, t, wm, tm);
+}
 // the root stays where hairgen scattered it over the lock's region, at the density set (pulling it under
 // the mesh root gathered a 7 x 8 cm region into 1 x 2 cm: Helen's bases 20-30x denser than set, the scalp
 // between them bare). The strand converges from it into the lock's shape over a length that grows with
@@ -2072,6 +2155,7 @@ int pr = pointprims(0, @ptnum)[0];
 int nv = primvertexcount(0, pr);
 int iv = vertexprimindex(0, pointvertex(0, @ptnum));
 if (iv %% 2 == 1 && iv < nv - 1) return;
+if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0)) return;     // t165 round 3: strand_smooth lays it out
 float u = nv > 1 ? float(iv) / (nv - 1) : 0.0;
 float s = prim(0, "fit_s", pr), t = prim(0, "fit_t", pr), ub = prim(0, "fit_blend", pr);
 float u0 = prim(0, "fit_u0", pr);
@@ -2221,11 +2305,53 @@ vector Q[] = tilt_strand(P, f@fit_u0, f@fit_blend);
 for (int i = 1; i < n; i++) setpointattrib(0, "P", pts[i], Q[i]);
 """
 
-VEX_STRAND_SMOOTH = """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
+VEX_STRAND_SMOOTH = VEX_RAIL_FN + """// a surface lookup can land on a fold of the flattened mesh and throw one point off (Helen: 2-11 %
 // of points bent back over 90 deg). The strand's offset from its lock's spine (smooth already) gets a
 // median of 3, which removes single spikes, then a light blur; the root stays.
 int pts[] = primpoints(0, @primnum);
 int n = len(pts), it = chi("../strand_smooth");
+if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0) && n > 1) {
+    // t165 round 3: a lock with rails, the strand on its rails from its join (no surface lookup: nothing to smooth)
+    float rd[] = prim(1, "rail_d", 0);
+    rail_ready(rd);
+    float wm = prim(1, "width_mult", 0), tm = prim(1, "depth_mult", 0);
+    if (wm <= 0) wm = 1;
+    if (tm <= 0) tm = 1;
+    float s = f@fit_s, t = f@fit_t, ub = f@fit_blend;
+    vector c0 = v@fit_c0, root = v@fit_root;
+    float x0 = rail_x0(rd, s, f@fit_u0), x1 = rd[2] - 1;
+    // the path on the rails at 4 places a rail step, then its points spread evenly along it: a rail that ends on the
+    // last loop stands still while its neighbours run on through the tip, and points by rail place bunched there
+    int nf = max(2, int(ceil((x1 - x0) * 4)) + 1);
+    vector F[]; resize(F, nf);
+    float A[]; resize(A, nf);
+    for (int i = 0; i < nf; i++) {
+        F[i] = rail_place(rd, lerp(x0, x1, float(i) / (nf - 1)), s, t, wm, tm);
+        A[i] = i ? A[i - 1] + distance(F[i], F[i - 1]) : 0.0;
+    }
+    float tot = max(A[nf - 1], 1e-12);
+    vector R[]; resize(R, n);
+    R[0] = point(0, "P", pts[0]);
+    int j = 0;
+    for (int i = 1; i < n; i++) {
+        float v = float(i) / (n - 1), want = v * tot;
+        while (j < nf - 2 && A[j + 1] < want) j++;
+        float f = clamp((want - A[j]) / max(A[j + 1] - A[j], 1e-12), 0, 1);
+        R[i] = lerp(F[j], F[j + 1], f) + (root - c0) * (1 - smooth(0, ub, v));
+    }
+    // the root zone relaxed in place as any strand's (below): the root on the skin, the rails already on the card
+    int nr0 = max(4, int(ceil(n * 0.2)));
+    for (int k = 0; k < it * 2; k++) {
+        vector Q[] = R;
+        for (int i = 1; i < min(nr0, n - 1); i++) {
+            float wgt = 0.5 * (1 - smooth(0, 1, float(i) / nr0));
+            Q[i] = lerp(R[i], (R[i - 1] + R[i + 1]) * 0.5, wgt);
+        }
+        R = Q;
+    }
+    v[]@smooth_p = R;
+    return;
+}
 // the points fit_to_lock skipped (every other one) go halfway between their neighbours first: this was a
 // point wrangle of its own (fit_mid), 5 % of a lock's cook for one line
 vector P0[]; resize(P0, n);
@@ -2855,6 +2981,8 @@ float p[] = detail(2, "fx_p");
 float RF[] = detail(2, "fx_r");
 int drawn_lk = prim(1, "drawn", 0) || prim(1, "measured", 0);   // v0.4 W1: a measured lock as a drawn one
 if (!drawn_lk && p[FX_P0] < 0.5) return;           // a mesh lock follows its card unless Override mesh
+float fsr[] = prim(1, "fx_sec", 0);
+if (len(fsr) > 3 && fsr[3] > 0) return;            // t165 round 3: its strands are on the card's rails already
 int nv = primvertexcount(0, pr), iv = vertexprimindex(0, pointvertex(0, @ptnum));
 float us = nv > 1 ? float(iv) / (nv - 1) : 0.0;
 float L = prim(0, "fx_len", pr);

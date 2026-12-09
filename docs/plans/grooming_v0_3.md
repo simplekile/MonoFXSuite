@@ -4923,7 +4923,8 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
 | Loop method, fallback to Samples with the reason, menu + pref | ✅ 106 |
 | Tip of blunt cards (`tip_keep`, `MEASURED_LOOP_TIP_SLOPE`) | ✅ 106 |
 | Numbers, sheets, byte-equal | ✅ 106 |
-| Round 2: tip from the rails (the user's drawing of hair_back_08) | ◐ 106, after12 committed, Goat / back_11 open |
+| Round 2: tip from the rails (the user's drawing of hair_back_08) | ✅ 106, 14e9248 |
+| Round 3: strands on the rails in the HDA (schema 12) | ◐ 106 committed; Goat hair_top_12 / 34, neck_19 / 20 open |
 | GUI check of the menu and Properties "Measured by" | ○ |
 
 - **Loop**: a card of quads only whose loops run along it as a chain (`logic.card_rings`): each loop a section, the
@@ -4950,6 +4951,18 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
   (Samples 257,912, round 1 27,608). Open: back_11's end and the Goat's hair_top_10 / 11, hair_neck_19 / 20.
 - Checks: pytest grooming 1626 passed, 5 skipped (`tests/test_grooming_measure_loops.py` new). Not run: GUI (the menu,
   Properties), accept_v03.
+- **Round 3, strands on the rails** (lead 105 after the user's "Làm vào HDA", 2026-12-09): a Loop record keeps its
+  card's rails as offsets in the spine's frame (`Measured.rails`, schema 12), the HDA lays a strand on them from its
+  join to the end edge (`fit_root`, `strand_smooth`, `fx_section` leaves it); a card whose rail strands would bend
+  (`logic.rail_turn` over 45 deg) keeps no rails and takes round 1's path. Notes in `tools/fx/grooming/CLAUDE.md`.
+  rails8: Helen over 60 deg 216 (round 1 134, round 2 2,390), back_08 0, back_11 1, fringe 0; the Goat 31,514 (round 1
+  27,608): top_10 754, top_11 3,133, neck_17 / 21 better than round 1, hair_top_12 8,384 / top_34 930 worse on rails,
+  neck_19 7,298, neck_20 433. Open for the user: the Goat's hooked tubes on rails (top_12, top_34) and neck_19.
+- **Schema numbers (for the v0.4 lead)**: the v0.3.x line takes `groom_data` schema 12 for the rails (it reaches main
+  first). v0.4's rig record (`motion`, `rig`, `rig_pending`), written as schema 12 on the v0.4 branch, MUST move to 13
+  when v0.4 takes main in: migration 11 -> 12 (rails, number only) then 12 -> 13 (rig), and its tests' schema asserts.
+  Records without rails, Sample records and unmeasured scenes keep their bytes (no `rails` field, no `rail_d` /
+  `rail_n` on the spines).
 
 ### Note 63: A5 look B built (t128, 2026-12-09; branch `claude/grooming-v03x-a5-rest`; sandbox `tests/t128_a5_rest/`)
 

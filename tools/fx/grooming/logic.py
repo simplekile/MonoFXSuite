@@ -4980,3 +4980,210 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(SP, axis=0), axis=1))])
     u = arc / arc[-1] if arc[-1] > 0 else np.linspace(0.0, 1.0, K)
     return SP, T, SA, SW, SD, Tw, u, SR, SC
+
+
+def card_rails(points, faces, rings: CardRings, grow):
+    """Pure (numpy, t165 round 3): a clean card's RAILS, its lengthwise edges: one a point of the first loop, on
+    through each next loop by the one edge joining it there, then past the last loop through the tip cap straight on
+    (the neighbour sharing no face with the point it came from) while `grow` (a value per point growing from the root
+    end to the tip, the HDA's `dist` along the mesh) grows and the run turns less than `MEASURED_RAIL_TURN` (a turn
+    runs along the end edge). Each rail ends on the card's end edge. Returns
+    (rails as point index lists, rings) or (None, why). The tip must be at the last loop's end."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    g = np.asarray(grow, dtype=float).reshape(-1)
+    turn = math.cos(math.radians(config.MEASURED_RAIL_TURN))
+    if not isinstance(rings, CardRings) or rings.why or len(rings.rings) < 2:
+        return None, "not a loop strip"
+    adj = [set() for _ in range(len(P))]
+    face_of = [set() for _ in range(len(P))]
+    for fi, f in enumerate(faces):
+        f = [int(v) for v in f]
+        for i, v in enumerate(f):
+            adj[v].add(f[i - 1])
+            adj[v].add(f[(i + 1) % len(f)])
+            face_of[v].add(fi)
+    rl = [[int(p) for p in r] for r in rings.rings]
+    rails = [[p] for p in rl[0]]
+    for k in range(1, len(rl)):
+        nxt = set(rl[k])
+        for r in rails:
+            c = adj[r[-1]] & nxt
+            if len(c) != 1:
+                return None, f"loop {k}: a rail meets it {len(c)} times"
+            r.append(c.pop())
+    for r in rails:
+        q, p = r[-2], r[-1]
+        for _ in range(len(P)):
+            opts = [x for x in adj[p] if x != q and not (face_of[x] & face_of[q])]
+            if len(opts) != 1 or g[opts[0]] <= g[p] + 1e-12:
+                break
+            a, b = P[p] - P[q], P[opts[0]] - P[p]
+            if float(a @ b) < turn * float(np.linalg.norm(a) * np.linalg.norm(b)):
+                break                                   # it turns along the end edge: the rail has ended
+            q, p = p, opts[0]
+            r.append(p)
+    return rails, len(rl)
+
+
+def rail_record(points, rails, n_rings: int, spine, axes, samples: int = config.MEASURED_RAIL_SAMPLES,
+                cap: int = config.MEASURED_RAIL_CAP, most: int = config.MEASURED_RAILS_MAX, tangents=None):
+    """Pure (numpy, t165 round 3): the rails (`card_rails`) as a record's `rails`: each rail at `samples` places (the
+    loops evenly by loop index, then `cap` places along its own run past the last loop, by arc), each place as (u, a,
+    b): u its nearest place on the spine (`spine` the K stations, u = station index / (K - 1), as the HDA reads a spine
+    by point index), a / b its offset there along the width axis (`axes`, the stations' axes) and the depth axis
+    (tangent x axis, `tangents` the record's own when given: the HDA's `lock_minor` is cross(tangentu, axis), and
+    near a tube's pole the spine's steps can run the other way, which mirrored the depth there), scene units. The rails are cut into two chains at the width axis's two ends at 0.55 of the
+    loops: the top chain (deeper side first by mean b) then the bottom one, each from the width axis's low end to its
+    high end, sharing those two rails. Flat: [NT, NB, S, cap share] + (NT + NB) shares + (NT + NB) x S x 3 numbers; the
+    cap share is the share of the places where the last loop sits; a rail's share is where it lies across the width
+    there (0 the low end, 1 the high end, growing along its chain): a strand at s takes the rails at that share in each
+    chain (by index the two chains' middles lay 2.5 cm apart on hair_back_08)."""
+    np = _np()
+    P = np.asarray(points, dtype=float).reshape(-1, 3)
+    SP = np.asarray(spine, dtype=float).reshape(-1, 3)
+    SA = np.asarray(axes, dtype=float).reshape(-1, 3)
+    K = len(SP)
+    m = len(rails)
+    if m > most:
+        rails = [rails[i] for i in np.unique(np.linspace(0, m, most, endpoint=False).astype(int))]
+        m = len(rails)
+    S = max(int(samples), cap + 2)
+    body = S - cap
+    rows = np.zeros((m, S, 3))
+    xk = np.linspace(0.0, n_rings - 1, body)
+    for j, r in enumerate(rails):
+        R = P[np.asarray(r, dtype=int)]
+        for c in range(3):
+            rows[j, :body, c] = np.interp(xk, np.arange(n_rings), R[:n_rings, c])
+        tail = R[n_rings - 1:]
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(tail, axis=0), axis=1))])
+        at = np.linspace(0.0, 1.0, cap + 1)[1:] * arc[-1]
+        for c in range(3):
+            rows[j, body:, c] = np.interp(at, arc, tail[:, c]) if arc[-1] > 0 else tail[-1, c]
+    X = rows.reshape(-1, 3)
+    A0, B0 = SP[:-1], SP[1:]
+    E = B0 - A0
+    ee = np.maximum(np.einsum("ij,ij->i", E, E), 1e-30)
+    t = np.clip(np.einsum("nij,ij->ni", X[:, None, :] - A0[None], E) / ee[None], 0.0, 1.0)
+    near = A0[None] + t[..., None] * E[None]
+    dd = np.linalg.norm(near - X[:, None, :], axis=2)
+    # each rail follows the spine: a place looks for its nearest segment only from a little behind the last one on
+    # (`MEASURED_RAIL_TRACK` segments): the nearest of all jumped to another bend of a hooked lock (Goat hair_top_12:
+    # u 0.71 -> 0.89 between two places), and strands between those places cut across
+    dd = dd.reshape(m, S, -1)
+    seg = np.zeros((m, S), dtype=int)
+    back_n = config.MEASURED_RAIL_TRACK
+    for j in range(m):
+        prev = int(np.argmin(dd[j, 0]))
+        seg[j, 0] = prev
+        for k in range(1, S):
+            lo = max(prev - back_n, 0)
+            prev = lo + int(np.argmin(dd[j, k, lo:]))
+            seg[j, k] = prev
+    seg = seg.reshape(-1)
+    tt = t[np.arange(len(X)), seg]
+    c = near[np.arange(len(X)), seg]
+    u = (seg + tt) / max(K - 1, 1)
+    D = np.diff(SP, axis=0)
+    D /= np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-12)
+    T = np.vstack([D[:1], D[:-1] + D[1:], D[-1:]])
+    if tangents is not None and len(tangents) == K:
+        T = np.asarray(tangents, dtype=float).reshape(-1, 3)
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-12)
+    a1 = SA[seg + 1] * np.sign(np.einsum("ij,ij->i", SA[seg], SA[seg + 1]) + 1e-30)[:, None]
+    ax = SA[seg] * (1 - tt)[:, None] + a1 * tt[:, None]
+    tg = T[seg] * (1 - tt)[:, None] + T[seg + 1] * tt[:, None]
+    tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-12)
+    ax = ax - tg * np.einsum("ij,ij->i", ax, tg)[:, None]
+    ax /= np.maximum(np.linalg.norm(ax, axis=1, keepdims=True), 1e-12)
+    mn = np.cross(tg, ax)
+    a = np.einsum("ij,ij->i", X - c, ax).reshape(m, S)
+    b = np.einsum("ij,ij->i", X - c, mn).reshape(m, S)
+    u = u.reshape(m, S)
+    kb = int(round(0.55 * (body - 1)))
+    ja, jb = int(np.argmin(a[:, kb])), int(np.argmax(a[:, kb]))
+    one = [(ja + i) % m for i in range((jb - ja) % m + 1)]
+    two = [(ja - i) % m for i in range((ja - jb) % m + 1)]
+    if float(b[one].mean()) < float(b[two].mean()):
+        one, two = two, one
+    out = [float(len(one)), float(len(two)), float(S), (body - 1) / (S - 1)]
+    lo, hi = float(a[ja, kb]), float(a[jb, kb])
+    for ch in (one, two):
+        sh = np.maximum.accumulate(np.clip((a[ch, kb] - lo) / max(hi - lo, 1e-12), 0.0, 1.0))
+        sh[0], sh[-1] = 0.0, 1.0
+        out.extend(sh.tolist())
+    for j in one + two:
+        out.extend(np.stack([u[j], a[j], b[j]], axis=1).reshape(-1).tolist())
+    # the rails as the HDA puts them back (a place's spine point and frame by vertex-uniform u, `rail_at`): a nearest
+    # place that jumps between two bends of the spine comes back elsewhere, and the strands bend there
+    x = np.clip(u.reshape(-1), 0.0, 1.0) * (K - 1)
+    i0 = np.minimum(np.floor(x).astype(int), K - 2)
+    w = (x - i0)[:, None]
+    cb = SP[i0] * (1 - w) + SP[i0 + 1] * w
+    ab = SA[i0] * (1 - w) + SA[i0 + 1] * w
+    ab /= np.maximum(np.linalg.norm(ab, axis=1, keepdims=True), 1e-12)
+    tb = T[i0] * (1 - w) + T[i0 + 1] * w
+    tb /= np.maximum(np.linalg.norm(tb, axis=1, keepdims=True), 1e-12)
+    mb = np.cross(tb, ab)
+    mb /= np.maximum(np.linalg.norm(mb, axis=1, keepdims=True), 1e-12)
+    back = (cb + ab * a.reshape(-1, 1) + mb * b.reshape(-1, 1)).reshape(m, S, 3)
+    if rail_turn(back[one], back[two], out[4:4 + len(one)], out[4 + len(one):4 + len(one) + len(two)],
+                 out[3]) > config.MEASURED_RAIL_STRAND_TURN:
+        return None                                     # strands on these rails would bend: the spine's path instead
+    return out
+
+
+def rail_turn(top, bot, top_share, bot_share, cap_share, across: int = 9, deep: int = 5, n: int = 41,
+              top_u=None, joins=(0.0, 0.25, 0.5)) -> float:
+    """Pure (numpy, t165 round 3): the largest turn, in degrees, of a strand laid on the rails as the HDA's
+    `rail_place` lays it (`top` / `bot` the chains' rails at rest, (rails, S, 3); their shares across the width; the
+    cap share), over `across` x `deep` strands each re-spaced to `n` points by its own length as `strand_smooth` does;
+    with `top_u` (the top chain's u per place) also strands joining the lock at each u of `joins`, from where their
+    top rail reaches it (`rail_x0`): a strand joining halfway starts mid-rail, where a hooked lock's rails turn.
+    A card whose rails cross or stop at different places past the last loop (the Goat's tubes with a flat end face)
+    gives strands with corners: such a card keeps the spine's path."""
+    np = _np()
+    top, bot = np.asarray(top, float), np.asarray(bot, float)
+    S = top.shape[1]
+    xs = np.linspace(0.0, S - 1, (S - 1) * 4 + 1)
+
+    def chain(R, sh, f):
+        sh = np.asarray(sh, float)
+        i = int(np.clip(np.searchsorted(sh, f, side="right") - 1, 0, len(sh) - 2))
+        w = float(np.clip((f - sh[i]) / max(sh[i + 1] - sh[i], 1e-9), 0.0, 1.0))
+        return R[i] * (1 - w) + R[i + 1] * w
+
+    def at(line, x):
+        return np.stack([np.interp(x, np.arange(S), line[:, c]) for c in range(3)], axis=1)
+
+    e0 = cap_share * (S - 1)
+    g = np.clip((xs - e0) / max(S - 1 - e0, 1e-9), 0.0, 1.0)
+    g = g * g * (3 - 2 * g)
+    worst = 0.0
+    tsh = np.asarray(top_share, float)
+    for f in np.linspace(0.0, 1.0, across):
+        T, B = at(chain(top, top_share, f), xs), at(chain(bot, bot_share, f), xs)
+        starts = [0.0]
+        if top_u is not None:
+            jr = int(round(float(np.interp(f, tsh, np.arange(len(tsh))))))
+            ur = np.maximum.accumulate(np.asarray(top_u, float)[jr])
+            starts = sorted({float(np.interp(u0, ur, np.arange(S))) if u0 > ur[0] else 0.0 for u0 in joins})
+        for k0, x0 in [(k0, x0) for k0 in np.linspace(0.0, 1.0, deep) for x0 in starts]:
+            keep = xs >= x0 - 1e-9
+            if keep.sum() < 2:
+                continue
+            k = k0 + ((1.0 if k0 >= 0.5 else 0.0) - k0) * g
+            F = (B * (1 - k)[:, None] + T * k[:, None])[keep]
+            arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(F, axis=0), axis=1))])
+            if arc[-1] <= 0:
+                continue
+            want = np.linspace(0.0, arc[-1], n)
+            Q = np.stack([np.interp(want, arc, F[:, c]) for c in range(3)], axis=1)
+            v = np.diff(Q, axis=0)
+            L = np.linalg.norm(v, axis=1)
+            v = v[L > 1e-12] / L[L > 1e-12, None]
+            if len(v) > 1:
+                cos = np.clip(np.einsum("ij,ij->i", v[1:], v[:-1]), -1.0, 1.0)
+                worst = max(worst, float(np.degrees(np.arccos(cos.min()))))
+    return worst

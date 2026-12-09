@@ -17,7 +17,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 11     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 12     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -31,6 +31,8 @@ SCHEMA = 11     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # 11 (v0.3.x Measured): a mesh lock's `measured` (its card measured once, `Measured`, the artist's
                 # Measure locks), with `centre`, the card's section centre per station (the outline's rays start there; a
                 # record without it reads 0 0, the spine). A schema 10 file has none: every lock follows its card
+                # 12 (t165 round 3): a Loop record's `rails` (the card's lengthwise edges, `Measured.rails`); a schema 11
+                # file has none. The v0.4 line's rig record, planned as 12, moves to 13
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -283,8 +285,12 @@ class Measured:
     `date` (ISO), `piece` (the mesh piece's name), `samples` (measure_samples) and `unit_cm` say what it was measured
     from. `method` (t165): "loop" read by the card's edge loops (`logic.loop_record`), "sample" by samples, "" a record
     made before t165 (samples); `note`: why a Loop measure fell back to samples ("it has triangles"), else "". Both are
-    written only when set, so a record made before them keeps its bytes. Anything not in this list is refused
-    (`NewerRecord`)."""
+    written only when set, so a record made before them keeps its bytes.
+      rails    (schema 12, t165 round 3) a Loop record's card rails (`logic.rail_record`): [NT, NB, S, cap share], each
+               rail's share across the width, then (NT + NB) x S places (u, a, b), the top chain's rails then the bottom
+               one's; "" (any other record) = no
+               rails, the lock grows from its spine and sections as before. Written only when set.
+    Anything not in this list is refused (`NewerRecord`)."""
     date: str = ""
     piece: str = ""
     samples: int = 0
@@ -303,6 +309,7 @@ class Measured:
     centre: str = ""
     method: str = ""
     note: str = ""
+    rails: str = ""
 
     def values(self, name: str) -> tuple[float, ...]:
         """One array, flat. `centre` of a record made before it (empty): 0 0 a station, the spine."""
@@ -320,7 +327,7 @@ class Measured:
     @classmethod
     def make(cls, *, u, points, tangent, axis, width, depth, twist, outline, root_gap=(0.0, 0.0),
              root_gap_v=((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), date: str = "", piece: str = "", samples: int = 0,
-             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "") -> "Measured":
+             unit_cm: float = 1.0, centre=None, method: str = "", note: str = "", rails=None) -> "Measured":
         """From per-station values (lists or numpy arrays); ValueError when they do not make a record `clean_measured`
         keeps."""
         def flat(rows):
@@ -337,7 +344,8 @@ class Measured:
                 axis=_encode(flat(axis)), width=_encode(flat(width)), depth=_encode(flat(depth)),
                 twist=_encode(flat(twist)), outline=_encode(flat(outline), "%.6g"),
                 root_gap=_encode(flat(root_gap)), root_gap_v=_encode(flat(root_gap_v)),
-                centre=_encode(flat(centre)) if centre is not None else "", method=str(method), note=str(note))
+                centre=_encode(flat(centre)) if centre is not None else "", method=str(method), note=str(note),
+                rails=_encode(flat(rails)) if rails is not None and len(rails) else "")
         out = clean_measured(asdict(m))
         if out is None:
             raise ValueError("not a measured lock record")
@@ -375,9 +383,11 @@ def clean_measured(raw) -> "Measured | None":
             want = n * k if name in MEASURED_ARRAYS else n
             if len(_decode(text)) != want:
                 return None
-        for name in ("date", "piece", "method", "note"):
+        for name in ("date", "piece", "method", "note", "rails"):
             if not isinstance(raw.get(name, ""), str):
                 return None
+        if raw.get("rails", "") and not rails_ok(_decode(raw["rails"])):
+            return None
         if raw.get("method", "") not in ("",) + config.MEASURE_METHODS:
             raise NewerRecord(f"a measured lock was measured by {raw.get('method')!r}: made by a newer MonoFX Suite; "
                               "update it")
@@ -385,7 +395,8 @@ def clean_measured(raw) -> "Measured | None":
         if any(b < a for a, b in zip(u, u[1:])):
             return None
         return Measured(date=raw.get("date", ""), piece=raw.get("piece", ""), samples=samples, unit_cm=float(unit),
-                        k=k, method=raw.get("method", ""), note=raw.get("note", ""), **out)
+                        k=k, method=raw.get("method", ""), note=raw.get("note", ""), rails=raw.get("rails", ""),
+                        **out)
     except NewerRecord:
         raise
     except ValueError:
@@ -410,10 +421,18 @@ def _record_fields(m: Measured) -> dict:
     """A record's fields as stored: `method` / `note` only when set (t165), so a record made before them keeps its
     digest and its bytes."""
     out = dict(m.__dict__)
-    for name in ("method", "note"):
+    for name in ("method", "note", "rails"):
         if not out.get(name):
             out.pop(name, None)
     return out
+
+
+def rails_ok(v) -> bool:
+    """A record's `rails` numbers hang together: two chains of 2 rails at least, 2 places at least, the count right."""
+    if len(v) < 4 or any(x != int(x) for x in v[:3]):
+        return False
+    nt, nb, ns = int(v[0]), int(v[1]), int(v[2])
+    return nt >= 2 and nb >= 2 and ns >= 2 and 0.0 < v[3] <= 1.0 and len(v) == 4 + (nt + nb) * (1 + ns * 3)
 
 
 def measured_digest(m: Measured, flip: bool = False) -> str:
@@ -1401,7 +1420,7 @@ class GroomData:
             if lk.get("measured") is None:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
-                for name in ("method", "note"):         # t165: only when set (a record made before stays as it was)
+                for name in ("method", "note", "rails"):   # t165: only when set (a record made before stays as it was)
                     if not lk["measured"].get(name):
                         lk["measured"].pop(name, None)
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
@@ -1562,6 +1581,10 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # schema 10 file has none, so every lock follows its card byte for byte; only the number changes
         raw = dict(raw)
         raw["schema"] = 11
+    if int(raw.get("schema", 11)) < 12:
+        # 11 -> 12 (t165 round 3): a Loop record may hold `rails`; a schema 11 file has none, so only the number changes
+        raw = dict(raw)
+        raw["schema"] = 12
     return raw
 
 
@@ -1765,7 +1788,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
-    "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS",
+    "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
     "dropped_masks", "converted_masks", "dropped_text", "base_layer",

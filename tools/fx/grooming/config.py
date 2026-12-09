@@ -562,5 +562,16 @@ MEASURED_LOOP_CUT_WIDER = 1.15
 # loops stand square (the Goat's, 29 loops) a cut through the faceted card was noisier than the loops (hair_top_04
 # 2 -> 1,790 strands over 60 deg)
 MEASURED_LOOP_CUT_LEAN = 15.0
-UNDO_MEASURE = "MONO Grooming: Measure locks"
+# t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop record of a clean strip also keeps the card's RAILS, its
+# lengthwise edges followed loop to loop and on through the tip cap to the card's end edge (`logic.card_rails`); a
+# strand then runs between its two neighbouring rails to where they end (`logic.rail_record`, the HDA's rail path).
+# Each rail is kept at MEASURED_RAIL_SAMPLES places (the loops evenly, the cap past the last loop by MEASURED_RAIL_CAP
+# of them, by its own arc), at most MEASURED_RAILS_MAX rails (every other one past that)
+MEASURED_RAIL_SAMPLES = 32
+MEASURED_RAIL_CAP = 8
+MEASURED_RAILS_MAX = 64
+MEASURED_RAIL_TURN = 60.0               # deg: a rail's run past the last loop stops where it turns this much
+MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would turn more keeps the spine's path
+MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
+UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"

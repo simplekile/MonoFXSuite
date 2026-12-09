@@ -2505,6 +2505,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     hair_base_08 0 -> 134 over 60 deg: its card narrows 2.6 -> 0.8 cm between u 0.90 and 0.95, which Loop follows
     more closely. Checks: pytest `tests/test_grooming_measure_loops.py`; sandbox `t165_loops/` (`py/hair.py`,
     `py/compare.py`, `py/byteq.py`, sheets in `sheets_helen/`).
+    Round 3, strands on the rails (lead 105 after the user's "Làm vào HDA", 2026-12-09; schema 12): a Loop record keeps
+    the card's rails (`logic.card_rails`: one a first-loop point, on loop by loop, past the last loop straight on while
+    `dist` grows and the run turns under `MEASURED_RAIL_TURN` 60 deg) as `Measured.rails` (`logic.rail_record`: 32
+    places a rail, 24 over the loops and 8 along its run in the cap, each (u, a, b) = place on the spine and offsets
+    along the width axis and cross(record tangent, axis), so Edit points, tilt and width / depth carry them; two
+    chains, top and bottom, and each rail's share across the width). The adapter puts it on the spine as `rail_d` /
+    `rail_n` only while some record has rails. In the HDA `fit_root` joins a rail lock's strand on its rails,
+    `fit_to_lock` leaves it, `strand_smooth` lays it out (`VEX_RAIL_FN`: s picks the rail at its share in each chain, t
+    the depth between them; past the last loop t goes out to its chain, so a tube's inner strands end on the end edge)
+    re-spaced by its own length, and `fx_section` leaves it while every Section key is the measured card (`fx_sec`'s
+    4th number). Rails read their frame no nearer the root than the end of Root to skin's bend (`rail_ready`: the
+    bent tangent turned the minor axis, reversed on the Goat's first 6 stations). Each place's u follows the spine
+    (`MEASURED_RAIL_TRACK`: the nearest of all jumped between two bends of a hooked lock). A card whose rail strands
+    would turn over `MEASURED_RAIL_STRAND_TURN` 45 deg (`logic.rail_turn`, 9 x 5 strands from the root, as the HDA
+    rebuilds the rails) keeps no rails and takes round 1's path (`loop_record` without faces): round 2's cut tip is
+    used only under rails. Not on rails: flipped locks, Sample records, a lock with a Section key that is not the
+    measured card. Numbers (`out/hair_*_rails8.json`, over 60 deg in the last 30 %): Helen 216 (round 1 134, round
+    2 2,390), hair_back_08 0 (ends 0.07-0.9 cm from the end edge), back_11 1 (no rails: 52.8 deg), bang_05 / 04 / 07 0;
+    the Goat 31,514 (round 1 27,608, round 2 87,367): hair_top_10 1,745 -> 754, top_11 4,280 -> 3,133, neck_17 / 21
+    better; OPEN: hair_top_12 1,679 -> 8,384 and top_34 13 -> 930 on rails (their gate reads 38.7 / 32.2 deg, as low
+    as back_08's 38.9: the gate does not tell them apart), neck_19 6,907 -> 7,298 and its strays (no rails, round 1's
+    path), neck_20 0 -> 433. Sheets `t165_loops/sheets_r6/`, `sheets_r6g/`.
   - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and

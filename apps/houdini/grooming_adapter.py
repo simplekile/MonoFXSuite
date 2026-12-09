@@ -2108,6 +2108,8 @@ _MEASURED_FLOATS = (("curveu", 0.0), ("lock_width", 0.0), ("lock_thick", 0.0), (
 _MEASURED_VECTORS = ("tangentu", "lock_axis", "lock_minor")
 ATTR_MEASURED = "measured"
 ATTR_MESH_PIECE = "mesh_piece"
+ATTR_RAILS = "rail_d"          # t165 round 3: a Loop record's rails on its spine prim (`model.Measured.rails`)
+ATTR_RAIL_N = "rail_n"         # ... and their count (0: none), read per point where the array would be copied
 
 
 def _ensure(geo, kind, name: str, default):
@@ -2174,6 +2176,16 @@ def inject_measured(geo, ids: list[int], data: model.GroomData) -> list[int]:
     M = np.cross(T, A)
     ln = np.linalg.norm(M, axis=1, keepdims=True)
     put("lock_minor", np.where(ln > 0, M / np.where(ln > 0, ln, 1.0), 0.0), 3)
+    # t165 round 3: a Loop record's rails as the prim array `rail_d` (its numbers as stored), only while some record has
+    # them: without it every spine is as before
+    if any(m.rails for m in recs):
+        ra = geo.addArrayAttrib(hou.attribType.Prim, ATTR_RAILS, hou.attribData.Float, 1)             if geo.findPrimAttrib(ATTR_RAILS) is None else geo.findPrimAttrib(ATTR_RAILS)
+        _ensure(geo, hou.attribType.Prim, ATTR_RAIL_N, 0)
+        for m, poly in zip(recs, polys):
+            if m.rails:
+                rv = m.values("rails")
+                poly.setAttribValue(ra, rv)
+                poly.setAttribValue(ATTR_RAIL_N, int(rv[0]) + int(rv[1]))
     for lid, m, poly in zip(order, recs, polys):
         pts_xyz = np.asarray(m.values("points"), np.float64).reshape(-1, 3)
         arc = float(np.linalg.norm(np.diff(pts_xyz, axis=0), axis=1).sum())
@@ -2243,6 +2255,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
     n_samples = int(node.evalParm("measure_samples")) if node.parm("measure_samples") is not None else 0
     edges = _piece_edges(dg, DP, dpc)          # t164: the card's own cuts at the stations near its tip
     faces = _piece_faces(dg, dpc) if method == config.MEASURE_LOOP else {}
+    dist = np.asarray(dg.pointFloatAttribValues("dist"), dtype=float) if faces and dg.findPointAttrib("dist") else None
     round_section = float(node.evalParm("round_section")) if node.parm("round_section") is not None else 0.15
     today = _dt.date.today().isoformat()
     out: dict[int, model.Measured] = {}
@@ -2275,9 +2288,21 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                 if not note:
                     LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
                         DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs)
+                    # t165 round 3: the card's rails, strands run between them to the card's end edge (a lock whose
+                    # root is the mesh's other end keeps the spine path: its tip cap lies before the first loop)
+                    rails = None
+                    if not flip and dist is not None:
+                        got, nr = logic.card_rails(DP[local], fcs, cr, dist[local])
+                        if got is not None:
+                            rails = logic.rail_record(DP[local], got, nr, LP, LA, tangents=LT)
+                    if rails is None:
+                        # no rails (or rails whose strands would bend, `logic.rail_turn`): round 1's path, the loops'
+                        # centres and the tip kept by `tip_keep`; round 2's cut tip bent the Goat's tubes
+                        LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
+                            DP[local], cr, len(P), tip_at_start=flip, round_section=round_section)
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
-                                                   method=config.MEASURE_LOOP, **gaps)
+                                                   method=config.MEASURE_LOOP, rails=rails, **gaps)
                     continue
         tag = dict(method=config.MEASURE_SAMPLE, note=note) if method == config.MEASURE_LOOP else \
             dict(method=config.MEASURE_SAMPLE)

@@ -10,7 +10,8 @@ The Python SOP `fx_stack` (apps/houdini/grooming_fx.py) writes, per keyed spine 
   fx_s      string[]   STR_STRIDE strings each: numbers hscript reads as doubles (hairclump's size and tightness:
                        the v0.2b node gave hairclump the parm's double, a float32 attribute would not be the same)
   fx_r      float[]    every ramp of the lock's stack, (u, v) pairs; an effect's slots give offset and key count
-  fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags
+  fx_sec_*  float[]    the Section shape's keys (u, aspect or -1, SECTION_RAYS radii each), its flags (fx_sec: present,
+                       override mesh, full, and 1 when the lock grows on its card's rails, t165 round 3)
   fx_key    string     the effects' part of the lock's cache key (effects.lock_key: "" when nothing reaches it)
 
 Lengths are SCENE UNITS in the arrays (`unit_cm` = cm per scene unit): what the VEX compares with P. A base
@@ -300,6 +301,11 @@ def pack_lock(stack: list[fx.LockEffect], unit_cm: float, outlines: dict | None 
                 sec_a.append(a)
                 sec_R.extend(R)
             sec = [1.0, pe[P0], pe[P0 + 1]]          # present, override_mesh, full
+            # t165 round 3: a Loop record with rails, every key the measured card: the strands stay on the rails
+            # (fx_section leaves them; a 4th number only then, so every other lock's arrays are as before)
+            if measured is not None and getattr(measured, "rails", "") and not flip and all(
+                    k["shape"] == config.SECTION_MEASURED for k in e.params["value"]["keys"]):
+                sec.append(1.0)
     envelope = sec[0] > 0 and sec[2] <= 0
     hit = _RAYS_BY_KEYS.get(id(keys_obj)) if sec_R else None
     if hit is not None and hit[0] is keys_obj and hit[1] == envelope:
