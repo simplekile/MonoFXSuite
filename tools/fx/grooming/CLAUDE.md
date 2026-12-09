@@ -2544,6 +2544,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     before. Sheets `t165_loops/sheets_r8/`, `sheets_r8h/` (hair only), `sheets_r8g/`. Byte-equal against 14e9248
     (`run_byteq4.sh`): Helen unmeasured, a round 2 Loop scene and a Sample scene keep their groom_data text, records,
     strand counts and ids; P equal, or off at 62-186 of ~3.5 M points by at most 2.5e-5 (the loop's run-to-run noise).
+  - The Goat is out of the done criteria (the user, 2026-12-09): its hair cards are not clean, so its numbers above
+    (top_12 / 34, neck_19) are not followed; Helen is the reference for rails.
   - OPEN (2026-12-09): Helen's mirrored twins hair_back_20 / back_12 and back_04 / back_02 swap which one gets rails
     from one Measure to the next (the rail_turn gate sits on its edge for them); Helen's count over 60 deg stays 134
     either way.
