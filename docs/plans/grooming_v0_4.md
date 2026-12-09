@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, whorls are tagged by hand, not detected (the user: "ko nên làm auto, có thể tag lọn nào là xoáy thì tốt
+  hơn"; "Được, gộp đợt đổi tên").** `logic.whorls` (2+ other roots within `WHORL_RADIUS_CM` 1.5) goes. Select locks
+  -> right-click **Make whorl** (named: Whorl 1, Crown...; several per groom), Add to / Remove from whorl, Delete
+  whorl; centre = mean of its locks' roots on the skin (a handle later); the panel shows whorls as a set, Color by
+  gets a whorl item; roots still on the sunflower within `WHORL_DISK_CM` 0.7 of the centre. An untagged lock is never
+  a whorl. Goes into the rename session after 108 / 109. Trạng thái: ○ (with the rename).
+
 - **2026-12-09, rename and drop old-scene code, after 108 / 109 land (the user: "Duyệt, làm sau 108/109"; the tool is
   not in production, old scenes need not open).** Names follow the panel: Territory / `territory_*` /
   `grooming_territory.py` -> root area / `root_area_*` / `grooming_root_area.py`; `territory_take` / Take ->
