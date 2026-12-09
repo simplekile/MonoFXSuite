@@ -2665,11 +2665,6 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     was tried: strands -6 %, hair_base_08 over 60 deg 132 -> 188; dropped.
   - The stacked rule above is its own commit (ca63f12), on hold (the lead, 2026-12-09: the user is redesigning overlap
     as per-lock modes): revert it to drop it.
-  - A bake asked again on a baked split (the flag back on from a copy of the data read before the bake and written
-    after it; 107 on helen_density_shade): `bake()` added `territory_baked` twice and every write raised "An attribute
-    with this name already exists". Now it bakes the owners the first bake kept, reuses each lock's Territory / Baked
-    split layers (`GroomData._baked_layer`), adds attributes only when missing (`_point_array`). Check: accept_v03
-    `terr_rebake_safe` (`accept_territory_rebake.py`).
   - Max reach (`max_reach_cm`) is hidden (`controller.HIDDEN_SETTINGS`): the Territory rule never reads it. Stored values
     stay. A new drawn lock copies its neighbour's Exclusive and Root spread (`logic.NEIGHBOUR_SETTINGS`), never a
     negative Root spread (a bake's mark).

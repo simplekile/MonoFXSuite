@@ -692,15 +692,10 @@ sợi): đầu ra như cũ, và nếu bật lại lock đó thì nó theo rule, 
   cảnh `t157/work`): goat_try, helen_edited, helen_v01 cùng SHA-1, không lock nào khác.
 **Chưa kiểm.** GUI; Paste / Duplicate / Detect làm sửa đầu tiên trên cảnh chưa bake (cùng đường code, chưa chạy riêng).
 
-### t168: bake lặp, Max reach, lock vẽ copy setting, rò vào vùng Exclusive (lead 105, 2026-12-09; sandbox `t168_bang07/`)
+### t168: Max reach, lock vẽ copy setting, rò vào vùng Exclusive (lead 105, 2026-12-09; sandbox `t168_bang07/`)
 
-**Bake lặp làm hỏng mọi sửa (107 tìm trên `helen_density_shade`).** Data có cờ `territory_bake` bật lại trong khi
-regions đã có `territory_baked`: một bản data đọc trước lần bake và ghi lại sau nó (file trên đĩa vẫn sạch: rule 3, chưa
-bake, sửa đầu tiên bake đúng). `bake()` thêm `territory_baked` lần hai, mọi `write_data` lỗi "An attribute with this name
-already exists". Sửa: split đã bake thì bake lại đúng chủ mà lần bake đầu giữ (`territory_baked`), dùng lại lớp Territory /
-Baked split của từng lock (`GroomData._baked_layer`), thuộc tính chỉ thêm khi chưa có, xoá cờ. Kiểm: accept_v03 territory
-`terr_rebake_safe` (`accept_territory_rebake.py`, helen_v01; main lỗi ở bước 2), pytest
-`test_a_second_bake_reuses_the_layers_of_the_first`.
+**Bake lặp** (107, `helen_density_shade`): không sửa; lead 105 (2026-12-09): mọi đường cảnh cũ (bake, Root spread -1,
+Influence, Max reach, rule cũ) sẽ bỏ hẳn sau 108 / 109.
 
 **Max reach ẩn.** Luật Territory không đọc `max_reach_cm` (`grooming_territory`, `logic.territory_*`: không chỗ nào);
 nó vẫn hiện trong Advanced và không làm gì. Giờ ẩn như Influence (`controller.HIDDEN_SETTINGS`), giá trị đã lưu giữ nguyên.
