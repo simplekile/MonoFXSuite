@@ -71,7 +71,10 @@ SELECT_A_LOCK = "Select a lock"
 HANDLES_TIP = (f"Handles: how many control points a lock shows. auto = one every {config.HANDLE_SPACING_CM:g} cm,"
                f" {config.HANDLES_MIN} to {config.HANDLES_MAX}. Minus / plus removes or adds one handle on each"
                " selected lock (− / + keys)")
-TAPER_TIP = "Tip taper: the share of the width and depth left at the tip; 0 = blunt, 1 = pointed"
+TAPER_TIP = "Tip taper: the share of the width and depth left at the tip; 0 = pointed, 1 = as wide as the root"
+# t149: a Width / Depth ramp sets that profile instead of Tip taper (`logic.drawn_profile`); the panel says so
+TAPER_RAMP_TIP = ("Tip taper: the share of the width and depth left at the tip; 0 = pointed, 1 = as wide as the root."
+                  " Not used where a lock has its own {which} ramp: the ramp sets that profile")
 AT_REST_TIP = "At rest in a shot: no Animated scalp wired into input 4 (drawn locks follow it)"
 NOT_INSTALLED = ("the control points' viewer state is not installed in this Houdini: Reset, Handles and the drawn"
                  " lock's values still work from the panel")
@@ -325,7 +328,7 @@ class SpineMixin:
         """What the next drawn lock gets (the strip's Next lock): view state of the session."""
         if "_new_lock" not in self.__dict__:
             self.__dict__["_new_lock"] = {"width_cm": config.DRAWN_WIDTH_CM, "thick_cm": config.DRAWN_THICK_CM,
-                                          "taper": config.DRAWN_TAPER_DEFAULT}
+                                          "taper": config.DRAWN_TAPER_NEW}
         return self.__dict__["_new_lock"]
 
     @property
@@ -686,6 +689,10 @@ class SpineMixin:
                 got = {round(float(getattr(lk, attr)), 4) for lk in drawn}
                 values[key] = {"value": float(getattr(drawn[0], attr)), "mixed": len(got) > 1,
                                "range": DRAWN_RANGES[key], "label": DRAWN_LABELS[key], "unit": DRAWN_UNITS[key]}
+            ramps = [w for w, on in (("Width", any(lk.width_ramp for lk in drawn)),
+                                     ("Depth", any(lk.depth_ramp for lk in drawn))) if on]
+            if ramps:   # t149: Tip taper does nothing there (Goat: every drawn lock had a Width ramp)
+                values["taper"]["ramp"] = " and ".join(ramps)
             props["drawn_shape"] = {"ids": [lk.id for lk in drawn], "values": values,
                                     "note": "the next lock takes these" if self.tool_now() == TOOL_DRAW else ""}
         props["drawn_ids"] = [lk.id for lk in drawn] if kind == "locks" and len(drawn) == len(locks) else []

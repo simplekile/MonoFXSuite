@@ -282,6 +282,9 @@ class Lock:
     # note 28: the handles' shares along the lock when an insert / delete left them uneven (0 root .. 1 tip, one a
     # handle); [] = even, k / (K - 1). Along the measured spine on a lock of the mesh, along its curve on a drawn one
     shares: list[float] = field(default_factory=list)
+    # t147 (Give settings, Keep the name): the mesh piece's name Detect matches this lock by, when the lock took
+    # another name; "" = its `name` (written to the JSON only when set)
+    mesh_name: str = ""
 
     def shown(self, group: "Group | None") -> bool:
         """Drawn in the viewport: its own eye and its group's (the group wins, the lock's own state stays)."""
@@ -661,12 +664,12 @@ class GroomData:
         self.masks = _normalize([m for m in self.masks if m.kind in ("base",) + config.MASK_PARENT_KINDS]
                                 + others + mine)
 
-    def reassign_orphan(self, orphan_id: int, lock_id: int) -> list[str] | None:
+    def reassign_orphan(self, orphan_id: int, lock_id: int, keep_name: bool = False) -> list[str] | None:
         """A missing lock's settings go to lock `lock_id` (usually one Detect marked new: the same hair come
         back under a new id) and the missing lock leaves the list: its overrides, and the density layers it
         owned, which now belong to the lock, and its edit (`spine`, `handles`, `tilt`; not onto a drawn lock,
         which keeps its own curve). Returns the names of those layers, None when either id is unknown (nothing
-        changes). The lock keeps its id and name; its match is ok."""
+        changes). The lock keeps its id and name (`keep_name`: it takes the missing lock's name, t147); its match is ok."""
         orphan = next((o for o in self.orphans if o.id == orphan_id), None)
         lk = self.lock(lock_id)
         if orphan is None or lk is None:
@@ -683,6 +686,13 @@ class GroomData:
             lk.widths, lk.depths = list(orphan.widths), list(orphan.depths)
             lk.shares = list(orphan.shares)
         lk.match = "ok"
+        if keep_name and orphan.name and orphan.name != lk.name and \
+                not any(x.name == orphan.name for x in self.locks if x is not lk):
+            # t147 (the user, 2026-12-07): the lock takes the missing lock's name; a lock of the mesh keeps the
+            # piece's name in `mesh_name`, so the next Detect still matches it by name
+            if not lk.drawn and not lk.mesh_name:
+                lk.mesh_name = lk.name
+            lk.name = orphan.name
         self.orphans.remove(orphan)
         self.reassign_effect_lock(orphan_id, lock_id)
         return self.reassign_mask_lock(orphan_id, lock_id)
@@ -708,7 +718,7 @@ class GroomData:
 
     # ---- drawn locks (v0.2b) ----
     def add_drawn_lock(self, group: str, curve, width_cm: float, depth_cm: float,
-                       taper: float = config.DRAWN_TAPER_DEFAULT, name: str = "") -> Lock:
+                       taper: float = config.DRAWN_TAPER_NEW, name: str = "") -> Lock:
         """A lock drawn on the skin: a new id (never one a lock had), `curve` its control points in rest scene
         space, root first. Its `root`, `length` and `direction` are the curve's, so the panel can show it before
         the network has cooked it. Regions are marked out of date ("<name> drawn"); U3: the caller gives it its
@@ -827,6 +837,77 @@ class GroomData:
         rest = [x for x in self.groups if x.id != group_id]
         at = next((i for i, x in enumerate(rest) if x.id == before), len(rest))
         self.groups = rest[:at] + [g] + rest[at:]
+        self._deleted_last()
+
+    # ---- groups: new, rename, delete (t147, the Goat's menus) ----
+    def _deleted_last(self) -> None:
+        """The Deleted locks group stays after every other group."""
+        self.groups = [g for g in self.groups if g.id != config.DELETED_GROUP] + \
+            [g for g in self.groups if g.id == config.DELETED_GROUP]
+
+    def new_group(self, name: str = "", color: tuple[float, float, float] = (0.6, 0.6, 0.6)) -> Group:
+        """A new empty group (before Deleted locks): id and name `group_N` (the first free), or `name` when given and
+        free. Raises ValueError for a name another group has."""
+        taken = {g.id for g in self.groups} | {g.name for g in self.groups} | {lk.group for lk in self.locks}
+        name = name.strip()
+        if name and name in taken:
+            raise ValueError(f"a group is already named {name}")
+        n = 1
+        while f"group_{n}" in taken:
+            n += 1
+        gid = name or f"group_{n}"
+        g = Group(id=gid, name=gid, color=tuple(float(c) for c in color)[:3])  # type: ignore[arg-type]
+        self.groups.append(g)
+        self._deleted_last()
+        return g
+
+    def rename_group(self, group_id: str, name: str) -> str:
+        """Group *group_id*'s shown name (its id stays: Detect, regions and layers name it by id). Returns the old
+        name; ValueError for an empty name, one another group has, or the Deleted locks group."""
+        g = self.group(group_id)
+        if g is None:
+            raise KeyError(group_id)
+        if group_id == config.DELETED_GROUP:
+            raise ValueError(f"{config.DELETED_GROUP_NAME} keeps its name")
+        name = " ".join(str(name).split())
+        if not name:
+            raise ValueError("a group needs a name")
+        if any(x.id != group_id and name in (x.name, x.id) for x in self.groups):
+            raise ValueError(f"a group is already named {name}")
+        old, g.name = g.name, name
+        return old
+
+    def deleted_group(self) -> Group:
+        """The Deleted locks group, made (last) when missing."""
+        g = self.group(config.DELETED_GROUP)
+        if g is None:
+            g = Group(id=config.DELETED_GROUP, name=config.DELETED_GROUP_NAME, color=(0.45, 0.45, 0.5))
+            self.groups.append(g)
+        self._deleted_last()
+        return g
+
+    def delete_group(self, group_id: str) -> tuple[list[int], list[int]]:
+        """Delete group *group_id* (the user, 2026-12-07: "xóa group thì xóa lock"): its locks of the mesh go to
+        Deleted locks, left out of the hair (their piece is still in the hair mesh, so they cannot go); the group
+        leaves the list. Returns (drawn lock ids, for the caller to delete with their skin; mesh lock ids moved).
+        Regions are marked out of date for the moved locks."""
+        if group_id == config.DELETED_GROUP:
+            raise ValueError(f"{config.DELETED_GROUP_NAME} cannot be deleted")
+        members = [lk for lk in self.locks if lk.group == group_id]
+        if self.group(group_id) is None and not members:
+            raise KeyError(group_id)
+        drawn = [lk.id for lk in members if lk.drawn]
+        mesh = [lk.id for lk in members if not lk.drawn]
+        if mesh:
+            self.deleted_group()
+            self.move_locks(mesh, config.DELETED_GROUP)
+            for lk in members:
+                if not lk.drawn:
+                    lk.excluded = True
+            g = self.group(group_id)
+            self.mark_stale(f"group {(g.name if g else group_id) or group_id} deleted", mesh)
+        self.groups = [g for g in self.groups if g.id != group_id]
+        return drawn, mesh
 
     # ---- the effects stack (v0.3): order = place in `effects`, bottom (first applied) first ----
     def effect(self, effect_id: int) -> fx.Effect | None:
@@ -1044,6 +1125,9 @@ class GroomData:
         for o in out.get("orphans", []):
             if o.get("root") is None:
                 o.pop("root", None)          # t145: an orphan's root only when known (older data stays as it was)
+        for lk in out.get("locks", []):
+            if not lk.get("mesh_name"):
+                lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
@@ -1100,7 +1184,7 @@ class GroomData:
                     width_ramp=_ramp(lk.get("width_ramp")), depth_ramp=_ramp(lk.get("depth_ramp")),
                     tilt=_tilts(lk.get("tilt")),
                     widths=_sections(lk.get("widths")), depths=_sections(lk.get("depths")),
-                    shares=_shares(lk.get("shares")),
+                    shares=_shares(lk.get("shares")), mesh_name=str(lk.get("mesh_name") or ""),
                 )
                 for lk in raw.get("locks", [])
             ],

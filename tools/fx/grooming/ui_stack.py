@@ -408,18 +408,20 @@ def expand_stacks(ui, collapsed: set, open_key) -> None:
             it.setExpanded(True)
 
 
-def show_guides(ui, state: dict) -> None:
+def show_guides(ui, state: dict) -> bool:
     """The effects changed (a toggle, a reorder, a mask): every open Guide stack is refreshed in place, so the rest of
-    the tree (scroll, folds, the lock rows) stays as it is."""
+    the tree (scroll, folds, the lock rows) stays as it is. True when an item was changed (t147: the next show_tree
+    then builds again instead of keeping rows it thinks unchanged)."""
     U = _ui()
     if not hasattr(ui, "_rows"):
-        return
+        return False
     shown = repr(state)
     if shown == getattr(ui, "_guides_shown", None):
         # the same stacks: no rebuild. A press on a row selects it, which shows the effects again; rebuilt then, the
         # pressed item was deleted under the mouse and a drag never started (the Effects tab's t110 GUI p05)
-        return
+        return False
     ui._guides_shown = shown
+    changed = False
     ui._filling, was = True, getattr(ui, "_filling", False)
     try:
         current = ui._tree.currentItem()
@@ -431,8 +433,9 @@ def show_guides(ui, state: dict) -> None:
             if item is None:
                 continue
             row = item.data(U.COL_NAME, U.ROLE_ROW) or {}
-            if row.get("cell") != CELL_GUIDE:
-                continue
+            if row.get("cell") != CELL_GUIDE or row.get("guide") == rows:
+                continue   # t147: a stack that already shows these rows (the tree was just built) is left alone
+            changed = True
             for k in reversed(range(item.childCount())):
                 c = item.child(k)
                 r = c.data(U.COL_NAME, U.ROLE_ROW) or {}
@@ -450,6 +453,7 @@ def show_guides(ui, state: dict) -> None:
     finally:
         ui._filling = was
     ui._tree.viewport().update()
+    return changed
 
 
 # ---------------------------------------------------------------------------

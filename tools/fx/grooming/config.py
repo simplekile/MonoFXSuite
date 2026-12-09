@@ -202,6 +202,9 @@ ROOT_DENSITY_CELL_CM = 0.5     # roots and skin are counted in boxes of 3 cells 
 PAINT_STATE = "mono_grooming_mask_paint"   # the Python viewer state (apps/houdini/grooming_paint_state.py)
 UNDO_CACHE_PARM = "undo_cache_gb"   # how much hair the per-lock cache may hold (GB): what undo finds without a recook
 UNDO_CACHE_GB = 2.0
+# kept inputs of the last region splits per node (`grooming_adapter._SPLIT_HISTORY`): undo / redo up to this many region
+# edits back still updates the regions locally. Goat: one entry ~0.1-0.2 GB at most (its mesh distances), most shared
+SPLIT_HISTORY = 4
 # the display's deformed states (Shot deform on): one a stroke, each the WHOLE deformed groom, held apart from the
 # limit above with a limit of their own (the user, 2026-11-15, t66 B6). The default and what it holds on Helen:
 # tools/fx/grooming/CLAUDE.md, "t67"
@@ -215,6 +218,11 @@ UNDO_DEFORM_GB = 4.0
 # `width_cm`, `thick_cm`, `taper`.
 SOURCE_MESH = "mesh"           # a lock detected from a hair mesh piece
 SOURCE_DRAWN = "drawn"         # a lock drawn on the skin (no mesh; Detect leaves it alone)
+# v0.3.x (the user, 2026-12-07, t147): Delete group deletes its drawn locks; its locks of the mesh (their piece is still
+# in the hair mesh) go to this group, drawn last in the tree like Missing locks, left out of the hair. Move to group
+# brings one back
+DELETED_GROUP = "_deleted"
+DELETED_GROUP_NAME = "Deleted locks"
 LOCK_SOURCES: tuple[str, ...] = (SOURCE_MESH, SOURCE_DRAWN)
 # How many handles a lock shows (the user, U1, 2026-11-20): one every HANDLE_SPACING_CM of its length, at least
 # HANDLES_MIN, at most HANDLES_MAX (Helen: fringe 4-5, the 89.6 cm back locks 12); a per-lock number (`handles`)
@@ -252,7 +260,10 @@ DRAWN_ROOT_FADE = 0.25
 # A drawn lock (U3: it gets its footprint, REGION_FOOTPRINT x its width round its root, in the same undo step)
 DRAWN_WIDTH_CM = 2.0           # the panel's first values for a new drawn lock (spike t76 Q5's test lock)
 DRAWN_THICK_CM = 0.6
-DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip
+DRAWN_TAPER_DEFAULT = 0.3      # share of the width and thickness left at the tip, for a stored lock without one
+# A NEW drawn lock's Tip taper (t149, the user's pick 2026-12-07): 0, its hair ends in a point. 0.3 left the tip 30 %
+# of the root (a 2 cm lock 0.61 cm wide at its end). Locks already drawn keep the taper they stored (byte-equal).
+DRAWN_TAPER_NEW = 0.0
 # A drawn lock's Width / Depth ramp root to tip (W2B, note 51): keys [u, value], u 0 root .. 1 tip, value a
 # multiplier of the width / depth set at the root, linear between keys, held past the ends. No ramp ([]) = the Tip
 # taper's curve 1 - (1 - taper) u^2 (`logic.taper_keys` gives it as keys for a ramp editor to start from).

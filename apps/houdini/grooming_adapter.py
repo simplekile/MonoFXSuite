@@ -1248,6 +1248,28 @@ def split_regions(node) -> None:
 
 
 _LAST_SPLIT: dict[int, tuple] = {}   # node session id -> (region_token, mesh distances, lock groups) of the split
+# node session id -> {region_token: entry} of the last few splits written (the latest last). An undo or a redo puts an
+# older frozen split back; its entry still describes it (nothing changes an entry once written: a local update copies
+# what it starts from, region_mesh copies the distances it splices), so the next edit updates locally instead of
+# splitting in full (t148: Goat's Width after an undo 4.4-4.7 s of update_regions, a drawn lock after an undo ~3.5 s)
+_SPLIT_HISTORY: dict[int, dict] = {}
+
+
+def _split_entry(sid: int, token: str):
+    """The kept inputs of the split frozen with `token` (`_LAST_SPLIT`'s layout), None when not kept."""
+    last = _LAST_SPLIT.get(sid)
+    if last is not None and last[0] == token:
+        return last
+    return _SPLIT_HISTORY.get(sid, {}).get(token) if token else None
+
+
+def _keep_split(sid: int, entry: tuple) -> None:
+    _LAST_SPLIT[sid] = entry
+    kept = _SPLIT_HISTORY.setdefault(sid, {})
+    kept.pop(entry[0], None)
+    kept[entry[0]] = entry
+    while len(kept) > config.SPLIT_HISTORY:
+        kept.pop(next(iter(kept)))
 
 
 def update_regions(node, data: model.GroomData, changed) -> dict:
@@ -1283,11 +1305,9 @@ def _update_regions(node, data: model.GroomData, changed) -> dict:
     parts = _split_parts(node, data)
     n = len(parts["centroids"])
     token = frozen.attribValue(ATTR_REGION_TOKEN) if frozen.findGlobalAttrib(ATTR_REGION_TOKEN) else ""
-    last = _LAST_SPLIT.get(node.sessionId())
-    ov = parts["overlap"]
+    last = _split_entry(node.sessionId(), token)
     if (changed == model.ALL_LOCKS or len(frozen.iterPoints()) != n or not token or last is None or last[0] != token
-            or not _same_scalp(frozen, parts["centroids"]) or len(last) < 12 or last[8] != ov
-            or (ov and last[10] is None)):
+            or not _same_scalp(frozen, parts["centroids"]) or len(last) < 12 or (last[8] and last[10] is None)):
         owners, compete = _owners_full(parts)
         _write_split(node, data, parts, owners, None, compete=compete, first=_split.stats.get("first"),
                      given=_split.stats.get("given"))
@@ -1296,8 +1316,10 @@ def _update_regions(node, data: model.GroomData, changed) -> dict:
         st: dict = {}
         # note 49 Overlap (pick 2, 2026-12-06): every lock, Overlap ones too, takes its own skin in the Compete split;
         # the Overlap locks are added after it where they grow over the others. The local split starts from the last
-        # Compete owners (kept in memory with the split); a change of which locks are in Overlap splits in full
-        old = (last[10] if ov else last[13] if len(last) > 13 and last[13] is not None and len(last[13]) == n
+        # Compete owners (kept in memory with the split: its owners when no lock overlapped then). The Compete split
+        # reads no lock's mode, so a change of which locks are in Overlap (a new lock drawn under defaults in Overlap,
+        # the Goat's: t148, every draw split in full, ~3.5-4.5 s) updates locally too: Overlap is added again in full
+        old = (last[10] if last[8] else last[13] if len(last) > 13 and last[13] is not None and len(last[13]) == n
                else frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS))     # the owners the last write froze
         # every lock whose split inputs differ from the last split's, named or not (a Width edit higher up reshapes
         # the lock's mesh, which the mesh limit reads; a tilt at the root turns its oval): the local split stays the
@@ -1402,6 +1424,14 @@ def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None, comp
                 pts[i].setAttribValue(ATTR_LOCK_OWNERS, own)
                 pts[i].setAttribValue(config.ATTR_LOCK_OWNER, own[0] if own else config.NO_OWNER)
                 pts[i].setAttribValue(ATTR_OWNER_DIST, od)
+        # owner_dist where an owner's mesh distance changed but the owners did not (t148): a full split writes it from
+        # the mesh now, and so does this, so the frozen split is the full split's whatever path made it
+        done = in_idx.union(out_idx)
+        redo = [i for i in _owner_dist_moved(last[1] if last is not None else None, mesh_near, owners, frozen)
+                if i not in done]
+        if redo:
+            for i, od in zip(redo, owner_dists([owners[i] for i in redo], mesh_near.take(redo))):
+                pts[i].setAttribValue(ATTR_OWNER_DIST, od)
     weights = _write_weights(frozen, parts, owners, compete,
                              last[14] if idx is not None and last is not None and len(last) > 14 else _UNKNOWN)
     frozen.setGlobalAttribValue(ATTR_REGION_RULE, config.REGION_RULE)
@@ -1419,11 +1449,11 @@ def _write_split(node, data, parts, owners, idx, frozen=None, nearest=None, comp
     lp = parts
     if nearest is None:
         nearest = logic._nearest_points(centroids, lp["prim_groups"], lp["roots"], lp["groups_of"])
-    _LAST_SPLIT[node.sessionId()] = (token, lp["mesh_near"], dict(lp["groups_of"]), dict(lp["roots"]),
+    _keep_split(node.sessionId(), (token, lp["mesh_near"], dict(lp["groups_of"]), dict(lp["roots"]),
                                      dict(lp["radii"]), dict(lp["influence"]), dict(lp["reach"]), dict(nearest),
                                      frozenset(parts["overlap"]), dict(lp["influence_mask"] or {}),
                                      None if compete is None or not parts["overlap"] else compete,   # read only
-                                     first, given, owners, weights)
+                                     first, given, owners, weights))
 
 
 ATTR_OWNER_WEIGHT = "owner_weight"   # note 49 Overlap: per frozen point its owners' weights, only while a lock overlaps
@@ -1758,6 +1788,28 @@ def _mesh_near(near) -> "logic.MeshNear":
         d = np.fromiter((x for dd, kk in zip(dists, locks) for x in dd[:len(kk)]), np.float64, int(counts.sum()))
         k = np.fromiter((x for dd, kk in zip(dists, locks) for x in kk[:len(dd)]), np.int64, int(counts.sum()))
     return logic.MeshNear(d, k, counts)
+
+
+def _owner_dist_moved(mesh_old, mesh_near, owners, frozen) -> list[int]:
+    """Points whose `owner_dist` (owner_dists of their owners) may differ from what `frozen` holds, made on `mesh_old`
+    (the split it froze): where an owner's entry in the mesh distances changed. Another layout of the distances (a lock
+    added or removed): every point whose value differs from the one stored."""
+    import numpy as np
+    from array import array
+    mn = mesh_near if isinstance(mesh_near, logic.MeshNear) else logic.MeshNear.from_lists(mesh_near)
+    n = len(owners)
+    if (mesh_old is not None and len(mesh_old.start) == len(mn.start) and np.array_equal(mesh_old.start, mn.start)
+            and np.array_equal(mesh_old.lock, mn.lock)):
+        diff = np.nonzero(mesh_old.dist != mn.dist)[0]
+        if not len(diff):
+            return []
+        pt = np.searchsorted(mn.start, diff, side="right") - 1
+        return sorted({p for p, lid in zip(pt.tolist(), mn.lock[diff].tolist()) if lid in owners[p]})
+    if frozen.findPointAttrib(ATTR_OWNER_DIST) is None:
+        return list(range(n))
+    now = owner_dists(owners, mn)
+    held = frozen.pointFloatListAttribValues(ATTR_OWNER_DIST)
+    return [i for i in range(n) if len(held[i]) != len(now[i]) or list(held[i]) != array("f", now[i]).tolist()]
 
 
 def owner_dists(owners, mesh_near) -> list[list[float]]:
@@ -4590,7 +4642,7 @@ def _default_group(data: model.GroomData, frozen, root) -> str:
     return data.groups[0].id if data.groups else DEFAULT_GROUP
 
 
-DRAWN_PREFIX = "drawn"     # a drawn lock's name: drawn_NN (the user, 2026-11-20)
+DRAWN_PREFIX = "drawn"     # a drawn lock with no group: drawn_NN; in a group <group>_NN (t147)
 
 
 def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> str:
@@ -4608,7 +4660,7 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 
 
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
-              taper: float = config.DRAWN_TAPER_DEFAULT, group: str | None = None, name: str = "",
+              taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
               tol_cm: float = config.STROKE_TOL_CM) -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
@@ -4665,11 +4717,13 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         owners = frozen.pointIntListAttribValues(ATTR_LOCK_OWNERS)
         sel, gave_ids = footprint_owners(P, owners, Q0, drawn_root_oval(P, H, _unit(node), width_cm, thick_cm))
     # its group: the group of the lock that gave it most skin (the user, 2026-11-20; it resolves that group's
-    # settings); named drawn_NN
+    # settings); named after that group (<group>_NN, t147), drawn_NN without one
     if group is None:
         group = most_skin_group(data, [owners[i] for i in sel]) or _default_group(data, frozen, Q0)
     if not name:
-        name = logic.lock_name(DRAWN_PREFIX, [x.name for x in data.locks] + [o.name for o in data.orphans])
+        g = data.group(group)   # t147: named after its group (hair_top_NN), drawn_NN only without one
+        prefix = logic.drawn_lock_prefix(group, g.name if g is not None else None, DRAWN_PREFIX)
+        name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
     if edit is not None:
         edit(lk)
@@ -5162,6 +5216,9 @@ def import_spines(node, tool_dir: str) -> dict:
     return got
 
 
+_DRAWN_MEMO: dict[int, dict] = {}   # node session id -> {inputs of a drawn lock's spine: drawn_spine_arrays' result}
+
+
 def cook_drawn_locks(sop) -> None:
     """Python SOP "drawn_locks" (after spine_edit): every lock drawn on the skin (v0.2b) becomes one more spine,
     shaped like the measured ones (the same point count and attributes), piece -1 (no mesh), `drawn` 1, with its
@@ -5200,16 +5257,28 @@ def cook_drawn_locks(sop) -> None:
                           ("lock_twist", 0.0)):
         if geo.findPointAttrib(name) is None:
             geo.addAttrib(hou.attribType.Point, name, default)
+    # t148: each drawn lock's arrays kept by everything they are made from (its curve, section, settings, the rest
+    # scalp's cook): a density or frizz edit recooked this node and remade them all (Goat, 11 drawn locks: ~40 of its
+    # ~45 ms, catmull_rom and nearestPrim)
+    scalp_in = sop.inputs()[1] if len(sop.inputs()) > 1 else None
+    scalp_key = (scalp_in.sessionId(), scalp_in.cookCount()) if scalp_in is not None else None
+    memo = _DRAWN_MEMO.setdefault(top.sessionId(), {})
+    used: dict = {}
     for k, lk in enumerate(drawn):
         s = data.resolve(lk.id)
-        on = nrm = None
-        if scalp is not None and len(scalp.iterPrims()):
-            hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
-            if hit[0] is not None:
-                on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
-        a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
-                               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
-                               lk.width_ramp, lk.depth_ramp)
+        key = (scalp_key, repr(lk.curve), n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+               s.get("depth_mult", 1.0), s.get("twist_add", 0.0), repr(lk.width_ramp), repr(lk.depth_ramp))
+        a = memo.get(key)
+        if a is None:
+            on = nrm = None
+            if scalp is not None and len(scalp.iterPrims()):
+                hit = scalp.nearestPrim(hou.Vector3(*lk.curve[0]))
+                if hit[0] is not None:
+                    on, nrm = tuple(hit[0].positionAtInterior(hit[1], hit[2])), tuple(hit[0].normal())
+            a = drawn_spine_arrays(lk.curve, n, unit, lk.width_cm, lk.depth_cm, lk.taper, s.get("width_mult", 1.0),
+                                   s.get("depth_mult", 1.0), s.get("twist_add", 0.0), on, nrm,
+                                   lk.width_ramp, lk.depth_ramp)
+        used[key] = a
         pts = geo.createPoints([tuple(p) for p in a["P"]])
         for i, pt in enumerate(pts):
             pt.setAttribValue("curveu", float(a["curveu"][i]))
@@ -5241,6 +5310,7 @@ def cook_drawn_locks(sop) -> None:
                 poly.setAttribValue(section_attrs[name], flat)     # B7': as a mesh lock's (edit_section)
         if lk.shares and share_attr is not None:
             poly.setAttribValue(share_attr, logic.flat_shares(lk.shares))   # note 28: where its tilts / sections sit
+    _DRAWN_MEMO[top.sessionId()] = used      # only this cook's: an undo's state is cheap to make again
 
 
 def radial_on() -> bool:

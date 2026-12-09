@@ -1233,6 +1233,78 @@ class PointsTool(object):
             self._set_step_view(pk.STATE.step)
         return res
 
+    def _menu_ids(self) -> list:
+        """What the View and Hair items act on: the picked locks, else the lock under the mouse."""
+        ids = list(self.picks.locks)
+        if not ids and self.hover and self.hover[0] in ("lock", "other"):
+            ids = [self.hover[1]]
+        return ids
+
+    def _menu_lock_states(self, states) -> None:
+        """t147: the Hair block's words follow the picked locks (Include, Root back), and View / Hair are off with no
+        lock to act on; Reset shape only for an edited one."""
+        ids = self._menu_ids()
+        data = _ga().read_data(self.node) if ids else None
+        locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None] if data is not None else []
+        labels = pk.hair_labels(locks)
+        for item, _t in pk.VIEW_ITEMS + pk.HAIR_ITEMS:
+            try:
+                states[item]["enable"] = bool(locks) and (item != "hair_reset_shape"
+                                                          or any(lk.edited for lk in locks))
+                if item in labels:
+                    states[item]["label"] = labels[item]
+            except (KeyError, TypeError):
+                pass
+
+    def menu_lock_action(self, what: str):
+        """t147 (the Goat's item 1): Isolate / Hide / Frame / Flip root / Exclude / Reset shape on the picked locks
+        (the lock under the mouse when none is picked), as the panel's row menu. Hide, flip, exclude and reset are
+        ONE undo step each; isolate and frame are view states (no undo), as in the panel."""
+        ga = _ga()
+        node = self.node
+        ids = self._menu_ids()
+        c = {"kind": "menu_" + what, "ids": ids}
+        STATS["ops"] = (STATS.get("ops", []) + [c])[-20:]
+        if not ids:
+            return _say("MONO Grooming: pick a lock first")
+        n = f"{len(ids)} lock{'s' if len(ids) != 1 else ''}"
+        if what == "frame":
+            ga.frame_locks(node, ids)
+            return _say(f"MONO Grooming: framed {n}")
+        if what == "isolate":
+            now = list(ga.isolate_ids(node) or [])
+            ga.set_isolate(node, None if sorted(now) == sorted(ids) else ids)
+            c["result"] = ga.isolate_ids(node)
+            return _say(f"MONO Grooming: isolated {n} (again: every lock)" if c["result"] else
+                        "MONO Grooming: isolate off: every shown lock")
+        data = ga.read_data(node)
+        locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
+        if what == "hide":
+            for lk in locks:
+                lk.visible = False
+
+            def hide():
+                ga.write_data(node, data, f"{config.HDA_LABEL}: hide {n}")
+                return {"locks": [lk.id for lk in locks]}
+            c["result"] = self._write("move", hide, c)
+            return _say(f"MONO Grooming: hid {n} (the panel's eye shows it again)")
+        labels = pk.hair_labels(locks)
+        if what == "flip":
+            on = labels["hair_flip"] == "Flip root"
+            c["result"] = self._write("move", lambda: {"changed": ga.set_root_flip(node, ids, on)}, c)
+            return _say(f"MONO Grooming: {'root flipped on' if on else 'root back at the scalp end of'} {n}")
+        if what == "exclude":
+            out = labels["hair_exclude"] == "Exclude from hair"
+            c["result"] = self._write("move", lambda: {"changed": ga.set_excluded(node, ids, out)}, c)
+            return _say(f"MONO Grooming: {'excluded' if out else 'included'} {n}")
+        if what == "reset_shape":
+            edited = [lk.id for lk in locks if lk.edited]
+            if not edited:
+                return _say("MONO Grooming: Reset shape: no edited lock picked")
+            c["result"] = self._write("move", lambda: ga.reset_points(node, edited), c)
+            return None      # `_write` says the adapter's message
+        return None
+
     def _skin_at(self, mouse):
         """The skin under a viewport point (px, y up), node space, or None."""
         if mouse is None:
@@ -1278,6 +1350,7 @@ class PointsTool(object):
                     states[item]["label"] = text
                 except (KeyError, TypeError):
                     pass
+            self._menu_lock_states(states)
         except Exception:
             _note(traceback.format_exc())
 
@@ -1325,6 +1398,8 @@ class PointsTool(object):
                 self.reset_handles(asked["reset"])
             elif "op" in asked:
                 self.lock_op(asked["op"])
+            elif "view" in asked or "hair" in asked:
+                self.menu_lock_action(asked.get("view") or asked["hair"])
             elif "step" in asked:
                 self._step_event(asked["step"])
             elif "held" in asked:
@@ -2826,16 +2901,31 @@ def template():
         keys.addCommand(cmd, label, label + " (MONO Grooming)")
         keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])
         op_keys[item] = cmd
+    # t147: F frames the picked locks, the hotkey of view_frame (as Paint's F; Houdini's own F frames a selection
+    # the state does not use)
+    cmd = HOTKEY_CONTEXT + ".view_frame"
+    keys.addCommand(cmd, "Frame the picked locks", "Frame the picked locks (MONO Grooming)")
+    keys.addDefaultBinding(HOTKEY_CONTEXT, cmd, [pk.FRAME_HOTKEY])
+    op_keys["view_frame"] = cmd
     t.bindHotkeyDefinitions(keys)
     menu = hou.ViewerStateMenu(STATE.replace(":", "_") + "_menu", LABEL)
     seen = set()
+
+    def add(item, text):
+        if item in seen or (item.startswith("mode_") and item != "mode_section"):
+            return
+        seen.add(item)
+        menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
+                           else op_keys.get(item, ""))
+    # t147 (layout A): the template holds both steps' own items first (onMenuPreOpen shows one step's), then the
+    # blocks both steps share, a separator between them
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
-        for item, text, _key_ in pk.menu_items(step):
-            if item in seen or (item.startswith("mode_") and item != "mode_section"):
-                continue
-            seen.add(item)
-            menu.addActionItem(item, text, hotkey=more if item == "handles_more" else every if item == "pick_all"
-                               else op_keys.get(item, ""))
+        for item, text, _key_ in pk.step_own_items(step):
+            add(item, text)
+    for block in pk.menu_blocks(pk.STEP_SELECT)[1:]:
+        menu.addSeparator()
+        for item, text, _key_ in block:
+            add(item, text)
     menu.addSeparator()
     for tool in pk.TOOL_KEYS:
         label = dict((i, l) for i, l, _icon in pk.TOOL_ITEMS)[tool]

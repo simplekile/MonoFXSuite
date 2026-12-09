@@ -209,7 +209,8 @@ def move(gx: float, gy: float, check_user: bool = True) -> None:
     move_phys(*to_phys(gx, gy), check_user=check_user)
 
 
-def button(down: bool) -> None:
+def button(down: bool, right: bool = False) -> None:
+    """The left (or, t147, the right) mouse button at the cursor."""
     px, py = cursor()
     if down:
         _need_foreground("press")
@@ -219,9 +220,10 @@ def button(down: bool) -> None:
         # still release (a held button must not stay down), it goes where the press went
         pass
     _send(INPUT(type=INPUT_MOUSE, u=_U(mi=MOUSEINPUT(dx=0, dy=0, mouseData=0,
-                                                     dwFlags=MOUSEEVENTF_LEFTDOWN if down else MOUSEEVENTF_LEFTUP,
+                                                     dwFlags=(0x0008 if down else 0x0010) if right else
+                                                     MOUSEEVENTF_LEFTDOWN if down else MOUSEEVENTF_LEFTUP,
                                                      time=0, dwExtraInfo=0))))
-    LOG.append((time.perf_counter(), "down" if down else "up", (px, py)))
+    LOG.append((time.perf_counter(), ("r" if right else "") + ("down" if down else "up"), (px, py)))
 
 
 def _describe(hwnd) -> str:

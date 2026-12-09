@@ -4832,3 +4832,43 @@ no detached patch at any value, and a root close-up shows no strand crossing ano
   2005 passed, 12 skipped.
 - Not tested: GUI (panel text, viewport), a Karma render or flipbook (pictures are point projections), publish, shots
   and anim on the Goat.
+
+### v0.3.x the Goat's menus (t147, 2026-12-07; branch `claude/grooming-v03x-goat-menus` from 29d32c2; sandbox `tests/t147_ui_menus/`)
+
+| Item | Trạng thái |
+|---|---|
+| 1 Viewport menu: Isolate, Hide, Frame (F), Include / Exclude, Flip root, Reset shape on the picked locks | ✅ t147 |
+| 2 Lock row: Duplicate (Ctrl+D), Copy / Paste settings, Move to group › | ✅ t147 |
+| 3 Group row: Rename (F2), Exclude group, Delete group (drawn deleted, mesh locks to Deleted locks) | ✅ t147 |
+| 4 Give settings › Keep the name (tick in the submenu and in the missing lock's Properties) | ✅ t147 |
+| Port 091's save path (f9596e4) and rebuild the HDA | ✅ t147 |
+| UI fix 1: a group's cell click keeps its fold | ✅ t147 |
+| UI fix 2: an edit refreshes the panel in place (no flicker) | ✅ t147 |
+| UI fix 3: a drawn lock is named after its group (`<group>_NN`) | ✅ t147 |
+
+- **The user's picks (2026-12-07):** layout A (flat menus with separators, no nested "Lock ›" submenu); Delete group
+  deletes its locks, the mesh ones going to a special "Deleted locks" group last in the tree, like Missing locks; Keep
+  the name is a tick first in Give settings › (remembered) and in the missing lock's Properties.
+- **Built:** rules in `tools/fx/grooming/CLAUDE.md` ("t147"). Every action is one undo step with a result line, no
+  dialog. No HDA change for the menus (the state and panel are Python outside the HDA); the HDA is rebuilt for the save
+  path only.
+- **Checks:** pytest `tests/test_grooming_t147_menus.py` (48) and the full suite green; GUI
+  `tests/houdini/grooming/accept_t147_gui.py` on the Goat, secondary monitor, real input: 9 / 9 (`gui/r5`; the first
+  run failed m4, F2 opened no editor in Houdini: fixed, see the notes); Goat publish with the new HDA: no "no save path
+  set" warning, both USDs byte-equal to 29d32c2's; accept_v03 `--eq-base det_base_ffeb23c`: 178 checks, 0 FAIL, 2 KNOWN (i3_option_ramp_share_0_until_half,
+  i4_recook_kink_move_below_tilt, as t139), 1 not_here (i8 GUI); run on a snapshot before the F2 fix in `ui.py`,
+  which hython never loads.
+- **Not tested:** the viewport menu's items clicked with the mouse (the menu opened by a real right click; its items
+  run through `onMenuAction`, as Houdini calls it), Reset shape from the viewport on an edited lock, Copy / Paste onto a
+  group in the GUI, publish of a groom with Deleted locks, shots / anim.
+- **UI fixes from the user's try (077, 2026-12-07):** (1) a group's Skin / Guide cell click no longer opens the group;
+  (2) an edit refreshes in place: the tree keeps its items when its rows did not change, the selection is not set
+  again (no scroll back to the lock), and setting rows take their new value on the same widgets; (3) drawn locks
+  (and Duplicate / Paste lock) are named `<group>_NN`. Checks: pytest full grooming suite (1428 + new
+  `test_grooming_t147_in_place.py`); GUI `accept_t147_gui.py` 13 / 13 (`gui/r17`, new c1, f1 = paints and scroll
+  during an edit, f2 = a real slider drag keeps its widget, d1); hython on a Helen copy (`accept_n1/name_check.py`):
+  a drawn lock hair_back_21, its duplicate hair_back_22. accept_v02b's `n` step no longer runs (it reads `thick_cm`,
+  renamed `depth_cm` before t147): its name check is updated, the script is not. The
+  earlier "Houdini exits in f1" was the GUI script's own QTreeWidgetItemIterator (notes). Not tested: the user's own
+  flicker as they saw it (the measured refresh repaints nothing now, but their exact action is not known), undo of a
+  setting in the GUI, accept_v03 (hython never loads the panel; the adapter changed only the drawn name).

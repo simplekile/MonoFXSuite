@@ -150,3 +150,17 @@ def test_tree_cells_switch_the_stack_and_the_toolbar(app, prefs) -> None:  # noq
         assert not ui._rows[(ctl.SEL_GROUP, "fringe")].isExpanded()
     finally:
         ui.close()
+
+
+def test_a_group_cell_click_keeps_the_fold_a_lock_cell_opens_its_stack(env) -> None:
+    """t147 (the user's report): a click on a group's Skin or Guide cell opened the group (its locks showed); a group's
+    fold is the artist's. A lock row still opens its stack on a pick."""
+    adapter, view, c = env
+    opened = []
+    view.open_row = lambda key: opened.append(tuple(key))
+    c.pick_cell(ctl.SEL_GROUP, "fringe", "skin")
+    c.pick_cell(ctl.SEL_GROUP, "fringe", "guide")
+    c.pick_cell(ctl.SEL_DEFAULTS, "", "guide")
+    assert opened == []
+    c.pick_cell(ctl.SEL_LOCKS, 1, "guide")
+    assert opened == [(ctl.SEL_LOCKS, 1)]

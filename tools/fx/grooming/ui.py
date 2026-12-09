@@ -106,6 +106,7 @@ from tools.fx.grooming import ui_spine as SP
 from tools.fx.grooming import ui_effects as E
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
+from tools.fx.grooming import ui_menus as MN
 from tools.fx.grooming import spine as S
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
@@ -977,8 +978,13 @@ class _LayerTree(QTreeWidget):
         return event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not event.modifiers() \
             and self.state() != QAbstractItemView.State.EditingState
 
+    def _rename_key(self, event) -> bool:
+        """t147: F2 renames the current row (a group, a layer): in Houdini a shortcut took it before the tree's own
+        EditKeyPressed (the GUI check's F2 opened no editor)."""
+        return event.key() == Qt.Key.Key_F2 and not event.modifiers()             and self.state() != QAbstractItemView.State.EditingState
+
     def event(self, event) -> bool:  # noqa: D401
-        if event.type() == QEvent.Type.ShortcutOverride and self._delete_key(event):
+        if event.type() == QEvent.Type.ShortcutOverride and (self._delete_key(event) or self._rename_key(event)):
             event.accept()
             return True
         return super().event(event)
@@ -1264,6 +1270,8 @@ class _SettingRow(QWidget):
         self.setProperty("setting", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.key = s["key"]
+        self._spec = s
+        self._compact = compact
         self._on_set = on_set
         # shown = stored x scale (twist: stored in radians, shown in degrees); the callbacks get stored units
         self._scale = float(s.get("scale", 1.0)) or 1.0
@@ -1283,6 +1291,7 @@ class _SettingRow(QWidget):
         if s.get("tip"):
             name.setToolTip(s["tip"])
         lay.addWidget(name)
+        self._name = name
 
         self.slider = self.field = self.combo = None
         if s.get("choices"):
@@ -1318,41 +1327,92 @@ class _SettingRow(QWidget):
             self.field.editingFinished.connect(self._on_field)
             lay.addWidget(self.field)
 
-        source = s["source"]
-        name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
-        self.own, self.source_name, self._on_reset = own, name_of, on_reset
-        where = ("The picked locks differ. " if source == "mixed" else "Set here. " if own
-                 else f"Inherited from {name_of}. ")
-        self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
-                      " default." + (" Right click: Reset" if own else ""))
-        (self.combo or self.field).setToolTip(self.where)
-        name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+        self._on_reset = on_reset
+        self._show_source(s)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
 
         # All locks / a group: do the levels below follow this value, or set their own?
-        below = s.get("below")
+        self._below_view = self.below_view(s.get("below"), compact)
         self.below = None
-        if below is not None:
-            own_below = below["groups"] + below["locks"]
-            if own_below:
-                text = f"↓{len(own_below)}" if compact else f"{len(own_below)} set own"
-                parts = ([f"groups: {', '.join(below['groups'])}"] if below["groups"] else []) + \
-                        ([f"locks: {', '.join(below['locks'][:12])}" + (" …" if len(below["locks"]) > 12 else "")]
-                         if below["locks"] else [])
-                tip = (f"{len(own_below)} below set their own value, so a change here does not reach them"
-                       f" ({'; '.join(parts)}). Select them and Reset to follow again")
-                color = WARN
-            else:
-                text = "" if compact else "all follow"
-                tip = f"Every one of the {below['total']} below takes this value (none sets its own)"
-                color = TEXT_LABEL
+        if self._below_view is not None:
+            text, tip, color = self._below_view
             self.below = _label(text, "small", color)
             self.below.setFixedWidth(z.px(26 if compact else 74))
             self.below.setToolTip(tip)
             lay.addWidget(self.below)
 
         self._z = z
+
+    @staticmethod
+    def below_view(below: dict | None, compact: bool) -> tuple[str, str, str] | None:
+        """The "N set own" / "all follow" cell of All locks or a group: (text, tooltip, colour), None without one."""
+        if below is None:
+            return None
+        own_below = below["groups"] + below["locks"]
+        if own_below:
+            text = f"↓{len(own_below)}" if compact else f"{len(own_below)} set own"
+            parts = ([f"groups: {', '.join(below['groups'])}"] if below["groups"] else []) + \
+                    ([f"locks: {', '.join(below['locks'][:12])}" + (" …" if len(below["locks"]) > 12 else "")]
+                     if below["locks"] else [])
+            tip = (f"{len(own_below)} below set their own value, so a change here does not reach them"
+                   f" ({'; '.join(parts)}). Select them and Reset to follow again")
+            return text, tip, WARN
+        return ("" if compact else "all follow",
+                f"Every one of the {below['total']} below takes this value (none sets its own)", TEXT_LABEL)
+
+    def _show_source(self, s: dict) -> None:
+        """Where the value comes from: bold / grey is the field's, the words are the tooltips (note 23)."""
+        own = bool(s["resettable"])
+        source = s["source"]
+        name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
+        self.own, self.source_name = own, name_of
+        where = ("The picked locks differ. " if source == "mixed" else "Set here. " if own
+                 else f"Inherited from {name_of}. ")
+        self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
+                      " default." + (" Right click: Reset" if own else ""))
+        (self.combo or self.field).setToolTip(self.where)
+        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+
+    def can_update(self, s: dict) -> bool:
+        """The same row with other values: same setting, label, range and menu, the same "below" cell."""
+        same = ("key", "label", "unit", "range", "scale", "choices", "tip")
+        return all(s.get(k) == self._spec.get(k) for k in same) \
+            and self.below_view(s.get("below"), self._compact) == self._below_view
+
+    def update_from(self, s: dict) -> None:
+        """t147 (the user's "the panel flickers on every edit"): a new value, its source, mixed, set in place. No
+        widget is made again, so the slider under the mouse and the field with the keyboard focus stay."""
+        self._spec = s
+        self._value = float(s["value"]) * self._scale
+        self._mixed = bool(s.get("mixed"))
+        own = bool(s["resettable"])
+
+        def restyle(w, name: str, on: bool) -> None:
+            if w.property(name) != on:
+                w.setProperty(name, on)
+                w.style().unpolish(w)
+                w.style().polish(w)
+        if self.combo is not None:
+            self.combo.blockSignals(True)
+            if self.combo.count() and self.combo.itemData(0) is None and not self._mixed:
+                self.combo.removeItem(0)
+            elif self._mixed and (not self.combo.count() or self.combo.itemData(0) is not None):
+                self.combo.insertItem(0, "mixed", None)
+            self.combo.setCurrentIndex(0 if self._mixed else
+                                       choice_index(self.key, float(s["value"])) + (1 if self._mixed else 0))
+            self.combo.blockSignals(False)
+            restyle(self.combo, "inherited", not own or self._mixed)
+        else:
+            self.slider.blockSignals(True)
+            self.slider.setValue(self._to_steps(self._value))
+            self.slider.blockSignals(False)
+            restyle(self.slider, "mixed", self._mixed)
+            text = "" if self._mixed else _fmt(self._value)
+            if self.field.text() != text:
+                self.field.setText(text)
+            restyle(self.field, "inherited", not own)
+        self._show_source(s)
 
     def reset_actions(self) -> list[tuple[str, Callable[[], None]]]:
         """The row's right-click resets (note 23): only a value set at this level has one."""
@@ -1529,6 +1589,7 @@ class GroomingUI(QWidget):
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(lambda e=event: self._fire(e))
         SP.install_keys(self)
+        MN.install_keys(self)   # t147: Ctrl+D
         SP.install_tree_tools(self)
         self._apply_size(refresh=False)
 
@@ -2234,6 +2295,14 @@ class GroomingUI(QWidget):
         self._node_label.setText("" if path else "No node")
 
     def show_tree(self, rows: list[dict]) -> None:
+        # t147 (the user's "the panel flickers on every edit"): rows the tree already shows are left as they are, so
+        # an edit that changes no row (a setting's value) clears nothing, loses no hover and sets no scroll again.
+        # _tree_dirty: the items were changed in place since (a rename typed in the tree, show_guides)
+        built = (self.z.scale, self._narrow)
+        if (self._rows and rows == self._tree_rows and built == getattr(self, "_tree_built", None)
+                and getattr(self, "_open_key", None) is None and not getattr(self, "_tree_dirty", False)):
+            return
+        self._tree_built, self._tree_dirty = built, False
         self._filling = True
         self._tree_rows = rows
         expanded = {key for key, item in self._rows.items() if item.isExpanded()}
@@ -2253,7 +2322,7 @@ class GroomingUI(QWidget):
             if row["kind"] == SEL_DEFAULTS:
                 root = item
                 self._tree.addTopLevelItem(item)
-            elif row["kind"] == SEL_GROUP and root is not None:
+            elif row["kind"] == SEL_GROUP and root is not None and not row.get("deleted"):
                 root.addChild(item)
             else:
                 self._tree.addTopLevelItem(item)
@@ -2261,7 +2330,7 @@ class GroomingUI(QWidget):
                 child_item = self._make_item(child, parent=row)
                 item.addChild(child_item)
                 ST.add_stack(self, child_item, child, self._collapsed)
-                locks += child["kind"] == SEL_LOCKS
+                locks += child["kind"] == SEL_LOCKS and not row.get("deleted")   # t147: Deleted locks apart
             key = (row["kind"], row["id"])
             item.setExpanded(first or key in expanded or row["kind"] == SEL_DEFAULTS and key not in self._collapsed)
         L.expand_layers(self, self._collapsed)
@@ -2272,7 +2341,7 @@ class GroomingUI(QWidget):
                 it.setExpanded(key in expanded or key == opened)
         ST.expand_stacks(self, self._collapsed, opened)
         ST.show_target(self, rows)
-        groups = sum(r["kind"] == SEL_GROUP for r in rows)
+        groups = sum(r["kind"] == SEL_GROUP and not r.get("deleted") for r in rows)
         self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
         E.set_counts(self, locks=locks)
         self._tree_head.fit()   # the count changed: one row or two
@@ -2351,14 +2420,18 @@ class GroomingUI(QWidget):
                 item.setData(COL_NAME, ROLE_ROW, row)
         item.setText(COL_NAME, name)
         flags = item.flags()
-        if kind not in (SEL_GROUP, SEL_LOCKS):
+        if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
             flags &= ~Qt.ItemFlag.ItemIsDragEnabled
+        if kind == SEL_GROUP and not row.get("deleted"):   # t147: F2 / the menu's Rename
+            flags |= Qt.ItemFlag.ItemIsEditable
         item.setFlags(flags & ~Qt.ItemFlag.ItemIsDropEnabled)
         if kind in (SEL_GROUP, SEL_DEFAULTS, ORPHANS_ROW):
             item.setFont(COL_NAME, z.font("name"))
         else:
             item.setFont(COL_NAME, z.font("body"))
-        if kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
+        if kind == SEL_GROUP and row.get("deleted"):   # t147: Deleted locks, as Missing locks
+            item.setIcon(COL_NAME, _lucide_icon("archive", z.px(14), TEXT_LABEL))
+        elif kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
             rgb = row.get("color", (0.6, 0.6, 0.6))
             hexc = DIM if row["dimmed"] else "#%02x%02x%02x" % tuple(int(max(0.0, min(1.0, c)) * 255) for c in rgb)
             item.setIcon(COL_NAME, _lucide_icon("folder", z.px(16), hexc))
@@ -2422,6 +2495,13 @@ class GroomingUI(QWidget):
         E.set_selection(self, selection)
         if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
             return
+        want = [self._rows[(kind, i)] for i in ids if (kind, i) in self._rows]
+        if kind == SEL_DEFAULTS and (SEL_DEFAULTS, "") in self._rows:
+            want = [self._rows[(SEL_DEFAULTS, "")]]
+        if want and set(map(id, self._tree.selectedItems())) == set(map(id, want))                 and self._tree.currentItem() in want:
+            # t147: the rows shown selected already (an edit's refresh): no reselect, no scroll to them; the artist
+            # may have scrolled the tree away from the lock they edit
+            return
         self._filling = True
         self._tree.clearSelection()
         first = None
@@ -2434,10 +2514,17 @@ class GroomingUI(QWidget):
             first = self._rows[(SEL_DEFAULTS, "")]
             first.setSelected(True)
         if first is not None:
+            # t147: the selected row is the current one too, so F2 renames what is selected (the GUI check: a group
+            # picked, F2 went to All locks, the current row left from before)
+            from PySide6.QtCore import QItemSelectionModel
+            if self._tree.currentItem() not in [self._rows.get((kind, i)) for i in ids] + [first]:
+                self._tree.setCurrentItem(first, COL_NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
             self._tree.scrollToItem(first)
         self._filling = False
 
     def _clear_props(self) -> None:
+        self._setting_rows: dict[str, _SettingRow] = {}
+        self._props_shown = None
         while self._props_lay.count():
             entry = self._props_lay.takeAt(0)
             if entry.widget() is not None:  # hidden now: deleteLater waits for the event loop
@@ -2453,6 +2540,9 @@ class GroomingUI(QWidget):
         L.update_tree_tools(self, props)
         SP.update_tree_tools(self, props)
         if self._settings_open:   # the settings page stays until Back or another selection
+            return
+        self._in_place = self._settings_in_place(props)   # the GUI check reads it
+        if self._in_place:
             return
         scroll = self._scroll.verticalScrollBar().value()
         self._clear_props()
@@ -2518,21 +2608,58 @@ class GroomingUI(QWidget):
             lay.addWidget(holder)
             lay.addWidget(_line())
             for s in props["settings"]:
-                lay.addWidget(_SettingRow(
+                row = _SettingRow(
                     s, z, lambda key, value: self._fire("set_value", key, value),
                     lambda key: self._fire("reset_value", key),
-                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
+                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact())
+                self._setting_rows[s["key"]] = row
+                lay.addWidget(row)
         if props.get("advanced"):   # All locks only (the user's pick, 2026-12-06: Max reach), folded at first
             from tools.fx.grooming import ui_layers as LY
             adv = LY._section(self, "Advanced", "advanced", default_open=False)
             for s in props["advanced"]:
-                adv.addWidget(_SettingRow(
+                row = _SettingRow(
                     s, z, lambda key, value: self._fire("set_value", key, value),
                     lambda key: self._fire("reset_value", key),
-                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
+                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact())
+                self._setting_rows[s["key"]] = row
+                adv.addWidget(row)
         E.lock_extras(self, props)   # v0.3: the Section row, Effects on this lock
         lay.addStretch(1)
+        self._props_shown = props
         QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
+
+    def _settings_in_place(self, props: dict) -> bool:
+        """t147 (the user's "the panel flickers on every edit"): when the new Properties differ from the shown ones only
+        in setting values (a slider or field edit, an undo of one), those rows are set in place; True then. Anything
+        else (another row, a measured number, a title, the panel's width class) rebuilds as before, and
+        `_in_place_miss` says why. The panel's own callers pass the shown dict itself to rebuild it (a resize, Back):
+        that never goes in place."""
+        old = getattr(self, "_props_shown", None)
+        rows = getattr(self, "_setting_rows", None) or {}
+        self._in_place_miss = ""
+        if not old or not rows or props is old or not props.get("settings") or self._compact() != self._was_compact:
+            self._in_place_miss = "not a settings refresh"
+            return False
+
+        def shape(p: dict) -> dict:
+            return {k: ([s["key"] for s in v] if k in ("settings", "advanced") else v) for k, v in p.items()}
+        a, b = shape(props), shape(old)
+        if a != b:
+            self._in_place_miss = "changed: " + ", ".join(sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)))
+            return False
+        new = {s["key"]: s for k in ("settings", "advanced") for s in props.get(k) or []}
+        try:
+            if set(new) != set(rows) or not all(row.can_update(new[key]) for key, row in rows.items()):
+                self._in_place_miss = "a setting row changed"
+                return False
+            for key, row in rows.items():
+                row.update_from(new[key])
+        except RuntimeError:   # a row Qt deleted under its wrapper: build again
+            self._in_place_miss = "a row was deleted"
+            return False
+        self._props_shown = props
+        return True
 
     def _overview(self, props: dict) -> None:
         """Nothing selected: the whole groom, the keys, how to start."""
@@ -2657,8 +2784,12 @@ class GroomingUI(QWidget):
             reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
                                     " lock that is the same piece renamed or reshaped); the lock keeps its own"
                                     " settings the missing lock does not set")
+            keep = MN.keep_name_box(self, next((r["name"] for r in self._selected_rows()
+                                                if r.get("id") == orphan_id), str(orphan_id)))
+            self._props_lay.addWidget(keep)
             reassign.clicked.connect(lambda: combo.currentData() is not None
-                                     and self._fire("reassign_orphan", orphan_id, combo.currentData()))
+                                     and self._fire("reassign_orphan", orphan_id, combo.currentData(),
+                                                    keep_name=keep.isChecked()))
             row.addWidget(combo, stretch=1)
             row.addWidget(reassign)
         many = len(ids) > 1
@@ -2755,7 +2886,8 @@ class GroomingUI(QWidget):
 
     def show_guides(self, state: dict) -> None:
         """A5: the open Guide stacks, refreshed in place when the effects change."""
-        ST.show_guides(self, state)
+        if ST.show_guides(self, state):
+            self._tree_dirty = True   # items changed in place: the next show_tree builds again
 
     def set_influence_state(self, name: str, on: bool) -> None:
         """Color by "Influence: <name>" (view state)."""
@@ -2823,8 +2955,11 @@ class GroomingUI(QWidget):
     def _on_item_renamed(self, item: QTreeWidgetItem, column: int) -> None:
         if self._filling or column != COL_NAME:
             return
+        self._tree_dirty = True   # the item's text is the typed one: the next show_tree builds again
         row = item.data(COL_NAME, ROLE_ROW) or {}
         if ST.renamed(self, row, item.text(COL_NAME).strip()):   # A5: an effect or its mask
+            return
+        if MN.renamed(self, row, item.text(COL_NAME).strip()):   # t147: a group
             return
         if row.get("kind") == SEL_LAYER and item.text(COL_NAME).strip() != row.get("name"):
             name = item.text(COL_NAME).strip()
@@ -2912,42 +3047,10 @@ class GroomingUI(QWidget):
         if row["kind"] == SEL_LAYER:
             L.layer_menu(self, row, menu)
             return
-        if row["kind"] in (SEL_GROUP, SEL_LOCKS):
-            kind, ids = self._targets(row)
-            visible = row.get("visible", True)
-            menu.addAction(_lucide_icon("eye-off" if visible else "eye", z.px(15)), "Hide" if visible else "Show") \
-                .triggered.connect(lambda: self._fire("set_visible", kind, ids, not visible))
-            menu.addAction(_lucide_icon("focus", z.px(15)), "Isolate    I").triggered.connect(
-                lambda: self._fire("isolate"))
-            menu.addAction(_lucide_icon("scan-search", z.px(15)), "Frame    F").triggered.connect(
-                lambda: self._fire("frame"))
-            self._display_menu(row, menu.addMenu(_lucide_icon("monitor", z.px(15)), "Display"))
-            # W1 (notes 23, 25): the resets live here, on every picked row at once (one undo step)
-            menu.addAction(_lucide_icon("rotate-ccw", z.px(15)), "Reset settings").triggered.connect(
-                lambda: (self._fire("select", kind, tuple(ids)), self._fire("reset_settings")))
-        if row["kind"] == SEL_LOCKS:
-            unsure = [r["id"] for r in self._selected_rows() if r["kind"] == SEL_LOCKS
-                      and ({"unsure", "new"} & set(r["badges"]))] or \
-                     ([row["id"]] if {"unsure", "new"} & set(row["badges"]) else [])
-            act = menu.addAction(_lucide_icon("badge-check", z.px(15)), "Confirm match")  # not "check": reads as ticked
-            act.setEnabled(bool(unsure))
-            act.triggered.connect(lambda: self._fire("confirm", unsure))
-            menu.addSeparator()
-            _kind, ids = self._targets(row)
-            flip = menu.addAction("Flip root")
-            flip.setCheckable(True)
-            flip.setChecked(bool(row.get("root_flip")))
-            flip.triggered.connect(lambda on: self._fire("set_root_flip", ids, on))
-            excl = menu.addAction("Exclude from hair")
-            excl.setCheckable(True)
-            excl.setChecked(bool(row.get("excluded")))
-            excl.triggered.connect(lambda on: self._fire("set_excluded", ids, on))
-            SP.row_menu(self, row, menu, ids)
+        if row["kind"] == SEL_LOCKS:     # t147: layout A (`ui_menus`)
+            MN.lock_menu(self, item, row, menu)
         if row["kind"] == SEL_GROUP:
-            colors = menu.addMenu(_lucide_icon("palette", z.px(15)), "Color")
-            for rgb in SWATCHES:
-                colors.addAction(_swatch(rgb, z.px(14)), "").triggered.connect(
-                    lambda _c=False, c=rgb: self._fire("set_group_color", row["id"], c))
+            MN.group_menu(self, item, row, menu)
         if row["kind"] == ORPHANS_ROW:   # t145: one short menu (it held a submenu per missing lock)
             n = item.childCount()
             every = [item.child(i).data(COL_NAME, ROLE_ROW)["id"] for i in range(n)]
@@ -2958,24 +3061,10 @@ class GroomingUI(QWidget):
         if row["kind"] == SEL_ORPHAN:
             _kind, ids = self._targets(row)
             if len(ids) == 1:
-                sub = QMenu(f"Give settings of {row['name']} to", menu)
-                sub.setIcon(_lucide_icon("git-merge", z.px(15)))
                 targets = (self._props or {}).get("targets") if self._props_selection_id() == row["id"] else None
                 if targets is None:
                     targets = self._ask("give_targets", row["id"]) or []
-                others = None
-                for lock_id, name, match, tier in targets:
-                    where = sub
-                    if tier == "other":
-                        if others is None:
-                            sub.addSeparator()
-                            others = QMenu("Other locks...", sub)
-                            sub.addMenu(others)
-                        where = others
-                    where.addAction(name + (f"  ({match})" if match != "ok" else "")).triggered.connect(
-                        lambda _c=False, o=row["id"], t=lock_id: self._fire("reassign_orphan", o, t))
-                sub.setEnabled(bool(targets))
-                menu.addMenu(sub)
+                MN.give_menu(self, row, menu, targets)   # t147: Keep the name first
             many = len(ids) > 1
             menu.addAction(_lucide_icon("trash", z.px(15)),
                            f"Delete {len(ids)} missing locks    Del" if many else "Delete missing lock    Del"

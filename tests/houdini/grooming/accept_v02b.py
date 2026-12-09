@@ -836,18 +836,21 @@ def n1_n2_drawn():
     view_start()
     node.cook()
     count_ok = len(mine) > 0 and abs(len(mine) / want - 1) <= DRAWN_COUNT_SHARE
-    # the user's 2026-11-20: named drawn_NN, in the group of the lock that gave it most skin (computed here)
+    # the user's 2026-11-20: in the group of the lock that gave it most skin (computed here)
     gave_w: dict = {}
     for own in reg_before_sel(res["id"]):
         for o in own:
             gave_w[o] = gave_w.get(o, 0.0) + 1.0 / max(len(own), 1)
     top = min(gave_w, key=lambda k: (-gave_w[k], k)) if gave_w else None
     want_group = ga.read_data(node).lock(top).group if top is not None else None
-    named = res["name"].startswith("drawn_") and res["name"][6:].isdigit()
+    # t147 (the user's ask): named after its group, <group>_NN
+    g = ga.read_data(node).group(lk.group)
+    stem = logic.drawn_lock_prefix(lk.group, g.name if g is not None else None)
+    named = res["name"].startswith(stem + "_") and res["name"][len(stem) + 1:].isdigit()
     grouped = want_group is not None and lk.group == want_group
     ok1 = count_ok and float(off.max()) <= GAP_CM and wok and not errs and not warns and named and grouped
     add("n1_drawn_lock_grows_on_bare_skin", ok1,
-          {"lock": res["name"], "named_drawn_nn": named, "group": lk.group, "group_of_most_skin_given": want_group,
+          {"lock": res["name"], "named_group_nn": named, "group": lk.group, "group_of_most_skin_given": want_group,
            "skin_given_by": {NAMES.get(k, k): r3(v) for k, v in gave_w.items()},
            "strands": len(mine), "expected": r3(want), "ratio": r3(len(mine) / max(want, 1e-9)),
            "skin_cm2": r3(area), "cross_section_cm2": r3(section), "density": dens,

@@ -82,8 +82,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
   the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
   node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
-  The inputs of the last split live only in memory (`_LAST_SPLIT`, by the frozen split's
-  `region_token`): the first edit in a session, after an undo, or on another scalp is a full split. Detect is a
+  The inputs of the last splits live only in memory (`_LAST_SPLIT`, and the last `config.SPLIT_HISTORY` by the frozen
+  split's `region_token`, t148): the first edit in a session, after more undos than that, or on another scalp is a full split. Detect is a
   full split.
 - Start roots (note 49, 2026-12-06): root_pick lays a lock's start roots (its own roots under floating mesh, the start
   extras) on the whole skin round its root (`pick_skin`: the region, then SCALP_FINE without its detail attributes),
@@ -2139,3 +2139,111 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
     "main" even when that group is hidden, so it draws no hair: noted only.
   Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.
+- t147, v0.3.x the Goat's menus (the user's picks 2026-12-07, layout A: flat menus; plan block "t147"):
+  - Controller part is the mixin `menus.MenusMixin` (first in GroomController's bases), the view's part `ui_menus.py`;
+    both LF, `controller.py` / `ui.py` (CRLF) only got hooks. Every action is ONE undo step with a result line, no
+    dialog: Duplicate (adapter `duplicate_lock` per lock inside `_one_step`, the copies become the selection, Ctrl+D in
+    the panel), Copy / Paste settings (the panel's clip, not the scene's: the copy's overrides REPLACE the target's;
+    onto locks or groups), Move to group (`_apply_move`, the drop's own write; "New group" makes `group_N` and starts
+    its rename), group Rename (F2 or the menu: the group row is editable), Exclude / Include group (`_lock_flag` on
+    its locks), Delete group.
+  - Delete group (the user: its locks go with it): drawn locks are deleted (`delete_drawn_locks`, same undo step),
+    mesh locks go to **Deleted locks** (`config.DELETED_GROUP` "_deleted"), a real group kept last in `groups`
+    (`model._deleted_last`, `_group_order`), shown as a top-level row after Missing locks: archive icon, not
+    renamable, not draggable, no Delete, only the View block in its menu, its locks excluded. Leaving it (Move to
+    group, a drop, New group) sets `excluded` False ("back in the hair"); nothing can be dropped INTO it. Masks /
+    effects scoped to the deleted group stay and are named ("reach no lock now"). All locks' counts leave it out.
+  - Give settings › Keep the name (a tick first in the submenu, `_StayMenu` keeps the menu open on it; remembered in
+    the panel prefs `keep_name`) and the same tick in the missing lock's Properties: the target takes the missing
+    lock's name; `Lock.mesh_name` keeps the piece's own name so Detect (`logic.match_locks` by name) still matches
+    it. A name another lock holds is not taken (the line says so).
+  - A toggle item with an icon (Flip root, Exclude from hair, Keep the name) draws its icon in ACCENT while on: Qt draws
+    no check mark beside an icon, so the state was invisible.
+  - Viewport state menu (both points steps): the template holds each step's own items, then shared blocks with
+    separators: View (Isolate, Hide, Frame, F its hotkey `view_frame`), the lock ops, Hair (Flip root / Exclude /
+    Reset shape, `points_keys.HAIR_ITEMS`), Remove. `onMenuPreOpen` -> `_menu_lock_states` relabels (Include in hair,
+    Root back at the scalp end) and turns them off with no lock (Reset shape: no edited lock). `menu_lock_action`
+    acts on the picked locks, else the one under the mouse; Hide / Flip / Exclude / Reset shape one undo step each,
+    Isolate / Frame view states.
+  - F2 in Houdini (the GUI check): the tree takes F2 itself (`_LayerTree._rename_key`, ShortcutOverride accepted, as
+    Del in t145), and `set_selection` makes the first selected row the current one: a group picked from code or
+    a refresh left the current row on All locks, so F2 opened no editor. Offscreen tests never saw either.
+  - `real_input.button(down, right=True)` sends the right button (GUI tests open context menus for real).
+  - Save path ported from 091's f9596e4 (`build_hda._usdexport_save_path` on both USD Exports): a Goat publish
+    no longer warns "The layer imported from SOPs has no save path set"; both USDs byte-equal to 29d32c2's HDA
+    (hython, `HOUDINI_MAXTHREADS=1`, sandbox `t147_ui_menus/pubcheck/`).
+  Check: pytest `tests/test_grooming_t147_menus.py`, GUI `tests/houdini/grooming/accept_t147_gui.py` (real right
+  clicks on rows and menu items, F2, Ctrl+Z, the viewport RMB and F).
+- t147 UI fixes (the user's try of the Goat, relayed by 077, 2026-12-07):
+  - A click on a group's or All locks' Skin / Guide cell keeps the row's fold (`cells.pick_cell` opens only a lock
+    row): a group's fold also shows its locks, so the click opened the group by itself.
+  - Refresh in place (the user's "the panel flickers on every edit"): `show_tree` keeps the items when the rows, the
+    UI size and the narrow class are the ones shown and nothing changed an item since (`_tree_dirty`: a text typed in
+    the tree, a Guide stack `show_guides` really rebuilt; `ST.show_guides` leaves a stack that already shows its rows
+    alone, so a full build is not followed by a second one). `set_selection` leaves rows already selected as they are,
+    with no scroll to them (an edit kept pulling the tree back to the lock). Properties: when only setting values
+    changed (`_settings_in_place`: the same dict with settings / advanced as key lists, every row `can_update`), each
+    `_SettingRow.update_from` sets value, mixed, bold / grey and tooltips on its own widgets: the slider under the
+    mouse and the field with the focus stay. Anything else (a title, a measured number, a badge, a resize; the panel's
+    own `show_properties(self._props)`, the same dict) rebuilds as before; `_in_place_miss` says why. Measured in
+    Houdini (GUI f1): an edit's refresh repainted neither viewport, the scroll stayed; before, both were rebuilt.
+  - A drawn lock is named after its group (`logic.drawn_lock_prefix`: the group's name as shown, spaces to "_";
+    drawn_NN only with no group or in Deleted locks), the next free number (`logic.lock_name`). Duplicate and Paste
+    lock go through the same `_new_drawn` and are named so too.
+  - GUI scripts walk the tree by `topLevelItem` / `child`, never `QTreeWidgetItemIterator`: Qt keeps an iterator
+    registered on the model, and once the panel rebuilt the tree it pointed at deleted items, so the panel's next
+    `takeChild` crashed Houdini (`faulthandler` in `accept_t147_gui.py` found it). `accept_t145_gui.py` still has one.
+- Edit speed on the Goat (t148, v0.3 patch, 2026-12-07; sandbox `tests/t148_cook_speed/`). Where an edit's time goes
+  (hython, the panel's own path: `GroomController` with a no-op view, medians of 5; GUI on the secondary monitor, single
+  runs, from the call to the viewport drawn):
+  - A parm edit that reaches no region (density, frizz, clump): 0.2 s hython, 0.35-0.5 s GUI. The node's cook is ~0.12 s
+    (`drawn_locks` ~45 ms, `lock_keys` ~25 ms, PREVIEW 15 ms, the one lock's loop), the panel's refresh ~0.06 s
+    (`lock_infos` 0.04 s). Nothing there grows with the skin.
+  - Width / Depth / Influence / a handle: 0.9 / 0.9 / 1.1-1.3 / 1.3 s hython, 1.2 / 1.2 / 1.9 / 1.6-1.9 s GUI;
+    `update_regions` (`_split_parts`, the local split, `_write_split`) is 0.6-0.95 s of it, the cook 0.2-0.3 s.
+  - The skin's size: Region subdivisions 1 (23,864 prims) against 2 (95,456): Width 0.41 vs 0.93 s, a handle 0.55 vs
+    1.41 s, density 0.20 vs 0.21 s, cold cook 3.3 vs 6.9 s. The region work scales with the skin, the hair does not.
+    Fewer prims changes the split (not byte-equal): the artist's call, never set by the tool.
+  - Display Mesh is not faster (Width 1.0 s, density 0.27 s): the region work and the panel are the same and the made
+    mesh (`made_mesh/attribvop1`, ~50-60 ms) cooks instead of the hair.
+  - What was slow, now fixed: (1) an edit after an undo or redo split the regions in full (only the last split's inputs
+    were kept): `_SPLIT_HISTORY` keeps the last `config.SPLIT_HISTORY` (4) by token; nothing changes an entry once kept
+    (a local update copies what it starts from, region_mesh copies what it splices). Two edits + an undo 7.2 -> 2.0 s
+    hython, Depth after Ctrl+Z 5.2 -> 1.2 s GUI. (2) A drawn lock split in full whenever the Overlap set changed (the
+    Goat's defaults are Overlap, so every draw): the Compete split reads no lock's mode, so the local split starts from
+    the last Compete owners (`last[10]` if the last split had Overlap locks, else its owners) and Overlap is added in
+    full as before. Draw 5.3 -> 1.85 s hython, 7.2 -> 3.8 s GUI (2.1 s after an undo). (3) `drawn_locks` remade every
+    drawn lock's arrays on every data edit: `_DRAWN_MEMO` keeps them by curve, section, settings and the rest scalp's
+    cook (45 -> 20 ms).
+  - `owner_dist` in a local update: before, written only where a point's owners changed, so a handle move left the old
+    distance where the owners stayed (the full split writes the new one). `_owner_dist_moved` rewrites it where an
+    owner's mesh distance changed (another layout: where the value differs). It feeds only the SCALP_REGIONS prims
+    (`lock_infos`' floating area); outputs 0 and 1 never read it.
+  - Byte check (`verify.py`, 19 steps: edits, undo, redo, two draws, Influence Mode switches, single-threaded): outputs
+    0 and 1 and groom_data equal 03b72cd at every step on both Goat scenes; the frozen regions equal too except
+    `owner_dist` where 03b72cd's local update had left an old value; at every step the regions equal a full split made
+    then (owners and owner_dist, 0 points off).
+  - Still slow: the first region edit of a session (a full split: 7-8 s hython, 14-15 s GUI); kept inputs exist only in
+    memory. Not done: precomputing them on load (a 7 s wait at open instead).
+- v0.3.x patch t149, pointed lock tips (2026-12-07; sandbox `tests/t149_tips/`, the user's pick A + B of four):
+  - Why tips read wide (Goat screenshot, a 4-handle drawn lock): a drawn lock's width is width x (1 - (1 - taper) u^2)
+    and new locks took taper 0.3, so the asked tip was 30 % of the root (a 2 cm lock: hair 0.82 / 0.72 / 0.61 cm at
+    0.9 / 0.95 / 1.0 of its length). The hair did what was asked. The Tip taper tooltip said "0 = blunt, 1 = pointed",
+    the reverse (taper = the share LEFT at the tip), and a Width / Depth ramp replaces Tip taper with no word (every
+    Goat drawn lock had one, ending at 0.2 / 0.143).
+  - Now: new drawn locks take `config.DRAWN_TAPER_NEW` 0 (the panel's Next lock, `points_keys.ToolRecord`,
+    `draw_lock`, `add_drawn_lock`); the same lock ends 0.35 / 0.20 / 0.10 cm. `DRAWN_TAPER_DEFAULT` 0.3 stays the
+    value a stored lock without one reads and the `Lock` field's default, so saved scenes and fresh Detects keep
+    their bytes. Tooltips read 0 = pointed (`spine.TAPER_TIP`, the toolbar's); Drawn shape's row reads
+    "Tip taper (ramp)" with `TAPER_RAMP_TIP` when a selected lock has a Width or Depth ramp (`values["taper"]["ramp"]`).
+  - Mesh locks were left as they are (the user's call): their hair ends as wide as their mesh (Goat hair / mesh_w at
+    the end median 1.01, p90 1.48; Helen 1.29, p90 1.59); a blunt card gives a blunt tip (Goat hair_top_03 / 04 / 06
+    / 12). Narrowing past the mesh (a Tip setting for every lock, strands onto the spine's tip) was offered and not
+    picked; the last handle's Width x already does it (`place()` multiplies the offset by edit_wf).
+  - Checks: pytest 2027 passed; accept_v03 `--only eq,persist` (`--eq-base det_base_ffeb23c`, `t149_tips/out_accept/`):
+    41 checks, 40 PASS, 0 FAIL, i8 not here (GUI). grooming-check on a Goat copy with the 4-handle lock drawn
+    by old and new code: every mesh-lock tip metric the same (tip_end_wide_worst 1.51, Helen 1.45); the new lock at
+    0.9 of its length 0.38 cm of 0.38 asked (old default 0.83 of 0.87). Its root fan (3.9-4x the set width at 0.3,
+    the skin it took from four forehead locks) is the same with either taper. qc_capture close-ups
+    `t149_tips/pics/tip_before_after.png`. Not tested: real-input GUI of the panel row / tooltip (pytest's
+    offscreen Qt only), Helen with a new drawn lock, shots, publish.

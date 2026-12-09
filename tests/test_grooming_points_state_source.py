@@ -84,7 +84,9 @@ def test_the_two_hotkeys_are_plus_and_ctrl_a():
     # the loop over Section's keys
     # W1 (P5): one more loop, L = Draw lock and B = Paint
     assert pk.TOOL_KEYS == {"draw": "L", "paint": "B"}
-    assert SRC.count("addDefaultBinding(") == 5 and "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
+    # t147: one more, F = Frame the picked locks (the hotkey of view_frame, as Paint binds F)
+    assert SRC.count("addDefaultBinding(") == 6 and "[pk.FRAME_HOTKEY]" in SRC and pk.FRAME_HOTKEY == "F"
+    assert "[pk.MORE_HOTKEY]" in SRC and "[pk.ALL_HOTKEY]" in SRC
     assert (pk.SECTION_HOTKEY, pk.FALLOFF_LESS_HOTKEY, pk.FALLOFF_MORE_HOTKEY) == ("U", "[", "]")
     assert "pk.SECTION_HOTKEY" in SRC and "pk.FALLOFF_LESS_HOTKEY" in SRC and "pk.FALLOFF_MORE_HOTKEY" in SRC
     assert "addDefaultBinding(HOTKEY_CONTEXT, cmd, [hot])" in SRC and set(pk.LOCK_OPS) == {
