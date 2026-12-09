@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, Goat out of the tests for now (the user: "tạm ko test trên goat nữa, lưới hair mesh ở đó ko chuẩn").**
+  Its hair cards are not clean, so Goat top_12 / 34 and the Goat whole-groom criterion no longer hold the rails
+  branch; Helen is the reference. Helen hand-densified (106, 20 locks, 106,639 -> 130,181 strands,
+  `t165_loops/out/helen_density_hand.*`, notes 992b1fd) sent to 107. Trạng thái: ◐ 106 (wrap up for merge).
+
 - **2026-12-09, quick shade build (107; the user's picks: layout C, ribbons for every lock while Shade is on,
   groom-wide look as HDA parms, a Principled hair material in the HDA with 5 roughness copies picked per strand, no
   baked highlight).** Schema numbers on the v0.3.x line (lead's call): 11 Measured, 12 rails (106), **13 an optional
