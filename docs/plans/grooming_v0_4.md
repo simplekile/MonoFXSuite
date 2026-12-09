@@ -1471,7 +1471,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   (`grooming_states_v01.png`) sent back: no tool row in the panel since W1 (tools run from the viewport toolbar and the
   Tools menu), the real Isolate and solo-publish sentences (the latter reworded), "armed" amber from the theme; its
   proposals (dim rows outside isolate, solo ring + "held by solo", "mixed" on several locks, "Include in hair" in the
-  row menu, "editing") clash with no code. Trạng thái: ✅ v13; ◐ v14 + states v02 (design session).
+  row menu, "editing") clash with no code. States v02 (`grooming_states_v02.png`) fixes those; for the code: the
+  armed Publish fill is hard-coded #8a5a12 (`ui.py` ~416), give it a `theme_tokens.palette` line (WARN /
+  hcs_ThemeAmber) and measure its text again; several publish warnings join with "; ". Not drawn yet: Paint, Draw
+  lock / Measure, orphan page, new / check, cooking and node errors, shot deform / X-ray, narrow layout.
+  Trạng thái: ✅ v13 + states v02; ◐ v14 (design session); ? one more states sheet (the user).
 
 - **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
   grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
