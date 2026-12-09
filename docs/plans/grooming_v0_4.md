@@ -1461,6 +1461,17 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, panel design picked (the user, via the design session: "chọn A, làm cả hai đề xuất"; mockup v11,
+  `E:/00 Project/.claude/mockups/grooming_redesign_v11.png`).** (1) A: no activation column, the eye column stays
+  visibility; an excluded lock reads "excluded", muted name, "–" strands, Skin / Guide cells at ~0.35 opacity (still
+  clickable). (4) A 2 px light bar under the picked tab / segmented button (Houdini's picked button is 1.19:1 against a
+  plain one), its colour a `theme_tokens.palette` line from `checkedFg`. (5) Stack rows (layers, masks, effects) get a
+  checkbox instead of an eye; Alt+click solos an effect as before; a "parent off" state; Automatic keeps its lock.
+  Settings: shape rows, More (Root to skin, Latest join, Lock depth min, Root spread; Max reach where set), OVERLAP
+  (Preset + Strength with mask / Edge / Stack), LOOK; Advanced tab gone. Lead's flags back: the eye's "include" click on
+  an excluded lock needs a new home (row menu, a clickable "excluded", the Properties checkbox); Isolate's focus icon
+  stays in the eye column; "(updating)" from round 4 is not WARN. Trạng thái: ✅ picked; ○ built in 112.
+
 - **2026-12-10, panel redesign mockup v07 reviewed (design session, at the user's ask).** Lead's notes sent back: the
   overlap rows stay per-lock settings (inherited like Density), not a summary pointing to All locks; the activation
   column goes, but exclusion is not drawn in the eye column (a lock can be hidden and excluded): "excluded" in the
