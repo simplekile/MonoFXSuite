@@ -1478,7 +1478,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   v14 (`grooming_redesign_v14.png`) replaces v13 for 112: LAYER head layers / plus / up / down / trash, the last four
   dimmed with a lock picked; the Skin stack sample has an off density layer with its paint mask "its layer is off"
   and a second density layer with a Fill mask under it.
-  Trạng thái: ✅ v14 + states v02; ? one more states sheet (the user).
+  States v03 (`grooming_states_v03.png`, the user: "Draw them first"): Paint (Layer | Result | Roots, "Painting
+  <layer>"), Draw lock / Measure, missing locks (no eye, dimmed, Kept settings), new (#a78bfa) / check match after
+  Detect, cooking and "can no longer be read" (today only on the result line; proposal: the panel body), shot anim,
+  narrow layout (row tooltip joined with ", "). For the code: error text from `theme_tokens` "error"
+  (hcs_ThemeRed), measured with contrast_check in Houdini.
+  Trạng thái: ✅ v14 + states v02 + v03 ("shot anim" without "·" left to fix).
 
 - **2026-12-10, lead review x3 (the user: "review kỹ 3 lần", both round 4 and design v12).** Round 4 (f56b5c0): no path
   grows hair from a stale split, keys cover `lock_arrays` and the mesh colour VEX; sent to 109: ~0.5 GB of caches
