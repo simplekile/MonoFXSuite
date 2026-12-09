@@ -1461,6 +1461,11 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, strands follow the card's rails (the user: "thử đi").** Instead of bending the spine at a slanted
+  tip, a Loop-measured clean strip grows each strand between its neighbouring rails, so it ends where they end on the
+  card's end edge; the spine + sections record stays for the handles and carries the strands when edited. Try on
+  back_08 / 11, bang_05 / 04 / 07 and the Goat's worst first. To 106. Trạng thái: ◐ 106 (round 3, rails strands).
+
 - **2026-12-09, rails tip round 2 (106, 14e9248, not pushed).** Past the last loop the spine runs through the card's
   plane cuts down to the last rail's end; each section is spanned by the rails still there. hair_back_08 matches the
   user's drawing (31 over 60 deg, ends 0.03-0.08 cm from the vertex, u 0.98 hair 2.24 / card 2.70). Worse:
