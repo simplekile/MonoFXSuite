@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, panel redesign mockup v07 reviewed (design session, at the user's ask).** Lead's notes sent back: the
+  overlap rows stay per-lock settings (inherited like Density), not a summary pointing to All locks; the activation
+  column goes, but exclusion is not drawn in the eye column (a lock can be hidden and excluded): "excluded" in the
+  status column, dimmed name; selection and selected-tab looks follow Houdini's theme tokens (look B), text on the
+  selection uses its highlight foreground; 0 strands says why; Advanced (Root spread, Max reach) could join "More".
+  Answered: "reach it" counts effects whose scope reaches the lock, the tab lists the whole stack; the stack follows
+  the picked Skin / Guide cell, not the selected lock. Trạng thái: ◐ design session merges into a final proposal;
+  ? the user picks; ○ built in the rename round (112).
+
 - **2026-12-10, 109 round 4 (the user: "làm đi").** Per-lock caches for lock_keys / fx_stack / assign_locks / mesh_color
   (keys take everything read minus a skip list, each with a test that fails on a read in no key; byte caps, not counts)
   and, in Mesh display, a release that writes and builds the lock's mesh and colour but defers the Territory split
