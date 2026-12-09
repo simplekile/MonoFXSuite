@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, overlap as sliders: direction kept, not built now (the user: "ok để vậy đi").** After the user's four
+  modes (split / blend / win / add) left gaps, the lead proposed per-lock sliders instead of modes: Strength (claim,
+  paintable as a mask), Edge (0 blend, 1 split by distance), Stack (0 share the overlap, 1 add); the four modes are
+  points on them; default Stack 1 = today's Share. 108's Exclusive pile-up rule is on hold. Name of Exclusive: open.
+  Then (the user): every lock Stacks by default, so editing one lock should not recompute others: a Share-only fast
+  path sent to 109 (skip the Territory update / neighbour recook when no Exclusive lock, bake or whorl is involved).
+
 - **2026-12-09, edit speed in the GUI (107, t168, 3093be9, hand-densified Helen; notes `t168_edit_speed.md`).** Lock
   edits take 1.5-2.2 s (t160: 0.2-0.7 s); live hair while dragging 0.6 fps; the carried preview 234 fps. Costs: the
   lock's regrow 0.6-0.86 s (2.7-4.7 s on the first edit after a load); the Territory local update in every write_data
