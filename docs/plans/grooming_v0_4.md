@@ -1492,7 +1492,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   Then the user's GUI check found the status line flickering and ~0.5 core used while Edit points sat idle: a loop
   (the toolbar's hidden Tip taper written back as a change event, which refreshed again, ~225 a second); fixed
   9c0ddd3, idle 0.53 -> 0.16 core. Pushed at the user's word, PR #92 against main (six t172 commits).
-  Trạng thái: ✅ merged #92 (4c6abe2, the user's word); ○ double-click GUI script not run.
+  Then PR #93 (t172d, a double-click on empty space in Edit leaves the lock), merged a63f5c9 by 111.
+  Trạng thái: ✅ merged #92 (4c6abe2) + #93 (a63f5c9); ○ double-click GUI script not run.
 
 - **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
   b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
