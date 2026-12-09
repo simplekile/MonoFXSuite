@@ -155,6 +155,23 @@ she is modelled with the lips closed).
   lid by the outer corner; a shape key at 0.5 moves the lid in a straight line through the eyeball (a shape key
   interpolates linearly; an in-between key would fix it).
 
+### Open Wide (the user's ask, 2026-12-09: "miệng helen đang đóng sẵn, vậy có nút mở rộng sẵn k")
+
+Open only puts the controls back where they were built, so a mouth or eye modelled closed (Helen) could not be
+opened but by dragging every control. **Open Wide** (beside Close / Open; Adjust Last Operation tunes it) opens from
+the rest places: **Opening** = the gap in the middle as a share of the loop's width (default 0.4), a parabola to 0
+at the corners (a half loop: largest at the Mirror seam); **Upper share** = how much the upper side takes (default
+0.5; a jaw opens mostly below). With Slide on sphere each control keeps its rest distance to Pivot. State `wide`,
+so Save Shape Key names the key `<rig>_wide`.
+- Direction (`loop_open_logic.open_direction`): across the corner axis and the outward normal (Pivot to the
+  controls' centre: closed lips lie almost on a line, their own plane says nothing), toward +z, +y for a loop facing
+  straight up. Which half is upper (`side_a_up`): the controls' means, and when they tie (closed lips) the mesh
+  three rings beside each half.
+- Helen's mouth: Opening 0.4, Upper share 0.3 opens on the teeth (upper lip +2.8 mm, lower -4.9 mm), 0 of 778
+  faces flipped. At 0.7 the lower lip flattens and 10 faces flip: Slide on sphere keeps the lips on a sphere 14 mm
+  around the fitted pivot, which bends a large opening back.
+  Checks: `test_open_wide` (a slit opened, the split follows Upper share, Open puts it back) and the logic tests.
+
 ### Panel (Model > new tab **Shape**, beside Prep / Bake / Publish)
 
 ```

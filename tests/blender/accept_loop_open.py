@@ -519,6 +519,43 @@ def test_lips_touching() -> None:
     check("lips touching: lower lip vertex stays with the lower lid", moved < 1e-4, moved)
 
 
+def test_open_wide() -> None:
+    """Open Wide (the user's ask, 2026-12-09: Helen's mouth is modelled closed, Open cannot open it)."""
+    fresh()
+    ob = eye_with_hole()
+    me = ob.data
+    zs = sorted({round(v.co.z, 4) for v in me.vertices}, reverse=True)
+    for v in me.vertices:  # squash the opening to a slit: the lids almost touch, as closed lips
+        if v.co.z > zs[3] - 1e-3:
+            v.co.y *= 0.02
+    ring = hole_ring(ob)
+    build(ob, ring)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = loop_open.find_rigs(ob)[0]
+    base = base_positions(ob)
+    up = [i for i in ring if base[i, 1] > 1e-4]
+    low = [i for i in ring if base[i, 1] < -1e-4]
+    width = float(np.ptp(base[ring][:, 0]))
+    res = bpy.ops.object.monofx_loop_open_wide(rig=rig, amount=0.4, upper_share=0.5)
+    ev = evaluated_positions(ob)
+    rise_up = float((ev[up, 1] - base[up, 1]).max())
+    drop_low = float((ev[low, 1] - base[low, 1]).min())
+    gap = rise_up - drop_low
+    check("open wide: finished", res == {"FINISHED"}, res)
+    check("open wide: the upper lid goes up, the lower down", rise_up > 0.05 and drop_low < -0.05,
+          (rise_up, drop_low))
+    check("open wide: opens about Amount x width", 0.6 * 0.4 * width < gap < 1.1 * 0.4 * width,
+          (gap, 0.4 * width))
+    check("open wide: state wide", loop_open._curve(ob, rig)["monofx_state"] == "wide")
+    bpy.ops.object.monofx_loop_open_wide(rig=rig, amount=0.4, upper_share=0.2)
+    ev = evaluated_positions(ob)
+    r2 = float((ev[up, 1] - base[up, 1]).max())
+    d2 = float((ev[low, 1] - base[low, 1]).min())
+    check("open wide: upper share moves the split", r2 < 0.6 * rise_up and d2 < drop_low, (r2, d2))
+    bpy.ops.object.monofx_loop_open_open(rig=rig)
+    check("open wide: Open puts it back", np.abs(evaluated_positions(ob) - base).max() < 1e-5)
+
+
 monofx_pipeline_blender.register()
 test_addon_wiring()
 test_review_fixes()
@@ -529,6 +566,7 @@ test_operators()
 test_half_mouth()
 test_user_test_fixes()
 test_lips_touching()
+test_open_wide()
 
 if FAILED:
     print("FAILED:", ", ".join(FAILED))

@@ -14,7 +14,7 @@ from __future__ import annotations
 import bmesh
 import bpy
 import numpy as np
-from bpy.props import IntProperty, StringProperty
+from bpy.props import FloatProperty, IntProperty, StringProperty
 from bpy.types import Context, Operator
 from mathutils import Matrix, Vector
 
@@ -349,6 +349,91 @@ class MONOFX_OT_loop_open_open(_RigOp, Operator):
         return {"FINISHED"}
 
 
+def _side_rings(ob, rig: str, steps: int = 3):
+    """Mean rest position of the mesh just beside each half of the loop (first half, second half)."""
+    me = ob.data
+    t = np.zeros(len(me.vertices))
+    me.attributes[attr_name(rig)].data.foreach_get("value", t)
+    total = float(loop_open_nodes.get_input(_modifier(ob, rig), "Pair Total") or 0.0)
+    loop = set(np.where(t >= 0)[0].tolist())
+    if total <= 0 or not loop:
+        return None, None
+    adj: dict[int, list[int]] = {}
+    for e in me.edges:
+        a, b = e.vertices
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+
+    def grow(seed: set[int]) -> set[int]:
+        seen, cur = set(seed) | loop, set(seed)
+        for _ in range(steps):
+            cur = {n for v in cur for n in adj.get(v, ()) if n not in seen}
+            seen |= cur
+        return seen - loop
+
+    side_a = grow({i for i in loop if 0 < t[i] < total / 2})
+    side_b = grow({i for i in loop if t[i] > total / 2})
+    side_a, side_b = side_a - side_b, side_b - side_a
+    if not side_a or not side_b:
+        return None, None
+    co = np.zeros(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    return co[sorted(side_a)].mean(axis=0), co[sorted(side_b)].mean(axis=0)
+
+
+class MONOFX_OT_loop_open_wide(_RigOp, Operator):
+    bl_idname = "object.monofx_loop_open_wide"
+    bl_label = "Open Wide"
+    bl_description = (
+        "Open the loop wider than it was built: for a mouth or eye modelled closed, where Open only "
+        "puts the controls back"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    amount: FloatProperty(
+        name="Opening", description="Opening in the middle, as a share of the loop's width",
+        default=0.4, min=0.0, soft_max=1.0, subtype="FACTOR",
+    )
+    upper_share: FloatProperty(
+        name="Upper share", description="How much of the opening the upper side takes (a jaw opens "
+        "mostly below: lower it)", default=0.5, min=0.0, max=1.0, subtype="FACTOR",
+    )
+
+    def execute(self, context: Context) -> set[str]:
+        ob, rig, curve = self._rig(context)
+        if curve is None:
+            return {"CANCELLED"}
+        ctrls = _controls(curve)
+        if any(c.get("monofx_rest") is None for c in ctrls):
+            self.report({"ERROR"}, f"{rig}: a control has lost its rest place; build the rig again")
+            return {"CANCELLED"}
+        rest = np.array([tuple(c["monofx_rest"]) for c in ctrls], dtype=float)
+        closed = bool(curve.get("monofx_closed", True))
+        k = (len(ctrls) - (2 if closed else 3)) // 2
+        mod = _modifier(ob, rig)
+        piv = loop_open_nodes.get_input(mod, "Pivot")
+        pivot = np.array(tuple(piv.location), dtype=float) if piv is not None else None
+        axis = int(loop_open_nodes.get_input(mod, "Mirror Axis"))
+        if closed:
+            width = float(np.linalg.norm(rest[k + 1] - rest[0]))
+        else:
+            origin = float(loop_open_nodes.get_input(mod, "Mirror Origin"))
+            width = 2.0 * abs(float(rest[k + 1][axis]) - origin)
+        d = lo.open_direction(rest, closed, k, pivot, axis)
+        a, b = rest[1 : k + 1].mean(axis=0), rest[k + 2 : 2 * k + 2].mean(axis=0)
+        near_a, near_b = _side_rings(ob, rig)
+        a_up = lo.side_a_up(a, b, near_a, near_b, d, width)
+        slide = bool(loop_open_nodes.get_input(mod, "Slide on Sphere"))
+        out = lo.wide_positions(
+            rest, closed, k, self.amount * width, self.upper_share, d, a_up, pivot if slide else None
+        )
+        for c, p in zip(ctrls, out):
+            c.location = Vector(p)
+        curve["monofx_state"] = "wide"
+        return {"FINISHED"}
+
+
 class MONOFX_OT_loop_open_save_shape(_RigOp, Operator):
     bl_idname = "object.monofx_loop_open_save_shape"
     bl_label = "Save Shape Key"
@@ -556,6 +641,7 @@ def draw_loop_open_tab(layout, context: Context) -> None:
         for idname, icon in (
             (MONOFX_OT_loop_open_close.bl_idname, "HIDE_ON"),
             (MONOFX_OT_loop_open_open.bl_idname, "HIDE_OFF"),
+            (MONOFX_OT_loop_open_wide.bl_idname, "FULLSCREEN_ENTER"),
         ):
             buttons.operator(idname, icon=icon).rig = rig
         settings = col.column(align=True)
@@ -574,6 +660,7 @@ classes = (
     MONOFX_OT_loop_open_build,
     MONOFX_OT_loop_open_close,
     MONOFX_OT_loop_open_open,
+    MONOFX_OT_loop_open_wide,
     MONOFX_OT_loop_open_save_shape,
     MONOFX_OT_loop_open_remove,
     MONOFX_OT_loop_open_select_controls,

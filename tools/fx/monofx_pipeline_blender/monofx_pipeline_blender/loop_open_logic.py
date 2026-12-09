@@ -204,6 +204,80 @@ def close_positions(
     return out
 
 
+def open_direction(
+    ctrl: np.ndarray, closed: bool, k: int, pivot: np.ndarray | None, mirror_axis: int
+) -> np.ndarray:
+    """The way a loop opens: across the corner axis and the loop's outward normal, toward +z
+    (toward +y for a loop facing straight up).
+
+    The normal is from Pivot to the controls' centre (a closed mouth's controls lie almost on one
+    line, so their own plane says nothing); without a pivot, the controls' plane.
+    """
+    p = np.asarray(ctrl, dtype=float)
+    if closed:
+        axis = _unit(p[k + 1] - p[0])
+    else:
+        axis = np.zeros(3)
+        axis[mirror_axis] = 1.0
+    centre = p.mean(axis=0)
+    normal = None
+    if pivot is not None and float(np.linalg.norm(centre - pivot)) > 1e-9:
+        normal = _unit(centre - np.asarray(pivot, dtype=float))
+    if normal is None or abs(float(normal @ axis)) > 0.99:
+        normal = _pca(p)[2]
+    d = _unit(np.cross(normal, axis))
+    for ref in (2, 1, 0):  # toward +z; a loop facing straight up opens toward +y
+        if abs(float(d[ref])) > 1e-3:
+            return d if float(d[ref]) > 0 else -d
+    return d
+
+
+def side_a_up(
+    ctrl_a: np.ndarray, ctrl_b: np.ndarray, near_a: np.ndarray | None, near_b: np.ndarray | None,
+    d: np.ndarray, width: float,
+) -> bool:
+    """Whether the first half of the loop (controls 1..k) is the one that opens along ``d``.
+
+    The controls' means decide when the loop is open; closed lips tie, and the rings of mesh just
+    beside each half (``near_a`` / ``near_b``, their means) decide.
+    """
+    gap = float((np.asarray(ctrl_a) - np.asarray(ctrl_b)) @ d)
+    if abs(gap) > 0.05 * width or near_a is None or near_b is None:
+        return gap >= 0
+    return float((np.asarray(near_a) - np.asarray(near_b)) @ d) >= 0
+
+
+def wide_positions(
+    rest: np.ndarray, closed: bool, k: int, height: float, upper_share: float, d: np.ndarray,
+    a_is_up: bool, pivot: np.ndarray | None,
+) -> np.ndarray:
+    """Controls opened ``height`` apart in the middle (a parabola, 0 at the corners) along ``d``.
+
+    ``upper_share`` of it goes to the half that opens along ``d``, the rest to the other. With a
+    pivot each control keeps its rest distance to it (it slides on the eyeball).
+    """
+    p = np.array(rest, dtype=float, copy=True)
+    out = p.copy()
+    d = _unit(np.asarray(d, dtype=float))
+    for i, t in enumerate(control_ts(closed, k)):
+        side_a = t < 0.5
+        if closed:
+            u = 2 * t if side_a else 2 * (1 - t)
+        else:
+            u = 0.5 * ((1 - 2 * t) if side_a else (2 * t - 1))
+        s = max(0.0, 4 * u * (1 - u))
+        if s <= 0:
+            continue
+        up = side_a == a_is_up
+        move = height * s * (upper_share if up else -(1 - upper_share))
+        q = p[i] + d * move
+        if pivot is not None:
+            c = np.asarray(pivot, dtype=float)
+            q = c + _unit(q - c) * float(np.linalg.norm(p[i] - c))
+        out[i] = q
+    return out
+
+
 def polyline_params(points: np.ndarray, line: np.ndarray, closed: bool) -> np.ndarray:
     """For each point, the nearest place on the polyline as a fractional point index.
 
@@ -240,5 +314,5 @@ def default_rig_name(center_x: float, existing: set[str]) -> str:
 
 
 def shape_key_name(rig: str, state: str, existing: set[str]) -> str:
-    suffix = state if state in ("close", "open") else "shape"
+    suffix = state if state in ("close", "open", "wide") else "shape"
     return unique_name(f"{rig}_{suffix}", existing)

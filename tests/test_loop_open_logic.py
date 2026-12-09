@@ -183,3 +183,81 @@ def test_polyline_params_closed_wraps():
     sq = np.array([[0.0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]])
     pts = np.array([[0.0, 0, 0.5], [0.5, 0, 0]])
     np.testing.assert_allclose(lo.polyline_params(pts, sq, True), [3.5, 0.5], atol=1e-9)
+
+
+def _closed_mouth(k=3, gap=0.0):
+    """Controls of a closed loop along x, lips ``gap`` apart in z, the loop's face toward -y."""
+    ts = lo.control_ts(True, k)
+    ctrl = []
+    for t in ts:
+        x = -np.cos(2 * np.pi * t)  # corners at t 0 (x -1) and 0.5 (x 1)
+        z = (gap / 2) * (1 if 0 < t < 0.5 else -1 if t > 0.5 else 0)
+        ctrl.append([x, -1.0, z])
+    return np.array(ctrl)
+
+
+def test_open_direction_up_and_across():
+    ctrl = _closed_mouth()
+    d = lo.open_direction(ctrl, True, 3, pivot=np.array([0.0, 0.0, 0.0]), mirror_axis=-1)
+    assert np.allclose(d, [0, 0, 1], atol=1e-6)
+
+
+def test_wide_positions_open_a_closed_mouth():
+    ctrl = _closed_mouth()
+    out = lo.wide_positions(ctrl, True, 3, height=0.8, upper_share=0.25, d=np.array([0, 0, 1.0]),
+                            a_is_up=True, pivot=None)
+    # corners stay, the middle pair opens by the whole height, split 1/4 up, 3/4 down
+    assert np.allclose(out[[0, 4]], ctrl[[0, 4]])
+    assert np.isclose(out[2, 2] - ctrl[2, 2], 0.2) and np.isclose(out[6, 2] - ctrl[6, 2], -0.6)
+    # the side pairs open less (parabola: 3/4 at a quarter of the width)
+    assert np.isclose(out[1, 2] - out[7, 2], 0.6)
+    # the other axes are untouched without a pivot
+    assert np.allclose(out[:, :2], ctrl[:, :2])
+
+
+def test_wide_positions_side_b_up():
+    ctrl = _closed_mouth()
+    out = lo.wide_positions(ctrl, True, 3, height=0.8, upper_share=0.5, d=np.array([0, 0, 1.0]),
+                            a_is_up=False, pivot=None)
+    assert out[2, 2] < ctrl[2, 2] and out[6, 2] > ctrl[6, 2]
+
+
+def test_wide_positions_on_sphere_keep_radius():
+    ctrl = _closed_mouth()
+    piv = np.array([0.0, 0.5, 0.0])
+    out = lo.wide_positions(ctrl, True, 3, height=0.8, upper_share=0.5, d=np.array([0, 0, 1.0]),
+                            a_is_up=True, pivot=piv)
+    assert np.allclose(np.linalg.norm(out - piv, axis=1), np.linalg.norm(ctrl - piv, axis=1))
+    assert out[2, 2] > 0.3 and out[6, 2] < -0.3
+
+
+def test_wide_positions_half_mouth_seam_opens_most():
+    ts = lo.control_ts(False, 3)  # 9 controls: 0 and 8 on the seam, 4 the corner
+    ctrl = np.array([[1 - abs(1 - 2 * t), -1.0, 0.0] for t in ts])  # seam x 0, corner x 1
+    out = lo.wide_positions(ctrl, False, 3, height=0.4, upper_share=0.5, d=np.array([0, 0, 1.0]),
+                            a_is_up=True, pivot=None)
+    rise = out[:, 2] - ctrl[:, 2]
+    assert np.isclose(rise[0], 0.2) and np.isclose(rise[8], -0.2) and np.isclose(rise[4], 0.0)
+    assert 0 < rise[2] < rise[0]
+
+
+def test_side_a_up_by_controls_then_by_neighbours():
+    d = np.array([0, 0, 1.0])
+    # open eye: the controls decide
+    assert lo.side_a_up(np.array([0, 0, 0.3]), np.array([0, 0, -0.3]), None, None, d, 1.0)
+    assert not lo.side_a_up(np.array([0, 0, -0.3]), np.array([0, 0, 0.3]), None, None, d, 1.0)
+    # closed lips: the controls tie, the rings around each lip decide
+    a, b = np.zeros(3), np.zeros(3)
+    assert lo.side_a_up(a, b, np.array([0, 0, 0.02]), np.array([0, 0, -0.03]), d, 1.0)
+    assert not lo.side_a_up(a, b, np.array([0, 0, -0.02]), np.array([0, 0, 0.03]), d, 1.0)
+
+
+def test_shape_key_name_wide():
+    assert lo.shape_key_name("Mouth", "wide", set()) == "Mouth_wide"
+
+
+def test_open_direction_facing_up_goes_to_plus_y():
+    ts = lo.control_ts(True, 3)
+    ctrl = np.array([[-np.cos(2 * np.pi * t), 0.0, 1.0] for t in ts])
+    d = lo.open_direction(ctrl, True, 3, pivot=np.zeros(3), mirror_axis=-1)
+    assert np.allclose(d, [0, 1, 0], atol=1e-6)
