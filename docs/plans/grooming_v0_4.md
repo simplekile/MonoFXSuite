@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, a lock's shape comes from its lengthwise edges (the user, drawing on hair_back_08: "dựa theo các edge
+  dọc lọn, thì đây mới là hình dáng của lọn"; `t165_loops/user_back_08_shape.png`).** The blunt back tips are not
+  accepted. The card's end is a long slanted edge; each lengthwise rail ends on it at its own length, so the hair
+  narrows along that edge to the point, never cut square at the last good loop. To 106 on its branch.
+  Trạng thái: ◐ 106 (rails + slanted end).
+
 - **2026-12-09, Measure by edge loops built (106, a432972 on `claude/grooming-v03x-measure-loops-e752f6` from
   ca15665, not pushed).** Clean strips: Helen 60 / 61, Goat 64 / 68; the rest fall back to Samples with the reason.
   Helen strands over 60 deg (last 30 %) 2,159 -> 134; bang_05 / 04 / 07 34 / 21 / 7 -> 0; Goat 257,912 -> 27,608.
