@@ -4819,8 +4819,8 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         prefix = logic.drawn_lock_prefix(group, g.name if g is not None else None, DRAWN_PREFIX)
         name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
-    # t152 (the user's pick C): the nearest lock's Influence Mode, Influence and Max reach (its group first), not All
-    # locks' (Goat: Overlap, Influence 0, 6 cm made a lock drawn on the forehead cover it)
+    # t152 (the user's pick C), t168: the nearest lock's Exclusive and Root spread (its group first), not All locks'
+    # (`logic.NEIGHBOUR_SETTINGS`; a bake's "no limit" is not copied)
     nb = logic.drawn_neighbour(Q0, group, [(x.id, x.group, x.root) for x in data.locks if x.id != lk.id])
     lk.overrides.update(logic.new_drawn_overrides(data.resolve(lk.id), data.resolve(nb) if nb is not None else None))
     if edit is not None:

@@ -2760,11 +2760,14 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
 # up to 6.2 cm from its 2 x 0.6 cm oval (98 % of its roots outside it) and covered the forehead. Forcing Compete and
 # Influence 1 instead (the first build) fixed the forehead but on the crown, among locks at 0, the skin they give up
 # went to the new lock: 8,999 strands, 99 % outside its oval (the lead's call, 2026-12-08: the neighbour's values).
-NEIGHBOUR_SETTINGS: tuple[str, ...] = ("influence_mode", "influence", "max_reach_cm")
+# t168 (the lead, 2026-12-09): Influence, its mode and Max reach decide nothing under Territory; what decides a root
+# area today is Exclusive (`territory_take`) and Root spread (`spread_cm`). A neighbour's Root spread below 0 (no limit)
+# is a bake's mark of an older split, not a choice: never copied (the new lock keeps the rule).
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("territory_take", "spread_cm")
 
 
 def drawn_neighbour(root, group: str, locks) -> int | None:
-    """The lock a new drawn lock takes its Max reach from: the nearest root of its own group, else the nearest root
+    """The lock a new drawn lock takes its Exclusive and Root spread from: the nearest root of its own group, else the nearest root
     of any lock. `locks`: (id, group, root) with root None for a lock without one. None when no lock has a root."""
     best: dict[bool, tuple[float, int]] = {}
     for lid, g, r in locks:
@@ -2783,7 +2786,10 @@ def new_drawn_overrides(own: dict[str, float], neighbour: dict[str, float] | Non
     resolved settings `own` (All locks, its group) do not already give. No neighbour: none (All locks' values)."""
     if neighbour is None:
         return {}
-    return {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+    out = {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+    if out.get("spread_cm", 0.0) < 0:
+        del out["spread_cm"]
+    return out
 
 
 def share_outside_oval(P, owners, lock_id: int, root, fp, weights=None) -> float | None:

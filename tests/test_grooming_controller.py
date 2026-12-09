@@ -270,29 +270,19 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
-def test_max_reach_only_where_a_level_sets_its_own(env) -> None:
-    """v0.4 (the user, 2026-12-08): Max reach shows under Advanced, beside Root spread, only on a row whose level
-    sets its own (t152's rule, the user's pick C), All locks included, never where it is only inherited."""
+def test_max_reach_is_hidden_and_kept(env) -> None:
+    """t168 (the lead, 2026-12-09): the Territory rule never reads Max reach, so the panel lists it nowhere, even on a
+    level that sets its own (it showed there under Advanced, t152's rule C); stored values stay, so scenes open."""
     adapter, view, c = env
-    c.select(ctl.SEL_DEFAULTS)
-    assert [s["key"] for s in view.props["advanced"]] == ["spread_cm"]
-    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"] + view.props["advanced"]]
     data = adapter.read_data(None)
     data.defaults["max_reach_cm"] = 30.0
     data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
     adapter.write_data(None, data, "older build")
-    c.select(ctl.SEL_DEFAULTS)
-    assert [s["value"] for s in view.props["advanced"] if s["key"] == "max_reach_cm"] == [30.0]
-    c.select_locks([2])
-    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
-    assert len(row) == 1 and row[0]["value"] == 12.0 and row[0]["source"] == "lock" and row[0]["resettable"]
-    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
-    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
+    for select in (lambda: c.select(ctl.SEL_DEFAULTS), lambda: c.select_locks([2]), lambda: c.select_locks([1, 2]),
+                   lambda: c.select(ctl.SEL_GROUP, "fringe")):
         select()
-        assert "max_reach_cm" not in [s["key"] for s in view.props["advanced"]]
-    c.select_locks([1, 2])          # one sets its own: shown, "mixed"
-    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
-    assert len(row) == 1 and row[0]["mixed"]
+        assert [s["key"] for s in view.props["advanced"]] == ["spread_cm"]
+        assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
     assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
     assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
 

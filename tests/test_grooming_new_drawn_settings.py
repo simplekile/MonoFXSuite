@@ -1,5 +1,5 @@
 """t152 (the user's pick C, 2026-12-08; docs/plans/grooming_influence_review.md): a new drawn lock grows as its
-neighbour does (Influence Mode, Influence, Max reach); an Influence layer over a lock at 0 says it does nothing; the panel
+neighbour does (Exclusive, Root spread since t168); an Influence layer over a lock at 0 says it does nothing; the panel
 shows a lock's share of skin outside its root oval. No Houdini."""
 
 from __future__ import annotations
@@ -25,29 +25,38 @@ def test_neighbour_is_the_nearest_root_of_its_group_else_any() -> None:
 
 
 def test_overrides_are_the_neighbours_where_they_differ() -> None:
-    goat = {"influence_mode": 1.0, "influence": 0.0, "max_reach_cm": 6.0}       # Goat's All locks
-    fore = {"influence_mode": 0.0, "influence": 0.0, "max_reach_cm": 2.5}       # its forehead drawn locks
-    assert logic.new_drawn_overrides(goat, fore) == {"influence_mode": 0.0, "max_reach_cm": 2.5}
-    assert logic.new_drawn_overrides(goat, goat) == {}                          # the crown's locks inherit: nothing
+    """t168: what decides a root area today, Exclusive and Root spread, not Influence / Max reach (dead under
+    Territory)."""
+    top = {"territory_take": 0.0, "spread_cm": 0.0, "influence": 1.0, "max_reach_cm": 25.0}    # All locks
+    fore = {"territory_take": 1.0, "spread_cm": 0.5, "influence": 0.0, "max_reach_cm": 2.5}     # forehead locks
+    assert logic.new_drawn_overrides(top, fore) == {"territory_take": 1.0, "spread_cm": 0.5}
+    assert logic.new_drawn_overrides(top, top) == {}                            # the crown's locks inherit: nothing
     assert logic.new_drawn_overrides(dict(model.BUILTIN_DEFAULTS), dict(model.BUILTIN_DEFAULTS)) == {}
-    assert logic.new_drawn_overrides(goat, None) == {}                          # no lock: All locks' values
-    assert logic.new_drawn_overrides(goat, {"influence": 1.5}) == {"influence": 1.5}
+    assert logic.new_drawn_overrides(top, None) == {}                           # no lock: All locks' values
+    assert logic.new_drawn_overrides(top, {"spread_cm": 1.5}) == {"spread_cm": 1.5}
 
 
-def test_goat_like_data_gives_the_new_lock_its_neighbours_settings() -> None:
-    d = GroomData(defaults={"influence_mode": 1.0, "influence": 0.0, "max_reach_cm": 6.0},
+def test_a_baked_neighbours_no_limit_is_not_copied() -> None:
+    """A neighbour baked from an older split reads Root spread -1 (no limit): the bake's mark, not a choice. A lock
+    drawn beside it keeps the rule (accept_v03 terr_first_draw_keeps_the_rule asks for no spread_cm override)."""
+    own = dict(model.BUILTIN_DEFAULTS)
+    assert logic.new_drawn_overrides(own, {**own, "spread_cm": -1.0, "territory_take": 1.0}) == {"territory_take": 1.0}
+
+
+def test_data_gives_the_new_lock_its_neighbours_settings() -> None:
+    d = GroomData(defaults={"territory_take": 0.0, "spread_cm": 0.0},
                   groups=[Group(id="fore", name="forehead"), Group(id="top", name="hair_top")],
                   locks=[Lock(id=1, name="forehead_01", group="fore", root=(0, 0, 0),
-                              overrides={"influence_mode": 0.0, "max_reach_cm": 2.5}),
+                              overrides={"territory_take": 1.0, "spread_cm": 0.4}),
                          Lock(id=2, name="hair_top_01", group="top", root=(0.2, 0, 0))])
     lk = d.add_drawn_lock("fore", [[0.1, 0, 0], [0.1, 1, 0]], 2.0, 0.6)
     nb = logic.drawn_neighbour(lk.curve[0], lk.group, [(x.id, x.group, x.root) for x in d.locks if x.id != lk.id])
     assert nb == 1
     lk.overrides.update(logic.new_drawn_overrides(d.resolve(lk.id), d.resolve(nb)))
     s = d.resolve(lk.id)
-    assert (s["influence_mode"], s["influence"], s["max_reach_cm"]) == (0.0, 0.0, 2.5)
-    assert set(lk.overrides) == {"influence_mode", "max_reach_cm"}
-    assert d.resolve(2)["max_reach_cm"] == 6.0        # the others keep what they had
+    assert (s["territory_take"], s["spread_cm"]) == (1.0, 0.4)
+    assert set(lk.overrides) == {"territory_take", "spread_cm"}
+    assert d.resolve(2)["spread_cm"] == 0.0           # the others keep what they had
 
 
 # ---- share outside the oval ----

@@ -303,7 +303,8 @@ về đúng byte lúc bake.
 - Sau khi mở lại cảnh lưu ở Color by Territory, drawable chỉ hiện lại ở lần ghi split hoặc set_display đầu tiên.
 - Accept bước persist / check chưa chạy (chỉ `--only territory`); grooming-check chưa chạy.
 - `logic.NEIGHBOUR_SETTINGS` (lock vẽ mới copy setting lock cạnh) chưa copy `spread_cm` / `territory_take`: lock vẽ
-  cạnh lock nướng có Spread 0 (mặc định), không phải -1. Có nên copy không là quyết định của anh / lead.
+  cạnh lock nướng có Spread 0 (mặc định), không phải -1. Có nên copy không là quyết định của anh / lead. (t168: copy cả
+  hai, trừ Root spread âm của bake: mục t168 cuối file.)
 - Helen v01 (split trước rule 3) không cập nhật cục bộ tới khi Update regions.
 - Shot deform, Goat sợi sau sửa (chỉ so tập chủ và hash output).
 
@@ -690,3 +691,41 @@ sợi): đầu ra như cũ, và nếu bật lại lock đó thì nó theo rule, 
 - Bake Goat bằng đúng cảnh đã lưu (out0 / out1, 0 ô khác chủ). Byte-equal so với b3f479e (`accept_v03_eq`, 1 luồng,
   cảnh `t157/work`): goat_try, helen_edited, helen_v01 cùng SHA-1, không lock nào khác.
 **Chưa kiểm.** GUI; Paste / Duplicate / Detect làm sửa đầu tiên trên cảnh chưa bake (cùng đường code, chưa chạy riêng).
+
+### t168: bake lặp, Max reach, lock vẽ copy setting, rò vào vùng Exclusive (lead 105, 2026-12-09; sandbox `t168_bang07/`)
+
+**Bake lặp làm hỏng mọi sửa (107 tìm trên `helen_density_shade`).** Data có cờ `territory_bake` bật lại trong khi
+regions đã có `territory_baked`: một bản data đọc trước lần bake và ghi lại sau nó (file trên đĩa vẫn sạch: rule 3, chưa
+bake, sửa đầu tiên bake đúng). `bake()` thêm `territory_baked` lần hai, mọi `write_data` lỗi "An attribute with this name
+already exists". Sửa: split đã bake thì bake lại đúng chủ mà lần bake đầu giữ (`territory_baked`), dùng lại lớp Territory /
+Baked split của từng lock (`GroomData._baked_layer`), thuộc tính chỉ thêm khi chưa có, xoá cờ. Kiểm: accept_v03 territory
+`terr_rebake_safe` (`accept_territory_rebake.py`, helen_v01; main lỗi ở bước 2), pytest
+`test_a_second_bake_reuses_the_layers_of_the_first`.
+
+**Max reach ẩn.** Luật Territory không đọc `max_reach_cm` (`grooming_territory`, `logic.territory_*`: không chỗ nào);
+nó vẫn hiện trong Advanced và không làm gì. Giờ ẩn như Influence (`controller.HIDDEN_SETTINGS`), giá trị đã lưu giữ nguyên.
+
+**Lock vẽ mới copy setting lock cạnh** (`logic.NEIGHBOUR_SETTINGS`): giờ là Exclusive (`territory_take`) và Root spread
+(`spread_cm`), chỉ ghi chỗ khác với giá trị lock thừa hưởng. Root spread âm (không giới hạn) của lock cạnh là dấu của
+bake, không copy (lock mới theo luật; `terr_first_draw_keeps_the_rule` vẫn đòi không có override spread_cm).
+
+**Cái gì lọt vào vùng gốc của lock Exclusive hôm nay** (đo, helen_edited, hair_bang_07 Exclusive Spread 0, mọi lock khác
+cùng group Share; gốc của lock khác nằm trong oval gốc của bang_07, bang_07 có 104 sợi trên 3 ô):
+
+| Lock Share cùng group | Gốc lọt vào oval bang_07 | Lock |
+|---|---|---|
+| Root spread 0 | 0 | 0 |
+| Root spread 1 cm | 2,363 (1,488 cũng trong oval của chính nó) | 18 |
+| Không giới hạn, không mặt nạ (không phải lock bake thật) | 10,123 | 20 |
+
+Main cho đúng số đó ở Root spread 1 cm (các sửa t168 không đụng Share). Vì sao: split cho lock Exclusive những ô có tâm
+trong oval (bang_07: 3 ô) và bỏ lock Share khỏi các ô đó, nhưng lock Share có Root spread > 0 không đi đường oval
+(`oval_only`): hairgen rải gốc trên ô của nó, kể cả phần ô viền nằm trong oval Exclusive, và `root_pick` đặt gốc start /
+far trên cả skin (`pick_skin`), không xét oval Exclusive. Lock Spread 0 đi đường oval, bỏ mẫu trong oval Exclusive, nên 0.
+Lock bake thật (không giới hạn + mặt nạ của split cũ) chỉ mọc trên ô mặt nạ trắng; ô trong oval Exclusive thì luật bỏ lock
+Share. Fallback `oval_bare` (1.5 x oval) cho hairgen thêm skin để rải số sợi, nhưng gốc vẫn đặt trên mẫu oval đã bỏ phần
+Exclusive. Chưa sửa (anh đang thiết kế lại chế độ chồng lấn).
+
+**Luật chồng xếp (V1, commit riêng ca63f12, đang giữ chờ anh).** Lock Exclusive giữ phần oval của mình mà lock Exclusive
+chồng lên nó (gốc nằm trong oval nhau, cùng group) đã thắng; ô đó chia density theo số chủ. Cảnh live: lock giữ dưới nửa
+oval 38 -> 1, ô oval không gốc 529 -> 4, sợi 102,360 -> 102,563, bang_07 17 / 17 ô oval. Bỏ được bằng revert ca63f12.

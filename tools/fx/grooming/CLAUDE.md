@@ -2663,3 +2663,19 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Seen, not changed: `region_join`'s measured branch takes the card as a round tube of radius width / 2, so a wide
     flat card counts skin up to ~3 cm away as under it (bang_07, Spread no limit: 54 prims). A width x thickness box
     was tried: strands -6 %, hair_base_08 over 60 deg 132 -> 188; dropped.
+  - The stacked rule above is its own commit (ca63f12), on hold (the lead, 2026-12-09: the user is redesigning overlap
+    as per-lock modes): revert it to drop it.
+  - A bake asked again on a baked split (the flag back on from a copy of the data read before the bake and written
+    after it; 107 on helen_density_shade): `bake()` added `territory_baked` twice and every write raised "An attribute
+    with this name already exists". Now it bakes the owners the first bake kept, reuses each lock's Territory / Baked
+    split layers (`GroomData._baked_layer`), adds attributes only when missing (`_point_array`). Check: accept_v03
+    `terr_rebake_safe` (`accept_territory_rebake.py`).
+  - Max reach (`max_reach_cm`) is hidden (`controller.HIDDEN_SETTINGS`): the Territory rule never reads it. Stored values
+    stay. A new drawn lock copies its neighbour's Exclusive and Root spread (`logic.NEIGHBOUR_SETTINGS`), never a
+    negative Root spread (a bake's mark).
+  - What reaches into an Exclusive lock's root oval today: a Share lock with Root spread > 0 (helen_edited, hair_bang_07
+    Exclusive, the rest of its group Share at 1 cm: 2,363 roots of 18 locks in its oval, main the same). The split takes
+    the Exclusive lock's prims from Share locks by their centres, but a Spread > 0 lock is not laid on its oval samples
+    (`oval_only`): hairgen scatters on its own prims, rim parts inside the Exclusive oval included, and `root_pick` lays
+    start / far roots on the whole skin (`pick_skin`). Spread 0 Share locks: 0 (their oval samples drop Exclusive ovals).
+    Not fixed: overlap is being redesigned. Numbers in `docs/plans/grooming_territory.md` "t168".

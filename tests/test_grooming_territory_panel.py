@@ -3,7 +3,7 @@ layers, no Paint territory; the visible names Exclusive, Root spread (cm) and Co
 `territory_take`, `spread_cm` and Color by "territory" stay, so saved scenes open).
 
 - Exclusive (`territory_take`) is a setting row like Density, a menu Off / On (Off the default).
-- Root spread (`spread_cm`, default 0) is under Advanced, with Max reach where a level sets its own.
+- Root spread (`spread_cm`, default 0) is under Advanced; Max reach is hidden (t168: the rule never reads it).
 - A bake's frozen skin (a hidden "territory" layer per lock, schema 10) is never a tree row, Properties or menu item.
 - No visible text says Territory, Take or Share."""
 
@@ -56,7 +56,7 @@ def test_exclusive_is_a_setting_and_root_spread_is_advanced(env) -> None:
         keys = [s["key"] for s in props["settings"]]
         assert "territory_take" in keys and "spread_cm" not in keys
         adv = [s["key"] for s in props["advanced"]]
-        assert adv == ["spread_cm"]                                  # Max reach only where a level sets its own
+        assert adv == ["spread_cm"]                                  # Max reach hidden (t168)
         take = next(s for s in props["settings"] if s["key"] == "territory_take")
         assert take["label"] == "Exclusive" and [w for _v, w in take["choices"]] == ["Off", "On"]
         assert take["value"] == 0.0                                  # Off by default
