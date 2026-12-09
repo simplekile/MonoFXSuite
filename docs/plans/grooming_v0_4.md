@@ -1461,6 +1461,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, rails strands in the HDA, first build (106, bbdeb2f, schema 12, not pushed).** `Measured.rails` as
+  offsets in the spine frame; a card whose rail strands would turn over 45 deg keeps no rails (round 1's path).
+  Helen 216 over 60 deg (round 1 134), back_08 0 and reaches the end edge, back_11 no rails, bangs 0; Goat 31,514
+  (round 1 27,608; top_12 1,679 -> 8,384, top_34 13 -> 930, neck_20 0 -> 433; neck_19 strays left). Byte-equal,
+  pytest 1636. Lead's look (`sheets_r6/sheet_hair_back_08.png`): the strands lie on the card's shell, hollow inside,
+  and split into fingers at the tip: sent back to 106 as a defect (fill the volume between the chains) with the Goat
+  regressions. Trạng thái: ◐ 106 (rails fill + Goat).
+
 - **2026-12-09, build Shading and Look test (the user: "Làm cả hai").** To 107 on
   `claude/grooming-hair-shading-spike-ad8718`, in order: (1) the Shading display, VEX point Cd calibrated to Karma Hair
   (note 62); (2) Look test, a Solaris stage + light presets rendered by husk XPU into the panel. Mockups first for the
