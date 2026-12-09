@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, rails fill fixed (106, d3de372 on bbdeb2f, not pushed).** Strands sit across the width by the rails'
+  width offset and between the chains by depth, rails picked once at mid-lock; back_08 filled to the card's outline,
+  slanted end followed, a small notch / few fingers left at the vertex (`sheets_r8h/`). Helen 134 over 60 deg (= round
+  1); Goat 35,226 (round 1 27,608), all from hair_top_12 (1,679 -> 8,455) and top_34 (13 -> 836); cause not found
+  (bent strands turn 46-71 deg where they leave the root for the rails). Byte-equal, pytest 1636. Trạng thái: ◐ 106
+  (Goat top_12 / 34: the user's pick).
+
 - **2026-12-09, rails strands in the HDA, first build (106, bbdeb2f, schema 12, not pushed).** `Measured.rails` as
   offsets in the spine frame; a card whose rail strands would turn over 45 deg keeps no rails (round 1's path).
   Helen 216 over 60 deg (round 1 134), back_08 0 and reaches the end edge, back_11 no rails, bangs 0; Goat 31,514
