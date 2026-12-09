@@ -362,13 +362,16 @@ def test_region_owners_point_in_group_without_locks_has_none():
     assert logic.region_owners([(0, 0, 0)], {1: (0, 0, 0)}, {1: 1.0}, {1: "g"}, ["other"]) == [[]]
 
 
-def test_section_floor_counts_flat_ribbons_and_converging_locks():
-    # 2 cm wide flat ribbon (thickness 0) in metres: thickness counted as 0.6 cm
+def test_note49_no_section_floor_and_a_warning_instead():
+    # the cross-section is still measured (information), but the count is density x the lock's skin only
     s = logic.section_cm2(0.02, 0.0, 100.0)
     assert s == pytest.approx(3.14159 / 4 * 2.0 * 0.6, rel=1e-4)
-    assert logic.lock_strands(150.0, 0.01, s) == round(150 * s)    # tiny shared patch: floor wins
-    assert logic.lock_strands(150.0, 5.0, s) == 750                 # wide region: the scalp rule
+    assert logic.lock_strands(150.0, 0.01, s) == 2                  # tiny shared patch: no floor lifts it
+    assert logic.lock_strands(150.0, 5.0) == 750
     assert logic.lock_strands(150.0, 0.0, s) == 0                   # no region, no hair
+    root = logic.oval_cm2(0.02, 0.006, 100.0)                       # 2 x 0.6 cm oval
+    assert root == pytest.approx(3.14159 / 4 * 1.2, rel=1e-4)
+    assert logic.few_strands(0.01, root) and not logic.few_strands(5.0, root) and not logic.few_strands(0.01, 0.0)
 
 
 def test_publish_paths_one_spelling_per_version():
@@ -601,7 +604,7 @@ def _D(id, density=150.0, **kw):
 
 def test_the_model_is_density_layers_with_a_mask_each():
     assert config.MASK_MODES == ("normal", "multiply", "add", "subtract", "min", "max")
-    assert config.MASK_KINDS == ("base", "density", "paint", "fill")
+    assert config.MASK_KINDS == ("base", "density", "paint", "fill", "influence", "territory")   # note 49: Influence layers
     assert config.MASK_DENSITY_PICKS == (0.0, 75.0, 150.0, 300.0)       # the quick picks are densities
     assert config.BRUSH_VALUE == 1.0 and config.MASK_BASE_ID == -1
     with pytest.raises(ValueError):
@@ -772,3 +775,51 @@ def test_layer_color_shows_one_layer_alone():
     assert logic.layer_color(1.0, 0.0) == pytest.approx(logic.LAYER_UNPAINTED)      # not painted
     mid = logic.layer_color(1.0, 0.5)
     assert logic.LAYER_UNPAINTED[0] < mid[0] < 1.0
+
+
+def test_region_owners_on_a_few_points_gives_no_lock_a_point_it_does_not_reach():
+    """v0.2b: a deleted drawn lock's skin given back runs the rule on those points only (every_lock=False)."""
+    roots = {1: (0.0, 0.0, 0.0), 2: (10.0, 0.0, 0.0), 3: (20.0, 0.0, 0.0)}
+    pts = [(0.1, 0.0, 0.0), (0.2, 0.0, 0.0)]
+    kw = dict(radii={1: 0.05, 2: 0.05, 3: 0.05}, groups_of={1: "", 2: "", 3: ""}, point_groups=["", ""])
+    assert logic.region_owners(pts, roots, **kw, every_lock=False) == [[1], [1]]
+    assert sorted(x for o in logic.region_owners(pts, roots, **kw) for x in o) == [1, 1, 2, 3]
+
+
+# ---- W3: region_owners in numpy gives the reference's owners exactly ----
+
+def _random_split_case(seed):
+    import random
+    rnd = random.Random(seed)
+    n, locks = rnd.randint(1, 400), rnd.randint(1, 25)
+    groups = ["a", "b", "c"][: rnd.randint(1, 3)]
+    grid = 0.01   # points and roots on a grid: distance ties happen
+    pts = [tuple(rnd.randint(0, 20) * grid for _ in range(3)) for _ in range(n)]
+    roots = {lid: tuple(rnd.randint(0, 20) * grid for _ in range(3)) for lid in rnd.sample(range(1, 90), locks)}
+    radii = {lid: rnd.choice([0.0, -1.0, 0.02, 0.05, 0.1]) for lid in roots if rnd.random() > 0.1}
+    groups_of = {lid: rnd.choice(groups) for lid in roots}
+    pg = [rnd.choice(groups + ["none"]) for _ in range(n)]
+    near = [[(rnd.randint(0, 6) * 0.005, rnd.choice(list(roots) + [999])) for _ in range(rnd.randint(0, 6))]
+            for _ in range(n)]
+    return pts, roots, radii, groups_of, pg, near, rnd.choice([0.0, 0.005, 0.01])
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_region_owners_numpy_equals_the_reference(seed):
+    pts, roots, radii, groups_of, pg, near, share = _random_split_case(seed)
+    for mesh in (None, near):
+        for every in (True, False):
+            want = logic._region_owners_python(pts, roots, radii, groups_of, pg, mesh, share, every)
+            got = logic.region_owners(pts, roots, radii, groups_of, pg, mesh, share, every)
+            assert got == want
+            if mesh is not None:
+                got2 = logic.region_owners(pts, roots, radii, groups_of, pg, logic.MeshNear.from_lists(mesh), share, every)
+                assert got2 == want
+
+
+def test_mesh_near_reads_like_its_lists():
+    rows = [[(0.1, 3), (0.2, 4)], [], [(0.5, 1)]]
+    mn = logic.MeshNear.from_lists(rows)
+    assert len(mn) == 3 and [mn[i] for i in range(3)] == rows
+    sub = mn.take([2, 0])
+    assert [sub[i] for i in range(2)] == [rows[2], rows[0]]

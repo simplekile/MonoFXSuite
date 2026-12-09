@@ -103,8 +103,11 @@ white is near either way (a `DOF_disp` image in Linear gives the same CoC as Dis
 
 ## Install
 
-Copy the `.fuse` into a `Fuses:` folder (`%APPDATA%\Blackmagic Design\Fusion\Fuses`) and restart
-Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
+The Setup's **Fusion** component (2026-12-06, listed when Fusion Studio is installed or has run:
+`IsFusionPresent`) copies every `apps/fusion/Fuses/*.fuse` into `UserData:Fuses`
+(`%APPDATA%\Blackmagic Design\Fusion\Fuses`); uninstall removes them. DaVinci Resolve's Fusion page reads
+its own folder (`%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Fuses`) and gets nothing: the
+Fuse is not checked in Resolve. By hand: copy the `.fuse` there and restart Fusion: a running Fusion does not register a new Fuse (checked 2026-12-02, `fu:GetRegAttrs` stays nil);
 after that, the tool's Reload button picks up edits.
 
 ## Checked (sh030 comp v003, 2026-12-02)
@@ -236,6 +239,38 @@ which clamped the first test's depth to 1):
   on (the cat-eye area is the circles', not the polygon's), 1000 without. sh030 f16 (raw `Z_noFog`), mean
   difference to FL and light kept: defaults 0.20 / 0.31 / 0.29 / 0.58 %; Cat Eye 0.6 + Spherical Aberration 0.5
   + Chromatic Aberration 1.5: 0.59 / 0.41 / 0.45 / 1.05 %, light 99.6-100.1 % per channel, no NaN or negatives.
+
+## Swirl (2026-12-03, the user's pick among other lens kinds)
+
+- The swirly bokeh of a Helios 44 or a Petzval: each bokeh is squeezed toward the frame's centre by e and
+  stretched along the circle around it by e, e = 1 + Swirl x (distance from the centre / half the
+  diagonal)^2, so the background seems to turn around the subject. The squeeze has determinant 1: the area,
+  hence the light, is the same, and the kernel's normalisation needs nothing new. It is applied to the
+  vector from the sample to the pixel, before the cat-eye and the iris shape, so both still apply.
+- The search reach (`reach`, `searchR`) grows by 1 + Swirl, since a corner bokeh is that much longer: up to
+  (1 + Swirl)^2 times the samples where the blur is large.
+- Checked (2026-12-03, Fusion 21.2 GUI): a plate of point lights at 10 m, focus 1 m, round iris: Swirl 0 round
+  discs everywhere, Swirl 1 ellipses along circles around the centre (round in the middle); mean light
+  0.02420 / 0.02418 (-0.08 %). sh025 f25 (Manual Range disparity): the background at the left edge streaks
+  vertically, the sharp face unchanged. Not compared with a real Helios photo.
+
+## Bokeh Map view (2026-12-03, the user's ask)
+
+- View > Bokeh Map (behind focus) / (in front): a 12-column grid of bokeh over the frame (`BokehMapKernel`),
+  drawn with the gather's own geometry: Swirl, Cat Eye, Flip Front, polygon or Iris Image, border, spherical
+  and chromatic aberration (red / blue `ca` larger behind focus, smaller in front). The middle cell is the
+  plain iris. No render of the scene: it reads neither the image nor the depth (a Depth input is still
+  needed, as for every view).
+- It shows shapes, not light: each bokeh at half a whole round one's brightness, cut ones too. Drawn as light
+  (a cat-eye bokeh keeps its light on less area) the corners blew out and their border could not be seen.
+  The radius fits the cell: 0.42 x the cell / (aspect x (1 + Swirl)) - CA, at least 2 px.
+- The geometry is a copy of GatherKernel's (swirl, cat-eye offsets, flip, polygon): a change to one goes into
+  the other. Checked in Fusion 21.2: plain 7 blades, Cat Eye 0.7, Swirl 1, everything on behind / in front
+  (magenta rims behind, green in front, the bubble profile in front); the shapes match the Swirl plate's.
+  With an Iris Image (2026-12-03): GSG sim05 alone and with Cat Eye 0.6 + Swirl 0.7, fres03ca with Iris Image
+  Colour behind and in front of focus: the image's own shape, its bright crescent in the same direction and its
+  colour rings stay; a real render of the point-light plate with the same settings gives the same shape,
+  orientation and crescent at each point as the map.
 
 ## Focal sweep 125 -> 255 (sh030, frames 0-25, 2026-12-03)
 

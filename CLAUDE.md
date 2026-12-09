@@ -160,7 +160,12 @@
   `%LOCALAPPDATA%\Monos\install_path.txt`, then `%LOCALAPPDATA%\Monos\tools\MonoFXSuite\VERSION`; the
   installer writes the last one (always writable, removed on uninstall). The old `MonoStudio\install_path.txt`
   path is kept for MonoStudio.
-- Task `blenderaddon` installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
+- Components (the user's ask, 2026-12-06): `houdini`, `blender`, `fusion`, all in the `full` type; every `[Files]`
+  line names its component except the VERSION stamps (`tests/test_installer_components.py`). The Houdini version page
+  comes after the components page and shows only with `houdini`; `{app}` stays the Houdini prefs folder either way.
+  `fusion` (only listed when Fusion Studio is installed or has run, `IsFusionPresent`; it replaced the task
+  `fusionfuses`) copies `apps/fusion/Fuses/*.fuse` into `%APPDATA%\Blackmagic Design\Fusion\Fuses` (Fusion Studio only).
+- Component `blender` (staged in `{tmp}`, it was the task `blenderaddon`) installs the Blender add-on like Monos installs its extensions: Blender itself turns it on
   (`blender -b --python-exit-code 3 --python-expr "assert addon_utils.enable(...); save_userpref()"`, no
   `--factory-startup`, which would save factory prefs over the user's). It stays a legacy add-on in
   `%APPDATA%\Blender Foundation\Blender\X.Y\scripts\addons`: as an extension its module would become
@@ -168,10 +173,10 @@
   Every `Program Files\Blender Foundation\Blender X.Y\blender.exe` with X >= 5 (bl_info "blender": (5, 0, 0)).
   `build.ps1` runs the add-on's own build first: that vendors `monofx_pipeline_common` into the add-on folder the
   installer ships, and stamps the suite's VERSION there as `SUITE_VERSION` (git-ignored).
-- Task `fusionfuses` (only where Fusion Studio is: its `%APPDATA%\Blackmagic Design\Fusion` or a
-  `Program Files\Blackmagic Design\Fusion *\Fusion.exe`) copies every `apps/fusion/Fuses/*.fuse` into Fusion's
-  user Fuses folder `%APPDATA%\Blackmagic Design\Fusion\Fuses` as [Files] (uninstall removes them); Fusion reads
-  Fuses at start. Resolve's Fusion page (its own Fuses folder) is not installed into
+- Component `fusion` (only where Fusion Studio is: its `%APPDATA%\Blackmagic Design\Fusion` or a
+  `Program Files\Blackmagic Design\Fusion *\Fusion.exe`) copies every `apps/fusion/Fuses/*.fuse` (MonoFX DOF and
+  Motion Blur) into Fusion's user Fuses folder `%APPDATA%\Blackmagic Design\Fusion\Fuses` as [Files] (uninstall
+  removes them); Fusion reads Fuses at start. Resolve's Fusion page (its own Fuses folder) is not installed into
   (`tests/test_installer_fusion_fuses.py`).
 - A release ships only `MonoFXSuite_Setup.exe` (the user's call, 2026-11-19): the add-on ZIP is no longer published,
   the Setup installs Blender too. The add-on's Check for Updates (`addon_updater`, logic in bpy-free `suite_updates`)
@@ -267,6 +272,14 @@
 - Checks: `tests/test_publish_check_launch.py`; hython `tests/houdini/anim_loader/accept_publish_preview.py <out>` (fake
   project + two UV publishes, 18 checks).
 
+## Loop Open (Blender add-on, `loop_open.py`, `loop_open_logic.py`, `loop_open_nodes.py`)
+
+- Model > Shape tab: a curve rig on a selected edge loop (eye, mouth) opens / closes it and saves the shape as a
+  shape key; nothing of the rig is published (a model publish refuses while one is on). Spec and decisions:
+  `docs/plans/loop_open_v0_1.md`. Blender 5.2 refuses Apply as Shape Key for a Geometry Nodes modifier and keeps
+  Nodes modifier inputs in `mod.properties.inputs.<Socket_N>.value` (`loop_open_nodes.set_input`). Check:
+  `tests/blender/accept_loop_open.py` (Blender `-b`).
+
 ## Blender add-on tab and rig publish (`department.py`, `rig_publish.py`)
 
 - The MonoFX tab shows one department's panel (the user's pick, 2026-11-19: the tab held too much):
@@ -294,6 +307,16 @@
 - Notes live in `tools/fx/grooming/CLAUDE.md`, the contract in `docs/plans/grooming_v0_1.md`. Read both
   before working on the grooming tool, its adapter, its HDA build or the `grooming-check` skill, and add
   new grooming notes there, not here.
+
+## MONO Brow (Houdini, `tools/fx/brow/` + `apps/houdini/brow_adapter.py`)
+
+- Its own HDA `mono::brow::0.1`, not part of MONO Grooming (the user's decision, 2026-12-04). Spec
+  `docs/plans/brow_v0_1.md`, notes `tools/fx/brow/CLAUDE.md`.
+
+## MONO Lash (Houdini, `tools/fx/lash/` + `apps/houdini/lash_adapter.py`)
+
+- Its own HDA `mono::lash::0.1` (`otls/mono_lash.hdalc`), both lids in one node, presets measured from the five
+  AOV characters. Spec `docs/plans/lash_v0_1.md`, notes `tools/fx/lash/CLAUDE.md`.
 
 ## Blender add-on crowd USD publish (`crowd_usd_cache.py`, `crowd_usd_ops.py`)
 
@@ -437,9 +460,13 @@
   as `sh011_anim_v003.blend` has it; sh025: 36 x 20.25), so nothing is forced. Up to v0.1.44 `camera_edit` set the
   width alone (Horizontal Aperture, 36 mm by default) and left the height: sh011 came out 36 x 11.787 (3.05:1). The
   Aperture menu can set a width in mm with the height from the publish camera's own ratio (never a hard-coded 16:9),
-  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's. `cam_aperture`
-  sits before `camera_edit`: `cam_x100` scales its input's last modified prims, which a Python LOP does not set.
-  `camera_edit` sets clipping and guide scale only. The inspector shows Aperture / Ratio only in a mode that uses
+  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's.
+  `camera_edit` sets clipping and guide scale only.
+- No scale on the loader's camera (the user's call, 2026-12-09): 2.1's `transform4` / 2.2's `cam_x100` scaled it by
+  100 and is gone, with no 0.01 put back anywhere. Measured: FOV the same either way; Houdini VK multiplies the
+  clipping range by the camera's scale (near 0.05 cut a sphere 1-3 m away), Karma does not (clipping as authored) but
+  multiplies its depth of field (50 mm f/1.4 went from right to the whole frame blurred). sh025 v008: same position,
+  direction, lens, clipping and viewport frame, scale 100 -> 1. `accept_camera_aperture.py` checks scale 1. The inspector shows Aperture / Ratio only in a mode that uses
   them. Check: hython `tests/houdini/anim_loader/accept_camera_aperture.py <out>`.
 - The HDA's PythonModule is `from apps.houdini.anim_loader_adapter import *`, which takes only `__all__`: every
   `hou.phm().<name>` in `build_hda.py` must be in it (v0.1.36's Reload button raised AttributeError, cb_reload was
@@ -733,6 +760,8 @@
 - Replaces Frischluft Depth of Field in Monos comps: notes, formula and checks in
   `docs/architecture/fusion_dof.md`. A new Fuse needs a Fusion restart; test it on a clone in a separate
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
+- The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
+  `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
 
 ## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
 

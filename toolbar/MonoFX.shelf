@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <shelfDocument>
+  <!-- This file contains definitions of shelves, toolbars, and tools.
+ It should not be hand-edited when it is being used by the application.
+ Note, that two definitions of the same element are not allowed in
+ a single file. -->
+
   <toolshelf name="MonoFX" label="MonoFX">
     <memberTool name="monofx_restart_houdini"/>
     <memberTool name="monofx_scene_info"/>
@@ -315,7 +320,7 @@ else:
 ]]></script>
   </tool>
 
-  <tool name="monofx_grooming" label="Grooming" icon="SOP_hairgen">
+  <tool name="monofx_grooming" label="Grooming" icon="opdef:/mono::Sop/grooming::0.1?IconImage.png">
     <helpText><![CDATA[MONO Grooming: open the panel on the selected MONO Grooming node, else the first in the scene, else a new one.]]></helpText>
     <script scriptType="python"><![CDATA[
 import os, sys
@@ -370,6 +375,30 @@ else:
     except Exception as e:
         import hou  # status bar, not a modal dialog: a dialog blocks Houdini and the MCP bridge
         hou.ui.setStatusMessage("MONO Grooming: %s" % e, severity=hou.severityType.Error)
+]]></script>
+  </tool>
+
+  <tool name="monofx_grooming_draw_lock" label="Grooming: Draw lock" icon="SOP_curve">
+    <helpText><![CDATA[MONO Grooming: Draw lock on the selected or displayed MONO Grooming node (key L in the viewport, also outside Edit points). Not on the shelf tab; in the SOP viewer's Tab menu (MONO Grooming), which is what gives it its viewer hotkey.]]></helpText>
+    <toolMenuContext name="viewer">
+      <contextNetType>SOP</contextNetType>
+    </toolMenuContext>
+    <toolSubmenu>MONO Grooming</toolSubmenu>
+    <script scriptType="python"><![CDATA[
+from apps.houdini import grooming_workspace
+grooming_workspace.hotkey("draw")
+]]></script>
+  </tool>
+
+  <tool name="monofx_grooming_paint" label="Grooming: Paint" icon="SOP_paint">
+    <helpText><![CDATA[MONO Grooming: Paint on the selected or displayed MONO Grooming node (key B in the viewport, also outside Edit points). Not on the shelf tab; in the SOP viewer's Tab menu (MONO Grooming), which is what gives it its viewer hotkey.]]></helpText>
+    <toolMenuContext name="viewer">
+      <contextNetType>SOP</contextNetType>
+    </toolMenuContext>
+    <toolSubmenu>MONO Grooming</toolSubmenu>
+    <script scriptType="python"><![CDATA[
+from apps.houdini import grooming_workspace
+grooming_workspace.hotkey("paint")
 ]]></script>
   </tool>
 

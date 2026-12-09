@@ -149,6 +149,7 @@ from . import department
 from . import rig_publish
 from . import crowd_usd_ops
 from . import publish_check_ops
+from . import loop_open
 from monofx_pipeline_common.version_description_presets import DEPARTMENT_ENUM_ITEMS
 from . import keymaps
 from . import addon_updater
@@ -3058,7 +3059,18 @@ def _draw_publish_confirm_dialog(layout: bpy.types.UILayout, context: Context) -
     row.prop(props, "export_normals", toggle=True)
 
 
+def _refuse_loop_open_rigs(op: Operator, context: Context) -> bool:
+    """A model publish never carries a Loop Open rig (docs/plans/loop_open_v0_1.md)."""
+    meshes = loop_open.has_any_rig(context.scene)
+    if not meshes:
+        return False
+    _report_error(op, loop_open.REFUSE_PUBLISH.format(mesh=", ".join(meshes)))
+    return True
+
+
 def _execute_publish_usd(op: Operator, context: Context) -> set[str]:
+    if _refuse_loop_open_rigs(op, context):
+        return {"CANCELLED"}
     props = _pipeline_props(context)
     sync_geo_publish_output(props)
 
@@ -3167,6 +3179,8 @@ class MONOFX_OT_publish_usd(Operator):
         return "Publish enabled export collections to USD"
 
     def invoke(self, context: Context, event) -> set[str]:
+        if _refuse_loop_open_rigs(self, context):
+            return {"CANCELLED"}
         props = _pipeline_props(context)
         ok, _lines, err = _summarize_publish_plan(context, props)
         if not ok:
@@ -3621,6 +3635,8 @@ class MONOFX_PT_model(Panel):
         layout.separator()
         if prefs.ui_model_tab == "PREP":
             _draw_preparing(layout, context)
+        elif prefs.ui_model_tab == "SHAPE":
+            loop_open.draw_loop_open_tab(layout, context)
         elif prefs.ui_model_tab == "BAKE":
             material_bake_ui.draw_material_bake_tab(layout, context)
         else:
@@ -3701,6 +3717,7 @@ class MONOFX_PT_fx(Panel):
 
 classes = (
     preferences.MonoFXPipelinePreferences,
+    *loop_open.classes,
     *publish_check_ops.CLASSES,
     MonoFXPresetNodeItem,
     *rig_linking.RIG_PROPERTY_GROUP_CLASSES,
@@ -3906,6 +3923,7 @@ def register() -> None:
     rig_ui.init_previews()
     department.register()
     publish_check_ops.register()
+    loop_open.register_props()
     for cls in classes:
         _safe_register_class(cls)
     bpy.types.VIEW3D_MT_object_context_menu.append(rig_ui.draw_rig_context_menu)
@@ -3949,6 +3967,7 @@ def unregister() -> None:
     rig_ui.clear_previews()
     department.unregister()
     publish_check_ops.unregister()
+    loop_open.unregister_props()
     for handler, event in (
         (_mono_fx_on_load_post, bpy.app.handlers.load_post),
         (_mono_fx_on_save_post, bpy.app.handlers.save_post),

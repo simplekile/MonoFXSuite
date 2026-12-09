@@ -28,6 +28,42 @@
 		[
 			"script",
 			"label",
+			"Select",
+			"icon",
+			"SOP_xform",
+			"check",
+			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('select')",
+			"script",
+			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('select')"
+		],
+		"top_left",
+		[
+			"script",
+			"label",
+			"Edit points",
+			"icon",
+			"SOP_edit",
+			"check",
+			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('points')",
+			"script",
+			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('points')"
+		],
+		"right",
+		[
+			"script",
+			"label",
+			"Draw lock",
+			"icon",
+			"SOP_curve",
+			"check",
+			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('draw')",
+			"script",
+			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('draw')"
+		],
+		"bottom_right",
+		[
+			"script",
+			"label",
 			"Erase",
 			"icon",
 			"SOP_paint",
@@ -35,28 +71,6 @@
 			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('erase')",
 			"script",
 			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('erase')"
-		],
-		"right",
-		[
-			"script",
-			"label",
-			"Scalp X-ray",
-			"icon",
-			"VIEW_display_xray",
-			"check",
-			"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('scalp_xray')",
-			"script",
-			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('scalp_xray')"
-		],
-		"bottom_right",
-		[
-			"script",
-			"label",
-			"Update regions",
-			"icon",
-			"SOP_hairgen",
-			"script",
-			"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('update_regions')"
 		],
 		"bottom",
 		[
@@ -118,6 +132,18 @@
 				"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('hair')",
 				"script",
 				"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('hair')"
+			],
+			"bottom",
+			[
+				"script",
+				"label",
+				"Scalp X-ray",
+				"icon",
+				"VIEW_display_xray",
+				"check",
+				"from apps.houdini import grooming_workspace\nreturn grooming_workspace.checked('scalp_xray')",
+				"script",
+				"from apps.houdini import grooming_workspace\ngrooming_workspace.radial('scalp_xray')"
 			]
 		]
 	]

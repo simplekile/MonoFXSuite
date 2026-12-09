@@ -10,6 +10,14 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - Contract for v0.1: `docs/plans/grooming_v0_1.md` (scope, data model, geometry attributes, processing
   order, adapter API). One SOP HDA `mono::grooming::0.1` built from code by `tools/fx/grooming/build_hda.py`
   into `otls/` (the suite root is the package `hpath`).
+- Node icon (the user's pick, 2026-12-04, made with Codex CLI): `icons/mono_grooming.png`, embedded by the build as
+  the HDA section `IconImage.png` (`build_hda.ICON_SECTION`, `icon_spec`), so it needs no icon folder. The spec is
+  spelled out, `opdef:/mono::Sop/grooming::0.1?IconImage.png`, in the HDA and on the shelf: a namespaced type puts its
+  namespace BEFORE the category (`opdef:/Sop/mono::grooming::0.1?...` is "Invalid file name"). Until 2026-12-09 the
+  section was `IconImage` with `opdef:.?IconImage` and the node drew NO icon (the user's report): Houdini reads an icon
+  section by its name's extension, a name without one as a .pic (SideFX's own `IconImage` sections are PIC), and
+  `hou.qt.Icon` cannot resolve `opdef:.`. Check a new icon with `hou.qt.Icon(spec)` in a GUI Houdini (hython has no
+  `hou.qt`); `tests/test_hda_icon_sections.py` holds the names. MONO Brow / Lash use the same family and rule.
 - What the user set lives as JSON in the node's hidden `groom_data` parm (`model.GroomData`): a parm, so
   edits are undoable and saved with the hip. Measured lock shape lives on the geometry, never in the JSON.
   Settings resolve built-in â†’ `defaults` â†’ group â†’ lock.
@@ -30,6 +38,62 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   number; it records its rule (detail `region_rule`, `config.REGION_RULE` 3), and a scene split by an older
   rule opens with regions out of date and the reason (`mark_old_regions` in OnLoaded): existing scenes
   need Update regions.
+- Note 49 / 30 (the user, 2026-12-04 / 06; branch `claude/grooming-v03-w2b-note49-wip`) replace parts of the rule above:
+  the footprint is the root oval (Width x Depth at the root handle turned by the tilt, `logic.root_oval`); skin no
+  oval covers goes to the least d / Influence (d in the oval's frame, `oval_distance`; Influence 0 = oval only)
+  among the locks of its group whose own mesh lies within `REGION_MESH_OVER_CM` (0.1, the share) of the nearest mesh
+  there (the mesh limit); skin none of them can take keeps the rule before (nearest mesh, else nearest root).
+  Above Influence 1 (effective, x its mask) a lock passes the mesh limit too, by the same d / Influence (the user's
+  pick 1 after the L1-L5 repro, 2026-12-06: from 0.15 to 3 Influence moved nothing around a fringe lock); at 1 and
+  below the split is as before to the bit. Past its own mesh it grows by distance (the user's pick, 2026-12-06): only
+  within (Influence - 1) x `config.INFLUENCE_BAND_CM` (10 cm, straight line) of its territory, the skin it holds by the
+  mesh limit or its root oval (`logic.band_territory`, always measured on the whole scalp: a partial split passes it).
+  Without the band it was a step at 1 (bang_03 2,033 at 1, 10,628 at 1.05); with it 2,120 at 1.05, 9,218 at 1.5.
+  A local update re-splits, per lock above 1 that changed or shares a changed lock's group, what it owned plus its
+  band (`region_candidates(territory=)`). KNOWN, the update's time above 1 (2285d37, Helen bang_03, medians of 5, idle;
+  the lock's own value changed / a lock of its group changed): 1: 0.44 s (455 points); 1.5: 0.74 / 0.73 s (10,578);
+  2: 0.79 / 0.89 s (13,270); 3: 1.01 / 0.88 s (24,320). Past 0.74-1.0 s only at 3, by 0.01 s. 1.05 and 1.25 not timed.
+- The band above 1 is measured along the skin (the user's pick, 2026-12-06): a walk over the fine scalp's prims that
+  share a point (`logic.Adjacency`, built by the adapter, `_scalp_adjacency`), from the piece of the territory that holds
+  the root oval (`band_geodesic`, the lead's (a)); a prim outside the territory stays the lock's only while a chain of its
+  own prims links it to that piece (`_detached`, `_settle`). bang_03's mesh lies over a forehead patch 4.8-12.7 cm from
+  its root (269 prims, its own at 1): kept, never grown from. A straight line took prims across the part.
+- Below 1 (the user's pick (a), 2026-12-06): the lock competes as at 1, then gives up, from its edge inwards, the prims
+  whose depth (distance to the nearest prim it does not own) is at most (1 - Influence) x its deepest prim's depth, never
+  its root oval (`_shrink_given`). A band in cm was tried first: Helen's fringe territories are about 1 cm deep, so 10 cm
+  emptied them by 0.88. The split at 1 (`stats["first"]`, `_LAST_SPLIT[11]`) is what a local update starts from; then
+  only the prims given up are split again. Helen 0 -> 1: bang_03 93 / 169 / 441 / 1,072 / 1,728 / 2,021 / 2,033, base_20
+  284 -> 8,829; local update 0.48-0.59 s.
+- deform_capture reads its rest hair through `deform_capture_piece` (a constant prim attribute `mx_deform_piece`
+  as its Piece Attribute, Pre-Separate off): SideFX's Point Deform cooks its inner attribpromote1 on the Piece
+  Attribute even when it is empty and warned "Output attribute name not legal." on every cook. One piece: the same
+  capture.
+  Max reach (`max_reach_cm`, the user's pick of cm, 2026-12-06; inherited like Influence, default 25): skin farther
+  than it from a lock's root, in a straight line, is never that lock's by any rule (oval, weighted, the mesh limit's
+  nearest mesh, fallback, every_lock); Influence does not scale it. It never cuts the lock's own root oval
+  (`logic.reach_floor` in `_split_parts`: raised to the oval's larger half; pick 3, 2026-12-06). Helen's farthest owned skin was 18.0 cm (lead
+  split) / 20.3 cm (mesh-limited), so 25 leaves none bare. It replaced `influence_max` (10 oval sizes), which stays
+  as the internal `config.REGION_WEIGHT_OVALS` for the weighted pick only (the lead's call): without it 610 prims left
+  the fallback, which shares stacked layers within the share distance while the weighted pick never shares;
+  hair_bang_08 lost the 24 prims it shared with hair_bang_20 and its strands sat 0.9 cm lower at 3/10, outside its
+  mesh (0.99). Overlap mode is meant to take that over. Without the mesh limit, crown skin went to fringe locks 21 cm away whose roots then crossed
+  over to their mesh (lock_dmax 9.4 cm). Regions update by themselves (note 30): `data.mark_stale(why, ids)` on add
+  / delete / root move / flip / exclude / root Width or Depth / group move, then `write_data` calls `update_regions`
+  in the same undo step: `logic.region_owners_local` splits again only `region_candidates` (old prims of the
+  changed locks; with a Max reach now and before, only the skin within it, now and before; else their oval and where
+  their mesh is or was near the nearest mesh; every lock's nearest point) and gives the full split's owners (pytest: random trials; hython `t119_w2b/n30_local.py` on Helen: every
+  edit equal to a full split). Changed = the named locks plus every lock whose root, oval, group, Influence or
+  mesh distances differ from the last split (`_changed_since`: a Width edit higher up reshapes the mesh, which
+  the mesh limit reads). `write_data` also marks every lock whose split inputs differ from the data stored on the
+  node (`_split_inputs_changed`: Influence, Max reach, any shape edit along the lock, the lead's call 2026-12-06).
+  The inputs of the last splits live only in memory (`_LAST_SPLIT`, and the last `config.SPLIT_HISTORY` by the frozen
+  split's `region_token`, t148): the first edit in a session, after more undos than that, or on another scalp is a full split. Detect is a
+  full split.
+- Start roots (note 49, 2026-12-06): root_pick lays a lock's start roots (its own roots under floating mesh, the start
+  extras) on the whole skin round its root (`pick_skin`: the region, then SCALP_FINE without its detail attributes),
+  not only on its region. With the root oval as footprint the region round a cap's root shrank to a third of the old
+  disc, and hair_base_16 / 17 placed 280 / 301 of ~2,400 far roots (start_share 0.30 / 0.21); now 49,844 start roots
+  against the lead split's 51,038.
 - Strands per lock = density x max(its share of the scalp, its own cross-section) (`logic.lock_strands`,
   same rule in the HDA's `region_frame`): fringe locks whose roots converge on one spot still get hair
   matching their mesh. In VEX, type every `prim()` read used in arithmetic (`float a = prim(...)`):
@@ -205,6 +269,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   cross-section per band; per band a 2D principal-axis fit in a parallel-transported frame gives width,
   thickness and twist (a near-round band keeps the previous axis). Lock ids reach the network by the
   root Detect stored (`assign_pieces`), so Detect must run after the hair mesh changes.
+- `spine_smooth` blurs the frame's angle by how flat each band is (`lock_flat`, spine_build's anisotropy; v0.3,
+  the user 2026-12-06): a round band (under ~0.6) takes its flat neighbours' angle through the long blur, a flat band
+  (0.85 up) keeps its own with a light blur (a quarter of the passes). One even long blur spread a real 110 deg mesh
+  twist over ~20 spine points and put hair_back_04 / back_20's hair on the mesh's thin axis (lock_outside 0.405 /
+  0.383 -> 0.176 / 0.208). The centroid blur is unchanged. Its blurs run in place (no array copy a pass); the node
+  still costs ~0.3 ms more (3.55 -> 3.85 ms on helen_v01) and does not cook on a one-lock panel edit.
+  The frame is rebuilt with `det_cossin` (+ and * only), not cos() / sin(): VEX's sin() gave a value 1 ulp off for the
+  same argument in some single-threaded runs, which changed a publish's bytes (v0.3, 2026-12-06). Transcendental VEX
+  functions are not byte-stable run to run; keep them off any value whose bytes a check holds.
 - Hair QC also measures roots against density, the skin between locks, the width profile along each lock
   against its mesh, the hair's share at each lock's start, folds, hair turned off its lock and hair outside
   its lock (grooming-check). Decided (the user, 2026-11-13, plan "Root spread"; was the OPEN `root_pull`
@@ -293,6 +366,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   floating mesh (`region_join` `far_w`: smoothstep of the lock's mesh height over the skin from 0.25 to 0.75 cm
   at `root_far_cm` 0.5, `ROOT_FAR_SOFT` 0.5; a root moves with that chance) start the lock, for every lock,
   and the start-share estimate counts them as full length.
+  **Latest join** (setting `join_limit`, the user's decision 2026-11-23, a per-group override like the others): an own
+  root whose join would fall past this share of the lock starts the lock too, laid out with the far roots. Default 1
+  (off: every lock as v0.1, r1 byte-equal, grooming-check unchanged). It runs in `root_pick` with each root's own
+  join, computed as `root_place` will (own piece's nearest `pu` on the mesh as modelled, input 3; inside the footprint
+  the spine's nearest place), before the roots are laid out: not in `region_start` / `region_join` (a region prim's
+  centre joins elsewhere than its roots: on hair_bang_02 / 03 it moved none of their late roots), not in `root_place`
+  (a late root kept in place but joined at the start runs back up the lock, a hairpin). root_spread's stretch leaves
+  the join as it is once the lock has a start root, which every root it moves becomes. Why a setting and not a rule:
+  the fringe's tuft (hair_bang_19 / 20: 36 % of strands joining 0.4-0.9 along, 0.39 of the lock's length) and the caps
+  lying along the scalp (42-46 % late, 0.75-0.86 of their lock) cannot be told apart by length or skin distance
+  (t79 report 9.11). Helen's fringe at 0.3: no strand starts past 0.3 on bang_02 / 03 / 19 / 20, other groups
+  byte-equal, counts unchanged; their own skin goes 22 % -> 81 % bare (no root within 5 mm) (v006: 97 %), so grooming-check's
+  `skin_thin_share` 0.017 -> 0.128 and `lock_skin_thin_worst` 0.031 -> 0.414 fail their limits (0.05, 0.2; at 0.5:
+  0.101, 0.341). The limits were not moved: that is the artist's trade on that group (t79 report 9.13).
+  grooming-check (3a84bbe) leaves skin owned by a lock with Latest join under 1 out of skin_thin_* and judges it on
+  `latest_skin_uncovered` (no hair point within 5 mm, bare at the skin's surface, not what a camera sees; at most
+  0.05): fringe at 0.5 0.003 pass, at 0.3 0.077 fail (t79 9.14); hair over the skin further up is not counted (t84).
   Start roots are laid out as one sunflower on a disc round the lock's root at up to
   `START_DENSITY_MAX` (6) x its density, each point moved onto the region (a point off it is dropped, the
   disc grows to at most 3x: grown without bound it reached skin 4 cm away, hair_bang_03, and its strands ran
@@ -478,7 +568,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Code: `apps/houdini/grooming_masks.py` (storage, `cook_mask_read`, `ScalpBrush`, `PaintSession`, the layer
     functions; the adapter re-exports them) and `apps/houdini/grooming_paint_state.py` (the viewer state). The
     panel is not built yet: it calls `mask_*`, `paint_enter` / `paint_exit`, `set_brush` and sets `HOOKS`.
-  - There is no `attribwrangle` SOP verb (it is an HDA): VEX cannot be run on a `hou.Geometry` without a node.
+  - There is no `attribwrangle` SOP verb (it is an HDA), but the `attribvop` verb runs a VEX snippet on a
+    `hou.Geometry` (`setParms({"bindclass": 0, "vexsrc": 3, "vexsnippet": code})`; vexsrc 0-2 fail to compile, VEX
+    strings in double quotes; the first compile in a session ~0.08 s): `grooming_adapter.set_point_arrays` (t160).
     `attribpromote`, `normal`, `attribtransfer` have verbs. Topology in bulk: a point and a prim number
     attribute promoted to vertices and read with `vertexIntAttribValuesAsString` (`_vertex_tables`); one hou
     call per vertex of the fine scalp is over a second.
@@ -591,7 +683,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The density view counts real roots: `display_roots` reads the per-lock cache (the display's full hair,
     else output 1's), `root_density` sums roots and skin area in the same 3 x 3 x 3 boxes of 0.5 cm cells
     (right on curved skin, edges and Helen's sliver band; it adds up to the strand count within 1 %).
-    Entering Paint never cooks for it (`reroot(cook=False)`); choosing the view by hand does. While the
+    Entering Paint counts as choosing the view (v0.3 W2B, note 34: `reroot(cook=True)` for the density / roots
+    views; before, entering showed the last count until the view was clicked again). While the
     button is down the view shows the counted density x factor now / factor then.
   - The acceptance (`accept_v02a.py`, rewritten in t63 for density layers): s* stroke speed, u* undo chains and the
     cache's memory, d* a layer of D painted white, black and the eraser, a tiny mask, grey masks and opacity, a soft
@@ -705,6 +798,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     memory and not a packed display), `LockCache.keep_bytes` dropping the oldest; states of another frame are
     dropped; with the deform off `lock_keys` drops them and the display's merge). The mesh and guide parts are deformed apart (`deform_mesh_guide`), the hair is coloured
     after the deform (`hair_color_deformed`). Toggling Shot deform no longer regrows the groom.
+  - KNOWN (075's W4 item 6, 2026-12-07): the first Anim of a session takes ~5 s and the viewport draws nothing
+    meanwhile ("Cooking: Shot deform"): it is cook time, not a stall. hython on helen_v01 (61 locks, 3.32 M points,
+    from Rest, warm): first Anim 5.21 s, of which `disp_capture_lock` 3.23 s (61 cooks, one capture a lock, kept),
+    `piece_samples` 0.58, `piece_fit` 0.22, `disp_capture_all` 0.20, `hair_cache` 0.20, the shot USD unpack 0.16;
+    Rest 0.03 s; Anim again at another frame 0.86-0.88 s; the next frame 0.37-0.54 s. Faster needs the capture
+    made cheaper or ahead of time, not a display change.
   - grooming-check under layers (B7): a painted lock's count is held to max(0.15, 2 / sqrt(expected)), written
     on the 0.15 scale (`density_limit`; an unpainted lock: 0.15 as before, so the no-layer numbers do not
     move); the start share weighs each automatic strand by 1 / keep where it is rooted and leaves the layers'
@@ -987,3 +1086,1599 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `QT_QPA_FONTDIR` (Windows fonts): without it Qt falls back to a font about twice as wide.
   - In Houdini a `ui.grab()` right after a scroll can show the tree's rows below the first two from the older
     scroll position (seen in t74 `gui_panel8` and later; not on screen): sample the top rows only.
+- v0.2b lock redraw, B1 model and logic (2026-11-20; plan `docs/plans/grooming_v0_2.md` "v0.2b", spike t76;
+  tests `tests/test_grooming_spine.py` on three Helen spines in `tests/fixtures/grooming/t76_spines.json`). The field
+  names are the contract for B2-B4:
+  - `groom_data` schema 7. `Lock.spine`: K control points (handles) in the lock's ROOT FRAME (origin the measured
+    spine's first point after Root to skin, rows tangent / width axis / thickness axis there, scene units), [] = the
+    measured spine. `Lock.handles`: the artist's handle count (U1), None = by length. A drawn lock is a `Lock` with
+    `source` "drawn" (`config.SOURCE_DRAWN`): `curve` its handles in REST SCENE SPACE (no measured spine, no root
+    frame, no mesh: U2's animated scalp moves it in a shot), `width_cm`, `thick_cm` at the root, `taper` (share left
+    at the tip); its `spine` stays []. `Orphan.spine` / `.handles` keep a missing lock's edit; `Orphan.from_lock`
+    is what Detect should build orphans with (the adapter's `apply_detect` still lists fields by hand: B2), and
+    `reassign_orphan` hands the edit on (not onto a drawn lock). `migrate()` 6 -> 7 sets the number only.
+    `GroomData.add_drawn_lock` (new id via `next_lock_id`, marks regions out of date "<name> drawn") /
+    `remove_drawn_lock` (drawn only; the id stays used) / `edited_locks`; `Lock.edited`, `.drawn`, `.reset_spine()`.
+  - The rule (`logic.edited_spine`, the spike's VEX line for line; the test carries a scalar port of the VEX and
+    matches it to 1e-13 cm): each handle's MOVE against the measured spine at k / (K - 1) of its length,
+    Catmull-Rom (uniform, ends clamped) along the spine, added to its points; the frame turns with the tangent by
+    the shortest turn; a root stored at the origin (`config.ROOT_MOVED_EPS`) is the measured root, a moved one goes
+    through `snap_root` (the network's scalp lookup, U5). Also: `root_frame`, `frame_to_world` / `world_to_frame`,
+    `direction_to_frame` / `_world`, `measured_handles` (the no-edit handles), `handle_count` (ceil(cm / 8) + 1 in
+    4..12, or the override), `lock_handle_count`, `resample_spine` (another count: least-squares fit of the moves,
+    root and tip kept; returns the gap in cm), `rotate_about_root` / `scale_about_root` (about the first point, any
+    space), `stroke_handles` (drawn stroke -> fewest handles within `STROKE_TOL_CM`), `redraw_handles` (a lock
+    redrawn: handles on the stroke so its EDITED spine lies within the tolerance), `curve_points` / `drawn_spine`
+    (a drawn lock's curve and its n-point spine), `drawn_footprint_cm` (`REGION_FOOTPRINT` x width), `drawn_profile`,
+    `flat_handles` / `unflat_handles` (the `edit_cp` prim array), `reset_locks`, `curve_gap`.
+  - Constants in `config.py` "v0.2b": `HANDLE_SPACING_CM` 8, `HANDLES_MIN` 4, `HANDLES_MAX` 12, `STROKE_TOL_CM` 0.25,
+    (`STROKE_HANDLES_MAX` 24 until 2026-11-21: now HANDLES_MAX), `RESAMPLE_TOL_CM` 0.25, `ATTR_EDIT_CP` / `ATTR_EDITED`, `POINTS_STATE`, `UNDO_SPINE`
+    (the undo step names), `DRAWN_*` first values.
+  - Measured on the fixture (sandbox `tests/t77_redraw_model/numbers.json`): re-sampling 5 -> 8 -> 5 moves the
+    edited spine 0.017-0.058 cm, but 0.22 cm for the 89.6 cm lock turned 25 deg (its tip 34 cm away): near the
+    0.25 cm tolerance; fewer handles than the edit was made with can miss a local bend (the caller says so).
+- v0.3 W2B note 28, handles inserted / deleted in place (2026-12-06; design and numbers in the plan block "B2, note
+  28"; pytest `tests/test_grooming_note28.py`, hython `tests/houdini/grooming/accept_note28.py`):
+  - `Lock.shares` (also on `Orphan`, copy records, publish import): one share a handle, 0 root .. 1 tip, only when an
+    insert / delete left them uneven; [] = even, k / (K - 1) (`logic.clean_shares` writes [] within
+    `SHARES_EVEN_EPS`). Along the MEASURED spine on a lock of the mesh, along its curve on a drawn lock (where its
+    tilts / sections sit; its curve stays a uniform Catmull-Rom through its handles). Prim array `edit_share`,
+    written only while some lock has shares, read with `prim()` (a `f[]@` binding would add it to every spine) and,
+    like `edit_tilt`, in a lock's cache key only when not empty: the first insert recooked every lock otherwise
+    (0.0016 cm of run-to-run noise on locks nothing changed).
+  - Empty shares take the old code path unchanged (`catmull_rom_at` -> `catmull_rom`, `tilt_at` without knots,
+    VEX `tilt_at_s` -> `tilt_at`, `spine_edit`'s `uneven` branch off), so a groom without an insert is the same.
+    Uneven: the Hermite on each segment's own length (moves: Catmull-Rom slopes; tilt / width / depth: the monotone
+    slopes on deltas per share). Callers pass `knots=lk.shares`: `measured_handles`, `edited_spine`,
+    `resample_spine` (old knots; the new handles are even), `resample_tilts` / `_sections`, the viewer state's
+    `_preview_spine`.
+  - `logic.insert_handle` / `insert_drawn_handle`: the new handle takes the curve's move, tilt, width and depth at
+    that share (the guide passes the same point; `gap_cm` = how far the rest of the spine moved). Refused within
+    `share_gap` (`SHARE_GAP` 0.03 of the length or `SHARE_GAP_CM` 0.5, the larger), at the ends, past HANDLES_MAX.
+    `delete_handles`: never the root or tip, never below HANDLES_MIN; the neighbours keep their places. An unedited
+    lock stays unedited (spine [], measured handles at the new shares). `lk.handles` becomes the new count.
+  - Adapter: `insert_handle(node, lid, share | point)` (`handle_share_at`: the guide point nearest a click, its share
+    along the measured spine), `remove_handles(node, {lid: [k]})`, one undo step each ("Insert handle" / "Remove
+    handle"). `set_handle_count` (auto, + / -) and a count change through `set_points` space evenly again
+    (`_recount`). Viewer state: Ctrl + click on a picked lock's guide in Edit inserts (`points_view.nearest_spine_point`),
+    Del with handles picked removes them, Del with none keeps Remove lock. Not checked in the GUI.
+- v0.3 W2B note 49 Influence Mode Overlap (2026-12-06; numbers in the plan block "Note 49", "Overlap built by 072"):
+  - Setting `influence_mode` (0 Compete, >= 0.5 Overlap; a Compete / Overlap menu in the panel, `controller.SETTING_CHOICES`,
+    which writes 0 / 1 and reads an old slider value as the split does, the user 2026-12-06). Compete runs with every
+    lock, Overlap ones taking their own skin like any lock (pick 2, 2026-12-06: before, Compete ran without them and
+    bang_03 fell 2,033 -> 1,267), then `logic.overlap_owners` adds them where their oval or their mesh (the
+    mesh limit's test: within REGION_MESH_OVER_CM of the nearest in-reach mesh of the group) lies, within Max reach.
+    Never "listed in region_mesh": every lock of the group is listed at every prim.
+  - Density split by effective influence: frozen point array `owner_weight` -> prim `owner_w` (region_prims) -> per
+    lock `share_w` (region_cut), read instead of `share` by every divisor; `[]` (even, as Compete) on a point whose
+    owners are its Compete owners (`owner_weights(compete=)`), so an Overlap lock's own skin keeps full density.
+    Written only while an Overlap lock was added somewhere;
+    without one the groom and every key are as before. Add a new `share` reader with the same `share_w` check.
+  - Local update starts from the last Compete owners (kept in memory, `_LAST_SPLIT[10]`), splits Compete locally,
+    adds Overlap over the whole scalp; a change of the Overlap set, or none kept, splits in full. W2C carries `owner_weight` with the owners (`carry_owners(weights=)`).
+  - `config.REGION_WEIGHT_OVALS` stays: with it off bang_02's skin thins (0.207 -> 0.285) and ~400 prims move among
+    other locks, though bang_08 (the reason it was kept) is inside its mesh either way.
+- v0.3 W2B note 49 Influence layers (2026-12-06; plan block "Influence layers built by 072"): layer kind
+  `influence` (`config.MASK_PARENT_KINDS` with density), owner + paint / fill children over white; its result multiplies
+  each lock's Influence per prim (`grooming_masks.influence_by_prim` -> `influence_mask`), never inside the lock's oval.
+  Density code reads kind `density` only: a new density reader must not take `parent_layers()`. Every layer write
+  re-splits the locks under an Influence layer locally (`_influence_update`). Dab centres for a test come from the
+  regions geometry's points (24,320 on Helen), not the fine scalp's (24,501).
+- v0.2b lock redraw, B2 network and adapter (2026-11-20; sandbox `tests/t79_redraw_network/`, `report.md` there;
+  acceptance `tests/houdini/grooming/accept_v02b.py` + `_sub.py` / `_shot.py` / `_lib.py`, pytest
+  `tests/test_grooming_adapter_spines.py`):
+  - Nodes after `root_skin`: `SPINES_MEASURED` (the spine as Root to skin left it: a mesh lock's handles are in its
+    root frame) -> `spine_edit` (prim wrangle `VEX_SPINE_EDIT`, the spike's rule = `logic.edited_spine` within
+    0.001 cm; input 1 the rest scalp for a moved root) -> `drawn_locks` (Python SOP `cook_drawn_locks`: one spine a
+    drawn lock, `drawn_spine_arrays`, resolved settings via `lock_display_attribs`, `piece` -1, `drawn` 1; detail
+    `edited_count`, `drawn_count`, `drawn_group`) -> `SPINES`. `cook_assign` writes `edit_cp` (flat handles,
+    `edit_cp_values`) and `drawn` 0 on every mesh spine, and matches pieces to the MESH locks only (`mesh_locks`).
+  - `spine_edit` moves the prim `root` only when the root handle moved: the measured `root` is spine_build's, not
+    the spine's first point after Root to skin, and rewriting it on an unmoved-root edit moved the footprint (an
+    identity edit of hair_back_20 moved hair 0.04 cm). `length` is scaled by the spine's length change; `curveu`
+    stays the measured one. Handles all within `SPINE_STILL` (1e-6 scene units) of the measured spine leave the
+    spine untouched and `edited` 0: the per-lock loop is chaotic in the last bit (float noise of 1e-7 in P and
+    2e-6 in the frame moved hair_back_20's strands 0.04 cm; a recook with no change is exact, 0.0).
+  - The carried mesh: `mesh_carry` (point wrangle `VEX_MESH_CARRY` on `mesh_pu`, inputs SPINES_MEASURED and
+    SPINES) puts each point of an EDITED lock's piece at its `pu` on the edited spine with the same offset in the
+    square frame (tangent, width axis, thickness axis) -> switch `mesh_carry_any` (the mesh itself while no lock
+    is edited: no edit = the network before v0.2b) -> `MESH_CARRIED`. Read by `region_join`, `root_place`,
+    `region_mesh` and the mesh display (`mesh_show` / `mesh_show_any` before `mesh_color`). Not by the shot
+    deform: U4 keeps v0.1's capture on the rest hair mesh for edited locks (the spike measured that one; a
+    capture on the carried mesh would need the animated mesh carried too). `mesh_su` stays on the mesh.
+  - `split_regions` takes roots from SPINES (a moved root's footprint) and widths from SPINES_LOCKS (measured, as
+    before), a drawn lock's radius from `logic.drawn_footprint_cm`; `region_mesh` reads MESH_CARRIED and SPINES.
+    `lock_infos` reads root and length after the edit, and the drawn locks from SPINES.
+  - The per-lock loop for a drawn lock (piece -1): `piece_or_none` (an empty `no_piece` instead of the Unpack of
+    nothing that warned "Input has no packed primitives") feeds `fit_cloud`; fit_to_lock's ellipse does the rest.
+  - Input 4 "Animated scalp" (U2, `build_hda.INPUT_LABELS`, max inputs 4, hidden `scalp_wired`, in
+    `_KEY_SKIP_PARMS`): unpacked as input 2 (`rest_scalp_names`, `anim_scalp_*`), `ANIM_SCALP` (detail
+    `deform_ok`, `anim_points`, `rest_points`; never a warning). The capture loops (`_capture_loop`) pass a drawn
+    lock's strands without a capture (switch `*_on_scalp` by its `drawn`); `_deform_drawn` (display
+    `deform_drawn_*`, output 1 `groom_drawn_*`) deforms the mesh locks as v0.1 and the drawn ones by the animated
+    scalp, each strand rigidly with the skin frame at its root (`VEX_FOLLICLE`: the hit polygon's normal and first
+    edge, rest scalp -> animated scalp), or leaves them at rest when it is not wired or has another point count;
+    while no lock is drawn the v0.1 Point Deform is used as it is. Point Deform captured on the scalp (the first
+    build, and the spike's choice) stretched a fringe drawn lock 1.9-3.5 % on sh025 (limit 2 %): mesh-lock hair on
+    the same skin captured that way stretched up to 46 %, the scalp's local stretch read far from the skin; a
+    larger radius helped the fringe and made the back of the head worse (1.37 at 0.1 m); Point Deform's piece
+    attribute moved nothing. The follicle frame: length 1.0000, roots 0.003 cm off the animated skin (t79 s3). `deform_keys` takes ANIM_SCALP as input 2 (its points in the key only
+    with drawn locks).
+  - Adapter (every change one undo step named from `config.UNDO_SPINE`, several locks at once; places in the
+    node's space): `lock_handles(node, ids)` -> per lock `points`, `frame`, `origin`, `axes`, `count`, `edited`,
+    `drawn`, `root_moved`, `spine`, `measured`, `length_cm`, `default_count`, `count_set`; `set_points(node,
+    {id: points}, space="points"|"frame", step="move")` -> {locks, roots_moved, message} (a root given where it is
+    keeps the stored root, `ROOT_SAME_CM`; a moved root marks regions out of date "<name>: a root moved");
+    `reset_points`, `rotate_points(node, ids, axis, degrees)`, `scale_points(node, ids, factor)`;
+    `set_handle_count(node, ids, count|None)` -> also `gap_cm` per lock, the message says how far past
+    `RESAMPLE_TOL_CM`; `redraw_lock(node, id, stroke)` -> also `gap_cm`, `count`; `draw_lock(node, stroke, width_cm,
+    thick_cm, taper, group, name)` -> {id, name, gave, gave_ids, gap_cm, count, message}, the footprint
+    (`footprint_owners`) in the same undo step (U3); the group of the lock that gave it most skin
+    (`most_skin_group`), named `drawn_NN` (the user, 2026-11-20); a stroke 12 handles cannot hold is taken and
+    the message gives the gap (`_gap_text`, also for redraw); `set_drawn(node, ids, width_cm, thick_cm, taper)` (step
+    "drawn"); `delete_drawn_locks(node, ids)` -> {locks, took, took_ids, message}: the skin it owned alone goes
+    to its neighbours in the same undo step by the rule of Update regions on those prims only (`_split(only=)`,
+    `logic.region_owners(every_lock=False)`: with every_lock the last rule gave EVERY lock one of the freed prims,
+    all 61 recooked), shared skin keeps its other owners (`give_back`); `edited_ids`, `drawn_ids`, `scalp_wired`, `animated_scalp(node)` -> {wired, ok,
+    anim_points, rest_points, drawn, message} (`scalp_text`, the panel's line); `import_spines(node, tool_dir)`
+    (`spines_from_publish`: edits by lock name, drawn locks with their id when unused here, regions out of date).
+  - Model after t80 (2026-11-21, B2 now owns model / logic / config): `Lock.drawn_curve` (the curve as drawn;
+    absent on load = the curve), a drawn lock whose `curve` differs is `edited`, `reset_spine` puts it back; one
+    clamp for a handle count (4..12, on load too); at most 12 handles for a stroke (`STROKE_HANDLES_MAX` gone);
+    `logic.drawn_handle_count`; `reassign_orphan` hands an edit on only when the orphan has one; rotate / scale with
+    a zero or non-finite axis / factor change nothing; a stroke with a non-finite point raises; `add_drawn_lock`
+    refuses a curve without length; a stored `source` outside `LOCK_SOURCES` is mesh; `UNDO_SPINE["drawn"]`.
+  - Shots as saved are not byte-reproducible on the build before v0.2b either (t79 s5): 7 runs of it on sh025
+    differ up to 0.084 cm at frame 30 in 10 locks (hair_back_03 / 06 / 11 / 18, hair_bang_09 / 10 / 19,
+    hair_base_02 / 04 / 13), the same locks and per-lock maxima as this build; at rest the same runs already differ
+    up to 0.0065 cm (the per-lock loop with "Fit lookup per lock" off, an old scene), the deform amplifies it.
+  - Detect: `match_locks` and `apply_detect` leave drawn locks alone (never missing, never new) and build orphans
+    with `Orphan.from_lock` (a missing lock keeps its edit). Publish: grooming_data.json holds the edits (schema
+    7), publish.json `spines` names the edited and drawn locks (`spine_record`).
+- v0.2b lock redraw, B4 panel (2026-11-22; mockup B of t78 + `review_b.md`, the pick and the review's fixes in
+  `ui_spine.py`'s docstring; sandbox `tests/t82_spine_panel/`, `report.md` there; pytest `tests/test_grooming_spine_panel.py`):
+  - Files: `spine.py` (Qt-free: texts, the handle count over several locks, the `SpineMixin` of the controller, mixed in
+    BEFORE `LayersMixin` so its `paint_on` / `paint_off` / `select_layer` / `_on_paint_exit` wrap v0.2a's) and
+    `ui_spine.py` (the Tool bar, the tinted strip, the drawn lock's section, row icon and words, the trash / Del /
+    right-click delete). Hooks only in `controller.py` / `ui.py` (CRLF, patched by script keeping CRLF); `ui_layers.py`
+    lost the paint layer's Paint button (the Tool bar's Paint cell replaced it, the user 2026-11-20) and shows a
+    density layer whose drawn lock was deleted under All locks with "no lock" (`spine.no_lock_layers`;
+    `layers.owner_name` says "no lock").
+  - The tool in hand: `controller.tool` (Edit points / Draw lock) or `paint_layer_id` (Paint): `tool_now()`. One tool at
+    a time: entering one ends the other (`set_tool`); Esc ends the shape tool first (`escape` -> `tool_off`); another
+    node / node gone / panel hidden end it (`tool_reset`, which also unhooks). Enter toggles Edit points, `-` / `+`
+    step handles while it is on (panel shortcuts, a text field keeps its keys); the radial menu got Edit points
+    (top_left) and Draw lock (right), Scalp X-ray moved into the Display submenu (`workspace.ENTRIES`).
+  - B3's modules are imported lazily: `adapter.points_state` (tests), else `apps.houdini.grooming_points_state` only
+    when the adapter is Houdini's own module; `tools.fx.grooming.points_keys.HOOKS["tool"]` is a LIST of callables
+    (B3's interface; the panel appends `_on_tool_record`, shown on the next poll) and `HOOKS["write"](node, result)`
+    cooks the state's write in the loading line and keeps a draw's `gave` for Properties' "Skin from". Without the
+    state the tool is the panel's own view state and the strip's Reset / Handles / drawn values still work (the
+    message says the state is not installed).
+  - Edit points never refuses: no lock -> the strip says "Select a lock"; a group = its locks; locks not drawn
+    (hidden, isolated out) get no handles and the line says why (`edit_targets`). Minus / plus act on each lock
+    (`stepped_counts`: one `set_handle_count` per target count, all in one undo step through `adapter.undo_group`
+    or `adapter.hou.undos.group`); "auto" puts the number by length back. Reset shape is in the strip while Edit
+    points is on, beside Hidden / Flip root / Exclude otherwise, never both (review 2).
+  - Rows: `shape_edited`, `drawn`, `at_rest`, `editing` (attached by `attach_spine`); `edited` / `drawn` are neutral
+    TEXT_LABEL words (review 13), an amber triangle (`ui_spine.WARN_ICON` part, drawn by the delegate) while a drawn
+    lock stays at rest in a shot (`adapter.animated_scalp`, cached per data shown); the own-settings dot is unchanged
+    (badge "edited") and its filter word is `own`; filter words `edited` (shape) and `drawn`.
+  - Strip layout (`ui_spine._Flow`): groups on one line, on two when they do not fit (a larger font size), never
+    clipped; narrow (< NARROW_PX) the cells are icons, Reset a 28 px flat icon, spacing 6: one line at 400 px (39 px
+    strip at scale 1, 50 px at 1.5); at 760 px Reset shape goes to a second line, as in the mockup. Minus / plus are
+    `step_size` (28 px, 24 at least): at the default Medium font size 24 x 28 gave 22 px, under the floor.
+  - Joined with B3's state (2026-11-22, t82 `gui4`): the panel registers on `points_keys.HOOKS` itself (the state
+    module has no HOOKS of its own; a fake with one passed while the real joint did nothing). The record's `tool`
+    "paint" (`yield_to_paint`) ends the panel's shape tool; its `lock_ids` (a click on hair) become the panel's
+    selection (an empty list, a click on empty space, changes nothing); `held` lights the strip's cell; `message`
+    goes to the message line. `spine_follow` never rebuilds the tree: it runs inside Qt's selection signal of a
+    row click, and `show_tree` there deleted the item being selected, Houdini crashed in
+    `QTreeWidgetItem::setSelected`; the rows' "editing" marks come on the next poll (`_rows_dirty`). Offscreen
+    tests never caught it: only a tree rebuilt while Qt was still inside its own call does.
+  - Properties fit their column (t87, after t86's 760 px clip): no text in the pane asks for a whole line. The SETTINGS heading's
+    hint on one line asked for 401 px (pane 437) while `_tree_width` leaves Properties as little as 387 at Medium; the
+    "edited drawn" words and the at-rest icon (288c9ca) widened the tree to 340 at 760 px, so a group was cut. The hint wraps, and whole rows with the
+    levels-below column start at `COMPACT_BELOW_PX` (594; they ask for 591), not at `COMPACT_PX`: a group was also cut
+    at 780-880 px. `test_properties_never_ask_for_more_than_their_column` holds it at every width.
+  - grooming-check on an edited groom (B5, t83, 2026-11-22): `qc_metrics.py` measures every lock against
+    `MESH_CARRIED` (`--mesh modelled` for comparison only), the reference against `pieces`. A drawn lock (`drawn` on
+    SPINES) is left out of every mesh number (VEX writes -1, `summary` masks it, its row's mesh fields are None) and
+    gets a "Drawn locks" section (roots off the rest scalp, strands against `lock_infos`, hair width / thickness at
+    0.3-0.9 against `logic.drawn_profile`) and two checks only when one exists (`drawn_root_skin_worst_cm` 0.0025,
+    `drawn_width_off_worst` 0.20), so a groom without one keeps t55's 27 checks and numbers. Helen with hair_bang_11
+    moved 2 cm, hair_bang_05 turned 25 deg, hair_bang_15 redrawn, drawn_01: carried passes (hair_bang_11 far p95
+    0.46 cm, tip off centre 0.01); modelled fails tip_center_off 1.67 and lock_outside 1.0 (far p95 1.74 cm). drawn_01:
+    274 / 274 strands, roots 1.5e-5 cm off the skin, width 0.83-0.84 of the set. `accept_v02b.py` q1 runs it.
+    `qc_metrics.py` imports `hou` lazily so `tests/test_grooming_check_metrics.py` tests its pure parts.
+  - `qc_capture.py` shot close-up (`QC_FRAMES` + `QC_LOCKS`): output 1 blasted by lock id at each frame, and its
+    animated piece alone in a second picture (ANIM_HAIR + the rest `piece` by point number; drawn with the hair it
+    lies under it, Alpha draws only inside packed geometry, a template's wire vanished on white), camera on the animated piece's box
+    + 3 cm, framed shrunk to 0.55 about its centre, so one lock in several scenes gets the same camera at a frame. The
+    `lock_*` close-ups blast output 1 by lock id (the eye never reached it). Compare shows the carried mesh, adds the
+    modelled piece for an edited lock, frames a drawn lock on its hair.
+- v0.2b, an EDITED lock in a shot (U4 changed by the user, 2026-11-22; sandbox `tests/t79_redraw_network/u4/`):
+  - What v0.1's deform did (t79 u4 diag, sh020): hair_bang_11 moved 5 cm turns its tip 22 deg from the unedited lock at
+    rest but 59-92 deg in the frames (the hook the user saw), its offset in the lock's moving frame changes by p95
+    2.8-3.9 cm: the deform captures the moved points on the hair mesh far from where they now lie.
+  - (REPLACED 2026-11-23 by the piece deform below: the `edit_ride_*` path is gone.) Built: `edit_ride_spines` (`VEX_SPINE_PACK`: per edited lock its unedited spine, two copies 1 cm out along the
+    width / thickness axes, and its edited spine, prim `skey` = lock_id x 4 + kind) -> `edit_ride_capture` /
+    `edit_ride_deform` (v0.1's Point Deform) -> `edit_ride_fk` (`VEX_EDIT_FK`: per spine point the unedited spine's
+    rotation rest -> frame, `rot`; the edited spine rebuilt from its root, each rest segment turned by the rotation
+    there and keeping its length) -> in `_deform_drawn`, `*_edited_ride` (`VEX_EDIT_RIDE`: each strand point around the
+    rebuilt spine with its rest offset turned, blending into v0.1's own deform over the first 0.2 of the strand, so
+    the roots move as the unedited lock's). Unedited locks keep v0.1's points; with no edited lock nothing changes.
+  - Tried first and dropped: the same offset in the unedited spine's moving frame (offset change p95 0.28-1.6 cm on
+    sh020 but strands 13 % longer: an offset curve changes length where its centreline bends); its frame from both
+    offset copies took the hair mesh's local shear. Where the piece moves rigidly (sh025) every method is near exact.
+  - Measured (t79 run7): length 0.998-1.004, roots as the unedited lock's, nothing left behind, tip turn within 3.7
+    deg of rest (sh020) and 0.2 deg (sh025), for 2 cm, 5 cm and 25 deg. A shot frame with one edited lock ~1.4-1.6 s
+    against ~1.0 s (the split of the 4 M points). Decided (the manager, 2026-11-22): no stretch wins over the same
+    offset; `s1b` grades the offset change in the moving frame on sh025 only (p95 <= 0.25 cm; measured 0.02-0.10), and
+    reports it on sh020 where the piece bends (p95 0.66-2.07 cm against the unedited lock's own 0.36-0.56).
+  - An EMPTY Blast group deletes everything: `drawn_group([])` is `@lock_id==-1` (with an edited lock and no drawn
+    one every strand had gone to the drawn branch and stayed at rest).
+  - Deleting a drawn lock: 3.8 s -> 0.49 s (`_prim_centres`: the fine scalp's prim centres and groups read in bulk,
+    summed in vertex order, bit-identical to the per-prim loop; mesh distances by `primFloatListAttribValues`).
+    Update regions gains the same (2.2 s on Helen).
+- v0.2b B2 after the independent check t84 (2026-11-22; FAIL on B-1 / B-2 / B-3; `t79_redraw_network/report.md`
+  section 8 answers each item):
+  - Every adapter write that takes numbers goes through ONE guard, `_finite` (with `_places` for handles and strokes,
+    `_in_range` for a factor / width / thickness, `_reach`): a NaN / inf, a wrong shape, a count outside
+    HANDLES_MIN..HANDLES_MAX (set_points took 2, 3 and 100) or a value past a limit raises ValueError naming it,
+    BEFORE anything is written. A NaN handle had been stored, written as `NaN` into groom_data (not JSON) and lost on
+    reload. `set_handle_count` takes a whole number only (7.5 and "7" went through int()); `draw_lock` refuses an
+    unknown group.
+  - Limits in config (B-2; scale 1e9 segfaulted the cook, width 1e6 cm and a stroke 1e6 cm off the skin ran for
+    minutes): LOCK_REACH_MAX_CM 300 (every handle / stroke point from the lock's root; floor-length hair on a 2 m
+    character is under 2 m; measured on Helen a 30 m stroke and an 8 x scale still cook in ~1 s, so the cost is far
+    off: the hang was 1e6 cm), STROKE_SKIN_MAX_CM 5 (a stroke starts on the skin; a few cm allows one started over
+    the hair; t84 minor 4's 80 cm redraw is refused), SCALE_RANGE 0.1-10 a call, DRAWN_WIDTH_RANGE_CM 0.05-10 (the
+    footprint is 0.5 x the width round the root: 10 cm took skin from 5 locks, 20 cm from 42 of 61, 40 cm from all),
+    DRAWN_THICK_RANGE_CM 0.02-5. Costs in `t79/limits.out`, `reach*.log`.
+  - A result within `config.SPINE_STILL` of what is stored or measured writes nothing (no undo step, "nothing
+    changed"): rotate with a zero axis or 0 deg, scale 1, the measured handles given back (minor 1). SPINE_STILL,
+    ROOT_SAME_CM and DRAWN_ROOT_FADE (the drawn root's fade, 0.25 of the length) live in config (minor 6).
+  - `lock_spines(node, ids)` (public, for the viewer state): per lock `spine` (SPINES) and `measured`
+    (SPINES_MEASURED, None for a drawn lock), each P / tangent / axis as numpy, and `drawn`. The viewer state
+    still reads `_spine_rows(_cooked(...))` (B3's to switch).
+  - accept_v02b: e1's identity passes by construction now (nothing written), so e1 adds the case that can fail:
+    every handle but the root 5 x SPINE_STILL off, the spine = logic.edited_spine within 0.001 cm (9e-6 / 1.3e-5 cm).
+    Found there: that 0.0005 cm spine move regrows hair_back_20 with 2.4 % of its strand points moved past 0.01 cm,
+    0.5 cm at most (hair_bang_11: 0.0005 cm everywhere): reported, not graded. v1 replays t84's bad inputs on the
+    node. s1 adds hair_bang_05 moved 2 cm (B-3) on sh020 frames 10 / 25 / 75 / 105 / 135 (and the earlier ones).
+    r1 and s5 grade against the old build's own spread over 7 of its runs, kept in `<base>_samples/<base key>/
+    <scene>_<sha1>/` and reused (`against_base`): NO BUILD IS BYTE-STABLE FROM RUN TO RUN (old build: Helen 0.0022 cm,
+    sh020 0.05 cm, sh025 0.084 cm); byte-equal pairs are reported, not required.
+  - B-3, hair_bang_05 moved 2 cm in sh020 under U4's deform: length 1.005 at frame 10, then 1.02-1.05 (median; p95 to
+    1.17) from frame 25 on, past s1's 2 %. Cause: v0.1's capture folds this lock's unedited spine BACK on itself there
+    (its turn total 466-493 deg against 228 at rest, 86-90 deg at one point), so the rest -> frame rotation the
+    edited lock rides spins ~180 deg over two spine points and strands 1 cm out are thrown (a 0.76 cm segment became
+    2.1 cm). Tried and dropped: the rotations smoothed along the spine (quaternion Gaussian, 2 cm: frame 10 1.005 ->
+    1.000, the fold-back frames 1.042, but the tip turn rose to 8.65 deg on hair_bang_11 and 14 deg on hair_bang_05
+    against 5; 5 cm: 1.040); the place along the spine kept monotone along a strand and the previous axis carried
+    where the width copy is weak (no effect). The deform is run11's. The unedited lock under v0.1 stretches there too
+    (p95 1.08). Left to the manager: the line holds on hair_bang_11 and on sh025, not where the hair mesh folds a
+    piece back.
+- After t84's second round (2026-11-22; the plan's "After 037b's recheck"; accept_v02b v1 / v2, pytest
+  `test_grooming_adapter_spines.py`):
+  - `groom_data` is read RAW (`data_text(node)` = `parm.unexpandedString()`; also `grooming_masks`): `evalParm`
+    expands a backslash, a backtick and `$`, so a lock or layer name `c\` broke the JSON (the node could not cook
+    until Undo), `cost $5` read back `cost ` and ``a`b`c`` `abc`. `parm.set(text)` already stored the text as given.
+  - Lock ids go through `_lock_id` / `_lock_ids` before anything is read: whole numbers (text of one is left), a bool
+    or a fraction refused, a duplicate counted once (rotate [L, L] turned L twice); `set_points` refuses a lock
+    given twice. A rotate axis is divided by its largest component first ((1e200, 1e200, 0) overflowed the norm).
+  - `tol_cm` in `config.STROKE_TOL_RANGE_CM` (0.01-10); a stroke over `config.STROKE_POINTS_MAX` (2000, cost in
+    config) is thinned evenly by index before the fit (`thin_stroke`: 100,000 points drew in 0.1 s; 400,000 took
+    159 s); a zero-length stroke is refused by draw as by redraw. A drawn lock's name is text, not only spaces, and
+    no other lock's (or missing lock's); `set_drawn` refuses a taper outside 0-1 as `draw_lock` does.
+  - Roots under an edit (the manager's decision on part 2): an edit that leaves the root handle in place moves no
+    strand root; per strand id the root is the unedited lock's (accept e6, within 2e-7 cm). The edited lock is
+    regrown, and `region_join` / `root_place` (and their `groom_` copies) read the mesh as modelled (`mesh_pu`), not
+    `MESH_CARRIED`: reading the carried mesh, a turned or bent lock's mesh lay elsewhere over the skin, other skin read
+    as under floating mesh (`far_w`: roots sent to the start disc), the joins moved and `root_spread` dealt the ids out
+    again (hair_base_07 turned 25 deg: 78 % of roots moved by id, p95 9.3 cm, 16 % off its own root set). Where roots
+    sit is the regions' call; a moved root handle marks them out of date (U3 / U5). MESH_CARRIED is still read by
+    the mesh display and `region_mesh`.
+  - Known, left: the regrowth itself is chaotic in the last bit on a wide cap: hair_base_07's handles moved 1e-4 cm
+    move its strands up to 0.272 cm (43 % of points over 0.01 cm) with every root exact (hair_back_05 0.021 cm,
+    fringe 0.0002 cm). Carrying the unedited lock's cached strands onto the edited spine instead (the carry rule
+    `mesh_carry` uses, per strand point) would make a tiny edit a tiny move; see t79 report 9.3 for the cost.
+  - r1 / s5: 20 samples of the old build made from the COMMITTED ed7d0de (`t79/base7_suite` = git archive; t79's
+    base6_suite had a rebuilt HDA), graded against the largest difference between any two + 2 float32 steps.
+- The shot deform replaces v0.1's (B-3 decided by the user, 2026-11-22; plan "The cause, and the deform that replaces
+  v0.1's in shots"; t79 report 9.4-9.6, acceptance s6 = `tests/houdini/grooming/accept_v02b_deform.py`):
+  - Why: v0.1's Point Deform (radius `deform_radius` 2 cm, maxpt 100) gave a strand point the motion of every rest mesh
+    point within 2 cm, whatever lock it belonged to (47 % of the weight on average from other locks' pieces), and inside
+    a hooked fringe piece also the hook's other arm: 19 lock-frames folded on sh020, 10 on sh025, where the piece does
+    not fold. Capturing on the own piece alone left the hooks; any deform that follows each lock's own piece moves
+    every lock 0.15-1.5 cm p95 against v0.1, so "within 0.1 cm of v0.1" was dropped for shots (the manager).
+  - What: each strand point stores `dfu`, its place along its OWN piece (`pu` of the nearest face of that piece, on
+    MESH_CARRIED so an edited lock's strands find their place on its carried piece), and each strand its root's
+    neighbours on the rest hair mesh (`rnb` / `rnw`, any piece, within `config.ROOT_ANCHOR_CM`), in the capture loop
+    (`VEX_PIECE_U`; 4 bytes a point + 48 neighbours a strand where v0.1's capture was 800 B a point). `piece_samples`
+    (rest only) puts `config.PIECE_SAMPLES` places along every piece, from 2 sigma to 1 - 2 sigma of `pu` (whole windows:
+    a one-sided window at a piece's end sat inward by an amount that follows the point spacing, which a stretching piece
+    changes, and kinked strands 80 deg), each listing its Gaussian window's points; `piece_fit` (per frame, parallel
+    over the ~2,900 places) gives the window's mean in the frame and its best rotation (Kabsch by `svddecomp`; a local
+    linear fit of the centre was tried and dropped: it extrapolated the animated mesh's local jitter at the ends);
+    `piece_fk` rebuilds an EDITED lock's centreline from its root with those rotations (U4's rule, no stretch). A
+    strand point: e1(u) + (P - e0(u)) * rot(u), past the first / last place carried rigidly by it; its root zone takes
+    the translation of its root's neighbours with ONE rotation, the piece's at the strand's root (the root-zone rule,
+    2026-11-23; each point's own bent the root half up to 58 deg, v0.1 76), and blends into that over
+    `config.ROOT_BLEND` of the strand. One deform for edited and unedited locks; drawn locks pass it and keep the follicle (VEX_FOLLICLE);
+    an animated mesh of another point count keeps v0.1's answer (rest pose, `deform_ok`), and so does one with a point
+    that is not finite at that frame (`bad_points`, checked each frame in `ANIM_HAIR` / `ANIM_SCALP`; `deform_problem`
+    and the drawn locks' line say how many): one inf point of hair_bang_11's piece gave 5,302 NaN strands across 20
+    locks with no error (t84 round 3). Mesh / guide display parts are
+    still Point Deformed (their own mesh), so `deform_radius` now only drives those.
+  - A bad frame's message is of that frame: the panel keeps the scalp's line per data and frame (`adapter.current_frame`;
+    kept per data only, a bad frame's line stayed on good frames), and the point-count sentence is not added to it. What
+    is NOT covered: the panel does not re-read on a frame change (poll looks at the data), so scrubbing onto a bad frame
+    shows the hair at rest with no line until something refreshes it, `deform_problem` is read when Shot deform is
+    turned on and at publish, at the frame of that moment only, and the warnings inside the locked HDA reach no artist.
+  - Known coupling (t84 round 3): the root zone takes the translation of its root's mesh neighbours from ANY piece
+    within ROOT_ANCHOR_CM, so a piece moving on its own moves the root zones of the locks rooted near it: one piece
+    moved 5 cm moved 20 neighbouring locks' roots up to 1.25 cm (22-25 %; 50 cm gave 12.5 cm), median 0. Roots off
+    the animated scalp follow the lift of those neighbours (t79 9.15: root off vs the neighbours' centre's lift,
+    correlation 0.92-0.95; hair_bang_20 at sh020 10 its worst tenth's neighbours lift 0.69 cm, hair_back_03 at sh025
+    30 1.47 cm, own piece); turning the stand-off by the scalp's rotation instead of the piece's changes it by 0.25 cm
+    at most.
+  - An edited lock's root zone turns by the piece's rotation at its root's place on the piece AS MODELLED
+    (`VEX_PIECE_U` `rdfu_shift` = that place minus the place on the carried piece, 0 for a lock not edited): read on the
+    carried piece the place slid with the edit (hair_bang_19 turned 25 deg: up to 0.11 along a piece whose rotation
+    changes fast at the crumple), and its roots sat up to 0.20 cm from the unedited lock's in sh020 frame 10 (t84 round
+    3, by strand id). Now 0 by id. Unedited locks (control, 3 runs a build, every strand, sh020 10 / 25 and
+    sh025 5 / 25): `rdfu_shift` 0 on all; before against after identical but hair_bang_20 on sh025 (0.0059 cm), which
+    two runs of one build also differ by.
+  - Frame to frame, every pair (t79 9.18): s6 grades all consecutive pairs of the playbars (sh020 0-120, sh025 0-45; a
+    5-frame window had shown a worst of 1.09). As built 41 sh020 pairs are over 1.4 (worst 3.50, hair_base_20 52 -> 53),
+    sh025 none. 40 are the root zone's neighbours from other pieces (own-piece neighbours or no anchor: 1 left, the tip of
+    hair_bang_03 32 -> 33, not traced); own-piece neighbours move every lock and put more roots off the scalp, so not
+    built. Roots carried by the animated scalp (trial, not built): 0 roots over 0.1 cm, but 150 sh020 pairs over 1.4
+    (worst 18) and root-zone stretch to 2.3 x on hair_bang_20. A short window hid both: grade every pair.
+  - On sh025 13 back locks gain ~52 deg (max 58.6) of joint turn over rest on most strands near the root, under the fold
+    rule's 90 (t79 9.20). v0.1's deform (a3b2d08) has it, worse: 20 locks over 30, worst 76. Cause, by experiment: the
+    root zone turns each point's offset from its root (up to 13 cm) by that point's OWN rotation along the piece; one
+    rotation per strand (the root's) alone makes it 0 locks, 27 deg, and changes no other line: built (t79 9.21; s6
+    grades the joint turn on sh025, 30 deg). It moves the hair's distance to its own piece on sh025 by up to 0.18 cm
+    both ways (p95 0.230 -> 0.240, worst 0.36 -> 0.26) and costs 4-7 % a frame.
+  - Root zone by experiment (t79 9.20; nothing built): the scalp trial's jump is the polygon frame's float32 noise (a 0.09 cm
+    polygon turns 2.2 deg while the skin turns 0.03) times the 13 cm lever; the scalp's translation with the piece's rotation
+    does not jump (1 pair over 1.4 against 150). A zone over 0.7 of the strand takes the hair off its own piece (0.9 cm):
+    always read the hair-to-piece distance beside the joint and stretch lines. `scalp_patch` as first written fell back
+    silently where the scalp is coarse (forehead): an experiment that can fall back must count how often it did.
+  - A test that reads `groom_data` with `evalParm` makes Houdini evaluate a backtick in a lock name as an expression;
+    the failed expression stays in the process's error state and the next SOP verb reports it (t84 round 3:
+    ``a%(x)s${HIP}`b``, `grooming_masks._vertex_tables`' attribpromote raised). The tool reads it raw and is not
+    affected; tests must read it with `unexpandedString()`.
+  - VEX traps met: `vector(prim(...))` / `vector(point(...))` picks the float overload and copies one number into all
+    three (roots landed at (x, x, x)): read into typed variables. A rotation fitted to a root's neighbours alone is
+    ill-posed where they lie near one line (a ribbon's edge: 0.9 cm with no animation); fitted per root where they
+    spread enough it fixed sh025's roots but stretched the root zone (p95 1.10 against v0.1's 1.07): not kept. A
+    detail wrangle over every piece's points per frame cost 0.7-0.8 s; the rest-only sample lists + a parallel fit
+    0.1 s. Prototype nodes outside the HDA must be force-cooked per frame (an Object Merge of an inner node did not
+    pass time dependency on).
+  - An edited lock's rebuilt centreline takes its piece's own length change segment by segment (`piece_fk`; the plan
+    2026-11-23: the edit adds no stretch of its own): kept at rest length it was 2-4 % off the unedited lock where the
+    pieces stretch. A strand's place never goes back along it (`VEX_PIECE_U`).
+  - Lines (the plan, 2026-11-23, after the cause was traced: the animation stretches the pieces): unedited strand
+    length within 5 % (p95) of its piece's length ratio over the strand's span; edited median within 2 % of the
+    unedited lock's at that frame; roots within 0.1 cm (p95) of the animated scalp. s6 run19s6 (all 61 locks, sh020
+    frames 10 / 25 / 45 / 60 / 75 / 105 / 135, sh025 5 / 20 / 25 / 40 / 50): 0 folds (v0.1 19 / 10); nothing left behind;
+    every edited case (sh020's 20 fringe locks, sh025's 9) within 2 % of the unedited lock and 5 deg; output 1 0.29-0.43 s
+    a frame (v0.1 0.94-1.13). Not met, causes in t79 report 9.7: length against the piece on 36 / 5 lock-frames (v0.1 64 /
+    25; fringe bang_02/03/04/07/12/14/19/20, back_15); roots over 0.1 cm on 76 / 58 lock-frames (v0.1 78 / 30): the
+    animated hair mesh by the roots lifts off the head in the shot (hair_back_03 on sh025: p95 0.45 cm at rest, 1.40 at
+    frame 40), and roots that follow the mesh leave the scalp with it; with the animated scalp wired they could follow
+    the skin as drawn locks do (not built). Frame to frame (no jump asked): a strand's tip past its piece's last sample
+    rides that sample's rotation, which jitters with the end of the animated piece: hair_back_07 sh025 20 -> 21, tip
+    0.99 cm against the piece's 0.56.
+  - (b), the jump at a piece's end (the manager, 2026-11-23): the cause was 32-bit sums, not the end rotations. The
+    shots sit ~330 m from the origin and VEX sums positions in 32-bit floats: a window of ~2,600 points' centre was
+    0.34 cm off, by a different amount every frame, so an end place moved 0.95 cm where its points moved 0.53
+    (hair_back_07, sh025 20 -> 21: the tip 1.75 x its piece). Every sum of positions (`piece_samples`, `piece_fit`,
+    `VEX_PIECE_ROOT`) is now taken as offsets from the window's first point: the tip moves 0.57 cm, the frame-to-frame
+    worst 1.09 x. Tried and dropped: replacing a loosely fitting place's rotation by its neighbours', a limit on the turn
+    between places (45 deg), and freezing the rotation past the last well fitting place (fit residual over 0.25 of the
+    window's size): each folded fringe locks that did not fold (sh020 14 lock-frames, edited tip turn to 66 deg) or sh025
+    back locks. Left: hair_bang_20's tip crumples in sh020 frame 10 (fit residual 0.5-0.9 of the window), its places
+    flip 45-133 deg and the last strands draw a flat block (look4 `sh020_hair_bang_20_*_f0010_b.png`). Traced
+    (t79 9.13): the piece's last tenth folds back on itself and the hair follows it (on the piece within 0.2 cm, places
+    right to 0.011); points past the last sample are not the cause. Tried and dropped (t79 9.14): where residual / size
+    passed 0.5, points carried by their 8 nearest own-piece mesh points blended by the residual. The line is crossed
+    all shot long by sh025's 20 back locks (2.14 on hair_back_15, mid-lock): in 2.6-6 % of their point pairs the
+    distance changes over 20 % (p50 1.000), and back hair moved up to 16.4 cm. Why is NOT established (a part of the piece
+    moving apart, its points the nearest ones, was assumed, never tested). A residual line does not tell a tip folding back from a piece made of
+    parts; nearest points would have to be limited to the strand's own part and place.
+  - accept_v02b after the change: s1 grades the edited lock against the unedited one at that frame (the plan's line);
+    s5 (three-input scenes) grades the same strands and points a strand and no error, and reports the move from v0.1
+    (3.1 / 7.6 cm at most on sh020 / sh025), since the deform that replaced v0.1's moves every lock; r1 (rest) still
+    holds this build to the old build's own spread.
+- v0.2b lock redraw, B3 viewer state (2026-11-22; sandbox `tests/t81_points_state/`, `report.md` there; GUI acceptance
+  `tests/houdini/grooming/accept_v02b_gui.py`, pytest `tests/test_grooming_points_keys.py`):
+  - `apps/houdini/grooming_points_state.py`: ONE Python state `config.POINTS_STATE` for Edit points and Draw lock,
+    entered by name on the node as Paint is (selects the node, `_came_back` when Houdini drops it, ends on another
+    node selected, the node deleted (BeingDeleted), File > New / Open (`hipFile` BeforeClear / BeforeLoad), Esc from
+    anywhere (application filter)). It never writes the data: one adapter call a gesture on release (`set_points`,
+    `rotate_points`, `scale_points`, `redraw_lock`, `set_handle_count`, `draw_lock`), then the node cooks, or
+    `points_keys.HOOKS["write"](node, result)` does it for the panel. A move of handles of mesh locks goes as
+    `space="frame"` with the handles that did not move kept exactly (a moved root's cooked place on the skin is not its
+    stored place: given back in node space it read as moved again); drawn locks in node space; both in one
+    `hou.undos.group` when mixed.
+  - The panel's interface: `enter_points(node, ids)`, `enter_draw(node)`, `exit_tool()`, `set_mode(mode)`,
+    `set_locks(ids)`, `set_new_lock(width_cm, thick_cm, taper)`, `current_tool()`; `points_keys.STATE` (`tool`, `mode`,
+    `lock_ids`, `width_cm`, `thick_cm`, `taper`, plus `held`, `message`, `node`), `points_keys.HOOKS["tool"]` (a list
+    of callables, or one) on every change. Paint: `grooming_paint_state.enter` calls `yield_to_paint` (the record says
+    `paint`), its leave / end calls `paint_ended`; entering this tool calls `paint_exit` first.
+  - Gestures: drag a handle on the view plane through it; the root handle on the ray's hit on the frozen IN_SCALP
+    (`intersect`; a miss keeps it), other locks' roots `nearestPrim` onto it: 6e-6 cm off the skin at every event.
+    R / E PRESSED arm the next drag (rotate / scale about each lock's root; held through the drag or tapped before
+    it, the release is ignored, a second press disarms): Houdini's own R / E would take the viewport to its Edit /
+    scale tool, so they are hotkeys of the state's menu (`HOTKEY_CONTEXT`), and the press is seen by the application
+    filter. Rotate: the angle on the view plane through the root about the view direction; scale: x2 per 200 px
+    right. Shift + drag redraws the lock nearest the press (from the root handle the root stays; from the skin the
+    root moves there). minus / plus: one handle less / more on EACH lock (grouped by target count, one undo step).
+    Several locks: the same handle of each (`points_keys.map_handle`: root to root, tip to tip, the rest by share).
+  - Houdini sends a press and release without motion as ONE mouse event (`ui_event.reason()` Picked, the button
+    down, no release after it): handled as a whole click; read as a press it left a gesture open and the next move
+    closed it as a click elsewhere (t81 r11). A click on a handle keeps the selection; on hair (the spine nearest on
+    screen within 30 px, points behind the camera or outside the view left out) it selects that lock, Shift adds,
+    Ctrl toggles; on empty space it keeps the selection. A gesture whose button is no longer down when a key comes is
+    closed (`_drop_stale`).
+  - GUI tests of a state: map viewport pixels to the GL widget directly (x = widget x, y = height - widget y, read
+    live), not by moves read back from the state: after a flipbook the state's events lag and the read-back
+    calibration was garbage (r5); redraw the viewport after a flipbook before reading where a handle is (r4 / r7:
+    presses 30 px off); find the GL widget once before any state (the HUD's widget sits at the viewport's centre);
+    each step frames its own lock (run alone, a step used the default view: handles off screen, r15).
+- v0.2b Edit points redesign, B1' model and logic (2026-11-30; mockup A, the user's pick; plan `docs/plans/grooming_v0_2.md`
+  "Edit points redesign", spikes t91; tests `tests/test_grooming_tilt.py`, `tests/test_grooming_points_keys.py`; hand-over
+  t92 in the session notes):
+  - Tilt: `Lock.tilt` / `Orphan.tilt`, radians, one a handle (handle k at share k / (K - 1)); `[]` = none, and absent,
+    garbage (bool, text, non-finite) or every value within `config.TILT_STILL` (0.01 deg) reads `[]`. Schema stays 7.
+    Independent of `spine`: a mesh lock may be tilted with `spine == []`. `edited` counts a tilt; `reset_spine` clears
+    it; `Orphan.from_lock` and `reassign_orphan` carry it (an orphan with only a tilt hands it on; never onto a drawn lock).
+  - Along the lock the tilt is a MONOTONE cubic (`logic.tilt_at`, the rule the network's VEX must match): uniform knots
+    x = u (K - 1), slopes `tilt_slopes` (interior 0 where the neighbouring deltas differ in sign or one is 0, else the
+    harmonic mean 2ab / (a + b); ends delta / 2), Hermite on each span. Not Catmull-Rom (t91: 12 % overshoot); the moves
+    keep their Catmull-Rom. No value leaves the range of its two handles (test over 40 seeds).
+  - `resample_tilts(tilts, K)` on a handle-count change AND on a redraw (by share along the new curve); same K =
+    unchanged. `set_tilts(tilts, K, {k: rad}, add=False)` (ValueError for a bad handle or value), `lock_tilts` (numpy,
+    zeros when none), `flat_tilts` / `unflat_tilts` (prim array beside `edit_cp`, `[]` when no tilt), `clean_tilts`.
+    Rotate / scale leave tilts alone.
+  - Config: `UNDO_SPINE["tilt"]`, `UNDO_PICK` (pick locks / handles), `PICKS_PARM` "edit_picks" (name proposed for the
+    hidden pick parm), `HANDLE_PX` 24 x the UI scale (hit radius `points_keys.handle_pick_px`: 12 at 1, 18 at 1.5),
+    `HANDLE_CORE_PX` 11, `HANDLE_DRAW_RATIO` (corrected in B5', below: 15.5 x 1.25 / 24).
+  - `points_keys`, the pick model: `ToolRecord.step` Select / Edit (Enter edits the picks, a double-click one lock, Esc
+    Edit -> Select -> off; Edit never picks another lock, it says "Esc picks other locks"). `Picks(locks, handles)`
+    with canonical JSON (`from_json` never raises). Houdini's modifiers (`pick_mode`): none replace, Shift add, Ctrl
+    remove, Ctrl + Shift toggle; N all, Shift + N none (`key_pick`). A lock is in a box when its spine CROSSES it
+    (`spine_in_box`, Liang-Barsky), not only when a point lies inside. In Select a plain click on empty space picks
+    nothing (Houdini's rule; the first state kept the selection; not asked of the user). `drag_targets` says which
+    handles a drag moves. T / R / E are Houdini's handle modes now: no held keys, the key filter takes Esc only
+    (`filter_takes`), menu items carry no hotkey. Hover tooltips (`lock_tooltip`, `handle_tooltip`, after
+    `HOVER_DELAY_S` 0.4), Ctrl snaps a tilt to 15 deg, HUD rows per step (`hud_template(tool, step)`).
+  - B3' dropped the first state's leftovers (`HELD_KEYS`, `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`, `click_selection`,
+    `HANDLE_CM`, the R / E hotkeys); B4' moves `held` to "redraw" only.
+- v0.2b Edit points redesign, B2' network and adapter (2026-11-30; sandbox `tests/t93_b2_network/`; acceptance
+  `accept_v02b.py` t1-t9 + `accept_v02b_tilt_shot.py`, pytest `test_grooming_adapter_spines.py`):
+  - Tilt: `cook_assign` writes the prim float array `config.ATTR_EDIT_TILT` ("edit_tilt", `edit_tilt_values` =
+    `logic.flat_tilts`, [] = none) beside `edit_cp`; `cook_drawn_locks` writes it on a drawn lock. `lock_keys` leaves it
+    out of a lock's key while it is empty (`_KEY_SKIP_ATTRIBS`, appended only when not empty), so an untilted lock keeps
+    its key and strands byte for byte (also with groom_data written without B1's `"tilt": []`). `spine_edit` sets
+    `edited` 1 for a tilt alone (the spine itself is not changed), so `mesh_carry` turns the carried mesh by it and the
+    shot deform's `piece_fk` rebuilds it (t91 S4: a translation, the turn kept within 0.07 deg on sh020 / sh025).
+  - The turn is the LAST step of `strand_smooth` (`VEX_STRAND_TILT`, both ways out of it), the user's decision: each
+    point's offset from the spine where the smoothing measured it turns about the spine's `tangentu` (root -> tip,
+    right-handed: width axis towards thickness axis) by tilt(its arc-length share of the spine), faded in from the root
+    by `smooth(0, fit_blend, v)` as fit_to_lock blends the root. `VEX_TILT_FN` is the port of `logic.tilt_at`
+    (monotone Hermite, slopes computed in VEX) with `tilt_shares` / `tilt_share` (primuv's u on an open polyline is
+    uniform BY VERTEX, measured: the share is the mix of the segment ends' arc shares); a VEX function returning an
+    array needs the `function` keyword. t2: VEX = logic within float32 on 15 lists, no value outside its neighbours.
+  - Measured (Helen, rest): a 90 deg tilt at the middle handle turns the cross-section 89.5 deg (hair_bang_11) and 85.9
+    (hair_back_05); the back lock's 4 deg is `hairclump`, which runs after the turn (clump 0: 89.2). Shots: every
+    frame within 0.07 deg of rest, roots by id 0.0 cm, length ratio 0.997-1.005.
+  - The scalp (t6): nothing keeps a tilted strand off the skin. A cap lying on the head (hair_base_07, half width
+    2.03 cm, spine 0.68 cm over the skin) turned 90 deg puts its edge 1.38 cm into the head (predicted 1.35): 10,618 more
+    points under the scalp; the fringe and back locks none. The user's decision (2026-12-01): a tilt into the scalp
+    is the artist's call, the angle is kept and nothing pushes strands out; t6 reports it as a KNOWN limit.
+  - Adapter: `set_tilt(node, {id: {k: rad}}, add=False)` (one undo step `UNDO_SPINE["tilt"]`, K = the lock's handles
+    now), `lock_handles` adds `tilt` (K values, zeros when none) and `tilted`; a tilt alone keeps `spine == []` (every
+    `lk.edited` that meant "has control points" is now `lk.spine`: `_handles_now`, `edit_cp_values`,
+    `set_handle_count`); `_store_points` and `set_handle_count` resample the tilt by share on another count (redraw
+    too); rotate / scale leave it; reset clears it (model). `spines_from_publish` / `import_spines` carry it.
+  - Picks: hidden string parm `config.PICKS_PARM` ("edit_picks", `points_keys.Picks` JSON), in `_KEY_SKIP_PARMS` and
+    read by no inner node: a pick cooks nothing (t8: no inner node's cookCount moves). `set_picks(node, picks|json)`
+    writes WITH undo, one step `UNDO_PICK["locks"]` when the picked locks change else `["handles"]`, nothing for the
+    same picks; `picks(node)` reads it raw; OnLoaded clears it (`loaded_resets`).
+- v0.2b Edit points redesign, B3' viewer state (2026-11-30; sandbox `tests/t94_b3_state/`, GUI smoke `gui/t94_gui.py`,
+  run3 25 / 25; pytest `test_grooming_points_view.py`, `test_grooming_points_state_source.py`). It replaces the B3 notes
+  above where they differ (R / E held keys, the octahedron handles, a nodeless state entered by name):
+  - Edit points is the node's OWN state: `config.POINTS_STATE` == `config.HDA_TYPE`, entered with
+    `enterCurrentNodeState()` (the panel, or Enter over the viewport), `onEnter` with the node. Registered by the HDA's
+    OnLoaded / OnCreated (`grooming_adapter.register_points_state`, deferred, UI only), so Enter works before the panel
+    is opened. Entered by Houdini while the record is not ours it starts Edit points on the parm's picks; while Paint is
+    on it stays passive (Paint takes the viewport back). Leaving never goes to `enterCurrentNodeState` (that is us).
+  - Houdini's `xform` handle is bound dynamically (`bindHandle("xform", HANDLE, cache_previous_parms=True)`), placed once
+    the picks settle (one deferred `update`, identity values, pivot = picks' centre or the picked roots' centre). The
+    drag's transform is built about OUR pivot (`_handle_matrix`), written once at Changed through `set_points` (no
+    `beginStateUndo`): measured one undo step, "Transform Handle Change", no cook during the drag, 0.68 ms a move;
+    a drag that changes nothing writes nothing. Houdini gives a press over any part of its handle to the handle
+    before the state: its arrows cross the tilt rings, so the handle hides while the mouse is on a ring (t94 run2).
+  - A ring is an ellipse at a slant: its near side crossed its own disc (run1, 14.5 px). The ring wins outside the
+    disc's core (`_edit_hit`), and `RING_PX` is 2 x the disc.
+  - Discs are `GeometryDrawable` SmoothCircle points with `fade_factor` 1.0 (AdvancedDrawable: occluded parts kept):
+    drawn over the hair near and far without moving them toward the eye (t91 S3's open problem). Radius
+    `pk.handle_draw_radius()` gives 30 px at UI scale 1.25 = HANDLE_PX x scale (GL grab, run3). Houdini DOES scale a
+    point's radius by its UI scale (B5' below; run3's 30 px held only at 1.25).
+  - A press on empty space in Edit returns False (Houdini's handle may take it; `onBeginHandleToState` then drops our
+    gesture); a plain click within `GIZMO_PX` of the handle is left alone. Double-click is Houdini's own
+    `onMouseDoubleClickEvent`. Esc: the filter and the state's transit both may see one press: `_esc_once` (0.15 s).
+  - Double-click and the node's selection (t172, the user: "a double-click on a lock exits Edit points"; the record
+    held five ends "the node is no longer selected", the last session entered by Enter after a run of Ctrl+Z, its
+    double-click's first press ending it). Houdini enters a node's state on Enter for the CURRENT node, selected or
+    not, and a press the state leaves to Houdini (in Edit, one on no handle) gets Houdini's own pick. Now: the
+    double-click is always consumed (no selector is bound); a press within `DOUBLE_PRESS_S` / `_PX` of it, not on a
+    handle, ring or grip, is taken as nothing (`_double_press`); and only ANOTHER selected node ends the tool
+    (`_keep_selected`): with nothing selected the node is selected again, undo off (`STATS["reselected"]`), at a
+    press, a draw and in `_came_back`. `STATS["mouse_trace"]` keeps each press / double-click with the selection.
+    Which of these the user hit is not proven headless: GUI check `tests/houdini/grooming/accept_t172_dbl_gui.py`.
+  - In Edit, a double-click on empty space (no lock, handle, ring or grip) leaves the lock as Esc does: Select, the
+    lock still picked (from a lock edited alone, the earlier picks) (t172d, the user 2026-12-10). GUI check d6 in
+    `accept_t172_dbl_gui.py`.
+  - The tool's line (`pk.status_text`) is the viewer state's prompt, `scene_viewer.setPromptMessage` (`_prompt`), sent
+    only when its text changes and cleared in `_close` (t172b, the user: the status line flickered while Edit points
+    was on). Since 318a8f3 `show()` wrote it with `hou.ui.setStatusMessage` on every update, a line Houdini also
+    writes the state's own prompt to. One-off messages still go through `_say` (status message).
+  - Nothing may loop with the mouse still (t172c, the user: CPU high and the status line flickering with Edit points
+    idle). The cause, measured in GUI Houdini on Helen: `_show_toolbar` wrote the hidden Tip taper field on every
+    show, and Houdini echoed the write back as `onParmChangeEvent("taper", 0.0)`. `field_change` found no change and
+    returned {}, which `onParmChangeEvent` took for a refused value, so it showed again.
+    - Before: ~225 events and 19 shows a second, each a viewport + HUD redraw (and, before t172b, a status line
+      write), 0.53 core idle (0.11 with the tool off).
+    - Now (`points_keys.field_echo`: an echo shows nothing; `bar_put`: a toolbar parm is written only when its text
+      changed): 0 events, 0 shows, 0 draws over 10 s, 0.16 core.
+    - The docstring's "writing it calls no onParmChangeEvent" was wrong for that field.
+    Also guarded (not the cause measured; no loop was seen): the panel's poll draws
+    lost overlays again at most `OVERLAY_RETRIES` (2) times in a row for one tool, setting and viewer state
+    (`adapter.viewer_states`). Before, a viewer that disabled the new drawables at once got the scalp / source mesh
+    copied and drawn every 400 ms. `onDraw` empties the rings and grips once outside Section, not on every draw.
+    Probe in a GUI Houdini: `tests/houdini/grooming/probe_t172c_idle.py` (`mark()`, wait, `report()`).
+  - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
+    Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.
+- v0.2b Edit points redesign, B4' panel (2026-12-01; sandbox `tests/t95_b4_panel/`, `report.md` there; pytest
+  `tests/test_grooming_spine_panel.py`). It replaces the B4 notes above where they differ (mode cells, key chips,
+  R / E / Shift held for one drag):
+  - ONE WRITER while Edit points is on (`spine.state_owns_view`: the panel's tool is Edit points, or the state's
+    `current_tool()` says so after Enter over the viewport): `controller._sync_viewport`, `set_xray` and the poll's
+    viewport-selection read return at once, so the panel writes no focus, strands, X-ray or Houdini selection. The
+    panel's X goes to the state (`set_xray_on`, also before `enter_points`); the X-ray level chosen meanwhile is set
+    when the tool ends (`_view_back`: one `_sync_viewport` and the level, when the panel or the state ends it).
+    `test_the_panel_writes_no_focus_strands_or_xray_while_edit_points_is_on` fails if the guard in `_sync_viewport`
+    goes.
+  - The selection follows the picks parm (`adapter.picks`, read in `poll_spine` -> `_follow_picks`, compared by its
+    JSON, never written back): empty picks = nothing selected (Houdini's rule). A tree click still picks
+    (`spine_follow` -> `set_locks`, one undo step). An adapter without `picks` keeps following the record's
+    `lock_ids` (`_follow_state_locks`).
+  - Tool bar: icon cells (`ui_spine._Cell.show_as`); the cell that is on names itself from NARROW_PX; keys only in
+    tooltips. Strip: who (with the picked handles: "2 locks, handle 3 of hair_base_15"), Redraw (`toggle_redraw`:
+    `set_mode("redraw")`, off = `set_mode(<record's mode>)`; `held` is only "redraw"), Handles (icon, number, minus /
+    plus, auto), Tilt (icon + field in degrees, `set_tilt_deg` -> `adapter.set_tilt` for every picked handle, one undo
+    step; the same value writes nothing; "mixed" placeholder; disabled until a handle is picked), Reset shape.
+    No Move / Rotate / Scale cells: Houdini's handle owns T / R / E (the HUD shows the mode).
+  - Enter in the panel (`enter_key`): Edit points on, then Select -> Edit (`set_step`); never off. Esc in the panel
+    goes through the state's `escape` (Edit -> Select -> off); the radial menu still toggles (`toggle_tool`).
+  - Properties: a Tilt detail under Shape (`spine.tilt_detail`: "handle 3 12°, handle 4 30°"; several locks
+    "2 tilted: ...").
+- v0.2b Edit points redesign, B5' GUI checks with REAL input (2026-12-01; sandbox `tests/t96_b5_gui/`, `report.md`
+  there; GUI acceptance `tests/houdini/grooming/accept_v02b_gui.py` + `real_input.py`, rewritten for the node state):
+  - Real input is Win32 `SendInput` from inside the Houdini under test (`real_input.py`): keys go through Houdini's
+    own hotkey paths (posted Qt keys skip them: t90 / t91). It takes the user's mouse and keyboard focus, so it runs
+    only with the user's OK. Guards: a key or press only while Houdini is the foreground window and the window under
+    the cursor is ours (a window over it on the secondary monitor: `raise_top` first, SetWindowPos without
+    activation); the run stops when someone moves the cursor (it did once, safely). `hou.ui.paneTabOfType` /
+    `posToScreen` (network editor: origin bottom left) map points; `__file__` is not defined in a `-foreground`
+    script (Houdini exits silently on that NameError).
+  - Found and fixed: (1) Edit points entered in the viewport (Enter over the node, a double-click) left the panel
+    on Select all session, no strip / Tilt / Redraw: only `set_tool` hooked on the record. `poll_spine` now adopts
+    the state's tool (`_adopt_state_tool`: same node, not over Paint). (2) Shift + = is Houdini's viewport
+    "Turn On Viewport Subdivision" (`h.pane.gview.increase_subd`), run before the state saw "+": the state binds it
+    as its `handles_more` item's hotkey (`pk.MORE_HOTKEY`, context `h.pane.gview.state.sop.<hou.text.encode(STATE)>`,
+    the only binding; letters stay Houdini's). (3) The keypad comes as "PadPlus" / "PadMinus" (`MORE_KEYS` /
+    `LESS_KEYS`). (4) Houdini multiplies a drawable's point radius by its UI scale: radius r draws ~1.24 x r x scale
+    px (t91 S3 at 1.25 15.5 -> 24, t94 1.25 19.4 -> 30, t96 1.5 23.25 -> 43), so `handle_draw_radius` is one radius
+    for every scale (`HANDLE_DRAW_RATIO` = 15.5 x 1.25 / 24): measured 24 px at UI 1, 36 at 1.5 (it drew 43 px over
+    the 36 px hit area at 1.5 and ~19 under 24 at 1). (5) A deleted node: Houdini exits the state after the node is
+    gone, `_on()` was False in `onExit`, `_came_back` never ran and the record stayed on Edit points; `onExit` now
+    asks `_came_back` whenever the record has the tool on.
+  - Measured with real keys (Helen, final run 35 / 35 at UI 1, 15 / 15 at 1 and 1.5): T / R / E switch Houdini's
+    handle (mods tx / rx / sx), both picked handles move / turn / scale together, one "Transform Handle Change" step a
+    drag, 0 cooks during it, Ctrl+Z back to 0.0 cm. Y and M after E left the handle in scale (their meaning in
+    Houdini's xform handle was not looked up). D opens "Display Options" and changes nothing of ours. Enter, Esc (one
+    step a press, over the viewport and the panel), N / Shift + N, - / = / + / keypad, X (no panel write). Hover outline
+    0.03 s, tooltip 0.39-0.43 s. Ctrl on the ring: -60 deg. The Tilt field: Enter, Tab and a click into the viewport
+    each set the value, one step (the click away also drops the picked handles, a "Pick handles" step after it).
+    The undo walk of t90 section 3: every Ctrl+Z one step back (tilt, pick, move, pick ...), the state's picks and the
+    panel's selection follow; Edit stays until no lock is picked. 38 view writes while the tool was on, all the
+    state's, no flicker pair. A drawn lock from Draw lock entered while Edit points was on; Paint without a paint layer
+    refused (Edit points stays); another node selected, File > New and a deleted node end the tool, no traceback.
+  - The ring's dial reads a drag as an angle about the handle's centre on screen: a drag ALONG an edge-on ring (its
+    ellipse) turns it a few degrees only (-7 for a fifth of it): drag round the centre.
+  - At UI scale 1.5 the docked panel cannot go under ~570 px (its minimum; the desk gave 540): "docked at 400" holds
+    at UI 1 only.
+- v0.2b Edit points redesign, B6' fix round after the independent check t97 (2026-12-01; sandbox `tests/t98_b6_fixes/`,
+  `report.md` there; probes `tests/houdini/grooming/t98/`):
+  - The tilt turns each strand AFTER hairclump (`strand_tilt`, a prim wrangle between `clump` and `length_frizz`; it
+    writes nothing for a lock with no tilt). hairclump builds each clump's curve from its strands point by point, so a
+    turn made before it leaked along the lock: a flipped hair_bang_11 tilted 45 deg at 1/3 turned 8.3 / 11.1 deg at
+    2/3 / 4/5 where the rule says 0 (with clump 0: 0.02 / 0.0). After: 0.01 / 0.0; hair_back_05's 90 deg reads 88.6
+    (the 4 deg t3 used to lose was the clump). Near the root (share 0.2) a flipped lock's strands spread (IQR ~20 deg):
+    the root fade is per strand (`fit_blend`), so a strand's angle there depends on where it joins.
+  - grooming-check measures a tilted lock in its tilted frame (`qc_metrics.tilt_directions`, `tilted_frame`): the
+    turned / fold measure compares each hair segment with the direction the asked tilt gives it (spine tangent +
+    dangle/ds (t x offset), the turn per length ALONG the spine, the offset at the segment's middle), the drawn
+    lock's width / thickness axes turn by the tilt there; root fade from `fit_blend` when the hair has it. No tilt =
+    the numbers as before (control groom identical). Limits not moved. A 5 cm spike across hair_back_05 still fails
+    (0.278 tilted, 0.29 untilted); gentler faults (2-3 cm over a tenth or more) stay under 30 deg on that long lock
+    with 32 points a strand.
+  - Esc is a pure rule (`points_keys.escape_action`): during our drag it drops it and the held button does nothing
+    more until it is up (`GESTURE_CANCELLED`: the next event with it down started a box and wrote a "Pick handles"
+    step); during Houdini's handle drag it marks the drag cancelled (no write; Houdini's own handle still follows the
+    mouse until release); a second Esc does nothing; else the step. Esc while the right-click menu is open only
+    closes it: `onMenuPreOpen` marks the menu open until the next action / mouse / key event in the viewer
+    (`_menu_takes_esc`; Houdini's menu is its own window, Qt's popup check does not see it). A menu closed by a
+    click in another pane leaves the mark: the next Esc there is lost once.
+  - `onMenuPreOpen` relabels the items by step (`points_keys.menu_labels`): the template holds an id once, so Edit
+    said "Pick all locks".
+  - The HUD's handle mode follows T / R / E at once: after a key the state did not use, `_sync_handle_mode` reads
+    the handle's settings (`settingValue("translate" / "rotate" / "scale")`, `points_view.mode_from_settings`),
+    else the key (`points_keys.mode_key`).
+  - Several roots picked: within `GIZMO_CENTRE_PX` (16 x scale) of the handle's centre no ring is hit (the pivot is
+    the roots' mean, among their rings), and leaving a ring shows the handle at once (not deferred). Every picked
+    root is snapped onto the skin in the preview of move, rotate AND scale (`points_view.snap_roots`), as the commit
+    does.
+  - A drag on an unpicked handle writes its pick with the move at release, inside the move's undo group: one step.
+  - Panel: Enter in a strip field (Tilt, Draw lock's width / thickness / taper) lets go of the keyboard
+    (`ui_spine._gives_focus_back`; the panel's own Enter shortcut takes Return before the field, so it clears the
+    field's focus too and editingFinished sets the value on the way out). The narrow view bar puts its toggles under
+    the combos when one line does not fit (`GroomingUI._fit_view_bar`; at UI 1.5 and 540 px Deform lay over Color
+    by). `handle_draw_radius()` takes no argument.
+  - pytest's offscreen Qt has no font folder here unless `QT_QPA_FONTDIR` is set: text is drawn as boxes, wider
+    than real text, so widths that depend on words are measured with a script that sets it
+    (`tests/houdini/grooming/t98/panel_fit.py`), not in pytest.
+  - T / R / E never reach the state's `onKeyTransitEvent` (Houdini's handle takes them), and `hou.Handle.settingValue`
+    returned None for the xform's translate / rotate / scale: the HUD's mode is read from T / R / E in the application
+    key filter, over the viewer only (`_mode_key_seen`), never taking the key. Y is not followed.
+  - A handle drag snaps only the roots it MOVED: snapping a root a rotate about it left in place moved it 0.40 cm
+    (GUI h1).
+  - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
+    is busy and stops the run; `real_input` now names the window that took it.
+- v0.2b B7' after the user's second look (2026-12-03; sandbox `tests/t100_b7/`, plan block "B7'"; mockup C of t100, the
+  user's pick):
+  - Tips: fit_to_lock's `found_ratio` scales the offset of a face found BEHIND the asked place (towards the lock's
+    root; a flipped lock's root is pu 1) by the mesh's width here over there (`mesh_w`, never wider). `mesh_w` is the
+    mesh's width by place along the spine (node `mesh_width` on SPINES_RAW, from measure_samples; carried by
+    spine_flip): lock_width is measured by bands of distance along the mesh and a cap's last bands took in its wide
+    edge. strand_smooth smooths the offset as a share of lock_width (NOT mesh_w: that turned hair_base_03 and put
+    back locks outside, t100 qc3 / qc4). grooming-check `tip_end_wide_worst` (last 4 %, mesh sampled on its faces).
+  - Width / thickness per handle: `Lock.widths` / `thicks` (multipliers, `logic.section_*`, `set_section`), prim
+    arrays edit_width / edit_thick -> node `edit_section` -> point factors edit_wf / edit_tf (only once a lock has
+    one; `_KEY_SKIP_POINT_ATTRIBS` keeps them out of every lock's key, the prim arrays are in it when not empty).
+  - `thick_min` (setting, default 0.3, the user's pick): the strands' spread through the lock raised to thick_min x
+    its width, an oval across (`logic.thick_floor`), after Lock thickness x. 0.4 failed lock_outside (0.386).
+  - The MADE MESH (item 14, the user's call): `made_mesh` (VEX_DRAWN_CARDS) -> `MADE_MESH` builds EVERY lock (a drawn
+    lock's proxy card among them) from its edited spine: section = the measured section about the spine joined with
+    the mesh's own extents by place (`mesh_alo / _ahi / _mlo / _mhi` on `mesh_width`; either alone left hair out),
+    times Lock width / thickness x and the per-handle factors, raised to the minimum thickness, twisted and tilted.
+    Advanced: `mesh_sides` (Made mesh section: "8" oval, the default by the user's pick, "4" box, "2" flat ribbon;
+    the VEX reads the menu's TOKEN, `atoi(chs())`), `mesh_modelled` (Show modelled mesh: the mesh display shows the
+    modelled pieces, MESH_CARRIED, with the drawn locks' cards, for comparison; switch `mesh_view`). Prim
+    `card_lock`, `card_drawn`, `name`, point `piece`, vertex `uv` (B8'). It never feeds the fit, the regions or the
+    capture: output 1 is byte-equal whatever the section or view. Output 2 "Mesh" = MADE_MESH without the card
+    attributes, vertex N from a Normal SOP (`mesh_out_normals`, B8'); Publish writes it to
+    `<asset>_grooming_mesh.usd` (`PUBLISH_MESH_USD`, one Mesh prim per name under /groom_mesh, normals and st).
+  - The mesh display's merges (B8', t106 should fix 1): Houdini's Merge warns "mis-match of attributes" when an
+    attribute is on some inputs only. The modelled pieces get `card_lock` -1 / `card_drawn` 0 and lose uv
+    (`mesh_card_attrs`, `mesh_no_uv`), the made mesh loses uv for the view (`made_mesh_view`), the coloured mesh
+    loses piece and the card attributes (`mesh_display_attribs`) and, for `display` only, name (the merged strands
+    have none; the packed hair of `display_fast` has one). An attribdelete of an attribute that is not there warns
+    too ("no match"): delete only what the input always has.
+  - Edit points picks where a lock is DRAWN: `adapter.lock_shapes` (MADE_MESH triangles, cached per cook) ->
+    `points_view.ScreenMesh` (pick front-most by depth, `through` = nearest on screen; box by samples). Ctrl+A is a
+    state hotkey (`ALL_HOTKEY`); Esc in Select with picks picks none. Esc while Houdini's Display Options is open
+    closes it first (`_close_display_options` in the key filter, the user's call), the next Esc steps the tool
+    back; other windows get their Esc (`_esc_elsewhere`, not Houdini's main window or the panel's,
+    `points_keys.HOOKS["panel_window"]`). Orientation = the xform handle's pivot rotation (`pivot_rx / _ry / _rz`,
+    `_handle_matrix` builds with pivot_rotate); View follows the camera on draw. Record fields `orient`, `through`
+    (view state, not saved). Seen in the GUI (t100, t106): the handle takes the pivot rotation, Ctrl+A, Esc in
+    Display Options.
+  - The HUD's handle mode during a drag (B8', t106 should fix 2): Houdini's handle setting (translate / rotate /
+    scale, read at the drag's start, `_settings_mode`) first, else the parms the drag changed (`points_view.
+    drag_mode` / `handle_mode`: scale, then move, then rotate; in Local, Scalp normal and View Houdini lists rx / ry /
+    rz beside the t* / s* of a move or scale drag).
+  - HUD key column: Houdini's own key names only ("Ctrl+A", "LMB", "LMB drag", "esc"...); a word it does not know
+    ("click empty", "drag the ring") is drawn with "+" between words over several lines (t106 nit 4): the gesture
+    goes in the label.
+  - Double-click in Edit with several locks edits that one alone (`points_keys.solo`, LIVE["solo_from"]); Esc gives
+    Select with all the earlier picks. Where `_step_event` changes the step it sets that step's HUD template BEFORE
+    writing the picks: values for rows the template lacks raise KeyError in Houdini's HUD handler, and the state's
+    double-click and hotkeys after it did nothing (B7' GUI pass 2).
+  - Lock operations, each ONE undo step, in the right-click menu, the HUD and as state hotkeys (`LOCK_OPS`):
+    Duplicate Ctrl+D (`duplicate_lock`), Copy Ctrl+C (`lock_record`), Paste lock Ctrl+V at the skin under the mouse
+    (`paste_lock`), Paste shape Ctrl+Shift+V on the picked (`paste_shape`: the edit in the root frame, roots kept),
+    Remove Del (`remove_locks`: a mesh lock excluded, a drawn one deleted). A mesh lock's copy keeps its measured
+    profile as `card_widths` / `card_thicks`; Paste shape gives only the source's own edit. A copy's message names
+    three locks it took skin from, then "and N more" (`logic.names_text`, t106 nit 2); Draw's names them all.
+  - Mesh-only drag (`_live_mesh`): while the view draws no hair, a drag writes the moved handles with undo off and
+    cooks at most every `LIVE_MESH_S` (0.03 s), the data put back before the release's one undo step (and on Esc).
+    GUI tick ~0.05-0.06 s for 1 lock (61 locks 0.052 s); never in a view that draws hair (3.7 s for 61 locks).
+- v0.3 effects stack, B1 model (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B1 model": the contract for
+  B2-B4; pytest `tests/test_grooming_effects.py`):
+  - `groom_data` schema 8: `effects` (bottom = first applied), `effect_id_high`, `sections`, `section_id_high`. The
+    record and the pure rules live in `effects.py` (no `hou`); `model.py` holds them in `GroomData`. Base effects
+    (section, clump, tilt, length, frizz; fixed ids, never removed) are always there; Section shape is pinned at the
+    bottom (Q12); Lock tilt is always on and carries no influence. Base params link the lock's settings by
+    `"setting:<key>"` (Q3), so per-lock values keep resolving built-in -> defaults -> group -> lock.
+  - Migration 7 -> 8 makes the base stack in today's order and moves the node's `clump_size` / `frizz_amp` /
+    `frizz_freq` into it: `migrate(raw, legacy)` / `from_json(text, legacy=...)` take the scene's values, else the
+    HDA's defaults. Those numbers stay in the parms' units (scene units; frizz frequency over the whole strand) so a
+    migrated scene passes the same floats. New effects use cm.
+  - The `section` setting is a dict inside `overrides` (Q10's typed exception). `resolve()` returns numbers only,
+    `resolve_section()` the shape; `model.numeric(overrides)` for code that formats settings as numbers. Its built-in
+    is `"auto"` = today's section (S4: today's drawn lock fills its box), not "ellipse": a migrated drawn lock stays
+    unchanged (flagged to the lead for the user).
+  - Effect masks are MaskLayer rows of kind `effect_paint` / `effect_fill` with `parent` = the effect's id, ids from
+    the density layers' counter, kept at the end of `masks` by `_normalize`; `mask_layers` / `density_layers` never
+    return them, `has_layers` does. `grooming_masks` still tests `kind == "paint"` in `_write` (keeps a layer's data),
+    `PaintSession` and `publish_masks`: use `model.PAINT_KINDS` there before an effect is painted.
+  - A stored schema 8 stack with an effect kind or field this build does not know raises `effects.NewerEffect` (a
+    ValueError), as a newer schema does; an effect without a text kind, wrong types, NaN, a missing or doubled base
+    effect, a mask of a lost effect, a bad outline or section setting are cleaned without raising.
+  - Section tables: one shape model for `r_at`, `area`, `cum_area` and `area_map`: between two rays R^2 is linear in
+    the angle (a linear R put the map's points up to ~1 % outside its own radius).
+- v0.3 effects stack, B2 network (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B2 HDA"; sandbox
+  `tests/t109_v03_b2/`, `report.md` there; pytest `tests/test_grooming_effects_net.py`):
+  - Files: `tools/fx/grooming/effects_net.py` (pure: a lock's resolved stack as flat arrays, `pack_lock`, `acts`,
+    `stack_key`, `reaching_stack`, `KIND_CODES`, `STRIDE` 32 / `P0` 10 slot layout) and `apps/houdini/grooming_fx.py`
+    (the HDA's two Python SOPs, `legacy_of`, `read_data`, `set_solo`). The adapter only imports it: `read_data`
+    migrates with the node's own `clump_size` / `frizz_amp` / `frizz_freq` (hidden parms now, kept for that),
+    `cook_lock_keys` appends `fx_key` after the automatic roots' key (an effect edit never lays roots out again),
+    `_KEY_SKIP_ATTRIBS` takes every `fx_*` / `gfx_*` array, `fx_solo` is a skipped parm cleared by OnLoaded.
+  - Network: `fx_read` (after mask_read, before SCALP_REGIONS: per masked effect the point layer `fx_w_<id>` =
+    logic.mask_stack of its effect_paint / effect_fill rows, no opacity, and detail `fx_layers` = per lock a digest
+    of it over the lock's region points, "" where it is 0; writes nothing while no effect has a mask) and `fx_stack`
+    (between whorl_tag and lock_keys / groom_keys: per spine `fx_n`, `fx_kind[]`, `fx_p[]`, `fx_s[]` (hairclump's
+    size / tightness as text: hscript `atof()` gives the double the v0.2b parm gave, a float32 attribute would not),
+    `fx_r[]` (every ramp, (u, v) pairs, cm ramps in scene units), `fx_sec_u/_a/_R`, `fx_sec` (present, override,
+    full), `fx_key`). While effects are soloed it also writes `gfx_*` (the whole stack): `cook_lock_keys(groom=True)`
+    swaps them in, so output 1 and publish never see a view state; the made mesh reads `gfx_` when present.
+  - In the per-lock loop, `clump -> strand_tilt -> length_frizz` became `_effects_stack` (S1): `fx_begin` (block
+    begin, feedback) / `fx_meta` -> `fx_cur` (detail: the pass's record) -> `fx_switch` by kind (0 pass, 1 section,
+    2 clump, 3 tilt, 4 length, 5 frizz, 6 curl, 7 kink, 8 bend = `effects_net.KIND_CODES`) -> `fx_end` (count =
+    `fx_n`) -> `fx_any` (fx_n 0 skips the loop). Each effect reads its record from input 1 and its painted layer at
+    the strand's root from input 2 (`region_cut`: xyzdist + primuv of `fx_w_<id>`, the lock's own prims). Clump =
+    `fx_clump_blend` (per strand blend = blend x weight x variation) -> hairclump `clump` (level 1, v0.2b's) ->
+    `fx_clump2` / `fx_clump3` (Clump Within Clumps on clumpid / clumpid2, out clumpid2 / clumpid3; switched by the
+    effect's levels); `clump_id` stays level 1's, clumpid2 / 3 are dropped by lock_clean. Length and Frizz are
+    v0.2b's length_frizz code in two wrangles (P is float32 between them: the same bytes). Curl = `fx_curl_rule`
+    (16 points a turn, cap 400) -> Resample only `fx_res` strands (`fx_curl_res_any` skips it when none) -> helix in
+    an RMF whose first axis and phase come from the strand's finest clump id (a clump curls together: S2's ringlet),
+    `phase_random` scatters. Kink: noise on the frame's two axes x 2.18, frequency limited to 1 / (2.7 x segment).
+    Bend: per segment, down mode with a soft approach (th -> to_down x (1 - exp(-th / to_down))). Curl and Kink fade
+    in over the first `effects_net.ROOT_FADE_CM` 1.5 cm. Section = `fx_section_rank` (S4's polar re-rank, golden
+    offset per root_spread strip, the strand weight `fx_sw`, its length) -> `fx_section` (area map, section box,
+    root fan re-aimed) -> drop the helper attributes.
+  - Weight (plan section 3): `fx_strand_w` = opacity x layer at the root x pick (`rand(lock_id x 7919 + primnum,
+    seed, 1) < amount`), x the effect's ramp at the point (arc share, or cm). An effect with no influence gives
+    exactly 1.0 and variation 1.0, and the VEX branches on `!= 1` before any multiply: a migrated scene runs the same
+    float operations as v0.2b.
+  - Effects whose numbers move nothing (`effects_net.acts`: Frizz value 0 or amplitude 0, Length x1 with no random
+    factor or cull, Kink / Curl amplitude 0, Bend 0 deg) are neither run nor keyed: the base Frizz amplitude edited
+    on Helen (frizz 0 on 60 locks) regrew all 61 locks for one that changed.
+  - Made mesh: `made_mesh` takes `fx_stack` as input 2; a lock the Section shape reshapes (drawn, or Override mesh)
+    gets a ring of SECTION_RAYS (128) points: the shape itself when every strand takes it whole (`fx_sec` full:
+    opacity and amount 1, no ramp under 1, no mask), else per ray the larger of today's box and the shape (Q13 D).
+    Every other lock keeps its `mesh_sides` ring, byte for byte.
+  - Byte-equal (single-threaded, output 1, P + GROOM_ATTRIBS + topology): sh020 / sh025 at rest and at frame 30
+    deformed: equal SHA-1 in every run of both builds. Helen fresh and Helen edited: the v0.2b build ITSELF is not
+    run-stable single-threaded (3 hashes in 3 runs on Helen fresh, 3 in 5 on Helen edited, the same 9-10 crown /
+    base locks: 13 15 17 20 44 47 51 52 53 and 59); every hash this build gave is one the v0.2b build gave.
+  - grooming_masks: `MaskData.value` / `coverage` and `_write`'s kept layers use `model.PAINT_KINDS`, so an effect's
+    paint is read and kept. `PaintSession` and `publish_masks`' "painted" still test `== "paint"` (the panel's).
+  - Measured (t109, Helen; the plan's B2 block has every number): one effect on one lock 0.10-0.29 s (display), on a
+    lock that also carries a Curl up to 0.49 s (over the 0.3 s stroke limit: ~3x points); Q16 B at 0.16 turns/cm
+    1.77x cook, 2.87x points; mask leak 0; hair outside a Section shape's made mesh 0-0.024 %. sh025's shot measure
+    fails with a Curl (+0.13 cm, limit 0.1), traced to the back locks the piece deform already moves off their mesh.
+  - Not built: a clump level's `profile` ramp (hairclump's profile is a ramp parm, not per lock), Show influence,
+    reporting capped curls. Solo regrows every lock on the display (the base effects stop running).
+  - The cache keeps prim `fit_blend`, `clumpid2`, `clumpid3` for grooming-check (`build_hda.CACHE_KEEP_ATTRIBS`, the
+    lead's call): +0.5 MB on Helen, cook unchanged; output 1 still carries the contract only. Clump levels must get
+    smaller: a level as large as the one under it gives fewer ids than it (hairclump's Clump Within Clumps).
+- v0.3 effects stack, B3 panel (2026-12-03; plan `docs/plans/grooming_v0_3.md`, block "B3 panel"; sandbox
+  `tests/t110_v03_b3/`: grabs, contrast, `gui_steps.md`; pytest `tests/test_grooming_effects_panel.py`):
+  - Mockup A of t107 with C's selection across tabs. The controller's part is the mixin `effects_panel.EffectsMixin`
+    (selection kinds `effect`, `effect_mask`), the view's `ui_effects.py`, the adapter's `apps/houdini/grooming_effects.py`
+    (`effects_*`, one undo step each, `config.UNDO_EFFECT` labels; re-exported by `grooming_adapter`). All three are LF;
+    `controller.py` / `ui.py` (CRLF) only got hooks.
+  - The lock rows picked on the Locks tab stay the reach selection (`reach_from`) while an effect is picked:
+    `lock_ids_of(effect)` returns them, so Edit points' strip, F and focus keep their locks; the Effects tab dims what
+    does not reach them; Section shape edits THEIR `section` setting (nothing picked: All locks). Going back to the
+    Locks tab with an effect selected fires the tree's selection again (a click on the same row fires nothing).
+  - `ui.set_selection` with an effect kind leaves the tree alone; the controller calls it after `select_effect`, or the
+    picked stack row was never highlighted (first grab).
+  - Stack rows are widgets in a scroll area. `ui_effects.show_effects` skips the rebuild when rows, head, compact and
+    scale are what it showed (`_fx_shown`): rebuilding on every refresh left thousands of deleteLater'd widgets, which a
+    later `QTest.qWait` destroyed in one go (5,410 in 0.33 s) and starved the 150 ms busy timer of
+    `test_ctrl_z_in_the_panel_and_the_loading_line` when look / spine / layers tests ran before it.
+  - An effect's paint mask paints with the density brush: `grooming_masks` tests `model.PAINT_KINDS` (`_paint_layer`,
+    `PaintSession`, `publish_masks` here; `MaskData.value / coverage` and `_write` are B2's lines); `layers.paint_needs` /
+    `_selected_layer` take the `effect_mask` selection; Paint on an effect mask switches the scalp view to the layer.
+    The mask row's Properties are `ui_layers.layer_props` with Blend / Opacity inserted under the head.
+  - Solo is B2's `grooming_fx.set_solo` / `solo_ids` (parm `fx_solo`, space-separated ids, undo off); Color by
+    influence is a stub parm `effect_view` (int, -1), not in the network yet. Without them `grooming_effects._VIEW`
+    keeps the value and the result line says in amber that the node does not run / draw it yet (`effects_network`).
+  - "Drawn" on a preset key is ONE step: `effects_section(..., outline=points)` makes the outline and names it in the
+    spec as `"section:new"`. The editor refuses a non star-shaped outline before writing (drawn red with the reason).
+  - The 400 px case: narrow with Edit points / Draw lock on, `ui_spine._fold_tool_bar` moves the Tool bar's cells into
+    the strip's first line (slots in its `_Flow`s) and hides the Tool bar row and its line (`ui._tool_line`).
+  - Qt clips a combo's text: Color by's minimum width is measured with the combo's own font + 84 px (z) when
+    "Influence: <effect>" is added (z.font("body") measured short: "Influence: Cur").
+  - Mask ids start at 0 (the base layer is -1) and Lock tilt's effect id is 0: test ids with `is not None`.
+  - Edit points' Section mode (U; the user's pick A of t110, 2026-12-04; plan "B3 panel: Section handle mode, built"):
+    `points_keys.MODES` has "section"; in it Houdini's xform handle hides and the rings / grips show and take presses,
+    in T / R / E they neither draw nor hit. A drag anywhere is a section drag (`section_drag`: tilt 2 px a degree,
+    Shift width, Ctrl + Shift thickness; `falloff_weights` with [ / ]), one undo step at release. U, [ and ] are the
+    hotkeys of state menu items (`mode_section`, `falloff_*`): checked free in Houdini 22's default keymap where the
+    state runs (t110 `section_mode/hotkeys.txt`); digits are NOT free (1-5, 7, 9 select modes run first), so typed values
+    stay in the panel's strip fields. In Section, `_sync_handle_mode` changes the mode only on T / R / E: the hidden
+    handle keeps its old setting, which any other key read back.
+  - User look note 8 (plan "B2, user look round"): a section drag's tilt sign follows the view, per picked handle at the
+    drag's start (`points_view.section_tilt_sign`: the side of the section the viewer watches, the side facing the
+    eye or the top end-on, moves the way the mouse goes). A fixed + turned it the wrong way from the tip side and
+    side-on. Proof without a GUI: sandbox t109 `t109_tiltsign.py` (set_tilt + the made mesh projected by a camera).
+  - Note 7: a section drag is live like T / R / E (`_live_section` -> `_live_write`, shared with `_live_mesh`): undo
+    off, at most every LIVE_MESH_S, in a view of meshes only, or anywhere with the state menu's "Live hair while
+    dragging" (`pk.STATE.live_hair`, off). Tilt adds and width multiplies, so each tick starts from the data before
+    the drag (`relative=True`), and the release puts it back before its one undo step. A tick costs the write
+    (6.5 ms) plus the whole groom's cook, not the lock's: guide 34 ms, mesh 60 ms (`made_mesh` is ONE detail wrangle
+    over all 61 locks, 25 ms), hair 57-125 ms on Helen (t109 `t109_livetick.py`, perfMon).
+  - After B2's merge: solo is `grooming_fx.set_solo` (no stub); Show influence is still a stub. The Clump Properties
+    warn when a level is not smaller than the one it nests in (`EffectsMixin.clump_size_warnings`, B2's t109 numbers),
+    and "Effects on this lock" uses `effects_net.acts` for "its numbers move nothing here".
+  - GUI pass (real input, 2026-12-04; plan "B3 panel: real-input GUI pass"): never leave Houdini's xform handle hidden
+    while Edit points is on: Houdini's T / R / E then start its transform tool and end the state. Park it instead
+    (`_park_handle`: shown, disabled, behind the camera); `disable()` alone drew a grey handle and `show(True)`
+    enables it again, so `_handle_enabled` runs after every show. A stack row is never rebuilt by a selection change
+    (a press would delete the pressed row); a row press focuses the pane (F2 / Del). UniKey's Telex rewrites W, [ and
+    ] (to ư / ơ, by context) before Houdini sees them: do not map those letters back (tried: W raised the falloff).
+  - After t113 (plan "B3 after t113"): Show influence is hidden until v0.3.1 (the user, 2026-12-04) behind
+    `config.SHOW_INFLUENCE`; keep the code and `effect_view`. Solo text says the build's rule (other added effects stop,
+    base effects run; `effects_panel._soloed_out`). Adapter setters return `effects.SetResult` / `NewId` with `cleaned`.
+  - Round 2 (2026-12-04, the plan's "B2, round 2"): while a slider drags a curled lock (drag_seg), the Curl resamples at
+    `effects_net.CURL_DRAG_POINTS_PER_TURN` 6 a turn (`fx_cur` writes `fx_drag`): ticks 0.53-0.65 -> 0.21-0.29 s on
+    hair_back_05; the release grows it at 16. A committed edit on a curled lock is still 0.29-0.55 s (its full regrow;
+    a prefix cache is not built). Do not write an effect's points as one array + a point wrangle on curled strands:
+    each apply copies the strand's array per point (75-80 ms on hair_back_05), slower than setpointattrib.
+  - Solo keeps the base effects running (`grooming_fx.solo_view`): it hides the other ADDED effects, so a lock whose only
+    added effect is soloed regrows nothing (all 61 locks, 3.1 s, before).
+  - Kink's gain follows the noise cycles a strand spans (round 3, the lead's call): `effects_net.kink_gain(c)` =
+    1 / (1 - 0.75 exp(-sqrt(c / 0.8))) on top of x 2.18, c = length x mean limited frequency, held at >= 0.2. Fitted on
+    Helen (0.1-1.5 per cm); the reached / asked amplitude is 0.99-1.02 at every cycle count (was 0.58 at 0.3 cycles).
+  - The cache also keeps prim `fit_u0` (round 4): a cached point's u along the lock is lerp(fit_u0, 1, i / (n - 1)) while
+    no later effect resamples or cuts its strand. Judge a section at the point's own u: a slab round a station on a
+    lock that narrows fast near its tip reads the hair short of an outline it fills (B4's first Section reading).
+  - Keep every strand ONE run of points in prim order (every reader of the cache assumes it): a SOP that rebuilds only
+    some prims (Resample on a group) writes their points after the others. Curl's Resample is followed by a Sort by
+    vertex order (`fx_curl_res_order`); without it t113 read 16 Helen locks as flung 20 cm (round 6). Check a new node
+    that changes point counts with strands read through their own vertices.
+  - Round 7: a reshaped lock's made mesh keeps only the rays its shape needs (`effects_net.section_rays`, ring points
+    on the SHAPE's rays: a physical-angle ray set missed a box's corners); an added Length sets only `fx_lm` in its prim
+    wrangle and `fx_length_points` places the points (v0.2b's per-strand loop was ~330 ns a point on curled strands);
+    the base Length keeps v0.2b's code. In a prim wrangle over long strands, prefer per-point work in a point wrangle
+    reading C++ helpers (primuvconvert, primintrinsic) to loops over the strand.
+  - Round 8: a lock with 2 effects or more keeps its strands under its top effect and after it (LockCache `under:`,
+    `fx_prefix_tap` / `fx_prefix_load` (since W3: the loop's emissions and `loop_feed`), `fx_pkey` -> lock_keys' `fx_prefix_key` / `fx_start`). An edit of the top effect,
+    or an effect added on top, runs that effect alone on them (curled hair_back_05: 0.56 -> 0.17 s, added 0.65 -> 0.25 s;
+    bit-identical to a full regrow). Edits lower in the stack still regrow the lock.
+- v0.3 effects, B4 check (2026-12-03; plan block "B4 check"; skill grooming-check; pytest
+  `tests/test_grooming_check_effects.py`): `qc_metrics.py` measures each effect against its own parameters by cooking
+  output 1 with the stack up to the effect and up to the one under it (effects above off), strands paired by
+  (lock_id, id); the v0.2b checks run on the base groom (added effects off) with their limits unchanged, and only when
+  `stack_reasons` finds the stack doing more than today's. What the network must keep for it: every effect honours
+  `on = False` (base ones too); output 1 keeps `lock_id`, `id`, `fit_blend` and `clump_id` / `clumpid2` / `clumpid3`;
+  MADE_MESH keeps `card_lock` and is made ring by ring, one ring per spine point (the Section check reads its frame and
+  size from the ring). Frizz's references are today's noise (FRIZZ_GAIN 0.216, FRIZZ_CROSS 0.794 a cycle, pooled):
+  a change to `length_frizz` moves them.
+- v0.3 acceptance, B5 (2026-12-04; plan block "B5 acceptance"): `tests/houdini/grooming/accept_v03.py` and its parts
+  `accept_v03_{eq,persist,check,fx,opts}.py`, hython only. Byte compares need `HOUDINI_MAXTHREADS=1`, and on Helen the
+  v0.2b build itself takes 2-3 hashes in 5 runs (locks 13 15 17 20 44 47 51 52 53): grade lock by lock against several
+  v0.2b runs, never one. A recook step that brings a lock back to an earlier state takes it from the cache (changed, not
+  grown). The publish needs the scene inside a `04_grooming` folder: copy it into the sandbox first. publish.json lists
+  the effects (`effects_record`); the publish warning names a soloed effect.
+- v0.3 fix round, W1 panel and HUD (2026-12-06; plan block "W1 Panel and HUD: result"):
+  - The panel keeps labels and values; explanations are tooltips (notes 3, 21). A line that comes and goes must not
+    move what is under it: the Effects tab's reach and solo share one status line of fixed height (`FxStatus`); an
+    effect's On button reads On / Off with the eye's state, "not soloed" sits in the subtitle.
+  - Resets live in right-click menus (notes 23, 25): a setting row has no source words or reset icon (bold / grey says
+    it, the tooltip says where the value comes from, `_SettingRow.reset_actions`); a lock row's menu has Reset settings
+    and Reset shape for every picked row.
+  - A picked lock keeps its colour swatch while Edit points is on it (note 24), and nothing rebuilds the tree for an
+    "editing" mark: a pick in Edit points refreshes the tools only (`poll_spine`), which was the flicker of note 10.
+  - The Effects tab's reach follows the selection whenever it is lock rows (`_sync_reach`): picks made in the viewport
+    or Edit points set the selection without `note_lock_selection`.
+  - HUD keys: W1's grouped rows (note 15) in Houdini's own key names (B8'): a modifier or a gesture goes in the label
+    ("Width x: hold Shift", key "LMB drag"); `test_hud_rows_per_step` holds every template to known names.
+  - Parm help (note 59): `build_hda.PARM_HELP` is the one source of every template's help and of the Help section
+    (`help_section`, F1). A new parm needs an entry (the build stops with KeyError otherwise): a shown one in the
+    artist's words (what it does, unit, raise / lower, cost), a hidden one starting "Internal: ".
+    `tests/test_grooming_parm_help.py` checks it without Houdini (a stub hou).
+- v0.3 W2 phase B part 1 (2026-12-06; plan block "W2 phase B part 1", sandbox `tests/t119_w2b/`):
+  - Root relax: Taubin (lambda 0.5 / mu -0.53) was tried and NOT kept. It halves the root's pull to the inside of a
+    bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
+    kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
+    smoothing change on grooming-check's per-lock kink, not on the first joints.
+  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay). Stratified ranks (`(r + rand) / m`,
+    or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
+    `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
+    drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
+    placement, so a rank change passes or fails by seed (end ranks held, or the width axis only: 0.300-0.328 over 3
+    seeds each). Not kept; the user decides (plan block, item 2).
+  - Thickness -> Depth: schema 9 (`depth_cm`, `depths`, settings `depth_mult` / `depth_min`, migration 8 -> 9 renames
+    them everywhere they lived). The words read Depth (a strand's Thickness keeps its word). Still "thick" as code
+    names: the adapter's `thick_cm=` kwargs and the panel / points_keys field `thick_cm` (`spine.LOCK_FIELD` maps
+    it), and the network's `lock_thick` attribute. `CACHE_NET_VERSION` gets `-depth-1` (the network reads the new
+    prim names).
+  - Drawn locks: `width_ramp` / `depth_ramp` ([[u, value]], `logic.clean_ramp`; [] = the Tip taper, byte-equal);
+    adapter `drawn_ramp` / `set_drawn_ramp`. No editor yet (W1).
+  - Display D (P7): with focus, an unpicked lock draws as its made mesh's outline (`made_outline_*` -> input 2 of
+    `hair_packed`, `_outline_fragments`); the Pack SOP needs `transfer_attributes="name"` and `packedfragments=0` to
+    give PackedGeometry the Python SOP can embed.
+  - Entering Paint recounts for the density / roots views (`reroot(cook=True)` in `onEnter`, note 34).
+  - grooming-check: `mesh_fill` + five checks (`lock_inside_worst`, `lock_fill_w_low/high`, `lock_fill_d_low/high`).
+- v0.3 W3 speed (2026-12-06; plan block "W3 result"; sandbox `tests/t118_w3/`): the per-lock loop is a COMPILED
+  block (`_compile_loop`, For-Each `multithread` 1): locks cook side by side (Helen, cold 5.75 -> 1.41 s, ten locks 1.42 -> 0.38 s, an effect on all locks ~1.1 ->
+  0.2 s; one lock gains nothing).
+  - What a compiled block refuses, and how the loop meets it: no Python SOP inside (the cache's loads are packed
+    before the loop by `loop_feed` / `cook_loop_feed` and taken per lock by `_feed_take`; what the loop keeps leaves
+    it packed, tagged `emit` (`_emit`, `config.LOOP_EMIT`: strands, auto, thin, under, top) and `loop_store` /
+    `cook_loop_store` puts it in the LockCache in the old order); every input from outside comes through a Compile
+    Begin (`loop_compile_in_<src>`) and a Fetch Input block begin (`loop_in_<src>`, inner loops `fx_in_<src>`);
+    geometry read by path in an expression (`prim("../x", ...)`) becomes a spare input (`_spare_refs`, `prim(-1, ...)`);
+    hairgen's and hairclump's switches are baked to the branch the loop always takes (`HAIRGEN_SWITCHES`,
+    `HAIRCLUMP_SWITCHES`, `_bake_switches`): the compile pass walks every input of a Switch and their unused branches
+    hold Python SOPs. A compiled Switch still cooks only the input it takes. If an artist-facing parm ever feeds one of
+    those switches, the table must follow it.
+  - hou.Node wrappers: compare with `==`, never `is` (`_build_groom`'s rewire missed every input and output 1 cooked
+    the display's locks: GROOM_REST after a display cook 2.4 s instead of 0.23).
+  - The effects stack: a feedback loop over the passes UNDER the top effect, then the top effect's pass alone
+    (`fx_top_*`, `VEX_FX_CUR_TOP` reads the pass from `fx_kind`'s length). Every lock with an effect (one effect too)
+    keeps its strands under the top effect and after it (`under:` slot, `fx_pkey` = `FX_NO_EFFECT_KEY` for one
+    effect), so adding an effect on top runs that effect alone. `lock_keys`' `fx_load` says the prefix is loaded
+    (`fx_start` alone cannot for a one-effect lock). Cost: the live cache on Helen fresh 378 -> 669 MB (both prefix
+    states of every lock).
+  - `_splice_merge`: an attribute another lock brought into the merge is skipped for changed parts that lack it.
+  - `lock_infos` reads spine points in bulk (`_spine_point_values`): the panel's release 0.39 -> 0.30 s.
+  - Bytes: output 1 single-threaded (`HOUDINI_MAXTHREADS=1`) is byte-equal to the lead's 99915bc single-threaded
+    (digest 10f8bf127f4df0e7); multithreaded the lead itself differs 2.2e-5 from single-threaded (hairclump), so
+    compare multithreaded runs with a tolerance.
+  - The HDA file is 2.4 x larger (184 -> 435 KB): hairgen / hairclump inside the loop are unlocked to bake them.
+  - Q16 B's cost (`i4_cost_curl_kink_cook`) is graded against v0.2b's cold cook of output 1 (`fx_fullcook_base*`),
+    as `config.CURL_TARGET_COOK_X` says (the user's call, 2026-12-06): against this build's own base it read 2.34,
+    since the compiled loop made the base ~4 x faster while the two cache merges (`hou.Geometry.merge`,
+    single-threaded, 0.71 s each at 12 M points) grow with the points. Curl + Kink: 3.58 s = 0.60 x v0.2b's 5.94 s.
+- The scalp under the groom changing (v0.3 W2C, notes 33 / 36 / 37, 2026-12-06; sandbox `tests/t121_w2c/`; plan block
+  "W2 phase B part 2c: scalp"). Rules in `scalp.py` (numpy), the node side in `apps/houdini/grooming_scalp.py`:
+  - Masks (`mask_layers`, effect paint too) and the frozen split (`regions`) are stored per point of the fine scalp.
+    On another grid (Region subdivisions, Region smoothing, a new scalp input) they are carried, never re-split:
+    by uv when both grids share one (`scalp.uv_shared`: the uv matches fit a move / turn / uniform scale within
+    max(1 cm, 3 x the grid's gap)), else by the closest position; one line says which and the share that is a guess.
+    Before, a split read on a coarser grid lost locks (level 2 -> 1: 19 locks) and masks were read by position only.
+  - Update regions records the input scalp on the frozen geometry (`scalp_sig`, `scalp_digest`, `fine_digest`, a
+    `uv` per frozen point). A split without the record (a scene from before) on the same grid is read as before, byte
+    for byte (old scene output 1 byte-equal); on another level it is carried by position.
+  - The frozen points are prim CENTRES: match them against the new grid's prim centres and prim uvs. The same input
+    scalp on another grid keeps the points where they are (exact); a changed scalp places them by
+    `scalp.carried_places` (the fit of the matches, seams left out, when its median residual is within a cell
+    (`cell_size`: sqrt(area / prims), never a median of prims: half of Helen's fine prims are ear slivers), else the
+    matches). Matched to the grid's POINTS they fell half a cell off and the union carry (`carry_owners`) gave each
+    lock its neighbours' prims: a scalp scaled 1.1 moved lock shares by 16 % (max 102 %); now 0.
+  - `cook_frozen` carries once per (split, grid) and caches it (`_CARRIED`): the first cook after a change costs
+    1-6 s on Helen, then nothing.
+  - Region smoothing (`region_subdiv_method`, Advanced; Display > Scalp grid): Flat (Bilinear) is the parm's default
+    so a scene saved before opens unchanged; OnCreated sets Smooth (Catmull-Clark) on a node made now
+    (`new_node_smoothing`, not on a pasted node holding locks). CC points are projected back onto the input scalp
+    (`scalp_cc_project`, uv `scalp_cc_uv`); roots still sit on the grid's flat quads between them: up to 0.013 cm off
+    the scalp at level 2 (bilinear 2e-5).
+  - A changed scalp input (`scalp_change`, on load and as the File menu's Fit tooltip): topology / size / move against
+    the record. Fit to the new scalp (`fit_to_new_scalp`, one undo step) moves drawn locks (curve, width, depth),
+    edits (handles x s), detection roots, the masks' stored points and the split's points by the fit; the split keeps
+    the old `fine_digest` so it is still carried until Update regions. Drawn lock roots re-snap to the skin in the
+    network without it (`cook_drawn_locks`). Update regions on a scaled scalp before the hair mesh matches it loses
+    locks (Helen x1.1: 17, x0.9: 20): the line says to wait for the hair mesh.
+- Out-of-focus outlines (P7 D) go through `made_outline_keep` (W4, 2026-12-06): a Python SOP that keys the outline on
+  what the made mesh and its colour read (`build_hda.outline_reads`: the quoted names in VEX_DRAWN_CARDS +
+  VEX_OUTLINE_COLOR, "g" prefixed too, and their `ch("../")` parms) and reads `made_outline_pack` only for a new key.
+  A frizz edit with a lock in focus recooked every lock's made mesh before (~55 ms a release). The pack must not be
+  wired as an input: a Python SOP cooks every input first. A new attribute the made mesh reads only needs a quoted
+  name in its VEX. Check: hython `tests/houdini/grooming/accept_outline_keep.py`.
+- Other locks while editing (the user's pick of the t164 X-ray sheet, 2026-12-09; Settings > "Other locks while
+  editing", panel prefs `others` / `edit_xray`, sent to the hidden parms `others_mode` / `edit_xray`, undo off, in
+  `_KEY_SKIP_PARMS`, also while Edit points runs): **Ghost** (default; replaces the sheet's "Dim") = each lock's made
+  mesh with point normals, in its own colour, Alpha `GHOST_SURFACE_ALPHA` 0.2, packed per lock (`made_ghost_*`, kept
+  by `cook_outline_keep(..., source="made_ghost_pack")` with its own tag); **Outline** = P7 D's wire; **Nearby** =
+  that wire only for locks with an outline point within `NEARBY_CM` 3 of a lock in focus (`made_near`, `pcfind`,
+  read by `_near_locks`; 35 of 60 others round hair_bang_01, mostly the crown); **Hidden** = none (packed prims stay,
+  empty). The switch `outline_in_use` picks none / outline / ghost. Ghost is lit and translucent only because the
+  display embeds it inside packed prims: a SimpleDrawable or GeometryDrawable drew no alpha or flat (t164).
+  "Edited locks in X-ray" = the points state's SimpleDrawable (`_xray_edited`, `setXray`) of the picked locks'
+  `made_outline_lines`, white, redrawn on the parm's change. Grabs: sandbox `t164_tip/xray/modes/`.
+- L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
+  tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
+  `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI
+  `tests/houdini/grooming/accept_lb_hotkeys_gui.py`.
+- **A crumb of the hair mesh is not a lock** (v0.3 patch, 2026-12-07, t139). Skin no root oval covers goes to the hair
+  mesh lying nearest it, whatever that mesh's size: the Goat's 0.02 cm neck piece (nearest other mesh 3.2 cm away) held
+  180 cm2 and grew 53,988 strands (26,994 by area + 26,994 start extras, its skin being all "floating"). Rule
+  `logic.crumb_flags`: spine under `config.CRUMB_CM` 0.5 AND under `CRUMB_SHARE` 0.1 of the longest piece (wrong Units
+  must not drop real locks). Shortest real lock: Goat 10.6 cm, Helen 13.2 cm. Detect makes no lock of it; a lock an
+  older Detect stored grows nothing (`assign_pieces(crumbs=)`, so its skin is bare until Detect) and Detect removes it,
+  not as missing. Preflight and the assign SOP warn; it is not counted as undetected. Crumbs still count in
+  `unique_names` (a per-lock-named mesh holding a crumb loses its name, as before).
+- Preflight also warns when a spine winds over its mesh (`logic.winds`: turns over 400 deg AND longer than 1.7 x the
+  piece's bbox diagonal). The Goat's forehead tuft (two-tipped crescent): 48 cm, 478 deg, 1.94; real locks at most
+  340 deg, 1.51. Warning only: such a mesh is a model error the user redraws (the user, 2026-12-07); no tool-side fix. A closed piece is no sign of trouble: all 61 Helen locks and 48 of the Goat's are closed.
+  Check: `accept_v03.py --only crumb`, `tests/test_grooming_crumb.py`.
+- A5 panel (note 63, the user's pick, built 2026-12-07; the plan's "Note 63: A5 built"): `cells.py` (controller mixin,
+  first in GroomController's bases so its `show_effects` calls `super()`) and `ui_stack.py` (cells painted by the
+  delegate, stack rows, toolbar switch, press / drag / menu / delete); `ui_effects.py` keeps only Properties' effect
+  parts and `build_tools`. Stack items are keyed (kind, (owner, id)) by `ui_stack.stack_key`; `ui.show_guides`
+  refreshes open Guide stacks in place, deduped by the state's repr (a rebuild under a pressed row ends the press);
+  `show_target` resets that cache. Lock rows expand only when in `expanded` or the row just opened
+  (`ui._open_key`, set by `open_row`). Row heights differ: `setUniformRowHeights(False)`.
+- The window's sheet is scoped by a property (`ui.ROOT` = `QWidget[monofxPanel="grooming"]`), never by its
+  objectName: GUI Houdini renames a docked Python panel's root widget `QT_Feel`, and `QWidget#GroomingWindow ...`
+  rules matched nothing live (labels at 12 px whatever their role) while offscreen they did (t128 probe).
+- A5 look B (the user's pick "B", built t128, 2026-12-09; the plan's "Note 63: A5 look B built"): Houdini's own colours
+  come from its `pluto_<role>` app properties through `theme_tokens.py` (guards as A5, the module names rebound by
+  `ui.apply_theme`; outside Houdini nothing changes): a new palette colour needs a line in `theme_tokens.palette` or it
+  stays MonoFX's in Houdini. Properties are folder tabs (`_FolderTabs`, pref `props_tab`, every page built so in-place
+  updates still find their rows); tight below `TIGHT_PX` 320 of layout width. A `_WrapRow` answers its height through
+  its grid (`_WrapGrid.heightForWidth`): Qt asks a widget's layout, so the widget's own heightForWidth left it 0 high.
+- Local region update speed (v0.3 patch, 2026-12-07; sandbox `tests/t144_regions_speed/`): a Width / Depth edit on
+  char_Goat_Little (76 locks, 95 k skin prims) cost 6 s in the GUI and 10-15 s in hython; the answer is the same to the
+  byte (both Goat scenes, 12 edits single-threaded, regions / data / outputs 0 and 1 against the build before; pytest's
+  local = full trials). What it keeps, and why each is safe:
+  - `_LAST_SPLIT[12]` `given`: per lock under 1 the skin it gave up, with its key; reused for a lock whose root, oval,
+    group, Influence, mask and first-split territory are the same (`_shrink_given(reuse=)`).
+  - `region_mesh` cooks only the locks whose inputs changed (hidden parm `region_mesh_ids`, set and reset with undo
+    off around one cook; per lock key: its piece's prims, points and P, or a drawn lock's spine; the scalp's digest):
+    their columns are spliced into the last `MeshNear` after checking the layout, else a full cook. Nothing changed: a
+    NEW MeshNear on the same arrays (callers compare the mesh before and now by position, never by identity: the same
+    object skipped region_candidates' mesh pass, 12 points off).
+  - The fine scalp (`_scalp_info`: vertex tables, centres, groups, digest, a per-scalp cache dict) while SCALP_FINE has
+    not cooked again and P is the same; centres and groups are `logic.ScalpList` (a list keeping its read-only numpy
+    array and a `memo`: `_roots_on_skin`'s prim per root). Per-scalp caches in logic: each root's distance column,
+    oval cover, past-reach column (`region_candidates`, `overlap_owners`).
+  - `MeshNear.matrix` (`_mesh_matrix`, read-only, one per MeshNear) and `.uniform`; `_write_split` keeps the owners
+    and weights it froze (`_LAST_SPLIT[13]` / `[14]`) and compares lists instead of reading 95 k points back.
+  - `update_regions` pauses Python's cyclic GC (its full collections cost 0.05-0.2 s at random); everything else is
+    the same arithmetic in numpy, broadcast in the same order (`_OvalRows`, `_nearest_cells`, mask arrays in
+    `_shrink_again`): a min / argmin of the same values, never a sum in another order.
+  - Not done (risky for byte-equality): caching `_settle` / `_shrink_again` across edits.
+  - hython, `t144/py/timing.py`, medians of 5 (machine at ~20 % load from other sessions): v001 Width 0.90 s, Depth
+    0.89 s; ctl_infl1 Width 0.74 s, Depth 0.80 s (before: ~12 s / ~7-8 s). The first edit of a session is still a full
+    split (8.9-9.8 s): the last split's inputs live only in memory. Influence edits on v001 ran 1.2-1.4 s
+    single-threaded (not the target; the shrink's settle on ~16 k given points dominates).
+- t145, v0.3 patch for the Goat's GUI findings 6-20 (`docs/plans/grooming_v0_4.md` on the v0.4 lead branch):
+  - Never change the viewer's state from inside the points state's own callback (`onMenuAction`, the menu-item keys
+    L / B): `_defer` the `gw.toolbar("set_tool", ...)` call. Done inline, Houdini took the state change for the artist's
+    pick, `_came_back` ended the tool ("Edit points / Draw lock ended, the select tool was picked"). Points <-> Draw
+    keeps the viewer in the node's state: `_end_shape_tool(keep_viewer=True)` -> `exit_tool("switch", False)`.
+  - The viewport menu shows only the step's own items (`points_keys.step_item_ids`, `onMenuPreOpen` sets "visible").
+  - `pickable()` leaves out excluded locks unless already picked: a click, a box or Ctrl+A never takes a lock that
+    grows no hair (Ctrl+A then Del deleted 8 excluded drawn locks unseen). A multi-delete says "Removed N locks".
+  - Panel Del: a `QShortcut` on the tree never fires in Houdini (its own Delete wins). `_LayerTree` accepts the
+    `ShortcutOverride` and handles Delete / Backspace in `keyPressEvent` -> `GroomingUI._delete_key`.
+  - Missing locks act on the whole selection: `delete_orphans(ids)` one undo step with a result line, header "Select
+    all missing" / "Delete all missing" (`delete_all_orphans`), several selected show one Properties. Give settings
+    (decision for the Goat's 8a): the missing lock's settings are MERGED into the target's own overrides (a setting
+    both have takes the missing lock's value) and the line names what was replaced. Offered first: new / unsure locks,
+    same group, nearest by `Orphan.root` (kept at Detect, written to JSON only when known); every other lock under
+    "Other locks...".
+  - The isolate drops ids that are no longer locks on refresh (`_prune_isolate`); none left ends it, so the panel never
+    reads "Isolated:" over an empty list.
+  - Section guide (t164, 2026-12-09, the user via 077: "I don't need the numbers. What I want is that the shape of
+    W x D and T reflects the handle's actual size and angle"): at each picked handle in Edit an ellipse of the
+    section's real width x depth at its real angle, width axis solid in the picked colour, depth axis dashed neutral,
+    no text (`_draw_guides`, drawable `section_guide`). The size and angle are the MADE MESH's own cut at the handle's
+    plane (`points_view.section_cut`: the connected piece nearest the handle; `section_shape`: its principal axis when
+    clearly flat, else the tilted axis), so a measured record, width_mult, the handle's factor, twist and tilt are all
+    in it as the cook has them. A grip drag's factor and a tilt drag size / turn it live; the cut is read again only
+    after the made mesh cooks with no drag running. Helen, GUI: first draw 138 ms (the made mesh read once), a tick
+    3.1-3.5 ms with 6 handles. Against the hair at that plane (p1-99 of the strands' cut), hair_back_11 measured /
+    hair_back_05 not: width +14 to +18 % / +11 to +22 %, depth +14 to +17 % / +32 to +103 % (the guide is the card;
+    the strands are fitted inside it). Pytest `tests/test_grooming_section_guide.py`.
+  - Display > Scalp / Source mesh across a viewer state change (t164, 2026-12-09, the user's report: Scalp ticked, Esc
+    out of Edit points, the scalp gone, entering again did not bring it back). Measured in GUI Houdini 22: a viewer
+    state change disables (`enabled()` False) every `hou.SimpleDrawable` of the viewer made before it, ENTERING a
+    state as well as leaving one; flags otherwise unchanged, nothing enables them again. The panel's poll draws the
+    overlays again whenever one is disabled (`controller.poll_overlays`, `adapter.overlays_lost`), never while Paint
+    is on (it draws its own scalp; its exit draws them, `_restore_display`). Scalp grid and Guides are parms, not
+    drawables: unaffected. A GUI check must change the overlay and grab in SEPARATE calls: the viewport redraws on
+    Houdini's idle loop, which a script pumping `processEvents` never reaches (grabs within one call all matched).
+    Pytest `test_the_poll_draws_the_overlays_again_after_a_viewer_state_change`.
+  - Paint: the scalp drawable is coloured before it is made (made white and coloured after, it drew a white / dark
+    patchwork until the first stroke); Esc puts the viewer back in the network it showed before Paint
+    (`_pwd_back`) and draws Display's scalp / source overlays again (`_restore_display`).
+  - The KEYS list said I is panel only (over the viewport I is Houdini's: it dives into the HDA). Since t164 I over
+    the viewport isolates too, while Edit points is on (below).
+  - Viewport keys while Edit points / Draw lock is on (t164, 2026-12-09, the user's report: T after drawing a lock
+    started Houdini's Move tool and left the state; I left it too). The state's application key filter
+    (`_KeyFilter`, `_viewport_key`) takes T / R / E / Y / Q / I over the viewer before Houdini's hotkeys
+    (ShortcutOverride accepted, KeyPress consumed), by `points_keys.viewport_key(letter, tool, step, handle_shown)`:
+    T / R / E / Y pass to Houdini only in Edit with the handle shown AND enabled (a parked handle is disabled); else
+    they are taken: T / R / E set the HUD's mode (and leave Section), the rest say why on the status line
+    (`viewport_key_message`). Q (repeat the last tool) is always taken. I isolates the picked locks (again = every
+    lock) through the menu's own action; in Draw it is taken. Ctrl / Alt / Meta combos and text fields are left
+    alone. Why a filter: with the handle hidden or disabled, `enterTranslateToolState()` (what T runs) switched the
+    viewer out of our state; Houdini's hotkeys never reach `onKeyEvent`. Posted QKeyEvents pass the filter but do
+    not trigger Houdini's hotkeys, so a GUI test checks the filter's record (`STATS["viewport_keys"]`), with the
+    cursor faked by `LIVE["test_cursor"]` (never `QCursor.setPos`: it moves the artist's mouse). Pytest
+    `tests/test_grooming_viewport_keys.py`.
+  - Not changed (the user's call): new menu items (viewport Isolate / Hide / Frame / Include, lock Duplicate / Copy /
+    Move to group, group Rename / Delete / Exclude), "Keep the old name" on Give settings. A drawn lock joins group
+    "main" even when that group is hidden, so it draws no hair: noted only.
+  Check: GUI `tests/houdini/grooming/accept_t145_gui.py` (real input), pytest `tests/test_grooming_t145.py`.
+- t147, v0.3.x the Goat's menus (the user's picks 2026-12-07, layout A: flat menus; plan block "t147"):
+  - Controller part is the mixin `menus.MenusMixin` (first in GroomController's bases), the view's part `ui_menus.py`;
+    both LF, `controller.py` / `ui.py` (CRLF) only got hooks. Every action is ONE undo step with a result line, no
+    dialog: Duplicate (adapter `duplicate_lock` per lock inside `_one_step`, the copies become the selection, Ctrl+D in
+    the panel), Copy / Paste settings (the panel's clip, not the scene's: the copy's overrides REPLACE the target's;
+    onto locks or groups), Move to group (`_apply_move`, the drop's own write; "New group" makes `group_N` and starts
+    its rename), group Rename (F2 or the menu: the group row is editable), Exclude / Include group (`_lock_flag` on
+    its locks), Delete group.
+  - Delete group (the user: its locks go with it): drawn locks are deleted (`delete_drawn_locks`, same undo step),
+    mesh locks go to **Deleted locks** (`config.DELETED_GROUP` "_deleted"), a real group kept last in `groups`
+    (`model._deleted_last`, `_group_order`), shown as a top-level row after Missing locks: archive icon, not
+    renamable, not draggable, no Delete, only the View block in its menu, its locks excluded. Leaving it (Move to
+    group, a drop, New group) sets `excluded` False ("back in the hair"); nothing can be dropped INTO it. Masks /
+    effects scoped to the deleted group stay and are named ("reach no lock now"). All locks' counts leave it out.
+  - Give settings › Keep the name (a tick first in the submenu, `_StayMenu` keeps the menu open on it; remembered in
+    the panel prefs `keep_name`) and the same tick in the missing lock's Properties: the target takes the missing
+    lock's name; `Lock.mesh_name` keeps the piece's own name so Detect (`logic.match_locks` by name) still matches
+    it. A name another lock holds is not taken (the line says so).
+  - A toggle item with an icon (Flip root, Exclude from hair, Keep the name) draws its icon in ACCENT while on: Qt draws
+    no check mark beside an icon, so the state was invisible.
+  - Viewport state menu (both points steps): the template holds each step's own items, then shared blocks with
+    separators: View (Isolate, Hide, Frame, F its hotkey `view_frame`), the lock ops, Hair (Flip root / Exclude /
+    Reset shape, `points_keys.HAIR_ITEMS`), Remove. `onMenuPreOpen` -> `_menu_lock_states` relabels (Include in hair,
+    Root back at the scalp end) and turns them off with no lock (Reset shape: no edited lock). `menu_lock_action`
+    acts on the picked locks, else the one under the mouse; Hide / Flip / Exclude / Reset shape one undo step each,
+    Isolate / Frame view states.
+  - F2 in Houdini (the GUI check): the tree takes F2 itself (`_LayerTree._rename_key`, ShortcutOverride accepted, as
+    Del in t145), and `set_selection` makes the first selected row the current one: a group picked from code or
+    a refresh left the current row on All locks, so F2 opened no editor. Offscreen tests never saw either.
+  - `real_input.button(down, right=True)` sends the right button (GUI tests open context menus for real).
+  - Save path ported from 091's f9596e4 (`build_hda._usdexport_save_path` on both USD Exports): a Goat publish
+    no longer warns "The layer imported from SOPs has no save path set"; both USDs byte-equal to 29d32c2's HDA
+    (hython, `HOUDINI_MAXTHREADS=1`, sandbox `t147_ui_menus/pubcheck/`).
+  Check: pytest `tests/test_grooming_t147_menus.py`, GUI `tests/houdini/grooming/accept_t147_gui.py` (real right
+  clicks on rows and menu items, F2, Ctrl+Z, the viewport RMB and F).
+- t147 UI fixes (the user's try of the Goat, relayed by 077, 2026-12-07):
+  - A click on a group's or All locks' Skin / Guide cell keeps the row's fold (`cells.pick_cell` opens only a lock
+    row): a group's fold also shows its locks, so the click opened the group by itself.
+  - Refresh in place (the user's "the panel flickers on every edit"): `show_tree` keeps the items when the rows, the
+    UI size and the narrow class are the ones shown and nothing changed an item since (`_tree_dirty`: a text typed in
+    the tree, a Guide stack `show_guides` really rebuilt; `ST.show_guides` leaves a stack that already shows its rows
+    alone, so a full build is not followed by a second one). `set_selection` leaves rows already selected as they are,
+    with no scroll to them (an edit kept pulling the tree back to the lock). Properties: when only setting values
+    changed (`_settings_in_place`: the same dict with settings / advanced as key lists, every row `can_update`), each
+    `_SettingRow.update_from` sets value, mixed, bold / grey and tooltips on its own widgets: the slider under the
+    mouse and the field with the focus stay. Anything else (a title, a measured number, a badge, a resize; the panel's
+    own `show_properties(self._props)`, the same dict) rebuilds as before; `_in_place_miss` says why. Measured in
+    Houdini (GUI f1): an edit's refresh repainted neither viewport, the scroll stayed; before, both were rebuilt.
+  - A drawn lock is named after its group (`logic.drawn_lock_prefix`: the group's name as shown, spaces to "_";
+    drawn_NN only with no group or in Deleted locks), the next free number (`logic.lock_name`). Duplicate and Paste
+    lock go through the same `_new_drawn` and are named so too.
+  - GUI scripts walk the tree by `topLevelItem` / `child`, never `QTreeWidgetItemIterator`: Qt keeps an iterator
+    registered on the model, and once the panel rebuilt the tree it pointed at deleted items, so the panel's next
+    `takeChild` crashed Houdini (`faulthandler` in `accept_t147_gui.py` found it). `accept_t145_gui.py` still has one.
+- Edit speed on the Goat (t148, v0.3 patch, 2026-12-07; sandbox `tests/t148_cook_speed/`). Where an edit's time goes
+  (hython, the panel's own path: `GroomController` with a no-op view, medians of 5; GUI on the secondary monitor, single
+  runs, from the call to the viewport drawn):
+  - A parm edit that reaches no region (density, frizz, clump): 0.2 s hython, 0.35-0.5 s GUI. The node's cook is ~0.12 s
+    (`drawn_locks` ~45 ms, `lock_keys` ~25 ms, PREVIEW 15 ms, the one lock's loop), the panel's refresh ~0.06 s
+    (`lock_infos` 0.04 s). Nothing there grows with the skin.
+  - Width / Depth / Influence / a handle: 0.9 / 0.9 / 1.1-1.3 / 1.3 s hython, 1.2 / 1.2 / 1.9 / 1.6-1.9 s GUI;
+    `update_regions` (`_split_parts`, the local split, `_write_split`) is 0.6-0.95 s of it, the cook 0.2-0.3 s.
+  - The skin's size: Region subdivisions 1 (23,864 prims) against 2 (95,456): Width 0.41 vs 0.93 s, a handle 0.55 vs
+    1.41 s, density 0.20 vs 0.21 s, cold cook 3.3 vs 6.9 s. The region work scales with the skin, the hair does not.
+    Fewer prims changes the split (not byte-equal): the artist's call, never set by the tool.
+  - Display Mesh is not faster (Width 1.0 s, density 0.27 s): the region work and the panel are the same and the made
+    mesh (`made_mesh/attribvop1`, ~50-60 ms) cooks instead of the hair.
+  - What was slow, now fixed: (1) an edit after an undo or redo split the regions in full (only the last split's inputs
+    were kept): `_SPLIT_HISTORY` keeps the last `config.SPLIT_HISTORY` (4) by token; nothing changes an entry once kept
+    (a local update copies what it starts from, region_mesh copies what it splices). Two edits + an undo 7.2 -> 2.0 s
+    hython, Depth after Ctrl+Z 5.2 -> 1.2 s GUI. (2) A drawn lock split in full whenever the Overlap set changed (the
+    Goat's defaults are Overlap, so every draw): the Compete split reads no lock's mode, so the local split starts from
+    the last Compete owners (`last[10]` if the last split had Overlap locks, else its owners) and Overlap is added in
+    full as before. Draw 5.3 -> 1.85 s hython, 7.2 -> 3.8 s GUI (2.1 s after an undo). (3) `drawn_locks` remade every
+    drawn lock's arrays on every data edit: `_DRAWN_MEMO` keeps them by curve, section, settings and the rest scalp's
+    cook (45 -> 20 ms).
+  - `owner_dist` in a local update: before, written only where a point's owners changed, so a handle move left the old
+    distance where the owners stayed (the full split writes the new one). `_owner_dist_moved` rewrites it where an
+    owner's mesh distance changed (another layout: where the value differs). It feeds only the SCALP_REGIONS prims
+    (`lock_infos`' floating area); outputs 0 and 1 never read it.
+  - Byte check (`verify.py`, 19 steps: edits, undo, redo, two draws, Influence Mode switches, single-threaded): outputs
+    0 and 1 and groom_data equal 03b72cd at every step on both Goat scenes; the frozen regions equal too except
+    `owner_dist` where 03b72cd's local update had left an old value; at every step the regions equal a full split made
+    then (owners and owner_dist, 0 points off).
+  - Still slow: the first region edit of a session (a full split: 7-8 s hython, 14-15 s GUI); kept inputs exist only in
+    memory. Not done: precomputing them on load (a 7 s wait at open instead).
+- v0.3.x patch t149, pointed lock tips (2026-12-07; sandbox `tests/t149_tips/`, the user's pick A + B of four):
+  - Why tips read wide (Goat screenshot, a 4-handle drawn lock): a drawn lock's width is width x (1 - (1 - taper) u^2)
+    and new locks took taper 0.3, so the asked tip was 30 % of the root (a 2 cm lock: hair 0.82 / 0.72 / 0.61 cm at
+    0.9 / 0.95 / 1.0 of its length). The hair did what was asked. The Tip taper tooltip said "0 = blunt, 1 = pointed",
+    the reverse (taper = the share LEFT at the tip), and a Width / Depth ramp replaces Tip taper with no word (every
+    Goat drawn lock had one, ending at 0.2 / 0.143).
+  - Now: new drawn locks take `config.DRAWN_TAPER_NEW` 0 (the panel's Next lock, `points_keys.ToolRecord`,
+    `draw_lock`, `add_drawn_lock`); the same lock ends 0.35 / 0.20 / 0.10 cm. `DRAWN_TAPER_DEFAULT` 0.3 stays the
+    value a stored lock without one reads and the `Lock` field's default, so saved scenes and fresh Detects keep
+    their bytes. Tooltips read 0 = pointed (`spine.TAPER_TIP`, the toolbar's); Drawn shape's row reads
+    "Tip taper (ramp)" with `TAPER_RAMP_TIP` when a selected lock has a Width or Depth ramp (`values["taper"]["ramp"]`).
+  - Mesh locks were left as they are (the user's call): their hair ends as wide as their mesh (Goat hair / mesh_w at
+    the end median 1.01, p90 1.48; Helen 1.29, p90 1.59); a blunt card gives a blunt tip (Goat hair_top_03 / 04 / 06
+    / 12). Narrowing past the mesh (a Tip setting for every lock, strands onto the spine's tip) was offered and not
+    picked; the last handle's Width x already does it (`place()` multiplies the offset by edit_wf).
+  - Checks: pytest 2027 passed; accept_v03 `--only eq,persist` (`--eq-base det_base_ffeb23c`, `t149_tips/out_accept/`):
+    41 checks, 40 PASS, 0 FAIL, i8 not here (GUI). grooming-check on a Goat copy with the 4-handle lock drawn
+    by old and new code: every mesh-lock tip metric the same (tip_end_wide_worst 1.51, Helen 1.45); the new lock at
+    0.9 of its length 0.38 cm of 0.38 asked (old default 0.83 of 0.87). Its root fan (3.9-4x the set width at 0.3,
+    the skin it took from four forehead locks) is the same with either taper. qc_capture close-ups
+    `t149_tips/pics/tip_before_after.png`. Not tested: real-input GUI of the panel row / tooltip (pytest's
+    offscreen Qt only), Helen with a new drawn lock, shots, publish.
+- v0.3.x patch t151, the hair mesh input is optional (2026-12-08; the user's report on the Goat, "it still needs input 1";
+  sandbox `tests/t151_optional_hair_input/`): the HDA's `min_num_inputs` is 1 (was 2). Input index 1 "Hair mesh (rest)"
+  goes through `hair_mesh_wired` (a Switch after `rest_frame_hair`, `build_hda.HAIR_PICK_EXPR`
+  `if(strcmp(opinputpath("..", 1), ""), 0, 1)`) before `IN_HAIR`: wired, input 0 (the mesh as before); empty, the Add
+  `no_hair_mesh`, so the Time Shift, which errors with no source ("Not enough sources specified" all the way down), is
+  never cooked. Every other node takes the empty mesh without an error or a warning: no pieces, no mesh lock, the mesh
+  limit and `region_mesh` find nothing, drawn locks, density, Update regions and Publish (USD + mesh USD) run as usual.
+  - `grooming_adapter.hair_wired(node)`. `detect` raises (RuntimeError, `config.NO_HAIR_MESH_TEXT`) BEFORE reading
+    anything: with nothing wired it would call every mesh lock missing. The panel (`controller.hair_wired`,
+    `view.set_hair_mesh`) greys Detect locks, puts the text in its tooltip and as one line under the result line
+    (`ui._no_hair_label`, no modal); `controller.detect` refuses with the same line. `deform_problem` says "no rest hair
+    mesh wired" when an animated hair mesh is wired without a rest one.
+  - The first drawn lock on a node with no split and no hair mesh makes the first split (`_new_drawn` calls
+    `split_regions` in the same undo step), as Detect does on a mesh groom; without it the lock said "no regions yet"
+    and grew from the whole scalp (Goat GUI: two drawn locks 952,181 strands). With a mesh wired nothing changed there.
+  - A mesh groom with its mesh unwired: no error, its mesh locks grow nothing, its data is not touched (Detect is
+    refused); wired again, output 1 is what it was.
+  - With the mesh wired the groom is byte-equal to 6f4a63d (single-threaded, `bytecheck.py`: outputs 0 / 1 / 2,
+    groom_data and the frozen regions as saved, after a drawn lock and after its Width edit) on both Goat scenes and
+    Helen v01 / edited (numbers in the t151 notes). Checks: pytest `tests/test_grooming_optional_hair.py`; accept_v03
+    `--only scalp_only` (`accept_v03_scalp_only.py`, Helen v01: a scalp-only node and the scene's groom unwired).
+- v0.3.x patch t152, a new drawn lock grows as its neighbour (the user's pick C of the Influence review, 2026-12-08;
+  `docs/plans/grooming_influence_review.md` sections 1, 4b; sandbox `tests/t152_new_drawn/`):
+  - `_new_drawn` (draw, duplicate, paste) gives the new lock the resolved Influence Mode, Influence and Max reach of the
+    nearest root of its group, else of any lock (`logic.drawn_neighbour`, `NEIGHBOUR_SETTINGS`, `new_drawn_overrides`:
+    written only where it differs from what the lock inherits). It took All locks' before: Goat's say Overlap, 0, 6 cm
+    while its forehead drawn locks say Compete, 0, 2.5, so a lock drawn on the forehead took skin up to 6.2 cm away
+    (3,581 strands; now 1,226 within 2.6 cm). A first build forced Compete + Influence 1: on the crown, among locks at 0,
+    every lock's given-up skin went to it (8,999 strands, 99 % outside its oval): do not force Influence 1 again.
+  - Max reach shows on a lock / group's settings only when that level (or one of several selected locks) sets its own;
+    All locks keeps it under Advanced. `adapter.outside_oval(node, ids)` (read only: spines, fine scalp, frozen split)
+    is the share of a lock's frozen skin outside its root oval, weighted by `owner_weight`; the panel's "Outside root
+    area" for one selected lock, kept per data text. An Influence layer over locks at Influence 0 says "No effect on"
+    them (`layers.influence_zero_locks`): it only multiplies Influence.
+  - Roots outside the oval at Influence below 1 (forehead_03 61 %) are the rule's step 3, unchanged here (review
+    section 1); the Territory design for v0.4 (section 5) replaces it.
+- v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
+  the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
+  `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,
+  `_LAST_SPLIT` / `SPLIT_HISTORY` describe the rule before (`config.REGION_RULE_BAKED` 3); `logic.region_owners` and
+  friends stay only for older tests.
+  - Visible names (the user, 2026-12-08; code names stay so saved scenes open): `territory_take` = **Exclusive** (lock
+    setting, Off / On, Off default; "Where this lock overlaps others, only this lock grows"), `spread_cm` = **Root
+    spread (cm)** under Advanced (default 0 = the root oval only), Color by "territory" = **Root area** (item 2). In
+    the code, Take = Exclusive on, Share = off. No visible text says Territory, Take or Share
+    (`tests/test_grooming_territory_panel.py` checks the Properties strings and the panel's labels).
+  - No Territory layers (the user, 2026-12-08): no layer rows, no Strength, no Paint territory (lock / group menus,
+    New layer menu). Cutting an area is done with density paint; where roots grow comes from the root oval and Root
+    spread. The adapter refuses any edit of a bake's frozen layers (`grooming_masks._not_frozen`: add under, remove,
+    move, set, stroke); `layers.layers_of` never lists a "territory" layer, so a schema-10 migrated Influence layer
+    (off) stays in the data and shows nowhere. Removed with them: `territory_layer`, `pick_layer`, `paint_layer_for`,
+    `lock_signatures` / `mask_changes` / record `territory_masks`, `territory_update(mask_only=)`,
+    `_influence_update`, `territory_props`, the TERRITORY section.
+  - Rule (`logic.territory_*`): a lock reaches its root oval plus Root spread walked along the skin (`spread_cm`,
+    default 0; -1 = its whole group piece); Share by default, Take wins by d / e (inside ovals too since W4's
+    follow-up); a bake's frozen skin gives e = its mask (Strength stays 1). A mesh gives no territory (the user's
+    call). `REGION_RULE` 4.
+  - The frozen split carries what the next edit needs, never memory: point `territory_reach` (locks reaching the prim)
+    and detail `territory_inputs` (per lock `lock_key`: root, oval, group, Spread, Take, Strength, mask digest). An edit
+    re-decides the prims a changed lock reaches now or reached before; a lock whose key differs only in its oval and
+    that Shares (`oval_changes` -> `territory_update(oval_only=)`) re-decides only where its reach or its oval's inside
+    changed: on a baked lock (reach = its whole group) Width was 24,320 prims on Helen, now 3. A named lock whose key
+    is the same (a handle along the lock) changes no owner and stays out of the rule (only its owner_dist is measured
+    again).
+  - Bake (`bake`): schema 10's `territory_bake` runs first on the first region edit. The stored owners are NOT rewritten
+    (outputs 0 / 1 byte-equal: Goat, Helen edited, Helen v01 single-threaded; Helen v01 multithreaded differs run to run
+    by hairclump, as known); each lock gets its frozen skin, a hidden Territory layer + paint layer (points: the mean
+    of its prims' share), and Root spread -1 ("no limit"); the per-prim owners stay as `territory_baked` /
+    `territory_baked_w` and stand in for that paint layer while its values match the digest recorded in
+    `territory_baked_layers` (a scalp point cannot give the prims back; a layer a build before 2026-12-08 let a brush
+    reach reads as any mask). What an edit does to a baked lock: its reach is its whole group and it grows where it
+    reaches and (in its oval or its frozen skin > 0), so it keeps its old skin through any shape edit and gets its new
+    root area too; setting Root spread trims the old skin to that far past the root area (0: the root area only);
+    Reset of Root spread inherits 0. A rule-3
+    split becomes rule 4 (`differ` = prims the rule would give otherwise: Goat 0, Helen edited 28); an older one (Helen
+    v01, no `region_rule`) keeps its rule and stays out of date (613 would differ): Update regions.
+  - Owner order: prims not decided again keep the saved split's order (Helen edited: 4,966 prims ordered otherwise than
+    the rule); it only changes `lock_owner` (Color by Lock), not the owner sets.
+  - `territory_owners` works per lock (`_oval_distance_rows`, `_dist_rows`) and keeps only pairs that grow: per prim and
+    lock it was 3.5 s on Helen once every lock reached the whole group. `_components_cached` keeps a group's pieces on
+    the adjacency.
+  - View: Color by Root area is the node's Color by item 2 (`config.COLOR_BY` "territory", `config.TERRITORY_VIEW`,
+    the lead's call): `set_display(node, mode, "territory")` turns on `set_view`, which draws the skin (grey bare / lock
+    colour / white shared) and the root ovals (lifted `TERRITORY_OVAL_LIFT_CM`) with `hou.SimpleDrawable` per Scene
+    Viewer; every split write redraws it while the node shows it (`refresh_view`). The hair keeps its lock colours (VEX
+    takes the group colour only at 1). Outputs 0 / 1 are the same in every Color by. After reopening a scene saved in
+    Root area the drawables come back on the first split write or set_display.
+  - After W4 (the user's calls via lead 077, 2026-12-08; plan "Sau W4"): Share ADDS, Take beats Share everywhere.
+    Every Share owner of a prim keeps its full density there (frozen point `owner_div`, 1 per adding owner, read by
+    `region_prims` -> density = sum d_k / div_k and by `region_cut` -> `share_w`); where a Take lock grows the Take lock
+    of least d / e owns the prim alone, inside another lock's root oval too. Baked owners (`divide`, from
+    `baked_layer_values`: baked value > 0) still divide among themselves by e, so an old
+    scene's frozen split has no `owner_div` and opens byte-equal (Goat, Helen edited, Helen v01 checked).
+    `owner_div` is written only when a prim has a non-baked owner beside others.
+  - Spread 0 locks (not baked) have their roots laid on the root oval itself (the user via lead 077, 2026-12-08). The
+    split writes detail `territory_oval` (lock ids), `territory_oval_frames` (11 floats a lock: root, a, b, half
+    axes) and `territory_take_locks` (the Exclusive locks); `whorl_tag` puts them on the spine (`oval_only`,
+    `oval_*`, `oval_ctx` = a hash of the owners and Exclusive flags of the frozen points round the oval; in the cache
+    key only when on). `region_frame` (inputs: region, spine, SCALP_REGIONS, frozen) lays a grid of samples over the
+    oval on the skin (`OVAL_SAMPLES_PER_ROOT` 40 a root, 400-12000), keeps those where the lock may grow (a prim it
+    owns, or a rim prim whose centre is outside the oval, in its group, that no Exclusive lock holds), writes
+    `oval_pts` / `oval_pw` (skin area per sample) and sets the count to density x that area (`oval_cm2`); `region_start`
+    gives no start extras. `root_pick` puts every own root on the samples: Mitchell's best candidate
+    (`OVAL_FILL_TRIES`), then `OVAL_LLOYD_STEPS` (12) Lloyd steps, the place = its samples' weighted centre put back on
+    the skin; skinprim = the nearest region prim. Seeded by the lock id. Before (per skin prim, roots outside pulled
+    in): a rim prim with its centre outside the oval got no root, the oval had holes (Helen hair_base_22: largest empty
+    circle 0.22 cm) and roots piled on the rim. After: 0.13 cm (Helen, at the oval's thin tip) / 0.07 cm (Goat),
+    nearest neighbour min 0.053 / 0.061 cm (was 0.035 / 0.031), 143 / 142 roots for density x area 141.
+    Use the split's oval, never the network's `fp_*` footprint (~3 mm and ~10 deg off `logic.root_oval`).
+    A whorl lock's extra roots (`whorl_n`) are kept for the share of the whorl's disc (`WHORL_DISK_CM`) on the oval
+    (the disc's density x the oval's skin within it) and laid out with the own roots; the rest are dropped, and
+    `root_place` leaves them where root_pick put them (t154 fx1): left on the sunflower round the whorl and pushed onto
+    the lock's region, they piled on its edge (Helen un-baked: hair_bang_08's 57 whorl roots, 27 outside its oval, 15
+    pairs at one place; 2,097 root pairs < 0.02 cm over the 62 locks, every one from whorl roots; after: 0).
+    A Share lock drops its samples inside an Exclusive lock's oval (`territory_oval_frames` of the frozen split's
+    `territory_take_locks`, Spread 0 ones), also on prims the rule gave it by their centre: hair_bang_07 kept 9 roots
+    in hair_bang_08's Exclusive oval (cells ~0.16 cm, oval 0.24 cm deep), now 0.
+    A lock under an Exclusive lock keeps roots on the part of its oval no Exclusive oval covers, count = density x
+    that skin (the user, via lead 077, 2026-12-08; t154 fx2 / gui7): region_frame takes samples on prims held only by
+    Exclusive locks with an oval (the per-sample oval test drops what lies in theirs; rejected whole, a drawn pair 0.3
+    cm apart gave A 78 roots for 95); a lock owning no prim at all (`oval_bare` from `whorl_tag`: every prim's centre
+    lies in an Exclusive oval) gets the prims within 1.5 x its oval from `region_cut`, so hairgen has skin to scatter
+    on (helen_v01 hair_base_07 under hair_base_10: 0 -> 38); with no sample left (`oval_empty`, the same stroke) root_pick
+    removes every strand. Root pull (`root_pull` > 0) on a Spread 0 lock: fit_root does not pull the root (it would leave
+    the oval: helen_v01 at 0.85 had 1,008 roots outside and 11,205 pairs < 0.02 cm); root_pick weights its layout
+    towards the oval's middle by the pull instead (`lw` = sample area x (1 + 6 x pull x (1 - r))), still inside the
+    oval with no near pairs. Not moved: density layer roots
+    (`hairgen_layers` scatters over the region prims, whose centres are in the oval: a root on a rim prim can stand up
+    to half a prim past it; read from the code, not measured). Baked locks (Root spread -1) and Spread > 0 keep the per-prim path; old scenes have no
+    `territory_oval` and open byte-equal.
+  - Check: `tests/houdini/grooming/accept_territory.py` (accept_v03 step `territory`), pytest
+    `tests/test_grooming_territory*.py`.
+  - W4 GUI check (plan "W4 kết quả", sandbox `tests/t154_territory_w4/`): every name the panel asks through `_call(name)`
+    must be exported by the adapter (a name only in `grooming_masks` made the panel say "update the suite"; a test reads
+    the names now).
+- v0.3.x Measured (the user's split 2026-12-08: making / drawing locks is v0.3.x, sim / export / publish v0.4; plan
+  `docs/plans/grooming_v0_3.md` "v0.3.x Measured"; ported by 083 from v0.4 W1, branch `claude/grooming-v03x-measured`):
+  - A lock of the mesh may hold `measured` (`model.Measured`, schema 11; 10 is Territory): its card measured once
+    (stations, width, depth, twist, 32-ray outline, centre, root gap), and it then grows from that record, never from
+    its modelled piece (`inject_measured`, piece -1, its piece in `mesh_piece`). An unmeasured lock writes no key.
+  - Only the artist measures (the user's pick, "Chi khi bam"): the lock menu's Measure from the mesh / Measure again
+    from the mesh, on the lock or the picked locks, one undo step (`measure_locks`, `measure_again`; Measure again asks
+    once when it drops Section edits, the controller's `_measure_armed`). Detect never measures, so a scene stays byte
+    for byte as it was until someone measures.
+  - Pointed tips: the record runs on past the spine's end to the card's own vertex (`logic.measured_tip(vertices=)`,
+    the piece's points from `dist_from_root`: nearest the last station, farthest past it along its tangent; never the
+    farthest from the root, a side corner on hooked cards), and `fx_clump_tip` (`build_hda.VEX_CLUMP_TIP`, after the
+    three clump levels, measured locks only) blends strands back to their pre-clump place over the last
+    `config.MEASURED_TIP_UNCLUMP`: Hair Clump to the end spread the ends 1-2 cm.
+  - Sliced tip (t164, 2026-12-09, the user via 077: "the original mesh is already pointed, but Measure does not see
+    it"; `logic.measured_sliced`, `card_slices`, `cut_outline`, `adapter._piece_edges`): over the last
+    `MEASURED_SLICE_SHARE` (0.4) of the record each station's width / depth / outline is the card's own cut by the
+    station's plane (nearest-station cuts only), blended in over `MEASURED_SLICE_BLEND`. Cause: a station took every
+    sample within half a spacing (~1.5 cm on Helen's 77 cm locks), so the last spine stations read the card's wide part
+    (1.5-2.2 x; hair_back_11 3.10 cm where its card is 1.45). Stations are never added or moved (the HDA reads a spine
+    by point index, the outline by arc: uneven stations put sections elsewhere; tail corners p95 39 -> 62-125 deg).
+    KNOWN, the trade-off (sandbox `tests/t164_tip/`, sheets there): hair width at u 0.98 meets the card (hair_back_08
+    1.74 -> 0.96 cm, card 1.01), but where a card narrows at a shoulder the strands follow it inward in one or two
+    stations: tail corner p95 on Helen 38.7 -> 47.8 deg, strands over 60 deg 90 -> 2,159 (hair_back_08 35 -> 101,
+    hair_back_11 40 -> 106). A cap on the width's change per station is the option left to decide. The Goat's tails are
+    bad before this (p95 125 -> 152): run-on locks whose spine ends far from the card's point (hair_neck_19,
+    hair_top_40 4.2 cm gap, hair_top_03); that is the spine's step, not the slicing.
+  - Measure by edge loops (t165, 2026-12-09, the user: "để 2 cách, mặc định đọc theo loop"; sandbox
+    `tests/t165_loops/`): two methods, Settings > "Measure locks by" Edge loops (default) / Samples (panel prefs
+    `measure_method`, no undo step; `controller.measure_method` passes it to `measure_locks` / `measure_again`).
+    Loop (`logic.card_rings`, `loop_record`): a card of quads only, manifold, whose one family of closed loops runs
+    along it as a chain (at least `MEASURED_LOOP_MIN` loops, across the lock, never turning back, covering
+    `MEASURED_LOOP_COVER` of its faces; the family that travels farthest for its loops' size); each loop is a section
+    (centre, width axis carried along, width / depth, 32-ray outline, box centre), the spine runs root cap's middle ->
+    loop centres -> tip, and the stations are re-spaced evenly by arc (the HDA reads the spine by index, the outline by
+    arc). Any other card falls back to Samples, per lock, with the reason in the record (`Measured.method` "loop" /
+    "sample", `note`; Properties "Measured by", the result line "58 by edge loops, 3 by samples (hair_bang_18: it has
+    triangles)"). Samples is the method before (bands, 4,000 samples, sliced tip), unchanged. Old records have no
+    `method`: they read "Samples", write no key, keep their bytes and digest (`model._record_fields`); an unknown
+    method is `NewerRecord`. Clean cards: Helen 60 / 61, the Goat 64 / 68.
+    The tip (`logic.tip_keep`): the record runs on to as far as the tip cap reaches, its width narrowing at most
+    `MEASURED_LOOP_TIP_SLOPE` (0.5 a side per unit of length), and leaves the axis toward the cap's far half as much
+    as it narrows. A tip down to the vertex on blunt back cards (hair_back_11 5 cm wide, its rounded cap 0.9 cm long)
+    bent their strands: 1,295 over 60 deg against Samples' 426; the far half's middle as the tip on a lopsided cap: 822.
+    Numbers (ca15665 Samples -> Loop, Measure again on every mesh lock): Helen strands over 60 deg in their last 30 %
+    2,159 -> 134, tail corner p95 47.8 -> 43.8 deg, max 172 -> 66; bang_05 34 -> 0, bang_04 21 -> 0, bang_07 7 -> 0.
+    Round 2 (the user's drawing of hair_back_08, 2026-12-09: the lock's shape is its lengthwise edges, the rails):
+    past the last loop the path runs through the middle of the card's cut by planes every half station (`CardCutter`:
+    the rails not yet ended on the end edge), each node's section those rails, down to the last rail's end, the
+    vertex; over the last `MEASURED_LOOP_CUT_SHARE` (0.4) a station whose loops lean `MEASURED_LOOP_CUT_LEAN` (15 deg)
+    or more takes its section from the cut along the loops' own width axis (`_cut_sections`), unless it is
+    `MEASURED_LOOP_CUT_WIDER` (1.15) wider than the loops. Rails of hair_back_08 / 11 run root to tip and end over
+    9.5 / 4.8 cm (t165 `sheets_rails/`). Tried and dropped: the spine moved to the cuts' centres along the whole tip
+    share (folded hooked locks, Goat neck_17-21), a tip node on the vertex after the loops' last centre (back_11 50 deg
+    at the last station), a sideways reach factor (a heuristic, not the rails). after12: Helen over 60 deg 2,390
+    (Samples 2,159, round 1 134), back_08 31 (reaches its vertex, 0.03-0.08 cm), back_11 842, fringe 0; Goat 87,367
+    (Samples 257,912, round 1 27,608; hair_top_10 / 11, hair_neck_19 / 20 worse than round 1). OPEN for the user.
+    The Goat 257,912 -> 27,608, p95 152 -> 65. Measure takes 8.3 s on Helen (Samples 7.5), 4.3 s on the Goat.
+    KNOWN, the trade-off: a blunt card's hair ends short of the card's vertex (hair_back_08 / 11 ends 1-3.6 cm off,
+    hair at u 0.98 wider than the card: back_08 5.25 cm against 2.87); fringe ends 0.03-0.06 cm off (Samples 0.01-0.02).
+    hair_base_08 0 -> 134 over 60 deg: its card narrows 2.6 -> 0.8 cm between u 0.90 and 0.95, which Loop follows
+    more closely. Checks: pytest `tests/test_grooming_measure_loops.py`; sandbox `t165_loops/` (`py/hair.py`,
+    `py/compare.py`, `py/byteq.py`, sheets in `sheets_helen/`).
+    Round 3, strands on the rails (lead 105 after the user's "Làm vào HDA", 2026-12-09; schema 12): a Loop record keeps
+    the card's rails (`logic.card_rails`: one a first-loop point, on loop by loop, past the last loop straight on while
+    `dist` grows and the run turns under `MEASURED_RAIL_TURN` 60 deg) as `Measured.rails` (`logic.rail_record`: 32
+    places a rail, 24 over the loops and 8 along its run in the cap, each (u, a, b) = place on the spine and offsets
+    along the width axis and cross(record tangent, axis), so Edit points, tilt and width / depth carry them; two
+    chains, top and bottom, and each rail's share across the width). The adapter puts it on the spine as `rail_d` /
+    `rail_n` only while some record has rails. In the HDA `fit_root` joins a rail lock's strand on its rails,
+    `fit_to_lock` leaves it, `strand_smooth` lays it out (`VEX_RAIL_FN` `rail_place`: s spreads the strand evenly
+    between the narrowest and widest rail offset, t between the bottom and the top chain there, so the card's volume
+    is filled as a section fills it; the two rails of each chain it lies between are picked ONCE, at the middle of the
+    loops, and kept along the strand; past the last loop its path is relaxed where rails that ended on the slanted
+    end stand while their neighbours run on, its end kept on the end edge) re-spaced by its own length, and
+    `fx_section` leaves it while every Section key is the measured card (`fx_sec`'s
+    4th number). Rails read their frame no nearer the root than the end of Root to skin's bend (`rail_ready`: the
+    bent tangent turned the minor axis, reversed on the Goat's first 6 stations). Each place's u follows the spine
+    (`MEASURED_RAIL_TRACK`: the nearest of all jumped between two bends of a hooked lock). A card whose rail strands
+    would turn over `MEASURED_RAIL_STRAND_TURN` 45 deg (`logic.rail_turn`, 9 x 5 strands on the rails as the HDA
+    rebuilds them, laid by each chain's share as rails8 did: a proxy, not today's `rail_place`; the same model on
+    today's placement let more Goat cards on rails and gave 38,070 against 35,226: hair_neck_16 0 -> 776, neck_17,
+    top_18, top_21 +600 to +1,050) keeps no rails and takes round 1's path (`loop_record` without faces,
+    `MEASURED_LOOP_TIP_SLOPE` back to round 1's 0.5: round 2's 0.84 turned the Goat's hair_neck_20 0 -> 433); round
+    2's cut tip is used only under rails. Not on rails: flipped locks, Sample records, a lock with a Section key that
+    is not the measured card. Tried and dropped, after 105's look at rails8 (strands on the shell, fingers at the
+    tip): the share along each chain (rails crowd where the rim rounds: strands bunched there, the flat faces bare,
+    and t pushed to the chains past the last loop made the fingers); a pick by width offset made again at each place
+    (rails' offsets cross on the rim and the slanted end: the pick jumped, Helen 216 -> 439, hair_back_05 13 -> 254).
+    A sheet drawing the card's wire over the hair shows hair INSIDE the card as hollow: judge fill without the wire
+    (`NOMESH=1 sh sheets.sh`, `sheets_r8h/`). Numbers (`out/hair_*_rails10.json`, over 60 deg in the last 30 %):
+    Helen 134 = round 1 (rails8 216, round 2 2,390), hair_back_08 / 05, bang_05 / 04 / 07 0; the Goat 35,226 (round 1
+    27,608, round 2 87,367), every lock within a few strands of round 1 but two. OPEN: hair_top_12 1,679 -> 8,455 and
+    hair_top_34 13 -> 836 on rails. What does NOT tell them apart from Helen's good cards (t165 `out/*_helen_edited.txt`
+    / `*_goat_try.txt`): the gate's model turn (top_12 42.0 deg, back_08 42.5), rails crossing across the width,
+    their spin round the spine, a rail's own corners, rails stopped at the last loop, u running back along a rail, the
+    record's rebuild error (0.8 % of the length), rails leaving the spine's direction; Root to skin's frame
+    (`rail_ready` off: the same 773 strands). top_12's bent strands turn 46-71 deg where they leave the root for the
+    rails and 44-57 deg at ~0.8 of their length (`stage_dbg2.py`). neck_19's strays: no rails, round 1's path, as
+    before. Sheets `t165_loops/sheets_r8/`, `sheets_r8h/` (hair only), `sheets_r8g/`. Byte-equal against 14e9248
+    (`run_byteq4.sh`): Helen unmeasured, a round 2 Loop scene and a Sample scene keep their groom_data text, records,
+    strand counts and ids; P equal, or off at 62-186 of ~3.5 M points by at most 2.5e-5 (the loop's run-to-run noise).
+  - The Goat is out of the done criteria (the user, 2026-12-09): its hair cards are not clean, so its numbers above
+    (top_12 / 34, neck_19) are not followed; Helen is the reference for rails.
+  - OPEN (2026-12-09): Helen's mirrored twins hair_back_20 / back_12 and back_04 / back_02 swap which one gets rails
+    from one Measure to the next (the rail_turn gate sits on its edge for them); Helen's count over 60 deg stays 134
+    either way.
+  - Density on rail locks (the user, 2026-12-09: "bh cứ tăng tạm bằng tay thôi"): a lock on rails fills its card's
+    whole outline, so where the card widens it is sparser than round 1 (hair_back_20 at mid: 37 % of round 1's
+    density). No automatic count: counting from the rails' widest spread changes nothing (on rail locks the rails'
+    spread is the record's width x depth, ratio 0.97-1.11), and the pre-note-49 section floor on rail locks added
+    +15 % strands on Helen, +73 % on the Goat, raised the wrong locks and reached ~75 % of the need. For now the
+    artist raises the lock's Density by hand; the older sparseness of widening locks is for the planned Multiply
+    "Fill" effect. Hand-raised Helen for 107's shading test: t165 `work/helen_density_hand.hiplc`,
+    `out/helen_density_hand.json` (20 locks, Density 191-1846, each at ~the median strands per area at its widest
+    section; `py/hand_density.py`).
+  - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
+  - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
+    `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and
+    `tests/t157_measured_v03x/` (byte-equal without Measure).
+- Speed round t160 (077's speed round, 2026-12-08, branch `claude/grooming-v03x-measured`; sandbox `tests/t160_speed2/`):
+  - Point array attributes in bulk: hou has no bulk setter for array attributes. `grooming_adapter.set_point_arrays(geo,
+    {name: lists}, points=)` writes every list of a call as flat detail arrays + offsets and one detail VEX snippet run
+    by the `attribvop` verb (`setpointattrib` with a slice per row), then merges the result back (`geo.clear()` +
+    `merge`: earlier `hou.Point` objects of that geometry are stale after it). `_write_full` / `_write_local` / `bake`
+    / `_carry_bake` use it: Helen's Update regions write 0.80 -> 0.53 s, `update()` 1.25 -> 0.77 s.
+    `logic.territory_reach_lists` is numpy (argsort by prim, bincount).
+  - Root frame from the root segment (item 2): `spine_edit` writes prim `root_tan` / `root_axis`, the frame at the
+    spine's first point after the edit (measured where the first two points did not move; else the tangent turned by
+    the root segment's move, the axis by the same turn), and `VEX_ROOT_OVAL` / `_root_frame` read them. Before, the
+    frame came from the whole cooked spine, so a middle or tip handle turned the root oval ~0.1 deg and re-split the lock
+    (Goat lock 63). A non-root handle now leaves the lock's Root area key, its owners, reach, weights and divisors as
+    they were; only its `owner_dist` (its carried mesh's distance to the skin) is measured again. Check:
+    `accept_territory_handles.py` (accept_v03 step `territory`: `terr_handles_nonroot_keep_split`).
+  - Local split of a lock that grows on a mask (item 4): `logic.territory_update(before=)` takes per changed lock its
+    (root, oval, Take, Strength) before (`grooming_territory.inputs_before`, read back from the stored keys; a lock whose
+    group or mask changed is left out and splits as any change). A prim's owners depend only on the locks that GROW
+    there (`territory_owners` rule 1), so only the prims where such a lock grew before or grows now, or whose reach
+    changed, are decided again. A baked lock (Spread no limit) reaches its whole group; its root handle or Exclusive
+    decided all 24,320 Helen prims, now ~2,400. Equal to the full split in every point array (pytest
+    `test_local_update_with_inputs_before_equals_full_on_baked_locks`, 60 random edits; hython `terr_handles_local_is_full`
+    on Helen: root handle, Exclusive, Root spread 1 cm, 0 values differ). Goat Exclusive 4.14 -> 0.79 s, Helen root handle
+    (overlap off) 1.08 -> 0.49 s.
+  - Drag preview (item 1): nothing is written or cooked while a handle (viewer state) or a Width / Depth field (panel)
+    is dragged. `tools/fx/grooming/carry.py` (pure) binds 48 of the lock's cached strands (`carry.PREVIEW_STRANDS`) and
+    its made outline to its spine once (a share along it, an offset in its frame); each tick places them on the new
+    spine (the frame turned by the tangent's shortest turn, as `spine_edit`) or scales them across (Width / Depth).
+    `apps/houdini/grooming_carry.py` draws it: `DragPreview` (topology built once, a tick copies it and sets P from one
+    buffer) for the state's `d_carry_lines` / `d_carry_faces`, `panel_preview` (SimpleDrawables, `adapter.drag_carry`)
+    for the panel's `controller.CARRY_KEYS`. Strands come from the LockCache (`latest` of hair / hair_preview / drag),
+    never cooked for it; a lock with none shows spine and outline. Headless: bind 70-100 ms once, a tick 1.2-1.4 ms; the
+    carried spine is the real result's (0 cm). The old geometry of the lock stays drawn under the preview until release.
+    `controller.SPLIT_ONLY_KEYS` (Root spread, Exclusive) write nothing while dragged: nothing shows until the split.
+    Strands of an older shape (t172, the user's hair_bang_01 in Mesh display): a lock edited in Mesh / Guides display
+    cooks no hair, so the cache's newest strands are from before the edit; bound to the new spine by their nearest
+    place they came out as a kinked bundle off the carried outline (8 cm edit: 3.3 cm out of a 1.2 x 0.43 cm outline).
+    `grooming_carry.bound_strands` takes the newest held state that `carry.fits` (75 % of its points within the
+    outline's half-size across, `FIT_SHARE` / `FIT_ACROSS`), else none: spine and outline only. Measured on Helen's
+    34 hair-cooked locks: own strands 0.40-0.79, never refused; hair_bang_01 before an edit of 0.5 / 1 / 2 / 3 / 8 cm
+    0.59 / 0.74 / 1.23 / 1.70 / 2.77 (refused from 2 cm). The carry itself was right: a 6 cm bend in Hair display
+    puts the carried strands within 0.21 cm (p90) of the real regrown ones.
+    The state's live ticks (mesh view, Live hair) run inside `adapter.live_writes()`: `write_data` stores the data and
+    splits nothing (Helen root handle tick 0.26 -> 0.055 s, Goat 0.54 -> 0.14 s); the release writes once and splits.
+    Found on the way: in 611a75d a live tick on an older scene baked the split, and the release put back the unbaked
+    data over the baked regions, so the release's bake failed ("An attribute with this name already exists"). A tick
+    no longer splits, so that cannot happen.
+  - Left (measured, not built): Goat pays ~0.33 s per update whatever it decides (`parts` 0.18 s of which `masks`
+    0.15 s: 76 baked layers read and checked against their digest every update; `write` 0.08 s); caching the masks per
+    split state is the next lever for P10 on Goat. Goat's Update regions (full) is 3.1 s, 2.1 s of it the write of
+    95,456 points' reach lists (a baked scene lists every lock of a group at each prim).
+  - Overlap on, a Spread 0 Share lock's edit (077's addition, the user: "even with full hair, overlap on needs no
+    region at all"). Traced what such a lock's cook reads from the split: `whorl_tag` its oval frame
+    (`territory_oval_frames`: root on the skin, a, b, sa, sb, Python float64 from `parts`), `oval_bare`, and `oval_ctx`
+    (a hash of the owners round its oval, in its cache key); `region_cut` its prims (`lock_owners`) and `share_w`
+    (`owner_div`); `region_frame` per oval sample whether it owns the prim, the rim prims' Exclusive owners and the
+    Exclusive ovals; `whorl_tag` the whorls (`logic.whorls` over every root). Its own skin and frame come from the
+    split, so the split still runs for its root handle: a live VEX frame would not be byte-equal (float32 against
+    `parts`' float64), and the local split costs 0.05 s on Helen. What cost the time was the neighbours: `oval_ctx`
+    hashed every owner round a lock's oval, so a Share lock moving over it changed its key and it cooked again,
+    though Share adds and its hair is the same (`region_cut`'s `share_w` reads `owner_div`, 1 either way;
+    `region_frame` reads only whether the lock owns a prim and its Exclusive owners). `oval_ctx` now hashes per prim
+    only "this lock owns it" and its Exclusive owners. Measured, single thread, every lock Share Spread 0: Helen
+    hair_back_01's root handle cooked 9 locks (4.6-4.9 s), now 1 (0.7 s); Goat hair_neck_05 4 locks (1.1 s), now 1
+    (0.66 s); a lock in a whorl still cooks the whorl's locks (their centre moves with it). Every lock's strands after
+    the moves are byte for byte a fresh cook and the 611a75d / d15254a build's (Helen 62, Goat 76 locks). Check:
+    `accept_territory_share.py` (accept_v03 step `territory`: `terr_share_root_cooks_one`, `terr_share_cached_is_fresh`).
+    Not skipped: `update_regions` itself (0.05 s Helen, 0.13 s Goat), the whorl's locks.
+  - Parallel lock cooking (out of this round's scope; what was found): the per-lock loop is already a compiled block
+    with For-Each `multithread` (W3), so locks that miss the cache cook side by side. A one-lock edit gains nothing from
+    it: after this round Helen's mid handle is 0.24 s with 0.08 s of node cook (`lock_keys` 24 ms, `drawn_locks` 9,
+    `fx_stack` 8, `assign_locks` 8, `region_mesh` 6) and 0.09 s of split (owner_dist), the rest Python and the panel; a
+    root handle adds the loop (`loop_compile_end` 87 ms for the lock and the neighbours whose skin changed). What is left
+    to parallelise is serial Python outside the loop (`lock_keys`, the split), not lock cooking.
+- Mesh display cooks (t163, the user's test 2026-12-09 on 053988b: "with Mesh display on, it still cooks something", and
+  a handle drag stutters there where Hair display is smooth; sandbox `tests/t163_mesh_cook/`, hython + perfMon, the
+  panel's path):
+  - The viewport's merge `display_fast` read the packed hair whatever the display, so every edit in Mesh display cooked
+    `hair_packed`, `lock_keys` (20-90 ms on Helen), `PREVIEW`, `SCALP_REGIONS` and the per-lock loop with no hair to
+    draw. `hair_in_use` (a switch on `display_modes`' `any_hair`: a shown lock drawn as hair or preview) takes the hair
+    branch out, as `mesh_in_use` / `guide_in_use` do for theirs. The panel's Properties (`geo_stats`, after each edit)
+    read `lock_keys` too: it answers nothing while `hair_in_use` is off. Check: accept_v03 step `mesh_display`
+    (`accept_mesh_display.py`, Helen and Goat: a handle, Width, density, Exclusive, a lock picked cook no hair-branch
+    node; the made mesh follows the shape edits; Hair display draws the hair again).
+  - A handle drag in Mesh display wrote and cooked the groom every LIVE_MESH_S on top of the carried preview (B7' item
+    14's live mesh, ~0.1-0.16 s a tick on Helen, the made mesh of every lock in it): it now draws the carried preview
+    only (the made outline and spine follow the drag) and writes once at release, as in Hair display. Houdini's T / R /
+    E handle binds the carried preview too. Live hair still asks for the live write; a Section drag (no carried
+    preview) keeps it.
+  - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
+    detail wrangle, density and other edits that change no mesh included. Not changed here.

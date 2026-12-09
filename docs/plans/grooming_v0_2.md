@@ -993,6 +993,768 @@ of the product was changed. Numbers are Helen's, hython unless said.**
   density layers, a control-point edit on a drawn lock, the redraw and rotate / scale gestures: not
   prototyped; each is a "Done when" item.
 
+**Design gate (t78, 2026-11-20; mockups in `sandbox/.../tests/t78_redraw_mockups/`). Decided by the user.**
+- **Mockup B**: a Tool bar at the panel's head (Select / Edit points / Draw lock / Paint) and under it a strip
+  with the settings of the tool in hand (drag mode Move / Rotate / Scale / Redraw, Handles `auto (N)` with
+  minus / plus, Reset, Done). One tool at a time shows in one place; Paint is entered from the same bar.
+- **The word "edited"** on a row and as a filter word means the lock's SHAPE was edited. A lock with its own
+  settings keeps its grey dot; its filter word becomes `own`. A drawn lock's row says `drawn`.
+- **A drawn lock's group**: the group of the lock that gave it most skin (it resolves that group's settings);
+  named `drawn_NN`.
+- **Deleting a drawn lock** gives its skin back to the neighbours in the same undo step, and the message names
+  the locks that took it (as Draw, U3).
+- Left as mocked unless the user's try says otherwise (the manager's call, 2026-11-20): `edited` in the
+  update blue and `drawn` in the "new" violet; keys Enter (Edit points), R / E / Shift + drag (rotate, scale,
+  redraw), minus / plus (handles), the wheel for a new lock's width; Draw lock stays on for the next lock;
+  Reset on a drawn lock returns the curve as drawn, and a drawn lock whose points were moved is also
+  `edited`.
+- **Paint's way in** (the user to the mockup session, 2026-11-20): the Tool bar's Paint cell REPLACES the Paint
+  button in a paint layer's Properties (one way in). The cell is usable with one paint layer selected, else
+  dimmed with the reason in its tooltip. B4 builds from `t78_redraw_mockups/b_toolbar.html` plus `review_b.md`
+  there (status colours, Done, Reset, Edit points with no lock selected, a click on hair in the viewport
+  selects that lock); where the two differ the review wins.
+
+**After B1's independent check (t80) and B2's interim report (t79); the manager, 2026-11-21.**
+- **The curve as drawn is kept** beside the moved one: `Lock.drawn_curve`, set by `add_drawn_lock`, saved
+  with the lock (no schema step: absent = the curve). `Lock.edited` is true for a drawn lock whose `curve`
+  differs from it; Reset puts `curve` back.
+- **At most 12 handles everywhere** (U1): a redraw and a drawn stroke take the fewest handles within
+  0.25 cm up to `HANDLES_MAX`; `STROKE_HANDLES_MAX` goes. A stroke 12 handles cannot hold is still taken
+  and the message says how far the lock lies from it (t80: a straight redraw stroke needed up to 22).
+- **One rule for a handle count out of range**: clamped to 4..12, on load too (t80 N2: a stored 13 became
+  "by length").
+- **Handing an orphan's state to a lock** replaces that lock's shape edit only when the orphan has one
+  (t80 N5: an orphan without an edit wiped the target's).
+- **A drawn lock's handle count** changes by a public function that refits its curve (t80 N6); same
+  message rule as a mesh lock.
+- **Garbage stays out of the cook** (t80 D3-D5): a zero or non-finite axis / factor leaves the handles as
+  they are; a stroke with a non-finite point raises; a drawn lock with a non-finite or zero-length curve is
+  refused; a loaded `source` outside `config.LOCK_SOURCES` reads as mesh.
+- **A density layer naming only a deleted drawn lock** stays, with no lock (t80 N4); B4's row says so.
+- **The shot deform of an edited lock** keeps its capture on the rest hair mesh (U4, v0.1's deform); the
+  carried mesh is for display, regions and QC.
+- **B4 as built (t82, 2026-11-22)**: the `edited` / `drawn` row words are neutral, not blue / violet (the
+  mockup's review wins over "left as mocked"); the strip's handle count is the adapter's (`lock_handles`); in
+  the radial menu Scalp X-ray moved into Display to free a slot for Draw lock; "Skin from" shows only for a
+  lock drawn in this session (not stored).
+- **U4 changed by the user (2026-11-22, on t83's flipbooks)**: v0.1's deform is NOT accepted for an edited
+  lock. `hair_bang_11` with its tip moved 5 cm hooks back at the tip on sh020 frame 60, and moved 2 cm it
+  hangs inside its piece's curve. An edited lock in a shot must keep the shape the artist gave it, carried
+  by the animation: at every frame the edited lock differs from the unedited lock as it does at rest (the
+  move seen in the lock's own moving frame), with no hook, no stretch (strand length within 2 % of rest, as
+  a drawn lock) and roots as the unedited lock's. An unedited lock's deform stays byte-equal to v0.1's.
+  First step: compare the lock at rest with the lock in the shot, to tell what the deform adds.
+- **The edited lock's shot deform, checks (the manager, 2026-11-22, from B2's t79/u4 numbers)**: where the
+  piece bends in the shot, "same offset" and "no stretch" cannot both hold (a fixed offset from a bending
+  centreline stretched strands up to 13 %). No stretch wins: the edited spine is rebuilt from its root,
+  each rest segment turned by the unedited spine's local rotation with its length kept. Graded: strand
+  length within 2 % of rest; roots as the unedited lock's; no point left behind; the tip's turn against the
+  unedited lock within 5 deg of its value at rest (the hook the user saw: 22 deg at rest became 59-92);
+  the offset change in the moving frame within 0.25 cm p95 on sh025, where the piece moves rigidly
+  (measured 0.02-0.10, the unedited lock's own noise 0.02-0.05). On sh020 the offset change is reported per
+  frame, not graded (0.66-2.07 cm against noise 0.36-0.56).
+- **Limits are not moved to pass** (s3 drawn lock stretch 2 %, s5 unedited groom in shots): a failing
+  number is traced to its cause first, with the v0.1 locks beside it on the same shot as the baseline.
+- **After B2's fix round (t84, 2026-11-22)**: every adapter write that takes numbers refuses a value that is
+  not finite or past a limit, before anything is written (ValueError naming the limit, no undo step). The
+  limits live in `config.py`: a handle or stroke point within 300 cm of the lock's root, a stroke starting
+  within 5 cm of the skin, scale 0.1-10, a drawn lock 0.05-10 cm wide and 0.02-5 cm thick. A result within
+  `SPINE_STILL` of what is stored or measured writes nothing. `lock_spines(node, lock_ids)` is the public
+  read for the viewer state (B3 still reads the private rows; switch it when B3 is next touched). r1 / s5 are
+  graded against 7 runs of the old build: each new run within the old build's own spread + 2 float32 steps.
+- **B-3 decided by the user (2026-11-22, on t79's look3 sheets): v0.1's shot deform is fixed too.** On sh020
+  frame 75 the animated mesh piece of `hair_bang_05` bends smoothly while the unedited lock kinks into a Z and
+  the edited lock twists into a knot at the same place. 037b's recheck (t84): the fold is v0.1's capture, not
+  the animation (the piece keeps its length, arc ratio 0.996-1.010, and its turning within 32 deg, while the
+  unedited groom turns 50-146 deg more than at rest and stretches p95 1.02-1.09). On sh020 9 fringe locks
+  fold this way (32 lock-frames of 427), on sh025 6 locks at every frame (30 of 305). An edited lock fails
+  on 7 of sh020's 20 fringe locks (3 by length, 5 by tip turn), not on one.
+  This replaces "an unedited lock's deform stays byte-equal to v0.1's" (U4 above) for shots. The rest pose
+  stays equal to the old build (r1). New lines, all on sh020 and sh025:
+  - Where the animated mesh piece does not fold (turning along its centreline within 90 deg of rest, no new
+    kink over 90 deg), the unedited lock does not fold either: 0 capture-only folds (now 32 and 30).
+  - Unedited lock, same lock-frames: strand length p95 within 5 % of rest (now up to 9 %).
+  - Edited lock (tip 2 cm, turn 25 deg), every fringe lock of sh020 and the 9 locks of t84 on sh025, not two
+    locks: median length within 2 %, tip turn within 5 deg of its rest value. Where the animation itself
+    folds the piece (16 lock-frames on sh020), the numbers are reported, not graded.
+  - v0.1's own shot checks (roots on the animated scalp, no point left behind, deform_ok) keep their limits.
+- **The cause, and the deform that replaces v0.1's in shots (037's t79 section 9.4; the manager, 2026-11-22)**:
+  v0.1's Point Deform gives a strand point the motion of every rest-mesh point within 2 cm, whatever lock it
+  belongs to: 47 % of the capture weight comes from other locks' pieces on average (45-64 % on the fringe
+  locks that fold, up to 73 % on the base caps), and inside a hooked piece a point also takes the piece's
+  other arm. Capturing on the lock's own piece cuts sh020's capture-only folds from 29 to 11 but leaves the
+  hooks and makes two more locks fold. So the deform follows each lock's own piece by place along it (u),
+  not by 3D distance.
+  - "Stays within 0.1 cm of the old build" is dropped for shots: any deform that follows a lock's own piece
+    moves the locks that never folded by 0.15-1.5 cm p95 against v0.1, because v0.1 mixes neighbours' motion
+    into every lock. It cannot hold together with "no capture-only fold". Shots made with v0.1 will look
+    different; the user judges on old | new sheets. The rest pose stays equal to the old build (r1).
+  - The fold rule compares the hair with its own animated piece: the hair's turning over rest minus the
+    piece's turning over rest. sh025's back locks (piece +48 to +80 deg, v0.1's hair +90 to +113) are
+    graded by that.
+  - Reported beside the graded lines, per lock-frame: how far the hair lies from its own animated piece
+    against the same at rest, the move against v0.1, the frame-to-frame motion against the piece's (no
+    jump), and the frame cost (v0.1 about 1.0 s; over 1.5 s is reported as a problem, not hidden).
+  - Switching a lock between two deforms by frame is not done (it jumps).
+- **Length and root lines measured against the piece, not against rest (the manager, 2026-11-23, from 037's
+  s6 run17)**: the animation itself stretches the pieces (sh025's back pieces are 5.2-8.5 % longer than at
+  rest at every frame, sh020's fringe pieces stretch 1.2-1.4 x near their tips), and hair that follows its
+  piece stretches with it. A deform that keeps strand length instead moved hair off its piece. So:
+  - Unedited lock: strand length ratio within 5 % (p95) of its own piece's length ratio at that frame,
+    measured along the piece over the strand's span. The ratio against rest is reported.
+  - Edited lock: median strand length within 2 % of the unedited lock's at the same frame (the edit adds no
+    stretch of its own). Against rest it is reported. Tip turn as before.
+  - Roots: within 0.1 cm (p95 per lock-frame) of the animated scalp, the drawn lock's limit; v0.1 set no
+    absolute limit for mesh locks. The difference against v0.1 is reported.
+  These replace the three "against rest" readings above; the cause was traced first and no number was widened.
+- **Short strands joining a free-hanging lock late (the user, 2026-11-23, on look4's hair_bang_20 sheet:
+  "a tuft of fur under the lock"; fixed in v0.2b)**: v0.1 gives a lock the skin its mesh lies over and joins
+  each strand where the mesh lies over its root. On `hair_bang_02` / `03` / `19` / `20` the lower half hangs
+  close over skin the lock owns, so 36-46 % of their strands start 0.4-0.9 along the lock and are 0.39-0.57
+  of the lock's median length: a dark short tuft beside the ribbon, at rest and in shots, old build and
+  new. The reference v006 has none. The crown and base caps join late too (27-60 %) but their strands stay
+  0.75-0.86 of the median: hair lying along the scalp, v0.1's design, kept (moving every late join to the
+  start would take 50-60 % of the roots off the skin under the caps: the thin skin v0.1 fixed).
+  Rule (the manager, 2026-11-23, after 037's 9.11: no cut on length share or skin distance separates the
+  fringe's tuft from the caps, 42-46 % of the caps' strands are late too): a parameter like the other
+  built-in ones, with a per-group override: a root whose own join would fall past this share of its lock
+  starts the lock instead. Default 1 (off, v0.1's behaviour: every lock unchanged). The artist turns it
+  down on the group whose locks hang free (Helen's fringe: `START_SPAN` 0.3). It runs where roots are
+  picked for the start (`root_pick`), with each root's own join, before the roots are laid out: a late
+  root kept in place but joined at the start would make a hairpin, and `region_join`'s place is the region
+  prim's centre, not the root's. Strand counts per lock do not change.
+  Graded: with the parameter at its default every lock byte-equal to before at rest (r1) and grooming-check
+  unchanged; with Helen's fringe group at 0.3, on `hair_bang_02` / `03` / `19` / `20` no strand starts past
+  0.3 of its lock, the locks of other groups byte-equal, the start disc within `START_DENSITY_MAX`,
+  grooming-check on Helen passes at its limits (numbers that move are listed), roots under an edit (e6)
+  exact. Rest picture before | after | reference for the four locks, and the scalp under them from the
+  side (bare skin that shows is reported). The panel shows the parameter where it shows the others; if
+  that needs more than a row in the existing list, it is a panel task of its own (skill dcc-panel-design).
+- **Latest join as built (037, 8a5e516) and the thin-skin measure (the manager, 2026-11-23)**: the parameter
+  is `join_limit`, "Latest join" in the panel (one more row, per-group or per-lock override), default 1,
+  schema stays 7. At the default r1 and all 27 grooming-check numbers are unchanged. With Helen's fringe
+  group at 0.3 the tuft is gone at rest and in the shot, other groups byte-equal, strand counts unchanged;
+  at 0.5 part of it stays. The fringe's own skin goes from 22 % to 81 % bare (the reference v006: 97 %),
+  so grooming-check's `skin_thin_share` (0.017 -> 0.128, limit 0.05) and `lock_skin_thin_worst` (0.031 ->
+  0.414, limit 0.2) fail. The limits stay. Skin owned by a lock whose Latest join is under 1 is left out of
+  the two thin-skin numbers, as skin under floating mesh already is (the artist asked for its roots to move
+  to the lock's start), and is reported on its own line: its bare share, and how much of it has no hair of
+  any lock passing within 0.5 cm over it (bare at the skin's surface, not what a camera sees). That second number is graded: at
+  most 0.05 of that skin on Helen. Whether the look is right is the user's (the scalp picture).
+- **The flat block at a crumpling tip (report only until decided)**: on sh020 frame 10 hair_bang_20's
+  animated piece folds back on itself at the tip (its last tenth 0.30 -> 0.17 cm wide, the fit's residual
+  over window size 0.89, the rotation turning 45 then 133 deg between u 0.84 and 0.88); the hair follows
+  the hook. Fix to build: where the residual over size is above about 0.5, points are carried by their
+  nearest animated mesh points, blended in by the residual; every other rotation untouched. Graded: no new
+  fold, the edited-lock lines, frame-to-frame 1.4 x, and locks whose residual stays under the line
+  byte-equal to before in the shots.
+- **After 037's 9.14 (the manager, 2026-11-23)**: grooming-check's `latest_skin_uncovered` (skin under a
+  lock with Latest join under 1 that no hair passes within 0.5 cm, at most 0.05) is built (3a84bbe). On
+  Helen the fringe at 0.5 passes (0.003, part of the tuft stays), at 0.3 it fails (0.077, about 3 cm2 of
+  skin with no hair over it); the limit stays, the value is the artist's to choose per group or per lock.
+  The crumpling-tip fix was built and dropped: sh025's 20 back locks cross the residual line at every frame
+  and their hair moved up to 16 cm. Why it moved is NOT established (037's 9.17 withdraws "pieces made of
+  parts that move apart": measured is only that 2.6-6 % of point pairs on three back pieces change distance
+  by over 20 %); a new try starts from the cause. The flat block at hair_bang_20's tip on sh020 frame 10 stays, a known limit of v0.2b: the hair
+  follows a piece whose tip the animation folds back on itself.
+- **The jump at a piece's end (037's (b), a275757)**: it came from 32-bit sums, not from the end rotations:
+  the shots sit about 330 m from the origin and the centre of an end window came out 0.34-0.38 cm off, by a
+  different amount each frame. Positions are summed as offsets from the window's first point. Graded in s6:
+  frame-to-frame motion of the hair within 1.4 x its piece's on 5 consecutive frames of each shot, every
+  lock (worst now 1.09 x). Reported, not met: the tip zone's length (last 10 % of the strand) against the
+  piece on sh020's fringe (78 lock-frames, v0.1 149), and a flat block at hair_bang_20's tip on sh020 frame
+  10 where the animated piece's tip crumples.
+- **Open, the user's call**: mesh locks' roots following the animated scalp (input 4) as drawn locks do.
+  Roots sit up to 1.0-1.6 cm off the animated scalp in the shots (v0.1 too, on fewer lock-frames on sh025).
+  The cause is not established: 037 measured that a root's distance off the scalp follows how far its mesh
+  neighbours' centre rises off it (r 0.70-0.95, 3 locks, 2 frames); 037b measured the piece's root end no
+  further from the scalp in the shot than at rest on hair_bang_20 (1.04 cm both) and reads the error as the
+  root riding the piece's frame. "Following the animated scalp removes it" is a guess until tried; the trial
+  (an experiment, not a build) comes before the user decides.
+- **After 037b's third round (t84) and 037's 9.16-9.17 (the manager, 2026-11-23)**:
+  - A non-finite point in the animated hair mesh, like another point count, turns the deform off for that
+    frame with a message (6f3f176; it made 5,302 NaN strands in 20 locks with no message).
+  - An edited lock's roots are the unedited lock's by strand id in a shot too (df93331: the root zone turns
+    by the piece's rotation at the root's place on the piece as modelled; hair_bang_19 turned 25 deg sat
+    0.126 cm p95 off at sh020 frame 10, now 0). Measured by id on two cases at one frame; the re-check does
+    hair_bang_03 and hair_bang_20 turned 25 deg and other frames. Unedited locks: no effect seen on 4 frames
+    (3 runs a build, every strand).
+  - Edited lock's length, which reading the plan means: the ratio. (edited at the frame / edited at rest) over
+    (unedited at the frame / unedited at rest), median, within 2 %. An edit changes the lock's own length at
+    rest (a tip moved 2 cm: 0.90-1.07); "the edit adds no stretch of its own" is about the frame, not that.
+  - Known coupling, by design: the root zone of a lock takes the translation of the animated mesh points
+    within 1.5 cm of each root, of any piece. A piece moved 5 cm against its neighbours moves the root zone
+    of the 20 locks rooted within 5.2 cm of it by up to 1.25 cm (22-25 % of the move; 037b). "Each lock
+    follows its own piece" holds past the root zone only.
+  - Frame-to-frame 1.4 x: NOT met on frames s6 did not grade: hair_base_20 on sh020 60 -> 61 at 1.406 (hair
+    0.119 cm, piece 0.085; 1.21-1.36 on 62-64), reproduced by 037 with s6's own measure. The limit stays.
+    s6 grades every consecutive pair of both shots (or says what it cost and which pairs it took); the cause
+    is traced before anything else is done about it (the coupling above is a guess).
+  - The fold line names its piece centreline: the piece's turning is read along `pu`, the parameter the hair
+    is carried by (s6). On hair_bang_20 at sh020 frame 10 that gives hair kink 93.0 against piece kink 104.7
+    (no fold); 037b's bins by nearest spine place put the piece under 90 and count one. Both say the piece
+    itself folds there: it is the crumpling tip, the known limit, and it sits at the line. Shown to the user
+    at User look.
+  - The drawn-lock name with a backtick that failed once in 037b's sequence is the harness (`evalParm` on
+    groom_data leaves a failed expression that the next SOP verb reports); the tool reads raw. Tests read
+    it with `unexpandedString()`.
+- **The root zone, after 037's 9.18 (the manager, 2026-11-23; nothing built, the limits stay)**: s6 now
+  grades every consecutive pair of both playbars (sh020 0-120, sh025 0-45; ddab10f).
+  - Frame-to-frame 1.4 x is NOT met: sh020 41 of 8,540 lock-pairs, worst 3.50 (hair_base_20 52 -> 53, hair
+    0.142 cm against the piece's 0.041; hair_base_20 24 pairs, hair_base_21 16, hair_bang_03 1); sh025 0,
+    worst 1.05. "1.406, once" and "worst 1.09" were five-frame windows. By experiment 40 of the 41 come from
+    the root zone taking the translation of other pieces' mesh points (own-piece neighbours, or no root
+    anchor at all, leave 1). The last (hair_bang_03 32 -> 33, 1.415, the strand tip) is not traced.
+  - Own-piece neighbours is not a clean fix: every lock moves, roots over 0.1 cm on sh025 go 9 / 12 -> 18 / 17
+    lock-frames (frames 5 / 30), the worst on sh020 frame 10 0.79 -> 1.13 cm.
+  - Roots carried by the animated scalp (trial, in-process, 4 frames, 61 locks): roots over 0.1 cm 11 / 11 /
+    9 / 12 -> 0 on all four; folds 0; but frame-to-frame worse (sh020 41 -> 150 pairs, worst 18.0, the 20
+    back locks' root zone; sh025 0 -> 8), and the first third of fringe strands stretches (hair_bang_20
+    frame 10 2.30 x rest against 1.45 now). Why the root zone jumps while the piece is nearly still is not
+    traced. Not tested: edited and drawn locks, cost, the look. As tried it is not buildable.
+  - Seen while measuring: on sh025 13 back locks gain about 52 deg (max 58.6) of joint turn over rest in the
+    root half on every strand at frames 5 and 30; under the fold line's 90, so nothing fails. Without the
+    root anchor 25 deg, under the scalp trial 18. Whether v0.1 had it is not tested. Goes to User look.
+  - So the root anchor is where three lines meet (frame-to-frame, roots on the scalp, this kink) and none of
+    the three variants meets all of them. Next is tracing, not building: why the scalp-carried root zone
+    jumps, what in the anchor makes the turn and whether v0.1 has it, the three lines with no anchor at all,
+    and hair_bang_03's tip. A root-zone rule is chosen from those results and written here before it is
+    built.
+  - Edited roots by strand id: 0.0 on hair_bang_03 / 19 / 20 (turn 25 deg, tip 2 cm) at sh020 10 / 25 / 60;
+    the build before the fix 0.007-0.126 p95 on the same cases. Not tested: the other 58 locks, sh025.
+- **The root-zone rule (the manager, 2026-11-23, from 037's 9.20; four frames to choose on, sh020 45 / 60 / 75
+  and sh025 20 / 40 held out)**. Traced: the scalp trial jumped because the frame of a 0.087 cm wide scalp
+  polygon turns 2.23 deg on float32 steps of its corners (13 cm from the root that is 0.5 cm); with the
+  piece's rotation instead 150 pairs over 1.4 become 1. The joint turn in the root half (sh025, 13 locks over
+  30 deg, worst 58.6; v0.1 has it worse: 20 locks, worst 76) comes from the anchor turning an offset of up
+  to 13 cm by each point's own rotation along the piece.
+  - Built now, part one: the root zone keeps ONE rotation per strand, the piece's rotation at the root's
+    place as modelled. Read on the trial: joint turn over 30 deg 13 -> 0 locks (worst 27), no other line
+    changes (frame-to-frame stays 41 pairs on sh020, roots over 0.1 cm stay).
+  - Part two, the user's call (the open question above): the root zone's translation taken from the
+    animated scalp where input 4 is good, else the neighbours' as now. Read on the trial: frame-to-frame 1
+    pair on sh020 (hair_bang_03's tip, not the root zone), roots over 0.1 cm 0 on every frame, folds 0. Its
+    cost is on sh020's crumpling fringe (hair_bang_20 / 19): the first 35 % of the strand stretches up to
+    2.25 x rest (1.45 now), worst joint turn 43-55 deg (20-35 now), on held-out frames too. Whether that is
+    the root zone or hair_bang_20's crumpling piece is not known. The user chooses on pictures (part one |
+    part one + two, hair_bang_19 / 20 on sh020 10 / 75 and the back locks on sh025 30).
+  - Not chosen: own-piece neighbours, no anchor (roots worse on sh025), the scalp polygon's own frame, a
+    zone of 0.7 of the strand (hair 0.9 cm off its piece on sh025), a zone of 4 cm.
+  - Not known: edited and drawn locks under part two, input 4 bad or with another point count, the cost a
+    frame, other shots, why hair_bang_03's last place turns 20 deg in one frame (the one pair left).
+- **Root-zone rule, part one as built (037, 7bf276d; 9.21)**: s6 grades the joint turn over rest in the root
+  half on sh025 (30 deg): 0 locks on frames 5 / 20 / 25 / 30 / 40 / 50, worst 27.3 (the build before: 13
+  locks, 58.6); sh020 reported (hair_bang_20 frame 10: 32.3). Every other s6 count as before (folds 0,
+  length 35 / 5, tip 78 / 0, roots 74 / 57, frame-to-frame 41 / 0 pairs, edited 0 failing); hair-to-piece
+  on sh025 moves both ways (p95 0.230 -> 0.240, worst 0.36 -> 0.26). Cost +4-7 % a frame. s6's sh020 run
+  died once of two with a native segfault in hython (cause unknown): s6 is run again before it is trusted.
+  Part two on the trial, for the user's choice (sheets in t79 `part17/sheets`): falls back exactly with input
+  4 not wired, another point count or non-finite; edited roots by id 0.0; drawn locks unchanged; +12-19 % a
+  frame. Found: the fringe flares in the pictures (hair_bang_19 frame 75, hair_bang_20 frame 10); the
+  edited 2 % length line fails 2 cases (hair_bang_19 / 20 turned 25 deg, sh020 frame 60, 2.23 / 2.06 %); a
+  bad scalp on one frame jumps mesh locks up to 1.54 cm for that frame; with no drawn lock the panel says
+  nothing about the fallback. Not tested: sh025 with input 4 bad, an edited drawn lock, a publish, other
+  shots.
+- **A bad frame is found when it is reached (known limit of v0.2b, the manager, 2026-11-23)**: the deform's
+  message (`deform_problem`: another point count, a non-finite point) and the publish preflight read the
+  current frame only, and the panel does not re-read on a frame change. The panel's line belongs to the
+  frame it was read at and a non-finite point has its own sentence (22fedb1). Checking a frame range before
+  a publish or a render is a task of its own, not in v0.2b.
+- **Root-zone part two goes to a later version (decided by the user, 2026-11-24)**: v0.2b closes with part
+  one (7bf276d). This answers "Open, the user's call: mesh locks' roots following the animated scalp" and
+  "Part two, the user's call" above: not in v0.2b. Why (the trial, t79 9.20-9.21): it trades two number
+  lines for a fringe that flares in the pictures (first 35 % of the strand up to 2.25 x rest against 1.45,
+  joint turn 43-55 deg against 20-35 on sh020's hair_bang_19 / 20), 2 edited-length cases over 2 %, a 1.54 cm
+  jump on a one-frame bad scalp with no line in the panel, +12-19 % a frame, and it is not tried on an edited
+  drawn lock, a publish or other shots.
+  Known limits of v0.2b, recorded, their limits not moved (numbers at 7bf276d, s6 run31p):
+  - Frame-to-frame 1.4 x is not met on sh020: 41 of 8,540 lock-pairs over (hair_base_20 24, hair_base_21 16,
+    hair_bang_03 1; worst 3.50, hair_base_20 52 -> 53); sh025 0 (worst 1.05). 40 are the root zone taking the
+    translation of other pieces' mesh points; hair_bang_03 32 -> 33 (its tip) is not traced.
+  - Mesh locks' roots sit over 0.1 cm (p95) off the animated scalp on 74 / 57 lock-frames of sh020 / sh025
+    (worst 1.40 cm, hair_back_03 on sh025); the cause is not established.
+  Both are shown to the user at User look. Part two is listed under "Not in v0.2" with what a build must
+  answer first.
+- **Root-zone part one, independent re-check (043, t85, 2026-11-24; code 7bf276d against df93331, the
+  committed HDA, both shots lock-frame by lock-frame): PASS.** Joint turn on sh025: 0 of 366 lock-frames over
+  30 deg, worst 27.3 (hair_back_13), the build before 78 (13 locks x 6 frames, worst 58.6); the checker's own
+  measure on the strand's points agrees (27.2). No s6 line gains or loses a lock-frame; r1 passes (3 runs,
+  0.00216 cm, limit 0.002192); edited roots by id on all 61 locks at rest, sh020 10 / 25 / 60 and sh025
+  20 / 30: 0.00076 cm at most (line 0.001); a moved root handle, a drawn lock with input 4 wired or not,
+  another point count, a non-finite point, Latest join 0.3 in a shot: no error, no NaN, nothing left behind.
+  Corrections to the numbers above:
+  - sh025's counts with frame 30 (s6 grades six frames since 7bf276d) are length 6, surface 12, roots 69
+    lock-frames of 366, equal on both builds; "5 / 10 / 57" were five frames. So the roots limit reads 74 / 69.
+  - Cost is +9.7 % a frame (0.352 against 0.321 s, sh020 20-27, alone, three A/B pairs), not +4-7 %.
+  - The joint line's margin depends on the measure: with each strand resampled by length (24 points, the
+    first 12) hair_back_13 reads 32.4 deg, one lock over 30 (the build before: 58 on both). The line stays
+    s6's (the strand's own points, 27.3); hair_back_13 is shown at User look with the 52 -> 27 deg locks.
+  - The hython segfault inside s6 did not repeat: 0 of 10 runs of sh020 on this build (5 one after another,
+    5 in parallel), 0 of 1 on the build before. Not explained and not excluded as the build's; every hython
+    still segfaults on exit after its JSON is written (Houdini's shutdown, known).
+- **The part's independent check (044, t86, 2026-11-24, head 1ffbef4, the committed HDA): 31 of the 32
+  "Done when" lines PASS, 0 FAIL, 1 not covered (the user's own try).** pytest 1372 passed, 3 skipped;
+  `accept_v02b.py` 35 checks pass and only s6 fails, on the known limits above with the same numbers (41
+  pairs, roots 74 / 69, length 35 / 6, tip 78; joint turn sh025 0 over 30, worst 27.3); `accept_v02b_gui.py`
+  20 of 20; grooming-check on fresh Helen (parms at default) 27 of 27 equal to t55, and passes on a moved +
+  rotated + redrawn + drawn groom with no limit moved; full cook 0.990 x the build before v0.2b; everything
+  at once on one scene (edits, two drawn locks, v0.2a layers, Latest join 0.5) through undo / redo, save /
+  reopen, Detect, Update regions, publish and read-back; the mid-run segfault of s6 did not repeat (0 of 2).
+  Found, and what is done with each (the manager):
+  - The group Properties pane is clipped on the right at 760 px, scale 1 (20 widgets overflow, 437 px in
+    about 420; none at 820 / 900 or at scale 1.5; the build before v0.2b: none at 760). A panel rule, so it
+    is fixed before the PR (a fix round and its re-check).
+  - Deleting a drawn lock costs 0.84 s in the panel call + 0.20 s of recook (Draw: 0.22 s). No limit was set
+    for it; recorded as a known limit of v0.2b (t82 measured 5.0 s before the B2 fix).
+  - Reading a publish back is three calls, not one: `import_spines` brings edits and drawn locks (the "Done
+    when" line, met), the groups' settings (Latest join) and `import_masks` (layers) are read apart; with
+    all three the hair is 0.0 cm from the published. Recorded; one call for a whole publish is not in v0.2b.
+  - Notes for the next checker: `qc_metrics.py --fresh` on `helen_v01.hiplc` as saved fails 4 checks because
+    the scene is not at default parms (`accept_lib.fresh` first); a drawn lock's hair is 0.83 of its set
+    width (limit 0.8); a scene with a v0.2a paint layer owning part of the fringe fails
+    `lock_start_share_worst` and `lock_outside_worst` with or without v0.2b's edits (the layer's locks).
+  Not tested by the check: a hand on a mouse or pen, the docked panel's Tool bar driving the viewer state in
+  the GUI (t82 did), "no strand starts past 0.3" under Latest join (its measure did not discriminate; t84
+  round 3 checked counts and the other groups), other shots.
+- **The 760 px clip fixed and re-checked (045, 80e3c17, t87; 045b, t88; 2026-11-24): PASS, merged.** Cause:
+  the SETTINGS heading's hint asked for 401 px on one line, and the row words widened the tree. The hint
+  wraps; rows with the levels-below column go compact under `COMPACT_BELOW_PX` (594 x scale). The checker's
+  own grabs (708 a build, group and All locks every 20 px from 400 to 1240, scales 1 / 1.25 / 1.5 / 2): 0
+  overflow on every state asked; the base was also cut at 700-740 and 780-880; lock, drawn lock and layer
+  panes pixel-identical; 7,470 resize / selection steps with 0 problems; the three new tests fail on the
+  old `ui.py`. pytest 1382 passed, 3 skipped.
+  Left as known limits of the panel (all of them in the build before the fix too; not v0.2b's lines):
+  - a group name of 40 characters with no space still pushes the pane wider (the title label does not
+    elide or break inside a word);
+  - dragging the tree / Properties divider does not rebuild the rows (only a window resize or a new
+    selection does), so a column dragged under the whole-row need scrolls sideways;
+  - the 594 line is 3-9 px above the whole rows' real need, so the levels-below column goes a few px early
+    (a group at 900 px scale 1, 880 px at 1.25), and the hint sits 1 px further right at scale 1.
+  Not tested: Houdini's own face. The grabs and the 594 line are measured with Segoe UI offscreen (Inter is
+  not installed outside Houdini); with Inter the whole rows may need more and a thin band could be cut again.
+  The user's try at User look covers a group selected at several panel widths. `grab_offscreen.py`'s OVERFLOW
+  compares a widget with the window, not with its scroll viewport: use the test's `minimumSizeHint` rule.
+- **User look, first try (the user, 2026-11-30; GUI Houdini on fa7a854, Helen from the first step, t89).**
+  The user's words, translated and grouped; nothing decided or built yet:
+  - R + drag and E + drag do not rotate / scale with a real keyboard. (t81 tested them only with posted Qt
+    events and noted "real key holds and Houdini's own hotkey dispatch" as not tested.) A defect.
+  - The lock being edited is not highlighted; a picked handle is not highlighted.
+  - No hover in the viewport for a lock or a handle: highlight, and a tooltip where possible.
+  - A handle's hit area is smaller than its picture (`PICK_PX` 14).
+  - The display sometimes flickers between the highlighted and the full view.
+  - Selection model asked for: while editing, a click does not pick another lock; Esc goes back to select;
+    several locks are picked (Shift / drag box) and Enter edits them together; several handles can be picked
+    and moved together.
+  - Ctrl+Z: "undo the selection, and the edit of any lock" (the user's words; reading to confirm).
+  - The Tool bar buttons carry too many words.
+  - No way to tilt a handle (asked; what "tilt" moves is to confirm).
+  These change B3 (viewer state) and B4 (panel): a design round through `dcc-panel-design` (the selection
+  model, hover and highlight, the handle's size and hit area, a shorter Tool bar, tilt if it is in) before a
+  build. PR #64 stays open, not merged, until the user decides.
+  **Decided by the user the same day:**
+  - In v0.2b: PR #64 waits for this round (design -> the user's pick -> build -> independent check).
+  - Ctrl+Z undoes the selection too, as Houdini does: a change of the picked locks (and handles) is an undo
+    step, and undo walks back through picks and edits of any lock, not only the one being edited.
+  - Tilt = a local twist: at a handle the lock's flat cross-section turns about the spine (the lock twists
+    there), the spine itself unchanged. A new stored value per handle (B1 model, B2 network, B3 gesture, B4
+    strip), interpolated along the lock like the moves; no tilt = the groom as now (byte-equal).
+  - R / E with a real keyboard is a defect of B3: traced first (Houdini's hotkey dispatch against the state's
+    own bindings), then fixed; checked with real key presses, not posted events.
+- **Edit points redesign (046's design round, t90 `report.md` / `index.html`; picked by the user 2026-11-30).**
+  - **Mockup A**: picked handles get Houdini's own transform handle (an `xform` handle bound to the state; T /
+    R / E are Houdini's handle modes, our code takes no letter key); pivot = the picks' centre, the lock's root
+    when the root is picked. Tilt: a ring about the spine at each picked handle, plus a field in the strip.
+    Redraw: a strip toggle for the next drag. Tool bar as icons (the active cell names itself from 760 px), no
+    key chips (keys in tooltips and the HUD). If spike S2 shows Houdini's handle cannot be driven from the state
+    well enough, the fallback is mockup C's own gizmo (not B: B needs letter keys inside Houdini's).
+  - The shared model (t90 section 3): Select and Edit are two steps (Enter edits the picks, double-click edits one
+    lock, Esc: Edit -> Select -> tool off); Edit never picks another lock (the tooltip says Esc); Shift adds, Ctrl
+    removes, Ctrl + Shift toggles, N all, Shift + N none (the user: Houdini's rule in the viewport; the panel's tree
+    keeps Ctrl = toggle); a drag on empty space boxes locks in Select, handles in Edit (a lock is in the box when
+    its spine crosses it: the designer's proposal, not asked); hover = white outline at once, a tooltip after
+    0.4 s; picked handles yellow; a handle is a screen-size disc whose picture is its hit area (24 px at UI scale
+    1, 36 at 1.5); a pick change is one undo step held in a hidden parm out of every lock's key (no recook).
+  - While editing, the other locks go to X-ray Strong and grey whatever the panel's X-ray says (the user).
+  - Tilt (t90 section 6): `Lock.tilt`, one value a handle in radians (degrees on screen), Catmull-Rom along the
+    lock like the moves, turning `lock_axis` / `lock_minor` about the tangent; Rotate / Scale keep it, a handle
+    count change resamples it, Reset sets 0, a redraw keeps it by share along the new curve (the user).
+  - One writer while a tool is on: the state sets focus and strands with its picks, the panel follows, no
+    `setCurrentGeometrySelection` while the state is current (the flicker, t90 F1-F3, read in code, not measured).
+  - Spikes before the build (t90 section 8): S1 which callbacks a REAL R / E / Esc reach (`onKeyTransitEvent`);
+    S2 Houdini's xform handle inside our state (live values, pivot, one undo step a drag); S3 screen-size discs
+    and the hover hit test cost (about 3 ms a mouse move); S4 a tilt through the shot deform (cross-section angle
+    at 0.3 / 0.5 / 0.7 of a lock tilted 45 deg at its middle handle, sh020 / sh025). Its limit in shots is set
+    after S4 and goes to the user if the deform loses part of it.
+  - Build after the spikes, by files (t90 section 7): B1' model / logic / points_keys, B2' network / adapter /
+    acceptance, B3' viewer state, B4' panel, B5' GUI checks with real input.
+- **Spikes S1-S4 run (047, t91 `report_head.md` / `report.md`, head 8c3f152, 2026-11-30) and the user's
+  answers the same day.** They change the redesign above as follows:
+  - **Edit points becomes the grooming node's own state** (the user): registered for `mono::grooming::0.1`,
+    entered with `enterCurrentNodeState()`, `onEnter` with the node. A nodeless state cannot bind a handle (S2).
+    In it, Houdini's xform handle drags without a cook, 0.7 ms a move, one undo step a drag ("Transform Handle
+    Change"): write once at Changed inside that step, ignore the empty begin / end each M press sends, set the
+    pivot after the picks settle and check it (the root moved 0.47 cm with the pivot at the root).
+  - **T / R / E as Houdini's** (the user): sticky handle modes, not keys held during a drag. Keys (S1): a real R
+    reaches the filter twice per keystroke (on, then off) and `onKeyEvent` swallowed it without arming. Letter keys
+    go through `onKeyTransitEvent`; the filter keeps only Esc; auto-repeats are ignored; D is not consumed (it
+    opens Display Options) unless it gets a meaning.
+  - Flicker (S1): F1 and F2 confirmed, F3 refuted. The state calls `set_focus` / `set_strands` itself in the same
+    call as its pick: the panel's 400 ms poll alone was 3.1 s behind a click.
+  - Discs (S3): radius in pixels (about 15.5 for 24 px at UI scale 1, 19.5 at 1.25; it does not change with zoom),
+    drawn over the hair (X-ray SimpleDrawable or Drawable2D; a depth-tested GeometryDrawable is hidden by it);
+    hover costs 0.68 ms at most with 61 locks, no work needed. The far view is not solved yet: the build checks it.
+  - **Tilt is applied after `strand_smooth`** (the user): a turn of each strand's offset about the spine.
+    Applied before it, the back lock gave 40.9 of 50.6 deg at rest (S4); the "within 5 deg" check stays. The shot
+    deform keeps it (every sh020 / sh025 frame within 0.32 deg of rest), no change there.
+  - **Tilt between handles is monotone** (the user), not Catmull-Rom (12 % overshoot, reversed lobes): 45 stays
+    45. The moves keep their Catmull-Rom.
+  - Not tested by the spikes, to test in the build: tilted strands going into the scalp, the disc radius at UI
+    scale 1, on-top discs in a far view, undo of a multi-handle drag, real-key R + drag in the product (the fix ran
+    in a wrapper around the 8c3f152 state).
+- **B1' built (048, 0b223c4, merged 7d426a4; pytest 1463 passed, 3 skipped).** `Lock.tilt` / `Orphan.tilt`
+  (radians a handle, [] none), `logic.tilt_at` monotone cubic Hermite (Fritsch-Carlson slopes, the formula in
+  `logic.py`'s notes is what B2's VEX matches), `resample_tilts` / `set_tilts` / `flat_tilts`, `config.TILT_STILL`,
+  `UNDO_PICK`, `PICKS_PARM` "edit_picks", `HANDLE_PX` 24; `points_keys` holds the Select / Edit pick model with
+  Houdini's modifiers and Esc as the filter's only key. The manager's call: a plain click on empty space in
+  Select picks nothing (Houdini's rule, which the user chose for the modifiers). Leftovers B3' drops: `HELD_KEYS`,
+  `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`, `click_selection`, the state's `HANDLE_CM` and R / E bindings; B4' moves
+  `held` to "redraw" only. Hand-over: shared notes `t92_b1_model_handover.md`. Nothing ran in Houdini.
+- **B2' built (049, 8911d07, merged; pytest 1470 passed, 3 skipped; hython, Helen, t93 `accept_all/`, 2308 s).**
+  `edit_tilt` prim array, the turn after `strand_smooth` (faded in over the root blend), `set_tilt`, `lock_handles`
+  `tilt`, hidden parm `edit_picks` (`set_picks` / `picks`, no cook, one undo step, cleared on load). Checks: no tilt
+  byte-equal (t1, also with B1's `"tilt": []`); VEX = `tilt_at` within float32 (t2); 90 deg at the middle handle:
+  hair_bang_11 89.5, hair_back_05 85.9 (the 4 deg are `hairclump` after the turn; 89.2 with clump 0) (t3); between
+  handles inside its neighbours (t4); one undo step (t5); adapter rules (t7); picks (t8); shots sh020 frames
+  10/25/45/60/75/105/135, sh025 5/20/25/30/40/50: within 0.07 deg of rest, roots 0.0 cm (t9). r1 passes, s6 as at
+  t86. **t6 fails, open:** a 90 deg tilt of hair_base_07 (a 4.06 cm cap whose spine is 0.68 cm over the skin) puts
+  10,618 more strand points under the scalp, 1.38 cm deep at most: the turn stands the cap on edge, nothing keeps
+  a tilted strand off the skin. The fringe and back locks gain none. **The user (2026-12-01): the artist's own
+  call**, as with a handle dragged into the head: the angle is kept, nothing pushes strands out. t6 becomes a known
+  limit: it reports the count and depth (hair_base_07 at 90 deg: 10,618 points, 1.38 cm) instead of failing.
+- **B3' built (050, c1cb4e3, merged; pytest 1470 -> 1499 passed, 3 skipped; GUI
+  smoke t94 run3 25 / 25).** Edit points is the node's own state (registered by OnLoaded / OnCreated), Houdini's xform
+  handle on the picks (one undo step a drag, no cook during it, pivot at the picks' centre or the root, several
+  handles together), Select / Edit with Houdini's modifiers, box, double-click, picks through `set_picks`, hover outline
+  and tooltip, screen discs over the hair near and far (30 px at UI 1.25), tilt ring (`set_tilt` add), one writer of
+  the view. Leftovers of the first state dropped (`HELD_KEYS`, `KEY_ROTATE`, `KEY_SCALE`, `PICK_PX`,
+  `click_selection`, `HANDLE_CM`, R / E bindings). Real keys, the undo walk by hand and the panel are B4' / B5'.
+- **B4' built (051, panel; pytest 1499 -> 1507 passed, 3 skipped; GUI t95 run1 14 / 14).** One writer while Edit
+  points is on (the panel writes no focus / strands / X-ray / Houdini selection, follows the picks parm, X goes to the
+  state, the view given back once when the tool ends); Tool bar as icons (the cell that is on named from 760 px, keys in
+  tooltips); strip: who with the picked handles, Redraw toggle (`held` only "redraw"), Handles, Tilt field in degrees
+  (`set_tilt`), Reset; no Move / Rotate / Scale cells (Houdini's handle); Properties' Tilt detail; panel Enter = on then
+  Edit, panel Esc = the state's escape. Real keys and the flicker logger with real clicks are B5''s.
+- **B5' run (052, real input, t96 `report.md`; pytest 1507 -> 1511 passed, 3 skipped; GUI acceptance
+  `accept_v02b_gui.py` rewritten: 35 / 35 at UI 1, 15 / 15 at UI 1 and 1.5).** Five defects found with real keys and
+  fixed: the panel did not follow Edit points entered in the viewport; Shift + = (+) ran Houdini's viewport
+  subdivision; keypad + / - not read; discs drawn 1.24 x the UI scale too big (43 px over a 36 px hit area at 1.5);
+  a deleted node left the record on Edit points. Not tested: Y / M's own meaning, a drawn lock in Edit, the HUD,
+  the right-click menu, UI 1.25 again after the disc fix.
+  Merged into the lead branch (75f9ca1; pytest 1511 passed, 3 skipped). Next: an independent check of B1'-B5'
+  (053, Sonnet, t97); also on its list: at UI 1.5 the panel's minimum width is ~570 px, it cannot dock at 400 px.
+- **Independent check t97 (053, Sonnet, on 386be3c; `docs/plans/grooming_v0_2b_t97_check.md`): 0 blockers, 10
+  should fix, 8 nits.** pytest 1511 passed; `accept_v02b.py` 42 pass, t6 known, s2 flipbooks, s6 as recorded (all
+  50 counts equal t93's), t3 failed on time only (back_05 0.350 s): traced to CPU load (quiet 0.146-0.167 s x6, 32 busy
+  processes 0.416-0.508 s); the 0.30 s limit stays. Full GUI acceptance stopped by a cursor move after 26/26 passing;
+  not rerun. B5''s two loosenings judged justified (Shift+= binding; disc ratio measured 30 px at UI 1.25).
+  Lead's call: one fix round B6' (Opus) on should-fix 1-10 and nits 1, 2, 6, 7, 8; nits 3 (Esc in Display Options),
+  4 (no root fade on a carried mesh), 5 (+ lowers a tilt's peak) go to the User look as questions, unchanged until then.
+- **B6' fix round (054, Opus, on 79b29b3; sandbox `tests/t98_b6_fixes/report.md`).** Should-fix 1-10 and nits 1, 2,
+  6, 7, 8 fixed in code; nits 3, 4, 5 left as they were. One change of the network, with its cause: **the tilt now turns
+  each strand after hairclump** (`strand_tilt`, before `length_frizz`; still after strand_smooth, the user's rule).
+  hairclump builds its clump curves from the strands point by point, so a turn made before it leaked along the lock:
+  a flipped hair_bang_11 tilted 45 deg at 1/3 turned 8.3 / 11.1 deg at 2/3 / 4/5 (rule: 0); with clump 0 it read
+  0.02 / 0.0, after the move 0.01 / 0.0. t3's hair_back_05 90 deg reads 88.6 (was 85.9: the 4 deg were the clump).
+  grooming-check measures a tilted lock in its tilted frame (no limit moved): t97's tilted groom passes (the old
+  check on it: lock_turned_worst 0.244, drawn_width_off_worst 0.323), the untilted control gives the same numbers,
+  and a 5 cm spike across hair_back_05 fails both (0.278 / 0.29). pytest 1511 -> 1526 passed.
+  `accept_v02b.py` (hython, full): 43 pass, t6 known, s2 flipbooks, s6 fails as recorded (its 50 counts equal t97's),
+  t3 0.158 s (another session's hython and Houdini ran meanwhile, CPU ~41 %). GUI with real input at UI 1.0: every step
+  ran (46 pass; b6a / b6b / b6d rerun after fixes, 6 / 6). It found two faults of this round, both fixed: a root the
+  handle did not move was snapped (0.40 cm in a rotate about it), and T / R / E never reach the state (Houdini's handle
+  takes them; `settingValue` returned None), so the HUD reads them in the key filter. UI 1.5: 29 pass, then stopped at
+  b6b when Monos's hung-DCC window (`MONOS_HUNG_DCC`) took the foreground; the rest (b6b-b6f, k5, p1, u1, f1, i1,
+  i2, k1e) run again with that window closed (`full150b`): 22 / 22 pass. pytest 1526 passed, 3 skipped.
+- **User look, second try (the user, 2026-12-03; GUI Houdini on 40d170e, groomed Helen copy, sandbox
+  `tests/t99_user_look/`).** The user's words, translated; read against the code:
+  - Nits from t97: (3) Esc does not close Display Options at all (not only steps the tool back): a DEFECT, the
+    state's Esc filter takes it. (4) A carried mesh needs no root fade: closed, no change. (5) + lowering a tilt's
+    peak: accepted for now ("tạm vậy").
+  - A lock is hit by its guide (`nearest_spine`, 30 px x the UI scale from the spine), not by the lock's real size:
+    asked to hit the lock where it is drawn.
+  - Picking goes through locks (no occlusion test: a back lock is picked through a front one): asked for a mode
+    that picks only what is in front.
+  - N / Shift + N for all / none: asked why not the usual keys (to decide which).
+  - Houdini's xform handle has no Local / World / Normal orientation here: asked for one.
+  - How to reset a tilt: today type 0 in the Tilt field (picked handles) or Reset shape (spine and tilt of the
+    whole lock); no one-click tilt reset.
+  - Hover and pick highlight only the guide: asked to also highlight the lock's mesh / strands, faintly.
+  **Decided by the user the same day:**
+  - Picking hits only locks in front by default (a back lock hidden by a front one is not picked), with a toggle to
+    pick through (as Houdini's Select Visible Only). Click and box both.
+  - Keys: Ctrl + A picks all; a click on empty space or Esc picks none (Esc: Edit -> Select keeps the picks, Select
+    with picks -> none, Select with none -> off; to confirm in the build). N / Shift + N go.
+  - The xform handle offers four orientations: World (now), Local to the lock at the handle (along, across, the
+    flat section's normal), the scalp's normal at the lock's root, and View.
+  - Hover and pick highlight the guide AND the lock's mesh / strands, faintly (a colour for hover, another for
+    picked).
+  - Lead's reading, not asked: a lock is hit where it is drawn (its mesh / strands on screen), not by its guide;
+    Esc must close Display Options (Houdini's own use first); a one-click Reset tilt for the picked handles beside
+    the Tilt field (and on the right-click menu).
+  - Asked after (the user's "ok"): width and thickness per handle in Edit points, like tilt (a stored value per
+    handle, interpolated along the lock, a field on the strip and a viewport gesture). Today only Lock width x /
+    Lock thickness x in Settings, the whole lock; E scales the handles' positions, not the section.
+  - "Locks look like many vertical slices" (the user's screenshot, hair preview). Measured (hython, 40d170e, Helen
+    copy t99, frame 1, GROOM_REST; `tests/t99_user_look/probe_slices/`): each lock is a flat ribbon, at mid length
+    1.9-2.6 cm wide and 0.08-0.13 cm thickness s.d. (hair_bang_05 / _12, hair_base_11; ~1 : 20), at the root
+    0.5-0.6 cm wide; strands fill the width (0-3 empty bins of 30), one clump id a lock. The flatness follows
+    Helen's card meshes (measured thickness). Seen from the side every lock is one thin sheet. Not compared with
+    v0.1 (not tested). Not hollow (asked): across the thickness, in six windows along the width, the middle 40 %
+    holds 45-62 % of the strands at 25 / 50 % length (uniform = 40 %; hair_back_05, hair_bang_05 / _12,
+    hair_base_11, frame 0, `probe3.py`). To show the user: Lock thickness x (up to 3) now; a thickness floor or per-handle thickness
+    in B7' if wanted.
+  - Decided (the user, same day): B7' adds a minimum lock thickness, a share of the lock's width (a setting, per
+    lock / group like Lock thickness x, applied after it). The default is picked by the user from flipbooks of
+    Helen at 0.2 / 0.3 / 0.4 (and off) in B7''s design step; grooming-check numbers before and after with it.
+  - "Why is hair_bang_09 much thicker than hair_bang_11" (the user). Same measured section (09 is narrower: 1.09
+    vs 2.19 cm at mid); 09 has 6402 strands, 11 has 210 (GROOM_REST, frame 0, `probe_slices/report6.txt`). The scene
+    copy's regions are out of date (`regions_stale` True): 09 owns 42.7 cm2 of skin, 10 43.2, 11 0.02. After
+    `split_regions` in memory (5.9 s, not saved; `report7.txt`): 09 1430 strands (9.5 cm2), 11 241 (0.97 cm2), still
+    about 6 : 1. Every bang root sits at about the same point (the parting, y 1.72). Why 11 keeps under 1 cm2 is not
+    traced: B7' looks at it (region split among locks whose roots share a spot).
+  - "Why don't locks come to a point like the mesh" (the user's two pictures, mesh vs strands). Measured
+    (`probe8.py`, `report8.txt`, frame 0): the strands follow the measured width to 90 % of the length (hair_bang_09
+    0.46 vs 0.43 cm), then stay wide: at the tip 0.35 cm against 0.15 (09), 0.70 vs 0.29 (11), 4.83 vs 1.29
+    (hair_back_05, 3.7x). Strand lengths also spread (09: 15.5-16.3 cm, p5-p95, spine 15.9), so ends stop at
+    different places. Lead's call: a defect for B7' (the tip follows the mesh's taper to its point; grooming-check
+    gets a tip-width metric), cause traced first.
+  - Decided (the user, same day): a drawn lock gets a proxy card mesh made from its guide and its section (width,
+    thickness, taper, tilt, and per-handle width / thickness once B7' has them), shown in the mesh display like the
+    hair mesh's pieces and written with the groom's mesh output so it can go back to modelling. It never feeds the
+    fit (the drawn lock keeps its ellipse section; the groom stays byte-equal). Added to B7'.
+  - Decided (the user, same day, after B7''s build), added to B7' after its first GUI run:
+    - In Edit with several locks, a double-click on one of them edits that lock alone; Esc back to Select keeps the
+      earlier picks (all the locks picked before).
+    - Lock operations: Duplicate (Ctrl + D: a new drawn lock with the same guide, section, tilt and per-handle
+      width / thickness, its root set beside the source's on the skin, then picked to move); Copy / Paste shape
+      (the edit: handles, tilt, width / thickness, in the root frame, onto other picked locks, each keeping its own
+      root); Copy / Paste lock (a new drawn lock at the mouse's point on the skin); Del on a mesh lock = Exclude
+      from hair (mesh kept; Del on a drawn lock deletes it as now). Each one is one undo step; regions are marked
+      out of date where roots change.
+  - Decided (the user, same day): the mesh preview of a MESH lock is a NEW mesh made from the lock as the hair
+    is grown (its edited spine, width / thickness with Lock width x / thickness x, the minimum thickness,
+    per-handle width / thickness, twist and tilt), like a drawn lock's proxy card, so the mesh view always
+    matches the hair and editing in mesh preview can be trusted. Output 2 and the mesh publish carry the same.
+    The modelled mesh (carried) stays the input of the fit, regions and the shot capture, unchanged; it can be
+    shown for comparison (a display option). Lead's checks for it: hair outside the made mesh near 0 on every
+    lock; no change to output 1.
+  - Scale (the user asked "does it hold 100 locks"; hython 22.0.466 on 40d170e-level code, Helen copy, frame 0,
+    sandbox `tests/t101_scale/`, `timings.json` + `machine.csv` sampled every ~2 s). Extra locks are drawn locks
+    from the existing spines turned about the head (cheaper than mesh locks: not measured with 100 mesh locks).
+    61 / 100 / 200 locks: strands 118,705 / 124,794 / 134,269 (density x skin: more locks split the skin);
+    cold cook 18.2 / 18.9 / 20.9 s; Update regions 16.6 / 19.3 / 24.8 s; an edit (rotate + cook of output 0, at
+    full density in hython, not the GUI's preview) 1 lock 2.3 / 2.9 / 3.4 s, 10 locks 4.6 / 5.5 / 5.9 s, 100 locks
+    - / 15.8 / 15.5 s (61: 13.5 s). hython RAM 4.2-6.9 GB, machine free RAM never under 28 GB, CPU 20-36 % on
+    average (one cook uses a few cores), GPU / VRAM unchanged (the viewport is not in hython). Even a one-lock
+    edit pays ~1.4-2.5 s for the whole output at full density: a cost of the merge over all locks, not of the
+    lock; the GUI's preview display ticked 0.17-0.3 s (t47). Not tested: 100 mesh locks, the GUI at 200 locks.
+  - Decided (the user, same day): with Display Options open, Esc closes it first (Houdini itself does not); the
+    next Esc steps the tool back as usual.
+  B7' was built by 055 (block below); next: an independent check of B7', then PR #64.
+- **B7' (builder 055, Opus, branch `claude/grooming-v02b-b7-4cff45` from ae07e15; sandbox `tests/t100_b7/`, `report.md`
+  there).** pytest 1526 -> 1553 passed, 3 skipped. Heads: cfda46c (items 1-9), 68a2a57 / 2bed7ed (item 11), 460b91a
+  (the user's picks, hair_base_03).
+  - **The user's picks (2026-12-03, through the lead):** mockup **C** of t100 (`mockups/report.md`): the handle's
+    orientation and Pick through only in the viewport's right-click menu and HUD, as Houdini's own; the strip adds Reset
+    tilt (an icon beside the Tilt field) and Width x / Thickness x fields; the tilt ring's grips, the faint shape
+    highlight and Settings' "Lock thickness min" as shared. **Minimum thickness default 0.3** (from the flipbooks
+    `thick/sheets/`). hair_base_03's tip fixed in B7', tip_end limit unchanged. Real-input GUI only after asking again.
+  - Item 9, tips (traced, `probe/probe_lookup.py`, Helen copy t99, frame 0): fit_to_lock's nearest face in the
+    flattened (along x 3, across) space lay BEFORE the asked place where the mesh narrows to its tip (an edge strand at
+    hair_bang_09's tip found the face at 0.97: 0.12 cm off the spine, the mesh 0.07; hair_back_05 at 0.93: 2.94 cm,
+    mesh 0.65-1.0); strand_smooth's tip blur added 0.05-0.19 cm. Fix: a face found behind the asked place gives its
+    offset times the mesh's width here over there, never wider (`found_ratio`, `mesh_w`: the mesh's width by place along
+    the spine from the face samples, node `mesh_width`; lock_width's bands of distance along the mesh took in a cap's
+    wide far edge, hair_base_03 2.82 cm at its tip against 1.4), and strand_smooth smooths the offset as a share of the
+    lock's width. Tried and dropped: mesh_w in the smoothing too (hair_base_03 turned 0.115, hair_back_04 outside 0.349,
+    t100 qc3 / qc4); the ratio for faces ahead too (no gain). Ends spread along the lock: hairclump (clump 0 puts every
+    end at the tip; back_05 -0.78..0 cm on 80 cm): left.
+  - grooming-check gets `tip_end_wide_worst` (hair over mesh width in the last 4 % of each lock, the mesh sampled on its
+    faces: a card's one or two vertex rows there gave a width of their own), limit 1.5 (28 checks).
+  - Item 10, hair_bang_11 (traced, `probe/probe_bang11.py`): not a defect by the region rule. Past its footprint the
+    skin goes to the lock whose mesh lies nearest over it; bang_11 is an outer layer (median 4.25 cm farther from the
+    skin than the nearest bang mesh, within the 0.1 cm share on 23 prims): footprint + those, 0.98 cm2; its strands come
+    from the cross-section rule. 9 of the 20 bang locks keep only a footprint.
+  - Item 7: `Lock.widths` / `thicks` (multipliers per handle, [] none, monotone like the tilt, `logic.section_*`),
+    `adapter.set_section` (one undo step), prim arrays edit_width / edit_thick -> `edit_section` point factors edit_wf /
+    edit_tf read by fit_to_lock and mesh_carry (kept out of the keys while empty: byte-equal without). Item 8:
+    setting `thick_min`, an oval across (`logic.thick_floor`). Item 11: `drawn_cards` (an 8-sided tube of a drawn lock's
+    section) in the mesh display and on the new output 2 "Mesh" (MESH_CARRIED + cards; contract in grooming_v0_1.md);
+    output 1 byte-equal with the cards disconnected.
+    Publish also writes output 2 (the user, 2026-12-03): `vNNN/<asset>_grooming_mesh.usd` beside the groom USD,
+    staged and renamed with it, publish.json `mesh_usd`. hython (`probe/mesh_pub/`): 4 Mesh prims under /groom_mesh
+    (Helen's 3 hair-mesh names + the drawn card), 196,594 points = output 2's, no temp file left.
+  - Items 1-6 (state): a lock is hit where it is drawn (`points_view.ScreenMesh` on its carried mesh, a drawn lock's
+    ribbon; 0.29 ms a mouse move on 400 k triangles), front-most unless Pick through; box front-only by samples; Ctrl+A
+    (a state hotkey, like +), Esc / click empty none, Esc in Select with picks -> none, N / Shift + N gone; Esc in
+    another window (Display Options) is that window's (`_esc_elsewhere`); highlight of the lock's shape (white hover,
+    yellow picked); handle orientation World / Local / Scalp normal / View as the xform handle's pivot rotation; Reset
+    tilt / Reset width and thickness on the menu; width / thickness grips on the tilt ring.
+  - Groom result changed (not in production, recorded): Helen fresh at the default 0.3 against ae07e15 (grooming-check,
+    frame 0, `thick/qc5_lwsmooth`): dtip_p95 0.71 -> 0.22 cm, tip_end 1.77 -> 1.43, outside 0.273 -> 0.287, turned
+    0.077 -> 0.080, every check passes. At 0.4 lock_outside_worst failed (0.386): why 0.3.
+  - `accept_v02b.py` in full (hython, 460b91a, `accept_all/`, 3255 s): 41 pass, t6 and s2 known, s6 fails as recorded
+    (its counts equal t98's: sh020 427 lock-frames, sh025 366, no fold), and two CHANGED REFERENCES with their cause:
+    r1 (no edit = the build before v0.2b) and r2 (grooming-check = t55's numbers). Strand counts per lock are equal;
+    points move by the tip fix and the 0.3 thickness floor (dtip_p95 0.71 -> 0.22 cm, kink_p95 32.96 -> 33.46 deg),
+    on purpose: the reference for "no edit" is now this build. Not run: the real-input GUI (the user asked to be asked
+    again), GUI flipbooks of the shots (s2).
+  - Real-input GUI (the user's "run" through the lead, 2026-12-03; `accept_v02b_gui.py`, sandbox `gui/`, Houdini 22.0.466,
+    secondary monitor). UI 1.0: `full100e` 37 / 38 to u1, then `rest100` + `grip100` the rest, every B7' check passes
+    (b7a click front only and Pick through walking behind, b7b box front only / through, b7c Ctrl+A and the highlight,
+    b7d the four orientations reach Houdini's handle and a Local T-drag is one step, b7e a grip drag, b7f Width x field
+    and Reset tilt); UI 1.5: `scale150` 8 / 8 then `scale150b` 15 / 16 and `b7a150`. Found and fixed in the GUI: the
+    handle's pivot rotation is `pivot_rx / _ry / _rz` (not prx); grips sat on the ring's grab point (now 1.4 x the
+    ring, the handle steps aside over them, a grip seen end on is hidden). Not ours: b6d's second E read "ê" (the
+    machine's Vietnamese input method types Telex), and Fusion windows of another session took the foreground 4
+    times (runs resumed by steps). Display Options: Houdini itself leaves it open on Esc with no tool on (k4n); the
+    tool now leaves the Esc to it (`_esc_elsewhere`), so it stays open as without the tool. Closing it is a question
+    for the user.
+  - Items 12 / 13 (the user, after the first GUI run; built on f9b70ff, hython `probe/probe_ops.py`, `probe/ops2/`):
+    a double-click in Edit with several locks edits that one alone (`points_keys.solo`), Esc then gives Select with all
+    the earlier picks (one pick step). Lock operations, each ONE undo step, in the right-click menu and the HUD, each a
+    state hotkey: Duplicate Ctrl+D (`adapter.duplicate_lock`: a drawn lock with the handles, tilt and section, root
+    1.2 x its width beside the source's on the skin, its footprint given; picked, Edit), Copy Ctrl+C (`lock_record`),
+    Paste lock Ctrl+V at the skin under the mouse (`paste_lock`), Paste shape Ctrl+Shift+V on the picked locks
+    (`paste_shape`: the edit in the root frame, each root kept, no region change), Remove Del (`remove_locks`: a mesh
+    lock excluded, a drawn lock deleted). A mesh lock's copy keeps its measured profile as per-handle multipliers
+    (`card_*`); Paste shape gives the target the source's own edit only (a first build pasted the profile: 0.24 at a
+    mesh lock's root). hython, Helen fresh, frame 0: each op one step, undo returns the data, no node error; a duplicate
+    of hair_bang_11 2.26 / 2.20 / 1.65 cm wide at 0.3 / 0.5 / 0.7 against 2.11 / 2.22 / 1.40; Paste shape frame equal
+    (0.0 cm), root kept; Paste lock root 0.0000004 cm off the point. GUI steps b7g / b7h written, not run yet.
+  - Item 14, the made mesh (0843c08 on; hython `probe/probe_made.py`, `probe/made5`, Helen fresh, frame 0, minimum
+    thickness 0.3): `made_mesh` builds every lock (a drawn lock's card among them) from its edited spine; its section
+    is the wider, side by side, of the measured section about the spine and the mesh's own extents by place
+    (`mesh_alo / _ahi / _mlo / _mhi` on `mesh_width`; either alone left hair out: the extents alone put hair_base_07
+    12.9 % outside, the section alone hair_back_04 3.9 %), times Lock width / thickness x and the per-handle factors,
+    the minimum thickness, the twist and the tilt. Hair outside it by over 2 mm, past the root fan (the first 2 tenths,
+    where strands leave the scalp across the lock's region): box median 0 %, worst 2.3 % (hair_bang_02), 6 locks over
+    1 %; oval median 0.18 %, worst 3.3 %, 11 over 1 %; flat ribbon 46 %. Default: box; the user picks from
+    `made_look/sheets/`. Output 1 byte-equal (SHA-1) with every section and Show modelled mesh. Mesh display, the
+    state's picking, output 2 and the mesh publish use it; Advanced: Made mesh section, Show modelled mesh.
+    Edit points drag in mesh-only view (`_live_mesh`, the user's ask): the moved handles written with undo off and the
+    node cooked at most every 0.03 s, the data put back before the release's one undo step (and on Esc); never in a view
+    that draws hair. A tick (Helen, frame 0): hython 0.042 / 0.043 / 0.050 s for 1 / 10 / 61 locks, no lock through the
+    hair loop; Hair view 0.11 / 0.88 / 3.2 s. GUI (viewport drawn): 0.048 / 0.048 / 0.052 s; Hair 0.12 / 0.98 / 3.7 s
+    (what the release costs once when the view draws hair). GUI step b7i written, not run.
+  - `accept_v02b.py` in full on 9426092 (`accept_final/`, 3091 s): 40 pass; t6, s2 known; s6 as recorded; r1 / r2 the
+    changed references above; e5 failed because the mesh display now shows the made mesh: e5 checks the modelled view
+    (Show modelled mesh) since 9d93187, run alone there (`accept_e5/`): pass (display within 0.00002 cm of the rule).
+  - **The user's picks after item 14 (2026-12-03, through the lead):** the made mesh's section default is the OVAL
+    (Advanced > Made mesh section; hair outside past the root fan: oval median 0.18 %, worst 3.3 %, 11 locks over 1 %;
+    the box, kept as the other option, median 0 %, worst 2.3 %, 6 over 1 %). Custom section shapes for the hair itself
+    (diamond, star, drawn) go to v0.3, not B7'. Esc while Houdini's Display Options is open closes it first (Houdini
+    leaves it open), the next Esc steps the tool back (`_close_display_options` in the key filter; GUI k4).
+  - Real-input GUI pass 2 (the user's "chạy GUI luôn" through the lead, 2026-12-03; sandbox `gui/pass2_100`,
+    `pass3_100`, `pass3_150`; Houdini 22.0.466, secondary monitor): k4, b7g, b7h, b7i (k1, m4 to set up). On 303d161 at
+    UI 1.0 b7h and b7i failed: b7g's Esc from a lock edited alone wrote the Select picks (and showed Select's HUD
+    values) while Edit's HUD template was still up, Houdini raised KeyError 'through' in its HUD handler, and the
+    double-click and the state's hotkeys after it did nothing (Ctrl+D reached the viewer, no op ran). Fixed: where
+    `_step_event` changes the step it sets that step's HUD template before writing the picks (test in
+    `test_grooming_points_state_source.py`). After the fix every check passes at UI 1.0 and 1.5: k4 D opens Display
+    Options, Esc closes it first, the next Esc steps back; b7g a double-click edits one of two, Esc gives both; b7h
+    Ctrl+D, Ctrl+C / Ctrl+Shift+V, Ctrl+V over the skin, Del each one undo step; b7i the made mesh follows a disc drag
+    in mesh-only view, one undo step, Esc puts the data back. Live ticks (Helen, frame 0, 1 lock): median 0.061 s at
+    UI 1.0 (19 ticks, moved 1.07 cm), 0.059 s at 1.5 (24 ticks, 1.17 cm); 0.048 s in the first GUI measure, the
+    difference while the lead's S1 / S2 hython spikes ran (not traced further: under the 0.1 s limit).
+- **t106: independent check of B7' (checker, Sonnet, head d645b87, 2026-12-03; `docs/plans/grooming_v0_2b_t106_check.md`,
+  sandbox `tests/t106_b7_check/`).** 0 blockers, 4 should fix, 9 nits. pytest 1558 passed. grooming-check on Helen fresh
+  28 / 28, the only limit change since 40d170e is the new `tip_end_wide_worst`. Real-input GUI (UI 1.0 and 1.5): picking
+  (front only, Pick through, Ctrl+A, click empty / Esc), Esc closing Display Options, Reset tilt, the lock operations
+  and their undo chain pass; Move / Rotate / Scale drags in Local, Scalp normal and View equal Houdini's Transform SOP on
+  the handle's parms to 0.00002 cm, undo exact. Should fix: (1) a node warning (`mesh_with_cards` / `display_fast`
+  attribute mismatch) with a drawn lock in the mesh display makes `accept_v02b` `n1` fail at head; (2) the HUD's handle
+  mode reads "rotate" after T / E drags in the non-World orientations; (3) r1 / r2 stay red: the causes are true (tip
+  fix moved `dtip_p95`, the 0.3 floor moved `lock_outside_worst` 0.241 -> 0.287) but the references were not
+  re-baselined; (4) `tools/fx/grooming/CLAUDE.md` and `grooming_v0_1.md` still describe output 2 as MESH_CARRIED + cards
+  and lack the made mesh, lock operations, double-click focus and Esc closing Display Options. Not tested: rotate about
+  a chosen ring in a rotated frame, the live mesh drag and grips (not rerun), UI 1.25.
+- **B8': t106's fixes (builder 055, branch `claude/grooming-v02b-b7-4cff45` fast-forwarded to 1a7e255; fixes in
+  7e087ed, 2026-12-03 / 04; sandbox `tests/t107_b8/`).** The lead's call: should fix 1-4 and nits 2, 4, 6, 8, 9; nits
+  1, 3, 5, 7 left as they are. Helen, frame 0, unless said.
+  - (1) The node warning. Cause: the mesh display merges MESH_CARRIED's pieces (no `card_drawn` / `card_lock`, a vertex
+    `uv`) with the drawn locks' cards (those prim attributes, no `uv`), and `mesh_col` / `display` merge it with parts
+    that have neither. Each merge now gets one set of attributes: the pieces get `card_lock` -1 / `card_drawn` 0
+    (`mesh_card_attrs`) and lose `uv` before `mesh_with_cards`; the made mesh loses `uv` for the view (`made_mesh_view`);
+    `mesh_display_attribs` drops `piece`, `card_drawn`, `card_lock` before the display merges, `mesh_display_noname`
+    drops `name*` for `display` only (`display_fast`'s packed hair carries `name`). `mesh_out_clean` lost a point delete
+    that warned "no match". hython probe (`probe/warn5`): no warning or error on the node with a drawn lock, mesh view
+    with Show modelled mesh off and on. `n1` now also gathers the node's warnings in both mesh views.
+  - (2) HUD mode after T / E drags. Cause: in Local, Scalp normal and View Houdini's handle lists `rx ry rz` among the
+    parms of a move or scale drag (the frame is rotated), and `handle_mode` took any rotate parm as a rotate. Now the
+    mode is the handle's own setting read at the drag's start (`_settings_mode`, `pv.mode_from_settings`) and, without
+    one, `handle_mode` orders scale > move > rotate (`pv.drag_mode`). Pytest
+    `test_a_move_or_scale_in_a_rotated_frame_is_not_a_rotate`; GUI step `b8a_hud_mode_in_rotated_frames` (T and E drags
+    in Local / Scalp normal / View: the mode, the HUD's mode row, one undo step) written, not run.
+  - (3) r1 / r2 re-baselined against the intended change: the reference is now the build at 1a7e255 (B7' with t106,
+    `--groom-base` = a git archive of it, `--groom-base-commit`, 20 samples in `<base>_samples/`), not ed7d0de. Cause
+    of the move, as t106 traced it: B7''s tip fix (`dtip_p95` 0.71 -> 0.217) and the 0.3 thickness floor
+    (`lock_outside_worst` 0.241 -> 0.287). r1 becomes `r1_no_edit_is_the_reference_groom` (every point within the
+    reference build's own spread over its 20 samples); r2 `r2_qc_numbers_are_the_references` against the reference
+    build's own `qc_report.json` (`--qc-ref`, made by its own accept_v02b `--only r2`). Without the new arguments both
+    run as before (ed7d0de / t55). m1's `data_sha1_base` reads the same reference. `accept_v02a` r3b still compares
+    with t55 and is not changed.
+  - (4) Docs: `tools/fx/grooming/CLAUDE.md` (the made mesh and output 2, the merge rule above, picking on MADE_MESH,
+    Esc closing Display Options first, the HUD mode and key-column rules, double-click solo, the lock operations) and
+    the v0.1 contract's output 2 and publish lines (the made mesh of every lock, `uv`, `N`; section oval / box / flat).
+  - Nit 2: the duplicate / paste message names three locks that gave skin, then "and N more" (`logic.names_text`);
+    Draw's message keeps every name (n2 checks each giver is named). Nit 4: the HUD's key column says only Houdini key
+    names (`Ctrl+A`, `LMB`, `LMB drag`), the words moved to the labels; a pytest holds the Select and Edit rows to
+    known key names. Nit 6: output 2 carries vertex `N` (a Normal SOP, `mesh_out_normals`) and the made mesh `uv`
+    (`VEX_DRAWN_CARDS`: u across, v along; caps on a disc round (0.5, 0.5)); the publish writes them as `normals` and
+    `primvars:st`: v007 in the sandbox, 62 Mesh prims, 24,304 points = output 2, every prim with both (`probe/pub`).
+    Nits 8 / 9: `n1` and `e5` start from `view_start()` (Show modelled mesh off, display Hair), GUI k4 starts by
+    editing one lock (`_edit_one`), so neither reads the state a check before left.
+  - pytest (whole repo, 7e087ed): 1562 passed, 3 skipped. accept_v02b in full on 7e087ed (`accept_full2/`, 2278 s,
+    Helen frame 0, sh020 / sh025 as listed): 43 pass, among them r1 (20 samples of 1a7e255), r2 (28 numbers, none
+    different), n1, e5 and x1 (4.735 s against 4.57, 1.04); t6, s2 known; two failed and were traced:
+    - n2 (undo did not bring data and regions back): the test's own fault. n1's new mesh-view loop set
+      `mesh_modelled` and the display as undo steps, so n2's one undo took back a view change, not the Draw. The view
+      changes in `view_start` and that loop now run in `hou.undos.disabler()`. Rerun `--only n,s6` (`accept_ns6/`):
+      n1-n4 pass.
+    - s6: sh020's run of this build segfaulted inside Houdini (GA merge under a Measure SOP verb) while cooking the
+      edited hair_bang_02, two other sessions' hython jobs running beside it; in the rerun it ran to the end. Its
+      numbers are B7''s (`t100_b7/accept_final`) to the last digit: sh020 0 folds (v0.1 19), length against the piece
+      35 lock-frames over (v0.1 64), roots 74 (v0.1 78), frame to frame 40; sh025 0 folds (v0.1 12), length 6 (30),
+      roots 69 (36), joint turn worst 27.2 deg; edited cases 280 / 108, none failing. It fails as recorded.
+  - Real-input GUI (the user's "Chạy đi" through the lead, 2026-12-04; Houdini 22.0.466, secondary monitor, head
+    6d95b97; sandbox `t107_b8/gui/b8_100`, `b8_100b`, `b8_150`): k1, m4 to set up, k4 and b8a at UI 1.0 and 1.5. Every
+    check passes: k4 D opens Display Options, Esc closes it first, the next Esc steps back (from one lock edited, nit
+    9's start); b8a T reads Move and E reads Scale in the state and the HUD after a centre drag in Local, Scalp normal
+    and View, one undo step each. b8a's first try at 1.0 aborted before sending anything (Fusion took the foreground,
+    `real_input`'s guard); rerun alone it passed.
+  - Not tested: the HUD's new key text read on screen (no step reads the HUD's key column back); the mesh's normals /
+    `st` in another DCC. Left: two "no match" warnings inside the publish
+    (`publish_clean`, `groom_attribs`), from v0.1, not B7'.
+- **After 037b's recheck (t84 second round), the manager's decisions**:
+  - groom_data is read back raw: a name with a backslash, a backtick or `$` broke or changed it (`write_data`
+    sets the parm, `read_data` read it with `evalParm`; old code, reachable from the panel's rename). Test
+    with those names.
+  - One edit per lock: duplicate ids in one call count once. Ids are whole numbers (a bool is refused).
+  - A rotate axis is normalised by its largest component first. `tol_cm` is guarded like every number.
+  - A stroke of more than `config.STROKE_POINTS_MAX` points is thinned before the fit (400,000 points took
+    159 s). A zero-length stroke is refused by `draw_lock` as by `redraw_lock`.
+  - A drawn lock's name is a non-empty string no other lock has. `set_drawn` refuses a taper outside 0-1 as
+    `draw_lock` does.
+  - An edit that leaves the root handle where it is does not move a strand's root: per strand id the root
+    equals the unedited lock's at rest (t84: `hair_base_07` turned 25 deg moved 78 % of its roots, 16 % of
+    them off the lock's own root set; a spine moved 0.0001 cm moved hair 0.27 cm). Trace first; if the cause
+    is the hair being regrown instead of carried, report it with numbers before changing it.
+  - r1 / s5 are graded against the largest difference between any two runs of the old build over at least
+    20 samples, not the spread of 7 (1 run in 8 failed by chance). After the deform fix s5 is the "stays
+    where it was" line above.
+  - Soft coercions that corrupt nothing (a number given as text, a list read by its first number) are left.
+
 **Build, split by files** (U1-U4 are answered above; the panel waits for its mockup pick).
 - **B1 Model and logic**: `tools/fx/grooming/model.py`, `logic.py`, `config.py`, their pytest files. Schema 7
   (`Lock.spine`, the lock's own handle count (empty = the default by length), a drawn lock's curve, width,
@@ -1055,8 +1817,14 @@ of the product was changed. Numbers are Helen's, hython unless said.**
 - A lock shows the default number of handles for its length (one every 8 cm, at least 4, at most 12) until
   a number is set for it; the set number is kept with the lock through save / reopen and Detect.
 - Changing the number of handles on an edited lock keeps its shape: the spine after the change lies within
-  0.1 cm of the spine before it, for more handles and for fewer down to 4 (a limit to confirm in the build:
-  fewer handles cannot hold every edit; the check states what it measured).
+  0.25 cm of the spine before it (`config.RESAMPLE_TOL_CM`; set by the manager 2026-11-20 from B1's t77:
+  5 -> 8 -> 5 on Helen's spines 0.017-0.058 cm a step, 0.22 cm on the 89.6 cm lock turned 25 deg; the first
+  0.1 cm was not measured). Fewer handles cannot hold every edit: past the limit the change is still made
+  and the message line says how far the spine moved. Read with t80's numbers (61 spines): more handles
+  holds a tip move (worst 0.12 cm) and most turns (0.51 cm worst, 2.3 % over); fewer handles often does
+  not (12 -> 4 after a 2 cm tip move: 1.46 cm). The acceptance check names the edits it tries: 5 -> 8 -> 5
+  after a tip move and after a 25 deg turn within the limit, and one 12 -> 4 case whose message must give
+  the true distance.
 - A lock drawn on bare skin grows density x max(its skin, its cross-section) strands within 15 %, roots on
   the skin, hair width within 20 % of the set width at four stations, no error or warning on the node.
 - Draw is one undo step that also gives the lock its footprint (0.5 x its width round its root): it has hair
@@ -1086,6 +1854,10 @@ of the product was changed. Numbers are Helen's, hython unless said.**
 - The user's own try with a mouse or pen is the User look gate.
 
 ## v0.2c Brush
+
+**Moved (the user, 2026-12-03, v0.3 Q7):** v0.2c comes after v0.3 and is built on its effects stack: the lift / cut /
+length / clump brushes paint an effect's layer, and comb stays v0.2c's own direction field. See `grooming_v0_3.md`,
+Decisions, Q7. The text below is the plan as it stood before.
 
 **What.** Brushes in the viewport on the hair: comb (direction), lift / flatten (angle from the skin),
 cut / extend (length), clump more / less, smooth. Strokes act on the groom as a layer, with a layer
@@ -1204,9 +1976,19 @@ pie menu with C, the layout; not built: hiding shelves per desk (needs a shelf s
 
 ## Not in v0.2 (later, when production needs it)
 
+v0.3 (the user, 2026-12-03): custom section shapes for a lock's hair itself (diamond, star, a drawn section).
 Several characters in one shot, batch over shots, shot mode reading a publish; colour layers and
 melanin; Karma live preview; custom team effects; Unreal export; sim and body collision. The cut
 lines decided for these in `grooming_v0_1.md` (cache paths per character and instance) stay.
+
+**Root-zone part two** (moved out of v0.2b by the user, 2026-11-24; v0.2b "The root-zone rule" and "Root-zone
+part two goes to a later version"): a mesh lock's root zone takes its translation from the animated scalp
+(input 4) where it is good, else from its mesh neighbours as now, with part one's one rotation per strand.
+On the trial it puts the roots on the skin (0 lock-frames over 0.1 cm) and leaves 1 frame-to-frame pair on
+sh020. Before it is built: why sh020's fringe flares under it (the root zone, or hair_bang_19 / 20's
+crumpling pieces), the 2 edited-length cases, a line in the panel when it falls back, a one-frame bad scalp
+(1.54 cm jump), an edited drawn lock, a publish, sh025 with input 4 bad, other shots, and a per-strand scalp
+lookup's cost. The untraced pair (hair_bang_03's tip, 32 -> 33) is its own trace.
 
 ## Before v0.2a starts
 

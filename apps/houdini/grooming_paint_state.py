@@ -244,7 +244,13 @@ class MaskPaint(object):
         self.geo = hou.Geometry()
         self.geo.merge(scalp)
         self.geo.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
-        self.draw = hou.SimpleDrawable(self.scene_viewer, self.geo, STATE + "_scalp")
+        try:
+            # t145 (Goat item 17): coloured before the drawable is made. Made on the white copy and coloured after,
+            # the first frames drew a patchwork of white and dark faces until the first stroke coloured it again
+            self.geo.setPointFloatAttribValuesFromString("Cd", self.session.colours(gm.BRUSH["view"]).tobytes())
+        except Exception:
+            _note(traceback.format_exc())
+        self.draw = hou.SimpleDrawable(self.scene_viewer, hou.Geometry(self.geo), STATE + "_scalp")
         self.draw.setDisplayMode(hou.drawableDisplayMode.CurrentViewportMode)
         self.draw.setTransform(self.xform)
         self.draw.setXray(bool(gm.BRUSH["xray"]))
@@ -266,14 +272,19 @@ class MaskPaint(object):
                                          params={"color1": hou.Vector4(1.0, 1.0, 1.0, 1.0), "radius": 2.0,
                                                  "style": hou.drawableGeometryPointStyle.LinearCircle})
         self.dots.setTransform(self.xform)
-        self.reroot(cook=False)       # entering never cooks: what the cache holds, or the density asked
+        # W2B (note 34): entering applies the strip's view at once, as choosing it by hand does. Entering
+        # switches the display to Hair preview, so without a cook the density / roots view showed the last
+        # count (or nothing, for locks isolated out) until the view was clicked again. The cost: growing the
+        # locks the cache misses, once (their full hair, output 1's keys); the layer view never cooks.
+        self.reroot(cook=gm.BRUSH["view"] in ("density", "roots"))
         self.recolour()
         self.view_shown = gm.BRUSH["view"]
         gm.BRUSH.pop("count_roots", None)
         node.addEventCallback((hou.nodeEventType.ParmTupleChanged,), self._parm_changed)
         _watch_esc(True)
         try:
-            self.scene_viewer.hudInfo(template=bk.hud_template())
+            self._hud_view = gm.BRUSH.get("view", "layer")
+            self.scene_viewer.hudInfo(template=bk.hud_template(self._hud_view))
             self.show_brush()
         except Exception:
             _note(traceback.format_exc())
@@ -379,7 +390,15 @@ class MaskPaint(object):
         if self.session is None or LIVE.get("state") is not self:
             return
         brush = dict(gm.BRUSH)
-        values = bk.hud_values(brush, self.layer_name())
+        view = brush.get("view", "layer")
+        if view != getattr(self, "_hud_view", None):     # the legend's rows follow the view (note 35)
+            self._hud_view = view
+            self.scene_viewer.hudInfo(template=bk.hud_template(view))
+        try:
+            reference = float(self.session.base_density()[1]) if view == "density" else None
+        except Exception:
+            reference = None
+        values = bk.hud_values(brush, self.layer_name(), reference)
         self.scene_viewer.hudInfo(values=values)
         STATS["hud"] = values             # what the HUD was given last (tests: Houdini cannot read it back)
         put = getattr(self.scene_viewer, "_setCurrentStateParm", None)
@@ -422,6 +441,13 @@ class MaskPaint(object):
 
     def onParmChangeEvent(self, kwargs):
         try:
+            if kwargs["parm_name"] == "tool":       # W1 (P3 T): the toolbar's tool strip, as in Edit points
+                from apps.houdini import grooming_workspace as gw
+                from tools.fx.grooming import points_keys as pk
+                calls = pk.toolbar_change("tool", kwargs["parm_value"], {"tool": pk.TOOL_PAINT})
+                for call in calls:
+                    gw.toolbar(*call)
+                return
             self.set_brush(**bk.field_change(kwargs["parm_name"], kwargs["parm_value"], gm.BRUSH))
         except Exception:
             _note(traceback.format_exc())
@@ -617,6 +643,12 @@ def register(force: bool = False) -> None:
     # the bar above the viewport: the panel's Radius, Softness, Grey, Eraser (one source, gm.BRUSH)
     limits = {"radius": (bk.RADIUS_MIN_CM, bk.RADIUS_BAR_MAX_CM), "soft": (0.0, 1.0), "grey": (0.0, 1.0)}
     defaults = bk.bar_values(gm.BRUSH)
+    # W1 (P3 T): the four tools first, as in Edit points' toolbar (Paint's cell on)
+    from tools.fx.grooming import points_keys as pk
+    _parm, _kind, tool_label, tool_help, _where = pk.TOOLBAR[0]
+    template.bindParameter(hou.parmTemplateType.Menu, name="tool", label=tool_label, help=tool_help,
+                           menu_as_button_strip=True, hide_label=True, default_value=pk.TOOL_PAINT,
+                           menu_items=[tuple(i) for i in pk.TOOL_ITEMS])
     for field, name, label in bk.BAR:
         if field == "erase":
             template.bindParameter(hou.parmTemplateType.Toggle, name=name, label=label,
@@ -624,7 +656,7 @@ def register(force: bool = False) -> None:
         else:
             lo, hi = limits[name]
             template.bindParameter(hou.parmTemplateType.Float, name=name, label=label, min_limit=lo,
-                                   max_limit=hi, default_value=defaults[name])
+                                   max_limit=hi, default_value=defaults[name], help=bk.BAR_HELP[name])
     # F swaps paint / erase: a hotkey of the state's menu (Houdini's own F, frame, is not run then)
     keys = hou.PluginHotkeyDefinitions()
     keys.addContext(HOTKEY_CONTEXT, LABEL, "The mask brush of MONO Grooming")
@@ -659,12 +691,17 @@ def enter(node) -> bool:
     viewer = _viewer()
     if viewer is None:
         return False
+    _points_tool("yield_to_paint")      # one tool at a time (v0.2b): Edit points / Draw lock end first
     register()
     # no undo step for changing tool: Houdini records "Change selection" for these, and such a step between
     # two strokes made Ctrl+Z undo a tool change (dropping the brush) and, recorded after an undo, emptied redo
     with hou.undos.disabler():
         if viewer.pwd() != node.parent():
+            if running() is None:
+                LIVE["pwd_before"] = viewer.pwd().path()   # t145 (Goat item 16): Esc puts the viewer back there
             viewer.setPwd(node.parent())           # a SOP state needs the viewer inside the node's network
+        elif running() is None:
+            LIVE.pop("pwd_before", None)
         if _not_ours(node):
             # Paint is this node's: it becomes the selection (Houdini then enters the node's own state on
             # its next event loop, and the brush comes back: _came_back)
@@ -682,12 +719,22 @@ def enter(node) -> bool:
     return running() is not None and running().session is not None
 
 
+def _points_tool(fn: str) -> None:
+    """Tell the Edit points / Draw lock state (grooming_points_state) that Paint takes or gives back the viewport."""
+    try:
+        from apps.houdini import grooming_points_state as gps
+        getattr(gps, fn)()
+    except Exception:
+        _note(traceback.format_exc())
+
+
 def leave() -> None:
     """Back to the tool the viewport had before Paint (grooming_masks.paint_exit cleared PAINT)."""
     viewer = _viewer()
     if viewer is None or viewer.currentState() != STATE:
         if gm.PAINT["node"] is None:
             _watch_esc(False)
+            _points_tool("paint_ended")
         return
     LIVE["leaving"] = True
     try:
@@ -703,11 +750,25 @@ def leave() -> None:
                     viewer.enterCurrentNodeState()
             except hou.Error:
                 viewer.setCurrentState("select")
+            _pwd_back(viewer)
     finally:
         LIVE["leaving"] = False
+    _points_tool("paint_ended")
     hook = gm.HOOKS.get("exit")
     if hook is not None:
         hook()
+
+
+def _pwd_back(viewer) -> None:
+    """The network the viewer showed before Paint moved it into the node's (t145, Goat item 16: Esc out of Paint left
+    the viewer inside the node's network). Only while it still shows the node's network: a move by hand stays."""
+    before = LIVE.pop("pwd_before", None)
+    node = hou.node(before) if before else None
+    try:
+        if node is not None and node != viewer.pwd() and viewer.currentState() != STATE:
+            viewer.setPwd(node)
+    except hou.Error:
+        pass
 
 
 def brush_changed() -> None:
@@ -758,6 +819,7 @@ def _paint_over(why: str = "") -> None:
     """Paint is off although nobody called paint_exit (the brush cannot or must not come back)."""
     gm.PAINT["node"], gm.PAINT["layer"] = None, None
     _watch_esc(False)
+    _points_tool("paint_ended")
     if why:
         _say_ended(why)
     hook = gm.HOOKS.get("exit")

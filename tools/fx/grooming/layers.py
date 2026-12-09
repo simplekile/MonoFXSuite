@@ -22,12 +22,14 @@ from typing import Any
 from tools.fx.grooming import config, model
 
 SEL_LAYER = "layer"
+SEL_EFFECT_MASK = "effect_mask"   # effects_panel.SEL_EFFECT_MASK (an effect's mask row, v0.3)
 MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add": "Add", "subtract": "Subtract",
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
-                              "base": "Automatic"}
-VIEW_LABELS: dict[str, str] = {"density": "Result", "layer": "Layer", "roots": "Roots"}
+                              "base": "Automatic", "influence": "Influence layer"}
+# W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
+VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
 DENSITY_RANGE = (0.0, 400.0)       # the slider's span; a typed value up to config.MASK_DENSITY_MAX stays
 RADIUS_RANGE = (0.1, 5.0)          # cm
@@ -38,7 +40,8 @@ NODE_SETTING_LABELS = {SETTING_LOOKUP: "Fit lookup per lock", SETTING_UNDO: "Und
 GB_RANGE = (0.01, 16.0)   # what the settings page offers for the two limits, typed or dragged (t71 defect 2)
 
 
-PAINT_NEEDS = "The brush paints only into a paint layer: select one in the tree, or add one to a density layer"
+PAINT_NEEDS = ("The brush paints only into a paint layer: select one in the tree, or add one to a density layer"
+               " (or a paint mask to an effect, Effects tab)")
 
 
 def owner_key(layer: model.MaskLayer) -> tuple:
@@ -60,7 +63,10 @@ def owner_name(data: model.GroomData, layer: model.MaskLayer) -> str:
         if lk is not None:
             return lk.name or f"lock {lk.id}"
         orphan = next((o for o in data.orphans if o.id == key[1]), None)
-        return f"{orphan.name or key[1]} (missing)" if orphan else f"lock {key[1]}"
+        if orphan is not None:
+            return f"{orphan.name or key[1]} (missing)"
+        # its lock was a drawn lock, deleted (t80 N4): the layer stays, with no lock
+        return "no lock (its drawn lock was deleted)" if key[1] is None else f"lock {key[1]}"
     return "All locks"
 
 
@@ -84,7 +90,7 @@ class LayersMixin:
         row = {"kind": SEL_LAYER, "id": layer.id, "layer": layer.kind, "name": layer.name, "on": layer.on,
                "density": layer.density, "opacity": layer.opacity, "mode": layer.mode, "value": layer.value,
                "legacy": layer.legacy, "painting": layer.id == self.paint_layer_id, "masks": []}
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:
             row["masks"] = [self.layer_row(data, m) for m in reversed(data.mask_layers(layer.id))]
             row["parent_on"] = True
         if layer.kind in ("paint", "fill"):
@@ -93,9 +99,10 @@ class LayersMixin:
         return row
 
     def layers_of(self, data: model.GroomData, key: tuple) -> list[dict]:
-        """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the
-        locked Automatic row."""
-        rows = [self.layer_row(data, d) for d in reversed(data.density_layers()) if owner_key(d) == key]
+        """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the locked
+        Automatic row. A bake's frozen skin (kind "territory", schema 10) is data the split reads, never a row."""
+        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers())
+                if owner_key(d) == key and d.kind != "territory"]
         if key == ("all",):
             base = next((m for m in data.masks if m.kind == "base"), None) or model.base_layer()
             rows.append(self.layer_row(data, base))
@@ -142,7 +149,7 @@ class LayersMixin:
                              " cannot be painted, moved, deleted or turned off: change Density on All locks, or"
                              " add a density layer.")
             return props
-        if layer.kind == "density":
+        if layer.kind in config.MASK_PARENT_KINDS:
             owners = self.owner_choices(data)
             key = owner_key(layer)
             index = next((i for i, (_l, o) in enumerate(owners) if o["scope"] == layer.scope and (
@@ -155,6 +162,34 @@ class LayersMixin:
             n_mask = len(data.mask_layers(layer.id))
             mask_words = f"{n_mask} layer{'s' if n_mask != 1 else ''}"
             names = [m.name for m in data.mask_layers(layer.id)]
+            if layer.kind == "influence":
+                # note 49 (the user's pick (a), 2026-12-06): it multiplies Influence; it is not density
+                props.update({
+                    "subtitle": f"{KIND_WORDS['influence']}, {owner_name(data, layer)}, its mask: {mask_words}",
+                    "details": [("Kind", KIND_WORDS["influence"] + ", not density"),
+                                ("Owner", owner_name(data, layer)),
+                                ("Mask", ", ".join(names) if names else "no layer yet (all white: Influence as set)"),
+                                ("Result", "Influence × (1 − (1 − mask) × opacity)"),
+                                ("Black", "the locks claim no skin there past their own root areas"),
+                                ("Root areas", "never changed: a lock keeps its own root area"),
+                                ("Density", "not changed: Paint's Result shows density only")],
+                    "owners": [label for label, _o in owners], "owner_index": index,
+                    "owner_help": {"all": "every lock's Influence is multiplied by it",
+                                   "group": "the group's locks' Influence is multiplied by it",
+                                   "locks": "this lock's Influence is multiplied by it"}[layer.scope],
+                    "note": "Multiplies the Influence of the locks under its owner where it is painted: white keeps "
+                            "it, black takes it to 0 (they claim no skin there past their root areas). Unpainted "
+                            "skin keeps Influence as it is. It adds or takes no hair: the regions move, the "
+                            "regions update as you paint.",
+                })
+                zero = influence_zero_locks(data, layer)
+                if zero:
+                    # t152 (the user's pick C): a layer multiplies Influence, so on a lock at 0 it does nothing
+                    names = _names_short([lk.name for lk in zero])
+                    props["details"].append(("No effect on", names))
+                    props["note"] = (f"No effect on {names}: Influence 0, and this layer only lowers Influence. "
+                                     "Raise their Influence for it to act. ") + props["note"]
+                return props
             props.update({
                 "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}"
                             + (", from an older build" if layer.legacy else ""),
@@ -174,12 +209,15 @@ class LayersMixin:
             })
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
+        of_infl = parent is not None and parent.kind == "influence"
+        what = ((" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else "")
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
-                        + (f" ({parent.density:g} / cm²)" if parent else "")
+                        + what
                         + (f", {owner_name(data, parent)}" if parent else ""),
             "details": [("Kind", KIND_WORDS[layer.kind]),
-                        ("Mask of", (f"{parent.name}, {parent.density:g} / cm²" if parent else "?")),
+                        ("Mask of", (f"{parent.name}, " + ("Influence layer" if of_infl else f"{parent.density:g} / cm²")
+                                     if parent else "?")),
                         ("Blend", f"{MODE_LABELS.get(layer.mode, layer.mode)}, {round(layer.opacity * 100)}%")]
                        + ([("Owner", owner_name(data, parent))] if parent else []),
             "modes": [(k, MODE_LABELS[k]) for k in config.MASK_MODES],
@@ -218,7 +256,7 @@ class LayersMixin:
         layer = data.mask(layer_id)
         if layer is not None and layer.kind in ("paint", "fill") and layer.parent is not None:
             layer = data.mask(layer.parent)
-        if layer is None or layer.kind != "density":
+        if layer is None or layer.kind not in config.MASK_PARENT_KINDS:
             return []
         if layer.scope == "group":
             return sorted(lk.id for lk in data.locks if lk.group == layer.group)
@@ -227,7 +265,7 @@ class LayersMixin:
         return []
 
     def _selected_layer(self, data: model.GroomData | None = None) -> model.MaskLayer | None:
-        if self.selection[0] != SEL_LAYER:
+        if self.selection[0] not in (SEL_LAYER, SEL_EFFECT_MASK):   # v0.3: an effect's mask row paints too
             return None
         return (data or self.data()).mask(self.selection[1][0])
 
@@ -254,7 +292,7 @@ class LayersMixin:
         if layer is not None:
             if layer.kind in ("paint", "fill") and layer.parent is not None:
                 layer = data.mask(layer.parent)
-            if layer is not None and layer.kind == "density":
+            if layer is not None and layer.kind in config.MASK_PARENT_KINDS:
                 return {"scope": layer.scope, "group": layer.group, "locks": list(layer.locks)}
             return {"scope": "all", "group": "", "locks": []}
         if kind == "group":
@@ -294,7 +332,7 @@ class LayersMixin:
         data = self.data()
         layer = self._selected_layer(data)
         parent = None
-        if layer is not None and layer.kind == "density":
+        if layer is not None and layer.kind in config.MASK_PARENT_KINDS:
             parent = layer
         elif layer is not None and layer.kind in ("paint", "fill") and layer.parent is not None:
             parent = data.mask(layer.parent)
@@ -311,6 +349,9 @@ class LayersMixin:
         if kind == "paint":
             self.view.set_message(f"New paint layer {new.name} in the mask of {parent.name}: nothing painted yet."
                                   " Paint turns the viewport's tool into the brush")
+        elif parent.kind == "influence":
+            self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
+                                  " skin, Influence as set; lower its value to lower Influence everywhere")
         else:
             self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
                                   f" skin, so {parent.name} now applies everywhere ({parent.density:g} / cm²)")
@@ -326,7 +367,8 @@ class LayersMixin:
             self.view.set_message("Automatic cannot be deleted: it is the groom every density layer changes",
                                   error=True)
             return False
-        gone = {layer.id} | ({m.id for m in data.mask_layers(layer.id)} if layer.kind == "density" else set())
+        gone = {layer.id} | ({m.id for m in data.mask_layers(layer.id)} if layer.kind in config.MASK_PARENT_KINDS
+                             else set())
         if self.paint_layer_id in gone:
             self.paint_off()
         parent = layer.parent
@@ -342,7 +384,8 @@ class LayersMixin:
                    "locks": ("locks", (key[-1],))}[key[0]]
             self.select(*sel)
         self.view.set_selection(self.selection)
-        self.view.set_message(f"Deleted {layer.name}" + (" and its mask" if layer.kind == "density" else "")
+        self.view.set_message(f"Deleted {layer.name}" + (" and its mask" if layer.kind in config.MASK_PARENT_KINDS
+                                                         else "")
                               + " (Ctrl+Z brings it back)")
         return True
 
@@ -356,9 +399,10 @@ class LayersMixin:
         if layer.kind == "base":
             self.view.set_message("Automatic stays at the bottom: it is what every layer changes", error=True)
             return False
-        if layer.kind == "density":
-            same = [d.id for d in data.density_layers()]
-            mine = [d.id for d in data.density_layers() if owner_key(d) == owner_key(layer)]
+        if layer.kind in config.MASK_PARENT_KINDS:
+            same = [d.id for d in data.parent_layers()]
+            mine = [d.id for d in data.parent_layers()      # a bake's frozen skin is no row: never a step
+                    if owner_key(d) == owner_key(layer) and d.kind != "territory"]
             k = mine.index(layer.id)
             other = (mine[k + 1] if k + 1 < len(mine) else None) if up else (mine[k - 1] if k > 0 else None)
             index = same.index(other) if other is not None else None
@@ -444,7 +488,7 @@ class LayersMixin:
         fn = self._call(name)
         data = self.data()
         layer = data.mask(layer_id) if layer_id is not None else self._selected_layer(data)
-        if fn is None or layer is None or layer.kind != "paint":
+        if fn is None or layer is None or layer.kind not in model.PAINT_KINDS:
             return False
         words = {"fill": "filled white", "clear": "cleared (nothing painted)", "invert": "inverted where painted"}
         if self._layer_run(f"{action.capitalize()} {layer.name}", lambda: fn(self.node, layer.id) or True) is None:
@@ -489,7 +533,7 @@ class LayersMixin:
         self._brush_dirty = False
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(self.paint_layer_id is not None, self.brush_state())
-        if self.node is not None and self.selection[0] == SEL_LAYER:
+        if self.node is not None and self.selection[0] in (SEL_LAYER, SEL_EFFECT_MASK):
             self.view.show_properties(self.properties(self.data()))
         return True
 
@@ -521,8 +565,9 @@ class LayersMixin:
         layer = data.mask(layer_id) if layer_id is not None else self._selected_layer(data)
         if layer is None:
             return PAINT_NEEDS
-        if layer.kind != "paint":
-            what = {"base": "Automatic", "density": "a density layer", "fill": "a fill layer"}.get(layer.kind, layer.kind)
+        if layer.kind not in model.PAINT_KINDS:
+            what = {"base": "Automatic", "density": "a density layer", "fill": "a fill layer",
+                    "effect_fill": "an effect's fill mask"}.get(layer.kind, layer.kind)
             return f"{PAINT_NEEDS} ({what} is selected)"
         return ""
 
@@ -541,6 +586,10 @@ class LayersMixin:
             # while painting the panel shows Hair preview: the brush draws on the skin under the hair
             self._display_before_paint = "hair"
             self.set_display("hair_preview")
+        put = getattr(self.adapter, "set_brush", None)
+        if put is not None and self.paint_layer_id is None and self.brush_state().get("view") != "layer":
+            put(view="layer")      # W1 (notes 34, 35): Paint opens on Layer, set before the brush shows the scalp
+        rested = self.to_rest() if hasattr(self, "to_rest") else False   # W1 (note 54): Paint edits the rest groom
         ok = self._run("Paint", lambda: bool(enter(self.node, layer.id)))
         if not ok:
             exit_ = getattr(self.adapter, "paint_exit", None)
@@ -555,7 +604,8 @@ class LayersMixin:
         self.paint_layer_id = layer.id
         self._show_paint()
         if not quiet:
-            self.view.set_message(f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
+            self.view.set_message(("Rest: switched from Anim for editing. " if rested else "") +
+                                  f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
                                   " Ctrl+Shift+drag sizes, Esc ends (the viewport's hints list every key;"
                                   " Shift+F1 hides them). Each stroke is one undo step")
         return True
@@ -578,6 +628,11 @@ class LayersMixin:
         before, self._display_before_paint = self._display_before_paint, None
         if before and self.display_mode == "hair_preview":
             self.set_display(before)
+        # t145 (Goat item 16): Display's scalp / source mesh drawn again after Paint, which draws its own scalp
+        o = getattr(self, "overlays", None)
+        draw = getattr(self, "_draw_overlays", None)
+        if o and (o.get("scalp") or o.get("source", "off") != "off") and draw is not None and self.node_alive():
+            draw()
 
     def _show_paint(self) -> None:
         if hasattr(self.view, "set_paint_state"):
@@ -587,6 +642,9 @@ class LayersMixin:
             self.view.show_tree(self.tree_rows(data))
             self.view.set_selection(self.selection)
             self.view.show_properties(self.properties(data))
+            show_effects = getattr(self, "show_effects", None)   # v0.3: "painting" on an effect's mask row
+            if show_effects is not None:
+                show_effects(data)
 
     def poll_paint(self) -> None:
         """Paint may end without the panel (the hook covers it; this catches an adapter reloaded under it).
@@ -608,7 +666,7 @@ class LayersMixin:
     def brush_state(self) -> dict:
         read = getattr(self.adapter, "brush", None)
         state = {"radius_cm": config.BRUSH_RADIUS_CM, "value": config.BRUSH_VALUE, "soft": config.BRUSH_SOFT,
-                 "erase": False, "xray": False, "view": "density"}
+                 "erase": False, "xray": False, "view": "layer"}
         if read is not None:
             try:
                 state.update(read())
@@ -626,7 +684,7 @@ class LayersMixin:
         state = self._run(what, lambda: put(**fields)) if view else put(**fields)
         if hasattr(self.view, "set_paint_state"):
             self.view.set_paint_state(self.paint_layer_id is not None, self.brush_state())
-        if "value" in fields and self.node is not None and self.selection[0] == SEL_LAYER:
+        if "value" in fields and self.node is not None and self.selection[0] in (SEL_LAYER, SEL_EFFECT_MASK):
             # the Grey picks are buttons: only the one now in use stays checked (t72: the old one stayed too)
             self.view.show_properties(self.properties(self.data()))
         if view == "roots":
@@ -717,10 +775,59 @@ class LayersMixin:
             self.view.show_settings(self.settings_info())
         return True
 
+    # ------------------------------------------------------------------
+    # The scalp's grid (W2C, notes 33 / 36) and a new scalp (note 37)
+    # ------------------------------------------------------------------
+    def scalp_grid(self) -> dict:
+        """What the Display menu's Scalp grid shows: {"level", "method", "levels", "methods", "labels", "points",
+        "text"}; {} when this adapter cannot say."""
+        read = getattr(self.adapter, "grid_info", None)
+        if read is None or self.node is None:
+            return {}
+        try:
+            return read(self.node) or {}
+        except Exception:
+            return {}
+
+    def set_scalp_grid(self, level: int | None = None, method: str | None = None) -> bool:
+        """The fine scalp's level (Region subdivisions) and / or smoothing, one undo step; the line says how masks and
+        regions were carried to the new grid."""
+        put = self._call("set_grid")
+        if put is None or self.node is None:
+            return False
+        info = self._run(f"{config.HDA_LABEL}: Scalp grid", lambda: put(self.node, level=level, method=method))
+        if info is None:
+            return False
+        self.refresh()
+        self.view.set_message(info.get("message") or info.get("text", "Scalp grid changed"))
+        return True
+
+    def fit_new_scalp(self) -> bool:
+        """Note 37 step 3: drawn locks, edits and masks follow the new scalp's move / turn / scale (one undo step)."""
+        put = self._call("fit_to_new_scalp")
+        if put is None or self.node is None:
+            return False
+        got = self._run(f"{config.HDA_LABEL}: Fit to the new scalp", lambda: put(self.node))
+        if got is None:
+            return False
+        self.refresh()
+        self.view.set_message(got.get("message", "Fitted to the new scalp"))
+        return True
+
+    def scalp_note(self) -> str:
+        """The one line when the input scalp is not the one Update regions saw (note 37), "" when it is."""
+        read = getattr(self.adapter, "scalp_change", None)
+        if read is None or self.node is None:
+            return ""
+        try:
+            return read(self.node) or ""
+        except Exception:
+            return ""
+
     def load_notes(self) -> None:
         """Opening a node: what the artist should know about it, on the message line (never a dialog)."""
         notes = []
-        for name in ("mask_dropped", "mask_problem"):
+        for name in ("mask_dropped", "mask_problem", "scalp_change"):
             fn = getattr(self.adapter, name, None)
             if fn is None or self.node is None:
                 continue
@@ -735,3 +842,22 @@ class LayersMixin:
             notes.append(info["lookup_text"][0].upper() + info["lookup_text"][1:])
         if notes:
             self.view.set_message("; ".join(notes), error=True)
+
+
+def influence_zero_locks(data: model.GroomData, layer: model.MaskLayer) -> list[model.Lock]:
+    """t152: the locks under an Influence layer's owner whose Influence resolves to 0 (or less): the layer multiplies
+    Influence, so it changes nothing on them."""
+    if layer.scope == "group":
+        locks = [lk for lk in data.locks if lk.group == layer.group]
+    elif layer.scope == "locks":
+        locks = [lk for lk in (data.lock(i) for i in layer.locks) if lk is not None]
+    else:
+        locks = list(data.locks)
+    return [lk for lk in locks if not lk.excluded and data.resolve(lk.id).get("influence", 1.0) <= 0.0]
+
+
+def _names_short(names: list[str], most: int = 4) -> str:
+    """Names joined by commas, the rest counted ("a, b, c, d and 5 more")."""
+    if len(names) <= most:
+        return ", ".join(names)
+    return ", ".join(names[:most]) + f" and {len(names) - most} more"

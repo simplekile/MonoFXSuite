@@ -92,7 +92,8 @@ def test_tree_rows_paint_their_states_and_the_branch_area_follows(app, prefs) ->
     img = _grab(ui)
     name_x = lambda it: tree.visualRect(tree.indexFromItem(it, U.COL_NAME)).left() + 2   # noqa: E731: the name cell
     branch_x = lambda it: tree.visualRect(tree.indexFromItem(it, U.COL_NAME)).left() - 4  # noqa: E731: the branch area
-    for item, want in ((sel, U.SELECTED), (plain, U.PANE), (hov, U.BG_HOVER)):
+    from tools.fx.grooming import ui_stack as ST
+    for item, want in ((sel, U.SELECTED), (plain, ST.STACK_BG), (hov, U.BG_HOVER)):   # A5: a stack row on STACK_BG
         r = tree.visualItemRect(item)
         y = r.top() + 3
         assert _hex(img, name_x(item), y) == want.lower(), item.text(U.COL_NAME)
@@ -142,7 +143,7 @@ def test_status_column_takes_its_widest_words_for_every_row(app, prefs) -> None:
     room = tree.viewport().width() - tree.header().sectionSize(U.COL_EYE)
     assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, int(room * 0.4)))
     auto = ui._rows[(SEL_LAYER, -1)].data(U.COL_NAME, U.ROLE_ROW)
-    assert auto["parts"][0][0] == "per lock"                     # it was cut to "each lock's D…"
+    assert auto["parts"] == []          # W1 (note 13): no words ("per lock" said nothing); the tooltip has them
     ui.close()
 
 
@@ -197,7 +198,7 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert name and tip and tip.startswith(name), (name, tip)
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
-    for want in ("Settings", "Dock", "Deform", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
+    for want in ("Settings", "Dock", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
                  "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
         assert want in names, want
     assert ui._publish_btn.text().strip() == "Publish"
@@ -447,12 +448,12 @@ def test_tree_takes_its_share_of_a_wide_panel_until_the_user_drags(app, prefs) -
     for _ in range(4):
         app.processEvents()
     assert ui._body.sizes()[0] >= int(1500 * U.TREE_SHARE) - 2
-    ui._body.splitterMoved.emit(560, 1)          # the user's drag (wider than the names need)
-    ui._body.setSizes([560, 940])
+    ui._body.splitterMoved.emit(640, 1)          # the user's drag (wider than the names and lock counts need)
+    ui._body.setSizes([640, 860])
     ui.resize(1600, 820)
     for _ in range(4):
         app.processEvents()
-    assert ui._body.sizes()[0] == 560
+    assert ui._body.sizes()[0] == 640
     auto = ui._rows[(SEL_LAYER, -1)]
     cells = ui._tree.itemDelegateForColumn(U.COL_STATUS)
     from PySide6.QtGui import QFontMetrics

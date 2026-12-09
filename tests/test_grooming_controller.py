@@ -270,6 +270,33 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
+def test_max_reach_only_where_a_level_sets_its_own(env) -> None:
+    """v0.4 (the user, 2026-12-08): Max reach shows under Advanced, beside Root spread, only on a row whose level
+    sets its own (t152's rule, the user's pick C), All locks included, never where it is only inherited."""
+    adapter, view, c = env
+    c.select(ctl.SEL_DEFAULTS)
+    assert [s["key"] for s in view.props["advanced"]] == ["spread_cm"]
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"] + view.props["advanced"]]
+    data = adapter.read_data(None)
+    data.defaults["max_reach_cm"] = 30.0
+    data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
+    adapter.write_data(None, data, "older build")
+    c.select(ctl.SEL_DEFAULTS)
+    assert [s["value"] for s in view.props["advanced"] if s["key"] == "max_reach_cm"] == [30.0]
+    c.select_locks([2])
+    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
+    assert len(row) == 1 and row[0]["value"] == 12.0 and row[0]["source"] == "lock" and row[0]["resettable"]
+    assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
+    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, "fringe")):
+        select()
+        assert "max_reach_cm" not in [s["key"] for s in view.props["advanced"]]
+    c.select_locks([1, 2])          # one sets its own: shown, "mixed"
+    row = [s for s in view.props["advanced"] if s["key"] == "max_reach_cm"]
+    assert len(row) == 1 and row[0]["mixed"]
+    assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
+    assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
+
+
 def test_tree_rows_badges_and_orphans(env) -> None:
     _adapter, view, _c = env
     kinds = [r["kind"] for r in view.tree]
@@ -517,6 +544,28 @@ def test_x_turns_the_xray_off_to_see_the_selection_in_the_real_groom(env, monkey
     assert adapter.strands == [2] and focus[-1] == [2]
 
 
+def test_the_viewport_says_the_strands_are_narrowed_and_how_to_see_all(env, monkeypatch) -> None:
+    """The user's pick 4 after the L1-L5 repro (2026-12-06): a picked lock shrinking read as hair vanishing, since the
+    panel draws only the picked locks as strands. The Scene Viewer's prompt line says so, with the keys to show all,
+    and is cleared when every lock is drawn again; the Anim line shares it."""
+    adapter, view, c = env
+    _with_focus(adapter, monkeypatch)
+    prompts: list = []
+    adapter.viewport_prompt = prompts.append
+    c.select_locks([1])
+    name = c.data().lock(1).name
+    assert prompts[-1].startswith(f"Strands of {name} only, the other ") and "Esc or X in the panel" in prompts[-1]
+    c.toggle_xray()                                     # X: the whole groom
+    assert prompts[-1] == ""
+    c.toggle_xray()
+    assert "only" in prompts[-1]
+    c.select("none")                                    # Esc in the panel deselects: the whole groom
+    assert prompts[-1] == ""
+    n = len(prompts)
+    c.select("none")
+    assert len(prompts) == n                            # nothing new to say: the line is not sent again
+
+
 def test_any_number_of_selected_locks_shows_strands(env, monkeypatch) -> None:
     """A group of 21 and a group of 20 behave the same (there is no cap)."""
     adapter, view, c = env
@@ -575,6 +624,26 @@ def test_root_flip_and_exclude_reach_the_adapter_and_show_on_rows(env) -> None:
     assert not c.set_excluded([], True)          # nothing selected: nothing written
 
 
+def test_exclude_says_whether_the_regions_were_updated(env) -> None:
+    """075's check: Exclude always read "Regions are out of date" although the regions near the lock were split
+    again; on a split made by an older rule the reason is that rule, not the lock's."""
+    adapter, view, c = env
+    real = adapter._flag
+
+    def updated(ids, field, value, why=None):
+        n = real(ids, field, value)
+        data = adapter.read_data(adapter.node)
+        data.regions_stale, data.stale_why = (why is not None), ([why] if why else [])
+        adapter.write_data(adapter.node, data, field)
+        return n
+    adapter._flag = updated
+    assert c.set_excluded([1], True)
+    assert view.messages[-1][0].endswith("Regions updated")
+    adapter._flag = lambda ids, f, v: updated(ids, f, v, "Regions were split by an older rule: Update regions")
+    assert c.set_excluded([1], False)
+    assert view.messages[-1][0].endswith("Regions were split by an older rule: Update regions")
+
+
 def test_slider_drag_follows_live_and_is_one_undo_step(env) -> None:
     adapter, view, c = env
     adapter.deform = (True, False)             # Anim off: the drag is live
@@ -590,6 +659,38 @@ def test_slider_drag_follows_live_and_is_one_undo_step(env) -> None:
     assert adapter.read_data(adapter.node).lock(1).overrides["density"] == 300.0
     assert before != 300.0
     assert adapter.light is None                                                   # full again after
+
+
+def test_width_drag_is_drawn_light_and_writes_once_on_release(env) -> None:
+    # t160: a Width / Depth drag writes and cooks nothing per tick; the adapter draws the locks scaled across
+    adapter, view, c = env
+    adapter.deform = (True, False)
+    drawn = []
+    adapter.drag_carry = lambda node, scale: drawn.append(None if scale is None else dict(scale)) or True
+    c.select_locks([1])
+    writes, live = len(adapter.writes), getattr(adapter, "live", 0)
+    assert c.preview_value("width_mult", 1.5) and c.preview_value("width_mult", 2.0)
+    assert drawn == [{1: (1.5, 1.0)}, {1: (2.0, 1.0)}]
+    assert getattr(adapter, "live", 0) == live and len(adapter.writes) == writes     # nothing written
+    assert getattr(adapter, "light", None) is None                                   # no lock regrown light
+    c.set_value("width_mult", 2.0)                                                   # the release: one step
+    assert drawn[-1] is None and len(adapter.writes) == writes + 1
+    assert adapter.read_data(adapter.node).lock(1).overrides["width_mult"] == 2.0
+    # without a viewer the adapter says no: the live write runs as before
+    adapter.drag_carry = lambda node, scale: False
+    assert c.preview_value("depth_mult", 1.2)
+    assert adapter.read_data(adapter.node).lock(1).overrides["depth_mult"] == 1.2
+
+
+def test_root_spread_drag_writes_nothing_until_release(env) -> None:
+    adapter, view, c = env
+    adapter.deform = (True, False)
+    c.select_locks([1])
+    text, writes = adapter.text, len(adapter.writes)
+    assert c.preview_value("spread_cm", 0.5)
+    assert adapter.text == text and len(adapter.writes) == writes
+    c.set_value("spread_cm", 0.5)
+    assert len(adapter.writes) == writes + 1
 
 
 def test_slider_drag_with_anim_on_applies_on_release_and_poll_keeps_the_slider(env) -> None:
@@ -627,6 +728,17 @@ def test_shot_deform_on_with_a_mismatched_anim_says_why_it_stays_at_rest(env) ->
     adapter.deform_problem = lambda node: ""
     c.set_shot_deform(True)
     assert "follows the animated hair mesh" in view.messages[-1][0]
+
+
+def test_shot_deform_on_with_a_point_that_is_not_finite_does_not_blame_the_point_order(env) -> None:
+    """6f3f176 refuses a frame with an inf / NaN point: its own sentence, not the one about another point count."""
+    adapter, view, c = env
+    c.set_shot_deform(False)
+    adapter.deform_problem = lambda node: "Anim hair mesh: 3 points not finite at this frame: no deform"
+    assert c.set_shot_deform(True)
+    text, error = view.messages[-1]
+    assert "3 points not finite at this frame" in text and "stays at rest" in text and error is True
+    assert "same order" not in text
 
 
 def test_isolate_another_lock_while_isolated_switches_to_it(env) -> None:
@@ -875,7 +987,10 @@ def test_panel_smoke(app, prefs) -> None:
     from tools.fx.grooming.ui import _SettingRow
 
     rows = ui._props_widget.findChildren(_SettingRow)
-    assert [r.key for r in rows] == list(ctl.SETTING_RANGES)
+    # v0.4 (2026-12-08): SETTINGS with Exclusive, then Advanced (Root spread; Max reach only where set); no Influence
+    assert [r.key for r in rows] == [
+        k for k in ctl.SETTING_RANGES if k not in ctl.HIDDEN_SETTINGS + ctl.ADVANCED_SETTINGS] + ["spread_cm"]
+    rows = [r for r in rows if r.key == "density"]
     rows[0].slider.setValue(rows[0].slider.value() + 100)
     assert len(adapter.writes) == 1
     assert "density" in adapter.read_data(None).lock(2).overrides
@@ -937,12 +1052,13 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
     assert rows["clump"].field.text() == "" and rows["clump"].field.placeholderText() == "mixed"
     assert rows["density"].field.text() == "150"
-    assert rows["density"].reset.isHidden()  # inherited: no reset
+    assert rows["density"].reset_actions() == []  # inherited: no reset
     c.select_locks([2])
     app.processEvents()
     rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
-    assert not rows["clump"].reset.isHidden() and rows["clump"].source.text() == ""
-    assert "Inherited from tool default" in rows["density"].source.toolTip()
+    # W1 (note 23): no source words or reset icon on the row; Reset is the row's right-click menu, the source a tooltip
+    assert [t for t, _fn in rows["clump"].reset_actions()] == ["Reset to inherited"]
+    assert "Inherited from tool default" in rows["density"].field.toolTip()
     # A drag: many value changes while the handle is down, one write on release
     slider = rows["frizz"].slider
     slider.setSliderDown(True)
@@ -952,6 +1068,10 @@ def test_rows_show_mixed_reset_only_when_set_here_and_drag_is_one_write(app, pre
     slider.setSliderDown(False)
     slider.sliderReleased.emit()
     assert len(adapter.writes) == 1
+    app.processEvents()
+    rows = {r.key: r for r in ui._props_widget.findChildren(_SettingRow)}
+    rows["clump"].reset_actions()[0][1]()       # the right-click's Reset: one write
+    assert len(adapter.writes) == 2 and "reset Clump" in adapter.writes[-1]
     ui.close()
 
 
@@ -1060,7 +1180,7 @@ def test_eye_shape_says_drawn_tone_says_why(app, prefs) -> None:
     c.select_locks([3])
     c.toggle_isolate()                     # isolate a lock whose own eye is off: it is drawn
     app.processEvents()
-    assert eye(3).startswith("Drawn: isolated (its own eye: hidden)")
+    assert eye(3).startswith("Isolated. Click to end isolate")   # W1 (note 43): the focus icon
     assert eye(1).startswith("Not drawn while isolating (its own eye: shown)")
     assert ui._isolate_btn.isChecked()
     ui.close()
@@ -1158,7 +1278,7 @@ def test_labels_name_the_lock_not_the_strand_and_twist_is_in_degrees(env) -> Non
     adapter, view, c = env
     c.select_locks([1])
     rows = {s["key"]: s for s in view.props["settings"]}
-    assert rows["width_mult"]["label"] == "Lock width ×" and rows["thick_mult"]["label"] == "Lock thickness ×"
+    assert rows["width_mult"]["label"] == "Lock width ×" and rows["depth_mult"]["label"] == "Lock depth ×"
     assert rows["twist_add"]["unit"] == "°" and abs(rows["twist_add"]["scale"] - 180 / math.pi) < 1e-9
     assert "Hair Clump" in rows["clump"]["tip"]
     c.set_value("twist_add", math.radians(30))
@@ -1267,6 +1387,16 @@ def test_new_only_while_there_are_missing_locks_and_stale_says_why(env) -> None:
     assert c.data().stale_why == ["lock 1 moved to Back"]
 
 
+def test_all_locks_and_group_rows_carry_their_lock_count(env) -> None:
+    adapter, view, c = env
+    data = c.data()
+    rows = c.tree_rows(data)
+    assert rows[0]["kind"] == ctl.SEL_DEFAULTS and rows[0]["count"] == len(data.locks)
+    for g in (r for r in rows if r["kind"] == ctl.SEL_GROUP):
+        assert g["count"] == len(g["children"])
+    assert all("count" not in ch for r in rows for ch in r.get("children", []))   # a lock row has no count
+
+
 def test_f_frames_the_locks_being_edited(env, monkeypatch) -> None:
     adapter, view, c = env
     framed = []
@@ -1334,8 +1464,8 @@ def test_panel_filter_review_line_narrow_layout_and_fading_message(app, prefs) -
     c.select_locks([1])
     ui.set_selection(c.selection)
     app.processEvents()
-    from PySide6.QtWidgets import QToolButton
-    hide = next(b for b in ui._props_widget.findChildren(QToolButton) if b.text().strip() == "Hidden")
+    from PySide6.QtWidgets import QAbstractButton   # A5 look B: Hidden is a checkbox
+    hide = next(b for b in ui._props_widget.findChildren(QAbstractButton) if b.text().strip() == "Hidden")
     hide.click()
     app.processEvents()
     assert not adapter.read_data(adapter.node).lock(1).visible
@@ -1382,6 +1512,43 @@ def test_settings_menu_holds_font_size_and_xray(app, prefs) -> None:
     ui.close()
 
 
+def test_other_locks_menu_saves_the_mode_and_the_edit_xray(app, prefs) -> None:
+    from tools.fx.grooming.ui import GroomingUI
+
+    adapter, ui, c = _panel(app)
+    modes, xr = [], []
+    adapter.set_others_mode = lambda node, mode: modes.append(mode)
+    adapter.set_edit_xray = lambda node, on: xr.append(on)
+    assert ui.others_mode() == ctl.config.OTHERS_DEFAULT == "Ghost" and ui.edit_xray_on() is False
+    menu = ui._settings_menus["others"]
+    assert [a.text() for a in menu.actions() if a.text()][:4] == list(ctl.config.OTHERS_MODES)
+    next(a for a in menu.actions() if a.text() == "Nearby").trigger()
+    assert modes[-1] == "Nearby" and prefs.load_prefs()["others"] == "Nearby"
+    next(a for a in menu.actions() if a.text() == "Edited locks in X-ray").trigger()
+    assert xr[-1] is True and prefs.load_prefs()["edit_xray"] is True
+    ui.close()
+    again = GroomingUI()                                             # kept for this user
+    assert again.others_mode() == "Nearby" and again.edit_xray_on() is True
+    again.close()
+    prefs.save_prefs({"others": "Dim"})                              # an unknown name: the default
+    old = GroomingUI()
+    assert old.others_mode() == "Ghost"
+    old.close()
+
+
+def test_a_node_takes_the_panels_other_locks_choice_on_load(app, prefs) -> None:
+    prefs.save_prefs({"others": "Hidden", "edit_xray": True})
+    adapter, ui, c = _panel(app)
+    modes, xr = [], []
+    adapter.set_others_mode = lambda node, mode: modes.append(mode)
+    adapter.set_edit_xray = lambda node, on: xr.append(on)
+    c.set_node(adapter.node)
+    assert modes[-1:] == ["Hidden"] and xr[-1:] == [True]
+    assert c.set_others_mode("Dim") is False                         # not a mode: nothing sent
+    assert modes[-1] == "Hidden"
+    ui.close()
+
+
 def test_tree_drop_places_map_to_the_controller(app, prefs) -> None:
     from PySide6.QtCore import QPoint
 
@@ -1405,3 +1572,107 @@ def test_measured_cells_say_why_skin_is_thin_under_floating_mesh() -> None:
     rows = dict(ctl._floating_row(info.floating_cm2))
     assert rows == {"Thin under floating mesh": "2.4 cm² (roots start the lock instead)"}
     assert ctl._floating_row(0.01) == []
+
+
+def test_publish_warns_while_an_effect_is_soloed_then_second_click_goes(env) -> None:
+    """v0.3 (plan section 8, B5): solo is a view state and the publish writes the whole stack: the first click says so."""
+    adapter, view, c = env
+    adapter.published_version = "untouched"
+    data = c.data()
+    kink = data.add_effect("kink")
+    adapter.write_data(None, data, "add kink")
+    c.solo_ids = (kink.id,)
+    assert c.publish("v009") is None and adapter.published_version == "untouched"
+    assert "1 effect soloed (Kink)" in view.publish_warning and "whole stack is published" in view.publish_warning
+    assert c.publish("v009") is not None and adapter.published_version == "v009"
+
+
+def test_influence_mode_reads_old_slider_values_as_the_split_does() -> None:
+    # the user, 2026-12-06: Compete / Overlap; a scene saved with the 0-1 slider reads as the split reads it
+    # (adapter: Overlap from 0.5)
+    assert [w for _v, w in ctl.SETTING_CHOICES["influence_mode"]] == ["Compete", "Overlap"]
+    for value, word in ((0.0, "Compete"), (0.3, "Compete"), (0.49, "Compete"), (0.5, "Overlap"), (0.8, "Overlap"),
+                        (1.0, "Overlap"), (2.0, "Overlap"), (-1.0, "Compete")):
+        assert ctl.SETTING_CHOICES["influence_mode"][ctl.choice_index("influence_mode", value)][1] == word, value
+
+
+def _mode_row(ui):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # the rows of the selection before go first
+    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "influence_mode")
+
+
+def _take_row(ui):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "territory_take")
+
+
+def test_influence_and_its_mode_are_gone_from_the_panel(app, prefs) -> None:
+    """v0.4: Influence and Compete / Overlap are not listed anywhere; Exclusive and Root spread are."""
+    adapter, ui, c = _panel(app)
+    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, ["back"]),
+                   lambda: c.select(ctl.SEL_DEFAULTS)):
+        select()
+        app.processEvents()
+        keys = [k for part in ("settings", "advanced") for k in
+                (s["key"] for s in ui._props.get(part) or [])]
+        assert "influence" not in keys and "influence_mode" not in keys
+        assert "territory_take" in keys and [s["key"] for s in ui._props["advanced"]][:1] == ["spread_cm"]
+    ui.close()
+
+
+def test_exclusive_is_an_off_on_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+    adapter, ui, c = _panel(app)
+    for select, read in ((lambda: c.select_locks([1]), lambda d: d.lock(1).overrides),
+                         (lambda: c.select(ctl.SEL_GROUP, ["back"]), lambda d: d.group("back").overrides),
+                         (lambda: c.select(ctl.SEL_DEFAULTS), lambda d: d.defaults)):
+        select()
+        app.processEvents()
+        row = _take_row(ui)
+        assert row.slider is None and row.field is None
+        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Off", "On"]
+        assert row.combo.currentText() == "Off"                   # the default: overlapping locks both grow
+        n = len(adapter.writes)
+        row.combo.setCurrentIndex(1)                              # one pick: one undo step, stored as 1
+        assert len(adapter.writes) == n + 1
+        assert read(adapter.read_data(None))["territory_take"] == 1.0
+        app.processEvents()
+        row = _take_row(ui)
+        assert row.combo.currentText() == "On" and row.reset_actions()
+    ui.close()
+
+
+def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
+    """A lock baked from an older scene has Spread -1: the field says "∞" (the words did not fit), the tooltip
+    "No limit", the slider sits at its far end (0 would read as oval only)."""
+    adapter, ui, c = _panel(app)
+    d = adapter.read_data(None)
+    d.lock(1).overrides["spread_cm"] = -1.0
+    adapter.write_data(None, d, "baked")
+    c.select_locks([1])
+    app.processEvents()
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from tools.fx.grooming.ui import _SettingRow
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    row = next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "spread_cm")
+    assert row.field.text() == "∞" and row.field.toolTip().startswith("No limit")
+    from tools.fx.grooming.ui import SLIDER_STEPS
+    assert row.slider.value() == SLIDER_STEPS
+    assert ctl.setting_text("spread_cm", -1.0) == "no limit" and ctl.setting_text("spread_cm", 2.5) == "2.5"
+    n = len(adapter.writes)
+    row.field.setText("2")
+    row.field.editingFinished.emit()
+    assert len(adapter.writes) == n + 1 and adapter.read_data(None).lock(1).overrides["spread_cm"] == 2.0
+    ui.close()
+

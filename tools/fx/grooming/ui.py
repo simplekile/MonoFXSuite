@@ -32,7 +32,7 @@ Before t74 the zones were:
 Below NARROW_PX wide (a docked panel) the tree sits above the settings and the bars wrap.
 
 Names follow Houdini: Hair Generate's Thickness (and `width`) is one strand's, so the lock's measured
-cross-section is "Lock width" / "Lock thickness"; Color (US spelling, as Houdini writes it).
+cross-section is "Lock width" / "Lock depth" (W2B: depth, never a second "thickness"); Color (US spelling, as Houdini writes it).
 
 Colour: one accent (Publish, the selection, a drop target, a toggle that is on); status colours only for status (unsure, new,
 regions out of date, errors); everything else neutral. Size: every px goes through `Sz`, which is
@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer
@@ -60,6 +61,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QBoxLayout,
+    QCheckBox,
     QLabel,
     QLineEdit,
     QMenu,
@@ -102,9 +104,18 @@ from tools.fx.auto_material.ui import (
 from tools.fx.grooming import config
 from tools.fx.grooming import ui_look as K
 from tools.fx.grooming import ui_layers as L
+from tools.fx.grooming import ui_spine as SP
+from tools.fx.grooming import ui_effects as E
+from tools.fx.grooming import ui_stack as ST
+from tools.fx.grooming import ui_menubar as MB
+from tools.fx.grooming import ui_menus as MN
+from tools.fx.grooming import spine as S
+from tools.fx.grooming import theme_tokens as TT
+from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
     COLOR_BY_LABELS,
+    NEGATIVE_WORDS,
     DISPLAY_LABELS,
     DROP_ABOVE,
     DROP_BELOW,
@@ -116,6 +127,7 @@ from tools.fx.grooming.controller import (
     SEL_LOCKS,
     SEL_NONE,
     SEL_ORPHAN,
+    choice_index,
 )
 
 LUCIDE.update({
@@ -127,8 +139,10 @@ LUCIDE.update({
     "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
     "git-merge": '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+    "list-checks": '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
     "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
     "waves": '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
+    "ban": '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',   # W1: an excluded lock's eye
     "focus": '<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
     "type": '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>',
     "badge-check": '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
@@ -158,6 +172,9 @@ LUCIDE.setdefault("check", '<path d="M20 6 9 17l-5-5"/>')
 
 # Surfaces: the settings (main work) on the window colour, tree and bars one step up, a clear line between
 PANE = "#17171b"
+# selected text in a field (note 6): ACCENT at 0.4 over BG_RAISED, made opaque so the pair is measurable; with
+# TEXT_PRIMARY as the selected text (Houdini's palette gave dark digits on the blue). palette_pairs.json lists it.
+FIELD_SELECTION = "#334677"
 SEPARATOR = "#2e2e36"
 ROW_LINE = "#1d1d22"
 SELECTED = "#273352"      # the accent at 24 % over PANE, opaque: Houdini paints the tree's own background
@@ -183,18 +200,36 @@ SWATCHES: tuple[tuple[float, float, float], ...] = (
 )
 
 COL_NAME, COL_STATUS, COL_EYE = range(3)
+
+# The window's own rules are scoped by a property, not by its objectName: Houdini renames a Python panel's root
+# widget "QT_Feel" once it is docked, so `QWidget#GroomingWindow ...` matched nothing in GUI Houdini (t128 probe:
+# every label at Houdini's 12 px, role sizes, the window background and the theme fonts never applied; offscreen
+# the name stays and they did)
+ROOT_PROP = "monofxPanel"
+ROOT = f'QWidget[{ROOT_PROP}="grooming"]'
 ROLE_ROW = Qt.ItemDataRole.UserRole + 1
 ROLE_ICON = Qt.ItemDataRole.UserRole + 2    # the eye icon, painted by _IconDelegate
 ROLE_QUIET = Qt.ItemDataRole.UserRole + 3   # True: the default state, drawn only on hover or selection
 ROLE_EYE = Qt.ItemDataRole.UserRole + 4     # (icon name, colour) of the eye cell: a FAINT one is lighter on a selected row
 FAINT_ON_SELECTED = "#868694"   # FAINT on SELECTED / selected + hover is 2.1-2.4:1; this is 3.2:1 on selected + hover
+# A5 look B (t128): Houdini's folder tabs and checkboxes in the MonoFX palette; under Houdini's theme
+# `theme_tokens.palette` sets them from its tokens (open tab = button, checkbox = checkedBase / checkedFg)
+FTAB_ON = "#3a3a44"
+FTAB_ON_FG = "#ededf0"
+FTAB_OFF = "#1d1d22"
+CHECK_OFF = "#18181d"
+CHECK_ON = "#1f2a45"
+CHECK_MARK = "#5b8cff"
+CHECK_BORDER = "#7c7c88"   # 3:1 on the window (t125's checkbox border)
 NARROW_PX = 760      # below this width (at size 1) the tree sits above the settings
 TREE_SHARE = 0.4     # wide: the tree's part of the window at least (docked ~1150 px, the tree had ~350, the user)
 MESSAGE_MS = 6000    # the result line fades after this; errors stay twice as long
 FILTER_WORDS = {      # words the tree's filter knows besides names
     "new": lambda r: "new" in r.get("badges", []),
     "check": lambda r: "unsure" in r.get("badges", []),
-    "edited": lambda r: "edited" in r.get("badges", []),
+    "edited": lambda r: bool(r.get("shape_edited")),          # v0.2b: the lock's SHAPE was edited
+    "own": lambda r: "edited" in r.get("badges", []),         # its own settings (the grey dot)
+    "drawn": lambda r: bool(r.get("drawn")),
     "hidden": lambda r: not r.get("visible", True) or bool(r.get("hidden_by_group")),
     "excluded": lambda r: bool(r.get("excluded")),
     "flipped": lambda r: bool(r.get("root_flip")),
@@ -206,6 +241,19 @@ SLIDER_STEPS = 1000
 # ---------------------------------------------------------------------------
 # Font size of the panel on top of Houdini's own scale. Medium (the default) is what was called Small:
 # the user found Normal too big; prefs saved under the old names move by value (_UI_SIZE_RENAMED).
+# Settings > Other locks while editing: what each choice draws (the t164 sheet, the user's pick 2026-12-09)
+OTHERS_TIPS: dict[str, str] = {
+    "Ghost": "Each lock's shape, smooth and see-through in its own colour",
+    "Outline": "Each lock's outline as a thin wire",
+    "Nearby": "Only the outlines of locks within %g cm of the ones you edit" % config.NEARBY_CM,
+    "Hidden": "Draw only the locks you edit",
+}
+# File > Measure locks by (t165, the user 2026-12-09: "để 2 cách, mặc định đọc theo loop"): what each method reads
+MEASURE_TIPS: dict[str, str] = {
+    config.MEASURE_LOOP: "Read each card by its own edge loops across it, its tip at the card's point (a card that is "
+                         "not a clean quad strip is measured by samples, and Properties say why)",
+    config.MEASURE_SAMPLE: "Read each card from points spread over its faces (the method before; for any mesh)",
+}
 UI_SIZES: dict[str, float] = {"Small": 0.8, "Medium": 0.9, "Large": 1.0, "Larger": 1.15, "Largest": 1.3,
                               "Huge": 1.5}
 DEFAULT_UI_SIZE = "Medium"
@@ -250,6 +298,26 @@ def save_prefs(prefs: dict) -> None:
         pass  # a read-only profile: the size just is not remembered
 
 
+def _theme_modules() -> list:
+    """The panel's modules whose colour names `theme_tokens.apply` rebinds (they paint with module globals)."""
+    return [sys.modules[__name__], K, L, SP, E, ST, MB, MN]
+
+
+def _retype() -> None:
+    """The type roles' colours from the colour names as they are now (after a theme change)."""
+    for role, (size, weight, _c) in list(TYPE.items()):
+        TYPE[role] = (size, weight, TEXT_PRIMARY if role in ("title", "name", "body") else TEXT_LABEL)
+
+
+def apply_theme() -> bool:
+    """Houdini's theme onto the panel's colour names (`theme_tokens`): True when anything changed. Outside
+    Houdini, or without its pluto_* properties, the MonoFX palette (restored if a theme was applied before)."""
+    roles = TT.read_pluto()
+    changed = TT.apply(_theme_modules(), TT.derive(roles) if roles else None)
+    _retype()
+    return changed
+
+
 def houdini_scale() -> float:
     """Houdini's UI scale (Edit › Preferences › General › Scale), 1 outside Houdini. Fonts are set in
     pixels (Houdini would scale point sizes itself and overflow painted text), so the panel scales them."""
@@ -271,7 +339,7 @@ class Sz:
 
     def font(self, role: str) -> QFont:
         size, weight, _color = TYPE[role]
-        font = QFont("Inter")
+        font = QFont(TT.fonts(TT.current())[0])
         font.setPixelSize(self.px(size))
         font.setWeight(QFont.Weight.DemiBold if weight >= 600 else QFont.Weight.Normal)
         return font
@@ -301,24 +369,26 @@ def _sheet(z: Sz) -> str:
     t = {role: z.text(role) for role in TYPE}
     chevron = _image("chevron-down", p(14), TEXT_LABEL)
     check = _image("check", p(14), TEXT_PRIMARY)
+    mark = _image("check", p(12), CHECK_MARK)
+    mono = TT.fonts(TT.current())[1]
     b = K._border_px(z.scale)   # a rounded control's border (the Loader's rule); dividers stay 1 px
     return f"""
-    QWidget#GroomingWindow {{ background: {BG_APP}; color: {TEXT_PRIMARY}; }}
-    QWidget#GroomingWindow QWidget {{ font-size: {p(16)}px; }}
+    {ROOT} {{ background: {BG_APP}; color: {TEXT_PRIMARY}; }}
+    {ROOT} QWidget {{ font-size: {p(16)}px; }}
     QWidget#TopBar, QWidget#ViewBar, QWidget#TreePane, QWidget#ActionBar {{ background: {PANE}; }}
     QWidget#PropsPane {{ background: {BG_APP}; }}
     QWidget#PaintStrip {{ background: #151a28; border-bottom: 1px solid {SEPARATOR}; }}
     QFrame[line="true"] {{ background: {SEPARATOR}; border: none; }}
     QLabel {{ color: {TEXT_PRIMARY}; background: transparent; }}
-    QWidget#GroomingWindow QLabel[role="title"] {{ {t["title"]} }}
-    QWidget#GroomingWindow QLabel[role="name"] {{ {t["name"]} }}
-    QWidget#GroomingWindow QLabel[role="body"] {{ {t["body"]} }}
-    QWidget#GroomingWindow QLabel[role="meta"] {{ {t["meta"]} }}
-    QWidget#GroomingWindow QLabel[role="small"] {{ {t["small"]} }}
-    QWidget#GroomingWindow QLabel[role="caps"] {{ {t["caps"]} }}
+    {ROOT} QLabel[role="title"] {{ {t["title"]} }}
+    {ROOT} QLabel[role="name"] {{ {t["name"]} }}
+    {ROOT} QLabel[role="body"] {{ {t["body"]} }}
+    {ROOT} QLabel[role="meta"] {{ {t["meta"]} }}
+    {ROOT} QLabel[role="small"] {{ {t["small"]} }}
+    {ROOT} QLabel[role="caps"] {{ {t["caps"]} }}
     QToolTip {{ background: {BG_RAISED}; color: {TEXT_PRIMARY}; border: 1px solid {LINE}; padding: {p(6)}px;
                 font-size: {p(14)}px; }}
-    QWidget#GroomingWindow QLabel[role="small"][value="true"] {{ color: {TEXT_PRIMARY}; }}
+    {ROOT} QLabel[role="small"][value="true"] {{ color: {TEXT_PRIMARY}; }}
     QSplitter::handle {{ background: {SEPARATOR}; }}
     QSplitter::handle:hover {{ background: {TEXT_META}; }}
 
@@ -359,11 +429,14 @@ def _sheet(z: Sz) -> str:
 
     QLineEdit {{
         padding: {p(4)}px {p(7)}px; border: {b}px solid #2e2e36; border-radius: {p(6)}px; background: {BG_RAISED};
-        color: {TEXT_PRIMARY}; font-size: {p(16)}px; selection-background-color: {_rgba(ACCENT, 0.4)};
+        color: {TEXT_PRIMARY}; font-size: {p(16)}px; selection-background-color: {FIELD_SELECTION};
+        selection-color: {TEXT_PRIMARY};
     }}
     QLineEdit:focus {{ border: {b}px solid {ACCENT}; }}
     QLineEdit[inherited="true"] {{ color: {TEXT_LABEL}; }}
     QLineEdit[inherited="false"] {{ font-weight: 600; }}
+    QComboBox[inherited="true"] {{ color: {TEXT_LABEL}; }}
+    QComboBox[inherited="false"] {{ font-weight: 600; }}
 
     QComboBox {{
         padding: {p(5)}px {p(28)}px {p(5)}px {p(10)}px; border: {b}px solid #34343c; border-radius: {p(7)}px;
@@ -377,6 +450,11 @@ def _sheet(z: Sz) -> str:
         selection-background-color: {_rgba(ACCENT, 0.22)}; padding: {p(4)}px; font-size: {p(16)}px;
     }}
 
+    QMenuBar#MenuBar {{ background: transparent; color: {TEXT_PRIMARY}; font-size: {p(15)}px; border: none; }}
+    QMenuBar#MenuBar::item {{ background: transparent; color: {TEXT_PRIMARY}; padding: {p(4)}px {p(8)}px;
+                              border-radius: {p(5)}px; }}
+    QMenuBar#MenuBar::item:selected {{ background: {BG_HOVER}; }}
+    QMenuBar#MenuBar::item:pressed {{ background: {_rgba(ACCENT, 0.22)}; }}
     QMenu {{ background: {BG_RAISED}; color: {TEXT_PRIMARY}; border: 1px solid #34343c; padding: {p(4)}px; }}
     QMenu::item {{ padding: {p(7)}px {p(18)}px {p(7)}px {p(30)}px; font-size: {p(16)}px; }}
     QMenu::item:selected {{ background: {_rgba(ACCENT, 0.22)}; }}
@@ -401,9 +479,9 @@ def _sheet(z: Sz) -> str:
     QWidget#Measured {{ background: {PANE}; border: {b}px solid {LINE}; border-radius: {p(8)}px; }}
     QWidget#Banner {{ background: {BG_RAISED}; border: {b}px solid #34343c; border-radius: {p(7)}px; }}
 
-    QWidget#GroomingWindow QTreeWidget {{ background: {PANE}; border: none; outline: none; color: {TEXT_PRIMARY};
+    {ROOT} QTreeWidget {{ background: {PANE}; border: none; outline: none; color: {TEXT_PRIMARY};
                    font-size: {p(16)}px; }}
-    QWidget#GroomingWindow QTreeWidget {{ alternate-background-color: {PANE}; }}
+    {ROOT} QTreeWidget {{ alternate-background-color: {PANE}; }}
 
     QScrollArea {{ background: {BG_APP}; border: none; }}
     QScrollBar:vertical, QScrollBar:horizontal {{ background: transparent; border: none; margin: 2px; }}
@@ -413,6 +491,79 @@ def _sheet(z: Sz) -> str:
     QScrollBar::handle:hover {{ background: {TEXT_META}; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+
+    {ROOT} QLabel[parmlabel="true"] {{ color: {TEXT_LABEL}; font-weight: 400; }}
+    {ROOT} QLabel[parmlabel="true"][own="true"] {{ color: {TEXT_PRIMARY}; font-weight: 600; }}
+    QLineEdit[value="true"] {{ font-family: "{mono}"; font-size: {p(15)}px; }}
+    QWidget#FolderTabs {{ border-bottom: {p(2)}px solid {FTAB_ON}; background: transparent; }}
+    QToolButton#FolderTab {{ background: {FTAB_OFF}; color: {TEXT_PRIMARY}; border: none; border-radius: 0px;
+                            border-top-left-radius: {p(3)}px; border-top-right-radius: {p(3)}px;
+                            padding: {p(4)}px {p(9)}px; font-size: {p(14)}px; }}
+    QToolButton#FolderTab:hover {{ background: {BG_HOVER}; }}
+    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; }}
+    QCheckBox {{ color: {TEXT_PRIMARY}; spacing: {p(7)}px; font-size: {p(15)}px; background: transparent;
+                min-height: {max(24, p(28))}px; }}
+    QCheckBox::indicator {{ width: {p(14)}px; height: {p(14)}px; border: {b}px solid {CHECK_BORDER};
+                           border-radius: {p(3)}px; background: {CHECK_OFF}; }}
+    QCheckBox::indicator:checked {{ background: {CHECK_ON}; border-color: {CHECK_ON}; image: url("{mark}"); }}
+    QCheckBox::indicator:hover {{ border-color: {TEXT_PRIMARY}; }}
+""" + _theme_sheet(z)
+
+
+def _theme_sheet(z: Sz) -> str:
+    """Under Houdini's theme (A5 look B, t128): the controls the MonoFX sheet draws in fixed greys take Houdini's
+    tokens: buttons, fields, menus' fields, sliders (a thin line in primary, a round knob), Publish, menus, the
+    fonts (Source Sans Pro, values in Source Code Pro). Outside Houdini nothing: the MonoFX look stays as it was."""
+    t = TT.current()
+    if not t:
+        return ""
+    p = z.px
+    b = K._border_px(z.scale)
+    body, _mono = TT.fonts(t)
+    chevron = _image("chevron-down", p(14), t["chev"])
+    return f"""
+    {ROOT}, {ROOT} QWidget {{ font-family: "{body}"; }}
+    QPushButton, QToolButton {{ background: {t["button"]}; color: {t["buttonFg"]}; border: {b}px solid {t["button"]};
+                               border-radius: {p(3)}px; }}
+    QPushButton:hover, QToolButton:hover {{ background: {t["buttonHigh"]}; border-color: {t["buttonHigh"]}; }}
+    QPushButton:pressed, QToolButton:pressed {{ background: {t["pressed"]}; }}
+    QPushButton:disabled, QToolButton:disabled {{ background: {TT.mix(t["button"], t["bg"], 0.6)}; color: {t["dim"]};
+                                                 border-color: {TT.mix(t["button"], t["bg"], 0.6)}; }}
+    QToolButton[flat="true"] {{ background: transparent; border: none; }}
+    QToolButton[flat="true"]:hover {{ background: {t["hover"]}; }}
+    QToolButton[flat="true"]:checked {{ background: {t["checkedSurface"]}; }}
+    QToolButton[toggle="true"]:checked {{ background: {t["checkedSurface"]}; color: {t["checkedSurfaceFg"]};
+                                         border-color: {t["checkedSurface"]}; }}
+    QPushButton#Publish {{ background: {t["primarySurface"]}; color: {t["primarySurfaceFg"]}; border: none; }}
+    QPushButton#Publish:hover {{ background: {TT.mix(t["primarySurface"], t["fg"], 0.12)}; }}
+    QLineEdit {{ background: {t["field"]}; color: {t["fieldFg"]}; border: {b}px solid {t["field"]};
+                border-radius: {p(3)}px; selection-background-color: {t["highlight"]};
+                selection-color: {t["highlightFg"]}; }}
+    QLineEdit:focus {{ border: {b}px solid {t["primary"]}; }}
+    QLineEdit[inherited="true"] {{ color: {t["fieldFg"]}; }}
+    QComboBox {{ background: {t["field"]}; color: {t["fieldFg"]}; border: {b}px solid {t["field"]};
+                border-radius: {p(3)}px; }}
+    QComboBox:hover {{ background: {TT.mix(t["field"], t["fg"], 0.06)}; border-color: {t["field"]}; }}
+    QComboBox::down-arrow {{ image: url("{chevron}"); }}
+    QComboBox QAbstractItemView {{ background: {t["surfaceHighest"]}; color: {t["fg"]};
+                                  selection-background-color: {t["highlight"]}; selection-color: {t["highlightFg"]}; }}
+    QMenuBar#MenuBar::item:selected {{ background: {t["hover"]}; }}
+    QMenuBar#MenuBar::item:pressed {{ background: {t["highlight"]}; color: {t["highlightFg"]}; }}
+    QMenu {{ background: {t["surfaceHighest"]}; color: {t["fg"]}; border: 1px solid {t["divider"]}; }}
+    QMenu::item:selected {{ background: {t["highlight"]}; color: {t["highlightFg"]}; }}
+    QMenu::item:disabled {{ color: {t["dim"]}; }}
+    QToolTip {{ background: {t["tooltip"]}; color: {t["tooltipFg"]}; border: 1px solid {t["divider"]}; }}
+    QSlider::groove:horizontal {{ height: {max(1, p(2))}px; background: {t["field"]}; }}
+    QSlider::sub-page:horizontal {{ background: {t["primary"]}; }}
+    QSlider::handle:horizontal {{ background: {t["primary"]}; width: {p(12)}px; height: {p(12)}px;
+                                  margin: -{p(5)}px 0; border-radius: {p(6)}px; }}
+    QSlider::handle:horizontal:hover {{ background: {TT.mix(t["primary"], t["fg"], 0.3)}; }}
+    QSlider[mixed="true"]::handle:horizontal {{ background: {t["dim"]}; }}
+    QSlider[mixed="true"]::sub-page:horizontal {{ background: {t["field"]}; }}
+    QWidget[setting="true"] {{ border-bottom: none; }}
+    QWidget[setting="true"]:hover {{ background: {t["hover"]}; }}
+    QWidget#Measured {{ background: {t["surface"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
+    QWidget#Banner {{ background: {t["surfaceHigh"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
 """
 
 
@@ -590,6 +741,31 @@ def _swatch(color: tuple[float, float, float] | None, size: int, alpha: float = 
 
 
 _hda_icon_cache: dict[int, QPixmap] = {}
+_active_cache: dict[tuple, QPixmap] = {}
+LUCIDE.setdefault("power", '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>')
+LUCIDE.setdefault("power-off", '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path d="M6.16 6.16a9 9 0 1 0 12.68'
+                               ' 12.68"/><path d="M12 2v4"/><path d="m2 2 20 20"/>')
+TIGHT_PX = 320    # A5 look B: under this layout width (x scale) the tree's counts and words go to the tooltip
+TIGHT_INDENT = 8  # ... and each level indents this much
+
+
+def _active_icon(size: int, on: bool) -> QPixmap:
+    """Grows hair or not (A5 look B): Houdini's Scene Graph activation icon (SCENEGRAPH_active_on, and
+    active_overridden_off for a lock left out of the hair), Lucide's power icon outside Houdini."""
+    key = (size, on, TEXT_LABEL, DIM)
+    if key not in _active_cache:
+        pm = None
+        try:
+            import hou
+            name = "SCENEGRAPH_active_on" if on else "SCENEGRAPH_active_overridden_off"
+            pm = hou.qt.Icon(name, size * 2, size * 2).pixmap(size * 2, size * 2)
+            pm.setDevicePixelRatio(2.0)
+            if pm.isNull():
+                pm = None
+        except Exception:
+            pm = None
+        _active_cache[key] = pm or _lucide_pixmap("power" if on else "power-off", size, TEXT_LABEL if on else DIM)
+    return _active_cache[key]
 
 
 def _hda_icon(size: int) -> QPixmap:
@@ -729,7 +905,8 @@ class _RowDelegate(QStyledItemDelegate):
         self._tree = tree
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        return QSize(super().sizeHint(option, index).width(), self._tree.z.px(36))
+        row = index.siblingAtColumn(COL_NAME).data(ROLE_ROW)   # A5: lock rows 36, stack rows 30, masks 24
+        return QSize(super().sizeHint(option, index).width(), self._tree.z.px(ST.row_px(row)))
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         tree = self._tree
@@ -739,7 +916,7 @@ class _RowDelegate(QStyledItemDelegate):
         painter.setClipRect(r)   # never over another cell (t71 defect 4)
         painter.fillRect(r, QColor(color))
         col = index.column()
-        if color == PANE:   # hover / selection cover the separators
+        if color in (PANE, ST.STACK_BG):   # hover / selection cover the separators
             # filled, not drawn: Houdini's painter comes antialiased and a 1 px line then lands on two pixels,
             # half strength each (#1f1f24 measured in the live window instead of LINE)
             line = QColor(LINE)
@@ -774,6 +951,10 @@ class _RowDelegate(QStyledItemDelegate):
         r = option.rect.adjusted(z.px(4), 0, -z.px(6), 0)
         icon = index.data(Qt.ItemDataRole.DecorationRole)
         size = self._tree.iconSize().width()
+        row = index.data(ROLE_ROW) or {}
+        if row.get("kind") in ST.CELL_ROW_KINDS:   # A5: the row's Skin and Guide cells instead of its icon
+            r.setLeft(ST.paint_cells(self._tree, painter, option.rect, index, row))
+            icon = None
         if isinstance(icon, QIcon) and not icon.isNull():
             icon.paint(painter, QRect(r.left(), r.center().y() - size // 2, size, size))
             r.setLeft(r.left() + size + z.px(7))
@@ -785,8 +966,20 @@ class _RowDelegate(QStyledItemDelegate):
         painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 
     @staticmethod
-    def parts(row: dict) -> list[tuple[str, str]]:
+    def grows(row: dict) -> bool | None:
+        """A5 look B: the grows-hair icon's state on a lock / group / All locks row (None: no icon)."""
+        if row.get("kind") not in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS) or row.get("deleted"):
+            return None
+        return not row.get("excluded")
+
+    @staticmethod
+    def parts(row: dict, tight: bool = False) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
+        if row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
+            parts.insert(0, (f"{row['strands']:,}", TEXT_LABEL))
+        elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
+            n = row["count"]
+            parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
         for badge in ("new", "unsure"):
             if badge in row.get("badges", []):
                 parts.append((STATUS_WORD[badge], STATUS_TEXT[badge]))
@@ -796,6 +989,9 @@ class _RowDelegate(QStyledItemDelegate):
             parts.append(("root flipped", TEXT_LABEL))
         if row.get("excluded"):
             parts.append(("excluded", TEXT_LABEL))
+        parts = parts + SP.status_parts(row)   # v0.2b: edited, drawn (neutral), the at-rest icon
+        if tight:   # under TIGHT_PX: counts and words go to the tooltip, the warning icon stays
+            parts = [p for p in parts if p[0] == SP.WARN_ICON]
         return parts
 
     def _status(self, painter: QPainter, r: QRect, index) -> None:
@@ -810,8 +1006,22 @@ class _RowDelegate(QStyledItemDelegate):
         cy = r.center().y()
         dim = row.get("dimmed")
         left = r.left() + z.px(6)
-        for text, color in self.parts(row):
+        grows = self.grows(row)
+        if grows is not None and x - left >= z.px(16):   # A5 look B: grows hair, at the right edge
+            size = z.px(16)
+            painter.drawPixmap(QRect(x - size, cy - size // 2, size, size), _active_icon(size, grows))
+            x -= size + z.px(8)
+        tight = bool(getattr(self._tree._ui, "_tight", False))
+        for text, color in self.parts(row, tight):
             room = x - left
+            if text == SP.WARN_ICON:   # a drawn lock at rest in a shot (review 10): the icon, its tooltip says why
+                size = z.px(13)
+                if room < size:
+                    break
+                pm = SP.warn_pixmap(size)
+                painter.drawPixmap(QRect(x - size, cy - size // 2, size, size), pm)
+                x -= size + z.px(6)
+                continue
             if room < metrics.horizontalAdvance("…") + z.px(2):
                 break
             text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
@@ -823,7 +1033,7 @@ class _RowDelegate(QStyledItemDelegate):
             painter.drawText(QRect(x - w, r.top(), w, r.height()),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
             x -= w + z.px(8)
-        if "edited" in row.get("badges", []) and x - z.px(6) > left:
+        if "edited" in row.get("badges", []) and x - z.px(6) > left and not tight:
             rad = z.px(3)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(DIM if dim else TEXT_LABEL))
@@ -833,16 +1043,35 @@ class _RowDelegate(QStyledItemDelegate):
         """What the status cell needs for this row's words (the column takes the widest, `_fit_status`)."""
         z = self._tree.z
         metrics = QFontMetrics(z.font("small"))
-        parts = self.parts(row)
-        w = sum(metrics.horizontalAdvance(t) for t, _c in parts) + z.px(8) * max(0, len(parts) - 1)
-        if "edited" in row.get("badges", []):
+        tight = bool(getattr(self._tree._ui, "_tight", False))
+        parts = self.parts(row, tight)
+        w = sum(z.px(13) if t == SP.WARN_ICON else metrics.horizontalAdvance(t) for t, _c in parts)
+        w += z.px(8) * max(0, len(parts) - 1)
+        if "edited" in row.get("badges", []) and not tight:
             w += z.px(14)
+        if self.grows(row) is not None:
+            w += z.px(16) + (z.px(8) if w else 0)
         # 8 right + 6 left of padding is what _status uses, plus slack: in Houdini the painter's metrics came out
         # wider than QFontMetrics' and "per lock" was cut to "per lo…" (the user, docked)
         return w + z.px(14) + z.px(10) + 2 if w else 0
 
 
 _StatusDelegate = _RowDelegate   # the t70 / t71 name, kept for the tests and the grabs that use it
+
+
+class _WrapGrid(QGridLayout):
+    """The grid of a `_WrapRow`, answering its height for a width: Qt asks a widget's LAYOUT for that, never the
+    widget once it has one, so a heightForWidth on the widget left the row 0 high."""
+
+    def __init__(self, row: "_WrapRow") -> None:
+        super().__init__(row)
+        self._row = row
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._row._lines_height(self._row._fit(width))
 
 
 class _WrapRow(QWidget):
@@ -853,7 +1082,7 @@ class _WrapRow(QWidget):
         super().__init__()
         self._buttons = buttons
         self._spacing = spacing
-        self._grid = QGridLayout(self)
+        self._grid = _WrapGrid(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(spacing)
         self._grid.setVerticalSpacing(spacing)
@@ -861,13 +1090,14 @@ class _WrapRow(QWidget):
         self._place(len(buttons))
 
     def _fit(self, width: int) -> int:
-        cols, used = 0, 0
-        for b in self._buttons:
-            used += b.sizeHint().width() + (self._spacing if cols else 0)
-            if used > width and cols:
-                break
-            cols += 1
-        return max(1, cols)
+        """The most columns whose widest button per column still fit (A5 look B: checkboxes and tabs of different
+        widths; the first row alone let a longer second row cut "Exclude from hair")."""
+        hints = [b.sizeHint().width() for b in self._buttons]
+        for cols in range(len(hints), 1, -1):
+            widths = [max(hints[i::cols]) for i in range(cols)]
+            if sum(widths) + self._spacing * (cols - 1) <= width:
+                return cols
+        return 1
 
     def _place(self, cols: int) -> None:
         if cols == self._cols:
@@ -883,8 +1113,16 @@ class _WrapRow(QWidget):
         self.updateGeometry()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
-        self._place(self._fit(event.size().width()))
+        cols = self._fit(event.size().width())
+        self._place(cols)
         super().resizeEvent(event)
+
+    def _lines_height(self, cols: int) -> int:
+        """The height of the lines it takes at `cols` columns (A5 look B: the checkboxes' row was laid out one line
+        high while its buttons went to two, and the folder tabs under it covered the second)."""
+        heights = [b.sizeHint().height() for b in self._buttons]
+        lines = [max(heights[i:i + cols]) for i in range(0, len(heights), max(1, cols))]
+        return sum(lines) + self._spacing * max(0, len(lines) - 1)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         widest = max((b.sizeHint().width() for b in self._buttons), default=0)
@@ -927,7 +1165,34 @@ class _LayerTree(QTreeWidget):
     def row_color(self, index) -> str:
         """One background for every row (the Loader's rule): the pane, hover, the selection, selected + hover."""
         sel, hov = self.is_selected(index), self.is_hovered(index)
-        return (K.SELECTED_HOVER if hov else SELECTED) if sel else (BG_HOVER if hov else PANE)
+        if sel:
+            return K.SELECTED_HOVER if hov else SELECTED
+        return BG_HOVER if hov else ST.base_color(self, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW))
+
+    # t145 (the Goat's items 9 / 18): a QShortcut for Del on the tree never fired in Houdini (most likely ambiguous
+    # with Houdini's own Delete); the tree takes the key itself: ShortcutOverride accepted, so Qt sends it the
+    # KeyPress and no shortcut runs. A name being typed (F2) keeps its Del.
+    def _delete_key(self, event) -> bool:
+        return event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not event.modifiers() \
+            and self.state() != QAbstractItemView.State.EditingState
+
+    def _rename_key(self, event) -> bool:
+        """t147: F2 renames the current row (a group, a layer): in Houdini a shortcut took it before the tree's own
+        EditKeyPressed (the GUI check's F2 opened no editor)."""
+        return event.key() == Qt.Key.Key_F2 and not event.modifiers()             and self.state() != QAbstractItemView.State.EditingState
+
+    def event(self, event) -> bool:  # noqa: D401
+        if event.type() == QEvent.Type.ShortcutOverride and (self._delete_key(event) or self._rename_key(event)):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._delete_key(event):
+            event.accept()
+            self._ui._delete_key()
+            return
+        super().keyPressEvent(event)
 
     def forget_hover(self) -> None:
         self._hover = None
@@ -949,16 +1214,17 @@ class _LayerTree(QTreeWidget):
         Loader's `_MeshTree.drawBranches`): the sheet's branch images neither followed the row nor the scale."""
         color = self.row_color(index)
         painter.fillRect(rect, QColor(color))
-        if color == PANE:
+        if color in (PANE, ST.STACK_BG):
             painter.fillRect(QRect(rect.left(), rect.bottom(), rect.width(), 1), QColor(LINE))   # pixel exact
+        ST.paint_guide_line(self, painter, rect, index, index.siblingAtColumn(COL_NAME).data(ROLE_ROW) or {})
         if not self.model().hasChildren(index):
             return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(TEXT_LABEL), max(1.4, self.indentation() / 10)))
+        painter.setPen(QPen(QColor(TEXT_LABEL), max(1.4, self.z.px(18) / 10)))   # the chevron keeps its size
         c = rect.center()
         cx = rect.right() - self.indentation() / 2 + 1
-        s = self.indentation() / 5
+        s = self.z.px(18) / 5
         path = QPainterPath()
         if self.isExpanded(index):   # v
             path.moveTo(cx - s, c.y() - s / 2)
@@ -1008,6 +1274,8 @@ class _LayerTree(QTreeWidget):
     def mousePressEvent(self, event) -> None:  # noqa: N802
         """An eye click acts on the selection it is part of: handled here, before Qt's press replaces a
         multi-selection with the clicked row alone."""
+        if ST.press(self, event):   # A5: a Skin / Guide cell, an effect's or a mask's eye
+            return
         pos = event.position().toPoint()
         item = self.itemAt(pos)
         if item is not None and event.button() == Qt.MouseButton.LeftButton \
@@ -1020,7 +1288,15 @@ class _LayerTree(QTreeWidget):
                 return
             if row and row["kind"] in (SEL_GROUP, SEL_LOCKS):
                 kind, ids = self._ui._targets(row)
-                if event.modifiers() & Qt.KeyboardModifier.AltModifier:   # only these shown (again: all)
+                does = row.get("eye_does", "eye")
+                if does == "include":              # W1 (note 40): one undo step for the rows picked with it
+                    self._ui._fire("set_excluded", [i for i in ids if i is not None], False)
+                elif does == "end_isolate":         # W1 (note 43)
+                    self._ui._fire("isolate_off")
+                elif does == "refuse":
+                    self._ui.set_message("Isolate is on: end it (I, or click an isolated row's focus icon) to"
+                                         " change eyes")
+                elif event.modifiers() & Qt.KeyboardModifier.AltModifier:   # only these shown (again: all)
                     self._ui._fire("solo_visible", kind, ids)
                 else:
                     self._ui._fire("set_visible", kind, ids, not row.get("visible", True))
@@ -1035,7 +1311,11 @@ class _LayerTree(QTreeWidget):
             return
         item = self.itemAt(event.position().toPoint())
         row = item.data(COL_NAME, ROLE_ROW) if item is not None else None
-        if row and row["kind"] == SEL_LAYER and row["layer"] != "base":   # rename in place
+        if row and ST.cell_at(self, item, event.position().toPoint()) is not None:   # two clicks on a cell: one pick
+            event.accept()
+            return
+        if row and (row["kind"] == SEL_LAYER and row["layer"] != "base"
+                    or item.flags() & Qt.ItemFlag.ItemIsEditable and ST.is_stack(row)):   # rename in place
             self.editItem(item, COL_NAME)
             event.accept()
             return
@@ -1043,7 +1323,7 @@ class _LayerTree(QTreeWidget):
 
     def startDrag(self, actions) -> None:  # noqa: N802
         """The dragged rows fade in the tree, and the image under the cursor is see-through."""
-        if not self._dragged():
+        if not self._dragged() and ST.dragged_effect(self) is None:   # A5: an effect moves inside its stack
             return
         from PySide6.QtGui import QDrag
         items = self.selectedItems()
@@ -1090,6 +1370,18 @@ class _LayerTree(QTreeWidget):
             event.ignore()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if ST.dragged_effect(self) is not None:   # A5: an effect inside its own stack
+            plan = ST.plan_effect_drop(self, event.position().toPoint())
+            if plan is None:
+                self._drop_rect = None
+                event.ignore()
+            else:
+                _eid, _i, rect, above = plan
+                y = rect.top() if above else rect.bottom() + 1
+                self._drop_rect, self._drop_line = QRect(rect.left(), y, rect.width(), 0), True
+                event.acceptProposedAction()
+            self.viewport().update()
+            return
         plan, _t, _w = self._plan(event)
         if isinstance(plan, dict):
             event.acceptProposedAction()
@@ -1112,6 +1404,15 @@ class _LayerTree(QTreeWidget):
         self.viewport().update()
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        if ST.dragged_effect(self) is not None:
+            plan = ST.plan_effect_drop(self, event.position().toPoint())
+            self._drop_rect = None
+            self.viewport().update()
+            event.setDropAction(Qt.DropAction.IgnoreAction)
+            event.accept()
+            if plan is not None:
+                QTimer.singleShot(0, lambda: self._ui._fire("effects_move", plan[0], plan[1]))
+            return
         plan, target, where = self._plan(event)
         dragged = self._dragged()
         self._drop_rect = None
@@ -1148,17 +1449,69 @@ class _LayerTree(QTreeWidget):
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
+# Properties keys whose setting rows a value refresh sets in place (t147)
+IN_PLACE_KEYS = ("settings", "advanced")
+
+
+def label_width(z: Sz, compact: bool) -> int:
+    """The parm label column (A5 look B): setting names, the facts' keys and the checkboxes line up on it."""
+    return z.px(108 if compact else 150)
+
+
+# Properties' folder tabs (A5 look B, the user's pick "B", 2026-12-08): one shown at a time, the last one picked is
+# view state (`GroomingUI._props_tab`, kept in the panel prefs), never in groom_data
+PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "Effects"), ("advanced", "Advanced"))
+PREF_PROPS_TAB = "props_tab"
+
+
+class _FolderTabs(QWidget):
+    """Houdini's parameter folder tabs: a row of tabs over a line in the button colour, the open one filled with it.
+    Each tab may carry a count in the meta colour ("Settings  2 set", "Effects  4"). Clicking one calls
+    `on_pick(key)`; it wraps to a second line when the column is narrower than the tabs."""
+
+    def __init__(self, z: Sz, tabs: list[tuple[str, str, str]], current: str, on_pick: Callable[[str], None]):
+        super().__init__()
+        self.setObjectName("FolderTabs")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.buttons: dict[str, QToolButton] = {}
+        made = []
+        for key, title, count in tabs:
+            b = QToolButton()
+            b.setObjectName("FolderTab")
+            b.setCheckable(True)
+            b.setChecked(key == current)
+            b.setText(f"{title}  {count}" if count else title)
+            b.setAccessibleName(f"{title} tab")
+            b.setToolTip({"settings": "The settings of the selection: bold = set here",
+                          "measured": "Measured from the hair mesh in the last cook",
+                          "effects": "The effects that reach the selection (top acts last)",
+                          "advanced": "Settings most grooms never change"}.get(key, ""))
+            b.clicked.connect(lambda _c=False, k=key: on_pick(k))
+            self.buttons[key] = b
+            made.append(b)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(z.px(6), z.px(4), z.px(6), 0)
+        lay.setSpacing(0)
+        lay.addWidget(_WrapRow(made, z.px(2)))
+
+    def set_current(self, key: str) -> None:
+        for k, b in self.buttons.items():
+            b.setChecked(k == key)
+
+
 class _SettingRow(QWidget):
-    """One setting on one line: name, slider, value, where an inherited value comes from, Reset (shown
-    only when the value is set at this level). Fires *on_set(key, value)* once per change: a drag writes
+    """One setting on one line: name, slider, value; bold when set at this level, grey when inherited (W1, note 23:
+    where it comes from is the tooltip, Reset is the row's right-click menu, no words or icon per row). Fires *on_set(key, value)* once per change: a drag writes
     on release, so it is one undo step; while dragging, *on_preview(key, value)* at most every
     PREVIEW_MS so the viewport follows the slider (no undo step); *on_reset(key)*."""
 
     PREVIEW_MS = 120
 
     def __init__(self, s: dict, z: Sz, on_set: Callable[[str, float], None], on_reset: Callable[[str], None],
-                 on_preview: Callable[[str, float], None] | None = None, compact: bool = False):
+                 on_preview: Callable[[str, float], None] | None = None, compact: bool = False, level: str = "",
+                 tight: bool = False):
         super().__init__()
+        self._level = level   # "lock" / "group" / "defaults": what "set here" is called in the source column
         self._on_preview = on_preview
         self._pending: float | None = None
         self._tick = QTimer(self)
@@ -1167,6 +1520,8 @@ class _SettingRow(QWidget):
         self.setProperty("setting", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.key = s["key"]
+        self._spec = s
+        self._compact = compact
         self._on_set = on_set
         # shown = stored x scale (twist: stored in radians, shown in degrees); the callbacks get stored units
         self._scale = float(s.get("scale", 1.0)) or 1.0
@@ -1174,85 +1529,210 @@ class _SettingRow(QWidget):
         self._value = float(s["value"]) * self._scale
         self._mixed = bool(s.get("mixed"))
         own = bool(s["resettable"])
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(z.px(4), z.px(5), z.px(2), z.px(5))
+        # tight (under TIGHT_PX of layout width): the name on a line of its own above the field and slider, as the
+        # effect editor's rows; beside them a 398 px pane at UI 1.5 (265 layout px) scrolled Properties sideways (t128)
+        outer = QVBoxLayout(self) if tight else None
+        lay = QHBoxLayout() if tight else QHBoxLayout(self)
+        if outer is not None:
+            outer.setContentsMargins(z.px(4), z.px(2), z.px(2), z.px(4))
+            outer.setSpacing(z.px(2))
+            lay.setContentsMargins(0, 0, 0, 0)
+        else:
+            lay.setContentsMargins(z.px(4), z.px(2), z.px(2), z.px(2))   # Houdini's parm rows: ~30 px
         lay.setSpacing(z.px(6 if compact else 10))
 
-        unit = f'&nbsp;<span style="color:{TEXT_META}; font-size:{z.px(13)}px;">{s["unit"]}</span>' \
+        # A5 look B (t128): Houdini's parm row: the name right-aligned in a label column, bold when set here; the value
+        # field (mono) then the slider; where an inherited value comes from in a column on the right when wide
+        unit = f'&nbsp;<span style="color:{TEXT_META}; font-size:{z.px(13)}px; font-weight:400;">{s["unit"]}</span>' \
             if s["unit"] else ""
         name = _label(f'{s["label"]}{unit}', "body")
         name.setTextFormat(Qt.TextFormat.RichText)
-        name.setFixedWidth(z.px(108 if compact else 150))   # compact: a narrow docked panel
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        name.setProperty("parmlabel", True)
+        name.setProperty("own", own)
+        width = label_width(z, compact)                    # compact: a narrow docked panel
+        if s.get("choices"):    # a menu row has no slider to line up: a longer name ("Where others are") takes room
+            # the body font as the stylesheet sets it (sizeHint is not polished yet), + a few px: Houdini runs wide
+            width = max(width, QFontMetrics(z.font("body")).horizontalAdvance(s["label"]) + z.px(8))
         if s.get("tip"):
             name.setToolTip(s["tip"])
-        lay.addWidget(name)
+        if outer is not None:
+            name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            outer.addWidget(name)
+            outer.addLayout(lay)
+        else:
+            name.setFixedWidth(width)
+            lay.addWidget(name)
+        self._name = name
 
-        self.slider = _Slider()
-        self.slider.setRange(0, SLIDER_STEPS)
-        self.slider.setProperty("mixed", self._mixed)
-        self.slider.setValue(self._to_steps(self._value))
-        self.slider.setMinimumWidth(z.px(40 if compact else 80))
-        self.slider.valueChanged.connect(self._on_slider)
-        self.slider.sliderReleased.connect(self._commit_slider)
-        lay.addWidget(self.slider, stretch=1)
+        self.slider = self.field = self.combo = None
+        if s.get("choices"):
+            # a menu (Influence mode: Compete / Overlap, the user 2026-12-06): one pick writes the item's value
+            self.combo = _Combo()
+            self.combo.setMinimumContentsLength(6)
+            self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            if self._mixed:
+                self.combo.addItem("mixed", None)
+            for value, word in s["choices"]:
+                self.combo.addItem(word, float(value))
+            self.combo.setCurrentIndex(0 if self._mixed else choice_index(self.key, float(s["value"])))
+            self.combo.setProperty("inherited", not own or self._mixed)   # "mixed" grey, as the field's placeholder
+            self.combo.setAccessibleName(s["label"])
+            self.combo.currentIndexChanged.connect(self._on_choice)
+            lay.addWidget(self.combo, stretch=1)
+        else:
+            self.field = QLineEdit()
+            self.field.setFixedWidth(z.px(64 if compact else 84))
+            self.field.setFixedHeight(max(24, z.px(27)))
+            self.field.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            self.field.setProperty("inherited", not own)
+            self.field.setProperty("value", True)      # the sheet's mono font (Houdini: Source Code Pro)
+            self.field.setPlaceholderText("mixed")
+            self.field.setText("" if self._mixed else self._text())
+            self.field.editingFinished.connect(self._on_field)
+            lay.addWidget(self.field)
 
-        self.field = QLineEdit()
-        self.field.setFixedWidth(z.px(58 if compact else 70))
-        self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.field.setProperty("inherited", not own)
-        self.field.setPlaceholderText("mixed")
-        self.field.setText("" if self._mixed else _fmt(self._value))
-        self.field.editingFinished.connect(self._on_field)
-        lay.addWidget(self.field)
+            self.slider = _Slider()
+            self.slider.setRange(0, SLIDER_STEPS)
+            self.slider.setProperty("mixed", self._mixed)
+            self.slider.setValue(self._to_steps(self._value))
+            self.slider.setMinimumWidth(z.px(40 if compact else 80))
+            self.slider.valueChanged.connect(self._on_slider)
+            self.slider.sliderReleased.connect(self._commit_slider)
+            lay.addWidget(self.slider, stretch=1)
 
-        source = s["source"]
-        name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
-        width = z.px(64 if compact else 92)
-        shown = "" if own and source != "mixed" else name_of
-        self.source = _label(QFontMetrics(z.font("small")).elidedText(shown, Qt.TextElideMode.ElideRight, width),
-                             "small")
-        self.source.setFixedWidth(width)
-        self.source.setToolTip(("Inherited from " + name_of + ". " if shown and source != "mixed" else "")
-                               + "Each value comes from the lock, else its group, else All locks, else the"
-                               " tool's own default. A value set here shows bold, with Reset")
-        lay.addWidget(self.source)
+        # where an inherited value comes from, as words, when there is room (compact: the tooltip says it)
+        self.source = None
+        if not compact:
+            self.source = _label("", "small", TEXT_META)
+            self.source.setFixedWidth(z.px(92))
+            self.source.setProperty("source", True)
+            lay.addWidget(self.source)
+
+        self._on_reset = on_reset
+        self._show_source(s)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
 
         # All locks / a group: do the levels below follow this value, or set their own?
-        below = s.get("below")
+        self._below_view = self.below_view(s.get("below"), compact)
         self.below = None
-        if below is not None:
-            own_below = below["groups"] + below["locks"]
-            if own_below:
-                text = f"↓{len(own_below)}" if compact else f"{len(own_below)} set own"
-                parts = ([f"groups: {', '.join(below['groups'])}"] if below["groups"] else []) + \
-                        ([f"locks: {', '.join(below['locks'][:12])}" + (" …" if len(below["locks"]) > 12 else "")]
-                         if below["locks"] else [])
-                tip = (f"{len(own_below)} below set their own value, so a change here does not reach them"
-                       f" ({'; '.join(parts)}). Select them and Reset to follow again")
-                color = WARN
-            else:
-                text = "" if compact else "all follow"
-                tip = f"Every one of the {below['total']} below takes this value (none sets its own)"
-                color = TEXT_LABEL
+        if self._below_view is not None:
+            text, tip, color = self._below_view
             self.below = _label(text, "small", color)
             self.below.setFixedWidth(z.px(26 if compact else 74))
             self.below.setToolTip(tip)
             lay.addWidget(self.below)
 
-        self.reset = QToolButton()
-        self.reset.setProperty("flat", True)
-        self.reset.setIcon(_lucide_icon("rotate-ccw", z.px(15), TEXT_LABEL))
-        self.reset.setIconSize(QSize(z.px(15), z.px(15)))
-        self.reset.setToolTip("Reset: take the value from the level below again")
-        self.reset.clicked.connect(lambda: on_reset(self.key))
-        policy = self.reset.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)  # the columns stay lined up row to row
-        self.reset.setSizePolicy(policy)
-        lay.addWidget(self.reset)
-        self.reset.setVisible(own)  # only once it has a parent: shown alone it is a window that flashes
-        # up on every rebuild and takes the mouse from a slider being dragged
+        self._z = z
+
+    @staticmethod
+    def below_view(below: dict | None, compact: bool) -> tuple[str, str, str] | None:
+        """The "N set own" / "all follow" cell of All locks or a group: (text, tooltip, colour), None without one."""
+        if below is None:
+            return None
+        own_below = below["groups"] + below["locks"]
+        if own_below:
+            text = f"↓{len(own_below)}" if compact else f"{len(own_below)} set own"
+            parts = ([f"groups: {', '.join(below['groups'])}"] if below["groups"] else []) + \
+                    ([f"locks: {', '.join(below['locks'][:12])}" + (" …" if len(below["locks"]) > 12 else "")]
+                     if below["locks"] else [])
+            tip = (f"{len(own_below)} below set their own value, so a change here does not reach them"
+                   f" ({'; '.join(parts)}). Select them and Reset to follow again")
+            return text, tip, WARN
+        return ("" if compact else "all follow",
+                f"Every one of the {below['total']} below takes this value (none sets its own)", TEXT_LABEL)
+
+    def _show_source(self, s: dict) -> None:
+        """Where the value comes from: bold / grey is the field's, the words are the tooltips (note 23)."""
+        own = bool(s["resettable"])
+        source = s["source"]
+        name_of = s.get("source_name") or SOURCE_LABELS.get(source, source)
+        self.own, self.source_name = own, name_of
+        where = ("The picked locks differ. " if source == "mixed" else "Set here. " if own
+                 else f"Inherited from {name_of}. ")
+        self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
+                      " default." + (" Right click: Reset" if own else ""))
+        if self.key in NEGATIVE_WORDS and float(s["value"]) < 0:
+            self.where = f"{NEGATIVE_WORDS[self.key].capitalize()} (∞). " + self.where
+        (self.combo or self.field).setToolTip(self.where)
+        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+        if self._name.property("own") != own:
+            self._name.setProperty("own", own)
+            self._name.style().unpolish(self._name)
+            self._name.style().polish(self._name)
+        if getattr(self, "source", None) is not None:
+            word = "mixed" if source == "mixed" else "this level" if own else name_of
+            text = {"lock": "this lock", "group": "this group", "defaults": "All locks"}.get(
+                self._level, word) if own else word
+            self.source.setText(QFontMetrics(self.source.font()).elidedText(
+                text, Qt.TextElideMode.ElideRight, self.source.width()))
+            self.source.setToolTip(self.where)
+
+    def can_update(self, s: dict) -> bool:
+        """The same row with other values: same setting, label, range and menu, the same "below" cell."""
+        same = ("key", "label", "unit", "range", "scale", "choices", "tip")
+        return all(s.get(k) == self._spec.get(k) for k in same) \
+            and self.below_view(s.get("below"), self._compact) == self._below_view
+
+    def update_from(self, s: dict) -> None:
+        """t147 (the user's "the panel flickers on every edit"): a new value, its source, mixed, set in place. No
+        widget is made again, so the slider under the mouse and the field with the keyboard focus stay."""
+        self._spec = s
+        self._value = float(s["value"]) * self._scale
+        self._mixed = bool(s.get("mixed"))
+        own = bool(s["resettable"])
+
+        def restyle(w, name: str, on: bool) -> None:
+            if w.property(name) != on:
+                w.setProperty(name, on)
+                w.style().unpolish(w)
+                w.style().polish(w)
+        if self.combo is not None:
+            self.combo.blockSignals(True)
+            if self.combo.count() and self.combo.itemData(0) is None and not self._mixed:
+                self.combo.removeItem(0)
+            elif self._mixed and (not self.combo.count() or self.combo.itemData(0) is not None):
+                self.combo.insertItem(0, "mixed", None)
+            self.combo.setCurrentIndex(0 if self._mixed else
+                                       choice_index(self.key, float(s["value"])) + (1 if self._mixed else 0))
+            self.combo.blockSignals(False)
+            restyle(self.combo, "inherited", not own or self._mixed)
+        else:
+            self.slider.blockSignals(True)
+            self.slider.setValue(self._to_steps(self._value))
+            self.slider.blockSignals(False)
+            restyle(self.slider, "mixed", self._mixed)
+            text = "" if self._mixed else self._text()
+            if self.field.text() != text:
+                self.field.setText(text)
+            restyle(self.field, "inherited", not own)
+        self._show_source(s)
+
+    def reset_actions(self) -> list[tuple[str, Callable[[], None]]]:
+        """The row's right-click resets (note 23): only a value set at this level has one."""
+        if not self.own:
+            return []
+        return [("Reset to inherited", lambda: self._on_reset(self.key))]
+
+    def _menu(self, pos) -> None:
+        menu = QMenu(self)
+        for text, fn in self.reset_actions():
+            menu.addAction(_lucide_icon("rotate-ccw", self._z.px(15)), text).triggered.connect(fn)
+        if menu.isEmpty():
+            menu.addAction(f"Inherited from {self.source_name}").setEnabled(False)
+        menu.exec(self.mapToGlobal(pos))
+
+    def _text(self) -> str:
+        """The field's text: the number, or "∞" for a value below 0 (Spread -1: no limit; the words did not fit the
+        70 px field, t154). The tooltip says it in words."""
+        if self.key in NEGATIVE_WORDS and self._value < 0:
+            return "∞"
+        return _fmt(self._value)
 
     def _to_steps(self, value: float) -> int:
+        if self.key in NEGATIVE_WORDS and value < 0:     # no limit: past the slider's far end, not at 0 (= oval only)
+            return SLIDER_STEPS
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
@@ -1283,9 +1763,22 @@ class _SettingRow(QWidget):
         try:
             value = float(text)
         except ValueError:
-            self.field.setText("" if self._mixed else _fmt(self._value))
+            self.field.setText("" if self._mixed else self._text())
             return
         self._commit(value)
+
+    def _on_choice(self, _index: int) -> None:
+        value = self.combo.currentData()
+        if value is None:            # "mixed": nothing picked yet
+            return
+        if self._mixed:                  # the pick made them one value: "mixed" goes, without a second signal
+            self.combo.blockSignals(True)
+            self.combo.removeItem(0)
+            self.combo.blockSignals(False)
+            self.combo.setProperty("inherited", False)
+            self.combo.style().unpolish(self.combo)
+            self.combo.style().polish(self.combo)
+        self._commit(float(value) * self._scale)
 
     def _commit(self, value: float) -> None:
         value = round(float(value), 4)
@@ -1304,6 +1797,7 @@ class GroomingUI(QWidget):
     def __init__(self, parent: QWidget | None = None, docked: bool = False):
         super().__init__(parent)
         self.setObjectName("GroomingWindow")
+        self.setProperty(ROOT_PROP, "grooming")   # the sheet's scope (ROOT): Houdini renames the object
         self.setWindowTitle(config.WINDOW_TITLE)
         self._docked = docked
         self._callbacks: dict[str, Callable[..., Any]] = {}
@@ -1318,7 +1812,13 @@ class GroomingUI(QWidget):
         self._icons: list[tuple[Any, str, str, int]] = []  # (button, icon, colour, px at size 1)
         self._icon_buttons: list[QToolButton] = []   # 28 px icon buttons, sized again with the UI size
         self._message_full = ""   # the result line's whole text (the label may show it cut to two lines)
+        self._child_focus: tuple[QWidget | None, float] = (None, 0.0)   # `event`
+        QApplication.instance().focusChanged.connect(self._note_focus)
         prefs = load_prefs()
+        self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
+        apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
+        self._theme_off = TT.on_theme_change(lambda: QTimer.singleShot(0, self._on_theme_changed))
+        self._props_pages, self._props_tabs = {}, None
         self._ui_size = prefs.get(PREF_UI_SIZE) or _UI_SIZE_RENAMED.get(prefs.get("ui_size", ""), DEFAULT_UI_SIZE)
         if self._ui_size not in UI_SIZES:
             self._ui_size = DEFAULT_UI_SIZE
@@ -1328,6 +1828,7 @@ class GroomingUI(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         self._narrow = False
+        self._tight = False
         self._message_timer = QTimer(self)
         self._message_timer.setSingleShot(True)
         self._message_timer.timeout.connect(lambda: (self._message_label.setText(""),
@@ -1339,6 +1840,15 @@ class GroomingUI(QWidget):
         root.addWidget(self._view_line)
         # while painting, what the scalp shows and the legend, across the window: in the left column (the mockup)
         # the legend's numbers and its caption collided at 760 px
+        # v0.2b: the Tool bar (Select / Edit points / Draw lock / Paint) and the strip of the tool in hand (ui_spine)
+        # W1 (P1 B): the tools run from the viewport's operation toolbar now; the Tool bar and the Edit points strip
+        # are kept built (their state feeds the Tools menu) but never shown
+        root.addWidget(SP.build_tool_bar(self))
+        self._tool_line = _line()
+        root.addWidget(self._tool_line)
+        root.addWidget(SP.build_tool_strip(self))
+        for hidden in (self._tool_bar, self._tool_line, self._tool_strip):
+            hidden.setVisible(False)
         root.addWidget(L.build_paint_strip(self))
         # the left column: the Scalp strip (while painting) over the tree; Properties beside it run from the top
         # bar to the action bar (the Loader's full-height inspector), under it when narrow
@@ -1347,7 +1857,9 @@ class GroomingUI(QWidget):
         left_lay = QVBoxLayout(left)
         left_lay.setContentsMargins(0, 0, 0, 0)
         left_lay.setSpacing(0)
-        left_lay.addWidget(self._build_tree(), stretch=1)
+        # v0.3 (mockup A of t107): the Locks / Effects tabs over the left column
+        self._influence_on, self._color_by = False, "lock"
+        left_lay.addWidget(E.build_left(self, self._build_tree()), stretch=1)
         self._left_col = left
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setHandleWidth(1)
@@ -1372,6 +1884,13 @@ class GroomingUI(QWidget):
         isolate = QShortcut(QKeySequence("I"), self)
         isolate.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         isolate.activated.connect(lambda: self._fire("isolate"))
+        for seq, tool in (("L", S.TOOL_DRAW), ("B", S.TOOL_PAINT)):   # W1: the viewport's keys in the panel too
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(lambda t=tool: self._fire("toggle_tool", t))
+        helpkey = QShortcut(QKeySequence("F1"), self)
+        helpkey.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        helpkey.activated.connect(lambda: self._fire("help"))
         leave = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         leave.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         leave.activated.connect(lambda: self._fire("escape"))
@@ -1381,6 +1900,9 @@ class GroomingUI(QWidget):
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(lambda e=event: self._fire(e))
+        SP.install_keys(self)
+        MN.install_keys(self)   # t147: Ctrl+D
+        SP.install_tree_tools(self)
         self._apply_size(refresh=False)
 
     # =====================================================================
@@ -1389,8 +1911,8 @@ class GroomingUI(QWidget):
 
     def _apply_size(self, refresh: bool = True) -> None:
         z = self.z
-        self.setStyleSheet(_sheet(z))
-        self.setMinimumSize(z.px(400), z.px(480))
+        self.setStyleSheet(_sheet(z) + SP.sheet(z) + E.sheet(z))
+        self.setMinimumSize(z.px(260), z.px(480))   # A5 look B: a docked pane may go tight (TIGHT_PX)
         if not self._docked and not self.isVisible():
             self.resize(z.px(1100), z.px(800))
         for widget, name, color, size in self._icons:
@@ -1398,9 +1920,11 @@ class GroomingUI(QWidget):
             widget.setIconSize(QSize(z.px(size), z.px(size)))
         for b in self._icon_buttons:
             b.setFixedSize(z.px(28), z.px(28))
+        for b in getattr(self, "_icon_buttons_small", []):
+            b.setFixedSize(*SP.step_size(z))
         self._hda_label.setPixmap(_hda_icon(z.px(20)))
         self._tree.z = z
-        self._tree.setIndentation(z.px(18))
+        self._tree.setIndentation(z.px(TIGHT_INDENT if getattr(self, "_tight", False) else 14))   # A5: 12 + 12
         self._tree.setIconSize(QSize(z.px(14), z.px(14)))
         # Houdini's own style sheet paints item views in its grey: the tree's surface is set on the widget
         self._tree.setStyleSheet(f"QTreeWidget {{ background-color: {PANE}; }}"
@@ -1425,9 +1949,35 @@ class GroomingUI(QWidget):
         self._display_combo.setMinimumWidth(fm.horizontalAdvance("Hair preview") + z.px(46))
         self._filter.setMinimumWidth(z.px(120))
         self._narrow = None   # lay out again for this size
+        self._tight = None
         self._apply_layout()
         if refresh:
             self._fire("refresh")
+
+    def _on_theme_changed(self) -> None:
+        """Houdini's theme changed (Edit > Color Theme): colours again, the sheet, icons, tree and Properties."""
+        if not self.is_alive():
+            if self._theme_off:
+                try:
+                    self._theme_off()
+                except Exception:
+                    pass
+                self._theme_off = None
+            return
+        mod = sys.modules[__name__]
+
+        def snap() -> dict:
+            return {n: getattr(mod, n, getattr(K, n, None)) for n in TT.PALETTE_NAMES}
+        prev = snap()
+        if not apply_theme():
+            return
+        now = snap()
+        remap = {prev[n]: now[n] for n in prev if prev[n] and now[n] and prev[n] != now[n]}
+        self._icons = [(w, name, remap.get(c, c), size) for w, name, c, size in self._icons]
+        self._apply_size(refresh=False)
+        self._tree.viewport().update()
+        if self._props and not self._settings_open:
+            self.show_properties(self._props)
 
     def xray_level(self) -> str:
         return self._xray_level
@@ -1441,6 +1991,45 @@ class GroomingUI(QWidget):
         prefs["xray"] = name
         save_prefs(prefs)
         self._fire("set_xray", name)
+
+    def others_mode(self) -> str:
+        return self._others_mode
+
+    def edit_xray_on(self) -> bool:
+        return self._edit_xray
+
+    def set_others_mode(self, name: str) -> None:
+        """How the locks out of focus are drawn (Ghost / Outline / Nearby / Hidden), saved for this user and sent to
+        the node: a view setting, no undo step."""
+        if name not in config.OTHERS_MODES:
+            return
+        self._others_mode = name
+        prefs = load_prefs()
+        prefs["others"] = name
+        save_prefs(prefs)
+        self._fire("set_others_mode", name)
+
+    def measure_method(self) -> str:
+        """t165: how Measure reads a card ("loop" / "sample"), the artist's pick saved for this user."""
+        return self._measure_method
+
+    def set_measure_method(self, name: str) -> None:
+        """How the next Measure reads a card, saved for this user: changes nothing in the groom (no undo step) until
+        a Measure."""
+        if name not in config.MEASURE_METHODS:
+            return
+        self._measure_method = name
+        prefs = load_prefs()
+        prefs["measure_method"] = name
+        save_prefs(prefs)
+
+    def set_edit_xray(self, on: bool) -> None:
+        """The edited locks drawn as a wire over everything while Edit points runs, saved for this user."""
+        self._edit_xray = bool(on)
+        prefs = load_prefs()
+        prefs["edit_xray"] = self._edit_xray
+        save_prefs(prefs)
+        self._fire("set_edit_xray", self._edit_xray)
 
     def set_ui_size(self, name: str) -> None:
         """The panel's own UI size (on top of Houdini's scale), saved for this user."""
@@ -1497,6 +2086,9 @@ class GroomingUI(QWidget):
         self._top_lay = lay
         self._hda_label = QLabel()
         lay.addWidget(self._hda_label)
+        self._overlays = {"scalp": False, "source": "off"}
+        self._menu_bar = MB.build_menu_bar(self)
+        lay.addWidget(self._menu_bar)
         self._node_label = _label("No node", "name")
         self._node_label.setMinimumWidth(1)
         self._node_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1508,6 +2100,13 @@ class GroomingUI(QWidget):
         self._xray_level = load_prefs().get("xray", config.XRAY_DEFAULT)
         if self._xray_level not in config.XRAY_LEVELS:
             self._xray_level = config.XRAY_DEFAULT
+        self._others_mode = load_prefs().get("others", config.OTHERS_DEFAULT)
+        if self._others_mode not in config.OTHERS_MODES:
+            self._others_mode = config.OTHERS_DEFAULT
+        self._edit_xray = bool(load_prefs().get("edit_xray", False))
+        self._measure_method = load_prefs().get("measure_method", config.MEASURE_DEFAULT)
+        if self._measure_method not in config.MEASURE_METHODS:
+            self._measure_method = config.MEASURE_DEFAULT
         self._top_view = QWidget()   # wide: the view controls (Display, Color by, Deform, Isolate, X-ray) go here
         tv = QHBoxLayout(self._top_view)
         tv.setContentsMargins(0, 0, 0, 0)
@@ -1530,16 +2129,43 @@ class GroomingUI(QWidget):
             act.setCheckable(True)
             act.triggered.connect(lambda _c=False, n=name: self.set_xray_level(n))
         xray.aboutToShow.connect(lambda: [a.setChecked(a.text() == self._xray_level) for a in xray.actions()])
+        # the user's pick of the t164 sheet (2026-12-09): how the other locks are drawn while some are edited, and the
+        # edited ones in X-ray
+        others = menu.addMenu("Other locks while editing")
+        for name in config.OTHERS_MODES:
+            act = others.addAction(name)
+            act.setCheckable(True)
+            act.setToolTip(OTHERS_TIPS[name])
+            act.triggered.connect(lambda _c=False, n=name: self.set_others_mode(n))
+        others.addSeparator()
+        exr = others.addAction("Edited locks in X-ray")
+        exr.setCheckable(True)
+        exr.setToolTip("Draw the locks you edit as a wire over everything, so they read inside the groom")
+        exr.triggered.connect(lambda on: self.set_edit_xray(on))
+        others.aboutToShow.connect(lambda: [a.setChecked(a.text() == self._others_mode or
+                                                         (a is exr and self._edit_xray)) for a in others.actions()])
+        # t165: how Measure reads a card (saved for this user; nothing changes until a Measure)
+        measure = menu.addMenu("Measure locks by")
+        measure.setToolTipsVisible(True)
+        for key in config.MEASURE_METHODS:
+            act = measure.addAction(config.MEASURE_LABELS[key])
+            act.setCheckable(True)
+            act.setData(key)
+            act.setToolTip(MEASURE_TIPS[key])
+            act.triggered.connect(lambda _c=False, k=key: self.set_measure_method(k))
+        measure.aboutToShow.connect(lambda: [a.setChecked(a.data() == self._measure_method)
+                                             for a in measure.actions()])
         menu.addSeparator()
         menu.addAction(_lucide_icon("sliders", self.z.px(15)), "Node settings and undo cache…").triggered.connect(
             lambda: self.show_settings(self._ask("settings_info") or {}))
         self._settings_btn.setMenu(menu)
-        self._settings_menus = {"font": fonts, "xray": xray}
+        self._settings_menus = {"font": fonts, "xray": xray, "others": others, "measure": measure}
+        self._settings_btn.setVisible(False)    # W1: File holds the settings now
         lay.addWidget(self._settings_btn)
         self._dock_btn = self._icon_button("panel-right", "Dock: put the panel in a Houdini pane tab (drag the tab out"
                                                           " to float it again)")
         self._dock_btn.clicked.connect(lambda: self._fire("dock"))
-        self._dock_btn.setVisible(not self._docked)
+        self._dock_btn.setVisible(False)         # W1: File > Dock
         lay.addWidget(self._dock_btn)
         self._node_path = ""
         return bar
@@ -1550,10 +2176,11 @@ class GroomingUI(QWidget):
         bar.setObjectName("ViewBar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._view_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, bar)
-        self._view_lay.setContentsMargins(14, 6, 10, 6)
+        self._view_lay.setContentsMargins(16, 6, 10, 6)   # W1 (defect 4): the top bar's left edge
         self._view_lay.setSpacing(6)
         self._view_box = QWidget()
-        box = QHBoxLayout(self._view_box)
+        box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._view_box)
+        self._view_box_lay = box     # toggles under the combos when one line does not fit (`_fit_view_bar`)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(6)
         shown = QHBoxLayout()
@@ -1577,19 +2204,16 @@ class GroomingUI(QWidget):
         self._color_combo.currentIndexChanged.connect(
             lambda _i: None if self._filling else self._fire("set_display", None, self._color_combo.currentData()))
         shown.addWidget(self._color_combo)
+        self._color_combo.setVisible(False)      # W1: Display > Color by (the combo stays the menu's model)
         for combo in (self._display_combo, self._color_combo):   # they give way first when narrow
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(7)
             combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         toggles = QHBoxLayout()
         toggles.setSpacing(2)
-        self._deform_btn = self._icon_button(
-            "move-3d", "Deform: by the animated hair mesh wired into input 3 (Point Deform), as in the shot. Off while"
-            " grooming: every edit would deform 4 M points (~1 s), every lock is drawn as strands and X-ray only dims"
-            " the others", checkable=True)
-        self._deform_btn.clicked.connect(lambda on: self._fire("set_shot_deform", on))
-        self._deform_btn.setVisible(False)
+        self._deform_btn = MB.build_rest_anim(self)   # W1 (note 52, mockup A): Rest | Anim
         toggles.addWidget(self._deform_btn)
+        toggles.addSpacing(6)
         self._isolate_btn = self._icon_button(
             "focus", "Isolate: show the selected locks or group alone (I). I on other locks isolates them instead;"
             " Esc or I again shows everything. Eyes stay as they are", checkable=True)
@@ -1626,17 +2250,27 @@ class GroomingUI(QWidget):
         self._count_label = _FitLabel("small")
         head = _TreeHead(_label("LOCKS", "caps"), self._count_label)
         L.build_tree_tools(self, head.tools_row)
+        E.build_tools(self, head.tools_row)   # A5: the Guide cell's tools, shown while a Guide cell is picked
         lay.addWidget(head)
         self._tree_head = head
+        lay.addWidget(ST.build_on_line(self))   # "on hair_back_05 › Guide", Solo off
 
         self._filter = QLineEdit()
-        self._filter.setPlaceholderText("Filter: name, or new, check, hidden, edited, excluded")
+        self._filter.setPlaceholderText("Filter: name, or new, check, hidden, edited, drawn, own, excluded")
         self._filter.setClearButtonEnabled(True)
         self._filter.addAction(_lucide_icon("search", 16, TEXT_META), QLineEdit.ActionPosition.LeadingPosition)
         self._filter.setToolTip("Shows the locks whose name holds the text. Words: new, check (match to check),"
-                                " hidden, edited, excluded, flipped")
+                                " hidden, edited (shape edited), drawn, own (own settings), excluded, flipped")
         self._filter.textChanged.connect(lambda _t: self._apply_filter())
-        lay.addWidget(self._filter)
+        find = QHBoxLayout()
+        find.setContentsMargins(0, 0, 0, 0)
+        find.setSpacing(4)
+        find.addWidget(self._filter, 1)
+        fold = self._icon_button("chevrons-down-up", "Collapse all: the groups and every open stack")
+        fold.clicked.connect(lambda: ST.collapse_all(self))
+        find.addWidget(fold)
+        self._collapse_all = fold
+        lay.addLayout(find)
 
         # New / to-check locks: one line with Confirm all, instead of a word on every row
         self._review = QWidget()
@@ -1681,7 +2315,7 @@ class GroomingUI(QWidget):
         tree = _LayerTree(self)
         tree.setColumnCount(COL_EYE + 1)
         tree.setHeaderHidden(True)
-        tree.setUniformRowHeights(True)
+        tree.setUniformRowHeights(False)   # A5: lock rows 36, stack rows 30, masks 24
         # Lock names share their group's prefix (hair_back_01, hair_back_02 ...): cut them in the middle so
         # the number that tells them apart stays visible.
         tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -1704,11 +2338,7 @@ class GroomingUI(QWidget):
         header.moveSection(header.visualIndex(COL_EYE), 0)   # the eye at the left edge: every eye lines up
         tree.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed)   # F2 renames a layer
         tree.itemChanged.connect(self._on_item_renamed)
-        delete = QShortcut(QKeySequence(Qt.Key.Key_Delete), tree)
-        delete.setContext(Qt.ShortcutContext.WidgetShortcut)
-        delete.activated.connect(lambda: self._fire("delete_layer")
-                                 if self._props.get("kind") == SEL_LAYER else None)
-        self._tree = tree
+        self._tree = tree   # Del: `_LayerTree.keyPressEvent` -> `_delete_key` (t145)
         lay.addWidget(tree, stretch=1)
         # The selected layer's blend / opacity or D / opacity, UNDER the tree: above it, showing it on a click
         # pushed every row down and the row under the mouse moved (picking a density layer jumped, t74)
@@ -1772,6 +2402,12 @@ class GroomingUI(QWidget):
         self._message_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self._action_outer = outer
         outer.addWidget(self._message_label)
+        # t151: no hair mesh wired, one line why Detect locks is off (it stays until a mesh is wired)
+        self._no_hair_label = _label("", "meta")
+        self._no_hair_label.setWordWrap(True)
+        self._no_hair_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._no_hair_label.setVisible(False)
+        outer.addWidget(self._no_hair_label)
 
         # Two groups that sit on one line, or one above the other when the panel is narrow
         self._action_lay = QBoxLayout(QBoxLayout.Direction.LeftToRight)
@@ -1834,13 +2470,34 @@ class GroomingUI(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._apply_layout()
+        self._fit_view_bar()
         self._fit_tree()
         QTimer.singleShot(0, self._after_resize)
 
+    def _fit_view_bar(self) -> None:
+        """The narrow view bar on one line while Display, Color by and the toggles fit at their minimum; else the
+        toggles go under the combos (t97 nit 8: docked at 540 px at UI 1.5, under the panel's 566 px minimum, Qt
+        laid the Deform toggle over Color by)."""
+        box = getattr(self, "_view_box_lay", None)
+        if box is None:
+            return
+        shown, toggles = self._view_groups
+        margins = self._view_lay.contentsMargins()
+        need = (shown.minimumSize().width() + toggles.minimumSize().width() + box.spacing() * 2 + 6
+                + margins.left() + margins.right())
+        wrap = bool(self._narrow) and self.width() < need
+        want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
+        if box.direction() != want:
+            box.setDirection(want)
+            box.setAlignment(toggles, Qt.AlignmentFlag.AlignLeft if wrap else Qt.AlignmentFlag(0))
+
     COMPACT_PX = 540   # Properties narrower than this (x scale): setting rows and stat cells go compact
+    COMPACT_BELOW_PX = 594   # the same for All locks / a group: whole rows with the levels-below column ask for 591
 
     def _compact(self) -> bool:
-        return bool(self._narrow) or self._scroll.viewport().width() < self.z.px(self.COMPACT_PX)
+        below = any(s.get("below") is not None for s in self._props.get("settings") or [])
+        need = self.COMPACT_BELOW_PX if below else self.COMPACT_PX
+        return bool(self._narrow) or self._scroll.viewport().width() < self.z.px(need)
 
     def _after_resize(self) -> None:
         if not self.is_alive():
@@ -1897,10 +2554,26 @@ class GroomingUI(QWidget):
         label.setMaximumHeight(metrics.lineSpacing() * 2 + 4)
 
     def _apply_layout(self) -> None:
-        """Below NARROW_PX the tree sits above the settings, and the view and action bars wrap."""
+        """Below NARROW_PX the tree sits above the settings, and the view and action bars wrap. Below TIGHT_PX
+        (A5 look B) the tree's counts and words go to the tooltip, levels indent TIGHT_INDENT px, the last menus sit
+        behind "…" and the asset name hides."""
         z = self.z
+        # layout width = px / Houdini's scale (not the panel's font size): 320 at 1, 480 px at UI 1.5
+        tight = self.width() < TIGHT_PX * z.scale / UI_SIZES.get(self._ui_size, 1.0)
+        if tight != getattr(self, "_tight", None):
+            self._tight = tight
+            self._tree.setIndentation(z.px(TIGHT_INDENT if tight else 14))
+            MB.set_tight(self, tight)
+            if self._tree_rows:
+                self.show_tree(self._tree_rows)
+            if self._props and not self._settings_open:   # the effect editor's rows put their name above
+                self.show_properties(self._props)
+            # the version field and Publish under the icons: on one line they asked 399 px at UI 1.5 (t128)
+            self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if tight else
+                                          QBoxLayout.Direction.LeftToRight)
         narrow = self.width() < z.px(NARROW_PX)
         if narrow == self._narrow:
+            self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)
             return
         self._narrow = narrow
         self._body.setOrientation(Qt.Orientation.Vertical if narrow else Qt.Orientation.Horizontal)
@@ -1919,10 +2592,14 @@ class GroomingUI(QWidget):
         tree_w = self._tree_width(w)
         self._body.setSizes([int(h * 0.45), int(h * 0.55)] if narrow else [tree_w, max(w - tree_w, 1)])
         self._view_lay.setDirection(QBoxLayout.Direction.LeftToRight)
-        self._action_lay.setDirection(QBoxLayout.Direction.LeftToRight)   # icons, version, Publish fit one line
+        self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if self._tight else   # tight: Publish under
+                                      QBoxLayout.Direction.LeftToRight)
         self._props_lay.setContentsMargins(z.px(14 if narrow else 22), z.px(14), z.px(12 if narrow else 18), z.px(14))
-        self._asset_label.setVisible(self.width() >= z.px(1000))   # the node path gets the room first
+        self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)   # the view controls get the room first
         self._show_node_label()
+        SP.relayout(self)   # the Tool bar's words, the strip
+        if getattr(self, "_fx_data", None) and self._fx_data[1]:
+            E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
             self.show_properties(self._props)   # stat cells and setting rows in their narrow / wide sizes
 
@@ -1936,7 +2613,9 @@ class GroomingUI(QWidget):
         while todo:
             item, depth = todo.pop()
             text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
-            best = max(best, depth * tree.indentation() + z.px(16 + 12) + text)
+            row = item.data(COL_NAME, ROLE_ROW) or {}
+            icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)   # A5: two cells
+            best = max(best, depth * tree.indentation() + icon + text)
             todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
         header = tree.header()
         best += max(z.px(24), self._status_words()) + header.sectionSize(COL_EYE)
@@ -1997,6 +2676,42 @@ class GroomingUI(QWidget):
         super().hideEvent(event)
         self._fire("hidden")   # the viewport draws every lock in its colour again
 
+    # Docked in Houdini, a press anywhere in the panel ends with Houdini's own setFocus on the panel's root widget
+    # (its "QT_Feel"), a few ms after Qt gave the clicked widget the focus. The root takes no key itself, so Qt
+    # passed F2, typed names and Del on to its parent, Houdini's viewer pane, and its hotkeys ran ("Set Keys on All
+    # Channels", t128 A5 GUI p12). The root hands its keys to the widget that had the focus last (the tree after a
+    # row click). It never moves the focus back itself: done on the press, that left a real drag of a stack row
+    # hanging (the same GUI run, p05). The child's own `event` is called, not `sendEvent`: Qt passes a key the child
+    # does not take on to its parents, back to this root, which forwarded it again (083's rerun: an Alt looped
+    # 4,000 times in a millisecond, and the Esc of a Section drag never reached the tool).
+    _KEY_EVENTS = (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
+
+    def _note_focus(self, _old, new) -> None:
+        try:
+            if new is not None and new is not self and self.isAncestorOf(new):
+                self._child_focus = (new, time.perf_counter())
+        except RuntimeError:     # this panel's C++ object is gone
+            pass
+
+    def _key_target(self) -> QWidget | None:
+        w = self._child_focus[0]
+        try:
+            if w is not None and QApplication.focusWidget() is self and w.isVisible() and self.isAncestorOf(w):
+                return w
+        except RuntimeError:     # the widget was deleted meanwhile
+            pass
+        return None
+
+    def event(self, event) -> bool:  # noqa: D401
+        if event.type() in self._KEY_EVENTS:
+            w = self._key_target()
+            if w is not None:
+                w.event(event)                   # no propagation: see the note above
+                if event.type() == QEvent.Type.ShortcutOverride:
+                    return event.isAccepted()    # not taken: the panel's own shortcuts (Ctrl+Z ...) still run
+                return True                      # never on to Houdini's pane
+        return super().event(event)
+
     def _fire(self, event: str, *args, **kwargs) -> None:
         cb = self._callbacks.get(event)
         if cb is not None:
@@ -2043,14 +2758,20 @@ class GroomingUI(QWidget):
         self.setWindowTitle(f"{config.WINDOW_TITLE}: {path}" if path else config.WINDOW_TITLE)
 
     def _show_node_label(self) -> None:
-        """The node's path, or only its parent and name when narrow (the tooltip has the path)."""
+        """No path on the bar (the user, note 63): "No node" only when none is open. The label keeps its stretch,
+        so the view controls stay right; the path is in its tooltip and the window title."""
         path = getattr(self, "_node_path", "")
-        if not path:
-            self._node_label.setText("No node")
-            return
-        self._node_label.setText("/".join(path.split("/")[-2:]) if self._narrow else path)
+        self._node_label.setText("" if path else "No node")
 
     def show_tree(self, rows: list[dict]) -> None:
+        # t147 (the user's "the panel flickers on every edit"): rows the tree already shows are left as they are, so
+        # an edit that changes no row (a setting's value) clears nothing, loses no hover and sets no scroll again.
+        # _tree_dirty: the items were changed in place since (a rename typed in the tree, show_guides)
+        built = (self.z.scale, self._narrow)
+        if (self._rows and rows == self._tree_rows and built == getattr(self, "_tree_built", None)
+                and getattr(self, "_open_key", None) is None and not getattr(self, "_tree_dirty", False)):
+            return
+        self._tree_built, self._tree_dirty = built, False
         self._filling = True
         self._tree_rows = rows
         expanded = {key for key, item in self._rows.items() if item.isExpanded()}
@@ -2066,24 +2787,32 @@ class GroomingUI(QWidget):
         root = None   # All locks: the defaults, and the level every group inherits from, so it holds them
         for row in rows:
             item = self._make_item(row)
-            L.add_layers(self, item, row, self._collapsed)
+            ST.add_stack(self, item, row, self._collapsed)   # A5: the picked cell's stack (Skin layers / Guide effects)
             if row["kind"] == SEL_DEFAULTS:
                 root = item
                 self._tree.addTopLevelItem(item)
-            elif row["kind"] == SEL_GROUP and root is not None:
+            elif row["kind"] == SEL_GROUP and root is not None and not row.get("deleted"):
                 root.addChild(item)
             else:
                 self._tree.addTopLevelItem(item)
             for child in row.get("children", []):
                 child_item = self._make_item(child, parent=row)
                 item.addChild(child_item)
-                L.add_layers(self, child_item, child, self._collapsed)
-                locks += child["kind"] == SEL_LOCKS
+                ST.add_stack(self, child_item, child, self._collapsed)
+                locks += child["kind"] == SEL_LOCKS and not row.get("deleted")   # t147: Deleted locks apart
             key = (row["kind"], row["id"])
             item.setExpanded(first or key in expanded or row["kind"] == SEL_DEFAULTS and key not in self._collapsed)
         L.expand_layers(self, self._collapsed)
-        groups = sum(r["kind"] == SEL_GROUP for r in rows)
+        opened = getattr(self, "_open_key", None)
+        self._open_key = None
+        for key, it in self._rows.items():   # A5: a lock's stack opens by its chevron or a pick, not by itself
+            if key[0] == SEL_LOCKS and it.childCount():
+                it.setExpanded(key in expanded or key == opened)
+        ST.expand_stacks(self, self._collapsed, opened)
+        ST.show_target(self, rows)
+        groups = sum(r["kind"] == SEL_GROUP and not r.get("deleted") for r in rows)
         self._count_label.set_forms(f"{locks} locks, {groups} groups", f"{locks} locks")
+        E.set_counts(self, locks=locks)
         self._tree_head.fit()   # the count changed: one row or two
         self._apply_filter()
         if current_key in self._rows:   # the Loader's _restore_tree_state: the current row too
@@ -2160,49 +2889,83 @@ class GroomingUI(QWidget):
                 item.setData(COL_NAME, ROLE_ROW, row)
         item.setText(COL_NAME, name)
         flags = item.flags()
-        if kind not in (SEL_GROUP, SEL_LOCKS):
+        if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
             flags &= ~Qt.ItemFlag.ItemIsDragEnabled
+        if kind == SEL_GROUP and not row.get("deleted"):   # t147: F2 / the menu's Rename
+            flags |= Qt.ItemFlag.ItemIsEditable
         item.setFlags(flags & ~Qt.ItemFlag.ItemIsDropEnabled)
         if kind in (SEL_GROUP, SEL_DEFAULTS, ORPHANS_ROW):
             item.setFont(COL_NAME, z.font("name"))
         else:
             item.setFont(COL_NAME, z.font("body"))
-        if kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
+        if kind == SEL_GROUP and row.get("deleted"):   # t147: Deleted locks, as Missing locks
+            item.setIcon(COL_NAME, _lucide_icon("archive", z.px(14), TEXT_LABEL))
+        elif kind == SEL_GROUP:     # a group reads as a folder, in its colour (dim when hidden)
             rgb = row.get("color", (0.6, 0.6, 0.6))
             hexc = DIM if row["dimmed"] else "#%02x%02x%02x" % tuple(int(max(0.0, min(1.0, c)) * 255) for c in rgb)
             item.setIcon(COL_NAME, _lucide_icon("folder", z.px(16), hexc))
         elif "color" in row:
-            item.setIcon(COL_NAME, _swatch(row["color"], z.px(14), 0.35 if row["dimmed"] else 1.0))
+            item.setIcon(COL_NAME, SP.row_icon(self, row) or
+                         _swatch(row["color"], z.px(14), 0.35 if row["dimmed"] else 1.0))
         elif kind == SEL_DEFAULTS:
             item.setIcon(COL_NAME, QIcon(_hda_icon(z.px(14))))
         elif kind == ORPHANS_ROW:
             item.setIcon(COL_NAME, _lucide_icon("unlink", z.px(14), WARN))
         if kind == SEL_ORPHAN or row["dimmed"]:
             item.setForeground(COL_NAME, QColor(DIM if row["dimmed"] else TEXT_LABEL))
-        help_lines = [STATUS_HELP[b] for b in row.get("badges", []) if b in STATUS_HELP]
+        help_lines = [STATUS_HELP[b] for b in row.get("badges", []) if b in STATUS_HELP] + SP.status_help(row)
         if row.get("display"):
             help_lines.append(f"Shows {DISPLAY_LABELS[row['display']]} (its own display; right click › Display)")
+        counts = []   # A5 look B: the strands on the row, the lock count here; tight: the words too
+        if row.get("strands") is not None:
+            counts.append(f"{row['strands']:,} strands" + (" (left out of the hair)" if row.get("excluded") else ""))
+        if row.get("count") is not None and row.get("strands") is not None:
+            counts.append(f"{row['count']} lock{'s' if row['count'] != 1 else ''}")
+        if self._tight:
+            counts += [t for t, _c in _RowDelegate.parts(row) if t != SP.WARN_ICON and t not in
+                       {f"{row.get('strands') or 0:,}"}]
+        grows = _RowDelegate.grows(row)
+        if grows is not None:
+            help_lines.append("Grows hair" if grows else "Left out of the hair (Exclude from hair)")
+        if counts:
+            help_lines.insert(0, ", ".join(counts))
         item.setToolTip(COL_STATUS, "\n".join(help_lines))
+        if self._tight and counts and kind in (SEL_GROUP, SEL_LOCKS, SEL_DEFAULTS):
+            item.setToolTip(COL_NAME, "\n".join(filter(None, [item.toolTip(COL_NAME), ", ".join(counts)])))
         if kind in (SEL_GROUP, SEL_LOCKS):
             # The eye's shape says what the viewport draws (open = drawn, crossed = not drawn); its tone says
             # why: normal = this row's own eye, faint = its group or isolate decided, accent = drawn because
             # it is isolated. A click always changes the row's own eye; the tooltip says what that is.
+            # W1 (notes 40, 43): an excluded lock shows a ban (a click includes it again); under isolate the
+            # isolated rows show the focus icon (a click ends isolate) and the other eyes are dimmed and refuse
+            # clicks. Every tooltip says what a click does.
             visible = row.get("visible", True)
             own = "its own eye: shown" if visible else "its own eye: hidden"
-            if row.get("isolated_in"):
-                icon, color = "eye", TEXT_LABEL
-                tip = f"Drawn: isolated ({own}). Click to change its own eye"
+            isolating = bool(row.get("isolated_in") or row.get("isolated_out"))
+            row["eye_does"] = "eye"
+            if kind == SEL_LOCKS and row.get("excluded") and not isolating:
+                icon, color = "ban", TEXT_LABEL
+                tip = "Left out of the hair. Click to include it again"
+                row["eye_does"] = "include"
+            elif row.get("isolated_in"):
+                icon, color = "focus", TEXT_LABEL
+                tip = "Isolated. Click to end isolate (I)"
+                row["eye_does"] = "end_isolate"
             elif row.get("isolated_out"):
-                icon, color = "eye-off", FAINT
-                tip = f"Not drawn while isolating ({own}). Click to change its own eye"
+                icon, color = ("eye" if visible else "eye-off"), FAINT
+                tip = f"Not drawn while isolating ({own}). End isolate (I) to change eyes"
+                row["eye_does"] = "refuse"
             elif by_group:
                 icon, color = "eye-off", FAINT
                 tip = f"Hidden by its group ({own}). Click to change its own eye"
             else:
                 icon, color = ("eye", TEXT_LABEL) if visible else ("eye-off", TEXT_LABEL)
                 tip = "Shown: click to hide" if visible else "Hidden: click to show"
-            tip += ". Alt+click: show only this (again: the others back as they were)"
-            item.setData(COL_EYE, ROLE_ICON, _eye_icon(icon == "eye", z.px(16), color))
+            if row["eye_does"] == "eye":
+                tip += ". Alt+click: show only this (again: the others back as they were)"
+            item.setData(COL_NAME, ROLE_ROW, row)
+            item.setData(COL_EYE, ROLE_ICON, _lucide_icon(icon, z.px(16), color) if icon in ("ban", "focus")
+                         else _eye_icon(icon == "eye", z.px(16), color))
             item.setData(COL_EYE, ROLE_EYE, (icon, color, z.px(16)))
             item.setData(COL_EYE, ROLE_QUIET, False)   # always drawn: the most used control in the tree
             item.setToolTip(COL_EYE, tip)
@@ -2213,6 +2976,16 @@ class GroomingUI(QWidget):
 
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
+        E.set_selection(self, selection)
+        if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
+            return
+        want = [self._rows[(kind, i)] for i in ids if (kind, i) in self._rows]
+        if kind == SEL_DEFAULTS and (SEL_DEFAULTS, "") in self._rows:
+            want = [self._rows[(SEL_DEFAULTS, "")]]
+        if want and set(map(id, self._tree.selectedItems())) == set(map(id, want))                 and self._tree.currentItem() in want:
+            # t147: the rows shown selected already (an edit's refresh): no reselect, no scroll to them; the artist
+            # may have scrolled the tree away from the lock they edit
+            return
         self._filling = True
         self._tree.clearSelection()
         first = None
@@ -2225,10 +2998,18 @@ class GroomingUI(QWidget):
             first = self._rows[(SEL_DEFAULTS, "")]
             first.setSelected(True)
         if first is not None:
+            # t147: the selected row is the current one too, so F2 renames what is selected (the GUI check: a group
+            # picked, F2 went to All locks, the current row left from before)
+            from PySide6.QtCore import QItemSelectionModel
+            if self._tree.currentItem() not in [self._rows.get((kind, i)) for i in ids] + [first]:
+                self._tree.setCurrentItem(first, COL_NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
             self._tree.scrollToItem(first)
         self._filling = False
 
     def _clear_props(self) -> None:
+        self._setting_rows: dict[str, _SettingRow] = {}
+        self._props_pages, self._props_tabs = {}, None
+        self._props_shown = None
         while self._props_lay.count():
             entry = self._props_lay.takeAt(0)
             if entry.widget() is not None:  # hidden now: deleteLater waits for the event loop
@@ -2242,62 +3023,153 @@ class GroomingUI(QWidget):
         self._props = props
         L.show_row_bar(self, props)
         L.update_tree_tools(self, props)
+        SP.update_tree_tools(self, props)
         if self._settings_open:   # the settings page stays until Back or another selection
+            return
+        self._in_place = self._settings_in_place(props)   # the GUI check reads it
+        if self._in_place:
             return
         scroll = self._scroll.verticalScrollBar().value()
         self._clear_props()
+        self._was_compact = self._compact()   # of this selection: the next resize compares with what is shown
         kind = props.get("kind", SEL_NONE)
         lay = self._props_lay
         if kind == SEL_LAYER:
             L.layer_props(self, props)
             QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
             return
+        if kind in (SEL_EFFECT, SEL_EFFECT_MASK):   # v0.3: a row of the Effects tab
+            (E.effect_props if kind == SEL_EFFECT else E.mask_props)(self, props)
+            if kind == SEL_EFFECT and props.get("effect") != "tilt":
+                E.set_influence_choice(self, props["title"], bool(props.get("influence_on")))
+            QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
+            return
+        if not self._influence_on:
+            E.set_influence_choice(self, "", False)
         if kind == SEL_NONE:
             self._overview(props)
             return
+        # A5 look B (t128): head, facts, checkboxes, then Houdini folder tabs (Settings / Measured / Effects /
+        # Advanced), one shown at a time. Every tab's page is built (hidden but the open one), so a value edit still
+        # sets its row in place (`_settings_in_place` needs every setting row) and a tab click rebuilds nothing.
+        compact = self._compact()
+        lw = label_width(z, compact)
         title = _label(props["title"], "title")
         title.setWordWrap(True)
         lay.addWidget(title)
         if props.get("details"):
             lay.addSpacing(z.px(4))
-            rows = K._Props(z)
-            rows.set_rows(props["details"])
-            lay.addWidget(rows)
+            lay.addWidget(self._facts(props["details"], lw))
         elif props.get("subtitle"):
             lay.addSpacing(z.px(2))
             sub = _label(props["subtitle"], "meta")
             sub.setWordWrap(True)
             lay.addWidget(sub)
-        lay.addSpacing(z.px(12))
+        lay.addSpacing(z.px(8))
         if props.get("state"):
-            lay.addWidget(self._action_row(props["state"]))
-            lay.addSpacing(z.px(14))
+            lay.addWidget(self._action_row(props["state"], lw))
+            lay.addSpacing(z.px(10))
+        SP.drawn_section(self, props)   # a drawn lock: Width, Depth, Tip taper, Delete lock
         if kind == SEL_ORPHAN:
             self._orphan_actions(props)
-        if props.get("measured"):
-            lay.addWidget(self._measured_box(props["measured"]))
-            self._attribs_line(props)
-            lay.addSpacing(z.px(18))
-        if props.get("settings"):
-            head = QHBoxLayout()
-            head.addWidget(_label("SETTINGS", "caps"))
-            head.addStretch(1)
-            own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(props.get("own", ""), "")
+        level = props.get("own", "")
+        pages: dict[str, QWidget] = {}
+        counts: dict[str, str] = {}
+
+        def page() -> tuple[QWidget, QVBoxLayout]:
+            w = QWidget()
+            pl = QVBoxLayout(w)
+            pl.setContentsMargins(0, z.px(4), 0, 0)
+            pl.setSpacing(0)
+            return w, pl
+
+        def setting_row(s: dict) -> "_SettingRow":
+            row = _SettingRow(
+                s, z, lambda key, value: self._fire("set_value", key, value),
+                lambda key: self._fire("reset_value", key),
+                lambda key, value: self._fire("preview_value", key, value), compact=compact, level=level,
+                tight=bool(getattr(self, "_tight", False)))
+            self._setting_rows[s["key"]] = row
+            return row
+
+        if props.get("settings") or props.get("section_row"):
+            w, pl = page()
+            own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(level, "")
             if own and not self._narrow:   # narrow: the source column's tooltip says it
-                below = "" if props.get("own") == "lock" else ", last column: levels below"
-                head.addWidget(_label(f"bold: set here, grey: inherited{below}", "small"))
-            holder = QWidget()
-            holder.setLayout(head)
-            head.setContentsMargins(z.px(4), 0, 0, z.px(4))
-            lay.addWidget(holder)
-            lay.addWidget(_line())
-            for s in props["settings"]:
-                lay.addWidget(_SettingRow(
-                    s, z, lambda key, value: self._fire("set_value", key, value),
-                    lambda key: self._fire("reset_value", key),
-                    lambda key, value: self._fire("preview_value", key, value), compact=self._compact()))
+                below = "" if level == "lock" else ". The last column: levels below that set their own"
+                # wraps: on one line it asked for 401 px and pushed the whole pane past its column (t86 (f) 1)
+                hint = _label("bold: set here, grey: inherited", "small")
+                hint.setToolTip(f"Right click a row to reset it{below}; the right column says where an inherited"
+                                " value comes from")
+                hint.setWordWrap(True)
+                hint.setContentsMargins(lw + z.px(14), 0, 0, z.px(4))
+                pl.addWidget(hint)
+            for s in props.get("settings") or []:
+                pl.addWidget(setting_row(s))
+            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
+            n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
+            counts["settings"] = f"{n_own} set" if n_own and level else ""
+            pages["settings"] = w
+        if props.get("measured"):
+            w, pl = page()
+            pl.addWidget(self._measured_box(props["measured"]))
+            self._attribs_line(props, pl)
+            pages["measured"] = w
+        if props.get("effects_here"):
+            w, pl = page()
+            E.lock_extras(self, props, lay=pl, parts=("effects",))   # Effects on this lock
+            counts["effects"] = str(len(props["effects_here"]))
+            pages["effects"] = w
+        if props.get("advanced"):   # Root spread, Max reach where a level sets its own
+            w, pl = page()
+            for s in props["advanced"]:
+                pl.addWidget(setting_row(s))
+            pages["advanced"] = w
+        if pages:
+            shown = [k for k, _t in PROPS_TABS if k in pages]
+            current = self._props_tab if self._props_tab in pages else shown[0]
+            tabs = _FolderTabs(z, [(k, t, counts.get(k, "")) for k, t in PROPS_TABS if k in pages], current,
+                               self.set_props_tab)
+            lay.addWidget(tabs)
+            for k in shown:   # into the layout first: a widget shown without a parent is a window that flashes up
+                lay.addWidget(pages[k])
+                pages[k].setVisible(k == current)
+            self._props_pages, self._props_tabs = pages, tabs
         lay.addStretch(1)
+        self._props_shown = props
         QTimer.singleShot(0, lambda: self._scroll.verticalScrollBar().setValue(scroll))
+
+    def _settings_in_place(self, props: dict) -> bool:
+        """t147 (the user's "the panel flickers on every edit"): when the new Properties differ from the shown ones only
+        in setting values (a slider or field edit, an undo of one), those rows are set in place; True then. Anything
+        else (another row, a measured number, a title, the panel's width class) rebuilds as before, and
+        `_in_place_miss` says why. The panel's own callers pass the shown dict itself to rebuild it (a resize, Back):
+        that never goes in place."""
+        old = getattr(self, "_props_shown", None)
+        rows = getattr(self, "_setting_rows", None) or {}
+        self._in_place_miss = ""
+        if not old or not rows or props is old or not props.get("settings") or self._compact() != self._was_compact:
+            self._in_place_miss = "not a settings refresh"
+            return False
+
+        def shape(p: dict) -> dict:
+            return {k: ([s["key"] for s in v] if k in IN_PLACE_KEYS else v) for k, v in p.items()}
+        a, b = shape(props), shape(old)
+        if a != b:
+            self._in_place_miss = "changed: " + ", ".join(sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)))
+            return False
+        new = {s["key"]: s for k in IN_PLACE_KEYS for s in props.get(k) or []}
+        try:
+            if set(new) != set(rows) or not all(row.can_update(new[key]) for key, row in rows.items()):
+                self._in_place_miss = "a setting row changed"
+                return False
+            for key, row in rows.items():
+                row.update_from(new[key])
+        except RuntimeError:   # a row Qt deleted under its wrapper: build again
+            self._in_place_miss = "a row was deleted"
+            return False
+        self._props_shown = props
+        return True
 
     def _overview(self, props: dict) -> None:
         """Nothing selected: the whole groom, the keys, how to start."""
@@ -2332,20 +3204,60 @@ class GroomingUI(QWidget):
             lay.addWidget(holder)
         lay.addStretch(1)
 
-    def _attribs_line(self, props: dict) -> None:
+    def _attribs_line(self, props: dict, lay: QVBoxLayout | None = None) -> None:
         """The hair's attribute names by class, under the measured cells (selectable, to copy one)."""
         if not props.get("attribs"):
             return
-        self._props_lay.addSpacing(self.z.px(8))
+        lay = lay if lay is not None else self._props_lay
+        lay.addSpacing(self.z.px(8))
         line = _label(f"Attributes: {props['attribs']}", "small")
         line.setWordWrap(True)
         line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         line.setToolTip("Attributes on the strands as cooked now (Geometry Spreadsheet names)")
-        self._props_lay.addWidget(line)
+        lay.addWidget(line)
 
-    def _action_row(self, state: dict) -> QWidget:
-        """What the viewport does with the selection, as toggles: on = the accent. Flip root and Exclude
-        only for locks; a toggle whose locks differ shows off with "mixed" in its tooltip."""
+    def _facts(self, rows: list, lw: int) -> QWidget:
+        """The selection's facts (Kind, Group, Shape, Section, Effects) as Houdini's parm rows: the key right-aligned
+        in the label column, the value beside it (never joined by dots)."""
+        z = self.z
+        box = QWidget()
+        grid = QGridLayout(box)
+        grid.setContentsMargins(z.px(4), 0, 0, 0)
+        grid.setHorizontalSpacing(z.px(10))
+        grid.setVerticalSpacing(z.px(2))
+        for n, row in enumerate(rows):
+            key, value = row[0], row[1]
+            color = row[2] if len(row) > 2 and row[2] else TEXT_PRIMARY
+            k = _label(str(key), "small")
+            k.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            k.setFixedWidth(lw)
+            v = _label(str(value), "small", color)
+            v.setWordWrap(True)
+            grid.addWidget(k, n, 0)
+            grid.addWidget(v, n, 1)
+        grid.setColumnStretch(1, 1)
+        return box
+
+    def set_props_tab(self, key: str) -> None:
+        """Open one of Properties' folder tabs (view state, saved in the panel prefs; nothing is rebuilt)."""
+        self._props_tab = key
+        prefs = load_prefs()
+        if prefs.get(PREF_PROPS_TAB) != key:
+            prefs[PREF_PROPS_TAB] = key
+            save_prefs(prefs)
+        pages = getattr(self, "_props_pages", {}) or {}
+        try:
+            for k, w in pages.items():
+                w.setVisible(k == key)
+            if getattr(self, "_props_tabs", None) is not None:
+                self._props_tabs.set_current(key)
+        except RuntimeError:   # a page Qt deleted with the last rebuild
+            pass
+
+    def _action_row(self, state: dict, lw: int = 0) -> QWidget:
+        """What the viewport does with the selection, as Houdini's checkboxes (A5 look B) lined up on the parm
+        column, then Reset shape. Flip root and Exclude only for locks; a box whose locks differ shows off with
+        "mixed" in its tooltip."""
         z = self.z
         kind, ids, lock_ids = state["kind"], state["ids"], state["lock_ids"]
         hidden = state.get("visible") is False
@@ -2358,25 +3270,25 @@ class GroomingUI(QWidget):
                 ("Flip root", "flip-vertical", bool(state.get("root_flip")),
                  "The root is the piece's other end (Detect took the wrong one)",
                  lambda on: self._fire("set_root_flip", list(lock_ids), on)),
-                ("Exclude", "circle-slash", bool(state.get("excluded")),
+                ("Exclude from hair", "circle-slash", bool(state.get("excluded")),
                  "No hair for this piece (an accessory, a floating strand); mesh and guide still show",
                  lambda on: self._fire("set_excluded", list(lock_ids), on)),
             ]
         made = []
-        for text, icon, on, tip, act in buttons:
-            b = QToolButton()
-            b.setText(f"  {text}")
-            b.setCheckable(True)
+        for text, _icon, on, tip, act in buttons:
+            b = QCheckBox(text)
             b.setChecked(on)
-            b.setProperty("toggle", True)
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            b.setIcon(_lucide_icon(icon, z.px(15), ACCENT if on else TEXT_LABEL))
-            b.setIconSize(QSize(z.px(15), z.px(15)))
-            mixed = {"Flip root": "root_flip", "Exclude": "excluded", "Hidden": "visible"}.get(text)
+            mixed = {"Flip root": "root_flip", "Exclude from hair": "excluded", "Hidden": "visible"}.get(text)
             b.setToolTip(tip + (". The selected locks differ" if mixed and state.get(mixed) is None else ""))
             b.clicked.connect(act)
             made.append(b)
-        return _WrapRow(made, z.px(6))
+        made += SP.action_buttons(self, state)   # Reset shape while no tool is on
+        holder = QWidget()
+        hl = QHBoxLayout(holder)
+        hl.setContentsMargins(lw + z.px(14) if lw and not self._compact() else 0, 0, 0, 0)
+        hl.setSpacing(0)
+        hl.addWidget(_WrapRow(made, z.px(14)), 1)
+        return holder
 
     def _measured_box(self, measured: list[tuple[str, str]]) -> QWidget:
         """Measured shape as small stat cells, three per row: value over its name."""
@@ -2388,12 +3300,17 @@ class GroomingUI(QWidget):
         grid.setContentsMargins(z.px(14), z.px(10), z.px(14), z.px(10))
         grid.setHorizontalSpacing(z.px(18))
         grid.setVerticalSpacing(z.px(10))
-        cols = 2 if self._compact() else 3
+        # tight: one column, the words wrapped (t128 GUI: at 398 px, UI 1.5, two columns of the real names scrolled
+        # Properties 119 px sideways and moved the folder tabs under the mouse)
+        tight = bool(getattr(self, "_tight", False))
+        cols = 1 if tight else 2 if self._compact() else 3
         for n, (name, value) in enumerate(measured):
             cell = QVBoxLayout()
             cell.setSpacing(z.px(1))
-            cell.addWidget(_label(value, "name"))
-            cell.addWidget(_label(name, "small"))
+            for text, role in ((value, "name"), (name, "small")):
+                lab = _label(text, role)
+                lab.setWordWrap(tight)
+                cell.addWidget(lab)
             grid.addLayout(cell, n // cols, n % cols)
         for c in range(cols):
             grid.setColumnStretch(c, 1)
@@ -2401,38 +3318,62 @@ class GroomingUI(QWidget):
         return box
 
     def _orphan_actions(self, props: dict) -> None:
-        orphan_id = self._props_selection_id()
+        ids = list(props.get("orphan_ids") or [self._props_selection_id()])
+        orphan_id = ids[0]
         row = QHBoxLayout()
         row.setSpacing(8)
-        combo = _Combo()
-        targets = sorted(props.get("targets", []), key=lambda t: (t[2] != "new", t[1]))
-        for lock_id, name, match in targets:
-            combo.addItem(f"{name}  ({match})" if match != "ok" else name, lock_id)
-        reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
-                                " lock that is the same piece renamed or reshaped)")
-        reassign.setEnabled(bool(targets))
-        reassign.clicked.connect(lambda: self._fire("reassign_orphan", orphan_id, combo.currentData()))
-        delete = self._button("  Delete", "trash", "Forget it and its settings (Ctrl+Z brings it back)")
-        delete.clicked.connect(lambda: self._fire("delete_orphan", orphan_id))
-        row.addWidget(combo, stretch=1)
-        row.addWidget(reassign)
+        # t145: the locks Detect marked new or to check, its own group's nearest first; then "Other locks"
+        targets = list(props.get("targets", [])) if len(ids) == 1 else []
+        if targets:
+            combo = _Combo()
+            other = False
+            for lock_id, name, match, tier in targets:
+                if tier == "other" and not other:
+                    other = True
+                    if combo.count():
+                        combo.insertSeparator(combo.count())
+                    combo.addItem("Other locks...", None)
+                    combo.model().item(combo.count() - 1).setEnabled(False)
+                combo.addItem(f"{name}  ({match})" if match != "ok" else name, lock_id)
+            reassign = self._button("  Give settings to", "git-merge", "Give its settings to this lock (usually a new"
+                                    " lock that is the same piece renamed or reshaped); the lock keeps its own"
+                                    " settings the missing lock does not set")
+            keep = MN.keep_name_box(self, next((r["name"] for r in self._selected_rows()
+                                                if r.get("id") == orphan_id), str(orphan_id)))
+            self._props_lay.addWidget(keep)
+            reassign.clicked.connect(lambda: combo.currentData() is not None
+                                     and self._fire("reassign_orphan", orphan_id, combo.currentData(),
+                                                    keep_name=keep.isChecked()))
+            row.addWidget(combo, stretch=1)
+            row.addWidget(reassign)
+        many = len(ids) > 1
+        delete = self._button(f"  Delete {len(ids)}" if many else "  Delete", "trash",
+                              ("Forget them and their settings" if many else "Forget it and its settings")
+                              + " (Del; Ctrl+Z brings " + ("them" if many else "it") + " back)")
+        delete.clicked.connect(lambda: self._fire("delete_orphans", ids))
+        if not targets:
+            row.addStretch(1)
         row.addWidget(delete)
         holder = QWidget()
         holder.setLayout(row)
         self._props_lay.addWidget(holder)
         self._props_lay.addSpacing(self.z.px(14))
 
+    def _delete_key(self) -> None:
+        """Del in the tree: an effect / mask, a layer, the selected drawn locks or missing locks."""
+        ST.delete(self) or SP.delete_selected(self)
+
     def _props_selection_id(self) -> Any:
         items = self._tree.selectedItems()
         return items[0].data(COL_NAME, ROLE_ROW)["id"] if items else None
 
-    def set_message(self, text: str, error: bool = False) -> None:
+    def set_message(self, text: str, error: bool = False, warn: bool = False) -> None:
         """The result line; it fades after MESSAGE_MS (errors stay twice as long). A state that lasts
         (isolate, strands, hidden locks at Publish) is told by the banner or the warning, not here."""
         self._message_full = text or ""
         self._message_label.setToolTip("")
         self._fit_message()
-        self._message_label.setStyleSheet(f"color: {TEXT_ERROR if error else TEXT_LABEL};")
+        self._message_label.setStyleSheet(f"color: {TEXT_ERROR if error else (WARN if warn else TEXT_LABEL)};")
         if text:
             self._message_timer.start(MESSAGE_MS * (2 if error else 1))
         else:
@@ -2479,15 +3420,40 @@ class GroomingUI(QWidget):
 
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
+        self._color_by = color_by
         self._display_combo.setCurrentIndex(max(0, self._display_combo.findData(mode)))
-        self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(color_by)))
+        shown = "influence" if self._influence_on and self._color_combo.findData("influence") >= 0 else color_by
+        self._color_combo.setCurrentIndex(max(0, self._color_combo.findData(shown)))
         self._filling = False
 
+    # v0.3 effects stack (ui_effects.py)
+    def show_effects(self, rows: list[dict], head: dict) -> None:
+        """The Effects tab's rows (top first) and its head's state."""
+        E.show_effects(self, rows, head)
+
+    def show_effects_tab(self) -> None:
+        E.show_effects_tab(self)
+
+    def open_row(self, key) -> None:
+        """A5: the row whose cell was just picked opens its stack on the next show_tree."""
+        self._open_key = tuple(key)
+
+    def show_guides(self, state: dict) -> None:
+        """A5: the open Guide stacks, refreshed in place when the effects change."""
+        if ST.show_guides(self, state):
+            self._tree_dirty = True   # items changed in place: the next show_tree builds again
+
+    def set_influence_state(self, name: str, on: bool) -> None:
+        """Color by "Influence: <name>" (view state)."""
+        E.set_influence_choice(self, name, on)
+
     def set_deform_state(self, wired: bool, on: bool) -> None:
-        """The Deform toggle: shown only when an animated hair mesh is wired in."""
-        self._deform_btn.setVisible(bool(wired))
-        self._deform_btn.setChecked(bool(on))
-        self._recolor_icon(self._deform_btn, ACCENT if on else TEXT_LABEL)
+        """Rest | Anim (W1, note 52): Anim greyed while no animated hair mesh is wired in."""
+        MB.set_rest_anim(self, wired, on)
+
+    def set_overlays(self, overlays: dict) -> None:
+        """Display > Scalp and Source mesh as the controller has them (W1, note 56)."""
+        self._overlays = {"scalp": bool(overlays.get("scalp")), "source": overlays.get("source", "off")}
 
     def set_publish_version(self, version: str, note: str) -> None:
         """The proposed version; when there is none the field says to type one and why (tooltip)."""
@@ -2500,6 +3466,15 @@ class GroomingUI(QWidget):
         self._banner_label.setText(text)
         self._banner.setVisible(bool(text))
         self._banner_btn.setToolTip("Show every lock again")
+
+    def set_hair_mesh(self, wired: bool, why: str = "") -> None:
+        """t151: without a hair mesh Detect locks is greyed out and one line under the message says why."""
+        self._no_hair_label.setText("" if wired else why)
+        self._no_hair_label.setToolTip("" if wired else why)
+        self._no_hair_label.setVisible(not wired)
+        self._detect_btn.setEnabled(bool(wired))
+        self._detect_btn.setToolTip("Detect locks: find the locks in the hair mesh again; each keeps its id and settings"
+                                    " by name, then root position, then shape" if wired else why)
 
     def set_isolate(self, text: str) -> None:
         """'' = every lock shown; else what the viewport shows alone."""
@@ -2528,6 +3503,10 @@ class GroomingUI(QWidget):
     def publish_warning(self) -> str:
         return self._warning_label.text() if self._warning.isVisibleTo(self) else ""
 
+    def show_tools(self, cells: list[dict], strip: dict) -> None:
+        """The Tool bar (one tool on, Paint dimmed with its reason) and the strip of the tool in hand (v0.2b)."""
+        SP.show_tools(self, cells, strip)
+
     def set_paint_state(self, on: bool, brush: dict, reference: float | None = None) -> None:
         """Paint on / off and the brush: the strip of what the scalp shows, the legend."""
         L.set_paint_state(self, on, brush, reference)
@@ -2539,7 +3518,12 @@ class GroomingUI(QWidget):
     def _on_item_renamed(self, item: QTreeWidgetItem, column: int) -> None:
         if self._filling or column != COL_NAME:
             return
+        self._tree_dirty = True   # the item's text is the typed one: the next show_tree builds again
         row = item.data(COL_NAME, ROLE_ROW) or {}
+        if ST.renamed(self, row, item.text(COL_NAME).strip()):   # A5: an effect or its mask
+            return
+        if MN.renamed(self, row, item.text(COL_NAME).strip()):   # t147: a group
+            return
         if row.get("kind") == SEL_LAYER and item.text(COL_NAME).strip() != row.get("name"):
             name = item.text(COL_NAME).strip()
             QTimer.singleShot(0, lambda: self._fire("rename_layer", row["id"], name))
@@ -2560,8 +3544,14 @@ class GroomingUI(QWidget):
             return
         rows = [r for r in self._selected_rows() if r["kind"] != ORPHANS_ROW]
         self._settings_open = False
+        orphans = [r["id"] for r in rows if r["kind"] == SEL_ORPHAN]
+        if orphans and len(orphans) == len(rows):   # t145: several missing locks are one selection
+            self._fire("select", SEL_ORPHAN, tuple(orphans))
+            return
         current = self._tree.currentItem()
         current = current.data(COL_NAME, ROLE_ROW) if current is not None else None
+        if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
+            return
         layers = [r for r in rows if r["kind"] == SEL_LAYER]
         if layers:   # one layer at a time: the one clicked last
             pick = current if current in layers else layers[0]
@@ -2606,62 +3596,42 @@ class GroomingUI(QWidget):
         item = self._tree.itemAt(pos)
         if item is None:
             return
-        z = self.z
-        row = item.data(COL_NAME, ROLE_ROW)
         menu = self._menu()
-        if row["kind"] == SEL_LAYER:
-            L.layer_menu(self, row, menu)
-            menu.exec(self._tree.viewport().mapToGlobal(pos))
-            return
-        if row["kind"] in (SEL_GROUP, SEL_LOCKS):
-            kind, ids = self._targets(row)
-            visible = row.get("visible", True)
-            menu.addAction(_lucide_icon("eye-off" if visible else "eye", z.px(15)), "Hide" if visible else "Show") \
-                .triggered.connect(lambda: self._fire("set_visible", kind, ids, not visible))
-            menu.addAction(_lucide_icon("focus", z.px(15)), "Isolate    I").triggered.connect(
-                lambda: self._fire("isolate"))
-            menu.addAction(_lucide_icon("scan-search", z.px(15)), "Frame    F").triggered.connect(
-                lambda: self._fire("frame"))
-            self._display_menu(row, menu.addMenu(_lucide_icon("monitor", z.px(15)), "Display"))
-        if row["kind"] == SEL_LOCKS:
-            unsure = [r["id"] for r in self._selected_rows() if r["kind"] == SEL_LOCKS
-                      and ({"unsure", "new"} & set(r["badges"]))] or \
-                     ([row["id"]] if {"unsure", "new"} & set(row["badges"]) else [])
-            act = menu.addAction(_lucide_icon("badge-check", z.px(15)), "Confirm match")  # not "check": reads as ticked
-            act.setEnabled(bool(unsure))
-            act.triggered.connect(lambda: self._fire("confirm", unsure))
-            menu.addSeparator()
-            _kind, ids = self._targets(row)
-            flip = menu.addAction("Flip root")
-            flip.setCheckable(True)
-            flip.setChecked(bool(row.get("root_flip")))
-            flip.triggered.connect(lambda on: self._fire("set_root_flip", ids, on))
-            excl = menu.addAction("Exclude from hair")
-            excl.setCheckable(True)
-            excl.setChecked(bool(row.get("excluded")))
-            excl.triggered.connect(lambda on: self._fire("set_excluded", ids, on))
-        if row["kind"] == SEL_GROUP:
-            colors = menu.addMenu(_lucide_icon("palette", z.px(15)), "Color")
-            for rgb in SWATCHES:
-                colors.addAction(_swatch(rgb, z.px(14)), "").triggered.connect(
-                    lambda _c=False, c=rgb: self._fire("set_group_color", row["id"], c))
-        if row["kind"] in (SEL_ORPHAN, ORPHANS_ROW):
-            orphans = [row] if row["kind"] == SEL_ORPHAN else \
-                [item.child(i).data(COL_NAME, ROLE_ROW) for i in range(item.childCount())]
-            locks = [(r["id"], r["name"], r["badges"]) for key, it in self._rows.items() if key[0] == SEL_LOCKS
-                     for r in [it.data(COL_NAME, ROLE_ROW)]]
-            locks.sort(key=lambda t: ("new" not in t[2], t[1]))
-            for orphan in orphans:
-                sub = menu.addMenu(_lucide_icon("git-merge", z.px(15)), f"Give settings of {orphan['name']} to")
-                for lock_id, name, badges in locks:
-                    sub.addAction(name + ("  (new)" if "new" in badges else "")).triggered.connect(
-                        lambda _c=False, o=orphan["id"], t=lock_id: self._fire("reassign_orphan", o, t))
-                sub.setEnabled(bool(locks))
-            if row["kind"] == SEL_ORPHAN:
-                menu.addAction(_lucide_icon("trash", z.px(15)), "Delete missing lock").triggered.connect(
-                    lambda: self._fire("delete_orphan", row["id"]))
+        self._fill_row_menu(item, menu)
         if not menu.isEmpty():
             menu.exec(self._tree.viewport().mapToGlobal(pos))
+
+    def _fill_row_menu(self, item, menu) -> None:
+        """A row's menu: its right click, and the menu bar's Locks menu for the current row."""
+        z = self.z
+        row = item.data(COL_NAME, ROLE_ROW)
+        if ST.menu(self, row, menu):   # A5: an effect, its mask, Lock tilt
+            return
+        if row["kind"] == SEL_LAYER:
+            L.layer_menu(self, row, menu)
+            return
+        if row["kind"] == SEL_LOCKS:     # t147: layout A (`ui_menus`)
+            MN.lock_menu(self, item, row, menu)
+        if row["kind"] == SEL_GROUP:
+            MN.group_menu(self, item, row, menu)
+        if row["kind"] == ORPHANS_ROW:   # t145: one short menu (it held a submenu per missing lock)
+            n = item.childCount()
+            every = [item.child(i).data(COL_NAME, ROLE_ROW)["id"] for i in range(n)]
+            menu.addAction(_lucide_icon("list-checks", z.px(15)), f"Select all missing ({n})").triggered.connect(
+                lambda: self._fire("select", SEL_ORPHAN, tuple(every)))
+            menu.addAction(_lucide_icon("trash", z.px(15), TEXT_ERROR), f"Delete all missing ({n})").triggered.connect(
+                lambda: self._fire("delete_all_orphans"))
+        if row["kind"] == SEL_ORPHAN:
+            _kind, ids = self._targets(row)
+            if len(ids) == 1:
+                targets = (self._props or {}).get("targets") if self._props_selection_id() == row["id"] else None
+                if targets is None:
+                    targets = self._ask("give_targets", row["id"]) or []
+                MN.give_menu(self, row, menu, targets)   # t147: Keep the name first
+            many = len(ids) > 1
+            menu.addAction(_lucide_icon("trash", z.px(15)),
+                           f"Delete {len(ids)} missing locks    Del" if many else "Delete missing lock    Del"
+                           ).triggered.connect(lambda: self._fire("delete_orphans", list(ids)))
 
 
 __all__ = ["GroomingUI", "Sz", "UI_SIZES", "houdini_scale", "load_prefs", "save_prefs"]

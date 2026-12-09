@@ -70,3 +70,33 @@ def test_controls_name_no_other_plugin():
     labels += re.findall(r'BeginControlNest\("([^"]*)"', text)
     bad = [s for s in labels if "Frischluft" in s or s.startswith("FL ")]
     assert labels and not bad, bad
+
+
+def test_swirl_widens_the_search():
+    # A swirled bokeh is up to 1 + Swirl longer along its circle: the gather's reach and the CoC search
+    # radius must grow with it, or the corners' bokeh are cut off.
+    text = _text()
+    assert re.search(r"reach = \(.*\) \* \(1 \+ InSwirl:GetValue\(req\)\.Value\)", text)
+    assert re.search(r"searchR = math\.ceil\([^\n]*\n\s*\* \(1 \+ InSwirl:GetValue\(req\)\.Value\)\)", text)
+
+
+def test_bokeh_map_view():
+    # View 4 / 5 run BokehMapKernel, which has the gather's lens effects (a copy of its geometry).
+    text = _text()
+    assert '"Bokeh Map (behind focus)"' in text and '"Bokeh Map (in front)"' in text
+    assert re.search(r'if view == 4 or view == 5 then\s+[^\n]*\n\s+if not run\(req, "BokehMapKernel"', text)
+    kern = _block("DofKernels")
+    body = kern[kern.index("void BokehMapKernel"):kern.index("void GatherKernel")]
+    for name in ("params->swirl", "params->catEye", "params->flipFront", "params->ca", "mfx_kw("):
+        assert name in body, name
+
+
+def test_installer_ships_the_fuses():
+    # The Setup copies every Fuse of the suite into Fusion Studio's UserData:Fuses, behind the Fusion
+    # component, listed only when Fusion is on the PC.
+    iss = (FUSE.parents[3] / "build" / "installer" / "MonoFXSuite.iss").read_text(encoding="utf-8-sig")
+    assert (r'Source: "..\..\apps\fusion\Fuses\*.fuse"; '
+            r'DestDir: "{userappdata}\Blackmagic Design\Fusion\Fuses"') in iss
+    assert re.search(r'Name: "fusion";[^\n]*Check: IsFusionPresent', iss)
+    assert "function IsFusionPresent: Boolean;" in iss
+    assert re.search(r'Fusion\\Fuses"; Flags: ignoreversion; Components: fusion\s*$', iss, re.M)

@@ -549,6 +549,10 @@ def test_panel_tree_holds_layers_first_and_the_eye_left(app, prefs) -> None:
     assert [crown.child(k).text(COL_NAME) for k in range(crown.childCount())] == ["Soften", "Crown"]
     assert crown.isExpanded()
     lock3 = ui._rows[(ctl.SEL_LOCKS, 3)]
+    # A5: a lock's stack is its picked cell's (Skin by default); it opens by its chevron or a pick, not by itself
+    assert lock3.child(0).text(COL_NAME) == "Start thin" and not lock3.isExpanded()
+    c.pick_cell(ctl.SEL_LOCKS, 3, "skin")
+    lock3 = ui._rows[(ctl.SEL_LOCKS, 3)]
     assert lock3.child(0).text(COL_NAME) == "Start thin" and lock3.isExpanded()
     assert ui._tree.header().visualIndex(COL_EYE) == 0
     ui.close()
@@ -594,8 +598,9 @@ def test_panel_paint_strip_and_properties_follow_paint(app, prefs) -> None:
     ui.set_selection(c.selection)
     app.processEvents()
     assert ui._paint_strip.isHidden()
-    paint = next(b for b in ui._props_widget.findChildren(QToolButton) if b.text().strip() == "Paint")
-    paint.click()
+    # v0.2b: Paint is the Tool bar's cell (it replaced the button in the paint layer's Properties)
+    assert not any(b.text().strip() == "Paint" for b in ui._props_widget.findChildren(QToolButton))
+    ui._tool_cells["paint"].click()
     app.processEvents()
     assert adapter.painting == ids["crown"] and not ui._paint_strip.isHidden()
     ui._view_buttons["roots"].click()

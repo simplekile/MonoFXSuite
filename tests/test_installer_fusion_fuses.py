@@ -13,11 +13,11 @@ def _iss() -> str:
         return fh.read()
 
 
-def test_fusion_task_only_where_fusion_is():
+def test_fusion_component_only_where_fusion_is():
     iss = _iss()
-    task = re.search(r'^Name: "fusionfuses";[^\n]*$', iss, re.M)
-    assert task, "no fusionfuses task"
-    assert "Check: IsFusionPresent" in task.group(0)
+    comp = re.search(r'^Name: "fusion";[^\n]*$', iss, re.M)
+    assert comp, "no fusion component"
+    assert "Check: IsFusionPresent" in comp.group(0)
     assert "function IsFusionPresent: Boolean;" in iss
 
 
@@ -25,7 +25,7 @@ def test_every_fuse_goes_to_fusion_user_fuses():
     iss = _iss()
     line = ('Source: "..\\..\\apps\\fusion\\Fuses\\*.fuse"; '
             'DestDir: "{userappdata}\\Blackmagic Design\\Fusion\\Fuses"; '
-            'Flags: ignoreversion; Tasks: fusionfuses')
+            'Flags: ignoreversion; Components: fusion')
     assert line in iss
     assert sorted(f for f in os.listdir(FUSES) if f.endswith(".fuse")) == [
         "MonoFX_DOF.fuse", "MonoFX_MotionBlur.fuse"]

@@ -8,7 +8,9 @@ controller and switches the radial menu.
 Every radial entry calls the SAME controller function as the panel's button (no second code path):
 Paint -> toggle_paint (the layer's Paint), Erase -> set_brush(erase) (Eraser), Guides / Hair preview / Hair ->
 set_display (the view bar's Display), Isolate -> toggle_isolate (I), Scalp X-ray -> set_brush(xray) (the paint
-strip's X-ray), Update regions -> split_regions, Detect locks -> detect.
+strip's X-ray), Update regions -> split_regions, Detect locks -> detect; v0.2b: Edit points / Draw lock ->
+toggle_tool (the Tool bar's cell; Enter for Edit points). Draw lock took the right slot and Scalp X-ray moved into
+the Display submenu (8 slots; the user's own try of the pie, the User look gate, was still to come).
 """
 
 from __future__ import annotations
@@ -26,18 +28,50 @@ RADIAL_BY_HAND = ("Radial menu: Houdini did not let the panel switch it; pick MO
 # (id, label, icon, where on the menu; "display/<where>" sits in the Display submenu)
 ENTRIES: tuple[tuple[str, str, str, str], ...] = (
     ("paint", "Paint", "SOP_paint", "top"),
-    ("erase", "Erase", "SOP_paint", "top_right"),
-    ("scalp_xray", "Scalp X-ray", "VIEW_display_xray", "right"),
-    ("update_regions", "Update regions", "SOP_hairgen", "bottom_right"),
+    ("select", "Select", "SOP_xform", "top_right"),       # W1: the four tools (Update regions: File menu)
+    ("points", "Edit points", "SOP_edit", "top_left"),
+    ("draw", "Draw lock", "SOP_curve", "right"),
+    ("erase", "Erase", "SOP_paint", "bottom_right"),
     ("detect", "Detect locks", "SOP_hairgen", "bottom"),
     ("isolate", "Isolate selected locks", "VIEW_visualization_isolate", "bottom_left"),
     ("guide", "Guides", "SOP_guidegroom", "display/top_left"),
     ("hair_preview", "Hair preview", "SOP_hairgen", "display/left"),
     ("hair", "Hair", "SOP_hairgen", "display/bottom_left"),
+    ("scalp_xray", "Scalp X-ray", "VIEW_display_xray", "display/bottom"),
 )
 DISPLAY_AT = "left"
 DISPLAYS = ("guide", "hair_preview", "hair")
-TOGGLES = ("paint", "erase", "scalp_xray", "guide", "hair_preview", "hair")   # shown with a check mark
+TOGGLES = ("paint", "erase", "scalp_xray", "guide", "hair_preview", "hair", "select", "points", "draw")   # shown with a check mark
+
+
+# P5 from Select too (the user, 2026-12-06: "Yes, add a hotkey"): L = Draw lock, B = Paint also outside the node's own
+# viewer state, while a MONO Grooming node is selected or displayed. Houdini's own hotkeys, shipped with the suite:
+# config/Hotkeys/HotkeyActions.json + HotkeyDefaultBindings.json (on HOUDINI_PATH, merged with SideFX's defaults) bind
+# each key in the Scene Viewer's context to a shelf tool (toolbar/MonoFX.shelf, not on the shelf tab). Nothing goes into
+# the user's keymap; a binding of the user's own wins, and so does a key bound deeper: the Edit SOP's L / B, the view
+# state's B, Edit points' own L / B (its menu items). Keys assigned at runtime with hou.hotkeys.addAssignment to a
+# shelf tool's command are listed but never run the tool (GUI runs lb1-lb11, also for SideFX's sop_box).
+HOTKEY_CONTEXT = "h.pane.gview"
+# (radial entry the key runs, key, shelf tool, label)
+HOTKEYS: tuple[tuple[str, str, str, str], ...] = (
+    ("draw", "L", "monofx_grooming_draw_lock", "Draw lock"),
+    ("paint", "B", "monofx_grooming_paint", "Paint"),
+)
+NO_TARGET = "MONO Grooming: L / B start Draw lock / Paint with a MONO Grooming node selected or displayed"
+
+
+def hotkey_symbol(tool: str, context: str = HOTKEY_CONTEXT) -> str:
+    """The hotkey command Houdini gives a shelf tool in a pane's context (as SideFX's own
+    `h.pane.gview.tool:lop_makedisplaynodecurrent`)."""
+    return f"{context}.tool:{tool}"
+
+
+def hotkey_target(selected: list, displayed: Any) -> Any:
+    """The node L / B act on: the first selected MONO Grooming node, else the displayed one, else None (both are
+    given already filtered to MONO Grooming nodes)."""
+    if selected:
+        return selected[0]
+    return displayed
 
 
 def entry_ids() -> list[str]:
@@ -56,6 +90,10 @@ def run(controller: Any, entry: str) -> bool:
         return False
     if entry == "paint":
         return bool(controller.toggle_paint())
+    if entry in ("points", "draw"):
+        return bool(controller.toggle_tool(entry))
+    if entry == "select":
+        return bool(controller.set_tool("select"))
     if entry == "erase":
         # the panel's Eraser sits on a paint layer's Properties: the radial one asks for the same (t73)
         needs = getattr(controller, "paint_needs", None)
@@ -83,6 +121,9 @@ def checked(controller: Any, entry: str) -> bool:
         return False
     if entry == "paint":
         return getattr(controller, "paint_layer_id", None) is not None
+    if entry in ("select", "points", "draw"):
+        now = getattr(controller, "tool_now", None)
+        return bool(now is not None and now() == entry)
     if entry in ("erase", "scalp_xray"):
         return bool(controller.brush_state().get("erase" if entry == "erase" else "xray"))
     if entry in DISPLAYS:
