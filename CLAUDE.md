@@ -447,9 +447,13 @@
   as `sh011_anim_v003.blend` has it; sh025: 36 x 20.25), so nothing is forced. Up to v0.1.44 `camera_edit` set the
   width alone (Horizontal Aperture, 36 mm by default) and left the height: sh011 came out 36 x 11.787 (3.05:1). The
   Aperture menu can set a width in mm with the height from the publish camera's own ratio (never a hard-coded 16:9),
-  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's. `cam_aperture`
-  sits before `camera_edit`: `cam_x100` scales its input's last modified prims, which a Python LOP does not set.
-  `camera_edit` sets clipping and guide scale only. The inspector shows Aperture / Ratio only in a mode that uses
+  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's.
+  `camera_edit` sets clipping and guide scale only.
+- No scale on the loader's camera (the user's call, 2026-12-09): 2.1's `transform4` / 2.2's `cam_x100` scaled it by
+  100 and is gone, with no 0.01 put back anywhere. Measured: FOV the same either way; Houdini VK multiplies the
+  clipping range by the camera's scale (near 0.05 cut a sphere 1-3 m away), Karma does not (clipping as authored) but
+  multiplies its depth of field (50 mm f/1.4 went from right to the whole frame blurred). sh025 v008: same position,
+  direction, lens, clipping and viewport frame, scale 100 -> 1. `accept_camera_aperture.py` checks scale 1. The inspector shows Aperture / Ratio only in a mode that uses
   them. Check: hython `tests/houdini/anim_loader/accept_camera_aperture.py <out>`.
 - The HDA's PythonModule is `from apps.houdini.anim_loader_adapter import *`, which takes only `__all__`: every
   `hou.phm().<name>` in `build_hda.py` must be in it (v0.1.36's Reload button raised AttributeError, cb_reload was

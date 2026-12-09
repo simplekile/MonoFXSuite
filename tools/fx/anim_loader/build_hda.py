@@ -318,8 +318,8 @@ def build_network(sub) -> None:
     # camera: 2.1's chain (cam_Loader -> transform1 -> camera_edit1 -> transform4), on top of input 0
     cam = _node(sub, "sublayer", "cam_layer", (src,), filepath1=f'`chs("../{config.P_ANIM_PATH}")`')
     cam_scale = _node(sub, "xform", "cam_scale", (cam,), usexformcommonapi=0, scale='=ch("../scale2")')
-    # before camera_edit: cam_x100 works on its input's last modified prims, which a Camera LOP sets to the cameras
-    # and a Python LOP does not (the camera lost its x100 scale with cam_aperture last)
+    # no x100 scale on the camera (2.1's transform4, dropped 2026-12-09): Houdini VK multiplies the clipping range by
+    # the camera's scale (near 0.05 clipped a sphere 1-3 m away) and Karma its depth of field; FOV never changed
     aperture = _node(sub, "pythonscript", "cam_aperture", (cam_scale,), python=CAM_APERTURE_CODE)
     edit = _node(sub, "camera", "camera_edit", (aperture,), primpattern="%type:Camera", createprims=0)
     # clipping and guide scale only: the aperture is cam_aperture's (2.1 set the width alone here, 36 mm by default,
@@ -333,10 +333,9 @@ def build_network(sub) -> None:
                 pass
     for name in ("clippingRange1", "clippingRange2", "xn__houdiniguidescale_s3a"):
         edit.parm(name).setExpression(f'ch("../{name}")', hou.exprLanguage.Hscript)
-    cam_x100 = _node(sub, "xform", "cam_x100", (edit,), xforminworldspace=0, usexformcommonapi=0, scale=100.0)
 
     show = _node(sub, "pythonscript", "show_rules", (hide,), python=SHOW_CODE)
-    switch = _node(sub, "switch", "geo_or_cam", (show, cam_x100))
+    switch = _node(sub, "switch", "geo_or_cam", (show, edit))
     switch.parm("input").setExpression(f'ch("../{config.P_GEO_CAM}")', hou.exprLanguage.Hscript)
     out = sub.node("output0") or sub.createNode("output", "output0")  # a LOP subnet comes with output0
     out.setInput(0, switch)
