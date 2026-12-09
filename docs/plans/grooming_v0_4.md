@@ -1461,6 +1461,29 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, lead 077 hands over to a new lead (the user's ok; skill `.claude/skills/lead-coordination`).** 077 ran
+  long (context summarised once). Where things stand:
+  - Branch `claude/grooming-v03x-measured` (083, not pushed), head 17394c7 on 81fb794 (076's A5 rest merged: c19b633,
+    81fb794): key leaks (412fc27, 627edc6), Scalp after Esc (bf2dae7), Measured tip (5bc545f), section guide (9f65fe7),
+    node icons (31e9df8), menu A (fc0031a), panel keys to the tree (17394c7, `tests/test_grooming_panel_focus.py`).
+    pytest grooming 1602 passed, 5 skipped. accept_v03_gui at UI 1.0, real input, run s1r3 (sandbox
+    `t164_tip/a5rerun/gui_a5/s1r3`): s0, p01-p12, p10b, s14 (double-click pick), s15, s16 pass. Fail: s17 (falloff tilt
+    turns neighbours the other way: per-handle view sign `_section_sign`), s18 (same sign; Esc mid Section-drag still
+    writes). p13_save_reopen hung 30+ min, cause not found. UI 1.5 not rerun on this head.
+  - 083's queue, in order: smooth Ghost tiles (`t164_tip/xray/xray_modes.py` SmoothGrey15 / SmoothGrey30 /
+    SmoothColour20, with and without X-ray) as a sheet next to `xray_modes_sheet.png`; then Esc cancels a Section drag;
+    one tilt sign per drag (the dragged handle's) for every moved handle; the p13 hang; tests, rerun s17 / s18 / p13.
+    At 08:15 083 waited on a permission prompt the user answers in 083 itself.
+  - Waiting for the user: X-ray mode (lead's pick: a switch Dim default / Outline / Nearby / Hidden + an X-ray toggle
+    for the edited lock; Ghost smooth sheet pending); slope cap for hair_bang_05 / 04 / 07 (hooks at the card's
+    shoulder: 34, 21, 7 strands over 60 deg).
+  - Later, on the user's word: push `claude/grooming-v03x-measured` and a PR to main after PR #88; Multiply / Strand
+    design wave; lock utility tools.
+  - Sessions 077 started report to 077 (the app has no re-parenting): 083 and 076 were told to send their final
+    reports to the new lead by SendMessage. New work goes to sessions the new lead starts. Not to archive without the
+    user's yes: 076, 083, 100, 101, 102, 103, 104.
+  Trạng thái: ◐ 083 (Ghost sheet, then s17 / s18 / p13); ○ X-ray pick; ○ slope cap pick; ○ push + PR.
+
 - **2026-12-09, later: the rest of A5 to 076 (the user: "làm nốt A5").** Left from A5: pluto theme tokens,
   Properties / menu bar / view bar / action bar (still A4), strand count and grows-hair icon on lock rows, tight mode
   under 320 px. 076 on a new branch from `claude/grooming-v03x-measured`, mockups first for the user's pick, keeping
