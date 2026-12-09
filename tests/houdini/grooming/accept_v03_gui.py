@@ -1476,6 +1476,14 @@ def s17_falloff():
     m0 = len(S["gps"].STATS.get("menu", []))
     yield from g_key("bracketright", settle=600)
     yield from g_key("bracketright", settle=900)
+    # UniKey's Telex (on on the user's machine) rewrites ] to "ư" before Houdini sees it (tools/fx/grooming/
+    # CLAUDE.md: "do not map those letters back"): the keys then do nothing, which is the IME, not the tool. The menu
+    # items the keys are bound to are chosen then (`onMenuAction`, how a GUI test picks a menu item), and it is said
+    telex = S["pk"].STATE.falloff == fo0 and any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-6:])
+    if telex:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_more"})
+            yield 500
     fo = S["pk"].STATE.falloff
     hud = _hud()
     t0 = tilts_deg(B)
@@ -1486,13 +1494,17 @@ def s17_falloff():
     lab = new_labels(before)
     yield from g_key("bracketleft", settle=600)
     yield from g_key("bracketleft", settle=900)
+    if telex and S["pk"].STATE.falloff:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_less"})
+            yield 500
     want = {2: 30.0, 1: 20.0, 3: 20.0, 0: 10.0, 4: 10.0}
     sign = -1.0 if len(d) > 2 and d[2] < 0 else 1.0     # note 8: the view decides the tilt's sign (s15)
     ok = fo == 2 and hud.get("falloff") == "2 handles each side" and len(lab) == 1 and \
         all(abs(d[k] * sign - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
     check("s17_falloff_neighbours_one_step", ok, falloff=fo, hud=hud, delta=d, new_undo=lab,
           keys=S["gps"].STATS["keys"][-12:], menu=S["gps"].STATS.get("menu", [])[-8:], fo0=fo0,
-          menu_new=S["gps"].STATS.get("menu", [])[m0:],
+          menu_new=S["gps"].STATS.get("menu", [])[m0:], keys_rewritten_by_telex_menu_used=telex,
           telex_on=any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-12:]),
           drags=S["gps"].STATS.get("drags", [])[-2:])
 
