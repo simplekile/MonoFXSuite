@@ -290,6 +290,8 @@ FAN_FRAMES = (10, 17, 24)  # the fast fan turns 60 degrees a frame and looks the
 FAN_OBJECTS = {1: "fan 20 deg/frame", 2: "fan 60 deg/frame (post in front)"}
 PARTICLE_FRAMES = (12, 20, 28)
 PARTICLE_OBJECTS = {1: "sparks (emissive, fast)", 2: "debris (tumbling)"}
+CURL_FRAMES = (12, 24, 36)
+CURL_OBJECTS = {1: "curl particles"}
 DEEP_OBJECTS = {1: "sparks near (3-5 m)", 2: "sparks mid (8-12 m)", 3: "sparks far (17-24 m)", 6: "debris (3-24 m)"}
 
 
@@ -400,6 +402,12 @@ def check_dof():
     check("dof: the Fuses together beat VectorMotionBlur -> DOF", best < np.mean(total["VMB 0.5 -> DOF"]["whole frame"]),
           f"{best:.4f} vs {np.mean(total['VMB 0.5 -> DOF']['whole frame']):.4f}")
     (WORK / "dof.json").write_text(json.dumps(total, indent=1))
+
+
+def check_curl():
+    """About 10000 small spheres sliding on the ground in a curl-noise flow, 0.1-0.4 m a frame (up to ~25 px),
+    packed so close that most touch, swirling past one another, a still post in front."""
+    _check_b3d("curl", "blender3d_curl", CURL_FRAMES, CURL_OBJECTS)
 
 
 def check_deep():
@@ -549,17 +557,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep or args.lens:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep or args.lens or args.curl:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

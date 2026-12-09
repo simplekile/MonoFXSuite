@@ -274,6 +274,23 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   some leave the frame during the shutter), VectorMotionBlur 1.5-3.3. Max Blur 400 instead of 200 changes
   nothing here (no streak is longer). Before the extra gather directions: near edge 0.0495, mid 0.0776, far
   0.0991, debris edge 0.0935, light 0.79-0.93. Shadows of sparks on the ground stay as rendered (vector 0).
+- `--curl` (`blender_mb_scene.py curl`, 2026-12-09): about 10000 small shaded spheres sliding on the ground in
+  a 2D curl-noise flow. The particles are packed so close that most touch, swirling past one another at up to
+  ~25 px a frame, with a still post in front. The flow is integrated in numpy, and each frame's centres are a
+  shape key driven linearly in `frame`, so Cycles' subframes and Vector pass follow the same path. Geometry
+  Nodes realise a sphere on each centre. 180 degree centred shutter. Mean |result - truth|, frames 12 / 24 / 36:
+
+  | region | input | Fuse, two vectors | Fuse, one centred | VectorMotionBlur 0.5 / 1.0 |
+  |---|---|---|---|---|
+  | curl particles inside | 0.0815 | 0.0189 | 0.0190 | 0.0258 / 0.0650 |
+  | curl particles edge | 0.0608 | 0.0262 | 0.0262 | 0.0299 / 0.0421 |
+
+  Light in the particles' area: the Fuse 1.013-1.015 of Cycles', VectorMotionBlur 0.5 0.994-0.999.
+  Sharpness, as the mean |Laplacian| over particle pixels by speed:
+  - The Fuse stays sharper than Cycles at every speed: 0.142 against 0.110 at 4-8 px a frame, and 0.083
+    against 0.064 at 14-40 px. Its streaks come out somewhat short where many particles pass close together.
+  - VectorMotionBlur is softer than Cycles (0.074 and 0.044).
+  - Shadows of the particles on the ground stay sharp (vector 0), as in `--deep`.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.

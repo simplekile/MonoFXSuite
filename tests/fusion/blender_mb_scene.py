@@ -10,6 +10,8 @@ few px, and near streaks cross far ones.
 "particles_dof": the same fountain through an 85 mm lens at f/0.8 focused on the post (sparks in front of it
 and the emitter behind it out of focus); also rendered with Cycles' depth of field alone (dof.<frame>.exr)
 and with depth of field and motion blur (dofmb.<frame>.exr).
+"curl": about 20000 small spheres sliding on the ground in a curl-noise flow (divergence free, so they swirl and
+never bunch up), 0.1-0.5 m a frame (about 10-45 px), dense enough to touch, a still post in front.
 "fan": two four-blade fans whose axes are tilted 50 degrees from the view, 20 and 60 degrees a frame, a
 still post in front of the fast one. Default "objects":
 
@@ -32,7 +34,7 @@ import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles", "particles_dof", "particles_deep") else "objects"
+SCENE = argv.pop(0) if argv[0] in ("objects", "fan", "particles", "particles_dof", "particles_deep", "curl") else "objects"
 OUT, FRAMES = argv[0], [int(f) for f in argv[1:]]
 
 bpy.ops.wm.read_homefile(use_empty=True)
@@ -239,6 +241,105 @@ def particles(emitters=((Vector((0.4, 1.4, 0.05)), 400, 80, 1, 2),), post=True):
     bpy.ops.object.shade_smooth()
 
 
+def curl(count=48000, half=4.0, radius=(0.018, 0.035), first=-1, last=50):
+    """Particles on the ground moved by a 2D curl-noise flow v = (d psi / dy, -d psi / dx), psi a sum of
+    travelling sine waves, integrated in numpy (RK2, 8 steps a frame) from frame -15. One mesh holds every
+    particle's centre; a shape key per frame `first`..`last` holds the centres at that frame, driven by
+    max(0, 1 - |frame - k|), so between frames they move in straight lines and Cycles evaluates the motion
+    exactly at subframes. Geometry Nodes put a small sphere on each centre and realise them (one mesh, the
+    same topology every frame: Cycles' deformation blur and Vector pass)."""
+    import numpy as np
+    rng = np.random.default_rng(11)
+    waves = []
+    for _ in range(9):
+        a = rng.uniform(0, 2 * np.pi)
+        k = rng.uniform(0.35, 1.3)
+        waves.append((k * np.cos(a), k * np.sin(a), rng.uniform(-0.08, 0.08), rng.uniform(0, 2 * np.pi),
+                      rng.uniform(0.06, 0.14) / k))
+
+    def vel(p, t):
+        vx = np.zeros(len(p)); vy = np.zeros(len(p))
+        for kx, ky, w, ph, amp in waves:
+            c = amp * np.cos(kx * p[:, 0] + ky * p[:, 1] + w * t + ph)
+            vx += c * ky
+            vy -= c * kx
+        return np.stack([vx, vy], -1)
+
+    p = rng.uniform(-half * 2.0, half * 2.0, (count, 2))
+    t, steps = -15.0, 8
+    frames = {}
+    while t < last + 1e-6:
+        if t >= first - 1e-6 and abs(t - round(t)) < 1e-6:
+            frames[int(round(t))] = p.copy()
+        h = 1.0 / steps
+        mid = p + 0.5 * h * vel(p, t)
+        p = p + h * vel(mid, t + 0.5 * h)
+        t += h
+    keep = np.all(np.abs(frames[24]) < half * 1.4, axis=1)
+    sizes = rng.uniform(*radius, count)[keep]
+    hues = rng.uniform(0, 1, count)[keep]
+    n = int(keep.sum())
+    mesh = bpy.data.meshes.new("curl_points")
+    z = lambda k: np.concatenate([frames[k][keep], sizes[:, None]], 1)
+    mesh.vertices.add(n)
+    mesh.vertices.foreach_set("co", z(first).ravel())
+    for name, data in (("size", sizes), ("hue", hues)):
+        at = mesh.attributes.new(name, "FLOAT", "POINT")
+        at.data.foreach_set("value", data)
+    ob = bpy.data.objects.new("curl", mesh)
+    sc.collection.objects.link(ob)
+    ob.pass_index = 1
+    ob.shape_key_add(name="basis")
+    for k in range(first, last + 1):
+        key = ob.shape_key_add(name=f"f{k}", from_mix=False)
+        key.data.foreach_set("co", (z(k) - z(first)).ravel() + z(first).ravel())
+        key.slider_min, key.slider_max = 0, 1
+        fc = key.driver_add("value")
+        fc.driver.type = "SCRIPTED"
+        fc.driver.expression = f"max(0, 1 - abs(frame - {k}))"
+    # spheres on the points, realised
+    gn = ob.modifiers.new("spheres", "NODES")
+    tree = bpy.data.node_groups.new("curl_spheres", "GeometryNodeTree")
+    gn.node_group = tree
+    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N = tree.nodes
+    gi, go = N.new("NodeGroupInput"), N.new("NodeGroupOutput")
+    m2p = N.new("GeometryNodeMeshToPoints")
+    ico = N.new("GeometryNodeMeshIcoSphere")
+    ico.inputs["Radius"].default_value = 1.0
+    ico.inputs["Subdivisions"].default_value = 2
+    inst = N.new("GeometryNodeInstanceOnPoints")
+    size = N.new("GeometryNodeInputNamedAttribute"); size.data_type = "FLOAT"; size.inputs["Name"].default_value = "size"
+    real = N.new("GeometryNodeRealizeInstances")
+    smat = N.new("GeometryNodeSetMaterial")
+    L = tree.links
+    L.new(gi.outputs[0], m2p.inputs["Mesh"])
+    L.new(m2p.outputs["Points"], inst.inputs["Points"])
+    L.new(ico.outputs["Mesh"], inst.inputs["Instance"])
+    L.new(size.outputs["Attribute"], inst.inputs["Scale"])
+    L.new(inst.outputs["Instances"], real.inputs["Geometry"])
+    L.new(real.outputs["Geometry"], smat.inputs["Geometry"])
+    L.new(smat.outputs["Geometry"], go.inputs[0])
+    mat = bpy.data.materials.new("curl")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = 0.35
+    hue = nt.nodes.new("ShaderNodeAttribute"); hue.attribute_name = "hue"
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.95, 0.25, 0.05, 1)
+    ramp.color_ramp.elements[1].color = (0.15, 0.55, 1.0, 1)
+    mid = ramp.color_ramp.elements.new(0.5); mid.color = (1.0, 0.85, 0.2, 1)
+    nt.links.new(hue.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = 0.4
+    smat.inputs["Material"].default_value = mat
+    sp = np.hypot(*(frames[25][keep] - frames[24][keep]).T)
+    print("curl particles", n, "speed m/frame p50 %.3f p99 %.3f" % (np.percentile(sp, 50), np.percentile(sp, 99)))
+
+
 DOF = SCENE == "particles_dof"
 SHUTTER = 1.0 if SCENE == "particles_deep" else 0.5
 if SCENE == "particles_deep":
@@ -268,6 +369,13 @@ elif SCENE in ("particles", "particles_dof"):
         cam.data.dof.aperture_fstop = 0.8
         cam.data.dof.aperture_blades = 0
         print("focus distance", cam.data.dof.focus_distance)
+elif SCENE == "curl":
+    curl()
+    cam.location = (5.2, -6.0, 3.6)
+    cam.rotation_euler = (Vector((0, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.15, depth=2.5, location=(1.6, -2.4, 1.25))
+    add(bpy.context.active_object, material("post", (0.7, 0.7, 0.72, 1), (0.5, 0.5, 0.55, 1), "checker", 2, 0.5), 4)
+    bpy.ops.object.shade_smooth()
 elif SCENE == "fan":
     # 1 a slow fan (20 degrees a frame), 2 a fast one (60 degrees a frame, its blades' paths clearly
     # curved), 4 a still post in front of the fast one's lower half
