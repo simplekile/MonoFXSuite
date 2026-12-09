@@ -1489,7 +1489,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   for the current node even unselected, and presses left to Houdini picked; now a double-click is always consumed,
   a press right after it is ignored, and the node is reselected unless another node is. pytest 1640; GUI script
   `accept_t172_dbl_gui.py` not run. In the user's check build (suite 24da144, scene `helen_live_check_r3`).
-  Trạng thái: ✅ 9c95107 (111); ◐ the user's GUI check.
+  Then the user's GUI check found the status line flickering and ~0.5 core used while Edit points sat idle: a loop
+  (the toolbar's hidden Tip taper written back as a change event, which refreshed again, ~225 a second); fixed
+  9c0ddd3, idle 0.53 -> 0.16 core. Pushed at the user's word, PR #92 against main (six t172 commits).
+  Trạng thái: ✅ PR #92 (111); ○ merge (the user); ○ double-click GUI script not run.
 
 - **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
   b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
