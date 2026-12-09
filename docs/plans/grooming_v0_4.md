@@ -1461,6 +1461,13 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, 109 round 4 (the user: "làm đi").** Per-lock caches for lock_keys / fx_stack / assign_locks / mesh_color
+  (keys take everything read minus a skip list, each with a test that fails on a read in no key; byte caps, not counts)
+  and, in Mesh display, a release that writes and builds the lock's mesh and colour but defers the Territory split
+  until a reader needs it (hair shown, outputs / publish read, Update regions, Color by Root area, idle); panel numbers
+  from the split marked pending meanwhile. Targets: Mesh release ~0.1 s (today 0.22-0.28), hair edits minus ~75 ms.
+  Trạng thái: ◐ 109.
+
 - **2026-12-10, panel design review (session "Tài liệu thiết kế UI", local_1bef8f62, at the user's request).** 7 findings
   on the panel (capture of b750b51, hair_back_02, Settings). Triage: into the rename round as mockups for the user:
   0-strand locks in WARN with reason, a unit on the count, one meaning for the dot (2); one word for excluded (3);
