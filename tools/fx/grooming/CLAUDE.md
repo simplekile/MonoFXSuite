@@ -2488,6 +2488,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     bent their strands: 1,295 over 60 deg against Samples' 426; the far half's middle as the tip on a lopsided cap: 822.
     Numbers (ca15665 Samples -> Loop, Measure again on every mesh lock): Helen strands over 60 deg in their last 30 %
     2,159 -> 134, tail corner p95 47.8 -> 43.8 deg, max 172 -> 66; bang_05 34 -> 0, bang_04 21 -> 0, bang_07 7 -> 0.
+    Round 2 (the user's drawing of hair_back_08, 2026-12-09: the lock's shape is its lengthwise edges, the rails):
+    past the last loop the path runs through the middle of the card's cut by planes every half station (`CardCutter`:
+    the rails not yet ended on the end edge), each node's section those rails, down to the last rail's end, the
+    vertex; over the last `MEASURED_LOOP_CUT_SHARE` (0.4) a station whose loops lean `MEASURED_LOOP_CUT_LEAN` (15 deg)
+    or more takes its section from the cut along the loops' own width axis (`_cut_sections`), unless it is
+    `MEASURED_LOOP_CUT_WIDER` (1.15) wider than the loops. Rails of hair_back_08 / 11 run root to tip and end over
+    9.5 / 4.8 cm (t165 `sheets_rails/`). Tried and dropped: the spine moved to the cuts' centres along the whole tip
+    share (folded hooked locks, Goat neck_17-21), a tip node on the vertex after the loops' last centre (back_11 50 deg
+    at the last station), a sideways reach factor (a heuristic, not the rails). after12: Helen over 60 deg 2,390
+    (Samples 2,159, round 1 134), back_08 31 (reaches its vertex, 0.03-0.08 cm), back_11 842, fringe 0; Goat 87,367
+    (Samples 257,912, round 1 27,608; hair_top_10 / 11, hair_neck_19 / 20 worse than round 1). OPEN for the user.
     The Goat 257,912 -> 27,608, p95 152 -> 65. Measure takes 8.3 s on Helen (Samples 7.5), 4.3 s on the Goat.
     KNOWN, the trade-off: a blunt card's hair ends short of the card's vertex (hair_back_08 / 11 ends 1-3.6 cm off,
     hair at u 0.98 wider than the card: back_08 5.25 cm against 2.87); fringe ends 0.03-0.06 cm off (Samples 0.01-0.02).

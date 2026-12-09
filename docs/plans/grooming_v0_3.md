@@ -4923,6 +4923,7 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
 | Loop method, fallback to Samples with the reason, menu + pref | ✅ 106 |
 | Tip of blunt cards (`tip_keep`, `MEASURED_LOOP_TIP_SLOPE`) | ✅ 106 |
 | Numbers, sheets, byte-equal | ✅ 106 |
+| Round 2: tip from the rails (the user's drawing of hair_back_08) | ◐ 106, after12 committed, Goat / back_11 open |
 | GUI check of the menu and Properties "Measured by" | ○ |
 
 - **Loop**: a card of quads only whose loops run along it as a chain (`logic.card_rings`): each loop a section, the
@@ -4940,6 +4941,13 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
 - **Byte-equal**: helen_edited without Measure and a copy measured by ca15665 (Samples, `work/helen_sample.hiplc`):
   groom_data text identical, record digests identical, output 1 takes the same two states (SHA-1 of P + lock_id)
   with either build, each seen from both (the known hairclump variance, 1 float step on 50 / 5,613 points).
+- **Round 2, rails** (the user, 2026-12-09, `t165_loops/user_back_08_shape.png`: the outline is the lengthwise edges,
+  the end edge slants to the vertex): past the last loop the path runs through the middle of the plane cuts of the
+  card (the rails not yet ended) to the vertex; near the tip, sections from the cuts where the loops lean. after12
+  (`out/hair_*_after12.json`, `sheets_r3/`, `sheets_rails/`): Helen over 60 deg 2,390 (Samples 2,159, round 1 134);
+  hair_back_08 31 (Samples 564), tip 0.03-0.08 cm from the vertex, width at u 0.98 2.24 / card 2.70;
+  hair_back_11 842 (Samples 426, round 1 0), a notch at its end, width 2.48 / card 1.51; fringe 0; the Goat 87,367
+  (Samples 257,912, round 1 27,608). Open: back_11's end and the Goat's hair_top_10 / 11, hair_neck_19 / 20.
 - Checks: pytest grooming 1626 passed, 5 skipped (`tests/test_grooming_measure_loops.py` new). Not run: GUI (the menu,
   Properties), accept_v03.
 

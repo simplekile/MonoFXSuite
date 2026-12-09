@@ -190,3 +190,59 @@ def test_controller_passes_the_method_and_falls_back_for_old_adapters():
     assert c._measure_call(old, 1) == "old"
     c.view = types.SimpleNamespace()
     assert c.measure_method() == config.MEASURE_DEFAULT == "loop"
+
+
+# ---- round 2: sections from the card's cuts near the tip (the user's drawing of hair_back_08) ----
+
+def _slanted_card(n: int = 16, width: float = 2.0, depth: float = 0.4, lean: int = 8, slant: float = 1.6):
+    """A box strip along z whose last `lean` loops lean: their points on the -x side stop short, so the card's end runs
+    from the -x side, `slant` before the end, down to the +x side (a fanned / slanted end)."""
+    F, P = _box_card(n, width=width, depth=depth)
+    P = P.copy()
+    z_end = (n - 1) * 1.0
+    for i in range(n - lean, n):
+        for j in range(4):
+            p = 4 * i + j
+            x = P[p, 0]
+            share = (i - (n - lean)) / (lean - 1)
+            short = slant * share * (width / 2 - x) / width          # the -x side short by up to `slant`
+            P[p, 2] = P[p, 2] - short
+    return F, P, z_end
+
+
+def test_the_cutter_reads_a_box_section():
+    F, P = _box_card(8, width=2.0, depth=0.5)
+    c = logic.CardCutter(P, F)
+    Q = c.cut((0.0, 0.0, 3.5), (0.0, 0.0, 1.0))
+    assert len(Q) == 4
+    assert np.ptp(Q[:, 0]) == pytest.approx(2.0) and np.ptp(Q[:, 1]) == pytest.approx(0.5)
+    assert c.cut((0.0, 0.0, 99.0), (0.0, 0.0, 1.0)) is None
+
+
+def test_a_slanted_end_narrows_along_its_end_with_faces():
+    """The card's -x side ends `slant` before its +x side: at a station there the card is only as wide as the rails
+    still running (2 x (z_end - z) / slant). The loops lean along that end and read the full width."""
+    F, P, z_end = _slanted_card()
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    assert cr.why == ""
+    ring = logic.loop_record(P, cr, 32)
+    cut = logic.loop_record(P, cr, 32, faces=F)
+    SP = cut[0]
+    for k in range(26, 31):
+        true = min(2.0, 2.0 * (z_end - SP[k, 2]) / 1.6)
+        assert abs(cut[3][k] - true) < 0.2, k
+    assert np.all(np.diff(cut[3][20:]) <= 1e-3)                 # narrowing down the end, no step up
+    assert cut[3][5] == pytest.approx(ring[3][5])               # before the tip share: the loops' section
+
+
+def test_with_faces_the_tip_runs_down_the_rails_to_the_cards_vertex():
+    """Past the last loop the path runs through the middle of what is left of the card (the rails not yet ended) to
+    the last rail's end, the card's vertex, narrowing as it goes: no step sideways at the last station."""
+    F, P, _ = _slanted_card()
+    cr = logic.card_rings(F, P, first=P[:4].mean(0))
+    SP, T, SA, SW = logic.loop_record(P, cr, 32, faces=F)[:4]
+    far = P[cr.cap1][np.argmax(P[cr.cap1][:, 2])]
+    assert np.allclose(SP[-1], far)
+    turn = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", T[1:], T[:-1]), -1, 1)))
+    assert turn.max() < 30.0
+    assert np.all(np.diff(SW[-6:]) <= 1e-3)

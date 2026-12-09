@@ -4608,6 +4608,128 @@ def card_rings(faces, points, first=None, min_loops: int = config.MEASURED_LOOP_
     return CardRings(rings, c0, c1, "")
 
 
+class CardCutter:
+    """Pure (numpy, t165 round 2): a card cut by planes. `cut(c, t)` gives the cross-section of the card (`faces` of
+    `points`) by the plane through `c` normal to `t`: the crossing points of its edges, the piece of the cut nearest
+    `c` only (a curled card's other turn crosses the plane too), in order round the section; None when the plane
+    misses it. The card's lengthwise edges ("rails") are what the plane meets: a rail that has ended on the card's
+    end before the plane drops out, so a slanted or fanned end narrows section by section down to the vertex."""
+
+    def __init__(self, points, faces):
+        np = _np()
+        self.P = np.asarray(points, dtype=float).reshape(-1, 3)
+        index, rows = {}, []
+        fe = []
+        for f in faces:
+            ids = []
+            n = len(f)
+            for i in range(n):
+                a, b = int(f[i]), int(f[(i + 1) % n])
+                key = (a, b) if a < b else (b, a)
+                j = index.get(key)
+                if j is None:
+                    j = index[key] = len(rows)
+                    rows.append(key)
+                ids.append(j)
+            fe.append(ids)
+        self.E = np.asarray(rows, dtype=int).reshape(-1, 2)
+        self.faces_edges = fe
+        width = max(len(x) for x in fe) if fe else 0
+        self.FE = np.full((len(fe), width), -1, dtype=int)
+        for i, ids in enumerate(fe):
+            self.FE[i, :len(ids)] = ids
+        span = float(np.ptp(self.P, axis=0).max()) if len(self.P) else 1.0
+        self.eps = max(span, 1e-9) * 1e-9
+
+    def cut(self, c, t):
+        np = _np()
+        t = np.asarray(t, dtype=float)
+        t = t / max(float(np.linalg.norm(t)), 1e-12)
+        s = (self.P - np.asarray(c, dtype=float)) @ t
+        s = np.where(np.abs(s) < self.eps, self.eps, s)           # a point on the plane counts above it
+        s0, s1 = s[self.E[:, 0]], s[self.E[:, 1]]
+        hit = s0 * s1 < 0
+        if not hit.any():
+            return None
+        FE = self.FE
+        crossed = np.where(FE >= 0, hit[np.clip(FE, 0, None)], False)
+        rows = np.flatnonzero(crossed.sum(axis=1) >= 2)
+        nb = {}
+        for r in rows:
+            ids = [int(e) for e, h in zip(FE[r], crossed[r]) if h]
+            for i in range(0, len(ids) - 1, 2):
+                a, b = ids[i], ids[i + 1]
+                nb.setdefault(a, []).append(b)
+                nb.setdefault(b, []).append(a)
+        if not nb:
+            return None
+        e = np.asarray(sorted(nb), dtype=int)
+        f = s0[e] / (s0[e] - s1[e])
+        X = self.P[self.E[e, 0]] + f[:, None] * (self.P[self.E[e, 1]] - self.P[self.E[e, 0]])
+        at = {int(k): i for i, k in enumerate(e)}
+        seen, best, best_d = set(), None, None
+        for k in nb:
+            if k in seen:
+                continue
+            comp = []
+            stack = [k]
+            seen.add(k)
+            while stack:
+                v = stack.pop()
+                comp.append(v)
+                for w in nb[v]:
+                    if w not in seen:
+                        seen.add(w)
+                        stack.append(w)
+            dist = float(np.linalg.norm(X[[at[v] for v in comp]] - c, axis=1).min())
+            if best_d is None or dist < best_d:
+                best, best_d = comp, dist
+        ends = [v for v in best if len(nb[v]) == 1]
+        start = ends[0] if ends else best[0]
+        order, prev, v = [start], None, start
+        while True:
+            nxt = [w for w in nb[v] if w != prev and w not in order[-2:]]
+            nxt = [w for w in nxt if w != start or len(order) < 3]
+            if not nxt or nxt[0] == start:
+                break
+            prev, v = v, nxt[0]
+            if v in order:
+                break
+            order.append(v)
+        if len(order) < 3:
+            return None
+        return X[[at[v] for v in order]]
+
+
+def _cut_sections(cuts, cen, tan, axes):
+    """Pure (t165 round 2): sections from cross-sections `cuts` (their station points `cen`, tangents `tan`) read along
+    the given width `axes` (the loops' own, so the twist stays the loops'): width / depth the cut's extent along the
+    axis / through it, its box middle, its outline (`cut_outline`). A cut choosing its own axis turned hair_base_08's
+    sections up to 90 deg where the cuts began (2,213 strands over 60 deg). Returns (widths, depths, centres in the
+    half box, outlines)."""
+    np = _np()
+    n = len(cuts)
+    tan = np.asarray(tan, dtype=float)
+    A = np.asarray(axes, dtype=float)
+    A = A - tan * np.einsum("ij,ij->i", A, tan)[:, None]
+    A /= np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-12)
+    B = np.cross(tan, A)
+    W, D, C = np.zeros(n), np.zeros(n), np.zeros((n, 2))
+    sa, sb, ss = [], [], []
+    cen = np.asarray(cen, dtype=float)
+    for k, Q in enumerate(cuts):
+        a, b = (Q - cen[k]) @ A[k], (Q - cen[k]) @ B[k]
+        W[k], D[k] = float(np.ptp(a)), float(np.ptp(b))
+        sa.append(a)
+        sb.append(b)
+        ss.append(np.full(len(a), k))
+    hw, hd = _half_box(W, D)
+    for k in range(n):
+        C[k] = (0.5 * (sa[k].max() + sa[k].min()) / hw[k], 0.5 * (sb[k].max() + sb[k].min()) / hd[k])
+    R = cut_outline(np.concatenate(sa), np.concatenate(sb), np.concatenate(ss), W, D, C)
+    return W, D, C, R
+
+
 def tip_keep(size, past):
     """The share of a card's last section its tip keeps: `size` the section's width (or depth), `past` how far the
     card runs on past it. The half-width falls at most `config.MEASURED_LOOP_TIP_SLOPE` per unit of length, never
@@ -4619,7 +4741,7 @@ def tip_keep(size, past):
 
 
 def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = False,
-                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH):
+                round_section: float = 0.15, smooth: float = config.MEASURED_LOOP_SMOOTH, faces=None):
     """Pure (numpy, t165): a measured record from a card's loops (`card_rings`). Each loop gives a section: its
     centre (`_ring_centre`), the width axis from its points' spread in a frame carried along the loops (as
     spine_build's bands: a loop rounder than `round_section` keeps the one before's), width / depth its points'
@@ -4630,8 +4752,13 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     middle of the cap's far half (a pointed tip: the card's vertex) as much as the width narrows; at the root end
     to its cap's middle, with the first loop's section. `stations` stations then lie evenly along that path's arc (the
     HDA reads a spine by point index, the outline by arc: uneven stations put sections elsewhere), each section the two
-    loops' either side interpolated (outline as R^2), the outline and centre smoothed over `smooth` stations. Returns
-    (points, tangents, axes, widths, depths, twists, u, outline, centre)."""
+    loops' either side interpolated (outline as R^2), the outline and centre smoothed over `smooth` stations.
+    With the card's `faces` (round 2, the user's drawing of hair_back_08, 2026-12-09: "dựa theo các edge dọc lọn, thì
+    đây mới là hình dáng của lọn"): the spine runs on to the card's vertex, and over the last `MEASURED_LOOP_CUT_SHARE` a
+    section is the card's own cut by the station's plane (`CardCutter`: where its lengthwise edges are; one that has
+    ended on the card's end drops out) when that cut lies near the station and is no wider than the loops there.
+    Loops leaning along a slanted or fanned end read the slant as width; the cut reads the lock. Returns (points, tangents, axes, widths, depths,
+    twists, u, outline, centre)."""
     np = _np()
     P = np.asarray(points, dtype=float).reshape(-1, 3)
     if not isinstance(rings, CardRings):
@@ -4694,6 +4821,10 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
 
     # the path's nodes: the root end's cap middle, the loops, the tip end's farthest point (the card's vertex)
     nodes_P, nodes_i, nodes_tip = list(cen), list(range(n)), [False] * n
+    cutter = CardCutter(P, faces) if faces is not None else None
+    step = float(np.linalg.norm(np.diff(cen, axis=0), axis=1).sum()) / max(int(stations) - 1, 1) if n > 1 else 0.0
+    # how far each loop leans from square to the chain (deg); a cap node counts as 90 (no loop there)
+    nodes_lean = [math.degrees(math.acos(min(1.0, abs(float(_newell(Q) @ tan[k]))))) for k, Q in enumerate(loops)]
 
     def end_point(cap, k, out):
         if cap is None or len(cap) == 0:
@@ -4712,7 +4843,44 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
         if float(e.max()) <= 1e-9:
             continue
         tip = at_start == bool(tip_at_start)
-        if tip:
+        if tip and cutter is not None:
+            # past the last loop the card's rails (its lengthwise edges) end one by one on its end edge: the path
+            # runs through the middle of what is left of the card at planes every half station, its section the
+            # rails still there, down to the last rail's end, the card's vertex (the user's drawing of hair_back_08,
+            # 2026-12-09). On hair_back_08 / 11 every rail runs root to tip and they end over 9.5 / 4.8 cm
+            em = float(e.max())
+            m = max(2, int(math.ceil(em / max(0.5 * step, 1e-12))))
+            cap_P, cap_tip = [], []
+            prev = cen[k]
+            for i in range(1, m):
+                Q = cutter.cut(cen[k] + out * (em * i / m), out)
+                if Q is None:
+                    continue
+                c = _ring_centre(Q)
+                if float(np.linalg.norm(c - prev)) > max(float(W[k]), float(D[k])):
+                    continue                                 # a piece of another turn of the card
+                a = Q - c
+                ax = A[k] - out * float(A[k] @ out)
+                ax /= max(float(np.linalg.norm(ax)), 1e-12)
+                bx = np.cross(out, ax)
+                cw, cd = float(np.ptp(a @ ax)), float(np.ptp(a @ bx))
+                cap_P.append(c)
+                cap_tip.append((min(1.0, max(cw / max(float(W[k]), 1e-12), config.MEASURED_TIP_WIDTH_MIN)),
+                                min(1.0, max(cd / max(float(D[k]), 1e-12), config.MEASURED_TIP_WIDTH_MIN))))
+                prev = c
+            cap_P.append(V[int(np.argmax(e))])
+            cap_tip.append((config.MEASURED_TIP_WIDTH_MIN, config.MEASURED_TIP_WIDTH_MIN))
+            if at_start:
+                cap_P, cap_tip = cap_P[::-1], cap_tip[::-1]
+                nodes_P[:0], nodes_i[:0], nodes_tip[:0] = cap_P, [0] * len(cap_P), cap_tip
+                nodes_lean[:0] = [90.0] * len(cap_P)
+            else:
+                nodes_P += cap_P
+                nodes_i += [n - 1] * len(cap_P)
+                nodes_tip += cap_tip
+                nodes_lean += [90.0] * len(cap_P)
+            continue
+        elif tip:
             # the tip lies as far as the cap reaches; its width tapers no steeper than MEASURED_LOOP_TIP_SLOPE; it
             # leaves the loop's axis for the middle of the cap's far half (a pointed cap: its vertex) by as much as
             # the width narrows: a blunt, lopsided cap pulled toward its far side bent hair_back_11 (822 strands
@@ -4732,10 +4900,12 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
             nodes_P.insert(0, q)
             nodes_i.insert(0, 0)
             nodes_tip.insert(0, tip)
+            nodes_lean.insert(0, 90.0)
         else:
             nodes_P.append(q)
             nodes_i.append(n - 1)
             nodes_tip.append(tip)
+            nodes_lean.append(90.0)
     NP = np.asarray(nodes_P)
     NW, ND = W[nodes_i].copy(), D[nodes_i].copy()
     for i, t in enumerate(nodes_tip):
@@ -4746,6 +4916,7 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     seg = np.linalg.norm(np.diff(NP, axis=0), axis=1)
     keep = np.r_[True, seg > 1e-12]
     NP, NW, ND, NR, NC, NA = NP[keep], NW[keep], ND[keep], NR[keep], NC[keep], NA[keep]
+    NL = np.asarray(nodes_lean)[keep]
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(NP, axis=0), axis=1))])
     K = max(int(stations), 2)
     at = np.linspace(0.0, s[-1], K)
@@ -4759,11 +4930,46 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     SC = NC[j] * (1 - fc) + NC[j + 1] * fc
     a1 = NA[j + 1] * np.sign(np.einsum("ij,ij->i", NA[j], NA[j + 1]) + 1e-30)[:, None]
     SA = NA[j] * (1 - fc) + a1 * fc
-    T = np.zeros_like(SP)
-    for k in range(K):
-        v = SP[min(k + 1, K - 1)] - SP[max(k - 1, 0)]
-        ln = float(np.linalg.norm(v))
-        T[k] = v / ln if ln > 0 else (T[k - 1] if k else tan[0])
+
+    def tangents(SP):
+        T = np.zeros_like(SP)
+        for k in range(K):
+            v = SP[min(k + 1, K - 1)] - SP[max(k - 1, 0)]
+            ln = float(np.linalg.norm(v))
+            T[k] = v / ln if ln > 0 else (T[k - 1] if k else tan[0])
+        return T
+
+    T = tangents(SP)
+    if faces is not None and K > 2:
+        # near the tip end each section is the card's cut by the station's plane where that cut is sane: near the
+        # station and no wider than the loops there (a cut square to the spine is never wider than a loop leaning
+        # along a slanted end). The spine stays the loops' (moving it to the cuts' centres folded hooked locks:
+        # the Goat's hair_neck_17-21, 160+ deg)
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(SP, axis=0), axis=1))])
+        uu = arc / max(float(arc[-1]), 1e-12)
+        share = config.MEASURED_LOOP_CUT_SHARE
+        zone = (uu <= share) if tip_at_start else (uu >= 1.0 - share)
+        last = 0 if tip_at_start else K - 1
+        lean = np.maximum(NL[j], NL[j + 1])                   # the loops either side of each station
+        got, cuts = [], []
+        for k in range(K):
+            if not zone[k] or k == last or k in (0, K - 1) or lean[k] < config.MEASURED_LOOP_CUT_LEAN:
+                continue
+            Q = cutter.cut(SP[k], T[k])
+            if Q is None:
+                continue
+            size = max(float(SW[k]), float(SD[k]))
+            if float(np.linalg.norm(_ring_centre(Q) - SP[k])) > 0.75 * size:
+                continue
+            got.append(k)
+            cuts.append(Q)
+        if got:
+            CW, CD, CC, CR = _cut_sections(cuts, SP[got], T[got], SA[got])
+            for i, k in enumerate(got):
+                if CW[i] > config.MEASURED_LOOP_CUT_WIDER * SW[k] or CD[i] > config.MEASURED_LOOP_CUT_WIDER * max(
+                        float(SD[k]), 0.5 * float(SW[k])):
+                    continue
+                SW[k], SD[k], SC[k], SR[k] = CW[i], CD[i], CC[i], CR[i]
     SA = SA - T * np.einsum("ij,ij->i", SA, T)[:, None]
     SA /= np.maximum(np.linalg.norm(SA, axis=1, keepdims=True), 1e-12)
     G1, G2 = transport(T)
@@ -4771,5 +4977,6 @@ def loop_record(points, rings: CardRings, stations: int, tip_at_start: bool = Fa
     Tw = ang - ang[0]
     SR, SC = measured_smooth(SR, SC, smooth)
     SR = np.clip(SR, config.MEASURED_R_MIN, config.MEASURED_R_MAX)
-    u = at / at[-1] if at[-1] > 0 else np.linspace(0.0, 1.0, K)
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(SP, axis=0), axis=1))])
+    u = arc / arc[-1] if arc[-1] > 0 else np.linspace(0.0, 1.0, K)
     return SP, T, SA, SW, SD, Tw, u, SR, SC

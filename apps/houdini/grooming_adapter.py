@@ -2274,7 +2274,7 @@ def measure_records(node, lock_ids: Iterable[int] | None = None,
                 note = cr.why
                 if not note:
                     LP, LT, LA, LW, LD, LTw, LU, LR, LC = logic.loop_record(
-                        DP[local], cr, len(P), tip_at_start=flip, round_section=round_section)
+                        DP[local], cr, len(P), tip_at_start=flip, round_section=round_section, faces=fcs)
                     out[lid] = model.Measured.make(u=LU, points=LP, tangent=LT, axis=LA, width=LW, depth=LD,
                                                    twist=LTw, outline=LR, centre=LC, samples=0,
                                                    method=config.MEASURE_LOOP, **gaps)
