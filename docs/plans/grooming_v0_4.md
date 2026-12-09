@@ -1461,6 +1461,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, root-area rules reviewed; cleanup to 108 (the user: "Giao 108 dọn luôn").** On main the Territory rule
+  (REGION_RULE 4) reads only the root oval, Root spread, Exclusive (Take) and density paint; Influence and Influence
+  mode (Compete / Overlap) are hidden and unused (old baked scenes only). Found: Max reach still shows under Advanced
+  but nothing reads it (hide it); a new drawn lock copies the dead Influence / mode / Max reach from its neighbour
+  instead of Exclusive and Root spread (fix); Exclusive's tooltip will be wrong after the pile-up rule (rewrite; name
+  stays until the user picks, lead suggested "Keep root area"). Stacked locks get dense (by hand for now); old baked
+  scenes divide density while new ones add (known). Trạng thái: ◐ 108.
+
 - **2026-12-09, Exclusive = each lock keeps its whole oval (the user: "ko phải là exclusive là sẽ chồng hẳn lên nhau
   kể cả trùng gốc à").** 108 found bang_07's split: stacked fringe locks share one root prim and the d/e cut between
   Take locks gave its middle to small ovals rooted inside it (Helen: 2 locks in pieces, 20 lose their root prim, 38
