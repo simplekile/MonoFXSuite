@@ -1461,6 +1461,17 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, rename and drop old-scene code, after 108 / 109 land (the user: "Duyệt, làm sau 108/109"; the tool is
+  not in production, old scenes need not open).** Names follow the panel: Territory / `territory_*` /
+  `grooming_territory.py` -> root area / `root_area_*` / `grooming_root_area.py`; `territory_take` / Take ->
+  `exclusive` (bool; becomes strength / edge / stack when the sliders are built); Share -> stack; `spread_cm` ->
+  `root_spread_cm`; `REGION_RULE` / `region_*` (skin split) -> `ROOT_AREA_RULE` / `root_area_*`. Removed: Influence,
+  Influence mode, the Influence layer, Max reach and the old split (`logic.region_owners`, `_shrink_given`,
+  `_LAST_SPLIT`, mesh limit); old-scene bake (`territory_bake`, `territory_baked`, baked `owner_div`, Root spread -1);
+  old schema migrations (one migration renames old keys). Sandbox test scenes (Helen v01 / edited, Goat,
+  helen_density) are re-saved once with the new tool and become the new baselines. 108's bake() fix dropped.
+  Trạng thái: ○ rename (after 108, 109).
+
 - **2026-12-09, overlap as sliders: direction kept, not built now (the user: "ok để vậy đi").** After the user's four
   modes (split / blend / win / add) left gaps, the lead proposed per-lock sliders instead of modes: Strength (claim,
   paintable as a mask), Edge (0 blend, 1 split by distance), Stack (0 share the overlap, 1 add); the four modes are
