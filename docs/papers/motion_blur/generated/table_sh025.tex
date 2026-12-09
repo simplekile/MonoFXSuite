@@ -1,0 +1,21 @@
+\begin{table}[t]
+\caption{sh025 f35, error in the fast region against Karma's 3D blur, at each step of the development (builds of the time), and the final build.}
+\label{tab:sh025}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Step & Fast region \\
+\midrule
+Fusion VectorMotionBlur, best setting & 0.0690 \\
+first version (Max Blur 64, tile seams, grain) & 0.0728 \\
+Max Blur 200, samples grow with the blur & 0.0663 \\
+no per-pixel sample jitter & 0.0660 \\
+path test & 0.0610 \\
+reach-tested neighbour max & 0.0573 \\
+extra gather directions & 0.0548 \\
+\midrule
+McGuire 2012 as published & \tbd \\
+Final build (this paper) & \tbd \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,28 @@
+\begin{table*}[t]
+\caption{Measured and dropped. Numbers are mean $|$result $-$ truth$|$ on the named check, from the build of the time.}
+\label{tab:neg}
+\small
+\begin{tabular}{@{}p{6cm}p{6.2cm}p{4.2cm}@{}}
+\toprule
+Tried & Result & Why dropped \\
+\midrule
+Cone + cylinder weights, $1/|V|$ centre & 64 samples worse than 16 (0.071 vs 0.042), energy 100.6\,\% & depends on the sample count \\
+Per-pixel jittered tile & dotted rims, 0.82\,\% speckled pixels & Tile Blend: 0.32\,\% \\
+More samples against speckle (256) & 0.73\,\% speckled & not a sample-count problem \\
+Straight to Blender's full-frame vectors & arc 0.0094 vs 0.0083 (one vector) & parabola: 0.0059 \\
+Exact line test for the path & worse & samples follow the tile's path \\
+Second neighbour-max direction for still pixels & fan edge 0.0154 $\to$ 0.0151 & too small for its cost \\
+Vector median instead of mean & blotches where two layers mix & mean \\
+VecMean before the Edge pass & sparks edge 0.0141 $\to$ 0.0166 & after it: 0.0142 \\
+Second gather for revealed background & sparks counted twice (1.46$\times$ light) & adds light \\
+Layered gather (three passes) & same error, moved; checker & 3$\times$ the cost \\
+Vector Scale 1.2 on the curl flow & 0.0379 $\to$ 0.0337 & a symptom of the softness \\
+Level neighbour only when it moves alike & curl 0.0359 vs 0.0215 & a flow moves alike \\
+Level neighbour when the depth between is continuous & curl edge 0.0203 $\to$ 0.0232 & packed particles pass \\
+Softness growing with distance, or with motion alone & debris better, near sparks worse & a trade \\
+Bend over 3\,px & near sparks 0.3763, fan 60 0.0577 & reaches past creases \\
+Bend gate at 0.02--0.4$\times$ softness & sparks gain what fan 60 loses & kept 0.1 \\
+Card pixels by their own vector & lens 0.0006 $\to$ 0.0015 & loses the soft rim \\
+\bottomrule
+\end{tabular}
+\end{table*}

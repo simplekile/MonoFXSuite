@@ -1,0 +1,390 @@
+\documentclass[sigconf,nonacm,screen]{acmart}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{xspace}
+\usepackage{subcaption}
+\usepackage{colortbl}
+% a number or figure still to be measured with the final build (make_paper.py fills it in)
+\newcommand{\tbd}{\textcolor{red}{[TBD]}\xspace}
+
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\input{generated/numbers}
+
+\newcommand{\ours}{MonoFX Motion Blur\xspace}
+\newcommand{\vmb}{VectorMotionBlur\xspace}
+
+\begin{document}
+
+\title{Plausible Is Not Enough}
+\subtitle{Measuring a Compositing Motion-Blur Filter Against the Renderer's Own 3D Motion Blur}
+
+\author{MonoFX}
+\affiliation{\institution{Monos pipeline}\country{}}
+
+\begin{abstract}
+Motion blur rendered in 3D is expensive and fixes the shutter at render time, so compositors blur an
+unblurred render with its motion vectors instead. The tools they use smear across depth, add light and break
+on small, fast objects. Real-time reconstruction filters handle depth, but were designed to look plausible in
+a game, not to match a renderer. We describe \ours, a reconstruction filter for a compositor (a GPU Fuse for
+Blackmagic Fusion) that takes an unblurred image, its motion vectors and its depth, and we measure it against
+the renderer's own 3D motion blur (Cycles, Karma and Fusion's 3D renderer) on scenes built to break vector
+blur: spinning tilted geometry, packed particles in a curl flow and spark fountains at six depths with streaks
+up to 300\,px. Every change to the filter was kept only if it lowered the per-object error against that truth;
+we report each one as an ablation of the final build, together with the ideas that did not survive. On the
+production shot the error in fast regions falls from \shVmb{} (Fusion's \vmb at its best setting) and
+\shMcg{} (McGuire et al.\ 2012 as published) to \shOurs. Spark streaks keep \deepLightOurs{} of the
+renderer's light, where the stock tool gives \deepLightVmb. A 1080p frame costs \costHd\,ms on an RTX 4090.
+\end{abstract}
+
+\maketitle
+
+%--------------------------------------------------------------------------------------------------------
+\section{Introduction}
+
+A Karma frame of our production shot \emph{sh025} took 6.3 minutes with 3D motion blur and 4.0 without. The
+extra 60\,\% is paid again for every change of shutter, and the shutter cannot be changed in the comp at all.
+Artists therefore render without blur, write motion vectors and depth, and blur in the compositor. Fusion's
+\vmb, the tool at hand, blurs each pixel along its own vector without looking at depth: still foreground
+smears with the background moving behind it, sparks come out 25--50\,\% too bright and too short, and edges
+tear where noisy vectors alternate between two layers.
+
+Real-time engines solved most of this a decade ago with \emph{reconstruction filters}
+\cite{mcguire2012,guertin2014,jimenez2014}: a gather along the dominant motion of the neighbourhood, with
+depth deciding who covers whom. Those filters are judged by eye at 60 frames a second and built to stay
+inside a fixed budget. A compositor's needs are different: the frame is seen still, next to renders that
+\emph{do} have 3D blur, and the reference is the renderer.
+
+This paper makes one claim: a reconstruction filter can come close to the renderer's own blur \emph{if each
+design choice is judged against that renderer, per object, rather than by eye}. Our contributions are:
+\begin{itemize}
+\item a gather whose sample weights are coverage densities, so the result does not depend on the sample count
+  and energy is kept (99.9--100.1\,\% on every plate);
+\item fixes for production inputs, each measured on its own: filtered edge vectors, noisy vectors from
+  low-sample renders, particles crossing each other, revealed background, and a depth test that separates
+  packed particles without breaking tilted solids (Section~\ref{sec:method});
+\item a test method with exact or renderer truth and per-object inside / edge errors, an ablation of the final
+  build, and the ideas that did not survive, with their numbers (Sections~\ref{sec:eval} and \ref{sec:neg});
+\item the vector conventions of Blender, Karma and Fusion 3D as measured, and the shutter mapping between them.
+\end{itemize}
+
+%--------------------------------------------------------------------------------------------------------
+\section{Related work}
+
+\paragraph{3D motion blur.} Distributed ray tracing samples the shutter \cite{cook1984}; production renderers
+(Cycles, Karma) do so with motion-blurred geometry and are the truth here. Navarro et
+al.\ survey the field \cite{navarro2011}. Image-space blur goes back to Potmesil and Chakravarty
+\cite{potmesil1983}.
+
+\paragraph{Reconstruction filters.} McGuire et al.\ \cite{mcguire2012} introduced the tile-max /
+neighbour-max structure and a gather classified by a soft depth test into ``in front'', ``behind'' and
+``both blurred'', weighted by cone and cylinder functions of the blur length. Guertin et
+al.\ \cite{guertin2014} added samples along the pixel's own direction and more stable tiles; game engines
+\cite{sousa2013,jimenez2014} refined sampling and edges for real time. All of them aim for plausibility at a
+fixed cost. We start from the same structure and change what a comparison with the renderer showed to be wrong.
+
+\paragraph{Compositing tools.} Fusion's \vmb and Nuke's VectorBlur smear each pixel along its own vector,
+without a depth test; commercial plug-ins add depth-aware variants. We compare with \vmb, the tool our
+artists had, and with McGuire et al.\ 2012 as published (our own CPU implementation, Section~\ref{sec:eval}).
+We did not have licences to measure Nuke's tools.
+
+%--------------------------------------------------------------------------------------------------------
+\section{Inputs and conventions}
+\label{sec:conv}
+
+The filter takes a linear unblurred image, motion vectors and depth (a camera distance; 0, NaN, infinity or
+$\ge 10^5$ mean ``far''). The shutter is one interval $[o, c]$ in frames around the current frame; the
+Inspector lets the artist enter it as Houdini, Blender, film angle or Unreal show it, and all four give the
+same image (difference 0).
+
+We measured the vector conventions on renders of known motion (Table~\ref{tab:conv}). Karma's vector is the
+motion over the render's own shutter, not per frame: at shutter 0.5 it is $0.483\times$ the centred per-frame
+motion, and the EXR header does not record the shutter, so the filter asks for it.
+
+\begin{table}[t]
+\caption{Motion-vector conventions, as measured.}
+\label{tab:conv}
+\small
+\begin{tabular}{@{}lp{5.6cm}@{}}
+\toprule
+Blender & R, G: motion to the previous frame; B, A: \emph{minus} the motion to the next frame; y up. \\
+Karma & one vector, the motion over the render's shutter (not per frame). \\
+Fusion 3D & velX/Y: to the next frame; rvelX/Y: to the previous frame; Z negative. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With Blender's two vectors, $p$ to the previous and $n$ to the next frame, the pixel's path is the parabola
+through the three positions,
+\begin{equation}
+\mathbf{x}(t) = t\,\frac{n-p}{2} + t^2\,\frac{n+p}{2},
+\end{equation}
+evaluated at $t=o$ and $t=c$. On an arc plate this gives \arcTwo{} against \arcOne{} with one centred vector;
+walking straight to the full-frame vectors tilts the path by half the frame's turn and gives 0.0094.
+
+%--------------------------------------------------------------------------------------------------------
+\section{Method}
+\label{sec:method}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm, every node/.style={font=\small}, box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=3pt}]
+\node[box] (in) {image\\vectors\\depth};
+\node[box, right=of in] (prep) {PrepVec\\PrepDepth};
+\node[box, right=of prep] (edge) {Edge\\(rim vectors)};
+\node[box, right=of edge] (mean) {VecMean\\(noise)};
+\node[box, right=of mean] (tile) {TileMax\\20\,px};
+\node[box, right=of tile] (nmax) {NeighbourMax\\(reach test)};
+\node[box, right=of nmax] (ndir) {NeighbourDir\\$\le 3$ more};
+\node[box, right=of ndir] (gather) {Gather\\$\times 4$ tiles,\\blended};
+\node[box, below=6mm of tile] (card) {Card layer\\(sprites past the lens)};
+\draw[-Latex] (in) -- (prep); \draw[-Latex] (prep) -- (edge); \draw[-Latex] (edge) -- (mean);
+\draw[-Latex] (mean) -- (tile); \draw[-Latex] (tile) -- (nmax); \draw[-Latex] (nmax) -- (ndir);
+\draw[-Latex] (ndir) -- (gather); \draw[-Latex] (mean.south) |- (card.west); \draw[-Latex] (card.east) -| (gather.south);
+\end{tikzpicture}
+\caption{The passes, each a DCTL kernel on the GPU. Paths are per pixel (back segment to shutter open, forward
+segment to shutter close); tiles are 20\,px.}
+\label{fig:pipeline}
+\end{figure*}
+
+Figure~\ref{fig:pipeline} shows the passes. PrepVec turns the vectors into each pixel's path, two segments
+from its position at the frame: $b$ back to shutter open and $f$ forward to shutter close, capped at Max Blur
+(200\,px by default). PrepDepth stores depth and half the path length. Edge and VecMean clean the vectors
+(Sections~\ref{sec:edge}, \ref{sec:vecmean}). TileMax and NeighbourMax follow McGuire et al.; NeighbourDir
+finds more directions crossing a tile. The gather (Sections~\ref{sec:weights}--\ref{sec:depth}) runs once
+per tile around the pixel and the results are blended (Section~\ref{sec:blend}).
+
+\subsection{Coverage-density weights}
+\label{sec:weights}
+A pixel blurred over half-length $L$ spreads its colour over its path as $1/(2L)$ per pixel. Each sample
+along a path of $S$ samples stands for its segment's length divided by $S/2$, so with $w_Y$ the coverage of
+pixel $Y$ at the sample,
+\begin{equation}
+w_Y = \frac{\mathrm{seg}}{2L_Y}, \qquad \mathrm{seg} = \frac{2\,|\text{segment}|}{S}.
+\end{equation}
+The pixel itself counts $1/(2L_X)$. The sum does not depend on $S$. McGuire's cone and cylinder weights,
+with the $1/|V|$ weight of the centre, do: in our first build 64 samples did worse than 16 (edge error 0.071
+against 0.042) and the energy drifted to 100.6\,\%. With coverage weights 16 and 64 samples give
+\sixteen{} and \sixtyfour{} on the same plate, energy \energySixteen{} and \energySixtyfour.
+
+\subsection{The front layer is composited, not averaged}
+\label{sec:front}
+Samples in front of the pixel (by the depth test below) are summed apart, $F$ with coverage $w_F$, and laid
+over the rest $R$ (level neighbours, and what is revealed behind):
+\begin{equation}
+\mathrm{out} = F\,\frac{\min(w_F,1)}{\max(w_F,10^{-9})}\,[w_F>1] + F\,[w_F\le 1] + \frac{R}{w_R}\,\bigl(1-\min(w_F,1)\bigr).
+\end{equation}
+An average of all samples gives a still background pixel 33\,\% of a square that covers it during
+47.5\,\% of the shutter; Porter--Duff \emph{over} \cite{porterduff1984} gives the 47.5\,\%.
+
+\subsection{Looking up at $X$ minus the path}
+\label{sec:mirror}
+$Y$ covers $X$ when $X = Y + \mathbf{x}(t)$ for some $t$ on $Y$'s path. The samples therefore read $Y$ at
+$X - f\,|t|$ for $t<0$ and $X - b\,t$ for $t>0$. On a straight path this is the path itself; on a bent one
+(two vectors), walking $X + b$ / $X + f$ follows the mirror of the curve.
+
+\subsection{Path test}
+\label{sec:path}
+A sample counts only when $X$ lies on $Y$'s path, or $Y$ on $X$'s, within $1\,\text{px} + d/4$ ($d$ the
+distance). Without it, distance alone let an object moving along its own outline smear across it: a 12\,px
+halo on sh025 that Karma does not have.
+
+\subsection{Reach-tested neighbour max, and more directions}
+\label{sec:dirs}
+NeighbourMax keeps only tiles whose blur can reach the tile. Without that test a cube 200\,px from a
+spinning torus walked the torus's diagonal, 42$^\circ$ off its own motion, and got no blur. Up to three more
+directions are taken from the tiles around, each more than 15$^\circ$ from those already found (about what
+the path test lets through), plus the pixel's own when it points elsewhere \cite{guertin2014}. Each sample
+counts only on the path nearest its source pixel's own direction, so crossing sparks are each blurred
+along their own motion.
+
+\subsection{Tile Blend instead of jitter}
+\label{sec:blend}
+Tiles differ in the paths they walk, so a plain lookup prints tile borders as seams. McGuire's per-pixel
+random pick of a nearby tile turns the seams into dots wherever two tiles disagree: dotted streak rims and
+0.82\,\% speckled pixels on deep sparks, against Cycles' 0.23\,\% (256 samples still gave 0.73\,\%: it is
+not a sample count). We gather each pixel with the paths of the four tiles around it and blend the results
+bilinearly by its place between their centres; tiles with the same paths are gathered once. Speckle falls to
+0.32\,\%, with no added flicker (second difference across frames 0.372 against the input's 0.423).
+
+\subsection{Edge vectors}
+\label{sec:edge}
+Renderers filter vectors like colour: a rim pixel's vector is $\alpha$ times the object's plus $1-\alpha$
+times the background's. A 4\,px spark's rim read 4--12\,px of its 22\,px motion and drew a bright outline in
+the middle of its streak. The Edge pass gives a rim pixel the path of its nearer neighbour when its own lies
+between a near and a far neighbour's (by geometry), or when its colour matches the near neighbour (for rims
+whose vector is all background's). The outline in the streak falls from 2.51 to 0.56 of the mean (Cycles 0.57).
+
+\subsection{Vector clean-up}
+\label{sec:vecmean}
+Vectors from a low-sample render are noisy (hair over a sleeve, 4 samples). VecMean replaces each path with
+the mean of the $3\times3$ paths at the same depth, after the Edge pass (before it, sparks' edges lost
+0.0141 $\to$ 0.0166). Pixels off their median: 3.16\,\% $\to$ 1.34\,\%.
+
+\subsection{Revealed background}
+\label{sec:reveal}
+A pixel $Y$ behind $X$ is seen through $X$'s blur only for the part of the shutter it is there: it counts
+$\min\bigl(1, (L_X+1)/(L_Y+1)\bigr)$. A spark disc behind a slower tumbling cube otherwise showed at full
+brightness inside the cube's edge.
+
+\subsection{The depth test: packed particles against tilted solids}
+\label{sec:depth}
+A sample is ``in front'' ($f$), ``behind'' ($b$) or ``level'' ($f\,b$) by a soft test on depth with softness
+$s$ relative to depth. McGuire et al.\ use a fixed extent; the soft test is what lets a surface's own pixels
+average. A softness of 2\,\% of depth is 18\,cm at 9\,m, many times a 3--7\,cm particle, so touching particles
+counted as one surface and their streaks came out short and bright. At 0.25\,\% each particle is its own
+surface (curl flow inside 0.0189 $\to$ 0.0158, edge 0.0262 $\to$ 0.0152), but a tilted solid's own pixels
+change depth along a path by more than that and drop out of ``level'': the insides of solids lost 1--3\,\%.
+
+We therefore compare $Y$ not with $X$'s depth but with $X$'s surface carried to $Y$. The slope
+$g$ is the smaller one-sided depth step each way (0 across an edge or at a peak); in $1/z$, where a plane is
+linear on screen,
+\begin{equation}
+z_S = \frac{z_X}{1 + w_S\, g\cdot \Delta / z_X}, \qquad z_S \in [0.98\,z_X,\ 1.02\,z_X],
+\end{equation}
+with $\Delta$ the screen offset from $X$ to $Y$. The slope is carried only while the surface stays flat:
+the bend $\kappa = |z_{-1} + z_{+1} - 2 z_X|$ predicts the error of a straight extrapolation,
+$e = \tfrac12 \kappa\, \Delta^2$, and $w_S = \mathrm{clamp}(2 - e/(0.1\, s\, z_X), 0, 1)$. Over one pixel the
+bend reads about zero at scattered pixels of a sphere (depth steps of a few millimetres), and those pixels
+carried the slope along their whole path, so the bend is the larger of the one- and two-pixel stencils.
+Finally a flat $X$ gets $0.03\,\%$ more softness per pixel of motion difference to $Y$: a tumbling chunk's
+faces change depth over the shutter. Particles in one flow move alike and spheres are not flat, so neither is
+widened. Table~\ref{tab:depth} shows the steps.
+
+\input{generated/table_depth}
+
+\subsection{Sprites flying past the lens}
+\label{sec:lens}
+A point that is behind the camera at the next frame projects through the image centre: its two vectors
+point the same way and the one to that frame lands across the centre, so the parabola walks the wrong way.
+Under perspective, with the camera moving straight, the path is a line run unevenly,
+$\mathbf{x}(t) = t\,(1+k)/(1+kt)\,d$, with $d$ the vector to the far frame and $k$ the depth change per frame
+from the two vectors. A sprite (a camera-facing card) carries one vector for all its pixels, so its growth is
+in no channel; the same $k$ gives its size $1/(1+kt)$ about its centre, which we fit from 16 rays to its
+outline (Kåsa least squares \cite{kasa1976}). The one or two largest cards per tile are drawn as a layer of
+their own, cleaned of what shows through their soft edge. On a lens plate the error falls from 0.0944 to
+\lensOurs. This only works for flat sprites and where the image centre is the lens axis.
+
+%--------------------------------------------------------------------------------------------------------
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Method}
+\paragraph{Truth.} Exact composites over the shutter (256 samples) for the 2D plates; Cycles' 3D motion blur
+for the Blender scenes; Fusion's Renderer3D with motion blur (quality 128) for the Fusion 3D scene; Karma's
+3D blur for sh025. The inputs are the same renders without blur, with their vector and depth passes.
+
+\paragraph{Metric.} Mean $|\mathrm{RGB} - \mathrm{truth}|$ per object, from an index pass. ``Inside'' is the
+object eroded by 3\,px; ``edge'' runs from there to the object's blur reach (half the shutter times its 99th
+percentile speed, plus 3\,px). We also report the light in an object's area against the truth, and HDR-FLIP
+\cite{andersson2020flip} on the whole frame.
+
+\paragraph{Baselines.} The input (no blur); Fusion's \vmb at two scales (the per-frame vector times half the
+shutter and times the shutter; the better one is reported); McGuire et al.\ 2012 as published, our CPU
+implementation with $k=20$\,px tiles, 32 samples, one centred vector and a depth softness of 2\,\%; and our
+filter with one centred vector instead of Blender's two.
+
+\paragraph{Harness.} Each frame is rendered by a Fusion Studio 21.2 of its own on a hidden Windows desktop
+(the GPU still renders), all variants in one comp. Every number in this paper comes from one build of the
+filter (commit \texttt{\buildCommit}).
+
+\subsection{Scenes}
+2D plates: a moving square, a spinning square behind a still pillar, an arc. Blender 5.2 / Cycles, 960$\times$540:
+a torus spinning with shading that does not move with its surface, a sphere moving in depth and a cube passing
+behind a column (frames \bFrames); two fans turning 20 and 60$^\circ$ a frame (\fanFrames); a particle fountain
+of emissive sparks and tumbling debris (\pFrames); 10\,000 particles in a curl-noise flow (\curlFrames); spark
+fountains at six depths from 3 to 24\,m with a 360$^\circ$ shutter (\pFrames). Fusion 3D: particles past a camera
+moving on an S (11 frames). Production: sh025 frame 35, 1920$\times$1080, Karma, hair, cloth and fast props.
+
+\subsection{Results}
+\input{generated/table_main}
+
+Table~\ref{tab:main} gives the main comparison. \vmb adds light wherever objects pass each other
+(spark light \deepLightVmb{} of the truth) and is worse than no blur at all inside sparks. McGuire 2012 keeps
+light but caps the blur at the tile size (20\,px), so long streaks stay short; with the cap raised, its fixed
+2\,\% depth softness merges packed particles. \ours is the closest to the renderer on every object.
+Figure~\ref{fig:crops} shows crops.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{generated/crops.png}{\includegraphics[width=\textwidth]{generated/crops.png}}{%
+\fbox{\parbox[c][4.5cm][c]{0.95\textwidth}{\centering\tbd{} crops from the Blender scenes:
+\texttt{make\_paper.py --crops} after \texttt{paper\_ablation.py} has run}}}
+\caption{Crops of three scenes (rows) and their error against the renderer's 3D blur (heat map, 0--0.15).
+Columns: input, Fusion \vmb, McGuire et al.\ 2012, ours, truth.}
+\label{fig:crops}
+\end{figure*}
+
+\subsection{Ablation}
+\input{generated/table_ablation}
+
+Table~\ref{tab:ablation} switches off one part of the final build at a time.
+\ablationText
+
+\subsection{Order with depth of field}
+Motion blur first, then depth of field (MonoFX DOF), is the order of a camera: on the sparks this gives
+\dofMbFirst{} against \dofDofFirst{} for depth of field first, close to motion blur alone (\dofMbAlone). On
+large, soft motion the order barely matters.
+
+\subsection{The production shot}
+\input{generated/table_sh025}
+
+Table~\ref{tab:sh025} shows the error in the fast region of sh025 at each step of the development. The first
+version was worse than the stock tool; every later step was needed to beat it.
+
+\subsection{Cost}
+\input{generated/table_timing}
+
+Table~\ref{tab:timing} gives the cost per frame without Fusion's start-up and file input / output (headless
+Fusion, RTX 4090, deep spark plate scaled to each size). The cost grows with the pixel count and with the
+samples per path; Max Blur matters only through the longer paths it allows.
+
+%--------------------------------------------------------------------------------------------------------
+\section{Development process}
+Every change went through the same loop: a report, mostly from an artist looking at a frame (``torn'' edges
+on hair, a bulge in the middle of a spark's streak, dotted rims, round dots where a streak should be); a scene
+that shows it, with a truth, kept from then on as an acceptance check; a measurement per object, inside and
+edge, plus a second measure where the error is a look rather than a mean (the light along a streak, the share
+of speckled pixels, the second difference across frames); a change kept only if no other check got worse; and
+a note with the numbers, including what was tried and dropped. The checks run headless, so a change is judged
+on every scene, not only the one it was made for. Several fixes lowered their own scene's error and raised
+another's (VecMean before the Edge pass; motion-dependent softness without the flatness gate; the bend over
+three pixels, which reached past the creases near a fan blade's edge).
+
+Engineering notes: Fusion Studio has no windowless mode, so the harness starts it on a hidden desktop. It
+cannot open 8.3 short paths and ignores \texttt{-quit} after \texttt{-render}, so the harness waits for the
+files and ends the process. Fusion caches compiled DCTL kernels by name: two Fuses with a kernel called
+\texttt{GatherKernel} crashed it, and every kernel now carries a prefix. A gather kernel read at most seven
+textures reliably; with three more the last one read 0, so the card layer has a kernel of its own.
+
+%--------------------------------------------------------------------------------------------------------
+\section{What did not work}
+\label{sec:neg}
+\input{generated/table_negative}
+
+Table~\ref{tab:neg} lists ideas we measured and dropped. For a production tool this may be the most useful
+part: it tells the next person which obvious ideas do not survive a measurement.
+
+%--------------------------------------------------------------------------------------------------------
+\section{Limitations}
+No single-frame vector blur can blur shadows moving over still ground (their vector is 0), highlights that
+stay put on a turning surface, silhouettes that change shape inside the shutter (the pitched fan blade:
+22--25\,\% of its pixels) or objects that grow or cross the camera plane outside the sprite case. Revealed
+background comes from the unblurred image, so a streak behind a tumbling cube is missing; two layered variants
+we tried either counted sparks twice (1.46$\times$ their light) or cost three gathers and drew a checker.
+Near sparks stay about 0.3\,\% behind a plain 0.25\,\% depth test, the price of the slope that keeps tilted
+solids level. Silhouettes of fast objects are a little crisper and stepped where Karma's are soft. One vector
+and one depth per pixel cannot handle hair, glass and volumes seen through each other.
+
+\section{Conclusion}
+Judging every change against the renderer, per object, inside and edge, found problems that looking at the
+image did not: the sample-count dependence of the published weights, a depth softness that merged packed
+particles, the dots left by tile jitter. The result is a compositing filter that comes close to 3D motion
+blur on the scenes artists blur most. Future work: a layered gather that keeps light, depth-aware growth for
+objects coming at the camera, and more production shots.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+
+\end{document}

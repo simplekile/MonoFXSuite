@@ -1,0 +1,177 @@
+{
+ "blender3d": {
+  "mcguire": {
+   "f10": {
+    "torus (spin, shading) inside": 0.020383543417490504,
+    "torus (spin, shading) edge": 0.006312925663209257,
+    "torus (spin, shading) light": 1.0049441940476302,
+    "sphere (curve, depth) inside": 0.010652279989407232,
+    "sphere (curve, depth) edge": 0.012014026592081416,
+    "sphere (curve, depth) light": 1.0216280341270205,
+    "cube (behind column) inside": 0.011167349065621836,
+    "cube (behind column) edge": 0.017976057105376923,
+    "cube (behind column) light": 1.0467077004178427,
+    "frame": 0.0014206496262701232
+   },
+   "f23": {
+    "torus (spin, shading) inside": 0.0223203712998132,
+    "torus (spin, shading) edge": 0.006375762116713914,
+    "torus (spin, shading) light": 1.0052824777679477,
+    "sphere (curve, depth) inside": 0.014964009807497349,
+    "sphere (curve, depth) edge": 0.016712096937055745,
+    "sphere (curve, depth) light": 1.0073783413787687,
+    "cube (behind column) inside": 0.009753831108710491,
+    "cube (behind column) edge": 0.009962354299284786,
+    "cube (behind column) light": 1.0088077325520248,
+    "frame": 0.0015662548521394907
+   },
+   "f37": {
+    "torus (spin, shading) inside": 0.017509919616865106,
+    "torus (spin, shading) edge": 0.00687762435929538,
+    "torus (spin, shading) light": 1.0043029554123495,
+    "sphere (curve, depth) inside": 0.012784775159427395,
+    "sphere (curve, depth) edge": 0.009326410421094286,
+    "sphere (curve, depth) light": 1.0094128493580323,
+    "frame": 0.0011343518137473462
+   }
+  }
+ },
+ "fan": {
+  "mcguire": {
+   "f10": {
+    "fan 20 deg/frame inside": 0.029068353850231182,
+    "fan 20 deg/frame edge": 0.02717918644784209,
+    "fan 20 deg/frame light": 1.0649689509878635,
+    "fan 60 deg/frame (post in front) inside": 0.14497649182753106,
+    "fan 60 deg/frame (post in front) edge": 0.04032033865811741,
+    "fan 60 deg/frame (post in front) light": 1.1143543754759937,
+    "frame": 0.004401132219883316
+   },
+   "f17": {
+    "fan 20 deg/frame inside": 0.029760362092463293,
+    "fan 20 deg/frame edge": 0.027368413519864594,
+    "fan 20 deg/frame light": 1.0622981780803256,
+    "fan 60 deg/frame (post in front) inside": 0.12601143672012682,
+    "fan 60 deg/frame (post in front) edge": 0.034961363476475264,
+    "fan 60 deg/frame (post in front) light": 1.085184928076595,
+    "frame": 0.0038925005329575268
+   },
+   "f24": {
+    "fan 20 deg/frame inside": 0.029321199124775307,
+    "fan 20 deg/frame edge": 0.028110345175916412,
+    "fan 20 deg/frame light": 1.0634501513933006,
+    "fan 60 deg/frame (post in front) inside": 0.1349689332565405,
+    "fan 60 deg/frame (post in front) edge": 0.03748773614190255,
+    "fan 60 deg/frame (post in front) light": 1.107837075021962,
+    "frame": 0.0044850650939366465
+   }
+  }
+ },
+ "particles": {
+  "mcguire": {
+   "f12": {
+    "sparks (emissive, fast) inside": 3.2713370710523346,
+    "sparks (emissive, fast) edge": 0.09187542536595508,
+    "sparks (emissive, fast) light": 1.2747136321768602,
+    "debris (tumbling) inside": 0.043913394731266146,
+    "debris (tumbling) edge": 0.161128430068671,
+    "debris (tumbling) light": 1.1515064157149024,
+    "frame": 0.023729407963660996
+   },
+   "f20": {
+    "sparks (emissive, fast) inside": 3.1425648160055246,
+    "sparks (emissive, fast) edge": 0.11442036943540937,
+    "sparks (emissive, fast) light": 1.327736188359669,
+    "debris (tumbling) inside": 0.05302251608973774,
+    "debris (tumbling) edge": 0.21204979325985443,
+    "debris (tumbling) light": 1.2818849805201045,
+    "frame": 0.026721641202504438
+   },
+   "f28": {
+    "sparks (emissive, fast) inside": 3.3876068706673275,
+    "sparks (emissive, fast) edge": 0.10138039838473412,
+    "sparks (emissive, fast) light": 1.306440659032247,
+    "debris (tumbling) inside": 0.04872580053712619,
+    "debris (tumbling) edge": 0.2504926517570253,
+    "debris (tumbling) light": 1.2247745110641959,
+    "frame": 0.02526870182869387
+   }
+  }
+ },
+ "curl": {
+  "mcguire": {
+   "f12": {
+    "curl particles inside": 0.03830194500714058,
+    "curl particles edge": 0.058296087516962115,
+    "curl particles light": 1.0721447050234343,
+    "frame": 0.03580525064377374
+   },
+   "f24": {
+    "curl particles inside": 0.02861182930830944,
+    "curl particles edge": 0.052338609646866416,
+    "curl particles light": 1.0591720570770156,
+    "frame": 0.029850344869619416
+   },
+   "f36": {
+    "curl particles inside": 0.04516704110355548,
+    "curl particles edge": 0.05837469442171023,
+    "curl particles light": 1.0762774378669193,
+    "frame": 0.034501328640976034
+   }
+  }
+ },
+ "deep": {
+  "mcguire": {
+   "f12": {
+    "sparks near (3-5 m) inside": 4.037851710010006,
+    "sparks near (3-5 m) edge": 0.1982684430547022,
+    "sparks near (3-5 m) light": 1.4838253789712574,
+    "sparks mid (8-12 m) inside": 3.087926402628631,
+    "sparks mid (8-12 m) edge": 0.2987107760486248,
+    "sparks mid (8-12 m) light": 1.580896662034235,
+    "sparks far (17-24 m) edge": 0.25950850979959106,
+    "sparks far (17-24 m) light": 1.5661802335647101,
+    "debris (3-24 m) inside": 0.0757964358990943,
+    "debris (3-24 m) edge": 0.3057218066023077,
+    "debris (3-24 m) light": 1.5501610181360086,
+    "frame": 0.1952624893033316
+   },
+   "f20": {
+    "sparks near (3-5 m) inside": 4.920300730904647,
+    "sparks near (3-5 m) edge": 0.22370680936394693,
+    "sparks near (3-5 m) light": 1.486508576426659,
+    "sparks mid (8-12 m) inside": 4.365431307715916,
+    "sparks mid (8-12 m) edge": 0.26848894577727006,
+    "sparks mid (8-12 m) light": 1.5737668770942572,
+    "sparks far (17-24 m) edge": 0.4270208059195765,
+    "sparks far (17-24 m) light": 1.8058552072291427,
+    "debris (3-24 m) inside": 0.14276469345444132,
+    "debris (3-24 m) edge": 0.4277953281593021,
+    "debris (3-24 m) light": 1.5943239317981102,
+    "frame": 0.21238921994336368
+   },
+   "f28": {
+    "sparks near (3-5 m) inside": 4.272407994731601,
+    "sparks near (3-5 m) edge": 0.16020907329511774,
+    "sparks near (3-5 m) light": 1.3911706384136626,
+    "sparks mid (8-12 m) inside": 3.511678778427617,
+    "sparks mid (8-12 m) edge": 0.2636810902070814,
+    "sparks mid (8-12 m) light": 1.5141409120063,
+    "sparks far (17-24 m) edge": 0.3627365601615842,
+    "sparks far (17-24 m) light": 1.585773177093805,
+    "debris (3-24 m) inside": 0.05593784678547961,
+    "debris (3-24 m) edge": 0.2582064292354534,
+    "debris (3-24 m) light": 1.5270592991905816,
+    "frame": 0.16306006581726565
+   }
+  }
+ },
+ "lens": {
+  "mcguire": {
+   "f0": {
+    "lens": 0.12872189562396516,
+    "turn": 0.01125603591625712
+   }
+  }
+ }
+}
