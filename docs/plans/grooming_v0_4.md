@@ -1470,7 +1470,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   (~4,000 sends per key: p13's 22 min, s18's lost Esc), one tilt sign a lock per drag; accept_v03_gui UI 1.0 real
   input s1r5 35/35 in 9 min, pytest 1604 passed. Trạng thái: ◐ 083 (Ghost build).
 
-- **2026-12-09, lead 077 hands over to a new lead (the user's ok; skill `.claude/skills/lead-coordination`).** 077 ran
+- **2026-12-09, lead 077 hands over to a new lead (the user's ok; global skill `lead-coordination`).** 077 ran
   long (context summarised once). Where things stand:
   - Branch `claude/grooming-v03x-measured` (083, not pushed), head 17394c7 on 81fb794 (076's A5 rest merged: c19b633,
     81fb794): key leaks (412fc27, 627edc6), Scalp after Esc (bf2dae7), Measured tip (5bc545f), section guide (9f65fe7),
