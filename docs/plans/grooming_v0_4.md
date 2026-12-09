@@ -1461,6 +1461,15 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, slope cap tried, not committed (083).** A width / depth cap of 20 deg over the sliced span
+  (`logic.slope_capped`, sandbox `t164_tip/capbase/slopecap_try.diff`): Helen's strands over 60 deg 2,159 -> 1,639,
+  but bang_05 only 34 -> 24, bang_07 7 -> 7, and some locks get worse (back_11 426 -> 510, base_19 0 -> 138). bang_05's
+  hook is a Z fold of the strands' last points (segments 0.48 / 0.21 / 0.75 cm, corners 95 / 78 deg) while the
+  record's width is already smooth. Likely cause (not proven): the run-on stations past the spine's end are spaced
+  unevenly (0.52, 0.52, then 0.20-0.38 cm) and the HDA reads the spine by point index but the outline by arc (the
+  trap in CLAUDE.md "v0.3.x Measured"). Fix proposed: space the run-on stations evenly, or read the spine by arc
+  there; it changes every run-on lock's measured tip, so it is the user's call. Trạng thái: ○ slope / tip fix (pick).
+
 - **2026-12-09, X-ray modes built (083, ca15665 on `claude/grooming-v03x-measured`, not pushed).** Settings > Other
   locks while editing: Ghost (default, made mesh smooth in the lock's colour at 0.2, replaces Dim) / Outline / Nearby
   (wire of locks within 3 cm: 35 of 60 round hair_bang_01) / Hidden, plus "Edited locks in X-ray" (white wire over
