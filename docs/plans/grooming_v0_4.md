@@ -1470,7 +1470,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   Settings: shape rows, More (Root to skin, Latest join, Lock depth min, Root spread; Max reach where set), OVERLAP
   (Preset + Strength with mask / Edge / Stack), LOOK; Advanced tab gone. Lead's flags back: the eye's "include" click on
   an excluded lock needs a new home (row menu, a clickable "excluded", the Properties checkbox); Isolate's focus icon
-  stays in the eye column; "(updating)" from round 4 is not WARN. Trạng thái: ✅ picked; ○ built in 112.
+  stays in the eye column; "(updating)" from round 4 is not WARN. v12 (`grooming_redesign_v12.png`) replaces v11:
+  the "excluded" word is the include click (hover underline, tooltip "Click to include it again"; row menu Include
+  and the Properties checkbox stay); stack checkboxes off / on / faint tick when the parent layer is off, on every
+  stack row incl. effects. Still to draw: Isolate, Solo off, "(updating)", tool on, multi-select, group pages.
+  Trạng thái: ✅ picked (v12); ○ built in 112.
 
 - **2026-12-10, panel redesign mockup v07 reviewed (design session, at the user's ask).** Lead's notes sent back: the
   overlap rows stay per-lock settings (inherited like Density), not a summary pointing to All locks; the activation
