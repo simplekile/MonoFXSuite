@@ -3142,6 +3142,77 @@ if (len(fo) > 0 && find(fo, %(lid)s) < 0) {
        "num": "primnum" if cls == "prim" else "ptnum"}
 
 
+VEX_SHADE_COLOR = """// Quick shade (t166): one hair colour, darker roots, lighter tips, a random per strand, the lock's (or group's)
+// colour mixed over it by the overlay. A point of a strand (packed prims and see-through ghosts keep their colour)
+int vtx = pointvertex(0, @ptnum);
+int pr = vertexprim(0, vtx);
+int nv = primvertexcount(0, pr);
+if (nv < 2) return;
+vector lockc = prim(0, "Cd", pr);
+if (hasprimattrib(0, "Alpha")) {
+    float al = prim(0, "Alpha", pr);
+    if (al < 0.999) { v@Cd = lockc; return; }
+}
+float u = float(vertexprimindex(0, vtx)) / float(nv - 1);
+int sid = prim(0, "id", pr);
+vector c = chv("../shade_color");
+c *= lerp(chf("../shade_root_dark"), 1.0, smooth(0.0, max(chf("../shade_root_len"), 1e-3), u));
+c *= lerp(1.0, chf("../shade_tip_light"), u);
+c *= 1.0 + (rand(sid * 13.37 + 0.5) - 0.5) * 2.0 * chf("../shade_random");
+v@Cd = lerp(c, lockc, chf("../shade_overlay"));
+"""
+
+VEX_SHADE_MATERIAL = """// Quick shade: one of SHADE_MATERIALS Principled hair materials a strand, at random (the viewport reads no
+// per-strand roughness, so the roughness steps are materials); the viewport draws curves as ribbons of their width
+if (@primnum == 0) setdetailattrib(0, "gl_shadeopencurves", 1);
+if (primvertexcount(0, @primnum) < 2) return;
+if (hasprimattrib(0, "Alpha")) {
+    float al = prim(0, "Alpha", @primnum);
+    if (al < 0.999) return;
+}
+int sid = prim(0, "id", @primnum);
+int b = min(int(floor(rand(sid * 7.31 + 0.17) * %(n)d)), %(n)d - 1);
+s@shop_materialpath = chs("mat_root") + itoa(b);
+""" % {"n": config.SHADE_MATERIALS}
+
+
+def shade_rough_expr(i: int) -> str:
+    """Material i's roughness: the look's roughness stepped across +- its random, floored at its min."""
+    n = config.SHADE_MATERIALS
+    return ('clamp(ch("../../shade_rough") + (%d / %s - 0.5) * 2 * ch("../../shade_rough_rand"), '
+            'ch("../../shade_rough_min"), 1)' % (i, float(n - 1)))
+
+
+def _shade_branch(sub, name, src, mats):
+    """Quick shade after a hair colouring wrangle: the colour per point, a material per strand, prim Cd off (the
+    point colour is what the viewport draws), on a switch read only while `shade` is on."""
+    col = _wrangle(sub, name + "_color", VEX_SHADE_COLOR, POINT, [src])
+    mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [col])
+    root = hou.StringParmTemplate("mat_root", "Material path root", 1)
+    mat.addSpareParmTuple(root)
+    mat.parm("mat_root").setExpression('opfullpath("../%s") + "/hair_r"' % mats.name(), hou.exprLanguage.Hscript)
+    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [mat], primdel="Cd")
+    sw = _node(sub, "switch", name + "_on", [src, clean])
+    sw.parm("input").setExpression('ch("../%s")' % config.SHADE_PARM)
+    return sw
+
+
+def _shade_materials(sub):
+    """The Quick shade materials: classic Principled shaders (the Vulkan viewport applies them to curves, a
+    MaterialX surface it does not), white base colour times the point colour, their look from the node's parms."""
+    mats = _node(sub, "matnet", "hair_mats")
+    for i in range(config.SHADE_MATERIALS):
+        m = mats.createNode("principledshader::2.0", "hair_r%d" % i)
+        for c in "rgb":
+            m.parm("basecolor" + c).set(1.0)
+        m.parm("basecolor_usePointColor").set(1)
+        m.parm("rough").setExpression(shade_rough_expr(i))
+        m.parm("metallic").setExpression('ch("../../shade_metallic")')
+        m.parm("reflect").setExpression('ch("../../shade_reflect")')
+    mats.layoutChildren()
+    return mats
+
+
 VEX_DISPLAY_MODES = """// which displays the shown locks use (disp: 0 mesh, 1 guide, 2 preview, 3 hair)
 int m[] = {0, 0, 0, 0};
 for (int i = 0; i < nprimitives(0); i++) {
@@ -4707,7 +4778,10 @@ def build_network(sub) -> None:
     # t163 (the user: "Mesh display still cooks something"): with no lock shown as hair or preview the viewport reads
     # nothing of the hair branch. The merge cooked hair_packed, so lock_keys, PREVIEW, SCALP_REGIONS and the hair
     # loop on every edit in Mesh display (Helen: 20-60 ms an edit, most of a drag tick's cook besides the made mesh)
-    packed_in = _node(sub, "switch", "hair_in_use", [nothing_shown, packed_col])
+    # Quick shade (t166, view state `shade`): the strands in one hair colour under a Principled hair material
+    shade_mats = _shade_materials(sub)
+    packed_shade = _shade_branch(sub, "hair_shade", packed_col, shade_mats)
+    packed_in = _node(sub, "switch", "hair_in_use", [nothing_shown, packed_shade])
     packed_in.parm("input").setExpression('detail("../display_modes", "any_hair", 0)')
     disp_fast = _node(sub, "merge", "display_fast", [mesh_col, guide_col, packed_in])
     section("Display")
@@ -4783,7 +4857,8 @@ def build_network(sub) -> None:
     deformed.parm("input").setExpression('detail("../deform_keys", "deform_cached", 0)')
     hair_col_d = _wrangle(sub, "hair_color_deformed", VEX_HAIR_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                           [deformed, spines, focus])
-    deform = _node(sub, "merge", "deformed_display", [mg_deform, hair_col_d])
+    hair_shade_d = _shade_branch(sub, "hair_shade_deformed", hair_col_d, shade_mats)
+    deform = _node(sub, "merge", "deformed_display", [mg_deform, hair_shade_d])
     # two switches: an hscript if() evaluates both sides, so one expression read ANIM_HAIR (unpacking the
     # anim USD) on every frame even with Shot deform off
     deform_ok = _node(sub, "switch", "deform_ok", [disp_fast, deform])
@@ -5119,6 +5194,11 @@ PARM_HELP: dict[str, str] = {
                    "view setting).",
     "edit_xray": INTERNAL + "The locks in focus drawn as a wire over everything while Edit points runs (the panel's "
                  "view setting).",
+    config.SHADE_PARM: INTERNAL + "Quick shade on: every lock drawn as strands in the hair look (view state).",
+    config.SHADE_OVERLAY_PARM: INTERNAL + "Quick shade: how much of the lock colour shows over the hair colour "
+                               "(view state).",
+    **{k: INTERNAL + "Quick shade look: " + v[0].lower() + " (the panel's Shade menu)."
+       for k, v in config.SHADE_LOOK.items()},
     "drag_factor": INTERNAL + "share of strands drawn on locks being dragged.",
     "cook_all": INTERNAL + "unused; kept so older scenes load without a warning.",
 }
@@ -5394,6 +5474,23 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     exr = hou.ToggleParmTemplate(config.EDIT_XRAY_PARM, "Edited locks in X-ray", default_value=False)
     exr.hide(True)
     ptg.append(exr)
+    # Quick shade (t166): on / off and the overlay are view state (undo off, shade cleared by OnLoaded), the look is
+    # the groom's (one undo step an edit)
+    shade = hou.ToggleParmTemplate(config.SHADE_PARM, "Quick shade", default_value=False)
+    shade.hide(True)
+    ptg.append(shade)
+    overlay = hou.FloatParmTemplate(config.SHADE_OVERLAY_PARM, "Lock colour overlay", 1,
+                                    default_value=(config.SHADE_OVERLAY_DEFAULT,), min=0.0, max=1.0)
+    overlay.hide(True)
+    ptg.append(overlay)
+    for pname, (label, default, lo, hi) in config.SHADE_LOOK.items():
+        if isinstance(default, tuple):
+            t = hou.FloatParmTemplate(pname, label, 3, default_value=default, min=lo, max=hi,
+                                      look=hou.parmLook.ColorSquare, naming_scheme=hou.parmNamingScheme.RGBA)
+        else:
+            t = hou.FloatParmTemplate(pname, label, 1, default_value=(default,), min=lo, max=hi)
+        t.hide(True)
+        ptg.append(t)
     drag_f = hou.FloatParmTemplate("drag_factor", "Strand fraction of dragged locks", 1, default_value=(1.0,))
     drag_f.hide(True)
     ptg.append(drag_f)

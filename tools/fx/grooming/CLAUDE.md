@@ -2630,3 +2630,42 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     preview) keeps it.
   - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
     detail wrangle, density and other edits that change no mesh included. Not changed here.
+- Quick shade (t166, layout C, the user's picks 2026-12-09; sandbox `tests/t166_shading/`, `NOTES.md` there):
+  XGen / Ornatrix style viewport hair, not Karma's look (the Karma look test is dropped for now).
+  - What the Houdini 22 viewport does (measured in the GUI, t166): it is Vulkan only, with no GLSL. A MaterialX
+    surface (`mtlxstandard_surface`) shades meshes in the SOP viewport but NOT curves. A classic
+    `principledshader::2.0` does shade curves: base colour white x the point Cd (`basecolor_usePointColor`), and
+    `rough` / `reflect` / `metallic` give a live highlight that follows the camera with no recook.
+  - It reads no per-strand roughness: a prim `rough` attribute and a `material_override` on curves changed no pixel.
+    So the random roughness is `config.SHADE_MATERIALS` (5) materials in the HDA's `hair_mats` matnet: stepped
+    roughness (`build_hda.shade_rough_expr`), clamped at a floor, and a random `shop_materialpath` per strand.
+  - Packed prims draw neither ribbons nor `width`. While Shade is on, `cook_hair_packed` draws every lock as strands
+    (the user: "cho mọi lock"), except the locks out of focus, which keep what others_mode gives them. The detail
+    `gl_shadeopencurves` 1 draws the strands as ribbons at their real `width` (x1, the user's pick).
+  - Network (display regions only): `hair_shade` after `hair_packed_color`, and `hair_shade_deformed` after
+    `hair_color_deformed` (`_shade_branch`). Each runs a point wrangle `VEX_SHADE_COLOR`: the hair colour, root
+    darkness over the root length, tip lightness, random per strand id, and the lock colour mixed in by
+    `shade_overlay`. Packed prims and see-through ghosts keep their colour. Then a prim wrangle `VEX_SHADE_MATERIAL`,
+    an attribdelete of prim Cd, and a switch on `shade`. Off is the network before t166.
+  - Parms are hidden, with `Internal:` help. `shade` and `shade_overlay` are view state: set with undo off, and
+    OnLoaded clears `shade` (`loaded_resets`). The overlay is the artist's panel pref (`shade_overlay`), sent on
+    attach. The look is the groom's (`config.SHADE_LOOK`, saved with the node): `adapter.set_shade_look` is one undo
+    step a call, and it refuses a non-finite value or an unknown name before setting anything. The defaults are the
+    user's: metallic 1, root 0.35, tip 1.35. Every shade parm is in `_KEY_SKIP_PARMS` (`_SHADE_PARMS`), so none
+    regrows a lock.
+  - Panel (`ui_shade.py` view, `shade.py` controller mixin): the view bar has Shade (toggle, `blend` icon), an arrow
+    for the look popover, and the chip "Lock color N%". The chip shows only while Shade is on and opens a menu of
+    0-100 %.
+    - The popover is one grid: Hair (color presets or Custom… in Qt's colour dialog, shown modeless, roots, tips,
+      random) and Material (roughness, its random and min, metallic, reflect), then Reset look.
+    - A slider writes on release or on a keyboard step.
+    - Display › Shade is the same toggle.
+    - Publish stays the only accent.
+  - Helen in hython (helen_sample, 108,570 strands, 3.73 M points; `py/shade_cook.py`):
+    - Shade on, hair full: 0.28 s the first time, 0.21 s again (shade off 11.2 s cold, the groom's own cook).
+    - Shade on, preview: 0.035 s.
+    - An overlay or look edit costs 0.02 s; a roughness edit costs 0 (material only). No lock regrown.
+  - Not in this round:
+    - The per-lock / per-group "Viewport color" row of layout C needs record data (`groom_data` schema), which the
+      lead must give.
+    - Thin locks: 106 fixes them by hand.

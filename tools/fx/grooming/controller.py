@@ -27,6 +27,7 @@ from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
 from tools.fx.grooming.cells import CellsMixin
 from tools.fx.grooming.menus import MenusMixin
+from tools.fx.grooming.shade import ShadeMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -243,7 +244,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -332,6 +333,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         exr = getattr(self.view, "edit_xray_on", None)
         if exr is not None:
             self.set_edit_xray(exr())
+        self.attach_shade()   # t166 Quick shade
 
     def set_xray(self, level: str) -> bool:
         """X-ray strength of the locks out of focus (the artist's own choice, kept by the panel)."""
@@ -2286,6 +2288,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_xray", controller.set_xray)
     ui.on("set_others_mode", controller.set_others_mode)
     ui.on("set_edit_xray", controller.set_edit_xray)
+    for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look"):   # t166
+        ui.on(name, getattr(controller, name))
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
     ui.on("set_overlay", controller.set_overlay)

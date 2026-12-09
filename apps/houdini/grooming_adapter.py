@@ -105,6 +105,11 @@ _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, PARM_REGIONS
                    "rest_frame", "detect", "split_regions", "publish", "scalp_wired",
                    config.PICKS_PARM,   # the Edit points picks: a pick is an undo step and cooks nothing
                    "fx_solo"}           # v0.3: soloed effects (a view state): reach a lock through what runs (fx_key)
+# Quick shade (t166): drawn after the cache, so neither its on / off nor its look regrows a lock (a colour parm's
+# components are named shade_colorr / g / b)
+_SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
+    n + c for n, v in config.SHADE_LOOK.items() for c in (("r", "g", "b") if isinstance(v[1], tuple) else ("",))}
+_KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
 _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
@@ -1676,6 +1681,77 @@ def set_xray_opacity(node, alpha: float) -> None:
             p.set(float(alpha))
 
 
+def shade_on(node) -> bool:
+    """Quick shade is on (False on an HDA without the parm)."""
+    p = node.parm(config.SHADE_PARM)
+    return p is not None and bool(p.eval())
+
+
+def set_shade(node, on: bool) -> None:
+    """Quick shade on / off (t166): every lock drawn as strands at its width in the hair look. A view state like
+    X-ray: no undo step, cleared by OnLoaded, no lock regrows."""
+    p = node.parm(config.SHADE_PARM)
+    if p is not None and bool(p.eval()) != bool(on):
+        with hou.undos.disabler():
+            p.set(1 if on else 0)
+
+
+def shade_overlay(node) -> float:
+    """How much of the lock colour shows over the hair colour (0 hair colour only, 1 lock colour only)."""
+    p = node.parm(config.SHADE_OVERLAY_PARM)
+    return float(p.eval()) if p is not None else config.SHADE_OVERLAY_DEFAULT
+
+
+def set_shade_overlay(node, amount: float) -> None:
+    """The overlay chip: a view state, no undo step."""
+    p = node.parm(config.SHADE_OVERLAY_PARM)
+    v = min(max(float(amount), 0.0), 1.0)
+    if p is not None and abs(p.eval() - v) > 1e-6:
+        with hou.undos.disabler():
+            p.set(v)
+
+
+def shade_look(node) -> dict:
+    """The groom's Quick shade look: {parm: value} (a colour as a 3-tuple), the defaults where a parm is missing."""
+    out = {}
+    for name, (_label, default, _lo, _hi) in config.SHADE_LOOK.items():
+        t = node.parmTuple(name)
+        if t is None:
+            out[name] = default
+        elif isinstance(default, tuple):
+            out[name] = tuple(float(x) for x in t.eval())
+        else:
+            out[name] = float(t.eval()[0])
+    return out
+
+
+def set_shade_look(node, **values) -> list[str]:
+    """Set parts of the look, one undo step for the call ("MONO Grooming: Hair look"); a name outside
+    config.SHADE_LOOK or a value that is not finite raises ValueError before anything is set. Returns what changed."""
+    import math
+    clean = {}
+    for name, v in values.items():
+        if name not in config.SHADE_LOOK:
+            raise ValueError(f"not a hair look setting: {name}")
+        _label, default, lo, hi = config.SHADE_LOOK[name]
+        vals = tuple(v) if isinstance(default, tuple) else (v,)
+        if len(vals) != (3 if isinstance(default, tuple) else 1):
+            raise ValueError(f"{name}: wrong number of values")
+        vals = tuple(float(x) for x in vals)
+        if not all(math.isfinite(x) for x in vals):
+            raise ValueError(f"{name}: not a finite number")
+        clean[name] = tuple(min(max(x, lo), hi) for x in vals)
+    changed = []
+    with hou.undos.group(UNDO_PREFIX + "Hair look"):
+        for name, vals in clean.items():
+            t = node.parmTuple(name)
+            if t is None or all(abs(a - b) < 1e-7 for a, b in zip(t.eval(), vals)):
+                continue
+            t.set(vals)
+            changed.append(name)
+    return changed
+
+
 def others_mode(node) -> str:
     """How the locks out of focus are drawn (config.OTHERS_MODES); Outline on an HDA without the parm (P7 D)."""
     p = node.parm(config.OTHERS_PARM)
@@ -2487,7 +2563,7 @@ def loaded_resets(ui: bool) -> tuple[tuple[str, Any], ...]:
     main mode there, but hython / hbatch / a farm job opening a shot scene to cache output 1 must keep
     the deform it was saved with, else every frame of the cache is the rest groom (t56)."""
     resets = ((PARM_ISOLATE, ""), (PARM_DRAG_PREVIEW, ""), (PARM_STRANDS, ""), (PARM_FOCUS, ""), (PARM_PLAYING, 0),
-              (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""))
+              (config.PICKS_PARM, ""), (grooming_fx.SOLO_PARM, ""), (config.SHADE_PARM, 0))
     return resets + (("shot_deform", 0),) if ui else resets
 
 
@@ -3617,7 +3693,10 @@ def cook_hair_packed(sop) -> None:
     by_group = int(sop.parent().evalParm("color_by")) == 1
     cache = hair_cache()
     sid = sop.parent().sessionId()
-    every = strands_all(sop.parent())
+    # Quick shade (t166): every lock drawn as strands (ribbons at their width) but those out of focus, which keep
+    # the drawing others_mode gives them
+    shade = shade_on(sop.parent())
+    every = strands_all(sop.parent()) or shade
     strands = set(strand_ids(sop.parent()))
     focus = set(focus_ids(sop.parent()))
     alpha = round(xray_opacity(sop.parent()), 4)
@@ -3646,7 +3725,8 @@ def cook_hair_packed(sop) -> None:
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
         cache.keep_only(sid, lid, mode, (key, gkey))
-        if every or lid in strands:   # hair_packed_color gives them their colour, or the see-through grey
+        if (every or lid in strands) and not (shade and focus and lid not in focus):
+            # hair_packed_color gives them their colour, or the see-through grey
             prim.setEmbeddedGeometry(empty)
             unpacked.append(coloured)
         elif focus and lid not in focus and (others == "Hidden" or (near is not None and lid not in near)):

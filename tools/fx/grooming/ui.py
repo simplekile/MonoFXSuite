@@ -109,6 +109,7 @@ from tools.fx.grooming import ui_effects as E
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import ui_menus as MN
+from tools.fx.grooming import ui_shade as SH
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -2226,6 +2227,8 @@ class GroomingUI(QWidget):
         self._xray_toggle.setChecked(True)
         self._xray_toggle.clicked.connect(lambda _on: self._fire("xray"))
         toggles.addWidget(self._xray_toggle)
+        toggles.addSpacing(6)
+        toggles.addWidget(SH.build_shade(self))   # t166 Quick shade: toggle, look popover, overlay chip
         self._view_groups = (shown, toggles)
         box.addLayout(shown, stretch=1)
         box.addSpacing(6)
@@ -3483,6 +3486,22 @@ class GroomingUI(QWidget):
         self._isolate_btn.setChecked(bool(text))
         # on: the icon takes the accent too, not only the background (the tint alone was easy to miss)
         self._recolor_icon(self._isolate_btn, ACCENT if text else TEXT_LABEL)
+
+    def set_shade_state(self, on: bool) -> None:
+        """Quick shade as the node has it (t166): the toggle, and the overlay chip while it is on."""
+        SH.set_shade_state(self, on, self._shade_overlay)
+
+    def shade_overlay(self) -> float:
+        return self._shade_overlay
+
+    def set_shade_overlay(self, amount: float) -> None:
+        """The lock colour over the hair colour, saved for this user and sent to the node (no undo step)."""
+        self._shade_overlay = min(max(float(amount), 0.0), 1.0)
+        prefs = load_prefs()
+        prefs["shade_overlay"] = self._shade_overlay
+        save_prefs(prefs)
+        SH.set_shade_state(self, self._shade["button"].isChecked(), self._shade_overlay)
+        self._fire("set_shade_overlay", self._shade_overlay)
 
     def set_xray_on(self, on: bool) -> None:
         """X-ray on: the locks not being edited are see-through bands; off: every lock as real strands."""

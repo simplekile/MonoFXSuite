@@ -93,7 +93,9 @@ def test_houdinis_handle_drag_binds_and_ticks_the_carried_preview() -> None:
 
 def test_the_viewport_reads_the_hair_only_while_a_shown_lock_draws_hair() -> None:
     assert "i@any_hair = m[2] || m[3];" in BUILD_SRC          # disp 2 preview, 3 hair
-    assert '_node(sub, "switch", "hair_in_use", [nothing_shown, packed_col])' in BUILD_SRC
+    # t166: the hair goes through the Quick shade switch (packed_col itself while Shade is off)
+    assert '_shade_branch(sub, "hair_shade", packed_col, shade_mats)' in BUILD_SRC
+    assert '_node(sub, "switch", "hair_in_use", [nothing_shown, packed_shade])' in BUILD_SRC
     assert """packed_in.parm("input").setExpression('detail("../display_modes", "any_hair", 0)')""" in BUILD_SRC
     assert '_node(sub, "merge", "display_fast", [mesh_col, guide_col, packed_in])' in BUILD_SRC
 

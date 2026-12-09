@@ -85,6 +85,29 @@ OTHERS_DEFAULT = "Ghost"
 OTHERS_PARM = "others_mode"
 EDIT_XRAY_PARM = "edit_xray"
 GHOST_SURFACE_ALPHA = 0.2     # one surface a lock, not thousands of strands: a higher alpha than GHOST_ALPHA
+# Quick shade (t166, the user's picks 2026-12-09): the viewport hair in one hair colour, darker roots, lighter tips, a
+# random per strand, the lock (or group) colour as an overlay, every lock drawn as strands at its real `width`
+# (gl_shadeopencurves), and a classic Principled hair material (the Vulkan viewport applies it to curves; MaterialX
+# it ignores there) in SHADE_MATERIALS copies of stepped roughness, one picked at random per strand (the viewport
+# reads no per-strand roughness attribute). Shade on/off and the overlay are view state (undo off); the look is the
+# groom's (HDA parms, one undo step an edit).
+SHADE_PARM = "shade"
+SHADE_OVERLAY_PARM = "shade_overlay"
+SHADE_OVERLAY_DEFAULT = 0.35
+SHADE_MATERIALS = 5
+# {parm: (label, default, min, max)}; shade_color is the colour (3 floats), the rest one float each
+SHADE_LOOK: dict[str, tuple[str, object, float, float]] = {
+    "shade_color": ("Hair color", (0.42, 0.28, 0.16), 0.0, 1.0),
+    "shade_root_dark": ("Root darkness", 0.35, 0.0, 1.0),
+    "shade_root_len": ("Root length", 1.0, 0.01, 1.5),
+    "shade_tip_light": ("Tip lightness", 1.35, 0.5, 2.0),
+    "shade_random": ("Random", 0.1, 0.0, 0.5),
+    "shade_rough": ("Roughness", 0.35, 0.0, 1.0),
+    "shade_rough_rand": ("Roughness random", 0.1, 0.0, 0.5),
+    "shade_rough_min": ("Roughness min", 0.2, 0.0, 1.0),
+    "shade_metallic": ("Metallic", 1.0, 0.0, 1.0),
+    "shade_reflect": ("Reflect", 0.5, 0.0, 1.0),
+}
 NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 
