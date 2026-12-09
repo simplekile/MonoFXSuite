@@ -550,10 +550,11 @@ MEASURED_LOOP_COVER = 0.5              # the loops' strip must hold at least thi
 MEASURED_LOOP_ACROSS_COS = 0.5         # a loop is across the lock when its plane's normal is within 60 deg of the lock
 MEASURED_LOOP_ACROSS_SHARE = 0.9       # ... for at least this share of the loops (the end ones may lean)
 MEASURED_LOOP_SMOOTH = 1.0             # a loop record's outline and centre smoothed along the stations (sigma, stations)
-# A blunt card end: the tip's half-width falls at most this much per unit of length from the last section (tan 40
-# deg). hair_back_11 (6.5 cm wide, 1 cm before its vertex) narrowed to a point there and its strands kinked: 426
-# strands over 60 deg with Sample, 1,295 with a point; hair_back_08's slanted end (3.4 cm, 1.8 cm) still reaches it.
-MEASURED_LOOP_TIP_SLOPE = 0.84
+# A blunt card end (short past its last loop): the tip's half-width falls at most this much per unit of length
+# (tan ~27 deg). hair_back_11 (5 cm wide, 0.9 cm past its last loop) narrowed to a point there and its strands
+# kinked: 426 strands over 60 deg with Sample, 1,295 with a point. Read only by a Loop record without rails (round 1's
+# path): round 2's 0.84 there turned the Goat's hair_neck_20 0 -> 433 (t165 round 3)
+MEASURED_LOOP_TIP_SLOPE = 0.5
 # t165 round 2 (the user's drawing of hair_back_08): over this last share of a loop record a section is the card's
 # own cut by the station's plane, when that cut is no wider than MEASURED_LOOP_CUT_WIDER x the loops' section there
 MEASURED_LOOP_CUT_SHARE = 0.4

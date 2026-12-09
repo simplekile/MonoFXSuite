@@ -2023,10 +2023,9 @@ for (int j = 0; j < ns; j++) {
 # t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop-measured lock with rails (prim array `rail_d` on its spine,
 # `model.Measured.rails`, and its count `rail_n`; none on any other spine) grows its strands on the card's rails, not
 # on the spine + sections: a strand at (s, t) runs between its two neighbouring rails of the top chain and of the
-# bottom chain (s: by rail index, t: between the chains), along them to where they end on the card's end edge, so a
+# bottom chain (s: across the rails' width offsets, t: between the chains), along them to where they end on the card's end edge, so a
 # slanted or pointed end comes out as the mesh is. Each rail place is an offset in the spine's frame at its own u,
-# so Edit points, tilt and the width / depth settings carry the strands as they carry any lock's. Past the last loop
-# a strand goes out to its chain (t to +-1): a tube's inner strands end on its end edge, not inside the end face.
+# so Edit points, tilt and the width / depth settings carry the strands as they carry any lock's.
 # fit_root places the strand's join (c0) on the rails; fit_to_lock leaves such a strand alone and strand_smooth lays
 # out all its points (it reads the array once a strand: a point wrangle would copy it once a point)
 VEX_RAIL_FN = """
@@ -2070,17 +2069,48 @@ float rail_pick(float rd[]; int j0; int n; float xs) {
     float a = rd[4 + j0 + i], b = rd[4 + j0 + i + 1];
     return i + clamp((xs - a) / max(b - a, 1e-9), 0, 1);
 }
+// a rail's offset along the width axis at place x (straight from the record: the width setting scales every rail alike)
+float rail_a(float rd[]; int j; float x; int ns) {
+    int i = clamp(int(floor(x)), 0, ns - 2);
+    float f = clamp(x - i, 0, 1);
+    int b = 4 + int(rd[0] + rd[1]) + (j * ns + i) * 3;
+    return lerp(rd[b + 1], rd[b + 4], f);
+}
+// the fractional rail of a chain (first rail j0, n rails) at width offset `want`, place x: between the two neighbouring
+// rails whose offsets hold it (the chain's order), else its rail nearest in offset
+float rail_frac(float rd[]; int j0; int n; float x; int ns; float want) {
+    float ap = rail_a(rd, j0, x, ns);
+    int best = 0;
+    float bd = abs(ap - want);
+    for (int i = 0; i < n - 1; i++) {
+        float an = rail_a(rd, j0 + i + 1, x, ns);
+        if ((want - ap) * (want - an) <= 0 && abs(an - ap) > 1e-12)
+            return i + clamp((want - ap) / (an - ap), 0, 1);
+        if (abs(an - want) < bd) { bd = abs(an - want); best = i + 1; }
+        ap = an;
+    }
+    return best;
+}
+// a strand on the rails: across the width by s, spread evenly between the narrowest and widest rail offset (by rail
+// index the strands bunched where the card's rim rounds, rails dense, and left its flat faces bare), then t between
+// the bottom and the top chain there: the card's volume filled as a section fills it. The rails it lies between are
+// picked ONCE, at the middle of the loops, and kept along the whole strand: rails' offsets cross where the rim rounds
+// and on the slanted end, and a pick made again at each place jumped between them (strands hooked, t165 round 3)
 vector rail_place(float rd[]; float x; float ss; float tt; float wm; float tm) {
     int nt = int(rd[0]), nb = int(rd[1]), ns = int(rd[2]);
-    float k = clamp((tt + 1) * 0.5, 0, 1);
-    float g = smooth(rd[3] * (ns - 1), ns - 1, x);
-    k = lerp(k, k >= 0.5 ? 1.0 : 0.0, g);
-    float xs = clamp((ss + 1) * 0.5, 0, 1);
-    float xt = rail_pick(rd, 0, nt, xs), xb = rail_pick(rd, nt, nb, xs);
-    int it = min(int(floor(xt)), nt - 2), ib = min(int(floor(xb)), nb - 2);
-    vector top = lerp(rail_at(rd, it, x, ns, wm, tm), rail_at(rd, it + 1, x, ns, wm, tm), xt - it);
-    vector bot = lerp(rail_at(rd, nt + ib, x, ns, wm, tm), rail_at(rd, nt + ib + 1, x, ns, wm, tm), xb - ib);
-    return lerp(bot, top, k);
+    float xr = 0.5 * rd[3] * (ns - 1);
+    float lo = 1e30, hi = -1e30;
+    for (int j = 0; j < nt + nb; j++) {
+        float a = rail_a(rd, j, xr, ns);
+        lo = min(lo, a);
+        hi = max(hi, a);
+    }
+    float want = lerp(lo, hi, clamp((ss + 1) * 0.5, 0, 1));
+    float ft = rail_frac(rd, 0, nt, xr, ns, want), fb = rail_frac(rd, nt, nb, xr, ns, want);
+    int it = min(int(floor(ft)), nt - 2), ib = min(int(floor(fb)), nb - 2);
+    vector top = lerp(rail_at(rd, it, x, ns, wm, tm), rail_at(rd, it + 1, x, ns, wm, tm), ft - it);
+    vector bot = lerp(rail_at(rd, nt + ib, x, ns, wm, tm), rail_at(rd, nt + ib + 1, x, ns, wm, tm), fb - ib);
+    return lerp(bot, top, clamp((tt + 1) * 0.5, 0, 1));
 }
 // the place along the rails where the strand joins the lock (u0): where its top rail's u reaches it
 float rail_x0(float rd[]; float ss; float u0) {
@@ -2325,10 +2355,21 @@ if (prim(1, "rail_n", 0) > 0 && !prim(1, "root_flip", 0) && n > 1) {
     int nf = max(2, int(ceil((x1 - x0) * 4)) + 1);
     vector F[]; resize(F, nf);
     float A[]; resize(A, nf);
-    for (int i = 0; i < nf; i++) {
+    for (int i = 0; i < nf; i++)
         F[i] = rail_place(rd, lerp(x0, x1, float(i) / (nf - 1)), s, t, wm, tm);
-        A[i] = i ? A[i - 1] + distance(F[i], F[i - 1]) : 0.0;
+    // past the last loop rails that ended on the slanted end stand while their neighbours run on to the vertex, and a
+    // strand between them hooks: its path there is relaxed, its end kept on the end edge
+    float xc = rd[3] * (rd[2] - 1);
+    for (int pass = 0; pass < 12; pass++) {
+        vector G[] = F;
+        for (int i = 1; i < nf - 1; i++) {
+            float w = smooth(xc - 2, xc, lerp(x0, x1, float(i) / (nf - 1)));
+            G[i] = lerp(F[i], (F[i - 1] + F[i + 1]) * 0.5, 0.5 * w);
+        }
+        F = G;
     }
+    for (int i = 0; i < nf; i++)
+        A[i] = i ? A[i - 1] + distance(F[i], F[i - 1]) : 0.0;
     float tot = max(A[nf - 1], 1e-12);
     vector R[]; resize(R, n);
     R[0] = point(0, "P", pts[0]);

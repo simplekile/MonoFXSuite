@@ -4924,7 +4924,7 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
 | Tip of blunt cards (`tip_keep`, `MEASURED_LOOP_TIP_SLOPE`) | ✅ 106 |
 | Numbers, sheets, byte-equal | ✅ 106 |
 | Round 2: tip from the rails (the user's drawing of hair_back_08) | ✅ 106, 14e9248 |
-| Round 3: strands on the rails in the HDA (schema 12) | ◐ 106 committed; Goat hair_top_12 / 34, neck_19 / 20 open |
+| Round 3: strands on the rails in the HDA (schema 12) | ◐ 106 fill fix committed; Goat hair_top_12 / 34, neck_19 open |
 | GUI check of the menu and Properties "Measured by" | ○ |
 
 - **Loop**: a card of quads only whose loops run along it as a chain (`logic.card_rings`): each loop a section, the
@@ -4955,9 +4955,12 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
   card's rails as offsets in the spine's frame (`Measured.rails`, schema 12), the HDA lays a strand on them from its
   join to the end edge (`fit_root`, `strand_smooth`, `fx_section` leaves it); a card whose rail strands would bend
   (`logic.rail_turn` over 45 deg) keeps no rails and takes round 1's path. Notes in `tools/fx/grooming/CLAUDE.md`.
-  rails8: Helen over 60 deg 216 (round 1 134, round 2 2,390), back_08 0, back_11 1, fringe 0; the Goat 31,514 (round 1
-  27,608): top_10 754, top_11 3,133, neck_17 / 21 better than round 1, hair_top_12 8,384 / top_34 930 worse on rails,
-  neck_19 7,298, neck_20 433. Open for the user: the Goat's hooked tubes on rails (top_12, top_34) and neck_19.
+  After 105's look at rails8 (hollow, fingers at the tip): a strand lies across the width by the rails' OFFSET, between
+  the two chains by its depth, its rails picked once at the middle of the loops; round 1's tip slope back for cards
+  without rails. rails10: Helen 134 = round 1, back_08 / 05 and the fringe 0, filled to the card's outline; the Goat
+  35,226 (round 1 27,608): every lock within a few strands of round 1 but hair_top_12 1,679 -> 8,455 and top_34
+  13 -> 836, which no rail measure tried tells apart from Helen's good cards (list in the notes), neck_19's strays
+  (round 1's path) as before, neck_20 back to 0. Open for the user: the Goat's top_12 / top_34 on rails, neck_19.
 - **Schema numbers (for the v0.4 lead)**: the v0.3.x line takes `groom_data` schema 12 for the rails (it reaches main
   first). v0.4's rig record (`motion`, `rig`, `rig_pending`), written as schema 12 on the v0.4 branch, MUST move to 13
   when v0.4 takes main in: migration 11 -> 12 (rails, number only) then 12 -> 13 (rig), and its tests' schema asserts.
