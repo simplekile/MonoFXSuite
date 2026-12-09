@@ -1476,7 +1476,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-10, two bugs from the user's GUI check, to 111 (the user: "Cho kiểm luôn").** (1) Edit points drag
   preview: the 48 carried strands leave the carried outline on a big bend (hair_bang_01, a kinked S). (2) A double-click
   on a lock after Enter in the viewport ends the tool: its record says "the node is no longer selected" (x5), the node
-  deselected after `STATS["double"]` (Select, hit 21). Both on main. Trạng thái: ◐ 111.
+  deselected after `STATS["double"]` (Select, hit 21). Both on main. 111 (`9c95107`, not pushed): (1) stale strands,
+  not the carry: in Mesh display an edit grows no hair, so the cache's newest strands predate it; now only strands
+  that fit the current outline are carried (`carry.fits`), else spine + outline alone. (2) Enter enters the state
+  for the current node even unselected, and presses left to Houdini picked; now a double-click is always consumed,
+  a press right after it is ignored, and the node is reselected unless another node is. pytest 1640; GUI script
+  `accept_t172_dbl_gui.py` not run. Trạng thái: ✅ 9c95107 (111); ○ GUI check.
 
 - **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
   b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
