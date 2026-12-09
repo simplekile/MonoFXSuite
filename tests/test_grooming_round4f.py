@@ -204,3 +204,55 @@ def test_every_reader_of_the_split_catches_it_up_first():
     d = body("_defer_split")
     for need in ("_grows_any", "view_wanted", "PAINT", "territory_bake"):
         assert need in d, need
+
+
+# ---- the lead's review of f56b5c0 ---------------------------------------------------------------------------
+
+def test_the_caches_beside_the_undo_limit_are_shown_with_their_caps():
+    from tools.fx.grooming.layers import LayersMixin
+    use = {"bytes": 2 ** 30, "limit_bytes": 2 * 2 ** 30, "live_bytes": 2 ** 29, "undo_states": 3, "undo_bytes": 2 ** 29,
+           "side": [{"name": "Made mesh", "bytes": 50 * 2 ** 20, "cap": ga.MADE_KEEP_BYTES},
+                    {"name": "Splits for undo", "bytes": 78 * 2 ** 20, "cap": None, "count": "12 splits, all nodes"}],
+           "side_bytes": 128 * 2 ** 20, "side_cap_bytes": ga.MADE_KEEP_BYTES}
+    rows = dict(LayersMixin.usage_rows(use))
+    assert "outside the limit" in rows["Made mesh"] and "at most" in rows["Made mesh"]
+    assert "12 splits" in rows["Splits for undo"]
+    assert "Other caches" in LayersMixin.usage_text(use)
+    # every cache with a cap of its own is listed by the adapter
+    src = inspect.getsource(ga.side_caches)
+    for cap in ("MADE_KEEP_BYTES", "MESH_COLOR_KEEP_BYTES", "STACK_KEEP_BYTES", "_wholes()", "_frozen_by_token()"):
+        assert cap in src, cap
+
+
+def test_a_failed_catch_up_keeps_its_error_and_waits_for_the_next_write():
+    src = inspect.getsource(ga.catch_up_split)
+    assert "except Exception" in src and "_CATCH_UP_FAILED[" in src and "split_error(node)" in src
+    guard = inspect.getsource(ga._refuse_stale_split)
+    assert guard.index("split_error(top)") < guard.index("executeDeferred")     # no retry on every cook once it failed
+    # the panel says it once on the result line
+    from tools.fx.grooming import controller as ctl
+
+    class _View:
+        def __init__(self):
+            self.said = []
+
+        def set_message(self, text, error=False):
+            self.said.append((text, error))
+
+    class _Ad:
+        err = "ValueError: bad"
+
+        def split_error(self, node):
+            return self.err
+    c = ctl.GroomController.__new__(ctl.GroomController)
+    c.adapter, c.view, c.node = _Ad(), _View(), object()
+    c._say_split_error()
+    c._say_split_error()
+    assert c.view.said == [(ctl.SPLIT_FAILED_TEXT.format(err="ValueError: bad"), True)]
+
+
+def test_a_splice_refuses_geometry_with_groups():
+    src = inspect.getsource(ga._splice)
+    body = src.split('"""', 2)[2]
+    assert "pointGroups()" in body and "primGroups()" in body and "vertexGroups()" in body
+    assert body.index("return False") < body.index("plan = []")

@@ -240,6 +240,7 @@ def _floating_row(cm2: float, pending: bool = False) -> list[tuple[str, str]]:
 # it); meanwhile the numbers the split gives (strands, Thin under floating mesh) are the ones from before the edit
 PENDING_WORD = "(updating)"
 PENDING_HELP = "Regions are catching up with the last edit: this count is from before it and updates in a moment"
+SPLIT_FAILED_TEXT = "Regions could not catch up with the last edit ({err}); edit again or Update regions"
 
 
 def _cm(value: float) -> str:
@@ -501,6 +502,17 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         if self._publish_armed is not None and self._publish_armed != self._publish_risks(data):
             self._publish_armed = None  # what was hidden changed: the warning no longer says what is true
             self.view.set_publish_warning("")
+
+    def _say_split_error(self) -> None:
+        """t169f: a catch-up of the split that failed goes on the result line once (the adapter's `split_error`)."""
+        fn = getattr(self.adapter, "split_error", None)
+        try:
+            err = fn(self.node) if fn is not None and self.node is not None else ""
+        except Exception:
+            err = ""
+        if err and err != getattr(self, "_split_error_said", ""):
+            self.view.set_message(SPLIT_FAILED_TEXT.format(err=err), error=True)
+        self._split_error_said = err
 
     def _split_behind(self) -> bool:
         """t169f: the regions are catching up with a Mesh display edit (the adapter's `split_behind`)."""
@@ -2209,6 +2221,7 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
                 self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
             return
         self._node_lost = False
+        self._say_split_error()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
                 or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)

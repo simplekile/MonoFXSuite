@@ -2794,6 +2794,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     `grooming_store.part_keys` = (digest of everything but `SHARED_SKIP`, one digest a lock); measured injection is
     cached by token. Byte caps: `STACK_KEEP_BYTES` 64 MB, `MESH_COLOR_KEEP_BYTES` 128 MB. A key takes everything
     minus a skip list, never an allow list (`tests/test_grooming_round4f.py` fails on a read in no key).
+  - After the lead's review: the caches beside the hair cache (made mesh, mesh colour, effect rows, the whole merges,
+    the splits kept for undo) are listed by `side_caches` in `undo_cache_usage` and shown in Settings next to the
+    limit, each with its own cap, outside "Undo cache, GB" (Helen ~0.2 GB by `memoryusage`, shared data counted in
+    each). A catch-up that raises keeps its error per node with the `split_pending` text it failed on
+    (`split_error`): the status line and the panel's result line say it, the cook guard says it, and nothing
+    retries until the next write changes that text. `_splice` refuses a geometry with any group (signatures hold
+    attribute names, not group members).
   - Equal to ea2f752: eq.py on 4 scenes (base itself differs run to run on plain / loop; a second base run equals the
     new build byte for byte), meq, keq (keys and inputs per lock, 8 steps), nb_eq 30/30, defer_eq (undo / redo,
     reopen with a split behind).

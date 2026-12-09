@@ -459,7 +459,34 @@ def undo_cache_usage(node) -> dict:
     # in the limit's count
     use["capture_bytes"] = sum(_geo_bytes(g) for mode in ("hair", "hair_preview", "drag")
                                for g in cache.values(node.sessionId(), capture_slot(mode)))
+    use["side"] = side_caches(node)
+    use["side_bytes"] = sum(s["bytes"] for s in use["side"])
+    use["side_cap_bytes"] = sum(s["cap"] for s in use["side"] if s["cap"])
     return use
+
+
+def side_caches(node) -> list[dict]:
+    """t169f (the lead's review): what the node keeps beside the hair cache, each under a fixed cap of its own and
+    outside "Undo cache, GB": [{"name", "bytes", "cap"}] (bytes by `memoryusage`, an upper bound: shared attribute
+    data is counted in each; cap None = a count, not bytes). The panel shows them next to the limit."""
+    nid = node.sessionId()
+
+    def mem(g) -> int:
+        try:
+            return int(g.intrinsicValue("memoryusage"))
+        except (hou.Error, AttributeError):
+            return 0
+    from apps.houdini import grooming_fx
+    out = [{"name": "Made mesh", "bytes": made_store_bytes(node), "cap": MADE_KEEP_BYTES},
+           {"name": "Mesh colour", "bytes": sum(mem(g) for g in _color_store(nid).values()),
+            "cap": MESH_COLOR_KEEP_BYTES},
+           {"name": "Effect rows", "bytes": sum(grooming_fx._stack_store(nid)["bytes"].values()),
+            "cap": grooming_fx.STACK_KEEP_BYTES},
+           {"name": "Whole merges", "bytes": sum(mem(r["geo"]) for s, r in _wholes().items() if s[0] == nid),
+            "cap": None, "count": "the last of each, made mesh and mesh colour"},
+           {"name": "Splits for undo", "bytes": sum(mem(g) for g in _frozen_by_token().values()),
+            "cap": None, "count": f"{_FROZEN_KEEP} splits, all nodes"}]
+    return out
 
 
 def undo_cache_limit(top) -> int:
@@ -1030,12 +1057,43 @@ def _defer_split(node, data: model.GroomData) -> bool:
     return not _grows_any(node, data)
 
 
+_CATCH_UP_FAILED: dict = {}    # node session id -> (split_pending text it failed on, the error)
+
+
+def split_error(node) -> str:
+    """The error of the last catch-up of this node's split, while nothing was written since ("" = none)."""
+    got = _CATCH_UP_FAILED.get(node.sessionId()) if node is not None else None
+    parm = node.parm(config.SPLIT_PENDING_PARM) if got is not None else None
+    if got is None or parm is None or parm.eval() != got[0]:
+        return ""
+    return got[1]
+
+
 def catch_up_split(node) -> dict:
     """Runs the split left to catch up, undo off: puts back the split `base` names when an undo left another on the
-    node, then splits the pending locks. {} when nothing was pending."""
+    node, then splits the pending locks. {} when nothing was pending. A failure is kept with the pending text it
+    failed on (`split_error`), said on the status line, and not tried again until the next write changes that
+    text: {"error": text}."""
     st = split_pending(node)
     if st["valid"]:
         return {}
+    err = split_error(node)
+    if err:
+        return {"error": err}
+    text = node.parm(config.SPLIT_PENDING_PARM).eval()
+    try:
+        return _catch_up(node, st)
+    except Exception as e:      # a hou.Error or not: kept, said once, never retried on every cook
+        msg = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        _CATCH_UP_FAILED[node.sessionId()] = (text, msg)
+        _status(f"{config.HDA_LABEL}: " + SPLIT_FAILED_TEXT.format(err=msg), error=True)
+        return {"error": msg}
+
+
+SPLIT_FAILED_TEXT = "Regions could not catch up with the last edit ({err}); edit again or Update regions"
+
+
+def _catch_up(node, st: dict) -> dict:
     data = read_data(node)
     out: dict = {}
     with hou.undos.disabler():
@@ -3339,6 +3397,9 @@ def _refuse_stale_split(top, geo, groom: bool) -> None:
     grows = geo.primIntAttribValues("grows") if geo.findPrimAttrib("grows") is not None else ()
     if not groom and not any(grows):
         return
+    err = split_error(top)
+    if err:       # it failed: say why, and do not try again on every cook
+        raise hou.NodeError(SPLIT_FAILED_TEXT.format(err=err))
     if hou.isUIAvailable():
         try:
             import hdefereval
@@ -4388,8 +4449,11 @@ _SPLICE_IO = {
 def _splice(geo, offs: list, rows: list, news: list, olds: list) -> bool:
     """Writes each new part's values over its range of `geo` (a copy of the whole merge); the parts have the old
     parts' (`olds`) signatures, and an attribute whose values no new part changed is not read at all. False (geo left
-    as it is) when an attribute cannot be written in bulk."""
+    as it is) when an attribute cannot be written in bulk, or the geometry has a group (the parts' signatures hold
+    attribute names, not group members, which a splice would leave as the old parts had them)."""
     import numpy as np
+    if geo.pointGroups() or geo.primGroups() or geo.vertexGroups() or geo.edgeGroups():
+        return False
     plan = []
     for kind, attribs in (("pt", geo.pointAttribs()), ("pr", geo.primAttribs()), ("vx", geo.vertexAttribs())):
         col = {"pt": 0, "pr": 2, "vx": 4}[kind]
