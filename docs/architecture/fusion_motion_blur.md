@@ -285,12 +285,40 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   | curl particles inside | 0.0815 | 0.0189 | 0.0190 | 0.0258 / 0.0650 |
   | curl particles edge | 0.0608 | 0.0262 | 0.0262 | 0.0299 / 0.0421 |
 
-  Light in the particles' area: the Fuse 1.013-1.015 of Cycles', VectorMotionBlur 0.5 0.994-0.999.
-  Sharpness, as the mean |Laplacian| over particle pixels by speed:
-  - The Fuse stays sharper than Cycles at every speed: 0.142 against 0.110 at 4-8 px a frame, and 0.083
-    against 0.064 at 14-40 px. Its streaks come out somewhat short where many particles pass close together.
-  - VectorMotionBlur is softer than Cycles (0.074 and 0.044).
-  - Shadows of the particles on the ground stay sharp (vector 0), as in `--deep`.
+  That was with Depth Softness 2 %. Light in the particles' area was 1.013-1.015 of Cycles' for the Fuse and
+  0.994-0.999 for VectorMotionBlur 0.5.
+
+  Sharpness, the mean |Laplacian| over particle pixels at frame 24: Cycles 0.095, the Fuse 0.117 (sharper
+  at every speed), VectorMotionBlur 0.5 about 0.06 (softer). The Fuse's streaks came out short and bright.
+  Vector Scale 1.2 helped a little (0.0379 -> 0.0337) and Samples 128 not at all.
+
+  The cause was Depth Softness. 2 % of the depth is 18 cm at 9 m, many times a particle (3-7 cm across), so
+  touching particles counted as one surface in three places:
+  - the Edge pass, which hands a neighbour's path to a pixel (alone at 0.05 x: 0.0379 -> 0.0272);
+  - the gather's front / level test (0.0322);
+  - VecMean's depth test (0.0337).
+
+  All three at 0.1 % give 0.0215, with sharpness 0.095 and light 0.998, as Cycles. Allowing a level
+  neighbour only when it also moves alike barely helped (0.0359): in a curl flow, neighbours do move alike.
+  **The default is now 0.25 %** (was 2 %). Every acceptance check, frames as above:
+
+  | region (Fuse, two vectors) | 2 % | 0.25 % | 0.1 % |
+  |---|---|---|---|
+  | curl particles inside | 0.0189 | 0.0158 | 0.0157 |
+  | curl particles edge | 0.0262 | 0.0152 | 0.0143 |
+  | `--deep` sparks near inside | 0.2910 | 0.2552 | 0.2495 |
+  | `--deep` debris edge | 0.0440 | 0.0424 | 0.0429 |
+  | `--dof` MB alone vs Cycles MB | 0.0170 | 0.0163 | 0.0162 |
+  | `--blender3d` cube edge | 0.0040 | 0.0037 | 0.0037 |
+  | `--blender3d` torus inside | 0.0099 | 0.0102 | 0.0102 |
+  | `--fan` 60 deg/frame inside | 0.0470 | 0.0486 | 0.0488 |
+  | `--deep` debris inside | 0.0355 | 0.0363 | 0.0364 |
+
+  Particles and edges gain. The inside of a solid surface loses 1-3 %: its own pixels, seen at an angle,
+  differ in depth by more than 0.25 % and are no longer averaged as one. Fusion 3D's 11 frames stay at
+  0.0225 at all three values (the cards there lie far apart in depth). 0.25 % over 0.1 % keeps that margin
+  for surfaces at a grazing angle; for a scene of large solid objects, 1-2 % is a little better.
+  Shadows of the particles on the ground stay sharp (vector 0), as in `--deep`.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.

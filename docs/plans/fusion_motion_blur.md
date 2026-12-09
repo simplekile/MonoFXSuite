@@ -98,7 +98,8 @@ Pick: 1 (Claude's call, the user asked for the engine method; to confirm with th
   so a correct render needs no change.
 - **Max Blur (px)**, default 64: longer vectors are capped (length, not direction).
 - **Samples**, default 16 (Quality: 8-64). Static per-pixel jitter (no flicker, as MonoFX DOF's spiral).
-- **Depth Softness**, default 2 % of depth: how far apart two depths must be to count as front / back.
+- **Depth Softness**, default 0.25 % of depth (2 % until 2026-12-09, see the `--curl` notes in
+  `docs/architecture/fusion_motion_blur.md`): how far apart two depths must be to count as front / back.
 - **View**: Result / Vectors (hue = direction, brightness = length) / Tile max / Front-back (red front,
   green same, blue back).
 - Proxy: vectors and Max Blur are pixels of the full frame, scaled by `Width / OriginalWidth`

@@ -1287,7 +1287,9 @@ function Create()
 
 	self:BeginControlNest("Quality", "QualityNest", false, {})
 	InSamples = number_input("Samples", "Samples", 32, 8, 128, { INP_Integer = true, INP_MinAllowed = 2, INP_MaxAllowed = 256 })
-	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 2, 0.1, 10, { INP_MinAllowed = 0.01 })
+	-- 0.25 %, not 2: 2 % of the depth (18 cm at 9 m) is many times a small particle, so particles packed close
+	-- were taken as one surface and their streaks came out short and bright (Blender curl particles, --curl)
+	InDepthSoft = number_input("Depth Softness (%)", "DepthSoft", 0.25, 0, 10, { INP_MinAllowed = 0.01 })
 	InTileJitter = number_input("Tile Blend", "TileJitter", 1, 0, 1, { INP_MinAllowed = 0, INP_MaxAllowed = 1 })
 	self:EndControlNest()
 
