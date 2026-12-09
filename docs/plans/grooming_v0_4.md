@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, quick shade build (107; the user's picks: layout C, ribbons for every lock while Shade is on,
+  groom-wide look as HDA parms, a Principled hair material in the HDA with 5 roughness copies picked per strand, no
+  baked highlight).** Schema numbers on the v0.3.x line (lead's call): 11 Measured, 12 rails (106), **13 an optional
+  `viewport_color` on lock / group overrides (107, merged after 106)**; v0.4's rig record moves to **14**.
+  Trạng thái: ◐ 107 (quick shade).
+
 - **2026-12-09, sparse hair where a lock widens (107 found, 106 checked).** 15 Helen locks under 60 % of the median
   strands per area at u 0.5 (`t166_shading/NOTES.md`). Most is older than the rails (back_12 / 02, bang_01, base_09
   the same before): that is the planned Multiply "Fill" effect, left there. The rails made two worse (hair_back_20
@@ -1509,7 +1515,7 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 - **2026-12-09, build strands on the rails into the HDA (the user: "Làm vào HDA").** To 106 on
   `claude/grooming-v03x-measure-loops-e752f6`. Schema (lead's call): the v0.3.x line takes 12 for the rail data, as it
-  reaches main first; **v0.4's rig record moves from 12 to 13** when this lead takes main in. Also the Goat tube cards'
+  reaches main first; **v0.4's rig record moves from 12 to 13** (later 14, see above) when this lead takes main in. Also the Goat tube cards'
   inner strands ending inside the end face and neck_19's strays. Trạng thái: ◐ 106 (rails into HDA).
 
 - **2026-12-09, strands on the rails: the try works, not built (106; sandbox `t165_loops/py/rails_try.py`, sheets
