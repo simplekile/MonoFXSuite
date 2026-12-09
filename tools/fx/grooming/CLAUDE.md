@@ -1627,7 +1627,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     only when its text changes and cleared in `_close` (t172b, the user: the status line flickered while Edit points
     was on). Since 318a8f3 `show()` wrote it with `hou.ui.setStatusMessage` on every update, a line Houdini also
     writes the state's own prompt to. One-off messages still go through `_say` (status message).
-  - Nothing may loop with the mouse still (t172c, the user: CPU high with Edit points idle). The panel's poll draws
+  - Nothing may loop with the mouse still (t172c, the user: CPU high and the status line flickering with Edit points
+    idle). The cause, measured in GUI Houdini on Helen: `_show_toolbar` wrote the hidden Tip taper field on every
+    show, and Houdini echoed the write back as `onParmChangeEvent("taper", 0.0)`. `field_change` found no change and
+    returned {}, which `onParmChangeEvent` took for a refused value, so it showed again.
+    - Before: ~225 events and 19 shows a second, each a viewport + HUD redraw (and, before t172b, a status line
+      write), 0.53 core idle (0.11 with the tool off).
+    - Now (`points_keys.field_echo`: an echo shows nothing; `bar_put`: a toolbar parm is written only when its text
+      changed): 0 events, 0 shows, 0 draws over 10 s, 0.16 core.
+    - The docstring's "writing it calls no onParmChangeEvent" was wrong for that field.
+    Also guarded (not the cause measured; no loop was seen): the panel's poll draws
     lost overlays again at most `OVERLAY_RETRIES` (2) times in a row for one tool, setting and viewer state
     (`adapter.viewer_states`). Before, a viewer that disabled the new drawables at once got the scalp / source mesh
     copied and drawn every 400 ms. `onDraw` empties the rings and grips once outside Section, not on every draw.
