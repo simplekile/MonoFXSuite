@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, GUI check build: 108 + 107 + 109 (the user: "Merge, open GUI").** Sandbox `t170_user_check/suite`
+  b750b51 (af13ec9 + 3093be9 + ea2f752, HDA rebuilt, not for push); the user's unsaved check edits kept as
+  `work/helen_live_check_r2.hiplc`, which the new Houdini opens (MCP 8101, secondary screen). pytest 1669 passed; one
+  failed: the auto-key listing test lacks 108's `owner_div` read in region_frame (covered by rk; add it when 108 and
+  109 meet on main). Trạng thái: ◐ the user's GUI check.
+
 - **2026-12-10, lead review of the caches; 109 fixed it (`ea2f752`, not pushed).** The automatic roots' key (1de6212)
   lacked `oval_ctx`: a Spread 0 Share lock kept old roots when an Exclusive neighbour changed (hair_base_13 beside
   hair_base_12, Exclusive off: 66 cached strands, none on a regrow). Pre-existing too: `oval_ctx` hashed owners
