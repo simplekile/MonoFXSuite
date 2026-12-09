@@ -1461,6 +1461,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-09, lead 105 takes over from 077** (branch `claude/grooming-lead-105-b5a255`, from 88055dc). 083 told to
+  send its final report to 105. 076 is done: its last fixes (1ca7345, c53e5d2, 962eee8: tight panel at UI 1.5, s0 /
+  p10b pass) are already in `claude/grooming-v03x-measured`; its "needs input" mark is only its closing box, nothing
+  waits on it. Archive 076 only with the user's yes. Still on the user: slope cap pick; push + PR of
+  `claude/grooming-v03x-measured` after PR #88.
+
 - **2026-12-09, X-ray mode picked (the user: "Ok thay cho dim").** While editing, the other locks show by a switch
   Ghost (default) / Outline / Nearby / Hidden, plus an X-ray toggle for the edited lock. Ghost = smooth shaded, no
   wire, translucent, in each lock's own colour at 0.2 (it takes Dim's place, which kept lock colours; sheet
