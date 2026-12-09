@@ -1466,8 +1466,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   per-strand random, plus a Kajiya-Kay highlight from the camera (full Helen 0.40-0.49 s, so recomputed when the camera
   stops, not per frame). Lock colour becomes an overlay (~35 % opacity) over the shading, not a mode of its own.
   Strands drawn at their real width: detail `gl_shadeopencurves = 1` + `width` (packed bands still ignore width).
-  The earlier mockups (A / B / C) are out of date. Karma Look test: open, secondary. Trạng thái: ◐ 107 (new mockups
-  after the Look test call).
+  The earlier mockups (A / B / C) are out of date. Karma Look test dropped for now (the user, same day). Quick
+  shade mockups v2 (A Color tab per lock / B one look in the view bar / C B + a viewport colour per lock) on 107's
+  page, the user picking in 107. Trạng thái: ◐ 107 (mockup pick).
 
 - **2026-12-09, rails fill fixed (106, d3de372 on bbdeb2f, not pushed).** Strands sit across the width by the rails'
   width offset and between the chains by depth, rails picked once at mid-lock; back_08 filled to the card's outline,
