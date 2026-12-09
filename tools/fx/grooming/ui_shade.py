@@ -243,3 +243,64 @@ class LookPane(QWidget):
                 self.color_btn.setText(named[0] if named else "Custom")
         finally:
             self._filling = False
+
+
+def viewport_color_row(ui, props: dict, lay) -> None:
+    """Settings › Viewport color (schema 13), a group's or the selected locks': a swatch button with the hair presets,
+    Custom… and None (Reset: the value comes from the group again, or the groom's hair colour). Bold = set here."""
+    row = props.get("viewport_color_row")
+    if not row:
+        return
+    from tools.fx.grooming import ui_effects as E
+    z = ui.z
+    b = QToolButton()
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    b.setProperty("toggle", True)
+    b.setMinimumHeight(max(24, z.px(28)))
+    b.setAccessibleName("Viewport color")
+    v = row.get("value")
+    if row.get("mixed"):
+        text = "mixed"
+    elif v is None:
+        text = "Hair color"
+    else:
+        named = [n for n, rgb in HAIR_PRESETS if all(abs(a - c) < 2e-3 for a, c in zip(rgb, v))]
+        text = named[0] if named else "Custom"
+    if v is not None and not row.get("mixed"):
+        b.setIcon(_swatch(v, z.px(14)))
+    b.setText(f"  {text}")
+    source = row.get("source")
+    b.setToolTip(row["tip"] + (f". From {source}" if source else (". Set here" if row.get("own") else "")))
+    if row.get("own"):
+        f = b.font()
+        f.setWeight(f.Weight.DemiBold)
+        b.setFont(f)
+    m = ui._menu()
+    for name, rgb in HAIR_PRESETS:
+        m.addAction(_swatch(rgb, z.px(14)), name).triggered.connect(
+            lambda _c=False, c=rgb: ui._fire("set_viewport_color", c))
+    m.addSeparator()
+    m.addAction("Custom…").triggered.connect(lambda: _custom_viewport_color(ui, v))
+    none = m.addAction("None (Reset)")
+    none.setEnabled(bool(row.get("own")))
+    none.triggered.connect(lambda: ui._fire("reset_viewport_color"))
+    b.setMenu(m)
+    holder = QWidget()
+    hh = QHBoxLayout(holder)
+    hh.setContentsMargins(0, 0, 0, 0)
+    hh.addWidget(b)
+    hh.addStretch(1)
+    lay.addWidget(E._row(ui, "Viewport color", holder, row["tip"]))
+
+
+def _custom_viewport_color(ui, now) -> None:
+    """Qt's colour dialog, modeless (a modal one would block Houdini); its pick is one undo step."""
+    dlg = getattr(ui, "_viewport_color_dialog", None)
+    if dlg is None:
+        dlg = QColorDialog(ui.window())
+        dlg.colorSelected.connect(lambda c: ui._fire("set_viewport_color", (c.redF(), c.greenF(), c.blueF())))
+        ui._viewport_color_dialog = dlg
+    dlg.setCurrentColor(QColor.fromRgbF(*(now or config.SHADE_LOOK["shade_color"][1])))
+    dlg.show()
+    dlg.raise_()

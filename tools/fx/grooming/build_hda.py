@@ -3156,6 +3156,8 @@ if (hasprimattrib(0, "Alpha")) {
 float u = float(vertexprimindex(0, vtx)) / float(nv - 1);
 int sid = prim(0, "id", pr);
 vector c = chv("../shade_color");
+vector own = prim(0, "shade_cd", pr);       // the lock's Viewport color (schema 13), -1 = none
+if (own.x >= 0) c = own;
 c *= lerp(chf("../shade_root_dark"), 1.0, smooth(0.0, max(chf("../shade_root_len"), 1e-3), u));
 c *= lerp(1.0, chf("../shade_tip_light"), u);
 c *= 1.0 + (rand(sid * 13.37 + 0.5) - 0.5) * 2.0 * chf("../shade_random");
@@ -3165,10 +3167,17 @@ v@Cd = lerp(c, lockc, chf("../shade_overlay"));
 VEX_SHADE_MATERIAL = """// Quick shade: one of SHADE_MATERIALS Principled hair materials a strand, at random (the viewport reads no
 // per-strand roughness, so the roughness steps are materials); the viewport draws curves as ribbons of their width
 if (@primnum == 0) setdetailattrib(0, "gl_shadeopencurves", 1);
+v@shade_cd = {-1, -1, -1};
 if (primvertexcount(0, @primnum) < 2) return;
 if (hasprimattrib(0, "Alpha")) {
     float al = prim(0, "Alpha", @primnum);
     if (al < 0.999) return;
+}
+// the lock's Viewport color (schema 13: lock > group), looked up once a strand on the spines; -1 = none
+int sp = findattribval(1, "prim", "lock_id", i@lock_id);
+if (sp >= 0) {
+    vector vc = prim(1, "shade_cd", sp);
+    v@shade_cd = vc;
 }
 int sid = prim(0, "id", @primnum);
 int b = min(int(floor(rand(sid * 7.31 + 0.17) * %(n)d)), %(n)d - 1);
@@ -3183,15 +3192,15 @@ def shade_rough_expr(i: int) -> str:
             'ch("../../shade_rough_min"), 1)' % (i, float(n - 1)))
 
 
-def _shade_branch(sub, name, src, mats):
-    """Quick shade after a hair colouring wrangle: the colour per point, a material per strand, prim Cd off (the
-    point colour is what the viewport draws), on a switch read only while `shade` is on."""
-    col = _wrangle(sub, name + "_color", VEX_SHADE_COLOR, POINT, [src])
-    mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [col])
+def _shade_branch(sub, name, src, mats, spines):
+    """Quick shade after a hair colouring wrangle: a material and the lock's Viewport color per strand, the colour
+    per point, prim Cd off (the point colour is what the viewport draws), on a switch read only while `shade` is on."""
+    mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [src, spines])
     root = hou.StringParmTemplate("mat_root", "Material path root", 1)
     mat.addSpareParmTuple(root)
     mat.parm("mat_root").setExpression('opfullpath("../%s") + "/hair_r"' % mats.name(), hou.exprLanguage.Hscript)
-    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [mat], primdel="Cd")
+    col = _wrangle(sub, name + "_color", VEX_SHADE_COLOR, POINT, [mat])
+    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [col], primdel="Cd shade_cd")
     sw = _node(sub, "switch", name + "_on", [src, clean])
     sw.parm("input").setExpression('ch("../%s")' % config.SHADE_PARM)
     return sw
@@ -4780,7 +4789,7 @@ def build_network(sub) -> None:
     # loop on every edit in Mesh display (Helen: 20-60 ms an edit, most of a drag tick's cook besides the made mesh)
     # Quick shade (t166, view state `shade`): the strands in one hair colour under a Principled hair material
     shade_mats = _shade_materials(sub)
-    packed_shade = _shade_branch(sub, "hair_shade", packed_col, shade_mats)
+    packed_shade = _shade_branch(sub, "hair_shade", packed_col, shade_mats, spines)
     packed_in = _node(sub, "switch", "hair_in_use", [nothing_shown, packed_shade])
     packed_in.parm("input").setExpression('detail("../display_modes", "any_hair", 0)')
     disp_fast = _node(sub, "merge", "display_fast", [mesh_col, guide_col, packed_in])
@@ -4857,7 +4866,7 @@ def build_network(sub) -> None:
     deformed.parm("input").setExpression('detail("../deform_keys", "deform_cached", 0)')
     hair_col_d = _wrangle(sub, "hair_color_deformed", VEX_HAIR_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
                           [deformed, spines, focus])
-    hair_shade_d = _shade_branch(sub, "hair_shade_deformed", hair_col_d, shade_mats)
+    hair_shade_d = _shade_branch(sub, "hair_shade_deformed", hair_col_d, shade_mats, spines)
     deform = _node(sub, "merge", "deformed_display", [mg_deform, hair_shade_d])
     # two switches: an hscript if() evaluates both sides, so one expression read ANIM_HAIR (unpacking the
     # anim USD) on every frame even with Shot deform off

@@ -92,8 +92,8 @@ def test_a_strand_picks_one_of_the_materials() -> None:
 def test_both_displays_go_through_the_shade_switch() -> None:
     import inspect
     src = inspect.getsource(build_hda)
-    assert '_shade_branch(sub, "hair_shade", packed_col, shade_mats)' in src
-    assert '_shade_branch(sub, "hair_shade_deformed", hair_col_d, shade_mats)' in src
+    assert '_shade_branch(sub, "hair_shade", packed_col, shade_mats, spines)' in src
+    assert '_shade_branch(sub, "hair_shade_deformed", hair_col_d, shade_mats, spines)' in src
     assert "sw.parm(\"input\").setExpression('ch(\"../%s\")' % config.SHADE_PARM)" in src
 
 
@@ -222,3 +222,64 @@ def test_the_display_menu_has_shade(app, prefs) -> None:
     assert len(acts) == 1 and not acts[0].isChecked()
     acts[0].trigger()
     assert adapter.shade
+
+
+# ---------------------------------------------------------------------------
+# schema 13: a lock's / group's Viewport color
+# ---------------------------------------------------------------------------
+def test_viewport_color_is_inherited_lock_over_group_and_absent_is_none() -> None:
+    from tools.fx.grooming.model import GroomData, Group, Lock
+    data = GroomData(locks=[Lock(id=1, name="a", group="g"), Lock(id=2, name="b", group="g"),
+                            Lock(id=3, name="c", group="h")],
+                     groups=[Group(id="g", name="G"), Group(id="h", name="H")])
+    data.group("g").overrides["viewport_color"] = [0.8, 0.6, 0.2]
+    data.lock(2).overrides["viewport_color"] = [0.1, 0.2, 0.3]
+    again = GroomData.from_json(data.to_json())
+    assert again.resolve_viewport_color(1) == (0.8, 0.6, 0.2)
+    assert again.resolve_viewport_color(2) == (0.1, 0.2, 0.3)
+    assert again.resolve_viewport_color(3) is None
+    assert "viewport_color" not in again.resolve(2)                 # never in a lock's settings or its key
+    out = ga.lock_display_attribs(again, [1, 2, 3, -1])
+    assert out["shade_cd"] == [(0.8, 0.6, 0.2), (0.1, 0.2, 0.3), ga.NO_SHADE_COLOR, ga.NO_SHADE_COLOR]
+    assert "shade_cd" in ga._KEY_SKIP_ATTRIBS
+
+
+def test_a_bad_viewport_color_is_dropped_and_values_are_clamped() -> None:
+    from tools.fx.grooming import model
+    assert model._clean_overrides({"viewport_color": [2, -1, 0.5]}) == {"viewport_color": [1.0, 0.0, 0.5]}
+    for bad in ([1, 2], "red", [1, float("nan"), 0], [True, 0, 0]):
+        assert model._clean_overrides({"viewport_color": bad}) == {}
+
+
+def test_schema_12_opens_as_13_and_reads_the_same() -> None:
+    from tools.fx.grooming import model
+    assert model.SCHEMA == 13
+    out = model.migrate({"schema": 12, "locks": []})
+    assert out["schema"] == 13 and set(out) == {"schema", "locks"}
+
+
+def test_the_shade_reads_the_locks_viewport_color() -> None:
+    assert 'prim(1, "shade_cd", sp)' in build_hda.VEX_SHADE_MATERIAL
+    assert "if (own.x >= 0) c = own;" in build_hda.VEX_SHADE_COLOR
+
+
+def test_settings_show_a_viewport_color_row_for_a_group_and_locks(app, prefs) -> None:
+    adapter, ui, c = _panel(app)
+    data = adapter.read_data(None)
+    gid = data.groups[0].id
+    c.select(ctl.SEL_GROUP, (gid,))
+    row = c.properties()["viewport_color_row"]
+    assert row["value"] is None and not row["own"]
+    assert c.set_viewport_color((0.45, 0.16, 0.07))                 # one write
+    lid = [lk.id for lk in adapter.read_data(None).locks if lk.group == gid][0]
+    c.select(ctl.SEL_LOCKS, (lid,))
+    row = c.properties()["viewport_color_row"]
+    assert row["value"] == (0.45, 0.16, 0.07) and not row["own"] and row["source"]
+    c.select(ctl.SEL_DEFAULTS, ())
+    assert "viewport_color_row" not in c.properties()               # All locks has none (lock > group > none)
+    c.select(ctl.SEL_GROUP, (gid,))
+    assert c.reset_viewport_color()
+    assert adapter.read_data(None).resolve_viewport_color(lid) is None
+    assert not c.reset_viewport_color()                              # nothing left to reset: no undo step
+    with pytest.raises(ValueError):
+        c.set_viewport_color(("red", 0, 0))

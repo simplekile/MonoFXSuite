@@ -723,7 +723,8 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
                                         "measured": measured + outside, "attribs": attribs})
-        return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
+        # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
+        return self.shade_props(data, self.effects_lock_props(data, props))
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
@@ -2288,7 +2289,8 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_xray", controller.set_xray)
     ui.on("set_others_mode", controller.set_others_mode)
     ui.on("set_edit_xray", controller.set_edit_xray)
-    for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look"):   # t166
+    for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look",   # t166
+                 "set_viewport_color", "reset_viewport_color"):
         ui.on(name, getattr(controller, name))
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)

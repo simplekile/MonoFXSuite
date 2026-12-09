@@ -2665,7 +2665,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     - Shade on, hair full: 0.28 s the first time, 0.21 s again (shade off 11.2 s cold, the groom's own cook).
     - Shade on, preview: 0.035 s.
     - An overlay or look edit costs 0.02 s; a roughness edit costs 0 (material only). No lock regrown.
-  - Not in this round:
-    - The per-lock / per-group "Viewport color" row of layout C needs record data (`groom_data` schema), which the
-      lead must give.
-    - Thin locks: 106 fixes them by hand.
+  - Thin locks: not this tool's round; 106 fixes them by hand.
+  - GUI Houdini (2026-12-09): the HDA's `hair_mats` Principled materials shade the strands in the Vulkan viewport
+    as ribbons with a live highlight, the lock colour over them.
+- Viewport color, `groom_data` schema 13 (the lead's OK, 2026-12-09; the v0.4 rig record moves to 14):
+  - The override `viewport_color` [r, g, b] (0..1, clamped) is optional on a lock or a group, never on All locks.
+  - It is inherited lock > group > none (`GroomData.resolve_viewport_color`). Absent means the groom's Hair color.
+    Migration 12 -> 13 only changes the number.
+  - It is not a setting: `numeric()` leaves it out, so it is in no lock's key and never in the hair or the publish.
+  - The adapter writes it as the spine prim `shade_cd`, (-1, -1, -1) for none, listed in `_KEY_SKIP_ATTRIBS`.
+  - `hair_shade_material` (input 1 = SPINES) copies `shade_cd` to each strand with `findattribval` on `lock_id`.
+  - `hair_shade_color` uses it in place of the Hair color, before the root / tip / random / lock-colour overlay.
+  - `shade_cd` is deleted with prim Cd.
+  - An edit recooks only the shade branch: 0.5 s on 10 k strands, no lock regrown.
+  - Panel: Settings › "Viewport color" row (`ui_shade.viewport_color_row`):
+    - A swatch button with a menu: the hair presets, Custom… (modeless QColorDialog), None (Reset).
+    - Bold = set here; the tooltip says where an inherited value comes from.
+    - One undo step a change (`ShadeMixin.set_viewport_color`); nothing to reset writes nothing.

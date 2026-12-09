@@ -111,7 +111,7 @@ _SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
     n + c for n, v in config.SHADE_LOOK.items() for c in (("r", "g", "b") if isinstance(v[1], tuple) else ("",))}
 _KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
-_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_match", "cached", "cache_key",
+_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "shade_cd", "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
@@ -651,10 +651,13 @@ def edit_section_values(data: model.GroomData, lock_ids: Sequence[int]) -> tuple
     return widths, thicks
 
 
+NO_SHADE_COLOR = (-1.0, -1.0, -1.0)   # shade_cd of a lock with no Viewport color (Quick shade: the hair colour)
+
+
 def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict[str, list]:
     """Per spine prim (lock id or -1): name, group, colours, visibility and every resolved setting.
     What the in-network "assign" Python SOP writes, kept here so it is testable."""
-    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "visible",
+    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "shade_cd", "visible",
                                            "lock_match", "root_flip", "excluded", "row_display",
                                            *model.SETTING_KEYS)}
     for lid in lock_ids:
@@ -665,6 +668,9 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         out["group"].append(lk.group if lk else "")
         out["lock_cd"].append(lock_color(lid))
         out["group_cd"].append(tuple(g.color) if g else UNDETECTED_COLOR)
+        # schema 13: the Viewport color Quick shade draws the lock in (lock > group), -1 = the groom's hair colour
+        vc = data.resolve_viewport_color(lid) if lk is not None else None
+        out["shade_cd"].append(tuple(vc) if vc is not None else NO_SHADE_COLOR)
         out["visible"].append(int(lk is not None and lk.shown(g)))
         out["lock_match"].append(lk.match if lk else "undetected")
         out["root_flip"].append(int(lk is not None and lk.root_flip))
@@ -2131,7 +2137,7 @@ def cook_assign(sop) -> None:
     for key in ("name", "group", "lock_match"):
         geo.addAttrib(hou.attribType.Prim, key, "")
         geo.setPrimStringAttribValues(key, attrs[key])
-    for key in ("lock_cd", "group_cd"):
+    for key in ("lock_cd", "group_cd", "shade_cd"):
         geo.addAttrib(hou.attribType.Prim, key, (0.0, 0.0, 0.0))
         geo.setPrimFloatAttribValues(key, [c for rgb in attrs[key] for c in rgb])
     for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1)):

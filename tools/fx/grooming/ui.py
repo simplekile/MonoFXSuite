@@ -3095,7 +3095,7 @@ class GroomingUI(QWidget):
             self._setting_rows[s["key"]] = row
             return row
 
-        if props.get("settings") or props.get("section_row"):
+        if props.get("settings") or props.get("section_row") or props.get("viewport_color_row"):
             w, pl = page()
             own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(level, "")
             if own and not self._narrow:   # narrow: the source column's tooltip says it
@@ -3110,6 +3110,7 @@ class GroomingUI(QWidget):
             for s in props.get("settings") or []:
                 pl.addWidget(setting_row(s))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
+            SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
             pages["settings"] = w
