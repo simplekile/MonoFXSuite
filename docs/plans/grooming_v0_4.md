@@ -1461,6 +1461,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 
 ## 10. Handoff between sessions and accounts (newest first; whichever account is lead keeps it)
 
+- **2026-12-10, 109 round 3 done (`0b99e15`, not pushed).** `made_mesh` is a Python SOP that runs the same VEX only on
+  locks whose key changed (`grooming_adapter.cook_made_mesh`); output 2 equal at every step. Mesh display edits
+  0.73-0.93 -> 0.22-0.28 s, drag ticks ~0.78 -> ~0.21 s. Hair display unchanged (twist / section ~0.24, mid ~0.46,
+  width ~0.6 s). The cheaper root_pick (Lloyd in wrangles) was bit-equal but slower (mid 471 -> 600 ms) and dropped;
+  left: Lloyd in numpy, or the oval layout cached per lock. Readers share the parsed groom (`grooming_store.view`).
+  Noted: strands differ a little between two runs of the same build on a few locks, single-thread too (old as well).
+  pytest 1658, accept mesh_display 3/3, no GUI. Note `t169d_round4.md`. Trạng thái: ✅ 0b99e15 (109); ○ GUI turn; ○ merge.
+
 - **2026-12-10, 109 round 2 done (`claude/grooming-edit-speed-9a4a90` 1de6212, not pushed).** groom_data's records
   moved to `measured_data` with a cached store (`grooming_store`), a Territory guard (`keys_hold`), the automatic
   roots keyed on what they read, drag ticks reuse the first tick's roots. Hair display, dense Helen: twist / section
@@ -1468,7 +1476,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   pytest 1657, accept territory / persist / scalp_only 56. Mesh display is not realtime: ~0.8-0.9 s an edit, 650 ms
   of it in `made_mesh` (`VEX_DRAWN_CARDS`, one detail wrangle rebuilding every lock). Left: made_mesh per lock,
   a cheaper root_pick (mid / width), the fixed nodes (assign_locks / fx_stack / lock_keys ~75 ms) for < 0.1 s ticks,
-  and one GUI turn for the viewport draw. Note `t169c_round3.md`. Trạng thái: ✅ 1de6212 (109); ◐ 109 round 3: made_mesh per lock, root_pick (the user: "1").
+  and one GUI turn for the viewport draw. Note `t169c_round3.md`. Trạng thái: ✅ 1de6212 (109); ✅ 0b99e15 round 3 (see the 2026-12-10 entry above).
 
 - **2026-12-09, overlap mockup B picked (the user, in 110).** A Preset row (Add | Blend | Split | Win) above the
   Strength / Edge / Stack sliders; mockups and note in sandbox `t171_overlap_mockup/`. Built in the rename round.
