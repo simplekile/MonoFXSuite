@@ -1487,7 +1487,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   the Influence layer (gone in v0.4) in the sample Skin stack, the legend that knows only "this lock" and "tool
   default" (group-set values need their own mark), "Effects stack" on a Skin stack, a Custom state when the overlap
   sliders match no preset, the picked-tab bar not visible, the Strength mask button's tooltip and state.
-  Trạng thái: ◐ 109 fixes; ◐ design v13.
+  109 fixed all three in 08dc6fc (not pushed): Settings shows the side caches with their caps, a failed catch-up keeps
+  its error on the status line and waits for the next write, `_splice` refuses geometry with groups; pytest 1669, meq.
+  Trạng thái: ✅ 08dc6fc (109); ✅ design v14.
 
 - **2026-12-10, panel design picked (the user, via the design session: "chọn A, làm cả hai đề xuất"; mockup v11,
   `E:/00 Project/.claude/mockups/grooming_redesign_v11.png`).** (1) A: no activation column, the eye column stays
