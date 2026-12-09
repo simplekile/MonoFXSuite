@@ -3,9 +3,12 @@
 The user saw Houdini's CPU high and its status line flicker with Edit points on, no mouse moving. This probe counts
 what can run by itself between two calls, with the mouse left alone:
 
-    import tests.houdini.grooming.probe_t172c_idle as p; p.mark()      # Edit points on, Display > Scalp on
-    # wait ~10 s, touch nothing
-    import tests.houdini.grooming.probe_t172c_idle as p; p.report()    # -> dict, also written to $T172C_OUT
+    # 1st call (Edit points on, Display > Scalp on): load this file by path, keep it on hou.session
+    import hou, importlib.util as u
+    s = u.spec_from_file_location("probe_t172c", r"<suite>/tests/houdini/grooming/probe_t172c_idle.py")
+    p = u.module_from_spec(s); s.loader.exec_module(p); hou.session.t172c = p; p.mark()
+    # wait ~10 s, touch nothing; 2nd call:
+    hou.session.t172c.report()      # -> dict, also written to $T172C_OUT
 
 `report()` gives the process CPU over the wait (share of one core, from GetProcessTimes), the state's draws
 (`STATS["ondraw"]`, present only in the t172c build), the panel's overlay redraws (`overlay_redraws`, t172c), the
