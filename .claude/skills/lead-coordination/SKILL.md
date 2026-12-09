@@ -48,6 +48,7 @@ This page adds what MonoFXSuite learned leading Grooming (077, 2026-12-04 to 12-
 - Around 150 turns / 250k context, at a natural end: write a handoff entry at the top of the plan's handoff section
   (branches with heads, test results with run folders, each child's queue, what waits on the user, sessions not to
   archive), commit, start the new lead with a brief that points at that entry.
-- The app cannot re-parent sessions: children keep reporting to the old lead. Tell each running child to send its final
-  report to the new lead by SendMessage; new work goes to sessions the new lead starts. The old lead answers later
-  notes in one line and is archived only with the user's yes, after its children finish.
+- A session started by start_session nests under its starter and reports to it. Start the new lead, then
+  `detach_session` it (top level, its own reports), and detach each running child too, after telling it to send its
+  reports to the new lead by SendMessage: the app cannot re-parent, but detaching stops the old lead being woken.
+  New work goes to sessions the new lead starts. The old lead is archived only with the user's yes.
