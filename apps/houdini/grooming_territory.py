@@ -44,6 +44,9 @@ ATTR_BAKED_LAYERS = "territory_baked_layers"   # detail JSON {paint layer id: {"
 ATTR_BAKED_TOKEN = "territory_baked_token"     # detail string: which bake (the per-prim tables are kept by it)
 ATTR_OVAL = "territory_oval"              # detail int array: the locks of Spread 0, whose roots stay inside their root oval
 ATTR_OVAL_FRAMES = "territory_oval_frames"   # detail float array: per lock of ATTR_OVAL its root, a, b, sa, sb (11)
+ATTR_TAKE_FRAMES = "territory_take_frames"   # detail float array: per lock of ATTR_OVAL_TAKE its root oval (11, as
+                                             # ATTR_OVAL_FRAMES): t168, every root of a lock that is not Exclusive
+                                             # stays out of these (whorl_tag's take_ex, the loop's take_keep)
 ATTR_OVAL_TAKE = "territory_take_locks"     # detail int array: the Exclusive locks (Take), written with ATTR_OVAL: an
                                             # oval lock's roots stay off the skin of its oval an Exclusive lock holds
 BAKED_NAME = "Baked split"
@@ -491,6 +494,15 @@ def _common(node, data, p, frozen) -> None:
         frozen.setGlobalAttribValue(ATTR_OVAL, oval)
         frozen.setGlobalAttribValue(ATTR_OVAL_TAKE, sorted(int(i) for i in p["take"]))
         frozen.setGlobalAttribValue(ATTR_OVAL_FRAMES, oval_frames(oval, p["roots"], p["radii"]))
+    take = sorted(int(i) for i in p["take"] if i in p["roots"])
+    if take or frozen.findGlobalAttrib(ATTR_TAKE_FRAMES) is not None:
+        # t168 (the lead, for the user, 2026-12-09): the Exclusive locks' root ovals, whatever their Root spread, so
+        # the loop keeps every root of the other locks of their group out of them (not only skin prims by centre)
+        for name, kind in ((ATTR_OVAL_TAKE, hou.attribData.Int), (ATTR_TAKE_FRAMES, hou.attribData.Float)):
+            if frozen.findGlobalAttrib(name) is None:
+                frozen.addArrayAttrib(hou.attribType.Global, name, kind)
+        frozen.setGlobalAttribValue(ATTR_OVAL_TAKE, take)
+        frozen.setGlobalAttribValue(ATTR_TAKE_FRAMES, oval_frames(take, p["roots"], p["radii"]))
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(ga.PARM_REGIONS).set(frozen)

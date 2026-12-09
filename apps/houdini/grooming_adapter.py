@@ -114,6 +114,7 @@ _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "lock_m
                      config.ATTR_EDIT_WIDTH, config.ATTR_EDIT_THICK,    # B7': the same
                      config.ATTR_EDIT_SHARE,                # note 28: the same (it exists on every spine once one
                                                             # lock has uneven handles)
+                     "take_ex",                             # t168: in the key only when not empty (cook_lock_keys)
                      "oval_only", "oval_c", "oval_a", "oval_b", "oval_sa", "oval_sb", "oval_ctx", "oval_bare",   # v0.4: in the key
                                                             # only for a lock of oval_only 1 (cook_lock_keys)
                      "mesh_piece",                          # v0.4 W1: a measured lock's piece, read by no step
@@ -2910,6 +2911,9 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # before the attribute existed (no recook of the groom for a new, empty attribute)
     tilt_attr = geo.findPrimAttrib(config.ATTR_EDIT_TILT)
     tilts = [tuple(p.attribValue(tilt_attr)) for p in geo.iterPrims()] if tilt_attr is not None else [()] * n_prims
+    # t168: the Exclusive root ovals a lock's roots stay out of (whorl_tag's take_ex), in the key only when not empty
+    take_attr = geo.findPrimAttrib("take_ex")
+    take_ex = [tuple(p.attribValue(take_attr)) for p in geo.iterPrims()] if take_attr is not None else [()] * n_prims
     # v0.4 Territory: a lock of Spread 0 keeps its roots inside its root oval (whorl_tag's oval_only, root_pick); in the
     # key only when on, so the first such lock in a scene does not recook every other lock
     ovals = column("oval_only", 0)
@@ -2993,6 +2997,8 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
         parts.append(int(drag))
         if tilts[row]:
             parts.append((config.ATTR_EDIT_TILT, tilts[row]))
+        if take_ex[row]:
+            parts.append(("take_ex", take_ex[row]))
         if ovals[row]:
             parts.append(("oval_only", 1, tuple((name, values[row]) for name, values in oval_cols)))
         for name, values in sections:

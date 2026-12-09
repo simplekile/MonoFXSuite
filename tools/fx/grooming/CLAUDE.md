@@ -2668,9 +2668,15 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Max reach (`max_reach_cm`) is hidden (`controller.HIDDEN_SETTINGS`): the Territory rule never reads it. Stored values
     stay. A new drawn lock copies its neighbour's Exclusive and Root spread (`logic.NEIGHBOUR_SETTINGS`), never a
     negative Root spread (a bake's mark).
-  - What reaches into an Exclusive lock's root oval today: a Share lock with Root spread > 0 (helen_edited, hair_bang_07
-    Exclusive, the rest of its group Share at 1 cm: 2,363 roots of 18 locks in its oval, main the same). The split takes
-    the Exclusive lock's prims from Share locks by their centres, but a Spread > 0 lock is not laid on its oval samples
-    (`oval_only`): hairgen scatters on its own prims, rim parts inside the Exclusive oval included, and `root_pick` lays
-    start / far roots on the whole skin (`pick_skin`). Spread 0 Share locks: 0 (their oval samples drop Exclusive ovals).
-    Not fixed: overlap is being redesigned. Numbers in `docs/plans/grooming_territory.md` "t168".
+  - Exclusive keeps every root of the other locks of its group out of its root oval, whatever their Root spread (the
+    lead for the user, 2026-12-09). Before, a Share lock with Root spread > 0 put roots inside (helen_edited,
+    hair_bang_07 Exclusive, the rest of its group Share at 1 cm: 2,363 roots of 18 locks): the split takes the Exclusive
+    lock's skin prims by their centre, but such a lock is not laid on its oval samples (`oval_only`): hairgen scattered
+    on its edge prims partly inside the oval and `root_pick` laid start / far roots on the whole skin. Now the split
+    writes every Exclusive lock's root oval (detail `territory_take_frames`, with `territory_take_locks`; any Root
+    spread), `whorl_tag` gives each lock that is not Exclusive those of its group (prim array `take_ex`, in the key
+    only when not empty), and the loop's `take_keep` (after `roots_out`, before `root_spread`) drops every root whose
+    `root_at` lies in one (the rule's oval test, depth through the skin included): scattered, start, far, whorl and
+    layer roots alike, so the lock's count follows the skin it keeps. After: 0 roots. A groom without Exclusive locks
+    is byte-equal (helen_edited, helen_density_hand, single thread). Check: `tests/test_grooming_take_keep.py` (the VEX
+    oval = `logic.oval_distance`), sandbox `t168_bang07/scripts/intrude2.py`.

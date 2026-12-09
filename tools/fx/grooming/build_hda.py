@@ -1094,6 +1094,41 @@ if (hasdetailattrib(1, "territory_oval")) {
         setprimattrib(0, "oval_bare", @primnum, !mine);
     }
 }
+// t168 (the lead, for the user, 2026-12-09): f[]@take_ex, the root ovals (11 floats each) of the Exclusive locks of
+// this lock's group when it is not Exclusive itself; the loop's take_keep drops every root of it inside one (scattered,
+// start, far, whorl, layer roots), so an edge prim partly in the oval, or a start disc on the whole skin, lets none in.
+// Only on a split that lists them; in the lock's key only when not empty (cook_lock_keys)
+if (hasdetailattrib(1, "territory_take_frames")) {
+    int tk[] = detail(1, "territory_take_locks");
+    float tf[] = detail(1, "territory_take_frames");
+    float ex[];
+    if (find(tk, i@lock_id) < 0 && len(tf) >= len(tk) * 11) {
+        string g = prim(0, "group", @primnum);
+        for (int j = 0; j < len(tk); j++) {
+            int q = findattribval(0, "prim", "lock_id", tk[j]);
+            if (q < 0) continue;
+            string gq = prim(0, "group", q);
+            if (gq != g) continue;
+            for (int c = 0; c < 11; c++) append(ex, tf[j * 11 + c]);
+        }
+    }
+    setprimattrib(0, "take_ex", @primnum, ex);
+}
+"""
+
+VEX_TAKE_KEEP = """// t168: a root of a lock that is not Exclusive inside an Exclusive lock's root oval of its group (whorl_tag's take_ex)
+// goes: the lock keeps the skin outside, its count follows it. Judged where the root ends up (root_at), as the rule's
+// oval reads skin (logic.oval_distance with the depth through the skin)
+if (!hasprimattrib(1, "take_ex")) return;
+float ex[] = prim(1, "take_ex", 0);
+vector r = v@root_at;
+for (int b = 0; b + 10 < len(ex); b += 11) {
+    vector c = set(ex[b], ex[b + 1], ex[b + 2]), a = set(ex[b + 3], ex[b + 4], ex[b + 5]), o = set(ex[b + 6], ex[b + 7], ex[b + 8]);
+    float sa = max(ex[b + 9], 1e-9), sb = max(ex[b + 10], 1e-9);
+    vector d = r - c;
+    float x = dot(d, a) / sa, y = dot(d, o) / sb, z = dot(d, normalize(cross(a, o))) / max(sa, sb);
+    if (x * x + y * y + z * z <= 1) { removeprim(0, @primnum, 1); return; }
+}
 """
 
 VEX_REGION_DENSITY = """// the lock's density (with the cross-section floor), divided where it shares the scalp
@@ -4515,7 +4550,8 @@ def build_network(sub) -> None:
     mask_apart = _wrangle(sub, "mask_apart", VEX_MASK_APART, PRIM, [mask_thin, mask_skin, apart_cloud])
     roots_out = _node(sub, "switch", "roots_out", [place, mask_apart])
     roots_out.parm("input").setExpression('if(prim("../foreach_begin", 0, "mask_set", 0) >= 0, 1, 0)')
-    spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [roots_out])
+    take_keep = _wrangle(sub, "take_keep", VEX_TAKE_KEEP, PRIM, [roots_out, begin])
+    spread = _wrangle(sub, "root_spread", VEX_ROOT_SPREAD, DETAIL, [take_keep])
     # the lock's own piece of the lookup cloud (SURFACE_PIECES: one packed fragment a piece; taking one out
     # costs its own faces): looked up in the whole cloud, fit_to_lock paid ~75 ms a lock whatever its size
     # (the lookup structure over every lock's mesh, built again in each pass of the loop), a third of a

@@ -713,13 +713,16 @@ cùng group Share; gốc của lock khác nằm trong oval gốc của bang_07, 
 | Root spread 1 cm | 2,363 (1,488 cũng trong oval của chính nó) | 18 |
 | Không giới hạn, không mặt nạ (không phải lock bake thật) | 10,123 | 20 |
 
-Main cho đúng số đó ở Root spread 1 cm (các sửa t168 không đụng Share). Vì sao: split cho lock Exclusive những ô có tâm
-trong oval (bang_07: 3 ô) và bỏ lock Share khỏi các ô đó, nhưng lock Share có Root spread > 0 không đi đường oval
-(`oval_only`): hairgen rải gốc trên ô của nó, kể cả phần ô viền nằm trong oval Exclusive, và `root_pick` đặt gốc start /
-far trên cả skin (`pick_skin`), không xét oval Exclusive. Lock Spread 0 đi đường oval, bỏ mẫu trong oval Exclusive, nên 0.
-Lock bake thật (không giới hạn + mặt nạ của split cũ) chỉ mọc trên ô mặt nạ trắng; ô trong oval Exclusive thì luật bỏ lock
-Share. Fallback `oval_bare` (1.5 x oval) cho hairgen thêm skin để rải số sợi, nhưng gốc vẫn đặt trên mẫu oval đã bỏ phần
-Exclusive. Chưa sửa (anh đang thiết kế lại chế độ chồng lấn).
+Main cho đúng số đó ở Root spread 1 cm. Vì sao: split cho lock Exclusive những ô có tâm trong oval (bang_07: 3 ô) và
+bỏ lock Share khỏi các ô đó, nhưng lock Share có Root spread > 0 không đi đường oval (`oval_only`): hairgen rải gốc trên ô
+của nó, kể cả phần ô viền nằm trong oval Exclusive, và `root_pick` đặt gốc start / far trên cả skin (`pick_skin`).
+
+**Đã sửa (anh "sao k sửa luôn", qua lead 105, 2026-12-09).** Xét từng gốc, không xét tâm ô: split ghi oval gốc của mọi lock
+Exclusive (detail `territory_take_frames`, mọi Root spread), `whorl_tag` đưa cho mỗi lock không Exclusive các oval Exclusive
+cùng group (`take_ex`, chỉ vào key khi không rỗng), bước `take_keep` trong vòng lặp (sau `roots_out`, trước `root_spread`)
+bỏ mọi gốc có `root_at` nằm trong một oval đó (gốc rải, start, far, whorl, gốc lớp density). Số sợi của lock Share theo phần
+skin nó giữ. Root spread 1 cm: 2,363 -> 0 gốc trong oval bang_07; Root spread 0 vẫn 0. Groom không có lock Exclusive giống
+từng byte (helen_edited, helen_density_hand, 1 luồng). Kiểm: `tests/test_grooming_take_keep.py`.
 
 **Luật chồng xếp (V1, commit riêng ca63f12, đang giữ chờ anh).** Lock Exclusive giữ phần oval của mình mà lock Exclusive
 chồng lên nó (gốc nằm trong oval nhau, cùng group) đã thắng; ô đó chia density theo số chủ. Cảnh live: lock giữ dưới nửa
