@@ -1468,7 +1468,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   pytest 1657, accept territory / persist / scalp_only 56. Mesh display is not realtime: ~0.8-0.9 s an edit, 650 ms
   of it in `made_mesh` (`VEX_DRAWN_CARDS`, one detail wrangle rebuilding every lock). Left: made_mesh per lock,
   a cheaper root_pick (mid / width), the fixed nodes (assign_locks / fx_stack / lock_keys ~75 ms) for < 0.1 s ticks,
-  and one GUI turn for the viewport draw. Note `t169c_round3.md`. Trạng thái: ✅ 1de6212 (109); ○ made_mesh, root_pick.
+  and one GUI turn for the viewport draw. Note `t169c_round3.md`. Trạng thái: ✅ 1de6212 (109); ◐ 109 round 3: made_mesh per lock, root_pick (the user: "1").
 
 - **2026-12-09, overlap mockup B picked (the user, in 110).** A Preset row (Add | Blend | Split | Win) above the
   Strength / Edge / Stack sliders; mockups and note in sandbox `t171_overlap_mockup/`. Built in the rename round.
