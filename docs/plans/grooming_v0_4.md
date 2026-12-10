@@ -1482,8 +1482,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   pytest 1652 + `test_grooming_points_esc_now.py` (6, red before); test merge with 109's 965b7f2 clean; API k5 /
   b7i_esc pass twice; real mouse 12 / 15: b6b, p1 pass, b6d 4 / 5 (row 4: UniKey Telex ate the E key, environment)).
   Still open: b6c red (also on 112's real1, not this fix); m4_double_click red ("double": null, passed on 112's
-  real1; suite had 965b7f2) → 109; f1 flicker remains in b7h (focus_ids 31→32 within 5 ms after undo, with 965b7f2)
-  → 109; API h3 / h4 / b6a flaky (first toolbar change through bar_set not taken). Notes: t113_esc_hud_fix.md.
+  real1; suite had 965b7f2): 109 read the logs, Houdini never sent the double-click event, not 965b7f2 (real-mouse
+  rerun to confirm needs the user's OK); f1 flicker in b7h (focus_ids 31→32 within 5 ms after undo, with 965b7f2) is
+  the bug 109's later 0327eea fixes (113 ran without it; merges clean); API h3 / h4 / b6a flaky (first toolbar change through bar_set not taken). Notes: t113_esc_hud_fix.md.
 
 
 - **2026-12-10, design v13 and the states sheet.** v13 (`grooming_redesign_v13.png`) replaces v12 for 112: Skin stack
