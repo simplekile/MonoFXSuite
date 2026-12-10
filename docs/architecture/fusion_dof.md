@@ -27,6 +27,12 @@ DOF_depth_AA` chain in Monos comps (2026-12-02, the user's ask).
   Units 1 -> 100 (median 0.0058), Set Focus from Picker 0.539 m (the face sharp), Auto Max Radius 49 (largest CoC
   47.2), Auto Range black 0.0035 / white 0.094, Disparity Near 0.35 m. A scripted SetInput of 1 on a button that
   already reads 1 does not notify: set 0 first (a click in the GUI always notifies).
+  Undo (2026-12-11, the user's report): each press is one undo step (`comp:StartUndo` / `EndUndo(true)` around
+  the button in NotifyChanged). Without it Fusion recorded the values a button set only later: Ctrl+Z right after
+  Auto undid the change made before it, and Auto Range's two points were two steps. Checked in the Fusion 21.2 GUI
+  (a real click on Auto Units, then Ctrl+Z): one step, in the redo list. The step's name is picked by `==`, not by a
+  table keyed by the inputs: NotifyChanged gets another proxy object for the same input, so the lookup missed and
+  the step read "MonoFX DOF Auto"; the `==` version is not yet seen in the GUI (it needs a Fusion restart).
 - **View**: CoC on a log scale (`log2(1 + |CoC|) / log2(201)`, red in front, green behind, blue in focus, a blue
   tint where Max Radius clips), Focus check, and **Depth**: Manual Range's 0-1 range (white near, as Frischluft's
   "show"), Disparity near / Z, Physical Lens the depth in metres on a log scale around the focus distance (4x nearer
