@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.53] - 2026-12-10
+
 ### Houdini
 - **MonoFX Loader, camera**: the loaded camera is no longer scaled by 100. In the viewport that scale multiplied the camera's clipping by 100 (near 0.05 cut objects 1-3 m away), and in Karma it made depth of field far too strong. The view through the camera is unchanged (sh025: same position, direction and framing); clipping now means what the node says in the viewport as in Karma.
 - **MONO Grooming, hair mesh optional**: the node now needs only the **Scalp (UV)** input. With no **Hair mesh (rest)** wired it grooms locks drawn on the skin: Draw lock, Width and the other settings, Update regions, density layers and Publish work as usual, with no error on the node. **Detect locks** is greyed out and one line under the result line says why (it would otherwise mark every mesh lock missing); the HDA's Detect button says the same on the status bar. A groom with its hair mesh wired is unchanged.
@@ -26,6 +29,7 @@
 
 ### Shared / tests
 - MonoFX Motion Blur: shutter conversion and Fuse tests (`tests/test_fusion_motion_blur_*.py`), an acceptance run in a Fusion of its own against plates rendered with 3D motion blur (`tests/fusion/accept_motion_blur.py`, on a hidden desktop so no Fusion window takes the artist's focus); notes and measurements in `docs/architecture/fusion_motion_blur.md`.
+
 
 ## [0.1.51] - 2026-12-07
 
