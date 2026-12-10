@@ -1470,7 +1470,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Correction (109's series, 4 runs a build): d1 fails at random on every build, 2/4 with 07108b2, 0/4 on 0791f4e,
   2/4 on the base without round 4, so it is not round 4's (the first comparison was one base run); the delay is not
   in the grooming Python code (notes in t169f_round4.md). Still a real flake for the artist.
-  Trạng thái: ○ d1 flake, cause outside grooming code; ✅ 112 split the scripts (fa71eed, PR #97): API files (52 / 28
+  Trạng thái: ○ d1 flake, cause outside grooming code; ✅ 112 split the scripts (fa71eed, PR #97 merged 69916bb): API files (52 / 28
   checks, no mouse) and real-mouse files (11 / 7, ~2 min each). Real tool bugs found (also on the base, not round 4):
   Esc during a drag does not cancel it (b6b, b7i), focus_ids written twice (f1, ◐ 109 965b7f2), HUD handle mode
   one key behind (b6d), first Esc after a focus change dropped (p1, k5). Unconfirmed: b6a, b6c, b7g, v03 p05;
