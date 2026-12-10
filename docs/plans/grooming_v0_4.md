@@ -1475,7 +1475,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Esc during a drag does not cancel it (b6b, b7i), focus_ids written twice (f1, ◐ 109 965b7f2), HUD handle mode
   one key behind (b6d), first Esc after a focus change dropped (p1, k5). Unconfirmed: b6a, b6c, b7g, v03 p05;
   v02b_api8 hung 6 min at b7e (tool or the new qt_input). Notes: t173_v02b_script_fix.md.
-  Fixes: f1 ✅ 109 0327eea (PR #96, whole 109 branch: t169 speed, t166 shade) (state refresh after undo ran only at the next press; v02b API 51/52, pytest 1687);
+  Fixes: f1 ✅ 109 0327eea (PR #96 merged 177086d, whole 109 branch: t169 speed, t166 shade) (state refresh after undo ran only at the next press; v02b API 51/52, pytest 1687);
   Esc during a drag, HUD one key behind, first Esc dropped ✅ 113 6eb5a38 (branch
   `claude/grooming-esc-hud-points-e8b7f3`, from main, PR #95 merged 1900ca8; cause: `_KeyFilter` handed Esc and T / R / E to
   hdefereval, which in a GUI Houdini runs only at the next input event; the filter now runs them at once.
