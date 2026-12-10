@@ -273,6 +273,7 @@ def _mode_key_seen(key: str) -> None:
         if not state.scene_viewer.qtScreenGeometry().contains(QtGui.QCursor.pos()):
             return                              # a key over another pane is that pane's
         state._sync_handle_mode(key)
+        state.show()                            # the HUD's values now, not at the next input event (t173 b6d)
     except Exception:
         _note(traceback.format_exc())
 
@@ -328,11 +329,10 @@ def _viewport_key(letter: str, kind, event) -> bool:
         # R after Section left the HUD on Rotate and the handle on Scale). T / R / E leave Section, as its line says.
         picked = bool(state.picks.handle_list())
 
-        def mode_key():
-            state.set_handle_mode(pk.MODE_KEYS[letter])
-            if not picked:
-                _say(pk.viewport_key_message(letter, rec.tool, rec.step))
-        _defer(mode_key)
+        state.set_handle_mode(pk.MODE_KEYS[letter])    # at once, the HUD too (t173 b6d: deferred, it lagged a key)
+        state.show()
+        if not picked:
+            _defer(lambda: _say(pk.viewport_key_message(letter, rec.tool, rec.step)))
     else:
         _defer(lambda: _say(pk.viewport_key_message(letter, rec.tool, rec.step)))
     return True
@@ -363,8 +363,9 @@ def _key_filter():
                         not (event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier |
                                                   QtCore.Qt.ShiftModifier | QtCore.Qt.MetaModifier)):
                     # seen, never taken: Houdini's handle takes T / R / E before the state's transit sees them
-                    # (t98 GUI b6d: the HUD stayed on Move), so the mode the HUD names is read here
-                    _defer(lambda k=letter: _mode_key_seen(k))
+                    # (t98 GUI b6d: the HUD stayed on Move), so the mode the HUD names is read here, at once (t173:
+                    # deferred, it ran at the next key and the HUD named the key before)
+                    _mode_key_seen(letter)
                 if event.key() != QtCore.Qt.Key_Escape or not _on():
                     return False
                 if _menu_takes_esc():
@@ -388,7 +389,9 @@ def _key_filter():
                 if event.isAutoRepeat() or not _esc_once():
                     return True
                 STATS["esc"] += 1
-                _defer(escape)
+                # at once, as onKeyTransitEvent runs it (t173): hdefereval ran it only at the next input event, so
+                # an Esc during a drag came after the release had written it, and every Esc acted one press late
+                escape()
                 return True
             except Exception:
                 _note(traceback.format_exc())
@@ -1894,8 +1897,9 @@ class PointsTool(object):
             self._mode_changed()
 
     def _sync_handle_mode(self, key: str = "") -> None:
-        """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): read from Houdini's handle settings
-        ("translate" / "rotate" / "scale"), else from the key (T / R / E)."""
+        """The HUD's handle mode now (t97 should-fix 7: it named the last drag's): T / R / E name their own mode (t173
+        b6d: read at the key, the handle's settings still held the mode before it), any other key reads Houdini's
+        handle settings ("translate" / "rotate" / "scale")."""
         try:
             if self._section_mode():
                 # v0.3: Houdini's handle is hidden and keeps its own setting; only T / R / E leave Section (a W, a D or
@@ -1905,8 +1909,8 @@ class PointsTool(object):
                     pk.update(mode=mode)
                     self._mode_changed()
                 return
-            got, mode = {}, None
-            if self.handle is not None:
+            got, mode = {}, pk.mode_key(key)
+            if mode is None and self.handle is not None:
                 for name in ("translate", "rotate", "scale"):
                     try:
                         got[name] = self.handle.settingValue(name)
