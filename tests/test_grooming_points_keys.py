@@ -647,10 +647,24 @@ def test_a_press_refreshes_without_writing_the_view():
     import pathlib
     src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
     text = src.read_text(encoding="utf-8")
-    assert text.count("self.refresh(view=False)") == 1
+    assert text.count("self.refresh(view=False)") == 2      # the press, and a step event (b7h, below)
     refresh = text[text.index("    def refresh(self, view"):text.index("    def pickable")]
     assert "if view:" in refresh and "self.view_due = True" in refresh
     write = text[text.index("    def _write_picks"):text.index("    def _write_picks") + 1600]
     assert write.index("self.view_due = False") < write.index("self._apply_view()")
     release = text[text.index("    def _release"):text.index("    def _view_if_due")]
     assert "self._view_if_due()" in release.split("finally:")[-1]
+
+
+def test_a_step_event_reads_a_pending_undo_before_it_writes_the_view():
+    """t173 f1 (b7h, main after #95): an undo's refresh waits for the next input (hdefereval). An Esc acting before it
+    stepped on the old picks, the refresh wrote focus again and the double-click after it a third time (focus 31 then
+    32 0.14 s apart). A step event reads what is pending without the view, and writes the view once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    body = text[text.index("    def _step_event(self"):text.index("    def _step_event_now(self")]
+    assert body.index("self.refresh(view=False)") < body.index("self._step_event_now(")
+    assert "self._view_if_due()" in body.split("finally:")[-1]
+    view = text[text.index("    def _apply_view(self"):text.index("    def _key_pick(self")]
+    assert view.index("self.view_due = False") < view.index("pv.view_rule(")

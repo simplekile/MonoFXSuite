@@ -1767,6 +1767,18 @@ class PointsTool(object):
         self._place_handle_soon()
 
     def _step_event(self, event: str, hit=None) -> None:
+        """A step change by a key or a double-click. An undo's refresh waits for the next input (hdefereval): an Esc
+        acting before it stepped on the old picks, then the refresh wrote focus again, and the click after it a third
+        time (t173 f1, b7h: focus 31 then 32 0.14 s apart). What is pending is read here without the view, and the
+        step writes the view once."""
+        if self.stale or self.picks_stale:
+            self.refresh(view=False)
+        try:
+            self._step_event_now(event, hit)
+        finally:
+            self._view_if_due()
+
+    def _step_event_now(self, event: str, hit=None) -> None:
         if event == "esc" and pk.STATE.step == pk.STEP_EDIT and LIVE.get("solo_from"):
             # B7' item 12: Esc from a lock edited alone: Select with every lock picked before (one pick step)
             back = LIVE.pop("solo_from")
@@ -1803,6 +1815,7 @@ class PointsTool(object):
         node = self.node
         if node is None:
             return
+        self.view_due = False                   # written now: nothing left for `_view_if_due`
         focus, strands, strong = pv.view_rule(pk.STATE.step, self.picks.locks, self.shown, LIVE.get("xray_on", True))
         try:
             with hou.undos.disabler():
