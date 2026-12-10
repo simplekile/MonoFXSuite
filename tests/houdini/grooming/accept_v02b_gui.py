@@ -1655,6 +1655,7 @@ def b6f_unpicked_handle_drag_one_step():
 @step("full", "scale")
 def k5_esc_over_viewport():
     """Esc (real) over the viewport: Edit -> Select (picks kept), then none picked (B7', the user), then off."""
+    yield from _ensure_edit(S["B"])     # its own start: run alone (--only) the tool was off and no Esc reached it
     yield from g_move(empty_spot())
     yield 150
     p0 = repr(picks())

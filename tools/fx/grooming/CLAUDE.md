@@ -1757,6 +1757,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     own mode in `_sync_handle_mode`: Houdini's handle takes the key after the filter, so its settings still hold the
     mode before it. Other deferred work (isolate on I, status lines, the handle's placement) is unchanged.
     Pytest `tests/test_grooming_points_esc_now.py`.
+  - The node's focus / strands / X-ray are written once per action (f1). An undo's refresh (`_parm_changed` ->
+    hdefereval) waits for the next input, so whatever input comes first reads the pending picks without the view:
+    a press (`refresh(view=False)`, `view_due`, 0327eea) and a step event, Esc / Enter / double-click
+    (`_step_event`, t173 b7h: an Esc stepped on the old picks, the refresh wrote focus 31, the double-click 32 0.14 s
+    later). `_apply_view` clears `view_due`. Pytest `tests/test_grooming_points_keys.py`.
   - A handle drag snaps only the roots it MOVED: snapping a root a rotate about it left in place moved it 0.40 cm
     (GUI h1).
   - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
