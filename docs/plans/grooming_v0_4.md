@@ -1476,8 +1476,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   one key behind (b6d), first Esc after a focus change dropped (p1, k5). Unconfirmed: b6a, b6c, b7g, v03 p05;
   v02b_api8 hung 6 min at b7e (tool or the new qt_input). Notes: t173_v02b_script_fix.md.
   Fixes: f1 ✅ 109 0327eea (state refresh after undo ran only at the next press; v02b API 51/52, pytest 1687);
-  Esc during a drag, HUD one key behind, first Esc dropped ◐ 113 6eb5a38 (branch
-  `claude/grooming-esc-hud-points-e8b7f3`, from main; API k5 / b7i_esc pass, real-mouse b6b / b6d / p1 not run yet).
+  Esc during a drag, HUD one key behind, first Esc dropped ✅ 113 6eb5a38 (branch
+  `claude/grooming-esc-hud-points-e8b7f3`, from main, no PR yet; cause: `_KeyFilter` handed Esc and T / R / E to
+  hdefereval, which in a GUI Houdini runs only at the next input event; the filter now runs them at once.
+  pytest 1652 + `test_grooming_points_esc_now.py` (6, red before); test merge with 109's 965b7f2 clean; API k5 /
+  b7i_esc pass twice; real mouse 12 / 15: b6b, p1 pass, b6d 4 / 5 (row 4: UniKey Telex ate the E key, environment)).
+  Still open: b6c red (also on 112's real1, not this fix); m4_double_click red ("double": null, passed on 112's
+  real1; suite had 965b7f2) → 109; f1 flicker remains in b7h (focus_ids 31→32 within 5 ms after undo, with 965b7f2)
+  → 109; API h3 / h4 / b6a flaky (first toolbar change through bar_set not taken). Notes: t113_esc_hud_fix.md.
 
 
 - **2026-12-10, design v13 and the states sheet.** v13 (`grooming_redesign_v13.png`) replaces v12 for 112: Skin stack
