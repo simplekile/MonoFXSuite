@@ -1467,7 +1467,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   passes on the old. Sent to 109. Fails on both builds (stale scripts or older bugs, not round 4): v02b 25/63
   (handles, R / Esc, tilt field: written for v0.2b), v03 s17 falloff, t147 f1 Properties jump, lb_hotkeys h1.
   t145 all pass. Results: sandbox `tests/t173_gui_round4/out/`.
-  Trạng thái: ◐ 109 fixes d1; ○ update the v02b script to today's UI.
+  Correction (109's series, 4 runs a build): d1 fails at random on every build, 2/4 with 07108b2, 0/4 on 0791f4e,
+  2/4 on the base without round 4, so it is not round 4's (the first comparison was one base run); the delay is not
+  in the grooming Python code (notes in t169f_round4.md). Still a real flake for the artist.
+  Trạng thái: ○ d1 flake, cause outside grooming code; ◐ 112 runs the updated v02b / v03 scripts (855aef1).
 
 
 - **2026-12-10, design v13 and the states sheet.** v13 (`grooming_redesign_v13.png`) replaces v12 for 112: Skin stack
