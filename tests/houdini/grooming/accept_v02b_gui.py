@@ -24,7 +24,14 @@ traceback), k2 (moves, Houdini's handle modes, redraw, a lock drawn on bare skin
 over the viewport and the panel (Enter, Esc, N / Shift+N, - / + / keypad, T / R / E / Y / M, D), picks with
 Houdini's modifiers, box, double-click, hover and tooltip after 0.4 s, several handles, the root kept by a rotate,
 the tilt ring with Ctrl, the Tilt field, Redraw then a drag, the undo walk of t90 section 3, one writer of the view
-(no flicker), disc sizes 24 / 36 px at UI 1 / 1.5."""
+(no flicker), disc sizes 24 / 36 px at UI 1 / 1.5.
+
+Brought up to date with v0.3 / W1 (2026-12-10, lead 105's t173): the panel's Tool bar and Edit points strip are built
+but never shown, so the tools, Redraw, Tilt, Width x and Reset tilt are reached through the viewport's operation
+toolbar (`bar_set`: Houdini's own UI, simulated as tools/fx/grooming/CLAUDE.md says), Draw lock and Paint by their
+keys L / B, Edit points by Enter; the tilt rings and width grips take presses only in Section mode (U, `section_mode`);
+the handle's pivot is the state's own after a small mouse move (`handle_settle`: since t172c nothing redraws while
+the mouse is still)."""
 
 from __future__ import annotations
 
@@ -36,10 +43,12 @@ import time
 import traceback
 
 SUITE = os.environ["ACCEPT_SUITE"].replace("\\", "/")
+WATCHDOG_S = int(os.environ.get("ACCEPT_WATCHDOG_S", "660"))   # 11 min: under the runner's 12
 SCENE = os.environ["ACCEPT_SCENE"].replace("\\", "/")
 OUT = os.environ["ACCEPT_OUT"].replace("\\", "/")
 RUN = os.environ.get("ACCEPT_RUN", "full")
 ONLY = [s for s in os.environ.get("ACCEPT_STEPS", "").split(",") if s]
+SKIP = [s for s in os.environ.get("ACCEPT_SKIP", "").split(",") if s]   # t173: steps another entry owns
 SHOTS = OUT + "/shots"
 os.makedirs(SHOTS, exist_ok=True)
 sys.stderr = open(OUT + "/stderr.txt", "a", encoding="utf-8", buffering=1)
@@ -53,7 +62,11 @@ import numpy as np  # noqa: E402
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 import accept_lib as lib  # noqa: E402
-import real_input as ri  # noqa: E402
+API = os.environ.get("ACCEPT_INPUT") == "api"   # t173: Qt events to Houdini's widgets, the OS untouched
+if API:
+    import qt_input as ri  # noqa: E402
+else:
+    import real_input as ri  # noqa: E402
 
 T0 = time.perf_counter()
 app = QtWidgets.QApplication.instance()
@@ -75,18 +88,32 @@ def now():
     return round(time.perf_counter() - T0, 4)
 
 
+def _plain(v):
+    """JSON-safe: dict keys as text (a tuple key, e.g. a (lock, k) ring, made json.dump raise and the run hang)."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
+
+
 def log(what, **kw):
     kw.update(t=now(), what=what)
     try:
-        LOGF.write(json.dumps(kw, default=str) + "\n")
+        LOGF.write(json.dumps(_plain(kw), default=str) + "\n")
         LOGF.flush()
     except Exception:
         pass
 
 
 def save():
+    try:
+        text = json.dumps(_plain(RES), indent=1, default=str)
+    except Exception:                        # never let the report stop the run: DONE must still come
+        text = json.dumps({"save_error": traceback.format_exc()[-1500:],
+                           "failed": [n for n, c in RES.get("checks", {}).items() if not c.get("ok")]})
     with open(OUT + "/accept_gui.json", "w", encoding="utf-8") as fh:
-        json.dump(RES, fh, indent=1, default=str)
+        fh.write(text)
 
 
 def check(name, ok, **facts):
@@ -340,6 +367,8 @@ def keys_since(t):
 
 # ------------------------------------------------------------------------------------------------ real input
 def qcur():
+    if API:
+        return ri.logical_cursor()
     p = QtGui.QCursor.pos()
     return (float(p.x()), float(p.y()))
 
@@ -413,10 +442,24 @@ def line(a, b, n=16):
     return [(a[0] + (b[0] - a[0]) * j / float(n), a[1] + (b[1] - a[1]) * j / float(n)) for j in range(n + 1)]
 
 
+def quiet_spot():
+    """A widget and where on it a real click does nothing but give Houdini's window the focus: the menu bar's right
+    end (W1: the Tool bar this used is built but never shown; a click at a hidden widget's place landed on the panel's
+    top-left and could put the keyboard focus in a field, where Esc and Ctrl+Z then went)."""
+    bar = S["ui"].findChild(QtWidgets.QMenuBar, "MenuBar")
+    row = bar.parentWidget() or S["ui"]
+    # the menu bar is only as wide as its menus (a click at its right end opened Help, and every key after went to
+    # that menu): a spot on the row beside it where no child widget is
+    for fx in (0.97, 0.9, 0.8, 0.7, 0.6, 0.5):
+        pt = QtCore.QPoint(int(row.width() * fx), int(row.height() * 0.5))
+        if row.childAt(pt) is None:
+            return row, fx, 0.5
+    raise RuntimeError("no free spot beside the panel's menu bar to give Houdini the focus")
+
+
 def g_activate():
-    """A real click on the panel's tool bar (its empty stretch): Houdini's window comes to the front."""
-    bar = S["ui"]._tool_bar
-    gp = widget_global(bar, 0.85, 0.5)
+    """A real click on a quiet spot of the panel: Houdini's window comes to the front."""
+    gp = widget_global(*quiet_spot())
     ri.raise_top(int(hou.qt.mainWindow().winId()))
     yield 400
     ri.activate(*gp)
@@ -438,21 +481,161 @@ def g_focus_tree(lid):
     yield from g_click((float(g.x()), float(g.y())), settle=700)
 
 
+# ------------------------------------------------------------------------------------------------ W1's toolbar
+def bar_set(name, value, settle=1300):
+    """A change in the viewport's operation toolbar (W1: the tools, Section, Redraw, Tilt, Width x, Reset tilt left the
+    panel for it). That toolbar is Houdini's own UI, not Qt: no real input reaches one of its fields from here, so a
+    change typed there is `_setCurrentStateParm` + the state's `onParmChangeEvent`, as tools/fx/grooming/CLAUDE.md says
+    ("What GUI tests can and cannot do here"; Houdini's own call is not triggered by a script)."""
+    s = st()
+    text = str(S["pk"].TOOLS.index(value)) if name == "tool" else S["pk"].toolbar_text(value)
+    last0 = (S["gps"].STATS.get("toolbar") or [None])[-1]
+    try:
+        viewer()._setCurrentStateParm(name, text)
+    except Exception as e:
+        log("bar_put_err", name=name, e=str(e))
+    yield 50
+    # t173 h4: when Houdini itself passed the change on (onParmChangeEvent, STATS "toolbar"), a second call would
+    # toggle a toggle (Redraw) back off
+    tail = list(S["gps"].STATS.get("toolbar", []))
+    after = next((i + 1 for i in range(len(tail) - 1, -1, -1) if tail[i] is last0), 0)   # the list keeps its last 20
+    passed_on = any(n == name for n, _v in tail[after:])
+    S.setdefault("bar_passed_on", []).append((name, passed_on))
+    if s is not None and not passed_on:
+        s.onParmChangeEvent({"parm_name": name, "parm_value": value, "state_name": S["gps"].STATE})
+    S.setdefault("bar_calls", []).append((name, value))
+    yield settle
+
+
+def num(text):
+    """The first number in a field's text ("30 deg", "x1.40"), nan when there is none."""
+    import re
+    m = re.search(r"[-+]?\d+(?:\.\d+)?", str(text or ""))
+    return float(m.group(0)) if m else float("nan")
+
+
+def bar_shown(name):
+    """What the toolbar shows for `name` now (the state's last write)."""
+    return (getattr(st(), "toolbar_shown", None) or {}).get(name)
+
+
+def handle_settle():
+    """Houdini's xform handle where the picks are now. Since t172c nothing redraws while the mouse is still, so a
+    deferred placement and Houdini's `onStateToHandle` wait for the viewport: a small real move over empty space (as an
+    artist's mouse does), then the placement done."""
+    e = empty_spot()
+    yield from g_move((e[0] + 4, e[1] + 3), n=2)
+    yield from g_move(e, n=2)
+    for _ in range(30):
+        s = st()
+        if s is None or not getattr(s, "place_queued", False):
+            break
+        yield 50
+    viewer().curViewport().draw()
+    pump()
+    yield 250
+
+
+def section_mode(on):
+    """U (real, over the viewport): Section mode, where the tilt rings and the width / depth grips show and take
+    presses (v0.3 B3, the user's pick A of t110: in T / R / E they neither draw nor hit); T back to Move."""
+    yield from g_move(empty_spot())
+    yield 120
+    if API and not on:
+        # T is Houdini's handle hotkey, which a Qt event does not reach (the real entry checks it): the state's own
+        # Move, as its menu does
+        st().set_handle_mode("move")
+        yield 700
+        return
+    yield from g_key("u" if on else "t", settle=700)
+
+
+def tool_on_by_enter():
+    """Edit points on (Select) with a real Enter over the viewport, the node selected (W1: the panel's Tool bar cell
+    this used is no longer shown)."""
+    S["node"].setSelected(True, clear_all_selected=True)
+    yield from g_move(empty_spot())
+    yield 200
+    yield from g_key("enter", settle=1500)
+    yield from _api_enter()
+    for _ in range(12):                      # the state's shapes load a moment after Enter
+        if st() is not None and getattr(st(), "smesh", None) is not None:
+            break
+        yield 250
+
+
+TOOL_KEYS = {"l": "monofx_grooming_draw_lock", "b": "monofx_grooming_paint"}   # config/Hotkeys: Houdini's own bindings
+
+
+def _ws_errors():
+    try:
+        from apps.houdini import grooming_workspace as gw
+        return list(gw._kept().get("errors", []))
+    except Exception:
+        return []
+
+
+def g_tool_key(letter, settle=1500):
+    """L / B over the viewport: Houdini's hotkeys for the shelf tools in TOOL_KEYS. A Qt event does not reach Houdini's
+    hotkey table, so an API run runs the shelf tool the key is bound to (the key itself: the real entry's L, B)."""
+    if API:
+        yield from g_move(empty_spot())
+        tool = hou.shelves.tool(TOOL_KEYS[letter])
+        exec(compile(tool.script(), TOOL_KEYS[letter], "exec"), {"hou": hou, "kwargs": {}})   # what the key runs
+        yield settle
+        return
+    yield from g_key(letter, settle=settle)
+
+
+def _api_enter():
+    """API runs: when the Qt Enter did not reach Houdini's hotkey (the real entry checks that key), the node's state
+    is entered as Houdini's Enter does."""
+    if API and S["pk"].STATE.tool != "points":
+        viewer().enterCurrentNodeState()
+        yield 1500
+
+
 # ------------------------------------------------------------------------------------------------ the driver
 class Done(Exception):
     pass
 
 
 def run_steps():
-    todo = [s for s in STEPS if RUN in s.runs and (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open",
-                                                                                                     "z_done"))]
+    todo = [s for s in STEPS if RUN in s.runs and s.__name__ not in SKIP and
+            (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open", "z_done"))]
     it = iter(todo)
 
     def finish():
-        ri.release_all()
-        z = [s for s in STEPS if s.__name__ == "z_done"][0]
-        for _ in z():
-            pass
+        if S.get("finished"):
+            return
+        S["finished"] = True
+        try:
+            ri.release_all()
+            z = [s for s in STEPS if s.__name__ == "z_done"][0]
+            for _ in z():
+                pass
+        except Exception:
+            log("finish_error", tb=traceback.format_exc()[-2500:])
+            log("DONE")
+            print("DONE", flush=True)
+
+    def watchdog():                          # a hard stop: whatever hangs, the log still ends with DONE
+        if not S.get("finished"):
+            RES["abort"] = f"watchdog after {WATCHDOG_S} s in {S.get('step')}"
+            log("abort", step=S.get("step"), why="watchdog")
+            S["abort"] = True
+            finish()
+    QtCore.QTimer.singleShot(WATCHDOG_S * 1000, watchdog)
+
+    def blocked():                           # the main thread itself stuck (a modal dialog, a hang): no timer runs
+        if not S.get("finished"):
+            S["finished"] = True
+            log("abort", step=S.get("step"), why="main thread blocked: thread watchdog")
+            log("DONE")
+    import threading
+    t = threading.Timer(WATCHDOG_S + 30, blocked)
+    t.daemon = True
+    t.start()
 
     def nxt():
         if S.get("abort"):
@@ -479,12 +662,17 @@ def run_steps():
                 save()
                 return QtCore.QTimer.singleShot(100, nxt)
             except Exception:
-                ri.release_all()
-                RES.setdefault("errors", []).append({"step": fn.__name__, "tb": traceback.format_exc()[-2500:]})
-                log("step_error", step=fn.__name__, tb=traceback.format_exc()[-2500:])
+                tb = traceback.format_exc()[-2500:]
+                try:
+                    ri.release_all()
+                    RES.setdefault("errors", []).append({"step": fn.__name__, "tb": tb})
+                    log("step_error", step=fn.__name__, tb=tb)
+                    # the step's checks that did not run count as one failed check, then the run goes on
+                    check(fn.__name__ + "_raised", False, error=tb.strip().splitlines()[-1])
+                except Exception:
+                    log("step_error_report_failed", step=fn.__name__)
                 if fn.__name__ == "s0_open":
                     S["abort"] = True
-                save()
                 return QtCore.QTimer.singleShot(300, nxt)
             QtCore.QTimer.singleShot(int(ms or 0), resume)
         resume()
@@ -533,6 +721,11 @@ def s0_open():
     pump(10)
     yield 2500
     panels = ctl.live_panels()
+    for _ in range(10):                      # a first start on a new pref dir builds the panel later
+        if panels:
+            break
+        yield 1000
+        panels = ctl.live_panels()
     RES["panels"] = len(panels)
     if not panels:
         raise RuntimeError("no docked panel after the MONO_Grooming desktop")
@@ -564,7 +757,10 @@ def s0_open():
     look_at([A, B, C])
     # cursor calibration: physical = logical + offset on our screen
     cg = SECOND.geometry()
-    if not os.environ.get("ACCEPT_DRY"):
+    if API:
+        ri.set_viewport_widget(S["gl"])
+        ri.move(cg.center().x(), cg.center().y())
+    elif not os.environ.get("ACCEPT_DRY"):
         ri.user32.SetCursorPos(int(cg.center().x()), int(cg.center().y()))
     q = qcur()
     ri.OFFSET[:] = [int(cg.center().x()) - int(q[0]), int(cg.center().y()) - int(q[1])]
@@ -605,6 +801,8 @@ def k1_enter_over_viewport():
 def m1_hover():
     """Hover over a lock's hair: the white outline at once, the tooltip after 0.4 s without moving."""
     A = S["A"]
+    if S["pk"].STATE.tool != "points":      # the API entry: k1's Enter is the real entry's
+        yield from tool_on_by_enter()
     yield from g_move(mid_hair(A), n=8)
     t_last = time.perf_counter()
     seen = {"hover_at": None, "tip_at": None}
@@ -679,15 +877,19 @@ def m4_double_click():
 
 @step("full")
 def m5_edit_never_picks_other():
-    """In Edit a click on another lock's hair picks nothing; the tooltip says Esc."""
+    """In Edit a click on another lock's hair picks nothing; the message says how to edit it (the user, 2026-12-09:
+    a double-click on another lock in Edit edits it, Shift as well, `points_keys.OTHER_LOCK_HINT`; it said "Esc picks
+    other locks" before)."""
     A = S["A"]
+    yield from _ensure_edit(S["B"])         # the API entry: m4's double-click (Edit on B) is the real entry's
     before = undo_labels()
     p0 = repr(picks())
     yield from g_click(mid_hair(A), settle=500)
     tip = QtWidgets.QToolTip.text() if QtWidgets.QToolTip.isVisible() else None
+    hint = S["pk"].OTHER_LOCK_HINT
     check("m5_edit_no_other_lock", repr(picks()) == p0 and not new_labels(before) and
-          "Esc" in (S["pk"].STATE.message or "") + (tip or ""), picks=repr(picks()), msg=S["pk"].STATE.message,
-          tip=tip, new_undo=new_labels(before))
+          hint in (S["pk"].STATE.message or "") + (tip or ""), picks=repr(picks()), msg=S["pk"].STATE.message,
+          tip=tip, new_undo=new_labels(before), want=hint)
     shot("m5_other_lock_click")
 
 
@@ -756,7 +958,17 @@ def m6_disc_picks_and_box():
 
 
 def _pivot_global():
-    piv = [e for e in S["gps"].STATS["handle"] if "placed" in e][-1]["placed"]
+    """The handle's pivot on screen and in the world: the state's own pivot now (`pivot_world`; call `handle_settle`
+    first). The last "placed" record could be the one before an undo (k3 R read the pivot of T's undone drag)."""
+    s = st()
+    piv = getattr(s, "pivot_world", None) if s is not None else None
+    if piv is None:
+        placed = [e for e in S["gps"].STATS["handle"] if "placed" in e]
+        if not placed:
+            raise RuntimeError("no handle pivot: the state has no pivot_world and placed no handle (state %s)"
+                               % ("off" if s is None else "on"))
+        piv = placed[-1]["placed"]
+    piv = [float(x) for x in piv]
     w = hou.Vector3(*piv)
     vp = viewer().curViewport()
     s = vp.mapToScreen(w)
@@ -773,6 +985,7 @@ def k3_handle_modes():
     pivot each time: Houdini's handle moves, rotates, scales both picked handles; one undo step a drag; Ctrl+Z (real)
     takes it back."""
     B = S["B"]
+    yield from _ensure_edit(B)          # run alone (the real-input entry): Edit on B first
     yield from _pick_handles(B, [2, 3])
     yield 600
     rows = []
@@ -780,6 +993,7 @@ def k3_handle_modes():
         yield from g_move(empty_spot())
         yield 150
         yield from g_key(key, settle=500)
+        yield from handle_settle()
         (pg, piv) = _pivot_global()
         H0 = handles(B)
         before = undo_labels()
@@ -903,6 +1117,7 @@ def h1_disc_drag_several_and_root():
     yield from g_move(empty_spot())
     yield 150
     yield from g_key("a", mods=("ctrl",), settle=900)
+    yield from handle_settle()
     (pg, piv) = _pivot_global()
     H0 = handles(B)
     root_w = (np.append(H0[0], 1.0) @ st().XF)[:3]
@@ -941,10 +1156,12 @@ def _dial_path(lid, k, deg=55.0, n=24):
 
 @step("full", "scale")
 def h2_tilt_ring_ctrl():
-    """One handle picked; its ring dragged with Ctrl held (real Ctrl): the tilt lands on a 15 deg step."""
+    """One handle picked; Section mode (U: the rings show only there since v0.3 B3); its ring dragged with Ctrl held
+    (real Ctrl): the tilt lands on a 15 deg step."""
     B = S["B"]
     yield from _pick_handles(B, [2])
     yield 600
+    yield from section_mode(True)
     t0 = tilts_deg(B)
     before = undo_labels()
     path = _dial_path(B, 2, 55.0)
@@ -959,50 +1176,45 @@ def h2_tilt_ring_ctrl():
     check("h2_ring_ctrl_snaps_15", abs(dk) > 5 and abs(dk / 15.0 - round(dk / 15.0)) < 1e-3 and
           new_labels(before) == [S["config"].UNDO_SPINE["tilt"]], delta_deg=dk, tilts=t1, new_undo=new_labels(before),
           last=last, drags=S["gps"].STATS["drags"][-2:], handle=S["gps"].STATS["handle"][-2:], path=path[:3],
-          picks=repr(picks()), hover=S.get("ring_hover"))
+          picks=repr(picks()), hover=S.get("ring_hover"), mode=S["pk"].STATE.mode)
     shot("h2_tilted")
     panel_shot("h2_tilted")
+    yield from section_mode(False)
 
 
 @step("full")
 def h3_tilt_field():
-    """The strip's Tilt field typed with real keys: Enter, Tab, a click away (into the viewport); each one undo step,
-    the picked handle gets the value."""
+    """The toolbar's Tilt deg field (W1: the panel's strip and its field are no longer shown): each value typed there
+    sets the picked handle's tilt, one undo step, and the toolbar shows it back. Houdini's own field decides Enter / Tab
+    / a click away now (no real input reaches it from a script, `bar_set`), so the v0.2b panel-field rows went."""
     B = S["B"]
-    ui = S["ui"]
     rows = []
-    for text, how in (("30", "enter"), ("-10", "tab"), ("5", "click away")):
-        f = ui._tilt_field
+    for text in ("30", "-10", "5"):
         before = undo_labels()
-        yield from g_click(widget_global(f, 0.5, 0.5), settle=300)
-        yield from g_key("a", mods=("ctrl",), settle=150)
-        ri.type_text(text)
-        yield 250
-        if how == "enter":
-            yield from g_key("enter", settle=1300)
-        elif how == "tab":
-            yield from g_key("tab", settle=1300)
-        else:
-            yield from g_click(empty_spot(), settle=1300)
+        yield from bar_set("tilt", text)
         t = tilts_deg(B)
         lab = new_labels(before)
-        rows.append({"typed": text, "how": how, "tilt2": t[2], "new_undo": lab, "field": ui._tilt_field.text(),
-                     "picks": repr(picks()), "focus": type(app.focusWidget()).__name__ if app.focusWidget() else None,
-                     "ok": abs(t[2] - float(text)) < 0.01 and S["config"].UNDO_SPINE["tilt"] in lab})
-        panel_shot(f"h3_field_{how.replace(' ', '_')}")
-    check("h3_tilt_field_enter_tab_click_away", all(r["ok"] for r in rows), rows=rows)
+        rows.append({"typed": text, "tilt2": t[2], "new_undo": lab, "bar": bar_shown("tilt"), "picks": repr(picks()),
+                     "ok": abs(t[2] - float(text)) < 0.01 and lab == [S["config"].UNDO_SPINE["tilt"]] and
+                     abs(num(bar_shown("tilt")) - float(text)) < 0.01})
+    check("h3_toolbar_tilt_sets_the_handle", all(r["ok"] for r in rows), rows=rows,
+          toolbar=S["gps"].STATS.get("toolbar", [])[-6:], errors=S["gps"].STATS["errors"][-2:])
     yield from _pick_handles(B, [2])
 
 
 @step("full")
 def h4_redraw_then_drag():
-    """The strip's Redraw (a real click) arms the next drag; a real drag on a disc redraws the lock (one undo step);
-    the toggle turns off by itself."""
+    """The toolbar's Redraw (W1: the strip's cell is no longer shown; `bar_set`) arms the next drag; a real drag on a
+    disc redraws the lock (one undo step); the toggle turns off by itself."""
     B = S["B"]
-    ui = S["ui"]
-    yield from g_click(widget_global(ui._redraw_cell), settle=500)
+    why = {"controller_redraw_before": getattr(S["c"], "redraw", None), "shown_before": bar_shown("redraw"),
+           "mode_before": S["pk"].STATE.mode, "step": S["pk"].STATE.step}
+    yield from bar_set("redraw", True, settle=600)
+    why.update(controller_redraw_after=getattr(S["c"], "redraw", None), toolbar_calls=S["gps"].STATS.get("toolbar", [])[-3:],
+               ws_errors=[e[-300:] for e in _ws_errors()[-2:]], state_errors=S["gps"].STATS["errors"][-2:],
+               bar_passed_on=S.get("bar_passed_on", [])[-1:], toolbar_all=S["gps"].STATS.get("toolbar", [])[-8:])
     armed = S["pk"].STATE.held
-    panel_shot("h4_armed")
+    bar_on = bar_shown("redraw")
     H0 = handles(B)
     before = undo_labels()
     a = to_global(H0[1])
@@ -1012,13 +1224,12 @@ def h4_redraw_then_drag():
     yield from g_drag(pts, ms=22, settle=1600)
     yield 900
     held = S["pk"].STATE.held
-    cell = ui._redraw_cell.isChecked()
+    cell = bool(bar_shown("redraw"))
     lab = new_labels(before)
-    check("h4_redraw_toggle_then_drag", armed == "redraw" and held == "" and not cell and
-          lab == [S["config"].UNDO_SPINE["redraw"]], armed=armed, held_after=held, cell_after=cell, new_undo=lab,
-          drag=S["gps"].STATS["drags"][-1:])
+    check("h4_redraw_toggle_then_drag", armed == "redraw" and bar_on and held == "" and not cell and
+          lab == [S["config"].UNDO_SPINE["redraw"]], armed=armed, bar_on=bar_on, held_after=held, bar_after=cell,
+          new_undo=lab, drag=S["gps"].STATS["drags"][-1:], why=why)
     shot("h4_redrawn")
-    panel_shot("h4_redrawn")
     # back (real Ctrl+Z over the viewport)
     yield from g_move(empty_spot())
     yield from g_key("z", mods=("ctrl",), settle=1300)
@@ -1068,9 +1279,17 @@ def _edit_one(lid):
         yield from g_move(empty_spot())
         yield 200
         yield from g_key("enter", settle=1500)
+        yield from _api_enter()
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
     yield from g_double(mid_hair(lid), settle=1400)
+
+
+def _ensure_edit(lid):
+    """Edit on `lid` alone unless it already is (nothing sent then): a step run without the ones before it."""
+    pk = S["pk"]
+    if not (pk.STATE.tool == "points" and pk.STATE.step == "edit" and picks().locks == [lid]):
+        yield from _edit_one(lid)
 
 
 def _snap(lids):
@@ -1108,34 +1327,35 @@ def _drag_with_esc(pts, esc_at):
 
 @step("full", "scale")
 def b6a_keys_after_the_tilt_field():
-    """should-fix 1: Enter in the Tilt field gives the keyboard back: = adds a handle, N picks all, Esc steps back."""
-    ui, B = S["ui"], S["B"]
+    """should-fix 1, as it reads since W1: after a tilt typed in the toolbar (`bar_set`; the panel's Tilt field is no
+    longer shown, and which widget holds the keys after Houdini's own field is Houdini's), the viewport's keys still
+    reach the tool: = adds a handle, Esc steps back. The focus check of the panel field went with the field."""
+    B = S["B"]
     yield from _edit_one(B)
     yield from _pick_handles(B, [2])
     yield 900
-    f = ui._tilt_field
-    yield from g_click(widget_global(f), settle=400)
-    yield from g_key("a", mods=("ctrl",), settle=150)
-    ri.type_text("25")
-    yield 250
     before = undo_labels()
-    yield from g_key("enter", settle=1700)
+    yield from bar_set("tilt", "25", settle=1700)
     set_ok = abs(tilts_deg(B)[2] - 25.0) < 0.05 if len(tilts_deg(B)) > 2 else False
     rows = []
     for key in ("equal", "esc"):
         yield from g_move(empty_spot())
         yield 400
         fw = app.focusWidget()
-        n0, p0, s0, t0_ = count(B), picks().copy(), S["pk"].STATE.step, f.text()
+        n0, p0, s0 = count(B), picks().copy(), S["pk"].STATE.step
         yield from g_key(key, settle=1500)
-        rows.append({"key": key, "focus_is_tilt_field": fw is f, "count": [n0, count(B)],
-                     "picks": [repr(p0), repr(picks())], "picked": len(picks().handles.get(B, [])),
-                     "step": [s0, S["pk"].STATE.step], "field_text": [t0_, f.text()]})
-    ok = (set_ok and not any(r["focus_is_tilt_field"] for r in rows)
+        rows.append({"key": key, "focus": (type(fw).__name__ + ":" + fw.objectName()) if fw else None,
+                     "esc_count": S["gps"].STATS.get("esc"), "keys": S["gps"].STATS["keys"][-3:],
+                     "esc_elsewhere": S["gps"].STATS.get("esc_elsewhere"),
+                     "escape": S["gps"].STATS.get("escape", [])[-2:],
+                     "hdrag": repr(st().hdrag)[:200] if st() is not None else None,
+                     "cur": repr(st().cur)[:200] if st() is not None else None,
+                     "count": [n0, count(B)], "picks": [repr(p0), repr(picks())],
+                     "picked": len(picks().handles.get(B, [])), "step": [s0, S["pk"].STATE.step]})
+    ok = (set_ok
           and rows[0]["count"][1] == rows[0]["count"][0] + 1          # = : one handle more
-          and rows[1]["step"] == ["edit", "select"]                   # Esc: back to Select
-          and not any(c in r["field_text"][1].lower() for r in rows for c in ("=",)))   # nothing typed into it
-    check("b6a_tilt_field_gives_the_keys_back", ok, tilt_set=set_ok, tilt_new_undo=new_labels(before), rows=rows)
+          and rows[1]["step"] == ["edit", "select"])                  # Esc: back to Select
+    check("b6a_keys_after_a_toolbar_tilt", ok, tilt_set=set_ok, tilt_new_undo=new_labels(before), rows=rows)
     panel_shot("b6a_after_keys")
     yield from _undo_new(before)
 
@@ -1159,10 +1379,11 @@ def b6b_esc_during_drags():
                    "after_esc": S.get("b6_after_esc"), "step": S["pk"].STATE.step,
                    "drags": [d.get("kind") for d in S["gps"].STATS["drags"][n0:]]}
     yield from _undo_new(s0["undo"])
-    # (b) a tilt ring
+    # (b) a tilt ring (Section mode: the rings take presses only there since v0.3 B3)
     yield from _edit_one(B)
     yield from _pick_handles(B, [2])
     yield 900
+    yield from section_mode(True)
     path = _dial_path(B, 2, 80.0, 30)
     yield from g_move(path[0], n=8)
     yield 350
@@ -1173,12 +1394,14 @@ def b6b_esc_during_drags():
     res["ring"] = {"same_data": s1["data"] == s0["data"], "same_picks": s1["picks"] == s0["picks"],
                    "new_undo": new_labels(s0["undo"]), "before_esc": S.get("b6_before_esc"),
                    "after_esc": S.get("b6_after_esc"), "step": S["pk"].STATE.step,
-                   "drags": [d.get("kind") for d in S["gps"].STATS["drags"][n0:]]}
+                   "drags": [d.get("kind") for d in S["gps"].STATS["drags"][n0:]], "mode": S["pk"].STATE.mode}
     yield from _undo_new(s0["undo"])
+    yield from section_mode(False)
     # (c) Houdini's handle (at the picked handle; the press away from our rings and discs)
     yield from _edit_one(B)
     yield from _pick_handles(B, [2])
     yield 900
+    yield from handle_settle()
     (pg, _p) = _pivot_global()
     s0 = _snap([B])
     yield from _drag_with_esc(line(pg, (pg[0] + 90, pg[1] - 60), 24), 10)
@@ -1203,6 +1426,8 @@ def b6b_esc_during_drags():
 
 
 def _rbutton(down):
+    if API:
+        return ri.button(down, right=True)
     px, py = ri.cursor()
     if down:
         ri._need_foreground("right press")
@@ -1214,8 +1439,10 @@ def _rbutton(down):
 
 
 def _menu_window():
+    """Houdini's right-click menu (a top-level RE_Window). t164's menu A holds every item of the step with submenus:
+    taller than v0.2b's (360 px was its limit)."""
     return next((w for w in app.topLevelWidgets() if w.isVisible() and w.objectName() == "RE_Window" and
-                 150 < w.width() < 400 and 100 < w.height() < 360), None)
+                 150 < w.width() < 500 and 100 < w.height() < 1000), None)
 
 
 @step("full")
@@ -1243,8 +1470,9 @@ def b6c_menu_esc_and_labels():
           and s1["step"] == s0["step"] == "edit" and s1["tool"] == "points" and S["gps"].STATS["esc"] == e0,
           menu_window_seen=w is not None, still_open=_menu_window() is not None, before=s0, after=s1,
           esc_taken_by_tool=S["gps"].STATS["esc"] - e0, menu_esc=S["gps"].STATS.get("menu_esc"))
-    check("b6c_edit_menu_says_handles", labels["pick_all"] == "Pick all handles (Ctrl + A)" and
-          labels["pick_none"] == "Pick no handle" and not any(
+    # t164 menu A: keys only in Houdini's hotkey column, never in a label; Edit's "none" item is pick_no_handle
+    check("b6c_edit_menu_says_handles", labels.get("pick_all") == "Pick all handles" and
+          labels.get("pick_no_handle") == "Pick no handle" and not any(
               "lock" in t.lower() for i, t in labels.items() if i.startswith("pick")),
           labels=labels, picture="b6c_menu_edit.png" if w is not None else None,
           errors=S["gps"].STATS["errors"][-2:])
@@ -1281,7 +1509,7 @@ def b6e_two_roots_centre_and_preview():
     S["node"].cook()
     look_at([A, B])
     yield 800
-    yield from g_click(widget_global(S["ui"]._tool_cells["points"]), settle=1500)
+    yield from tool_on_by_enter()       # W1: the panel's Tool bar cell is no longer shown
     if S["pk"].STATE.step == "edit":
         yield from g_move(empty_spot())
         yield from g_key("esc", settle=900)
@@ -1303,6 +1531,7 @@ def b6e_two_roots_centre_and_preview():
     for key, delta in (("t", (35, -22)), ("r", (60, 30)), ("e", (45, -30))):
         yield from g_move(empty_spot())
         yield from g_key(key, settle=700)
+        yield from handle_settle()
         (pg, _piv) = _pivot_global()
         H0 = {i: handles(i) for i in (A, B)}
         u0 = undo_labels()
@@ -1478,12 +1707,15 @@ def u1_undo_walk():
     mark("pick handles 2+3")
     yield from g_move(empty_spot())
     yield from g_key("t", settle=400)
+    yield from handle_settle()
     (pg, _piv) = _pivot_global()
     yield from g_drag(line(pg, (pg[0] + 45, pg[1] - 30), 16), settle=1300)
     mark("move 2+3")
     yield from g_click(to_global(handles(B)[3]), settle=600)
     mark("pick 3 alone")
+    yield from section_mode(True)            # the rings take a press only in Section (U) since v0.3 B3
     yield from g_drag(_dial_path(B, 3, 40.0), ms=22, settle=1400)
+    yield from section_mode(False)
     mark("tilt 3")
     shot("u1_before_undo")
     RES["u1_marks"] = marks
@@ -1545,6 +1777,7 @@ def _select_step(lids=None):
         yield from g_move(empty_spot())
         yield 200
         yield from g_key("enter", settle=1500)
+        yield from _api_enter()
         for _ in range(12):                      # the state's shapes load a moment after Enter
             if st() is not None and getattr(st(), "smesh", None) is not None:
                 break
@@ -1641,7 +1874,8 @@ def b7d_orientations():
     rows = []
     for mode in ("world", "local", "normal", "view"):
         S["gps"].set_orient(mode)
-        yield 900
+        yield 400
+        yield from handle_settle()          # t172c: the handle takes it at the next viewport update (a mouse move)
         pr = dict(S["gps"].STATS.get("pivot_rotate") or {})
         asked, landed = pr.get("asked"), pr.get("landed")
         ok = asked is not None and landed is not None and max(abs(a - b) for a, b in zip(asked, landed)) < 0.01
@@ -1656,6 +1890,7 @@ def b7d_orientations():
     yield 700
     yield from g_move(empty_spot())
     yield from g_key("t", settle=400)
+    yield from handle_settle()
     (pg, _piv) = _pivot_global()
     H0 = handles(B)
     before = undo_labels()
@@ -1676,12 +1911,14 @@ def b7e_width_grip_drag():
     yield from _edit_one(B)
     yield from _pick_handles(B, [2])
     yield 600
+    yield from section_mode(True)           # the grips show and take a press only in Section (U) since v0.3 B3
     s = st()
     M, _size = s._matrix()
     grips = s._visible_grips(M)
     # the width grips, else the thickness ones (an axis seen end on has its grips hidden: B7' t100)
     key = next((g for g in grips if g[:3] == (B, 2, "width")), None) or         next((g for g in grips if g[:3] == (B, 2, "thick")), None)
     if not check("b7e_grip_found", key is not None, grips=[list(g) for g in grips]):
+        yield from section_mode(False)
         return
     q, _w, _z = S["pv"].project([grips[key]], M)
     c, _w, _z = S["pv"].project([s.worlds()[B][2]], M)
@@ -1697,42 +1934,34 @@ def b7e_width_grip_drag():
     shot("b7e_grip")
     check("b7e_grip_widens", w1[2] > w0[2] * 1.1 and new_labels(before) == [S["config"].UNDO_SPINE[which]], which=which,
           before=w0, after=w1, new_undo=new_labels(before), drag=S["gps"].STATS["drags"][-1:],
-          grip_vp=[float(v) for v in q[0]], handle_vp=[float(v) for v in c[0]], hover=repr(st().hover))
+          grip_vp=[float(v) for v in q[0]], handle_vp=[float(v) for v in c[0]], hover=repr(st().hover),
+          mode=S["pk"].STATE.mode)
     yield from _undo_new(before)
+    yield from section_mode(False)
 
 
 @step("full")
 def b7f_strip_width_field_and_reset_tilt():
-    """The strip (mockup C): Width x typed, Enter: the picked handle's width, one step; Tilt 20 then the Reset tilt
-    button (a real click): 0, one step."""
-    ui, B = S["ui"], S["B"]
+    """The toolbar (W1: the panel's strip is no longer shown; `bar_set`): Width x 1.4 typed: the picked handle's width,
+    one step; Tilt 20 then the Reset tilt button: 0, one step."""
+    B = S["B"]
     yield from _edit_one(B)
     yield from _pick_handles(B, [2])
     yield 900
-    f, _box = ui._section_fields["width"]
     before = undo_labels()
-    yield from g_click(widget_global(f), settle=400)
-    yield from g_key("a", mods=("ctrl",), settle=150)
-    ri.type_text("1.4")
-    yield 250
-    yield from g_key("enter", settle=1600)
+    yield from bar_set("width_x", "1.4", settle=1600)
     w = widths(B)
     lab_w = new_labels(before)
-    tf = ui._tilt_field
-    yield from g_click(widget_global(tf), settle=400)
-    yield from g_key("a", mods=("ctrl",), settle=150)
-    ri.type_text("20")
-    yield 250
-    yield from g_key("enter", settle=1600)
+    yield from bar_set("tilt", "20", settle=1600)
     t20 = tilts_deg(B)[2]
     before_r = undo_labels()
-    yield from g_click(widget_global(ui._reset_tilt), settle=1500)
+    yield from bar_set("reset_tilt", True, settle=1500)
     t0 = tilts_deg(B)[2]
-    panel_shot("b7f_strip")
-    check("b7f_width_field", abs(w[2] - 1.4) < 1e-3 and len(lab_w) == 1, widths=w, new_undo=lab_w)
+    check("b7f_width_field", abs(w[2] - 1.4) < 1e-3 and lab_w == [S["config"].UNDO_SPINE["width"]], widths=w,
+          new_undo=lab_w, bar=bar_shown("width_x"))
     check("b7f_reset_tilt_one_click", abs(t20 - 20.0) < 0.05 and abs(t0) < 0.05 and
           new_labels(before_r) == [S["config"].UNDO_SPINE["tilt"]], tilt_20=t20, tilt_after=t0,
-          new_undo=new_labels(before_r))
+          new_undo=new_labels(before_r), toolbar=S["gps"].STATS.get("toolbar", [])[-4:])
     yield from _undo_new(before)
 
 
@@ -1822,8 +2051,10 @@ def b7h_lock_operations():
 
 @step("full", "scale")
 def b7i_live_mesh_drag():
-    """B7' item 14: Display Mesh, a real drag of a disc: the made mesh follows during the drag (live ticks, no hair
-    grown), one undo step at the release; Esc during a second drag puts the data back."""
+    """B7' item 14: Display Mesh, a real drag of a disc: the made mesh follows during the drag, one undo step at the
+    release; Esc during a second drag puts the data back. Since t163 (the user, 2026-12-09: a drag stuttered in Mesh
+    display) the drag follows by the carried preview (`grooming_carry.DragPreview`, STATS "carry_ticks", no cook,
+    nothing written until the release); a live write and cook (STATS "live_ticks") only with Live hair on."""
     B, ga, node = S["B"], S["ga"], S["node"]
     disp0 = ga.display_state(node)
     ga.set_display(node, "mesh", disp0[1] if len(disp0) > 1 else "lock")
@@ -1831,18 +2062,23 @@ def b7i_live_mesh_drag():
     yield from _edit_one(B)
     yield from _pick_handles(B, [3])
     yield 600
-    n0 = len(S["gps"].STATS.get("live_ticks", []))
+    n0 = len(S["gps"].STATS.get("carry_ticks", []))
+    nl0 = len(S["gps"].STATS.get("live_ticks", []))
     made0 = S["ga"]._cooked(node, "MADE_MESH").intrinsicValue("pointcount")
     H0 = handles(B)
     a = to_global(H0[3])
     before = undo_labels()
     yield from g_drag(line(a, (a[0] + 50, a[1] - 30), 24), ms=30, settle=1500)
-    ticks = S["gps"].STATS.get("live_ticks", [])[n0:]
+    ticks = S["gps"].STATS.get("carry_ticks", [])[n0:]
+    live = S["gps"].STATS.get("live_ticks", [])[nl0:]
     moved = float(np.linalg.norm(handles(B) - H0, axis=1).max()) * S["unit"]
     shot("b7i_live_mesh")
     check("b7i_mesh_follows_the_drag", len(ticks) >= 3 and moved > 0.05 and len(new_labels(before)) == 1 and
           float(np.median(ticks)) < 0.1, ticks=ticks[:30], median_s=float(np.median(ticks)) if ticks else None,
-          moved_cm=moved, new_undo=new_labels(before), made_points=made0)
+          moved_cm=moved, new_undo=new_labels(before), made_points=made0, live_ticks=live[:10],
+          drag=S["gps"].STATS["drags"][-1:], press_at=a, disc=handles(B)[3].tolist(), picks=repr(picks()),
+          step=S["pk"].STATE.step, mode=S["pk"].STATE.mode, hdrag=repr(st().hdrag)[:200] if st() else None,
+          carry_bind_s=S["gps"].STATS.get("carry_bind_s"))
     yield from _undo_new(before)
     data0 = node.parm(S["config"].DATA_PARM).unexpandedString()
     H1 = handles(B)
@@ -1850,7 +2086,10 @@ def b7i_live_mesh_drag():
     yield from _drag_with_esc(line(a, (a[0] + 50, a[1] - 30), 24), esc_at=12)
     yield 900
     check("b7i_esc_puts_the_data_back", node.parm(S["config"].DATA_PARM).unexpandedString() == data0,
-          moved_cm=float(np.linalg.norm(handles(B) - H1, axis=1).max()) * S["unit"])
+          moved_cm=float(np.linalg.norm(handles(B) - H1, axis=1).max()) * S["unit"],
+          before_esc=S.get("b6_before_esc"), after_esc=S.get("b6_after_esc"), drag=S["gps"].STATS["drags"][-1:],
+          escape=S["gps"].STATS.get("escape", [])[-3:],
+          esc_count=S["gps"].STATS.get("esc"), new_undo=undo_labels()[:2])
     ga.set_display(node, disp0[0], disp0[1] if len(disp0) > 1 else "lock")
     node.cook()
 
@@ -1872,6 +2111,7 @@ def b8a_hud_mode_in_rotated_frames():
             yield from g_move(empty_spot())
             yield 150
             yield from g_key(key, settle=500)
+            yield from handle_settle()
             (pg, _piv) = _pivot_global()
             before = undo_labels()
             yield from g_drag(line(pg, (pg[0] + 45, pg[1] - 30), 16), settle=1300)
@@ -1904,11 +2144,16 @@ def f1_flicker():
 
 @step("full")
 def i1_draw_and_paint_while_points():
-    """Edit points on; Draw lock from the panel's cell (real click), a real drag from bare skin draws a lock; then
-    Edit points again; then Paint from the panel (needs a paint layer: says so)."""
+    """Edit points on; Draw lock by its key L (real, over the viewport; W1: the panel's Tool bar is no longer shown, the
+    tools run from the viewport), a real drag from bare skin draws a lock; then Edit points again from the toolbar's
+    tool strip (`bar_set`); then Paint by its key B (needs a paint layer: says so)."""
     ui, c, ga, node = S["ui"], S["c"], S["ga"], S["node"]
     n0 = len(ga.read_data(node).locks)
-    yield from g_click(widget_global(ui._tool_cells["draw"]), settle=1200)
+    if S["pk"].STATE.tool != "points":
+        yield from tool_on_by_enter()
+    yield from g_move(empty_spot())
+    yield 150
+    yield from g_tool_key("l", settle=1500)
     s_draw = stats_now()
     ga.set_isolate(node, [])
     node.cook()
@@ -1927,18 +2172,22 @@ def i1_draw_and_paint_while_points():
     check("i1_draw_lock_from_points", s_draw["tool"] == "draw" and n1 == n0 + 1 and len(new_labels(before)) == 1,
           state=s_draw, locks=[n0, n1], new_undo=new_labels(before), draw=S["gps"].STATS["draws"][-1:])
     shot("i1_drawn")
-    yield from g_click(widget_global(ui._tool_cells["points"]), settle=1200)
+    yield from bar_set("tool", "points", settle=1500)
     s_pts = stats_now()
-    paint_dim = bool(ui._tool_cells["paint"].property("dim"))      # no paint layer: Paint refuses, Edit points stays
+    # no paint layer selected: Paint refuses and Edit points stays (W1: the Tool bar whose dimmed cell said so is no
+    # longer shown and its "dim" is not kept up; the controller's own reason is read)
+    needs = S["c"].paint_needs() if hasattr(S["c"], "paint_needs") else ""
+    paint_dim = bool(needs)
     want_paint = "points" if paint_dim else "paint"
-    yield from g_click(widget_global(ui._tool_cells["paint"]), settle=1500)
+    yield from g_move(empty_spot())
+    yield 150
+    yield from g_tool_key("b", settle=1800)
     s_paint = stats_now()
     said = " ".join(str(m) for m in (S["c"].view.messages[-2:] if hasattr(S["c"], "view") and
                                      hasattr(S["c"].view, "messages") else []))
     check("i1_points_then_paint", s_pts["tool"] == "points" and s_paint["tool"] == want_paint and
           not S["gps"].STATS["errors"], points=s_pts, paint=s_paint, paint_dim=paint_dim, want=want_paint,
-          errors=S["gps"].STATS["errors"][-3:], paint_state=S["pk"].STATE.message, said=said,
-          paint_tip=ui._tool_cells["paint"].toolTip())
+          errors=S["gps"].STATS["errors"][-3:], paint_state=S["pk"].STATE.message, said=said, needs=needs)
     panel_shot("i1_paint")
     if S["pk"].STATE.tool == "paint":
         yield from g_move(empty_spot())
@@ -1950,7 +2199,8 @@ def i2_other_node_then_file_new():
     """Edit points on; another node selected (a real click in the network editor); then File > New (hipFile.clear:
     its menu would open a modal prompt). The tool ends, no traceback."""
     ui, ga, node = S["ui"], S["ga"], S["node"]
-    yield from g_click(widget_global(ui._tool_cells["points"]), settle=1200)
+    if S["pk"].STATE.tool != "points":
+        yield from tool_on_by_enter()       # W1: the panel's Tool bar cell is no longer shown
     on = stats_now()
     ne = hou.ui.paneTabOfType(hou.paneTabType.NetworkEditor)
     ne.setPwd(node.parent())
@@ -1986,7 +2236,7 @@ def i2_other_node_then_file_new():
           ended=S["gps"].STATS["ended"][-3:], errors=S["gps"].STATS["errors"][-3:], **res)
     node.setSelected(True, clear_all_selected=True)
     yield 800
-    yield from g_click(widget_global(ui._tool_cells["points"]), settle=1300)
+    yield from tool_on_by_enter()
     on2 = stats_now()
     hou.hipFile.clear(suppress_save_prompt=True)
     yield 2000
