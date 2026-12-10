@@ -1749,6 +1749,14 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - T / R / E never reach the state's `onKeyTransitEvent` (Houdini's handle takes them), and `hou.Handle.settingValue`
     returned None for the xform's translate / rotate / scale: the HUD's mode is read from T / R / E in the application
     key filter, over the viewer only (`_mode_key_seen`), never taking the key. Y is not followed.
+  - The key filter runs Esc and T / R / E AT ONCE, never through hdefereval (t173, session 113, 2026-12-10): in a GUI
+    Houdini a deferred call ran only at the NEXT input event, so an Esc during a drag ran after the release had
+    written the drag's undo step and then stepped Edit back, each Esc acted one press late ("the first Esc is
+    swallowed"), and the HUD named the mode of the key before. `escape()` already ran at once from
+    `onKeyTransitEvent`; the filter does the same, and calls `state.show()` after a mode change. T / R / E name their
+    own mode in `_sync_handle_mode`: Houdini's handle takes the key after the filter, so its settings still hold the
+    mode before it. Other deferred work (isolate on I, status lines, the handle's placement) is unchanged.
+    Pytest `tests/test_grooming_points_esc_now.py`.
   - A handle drag snaps only the roots it MOVED: snapping a root a rotate about it left in place moved it 0.40 cm
     (GUI h1).
   - GUI runs with real input: Monos's hung-DCC window (`MONOS_HUNG_DCC`) takes the foreground while the GUI Houdini
