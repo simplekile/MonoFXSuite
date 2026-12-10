@@ -344,6 +344,27 @@ flicker added: the positions of the samples are fixed (no per-pixel jitter) and 
   Shadows of the particles on the ground stay sharp (vector 0), as in `--deep`.
 - `--karma`: Karma vectors (the per-frame ones x 0.5) with Render Shutter 0.5 give exactly what Generic XY
   gives with the per-frame vectors.
+- `--karma3d` (`houdini_mb_scene.py`, hython, 2026-12-11): the classic Houdini curling particles (CG Knight's
+  "Curling Particles Firefly", after Steven Knipping's Applied Houdini): 30000 particles born on the pig head's skin,
+  moved by POP Advect by Volumes through a curl-noise velocity volume that slides along the head's SDF, the still
+  head among them; 2-6.5 m from a 35 mm camera, 3-14 px wide, 26-30 px a frame (p99 67-104). Positions at whole
+  frames from the POP sim, straight lines between them as USD time samples; Karma XPU, 256 samples, -0.25 / 0.25,
+  3 geometry samples. Mean |result - truth| over f14, 20, 26:
+
+  | region | input | Karma vectors (default) | short-shutter vectors | VMB x0.5 | VMB x1 |
+  |---|---|---|---|---|---|
+  | particles inside | 0.0542 | 0.0359 | 0.0293 | 0.0310 | 0.0361 |
+  | particles edge | 0.0767 | 0.0451 | 0.0293 | 0.0389 | 0.0551 |
+  | pig head (still) | 0.0100 | 0.0084 | 0.0047 | 0.0062 | 0.0149 |
+
+  Light in the particles' area / truth: Fuse 0.995-0.999 (short-shutter vectors), VMB x0.5 1.03-1.05.
+  **Karma's motionvectors on small particles are too short**: Karma writes them only with motion blur on, and a
+  pixel a particle streaks across sees the background (vector 0) for the rest of the shutter, so the average
+  shrinks: 0.35-0.43 of the centred per-frame motion over a 0.5 frame shutter (0.5 is right; Helen on sh025 gave
+  0.483), at every particle size (3-40 px), measured on 1387 visible particles against their projected motion.
+  A vectors-only pass through a camera with a 0.01 frame shutter (-0.005 / 0.005, 16 samples) gives 0.0100 x,
+  exact at every size, and nothing streaks. For particles: render that pass and set Render Shutter 0.01 (Vector
+  Type Karma), or divide by 0.01 for Generic XY.
 - Proxy is not checked headless: `-proxy` is ignored, as `comp:Render{Proxy = 2}` was for MonoFX DOF.
 
 ## With MonoFX DOF (2026-12-04, `--dof`)
@@ -714,5 +735,4 @@ The `sh025_lighting_v008` beauty and crypto_z (copies, unblurred) with a motion-
 
 ## Not checked yet
 - Other shots; hair, glass and volumes (one vector and one depth per pixel: render those with 3D blur).
-- Karma on the 3D scene (only Blender's vectors were checked against a 3D truth there).
 - Motion Blur with MonoFX DOF on a shot with a lens of its own (sh025 has none: a lens was picked for the test).

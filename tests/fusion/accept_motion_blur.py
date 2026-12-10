@@ -292,6 +292,8 @@ PARTICLE_FRAMES = (12, 20, 28)
 PARTICLE_OBJECTS = {1: "sparks (emissive, fast)", 2: "debris (tumbling)"}
 CURL_FRAMES = (12, 24, 36)
 CURL_OBJECTS = {1: "curl particles"}
+KARMA_FRAMES = (14, 20, 26)
+KARMA_OBJECTS = {1: "curl particles (Karma)"}
 DEEP_OBJECTS = {1: "sparks near (3-5 m)", 2: "sparks mid (8-12 m)", 3: "sparks far (17-24 m)", 6: "debris (3-24 m)"}
 
 
@@ -330,6 +332,9 @@ def _render_b3d(scene, folder, frames, last="truth"):
         d.mkdir(parents=True, exist_ok=True)
         here = Path(__file__).resolve().parent
         run = dict(cwd=str(d), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # cwd: no stray .py
+        if scene == "karma_curl":
+            subprocess.run([HYTHON, str(here / "houdini_mb_scene.py"), str(d), *map(str, todo)], check=True, **run)
+            return d
         subprocess.run([BLENDER, "-b", "--python", str(here / "blender_mb_scene.py"), "--", scene, str(d),
                         *map(str, todo)], **run)
         subprocess.run([HYTHON, str(here / "blender_mb_convert.py"), str(d), *map(str, todo)], check=True, **run)
@@ -410,6 +415,13 @@ def check_curl():
     _check_b3d("curl", "blender3d_curl", CURL_FRAMES, CURL_OBJECTS)
 
 
+def check_karma3d():
+    """Karma (houdini_mb_scene.py): 30000 particles advected round a pig head by a curl-noise velocity volume
+    that slides along its SDF, a still head among them; the truth is Karma's own 3D motion blur (-0.25 / 0.25,
+    3 geometry samples) and the input its sharp render with Karma's motionvectors and hitPz."""
+    _check_b3d("karma_curl", "karma3d_curl", KARMA_FRAMES, KARMA_OBJECTS, karma=True)
+
+
 def check_deep():
     """Six fountains in the air 3 to 24 m from a low camera, a 360 degree shutter: near sparks blur 80-190 px
     (past the default Max Blur 200 with both segments), far ones a few px, near streaks across far ones."""
@@ -417,12 +429,15 @@ def check_deep():
                extra=(("TWO400", {"VectorType": 1, "MaxBlur": 400}),))
 
 
-def _check_b3d(scene, folder, frames, objects, shutter=0.5, extra=()):
+def _check_b3d(scene, folder, frames, objects, shutter=0.5, extra=(), karma=False):
     d = _render_b3d(scene, folder, frames)
     B3D_FRAMES, B3D_OBJECTS = frames, objects
     sh = {"Open": -shutter / 2, "Close": shutter / 2, "Samples": 32}
     vmb = (f"VMB{round(10 * shutter):02d}", f"VMB{round(20 * shutter):02d}")
-    block = (mb_block("TWO", {"VectorType": 1, **sh}, vec_src="VECB") + mb_block("ONE", {"VectorType": 2, **sh})
+    # "TWO": the renderer's own vectors (Blender's two, or Karma's over its shutter); "ONE": one centred vector
+    first = (mb_block("TWO", {"VectorType": 0, "RenderShutter": shutter, **sh}, vec_src="VECK") if karma
+             else mb_block("TWO", {"VectorType": 1, **sh}, vec_src="VECB"))
+    block = (first + mb_block("ONE", {"VectorType": 2, **sh})
              + "".join(mb_block(n, {**sh, **v}, vec_src="VECB") for n, v in extra)
              + vmb_block(vmb[0], shutter) + vmb_block(vmb[1], 2 * shutter))
     tools = ("TWO", "ONE", *(n for n, _ in extra), *vmb)
@@ -480,11 +495,14 @@ def _check_b3d(scene, folder, frames, objects, shutter=0.5, extra=()):
     print("region".ljust(28) + "".join(k.rjust(9) for k in ("input",) + tools))
     for r, row in total.items():
         print(r.ljust(28) + "".join(f"{np.mean(row[k]):9.4f}" for k in ("input",) + tools))
+    # VectorMotionBlur reads VEC: with Karma that is the short-shutter pass, so the Fuse is compared on the same
+    # vectors (ONE); TWO there is Karma's default vectors from the blurred pass, too short on small particles
+    fair = "ONE" if karma else "TWO"
     for r in total:
         if r.endswith(" edge"):
             best = min(np.mean(total[r][vmb[0]]), np.mean(total[r][vmb[1]]))
-            check(f"{scene} {r}: Fuse beats VectorMotionBlur", np.mean(total[r]["TWO"]) < best,
-                  f"{np.mean(total[r]['TWO']):.4f} vs {best:.4f}")
+            check(f"{scene} {r}: Fuse beats VectorMotionBlur", np.mean(total[r][fair]) < best,
+                  f"{np.mean(total[r][fair]):.4f} vs {best:.4f}")
     (WORK / f"{folder}.json").write_text(json.dumps(total, indent=1))
 
 
@@ -557,17 +575,17 @@ def check_sweep():
 
 def main():
     ap = argparse.ArgumentParser()
-    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl"):
+    for flag in ("baseline", "passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl", "karma3d"):
         ap.add_argument("--" + flag, action="store_true")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if args.baseline:
         baseline()
-    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep or args.lens or args.curl:
+    if args.passthrough or args.prep or args.gather or args.arc or args.karma or args.sweep or args.spin or args.blender3d or args.fan or args.particles or args.dof or args.deep or args.lens or args.curl or args.karma3d:
         install_fuse()
         if not (WORK / "baseline.json").is_file():
             baseline()
-    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl"):
+    for flag in ("passthrough", "prep", "gather", "arc", "karma", "sweep", "spin", "blender3d", "fan", "particles", "dof", "deep", "lens", "curl", "karma3d"):
         if getattr(args, flag):
             globals()["check_" + flag]()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {', '.join(FAILS)}")
