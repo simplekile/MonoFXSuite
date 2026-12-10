@@ -823,14 +823,12 @@ class PointsTool(object):
         """B7': the lock under the mouse where it is DRAWN (its carried mesh, a drawn lock's ribbon), the one in front
         unless Pick through is on; the guide within HAIR_PICK_PX only when there are no shapes."""
         if self.smesh is not None and len(self.smesh):
-            after = None
-            last = LIVE.get("last_click")
-            if click and last is not None and abs(last[0] - mouse[0]) <= 3 and abs(last[1] - mouse[1]) <= 3:
-                after = last[2]                  # Pick through: a click again at this spot, the lock behind
+            # Pick through: a click again at this spot, nothing changed since, walks to the lock behind (t173 f1)
+            after = pk.click_walk(LIVE.get("last_click"), mouse, pk.STATE.step, self.picks) if click else None
             got = self.smesh.pick(M, mouse, through=bool(pk.STATE.through), tol=pv.PICK_TOL_PX * _ui_scale(),
                                   size=size, after=after)
             if click:
-                LIVE["last_click"] = (float(mouse[0]), float(mouse[1]), got)
+                LIVE["last_click"] = pk.click_record(mouse, got, pk.STATE.step)    # picks: `_click` adds them
             return got
         spines = {i: r["P"] for i, r in self.spines.items()}
         lid, _d = pv.nearest_spine(spines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
@@ -2088,6 +2086,7 @@ class PointsTool(object):
             dev = kwargs["ui_event"].device()
             mx, my = float(dev.mouseX()), float(dev.mouseY())
             LIVE["double_at"] = (time.perf_counter(), mx, my)
+            LIVE.pop("last_click", None)    # its two clicks are one gesture: the next click is not "again" (t173 f1)
             M, size = self._matrix()
             lid = self._lock_at(M, size, (mx, my))
             shift = bool(dev.isShiftKey())
@@ -2668,6 +2667,9 @@ class PointsTool(object):
             _say("MONO Grooming: " + message)
             self._show_tip_now(f"{self.names.get(hit, '')}\n{message}".strip())
         self._write_picks(new, "click")
+        last = LIVE.get("last_click")
+        if last is not None:                # what this click left: a click again walks only while it is unchanged
+            last["picks"], last["step"] = self.picks.copy(), rec.step
 
     def _insert_at(self, M, size, mouse, c) -> bool:
         """Note 28: a handle inserted where a picked lock's guide is nearest the mouse (within HAIR_PICK_PX); the new

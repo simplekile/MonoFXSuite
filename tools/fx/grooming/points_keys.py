@@ -498,6 +498,29 @@ def click_lock(step: str, picks: Picks, hit: int | None, shift: bool = False, ct
     return Picks(locks, picks.handles), ""
 
 
+CLICK_AGAIN_PX = 3.0     # Pick through: a click this near the last one is "again at this spot"
+
+
+def click_record(mouse, lock: int | None, step: str, picks: Picks | None = None) -> dict:
+    """What a click on hair leaves for the next one (`click_walk`): where, the lock it hit, the step and the picks it
+    left (None until written: then the next click never walks)."""
+    return {"at": (float(mouse[0]), float(mouse[1])), "lock": lock, "step": step,
+            "picks": None if picks is None else picks.copy()}
+
+
+def click_walk(last: dict | None, mouse, step: str, picks: Picks):
+    """Pick through: the lock a click at `mouse` walks past (the next one behind it), or None (the front one). Only a
+    click again at the last click's spot, with nothing changed since: the same step and the picks that click left.
+    t173 f1: the record never expired, so a double-click on a spot clicked minutes before walked on its first click
+    (focus to the lock behind, or none) and the double-click then edited the front lock: two focus writes 4 ms apart."""
+    if not last or last.get("picks") is None or last.get("step") != step or last["picks"] != picks:
+        return None
+    x, y = last["at"]
+    if abs(x - float(mouse[0])) > CLICK_AGAIN_PX or abs(y - float(mouse[1])) > CLICK_AGAIN_PX:
+        return None
+    return last["lock"]
+
+
 def click_handle(picks: Picks, lock: int, k: int, shift: bool = False, ctrl: bool = False) -> Picks:
     """A click on handle k of lock `lock` (an edited lock) in Edit: the handles picked by the modifiers."""
     if int(lock) not in picks.locks:
