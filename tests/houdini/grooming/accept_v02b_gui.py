@@ -43,6 +43,7 @@ import time
 import traceback
 
 SUITE = os.environ["ACCEPT_SUITE"].replace("\\", "/")
+HANG_S = int(os.environ.get("ACCEPT_HANG_S", "150"))   # the main thread not back in the harness this long: hung
 WATCHDOG_S = int(os.environ.get("ACCEPT_WATCHDOG_S", "660"))   # 11 min: under the runner's 12
 SCENE = os.environ["ACCEPT_SCENE"].replace("\\", "/")
 OUT = os.environ["ACCEPT_OUT"].replace("\\", "/")
@@ -400,12 +401,23 @@ def g_click(gp, mods=(), settle=700, hover_ms=120):
 def g_double(gp, settle=900):
     yield from g_move(gp)
     yield 150
-    for _ in range(2):
-        ri.button(True)
-        yield 45
-        ri.button(False)
-        yield 70
+    if API:                         # one call: the time between two timed presses is the machine's load, not ours
+        ri.double_click()
+        yield 120
+    else:
+        for _ in range(2):
+            ri.button(True)
+            yield 45
+            ri.button(False)
+            yield 70
     yield settle
+
+
+def wait_until(cond, ms=4000, every=100):
+    """Ticks until `cond()` is true or `ms` passed: a fixed settle was too short on a loaded machine (t173 v02b_api9)."""
+    end = time.perf_counter() + ms / 1000.0
+    while not cond() and time.perf_counter() < end:
+        yield every
 
 
 def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
@@ -627,14 +639,46 @@ def run_steps():
             finish()
     QtCore.QTimer.singleShot(WATCHDOG_S * 1000, watchdog)
 
-    def blocked():                           # the main thread itself stuck (a modal dialog, a hang): no timer runs
-        if not S.get("finished"):
-            S["finished"] = True
-            log("abort", step=S.get("step"), why="main thread blocked: thread watchdog")
-            log("DONE")
     import threading
-    t = threading.Timer(WATCHDOG_S + 30, blocked)
-    t.daemon = True
+    main_id = threading.get_ident()          # set up from Houdini's main thread
+    S["tick"] = time.perf_counter()
+
+    def hung(why):
+        """The main thread stuck (a modal loop, a cook that never ends: t173 v02b_api8 sat 6 min in b7e): no timer
+        runs, so this thread fails the step, keeps the main thread's stack (`hang_stack.txt`: what it was doing, the
+        tool's code or the harness's), ends the log with DONE and closes Houdini instead of leaving the run stalled."""
+        S["finished"] = True
+        name = S.get("step")
+        try:
+            import faulthandler
+            with open(os.path.join(OUT, "hang_stack.txt"), "w", encoding="utf-8", newline="\n") as f:
+                faulthandler.dump_traceback(file=f, all_threads=True)
+        except Exception:
+            pass
+        try:
+            frame = sys._current_frames().get(main_id)
+            stack = "".join(traceback.format_stack(frame))[-4000:] if frame is not None else "(no Python frame)"
+        except Exception:
+            stack = traceback.format_exc()[-1000:]
+        RES["abort"] = f"{name}: {why}"
+        log("abort", step=name, why=why, idle_s=round(time.perf_counter() - S["tick"], 1))
+        check(f"{name}_hung", False, why=why, main_stack=stack, ri_log=[list(e) for e in list(ri.LOG)[-12:]])
+        log("DONE")
+        print("DONE", flush=True)
+        os._exit(4)
+
+    def heartbeat():
+        end = time.perf_counter() + WATCHDOG_S + 30
+        while not S.get("finished"):
+            time.sleep(2.0)
+            if S.get("finished"):
+                return
+            idle = time.perf_counter() - S["tick"]
+            if idle > HANG_S:
+                return hung(f"main thread not back for {idle:.0f} s")
+            if time.perf_counter() > end:
+                return hung("main thread blocked: thread watchdog")
+    t = threading.Thread(target=heartbeat, name="accept_heartbeat", daemon=True)
     t.start()
 
     def nxt():
@@ -645,11 +689,13 @@ def run_steps():
         except StopIteration:
             return
         S["step"] = fn.__name__
+        S["tick"] = time.perf_counter()
         log("step", name=fn.__name__)
         gen = fn()
         t_step = time.perf_counter()
 
         def resume():
+            S["tick"] = time.perf_counter()
             try:
                 ms = next(gen)
             except StopIteration:
@@ -1273,7 +1319,9 @@ def _edit_one(lid):
     for _ in range(3):
         if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
             yield from g_move(empty_spot())
-            yield from g_key("esc", settle=900)
+            yield from g_key("esc", settle=300)
+            # a second Esc sent before the first is done steps on, from Select to nothing picked to the tool off
+            yield from wait_until(lambda: S["pk"].STATE.step != "edit")
     if S["pk"].STATE.tool != "points":
         S["node"].setSelected(True, clear_all_selected=True)
         yield from g_move(empty_spot())
@@ -1282,7 +1330,8 @@ def _edit_one(lid):
         yield from _api_enter()
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
-    yield from g_double(mid_hair(lid), settle=1400)
+    yield from g_double(mid_hair(lid), settle=600)
+    yield from wait_until(lambda: S["pk"].STATE.step == "edit" and picks().locks == [lid])
 
 
 def _ensure_edit(lid):
@@ -1771,7 +1820,9 @@ def _select_step(lids=None):
     for _ in range(3):
         if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
             yield from g_move(empty_spot())
-            yield from g_key("esc", settle=900)
+            yield from g_key("esc", settle=300)
+            # a second Esc sent before the first is done steps on, from Select to nothing picked to the tool off
+            yield from wait_until(lambda: S["pk"].STATE.step != "edit")
     if S["pk"].STATE.tool != "points":
         S["node"].setSelected(True, clear_all_selected=True)
         yield from g_move(empty_spot())

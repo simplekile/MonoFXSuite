@@ -251,6 +251,26 @@ def tap(name: str, mods: tuple = ()) -> None:
     LOG.append((time.perf_counter(), "tap", "+".join(tuple(mods) + (name,))))
 
 
+def double_click() -> None:
+    """A left double-click at the virtual cursor, whatever the time between the harness's ticks: press, release,
+    double-click, release as Qt sends them. Timed presses missed it on a loaded machine (t173 v02b_api9: the main
+    thread slow, the second press came after 500 ms, Edit was never entered and every step after k4 went wrong)."""
+    gp = _pos()
+    w = _under(gp)
+    if not _alive(w):
+        return
+    _S["grab_last"] = w
+    if w.focusPolicy() & _K.ClickFocus:
+        w.setFocus(_K.MouseFocusReason)
+    L = _K.LeftButton
+    _mouse(QtCore.QEvent.MouseButtonPress, w, gp, L, L)
+    _mouse(QtCore.QEvent.MouseButtonRelease, w, gp, L, _K.NoButton)
+    _mouse(QtCore.QEvent.MouseButtonDblClick, w, gp, L, L)
+    _mouse(QtCore.QEvent.MouseButtonRelease, w, gp, L, _K.NoButton)
+    _S["last_press"] = None
+    LOG.append((time.perf_counter(), "double", (gp.x(), gp.y())))
+
+
 def type_text(text: str) -> None:
     for ch in text:
         tap({"-": "minus", ".": "period"}.get(ch, ch.lower()))
