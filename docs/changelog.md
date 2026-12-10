@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fusion
+- **MonoFX DOF**: each press of Auto Units, Auto Range, Auto Max Radius or Set Focus from Picker is one undo step; Ctrl+Z right after one undid the change made before it.
+
 
 ## [0.1.54] - 2026-12-11
 
