@@ -1313,7 +1313,15 @@ function Create()
 		{ "Karma motionvectors", "Blender Vector", "Generic XY" }, { INP_DoNotifyChanged = true })
 	-- Karma's motionvectors are the motion over the render's own shutter, not per frame (measured on
 	-- sh025, docs/architecture/fusion_motion_blur.md); the EXR header does not carry that shutter.
-	InRenderShutter = number_input("Render Shutter (frames)", "RenderShutter", 0.5, 0.05, 1, { INP_MinAllowed = 0.001 })
+	-- Karma writes motionvectors only with motion blur on, and on small particles they come out too short (a
+	-- pixel a particle streaks across averages in the background's 0: 0.35-0.43 of the motion over a 0.5 frame
+	-- shutter on houdini_mb_scene.py's particles). A vectors-only pass with a 0.01 frame shutter is exact.
+	InRenderShutter = number_input("Render Shutter (frames)", "RenderShutter", 0.5, 0.05, 1, {
+		INP_MinAllowed = 0.001,
+		INPS_StatusText = "The shutter (close - open, in frames) the motionvectors were rendered with. "
+			.. "Particles: render the vectors in a pass of their own through a camera with a short shutter "
+			.. "(e.g. -0.005 / 0.005) and set 0.01 here; vectors from the blurred beauty pass are too short on small particles.",
+	})
 	InVectorScale = number_input("Vector Scale", "VectorScale", 1, 0, 4)
 	InFlipX = checkbox_input("Flip X", "FlipX", 0)
 	InFlipY = checkbox_input("Flip Y", "FlipY", 0)

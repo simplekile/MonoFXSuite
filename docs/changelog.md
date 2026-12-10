@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+### Fusion
+- **MonoFX Motion Blur, particles from Karma**: hovering **Render Shutter** now says what to do for particles: Karma's motion vectors from the blurred render are too short on small particles (0.35-0.43 of the motion instead of 0.5), so render the vectors in a pass of their own through a camera with a 0.01 frame shutter and set Render Shutter to 0.01. Measured on 30000 particles curling round a pig head against Karma's own motion blur: edges 0.0293 with those vectors against 0.0451 with the blurred pass's.
 
 ## [0.1.53] - 2026-12-10
 
