@@ -396,12 +396,23 @@ def g_click(gp, mods=(), settle=700, hover_ms=120):
 def g_double(gp, settle=900):
     yield from g_move(gp)
     yield 150
-    for _ in range(2):
-        ri.button(True)
-        yield 45
-        ri.button(False)
-        yield 70
+    if API:                         # one call: the time between two timed presses is the machine's load, not ours
+        ri.double_click()
+        yield 120
+    else:
+        for _ in range(2):
+            ri.button(True)
+            yield 45
+            ri.button(False)
+            yield 70
     yield settle
+
+
+def wait_until(cond, ms=4000, every=100):
+    """Ticks until `cond()` is true or `ms` passed: a fixed settle was too short on a loaded machine (t173 v02b_api9)."""
+    end = time.perf_counter() + ms / 1000.0
+    while not cond() and time.perf_counter() < end:
+        yield every
 
 
 def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
@@ -708,7 +719,9 @@ def _edit_one(lid):
     for _ in range(3):
         if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
             yield from g_move(empty_spot())
-            yield from g_key("esc", settle=900)
+            yield from g_key("esc", settle=300)
+            # a second Esc sent before the first is done steps on, from Select to nothing picked to the tool off
+            yield from wait_until(lambda: S["pk"].STATE.step != "edit")
     if S["pk"].STATE.tool != "points":
         S["node"].setSelected(True, clear_all_selected=True)
         yield from g_move(empty_spot())
@@ -717,7 +730,8 @@ def _edit_one(lid):
         yield from _api_enter()
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
-    yield from g_double(mid_hair(lid), settle=1400)
+    yield from g_double(mid_hair(lid), settle=600)
+    yield from wait_until(lambda: S["pk"].STATE.step == "edit" and picks().locks == [lid])
 
 
 def _api_enter():
