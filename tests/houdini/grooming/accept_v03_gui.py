@@ -897,7 +897,28 @@ def slider_point(sl, frac=None):
 
 
 def param_row(label):
-    return next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
+    row = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
+    sl = row.slider
+    if API and hasattr(sl, "button_down"):
+        # the slider polls the button and the cursor itself (Windows' GetAsyncKeyState, QCursor.pos: "tests swap
+        # these two"): the virtual ones of qt_input
+        sl.button_down = ri.left_down
+        sl.cursor_x = lambda w=sl: w.mapFromGlobal(QtCore.QPoint(*map(int, ri.logical_cursor()))).x()
+    return row
+
+
+def _ensure_kink():
+    """p05 (a real QDrag) adds Kink in the real part; the API part's later steps add it here when it is missing."""
+    try:
+        there = FX.get("kink") is not None and eff(FX["kink"]) is not None
+    except Exception:
+        there = False
+    if not there:
+        yield from ensure_guide()
+        ids = effect_ids()
+        yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
+        yield from g_menu_pick("Kink", settle=1500)
+        FX["kink"] = new_effect(ids)
 
 
 def props_widgets(cls_name, pred=lambda w: True):
@@ -1045,11 +1066,6 @@ def p04_opacity_scrub():
     eid = FX["curl"]
     yield from g_click(row_point("effect", eid, "name"), settle=900)
     sl = param_row("Opacity").slider
-    if API and hasattr(sl, "button_down"):
-        # the slider polls the button and the cursor itself (Windows' GetAsyncKeyState, QCursor.pos: "tests swap
-        # these two"): the virtual ones of qt_input
-        sl.button_down = ri.left_down
-        sl.cursor_x = lambda w=sl: w.mapFromGlobal(QtCore.QPoint(*map(int, ri.logical_cursor()))).x()
     ui()._scroll.ensureWidgetVisible(sl)
     pump(3)
     x0, x1 = slider_point(sl), slider_point(sl, 0.7)
@@ -1060,13 +1076,17 @@ def p04_opacity_scrub():
     field = param_row("Opacity").field
     before = undo_labels()
     yield from g_click(widget_global(field), settle=300)
+    field = param_row("Opacity").field      # Properties may be rebuilt after the drag's commit: the live field
+    if not field.hasFocus():
+        yield from g_click(widget_global(field), settle=300)
     yield from g_key("a", mods=("ctrl",), settle=150)
     ri.type_text("50")
     yield from g_key("enter", settle=1500)
     o2 = eff(eid).opacity
     lab2 = new_labels(before)
     check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.04 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
-          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2])
+          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2], field_text=field.text(),
+          field_focus=field.hasFocus(), focus=repr(app.focusWidget())[:80])
     panel_shot("p04_opacity")
 
 
@@ -1256,6 +1276,7 @@ def p09_section():
 
 @step("full", "scale")
 def p10_lock_properties():
+    yield from _ensure_kink()
     yield from ensure_tab(0)
     lid = S["ID"]["hair_back_04"]
     yield from g_click(tree_row("locks", lid), settle=1200)
@@ -1365,6 +1386,7 @@ def p11_narrow_edit_points():
 
 @step("full", "scale")
 def p12_keys_in_stack():
+    yield from _ensure_kink()
     eid = FX["kink"]
     yield from ensure_guide()
     yield from g_click(row_point("effect", eid, "name"), settle=900)
@@ -1503,7 +1525,11 @@ def s15_drag_anywhere():
     yield from _ensure_edit(B)          # the API part: s14 (U, real keys) is the real part's
     yield from _pick_handles(B, [2])
     yield from g_move(empty_spot())
-    yield from g_key("u", settle=900)
+    if API:     # U is read by Houdini's own key handling, which a Qt event does not reach (as T / R / E)
+        st().set_handle_mode("section")
+        yield 900
+    else:
+        yield from g_key("u", settle=900)
     t0 = tilts_deg(B)
     before = undo_labels()
     probe = {}

@@ -95,8 +95,23 @@ def _under(gp: QtCore.QPoint):
     return w
 
 
-def _mouse(kind, w, gp, button, buttons) -> None:
+def _alive(w) -> bool:
+    """False for a widget Qt has deleted (the panel rebuilds its Properties: a held slider goes, t173 v03_api3)."""
     if w is None:
+        return False
+    try:
+        import shiboken6
+        return shiboken6.isValid(w)
+    except Exception:
+        return True
+
+
+def _mouse(kind, w, gp, button, buttons) -> None:
+    if not _alive(w):
+        if w is _S["grab"]:
+            _S["grab"] = None
+        w = _under(gp)
+    if not _alive(w):
         return
     lp = QtCore.QPointF(w.mapFromGlobal(gp))
     ev = QtGui.QMouseEvent(kind, lp, QtCore.QPointF(gp), button, buttons, _mods())
@@ -180,6 +195,11 @@ def _key_target():
             if w is vp:
                 return vp
             w = w.parentWidget()
+    last = _S["grab_last"]
+    while _alive(last) and not (last.focusPolicy() & _K.ClickFocus) and last.parentWidget() is not None:
+        last = last.parentWidget()  # a tree's viewport takes no focus: its tree does
+    if _alive(last) and last.focusPolicy() & _K.ClickFocus and last.isVisible():
+        return last                 # the keyboard follows the last click, as Qt's click focus does for the user
     w = _app().focusWidget()
     if w is None:                   # Houdini's window is not the active one (the user works elsewhere): its own focus
         try:
@@ -187,7 +207,7 @@ def _key_target():
             w = hou.qt.mainWindow().focusWidget()
         except Exception:
             w = None
-    return w or _S["grab_last"] or vp
+    return w if _alive(w) else vp
 
 
 def _key(name: str, down: bool) -> None:
