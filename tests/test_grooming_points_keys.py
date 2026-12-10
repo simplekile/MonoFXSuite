@@ -637,3 +637,20 @@ def test_double_click_forgets_the_last_click():
     body = text[text.index("def onMouseDoubleClickEvent"):text.index("def _ray")]
     assert 'LIVE.pop("last_click", None)' in body
     assert "pk.click_walk(" in text and 'last["picks"], last["step"] = self.picks.copy()' in text
+
+
+
+def test_a_press_refreshes_without_writing_the_view():
+    """t173 f1: after an undo the deferred refresh may not have run by the next press; that press refreshed and wrote
+    focus to the undone picks, and its click wrote focus again 6 ms later. The press now refreshes without the view
+    (`view_due`); the click's pick or the end of the gesture writes it once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    assert text.count("self.refresh(view=False)") == 1
+    refresh = text[text.index("    def refresh(self, view"):text.index("    def pickable")]
+    assert "if view:" in refresh and "self.view_due = True" in refresh
+    write = text[text.index("    def _write_picks"):text.index("    def _write_picks") + 1600]
+    assert write.index("self.view_due = False") < write.index("self._apply_view()")
+    release = text[text.index("    def _release"):text.index("    def _view_if_due")]
+    assert "self._view_if_due()" in release.split("finally:")[-1]

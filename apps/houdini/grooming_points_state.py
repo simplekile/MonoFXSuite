@@ -476,6 +476,7 @@ class PointsTool(object):
         self.writing = False
         self.stale = False
         self.picks_stale = False
+        self.view_due = False       # t173 f1: a press refreshed without the view; the click or the release writes it
         self.parms = None
         self.show_queued = False
         self.place_queued = False
@@ -692,8 +693,10 @@ class PointsTool(object):
         elif name == config.EDIT_XRAY_PARM:
             _defer(self.redraw)                 # the panel's X-ray of the edited locks
 
-    def refresh(self) -> None:
-        """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture."""
+    def refresh(self, view: bool = True) -> None:
+        """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture. A press
+        passes `view` False (`view_due`): its click may pick again at once, and focus written here first, then by the
+        click, flickered (t173 f1: the refresh deferred after an undo had not run yet, focus 31 then 32 6 ms apart)."""
         if self.node is None or self.cur is not None or self.hdrag is not None:
             return
         if not (self.stale or self.picks_stale):
@@ -713,7 +716,10 @@ class PointsTool(object):
                     pk.update(step=pk.STEP_SELECT)          # an undo took the last edited lock away
                     self._hud_template()
                 pk.update(lock_ids=self.picks.locks)
-                self._apply_view()
+                if view:
+                    self._apply_view()
+                else:
+                    self.view_due = True
             STATS["refresh"] = {"picks_before": repr(was), "picks": repr(self.picks)}
             self.show()
             self._place_handle_soon()
@@ -1733,6 +1739,7 @@ class PointsTool(object):
         finally:
             self.writing = False
         self.picks = new
+        self.view_due = False                   # `_apply_view` below writes it
         STATS["picks"] = (STATS["picks"] + [{"why": why, "before": repr(before), "after": repr(new),
                                              "written": written}])[-50:]
         pk.update(lock_ids=new.locks)
@@ -2188,7 +2195,8 @@ class PointsTool(object):
             if self._double_press(mx, my):
                 return True
             if self.stale or self.picks_stale:
-                self.refresh()
+                self.refresh(view=False)
+                _defer(self._view_if_due)       # a press Houdini's handle takes never reaches `_release`
             self._hide_tip()
             used = self._press(dev, mx, my, M, size, ui_event)
             if picked:                              # press and release as one event (t81 r11): a whole click
@@ -2623,6 +2631,7 @@ class PointsTool(object):
             elif kind == "box":
                 self._box_release(c)
         finally:
+            self._view_if_due()
             self._carry_clear(c)
             self.preview = {}
             self.tilt_preview = 0.0
@@ -2638,6 +2647,16 @@ class PointsTool(object):
                 c["stroke"] = [list(map(float, p)) for p in c["stroke"] if p is not None]
             STATS["drags"].append(c)
             del STATS["drags"][:-100]
+
+    def _view_if_due(self) -> None:
+        """The view a press's refresh left out (`refresh(view=False)`), unless a pick wrote it since."""
+        if not self.view_due or self.node is None or self.cur is not None:
+            return
+        self.view_due = False
+        try:
+            self._apply_view()
+        except Exception:
+            _note(traceback.format_exc())
 
     def _click(self, c, mx, my, M, size) -> None:
         """A click without a drag: a disc picks that handle; hair picks a lock (Select), says Esc (another lock in
