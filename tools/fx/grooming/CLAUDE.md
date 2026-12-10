@@ -1614,6 +1614,36 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - A press on empty space in Edit returns False (Houdini's handle may take it; `onBeginHandleToState` then drops our
     gesture); a plain click within `GIZMO_PX` of the handle is left alone. Double-click is Houdini's own
     `onMouseDoubleClickEvent`. Esc: the filter and the state's transit both may see one press: `_esc_once` (0.15 s).
+  - Double-click and the node's selection (t172, the user: "a double-click on a lock exits Edit points"; the record
+    held five ends "the node is no longer selected", the last session entered by Enter after a run of Ctrl+Z, its
+    double-click's first press ending it). Houdini enters a node's state on Enter for the CURRENT node, selected or
+    not, and a press the state leaves to Houdini (in Edit, one on no handle) gets Houdini's own pick. Now: the
+    double-click is always consumed (no selector is bound); a press within `DOUBLE_PRESS_S` / `_PX` of it, not on a
+    handle, ring or grip, is taken as nothing (`_double_press`); and only ANOTHER selected node ends the tool
+    (`_keep_selected`): with nothing selected the node is selected again, undo off (`STATS["reselected"]`), at a
+    press, a draw and in `_came_back`. `STATS["mouse_trace"]` keeps each press / double-click with the selection.
+    Which of these the user hit is not proven headless: GUI check `tests/houdini/grooming/accept_t172_dbl_gui.py`.
+  - In Edit, a double-click on empty space (no lock, handle, ring or grip) leaves the lock as Esc does: Select, the
+    lock still picked (from a lock edited alone, the earlier picks) (t172d, the user 2026-12-10). GUI check d6 in
+    `accept_t172_dbl_gui.py`.
+  - The tool's line (`pk.status_text`) is the viewer state's prompt, `scene_viewer.setPromptMessage` (`_prompt`), sent
+    only when its text changes and cleared in `_close` (t172b, the user: the status line flickered while Edit points
+    was on). Since 318a8f3 `show()` wrote it with `hou.ui.setStatusMessage` on every update, a line Houdini also
+    writes the state's own prompt to. One-off messages still go through `_say` (status message).
+  - Nothing may loop with the mouse still (t172c, the user: CPU high and the status line flickering with Edit points
+    idle). The cause, measured in GUI Houdini on Helen: `_show_toolbar` wrote the hidden Tip taper field on every
+    show, and Houdini echoed the write back as `onParmChangeEvent("taper", 0.0)`. `field_change` found no change and
+    returned {}, which `onParmChangeEvent` took for a refused value, so it showed again.
+    - Before: ~225 events and 19 shows a second, each a viewport + HUD redraw (and, before t172b, a status line
+      write), 0.53 core idle (0.11 with the tool off).
+    - Now (`points_keys.field_echo`: an echo shows nothing; `bar_put`: a toolbar parm is written only when its text
+      changed): 0 events, 0 shows, 0 draws over 10 s, 0.16 core.
+    - The docstring's "writing it calls no onParmChangeEvent" was wrong for that field.
+    Also guarded (not the cause measured; no loop was seen): the panel's poll draws
+    lost overlays again at most `OVERLAY_RETRIES` (2) times in a row for one tool, setting and viewer state
+    (`adapter.viewer_states`). Before, a viewer that disabled the new drawables at once got the scalp / source mesh
+    copied and drawn every 400 ms. `onDraw` empties the rings and grips once outside Section, not on every draw.
+    Probe in a GUI Houdini: `tests/houdini/grooming/probe_t172c_idle.py` (`mark()`, wait, `report()`).
   - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
     Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.
 - v0.2b Edit points redesign, B4' panel (2026-12-01; sandbox `tests/t95_b4_panel/`, `report.md` there; pytest
@@ -2544,6 +2574,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     before. Sheets `t165_loops/sheets_r8/`, `sheets_r8h/` (hair only), `sheets_r8g/`. Byte-equal against 14e9248
     (`run_byteq4.sh`): Helen unmeasured, a round 2 Loop scene and a Sample scene keep their groom_data text, records,
     strand counts and ids; P equal, or off at 62-186 of ~3.5 M points by at most 2.5e-5 (the loop's run-to-run noise).
+  - The Goat is out of the done criteria (the user, 2026-12-09): its hair cards are not clean, so its numbers above
+    (top_12 / 34, neck_19) are not followed; Helen is the reference for rails.
+  - OPEN (2026-12-09): Helen's mirrored twins hair_back_20 / back_12 and back_04 / back_02 swap which one gets rails
+    from one Measure to the next (the rail_turn gate sits on its edge for them); Helen's count over 60 deg stays 134
+    either way.
+  - Density on rail locks (the user, 2026-12-09: "bh cứ tăng tạm bằng tay thôi"): a lock on rails fills its card's
+    whole outline, so where the card widens it is sparser than round 1 (hair_back_20 at mid: 37 % of round 1's
+    density). No automatic count: counting from the rails' widest spread changes nothing (on rail locks the rails'
+    spread is the record's width x depth, ratio 0.97-1.11), and the pre-note-49 section floor on rail locks added
+    +15 % strands on Helen, +73 % on the Goat, raised the wrong locks and reached ~75 % of the need. For now the
+    artist raises the lock's Density by hand; the older sparseness of widening locks is for the planned Multiply
+    "Fill" effect. Hand-raised Helen for 107's shading test: t165 `work/helen_density_hand.hiplc`,
+    `out/helen_density_hand.json` (20 locks, Density 191-1846, each at ~the median strands per area at its widest
+    section; `py/hand_density.py`).
   - Not ported (v0.4): a lock's `motion`, the rig record `rig`, `rig_pending`, the bone helpers, the rig mesh.
   - Checks: pytest `tests/test_grooming_measured_model.py`, `test_grooming_w1_measured.py`, the Measure items in
     `test_grooming_t147_menus.py`; sandbox `tests/t156_w1tips/` (tip numbers, `scripts/tipwidth.py`) and
@@ -2581,6 +2625,14 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     never cooked for it; a lock with none shows spine and outline. Headless: bind 70-100 ms once, a tick 1.2-1.4 ms; the
     carried spine is the real result's (0 cm). The old geometry of the lock stays drawn under the preview until release.
     `controller.SPLIT_ONLY_KEYS` (Root spread, Exclusive) write nothing while dragged: nothing shows until the split.
+    Strands of an older shape (t172, the user's hair_bang_01 in Mesh display): a lock edited in Mesh / Guides display
+    cooks no hair, so the cache's newest strands are from before the edit; bound to the new spine by their nearest
+    place they came out as a kinked bundle off the carried outline (8 cm edit: 3.3 cm out of a 1.2 x 0.43 cm outline).
+    `grooming_carry.bound_strands` takes the newest held state that `carry.fits` (75 % of its points within the
+    outline's half-size across, `FIT_SHARE` / `FIT_ACROSS`), else none: spine and outline only. Measured on Helen's
+    34 hair-cooked locks: own strands 0.40-0.79, never refused; hair_bang_01 before an edit of 0.5 / 1 / 2 / 3 / 8 cm
+    0.59 / 0.74 / 1.23 / 1.70 / 2.77 (refused from 2 cm). The carry itself was right: a 6 cm bend in Hair display
+    puts the carried strands within 0.21 cm (p90) of the real regrown ones.
     The state's live ticks (mesh view, Live hair) run inside `adapter.live_writes()`: `write_data` stores the data and
     splits nothing (Helen root handle tick 0.26 -> 0.055 s, Goat 0.54 -> 0.14 s); the release writes once and splits.
     Found on the way: in 611a75d a live tick on an older scene baked the split, and the release put back the unbaked

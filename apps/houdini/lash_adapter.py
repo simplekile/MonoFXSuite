@@ -53,7 +53,7 @@ def _set_ramp(node, name, keys):
 
 
 def apply_preset(node, name=None):
-    """Set both lids' ramps and values from a preset (presets.json: the five AOV lashes), one undo step."""
+    """Set both lids' ramps and values from a preset (presets.json: the five AOV lashes, named by look), one undo step."""
     name = name or node.parm("preset").evalAsString()
     P = PRESETS[name]
     with hou.undos.group(f"Lash preset {name}"):
@@ -70,8 +70,8 @@ def cb_apply_preset(kwargs):
 
 
 def on_created(node):
-    """A new node: the YN preset and the width profile (ramps have no defaults in a parm template)."""
-    apply_preset(node, "YN")
+    """A new node: the Winged preset and the width profile (ramps have no defaults in a parm template)."""
+    apply_preset(node, "winged")
     _set_ramp(node, "width_profile", WIDTH_PROFILE)
 
 

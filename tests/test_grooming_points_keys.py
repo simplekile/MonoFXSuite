@@ -164,6 +164,19 @@ def test_field_change(rec):
     assert pk.field_change("nothing", 1, rec) == {}
 
 
+def test_field_echo_tells_houdinis_echo_from_a_refused_value(rec):
+    """t172c: the toolbar's own write of the record's value comes back as a parm change; it must show nothing again
+    (showing again for it looped: CPU high, the status line flickering, Edit points idle)."""
+    assert pk.field_echo("taper", rec.taper, rec) and pk.field_echo("taper", str(rec.taper), rec)
+    assert pk.field_echo("width", rec.width_cm, rec) and pk.field_echo("thickness", rec.thick_cm, rec)
+    assert pk.field_echo("drag_mode", 0, rec)                     # move, as the record has
+    rec.taper = 1.0
+    assert pk.field_change("taper", 5, rec) == {} and not pk.field_echo("taper", 5, rec)   # refused: shown again
+    assert not pk.field_echo("taper", "abc", rec) and not pk.field_echo("taper", float("nan"), rec)
+    assert not pk.field_echo("width", 3.0, rec) and not pk.field_echo("nothing", 1, rec)
+    assert not pk.field_echo("drag_mode", 1, rec)
+
+
 def test_no_hou_no_qt():
     import sys
     assert "hou" not in pk.__dict__

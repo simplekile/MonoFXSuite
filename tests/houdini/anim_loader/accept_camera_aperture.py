@@ -86,9 +86,10 @@ def main():
     check("publish: the aperture is the publish's", base and close(base[0], H) and close(base[1], V), base and base[:3])
     check("publish: 16:9", base and close(base[0] / base[1], 16 / 9, 1e-4), base and base[0] / base[1])
     check("publish: the focal length is the publish's", base and close(base[2], FOCAL), base and base[2])
-    # cam_x100 scales its input's last modified prims: a Python LOP last in the chain left the camera unscaled
+    # no x100 scale (up to v0.1.x the loader scaled the camera by 100: Houdini VK multiplied its clipping by it, Karma
+    # its depth of field)
     scale = base and Gf.Vec3d(base[3][0][0], base[3][0][1], base[3][0][2]).GetLength()
-    check("the camera keeps the loader's x100 scale", base and close(scale, 100.0, 1e-3), scale)
+    check("the camera is not scaled", base and close(scale, 1.0, 1e-3), scale)
     by_frame = [lens(loader, CAM, f) for f in (1.0, 12.0, 24.0)]
     check("publish: 16:9 on frames 1, 12 and 24", all(close(x[0] / x[1], 16 / 9, 1e-4) for x in by_frame))
 

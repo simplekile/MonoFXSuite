@@ -173,6 +173,11 @@
   Every `Program Files\Blender Foundation\Blender X.Y\blender.exe` with X >= 5 (bl_info "blender": (5, 0, 0)).
   `build.ps1` runs the add-on's own build first: that vendors `monofx_pipeline_common` into the add-on folder the
   installer ships, and stamps the suite's VERSION there as `SUITE_VERSION` (git-ignored).
+- Component `fusion` (only where Fusion Studio is: its `%APPDATA%\Blackmagic Design\Fusion` or a
+  `Program Files\Blackmagic Design\Fusion *\Fusion.exe`) copies every `apps/fusion/Fuses/*.fuse` (MonoFX DOF and
+  Motion Blur) into Fusion's user Fuses folder `%APPDATA%\Blackmagic Design\Fusion\Fuses` as [Files] (uninstall
+  removes them); Fusion reads Fuses at start. Resolve's Fusion page (its own Fuses folder) is not installed into
+  (`tests/test_installer_fusion_fuses.py`).
 - A release ships only `MonoFXSuite_Setup.exe` (the user's call, 2026-11-19): the add-on ZIP is no longer published,
   the Setup installs Blender too. The add-on's Check for Updates (`addon_updater`, logic in bpy-free `suite_updates`)
   compares the installed suite's version (the add-on folder's `SUITE_VERSION`, else the installer's VERSION for Monos
@@ -266,6 +271,14 @@
   `%TEMP%/MonoFX/blender_test`). Neither is ever saved in the project (Monos would take it for a work file).
 - Checks: `tests/test_publish_check_launch.py`; hython `tests/houdini/anim_loader/accept_publish_preview.py <out>` (fake
   project + two UV publishes, 18 checks).
+
+## Loop Open (Blender add-on, `loop_open.py`, `loop_open_logic.py`, `loop_open_nodes.py`)
+
+- Model > Shape tab: a curve rig on a selected edge loop (eye, mouth) opens / closes it and saves the shape as a
+  shape key; nothing of the rig is published (a model publish refuses while one is on). Spec and decisions:
+  `docs/plans/loop_open_v0_1.md`. Blender 5.2 refuses Apply as Shape Key for a Geometry Nodes modifier and keeps
+  Nodes modifier inputs in `mod.properties.inputs.<Socket_N>.value` (`loop_open_nodes.set_input`). Check:
+  `tests/blender/accept_loop_open.py` (Blender `-b`).
 
 ## Blender add-on tab and rig publish (`department.py`, `rig_publish.py`)
 
@@ -447,9 +460,13 @@
   as `sh011_anim_v003.blend` has it; sh025: 36 x 20.25), so nothing is forced. Up to v0.1.44 `camera_edit` set the
   width alone (Horizontal Aperture, 36 mm by default) and left the height: sh011 came out 36 x 11.787 (3.05:1). The
   Aperture menu can set a width in mm with the height from the publish camera's own ratio (never a hard-coded 16:9),
-  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's. `cam_aperture`
-  sits before `camera_edit`: `cam_x100` scales its input's last modified prims, which a Python LOP does not set.
-  `camera_edit` sets clipping and guide scale only. The inspector shows Aperture / Ratio only in a mode that uses
+  or a width and Aspect Ratio. Only the cameras of the loader's file are edited, never input 0's.
+  `camera_edit` sets clipping and guide scale only.
+- No scale on the loader's camera (the user's call, 2026-12-09): 2.1's `transform4` / 2.2's `cam_x100` scaled it by
+  100 and is gone, with no 0.01 put back anywhere. Measured: FOV the same either way; Houdini VK multiplies the
+  clipping range by the camera's scale (near 0.05 cut a sphere 1-3 m away), Karma does not (clipping as authored) but
+  multiplies its depth of field (50 mm f/1.4 went from right to the whole frame blurred). sh025 v008: same position,
+  direction, lens, clipping and viewport frame, scale 100 -> 1. `accept_camera_aperture.py` checks scale 1. The inspector shows Aperture / Ratio only in a mode that uses
   them. Check: hython `tests/houdini/anim_loader/accept_camera_aperture.py <out>`.
 - The HDA's PythonModule is `from apps.houdini.anim_loader_adapter import *`, which takes only `__all__`: every
   `hou.phm().<name>` in `build_hda.py` must be in it (v0.1.36's Reload button raised AttributeError, cb_reload was
@@ -745,6 +762,13 @@
   headless Fusion (`Fusion.exe <comp> -render ... -quit`), never in the artist's running Fusion.
 - The Setup (component `fusion`, listed only when `IsFusionPresent`) installs every `apps/fusion/Fuses/*.fuse` into Fusion Studio's
   `%APPDATA%\Blackmagic Design\Fusion\Fuses`; a new Fuse in that folder ships with no installer change.
+
+## MonoFX Motion Blur (Fusion Fuse, `apps/fusion/Fuses/MonoFX_MotionBlur.fuse`)
+
+- Engine-style motion blur in the comp from an unblurred render, its motion vectors and depth: design, vector
+  conventions (Karma, Blender: Z, W are minus the motion to the next frame) and measurements in
+  `docs/architecture/fusion_motion_blur.md`. Test with `tests/fusion/accept_motion_blur.py` in a Fusion of its
+  own (never the artist's): Fusion 21.2 cannot open 8.3 short paths and ignores `-quit` after `-render`.
 
 ## Tool panels (skill `.claude/skills/dcc-panel-design`)
 

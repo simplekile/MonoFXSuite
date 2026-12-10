@@ -4960,7 +4960,10 @@ by" (Edge loops default, Samples); each record says which it used (`method`, and
   without rails. rails10: Helen 134 = round 1, back_08 / 05 and the fringe 0, filled to the card's outline; the Goat
   35,226 (round 1 27,608): every lock within a few strands of round 1 but hair_top_12 1,679 -> 8,455 and top_34
   13 -> 836, which no rail measure tried tells apart from Helen's good cards (list in the notes), neck_19's strays
-  (round 1's path) as before, neck_20 back to 0. Open for the user: the Goat's top_12 / top_34 on rails, neck_19.
+  (round 1's path) as before, neck_20 back to 0.
+  The Goat is out of the done criteria (the user, 2026-12-09: "tạm ko test trên goat nữa, lưới hair mesh ở đó ko
+  chuẩn"): its hair cards are not clean, so top_12 / 34 and neck_19 are not followed; Helen is the reference. Density
+  on widening rail locks is raised by hand for now (notes).
 - **Schema numbers (for the v0.4 lead)**: the v0.3.x line takes `groom_data` schema 12 for the rails (it reaches main
   first). v0.4's rig record (`motion`, `rig`, `rig_pending`), written as schema 12 on the v0.4 branch, MUST move to 13
   when v0.4 takes main in: migration 11 -> 12 (rails, number only) then 12 -> 13 (rig), and its tests' schema asserts.
