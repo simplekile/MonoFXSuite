@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.54] - 2026-12-11
+
 ### Houdini
 - **MONO Grooming, Quick shade**: a **Shade** toggle in the view bar draws every lock as hair strands at their real width in one hair colour, with darker roots, lighter tips and a live highlight, like XGen's viewport. The look (colour presets, sliders, Reset look) is saved with the node; turning Shade on or off is view only and never regrows hair.
 - **MONO Grooming, Viewport color**: a lock or group can have its own viewport colour (Settings), inherited from the group; it only changes how Quick shade draws it and is never published. Older grooms open unchanged.
@@ -16,6 +19,7 @@
 
 ### Shared / tests
 - MONO Grooming: GUI acceptance split into a part driven by Qt events (the artist's mouse untouched) and a part needing real input.
+
 
 ## [0.1.53] - 2026-12-10
 
