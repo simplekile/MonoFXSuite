@@ -32,7 +32,8 @@ DOF_depth_AA` chain in Monos comps (2026-12-02, the user's ask).
   Auto undid the change made before it, and Auto Range's two points were two steps. Checked in the Fusion 21.2 GUI
   (a real click on Auto Units, then Ctrl+Z): one step, in the redo list. The step's name is picked by `==`, not by a
   table keyed by the inputs: NotifyChanged gets another proxy object for the same input, so the lookup missed and
-  the step read "MonoFX DOF Auto"; the `==` version is not yet seen in the GUI (it needs a Fusion restart).
+  the step read "MonoFX DOF Auto". With `==` a click on Auto Units shows "MonoFX DOF Auto Units" (checked after a
+  Fusion restart).
 - **View**: CoC on a log scale (`log2(1 + |CoC|) / log2(201)`, red in front, green behind, blue in focus, a blue
   tint where Max Radius clips), Focus check, and **Depth**: Manual Range's 0-1 range (white near, as Frischluft's
   "show"), Disparity near / Z, Physical Lens the depth in metres on a log scale around the focus distance (4x nearer
