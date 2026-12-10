@@ -152,6 +152,10 @@
     {"label": "MONO Grooming A5 B: Houdini Polar Bear: source column TEXT_META on BG_APP", "fg": "#4a4a48", "bg": "#c8c7c3", "kind": "text"},
     {"label": "MONO Grooming A5 B: Houdini Polar Bear: value field text on BG_RAISED", "fg": "#1c1c1b", "bg": "#acaca8", "kind": "text"},
     {"label": "MONO Grooming A5 B: Houdini Polar Bear: grows-hair icon TEXT_LABEL on PANE", "fg": "#131a31", "bg": "#c5c4c0", "kind": "ui"},
-    {"label": "MONO Grooming A5 B: Houdini Polar Bear: grows-hair icon TEXT_LABEL on SELECTED", "fg": "#131a31", "bg": "#6794cd", "kind": "ui"}
+    {"label": "MONO Grooming A5 B: Houdini Polar Bear: grows-hair icon TEXT_LABEL on SELECTED", "fg": "#131a31", "bg": "#6794cd", "kind": "ui"},
+    {"label": "t166 Shade look: slider handle TEXT_PRIMARY on BG_RAISED", "fg": "#ededf0", "bg": "#18181d", "kind": "ui"},
+    {"label": "t166 Shade look: slider filled groove on BG_RAISED", "fg": "#6e6e7a", "bg": "#18181d", "kind": "ui"},
+    {"label": "t166 Shade look: slider handle against the empty groove", "fg": "#ededf0", "bg": "#2c2c34", "kind": "ui"},
+    {"label": "t166 Shade look: row label TEXT_LABEL on BG_RAISED (meta)", "fg": "#a3a3ae", "bg": "#18181d", "kind": "text"}
   ]
 }

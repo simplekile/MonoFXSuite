@@ -109,11 +109,13 @@ from tools.fx.grooming import ui_effects as E
 from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import ui_menus as MN
+from tools.fx.grooming import ui_shade as SH
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
+    PENDING_HELP,
     COLOR_BY_LABELS,
     NEGATIVE_WORDS,
     DISPLAY_LABELS,
@@ -976,7 +978,8 @@ class _RowDelegate(QStyledItemDelegate):
     def parts(row: dict, tight: bool = False) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
         if row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
-            parts.insert(0, (f"{row['strands']:,}", TEXT_LABEL))
+            # t169f: greyed while the regions catch up with the last edit (the count is from before it)
+            parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
         elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
             n = row["count"]
             parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
@@ -2226,6 +2229,8 @@ class GroomingUI(QWidget):
         self._xray_toggle.setChecked(True)
         self._xray_toggle.clicked.connect(lambda _on: self._fire("xray"))
         toggles.addWidget(self._xray_toggle)
+        toggles.addSpacing(6)
+        toggles.addWidget(SH.build_shade(self))   # t166 Quick shade: toggle, look popover, overlay chip
         self._view_groups = (shown, toggles)
         box.addLayout(shown, stretch=1)
         box.addSpacing(6)
@@ -2921,6 +2926,8 @@ class GroomingUI(QWidget):
             counts.append(f"{row['strands']:,} strands" + (" (left out of the hair)" if row.get("excluded") else ""))
         if row.get("count") is not None and row.get("strands") is not None:
             counts.append(f"{row['count']} lock{'s' if row['count'] != 1 else ''}")
+        if row.get("pending"):
+            counts.append(PENDING_HELP)
         if self._tight:
             counts += [t for t, _c in _RowDelegate.parts(row) if t != SP.WARN_ICON and t not in
                        {f"{row.get('strands') or 0:,}"}]
@@ -3092,7 +3099,7 @@ class GroomingUI(QWidget):
             self._setting_rows[s["key"]] = row
             return row
 
-        if props.get("settings") or props.get("section_row"):
+        if props.get("settings") or props.get("section_row") or props.get("viewport_color_row"):
             w, pl = page()
             own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(level, "")
             if own and not self._narrow:   # narrow: the source column's tooltip says it
@@ -3107,6 +3114,7 @@ class GroomingUI(QWidget):
             for s in props.get("settings") or []:
                 pl.addWidget(setting_row(s))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
+            SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
             pages["settings"] = w
@@ -3483,6 +3491,22 @@ class GroomingUI(QWidget):
         self._isolate_btn.setChecked(bool(text))
         # on: the icon takes the accent too, not only the background (the tint alone was easy to miss)
         self._recolor_icon(self._isolate_btn, ACCENT if text else TEXT_LABEL)
+
+    def set_shade_state(self, on: bool) -> None:
+        """Quick shade as the node has it (t166): the toggle, and the overlay chip while it is on."""
+        SH.set_shade_state(self, on, self._shade_overlay)
+
+    def shade_overlay(self) -> float:
+        return self._shade_overlay
+
+    def set_shade_overlay(self, amount: float) -> None:
+        """The lock colour over the hair colour, saved for this user and sent to the node (no undo step)."""
+        self._shade_overlay = min(max(float(amount), 0.0), 1.0)
+        prefs = load_prefs()
+        prefs["shade_overlay"] = self._shade_overlay
+        save_prefs(prefs)
+        SH.set_shade_state(self, self._shade["button"].isChecked(), self._shade_overlay)
+        self._fire("set_shade_overlay", self._shade_overlay)
 
     def set_xray_on(self, on: bool) -> None:
         """X-ray on: the locks not being edited are see-through bands; off: every lock as real strands."""

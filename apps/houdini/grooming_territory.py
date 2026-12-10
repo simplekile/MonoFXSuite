@@ -34,6 +34,7 @@ try:
 except ImportError:  # pragma: no cover - pure parts are tested without Houdini
     hou = None
 
+from apps.houdini import grooming_store
 from tools.fx.grooming import config, logic, model
 
 ATTR_REACH = "territory_reach"            # point int array: the locks reaching this prim (sorted ids)
@@ -189,6 +190,22 @@ def digest(*arrays) -> str:
     return h.hexdigest()
 
 
+_DIGESTS: dict = {}     # t169: memo key -> (the arrays last digested, their digest)
+
+
+def _digest_kept(key, *arrays) -> str:
+    """`digest(*arrays)`, kept per `key` while the arrays hold the same values: every edit digested each lock's mask
+    and each baked layer's paint again (124 digests of 24,320 values, ~0.03 s an edit on a baked Helen)."""
+    np = _np()
+    hit = _DIGESTS.get(key)
+    if hit is not None and len(hit[0]) == len(arrays) and all(
+            b.shape == np.shape(a) and np.array_equal(a, b) for a, b in zip(arrays, hit[0])):
+        return hit[1]
+    d = digest(*arrays)
+    _DIGESTS[key] = (tuple(np.array(a, copy=True) for a in arrays), d)
+    return d
+
+
 def overlay_colours(owners: Sequence[Sequence[int]], colours: dict[int, tuple]) -> list[tuple[float, float, float]]:
     """Color by Territory, per prim: grey where no lock grows, the lock's colour where one does, white where several
     share (the W0 pictures' key)."""
@@ -264,7 +281,8 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     for lid in roots:
         m = mask.get(lid)
         keys[lid] = lock_key(roots[lid], radii[lid], groups_of.get(lid, ""), spread[lid], lid in take,
-                             strength.get(lid, 1.0), digest(m) if m is not None else "")
+                             strength.get(lid, 1.0),
+                             _digest_kept(("mask", node.sessionId(), lid), m) if m is not None else "")
     need_adj = any(v is None or v > 0 for v in spread.values())
     adjacency = ga._scalp_adjacency(scalp, centroids, sinfo["vt"]) if need_adj else None
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
@@ -321,7 +339,7 @@ def baked_layer_values(node, data, md, frozen, n_prims: int, divide=None) -> dic
         w = tables.get(int(r["lock"]))
         if w is None:
             continue
-        if digest(md.v[pid], md.a[pid]) != r.get("digest"):
+        if _digest_kept(("baked", node.sessionId(), pid), md.v[pid], md.a[pid]) != r.get("digest"):
             continue
         out[layer.id] = 1.0 - layer.opacity * (1.0 - w)
         if divide is not None:
@@ -356,6 +374,61 @@ def _baked_tables(node, frozen) -> dict:
 # the split on the node
 # ---------------------------------------------------------------------------
 
+_DIST_BEHIND: dict = {}     # node session id -> locks named by an edit the guard let pass: owner_dist not measured since
+
+
+def keys_hold(node, data: model.GroomData, named: set, frozen) -> bool:
+    """t169 round 2: every named lock's split key (`lock_key`, from the spines as cooked) is the one the split recorded,
+    so the rule would change no owner. Reads only the named locks' roots and ovals (the masks in full, as `parts`);
+    False whenever unsure (a lock gone, excluded, unrecorded, another scalp): the edit then splits as before."""
+    ga = _ga()
+    if frozen.findGlobalAttrib(ATTR_INPUTS) is None or frozen.findPointAttrib(ATTR_REACH) is None:
+        return False
+    old = json.loads(frozen.attribValue(ATTR_INPUTS) or "{}")
+    if not named or any(str(lid) not in old for lid in named):
+        return False
+    for lid in named:
+        lk = data.lock(lid)
+        if lk is None or lk.excluded:
+            return False
+    spines = ga._cooked(node, ga.NODE_SPINES)
+    scalp = ga._cooked(node, ga.NODE_SCALP_FINE)
+    has_group = scalp.findPointAttrib(config.ATTR_GROUP) is not None
+    sinfo = ga._scalp_info(node, scalp, has_group)
+    centroids = sinfo["centroids"]
+    if frozen.intrinsicValue("pointcount") != len(centroids) or not ga._same_scalp(frozen, centroids):
+        return False
+    roots, frames = {}, {}
+    ids = spines.primIntAttribValues(config.ATTR_LOCK_ID)
+    for i, lid in enumerate(ids):
+        if lid in named:
+            prim = spines.prim(i)
+            roots[lid] = tuple(prim.attribValue("root"))
+            frames[lid] = ga._root_frame(spines, prim)
+    if set(roots) != set(named):
+        return False
+    roots, normals = ga._roots_on_skin(roots, centroids, scalp, with_normals=True)
+    uc = max(float(node.evalParm("unit_cm")), 1e-6)
+    parts_of = {}
+    for lid in named:      # everything but the mask first: a Width or a root move ends here, before the masks are read
+        w, d, axis, tan = frames[lid]
+        oval = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
+        s = data.resolve(lid)
+        cm = logic.territory_spread_cm(float(s.get("spread_cm", config.TERRITORY_SPREAD_CM)))
+        parts_of[lid] = (roots[lid], oval, data.lock(lid).group if has_group else "", None if cm is None else cm / uc,
+                         logic.territory_takes(float(s.get("territory_take", 0.0))), data.territory_strength(lid))
+        head = lock_key(*parts_of[lid], "")
+        if not old[str(lid)].startswith(head[:-len("'')")]):
+            return False
+    mask = masks_by_prim(node, data, scalp, sinfo["vt"], len(centroids), frozen)
+    for lid in named:
+        m = mask.get(lid)
+        key = lock_key(*parts_of[lid], _digest_kept(("mask", node.sessionId(), lid), m) if m is not None else "")
+        if key != old[str(lid)]:
+            return False
+    return True
+
+
 def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     """The Territory split after an edit (note 30's local update by the new rule). `changed`: the locks named by the
     edit, or model.ALL_LOCKS. A full split when asked, when the split has no reach lists yet or lies on another scalp;
@@ -384,6 +457,18 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
     rule = ga.region_rule(frozen) if frozen is not None else config.REGION_RULE
     if rule < config.REGION_RULE and not full:
         return {"mode": "none", "points": 0, "s": round(time.perf_counter() - t0, 3), **out}
+    sid = node.sessionId() if hasattr(node, "sessionId") else id(node)
+    if (not full and changed != model.ALL_LOCKS and changed and frozen is not None and "bake" not in out
+            and keys_hold(node, data, set(changed), frozen)):
+        # t169 round 2: no named lock's key changed (a twist off the root, a handle along the lock, a section past the
+        # root): the rule changes no owner, so nothing is split; their owner_dist is measured with the next split that
+        # names them (`_DIST_BEHIND`)
+        _DIST_BEHIND.setdefault(sid, set()).update(int(x) for x in changed)
+        return {"mode": "same", "points": 0, "s": round(time.perf_counter() - t0, 3), "locks": [],
+                "named": sorted(changed), "guard": True, **out}
+    if changed != model.ALL_LOCKS and changed is not None and _DIST_BEHIND.get(sid):
+        changed = set(changed) | {lid for lid in _DIST_BEHIND[sid] if data.lock(lid) is not None}
+    _DIST_BEHIND.pop(sid, None)
     p = parts(node, data, frozen)
     n = len(p["centroids"])
     old_keys = (json.loads(frozen.attribValue(ATTR_INPUTS) or "{}")
@@ -408,8 +493,12 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
         else:
             idx, own, lists, w, dv = [], [], [], [], []
         t2 = time.perf_counter()
-        _write_local(node, data, p, frozen, idx, own, lists, w, ch, dv)
-        out.update(mode="local", points=len(idx), locks=sorted(rule_ch), named=sorted(ch - rule_ch))
+        # t169: no key changed (a twist, a section width, a handle along a lock whose mesh stays): when the named locks'
+        # owner_dist comes out as stored too, the split is left as it is (a write and every node reading it, ~0.1 s)
+        wrote = _write_local(node, data, p, frozen, idx, own, lists, w, ch, dv,
+                             skip_same=not rule_ch and "bake" not in out)
+        out.update(mode="local" if wrote else "same", points=len(idx), locks=sorted(rule_ch),
+                   named=sorted(ch - rule_ch))
     else:
         reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
@@ -494,7 +583,7 @@ def _common(node, data, p, frozen) -> None:
     data.clear_stale()
     data.pending_split(take=True)
     node.parm(ga.PARM_REGIONS).set(frozen)
-    node.parm(config.DATA_PARM).set(data.to_json())
+    grooming_store.store(node, data)     # t169: the same text is not set again (it recooked the spines)
 
 
 def _set_divs(frozen, rows, divs, arrays: dict) -> None:
@@ -510,9 +599,10 @@ def _set_divs(frozen, rows, divs, arrays: dict) -> None:
     arrays[ga.ATTR_OWNER_DIV] = [[float(x) for x in dv] for dv in divs]
 
 
-def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=()) -> None:
+def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, divs=(), skip_same: bool = False) -> bool:
+    """The local split's write. `skip_same` (no owner changes): nothing is written when every owner_dist measured
+    again is the stored value and the stored inputs are these; returns whether it wrote."""
     ga = _ga()
-    frozen = hou.Geometry(frozen)
     all_own = frozen.pointIntListAttribValues(ga.ATTR_LOCK_OWNERS)       # read in bulk, not a point at a time
     has_d = frozen.findPointAttrib(ga.ATTR_OWNER_DIST) is not None
     all_d = frozen.pointFloatListAttribValues(ga.ATTR_OWNER_DIST) if has_d else ()
@@ -520,10 +610,6 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
     if has_d:
         for i in idx:
             old_d[i] = dict(zip(all_own[i], all_d[i]))
-    has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
-    if not has_w and any(weights):
-        frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
-        has_w = True
     # owner_dist: kept for owners that stay, measured for new owners and for the changed locks (their mesh may move)
     # wherever they own skin now; a changed lock's other points (outside idx) too
     at = {i: own for i, own in zip(idx, owners)}
@@ -535,6 +621,15 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
             at[i] = list(all_own[i])
             old_d[i] = dict(zip(at[i], all_d[i]))
     dists = _owner_dists(node, at, old_d, set(changed)) if has_d else {}
+    if (skip_same and not idx and all(dists.get(i) == list(all_d[i]) for i in more)
+            and frozen.findGlobalAttrib(ATTR_INPUTS) is not None
+            and frozen.attribValue(ATTR_INPUTS) == json.dumps({str(k): v for k, v in sorted(p["keys"].items())})):
+        return False
+    frozen = hou.Geometry(frozen)
+    has_w = frozen.findPointAttrib(ga.ATTR_OWNER_WEIGHT) is not None
+    if not has_w and any(weights):
+        frozen.addArrayAttrib(hou.attribType.Point, ga.ATTR_OWNER_WEIGHT, hou.attribData.Float)
+        has_w = True
     if idx:
         # the single owner in bulk, the arrays in one go (`set_point_arrays`): a call a point cost seconds when an
         # edit reached the whole scalp (a baked lock's Spread has no limit)
@@ -552,6 +647,7 @@ def _write_local(node, data, p, frozen, idx, owners, lists, weights, changed, di
     if drows:
         ga.set_point_arrays(frozen, {ga.ATTR_OWNER_DIST: [dists[i] for i in drows]}, drows)
     _common(node, data, p, frozen)
+    return True
 
 
 def _write_full(node, data, p, old, owners, lists, weights, divs=()) -> None:
@@ -690,7 +786,7 @@ def bake(node, data: model.GroomData, frozen) -> dict:
         new.addAttrib(hou.attribType.Global, ga.ATTR_REGION_TOKEN, "")
     new.setGlobalAttribValue(ga.ATTR_REGION_TOKEN, uuid.uuid4().hex)
     node.parm(ga.PARM_REGIONS).set(new)
-    node.parm(config.DATA_PARM).set(data.to_json())
+    grooming_store.store(node, data)
     res = {"locks": len(made), "differ": differ, "s": round(time.perf_counter() - t0, 3), "alive": len(alive)}
     bake.last = res
     ga._status(f"{config.HDA_LABEL}: " + BAKE_TEXT.format(n=len(made)))

@@ -27,6 +27,7 @@ from tools.fx.grooming import points_keys as pk
 from tools.fx.grooming.spine import SpineMixin
 from tools.fx.grooming.cells import CellsMixin
 from tools.fx.grooming.menus import MenusMixin
+from tools.fx.grooming.shade import ShadeMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -224,12 +225,22 @@ def _fmt(value: float) -> str:
     return f"{value:.3g}" if abs(value) < 1000 else f"{value:,.0f}"
 
 
-def _floating_row(cm2: float) -> list[tuple[str, str]]:
+def _floating_row(cm2: float, pending: bool = False) -> list[tuple[str, str]]:
     """The skin left thin on purpose under floating mesh: its roots start the lock, as a hand groom's do
-    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault."""
+    (no hair crossing the gap). Said in the panel so the artist does not read it as a fault. `pending`: the
+    regions are catching up with the last edit, so the number is the one from before it (t169f)."""
     if cm2 < 0.05:
         return []
+    if pending:
+        return [("Thin under floating mesh", f"{_fmt(cm2)} cm² {PENDING_WORD}")]
     return [("Thin under floating mesh", f"{_fmt(cm2)} cm² (roots start the lock instead)")]
+
+
+# t169f: a Mesh display edit leaves the Territory split to catch up (a second or so, or as soon as something reads
+# it); meanwhile the numbers the split gives (strands, Thin under floating mesh) are the ones from before the edit
+PENDING_WORD = "(updating)"
+PENDING_HELP = "Regions are catching up with the last edit: this count is from before it and updates in a moment"
+SPLIT_FAILED_TEXT = "Regions could not catch up with the last edit ({err}); edit again or Update regions"
 
 
 def _cm(value: float) -> str:
@@ -243,7 +254,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -332,6 +343,7 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         exr = getattr(self.view, "edit_xray_on", None)
         if exr is not None:
             self.set_edit_xray(exr())
+        self.attach_shade()   # t166 Quick shade
 
     def set_xray(self, level: str) -> bool:
         """X-ray strength of the locks out of focus (the artist's own choice, kept by the panel)."""
@@ -456,7 +468,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         self._data = data
         self.isolated = self._prune_isolate(data)
         self.effects_view_state()   # v0.3: solo, Color by influence (view state on the node)
-        key = self._infos_key(data)
+        self.split_pending = self._split_behind()
+        key = self._infos_key(data) + ("|pending" if self.split_pending else "")
         if key != self._infos_for:      # an eye, a display or the order measures nothing new
             try:
                 self._infos = {info.id: info for info in self.adapter.lock_infos(self.node)}
@@ -489,6 +502,25 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         if self._publish_armed is not None and self._publish_armed != self._publish_risks(data):
             self._publish_armed = None  # what was hidden changed: the warning no longer says what is true
             self.view.set_publish_warning("")
+
+    def _say_split_error(self) -> None:
+        """t169f: a catch-up of the split that failed goes on the result line once (the adapter's `split_error`)."""
+        fn = getattr(self.adapter, "split_error", None)
+        try:
+            err = fn(self.node) if fn is not None and self.node is not None else ""
+        except Exception:
+            err = ""
+        if err and err != getattr(self, "_split_error_said", ""):
+            self.view.set_message(SPLIT_FAILED_TEXT.format(err=err), error=True)
+        self._split_error_said = err
+
+    def _split_behind(self) -> bool:
+        """t169f: the regions are catching up with a Mesh display edit (the adapter's `split_behind`)."""
+        fn = getattr(self.adapter, "split_behind", None)
+        try:
+            return bool(fn(self.node)) if fn is not None and self.node is not None else False
+        except Exception:
+            return False
 
     @staticmethod
     def _infos_key(data: model.GroomData) -> str:
@@ -596,6 +628,10 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         counted = [r["strands"] for r in rows if r.get("kind") == SEL_GROUP and not r.get("deleted")
                    and r.get("strands") is not None]
         rows[0]["strands"] = sum(counted) if counted else None
+        if getattr(self, "split_pending", False):     # t169f: the counts are from before the last edit
+            for r in rows:
+                if r.get("strands") is not None:
+                    r["pending"] = True
         return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
 
     @staticmethod
@@ -721,7 +757,8 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
                                         "measured": measured + outside, "attribs": attribs})
-        return self.effects_lock_props(data, props)   # v0.3: the Section row, Effects on this lock
+        # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
+        return self.shade_props(data, self.effects_lock_props(data, props))
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
@@ -847,20 +884,21 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
         if not infos:
             return [("Measured", "not cooked yet")]
         u = self.unit_cm
+        pend = bool(getattr(self, "split_pending", False))
         if len(infos) == 1 and kind == SEL_LOCKS:
             i = infos[0]
             return [("Lock width", _cm(i.width * u)), ("Lock depth", _cm(i.thick * u)),
                     ("Length", _cm(i.length * u)), ("Twist", f"{math.degrees(i.twist):.0f}°"),
-                    ("Strands", f"{i.strands:,}"), ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(
-                        i.floating_cm2)
+                    ("Strands", f"{i.strands:,}" + (f" {PENDING_WORD}" if pend else "")),
+                    ("Skin area", f"{_fmt(i.region_area_cm2)} cm²")] + _floating_row(i.floating_cm2, pend)
         n = len(infos)
         return [("Lock width, mean", _cm(sum(i.width for i in infos) / n * u)),
                 ("Lock depth, mean", _cm(sum(i.thick for i in infos) / n * u)),
                 ("Length, mean", _cm(sum(i.length for i in infos) / n * u)),
                 ("Locks", f"{n}"),
-                ("Strands", f"{sum(i.strands for i in infos):,}"),
+                ("Strands", f"{sum(i.strands for i in infos):,}" + (f" {PENDING_WORD}" if pend else "")),
                 ("Skin area", f"{_fmt(sum(i.region_area_cm2 for i in infos))} cm²")] + _floating_row(
-                    sum(i.floating_cm2 for i in infos))
+                    sum(i.floating_cm2 for i in infos), pend)
 
     # ------------------------------------------------------------------
     # Writing: one read, one change, one write (one undo step)
@@ -2205,7 +2243,9 @@ class GroomController(MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMi
                 self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
             return
         self._node_lost = False
-        if data.to_json() != self._last_json or self._read_isolate() != self.isolated:
+        self._say_split_error()
+        if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
+                or self._split_behind() != getattr(self, "split_pending", False)):   # t169f: caught up
             self.refresh(data)
         elif data.locks and not self._infos:  # opened before the first cook: measure once it has cooked
             try:
@@ -2308,6 +2348,9 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_xray", controller.set_xray)
     ui.on("set_others_mode", controller.set_others_mode)
     ui.on("set_edit_xray", controller.set_edit_xray)
+    for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look",   # t166
+                 "set_viewport_color", "reset_viewport_color"):
+        ui.on(name, getattr(controller, name))
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
     ui.on("set_overlay", controller.set_overlay)

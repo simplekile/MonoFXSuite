@@ -303,9 +303,11 @@ def test_drawn_locks_get_a_proxy_card_on_output_2_that_nothing_of_the_hair_reads
     """B7' item 11 (the user, 2026-12-03): output 2 "Mesh" = the hair mesh as groomed + drawn locks' cards."""
     assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")
     src = _build_src()
-    assert '"made_mesh", VEX_DRAWN_CARDS' in src and '"output2", [mesh_null]' in src
+    # t169 round 4: made_mesh (Python) runs made_mesh_vex's VEX per lock as a verb
+    assert '"made_mesh_vex", VEX_DRAWN_CARDS' in src and '"python", "made_mesh"' in src
+    assert '"output2", [mesh_null]' in src
     # item 14: the made mesh reaches only the mesh display, output 2 and the state's picking, never the fit
-    assert src.count("[no_cards, spines]") == 1 and '"mesh_view", [made_view, modelled]' in src
+    assert src.count("[no_cards, spines]") == 2 and '"mesh_view", [made_view, modelled]' in src
     assert 'hasprimattrib(0, "card_lock")' in src
 
 
@@ -367,7 +369,7 @@ def test_the_mesh_display_merges_one_set_of_attributes():
     src = _build_src()
     assert '"mesh_card_attrs", "i@card_lock = -1; i@card_drawn = 0;"' in src
     assert '"mesh_no_uv", [pieces_cards], vtxdel="uv"' in src and '"mesh_with_cards", [pieces_nouv, drawn_cards]' in src
-    assert '"mesh_display_attribs", [mesh_col0], ptdel="piece"' in src
+    assert '"mesh_display_attribs", [col_pick], ptdel="piece"' in src   # t169f: after the per-lock colour or the wrangle
     assert '"display", [mesh_noname, guide_col, hair_col]' in src
 
 

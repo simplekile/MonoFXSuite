@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 
 try:
     import hou
@@ -45,7 +46,14 @@ def legacy_of(node) -> dict:
 
 
 def read_data(node) -> model.GroomData:
-    return model.GroomData.from_json(node.parm(config.DATA_PARM).unexpandedString(), legacy=legacy_of(node))
+    from apps.houdini import grooming_store
+    return grooming_store.read(node, legacy=legacy_of(node))
+
+
+def view_data(node) -> model.GroomData:
+    """The groom as kept, for a cook that only reads it (`grooming_store.view`): never change it."""
+    from apps.houdini import grooming_store
+    return grooming_store.view(node, legacy=legacy_of(node))
 
 
 def solo_ids(node) -> tuple[int, ...]:
@@ -97,7 +105,7 @@ def cook_fx_read(sop) -> None:
 
     top = sop.parent()
     geo = sop.geometry()
-    data = read_data(top)
+    data = view_data(top)
     masked = sorted({m.parent for m in data.masks if m.kind in config.EFFECT_MASK_KINDS and m.parent is not None})
     masked = [eid for eid in masked if data.effect(eid) is not None]
     if not masked:
@@ -173,30 +181,88 @@ def _set_arrays(geo, prims, rows: list[dict], keys: list[str], prefix: str = "")
     geo.setPrimStringAttribValues(prefix + "fx_pkey", [r.get("fx_pkey", "") for r in rows])
 
 
+# t169f: each lock's packed stack, kept by what `lock_arrays` reads of it (`_stack_key`): an edit packs only the locks
+# it changed (fx_stack cost ~18 ms an edit on the dense Helen, every lock packed again). At most this many bytes
+# (`_row_bytes`, the rows' numbers and strings) a node, oldest dropped first, never what the cook uses.
+STACK_KEEP_BYTES = 64 * 2 ** 20
+STACK_STATS = {"hit": 0, "miss": 0}     # the last cook_fx_stack (tests)
+
+
+def _stack_store(node_id: int) -> dict:
+    from collections import OrderedDict
+    every = getattr(sys, "_monofx_grooming_fx_rows", None)
+    if every is None:
+        every = {}
+        sys._monofx_grooming_fx_rows = every
+    for nid in [n for n in every if n != node_id and hou.nodeBySessionId(n) is None]:
+        del every[nid]
+    return every.setdefault(node_id, {"rows": OrderedDict(), "bytes": {}})
+
+
+def _row_bytes(row: dict, key: str) -> int:
+    n = len(key)
+    for v in row.values():
+        if isinstance(v, (list, tuple)):
+            n += sum(len(x) if isinstance(x, str) else 8 for x in v)
+        else:
+            n += len(v) if isinstance(v, str) else 8
+    return n + 256
+
+
+def _stack_key(parts: tuple, lid: int, unit: float, layers: dict, solo) -> str:
+    """What `lock_arrays` reads for lock `lid`: the groom's shared fields and the lock's record (`grooming_store.
+    part_keys`: everything stored but its skip list), the unit, the soloed ids, every effect layer's digest over the
+    lock's region. Tests parse `lock_arrays` against this list."""
+    shared, per = parts
+    lay = sorted((e, per_lock.get(lid, "")) for e, per_lock in layers.items())
+    return hashlib.sha1(repr((shared, per.get(lid), lid, repr(unit), tuple(solo), lay)).encode()).hexdigest()
+
+
+def _packed_rows(top, data, parts, lids, unit, layers, solo, outlines) -> tuple[list, list]:
+    st = _stack_store(top.sessionId())
+    store, sizes = st["rows"], st["bytes"]
+    rows, keys, used = [], [], set()
+    for lid in lids:
+        sk = _stack_key(parts, int(lid), unit, layers, solo)
+        got = store.get(sk)
+        if got is None:
+            got = store[sk] = lock_arrays(data, int(lid), unit, layers, solo, outlines)
+            sizes[sk] = _row_bytes(*got)
+            STACK_STATS["miss"] += 1
+        else:
+            STACK_STATS["hit"] += 1
+        store.move_to_end(sk)
+        used.add(sk)
+        rows.append(got[0])
+        keys.append(got[1])
+    total = sum(sizes.values())
+    for sk in list(store):
+        if total <= STACK_KEEP_BYTES:
+            break
+        if sk not in used:
+            total -= sizes.pop(sk, 0)
+            del store[sk]
+    return rows, keys
+
+
 def cook_fx_stack(sop) -> None:
     top = sop.parent()
     geo = sop.geometry()
     ins = sop.inputs()
     regions = ins[1].geometry() if len(ins) > 1 and ins[1] is not None else None
-    data = read_data(top)
+    from apps.houdini import grooming_store
+    data, parts = grooming_store.view_parts(top, legacy=legacy_of(top))
     unit = float(top.evalParm("unit_cm")) if top.parm("unit_cm") is not None else 1.0
     layers = _layers_of(regions)
     solo = solo_view(solo_ids(top))
     outlines = data.section_outlines()
     prims = list(geo.prims())
     lids = geo.primIntAttribValues(config.ATTR_LOCK_ID) if geo.findPrimAttrib(config.ATTR_LOCK_ID) else [-1] * len(prims)
-    rows, keys = [], []
-    for lid in lids:
-        r, k = lock_arrays(data, int(lid), unit, layers, solo, outlines)
-        rows.append(r)
-        keys.append(k)
+    STACK_STATS["hit"] = STACK_STATS["miss"] = 0
+    rows, keys = _packed_rows(top, data, parts, lids, unit, layers, solo, outlines)
     _set_arrays(geo, prims, rows, keys)
     if solo:            # the Groom output and publish never see a view state
-        grows, gkeys = [], []
-        for lid in lids:
-            r, k = lock_arrays(data, int(lid), unit, layers, (), outlines)
-            grows.append(r)
-            gkeys.append(k)
+        grows, gkeys = _packed_rows(top, data, parts, lids, unit, layers, (), outlines)
         _set_arrays(geo, prims, grows, gkeys, GROOM_PREFIX)
 
 

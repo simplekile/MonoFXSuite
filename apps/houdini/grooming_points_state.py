@@ -479,6 +479,7 @@ class PointsTool(object):
         self.writing = False
         self.stale = False
         self.picks_stale = False
+        self.view_due = False       # t173 f1: a press refreshed without the view; the click or the release writes it
         self.parms = None
         self.show_queued = False
         self.place_queued = False
@@ -689,14 +690,16 @@ class PointsTool(object):
         if name == config.PICKS_PARM:
             self.picks_stale = True
             _defer(self.refresh)
-        elif name in (config.DATA_PARM, "regions", "isolate_ids"):
+        elif name in (config.DATA_PARM, config.MEASURED_PARM, "regions", "isolate_ids"):
             self.stale = True
             _defer(self.refresh)
         elif name == config.EDIT_XRAY_PARM:
             _defer(self.redraw)                 # the panel's X-ray of the edited locks
 
-    def refresh(self) -> None:
-        """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture."""
+    def refresh(self, view: bool = True) -> None:
+        """What the node holds now (an undo or redo of an edit or a pick, the panel), never during a gesture. A press
+        passes `view` False (`view_due`): its click may pick again at once, and focus written here first, then by the
+        click, flickered (t173 f1: the refresh deferred after an undo had not run yet, focus 31 then 32 6 ms apart)."""
         if self.node is None or self.cur is not None or self.hdrag is not None:
             return
         if not (self.stale or self.picks_stale):
@@ -716,7 +719,10 @@ class PointsTool(object):
                     pk.update(step=pk.STEP_SELECT)          # an undo took the last edited lock away
                     self._hud_template()
                 pk.update(lock_ids=self.picks.locks)
-                self._apply_view()
+                if view:
+                    self._apply_view()
+                else:
+                    self.view_due = True
             STATS["refresh"] = {"picks_before": repr(was), "picks": repr(self.picks)}
             self.show()
             self._place_handle_soon()
@@ -826,14 +832,12 @@ class PointsTool(object):
         """B7': the lock under the mouse where it is DRAWN (its carried mesh, a drawn lock's ribbon), the one in front
         unless Pick through is on; the guide within HAIR_PICK_PX only when there are no shapes."""
         if self.smesh is not None and len(self.smesh):
-            after = None
-            last = LIVE.get("last_click")
-            if click and last is not None and abs(last[0] - mouse[0]) <= 3 and abs(last[1] - mouse[1]) <= 3:
-                after = last[2]                  # Pick through: a click again at this spot, the lock behind
+            # Pick through: a click again at this spot, nothing changed since, walks to the lock behind (t173 f1)
+            after = pk.click_walk(LIVE.get("last_click"), mouse, pk.STATE.step, self.picks) if click else None
             got = self.smesh.pick(M, mouse, through=bool(pk.STATE.through), tol=pv.PICK_TOL_PX * _ui_scale(),
                                   size=size, after=after)
             if click:
-                LIVE["last_click"] = (float(mouse[0]), float(mouse[1]), got)
+                LIVE["last_click"] = pk.click_record(mouse, got, pk.STATE.step)    # picks: `_click` adds them
             return got
         spines = {i: r["P"] for i, r in self.spines.items()}
         lid, _d = pv.nearest_spine(spines, M, mouse, pk.HAIR_PICK_PX * _ui_scale(), size)
@@ -1738,6 +1742,7 @@ class PointsTool(object):
         finally:
             self.writing = False
         self.picks = new
+        self.view_due = False                   # `_apply_view` below writes it
         STATS["picks"] = (STATS["picks"] + [{"why": why, "before": repr(before), "after": repr(new),
                                              "written": written}])[-50:]
         pk.update(lock_ids=new.locks)
@@ -2092,6 +2097,7 @@ class PointsTool(object):
             dev = kwargs["ui_event"].device()
             mx, my = float(dev.mouseX()), float(dev.mouseY())
             LIVE["double_at"] = (time.perf_counter(), mx, my)
+            LIVE.pop("last_click", None)    # its two clicks are one gesture: the next click is not "again" (t173 f1)
             M, size = self._matrix()
             lid = self._lock_at(M, size, (mx, my))
             shift = bool(dev.isShiftKey())
@@ -2193,7 +2199,8 @@ class PointsTool(object):
             if self._double_press(mx, my):
                 return True
             if self.stale or self.picks_stale:
-                self.refresh()
+                self.refresh(view=False)
+                _defer(self._view_if_due)       # a press Houdini's handle takes never reaches `_release`
             self._hide_tip()
             used = self._press(dev, mx, my, M, size, ui_event)
             if picked:                              # press and release as one event (t81 r11): a whole click
@@ -2508,7 +2515,17 @@ class PointsTool(object):
         if not rec["live_mesh"]:
             return
         parm = self.node.parm(config.DATA_PARM)
-        rec.setdefault("data0", parm.unexpandedString())
+        if "data0" not in rec:
+            rec["data0"] = parm.unexpandedString()
+            # t169 round 2: the dragged locks grow as a slider drag's do (fewer points a strand, the first tick's
+            # automatic roots kept); `_live_back` ends it, so the release grows them in full
+            light = getattr(_ga(), "set_drag_preview", None)
+            if light is not None:
+                try:
+                    light(self.node, [int(i) for i in ids], 1.0)
+                    rec["drag_ids"] = list(ids)
+                except Exception:
+                    _note(traceback.format_exc())
         t0 = time.perf_counter()
         self.writing = True
         try:
@@ -2528,6 +2545,13 @@ class PointsTool(object):
 
     def _live_back(self, rec: dict | None) -> None:
         """The data as it was before a live drag (undo off), before its one undo step or when it is cancelled."""
+        if rec and rec.pop("drag_ids", None) is not None and self.node is not None:
+            light = getattr(_ga(), "set_drag_preview", None)
+            if light is not None:
+                try:
+                    light(self.node, None)
+                except Exception:
+                    _note(traceback.format_exc())
         if not rec or "data0" not in rec or self.node is None:
             return
         self.writing = True
@@ -2611,6 +2635,7 @@ class PointsTool(object):
             elif kind == "box":
                 self._box_release(c)
         finally:
+            self._view_if_due()
             self._carry_clear(c)
             self.preview = {}
             self.tilt_preview = 0.0
@@ -2626,6 +2651,16 @@ class PointsTool(object):
                 c["stroke"] = [list(map(float, p)) for p in c["stroke"] if p is not None]
             STATS["drags"].append(c)
             del STATS["drags"][:-100]
+
+    def _view_if_due(self) -> None:
+        """The view a press's refresh left out (`refresh(view=False)`), unless a pick wrote it since."""
+        if not self.view_due or self.node is None or self.cur is not None:
+            return
+        self.view_due = False
+        try:
+            self._apply_view()
+        except Exception:
+            _note(traceback.format_exc())
 
     def _click(self, c, mx, my, M, size) -> None:
         """A click without a drag: a disc picks that handle; hair picks a lock (Select), says Esc (another lock in
@@ -2655,6 +2690,9 @@ class PointsTool(object):
             _say("MONO Grooming: " + message)
             self._show_tip_now(f"{self.names.get(hit, '')}\n{message}".strip())
         self._write_picks(new, "click")
+        last = LIVE.get("last_click")
+        if last is not None:                # what this click left: a click again walks only while it is unchanged
+            last["picks"], last["step"] = self.picks.copy(), rec.step
 
     def _insert_at(self, M, size, mouse, c) -> bool:
         """Note 28: a handle inserted where a picked lock's guide is nearest the mouse (within HAIR_PICK_PX); the new

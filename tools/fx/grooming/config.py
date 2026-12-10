@@ -7,6 +7,9 @@ from __future__ import annotations
 HDA_TYPE = "mono::grooming::0.1"
 HDA_LABEL = "MONO Grooming"
 DATA_PARM = "groom_data"            # hidden multi-line string parm holding GroomData JSON
+# t169: the measured locks' records (3 of Helen's 3.1 MB) in a parm of their own, so an edit's undo step copies
+# only the small groom_data (Houdini copies a string parm's text into the undo step: 0.14 s for 3 MB)
+MEASURED_PARM = "measured_data"
 WINDOW_TITLE = "MONO Grooming"
 
 # Geometry attributes (the contract between the HDA network and the tool).
@@ -85,6 +88,29 @@ OTHERS_DEFAULT = "Ghost"
 OTHERS_PARM = "others_mode"
 EDIT_XRAY_PARM = "edit_xray"
 GHOST_SURFACE_ALPHA = 0.2     # one surface a lock, not thousands of strands: a higher alpha than GHOST_ALPHA
+# Quick shade (t166, the user's picks 2026-12-09): the viewport hair in one hair colour, darker roots, lighter tips, a
+# random per strand, the lock (or group) colour as an overlay, every lock drawn as strands at its real `width`
+# (gl_shadeopencurves), and a classic Principled hair material (the Vulkan viewport applies it to curves; MaterialX
+# it ignores there) in SHADE_MATERIALS copies of stepped roughness, one picked at random per strand (the viewport
+# reads no per-strand roughness attribute). Shade on/off and the overlay are view state (undo off); the look is the
+# groom's (HDA parms, one undo step an edit).
+SHADE_PARM = "shade"
+SHADE_OVERLAY_PARM = "shade_overlay"
+SHADE_OVERLAY_DEFAULT = 0.35
+SHADE_MATERIALS = 5
+# {parm: (label, default, min, max)}; shade_color is the colour (3 floats), the rest one float each
+SHADE_LOOK: dict[str, tuple[str, object, float, float]] = {
+    "shade_color": ("Hair color", (0.42, 0.28, 0.16), 0.0, 1.0),
+    "shade_root_dark": ("Root darkness", 0.35, 0.0, 1.0),
+    "shade_root_len": ("Root length", 1.0, 0.01, 1.5),
+    "shade_tip_light": ("Tip lightness", 1.35, 0.5, 2.0),
+    "shade_random": ("Random", 0.1, 0.0, 0.5),
+    "shade_rough": ("Roughness", 0.35, 0.0, 1.0),
+    "shade_rough_rand": ("Roughness random", 0.1, 0.0, 0.5),
+    "shade_rough_min": ("Roughness min", 0.2, 0.0, 1.0),
+    "shade_metallic": ("Metallic", 1.0, 0.0, 1.0),
+    "shade_reflect": ("Reflect", 0.5, 0.0, 1.0),
+}
 NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 
@@ -576,3 +602,8 @@ MEASURED_RAIL_STRAND_TURN = 45.0        # deg: a card whose rail strands would t
 MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may look back (`logic.rail_record`)
 UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
+
+# t169f: a Mesh display edit leaves the Territory split to catch up (grooming_adapter.split_pending): the hidden parm,
+# and how long the panel waits quiet before it catches up by itself
+SPLIT_PENDING_PARM = "split_pending"
+SPLIT_CATCH_UP_MS = 1000

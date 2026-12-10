@@ -2690,3 +2690,180 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     preview) keeps it.
   - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
     detail wrangle, density and other edits that change no mesh included. Not changed here.
+- Quick shade (t166, layout C, the user's picks 2026-12-09; sandbox `tests/t166_shading/`, `NOTES.md` there):
+  XGen / Ornatrix style viewport hair, not Karma's look (the Karma look test is dropped for now).
+  - What the Houdini 22 viewport does (measured in the GUI, t166): it is Vulkan only, with no GLSL. A MaterialX
+    surface (`mtlxstandard_surface`) shades meshes in the SOP viewport but NOT curves. A classic
+    `principledshader::2.0` does shade curves: base colour white x the point Cd (`basecolor_usePointColor`), and
+    `rough` / `reflect` / `metallic` give a live highlight that follows the camera with no recook.
+  - It reads no per-strand roughness: a prim `rough` attribute and a `material_override` on curves changed no pixel.
+    So the random roughness is `config.SHADE_MATERIALS` (5) materials in the HDA's `hair_mats` matnet: stepped
+    roughness (`build_hda.shade_rough_expr`), clamped at a floor, and a random `shop_materialpath` per strand.
+  - Packed prims draw neither ribbons nor `width`. While Shade is on, `cook_hair_packed` draws every lock as strands
+    (the user: "cho mọi lock"), except the locks out of focus, which keep what others_mode gives them. The detail
+    `gl_shadeopencurves` 1 draws the strands as ribbons at their real `width` (x1, the user's pick).
+  - Network (display regions only): `hair_shade` after `hair_packed_color`, and `hair_shade_deformed` after
+    `hair_color_deformed` (`_shade_branch`). Each runs a point wrangle `VEX_SHADE_COLOR`: the hair colour, root
+    darkness over the root length, tip lightness, random per strand id, and the lock colour mixed in by
+    `shade_overlay`. Packed prims and see-through ghosts keep their colour. Then a prim wrangle `VEX_SHADE_MATERIAL`,
+    an attribdelete of prim Cd, and a switch on `shade`. Off is the network before t166.
+  - Parms are hidden, with `Internal:` help. `shade` and `shade_overlay` are view state: set with undo off, and
+    OnLoaded clears `shade` (`loaded_resets`). The overlay is the artist's panel pref (`shade_overlay`), sent on
+    attach. The look is the groom's (`config.SHADE_LOOK`, saved with the node): `adapter.set_shade_look` is one undo
+    step a call, and it refuses a non-finite value or an unknown name before setting anything. The defaults are the
+    user's: metallic 1, root 0.35, tip 1.35. Every shade parm is in `_KEY_SKIP_PARMS` (`_SHADE_PARMS`), so none
+    regrows a lock.
+  - Panel (`ui_shade.py` view, `shade.py` controller mixin): the view bar has Shade (toggle, `blend` icon), an arrow
+    for the look popover, and the chip "Lock color N%". The chip shows only while Shade is on and opens a menu of
+    0-100 %.
+    - The popover is one grid: Hair (color presets or Custom… in Qt's colour dialog, shown modeless, roots, tips,
+      random) and Material (roughness, its random and min, metallic, reflect), then Reset look.
+    - A slider writes on release or on a keyboard step.
+    - Display › Shade is the same toggle.
+    - Publish stays the only accent.
+  - Helen in hython (helen_sample, 108,570 strands, 3.73 M points; `py/shade_cook.py`):
+    - Shade on, hair full: 0.28 s the first time, 0.21 s again (shade off 11.2 s cold, the groom's own cook).
+    - Shade on, preview: 0.035 s.
+    - An overlay or look edit costs 0.02 s; a roughness edit costs 0 (material only). No lock regrown.
+  - Thin locks: not this tool's round; 106 fixes them by hand.
+  - GUI Houdini (2026-12-09): the HDA's `hair_mats` Principled materials shade the strands in the Vulkan viewport
+    as ribbons with a live highlight, the lock colour over them.
+- Viewport color, `groom_data` schema 13 (the lead's OK, 2026-12-09; the v0.4 rig record moves to 14):
+  - The override `viewport_color` [r, g, b] (0..1, clamped) is optional on a lock or a group, never on All locks.
+  - It is inherited lock > group > none (`GroomData.resolve_viewport_color`). Absent means the groom's Hair color.
+    Migration 12 -> 13 only changes the number.
+  - It is not a setting: `numeric()` leaves it out, so it is in no lock's key and never in the hair or the publish.
+  - The adapter writes it as the spine prim `shade_cd`, (-1, -1, -1) for none, listed in `_KEY_SKIP_ATTRIBS`.
+  - `hair_shade_material` (input 1 = SPINES) copies `shade_cd` to each strand with `findattribval` on `lock_id`.
+  - `hair_shade_color` uses it in place of the Hair color, before the root / tip / random / lock-colour overlay.
+  - `shade_cd` is deleted with prim Cd.
+  - An edit recooks only the shade branch: 0.5 s on 10 k strands, no lock regrown.
+  - Panel: Settings › "Viewport color" row (`ui_shade.viewport_color_row`):
+    - A swatch button with a menu: the hair presets, Custom… (modeless QColorDialog), None (Reset).
+    - Bold = set here; the tooltip says where an inherited value comes from.
+    - One undo step a change (`ShadeMixin.set_viewport_color`); nothing to reset writes nothing.
+- Edit speed t169 (2026-12-09, lead 105's brief after 107's t168 GUI report; sandbox `tests/t169_edit_speed/`, notes in
+  the shared notes folder `t169_edit_speed.md`):
+  - Cause of the 3-5x: not a regression of the network. Plain Helen at 3093be9 edits as at t160 (0.23-0.46 s). The
+    dense Helen is slower because of its rail locks (schema 12 Loop records, bbdeb2f / d3de372): `lock_keys` repr'd
+    each lock's `rail_d` (~2,000 floats) three times (0.18 s an edit), `strand_smooth` looked the rails up by
+    `primuv` per strand point, and `fx_section_rank` ran its detail pass on rail locks it then left as they were.
+  - Fixes, all byte-equal: numeric array prim attributes go into `lock_keys` as bytes, digested once a lock;
+    `rail_spine` reads the spine's arrays once a strand and `rail_put` lerps them (`spine_v` / `spine_f`, the same
+    bits as primuv on an open polyline; `lerp()` is not); `rail_choose` picks the rails once a strand;
+    `fx_section_rank` returns at once where `fx_sec[3]` > 0. VEX trap met: a variable named `it` in `strand_smooth`
+    took the smoothing count of the same name and moved 3.8 M points (now `rit` / `rib` / `rft` / `rfb`).
+  - The split's tables (`grooming_masks.region_split_tables`, `region_divisors`) are numpy (pytest
+    `tests/test_grooming_edit_speed.py` holds them to the loops they replace; a prim's weights are summed with
+    Python's `sum()`, which compensates since 3.12: a left-to-right numpy sum was 1 ulp off); the cache keys hash the
+    weight / divisor lists as bytes (`_hash_rows`), not their repr.
+  - Territory local update (when, never the rule): `_write_local(skip_same=)` writes nothing (mode "same") when no
+    key changed and every owner_dist measured again equals the stored one; the data parm is set only when its text
+    changed (the same text recooked the spines); `write_data` clears the stale note before the first set
+    (`_split_updates`); each lock's mask digest and each baked layer's paint digest are kept while their arrays hold
+    the same values (`_digest_kept`); `_mesh_near` reads list lengths with `map(len)`.
+  - What an edit regrows (dense Helen, hair_back_08): width, mid handle, twist, section, draw: that lock only; root
+    handle: it and the 4 locks of its whorl (the whorl's membership reads roots within 1.5 cm). A Share edit already
+    touches no neighbour, so the lead's "Share fast path" adds no regrowth saving there; the dense scene is a baked
+    split (its old density divisors), outside that path's guard anyway.
+  - Numbers (hython, dense Helen, medians of 3, quiet machine; before 3093be9 / after): width 1.31 / 0.68, mid 0.95 /
+    0.57, root 1.13 / 0.74, twist 1.04 / 0.60, section 1.02 / 0.62, draw 0.87 / 0.69, measure 1.09 / 0.96, Update
+    regions 1.30 / 0.85, live tick 0.74 / 0.36, first edit of a session 1.53 / 1.12. Over 0.7 s: root (5 locks regrow),
+    measure (`measure_records` ~0.4 s of Python: `_piece_faces`, `card_rings`), Update regions (a full split), the
+    first edit (the scalp's adjacency, 0.17 s once). Timings swing 1.5x when another Houdini cooks: alternate runs.
+  - The sample and dense scenes are not byte-stable from run to run at 3093be9 either (single-threaded: 2-3 states,
+    12-53 locks, points ~1e-7 apart); an eq check there passes when every run of the new build equals some run of the
+    old one (`py/bisect_saved.py` in the sandbox).
+- Edit speed t169 round 3 (2026-12-09, lead 105: "build all three"; sandbox `tests/t169_edit_speed/`, breakdown in the
+  shared notes `t169b_edit_breakdown.md`):
+  - Houdini copies a string parm's text into the undo step: setting Helen's 3 MB `groom_data` cost 0.15 s with undo,
+    0.012 s without. The measured locks' records (3.0 of the 3.1 MB) now live in their own hidden parm
+    `config.MEASURED_PARM` (`measured_data`: per lock id its record, `model.measured_text` / `measured_records`),
+    `groom_data` keeps the rest (`to_json(measured=False)`). `apps/houdini/grooming_store.py` is the ONE reader and
+    writer of the pair: `read(node)` keeps the parsed data per node keyed by both texts and hands out a clone (a
+    deepcopy sharing the measured records, which are never changed in place, only replaced: ~2 ms), `store(node,
+    data)` sets each parm only when its text changed (an edit's undo step holds ~80 KB). A node without the parm
+    keeps the full JSON in `groom_data`; a scene saved before opens (the records stay in `groom_data` until the first
+    write). `measured_data` is in `_KEY_SKIP_PARMS` and the viewer states' parm callbacks. Never `parm.set(data.to_json())`
+    again: it puts the 3 MB back into `groom_data` and the undo step.
+  - Territory guard (`grooming_territory.keys_hold`, a guard on WHEN, not the rule): a local update whose named locks
+    keep their root, root oval, group, Influence, Take, strength and mask digest (the stored `ATTR_INPUTS` key, its
+    cheap prefix first) splits nothing (mode "same", `guard`). Twist, a mid handle, a section past the root skip it;
+    width / depth at the root and root moves still run it. Their `owner_dist` (no hair node reads it: `far_w` comes
+    from `mesh_pu`) is measured with the next split that names them (`_DIST_BEHIND`, in memory). KNOWN: until then
+    the panel's "Thin under floating mesh" cell of such a lock reads the split's last measure.
+  - Automatic roots' key (`auto_key`): only what the root steps read (`AUTO_PRIM_ATTRIBS`, `AUTO_OVAL_ATTRIBS` with
+    oval_only, `AUTO_POINT_ATTRIBS` P / lock_width / lock_thick, region, mesh piece keys, factor, capture, drag, the
+    node's parms; `AUTO_KEY_VERSION`). It held every prim attribute, so a twist or a section laid the roots out again
+    (root_pick ~0.3 s on a Spread 0 lock). `test_the_automatic_roots_key_lists_every_read_of_the_lock` reads the root
+    steps' VEX and wiring and hairgen's expressions from `build_hda.py` and fails on a read of the lock not listed:
+    add a new read there and to the lists together. hython `py/auto_eq.py` (sandbox): after twist / section / width /
+    mid / clump the cached roots give the same strands as a regrow from an empty cache, bit for bit.
+  - Drag ticks keep the automatic roots of the drag's first tick (`_DRAG_HOLD`, per node / lock / slot; cleared by
+    `set_drag_preview` when a drag starts or ends): the release grows the lock in full with its roots laid out again,
+    equal to the same edit made without a drag (hython `py/drag.py`). The viewer state's live handle / twist / section
+    drags now go through `set_drag_preview` too (`_live_write` / `_live_back`), so they grow light like a slider drag.
+  - Round 4 (made mesh, root_pick, fixed nodes):
+    - `made_mesh` is a Python SOP (`cook_made_mesh`): it runs the VEX of the never-cooked wrangle `made_mesh_vex`
+      (VEX_DRAWN_CARDS, channels replaced by their values, its spine loop turned into `foreach` over the detail array
+      `mm_only`) as an attribvop verb on the locks whose key changed, and merges every lock's frozen tube in spine-prim
+      order after a template that defines the attributes. A lock's key (`made_lock_keys`): its spine prim's attributes,
+      its points' attributes (names from `build_hda.outline_reads()`), its fx_stack prim, plus the shared key (code,
+      channel values, attribute lists, detail values). Output 2 and the publish mesh equal the wrangle's, per attribute
+      and topology (`geo.data()` bytes differ between two runs of the same build, never compare those). Cache:
+      `MADE_KEEP_LOCKS` per node.
+      A deleted node's (or a closed scene's) store goes on the next made_mesh cook, and a node keeps at most
+      `MADE_KEEP_BYTES` (256 MB, `memoryusage`) beyond what the cook merges: Helen's 62 locks are ~50 MB a state of
+      the whole mesh, outside "Undo cache, GB".
+  - t169e (the lead's review of 0b99e15): the automatic roots' key holds `oval_ctx` (AUTO_OVAL_ATTRIBS,
+    `AUTO_KEY_VERSION` auto-3). Without it a Spread 0 Share lock beside an Exclusive one kept its old roots when the
+    neighbour's Exclusive was turned off (Helen hair_base_13 by hair_base_12: 66 strands, regrown none). `oval_ctx`
+    now also hashes the frames of the Exclusive ovals that can reach the lock's oval: region_frame drops samples by
+    those frames, and a neighbour's root move or width changed no owner and kept the lock's hair key (66 strands
+    cached, 99 regrown; 1,287 after a wider root). `test_the_automatic_roots_key_lists_every_read_of_the_lock` now also
+    lists every read of the steps' other inputs (`_AUTO_OTHER_READS`: the split, the frozen split's detail, the mesh,
+    the skin) with what puts it in the key. Sandbox `py/nb_eq.py` (PREP_A_SHARE=1): an edit of a neighbour, every
+    lock's cached hair against a regrow from an empty cache.
+    - Tried and dropped: root_pick's Spread 0 Lloyd steps split into a chain of wrangles (nearest root per sample in a
+      point wrangle, the sums per root by `findattribval` in sample order, the grid in a detail wrangle). Bit-equal
+      (single-thread runs), but slower: mid 471 -> 580-615 ms on hair_bang_07, since each wrangle in the per-lock loop
+      costs ~2-30 ms on its own (the grid detail wrangle ~25 ms for 1,000 roots). The attempt is in the sandbox
+      (`t169_edit_speed/out/r4/parallel_lloyd_attempt.diff`). Do not retry it as nodes inside the loop.
+    - Cooks that only read the groom (`cook_assign`, `cook_drawn_locks`, fx_read, fx_stack) take
+      `grooming_store.view` (the kept object, no deepcopy); never change what it returns. `read` still copies.
+    - Equality checks (sandbox `py/heq.py` per-lock strand hashes, `py/meq.py` mesh attributes): run strands with
+      HOUDINI_MAXTHREADS=1; with threads some whorl locks already differ between two runs of the base build.
+- Edit speed t169 round 4f (2026-12-10, lead 105; sandbox `tests/t169_edit_speed/`, note `t169f_round4.md` in the shared
+  notes folder). Goal: a Mesh display release ~0.1 s.
+  - The Territory split may wait (`_defer_split`): a write that grows no hair (Mesh / Guides display, no lock growing),
+    with no Territory view and no Paint on the node, records the locks to split in the hidden `split_pending`
+    (JSON base token, locks, a nonce "n" a deferred step) instead of splitting. Valid = the parm empty, or no locks
+    and base = the stored split's token. Readers catch up first, undo off (`ensure_split` / `catch_up_split`):
+    a view change to hair or preview (`after_view_change` in `cook_display`, `set_display`, `set_isolate`, `undo`,
+    `set_shot_deform`), publish, OnLoaded, Paint, a save (BeforeSave hook), and the idle timer (`SPLIT_CATCH_UP_MS`).
+    The cook guard in `cook_lock_keys` refuses to grow hair from a split that is behind (`STALE_SPLIT_TEXT`).
+    The nonce: Houdini leaves a parm set to its own value out of an undo step, so an undo past a catch-up put back
+    nothing. Splits are kept by token in memory (`_FROZEN_BY_TOKEN`) so an undo restores the one it stood on; a new
+    session without it splits all. A node whose parm is empty never defers until a deferral happens (hython / farm
+    as before). The panel greys the row strand counts and says "(updating)" after Strands / Thin under floating
+    mesh while `split_behind`; the poll refreshes when it catches up.
+  - Per-lock caches: `merge_parts` (made mesh, mesh colour) keeps the last merge and overwrites the changed parts'
+    ranges when their topology and schema match (`part_signature`), else merges all; `mesh_color_parts` (Python SOP
+    before `mesh_display_attribs`, switch on `mesh_modelled`) runs VEX_MESH_COLOR per lock; fx_stack keys per lock
+    (`_stack_key`: shared digest, the lock's own digest, unit, every effect layer's digest of the lock, solo);
+    `grooming_store.part_keys` = (digest of everything but `SHARED_SKIP`, one digest a lock); measured injection is
+    cached by token. Byte caps: `STACK_KEEP_BYTES` 64 MB, `MESH_COLOR_KEEP_BYTES` 128 MB. A key takes everything
+    minus a skip list, never an allow list (`tests/test_grooming_round4f.py` fails on a read in no key).
+  - After the lead's review: the caches beside the hair cache (made mesh, mesh colour, effect rows, the whole merges,
+    the splits kept for undo) are listed by `side_caches` in `undo_cache_usage` and shown in Settings next to the
+    limit, each with its own cap, outside "Undo cache, GB" (Helen ~0.2 GB by `memoryusage`, shared data counted in
+    each). A catch-up that raises keeps its error per node with the `split_pending` text it failed on
+    (`split_error`): the status line and the panel's result line say it, the cook guard says it, and nothing
+    retries until the next write changes that text. `_splice` refuses a geometry with any group (signatures hold
+    attribute names, not group members).
+  - Equal to ea2f752: eq.py on 4 scenes (base itself differs run to run on plain / loop; a second base run equals the
+    new build byte for byte), meq, keq (keys and inputs per lock, 8 steps), nb_eq 30/30, defer_eq (undo / redo,
+    reopen with a split behind).
+  - hython medians (helen_live, ms, ea2f752 -> new), Mesh display: bang_07 root 322 -> 129, mid 213 -> 131, twist
+    208 -> 128, width 276 -> 119; bang_01 288 -> 137, 208 -> 127, 218 -> 124, 285 -> 120. Drag tick 223 -> 100 /
+    178 -> 128. The catch-up itself 90-94 ms (width, root), 14 ms (mid). Hair display unchanged within noise.
