@@ -1473,6 +1473,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   strands only where the lock's display draws hair (Hair / Hair preview, `carry.lock_mode` lock > group > node);
   Mesh / Guides show spine and outline. pytest 1534 (new test red before), hython on Helen 24 / 0 strands. Loaded into
   the test Houdini (suite at 69ae30c, modules reloaded); ✅ PR #107 merged (the user).
+  Real-mouse run on main 707c953 (the user: "thử thao tác chuột đi"; t173 runner, scene helen_live_check_r4):
+  v02b_real 13 / 15, v03_real 9 / 10. b6b (Esc in a drag, 3), p1, b7g now pass (red on 112's real1). Left: b6d row 4
+  (UniKey Telex turned "t","e" into "tê": the E key never reached Houdini, as in 113's run), b6c (tool kept Edit,
+  menu closed, Esc to the menu: the check's verdict looks wrong, red since real1), p05 (script error, None.actions).
+  No step drives a move in Mesh display yet.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
