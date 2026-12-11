@@ -1472,7 +1472,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   the outline's widest half-size, so they passed (hair_bang_01 0.79-0.91). 116 PR #107 69ae30c: the preview draws
   strands only where the lock's display draws hair (Hair / Hair preview, `carry.lock_mode` lock > group > node);
   Mesh / Guides show spine and outline. pytest 1534 (new test red before), hython on Helen 24 / 0 strands. Loaded into
-  the test Houdini (suite at 69ae30c, modules reloaded); PR #107 not merged.
+  the test Houdini (suite at 69ae30c, modules reloaded); ✅ PR #107 merged (the user).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
