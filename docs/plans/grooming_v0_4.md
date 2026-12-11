@@ -1467,6 +1467,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   plain merge when old / new differ; hython `accept_splice_missing_attr.py` red before, green after; pytest 1533). The
   test Houdini's suite moved to 057ec5d and the adapter reloaded; the node cooks clean. Trạng thái: ◐ the user's
   test; ✅ PR #106 merged 6937dcc.
+  Then (screenshot `t175_user_check/report/mesh_move_preview.png`): moving in Mesh display, the drag preview drew a
+  lock's cached strands from the last hair cook (an older shape) off the carried outline; `carry.fits` compares with
+  the outline's widest half-size, so they passed (hair_bang_01 0.79-0.91). 116 PR #107 69ae30c: the preview draws
+  strands only where the lock's display draws hair (Hair / Hair preview, `carry.lock_mode` lock > group > node);
+  Mesh / Guides show spine and outline. pytest 1534 (new test red before), hython on Helen 24 / 0 strands. Loaded into
+  the test Houdini (suite at 69ae30c, modules reloaded); PR #107 not merged.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
