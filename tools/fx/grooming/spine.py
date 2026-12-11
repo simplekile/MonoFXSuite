@@ -622,9 +622,11 @@ class SpineMixin:
 
     def attach_spine(self, data: model.GroomData, rows: list[dict]) -> list[dict]:
         """Per lock row: `shape_edited`, `drawn`, `at_rest` (a drawn lock that stays at rest in a shot) and
-        `editing` (its handles show); under All locks the density layers whose drawn lock was deleted."""
+        `editing` (its handles show); under All locks the density layers whose drawn lock was deleted.
+        "editing" only in Edit points' Edit step (Enter, a double-click, a handle dragged), where the viewport shows
+        the handles: in its Select step a picked lock is only selected (t179, the user 2026-12-12)."""
         at_rest = bool(self.scalp_info(data).get("message"))
-        editing = set(self.edit_targets(data)[0]) if self.tool_now() == TOOL_POINTS else set()
+        editing = set(self.edit_targets(data)[0]) if self.in_edit_step() else set()
         for row in rows:
             for child in row.get("children", []):
                 if child.get("kind") != "locks":
@@ -799,6 +801,11 @@ class SpineMixin:
             return str(fn()) if fn is not None else ""
         except Exception:
             return ""
+
+    def in_edit_step(self) -> bool:
+        """Edit points is on and in its Edit step (the picked locks' handles show). A state that cannot say its
+        step is not editing."""
+        return self.tool_now() == TOOL_POINTS and self._state_step() == "edit"
 
     def enter_key(self) -> bool:
         """Enter in the panel, as Enter over the viewport: Edit points on; in its Select step, edit the picks."""

@@ -127,8 +127,7 @@ def _state_module(steps: bool = False):
         names += ["escape", "set_step"]
     mod = SimpleNamespace(**{n: rec(n) for n in names})
     mod.current_tool = lambda: now["tool"]
-    if steps:
-        mod.current_step = lambda: now["step"]
+    mod.current_step = lambda: now["step"]
     mod.calls, mod.now = calls, now
     return mod
 
@@ -291,6 +290,26 @@ def test_a_group_counts_as_its_locks_and_hidden_ones_get_no_handles(env) -> None
     assert "back_02 is hidden" in view.messages[-1][0]
     rows = view.tree
     assert _child(rows, 3)["editing"] and not _child(rows, 4)["editing"]
+
+
+def test_a_lock_picked_in_select_reads_editing_only_once_edit_starts(env) -> None:
+    """t179 (the user, 2026-12-12): Edit points on, a lock picked in its Select step is only selected; "editing"
+    comes with the Edit step (Enter, a double-click, a handle dragged) and goes with Esc back to Select."""
+    adapter, view, c = env
+    adapter.points_state = _state_module(steps=True)
+    c.set_tool(S.TOOL_POINTS)
+    assert adapter.points_state.now["step"] == "select"
+    c.select_locks([1])
+    c.poll()
+    rows = c.tree_rows(c.data())
+    assert not _child(rows, 1)["editing"]
+    assert c.enter_key() and adapter.points_state.now["step"] == "edit"
+    c.poll()
+    assert _child(view.tree, 1)["editing"] and not _child(view.tree, 2)["editing"]
+    adapter.points_state.now["step"] = "select"            # Esc in the viewport: back to Select
+    c._on_tool_record(None)
+    c.poll()
+    assert not _child(view.tree, 1)["editing"]
 
 
 def test_handles_follow_the_selection_while_edit_points_is_on(env) -> None:
