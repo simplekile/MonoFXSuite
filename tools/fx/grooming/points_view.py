@@ -495,13 +495,14 @@ def key_text(key_string: str) -> str:
 
 def view_rule(step: str, locks: Iterable[int], shown: Iterable[int], xray_on: bool = True):
     """What the viewport draws while Edit points is on (the one writer, t90 F1-F3): (focus ids or None, strand ids
-    or "all", force Strong X-ray). Edit: the edited locks in focus and as strands, the others X-ray Strong and grey
-    whatever the panel's X-ray says (the user). Select: the panel's own rule on the picks (`_sync_viewport`):
+    or "all", force Strong X-ray). Edit: with the panel's X-ray on, the edited locks in focus and as strands, the
+    others X-ray Strong and grey; with it off the whole groom as it renders, like Select (the artist's off wins,
+    t176: Strong was forced whatever the panel said). Select: the panel's own rule on the picks (`_sync_viewport`):
     nothing picked, every shown lock picked or X-ray off -> the whole groom as it renders."""
     shown = [int(i) for i in shown]
     drawn = [int(i) for i in locks if int(i) in shown]
     if step == "edit":
-        if not drawn:
+        if not drawn or not xray_on:
             return None, "all", False
         return sorted(drawn), sorted(drawn), True
     if not drawn or not xray_on or set(drawn) >= set(shown):

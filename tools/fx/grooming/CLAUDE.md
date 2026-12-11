@@ -1648,6 +1648,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Probe in a GUI Houdini: `tests/houdini/grooming/probe_t172c_idle.py` (`mark()`, wait, `report()`).
   - The view is written by the state only (`_apply_view`: the focus parm directly, `set_strands`, X-ray Strong while
     Edit, the X-ray before restored on leaving Edit); `set_focus` and `setCurrentGeometrySelection` are never called.
+  - X-ray off wins while editing (the user, 2026-12-11: "tắt xray không có tác dụng khi edit"; main d33973f):
+    `view_rule("edit", ..., xray_on=False)` was `(locks, locks, True)`, Strong whatever the panel's X said, so the
+    state wrote `xray_opacity` 0.25 and the off did nothing. Now off = the whole groom as it renders (focus none,
+    strands all, no Strong, the X-ray before restored), as Select; on keeps Strong while Edit. The panel's X reaches
+    the state through `set_xray_on` (`toggle_xray`, `enter_points`). Test: `test_grooming_points_view.py`.
 - v0.2b Edit points redesign, B4' panel (2026-12-01; sandbox `tests/t95_b4_panel/`, `report.md` there; pytest
   `tests/test_grooming_spine_panel.py`). It replaces the B4 notes above where they differ (mode cells, key chips,
   R / E / Shift held for one drag):
