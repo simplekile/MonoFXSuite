@@ -1570,7 +1570,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   p50 21-37 mm; it has to widen (14 -> 70 cm) and bend back along her (15-57 deg), in two rows. The user: the sheet's bend is
   set by hand, no body input and no automatic fit to the body: by dragging points on the sheet (3-4 along its length
   to bend it back / in; the two bottom corners spread the fan). The user: test again on Helen -> 124 t184 (cap profile, hand-bent
-  fanned sheets, two rows; before / after vs t183). Trạng thái: ◐ 124 t184. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  fanned sheets, two rows; before / after vs t183). t184 (`t184_helen_shell_v2.md`): back p50 / p95 21.5 / 45.3 ->
+  5.3 / 13.8 mm, card points within 5 / 10 / 20 mm 33 / 53 / 75 % (was 21 / 37 / 60); the bend does it (corners alone
+  worse); handles within +-2 cm keep p95 19 mm; 24 gestures. Missing: sheets read centre / sides, not inner / outer, and
+  a way to pick one where they meet; big side flicks (07/17, 08/16, ~5 cm) as lock settings; the base locks' ends lift
+  4-7 cm at the nape (cap -> sheet step); bend only along the normal (3D handles); back roots 12-26 mm inside the head.
+  Trạng thái: ✅ t184; ○ the user decides. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
