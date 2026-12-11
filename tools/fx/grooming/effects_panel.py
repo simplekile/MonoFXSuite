@@ -43,7 +43,7 @@ KIND_TIPS: dict[str, str] = {
 }
 MODE_LABELS = {"normal": "Normal", "multiply": "Multiply", "add": "Add", "subtract": "Subtract", "min": "Min",
                "max": "Max"}
-SHAPE_LABELS = {"auto": "Today's", "ellipse": "Ellipse", "box": "Box", "diamond": "Diamond", "star": "Star",
+SHAPE_LABELS = {"auto": "Auto", "ellipse": "Ellipse", "box": "Box", "diamond": "Diamond", "star": "Star",
                 "drawn": "Drawn"}
 SHAPE_TIPS = {
     "auto": "Today's section: the card's own for a mesh lock, the box a drawn lock fills (no strand moves)",

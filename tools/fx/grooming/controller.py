@@ -98,7 +98,15 @@ def setting_text(key: str, value: float) -> str:
 
 # v0.4 root areas (docs/plans/grooming_territory.md; the user, 2026-12-08): Exclusive is a setting like Density;
 # Root spread (`root_spread_cm`, default 0) sits under Advanced, folded
-ADVANCED_SETTINGS: tuple[str, ...] = ("root_spread_cm",)
+ADVANCED_SETTINGS: tuple[str, ...] = ()     # v14 (2026-12-10): the Advanced tab is gone, Root spread is under More
+# v14 (the user's pick of v11 "A", drawn as v14, 2026-12-10): the Settings tab in sections, in this order. Shape rows
+# first, then More (folded: settings most grooms never change), then OVERLAP (Preset + Strength / Edge / Stack)
+SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
+    "shape": ("density", "length_mult", "width_mult", "depth_mult", "twist_add", "clump", "frizz"),
+    "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
+    "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
+}
+SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "in the viewport"}
 OWN_ONLY_SETTINGS: tuple[str, ...] = ()
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
@@ -698,13 +706,19 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
             value, source, mixed = self._value_and_source(data, key)
             if key in OWN_ONLY_SETTINGS and not any(key in lv for lv in levels) and source != "mixed":
                 continue        # t152: shown only where this level sets its own (a drawn lock does)
+            section = next((n for n, ks in SETTING_SECTIONS.items() if key in ks), "more")
+            mark = ("own" if any(key in lv for lv in levels) else
+                    "group" if kind == SEL_LOCKS and source == "group" else "")
             (advanced if key in ADVANCED_SETTINGS else settings).append({
+                "section": section, "mark": mark,
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
                 "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key),
             })
+        order = [k for ks in SETTING_SECTIONS.values() for k in ks]
+        settings.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else len(order))
         by_key = {x["key"]: x for x in settings}
         if all(k in by_key for k in OVERLAP_KEYS):
             by_key["overlap_strength"]["preset"] = (
@@ -745,6 +759,7 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         outside = self._outside_oval_row(data, ids[0]) if kind == SEL_LOCKS and len(ids) == 1 else []
         props = self.spine_props(data, {"kind": kind, "title": title, "subtitle": subtitle, "details": details,
                                         "own": own, "state": state, "settings": settings, "advanced": advanced,
+                                        "legend": self._legend(kind, settings),
                                         "measured": measured + outside, "attribs": attribs})
         # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
         return self.shade_props(data, self.effects_lock_props(data, props))
@@ -805,6 +820,24 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         else:
             return None
         return {"groups": groups, "locks": locks, "total": total}
+
+    @staticmethod
+    def _legend(kind: str, settings: list[dict]) -> list[tuple[str, str]]:
+        """v13 / v14: the marks above the Settings rows, as (mark, words): a solid bar set on this level, a hollow bar
+        set on its group (a lock only), then where the rest come from."""
+        here = {SEL_LOCKS: "this lock", SEL_GROUP: "this group", SEL_DEFAULTS: "All locks"}.get(kind)
+        if here is None:
+            return []
+        out = [("own", f"set on {here}")]
+        if kind == SEL_LOCKS:
+            out.append(("group", "set on its group"))
+        rest = {s["source"] for s in settings if not s["mark"]}
+        if kind == SEL_DEFAULTS:
+            return out + [("", "the rest come from the tool default")]
+        names = [n for k, n in (("defaults", ALL_LOCKS), ("builtin", "the tool default")) if k in rest]
+        if names:
+            out[-1] = (out[-1][0], out[-1][1] + "; the rest come from " + " or ".join(names))
+        return out
 
     def _source_name(self, data: model.GroomData, source: str) -> str:
         """Where an inherited value comes from, as the tree names it: the group's name, All locks, or

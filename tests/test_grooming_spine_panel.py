@@ -985,17 +985,17 @@ def test_compact_rows_follow_the_selection_shown(app, prefs) -> None:
 
 
 def test_settings_hint_shows_every_word_on_a_narrow_column(app, prefs) -> None:
-    """The SETTINGS heading's hint wraps (one line asked for 401 px and pushed the whole pane wider)."""
+    """v13 / v14: the marks' legend above the rows wraps (a hint on one line asked for 401 px and pushed the pane
+    wider)."""
     from PySide6.QtWidgets import QLabel
 
     adapter, ui, c = _qt(app)
     c.select(ctl.SEL_GROUP, ("back",))
     app.processEvents()
-    hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("bold: set here"))
-    assert hint.text() == "bold: set here, grey: inherited"    # W1 (note 21): the rest is its tooltip
-    assert "The last column: levels below" in hint.toolTip()
-    # A5 look B: indented under the fields (a left margin of the label column); its text still wraps
-    assert hint.wordWrap() and hint.minimumSizeHint().width() - hint.contentsMargins().left() < ui.z.px(150)
+    hint = next(lab for lab in ui._props_widget.findChildren(QLabel) if lab.text().startswith("set on this group"))
+    assert hint.text().startswith("set on this group; the rest come from")
+    assert not any(lab.text().startswith("bold: set here") for lab in ui._props_widget.findChildren(QLabel))
+    assert hint.wordWrap() and hint.minimumSizeHint().width() < ui.z.px(150)
     ui.close()
 
 

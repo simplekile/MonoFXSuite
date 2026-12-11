@@ -90,7 +90,7 @@ def test_properties_are_folder_tabs_one_shown_and_remembered(app, prefs) -> None
         c.pick_cell(ctl.SEL_LOCKS, 1, "skin")
         app.processEvents()
         tabs = ui._props_tabs
-        assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects", "advanced"]
+        assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects"]   # v14: no Advanced
         assert tabs.buttons["settings"].isChecked()
         shown = [k for k, w in ui._props_pages.items() if w.isVisible()]
         assert shown == ["settings"]

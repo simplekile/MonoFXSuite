@@ -2437,6 +2437,16 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the claims wherever the lock grows). The lock key (`lock_key`) carries (Strength, Edge, Stack).
   - Later (the user, 2026-12-11): a Strength mask layer (Strength x a painted layer per lock). This round Strength is a
     slider only; `root_area_owners` already takes `mask` per lock for it.
+  - Phase 3 (panel v14, `E:/00 Project/.claude/mockups/grooming_redesign_v14.png`, states v02 / v03), in sub-steps.
+    Sub-step 1, the Settings tab: sections (`controller.SETTING_SECTIONS`): shape rows (Density, Length, Lock width,
+    Lock depth, Twist, Clump, Frizz), More folded (Root to skin, Latest join, Lock depth min, Root spread; open /
+    closed is the pref `settings_more_open`), OVERLAP (Preset, Strength, Edge, Stack), LOOK (Cross-section, Viewport
+    color); the Advanced tab is gone. Each row has a mark before its field (`mark`: solid bar set here, hollow bar
+    set on its group, its tooltip names the group) and a Reset button while set here (the source column is gone;
+    right click keeps Reset). A legend above the rows says the marks in words (`controller._legend`, hidden when
+    narrow). A picked folder tab / segmented button has a 3 px `PICKED_BAR` under it (`theme_tokens.palette`, from
+    checkedFg, 4.5:1). Checkbox "Hide this lock / group / these locks"; Section is "Cross-section", its default "Auto".
+    A value past the slider's range says so in the name's tooltip.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

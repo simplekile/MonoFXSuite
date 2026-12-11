@@ -117,6 +117,7 @@ from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
     OVERLAP_PRESET_LABELS,
     OVERLAP_PRESET_TIPS,
+    SECTION_CAPTIONS,
     PENDING_HELP,
     COLOR_BY_LABELS,
     DISPLAY_LABELS,
@@ -224,6 +225,9 @@ CHECK_OFF = "#18181d"
 CHECK_ON = "#1f2a45"
 CHECK_MARK = "#5b8cff"
 CHECK_BORDER = "#7c7c88"   # 3:1 on the window (t125's checkbox border)
+# v13 / v14 (the user's pick, 2026-12-10): a 3 px light bar under a picked folder tab or segmented button (Houdini's
+# picked button alone is 1.19:1 against a plain one); `theme_tokens.palette` sets it from checkedFg
+PICKED_BAR = "#9db4ff"
 NARROW_PX = 760      # below this width (at size 1) the tree sits above the settings
 TREE_SHARE = 0.4     # wide: the tree's part of the window at least (docked ~1150 px, the tree had ~350, the user)
 MESSAGE_MS = 6000    # the result line fades after this; errors stay twice as long
@@ -504,7 +508,17 @@ def _sheet(z: Sz) -> str:
                             border-top-left-radius: {p(3)}px; border-top-right-radius: {p(3)}px;
                             padding: {p(4)}px {p(9)}px; font-size: {p(14)}px; }}
     QToolButton#FolderTab:hover {{ background: {BG_HOVER}; }}
-    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; }}
+    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; font-weight: 600;
+                                    border-bottom: {p(3)}px solid {PICKED_BAR}; }}
+    {ROOT} QLabel#SetMark {{ background: transparent; border: none; }}
+    {ROOT} QLabel#SetMark[mark="own"] {{ background: {ACCENT}; }}
+    {ROOT} QLabel#SetMark[mark="group"] {{ border: {b}px solid {ACCENT}; }}
+    {ROOT} QToolButton#SetReset {{ background: transparent; border: none; color: {TEXT_LABEL};
+                                   padding: 0px {p(4)}px; font-size: {p(13)}px; }}
+    {ROOT} QToolButton#SetReset:hover {{ color: {TEXT_PRIMARY}; background: {BG_HOVER}; }}
+    {ROOT} QToolButton#MoreFold {{ background: transparent; border: none; color: {TEXT_PRIMARY};
+                                   font-size: {p(14)}px; font-weight: 600; padding: {p(2)}px {p(4)}px; }}
+    {ROOT} QToolButton#MoreFold:hover {{ background: {BG_HOVER}; }}
     QCheckBox {{ color: {TEXT_PRIMARY}; spacing: {p(7)}px; font-size: {p(15)}px; background: transparent;
                 min-height: {max(24, p(28))}px; }}
     QCheckBox::indicator {{ width: {p(14)}px; height: {p(14)}px; border: {b}px solid {CHECK_BORDER};
@@ -1467,6 +1481,7 @@ def label_width(z: Sz, compact: bool) -> int:
 # view state (`GroomingUI._props_tab`, kept in the panel prefs), never in groom_data
 PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "Effects"), ("advanced", "Advanced"))
 PREF_PROPS_TAB = "props_tab"
+PREF_MORE_OPEN = "settings_more_open"      # v14: the Settings tab's More fold (view state)
 
 
 class _OverlapPresets(QWidget):
@@ -1501,7 +1516,7 @@ class _OverlapPresets(QWidget):
                 f" padding: {z.px(2)}px {z.px(8 if compact else 10)}px; font-size: {z.px(13)}px; }}"
                 f" QToolButton#OverlapPreset:hover {{ background: {BG_HOVER}; color: {TEXT_PRIMARY}; }}"
                 f" QToolButton#OverlapPreset:checked {{ background: {CHECK_ON}; color: {TEXT_PRIMARY};"
-                f" border-bottom: {z.px(3)}px solid {CHECK_MARK}; }}")
+                f" border-bottom: {z.px(3)}px solid {PICKED_BAR}; }}")
             b.clicked.connect(lambda _c=False, k=key: (self.set_preset(self._preset), on_pick(k)))
             self.buttons[key] = b
             seg.addWidget(b)
@@ -1621,6 +1636,12 @@ class _SettingRow(QWidget):
             name.setFixedWidth(width)
             lay.addWidget(name)
         self._name = name
+        # v13 / v14: where the value is set, as a mark before the field: a solid bar set on this level, a hollow bar
+        # set on its group (the tooltip names it); no mark: from All locks or the tool default (the legend says so)
+        self._mark = QLabel()
+        self._mark.setObjectName("SetMark")
+        self._mark.setFixedSize(max(3, z.px(4)), max(16, z.px(18)))
+        lay.addWidget(self._mark, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.slider = self.field = self.combo = None
         if s.get("choices"):
@@ -1658,13 +1679,22 @@ class _SettingRow(QWidget):
             self.slider.sliderReleased.connect(self._commit_slider)
             lay.addWidget(self.slider, stretch=1)
 
-        # where an inherited value comes from, as words, when there is room (compact: the tooltip says it)
+        # v14: Reset on the row while the value is set here (the source column is gone: the mark and the tooltip say
+        # where an inherited value comes from); compact: the icon only. The right-click menu keeps it too
         self.source = None
+        self._reset = QToolButton()
+        self._reset.setObjectName("SetReset")
+        self._reset.setIcon(_lucide_icon("rotate-ccw", z.px(14)))
         if not compact:
-            self.source = _label("", "small", TEXT_META)
-            self.source.setFixedWidth(z.px(92))
-            self.source.setProperty("source", True)
-            lay.addWidget(self.source)
+            self._reset.setText("Reset")
+            self._reset.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._reset.setMinimumSize(max(24, z.px(28)), max(24, z.px(28)))
+        self._reset.setAccessibleName(f"Reset {s['label']}")
+        self._reset.clicked.connect(lambda: self._on_reset(self.key))
+        keep = self._reset.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)      # the sliders of every row stay the same length
+        self._reset.setSizePolicy(keep)
+        lay.addWidget(self._reset)
 
         self._on_reset = on_reset
         self._show_source(s)
@@ -1711,7 +1741,16 @@ class _SettingRow(QWidget):
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
         (self.combo or self.field).setToolTip(self.where)
-        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where
+                              + self.past_range(s))
+        mark = s.get("mark", "own" if own else "")
+        if self._mark.property("mark") != mark:
+            self._mark.setProperty("mark", mark)
+            self._mark.style().unpolish(self._mark)
+            self._mark.style().polish(self._mark)
+        self._mark.setToolTip({"own": "Set here", "group": f"Set on its group, {name_of}"}.get(mark, ""))
+        self._reset.setVisible(own)
+        self._reset.setToolTip(f"Reset: take the value from {'the levels below' if own else name_of} again")
         if self._name.property("own") != own:
             self._name.setProperty("own", own)
             self._name.style().unpolish(self._name)
@@ -1723,6 +1762,15 @@ class _SettingRow(QWidget):
             self.source.setText(QFontMetrics(self.source.font()).elidedText(
                 text, Qt.TextElideMode.ElideRight, self.source.width()))
             self.source.setToolTip(self.where)
+
+    @staticmethod
+    def past_range(s: dict) -> str:
+        """v13: a value past the slider's end says so (the field keeps it; the slider stops at its end)."""
+        lo, hi = s["range"]
+        v = float(s.get("value", lo))
+        if s.get("mixed") or lo <= v <= hi:
+            return ""
+        return "\n\nThis value is beyond the slider's range; type in the field to change it"
 
     def can_update(self, s: dict) -> bool:
         """The same row with other values: same setting, label, range and menu, the same "below" cell."""
@@ -1865,6 +1913,7 @@ class GroomingUI(QWidget):
         QApplication.instance().focusChanged.connect(self._note_focus)
         prefs = load_prefs()
         self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
+        self._more_open = bool(prefs.get(PREF_MORE_OPEN, False))
         apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
         self._theme_off = TT.on_theme_change(lambda: QTimer.singleShot(0, self._on_theme_changed))
         self._props_pages, self._props_tabs = {}, None
@@ -3147,24 +3196,32 @@ class GroomingUI(QWidget):
 
         if props.get("settings") or props.get("section_row") or props.get("viewport_color_row"):
             w, pl = page()
-            own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(level, "")
-            if own and not self._narrow:   # narrow: the source column's tooltip says it
-                below = "" if level == "lock" else ". The last column: levels below that set their own"
-                # wraps: on one line it asked for 401 px and pushed the whole pane past its column (t86 (f) 1)
-                hint = _label("bold: set here, grey: inherited", "small")
-                hint.setToolTip(f"Right click a row to reset it{below}; the right column says where an inherited"
-                                " value comes from")
-                hint.setWordWrap(True)
-                hint.setContentsMargins(lw + z.px(14), 0, 0, z.px(4))
-                pl.addWidget(hint)
+            if props.get("legend") and not self._narrow:   # narrow: each mark's tooltip says it
+                pl.addWidget(self._marks_legend(props["legend"], lw))
             self._overlap_row = None
-            for s in props.get("settings") or []:
-                if s["key"] == "overlap_strength" and s.get("preset") is not None:
-                    self._overlap_row = _OverlapPresets(z, s["preset"], lw,
-                                                        lambda k: self._fire("set_overlap_preset", k), compact)
-                    pl.addWidget(self._overlap_row)
+            self._more_rows = []
+            rows = props.get("settings") or []
+            more = [s for s in rows if s.get("section") == "more"]
+            for s in rows:
+                sec = s.get("section", "shape")
+                if sec == "more":
+                    if s is more[0]:
+                        pl.addWidget(self._more_fold(more, lw))
+                    r = setting_row(s)
+                    self._more_rows.append(r)
+                    r.setVisible(self._more_open)
+                    pl.addWidget(r)
+                    continue
+                if s["key"] == "overlap_strength":
+                    pl.addWidget(self._section_head("Overlap", SECTION_CAPTIONS["overlap"], lw))
+                    if s.get("preset") is not None:
+                        self._overlap_row = _OverlapPresets(z, s["preset"], lw,
+                                                            lambda k: self._fire("set_overlap_preset", k), compact)
+                        pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
-            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
+            if props.get("section_row") or props.get("viewport_color_row"):
+                pl.addWidget(self._section_head("Look", SECTION_CAPTIONS["look"], lw))
+            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Cross-section row
             SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
@@ -3300,6 +3357,88 @@ class GroomingUI(QWidget):
         grid.setColumnStretch(1, 1)
         return box
 
+    def _marks_legend(self, legend: list[tuple[str, str]], lw: int) -> QWidget:
+        """v13 / v14: the marks the rows use, in words, on the field column: a solid bar, a hollow bar."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(lw + z.px(14) if not self._compact() else 0, 0, 0, z.px(6))
+        h.setSpacing(z.px(6))
+        for mark, words in legend:
+            if mark:
+                m = QLabel()
+                m.setObjectName("SetMark")
+                m.setProperty("mark", mark)
+                m.setFixedSize(max(3, z.px(4)), max(12, z.px(14)))
+                h.addWidget(m, 0, Qt.AlignmentFlag.AlignVCenter)
+            t = _label(words, "small")
+            t.setWordWrap(True)
+            h.addWidget(t, 1 if words.startswith("set on its group") or not mark else 0)
+            h.addSpacing(z.px(8))
+        w.setToolTip("Right click a set row, or its Reset, to take the value from the level below again")
+        return w
+
+    def _section_head(self, title: str, caption: str, lw: int) -> QWidget:
+        """v14: OVERLAP / LOOK: the caps title right-aligned on the label column, a caption on the field column."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(z.px(4), z.px(14), z.px(2), z.px(4))
+        h.setSpacing(z.px(6 if self._compact() else 10))
+        cap = _label(title.upper(), "caps")
+        if not getattr(self, "_tight", False):
+            cap.setFixedWidth(lw)
+            cap.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(cap)
+        if caption:
+            c = _label(caption, "small")
+            c.setWordWrap(True)
+            h.addWidget(c, 1)
+        else:
+            h.addStretch(1)
+        return w
+
+    def _more_fold(self, rows: list[dict], lw: int) -> QWidget:
+        """v14: "More" folds the settings most grooms never change (Root to skin, Latest join, Lock depth min, Root
+        spread); its line names them, and how many are set here. Open / closed is view state (panel prefs)."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(lw + z.px(14) if not self._compact() else z.px(4), z.px(6), 0, z.px(2))
+        h.setSpacing(z.px(6))
+        b = QToolButton()
+        b.setObjectName("MoreFold")
+        b.setCheckable(True)
+        b.setChecked(self._more_open)
+        b.setIcon(_lucide_icon("chevron-down" if self._more_open else "chevron-right", z.px(14)))
+        b.setText("More")
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setMinimumHeight(max(24, z.px(28)))
+        b.setAccessibleName("More settings")
+        n_set = sum(1 for s in rows if s.get("resettable") and not s.get("mixed"))
+        names = ", ".join(s["label"] for s in rows)
+        b.setToolTip(f"Show or hide: {names}")
+        h.addWidget(b)
+        t = _label(names + (f"  ({n_set} set here)" if n_set else ""), "small")
+        t.setWordWrap(True)
+        h.addWidget(t, 1)
+
+        def flip(on: bool) -> None:
+            self._more_open = on
+            prefs = load_prefs()
+            if prefs.get(PREF_MORE_OPEN) != on:
+                prefs[PREF_MORE_OPEN] = on
+                save_prefs(prefs)
+            b.setIcon(_lucide_icon("chevron-down" if on else "chevron-right", z.px(14)))
+            for r in getattr(self, "_more_rows", []):
+                try:
+                    r.setVisible(on)
+                except RuntimeError:
+                    pass
+        b.toggled.connect(flip)
+        self._more_button = b
+        return w
+
     def set_props_tab(self, key: str) -> None:
         """Open one of Properties' folder tabs (view state, saved in the panel prefs; nothing is rebuilt)."""
         self._props_tab = key
@@ -3324,7 +3463,8 @@ class GroomingUI(QWidget):
         kind, ids, lock_ids = state["kind"], state["ids"], state["lock_ids"]
         hidden = state.get("visible") is False
         buttons = [
-            ("Hidden", "eye-off", hidden, "Its eye is off: not drawn, not cooked for display (Publish still writes it)",
+            ("Hide this group" if kind == SEL_GROUP else "Hide these locks" if len(ids) > 1 else "Hide this lock",
+             "eye-off", hidden, "Its eye is off: not drawn, not cooked for display (Publish still writes it)",
              lambda _on: self._fire("set_visible", kind, list(ids), hidden)),
         ]
         if kind == SEL_LOCKS:
@@ -3340,7 +3480,8 @@ class GroomingUI(QWidget):
         for text, _icon, on, tip, act in buttons:
             b = QCheckBox(text)
             b.setChecked(on)
-            mixed = {"Flip root": "root_flip", "Exclude from hair": "excluded", "Hidden": "visible"}.get(text)
+            mixed = {"Flip root": "root_flip", "Exclude from hair": "excluded"}.get(
+                text, "visible" if text.startswith("Hide ") else None)
             b.setToolTip(tip + (". The selected locks differ" if mixed and state.get(mixed) is None else ""))
             b.clicked.connect(act)
             made.append(b)

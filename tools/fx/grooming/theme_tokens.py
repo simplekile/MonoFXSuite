@@ -152,6 +152,8 @@ def palette(t: dict[str, str]) -> dict[str, str]:
         "FTAB_ON": t["button"], "FTAB_ON_FG": t["buttonFg"], "FTAB_OFF": t["surfaceHigh"],
         "CHECK_OFF": t["fieldButton"], "CHECK_ON": t["checkedBase"], "CHECK_MARK": t["checkedFg"],
         "CHECK_BORDER": t["fieldButton"],
+        # v13 / v14: the light bar under a picked folder tab / segmented button
+        "PICKED_BAR": ensure(t["checkedFg"], [t["button"], t["view"]], 4.5, t["fg"]),
     }
     if t.get("st_warn"):
         pal["WARN"] = t["st_warn"]

@@ -1395,8 +1395,8 @@ def test_panel_filter_review_line_narrow_layout_and_fading_message(app, prefs) -
     c.select_locks([1])
     ui.set_selection(c.selection)
     app.processEvents()
-    from PySide6.QtWidgets import QAbstractButton   # A5 look B: Hidden is a checkbox
-    hide = next(b for b in ui._props_widget.findChildren(QAbstractButton) if b.text().strip() == "Hidden")
+    from PySide6.QtWidgets import QAbstractButton   # A5 look B: a checkbox; v14 words it "Hide this lock"
+    hide = next(b for b in ui._props_widget.findChildren(QAbstractButton) if b.text().strip() == "Hide this lock")
     hide.click()
     app.processEvents()
     assert not adapter.read_data(adapter.node).lock(1).visible

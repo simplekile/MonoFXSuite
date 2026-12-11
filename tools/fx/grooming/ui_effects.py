@@ -1290,7 +1290,7 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
         hh.setSpacing(z.px(10))
         hh.addWidget(b)
         hh.addStretch(1)
-        lay.addWidget(_row(ui, "Section", holder, "The cross-section shape of the strands (Section shape effect)"))
+        lay.addWidget(_row(ui, "Cross-section", holder, "The cross-section shape of the strands (Section shape effect)"))
     here = props.get("effects_here") if "effects" in parts else None
     if here:
         head = QWidget()

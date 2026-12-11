@@ -360,7 +360,7 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     c.effects_toggle(config.EFFECT_BASE_IDS["frizz"])
     c.select("locks", (1,))
     props = c.properties()
-    assert props["section_row"]["text"] == "Today's" and props["section_row"]["source"] == "tool default"
+    assert props["section_row"]["text"] == "Auto" and props["section_row"]["source"] == "tool default"
     why = {r["name"]: r["why"] for r in props["effects_here"]}
     runs = {r["name"]: r["runs"] for r in props["effects_here"]}
     assert why["Curl"] == "not in its scope" and not runs["Curl"]
