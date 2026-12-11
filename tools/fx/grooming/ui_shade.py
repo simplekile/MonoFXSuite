@@ -1,43 +1,62 @@
-"""Quick shade in the view bar (t166, layout C, the user's pick 2026-12-09).
+"""Quick shade (t166, layout C, the user's pick 2026-12-09), its look in a tab of its own (t177, layout A, the user's
+pick 2026-12-11: "phần shading nên có mục riêng").
 
 XGen / Ornatrix style viewport hair, not Karma's look: every lock drawn as strands at its real width, one hair colour
 with darker roots and lighter tips, a random per strand, a classic Principled hair material (a live highlight that
 follows the camera), and the lock (or group) colour mixed over it by the overlay.
 
-  view bar   ... Isolate  X-ray  [Shade | v]  [Lock color 35%]
-               Shade        the toggle (view state: not saved, no undo step, off when the scene opens)
-               v            the look popover: Hair color, Root darkness / length, Tip lightness, Random, then the
-                            material (Roughness, its random and min, Metallic, Reflect) and Reset look. The look is
-                            the groom's: saved with the node, one undo step a change (a slider writes on release)
-               chip         shown while Shade is on: how much of the lock colour shows (0-100 %), saved for this
-                            user like the X-ray strength, no undo step
+  view bar   ... Isolate  X-ray  [Shade]
+               Shade        the toggle (view state: not saved, no undo step, off when the scene opens); Display › Shade
+                            is the same toggle
+  Properties  Settings | Measured | Effects | Shading
+               Shading      the whole groom whatever is selected (a lock, a group, All locks):
+                 Shade       the same toggle as a checkbox
+                 Lock color  how much of the lock colour shows (0-100 %), saved for this user like the X-ray strength,
+                             no undo step; the viewport follows the slider while it moves
+                 HAIR        Hair color (presets, Custom… in Qt's colour dialog shown modeless), Root darkness / length,
+                             Tip lightness, Random
+                 MATERIAL    Roughness, its random and min, Metallic, Reflect; then Reset look
+                 THIS LOCK / THIS GROUP   Viewport color (schema 13), moved here from Settings › Look
+               The look is the groom's: saved with the node, one undo step a change (a slider writes on release, a
+               keyboard step at once). A row shows Reset while it differs from the tool's default.
 
-Publish stays the only accent button; Shade on is a checked toggle (tinted fill, accent icon) like Isolate.
+The popover of t166 closed as soon as the artist orbited the viewport; a tab stays open while they look. Publish stays
+the only accent button; Shade on is a checked toggle (tinted fill, accent icon) like Isolate.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QColorDialog, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider,
-                               QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtWidgets import QCheckBox, QColorDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
-from tools.fx.auto_material.ui import ACCENT, BG_RAISED, LINE, LUCIDE, TEXT_LABEL
+from tools.fx.auto_material.ui import ACCENT, LUCIDE, TEXT_LABEL
 from tools.fx.grooming import config
 
 LUCIDE.setdefault("blend", '<circle cx="9" cy="9" r="7"/><circle cx="15" cy="15" r="7"/>')
 
 SHADE_TIP = ("Shade: every lock drawn as strands at its real width, in one hair color with darker roots and lighter"
-             " tips, under a hair material with a live highlight (view only, not saved). The arrow sets the look")
-LOOK_TIP = "Hair look: color, roots and tips, the material (saved with the node, one undo step a change)"
+             " tips, under a hair material with a live highlight (view only, not saved). Properties › Shading sets"
+             " the look")
+TAB_TIP = "Shading: the hair look of the whole groom and how much lock color shows (whatever is selected)"
 OVERLAY_TIP = "How much of each lock's color (or its group's: Color by) shows over the hair color (view only)"
-OVERLAY_STEPS = (0.0, 0.2, 0.35, 0.5, 0.75, 1.0)
+LOOK_CAPTION = "the whole groom, saved with the node"
 # Hair colours to start from (sRGB-ish display values), the last one custom
 HAIR_PRESETS = (("Black", (0.03, 0.025, 0.02)), ("Dark brown", (0.12, 0.07, 0.04)),
                 ("Brown", (0.42, 0.28, 0.16)), ("Auburn", (0.45, 0.16, 0.07)), ("Blonde", (0.78, 0.6, 0.36)),
                 ("Grey", (0.55, 0.55, 0.53)), ("White", (0.9, 0.9, 0.88)))
 LOOK_GROUPS = (("Hair", ("shade_color", "shade_root_dark", "shade_root_len", "shade_tip_light", "shade_random")),
                ("Material", ("shade_rough", "shade_rough_rand", "shade_rough_min", "shade_metallic", "shade_reflect")))
-STEPS = 1000
+LOOK_TIPS = {
+    "shade_root_dark": "How much darker the hair is at the root (0: no darker)",
+    "shade_root_len": "How far up the strand the root darkness reaches (share of the strand's length)",
+    "shade_tip_light": "Tip brightness against the hair color (1: the same)",
+    "shade_random": "A random brightness per strand",
+    "shade_rough": "The material's roughness: low is a sharp highlight",
+    "shade_rough_rand": "A random roughness per strand (five materials, stepped)",
+    "shade_rough_min": "The lowest roughness a strand gets from the random",
+    "shade_metallic": "Metallic: the highlight takes the hair color",
+    "shade_reflect": "How strong the highlight is",
+}
 
 
 def _ui():
@@ -49,69 +68,50 @@ def overlay_text(amount: float) -> str:
     return f"Lock color {int(round(amount * 100))}%"
 
 
-def value_text(name: str, value: float) -> str:
-    return f"{value:.2f}"
+def _same(a, b) -> bool:
+    return all(abs(x - y) < 2e-3 for x, y in zip(a, b))
+
+
+def preset_name(rgb) -> str:
+    """The preset a colour is, else "Custom"."""
+    named = [n for n, c in HAIR_PRESETS if rgb is not None and _same(c, rgb)]
+    return named[0] if named else "Custom"
 
 
 def build_shade(ui) -> QWidget:
-    """The Shade toggle, its look popover and the overlay chip, in one row of the view bar's toggles."""
-    holder = QWidget()
-    lay = QHBoxLayout(holder)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(0)
+    """The Shade toggle in the view bar's toggles (t177: the look is the Shading tab's, the overlay too)."""
     btn = ui._icon_button("blend", SHADE_TIP, checkable=True)
+    btn.setAccessibleName("Shade")
     btn.clicked.connect(lambda on: ui._fire("set_shade", bool(on)))
-    lay.addWidget(btn)
-    arrow = ui._icon_button("chevron-down", LOOK_TIP)
-    arrow.setFixedWidth(ui.z.px(18))
-    ui._icon(arrow, "chevron-down", TEXT_LABEL, 12)
-    menu = ui._menu()
-    pane = LookPane(ui)
-    act = QWidgetAction(menu)
-    act.setDefaultWidget(pane)
-    menu.addAction(act)
-    menu.aboutToShow.connect(pane.fill)
-    arrow.clicked.connect(lambda: menu.popup(arrow.mapToGlobal(arrow.rect().bottomLeft())))
-    lay.addWidget(arrow)
-    lay.addSpacing(ui.z.px(4))
-    chip = QToolButton()
-    chip.setProperty("toggle", True)
-    chip.setProperty("cell", True)
-    chip.setCursor(Qt.CursorShape.PointingHandCursor)
-    chip.setToolTip(OVERLAY_TIP)
-    chip.setAccessibleName("Lock color overlay")
-    chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    omenu = ui._menu()
-    omenu.aboutToShow.connect(lambda: _fill_overlay(ui, omenu))
-    chip.setMenu(omenu)
-    lay.addWidget(chip)
     if not hasattr(ui, "_shade_overlay"):
         try:
             ui._shade_overlay = float(_ui().load_prefs().get("shade_overlay", config.SHADE_OVERLAY_DEFAULT))
         except (TypeError, ValueError):
             ui._shade_overlay = config.SHADE_OVERLAY_DEFAULT
-    ui._shade = {"button": btn, "arrow": arrow, "chip": chip, "menu": menu, "pane": pane, "overlay_menu": omenu}
+    ui._shade = {"button": btn}
     set_shade_state(ui, False, ui._shade_overlay)
-    return holder
-
-
-def _fill_overlay(ui, m: QMenu) -> None:
-    m.clear()
-    now = ui._shade_overlay
-    for v in OVERLAY_STEPS:
-        act = m.addAction("Hair color only" if v == 0 else ("Lock color only" if v == 1 else f"{int(v * 100)}%"))
-        act.setCheckable(True)
-        act.setChecked(abs(v - now) < 1e-3)
-        act.triggered.connect(lambda _c=False, a=v: ui.set_shade_overlay(a))
+    return btn
 
 
 def set_shade_state(ui, on: bool, overlay: float) -> None:
-    """The toggle as the node has it, the chip shown only while Shade is on."""
+    """The toggle as the node has it; the Shading tab's checkbox, overlay row and tab word follow."""
     s = ui._shade
     s["button"].setChecked(bool(on))
     ui._recolor_icon(s["button"], ACCENT if on else TEXT_LABEL)
-    s["chip"].setText(overlay_text(overlay))
-    s["chip"].setVisible(bool(on))
+    page = _live_page(ui)
+    if page is not None:
+        page.show_state(bool(on), overlay)
+    tabs = getattr(ui, "_props_tabs", None)
+    try:
+        b = tabs.buttons.get("shading") if tabs is not None else None
+        if b is not None:
+            b.setText(tab_title(bool(on)))
+    except RuntimeError:   # tabs Qt deleted with the last rebuild
+        pass
+
+
+def tab_title(on: bool) -> str:
+    return "Shading  on" if on else "Shading"
 
 
 def _swatch(color, size: int) -> QIcon:
@@ -120,129 +120,202 @@ def _swatch(color, size: int) -> QIcon:
     return QIcon(pm)
 
 
-class LookPane(QWidget):
-    """The popover's rows: label left, control right (a parm row), a value at the end. A slider writes on release
-    or on a keyboard step (one undo step each); the colour from a preset or Qt's colour dialog, shown modeless."""
+def _live_page(ui):
+    page = getattr(ui, "_shading_page", None)
+    if page is None:
+        return None
+    try:
+        page.objectName()
+    except RuntimeError:   # deleted with the last rebuild
+        ui._shading_page = None
+        return None
+    return page
 
-    def __init__(self, ui) -> None:
+
+def refresh_page(ui) -> None:
+    """The Shading tab's values as the node has them (after a look write, an undo, a panel refresh in place)."""
+    page = _live_page(ui)
+    if page is not None:
+        page.fill()
+
+
+def shading_page(ui, props: dict, compact: bool) -> QWidget:
+    """Properties › Shading (t177 A): built with every rebuild of Properties, filled from the node."""
+    page = ShadingPage(ui, props, compact)
+    ui._shading_page = page
+    page.fill()
+    return page
+
+
+def _look_row_class():
+    U = _ui()
+
+    class _LookRow(U._SettingRow):
+        """A Settings row for the groom's look: no levels, so no mark; Reset while it differs from the default."""
+
+        def _show_source(self, s: dict) -> None:
+            super()._show_source(s)
+            own = bool(s["resettable"])
+            self.source_name = "the tool's default"
+            where = "Changed for this groom." if own else "The tool's default."
+            (self.combo or self.field).setToolTip(where)
+            self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + where)
+            self._reset.setToolTip("Reset: back to the tool's default")
+
+        def reset_actions(self):
+            return [("Reset to the tool's default", lambda: self._on_reset(self.key))] if self.own else []
+
+    return _LookRow
+
+
+class ShadingPage(QWidget):
+    """The tab's rows, as the Settings tab's (label left, value field, slider). Shade and Lock color are view state;
+    the look rows write the groom (one undo step a change)."""
+
+    def __init__(self, ui, props: dict, compact: bool) -> None:
         super().__init__()
+        U = _ui()
         self.ui = ui
-        self.setObjectName("ShadeLook")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"QWidget#ShadeLook {{ background: {BG_RAISED}; }}")   # the menu's own surface
+        self.setObjectName("ShadingPage")
         z = ui.z
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(z.px(12), z.px(10), z.px(12), z.px(10))
-        outer.setSpacing(z.px(6))
-        self.rows: dict[str, tuple[QSlider, QLabel]] = {}
-        self.color_btn = None
+        lw = U.label_width(z, compact)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, z.px(4), 0, 0)
+        lay.setSpacing(0)
+        self._lay = lay
+        self._compact = compact
         self._dialog = None
-        self._filling = False
-        grid = QGridLayout()      # one grid: the two groups' sliders line up
-        grid.setHorizontalSpacing(z.px(8))
-        grid.setVerticalSpacing(z.px(4))
-        r = 0
+        self.rows: dict = {}
+        Row = _look_row_class()
+        tight = bool(getattr(ui, "_tight", False))
+
+        from tools.fx.grooming import ui_effects as E
+        holder = QWidget()
+        hh = QHBoxLayout(holder)
+        hh.setContentsMargins(0, 0, 0, 0)
+        hh.setSpacing(z.px(10))
+        self.check = QCheckBox("On")
+        self.check.setAccessibleName("Shade")
+        self.check.setToolTip(SHADE_TIP)
+        self.check.clicked.connect(lambda on: ui._fire("set_shade", bool(on)))
+        hh.addWidget(self.check)
+        note = U._label("view only: not saved, off when the scene opens", "small")
+        note.setWordWrap(True)
+        hh.addWidget(note, 1)
+        lay.addWidget(E._row(ui, "Shade", holder, SHADE_TIP))
+
+        def row(spec: dict, on_set, on_reset, on_preview=None):
+            r = Row(spec, z, on_set, on_reset, on_preview, compact=compact, tight=tight)
+            self.rows[spec["key"]] = r
+            lay.addWidget(r)
+
+        default = config.SHADE_OVERLAY_DEFAULT
+        row(self._overlay_spec(ui._shade_overlay), lambda _k, v: ui.set_shade_overlay(v),
+            lambda _k: ui.set_shade_overlay(default), lambda _k, v: ui._fire("set_shade_overlay", v))
         for title, names in LOOK_GROUPS:
-            head = QLabel(title.upper())
-            head.setStyleSheet(z.text("caps"))
-            if r:
-                grid.setRowMinimumHeight(r, z.px(6))
-                r += 1
-            grid.addWidget(head, r, 0, 1, 3)
-            r += 1
+            lay.addWidget(ui._section_head(title, LOOK_CAPTION if title == "Hair" else "", lw))
             for name in names:
-                label, default, lo, hi = config.SHADE_LOOK[name]
-                lab = QLabel(label)
-                lab.setStyleSheet(z.text("meta"))
-                grid.addWidget(lab, r, 0)
-                if isinstance(default, tuple):
-                    self.color_btn = self._color_button()
-                    grid.addWidget(self.color_btn, r, 1, 1, 2, Qt.AlignmentFlag.AlignLeft)
-                    r += 1
+                if name == "shade_color":
+                    self._color_slot = QWidget()
+                    self._color_lay = QHBoxLayout(self._color_slot)
+                    self._color_lay.setContentsMargins(0, 0, 0, 0)
+                    self._color_combo = None
+                    lay.addWidget(E._row(ui, "Hair color", self._color_slot,
+                                         "The groom's hair color: a preset, or Custom… for any color"))
                     continue
-                sl = QSlider(Qt.Orientation.Horizontal)
-                sl.setRange(0, STEPS)
-                sl.setMinimumWidth(z.px(140))
-                sl.setAccessibleName(label)
-                val = QLabel("")
-                val.setStyleSheet(z.text("small", TEXT_LABEL))
-                val.setMinimumWidth(z.px(34))
-                val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                sl.valueChanged.connect(lambda _v, n=name: self._moved(n))
-                sl.sliderReleased.connect(lambda n=name: self._write(n))
-                grid.addWidget(sl, r, 1)
-                grid.addWidget(val, r, 2)
-                self.rows[name] = (sl, val)
-                r += 1
-        outer.addLayout(grid)
-        line = QWidget()
-        line.setFixedHeight(1)
-        line.setStyleSheet(f"background: {LINE};")
-        outer.addWidget(line)
+                d = config.SHADE_LOOK[name][1]
+                row(self._look_spec(name, d), lambda k, v: ui._fire("set_shade_look", **{k: v}),
+                    lambda k, d=d: ui._fire("set_shade_look", **{k: d}))
         reset = QPushButton("Reset look")
-        reset.setToolTip("Every look setting back to the tool's default (one undo step)")
+        reset.setIcon(U._lucide_icon("rotate-ccw", z.px(14)))
+        reset.setToolTip("Every hair and material setting back to the tool's default (one undo step)")
         reset.clicked.connect(lambda: ui._fire("reset_shade_look"))
-        outer.addWidget(reset, 0, Qt.AlignmentFlag.AlignLeft)
+        rr = QWidget()
+        rl = QHBoxLayout(rr)
+        rl.setContentsMargins(0 if tight else lw + z.px(14), z.px(8), 0, z.px(4))
+        rl.addWidget(reset)
+        rl.addStretch(1)
+        lay.addWidget(rr)
+        vc = props.get("viewport_color_row")
+        if vc:   # schema 13: the selection's own Viewport color (a lock or a group; All locks has none)
+            kind = props.get("kind")
+            word = "This group" if kind == _ui().SEL_GROUP else "These locks" if len(
+                (props.get("state") or {}).get("ids") or ()) > 1 else "This lock"
+            lay.addWidget(ui._section_head(word, props.get("title", ""), lw))
+            viewport_color_row(ui, props, lay)
 
-    def _color_button(self) -> QToolButton:
-        b = QToolButton()
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        b.setAccessibleName("Hair color")
-        b.setToolTip("Hair color: a preset, or Custom… for any color")
-        m = self.ui._menu()
-        for name, rgb in HAIR_PRESETS:
-            a = m.addAction(_swatch(rgb, self.ui.z.px(14)), name)
-            a.triggered.connect(lambda _c=False, c=rgb: self.ui._fire("set_shade_look", shade_color=c))
-        m.addSeparator()
-        m.addAction("Custom…").triggered.connect(self._custom)
-        b.setMenu(m)
-        return b
+    @staticmethod
+    def _overlay_spec(amount: float) -> dict:
+        d = config.SHADE_OVERLAY_DEFAULT
+        return {"key": "shade_overlay", "label": "Lock color", "unit": "%", "scale": 100.0, "range": (0.0, 1.0),
+                "value": amount, "resettable": abs(amount - d) > 1e-6, "source": "default", "mark": "",
+                "tip": OVERLAY_TIP}
 
-    def _custom(self) -> None:
+    @staticmethod
+    def _look_spec(name: str, value: float) -> dict:
+        label, default, lo, hi = config.SHADE_LOOK[name]
+        return {"key": name, "label": label, "unit": "", "range": (lo, hi), "value": value,
+                "resettable": abs(float(value) - float(default)) > 1e-6, "source": "default", "mark": "",
+                "tip": LOOK_TIPS.get(name, "")}
+
+    def show_state(self, on: bool, overlay: float) -> None:
+        self.check.setChecked(on)
+        r = self.rows.get("shade_overlay")
+        if r is not None:
+            r.update_from(self._overlay_spec(overlay))
+
+    def fill(self) -> None:
+        """The look as the node has it, set in place (the slider under the mouse stays)."""
+        ui = self.ui
+        look = ui._ask("shade_look") or {}
+        for name, r in self.rows.items():
+            if name in config.SHADE_LOOK:
+                r.update_from(self._look_spec(name, float(look.get(name, config.SHADE_LOOK[name][1]))))
+        self.show_state(bool(ui._shade["button"].isChecked()), ui._shade_overlay)
+        self._fill_color(look.get("shade_color", config.SHADE_LOOK["shade_color"][1]))
+
+    def _fill_color(self, rgb) -> None:
+        """The Hair color dropdown made again for the colour the node has (the old one goes later: it may be the
+        one whose pick got us here)."""
+        from tools.fx.grooming import ui_effects as E
+        z = self.ui.z
+        rgb = tuple(float(c) for c in rgb)
+        if self._color_combo is not None and getattr(self, "_color_shown", None) == rgb:
+            return
+        name = preset_name(rgb)
+        items = [(n, ("preset", n), "", _swatch(c, z.px(14))) for n, c in HAIR_PRESETS]
+        if name == "Custom":
+            items = [("Custom", None, "", _swatch(rgb, z.px(14)))] + items
+            current = None
+        else:
+            current = ("preset", name)
+        items += [("-", None, ""), ("Custom…", ("custom", None), "Pick any color")]
+        presets = dict(HAIR_PRESETS)
+
+        def pick(val) -> None:
+            if val[0] == "preset":
+                self.ui._fire("set_shade_look", shade_color=presets[val[1]])
+            else:
+                self._custom(rgb)
+        c = E.dropdown(self.ui, items, current, pick)
+        c.setAccessibleName("Hair color")
+        if self._color_combo is not None:
+            self._color_combo.hide()
+            self._color_combo.deleteLater()
+        self._color_lay.insertWidget(0, c)
+        if self._color_lay.count() == 1:
+            self._color_lay.addStretch(1)
+        self._color_combo, self._color_shown = c, rgb
+
+    def _custom(self, now) -> None:
         """Qt's colour dialog, modeless (a modal one would block Houdini); its pick is one undo step."""
         if self._dialog is None:
             self._dialog = QColorDialog(self.window())
-            self._dialog.setOption(QColorDialog.ColorDialogOption.NoButtons, False)
             self._dialog.colorSelected.connect(
                 lambda c: self.ui._fire("set_shade_look", shade_color=(c.redF(), c.greenF(), c.blueF())))
-        look = self.ui._ask("shade_look") or {}
-        c = look.get("shade_color", config.SHADE_LOOK["shade_color"][1])
-        self._dialog.setCurrentColor(QColor.fromRgbF(*c))
+        self._dialog.setCurrentColor(QColor.fromRgbF(*now))
         self._dialog.show()
         self._dialog.raise_()
-
-    def _value(self, name: str) -> float:
-        _label, _d, lo, hi = config.SHADE_LOOK[name]
-        return lo + (hi - lo) * self.rows[name][0].value() / STEPS
-
-    def _moved(self, name: str) -> None:
-        sl, val = self.rows[name]
-        val.setText(value_text(name, self._value(name)))
-        if not self._filling and not sl.isSliderDown():   # a keyboard step or a click on the groove
-            self._write(name)
-
-    def _write(self, name: str) -> None:
-        if not self._filling:
-            self.ui._fire("set_shade_look", **{name: self._value(name)})
-
-    def fill(self) -> None:
-        """The look as the node has it (on every opening: an undo may have changed it)."""
-        look = self.ui._ask("shade_look") or {}
-        self._filling = True
-        try:
-            for name, (sl, val) in self.rows.items():
-                _label, default, lo, hi = config.SHADE_LOOK[name]
-                v = float(look.get(name, default))
-                sl.setValue(int(round((v - lo) / (hi - lo) * STEPS)) if hi > lo else 0)
-                val.setText(value_text(name, v))
-            if self.color_btn is not None:
-                c = look.get("shade_color", config.SHADE_LOOK["shade_color"][1])
-                self.color_btn.setIcon(_swatch(c, self.ui.z.px(14)))
-                named = [n for n, rgb in HAIR_PRESETS if all(abs(a - b) < 2e-3 for a, b in zip(rgb, c))]
-                self.color_btn.setText(named[0] if named else "Custom")
-        finally:
-            self._filling = False
 
 
 def viewport_color_row(ui, props: dict, lay) -> None:
