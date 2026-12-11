@@ -1575,7 +1575,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   worse); handles within +-2 cm keep p95 19 mm; 24 gestures. Missing: sheets read centre / sides, not inner / outer, and
   a way to pick one where they meet; big side flicks (07/17, 08/16, ~5 cm) as lock settings; the base locks' ends lift
   4-7 cm at the nape (cap -> sheet step); bend only along the normal (3D handles); back roots 12-26 mm inside the head.
-  Trạng thái: ✅ t184; ○ the user decides. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  Trạng thái: ✅ t184. The user: 124 writes the spec (`docs/plans/grooming_hair_shell_draw.md`, v0.3.x) and
+  mockups (t185), with options for the open points. Trạng thái: ◐ 124 spec. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
