@@ -1565,7 +1565,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   fans 14 -> 70 cm): one sheet p50 37 / p95 79 mm, two sheets (inner / outer rows) 21 / 45 mm; waves and end curls are
   not a shell's (lock settings / Edit points). Missing: cap height profile, sheets that widen and take a drawn side
   profile in any direction, several sheets from one line, rim flick. Helen has no part. ~15-17 gestures of shells +
-  ~61 strokes. Trạng thái: ✅ t183; ○ the user decides. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  ~61 strokes. Trạng thái: ✅ t183; ○ the user decides. The user: gravity-draped hair is the main case (Helen's floating hair is the
+  exception), so the sheet stays "drag across, then down"; a drawn side profile only for floating hair. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
