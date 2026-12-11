@@ -253,39 +253,37 @@ def viewport_color_row(ui, props: dict, lay) -> None:
         return
     from tools.fx.grooming import ui_effects as E
     z = ui.z
-    b = QToolButton()
-    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-    b.setProperty("toggle", True)
-    b.setMinimumHeight(max(24, z.px(28)))
-    b.setAccessibleName("Viewport color")
     v = row.get("value")
+    named = [n for n, rgb in HAIR_PRESETS if v is not None and all(abs(a - c) < 2e-3 for a, c in zip(rgb, v))]
+    # v14: a dropdown with swatches. The current entry: Hair color (none set), a preset, or Custom / mixed as a label
+    items = [("Hair color", ("none", None), "No colour of its own: the groom's hair colour", None)]
+    items += [(n, ("preset", n), "", _swatch(rgb, z.px(14))) for n, rgb in HAIR_PRESETS]
     if row.get("mixed"):
-        text = "mixed"
+        current, items = None, [("mixed", None, "")] + items
     elif v is None:
-        text = "Hair color"
+        current = ("none", None)
+    elif named:
+        current = ("preset", named[0])
     else:
-        named = [n for n, rgb in HAIR_PRESETS if all(abs(a - c) < 2e-3 for a, c in zip(rgb, v))]
-        text = named[0] if named else "Custom"
-    if v is not None and not row.get("mixed"):
-        b.setIcon(_swatch(v, z.px(14)))
-    b.setText(f"  {text}")
+        current, items = None, [("Custom", None, "", _swatch(v, z.px(14)))] + items
+    items += [("-", None, ""), ("Custom…", ("custom", None), "Pick any colour")]
+    presets = dict(HAIR_PRESETS)
+
+    def pick(val) -> None:
+        if val[0] == "preset":
+            ui._fire("set_viewport_color", presets[val[1]])
+        elif val[0] == "custom":
+            _custom_viewport_color(ui, v)
+        elif row.get("own"):
+            ui._fire("reset_viewport_color")
+    b = E.dropdown(ui, items, current, pick)
+    b.setAccessibleName("Viewport color")
     source = row.get("source")
     b.setToolTip(row["tip"] + (f". From {source}" if source else (". Set here" if row.get("own") else "")))
     if row.get("own"):
         f = b.font()
         f.setWeight(f.Weight.DemiBold)
         b.setFont(f)
-    m = ui._menu()
-    for name, rgb in HAIR_PRESETS:
-        m.addAction(_swatch(rgb, z.px(14)), name).triggered.connect(
-            lambda _c=False, c=rgb: ui._fire("set_viewport_color", c))
-    m.addSeparator()
-    m.addAction("Custom…").triggered.connect(lambda: _custom_viewport_color(ui, v))
-    none = m.addAction("None (Reset)")
-    none.setEnabled(bool(row.get("own")))
-    none.triggered.connect(lambda: ui._fire("reset_viewport_color"))
-    b.setMenu(m)
     holder = QWidget()
     hh = QHBoxLayout(holder)
     hh.setContentsMargins(0, 0, 0, 0)

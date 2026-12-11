@@ -26,7 +26,7 @@ from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
+from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
 from tools.fx.auto_material.ui import (ACCENT, BG_APP, BG_RAISED, LINE, LUCIDE, STATUS_COLORS, TEXT_LABEL, TEXT_META,
@@ -1262,6 +1262,42 @@ def mask_props(ui, props: dict) -> None:
     lay.insertWidget(2, box)
 
 
+def dropdown(ui, items: list, current, on_pick) -> QComboBox:
+    """v14: a setting picked from a list (Cross-section, Viewport color) is a combo box like the Display one, not a
+    button. `items`: (text, value, tip) or (text, value, tip, icon); a None value is a label (the current state the
+    list has no entry for: "mixed", "Star to flat box"); `on_pick(value)` runs on the artist's pick only."""
+    z = ui.z
+    c = QComboBox()
+    c.setMinimumHeight(max(24, z.px(28)))
+    c.setIconSize(QSize(z.px(14), z.px(14)))
+    pick = 0
+    for i, it in enumerate(items):
+        text, value, tip = it[:3]
+        if text == "-":
+            c.insertSeparator(c.count())
+            continue
+        if len(it) > 3 and it[3] is not None:
+            c.addItem(it[3], text, value)
+        else:
+            c.addItem(text, value)
+        if tip:
+            c.setItemData(c.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        if value == current or (value is None and current is None):
+            pick = c.count() - 1
+    c.setCurrentIndex(pick)
+    want = c.sizeHint().width()          # the list opens as wide as its longest entry; the field is one width
+    c.setFixedWidth(z.px(200))
+    c.view().setMinimumWidth(max(want, z.px(200)))
+
+    def picked(i: int) -> None:
+        v = c.itemData(i)
+        if v is None or v == current:
+            return
+        on_pick(v)
+    c.activated.connect(picked)
+    return c
+
+
 def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")) -> None:
     """A lock's (group's, All locks') properties: the Section row under the settings, then "Effects on this lock".
     A5 look B: the Section row goes on the Settings tab's page and the effects on the Effects tab's (`lay`)."""
@@ -1270,20 +1306,28 @@ def lock_extras(ui, props: dict, lay=None, parts: tuple = ("section", "effects")
     lay = lay if lay is not None else ui._props_lay
     sec = props.get("section_row") if "section" in parts else None
     if sec:
-        b = QToolButton()
-        b.setIcon(K._crisp_icon("fx-section", z.px(14), TEXT_LABEL))
-        b.setText(f"  {sec['text']}")
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        b.setProperty("toggle", True)
-        b.setMinimumHeight(max(24, z.px(28)))
+        # v14: a dropdown. One key: the shapes for the whole strand; several (the shape changes along the strand) or
+        # a drawn outline: its words, and Edit opens the Section shape editor, as the row did before
+        from tools.fx.grooming.effects_panel import SHAPE_LABELS, SHAPE_TIPS
+        whole = sec.get("keys", 1) == 1 and not sec.get("mixed")
+        shown = sec.get("shape") if whole and sec.get("shape") in config.SECTION_PRESETS + (config.SECTION_AUTO,) \
+            else None
+        items = [(SHAPE_LABELS[k], ("whole", k), SHAPE_TIPS.get(k, "")) for k in (config.SECTION_AUTO,)
+                 + config.SECTION_PRESETS] if whole else []
+        current = ("whole", shown) if shown else None
+        if current is None:
+            items = [(sec["text"], None, "")] + items
+        items.append(("Edit in Section shape…", ("edit", ""), "Keys along the strand, roundness, a drawn outline"))
+        b = dropdown(ui, items, current, lambda v: ui._fire("section_whole", v[1]) if v[0] == "whole"
+                     else ui._fire("section_open"))
         # W1 (note 23): no source column; where the shape comes from is the tooltip, bold says "set here"
-        b.setToolTip(sec["tip"] + (f". From {sec['source']}" if sec.get("source") else ". Set here"))
+        b.setToolTip(sec["tip"].replace("click to edit it", "pick a shape, or Edit for keys along the strand")
+                     + (f". From {sec['source']}" if sec.get("source") else ". Set here"))
         b.setAccessibleName("Section shape")
         if sec.get("own"):
             f = b.font()
             f.setWeight(f.Weight.DemiBold)
             b.setFont(f)
-        b.clicked.connect(lambda: ui._fire("section_open"))
         holder = QWidget()
         hh = QHBoxLayout(holder)
         hh.setContentsMargins(0, 0, 0, 0)

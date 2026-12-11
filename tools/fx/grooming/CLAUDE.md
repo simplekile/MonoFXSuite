@@ -2473,6 +2473,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     says "Regions catching up before you paint…" while they do. A missing lock's page already lists its kept settings.
     The selected row stays blue, not v14's amber (the user's decision, 2026-12-11). The hollow mark is 8 px wide with
     a 2 px outline (`_mark_width`), in a slot as wide in every row; a group row says "check" for "check match".
+    Cross-section and Viewport color are dropdowns (`ui_effects.dropdown`, a combo 200 px wide, its list as wide as
+    its longest entry, `activated` only). Cross-section lists Auto / Ellipse / Box / Diamond / Star while the section has
+    one key (`section_whole` sets key 1); several keys or a drawn outline show their words, and "Edit in Section
+    shape…" opens the editor (the row's old click). Viewport color: Hair color (none, = Reset when set here), the
+    presets with swatches, Custom / mixed as a label, Custom… (the modeless colour dialog).
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

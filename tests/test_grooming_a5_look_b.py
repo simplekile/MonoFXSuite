@@ -373,3 +373,27 @@ def test_states_mixed_set_on_some_node_error_and_shot_anim(app, prefs) -> None: 
         assert not ui._shot_anim.isVisibleTo(ui)
     finally:
         ui.close()
+
+
+def test_v14_cross_section_and_viewport_color_are_dropdowns(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtWidgets import QComboBox
+    from tools.fx.grooming import ui_shade as SHD
+    adapter, ui, c = _panel(app)
+    try:
+        c.select_locks([1])
+        app.processEvents()
+        combos = {b.accessibleName(): b for b in ui._props_widget.findChildren(QComboBox)}
+        sec, col = combos["Section shape"], combos["Viewport color"]
+        assert sec.currentText() == "Auto" and sec.itemText(sec.count() - 1).startswith("Edit in Section shape")
+        assert col.currentText() == "Hair color"
+        name = SHD.HAIR_PRESETS[0][0]
+        fired = []
+        ui._fire, real = (lambda *a: fired.append(a)), ui._fire
+        col.activated.emit(col.findText(name))
+        sec.activated.emit(sec.findText("Ellipse"))
+        sec.activated.emit(sec.count() - 1)
+        ui._fire = real
+        assert fired[0] == ("set_viewport_color", SHD.HAIR_PRESETS[0][1])
+        assert fired[1] == ("section_whole", "ellipse") and fired[2] == ("section_open",)
+    finally:
+        ui.close()

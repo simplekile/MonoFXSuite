@@ -2489,7 +2489,7 @@ def bind(ui: Any, controller: GroomController) -> None:
                  "effects_solo", "effects_solo_off", "set_influence", "effects_mask_add", "effects_mask_set", "effects_mask_remove",
                  "effects_mask_move", "section_pick", "section_set_key", "section_preset", "section_add_key",
                  "section_remove_key", "section_override", "section_reset", "section_set_points",
-                 "section_pick_point", "section_open"):
+                 "section_pick_point", "section_open", "section_whole"):
         ui.on(name, getattr(controller, name))
 
 
