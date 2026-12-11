@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [0.1.55] - 2026-12-11
+
 ### Houdini
 - **MONO Grooming, Edit points**: Esc, Enter or a double-click right after an undo (Ctrl+Z after a paste) no longer steps on the picks from before the undo, so the focus no longer jumps to the undone lock and back.
 
@@ -10,6 +13,7 @@
 
 ### Shared / tests
 - Grooming GUI checks: a step whose Houdini main thread hangs fails after 150 s with the stack saved, and double-click / Esc checks hold on a loaded machine.
+
 
 ## [0.1.54] - 2026-12-11
 
