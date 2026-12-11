@@ -1627,7 +1627,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   replace Exclusive On/Off in the same session as the rename and the old-scene cleanup (after 108 / 109 land), so
   `territory_take` is renamed once. Mockups first (skill dcc-panel-design); default Stack 1 = today's Share. Exclusive
   On today = Stack 0 + a high Strength; 108's stacked rule (ca63f12) and the leak guard (af13ec9) are its base.
-  Trạng thái: ? the user: how Strength / Edge / Stack combine (114's proposal in t174_rename_round_phase1.md: Win next to Add shares ~80/20), leak guard scope, Strength mask layer.
+  2026-12-11, the user ("Đồng ý"): 114's rule (claim c = e / d; sharpness p from the largest 1 / (1 - Edge); share
+  f_k = q_k / (q_k + sum (1 - Stack_k x Stack_j) q_j)), so Win next to Add shares by claim (~80 / 20); the root leak
+  guard (take_keep / oval_take) applies to Stack 0 + Edge 1 locks (Split, Win); Strength mask later (slider only now).
+  Trạng thái: ◐ 114 phase 2.
 
 - **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
   0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
