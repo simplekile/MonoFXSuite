@@ -3085,3 +3085,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     open group with some of its locks picked was only passed over (a band from lock to lock through its row): its
     other locks are not added. The group rows stay picked while all their locks are (`_picked_groups`,
     `set_selection`). One group alone is still the group. Checks: `tests/test_grooming_tree_range_select.py`.
+- The tree's "editing" word (t179, the user's pick 2026-12-12): only in Edit points' Edit step (Enter, a double-click,
+  a handle dragged), read from the state's `current_step` (`SpineMixin.in_edit_step`); in its Select step a picked
+  lock is only selected (it read "editing" from the first pick). The viewport's handles, outlines and X-ray already
+  followed the step (`grooming_points_state`, `rec.step == STEP_EDIT`) and are unchanged. A step change reaches the
+  tree through the record hook (`_on_tool_record` -> poll -> `_show_tool_change`). A state that cannot say its step
+  marks nothing. Check: `test_a_lock_picked_in_select_reads_editing_only_once_edit_starts`.
