@@ -25,18 +25,18 @@ def test_neighbour_is_the_nearest_root_of_its_group_else_any() -> None:
 
 
 def test_data_gives_the_new_lock_its_neighbours_settings() -> None:
-    d = GroomData(defaults={"exclusive": 0.0, "root_spread_cm": 0.0},
+    d = GroomData(defaults={"overlap_stack": 1.0, "root_spread_cm": 0.0},
                   groups=[Group(id="fore", name="forehead"), Group(id="top", name="hair_top")],
                   locks=[Lock(id=1, name="forehead_01", group="fore", root=(0, 0, 0),
-                              overrides={"exclusive": 1.0, "root_spread_cm": 0.4}),
+                              overrides={"overlap_stack": 0.0, "overlap_edge": 1.0, "root_spread_cm": 0.4}),
                          Lock(id=2, name="hair_top_01", group="top", root=(0.2, 0, 0))])
     lk = d.add_drawn_lock("fore", [[0.1, 0, 0], [0.1, 1, 0]], 2.0, 0.6)
     nb = logic.drawn_neighbour(lk.curve[0], lk.group, [(x.id, x.group, x.root) for x in d.locks if x.id != lk.id])
     assert nb == 1
     lk.overrides.update(logic.new_drawn_overrides(d.resolve(lk.id), d.resolve(nb)))
     s = d.resolve(lk.id)
-    assert (s["exclusive"], s["root_spread_cm"]) == (1.0, 0.4)
-    assert set(lk.overrides) == {"exclusive", "root_spread_cm"}
+    assert (s["overlap_stack"], s["overlap_edge"], s["root_spread_cm"]) == (0.0, 1.0, 0.4)
+    assert set(lk.overrides) == {"overlap_stack", "overlap_edge", "root_spread_cm"}
     assert d.resolve(2)["root_spread_cm"] == 0.0           # the others keep what they had
 
 

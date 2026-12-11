@@ -527,10 +527,53 @@ def root_area_spread_cm(value: float) -> float:
     return max(0.0, float(value))
 
 
-def exclusive_on(value: float) -> bool:
-    """A lock's `exclusive` setting: Take (has an overlap alone, inside root ovals too; between Take locks by
-    distance / strength) from config.ROOT_AREA_EXCLUSIVE_FROM, else Share (the default: adds its density in an overlap)."""
-    return value >= config.ROOT_AREA_EXCLUSIVE_FROM
+def overlap_values(settings: dict) -> tuple[float, float, float]:
+    """(Strength, Edge, Stack) of a lock's resolved settings, clamped to their ranges (the overlap sliders, the user's
+    pick of mockup B, 2026-12-09)."""
+    st = float(settings.get("overlap_strength", 1.0))
+    ed = float(settings.get("overlap_edge", 0.0))
+    sk = float(settings.get("overlap_stack", 1.0))
+    return (min(config.OVERLAP_STRENGTH_MAX, max(0.0, st)), min(1.0, max(0.0, ed)), min(1.0, max(0.0, sk)))
+
+
+def keeps_roots_out(strength: float, edge: float, stack: float) -> bool:
+    """The root leak guard (`take_keep`, `oval_take`: the other locks of its group root outside its oval) is on for the
+    Split and Win presets (the user, via lead 105, 2026-12-11): Stack 0 with Edge 1 (Split) or Strength over 1 (Win,
+    whose Edge stays 0)."""
+    return stack <= 0.0 and (edge >= 1.0 or strength > 1.0)
+
+
+def overlap_preset(strength: float, edge: float, stack: float) -> str:
+    """The preset these values are (`config.OVERLAP_PRESETS`), "custom" when none. Add is any Stack 1."""
+    if stack >= 1.0:
+        return "add"
+    for name, vals in config.OVERLAP_PRESETS.items():
+        if name != "add" and all(abs(v - x) <= 1e-6 for v, x in zip(vals, (strength, edge, stack))):
+            return name
+    return "custom"
+
+
+def overlap_shares(claims, edges, stacks) -> list[float]:
+    """Each owner's share of its density on one prim (1 = full density), the overlap rule (the user's OK via lead 105,
+    2026-12-11): claim c = Strength x mask / d (d the prim's distance in the owner's root oval, `oval_distance`);
+    sharpness p = the largest 1 / (1 - Edge) of the owners (Edge 1: the strongest claim takes it all); q = c^p;
+    f_k = q_k / (q_k + sum over j != k of (1 - Stack_k x Stack_j) q_j). Two Stack 1 locks add (each its full
+    density); Stack 0 locks share the overlap by claim."""
+    n = len(claims)
+    pmax = 1.0
+    for e in edges:
+        pmax = max(pmax, 1.0 / max(1.0 - float(e), 1e-6))
+    logs = [math.log(c) if c > 0.0 else -math.inf for c in claims]
+    top = max(logs)
+    if top == -math.inf:
+        q = [1.0] * n
+    else:
+        q = [math.exp(pmax * (lg - top)) if lg > -math.inf else 0.0 for lg in logs]
+    out = []
+    for k in range(n):
+        den = q[k] + sum((1.0 - stacks[k] * stacks[j]) * q[j] for j in range(n) if j != k)
+        out.append(q[k] / den if den > 0.0 else 1.0)
+    return out
 
 
 def root_area_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
@@ -598,25 +641,19 @@ def root_area_reach_lists(reach: dict, n: int) -> list[list[int]]:
     return out
 
 
-def root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach, take=(), strength=None, mask=None,
+def root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach, overlap=None, strength=None, mask=None,
                      rows=None, with_divs=False):
     """(owners, weights) per prim (of `rows`, else every prim) by the Root area rule over `reach` (`root_area_reach`,
     or {lock: prims} for at least those rows):
       1. a lock grows where it reaches and either the prim is inside its root oval (whatever its mask) or its effective
          strength e = Strength x mask there is above 0 (`strength` per lock, default 1; `mask` per lock, a factor per
          prim of the whole scalp, default 1; inside its own oval e is its Strength);
-      2. where a Take lock (`take`) grows, the Take lock with the least d / e has the prim alone (d in its oval's frame,
-         `oval_distance`, <= 1 inside its oval; a tie to the lowest id), inside root ovals too: a Share lock does not
-         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap); with
-         `config.ROOT_AREA_STACKED` a Take lock STACKED with that winner (either root inside the other's root oval,
-         `_stacked_takes`) also grows there when the prim lies in its own oval, so a lock keeps the middle of its root
-         oval under fringe locks rooted on it (t168, Helen's hair_bang_07: 8 of its 17 oval prims, in 2 pieces); on such
-         a prim each owner's density is divided by their count (`ROOT_AREA_STACKED_DIVIDE`, divs), else each adds;
-      3. elsewhere every Share lock that grows there owns the prim, and each keeps its own full density: an overlap of
-         two Share locks is as dense as both added together (the user's call, 2026-12-08: Share adds, it does not split).
+      2. the owners share it by the overlap rule (`overlap_shares`; `overlap` per lock (Edge, Stack), default (0, 1)
+         = Add): Stack 1 locks add, each keeping its full density (the default, as Share did); Stack 0 locks share
+         by claim e / d, sharpened by Edge. An owner whose share is under `config.OVERLAP_MIN_SHARE` is dropped.
     Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e, [] where
-    they are all equal. With `with_divs` a third list, per prim what each owner's density is divided by there: 1 for
-    an owner that adds (Share), the owner count on stacked Exclusive locks, [] where there is one owner.
+    they are all equal. With `with_divs` a third list, per prim what each owner's density is divided by there (1 / its
+    share; 1 for an owner that adds), [] where there is one owner.
     Per lock at once (`_oval_distance_rows`, `_dist_rows`: Python's float steps), then per prim only the pairs that
     grow."""
     import numpy as np
@@ -626,7 +663,8 @@ def root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     m = len(rows)
     pos = np.full(n, -1, dtype=np.int64)
     pos[rows] = np.arange(m)
-    take = {int(i) for i in take}
+    ov = {int(i): (min(1.0, max(0.0, float(v[0]))), min(1.0, max(0.0, float(v[1]))))
+          for i, v in (overlap or {}).items()}
     strength = strength or {}
     mask = mask or {}
     grp = _as_groups(np, point_groups)
@@ -667,70 +705,34 @@ def root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     d = np.concatenate(ds)
     e = np.concatenate(es)
     rd = np.concatenate(rds)
-    is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
-    keep = ~is_take
-    tk = np.nonzero(is_take)[0]
-    stacked = np.zeros(m, dtype=bool)
-    if len(tk):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            score = np.where(e[tk] > 0.0, d[tk] / np.where(e[tk] > 0.0, e[tk], 1.0), np.inf)
-        o = np.lexsort((lk[tk], score, k[tk]))
-        first = np.ones(len(o), dtype=bool)
-        first[1:] = k[tk][o][1:] != k[tk][o][:-1]
-        keep[tk[o[first]]] = True
-        if config.ROOT_AREA_STACKED:
-            stk = _stacked_takes(np, roots, radii, groups_of, sorted(set(lk[tk].tolist())))
-            if stk:
-                win = np.full(m, -1, dtype=np.int64)
-                win[k[tk][o[first]]] = lk[tk][o[first]]
-                for j in tk[~keep[tk]].tolist():
-                    w = int(win[k[j]])
-                    if d[j] <= 1.0 and (min(int(lk[j]), w), max(int(lk[j]), w)) in stk:
-                        keep[j] = True
-                        stacked[k[j]] = True
-        has_take = np.zeros(m, dtype=bool)
-        has_take[k[tk]] = True
-        keep &= is_take | ~has_take[k]
+    keep = np.ones(len(k), dtype=bool)
     sel = np.nonzero(keep)[0]
     o = sel[np.lexsort((lk[sel], rd[sel], k[sel]))]
-    kk, ll, ee = k[o], lk[o].tolist(), e[o].tolist()
+    kk, ll, ee, dd = k[o], lk[o].tolist(), e[o].tolist(), d[o].tolist()
     cuts = np.searchsorted(kk, np.arange(m + 1)).tolist()
     owners: list[list[int]] = []
     weights: list[list[float]] = []
     divs: list[list[float]] = []
     for j in range(m):
         a, b = cuts[j], cuts[j + 1]
-        owners.append(ll[a:b])
-        ws = ee[a:b]
+        own, ws = ll[a:b], ee[a:b]
+        dv = [1.0] * len(own)                      # Add (Stack 1): each owner keeps its full density
+        if len(own) > 1 and any(ov.get(x, (0.0, 1.0))[1] < 1.0 for x in own):
+            eds = [ov.get(x, (0.0, 1.0))[0] for x in own]
+            sks = [ov.get(x, (0.0, 1.0))[1] for x in own]
+            f = overlap_shares([w / max(dd[a + i], 1e-6) for i, w in enumerate(ws)], eds, sks)
+            kept = [i for i in range(len(own)) if f[i] >= config.OVERLAP_MIN_SHARE]
+            own, ws = [own[i] for i in kept], [ws[i] for i in kept]
+            dv = [1.0 / f[i] for i in kept]
+        owners.append(own)
         weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
         if with_divs:
-            if len(ws) < 2:
-                divs.append([])
-            elif stacked[j] and config.ROOT_AREA_STACKED_DIVIDE:
-                divs.append([float(len(ws))] * len(ws))
-            else:
-                divs.append([1.0] * len(ws))      # Share: each owner keeps its full density
+            divs.append(dv if len(own) > 1 else [])
     return (owners, weights, divs) if with_divs else (owners, weights)
 
 
-def _stacked_takes(np, roots, radii, groups_of, lids) -> set:
-    """Pairs (a, b), a < b, of the Take locks `lids` of one group whose roots are stacked: either root inside the
-    other's root oval."""
-    out = set()
-    for i, a in enumerate(lids):
-        ra = np.asarray(roots[a], dtype=np.float64)[None, :]
-        for b in lids[i + 1:]:
-            if groups_of.get(a, "") != groups_of.get(b, ""):
-                continue
-            rb = np.asarray(roots[b], dtype=np.float64)[None, :]
-            if (_oval_distance_rows(rb, roots[a], radii.get(a, 0.0))[0] <= 1.0
-                    or _oval_distance_rows(ra, roots[b], radii.get(b, 0.0))[0] <= 1.0):
-                out.add((a, b))
-    return out
-
-
 def root_area_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None, with_weights=False, oval_only=None,
+                     overlap=None, strength=None, mask=None, with_weights=False, oval_only=None,
                      with_divs=False, before=None):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
     their reach is walked again, every other lock's is read from `old_lists` (`root_area_reach_lists` of the last split,
@@ -748,9 +750,11 @@ def root_area_update(scalp_points, point_groups, roots, radii, groups_of, spread
     `with_divs`: as `root_area_owners`; with both flags the divisors come last."""
     import numpy as np
     ch = {int(i) for i in changed}
-    take_s = {int(i) for i in take}
+    # a lock's oval moves its claim (e / d) wherever it grows: with any Stack 0 lock about, shares outside the ovals
+    # change too, so the oval-only shortcut holds only while every lock adds
+    compete = any(float(v[1]) < 1.0 for v in (overlap or {}).values())
     oval_only = {int(k): v for k, v in (oval_only or {}).items()
-                 if int(k) in ch and int(k) in roots and int(k) not in take_s}
+                 if int(k) in ch and int(k) in roots and not compete}
     new = root_area_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
     before = {int(k): v for k, v in (before or {}).items()
@@ -826,7 +830,7 @@ def root_area_update(scalp_points, point_groups, roots, radii, groups_of, spread
     fl, at = ll[o], pp[o]
     cut = np.nonzero(np.diff(fl))[0] + 1
     reach_a = {int(f[0]): a for f, a in zip(np.split(fl, cut), np.split(at, cut)) if len(f)}
-    got = root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
+    got = root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, overlap, strength, mask,
                            rows=idx, with_divs=with_divs)
     owners, w = got[0], got[1]
     out = (idx, owners, lists) + ((w,) if with_weights else ()) + ((got[2],) if with_divs else ())
@@ -1098,7 +1102,7 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
 
 # t152 (the user's pick C, 2026-12-08): a new drawn lock grows as the lock beside it does, whatever All locks says.
 # What decides a root area is Exclusive (`exclusive`) and Root spread (`root_spread_cm`).
-NEIGHBOUR_SETTINGS: tuple[str, ...] = ("exclusive", "root_spread_cm")
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("overlap_strength", "overlap_edge", "overlap_stack", "root_spread_cm")
 
 
 def drawn_neighbour(root, group: str, locks) -> int | None:

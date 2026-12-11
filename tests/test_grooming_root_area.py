@@ -69,33 +69,62 @@ def test_overlap_shares_by_default_with_no_weights():
     assert all(x == [] for x in w)                         # equal strength: divided evenly, nothing stored
 
 
-def test_take_wins_outside_ovals_by_distance_over_strength():
+def test_split_cuts_the_overlap_by_distance_over_strength():
     P, G, adj = strip()
     roots, radii = {1: (5.0, 0, 0), 2: (11.0, 0, 0)}, {1: oval(1.0), 2: oval(1.0)}
-    own, _w = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, take={1, 2})
-    assert own[7] == [1] and own[9] == [2] and own[8] in ([1], [2])
-    own, _w = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, take={1, 2}, strength={1: 3.0})
-    assert own[9] == [1]                                   # d 4 / 3 beats d 2 / 1
+    split = {1: (1.0, 0.0), 2: (1.0, 0.0)}                  # (Edge, Stack)
+    own, _w, dv = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, overlap=split, with_divs=True)
+    assert own[7] == [1] and own[9] == [2] and dv[7] == [] and dv[9] == []
+    assert sorted(own[8]) == [1, 2] and dv[8] == pytest.approx([2.0, 2.0])     # a tie: half each
+    own, _w = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, overlap=split, strength={1: 3.0})
+    assert own[9] == [1]                                   # 3 / 4 beats 1 / 2
 
 
-def test_take_beats_share_inside_another_lock_oval():
-    """the user's call (2026-12-08): Take wins where shapes overlap, inside a Share lock's oval too"""
+def test_blend_shares_the_overlap_by_claim():
     P, G, adj = strip()
-    own, _w = owners_of(P, G, adj, {1: (5.0, 0, 0), 2: (8.0, 0, 0)}, {1: oval(1.0), 2: oval(1.0)}, {1: 6.0, 2: 0.0},
-                        take={1})
-    assert own[7] == [1] and own[8] == [1] and own[9] == [1]
-    assert own[5] == [1]
+    roots, radii = {1: (5.0, 0, 0), 2: (9.0, 0, 0)}, {1: oval(1.0), 2: oval(1.0)}
+    own, _w, dv = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, overlap={1: (0.0, 0.0), 2: (0.0, 0.0)},
+                            with_divs=True)
+    # prim 6: d 1 and 3, claims 1 and 1 / 3: shares 3 / 4 and 1 / 4
+    assert own[6] == [1, 2] and dv[6] == pytest.approx([4.0 / 3.0, 4.0])
 
 
-def test_take_wins_where_two_root_ovals_overlap_at_spread_zero():
+def test_win_next_to_add_shares_about_80_20():
+    """the user's OK (2026-12-11): Win (Strength 4, Edge 0, Stack 0) next to an Add lock shares by claim"""
+    P, G, adj = strip()
+    roots, radii = {1: (5.0, 0, 0), 2: (9.0, 0, 0)}, {1: oval(1.0), 2: oval(1.0)}
+    own, _w, dv = owners_of(P, G, adj, roots, radii, {1: 6.0, 2: 6.0}, overlap={1: (0.0, 0.0), 2: (0.0, 1.0)},
+                            strength={1: 4.0}, with_divs=True)
+    assert own[7] == [1, 2] and dv[7] == pytest.approx([1.25, 5.0])            # equal distance: 80 / 20
+
+
+def test_add_next_to_add_keeps_full_density_whatever_the_edge():
     P, G, adj = strip()
     roots, radii = {1: (5.0, 0, 0), 2: (7.0, 0, 0)}, {1: oval(1.5), 2: oval(1.5)}
-    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0})
-    assert own[6] == [1, 2] or own[6] == [2, 1]             # Share both: an overlap
-    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0}, take={2})
-    assert own[6] == [2] and own[5] == [1] and own[7] == [2]
-    own, _w = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0}, take={1, 2}, strength={1: 3.0})
-    assert own[6] == [1]                                   # both Take: least d / e (1 / 3 beats 1 / 1)
+    own, w, dv = owners_of(P, G, adj, roots, radii, {1: 0.0, 2: 0.0}, overlap={1: (1.0, 1.0), 2: (0.3, 1.0)},
+                           with_divs=True)
+    assert sorted(own[6]) == [1, 2] and dv[6] == [1.0, 1.0]
+
+
+def test_overlap_shares_by_hand():
+    f = logic.overlap_shares([1.0, 1.0], [0.0, 0.0], [1.0, 1.0])
+    assert f == [1.0, 1.0]
+    f = logic.overlap_shares([4.0, 1.0], [0.0, 0.0], [0.0, 1.0])
+    assert f == pytest.approx([0.8, 0.2])
+    f = logic.overlap_shares([2.0, 1.0], [1.0, 0.0], [0.0, 0.0])
+    assert f == pytest.approx([1.0, 0.0], abs=1e-9)
+    f = logic.overlap_shares([1.0, 1.0, 1.0], [0.0, 0.0, 0.0], [1.0, 1.0, 0.0])   # two adders and a sharer
+    assert f == pytest.approx([0.5, 0.5, 1.0 / 3.0])
+
+
+def test_presets_and_the_root_guard():
+    from tools.fx.grooming import config
+    for name, vals in config.OVERLAP_PRESETS.items():
+        assert logic.overlap_preset(*vals) == name
+    assert logic.overlap_preset(1.0, 0.5, 0.0) == "custom"
+    assert logic.overlap_preset(3.0, 1.0, 1.0) == "add"
+    guard = {n: logic.keeps_roots_out(*v) for n, v in config.OVERLAP_PRESETS.items()}
+    assert guard == {"add": False, "blend": False, "split": True, "win": True}
 
 
 def test_share_adds_its_full_density_where_it_overlaps():
@@ -145,9 +174,9 @@ def test_local_update_equals_full():
     radii = {l: oval(rnd.uniform(0.4, 1.5)) for l in roots}
     spread = {l: rnd.choice([0.0, 1.0, 2.5]) for l in roots}
     gof = {l: "g" for l in roots}
-    take = {2, 5}
+    take = {2: (1.0, 0.0), 5: (0.0, 0.0)}      # (Edge, Stack): a Split and a Blend lock among Add locks
     reach0 = logic.root_area_reach(P, G, roots, radii, gof, spread, adj)
-    own0, _ = logic.root_area_owners(P, G, roots, radii, gof, reach0, take=take)
+    own0, _ = logic.root_area_owners(P, G, roots, radii, gof, reach0, overlap=take)
     lists0 = logic.root_area_reach_lists(reach0, n)
     for trial in range(20):
         lid = rnd.choice(sorted(roots))
@@ -156,9 +185,9 @@ def test_local_update_equals_full():
         spread2 = dict(spread)
         spread2[lid] = rnd.choice([0.0, 1.0, 2.5])
         idx, own_at, lists_at = logic.root_area_update(P, G, roots2, radii, gof, spread2, adj, lists0, {lid},
-                                                       take=take)
+                                                       overlap=take)
         full_reach = logic.root_area_reach(P, G, roots2, radii, gof, spread2, adj)
-        full, _ = logic.root_area_owners(P, G, roots2, radii, gof, full_reach, take=take)
+        full, _ = logic.root_area_owners(P, G, roots2, radii, gof, full_reach, overlap=take)
         own1 = [list(o) for o in own0]
         lists1 = [list(x) for x in lists0]
         for i, o, rl in zip(idx, own_at, lists_at):
@@ -201,8 +230,10 @@ def test_local_update_with_inputs_before_equals_full_on_baked_locks():
     mask = {l: [1.0 if rnd.random() < 0.25 else 0.0 for _ in range(n)] for l in ids if l % 2}
     strength = {l: 1.0 for l in ids}
     take = {3}
+    ov = lambda t: {l: (1.0, 0.0) for l in t}        # noqa: E731  the Split locks
     reach0 = logic.root_area_reach(P, G, roots, radii, gof, spread, adj)
-    own0, w0 = logic.root_area_owners(P, G, roots, radii, gof, reach0, take=take, strength=strength, mask=mask)
+    own0, w0 = logic.root_area_owners(P, G, roots, radii, gof, reach0, overlap=ov(take), strength=strength,
+                                      mask=mask)
     lists0 = logic.root_area_reach_lists(reach0, n)
     small = 0
     for trial in range(60):
@@ -218,11 +249,11 @@ def test_local_update_with_inputs_before_equals_full_on_baked_locks():
             strength2[lid] = rnd.choice([0.0, 0.5, 1.0, 2.0])
         else:
             spread2[lid] = rnd.choice([None, 0.0, 1.0, 2.5])
-        got = logic.root_area_update(P, G, roots2, radii, gof, spread2, adj, lists0, {lid}, take=take2,
+        got = logic.root_area_update(P, G, roots2, radii, gof, spread2, adj, lists0, {lid}, overlap=ov(take2),
                                      strength=strength2, mask=mask, with_weights=True, before={lid: was})
         idx, own_at, lists_at, w_at = got
         full_reach = logic.root_area_reach(P, G, roots2, radii, gof, spread2, adj)
-        full, fw = logic.root_area_owners(P, G, roots2, radii, gof, full_reach, take=take2, strength=strength2,
+        full, fw = logic.root_area_owners(P, G, roots2, radii, gof, full_reach, overlap=ov(take2), strength=strength2,
                                           mask=mask)
         own1, w1, lists1 = [list(o) for o in own0], [list(x) for x in w0], [list(x) for x in lists0]
         for i, o, rl, ww in zip(idx, own_at, lists_at, w_at):
@@ -233,41 +264,3 @@ def test_local_update_with_inputs_before_equals_full_on_baked_locks():
         small += len(idx) < n
         roots, spread, strength, take, own0, w0, lists0 = roots2, spread2, strength2, take2, own1, w1, lists1
     assert small > 30
-
-
-# ---- t168: stacked Exclusive locks (Helen's hair_bang_07, its roots split under Exclusive) ----
-
-def _stack(monkeypatch, on=True, divide=True):
-    from tools.fx.grooming import config
-    monkeypatch.setattr(config, "ROOT_AREA_STACKED", on)
-    monkeypatch.setattr(config, "ROOT_AREA_STACKED_DIVIDE", divide)
-    P, G, adj = strip(50)
-    # 7: a wide oval (bang_07); 2: a small one on the same root (bang_01, a lower id wins the tie at d 0); 3: a small
-    # one rooted inside 7's oval; 4 / 5: side by side
-    roots = {7: (10.0, 0, 0), 2: (10.0, 0, 0), 3: (13.0, 0, 0), 4: (30.0, 0, 0), 5: (33.5, 0, 0)}
-    radii = {7: oval(4.5), 2: oval(1.5), 3: oval(1.5), 4: oval(2.5), 5: oval(2.5)}
-    spread = {lid: 0.0 for lid in roots}
-    return owners_of(P, G, adj, roots, radii, spread, take=set(roots), with_divs=True)
-
-
-def test_today_a_small_oval_rooted_inside_takes_the_wide_locks_middle(monkeypatch):
-    own, _w, _d = _stack(monkeypatch, on=False)
-    mine = [i for i, o in enumerate(own) if 7 in o]
-    assert 10 not in mine and len(mine) < 9                 # the root and the middle went to 2 / 3
-
-
-def test_stacked_exclusive_locks_each_keep_their_whole_oval(monkeypatch):
-    own, _w, divs = _stack(monkeypatch)
-    assert [i for i, o in enumerate(own) if 7 in o] == list(range(6, 15))     # all of 7's oval, one piece
-    assert [i for i, o in enumerate(own) if 2 in o] == [9, 10, 11]
-    assert [i for i, o in enumerate(own) if 3 in o] == [12, 13, 14]
-    assert sorted(own[10]) == [2, 7] and divs[10] == [2.0, 2.0]                # divided: as dense as one lock
-    assert own[7] == [7] and divs[7] == []
-
-
-def test_side_by_side_exclusive_locks_still_cut_their_overlap(monkeypatch):
-    """roots outside each other's oval: one owner a prim, as before (least d / e)"""
-    own, _w, _d = _stack(monkeypatch)
-    for i in range(28, 36):
-        assert len(own[i]) == 1
-    assert own[31] == [4] and own[32] == [5]

@@ -83,7 +83,8 @@ try:
 
     d = ga.read_data(node)
     for lk in d.locks:
-        lk.overrides = {k: v for k, v in lk.overrides.items() if k not in ("root_spread_cm", "exclusive")}
+        lk.overrides = {k: v for k, v in lk.overrides.items() if k not in ("root_spread_cm", "overlap_strength", "overlap_edge",
+                                                                       "overlap_stack")}
     ga.write_data(node, d, "accept overlap on")
     with hou.undos.group("accept split"):
         ga.update_regions(node, ga.read_data(node), model.ALL_LOCKS, full=True)

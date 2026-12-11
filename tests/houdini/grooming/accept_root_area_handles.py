@@ -38,7 +38,7 @@ def save():
 try:
     ga, node = alib.open_scene(SUITE, SCENE)
     from apps.houdini import grooming_root_area as gt
-    from tools.fx.grooming import model
+    from tools.fx.grooming import config, model
     U = float(node.evalParm("unit_cm"))
 
     def arrays() -> dict:
@@ -98,7 +98,11 @@ try:
 
     def setting(k, v):
         dd = ga.read_data(node)
-        dd.lock(lid).overrides[k] = v
+        if k == "exclusive":       # the Win preset (2026-12-11)
+            dd.lock(lid).overrides.update(zip(("overlap_strength", "overlap_edge", "overlap_stack"),
+                                              config.OVERLAP_PRESETS["win"]))
+        else:
+            dd.lock(lid).overrides[k] = v
         ga.write_data(node, dd, "accept " + k)
 
     n_handles = len(ga.lock_handles(node, [lid])[lid]["points"])

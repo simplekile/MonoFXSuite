@@ -105,7 +105,7 @@ def test_an_older_groom_data_has_its_keys_renamed():
     d = model.GroomData.from_json(json.dumps(old))
     assert d.schema == model.SCHEMA
     assert d.defaults == {"root_spread_cm": 0.5}
-    assert d.group("g").overrides == {"exclusive": 1.0}
+    assert d.group("g").overrides == {"overlap_strength": 4.0, "overlap_edge": 1.0, "overlap_stack": 0.0}
     assert d.lock(1).overrides == {"depth_mult": 1.2}           # Root spread below 0 (the bake's "no limit") goes
     assert d.lock(2).overrides == {"root_spread_cm": 2.0}
     assert all(m.kind not in ("influence", "terr" + "itory", "root_area") for m in d.masks)

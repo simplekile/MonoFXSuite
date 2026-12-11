@@ -1528,34 +1528,38 @@ def _mode_row(ui):
     return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "influence_mode")
 
 
-def _take_row(ui):
+def _presets(ui):
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 
-    from tools.fx.grooming.ui import _SettingRow
-
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "exclusive")
+    return ui._overlap_row
 
 
-def test_exclusive_is_an_off_on_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+def test_overlap_preset_row_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
+    """mockup B (the user's pick, 2026-12-09): Add | Blend | Split | Win above Strength / Edge / Stack; a click is one
+    undo step; values that match no preset read Custom"""
     adapter, ui, c = _panel(app)
     for select, read in ((lambda: c.select_locks([1]), lambda d: d.lock(1).overrides),
                          (lambda: c.select(ctl.SEL_GROUP, ["back"]), lambda d: d.group("back").overrides),
                          (lambda: c.select(ctl.SEL_DEFAULTS), lambda d: d.defaults)):
         select()
         app.processEvents()
-        row = _take_row(ui)
-        assert row.slider is None and row.field is None
-        assert [row.combo.itemText(i) for i in range(row.combo.count())] == ["Off", "On"]
-        assert row.combo.currentText() == "Off"                   # the default: overlapping locks both grow
+        row = _presets(ui)
+        assert list(row.buttons) == ["add", "blend", "split", "win"]
+        assert row.buttons["add"].isChecked() and row.state.text() == ""
         n = len(adapter.writes)
-        row.combo.setCurrentIndex(1)                              # one pick: one undo step, stored as 1
+        row.buttons["split"].click()
         assert len(adapter.writes) == n + 1
-        assert read(adapter.read_data(None))["exclusive"] == 1.0
+        got = read(adapter.read_data(None))
+        assert (got["overlap_strength"], got["overlap_edge"], got["overlap_stack"]) == (1.0, 1.0, 0.0)
         app.processEvents()
-        row = _take_row(ui)
-        assert row.combo.currentText() == "On" and row.reset_actions()
+        row = _presets(ui)
+        assert row.buttons["split"].isChecked() and not row.buttons["add"].isChecked()
+        c.set_value("overlap_edge", 0.5)
+        app.processEvents()
+        row = _presets(ui)
+        assert not any(b.isChecked() for b in row.buttons.values()) and row.state.text() == "Custom"
     ui.close()
 
 

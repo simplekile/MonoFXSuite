@@ -65,7 +65,7 @@ def content_hash(g) -> str:
 try:
     ga, node = alib.open_scene(SUITE, SCENE)
     from apps.houdini import grooming_root_area as gt
-    from tools.fx.grooming import logic
+    from tools.fx.grooming import config, logic
     nul = node.parent().createNode("null", "accept_root_area_out1")
     nul.setInput(0, node, 1)
     U = float(node.evalParm("unit_cm"))
@@ -79,7 +79,7 @@ try:
         reach = logic.root_area_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
         return logic.root_area_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
-                                      reach, p["take"], p["strength"], p["mask"])[0]
+                                      reach, p["overlap"], p["strength"], p["mask"])[0]
 
     def snap(label):
         node.cook(force=True)
@@ -98,7 +98,11 @@ try:
 
     def setting(lid, key, val):
         d = ga.read_data(node)
-        d.lock(lid).overrides[key] = val
+        if key == "exclusive":     # the Win preset (2026-12-11; the label stays "exclusive" in the report)
+            d.lock(lid).overrides.update(zip(("overlap_strength", "overlap_edge", "overlap_stack"),
+                                             config.OVERLAP_PRESETS["win"]))
+        else:
+            d.lock(lid).overrides[key] = val
         ga.write_data(node, d, "accept " + key)
 
     def handle(lid, dy):

@@ -45,7 +45,9 @@ SETTING_RANGES: dict[str, tuple[float, float]] = {
     "join_limit": (0.0, 1.0),
     "depth_min": (0.0, 1.0),
     "root_spread_cm": (0.0, 20.0),
-    "exclusive": (0.0, 1.0),
+    "overlap_strength": (0.0, config.OVERLAP_STRENGTH_MAX),
+    "overlap_edge": (0.0, 1.0),
+    "overlap_stack": (0.0, 1.0),
 }
 # Names as Houdini uses them: Hair Generate's "Thickness" (and the `width` attribute) is one strand's, so
 # the lock's measured cross-section is "Lock width" / "Lock depth" (W2B), never plain Width / Thickness.
@@ -61,14 +63,23 @@ SETTING_LABELS: dict[str, str] = {
     "join_limit": "Latest join",
     "depth_min": "Lock depth min",
     "root_spread_cm": "Root spread",
-    "exclusive": "Exclusive",
+    "overlap_strength": "Strength",
+    "overlap_edge": "Edge",
+    "overlap_stack": "Stack",
 }
 # Settings that are a menu, not a slider: (stored value, word) per item. A stored value between items reads as the
 # nearest one, a tie as the later one.
-SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {
-    # the per-lock overlap toggle (the user's name, 2026-12-08): off (default) the locks that overlap both grow and
-    # their density adds; on, only this lock grows there
-    "exclusive": ((0.0, "Off"), (1.0, "On")),
+SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {}
+# The overlap sliders' presets (mockup B, the user's pick 2026-12-09): the row above Strength / Edge / Stack
+OVERLAP_KEYS = ("overlap_strength", "overlap_edge", "overlap_stack")
+OVERLAP_PRESET_LABELS: dict[str, str] = {"add": "Add", "blend": "Blend", "split": "Split", "win": "Win"}
+OVERLAP_PRESET_TIPS: dict[str, str] = {
+    "add": "Stack 1: where this lock overlaps another lock that adds too, both grow at full density",
+    "blend": "Stack 0, Edge 0, Strength 1: the overlap is shared, more of it to the lock whose root is nearer",
+    "split": "Stack 0, Edge 1, Strength 1: the overlap is cut by distance, each part to the nearer lock; the other "
+             "locks' roots stay out of this lock's root area",
+    "win": "Stack 0, Edge 0, Strength 4: this lock claims most of the overlap (about 80 / 20 next to a lock of "
+           "Strength 1; it is relative); the other locks' roots stay out of its root area",
 }
 
 
@@ -95,7 +106,7 @@ SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_sk
 SETTING_SCALE: dict[str, float] = {"twist_add": 180.0 / math.pi}
 SETTING_TIPS: dict[str, str] = {
     "density": "Strands per cm² of skin (Hair Generate › Density); where locks overlap, their densities add "
-               "unless one is Exclusive",
+               "unless the overlap row (Strength / Edge / Stack) shares it",
     "width_mult": "Multiplies the lock's measured width (its hair mesh piece). Not the strand thickness",
     "depth_mult": "Multiplies the lock's measured depth (across the ribbon, square to its width). Not Hair Generate's strand "
                   "Thickness",
@@ -113,8 +124,12 @@ SETTING_TIPS: dict[str, str] = {
                  "depth, an oval across (full in the middle, none at the edges). 0: off",
     "root_spread_cm": "How far past its root area (Width x Depth at the root) the lock may grow, in cm along the "
                       "skin, to fill bald gaps between locks. 0: the root area only",
-    "exclusive": "Where this lock overlaps others, only this lock grows. Off: the locks that overlap all grow "
-                 "there and their density adds. Between two Exclusive locks the nearer one wins",
+    "overlap_strength": "How strongly this lock claims skin it overlaps with others (0-4): the share goes by Strength "
+                        "/ distance from each root",
+    "overlap_edge": "0: the overlap blends from one lock to the other; 1: it is cut by distance, each part to the "
+                    "stronger claim",
+    "overlap_stack": "1: on another lock that stacks too, both grow at full density (they add); 0: the overlap is "
+                     "shared. Between a 1 and a 0 the overlap is shared",
 }
 
 DISPLAY_LABELS: dict[str, str] = {
@@ -137,7 +152,7 @@ UNDO_PREFIX = f"{config.HDA_LABEL}: "
 # t160 (077's speed round): settings a drag shows light (carried strands, no cook) and settings only the split reads
 # (a tick shows nothing; the release writes and splits once)
 CARRY_KEYS = ("width_mult", "depth_mult")
-SPLIT_ONLY_KEYS = ("root_spread_cm", "exclusive")
+SPLIT_ONLY_KEYS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack")
 
 # The defaults level is the tree's root group: every group sits inside it
 ALL_LOCKS = "All locks"
@@ -690,6 +705,11 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
                 "resettable": any(key in lv for lv in levels), "scale": SETTING_SCALE.get(key, 1.0),
                 "tip": SETTING_TIPS.get(key, ""), "choices": SETTING_CHOICES.get(key),
             })
+        by_key = {x["key"]: x for x in settings}
+        if all(k in by_key for k in OVERLAP_KEYS):
+            by_key["overlap_strength"]["preset"] = (
+                "mixed" if any(by_key[k]["mixed"] for k in OVERLAP_KEYS)
+                else logic.overlap_preset(*(float(by_key[k]["value"]) for k in OVERLAP_KEYS)))
         if kind == SEL_DEFAULTS:
             title, subtitle = ALL_LOCKS, f"{len(data.locks)} locks, a group or a lock can set its own value"
             details = [("Locks", f"{len(data.locks)}"), ("Below", "a group or a lock can set its own value")]
@@ -1040,6 +1060,31 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
             keep = (below["groups"] + below["locks"]) if below else []
             note = (f"; {_names(keep)} keep their own (Reset there to follow)" if keep else "")
             self.view.set_message(f"{SETTING_LABELS[key]} = {setting_text(key, value)} on {holder['name']}{note}")
+        return ok
+
+    def set_overlap_preset(self, name: str) -> bool:
+        """The overlap row's preset (`config.OVERLAP_PRESETS`) at the selection's own level, one undo step: Add sets
+        Stack 1 only; Blend / Split / Win set Strength, Edge and Stack."""
+        if name not in config.OVERLAP_PRESETS:
+            raise KeyError(name)
+        self._end_drag()
+        vals = dict(zip(OVERLAP_KEYS, config.OVERLAP_PRESETS[name]))
+        if name == "add":
+            vals = {"overlap_stack": 1.0}
+        holder: dict = {}
+
+        def change(data: model.GroomData):
+            _own, levels = self._own_level(data)
+            if not levels:
+                return False
+            for lv in levels:
+                lv.update(vals)
+            holder["name"] = self._selection_name(data)
+
+        label = OVERLAP_PRESET_LABELS[name]
+        ok = self._edit(f"{UNDO_PREFIX}Overlap {label} on {self._label_target()}", change)
+        if ok:
+            self.view.set_message(f"Overlap = {label} on {holder['name']}")
         return ok
 
     def reset_value(self, key: str) -> bool:
@@ -2325,6 +2370,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_overlay", controller.set_overlay)
     ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh
     ui.on("set_excluded", controller.set_excluded)
+    ui.on("set_overlap_preset", controller.set_overlap_preset)
     ui.on("can_drop", controller.plan_drop)
     ui.on("drop", controller.drop)
     # t147, the Goat's menus (layout A): lock row, group row, Give settings › Keep the name

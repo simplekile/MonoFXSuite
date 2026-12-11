@@ -115,6 +115,8 @@ from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
+    OVERLAP_PRESET_LABELS,
+    OVERLAP_PRESET_TIPS,
     PENDING_HELP,
     COLOR_BY_LABELS,
     DISPLAY_LABELS,
@@ -1467,6 +1469,58 @@ PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "E
 PREF_PROPS_TAB = "props_tab"
 
 
+class _OverlapPresets(QWidget):
+    """The overlap row's presets (mockup B, the user's pick 2026-12-09): "Preset" in the label column, then Add | Blend |
+    Split | Win; the one the values are lights (checked fill), "Custom" when the values match none, "mixed" when the
+    picked locks differ. A click calls `on_pick(name)` (one undo step)."""
+
+    def __init__(self, z: Sz, preset: str, label_w: int, on_pick: Callable[[str], None], compact: bool = False):
+        super().__init__()
+        self.setObjectName("OverlapPresets")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, z.px(4), 0, z.px(4))
+        lay.setSpacing(z.px(6 if compact else 10))
+        name = _label("Preset", "meta")
+        name.setFixedWidth(label_w)
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)   # as the setting rows
+        name.setToolTip("Where this lock's root area overlaps others: a starting point for Strength, Edge and Stack")
+        lay.addWidget(name)
+        seg = QHBoxLayout()
+        seg.setSpacing(z.px(2))
+        self.buttons: dict[str, QToolButton] = {}
+        for key, text in OVERLAP_PRESET_LABELS.items():
+            b = QToolButton()
+            b.setObjectName("OverlapPreset")
+            b.setCheckable(True)
+            b.setText(text)
+            b.setToolTip(OVERLAP_PRESET_TIPS[key])
+            b.setAccessibleName(f"Overlap preset {text}")
+            b.setMinimumHeight(z.px(28))   # 24 px hit target at the panel's smaller sizes too
+            b.setStyleSheet(
+                f"QToolButton#OverlapPreset {{ background: {BG_RAISED}; color: {TEXT_LABEL}; border: none;"
+                f" padding: {z.px(2)}px {z.px(8 if compact else 10)}px; font-size: {z.px(13)}px; }}"
+                f" QToolButton#OverlapPreset:hover {{ background: {BG_HOVER}; color: {TEXT_PRIMARY}; }}"
+                f" QToolButton#OverlapPreset:checked {{ background: {CHECK_ON}; color: {TEXT_PRIMARY};"
+                f" border-bottom: {z.px(3)}px solid {CHECK_MARK}; }}")
+            b.clicked.connect(lambda _c=False, k=key: (self.set_preset(self._preset), on_pick(k)))
+            self.buttons[key] = b
+            seg.addWidget(b)
+        lay.addLayout(seg)
+        self.state = _label("", "small")
+        lay.addWidget(self.state)
+        lay.addStretch(1)
+        self._preset = ""
+        self.set_preset(preset)
+
+    def set_preset(self, preset: str) -> None:
+        self._preset = preset or ""
+        for k, b in self.buttons.items():
+            b.setChecked(k == preset)
+        self.state.setText({"custom": "Custom", "mixed": "mixed"}.get(preset, ""))
+        self.state.setToolTip({"custom": "Strength, Edge and Stack match no preset",
+                               "mixed": "The picked locks have different values"}.get(preset, ""))
+
+
 class _FolderTabs(QWidget):
     """Houdini's parameter folder tabs: a row of tabs over a line in the button colour, the open one filled with it.
     Each tab may carry a count in the meta colour ("Settings  2 set", "Effects  4"). Clicking one calls
@@ -1585,7 +1639,7 @@ class _SettingRow(QWidget):
             lay.addWidget(self.combo, stretch=1)
         else:
             self.field = QLineEdit()
-            self.field.setFixedWidth(z.px(64 if compact else 84))
+            self.field.setFixedWidth(z.px(72 if compact else 84))   # 64 elided the "mixed" placeholder (t171)
             self.field.setFixedHeight(max(24, z.px(27)))
             self.field.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.field.setProperty("inherited", not own)
@@ -3103,7 +3157,12 @@ class GroomingUI(QWidget):
                 hint.setWordWrap(True)
                 hint.setContentsMargins(lw + z.px(14), 0, 0, z.px(4))
                 pl.addWidget(hint)
+            self._overlap_row = None
             for s in props.get("settings") or []:
+                if s["key"] == "overlap_strength" and s.get("preset") is not None:
+                    self._overlap_row = _OverlapPresets(z, s["preset"], lw,
+                                                        lambda k: self._fire("set_overlap_preset", k), compact)
+                    pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
             SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
@@ -3165,6 +3224,9 @@ class GroomingUI(QWidget):
                 return False
             for key, row in rows.items():
                 row.update_from(new[key])
+            orow = getattr(self, "_overlap_row", None)
+            if orow is not None and "overlap_strength" in new:
+                orow.set_preset(new["overlap_strength"].get("preset") or "")
         except RuntimeError:   # a row Qt deleted under its wrapper: build again
             self._in_place_miss = "a row was deleted"
             return False

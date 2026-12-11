@@ -17,7 +17,8 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 14     # 14 (the rename round, 2026-12-11): root area names (`root_spread_cm`, `exclusive`); Influence, Max
+SCHEMA = 15     # 15: the overlap sliders (`overlap_strength` / `_edge` / `_stack`; Exclusive On -> Win). 14 (the
+                # rename round, 2026-12-11): root area names (`root_spread_cm`, `exclusive`); Influence, Max
                 # reach, the old split's bake and Root area layers are gone; whorls are tagged by hand (`whorls`).
                 # An older file is read by one step that renames its keys (`migrate`): the tool is not in production,
                 # so nothing older is converted beyond that
@@ -36,10 +37,12 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
     # Root area (docs/plans/grooming_territory.md): the lock's root area is its root oval plus `root_spread_cm` walked
-    # along the skin; where root areas overlap the locks stack, unless `exclusive` (from config.ROOT_AREA_EXCLUSIVE_FROM)
-    # keeps the overlap for the lock
+    # along the skin; where root areas overlap, the overlap sliders decide (`logic.overlap_shares`): Strength (claim),
+    # Edge (0 blend, 1 split by distance), Stack (1 adds, the default; 0 shares the overlap)
     "root_spread_cm": config.ROOT_AREA_SPREAD_CM,
-    "exclusive": 0.0,
+    "overlap_strength": 1.0,
+    "overlap_edge": 0.0,
+    "overlap_stack": 1.0,
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -1659,6 +1662,10 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         d = {k: v for k, v in d.items() if k not in _GONE_SETTINGS}
         if isinstance(d.get("root_spread_cm"), (int, float)) and d["root_spread_cm"] < 0:
             del d["root_spread_cm"]
+        if "exclusive" in d:       # schema 14's Exclusive On / Off (2026-12-11): On becomes Strength 4, Edge 1, Stack 0,
+            ex = d.pop("exclusive")  # nearest to its old rule (takes the overlap, cut by distance x Strength)
+            if isinstance(ex, (int, float)) and ex >= 0.5:
+                d.update(overlap_strength=4.0, overlap_edge=1.0, overlap_stack=0.0)
         return d
 
     if "defaults" in raw:

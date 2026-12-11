@@ -1253,7 +1253,8 @@ def _regions_by_older_rule(node) -> bool:
 
 # what of a lock the split reads (Root area: root, oval, group, Spread, Take; `grooming_root_area` also finds a changed
 # lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
-_SPLIT_SETTINGS = ("root_spread_cm", "exclusive", "width_mult", "depth_mult", "length_mult")
+_SPLIT_SETTINGS = ("root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack", "width_mult", "depth_mult",
+                   "length_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 

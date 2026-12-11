@@ -77,6 +77,12 @@ lock to a drawn lock was ruled out: the hair would ride the head rigidly and los
   render. Measure disk per frame, render time, match against (a) (our locks follow the made mesh / bones, not the
   skin; our effects and sections are not stock hairgen), motion blur, viewport, the farm. Then pick the shot flow.
 
+## Root area overlap (the user's OK, 2026-12-11)
+
+- Exclusive became three sliders per lock with a Preset row (Add | Blend | Split | Win): Strength 0-4, Edge 0-1,
+  Stack 0-1. Rule and notes: `tools/fx/grooming/CLAUDE.md`, "Phase 2".
+- Later: a Strength mask layer (Strength x a painted layer per lock). This round Strength is a slider only.
+
 ## Order (the user, 2026-12-04)
 
 1. PR #64 (v0.2b) merged to main, then a release.

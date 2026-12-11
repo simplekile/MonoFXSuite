@@ -2419,6 +2419,24 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Accept: `accept_root_area.py` now checks the scene split in full by the rule, every local edit = the full rule
     (`off_rule` 0), Root spread 0 trims to the root area, six undos back; the bake / frozen-skin / migration checks
     (`accept_v02a` p4) are gone.
+  - Phase 2 (2026-12-11, the user's OK of the rule via lead 105): Exclusive is replaced by three sliders per lock, with a
+    Preset row above them (mockup B, `ui._OverlapPresets`: Add | Blend | Split | Win, "Custom" when the values match
+    none, "mixed" for a picked set that differs; a click is one undo step, `controller.set_overlap_preset`):
+    `overlap_strength` 0-4 (default 1), `overlap_edge` 0-1 (0), `overlap_stack` 0-1 (1). Presets
+    (`config.OVERLAP_PRESETS`): Add = Stack 1 (a click sets only Stack), Blend (1, 0, 0), Split (1, 1, 0), Win (4, 0, 0).
+    Rule (`logic.overlap_shares`, per prim over the locks that grow there): claim c = Strength x mask / d (d =
+    `oval_distance`), p = the largest 1 / (1 - Edge) of them, q = c^p, share f_k = q_k / (q_k + sum_j (1 - Stack_k x
+    Stack_j) q_j); `owner_div` = 1 / f (the HDA divides density by it), owners under `OVERLAP_MIN_SHARE` dropped.
+    Every lock Add gives f = 1, `owner_div` [1, 1, ...]: the split and the hair are byte-equal to Phase 1's Share
+    (checked on the four t174 scenes). Win next to an Add lock shares ~80 / 20 by claim. `_stacked_takes` /
+    `ROOT_AREA_STACKED*` / `exclusive_on` are gone: stacked locks now share by these sliders.
+  - The root leak guard (`take_keep`, `oval_take`, detail `root_area_exclusive_*`, names kept) is on for Split and Win
+    (`logic.keeps_roots_out`: Stack 0 and (Edge 1 or Strength > 1); Win keeps Edge 0 to share 80 / 20, so Strength
+    stands for it). Migration (SCHEMA 15): `exclusive` On -> Strength 4, Edge 1, Stack 0 (nearest the old Take,
+    shows "Custom"), Off -> nothing. With any Stack 0 lock the local split skips its oval-only shortcut (an oval moves
+    the claims wherever the lock grows). The lock key (`lock_key`) carries (Strength, Edge, Stack).
+  - Later (the user, 2026-12-11): a Strength mask layer (Strength x a painted layer per lock). This round Strength is a
+    slider only; `root_area_owners` already takes `mask` per lock for it.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

@@ -3,7 +3,7 @@ split rule, its local update and the Color by Root area view.
 
 The rule is `logic.root_area_*` (W1): a lock's root area is its root oval plus its Spread (`root_spread_cm`, walked along
 the skin; Root spread in the panel, default `config.ROOT_AREA_SPREAD_CM` 0), overlapping root areas Share unless a lock
-is Exclusive (`exclusive`). A mesh gives no root area (the user's call, 2026-12-08). Share adds: each owner keeps its full
+is set by the overlap sliders (Strength / Edge / Stack, `logic.overlap_shares`). A mesh gives no root area (the user's call, 2026-12-08). Share adds: each owner keeps its full
 density; Exclusive has an overlap alone, inside root ovals too; a Spread 0 lock's roots stay inside its root oval
 (`root_area_oval`, root_pick) (the user's calls after W4, 2026-12-08).
 
@@ -61,11 +61,13 @@ def _oval_tuple(oval) -> tuple:
     return (float(oval),)
 
 
-def lock_key(root, oval, group: str, spread, take: bool, strength: float, mask_digest: str) -> str:
+def lock_key(root, oval, group: str, spread, take: bool, overlap, mask_digest: str) -> str:
     """One lock's split inputs as text (what `root_area_inputs` records): a lock whose key differs is split again.
+    `take`: its root leak guard (`logic.keeps_roots_out`); `overlap`: (Strength, Edge, Stack), or a bare Strength.
     Python literals only, so `oval_changes` reads the oval back."""
+    ov = tuple(float(x) for x in overlap) if isinstance(overlap, (tuple, list)) else float(overlap)
     return repr((tuple(float(x) for x in root), repr(_oval_tuple(oval)), group,
-                 None if spread is None else float(spread), bool(take), float(strength), mask_digest))
+                 None if spread is None else float(spread), bool(take), ov, mask_digest))
 
 
 def oval_changes(changed, old_keys: dict, new_keys: dict) -> dict:
@@ -109,8 +111,9 @@ def inputs_before(changed, old_keys: dict, new_keys: dict, skip=()) -> dict:
             continue
         if ka[2] != kb[2] or ka[6] != kb[6]:
             continue
+        st = ka[5][0] if isinstance(ka[5], (tuple, list)) else ka[5]
         out[int(lid)] = (tuple(float(x) for x in ka[0]), logic.Oval(*ov) if len(ov) == 4 else float(ov[0]),
-                         bool(ka[4]), float(ka[5]))
+                         bool(ka[4]), float(st))
     return out
 
 
@@ -225,11 +228,14 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
              if lid in roots}
     groups_of = {lk.id: lk.group for lk in data.locks} if has_group else {lid: "" for lid in roots}
     uc = max(float(node.evalParm("unit_cm")), 1e-6)
-    spread, take, strength = {}, set(), {}
+    spread, take, strength, overlap = {}, set(), {}, {}
     for lid in roots:
         s = data.resolve(lid)
         spread[lid] = logic.root_area_spread_cm(float(s.get("root_spread_cm", config.ROOT_AREA_SPREAD_CM))) / uc
-        if logic.exclusive_on(float(s.get("exclusive", 0.0))):
+        st, ed, sk = logic.overlap_values(s)
+        strength[lid] = st
+        overlap[lid] = (ed, sk)
+        if logic.keeps_roots_out(st, ed, sk):
             take.add(lid)
     t1 = time.perf_counter()
     mask: dict = {}
@@ -237,12 +243,13 @@ def parts(node, data: model.GroomData, frozen=None, md=None) -> dict:
     for lid in roots:
         m = mask.get(lid)
         keys[lid] = lock_key(roots[lid], radii[lid], groups_of.get(lid, ""), spread[lid], lid in take,
-                             strength.get(lid, 1.0),
+                             (strength.get(lid, 1.0), *overlap.get(lid, (0.0, 1.0))),
                              _digest_kept(("mask", node.sessionId(), lid), m) if m is not None else "")
     need_adj = any(v > 0 for v in spread.values())
     adjacency = ga._scalp_adjacency(scalp, centroids, sinfo["vt"]) if need_adj else None
     return {"centroids": centroids, "prim_groups": prim_groups, "roots": roots, "radii": radii, "normals": normals,
             "groups_of": groups_of, "spread": spread, "take": frozenset(take), "strength": strength, "mask": mask,
+            "overlap": overlap,
             "keys": keys, "adjacency": adjacency, "scalp": scalp, "vt": sinfo["vt"],
             "times": {"inputs": round(t1 - t0, 4), "masks": round(time.perf_counter() - t1, 4)}}
 
@@ -292,8 +299,9 @@ def keys_hold(node, data: model.GroomData, named: set, frozen) -> bool:
         oval = logic.root_oval(axis, tan, normals[lid], 0.0, w, d)
         s = data.resolve(lid)
         cm = logic.root_area_spread_cm(float(s.get("root_spread_cm", config.ROOT_AREA_SPREAD_CM)))
+        st, ed, sk = logic.overlap_values(s)
         parts_of[lid] = (roots[lid], oval, data.lock(lid).group if has_group else "", cm / uc,
-                         logic.exclusive_on(float(s.get("exclusive", 0.0))), 1.0)
+                         logic.keeps_roots_out(st, ed, sk), (st, ed, sk))
         head = lock_key(*parts_of[lid], "")
         if not old[str(lid)].startswith(head[:-len("'')")]):
             return False
@@ -355,7 +363,7 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
             oval_only = oval_changes(rule_ch, old_keys, p["keys"])
             idx, own, lists, w, dv = logic.root_area_update(
                 p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"], p["spread"],
-                p["adjacency"], old_lists, rule_ch, p["take"], p["strength"], p["mask"], with_weights=True,
+                p["adjacency"], old_lists, rule_ch, p["overlap"], p["strength"], p["mask"], with_weights=True,
                 oval_only=oval_only, with_divs=True,
                 before=inputs_before(rule_ch, old_keys, p["keys"], skip=oval_only))
         else:
@@ -372,7 +380,7 @@ def update(node, data: model.GroomData, changed, full: bool = False) -> dict:
                                       p["spread"], p["adjacency"])
         lists = logic.root_area_reach_lists(reach, n)
         own, w, dv = logic.root_area_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"],
-                                            p["groups_of"], reach, p["take"], p["strength"], p["mask"],
+                                            p["groups_of"], reach, p["overlap"], p["strength"], p["mask"],
                                             with_divs=True)
         t2 = time.perf_counter()
         _write_full(node, data, p, frozen, own, lists, w, dv)

@@ -151,16 +151,20 @@ REGION_FOOTPRINT = 0.5
 # lock's default root area is its root oval plus this many cm walked along the skin (setting `root_spread_cm`, never below
 # 0). The one place the default is set
 ROOT_AREA_SPREAD_CM = 0.0
-ROOT_AREA_EXCLUSIVE_FROM = 0.5       # setting `exclusive`: Take (has an overlap alone) from this, else Share (adds its density)
-# t168 (Helen's hair_bang_07 under Exclusive, its roots split): Exclusive locks whose roots are stacked (either root inside
-# the other's root oval) both grow where the prim lies in their own oval, instead of the least d / e alone, which gave
-# a small oval rooted inside a large one the large lock's middle (logic.root_area_owners). On those prims each
-# owner's density is divided by their count (owner_div), so the stack is as dense as one lock (False: each adds)
-ROOT_AREA_STACKED = True
-ROOT_AREA_STACKED_DIVIDE = True
+# Overlap sliders (the user's pick of mockup B, 2026-12-09; rule OK'd 2026-12-11, `logic.overlap_shares`): per lock
+# Strength 0..OVERLAP_STRENGTH_MAX (its claim, x a mask later), Edge 0..1 (0 blend, 1 split by distance), Stack 0..1
+# (1 adds on another Stack 1 lock, 0 shares the overlap). A preset sets (Strength, Edge, Stack); Add sets Stack only.
+OVERLAP_STRENGTH_MAX = 4.0
+OVERLAP_MIN_SHARE = 1e-3       # an owner whose share of a prim is under this does not own it
+OVERLAP_PRESETS: dict[str, tuple[float, float, float]] = {
+    "add": (1.0, 0.0, 1.0),
+    "blend": (1.0, 0.0, 0.0),
+    "split": (1.0, 1.0, 0.0),
+    "win": (4.0, 0.0, 0.0),     # Edge as Blend: next to an Add lock it shares by claim, ~80 / 20
+}
 # Rule the stored split was made with (detail `root_area_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
-ROOT_AREA_RULE = 4     # 4 (v0.4): Root area (root oval + Spread, Share / Take); an older split is made again
+ROOT_AREA_RULE = 4     # 4 (v0.4): Root area (root oval + Spread; the overlap sliders give the same split for Add); an older split is made again
 # Color by Root area (grooming_root_area.set_view): skin no lock grows on, skin several locks share; root ovals lifted
 ROOT_AREA_BARE_CD = (0.32, 0.32, 0.34)
 ROOT_AREA_SHARED_CD = (0.95, 0.95, 0.95)

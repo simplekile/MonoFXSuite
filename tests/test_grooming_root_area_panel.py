@@ -46,7 +46,7 @@ def _strings(obj) -> list[str]:
     return []
 
 
-def test_exclusive_is_a_setting_and_root_spread_is_advanced(env) -> None:
+def test_overlap_sliders_are_settings_and_root_spread_is_advanced(env) -> None:
     _adapter, view, c = env
     for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_DEFAULTS),
                    lambda: c.select(ctl.SEL_GROUP, ["fringe"])):
@@ -54,13 +54,14 @@ def test_exclusive_is_a_setting_and_root_spread_is_advanced(env) -> None:
         props = view.props
         assert "root_area" not in props and "root_area_paint" not in props and "root_area_info" not in props
         keys = [s["key"] for s in props["settings"]]
-        assert "exclusive" in keys and "root_spread_cm" not in keys
+        assert keys[-3:] == ["overlap_strength", "overlap_edge", "overlap_stack"] and "root_spread_cm" not in keys
         adv = [s["key"] for s in props["advanced"]]
         assert adv == ["root_spread_cm"]                                  # Max reach hidden (t168)
-        take = next(s for s in props["settings"] if s["key"] == "exclusive")
-        assert take["label"] == "Exclusive" and [w for _v, w in take["choices"]] == ["Off", "On"]
-        assert take["value"] == 0.0                                  # Off by default
-        assert take["tip"].startswith("Where this lock overlaps others, only this lock grows.")
+        by = {s["key"]: s for s in props["settings"]}
+        assert [by[k]["label"] for k in ("overlap_strength", "overlap_edge", "overlap_stack")] == [
+            "Strength", "Edge", "Stack"]
+        assert by["overlap_strength"]["preset"] == "add" and by["overlap_stack"]["value"] == 1.0
+        assert by["overlap_strength"]["range"] == (0.0, 4.0) and not by["overlap_edge"].get("choices")
         spread = props["advanced"][0]
         assert spread["label"] == "Root spread" and spread["unit"] == "cm" and spread["value"] == 0.0
         assert "bald gaps" in spread["tip"] and "0: the root area only" in spread["tip"]

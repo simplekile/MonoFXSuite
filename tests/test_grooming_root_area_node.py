@@ -101,7 +101,7 @@ def test_a_full_split_on_a_node_with_no_split_makes_the_first_one(monkeypatch):
     monkeypatch.setattr(gt, "_ga", lambda: GA)
     monkeypatch.setattr(gt, "parts", lambda node, data, frozen=None: {
         "centroids": [(0.0, 0.0, 0.0)] * 2, "prim_groups": ["g", "g"], "roots": {1: (0.0, 0.0, 0.0)},
-        "radii": {1: 1.0}, "groups_of": {1: "g"}, "spread": {1: None}, "adjacency": None, "take": frozenset(),
+        "radii": {1: 1.0}, "groups_of": {1: "g"}, "spread": {1: None}, "adjacency": None, "take": frozenset(), "overlap": {},
         "strength": {}, "mask": {}, "divide": {}, "keys": {1: "k"}, "times": {}})
     monkeypatch.setattr(logic, "root_area_reach", lambda *a, **k: "reach")
     monkeypatch.setattr(logic, "root_area_reach_lists", lambda reach, n: [[1]] * n)

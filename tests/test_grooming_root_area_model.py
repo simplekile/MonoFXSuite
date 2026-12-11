@@ -19,13 +19,15 @@ def data_with_locks(n=3):
 
 def test_spread_default_is_one_value_in_config():
     assert model.BUILTIN_DEFAULTS["root_spread_cm"] == config.ROOT_AREA_SPREAD_CM == 0.0
-    assert model.BUILTIN_DEFAULTS["exclusive"] == 0.0
-    assert {"root_spread_cm", "exclusive"} <= set(model.SETTING_KEYS)
+    d = model.BUILTIN_DEFAULTS
+    assert (d["overlap_strength"], d["overlap_edge"], d["overlap_stack"]) == config.OVERLAP_PRESETS["add"]
+    assert {"root_spread_cm", "overlap_strength", "overlap_edge", "overlap_stack"} <= set(model.SETTING_KEYS)
 
 
-def test_take_reads_from_half():
-    assert not logic.exclusive_on(0.0) and not logic.exclusive_on(0.49)
-    assert logic.exclusive_on(0.5) and logic.exclusive_on(1.0)
+def test_overlap_values_clamp_to_their_ranges():
+    assert logic.overlap_values({}) == (1.0, 0.0, 1.0)
+    assert logic.overlap_values({"overlap_strength": 9.0, "overlap_edge": -1.0, "overlap_stack": 2.0}) == (
+        config.OVERLAP_STRENGTH_MAX, 0.0, 1.0)
 
 
 def schema9(locks=True, masks=()):
