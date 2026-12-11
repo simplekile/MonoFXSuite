@@ -1535,7 +1535,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   the "excluded" word is the include click (hover underline, tooltip "Click to include it again"; row menu Include
   and the Properties checkbox stay); stack checkboxes off / on / faint tick when the parent layer is off, on every
   stack row incl. effects. Still to draw: Isolate, Solo off, "(updating)", tool on, multi-select, group pages.
-  Trạng thái: ✅ picked (v12); ◐ 114 phase 3 started (the user: "Làm tiếp", 2026-12-11).
+  Trạng thái: ✅ picked (v12); ◐ 114 phase 3 (the user: "Làm tiếp", 2026-12-11): sub-step 1 Settings tab ✅ 820aedd + c934dff on PR #105 (sections, own / group marks + legend, Reset per row, PICKED_BAR token, Advanced gone; pytest 1531, grabs 0 overflow, contrast 5 pairs 5.6-12:1, no GUI); ○ 2 tree; ○ 3 footer, top bar, states.
 
 - **2026-12-10, panel redesign mockup v07 reviewed (design session, at the user's ask).** Lead's notes sent back: the
   overlap rows stay per-lock settings (inherited like Density), not a summary pointing to All locks; the activation
