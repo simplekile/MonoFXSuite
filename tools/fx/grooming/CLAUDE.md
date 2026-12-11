@@ -3041,6 +3041,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   the merge's default, as a plain merge gives); one of new / old having it and the other not -> False (plain merge).
   Check: hython `tests/houdini/grooming/accept_splice_missing_attr.py <suite>` (red before: "Invalid attribute name").
 
+- Stale lock selection (2026-12-11, the user's `IndexError` in `_value_and_source`, every poll tick): `poll` runs
+  `poll_spine` BEFORE the data-changed `refresh`, and `_show_tool_change` built `properties` from `self.selection`
+  while an undo (of a drawn lock, a merge) had already removed those locks. `_drop_gone_locks` now runs at the top of
+  `properties` and in `_show_tool_change` (gone ids leave, none left = SEL_NONE); `_value_and_source` returns the
+  builtin value on an empty list. `select`, `_follow_picks` and `_follow_state_locks` already filtered ids. Rule:
+  anything that renders the selection before `refresh` must drop gone ids first. Check:
+  `tests/test_grooming_controller.py::test_a_selection_naming_gone_locks_*` (red before).
 - Tree selection and the flash on a pick (t176, 2026-12-11, the user's test on Helen):
   - Ctrl+A (or a Shift range) selects every row, layer and stack rows too, and `_on_tree_selection` let a layer row
     win: the panel fell to the Automatic layer alone. Locks now win whenever the current row (the one clicked last)

@@ -522,11 +522,19 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         d.groups.sort(key=lambda g: g.id)
         return d.to_json()
 
-    def _drop_gone_selection(self, data: model.GroomData) -> None:
+    def _drop_gone_locks(self, data: model.GroomData) -> None:
+        """Lock ids that no longer exist leave the selection; none left = SEL_NONE. An undo can remove a lock
+        between two refreshes, and the poll's other readers (`poll_spine`) run before the refresh."""
         kind, ids = self.selection
         if kind == SEL_LOCKS:
             kept = tuple(i for i in ids if data.lock(i) is not None)
-            self.selection = (SEL_LOCKS, kept) if kept else (SEL_NONE, ())
+            if kept != tuple(ids):
+                self.selection = (SEL_LOCKS, kept) if kept else (SEL_NONE, ())
+
+    def _drop_gone_selection(self, data: model.GroomData) -> None:
+        kind, ids = self.selection
+        if kind == SEL_LOCKS:
+            self._drop_gone_locks(data)
         elif kind == SEL_GROUP and not any(lk.group == ids[0] for lk in data.locks) and data.group(ids[0]) is None:
             self.selection = (SEL_NONE, ())
         elif kind == SEL_ORPHAN:
@@ -665,6 +673,8 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
                 return data.defaults[key], "defaults", False
             return model.BUILTIN_DEFAULTS[key], "builtin", False
         values = [(data.resolve(i)[key], data.source_of(i, key)) for i in ids if data.lock(i) is not None]
+        if not values:       # no lock of the selection exists (callers drop them first; never raise in a poll)
+            return model.BUILTIN_DEFAULTS[key], "builtin", False
         value, source = values[0]
         same = (lambda a, b: choice_index(key, a) == choice_index(key, b)) if key in SETTING_CHOICES             else (lambda a, b: a == b)      # a menu: 0.7 and 1 are both Overlap, not "mixed"
         mixed = any(not same(v, value) for v, _s in values[1:])
@@ -676,6 +686,7 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         """What the properties column shows for the selection: a title, a slider per setting (value,
         where it comes from, whether Reset applies) and the measured values."""
         data = data or self.data()
+        self._drop_gone_locks(data)   # a poll must never raise on ids an undo removed
         kind, ids = self.selection
         if kind == SEL_LAYER:
             return self.layer_properties(data)
