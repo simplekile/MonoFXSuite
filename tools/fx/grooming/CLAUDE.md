@@ -2750,6 +2750,14 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     34 hair-cooked locks: own strands 0.40-0.79, never refused; hair_bang_01 before an edit of 0.5 / 1 / 2 / 3 / 8 cm
     0.59 / 0.74 / 1.23 / 1.70 / 2.77 (refused from 2 cm). The carry itself was right: a 6 cm bend in Hair display
     puts the carried strands within 0.21 cm (p90) of the real regrown ones.
+    The preview draws what the lock's display shows (t175, the user moving hair_bang_01 in Mesh display: "the guide
+    preview still shows, and it does not match the mesh preview"): strands only in Hair / Hair preview
+    (`carry.shows_strands`, the lock's mode by `carry.lock_mode` = its Display, its group's, else the node's, through
+    `adapter.display_modes`); Mesh and Guide display draw the spine and the carried outline. `fits` was not enough:
+    it judges against the outline's widest half-size over the whole lock, so a lock's older strands a width off its
+    thin tip still fit (live t175 scene: every lock passed, hair_bang_01's 8 held states at 0.79-0.91). Check: hython
+    `sandbox/.../t176_mesh_drag_preview/check_mesh_drag_preview.py` (Helen, hair_bang_01: 24 strands in Hair and Hair
+    preview, 0 in Mesh and Guide with the cache still holding them).
     The state's live ticks (mesh view, Live hair) run inside `adapter.live_writes()`: `write_data` stores the data and
     splits nothing (Helen root handle tick 0.26 -> 0.055 s, Goat 0.54 -> 0.14 s); the release writes once and splits.
     Found on the way: in 611a75d a live tick on an older scene baked the split, and the release put back the unbaked

@@ -1968,23 +1968,31 @@ def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_
     grooming_root_area.set_view(node, color_by == "root_area")
 
 
+def display_modes(node, lock_ids: Sequence[int]) -> dict[int, str]:
+    """{lock: the Display it is drawn in} (its own, its group's, else the node's drawn mode, `carry.lock_mode`); a lock
+    not in the data is left out."""
+    from tools.fx.grooming import carry
+    data = read_data(node)
+    p = node.parm(PARM_DISPLAY_EFF) or node.parm(PARM_DISPLAY)
+    node_mode = config.DISPLAY_MODES[int(p.eval())] if p is not None else "hair"
+    out: dict[int, str] = {}
+    for lid in lock_ids:
+        lk = data.lock(int(lid))
+        if lk is None:
+            continue
+        g = data.group(lk.group)
+        out[int(lid)] = carry.lock_mode(lk.display, g.display if g is not None else None, node_mode)
+    return out
+
+
 def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
     """B7' item 14: every one of these locks is drawn as its mesh now (its own Display, its group's, else the node's
     drawn mode): an Edit points drag then shows the made mesh live (nothing of the hair cooks in that view)."""
     ids = [int(i) for i in lock_ids]
     if not ids:
         return False
-    data = read_data(node)
-    node_mode = config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY_EFF))]         if node.parm(PARM_DISPLAY_EFF) is not None else config.DISPLAY_MODES[int(node.evalParm(PARM_DISPLAY))]
-    for lid in ids:
-        lk = data.lock(lid)
-        if lk is None:
-            return False
-        g = data.group(lk.group)
-        mode = lk.display or (g.display if g is not None else None) or node_mode
-        if mode != "mesh":
-            return False
-    return True
+    modes = display_modes(node, ids)
+    return len(modes) == len(ids) and all(m == "mesh" for m in modes.values())
 
 
 def set_isolate(node, lock_ids: Sequence[int] | None) -> None:
