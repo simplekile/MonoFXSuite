@@ -241,10 +241,17 @@ def test_a_move_or_scale_in_a_rotated_frame_is_not_a_rotate():
     assert pv.drag_mode(None, None) is None
 
 
-def test_view_rule_edit_forces_strong_on_the_others():
+def test_view_rule_edit_strong_on_the_others_when_xray_is_on():
     assert pv.view_rule("edit", [3, 9], [1, 2, 3]) == ([3], [3], True)
-    assert pv.view_rule("edit", [3], [1, 2, 3], xray_on=False) == ([3], [3], True)     # whatever the panel says
+    assert pv.view_rule("edit", [3], [1, 2, 3], xray_on=False) == (None, "all", False)  # the artist's off wins (t176)
     assert pv.view_rule("edit", [9], [1, 2, 3]) == (None, "all", False)
+
+
+def test_view_rule_edit_xray_off_is_the_whole_groom_as_strands_and_on_is_strong_again():
+    """t176: the panel's X off while Edit points is on must reach the viewport (it was forced to Strong)."""
+    off = pv.view_rule("edit", [3], [1, 2, 3], xray_on=False)
+    assert off[0] is None and off[1] == "all" and off[2] is False
+    assert pv.view_rule("edit", [3], [1, 2, 3], xray_on=True) == ([3], [3], True)
 
 
 def test_view_rule_select_is_the_panels_rule():
