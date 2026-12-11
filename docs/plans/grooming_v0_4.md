@@ -1590,7 +1590,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   its own menu's items (`pk.menu_own_items`); layout unchanged. pytest 1588 (guard red on #116); GUI (125's own Houdini,
   Goat scene, posted Qt events) 6 right-clicks in Select / Edit, no crash. Not checked: a real OS right-click, Helen.
   Trạng thái: ✅ PR #120 merged 186c428 (the user); test Houdini reopened on it (pid 45432), Detect + Measure 61, no
-  error; the user does the real right-click on Helen. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  error; the user does the real right-click on Helen. Session 125 archived (the user). 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
