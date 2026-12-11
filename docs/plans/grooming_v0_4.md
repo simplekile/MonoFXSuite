@@ -1627,7 +1627,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   replace Exclusive On/Off in the same session as the rename and the old-scene cleanup (after 108 / 109 land), so
   `territory_take` is renamed once. Mockups first (skill dcc-panel-design); default Stack 1 = today's Share. Exclusive
   On today = Stack 0 + a high Strength; 108's stacked rule (ca63f12) and the leak guard (af13ec9) are its base.
-  Trạng thái: ◐ 114 (phase 2).
+  Trạng thái: ? the user: how Strength / Edge / Stack combine (114's proposal in t174_rename_round_phase1.md: Win next to Add shares ~80/20), leak guard scope, Strength mask layer.
 
 - **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
   0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
@@ -1653,7 +1653,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   -> right-click **Make whorl** (named: Whorl 1, Crown...; several per groom), Add to / Remove from whorl, Delete
   whorl; centre = mean of its locks' roots on the skin (a handle later); the panel shows whorls as a set, Color by
   gets a whorl item; roots still on the sunflower within `WHORL_DISK_CM` 0.7 of the centre. An untagged lock is never
-  a whorl. Goes into the rename session after 108 / 109. Trạng thái: ◐ 114 (phase 1).
+  a whorl. Goes into the rename session after 108 / 109. Trạng thái: ✅ 114 PR #105 (menu, Color by Whorl); ○ whorl set in the tree, centre handle.
 
 - **2026-12-09, rename and drop old-scene code, after 108 / 109 land (the user: "Duyệt, làm sau 108/109"; the tool is
   not in production, old scenes need not open).** Names follow the panel: Territory / `territory_*` /
@@ -1664,7 +1664,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   `_LAST_SPLIT`, mesh limit); old-scene bake (`territory_bake`, `territory_baked`, baked `owner_div`, Root spread -1);
   old schema migrations (one migration renames old keys). Sandbox test scenes (Helen v01 / edited, Goat,
   helen_density) are re-saved once with the new tool and become the new baselines. 108's bake() fix dropped.
-  Trạng thái: ◐ 114 (phase 1, from main 46e248a).
+  Trạng thái: ✅ 114 phase 1 PR #105 6c7a5b2 (pytest 1522 after removed tests, accept root_area 22/22, no GUI; baselines re-saved in `t174_rename_round/work`; not merged).
 
 - **2026-12-09, overlap as sliders: direction kept, not built now (the user: "ok để vậy đi").** After the user's four
   modes (split / blend / win / add) left gaps, the lead proposed per-lock sliders instead of modes: Strength (claim,
