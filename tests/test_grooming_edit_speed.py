@@ -126,6 +126,7 @@ _CTX = "oval_ctx (whorl_tag, AUTO_OVAL_ATTRIBS): the owners of every prim round 
 _AUTO_OTHER_READS = {
     ("region_cut", "regions"): {"owner_div": _RK, "owner_w": _RK, "P": _RK, "<geometry>": _RK},
     ("region_frame", "regions"): {"lock_owners": _CTX, "group": _CTX + "; a point's group is the split's (rk)",
+                                  "owner_div": _RK + " (t168: a stacked Exclusive prim's oval samples divide by it)",
                                   "P": _RK, "<geometry>": _RK},
     ("region_frame", "frozen"): {"territory_take_locks": _CTX, "territory_oval": _CTX,
                                  "territory_oval_frames": _CTX + ", and the frames of the Exclusive ovals within reach"},

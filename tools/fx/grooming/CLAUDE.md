@@ -2695,6 +2695,42 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     preview) keeps it.
   - Still cooking on every edit in Mesh display: `made_mesh` (~65 ms on Helen), which makes every lock's mesh in one
     detail wrangle, density and other edits that change no mesh included. Not changed here.
+- t168, hair_bang_07's roots (lead 105 after the user's report, 2026-12-09; sandbox `tests/t168_bang07/`):
+  - Measure fan: a rail lock's strand (`rail_n` > 0, not flipped) kept hairgen's scatter point as its root.
+    `fit_to_lock` returned before writing any point and `strand_smooth`'s rail branch took `R[0]` from point 0, so the
+    root `fit_root` had moved (start roots, far roots, `root_at`) never reached the strand: roots under floating mesh
+    fanned back across the skin. Now `fit_to_lock` writes `fit_root` on point 0 of a rail strand and `strand_smooth`
+    starts the rail path from `root`. The user's scene: joins past 0.25 of the lock 1,783 -> 104, root corners over
+    60 deg 8,182 -> 2,359, tips over 60 deg 106 -> 80, strand count the same; Helen (`t165_loops/py/hair.py`) over
+    60 deg 134 -> 132; a groom without rails byte-equal. Check: `tests/test_grooming_rail_roots.py`.
+  - Exclusive on stacked locks (`config.TERRITORY_STACKED`): Take gave each prim to the lock with least d / e, so two
+    locks of one group whose root lies inside the other's oval (fringe layers) cut each other's oval in two, and a
+    width edit moved that cut: the roots split. Now a Take lock also keeps the prims of its own oval (d <= 1) that a
+    stacked partner won (`logic._stacked_takes`: same group, either root inside the other's oval); side-by-side locks
+    are split as before. On such a prim `owner_div` is the owner count (`TERRITORY_STACKED_DIVIDE`; False adds, +5 %
+    strands), and `region_frame` divides its oval samples by it. The live scene: locks owning under half of their
+    oval 38 -> 1, oval roots with no skin 529 -> 4, strands 102,360 -> 102,563, bang_07 17 / 17 of its oval.
+    Check: `tests/test_grooming_territory.py` (t168 tests), accept_v03 step `territory`.
+  - Seen, not changed: `region_join`'s measured branch takes the card as a round tube of radius width / 2, so a wide
+    flat card counts skin up to ~3 cm away as under it (bang_07, Spread no limit: 54 prims). A width x thickness box
+    was tried: strands -6 %, hair_base_08 over 60 deg 132 -> 188; dropped.
+  - The stacked rule above is its own commit (ca63f12), on hold (the lead, 2026-12-09: the user is redesigning overlap
+    as per-lock modes): revert it to drop it.
+  - Max reach (`max_reach_cm`) is hidden (`controller.HIDDEN_SETTINGS`): the Territory rule never reads it. Stored values
+    stay. A new drawn lock copies its neighbour's Exclusive and Root spread (`logic.NEIGHBOUR_SETTINGS`), never a
+    negative Root spread (a bake's mark).
+  - Exclusive keeps every root of the other locks of its group out of its root oval, whatever their Root spread (the
+    lead for the user, 2026-12-09). Before, a Share lock with Root spread > 0 put roots inside (helen_edited,
+    hair_bang_07 Exclusive, the rest of its group Share at 1 cm: 2,363 roots of 18 locks): the split takes the Exclusive
+    lock's skin prims by their centre, but such a lock is not laid on its oval samples (`oval_only`): hairgen scattered
+    on its edge prims partly inside the oval and `root_pick` laid start / far roots on the whole skin. Now the split
+    writes every Exclusive lock's root oval (detail `territory_take_frames`, with `territory_take_locks`; any Root
+    spread), `whorl_tag` gives each lock that is not Exclusive those of its group (prim array `take_ex`, in the key
+    only when not empty), and the loop's `take_keep` (after `roots_out`, before `root_spread`) drops every root whose
+    `root_at` lies in one (the rule's oval test, depth through the skin included): scattered, start, far, whorl and
+    layer roots alike, so the lock's count follows the skin it keeps. After: 0 roots. A groom without Exclusive locks
+    is byte-equal (helen_edited, helen_density_hand, single thread). Check: `tests/test_grooming_take_keep.py` (the VEX
+    oval = `logic.oval_distance`), sandbox `t168_bang07/scripts/intrude2.py`.
 - Quick shade (t166, layout C, the user's picks 2026-12-09; sandbox `tests/t166_shading/`, `NOTES.md` there):
   XGen / Ornatrix style viewport hair, not Karma's look (the Karma look test is dropped for now).
   - What the Houdini 22 viewport does (measured in the GUI, t166): it is Vulkan only, with no GLSL. A MaterialX

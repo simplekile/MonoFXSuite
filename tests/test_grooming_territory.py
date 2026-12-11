@@ -322,3 +322,46 @@ def test_a_root_move_of_a_baked_lock_redecides_its_skin_and_ovals_only():
     idx, _o, _l = logic.territory_update(P, G, roots2, radii, gof, spread, adj, lists0, {1}, mask=mask,
                                          before={1: (roots[1], radii[1], False, 1.0)})
     assert set(idx) == set(range(3, 10))
+
+
+# ---- t168: stacked Exclusive locks (Helen's hair_bang_07, its roots split under Exclusive) ----
+
+def _stack(monkeypatch, on=True, divide=True):
+    from tools.fx.grooming import config
+    monkeypatch.setattr(config, "TERRITORY_STACKED", on)
+    monkeypatch.setattr(config, "TERRITORY_STACKED_DIVIDE", divide)
+    P, G, adj = strip(50)
+    # 7: a wide oval (bang_07); 2: a small one on the same root (bang_01, a lower id wins the tie at d 0); 3: a small
+    # one rooted inside 7's oval; 4 / 5: side by side
+    roots = {7: (10.0, 0, 0), 2: (10.0, 0, 0), 3: (13.0, 0, 0), 4: (30.0, 0, 0), 5: (33.5, 0, 0)}
+    radii = {7: oval(4.5), 2: oval(1.5), 3: oval(1.5), 4: oval(2.5), 5: oval(2.5)}
+    spread = {lid: 0.0 for lid in roots}
+    return owners_of(P, G, adj, roots, radii, spread, take=set(roots), with_divs=True)
+
+
+def test_today_a_small_oval_rooted_inside_takes_the_wide_locks_middle(monkeypatch):
+    own, _w, _d = _stack(monkeypatch, on=False)
+    mine = [i for i, o in enumerate(own) if 7 in o]
+    assert 10 not in mine and len(mine) < 9                 # the root and the middle went to 2 / 3
+
+
+def test_stacked_exclusive_locks_each_keep_their_whole_oval(monkeypatch):
+    own, _w, divs = _stack(monkeypatch)
+    assert [i for i, o in enumerate(own) if 7 in o] == list(range(6, 15))     # all of 7's oval, one piece
+    assert [i for i, o in enumerate(own) if 2 in o] == [9, 10, 11]
+    assert [i for i, o in enumerate(own) if 3 in o] == [12, 13, 14]
+    assert sorted(own[10]) == [2, 7] and divs[10] == [2.0, 2.0]                # divided: as dense as one lock
+    assert own[7] == [7] and divs[7] == []
+
+
+def test_stacked_exclusive_locks_add_when_asked(monkeypatch):
+    own, _w, divs = _stack(monkeypatch, divide=False)
+    assert sorted(own[13]) == [3, 7] and divs[13] == [1.0, 1.0]
+
+
+def test_side_by_side_exclusive_locks_still_cut_their_overlap(monkeypatch):
+    """roots outside each other's oval: one owner a prim, as before (least d / e)"""
+    own, _w, _d = _stack(monkeypatch)
+    for i in range(28, 36):
+        assert len(own[i]) == 1
+    assert own[31] == [4] and own[32] == [5]

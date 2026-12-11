@@ -2089,7 +2089,11 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
          prim of the whole scalp, default 1; inside its own oval e is its Strength);
       2. where a Take lock (`take`) grows, the Take lock with the least d / e has the prim alone (d in its oval's frame,
          `oval_distance`, <= 1 inside its oval; a tie to the lowest id), inside root ovals too: a Share lock does not
-         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap);
+         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap); with
+         `config.TERRITORY_STACKED` a Take lock STACKED with that winner (either root inside the other's root oval,
+         `_stacked_takes`) also grows there when the prim lies in its own oval, so a lock keeps the middle of its root
+         oval under fringe locks rooted on it (t168, Helen's hair_bang_07: 8 of its 17 oval prims, in 2 pieces); on such
+         a prim each owner's density is divided by their count (`TERRITORY_STACKED_DIVIDE`, divs), else each adds;
       3. elsewhere every Share lock that grows there owns the prim, and each keeps its own full density: an overlap of
          two Share locks is as dense as both added together (the user's call, 2026-12-08: Share adds, it does not split).
     Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e, [] where
@@ -2155,6 +2159,7 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
     keep = ~is_take
     tk = np.nonzero(is_take)[0]
+    stacked = np.zeros(m, dtype=bool)
     if len(tk):
         with np.errstate(divide="ignore", invalid="ignore"):
             score = np.where(e[tk] > 0.0, d[tk] / np.where(e[tk] > 0.0, e[tk], 1.0), np.inf)
@@ -2162,6 +2167,16 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
         first = np.ones(len(o), dtype=bool)
         first[1:] = k[tk][o][1:] != k[tk][o][:-1]
         keep[tk[o[first]]] = True
+        if config.TERRITORY_STACKED:
+            stk = _stacked_takes(np, roots, radii, groups_of, sorted(set(lk[tk].tolist())))
+            if stk:
+                win = np.full(m, -1, dtype=np.int64)
+                win[k[tk][o[first]]] = lk[tk][o[first]]
+                for j in tk[~keep[tk]].tolist():
+                    w = int(win[k[j]])
+                    if d[j] <= 1.0 and (min(int(lk[j]), w), max(int(lk[j]), w)) in stk:
+                        keep[j] = True
+                        stacked[k[j]] = True
         has_take = np.zeros(m, dtype=bool)
         has_take[k[tk]] = True
         keep &= is_take | ~has_take[k]
@@ -2179,12 +2194,30 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
         weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
         if with_divs:
             bs = bb[a:b]
-            if len(ws) < 2 or all(bs):
+            if stacked[j] and len(ws) > 1:
+                divs.append([float(len(ws)) if config.TERRITORY_STACKED_DIVIDE else 1.0] * len(ws))
+            elif len(ws) < 2 or all(bs):
                 divs.append([])
             else:
                 sb = sum(w for w, x in zip(ws, bs) if x)
                 divs.append([sb / max(w, 1e-12) if x else 1.0 for w, x in zip(ws, bs)])
     return (owners, weights, divs) if with_divs else (owners, weights)
+
+
+def _stacked_takes(np, roots, radii, groups_of, lids) -> set:
+    """Pairs (a, b), a < b, of the Take locks `lids` of one group whose roots are stacked: either root inside the
+    other's root oval."""
+    out = set()
+    for i, a in enumerate(lids):
+        ra = np.asarray(roots[a], dtype=np.float64)[None, :]
+        for b in lids[i + 1:]:
+            if groups_of.get(a, "") != groups_of.get(b, ""):
+                continue
+            rb = np.asarray(roots[b], dtype=np.float64)[None, :]
+            if (_oval_distance_rows(rb, roots[a], radii.get(a, 0.0))[0] <= 1.0
+                    or _oval_distance_rows(ra, roots[b], radii.get(b, 0.0))[0] <= 1.0):
+                out.add((a, b))
+    return out
 
 
 def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
@@ -2727,11 +2760,14 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
 # up to 6.2 cm from its 2 x 0.6 cm oval (98 % of its roots outside it) and covered the forehead. Forcing Compete and
 # Influence 1 instead (the first build) fixed the forehead but on the crown, among locks at 0, the skin they give up
 # went to the new lock: 8,999 strands, 99 % outside its oval (the lead's call, 2026-12-08: the neighbour's values).
-NEIGHBOUR_SETTINGS: tuple[str, ...] = ("influence_mode", "influence", "max_reach_cm")
+# t168 (the lead, 2026-12-09): Influence, its mode and Max reach decide nothing under Territory; what decides a root
+# area today is Exclusive (`territory_take`) and Root spread (`spread_cm`). A neighbour's Root spread below 0 (no limit)
+# is a bake's mark of an older split, not a choice: never copied (the new lock keeps the rule).
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("territory_take", "spread_cm")
 
 
 def drawn_neighbour(root, group: str, locks) -> int | None:
-    """The lock a new drawn lock takes its Max reach from: the nearest root of its own group, else the nearest root
+    """The lock a new drawn lock takes its Exclusive and Root spread from: the nearest root of its own group, else the nearest root
     of any lock. `locks`: (id, group, root) with root None for a lock without one. None when no lock has a root."""
     best: dict[bool, tuple[float, int]] = {}
     for lid, g, r in locks:
@@ -2750,7 +2786,10 @@ def new_drawn_overrides(own: dict[str, float], neighbour: dict[str, float] | Non
     resolved settings `own` (All locks, its group) do not already give. No neighbour: none (All locks' values)."""
     if neighbour is None:
         return {}
-    return {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+    out = {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
+    if out.get("spread_cm", 0.0) < 0:
+        del out["spread_cm"]
+    return out
 
 
 def share_outside_oval(P, owners, lock_id: int, root, fp, weights=None) -> float | None:

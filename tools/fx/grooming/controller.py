@@ -98,12 +98,13 @@ def setting_text(key: str, value: float) -> str:
 
 # v0.4 root areas (docs/plans/grooming_territory.md; the user, 2026-12-08: no more Territory layers or section):
 # Exclusive (`territory_take`) is a setting like Density; Root spread (`spread_cm`, default 0) sits under Advanced,
-# folded, with Max reach, which shows only on a row whose level sets its own (t152's rule, C)
-ADVANCED_SETTINGS: tuple[str, ...] = ("spread_cm", "max_reach_cm")
-OWN_ONLY_SETTINGS: tuple[str, ...] = ("max_reach_cm",)
-# Influence, its mode (Compete / Overlap) and the Influence layer were replaced by Territory: stored values of older
+# folded
+ADVANCED_SETTINGS: tuple[str, ...] = ("spread_cm",)
+OWN_ONLY_SETTINGS: tuple[str, ...] = ()
+# Influence, its mode (Compete / Overlap) and the Influence layer were replaced by Territory, and so was Max reach
+# (t168: the Territory rule never reads `max_reach_cm`; it was under Advanced and did nothing): stored values of older
 # scenes are kept (schema 10 bakes their split) but the panel lists them nowhere
-HIDDEN_SETTINGS: tuple[str, ...] = ("influence", "influence_mode")
+HIDDEN_SETTINGS: tuple[str, ...] = ("influence", "influence_mode", "max_reach_cm")
 # A stored value below 0 read as a word: Root spread -1 = no limit (what the bake of an older scene's split sets)
 NEGATIVE_WORDS: dict[str, str] = {"spread_cm": "no limit"}
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "max_reach_cm": "cm",
