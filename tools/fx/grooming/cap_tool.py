@@ -334,3 +334,136 @@ __all__ = [
     "ring_lines", "ring_handle", "ring_under", "part_from_stroke", "part_length_cm", "ShellView", "VIEW",
     "layer_text", "key_text", "lock_count_text", "shell_rows", "cap_properties", "keys_problem",
 ]
+
+
+# ------------------------------------------------------------------------------------------------ the Cap tool
+class CapSession:
+    """The Cap tool's gestures, Houdini-free. The viewer state hands it what the mouse hits (a skin point in the
+    node's space or None, the mouse in viewport px with y UP as Houdini gives it, each ring's polylines on screen) and
+    does what it answers: {"write": (adapter function, kwargs) | None, "message": str, "exit": bool}. A write is one
+    undo step; a drag writes once, on release, and shows its keys meanwhile (`preview`).
+
+      no cap picked:  click on the scalp = a new cap with its crown there;
+      a cap picked:   drag a ring up / down = that key's height; Shift + drag = its distance (where the mouse is on
+                      the scalp); click on the scalp off the rings = a key there; Ctrl + click = the crown moves there;
+                      Del (a ring under the mouse) = that key goes; P = the next drag on the scalp is the part;
+                      Enter / Esc = done."""
+
+    def __init__(self, cm_per_unit: float, ui_scale: float = 1.0) -> None:
+        self.cm = float(cm_per_unit)
+        self.scale = float(ui_scale)
+        self.drag: dict | None = None
+        self.part_mode = False
+        self.hover: int | None = None
+        self.preview: list[list[float]] | None = None
+
+    @staticmethod
+    def _act(write=None, message: str = "", exit: bool = False) -> dict:
+        return {"write": write, "message": message, "exit": exit}
+
+    def ring_at(self, rings_2d, mouse) -> int | None:
+        return ring_under(rings_2d, mouse, RING_PICK_PX * self.scale)
+
+    def keys_now(self, shell) -> list[list[float]]:
+        return self.preview if self.preview is not None else [list(k) for k in shell.keys]
+
+    def hover_at(self, shell, rings_2d, mouse) -> str:
+        """Mouse moved with no button: the ring under it (HUD text, or "")."""
+        self.hover = self.ring_at(rings_2d, mouse) if shell is not None else None
+        if self.hover is None:
+            return ""
+        r, h = sorted(shell.keys)[self.hover]
+        return key_text(r, h)
+
+    def press(self, shell, mouse, skin_hit, rings_2d, shift: bool = False, ctrl: bool = False) -> dict:
+        if shell is None:
+            if skin_hit is None:
+                return self._act(message="Click the crown of the new cap on the scalp")
+            return self._act(("add_cap", {"crown": [float(c) for c in skin_hit]}))
+        if self.part_mode:
+            if skin_hit is None:
+                return self._act(message="Start the part on the scalp")
+            self.drag = {"kind": "part", "stroke": [list(map(float, skin_hit))]}
+            return self._act()
+        if ctrl:
+            if skin_hit is None:
+                return self._act(message="Ctrl + click the new crown on the scalp")
+            return self._act(("set_cap", {"shell_id": shell.id, "crown": [float(c) for c in skin_hit],
+                                          "step": "crown"}))
+        i = self.ring_at(rings_2d, mouse)
+        keys = sorted([list(k) for k in shell.keys])
+        if i is not None:
+            self.drag = {"kind": "distance" if shift else "height", "i": i, "y0": float(mouse[1]),
+                         "h0": keys[i][1]}
+            self.preview = keys
+            return self._act(message=key_text(*keys[i]))
+        if skin_hit is None:
+            return self._act()
+        got = add_key(keys, distance_cm(shell.crown, skin_hit, self.cm))
+        if got is None:
+            return self._act(message=f"A cap has {KEYS_MAX} keys at most, {KEY_GAP_CM:g} cm apart at least")
+        new, i = got
+        return self._act(("set_cap", {"shell_id": shell.id, "keys": new, "step": "keys",
+                                      "what": f"key {i + 1} added"}))
+
+    def move(self, shell, mouse, skin_hit) -> dict:
+        d = self.drag
+        if d is None or shell is None:
+            return self._act()
+        if d["kind"] == "part":
+            if skin_hit is not None:
+                last = np.asarray(d["stroke"][-1])
+                if np.linalg.norm(np.asarray(skin_hit) - last) * self.cm >= PART_STEP_CM / 4:
+                    d["stroke"].append(list(map(float, skin_hit)))
+            return self._act()
+        keys = self.preview or sorted([list(k) for k in shell.keys])
+        i = d["i"]
+        if d["kind"] == "height":
+            up = float(mouse[1]) - d["y0"]                      # Houdini's y goes up: up = higher
+            keys = set_height(keys, i, drag_height(d["h0"], -up, self.scale))
+        elif skin_hit is not None:
+            keys = move_key(keys, i, distance_cm(shell.crown, skin_hit, self.cm))
+        self.preview = keys
+        return self._act(message=key_text(*keys[i]))
+
+    def release(self, shell) -> dict:
+        d, self.drag = self.drag, None
+        if d is None or shell is None:
+            self.preview = None
+            return self._act()
+        if d["kind"] == "part":
+            self.part_mode = False
+            if len(d["stroke"]) < PART_POINTS_MIN:
+                return self._act(message="Drag along the scalp for the part")
+            return self._act(("set_part_stroke", {"shell_id": shell.id, "stroke": d["stroke"]}))
+        keys, self.preview = self.preview, None
+        if keys is None or keys == sorted([list(k) for k in shell.keys]):
+            return self._act()
+        i = d["i"]
+        what = (f"key {i + 1} at {keys[i][0]:g} cm" if d["kind"] == "distance" else f"key {i + 1} {keys[i][1]:g} mm")
+        return self._act(("set_cap", {"shell_id": shell.id, "keys": keys, "step": "keys", "what": what}))
+
+    def key(self, shell, name: str) -> dict | None:
+        """A key pressed (lower case, "enter", "esc", "delete"); None = not the Cap tool's."""
+        if name in ("enter", "esc"):
+            if self.drag is not None:                           # Esc mid-drag: the drag goes, the tool stays
+                self.drag, self.preview = None, None
+                return self._act(message="Drag cancelled")
+            if self.part_mode:
+                self.part_mode = False
+                return self._act(message="Part: off")
+            return self._act(exit=True)
+        if shell is None:
+            return None
+        if name == "p":
+            self.part_mode = not self.part_mode
+            return self._act(message="Part: drag along the scalp where the hair parts" if self.part_mode
+                             else "Part: off")
+        if name in ("delete", "backspace") and self.hover is not None:
+            new = remove_key(sorted([list(k) for k in shell.keys]), self.hover)
+            if new is None:
+                return self._act(message=f"A cap keeps {KEYS_MIN} keys at least")
+            i, self.hover = self.hover, None
+            return self._act(("set_cap", {"shell_id": shell.id, "keys": new, "step": "keys",
+                                          "what": f"key {i + 1} removed"}))
+        return None

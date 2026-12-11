@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops"}
+ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state"}
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -115,7 +115,7 @@ def cap_numbers(cap, spines_, groups):
 
 
 # ------------------------------------------------------------------------------------------------ cap
-if "cap" in ONLY or "undo" in ONLY or "ops" in ONLY:
+if ONLY & {"cap", "undo", "ops"}:
     t0 = time.perf_counter()
     res, added = one_step(lambda: ga.add_cap(node, CROWN), "add_cap")
     C.add("cap_add_one_step", len(added) == 1 and added[0].startswith(config.UNDO_SHELL["add_cap"]), added,
@@ -217,6 +217,65 @@ if "cap" in ONLY or "undo" in ONLY or "ops" in ONLY:
             hou.undos.performRedo()
         sh = ga.read_data(node).shell(sid)
         C.add("redo_puts_them_back", sh is not None, None if sh is None else sh.keys, "the cap again")
+
+# ------------------------------------------------------------------------------------------------ state
+if "state" in ONLY:
+    # the Cap tool's viewport side without a GUI: its rings and its gestures' writes, through a stand-in for the
+    # viewer state (no drawables: `redraw` is left out); screen = x, y of node space x 1000 (a front view)
+    from apps.houdini import grooming_cap_state as cs
+
+    class Stub:
+        def __init__(self):
+            self.node, self.unit, self.cur = node, U, None
+            self.cap_rings = []
+
+        def _matrix(self):
+            M = np.zeros((4, 4))
+            M[0, 0] = M[1, 1] = 1000.0
+            M[3, 3] = 1.0
+            return M, (1000, 1000)
+
+    from apps.houdini import grooming_points_state as ps
+    said = []
+    ps._say = lambda text, important=False: said.append(text)      # hython has no status line
+    cs.redraw = lambda state: setattr(state, "cap_rings", cs.rings_3d(state, cs._picked(state)) if cs._picked(state)
+                                      else [])
+    st = Stub()
+    cs.CAP["node"], cs.CAP["session"] = node.path(), ct.CapSession(U)
+    cap_tool_view = ct.VIEW
+    cap_tool_view.picked = None
+    before = labels()
+    s = cs.session()
+    cs._do(st, s.press(None, (0, 0), np.array(CROWN), []))
+    sid = cap_tool_view.picked
+    C.add("state_click_makes_a_cap", sid is not None and len(labels()) == len(before) + 1, sid, "one step, picked")
+    sh = ga.read_data(node).shell(sid)
+    rings = cs.rings_3d(st, sh)
+    worst = 0.0
+    for (r, h), lines in zip(sorted(sh.keys), rings):
+        if r <= 0.05 or not lines:
+            continue
+        cap = cs._cap_mesh(st, sh)
+        P = np.concatenate(lines)
+        tri, u, v, layer, _off = cap.coords(P)                     # where each ring point stands on the cap
+        w = np.stack([1 - u - v, u, v], 1)
+        r_here = np.einsum("ik,ik->i", w, cap.r_cm[cap.T[tri]])
+        worst = max(worst, float(np.abs(r_here - r).max()), float(np.abs(layer - 1.0).max()))
+    C.add("state_rings_at_their_keys", all(len(l) for l in rings) and worst < 0.05, round(worst, 4),
+          "every key a ring, at the key's distance (cm) and on layer 1, within 0.05")
+    r2 = cs.rings_2d(st, rings)
+    target = r2[2][0][len(r2[2][0]) // 2]
+    k0 = [list(k) for k in sorted(sh.keys)]
+    s.hover = None
+    cs._do(st, s.press(sh, tuple(target), None, r2))
+    C.add("state_press_on_a_ring_takes_it", s.drag is not None and s.drag.get("i") == 2, s.drag, "ring 3")
+    s.move(sh, (target[0], target[1] + 10), None)
+    n = len(labels())
+    cs._do(st, s.release(sh))
+    sh = ga.read_data(node).shell(sid)
+    C.add("state_ring_drag_one_step", len(labels()) == n + 1 and sorted(sh.keys)[2][1] == k0[2][1] + 5,
+          sorted(sh.keys)[2], f"{k0[2][1] + 5} mm, one step")
+    cs.CAP["node"], cs.CAP["session"] = "", None
 
 C.write(done=True)
 print("passed" if all(i["pass"] is not False for i in C.items) else "FAILED", [i["item"] for i in C.items

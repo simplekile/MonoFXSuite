@@ -125,3 +125,84 @@ def test_duplicate_shell():
     cap = d.add_cap([0, 1.7, 0], KEYS, "Cap")
     copy = d.duplicate_shell(cap.id)
     assert copy.name == "Cap copy" and copy.keys == cap.keys and copy.id != cap.id
+
+
+# ------------------------------------------------------------------------------------------------ CapSession
+def _cap():
+    d = model.GroomData()
+    return d.add_cap([0.0, 1.7, 0.0], KEYS, "Cap")
+
+
+RINGS = [[np.array([[0, 100 + 20 * i], [200, 100 + 20 * i]])] for i in range(4)]   # ring i at y = 100 + 20 i
+
+
+def test_session_click_with_no_cap_makes_one_at_the_crown():
+    s = ct.CapSession(100.0)
+    act = s.press(None, (0, 0), np.array([0.0, 1.7, 0.01]), [])
+    assert act["write"] == ("add_cap", {"crown": [0.0, 1.7, 0.01]})
+    assert s.press(None, (0, 0), None, [])["write"] is None
+
+
+def test_session_ring_drag_up_raises_its_key_and_writes_once_on_release():
+    s, cap = ct.CapSession(100.0), _cap()
+    assert s.press(cap, (50, 120), None, RINGS)["write"] is None          # ring 1 (6 cm, 18 mm)
+    s.move(cap, (50, 130), None)                                          # 10 px up: +5 mm
+    assert s.keys_now(cap)[1] == [6.0, 23.0] and cap.keys[1] == [6.0, 18.0]
+    act = s.release(cap)
+    assert act["write"][0] == "set_cap" and act["write"][1]["keys"][1] == [6.0, 23.0]
+    assert act["write"][1]["what"] == "key 2 23 mm" and s.preview is None
+
+
+def test_session_shift_drag_moves_the_key_to_where_the_mouse_is_on_the_scalp():
+    s, cap = ct.CapSession(100.0), _cap()
+    s.press(cap, (50, 140), None, RINGS, shift=True)                      # ring 2 (12 cm)
+    s.move(cap, (60, 140), np.array([0.0, 1.7, 0.10]))                    # 10 cm from the crown
+    assert s.release(cap)["write"][1]["keys"][2] == [10.0, 15.0]
+
+
+def test_session_a_drag_that_changes_nothing_writes_nothing():
+    s, cap = ct.CapSession(100.0), _cap()
+    s.press(cap, (50, 120), None, RINGS)
+    assert s.release(cap)["write"] is None
+
+
+def test_session_click_off_the_rings_adds_a_key_or_says_why_not():
+    s, cap = ct.CapSession(100.0), _cap()
+    act = s.press(cap, (50, 400), np.array([0.0, 1.7, 0.09]), RINGS)
+    assert act["write"] is None and "4 keys at most" in act["message"]
+    cap.keys = KEYS[:3]
+    act = s.press(cap, (50, 400), np.array([0.0, 1.7, 0.09]), RINGS)
+    assert act["write"][1]["keys"][2][0] == 9.0 and act["write"][1]["what"] == "key 3 added"
+
+
+def test_session_ctrl_click_moves_the_crown_and_del_removes_the_hovered_key():
+    s, cap = ct.CapSession(100.0), _cap()
+    act = s.press(cap, (5, 5), np.array([0.0, 1.71, 0.0]), RINGS, ctrl=True)
+    assert act["write"] == ("set_cap", {"shell_id": cap.id, "crown": [0.0, 1.71, 0.0], "step": "crown"})
+    assert s.hover_at(cap, RINGS, (50, 141)) == "12 cm from the crown, 15 mm"
+    act = s.key(cap, "delete")
+    assert act["write"][1]["keys"] == [KEYS[0], KEYS[1], KEYS[3]]
+    cap.keys = KEYS[:3]
+    s.hover_at(cap, RINGS, (50, 100))
+    assert "3 keys at least" in s.key(cap, "delete")["message"]
+
+
+def test_session_part_mode_turns_a_drag_into_the_part():
+    s, cap = ct.CapSession(100.0), _cap()
+    assert "Part" in s.key(cap, "p")["message"] and s.part_mode
+    s.press(cap, (0, 0), np.array([0.0, 1.7, 0.0]), RINGS)
+    for k in range(1, 6):
+        s.move(cap, (0, k), np.array([0.0, 1.7, 0.01 * k]))
+    act = s.release(cap)
+    assert act["write"][0] == "set_part_stroke" and len(act["write"][1]["stroke"]) == 6 and not s.part_mode
+
+
+def test_session_esc_cancels_a_drag_then_part_mode_then_leaves():
+    s, cap = ct.CapSession(100.0), _cap()
+    s.press(cap, (50, 120), None, RINGS)
+    s.move(cap, (50, 140), None)
+    assert s.key(cap, "esc")["message"] == "Drag cancelled" and s.preview is None and s.drag is None
+    s.key(cap, "p")
+    assert not s.key(cap, "esc")["exit"] and not s.part_mode
+    assert s.key(cap, "esc")["exit"]
+    assert s.key(cap, "x") is None
