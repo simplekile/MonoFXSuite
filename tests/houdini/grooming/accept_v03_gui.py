@@ -1362,7 +1362,7 @@ def p10b_look_b():
     tabs = ui()._props_tabs
     seen = {}
     where = {}
-    for key in ("measured", "advanced", "settings"):
+    for key in ("measured", "effects", "settings"):   # v14 (t174): no Advanced tab; Effects is a tab of its own
         b = ui()._props_tabs.buttons[key]
         ui()._scroll.ensureWidgetVisible(b)     # wrapped on two lines at UI 1.5, the tabs can sit under the pane
         pump(3)
@@ -1378,7 +1378,7 @@ def p10b_look_b():
     rows = []
     for _ in range(2):
         box = next(b for b in ui()._props_widget.findChildren(QtWidgets.QCheckBox)
-                   if b.text().strip() == "Hidden" and b.isVisible())
+                   if b.text().strip() in ("Hidden", "Hide this lock") and b.isVisible())   # v14's words
         before = undo_labels()
         yield from g_click(widget_global(box), settle=1200)
         rows.append({"visible": data().lock(lid).visible, "new_undo": new_labels(before)})
