@@ -884,6 +884,12 @@ def _fmt_version(n: int) -> str:
     return f"v{n:03d}"
 
 
+def newest_version(existing: Sequence[str]) -> str:
+    """The newest vNNN among `existing` ("" when none): the panel's "Last published v003"."""
+    taken = [int(m.group(1)) for v in existing if (m := _VERSION_RE.match(v.strip()))]
+    return _fmt_version(max(taken)) if taken else ""
+
+
 def publish_version(scene_name: str, existing: Sequence[str]) -> tuple[str, str]:
     """Default publish version and a note for the panel.
 

@@ -274,3 +274,33 @@ def test_v14_stack_rows_are_checkboxes_and_the_stack_line_says_whose(app, prefs)
         assert ui._strands_caps.text() == "STRANDS"
     finally:
         ui.close()
+
+
+def test_v14_footer_words_last_published_and_publish_version(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming import logic
+    from tools.fx.grooming import theme_tokens as TT
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        assert logic.newest_version(["v001", "v003", "_grooming", "v002"]) == "v003"
+        assert logic.newest_version([]) == ""
+        ui.set_last_published("v003")
+        ui.set_publish_version("v004", "")
+        app.processEvents()
+        assert ui._last_pub.text() == "Last published v003"
+        assert ui._publish_btn.text().strip() == "Publish v004"
+        ui.set_publish_warning("2 locks are hidden")
+        assert ui._publish_btn.text().strip() == "Publish v004 anyway"
+        ui.set_publish_warning("")
+        ui._version_edit.setText("next")
+        assert ui._publish_btn.text().strip() == "Publish"
+        ui.set_regions_stale(True, ["a lock moved"])
+        app.processEvents()
+        assert ui._stale_text.text() == "Regions out of date" and not ui._stale_text.isHidden()
+        assert "PUBLISH_ARMED" in TT.PALETTE_NAMES and "TEXT_ERROR" in TT.PALETTE_NAMES
+        t = TT.derive({k: "#808080" for k in TT.NEEDED})
+        armed = TT.palette(dict(t, st_warn="#f5b14c"))["PUBLISH_ARMED"]
+        assert TT.ratio(t["primarySurfaceFg"], armed) >= 4.5
+        assert TT.ratio("#ffffff", U.PUBLISH_ARMED) >= 4.5
+    finally:
+        ui.close()

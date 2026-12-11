@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from typing import Any, Callable
@@ -228,6 +229,7 @@ CHECK_BORDER = "#7c7c88"   # 3:1 on the window (t125's checkbox border)
 # v13 / v14 (the user's pick, 2026-12-10): a 3 px light bar under a picked folder tab or segmented button (Houdini's
 # picked button alone is 1.19:1 against a plain one); `theme_tokens.palette` sets it from checkedFg
 PICKED_BAR = "#9db4ff"
+PUBLISH_ARMED = "#8a5a12"   # v14: Publish while a warning stands (hidden / isolated locks): a dark WARN, white text 5.9:1
 NARROW_PX = 760      # below this width (at size 1) the tree sits above the settings
 TREE_SHARE = 0.4     # wide: the tree's part of the window at least (docked ~1150 px, the tree had ~350, the user)
 MESSAGE_MS = 6000    # the result line fades after this; errors stay twice as long
@@ -421,7 +423,11 @@ def _sheet(z: Sz) -> str:
     }}
     QPushButton#Publish:hover {{ background: #4b78f5; }}
     QPushButton#Publish:pressed {{ background: {K.PRIMARY_PRESSED}; }}
-    QPushButton#Publish[armed="true"] {{ background: #8a5a12; }}
+    QPushButton#Publish[armed="true"] {{ background: {PUBLISH_ARMED}; }}
+    QToolButton#FootButton[words="true"] {{ padding: {p(3)}px {p(10)}px; }}
+    QToolButton#FootButton[words="false"] {{ padding: 0px; background: transparent; border: none; }}
+    QToolButton#FootButton[words="false"]:hover {{ background: {K.FLAT_HOVER}; }}
+    QToolButton#FootButton[words="false"][warn="true"] {{ border: {b}px solid {WARN}; }}
     QPushButton[warn="true"], QToolButton[warn="true"] {{ border-color: {WARN}; color: {WARN}; }}
     QToolButton[toggle="true"] {{ padding: {p(5)}px {p(10)}px; font-size: {p(15)}px; }}
     QToolButton[toggle="true"]:checked {{ background: {K.CHECKED}; border-color: {ACCENT_LINE}; color: {TEXT_PRIMARY}; }}
@@ -2084,6 +2090,7 @@ class GroomingUI(QWidget):
             b.setFixedSize(z.px(28), z.px(28))
         for b in getattr(self, "_icon_buttons_small", []):
             b.setFixedSize(*SP.step_size(z))
+        self._footer_words()
         self._hda_label.setPixmap(_hda_icon(z.px(20)))
         self._tree.z = z
         self._tree.setIndentation(z.px(TIGHT_INDENT if getattr(self, "_tight", False) else 14))   # A5: 12 + 12
@@ -2596,20 +2603,33 @@ class GroomingUI(QWidget):
                                              " keeps its id and settings by name, then root position, then shape")
         self._detect_btn.clicked.connect(lambda: self._fire("detect"))
         groom.addWidget(self._detect_btn)
+        self._detect_btn.setText("Detect locks")   # v14: words beside the icon (icon only when tight)
         self._split_btn = self._icon_button("layout-grid", "Update regions: give each lock its growth region on the skin"
                                             " again. Regions stay as they are until you update them, so an edit never"
                                             " moves another lock's hair")
         self._split_btn.clicked.connect(lambda: self._fire("split_regions"))
         groom.addWidget(self._split_btn)
+        self._split_btn.setText("Update regions")
+        for b in (self._detect_btn, self._split_btn):
+            self._icon_buttons.remove(b)       # sized by `_footer_words`, not as a 28 px icon
+            b.setObjectName("FootButton")
+            b.setProperty("flat", False)
+            b.setProperty("iconflat", False)
         self._stale = QLabel()
         self._stale.setToolTip("Regions out of date: locks were added, moved, flipped or excluded since the last"
                                " update. Update regions to grow each from its own skin area")
         self._stale.setVisible(False)
         groom.addWidget(self._stale)
+        self._stale_text = _label("Regions out of date", "small", WARN)
+        self._stale_text.setVisible(False)
+        groom.addWidget(self._stale_text)
         self._groom_lay = groom
         groom.addStretch(1)
         publish = QHBoxLayout()
         publish.setSpacing(8)
+        self._last_pub = _label("", "small")    # v14: "Last published v003"
+        self._last_pub.setVisible(False)
+        publish.addWidget(self._last_pub)
         self._version_edit = QLineEdit()
         self._version_edit.setPlaceholderText("Version")
         self._version_edit.setToolTip("Publish version (vNNN)")
@@ -2621,6 +2641,7 @@ class GroomingUI(QWidget):
         self._publish_btn.setToolTip("04_grooming/publish/vNNN/char_<name>_grooming_publish.usd: every lock,"
                                      " hidden or not; never overwrites")
         self._publish_btn.clicked.connect(lambda: self._fire("publish", self._version_edit.text()))
+        self._version_edit.textChanged.connect(lambda _t: self._publish_words())
         publish.addWidget(self._publish_btn)
         self._action_lay.addLayout(groom, stretch=1)
         self._action_lay.addLayout(publish)
@@ -2749,6 +2770,7 @@ class GroomingUI(QWidget):
             # the version field and Publish under the icons: on one line they asked 399 px at UI 1.5 (t128)
             self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if tight else
                                           QBoxLayout.Direction.LeftToRight)
+        self._footer_words()
         narrow = self.width() < z.px(NARROW_PX)
         if narrow == self._narrow:
             self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)
@@ -2765,7 +2787,7 @@ class GroomingUI(QWidget):
         if narrow:
             self._action_outer.insertWidget(1, self._message_label)
         else:
-            self._groom_lay.insertWidget(self._groom_lay.indexOf(self._stale) + 1, self._message_label, 1)
+            self._groom_lay.insertWidget(self._groom_lay.indexOf(self._stale_text) + 1, self._message_label, 1)
         w, h = max(self.width(), 1), max(self.height(), 1)    # the body's own size is not laid out yet
         tree_w = self._tree_width(w)
         self._body.setSizes([int(h * 0.45), int(h * 0.55)] if narrow else [tree_w, max(w - tree_w, 1)])
@@ -3693,6 +3715,45 @@ class GroomingUI(QWidget):
     def is_busy(self) -> bool:
         return self._busy.isVisible()
 
+    FOOT_WORDS_PX = 900   # v14: Detect locks / Update regions keep their words from this panel width (x scale)
+    FOOT_LAST_PX = 860    # ... "Last published v003" from this one (narrower: the result line keeps the room)
+    FOOT_STALE_PX = 560   # ... "Regions out of date" beside its icon from this one
+
+    def _footer_words(self) -> None:
+        """v14: Detect locks / Update regions with their words, "Regions out of date" and "Last published" beside,
+        each while the panel has the room (narrower: the icons alone, the tooltips say the rest; the words never
+        squeeze to "…")."""
+        z, w = self.z, self.width()
+        words = w >= z.px(self.FOOT_WORDS_PX)
+        for b in (self._detect_btn, self._split_btn):
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if words
+                                 else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            if b.property("words") != words:
+                b.setProperty("words", words)
+                b.style().unpolish(b)
+                b.style().polish(b)
+            side = max(24, z.px(28))
+            if words:
+                b.setMinimumSize(b.sizeHint().width(), side)
+                b.setMaximumSize(16777215, side)
+            else:
+                b.setFixedSize(side, side)
+        self._stale_text.setVisible(self._stale.isVisibleTo(self) and w >= z.px(self.FOOT_STALE_PX))
+        self._last_pub.setVisible(bool(self._last_pub.text()) and w >= z.px(self.FOOT_LAST_PX))
+
+    def _publish_words(self) -> None:
+        """v14: the button names the version it writes ("Publish v004"); "Publish anyway" while armed."""
+        v = self._version_edit.text().strip()
+        ok = bool(re.fullmatch(r"v\d{3,}", v))
+        armed = bool(self._publish_btn.property("armed"))
+        self._publish_btn.setText("  Publish" + (f" {v}" if ok else "") + (" anyway" if armed else ""))
+
+    def set_last_published(self, version: str) -> None:
+        """v14: "Last published v003" before the version field (nothing before the first publish)."""
+        self._last_pub.setText(f"Last published {version}" if version else "")
+        self._last_pub.setToolTip("The newest version in 04_grooming/publish" if version else "")
+        self._footer_words()
+
     def set_regions_stale(self, stale: bool, why: list[str] | None = None) -> None:
         """Out of date: a warning icon next to Update regions, the button in the warning colour, and the
         tooltip saying what changed since the last update."""
@@ -3705,9 +3766,11 @@ class GroomingUI(QWidget):
                                    " skin again. Regions stay as they are until you update them, so an edit never"
                                    " moves another lock's hair"))
         self._stale.setVisible(stale)
+        self._stale_text.setToolTip(tip)
         self._split_btn.setProperty("warn", bool(stale))
         self._split_btn.style().unpolish(self._split_btn)
         self._split_btn.style().polish(self._split_btn)
+        self._footer_words()
 
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
@@ -3802,8 +3865,8 @@ class GroomingUI(QWidget):
         self._warning.setVisible(bool(text))
         if text:
             self._warning_icon.setPixmap(_lucide_pixmap("triangle-alert", self.z.px(16), WARN))
-        self._publish_btn.setText("  Publish anyway" if text else "  Publish")
         self._publish_btn.setProperty("armed", bool(text))
+        self._publish_words()
         self._publish_btn.style().unpolish(self._publish_btn)
         self._publish_btn.style().polish(self._publish_btn)
 

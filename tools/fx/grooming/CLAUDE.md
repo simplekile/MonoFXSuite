@@ -2456,6 +2456,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the eye stays for what the viewport draws. NAME / STRANDS caps over the columns (the tree's own header stays off),
     LAYER / EFFECT before the stack tools, the line "Stack: <row> › Skin" with "not the selected lock" at its right
     while the selection is another row (`ui_stack.note_owner`, from `show_properties`).
+    Sub-step 3a, the action bar: Detect locks / Update regions keep their words from 900 px (x scale,
+    `FOOT_WORDS_PX`; narrower the icons alone, never "…"), "Regions out of date" beside the warning icon from 560 px,
+    "Last published v003" (`logic.newest_version`, `set_last_published`) from 860 px; Publish names the version it
+    writes ("Publish v004", "… anyway" while armed). The armed fill is the token `PUBLISH_ARMED` (a dark WARN under the
+    primary's text, 4.5:1), the result line's error colour `TEXT_ERROR` from the theme's red.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

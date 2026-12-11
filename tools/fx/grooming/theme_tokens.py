@@ -155,12 +155,16 @@ def palette(t: dict[str, str]) -> dict[str, str]:
         # v13 / v14: the light bar under a picked folder tab / segmented button
         "PICKED_BAR": ensure(t["checkedFg"], [t["button"], t["view"]], 4.5, t["fg"]),
     }
+    # v14: Publish armed = a dark WARN surface under the primary's text colour
+    pal["PUBLISH_ARMED"] = ensure(mix(t.get("st_warn") or "#f5b14c", t["bg"], 0.45), [t["primarySurfaceFg"]], 4.5, INK)
     if t.get("st_warn"):
         pal["WARN"] = t["st_warn"]
+    if t.get("st_error"):   # v14: the error text from the theme's red, 4.5:1 on the window and the panes
+        pal["TEXT_ERROR"] = ensure(t["st_error"], [t["bg"], t["view"]], 4.5, t["fg"])
     return pal
 
 
-PALETTE_NAMES = tuple(palette(derive({k: "#808080" for k in NEEDED}))) + ("WARN",)
+PALETTE_NAMES = tuple(palette(derive({k: "#808080" for k in NEEDED}))) + ("WARN", "TEXT_ERROR")
 
 
 # ---------------------------------------------------------------------------

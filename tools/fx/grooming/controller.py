@@ -1673,13 +1673,17 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         scene is called and what is already published (`publish_context`); else empty = adapter default."""
         version, note = "", "Empty: the adapter picks the scene's version"
         ctx = getattr(self.adapter, "publish_context", None)
+        last = ""
         if ctx is not None and self.node is not None:
             try:
                 scene_name, existing = ctx(self.node)
+                last = logic.newest_version(list(existing))
                 version, note = logic.publish_version(scene_name, list(existing))
             except Exception as e:  # logic not written yet, or no project around the scene
                 note = f"No default version: {e}" if str(e) else note
         self.view.set_publish_version(version, note)
+        if hasattr(self.view, "set_last_published"):   # v14: "Last published v003"
+            self.view.set_last_published(last)
         return version
 
     def _unseen(self, data: model.GroomData) -> tuple:

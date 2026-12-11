@@ -198,10 +198,13 @@ def test_icon_buttons_say_what_they_do_in_tooltip_and_accessible_name(app, prefs
         assert name and tip and tip.startswith(name), (name, tip)
         assert b.text().strip() == "", name                  # only the primary keeps words
         names[name] = b
-    for want in ("Settings", "Dock", "Isolate", "X-ray (X)", "Detect locks", "Update regions",
+    for want in ("Settings", "Dock", "Isolate", "X-ray (X)",
                  "New density layer", "New paint layer", "Move up", "Move down", "Delete", "Scalp X-ray", "Fold"):
         assert want in names, want
-    assert ui._publish_btn.text().strip() == "Publish"
+    # v14: Detect locks / Update regions keep their words beside the icon (icon only when tight)
+    for b, words in ((ui._detect_btn, "Detect locks"), (ui._split_btn, "Update regions")):
+        assert b.text() == words and b.accessibleName() == words and b not in ui._icon_buttons
+    assert ui._publish_btn.text().strip().startswith("Publish")
     side = ui.z.px(28)
     assert all(b.width() == side and b.height() == side for b in names.values() if b.isVisible())
     ui.close()
