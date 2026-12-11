@@ -1519,6 +1519,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   merged (the user). The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
+  Test Houdini reopened on main 4bdb9bb (#113 + #114), Detect + Measure 61 locks, no error. The user: a lock only
+  picked in Edit points already reads "editing" in the tree (`spine.attach_spine` marks every edit target whenever the
+  tool is Edit points, its Select step too). The user's pick: "editing" only once the lock is really edited (Enter,
+  double-click, a handle drag), a pick in the Select step shows the selection colour only. Sent to 121 (new branch from
+  main 4bdb9bb, new PR). Trạng thái: ◐ 121.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
