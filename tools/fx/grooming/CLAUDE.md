@@ -2447,6 +2447,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     narrow). A picked folder tab / segmented button has a 3 px `PICKED_BAR` under it (`theme_tokens.palette`, from
     checkedFg, 4.5:1). Checkbox "Hide this lock / group / these locks"; Section is "Cross-section", its default "Auto".
     A value past the slider's range says so in the name's tooltip.
+    Sub-step 2a, the tree (v11 pick A, v12): no activation icon in the status column; an excluded lock shows "–"
+    strands, a muted name, its cells at 0.35 and the word "excluded" underlined (a click on the status cell includes
+    it again; its eye is its visibility again, no ban icon); a measured lock with 0 strands says "empty" + the warning
+    icon in WARN (`_RowDelegate.empty`, `EMPTY_TIP`); the status tooltip explains ● (own settings).
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

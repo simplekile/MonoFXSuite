@@ -130,6 +130,35 @@ def test_lock_rows_show_strands_and_whether_they_grow_hair(app, prefs) -> None: 
         ui.close()
 
 
+def test_v12_excluded_lock_says_so_and_the_word_includes_it(app, prefs) -> None:  # noqa: F811
+    """v11 pick A / v12: no activation icon; an excluded lock shows "–" strands and the word "excluded" (a click
+    on the status cell includes it again), a lock that grows nothing says "empty" in WARN."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        row = dict(ui._rows[("locks", 1)].data(U.COL_NAME, U.ROLE_ROW))
+        texts = [t for t, _c in U._RowDelegate.parts(dict(row, excluded=True, strands=900))]
+        assert texts[0] == "–" and U.EXCLUDED_WORD in texts
+        empty = U._RowDelegate.parts(dict(row, excluded=False, strands=0, pending=False))
+        assert empty[0] == ("empty", U.WARN) and empty[1][0] == U.SP.WARN_ICON
+        assert not U._RowDelegate.empty(dict(row, strands=0, pending=True))   # catching up: not yet known
+        c.set_excluded([1], True)
+        app.processEvents()
+        item = ui._rows[("locks", 1)]
+        assert "to include it again" in item.toolTip(U.COL_STATUS)
+        tree = ui._tree
+        rect = tree.visualItemRect(item)
+        x = tree.header().sectionViewportPosition(U.COL_STATUS) + tree.columnWidth(U.COL_STATUS) // 2
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         QPoint(x, rect.center().y()))
+        app.processEvents()
+        assert not adapter.read_data(adapter.node).lock(1).excluded
+    finally:
+        ui.close()
+
+
 def test_tight_mode_under_320_px(app, prefs) -> None:  # noqa: F811
     from tools.fx.grooming import ui as U
     adapter, ui, c = _panel(app, width=1100, scale=1.0)

@@ -763,6 +763,9 @@ _active_cache: dict[tuple, QPixmap] = {}
 LUCIDE.setdefault("power", '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>')
 LUCIDE.setdefault("power-off", '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path d="M6.16 6.16a9 9 0 1 0 12.68'
                                ' 12.68"/><path d="M12 2v4"/><path d="m2 2 20 20"/>')
+EXCLUDED_WORD = "excluded"   # v12: the status word of a lock left out of the hair; a click on it includes it again
+EMPTY_TIP = ("0 strands: its root area holds no skin it may grow on (another lock's root area takes it, or the skin is"
+             " thin under a floating mesh)")
 TIGHT_PX = 320    # A5 look B: under this layout width (x scale) the tree's counts and words go to the tooltip
 TIGHT_INDENT = 8  # ... and each level indents this much
 
@@ -991,11 +994,23 @@ class _RowDelegate(QStyledItemDelegate):
         return not row.get("excluded")
 
     @staticmethod
+    def empty(row: dict) -> bool:
+        """v14: a lock that grows no strand (measured, not excluded, not waiting on the regions)."""
+        return (row.get("kind") == SEL_LOCKS and row.get("strands") == 0 and not row.get("excluded")
+                and not row.get("pending") and not row.get("deleted"))
+
+    @staticmethod
     def parts(row: dict, tight: bool = False) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
-        if row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
+        if row.get("kind") == SEL_LOCKS and row.get("excluded"):
+            parts.insert(0, ("–", TEXT_LABEL))   # v12: no strands, it grows none
+        elif row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
             # t169f: greyed while the regions catch up with the last edit (the count is from before it)
-            parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
+            if _RowDelegate.empty(row):
+                parts.insert(0, ("empty", WARN))
+                parts.insert(1, (SP.WARN_ICON, WARN))
+            else:
+                parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
         elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
             n = row["count"]
             parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
@@ -1007,7 +1022,7 @@ class _RowDelegate(QStyledItemDelegate):
         if row.get("root_flip"):                 # per-lock choices: neutral words, not status colours
             parts.append(("root flipped", TEXT_LABEL))
         if row.get("excluded"):
-            parts.append(("excluded", TEXT_LABEL))
+            parts.append((EXCLUDED_WORD, TEXT_PRIMARY))   # drawn underlined: the click that includes it again
         parts = parts + SP.status_parts(row)   # v0.2b: edited, drawn (neutral), the at-rest icon
         if tight:   # under TIGHT_PX: counts and words go to the tooltip, the warning icon stays
             parts = [p for p in parts if p[0] == SP.WARN_ICON]
@@ -1025,15 +1040,12 @@ class _RowDelegate(QStyledItemDelegate):
         cy = r.center().y()
         dim = row.get("dimmed")
         left = r.left() + z.px(6)
-        grows = self.grows(row)
-        if grows is not None and x - left >= z.px(16):   # A5 look B: grows hair, at the right edge
-            size = z.px(16)
-            painter.drawPixmap(QRect(x - size, cy - size // 2, size, size), _active_icon(size, grows))
-            x -= size + z.px(8)
+        # v11 pick A (the user, 2026-12-10): no activation column; an excluded lock says "excluded" (a click on it
+        # includes it again), a lock that grows nothing says "empty" in WARN
         tight = bool(getattr(self._tree._ui, "_tight", False))
         for text, color in self.parts(row, tight):
             room = x - left
-            if text == SP.WARN_ICON:   # a drawn lock at rest in a shot (review 10): the icon, its tooltip says why
+            if text == SP.WARN_ICON:   # a drawn lock at rest in a shot (review 10), an empty lock: the icon, its tooltip
                 size = z.px(13)
                 if room < size:
                     break
@@ -1046,11 +1058,19 @@ class _RowDelegate(QStyledItemDelegate):
             text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
             w = metrics.horizontalAdvance(text)
             c = QColor(color)
-            if dim:
+            word = text == EXCLUDED_WORD
+            if dim and not word:
                 c.setAlphaF(0.5)
             painter.setPen(c)
+            if word:
+                f = painter.font()
+                f.setUnderline(True)
+                painter.setFont(f)
             painter.drawText(QRect(x - w, r.top(), w, r.height()),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
+            if word:
+                f.setUnderline(False)
+                painter.setFont(f)
             x -= w + z.px(8)
         if "edited" in row.get("badges", []) and x - z.px(6) > left and not tight:
             rad = z.px(3)
@@ -1297,6 +1317,14 @@ class _LayerTree(QTreeWidget):
             return
         pos = event.position().toPoint()
         item = self.itemAt(pos)
+        if item is not None and event.button() == Qt.MouseButton.LeftButton \
+                and self.columnAt(pos.x()) == COL_STATUS and not event.modifiers():
+            row = item.data(COL_NAME, ROLE_ROW)
+            if row and row["kind"] == SEL_LOCKS and row.get("excluded"):   # v12: "excluded" is the include click
+                kind, ids = self._ui._targets(row)
+                self._ui._fire("set_excluded", [i for i in ids if i is not None], False)
+                event.accept()
+                return
         if item is not None and event.button() == Qt.MouseButton.LeftButton \
                 and self.columnAt(pos.x()) == COL_EYE:
             row = item.data(COL_NAME, ROLE_ROW)
@@ -2987,6 +3015,7 @@ class GroomingUI(QWidget):
             if row.get("excluded"):
                 row["dimmed"] = True
                 item.setData(COL_NAME, ROLE_ROW, row)
+                item.setForeground(COL_NAME, QColor(TEXT_META))      # v12: a muted name
         item.setText(COL_NAME, name)
         flags = item.flags()
         if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
@@ -3028,7 +3057,11 @@ class GroomingUI(QWidget):
                        {f"{row.get('strands') or 0:,}"}]
         grows = _RowDelegate.grows(row)
         if grows is not None:
-            help_lines.append("Grows hair" if grows else "Left out of the hair (Exclude from hair)")
+            help_lines.append("Grows hair" if grows else "Left out of the hair. Click \"excluded\" to include it again")
+        if _RowDelegate.empty(row):
+            help_lines.append(EMPTY_TIP)
+        if kind == SEL_LOCKS and "edited" in row.get("badges", []):
+            help_lines.append("●: sets some settings of its own (the Settings tab marks them)")
         if counts:
             help_lines.insert(0, ", ".join(counts))
         item.setToolTip(COL_STATUS, "\n".join(help_lines))
@@ -3045,11 +3078,7 @@ class GroomingUI(QWidget):
             own = "its own eye: shown" if visible else "its own eye: hidden"
             isolating = bool(row.get("isolated_in") or row.get("isolated_out"))
             row["eye_does"] = "eye"
-            if kind == SEL_LOCKS and row.get("excluded") and not isolating:
-                icon, color = "ban", TEXT_LABEL
-                tip = "Left out of the hair. Click to include it again"
-                row["eye_does"] = "include"
-            elif row.get("isolated_in"):
+            if row.get("isolated_in"):
                 icon, color = "focus", TEXT_LABEL
                 tip = "Isolated. Click to end isolate (I)"
                 row["eye_does"] = "end_isolate"

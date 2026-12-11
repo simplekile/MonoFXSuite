@@ -214,8 +214,11 @@ def paint_cells(tree, painter: QPainter, rect: QRect, index, row: dict) -> int:
         size = z.px(FOLDER_PX)
         icon.paint(painter, QRect(rect.left() + z.px(4), rect.center().y() - size // 2 + 1, size, size))
     painter.setClipRect(rects[CELL_SKIN].united(rects[CELL_GUIDE]).adjusted(-z.px(4), -z.px(4), z.px(4), z.px(4)))
+    if row.get("excluded") and row.get("kind") == _ui().SEL_LOCKS:
+        painter.setOpacity(0.35)        # v12: an excluded lock's cells, still clickable
     _skin(painter, rects[CELL_SKIN], row, z)
     _guide(painter, rects[CELL_GUIDE], row.get("strand", "plain"), z, bool(row.get("dimmed")))
+    painter.setOpacity(1.0)
     cell = row.get("cell", CELL_SKIN)
     item = tree._item_of(index)
     open_ = item is not None and item.isExpanded() and item.childCount() > 0
