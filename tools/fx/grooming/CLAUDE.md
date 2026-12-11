@@ -3012,3 +3012,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - hython medians (helen_live, ms, ea2f752 -> new), Mesh display: bang_07 root 322 -> 129, mid 213 -> 131, twist
     208 -> 128, width 276 -> 119; bang_01 288 -> 137, 208 -> 127, 218 -> 124, 285 -> 120. Drag tick 223 -> 100 /
     178 -> 128. The catch-up itself 90-94 ms (width, root), 14 ms (mid). Hair display unchanged within noise.
+
+- `_splice` (2026-12-11, the user's Mesh display): the whole merge holds the union of every part's attributes, so a
+  changed part can lack one (same signature, so its old part too): that attribute is skipped for it (its range keeps
+  the merge's default, as a plain merge gives); one of new / old having it and the other not -> False (plain merge).
+  Check: hython `tests/houdini/grooming/accept_splice_missing_attr.py <suite>` (red before: "Invalid attribute name").
