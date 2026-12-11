@@ -440,6 +440,40 @@ def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
     yield settle
 
 
+def g_drag_qdrag(pts, ms=25, settle=1100):
+    """A real drag that starts a QDrag: once the press moves far enough the panel calls `QDrag.exec`, Windows' drag
+    loop holds the main thread until the release, and a step's moves (sent from the main thread between its yields)
+    never come: t175 v03_t175a hung there 151 s. The moves and the release go from a worker thread (SendInput works
+    from any thread); the main thread only waits."""
+    import threading
+    yield from g_move(pts[0])
+    yield 120
+    ri.button(True)
+    yield 80
+    done, err = threading.Event(), []
+
+    def drive():
+        try:
+            for p in pts[1:]:
+                ri.move(*p)
+                time.sleep(ms / 1000.0)
+            time.sleep(0.15)
+        except Exception as e:      # the user moved the mouse (Abort): still release below
+            err.append(repr(e))
+        finally:
+            try:
+                ri.button(False)
+            except Exception as e:
+                err.append(repr(e))
+            done.set()
+    threading.Thread(target=drive, name="accept_qdrag", daemon=True).start()
+    while not done.is_set():
+        yield 50
+    if err:
+        raise ri.Abort("drag thread: " + "; ".join(err))
+    yield settle
+
+
 def g_key(name, mods=(), settle=600):
     ri.tap(name, mods)
     yield settle
@@ -533,6 +567,10 @@ def run_steps():
         S["finished"] = True
         name = S.get("step")
         try:
+            ri.release_all()        # t175: a button held when the main thread stuck (p05's QDrag) stayed down
+        except Exception:
+            pass
+        try:
             import faulthandler
             with open(os.path.join(OUT, "hang_stack.txt"), "w", encoding="utf-8", newline="\n") as f:
                 faulthandler.dump_traceback(file=f, all_threads=True)
@@ -622,6 +660,24 @@ def run_steps():
 # ------------------------------------------------------------------------------------------------ steps
 
 
+def _keys_reach_houdini():
+    """t175: the real keys must reach Houdini as sent. UniKey's Telex (a keyboard hook) rewrote "e" after "t" (b6d)
+    and "]" (s17); `ime_guard.probe` keeps the first key mode it leaves alone (virtual keys, then scan codes), else
+    the run stops here, before any step, with what to do."""
+    import ime_guard
+    mw = hou.qt.mainWindow()
+    corner = mw.mapToGlobal(QtCore.QPoint(40, 60))
+    got = {}
+    try:
+        yield from ime_guard.probe(ri, QtWidgets, QtCore, mw, (corner.x(), corner.y()), got)
+    except ime_guard.ImeRewrites as e:
+        check("s0_keys_reach_houdini", False, tries=got.get("tries"), pressed=got.get("pressed"), why=str(e))
+        raise ri.Abort(str(e))
+    RES["key_mode"] = got["mode"]
+    check("s0_keys_reach_houdini", True, mode=got["mode"], tries=got["tries"], pressed=got.get("pressed"))
+    yield from g_activate()
+
+
 @step("full", "scale")
 def s0_open():
     mw = hou.qt.mainWindow()
@@ -697,6 +753,8 @@ def s0_open():
                                              "library", "gps_file")})
     save()
     yield from g_activate()
+    if not API and not os.environ.get("ACCEPT_DRY"):
+        yield from _keys_reach_houdini()
     # the panel at the width asked: PANEL_PX, or its own minimum when that is wider; within 8 px BOTH ways (t97
     # should-fix 10: "<= asked + 8" alone held for any panel at its minimum, and for one that never moved)
     want_px = max(PANEL_PX, RES["panel_min_px"])
@@ -956,6 +1014,20 @@ def param_row(label):
     return row
 
 
+def _ensure_curl():
+    """p02 adds Curl in the API part; the real part's p05 adds it here when it is missing."""
+    try:
+        there = FX.get("curl") is not None and eff(FX["curl"]) is not None
+    except Exception:
+        there = False
+    if not there:
+        yield from ensure_guide()
+        ids = effect_ids()
+        yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
+        yield from g_menu_pick("Curl", settle=1500)
+        FX["curl"] = new_effect(ids)
+
+
 def _ensure_kink():
     """p05 (a real QDrag) adds Kink in the real part; the API part's later steps add it here when it is missing."""
     try:
@@ -997,6 +1069,8 @@ def g_menu_pick(text, settle=900):
             break
         yield 100
     m = app.activePopupWidget()
+    if m is None or not hasattr(m, "actionGeometry"):
+        raise RuntimeError(f"g_menu_pick({text!r}): no popup menu open (the click that should open it missed)")
     act = next(a for a in m.actions() if a.text().strip().startswith(text))
     g = m.mapToGlobal(m.actionGeometry(act).center())
     yield from g_click((float(g.x()), float(g.y())), settle=settle)
@@ -1141,6 +1215,11 @@ def p04_opacity_scrub():
 
 @step("full", "scale")
 def p05_drag_reorder():
+    # the real part runs p05 without p01-p04 (API part): open the group's Guide stack (the + button is hidden on Skin,
+    # where a click on it landed at the panel's corner: no popup, t175) and add the Curl p02 makes there
+    yield from leave_tool()
+    yield from ensure_guide()
+    yield from _ensure_curl()
     ids = effect_ids()
     yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
     yield from g_menu_pick("Kink", settle=1500)
@@ -1150,7 +1229,7 @@ def p05_drag_reorder():
     g = row_point("effect", eid, "grip")
     tb = row_point("effect", length, "name", fy=0.85)     # the lower part of Length's row: dropped under it
     before = undo_labels()
-    yield from g_drag(line(g, (g[0], tb[1]), 20), ms=25, settle=1600)
+    yield from g_drag_qdrag(line(g, (g[0], tb[1]), 20), ms=25, settle=1600)
     order = [e.id for e in data().effects]
     lab = new_labels(before)
     check("p05_drag_moves_under_length_one_step", order.index(eid) < order.index(length) and

@@ -650,6 +650,10 @@ def run_steps():
         S["finished"] = True
         name = S.get("step")
         try:
+            ri.release_all()        # t175: a button held when the main thread stuck (p05's QDrag) stayed down
+        except Exception:
+            pass
+        try:
             import faulthandler
             with open(os.path.join(OUT, "hang_stack.txt"), "w", encoding="utf-8", newline="\n") as f:
                 faulthandler.dump_traceback(file=f, all_threads=True)
@@ -737,6 +741,24 @@ def run_steps():
 
 
 # ------------------------------------------------------------------------------------------------ steps
+def _keys_reach_houdini():
+    """t175: the real keys must reach Houdini as sent. UniKey's Telex (a keyboard hook) rewrote "e" after "t" (b6d)
+    and "]" (s17); `ime_guard.probe` keeps the first key mode it leaves alone (virtual keys, then scan codes), else
+    the run stops here, before any step, with what to do."""
+    import ime_guard
+    mw = hou.qt.mainWindow()
+    corner = mw.mapToGlobal(QtCore.QPoint(40, 60))
+    got = {}
+    try:
+        yield from ime_guard.probe(ri, QtWidgets, QtCore, mw, (corner.x(), corner.y()), got)
+    except ime_guard.ImeRewrites as e:
+        check("s0_keys_reach_houdini", False, tries=got.get("tries"), pressed=got.get("pressed"), why=str(e))
+        raise ri.Abort(str(e))
+    RES["key_mode"] = got["mode"]
+    check("s0_keys_reach_houdini", True, mode=got["mode"], tries=got["tries"], pressed=got.get("pressed"))
+    yield from g_activate()
+
+
 @step("full", "scale")
 def s0_open():
     mw = hou.qt.mainWindow()
@@ -817,6 +839,8 @@ def s0_open():
                                              "library", "gps_file")})
     save()
     yield from g_activate()
+    if not API and not os.environ.get("ACCEPT_DRY"):
+        yield from _keys_reach_houdini()
     # the panel at the width asked: PANEL_PX, or its own minimum when that is wider; within 8 px BOTH ways (t97
     # should-fix 10: "<= asked + 8" alone held for any panel at its minimum, and for one that never moved)
     want_px = max(PANEL_PX, RES["panel_min_px"])
@@ -1515,10 +1539,13 @@ def b6c_menu_esc_and_labels():
     yield from g_key("esc", settle=1200)
     s1 = stats_now()
     labels = S["pk"].menu_labels(S["pk"].STATE.step)
-    check("b6c_esc_closes_the_menu_only", S["gps"].STATS.get("menu_open", 0) == opened0 + 1 and _menu_window() is None
+    # t164 menu A: Houdini calls onMenuPreOpen once per menu (top level, each submenu, each radio strip), so one
+    # right-click raises menu_open by several; that it opened at all is what counts (t175: 13 / 15 on main 707c953)
+    check("b6c_esc_closes_the_menu_only", S["gps"].STATS.get("menu_open", 0) > opened0 and _menu_window() is None
           and s1["step"] == s0["step"] == "edit" and s1["tool"] == "points" and S["gps"].STATS["esc"] == e0,
           menu_window_seen=w is not None, still_open=_menu_window() is not None, before=s0, after=s1,
-          esc_taken_by_tool=S["gps"].STATS["esc"] - e0, menu_esc=S["gps"].STATS.get("menu_esc"))
+          esc_taken_by_tool=S["gps"].STATS["esc"] - e0, menu_esc=S["gps"].STATS.get("menu_esc"),
+          menu_opens=S["gps"].STATS.get("menu_open", 0) - opened0)
     # t164 menu A: keys only in Houdini's hotkey column, never in a label; Edit's "none" item is pick_no_handle
     check("b6c_edit_menu_says_handles", labels.get("pick_all") == "Pick all handles" and
           labels.get("pick_no_handle") == "Pick no handle" and not any(
@@ -2144,6 +2171,163 @@ def b7i_live_mesh_drag():
           esc_count=S["gps"].STATS.get("esc"), new_undo=undo_labels()[:2])
     ga.set_display(node, disp0[0], disp0[1] if len(disp0) > 1 else "lock")
     node.cook()
+
+
+def _node_errors(node):
+    """Errors on the node and every node inside it (t175: Mesh display's move made mesh_color_parts fail in `_splice`,
+    "Invalid attribute name", #106)."""
+    out = []
+    for n in [node] + list(node.allSubChildren()):
+        try:
+            errs = n.errors()
+        except hou.Error:
+            continue
+        if errs:
+            out.append([n.path(), [str(e)[:200] for e in errs]])
+    return out
+
+
+def _point_tri_dist(P, A, B, C):
+    """Distance from each point of P (n, 3) to the nearest of the triangles (A, B, C) (m, 3 each): Ericson's closest
+    point on a triangle, vectorised, in chunks of points."""
+    out = []
+    for i in range(0, len(P), 128):
+        p = P[i:i + 128, None, :]
+        ab, ac, ap = B - A, C - A, p - A
+        d1, d2 = (ab * ap).sum(-1), (ac * ap).sum(-1)
+        bp = p - B
+        d3, d4 = (ab * bp).sum(-1), (ac * bp).sum(-1)
+        cp = p - C
+        d5, d6 = (ab * cp).sum(-1), (ac * cp).sum(-1)
+        va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+        den = np.where(np.abs(va + vb + vc) < 1e-30, 1e-30, va + vb + vc)
+        v, w = vb / den, vc / den
+        q = A + ab * v[..., None] + ac * w[..., None]                       # inside the face
+        e_ab = np.clip(d1 / np.maximum(d1 - d3, 1e-30), 0, 1)
+        e_ac = np.clip(d2 / np.maximum(d2 - d6, 1e-30), 0, 1)
+        e_bc = np.clip((d4 - d3) / np.maximum((d4 - d3) + (d5 - d6), 1e-30), 0, 1)
+        cand = [q, A + ab * e_ab[..., None], A + ac * e_ac[..., None], B + (C - B) * e_bc[..., None]]
+        inside = (va >= 0) & (vb >= 0) & (vc >= 0)
+        dist = [np.linalg.norm(p - c, axis=-1) for c in cand]
+        best = np.minimum.reduce(dist[1:])                                    # the edges (corners are on them)
+        best = np.where(inside, np.minimum(best, dist[0]), best)
+        out.append(best.min(1))
+    return np.concatenate(out) if out else np.zeros(0)
+
+
+def _outline_gap_cm(carried, tris, made):
+    """How far the made outline after the release lies from the last carried one (cm), p90 and max over the made
+    points: to the carried SURFACE (its triangles), since the made mesh resamples its rows along a longer spine
+    (an E drag) and each point slides along the lock while the shape stays; point by point too, for information."""
+    if not len(carried) or not len(made):
+        return None
+    T = np.asarray(tris, dtype=int)
+    d = _point_tri_dist(made, carried[T[:, 0]], carried[T[:, 1]], carried[T[:, 2]]) * S["unit"]
+    res = {"p90": round(float(np.percentile(d, 90)), 4), "max": round(float(d.max()), 4),
+           "n": [len(carried), len(made)]}
+    if len(carried) == len(made):
+        dp = np.linalg.norm(made - carried, axis=1) * S["unit"]
+        res["point_p90"] = round(float(np.percentile(dp, 90)), 4)
+    return res
+
+
+OUTLINE_MATCH_CM = 0.25     # the carry's own measure (tools/fx/grooming/CLAUDE.md): strands within 0.21 cm p90
+
+
+def _display_drags(mode):
+    """t175 (the user's two bugs in Mesh display, #106 / #107): Display `mode`, B in Edit, handles 2 and 3 picked, then
+    T / R / E and a real drag from Houdini's handle each. During the drag the carried preview (`grooming_carry.
+    DragPreview`) must draw B's spine and outline and no strands, though the hair cache still holds some; after the
+    release no node errors, and the made outline where the last carried one was. Each drag is taken back (Ctrl+Z)."""
+    from apps.houdini import grooming_carry as gcarry
+    B, ga, node = S["B"], S["ga"], S["node"]
+    disp0 = ga.display_state(node)
+    held = len(list(gcarry._held_strands(node, B)))       # strands the preview could (wrongly) have drawn
+    ga.set_display(node, mode, disp0[1])
+    node.cook()
+    modes = ga.display_modes(node, [B])
+    seen = []
+    geometry0 = gcarry.DragPreview.geometry
+
+    def spy(self, spines=None, scale=None):
+        lines, faces = geometry0(self, spines, scale)
+        seen.append({"hair": {int(k): len(b["hair"]) for k, b in self.locks.items()},
+                     "spine_pts": sum(len(b["S"]) for b in self.locks.values()),
+                     "line_pts": lines.intrinsicValue("pointcount"),
+                     "faces": np.frombuffer(faces.pointFloatAttribValuesAsString("P"), np.float32).reshape(-1, 3)
+                     .astype(np.float64) if faces.intrinsicValue("pointcount") else np.zeros((0, 3)),
+                     "tris": np.concatenate([b["tris"] + sum(len(o["outline"]) for o in list(self.locks.values())[:j])
+                                             for j, b in enumerate(self.locks.values()) if len(b["tris"])])
+                     if any(len(b["tris"]) for b in self.locks.values()) else np.zeros((0, 3), dtype=int)})
+        return lines, faces
+    rows = []
+    gcarry.DragPreview.geometry = spy
+    try:
+        yield from _edit_one(B)
+        yield from _pick_handles(B, [2, 3])
+        yield 600
+        for key, want in (("t", "move"), ("r", "rotate"), ("e", "scale")):
+            yield from g_move(empty_spot())
+            yield 150
+            yield from g_key(key, settle=500)
+            yield from handle_settle()
+            hset = {}
+            for name in ("translate", "rotate", "scale"):       # Houdini's handle itself, not only the HUD's record
+                try:
+                    hset[name] = st().handle.settingValue(name)
+                except Exception:
+                    hset[name] = None
+            mode_at_key = S["pk"].STATE.mode
+            (pg, _piv) = _pivot_global()
+            H0 = handles(B)
+            before = undo_labels()
+            e0 = len(S["gps"].STATS["errors"])
+            del seen[:]
+            yield from g_drag(line(pg, (pg[0] + 45, pg[1] - 30), 18), ms=25, settle=1500)
+            node.cook()
+            made = gcarry._outline(node, B)[0]
+            last = seen[-1] if seen else None
+            row = {"key": key.upper(), "want": want, "mode_at_key": mode_at_key, "handle_settings": repr(hset),
+                   "mode": S["pk"].STATE.mode, "ticks": len(seen),
+                   "moved_cm": round(float(np.linalg.norm(handles(B) - H0, axis=1).max()) * S["unit"], 4),
+                   "new_undo": new_labels(before), "node_errors": _node_errors(node),
+                   "state_errors": S["gps"].STATS["errors"][e0:][-2:],
+                   "preview_hair": sorted({n for r in seen for n in r["hair"].values()}),
+                   "lines_are_spines": all(r["line_pts"] == r["spine_pts"] for r in seen),
+                   "outline": _outline_gap_cm(last["faces"], last["tris"], made) if last else None}
+            row["ok_errors"] = not row["node_errors"] and not row["state_errors"]
+            row["ok_strands"] = bool(seen) and row["preview_hair"] == [0] and row["lines_are_spines"]
+            row["ok_mode"] = mode_at_key == want and row["mode"] == want
+            row["ok_outline"] = row["outline"] is not None and row["outline"]["p90"] <= OUTLINE_MATCH_CM and \
+                row["moved_cm"] > 0.05 and len(row["new_undo"]) == 1 and row["ok_mode"]
+            shot(f"t175_{mode}_{key}")
+            yield from _undo_new(before)
+            rows.append(row)
+            log("t175_display_drag", display=mode, **{k: v for k, v in row.items()})
+    finally:                    # no yield here: an Abort raised in the drags goes on out of the step
+        gcarry.DragPreview.geometry = geometry0
+        ga.set_display(node, disp0[0], disp0[1])
+        node.cook()
+    yield from g_move(empty_spot())
+    yield from g_key("t", settle=400)
+    facts = dict(display=modes, held_strand_states=held, rows=rows)
+    check(f"t175_{mode}_drags_leave_no_node_errors", len(rows) == 3 and all(r["ok_errors"] for r in rows), **facts)
+    check(f"t175_{mode}_preview_draws_no_strands", modes.get(B) == mode and held > 0 and len(rows) == 3 and
+          all(r["ok_strands"] for r in rows), **facts)
+    check(f"t175_{mode}_release_matches_the_carried_outline", len(rows) == 3 and all(r["ok_outline"] for r in rows),
+          match_cm=OUTLINE_MATCH_CM, **facts)
+
+
+@step("full")
+def t175_mesh_display_drags():
+    """Mesh display: T / R / E handle drags with the real mouse (#106 `_splice`, #107 drag preview)."""
+    yield from _display_drags("mesh")
+
+
+@step("full")
+def t175_guide_display_drags():
+    """Guides display: the same drags."""
+    yield from _display_drags("guide")
 
 
 @step("full", "scale")

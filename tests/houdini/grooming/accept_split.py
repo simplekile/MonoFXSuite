@@ -19,6 +19,8 @@ REAL_V02B = (
     "b6d_hud_mode_before_a_drag",   # R / E / T reach the HUD before any drag (Houdini takes them first)
     "p1_keys_over_panel",           # Enter / + / - with the panel holding the keyboard (Qt events: no focus there)
     "b7g_double_click_one_of_several",  # a real double-click on one of two edited locks
+    "t175_mesh_display_drags",      # T / R / E handle drags in Mesh display: no node error, no strands in the preview,
+    "t175_guide_display_drags",     # the made outline where the carried one was (#106, #107); the same in Guides
 )
 REAL_V03 = (
     "p05_drag_reorder",             # an effect row dragged: QDrag.exec, Windows' drag loop reads the real mouse (a
