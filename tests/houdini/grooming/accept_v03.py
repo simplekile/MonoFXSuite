@@ -53,7 +53,7 @@ WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref"
 # that reads `--base` (v0.2b's cook times) keeps it. Re-taken on 6975190 (072, 2026-12-06): the v0.3 twist fix
 # (spine_smooth weighted by band flatness) moves twisting locks' frames, so the bytes moved, counts did not
 EQ_BASE = _arg("--eq-base", BASE)
-# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's territory), else fe9cc04
+# the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's root area), else fe9cc04
 OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
 OPTS_REF_TAG = "opts_eq_base" if _arg("--eq-base") else "opts_fe9cc04"
 ONLY = [x for x in _arg("--only").split(",") if x]
@@ -646,20 +646,20 @@ def step_scalp_only():
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Root areas W2 (docs/plans/grooming_territory.md, "territory" in the code): an older scene's split baked, outputs
-# byte-equal; local == full rule
+# Root areas W2 (docs/plans/grooming_territory.md, "root_area" in the code): the scene split by the rule; local == full
+# rule after each edit
 # ---------------------------------------------------------------------------------------------------------------------
-TERRITORY_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen_v01.hiplc"))
+ROOT_AREA_SCENES = (("helen_edited", "helen_edited.hiplc"), ("helen_v01", "helen_v01.hiplc"))
 
 
-def step_territory():
-    r = run([job(f"territory_{tag}", "accept_territory.py", SUITE, sc(scene)) for tag, scene in TERRITORY_SCENES]
-            + [job("territory_first_draw", "accept_territory_first_draw.py", SUITE, sc("helen_edited.hiplc")),
-               job("territory_handles", "accept_territory_handles.py", SUITE, sc("helen_edited.hiplc")),
-               job("territory_share", "accept_territory_share.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
-    ts = r["territory_share"]
+def step_root_area():
+    r = run([job(f"root_area_{tag}", "accept_root_area.py", SUITE, sc(scene)) for tag, scene in ROOT_AREA_SCENES]
+            + [job("root_area_first_draw", "accept_root_area_first_draw.py", SUITE, sc("helen_edited.hiplc")),
+               job("root_area_handles", "accept_root_area_handles.py", SUITE, sc("helen_edited.hiplc")),
+               job("root_area_share", "accept_root_area_share.py", SUITE, sc("helen_edited.hiplc"))], JOBS)
+    ts = r["root_area_share"]
     if ts.get("error") or not ts.get("done"):
-        add("terr_share_ran", False, (ts.get("error") or "not done")[-1500:], evidence="territory_share.json")
+        add("terr_share_ran", False, (ts.get("error") or "not done")[-1500:], evidence="root_area_share.json")
     else:
         mv = ts["moves"]
         add("terr_share_root_cooks_one",
@@ -669,15 +669,15 @@ def step_territory():
             "overlap on (every lock Share, Spread 0): a root handle moved 0.3 cm and back, on two locks, cooks the moved "
             "lock again and a lock whose whorl changed, no other",
             "t160, 077's addition: a Share lock crossing another lock's oval recooked it (oval_ctx read every owner)",
-            "territory_share.json")
+            "root_area_share.json")
         add("terr_share_cached_is_fresh",
             not ts["differ_from_fresh"] and ts["locks"] > 0,
             {k: ts[k] for k in ("differ_from_fresh", "differ_from_start", "locks")},
             "after the moves every lock's strands (points, counts) are byte for byte a fresh cook of the whole groom",
-            "the locks left cached must be what the rule makes now", "territory_share.json")
-    th = r["territory_handles"]
+            "the locks left cached must be what the rule makes now", "root_area_share.json")
+    th = r["root_area_handles"]
     if th.get("error") or not th.get("done"):
-        add("terr_handles_ran", False, (th.get("error") or "not done")[-1500:], evidence="territory_handles.json")
+        add("terr_handles_ran", False, (th.get("error") or "not done")[-1500:], evidence="root_area_handles.json")
     else:
         cs = th["cases"]
         # a shape edit moves the lock's carried mesh, so its own distance to the skin (owner_dist, the panel's "thin
@@ -688,77 +688,48 @@ def step_territory():
             {n: cs[n] for n in ("mid", "tip")},
             "a middle / tip handle moved 0.3 cm: the lock's Root area key the same, 0 prims decided again, the split's "
             "arrays as before (owner_dist aside)",
-            "t160 item 2: the root frame came from the whole spine and re-split Goat's lock 63", "territory_handles.json")
+            "t160 item 2: the root frame came from the whole spine and re-split Goat's lock 63", "root_area_handles.json")
         add("terr_handles_local_is_full",
             all(cs[n]["local_vs_full"] == {} and cs[n]["regions"]["mode"] == "local"
                 and cs[n]["regions"]["points"] < th["prims"] for n in ("root", "exclusive", "spread_1cm")),
             {n: cs[n] for n in ("root", "exclusive", "spread_1cm")},
-            "root handle, Exclusive, Root spread 1 cm on a baked lock: the local split equals a full split of the same "
-            "edit in every point array, deciding fewer prims than the scalp's",
-            "t160 item 4: a baked lock's edit decided the whole scalp", "territory_handles.json")
-    fd = r["territory_first_draw"]
+            "root handle, Exclusive, Root spread 1 cm: the local split equals a full split of the same edit in every "
+            "point array, deciding fewer prims than the scalp's",
+            "t160 item 4: a lock's edit decided the whole scalp", "root_area_handles.json")
+    fd = r["root_area_first_draw"]
     if fd.get("error") or not fd.get("done"):
-        add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="territory_first_draw.json")
+        add("terr_first_draw_ran", False, (fd.get("error") or "not done")[-1500:], evidence="root_area_first_draw.json")
     else:
         add("terr_first_draw_keeps_the_rule",
-            bool(fd["bake_before"] and not fd["bake_after"] and fd["baked_are_the_held_locks"]
-                 and not fd["unheld_not_excluded"] and fd["old_spread_unlimited"] == fd["old_held"]
-                 and "spread_cm" not in fd["new_overrides"]
-                 and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0),
-            {k: v for k, v in fd.items() if k not in ("baked_locks", "suite")},
-            "the bake keeps every old lock's split and leaves the new lock to the rule: it owns skin and grows hair",
+            bool("root_spread_cm" not in fd["new_overrides"] and fd["new_owned_prims"] > 0 and fd["new_strands"] > 0),
+            {k: v for k, v in fd.items() if k != "suite"},
+            "a lock drawn first thing after opening the scene is split by the rule: it owns skin and grows hair",
             "first edit after opening an older scene is a drawn lock (083's GUI check, Goat: 0 strands)",
-            "territory_first_draw.json")
-    for tag, _scene in TERRITORY_SCENES:
-        v = r[f"territory_{tag}"]
-        ev = f"territory_{tag}.json"
+            "root_area_first_draw.json")
+    for tag, _scene in ROOT_AREA_SCENES:
+        v = r[f"root_area_{tag}"]
+        ev = f"root_area_{tag}.json"
         if v.get("error") or not v.get("done"):
             add(f"terr_{tag}_ran", False, (v.get("error") or "not done")[-1500:], evidence=ev)
             continue
-        bv, ab = v["baked_vs_saved"], v["after_bake"]
-        add(f"terr_{tag}_bake_byte_equal", bool(bv["out0_same"] and bv["out1_same"] and bv["owner_sets_differ"] == 0),
-            {"baked_vs_saved": bv, "bake": v.get("bake")}, "outputs 0 / 1 byte-equal, 0 prims with other owners",
-            "the bake keeps an older scene's split (the user's pick, 2026-12-08)", ev)
-        n_baked = ab.get("baked_locks", ab["locks"])
-        add(f"terr_{tag}_bake_layers", bool(not ab["flag"] and ab["territory_layers"] == n_baked
-                                            and ab["spread_unlimited"] == n_baked), ab,
-            "a hidden frozen skin and Root spread no limit per lock the old split holds (excluded ones own nothing),"
-            " flag cleared", "", ev)
-        differ = (v.get("bake") or {}).get("differ", 0)
-        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] not in ("width c", "root spread c 0")]
-        add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] <= differ for s in edits) and len(edits) == 4,
+        add(f"terr_{tag}_split_is_the_rule", v.get("split_vs_full_rule") == 0,
+            {"split_vs_full_rule": v.get("split_vs_full_rule"), "split_call_s": v.get("split_call_s")},
+            "Update regions: 0 prims off the full rule", "no older split is kept (2026-12-10)", ev)
+        edits = [s for s in v["steps"] if "off_rule" in s and s["step"] != "root spread c 0"]
+        add(f"terr_{tag}_local_is_the_rule", all(s["off_rule"] == 0 for s in edits) and len(edits) == 5,
             {s["step"]: {"off_rule": s["off_rule"], "order_off_rule": s.get("order_off_rule"), **s["regions"]}
              for s in edits},
-            f"prims off the full rule <= the bake's differ ({differ})", "local split after each edit", ev)
-        fz = v.get("frozen_skin") or {}
-        add(f"terr_{tag}_frozen_skin_refused", bool(fz.get("layers") and fz.get("refused")
-                                                    and fz["unchanged"]["out0_same"] and fz["unchanged"]["out1_same"]
-                                                    and fz["unchanged"]["owner_sets_differ"] == 0),
-            fz, "a brush on lock c's frozen skin is refused, nothing changes",
-            "no Territory layers (the user, 2026-12-08)", ev)
-        se, sz = v.get("shape_edit") or {}, v.get("spread_zero") or {}
-        older = se.get("regions", {}).get("mode") == "none"      # an older split (helen_v01) stays as it is
-        if older:
-            ok = se.get("c_lost") == 0 and se.get("c_gained") == 0
-        else:
-            ok = bool(se and se["c_lost"] == 0 and se["off_rule"] <= differ)
-        add(f"terr_{tag}_edit_keeps_skin", ok,
-            {k: se.get(k) for k in ("c_prims", "c_lost", "c_gained", "off_rule", "regions", "s")},
-            f"a Width edit of baked lock c: it loses no prim, off rule <= {differ} (an older split: nothing changes)",
-            "a baked lock keeps its old skin through an edit", ev)
-        if older:
-            ok = sz.get("c_lost") == 0 and sz.get("c_gained") == 0
-        else:
-            ok = bool(sz and sz["c_outside_root_area"] == 0 and sz["c_prims"][1] < sz["c_prims"][0]
-                      and sz["off_rule"] <= differ)
-        add(f"terr_{tag}_spread_zero_trims", ok,
-            {k: sz.get(k) for k in ("c_prims", "c_lost", "c_gained", "c_outside_root_area", "off_rule", "regions",
-                                    "s")},
-            f"Root spread 0 on c: every prim it holds is in its root area, fewer prims, off rule <= {differ}"
-            " (an older split: nothing changes)", "Root spread trims a baked lock's old skin", ev)
-        add(f"terr_{tag}_undo_back", bool(v["undo_vs_baked"]["out0_same"] and v["undo_vs_baked"]["out1_same"]
-                                          and v["undo_vs_baked"]["owner_sets_differ"] == 0 and not v.get("errors")),
-            v["undo_vs_baked"], "6 undos: outputs and owners as baked", "", ev)
+            "0 prims off the full rule after each edit (Width, handle, Root spread 1 cm, Exclusive, Width)",
+            "local split after each edit", ev)
+        sz = v.get("spread_zero") or {}
+        add(f"terr_{tag}_spread_zero_trims",
+            bool(sz and sz["c_outside_root_area"] == 0 and sz["c_prims"][1] <= sz["c_prims"][0] and sz["off_rule"] == 0),
+            {k: sz.get(k) for k in ("c_prims", "c_outside_root_area", "off_rule", "regions", "s")},
+            "Root spread 0 on c: every prim it holds is in its root area, no more prims, 0 off the full rule",
+            "Root spread trims a lock's skin", ev)
+        add(f"terr_{tag}_undo_back", bool(v["undo_vs_split"]["out0_same"] and v["undo_vs_split"]["out1_same"]
+                                          and v["undo_vs_split"]["owner_sets_differ"] == 0 and not v.get("errors")),
+            v["undo_vs_split"], "6 undos: outputs and owners as split", "", ev)
         # roots laid on the oval (t154 fx1, lead 077 2026-12-08): whorl roots stayed on a disc round the whorl pushed
         # onto the lock's region (Helen hair_bang_08 un-baked: 27 roots outside its oval, 15 pairs at one place)
         ov = v.get("oval_roots") or {}
@@ -821,7 +792,7 @@ NOT_HERE = {
 try:
     for step, fn in (("eq", step_eq), ("persist", step_persist), ("check", step_check), ("opts", step_opts),
                      ("fx", step_fx), ("crumb", step_crumb),
-                     ("scalp_only", step_scalp_only), ("territory", step_territory),
+                     ("scalp_only", step_scalp_only), ("root_area", step_root_area),
                      ("mesh_display", step_mesh_display)):
         if want(step):
             C.log("step", step)

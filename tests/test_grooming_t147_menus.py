@@ -367,7 +367,7 @@ def test_lock_menu_is_layout_a(panel) -> None:
     words = [t for t in texts if t]
     assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
-                     "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter"]
+                     "Whorl", "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter"]
     assert texts.count("") == 3   # separators between the blocks
     assert all(not a.icon().isNull() for a in menu.actions() if a.text())
     paste = next(a for a in menu.actions() if a.text() == "Paste settings")
@@ -698,3 +698,12 @@ def test_measure_again_asks_once_then_the_second_click_goes_on(panel) -> None:
     assert not c.measure_again([1])
     assert c.measure_again([1])
     assert calls == [("again", [1], False), ("again", [1], True)]
+
+
+def test_lock_menu_whorl_submenu(panel) -> None:
+    """Whorls tagged by hand (2026-12-10): the lock menu's Whorl › makes, adds, removes and deletes."""
+    adapter, ui, c = panel
+    menu, _texts = _menu_texts(ui, (ctl.SEL_LOCKS, 1))
+    sub = next(a.menu() for a in menu.actions() if a.text() == "Whorl")
+    words = [a.text() for a in sub.actions() if a.text()]
+    assert words[0] == "Make whorl of 1 lock" and "Remove from whorl" in words

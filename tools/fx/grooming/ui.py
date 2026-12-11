@@ -117,7 +117,6 @@ from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
     PENDING_HELP,
     COLOR_BY_LABELS,
-    NEGATIVE_WORDS,
     DISPLAY_LABELS,
     DROP_ABOVE,
     DROP_BELOW,
@@ -235,6 +234,7 @@ FILTER_WORDS = {      # words the tree's filter knows besides names
     "hidden": lambda r: not r.get("visible", True) or bool(r.get("hidden_by_group")),
     "excluded": lambda r: bool(r.get("excluded")),
     "flipped": lambda r: bool(r.get("root_flip")),
+    "whorl": lambda r: bool(r.get("whorl")),               # tagged in a whorl (right click › Whorl)
 }
 SLIDER_STEPS = 1000
 
@@ -1570,7 +1570,7 @@ class _SettingRow(QWidget):
 
         self.slider = self.field = self.combo = None
         if s.get("choices"):
-            # a menu (Influence mode: Compete / Overlap, the user 2026-12-06): one pick writes the item's value
+            # a menu (Exclusive: Off / On): one pick writes the item's value
             self.combo = _Combo()
             self.combo.setMinimumContentsLength(6)
             self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1656,8 +1656,6 @@ class _SettingRow(QWidget):
                  else f"Inherited from {name_of}. ")
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
-        if self.key in NEGATIVE_WORDS and float(s["value"]) < 0:
-            self.where = f"{NEGATIVE_WORDS[self.key].capitalize()} (∞). " + self.where
         (self.combo or self.field).setToolTip(self.where)
         self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
         if self._name.property("own") != own:
@@ -1727,15 +1725,9 @@ class _SettingRow(QWidget):
         menu.exec(self.mapToGlobal(pos))
 
     def _text(self) -> str:
-        """The field's text: the number, or "∞" for a value below 0 (Spread -1: no limit; the words did not fit the
-        70 px field, t154). The tooltip says it in words."""
-        if self.key in NEGATIVE_WORDS and self._value < 0:
-            return "∞"
         return _fmt(self._value)
 
     def _to_steps(self, value: float) -> int:
-        if self.key in NEGATIVE_WORDS and value < 0:     # no limit: past the slider's far end, not at 0 (= oval only)
-            return SLIDER_STEPS
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
@@ -2886,7 +2878,7 @@ class GroomingUI(QWidget):
         if kind in (SEL_DEFAULTS, ORPHANS_ROW, SEL_GROUP) and row.get("meta"):
             item.setToolTip(COL_NAME, row["meta"])
         if kind == SEL_LOCKS:                      # the per-lock choices: words in the status column
-            notes = (["excluded from hair"] if row.get("excluded") else []) + (["root flipped"] if row.get("root_flip") else [])
+            notes = (["excluded from hair"] if row.get("excluded") else []) + (["root flipped"] if row.get("root_flip") else [])                 + ([f"in {row['whorl']['name']}"] if row.get("whorl") else [])
             if notes:
                 item.setToolTip(COL_NAME, ", ".join(notes).capitalize() + ". Right click to change")
             if row.get("excluded"):

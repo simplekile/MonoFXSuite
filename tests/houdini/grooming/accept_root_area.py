@@ -1,25 +1,16 @@
-"""Root areas ("Territory" in the code) W2 acceptance (docs/plans/grooming_territory.md), one older scene in its own
-process (accept_v03.py step `territory`, single-threaded for the byte compares):
+"""Root areas ("Root area" in the code) acceptance (docs/plans/grooming_territory.md), one scene in its own process
+(accept_v03.py step `root area`, single-threaded for the byte compares):
 
-    hython accept_territory.py <suite> <scene.hiplc> <out.json>
+    hython accept_root_area.py <suite> <scene.hiplc> <out.json>
 
-1. The bake (`grooming_territory.bake`, what the first region edit after opening an older scene runs first): outputs 0
-   and 1 byte-equal (P, every attribute, topology) to the scene as saved, owner sets 0 prims different, each lock its
-   hidden frozen skin, Root spread no limit; `differ` = prims whose owners the full rule would give otherwise (an
-   older split's).
-2. Edits after the bake (Width, a handle, Root spread 1 cm, Exclusive): each local split equals the full rule (owner
-   lists) on every prim the full rule agrees with the baked split, so prims whose owner SET is off the rule after an edit <= the
-   bake's `differ` (the owners' order may stay the saved split's where nothing was decided again: `order_off_rule`).
-3. Lock c's frozen skin (no edit before touched c: Root spread no limit, Exclusive off): a brush on it is refused and
-   changes nothing (the user dropped Territory layers, 2026-12-08); a Width edit of c keeps every prim c held (its
-   old skin stays, its new root area is added).
-4. Root spread 0 on c trims its old skin to its root area: every prim c holds is in its reach (`territory_reach`), it
-   holds fewer prims, and prims off the full rule stay at most the bake's `differ`.
-5. Undo of the six edits: outputs and owners back to the baked scene's.
-6. Roots laid on the oval (t154 fx1): the scene on the rule (not baked, every lock Spread 0): no two roots of a lock
-   closer than 0.02 cm and none outside its oval (whorl roots included); a lock drawn at the scalp's front edge (its
-   oval hangs past it): the same, and its count = density x the scalp inside its oval; two overlapping locks, B
-   Exclusive: no root of A inside B's oval.
+1. The scene split in full by the rule (`split_regions`): owners = the full rule on every prim (`off_rule` 0).
+2. Edits (Width, a handle, Root spread 1 cm, Exclusive): each local split equals the full rule (owner sets) on every
+   prim (`off_rule` 0; `order_off_rule` counts prims whose owners' order differs).
+3. Root spread 0 on lock c: every prim c holds is in its root area (`root_area_reach`).
+4. Undo of the six edits: outputs and owners back to the split scene's.
+5. Roots laid on the oval (t154 fx1): every lock Spread 0: no two roots of a lock closer than 0.02 cm and none outside
+   its oval (whorl roots included); a lock drawn at the scalp's front edge (its oval hangs past it): the same, and its
+   count = density x the scalp inside its oval; two overlapping locks, B Exclusive: no root of A inside B's oval.
 """
 from __future__ import annotations
 
@@ -73,9 +64,9 @@ def content_hash(g) -> str:
 
 try:
     ga, node = alib.open_scene(SUITE, SCENE)
-    from apps.houdini import grooming_territory as gt
+    from apps.houdini import grooming_root_area as gt
     from tools.fx.grooming import logic
-    nul = node.parent().createNode("null", "accept_territory_out1")
+    nul = node.parent().createNode("null", "accept_root_area_out1")
     nul.setInput(0, node, 1)
     U = float(node.evalParm("unit_cm"))
 
@@ -85,9 +76,9 @@ try:
 
     def full_rule():
         p = gt.parts(node, ga.read_data(node), node.parm(ga.PARM_REGIONS).evalAsGeometry())
-        reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
+        reach = logic.root_area_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       p["spread"], p["adjacency"])
-        return logic.territory_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
+        return logic.root_area_owners(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
                                       reach, p["take"], p["strength"], p["mask"])[0]
 
     def snap(label):
@@ -95,7 +86,7 @@ try:
         nul.cook(force=True)
         f = node.parm(ga.PARM_REGIONS).evalAsGeometry()
         return {"step": label, "out0": content_hash(node.geometry(0)), "out1": content_hash(nul.geometry()),
-                "rule": ga.region_rule(f) if f is not None else None, "owners": owner_lists()}
+                "rule": ga.root_area_rule(f) if f is not None else None, "owners": owner_lists()}
 
     def short(s):
         return {k: v for k, v in s.items() if k != "owners"}
@@ -116,33 +107,26 @@ try:
         ga.set_points(node, {lid: pts})
 
     data = ga.read_data(node)
-    R["schema_bake_flag"] = data.territory_bake
     saved = snap("saved")
     R["steps"].append(short(saved))
     t = time.perf_counter()
-    with hou.undos.group("accept bake"):
-        ga.update_regions(node, data, set())
-    R["bake_call_s"] = round(time.perf_counter() - t, 3)
-    R["bake"] = dict(gt.bake.last)
-    baked = snap("baked")
-    R["steps"].append(short(baked))
-    R["baked_vs_saved"] = compare(saved, baked)
-    d2 = ga.read_data(node)
-    R["after_bake"] = {"flag": d2.territory_bake, "territory_layers": len(d2.territory_layers()),
-                       "spread_unlimited": sum(1 for lk in d2.locks if lk.overrides.get("spread_cm") == -1),
-                       "locks": len(d2.locks),
-                       # an excluded lock owns nothing in the old split, so nothing is baked for it (t158)
-                       "baked_locks": sum(1 for lk in d2.locks if not lk.excluded)}
-    R["baked_vs_full_rule"] = sum(1 for a, b in zip(baked["owners"], full_rule()) if set(a) != set(b))
+    with hou.undos.group("accept split"):
+        ga.split_regions(node)
+    R["split_call_s"] = round(time.perf_counter() - t, 3)
+    split = snap("split")
+    R["steps"].append(short(split))
+    R["split_vs_full_rule"] = sum(1 for a, b in zip(split["owners"], full_rule()) if set(a) != set(b))
     save()
+    d2 = ga.read_data(node)
     locks = [lk for lk in d2.locks if not lk.excluded]
     a, b = locks[len(locks) // 3], locks[2 * len(locks) // 3]
     c = next(lk for lk in (locks[len(locks) // 2], *locks) if lk.id not in (a.id, b.id))
     R["lock_a"], R["lock_b"], R["lock_c"] = a.name, b.name, c.name
     for label, fn in (("width a", lambda: setting(a.id, "width_mult", 1.1)),
                       ("handle b", lambda: handle(b.id, 0.4)),
-                      ("spread a 1cm", lambda: setting(a.id, "spread_cm", 1.0)),
-                      ("take b", lambda: setting(b.id, "territory_take", 1.0))):
+                      ("spread a 1cm", lambda: setting(a.id, "root_spread_cm", 1.0)),
+                      ("exclusive b", lambda: setting(b.id, "exclusive", 1.0)),
+                      ("width c", lambda: setting(c.id, "width_mult", 1.15))):
         t = time.perf_counter()
         fn()
         s = snap(label)
@@ -153,59 +137,35 @@ try:
         s["order_off_rule"] = sum(1 for x, y in zip(s["owners"], full) if list(x) != list(y))
         R["steps"].append(short(s))
         save()
-    from apps.houdini import grooming_masks as gm
-    d3 = ga.read_data(node)
-    frozen = [m for m in d3.masks if m.parent is not None and (d3.mask(m.parent) or m).kind == "territory"
-              and c.id in (d3.mask(m.parent).locks or ())]
-    s0 = snap("before c")
-    P = np.frombuffer(node.parm(ga.PARM_REGIONS).evalAsGeometry().pointFloatAttribValuesAsString("P"),
-                      np.float32).reshape(-1, 3)
-    root = np.asarray(gt.parts(node, d3)["roots"][c.id], np.float32)
-    refused = None
-    if frozen:
-        try:
-            gm.mask_stroke(node, frozen[0].id, [list(map(float, root))], radius_cm=1.0, value=0.0)
-            refused = False
-        except ValueError as exc:
-            refused = str(exc)
-    s = snap("brush on c's frozen skin")
-    R["frozen_skin"] = {"layers": len(frozen), "refused": refused, "unchanged": compare(s0, s)}
-    save()
 
     def held(own):
         return {i for i, o in enumerate(own) if c.id in o}
 
-    for label, key, val in (("width c", "width_mult", 1.15), ("root spread c 0", "spread_cm", 0.0)):
-        before = snap("before " + label)
-        t = time.perf_counter()
-        setting(c.id, key, val)
-        s = snap(label)
-        s["s"] = round(time.perf_counter() - t, 3)
-        s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
-        hb, ha = held(before["owners"]), held(s["owners"])
-        s["c_prims"] = [len(hb), len(ha)]
-        s["c_lost"] = len(hb - ha)
-        s["c_gained"] = len(ha - hb)
-        s["off_rule"] = sum(1 for x, y in zip(s["owners"], full_rule()) if set(x) != set(y))
-        if key == "spread_cm":
-            p = gt.parts(node, ga.read_data(node), node.parm(ga.PARM_REGIONS).evalAsGeometry())
-            reach = logic.territory_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
-                                          p["spread"], p["adjacency"], only=[c.id])[c.id]
-            s["c_outside_root_area"] = len(ha - set(int(i) for i in reach))
-            R["spread_zero"] = short(s)
-        else:
-            R["shape_edit"] = short(s)
-        R["steps"].append(short(s))
-        save()
+    before = snap("before root spread c 0")
+    t = time.perf_counter()
+    setting(c.id, "root_spread_cm", 0.0)
+    s = snap("root spread c 0")
+    s["s"] = round(time.perf_counter() - t, 3)
+    s["regions"] = {k: v for k, v in dict(ga.update_regions.last).items() if k in ("mode", "points", "locks", "s")}
+    hb, ha = held(before["owners"]), held(s["owners"])
+    s["c_prims"] = [len(hb), len(ha)]
+    s["off_rule"] = sum(1 for x, y in zip(s["owners"], full_rule()) if set(x) != set(y))
+    p = gt.parts(node, ga.read_data(node), node.parm(ga.PARM_REGIONS).evalAsGeometry())
+    reach = logic.root_area_reach(p["centroids"], p["prim_groups"], p["roots"], p["radii"], p["groups_of"],
+                                  p["spread"], p["adjacency"], only=[c.id])[c.id]
+    s["c_outside_root_area"] = len(ha - set(int(i) for i in reach))
+    R["spread_zero"] = short(s)
+    R["steps"].append(short(s))
+    save()
     for _ in range(6):
         hou.undos.performUndo()
     back = snap("undo x6")
     R["steps"].append(short(back))
-    R["undo_vs_baked"] = compare(baked, back)
+    R["undo_vs_split"] = compare(split, back)
     R["errors"] = alib.node_errors(node)[:6]
     save()
 
-    # 6. Roots laid on the oval (t154 fx1, lead 077 2026-12-08): the scene on the rule (not baked, every lock Spread 0)
+    # 5. Roots laid on the oval (t154 fx1, lead 077 2026-12-08): the scene on the rule, every lock Spread 0
     def roots_by_lock():
         """{lock id: roots (N, 3)} from output 0 (rest), its packed prims unpacked, nothing selected."""
         g = node.geometry(0)
@@ -261,10 +221,8 @@ try:
 
     ov: dict = {}
     d6 = ga.read_data(node)
-    d6.territory_bake = False
-    ga.write_data(node, d6, "accept un-bake")
     for lk in d6.locks:
-        lk.overrides.pop("spread_cm", None)
+        lk.overrides.pop("root_spread_cm", None)
     ga.write_data(node, d6, "accept spread 0")
     ga.split_regions(node)
     ga.select_locks(node, [])
@@ -276,7 +234,7 @@ try:
     ov["root_pull"] = float(node.evalParm("root_pull"))
     node.cook(force=True)
     f6 = node.parm(ga.PARM_REGIONS).evalAsGeometry()
-    ov["split_rule"] = ga.region_rule(f6) if f6 is not None else None
+    ov["split_rule"] = ga.root_area_rule(f6) if f6 is not None else None
     ov["split_ovals"] = len(f6.attribValue(gt.ATTR_OVAL)) if f6 is not None and f6.findGlobalAttrib(gt.ATTR_OVAL) else 0
     p6 = gt.parts(node, ga.read_data(node))
     rb = roots_by_lock()
@@ -343,7 +301,7 @@ try:
     if best is not None:
         _sh, A, B = best
         before_a = sum(logic.oval_distance(tuple(x), tuple(p6["roots"][B]), p6["radii"][B]) <= 1 for x in rb[A])
-        setting(B, "territory_take", 1.0)
+        setting(B, "exclusive", 1.0)
         ga.select_locks(node, [])
         node.cook(force=True)
         px = gt.parts(node, ga.read_data(node))

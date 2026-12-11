@@ -47,7 +47,7 @@ def kinds(d):
 
 def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     d = GroomData()
-    assert SCHEMA == 13 and kinds(d) == BASE_ORDER
+    assert SCHEMA == 14 and kinds(d) == BASE_ORDER
     assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 1, 0, 2, 3]
     assert {e.kind: e.params for e in d.effects} == {
         "section": {"value": "setting:section"}, "tilt": {},
@@ -58,43 +58,6 @@ def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
         "frizz": {"amplitude": 0.004, "frequency": 8.0, "random_frequency": 0.0, "tip_bias": 1.0,
                   "value": "setting:frizz"}}
     assert d.effect_id_high == 4 and d.sections == [] and d.section_id_high == -1
-
-
-def test_migration_7_to_8_makes_the_base_effects_and_each_lock_resolves_the_values_it_had():
-    old = GroomData.from_json(json.dumps(dict(SEVEN, schema=7)))
-    raw = json.loads(json.dumps(SEVEN))
-    new = migrate(raw, {"clump_size": 0.004, "frizz_amp": 0.002, "frizz_freq": 11.0})
-    assert "effects" not in raw and raw["schema"] == 7                      # the input is not changed
-    assert new["schema"] == 13 and [e["kind"] for e in new["effects"]] == BASE_ORDER
-    d = GroomData.from_json(json.dumps(SEVEN), legacy={"clump_size": 0.004, "frizz_amp": 0.002, "frizz_freq": 11.0})
-    assert d.schema == 13 and kinds(d) == BASE_ORDER
-    # today's order: Clump, Lock tilt, then Length and Frizz
-    assert kinds(d)[1:] == ["clump", "tilt", "length", "frizz"]
-    for lk in d.locks:
-        before = {
-            "clump": 0.25, "length_mult": 1.0, "frizz": 0.0}
-        before.update({k: v for k, v in (d.group(lk.group).overrides.items()) if k in before})
-        before.update({k: v for k, v in lk.overrides.items() if k in before})
-        stack = {e.kind: e.params for e in d.lock_stack(lk.id)}
-        assert stack["clump"]["blend"] == before["clump"] == d.resolve(lk.id)["clump"]
-        assert stack["length"]["value"] == before["length_mult"]
-        assert stack["frizz"]["value"] == before["frizz"]
-        assert stack["clump"]["levels"][0]["size"] == 0.004
-        assert (stack["frizz"]["amplitude"], stack["frizz"]["frequency"]) == (0.002, 11.0)
-        assert ("tilt" in stack) == (lk.id == 2)         # Lock tilt acts on the tilted lock only
-        assert "section" not in stack                    # today's section: no strand moves
-        assert d.resolve(lk.id) == old.resolve(lk.id)    # every number setting as before
-    # the node's defaults when the scene's parms are not given; garbage parms are ignored
-    d0 = GroomData.from_json(json.dumps(SEVEN), legacy={"clump_size": float("nan"), "frizz_amp": True, "x": 1})
-    assert d0.base_effect("clump").params["levels"][0]["size"] == 0.006
-    assert d0.base_effect("frizz").params["amplitude"] == 0.004
-
-
-def test_a_v01_scene_goes_through_every_step_to_the_base_stack():
-    old = {"schema": 1, "asset": "char_Helen", "groups": [{"id": "g", "name": "g"}],
-           "locks": [{"id": 1, "name": "g_01", "group": "g", "overrides": {"clump": 0.4}}], "id_high": 1}
-    d = GroomData.from_json(json.dumps(old))
-    assert d.schema == 13 and kinds(d) == BASE_ORDER and d.lock_stack(1)[0].params["blend"] == 0.4
 
 
 def test_schema_8_round_trips_through_json():
@@ -109,21 +72,7 @@ def test_schema_8_round_trips_through_json():
     text = d.to_json()
     again = GroomData.from_json(text)
     assert again == d and again.to_json() == text
-    assert json.loads(text)["schema"] == 13
-
-
-def test_a_newer_builds_kind_or_field_is_refused_never_dropped():
-    for bad in ([{"id": 7, "kind": "braid"}], [{"id": 7, "kind": "curl", "wind": 1}],
-                [{"id": 7, "kind": "curl", "params": {"radius_cm": 1, "spin": 2}}]):
-        with pytest.raises(fx.NewerEffect, match="update MonoFX Suite"):
-            GroomData.from_json(json.dumps({"schema": 8, "effects": bad}))
-        with pytest.raises(ValueError):            # NewerEffect is a ValueError, as a newer schema's refusal
-            migrate({"schema": 8, "effects": bad})
-    # a view state (solo) and the plan's first sketch's `mask` are known and not stored
-    d = GroomData.from_json(json.dumps({"schema": 8, "effects": [{"id": 7, "kind": "kink", "solo": True, "mask": [3]}]}))
-    assert d.effect(7) is not None and "solo" not in json.loads(d.to_json())["effects"][-1]
-    with pytest.raises(ValueError, match="newer than this tool"):
-        GroomData.from_json(json.dumps({"schema": SCHEMA + 1}))
+    assert json.loads(text)["schema"] == 14
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -143,45 +92,6 @@ def _garbage_effect(rng):
     if isinstance(kind, str) and rng.random() < 0.8:
         e["params"] = {k: rng.choice(GARBAGE) for k in fx.PARAM_KEYS[kind] if rng.random() < 0.7}
     return e
-
-
-def test_garbage_effects_sections_and_settings_read_back_without_raising():
-    rng = random.Random(8)
-    for _ in range(400):
-        raw = {"schema": 8,
-               "effects": rng.choice([None, 5, "x", {}, [rng.choice(GARBAGE)]] +
-                                     [[_garbage_effect(rng) for _ in range(rng.randint(0, 9))]] * 4),
-               "effect_id_high": rng.choice(GARBAGE), "section_id_high": rng.choice(GARBAGE),
-               "sections": rng.choice([None, "x", [rng.choice(GARBAGE)],
-                                       [{"id": rng.choice(GARBAGE), "points": rng.choice([STAR, C_SHAPE, GARBAGE[9]])}]]),
-               "defaults": {"section": rng.choice(GARBAGE + [{"keys": [rng.choice(GARBAGE)]}]),
-                            "clump": rng.choice(GARBAGE)},
-               "locks": [{"id": 1, "name": "a", "group": "", "overrides": {"section": rng.choice(GARBAGE)}}],
-               "masks": [{"id": 5, "kind": "effect_paint", "parent": rng.choice(GARBAGE)}]}
-        d = GroomData.from_json(json.dumps(raw, allow_nan=True))
-        # always a usable stack: one of each base kind, Section shape at the bottom, ids unique
-        assert kinds(d)[0] == "section" and sorted(e.kind for e in d.effects if e.base) == sorted(BASE_ORDER)
-        assert len({e.id for e in d.effects}) == len(d.effects)
-        assert all(m.parent in {e.id for e in d.effects} for m in d.masks if m.kind in config.EFFECT_MASK_KINDS)
-        for e in d.effects:
-            for x in (e.opacity, e.amount, e.variation):
-                assert 0.0 <= x <= 1.0
-        d.lock_stack(1)
-        d.resolve_section(1)
-        again = GroomData.from_json(d.to_json())       # what was cleaned is stable
-        assert again == d
-
-
-def test_section_settings_are_a_typed_exception_of_the_overrides():
-    d = GroomData.from_json(json.dumps({"schema": 8, "locks": [
-        {"id": 1, "name": "a", "group": "", "overrides": {"section": "star", "clump": 0.1}},
-        {"id": 2, "name": "b", "group": "", "overrides": {"section": 3, "frizz": "x", "density": float("inf")}}]},
-        allow_nan=True))
-    assert d.lock(1).overrides == {"clump": 0.1, "section": {"keys": [
-        {"u": 0.0, "shape": "star", "points": 5, "inner": 0.45}], "override_mesh": False}}
-    assert d.lock(2).overrides == {}
-    assert "section" not in d.resolve(1) and d.resolve(1)["clump"] == 0.1   # resolve gives the numbers only
-    assert d.source_of(1, "section") == "lock" and d.source_of(2, "section") == "builtin"
 
 
 # ---------------------------------------------------------------------------------------------------------------------

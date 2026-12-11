@@ -32,7 +32,7 @@ from apps.houdini import grooming_fx, grooming_masks, grooming_scalp, grooming_s
 from apps.houdini.grooming_scalp import (  # noqa: F401  (v0.3 W2C, notes 33 / 36 / 37: the panel's Scalp grid)
     fit_to_new_scalp, grid_info, scalp_change, set_grid)
 from apps.houdini.grooming_masks import (  # noqa: F401  (the adapter API's mask functions; the HDA's mask_read)
-    brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_dropped, mask_fill, mask_invert,
+    brush, cook_mask_read, import_masks, mask_add, mask_clear, mask_cover, mask_fill, mask_invert,
     mask_move, mask_problem,
     mask_rebake, mask_remove, mask_set, mask_stroke, mask_values, masks_from_publish, paint_enter, paint_exit,
     paint_layer, set_brush,
@@ -45,9 +45,9 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
 from tools.fx.grooming import config, logic, model
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
-# Color by Root area ("territory" in the code) is drawn by this adapter (`set_display(node, mode, "territory")`): the
-# panel offers it only while this is true (lead 077's contract with W3; the same as `config.TERRITORY_VIEW`).
-TERRITORY_VIEW = config.TERRITORY_VIEW
+# Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
+# panel offers it only while this is true (lead 077's contract with W3; the same as `config.ROOT_AREA_VIEW`).
+ROOT_AREA_VIEW = config.ROOT_AREA_VIEW
 
 # Internal nodes of the HDA the adapter reads (names fixed by build_hda.py).
 NODE_SPINES_RAW = "SPINES_RAW"       # one spine per hair-mesh piece, measured, no lock ids yet
@@ -64,8 +64,8 @@ NODE_SCALP_REGIONS = "SCALP_REGIONS" # scalp prims with lock_owners (shared when
 ATTR_OWNER_DIST = "owner_dist"
 ATTR_LOCK_OWNERS = "lock_owners"     # int array: every lock growing hair on a scalp prim
 ATTR_OWNER_WEIGHT = "owner_weight"   # float array per frozen point: its owners' weights where they divide the density
-ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Territory)
-                                     # unevenly (Territory: Strength x mask; note 49 Overlap before it), [] = evenly
+ATTR_OWNER_DIV = "owner_div"         # float array per frozen point: what each owner's density is divided by (v0.4 Root area)
+                                     # unevenly (Root area: Strength x mask; note 49 Overlap before it), [] = evenly
 ATTR_REGION_TOKEN = "region_token"   # detail string on the frozen split: which split this session's note 30 cache is of
 NODE_HAIR = "HAIR"                   # strands at the current density (preview or full)
 NODE_PUBLISH_USD = "PUBLISH_USD"     # usdexport SOP fed by the rest groom
@@ -74,7 +74,7 @@ NODE_GROOM = "GROOM"                 # output 1 "Groom"
 
 NODE_REGION_MESH = "region_mesh"     # per SCALP_FINE prim: distance to each lock's hair mesh (Update regions)
 PARM_REGION_MESH_IDS = "region_mesh_ids"   # hidden: the locks region_mesh measures ("" every lock), undo off
-ATTR_REGION_RULE = "region_rule"     # detail on the frozen regions: the rule they were split by
+ATTR_ROOT_AREA_RULE = "root_area_rule"     # detail on the frozen regions: the rule they were split by
 ATTR_WHORL_LOCKS = "whorl_locks"     # detail on the frozen regions: locks that start at a whorl
 ATTR_WHORL_CENTRES = "whorl_centres" # ... and their whorl's centre (3 floats each)
 PARM_REGIONS = "regions"             # hidden geometry data parm: the frozen region split
@@ -112,7 +112,7 @@ _SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
     n + c for n, v in config.SHADE_LOOK.items() for c in (("r", "g", "b") if isinstance(v[1], tuple) else ("",))}
 _KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
-_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "shade_cd", "lock_match", "cached", "cache_key",
+_KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
@@ -699,7 +699,7 @@ NO_SHADE_COLOR = (-1.0, -1.0, -1.0)   # shade_cd of a lock with no Viewport colo
 def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict[str, list]:
     """Per spine prim (lock id or -1): name, group, colours, visibility and every resolved setting.
     What the in-network "assign" Python SOP writes, kept here so it is testable."""
-    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "shade_cd", "visible",
+    out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "visible",
                                            "lock_match", "root_flip", "excluded", "row_display",
                                            *model.SETTING_KEYS)}
     for lid in lock_ids:
@@ -710,6 +710,8 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         out["group"].append(lk.group if lk else "")
         out["lock_cd"].append(lock_color(lid))
         out["group_cd"].append(tuple(g.color) if g else UNDETECTED_COLOR)
+        w = data.whorl_of(lid) if lk is not None else None
+        out["whorl_cd"].append(logic.whorl_color(w.id if w is not None else None))
         # schema 13: the Viewport color Quick shade draws the lock in (lock > group), -1 = the groom's hair colour
         vc = data.resolve_viewport_color(lid) if lk is not None else None
         out["shade_cd"].append(tuple(vc) if vc is not None else NO_SHADE_COLOR)
@@ -931,8 +933,8 @@ def write_data(node, data: model.GroomData, label: str) -> None:
             # than the lock's own reason (075's check: Exclude on helen_v01 read "out of date: excluded from hair")
             data.stale_why = [w for w in data.stale_why if w != OLD_REGIONS_WHY]
             data.mark_stale(OLD_REGIONS_WHY)
-        elif pending and not data.territory_bake and _split_updates(node):
-            # t169: the split's write clears the note anyway (`grooming_territory._common`); cleared here, its second
+        elif pending and _split_updates(node):
+            # t169: the split's write clears the note anyway (`grooming_root_area._common`); cleared here, its second
             # store of the data is the same text and is skipped, so the spines are not cooked twice for one edit
             data.clear_stale()
         grooming_store.store(node, data)
@@ -941,12 +943,12 @@ def write_data(node, data: model.GroomData, label: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# t169f: the Territory split left to catch up after a Mesh display edit
+# t169f: the Root area split left to catch up after a Mesh display edit
 #
 # While no shown lock grows hair (every lock Mesh / Guide) an edit that names locks for the split stores the data and
 # notes them in the hidden parm `split_pending` ({"base": region token of the split they apply to, "locks": [...]}),
 # in the edit's undo step; the split runs later (`catch_up_split`): after SPLIT_CATCH_UP_MS quiet, before a save, and
-# before anything reads it (a lock shown as hair, Color by Territory, the Groom output, publish, Update regions).
+# before anything reads it (a lock shown as hair, Color by Root area, the Groom output, publish, Update regions).
 # The catch-up writes with undo off; an undo of the edit puts `split_pending` back, whose base then names the split
 # from before the catch-up, kept in memory by its token (`_FROZEN_BY_TOKEN`) and put back with undo off.
 # ---------------------------------------------------------------------------
@@ -1045,15 +1047,15 @@ def _grows_any(node, data: model.GroomData) -> bool:
 def _defer_split(node, data: model.GroomData) -> bool:
     """t169f: this write may leave the split to catch up (see above)."""
     on = DEFER_SPLIT if DEFER_SPLIT is not None else hou.isUIAvailable()
-    if not on or node.parm(config.SPLIT_PENDING_PARM) is None or data.territory_bake:
+    if not on or node.parm(config.SPLIT_PENDING_PARM) is None:
         return False
     if not _split_updates(node) or _regions_by_older_rule(node):
         return False
     st = split_pending(node)
     if st["locks"] == model.ALL_LOCKS or st["base"] != st["token"]:
         return False
-    from apps.houdini import grooming_territory
-    if grooming_territory.view_wanted(node) or grooming_masks.PAINT.get("node") == node.path():
+    from apps.houdini import grooming_root_area
+    if grooming_root_area.view_wanted(node) or grooming_masks.PAINT.get("node") == node.path():
         return False
     return not _grows_any(node, data)
 
@@ -1122,9 +1124,9 @@ def ensure_split(node) -> dict:
 
 
 def split_now_needed(node) -> bool:
-    """Something the node shows reads the split: a lock that grows hair, or Color by Territory."""
-    from apps.houdini import grooming_territory
-    return grooming_territory.view_wanted(node) or _grows_any(node, read_data(node))
+    """Something the node shows reads the split: a lock that grows hair, or Color by Root area."""
+    from apps.houdini import grooming_root_area
+    return grooming_root_area.view_wanted(node) or _grows_any(node, read_data(node))
 
 
 def after_view_change(node) -> None:
@@ -1233,25 +1235,25 @@ def _hook_save() -> None:
 
 def _split_updates(node) -> bool:
     """`update_regions` will split (and so write the data with its stale note cleared): the node holds a split by the
-    current rule (`grooming_territory.update` returns "none" otherwise)."""
+    current rule (`grooming_root_area.update` returns "none" otherwise)."""
     parm = node.parm(PARM_REGIONS)
     frozen = parm.evalAsGeometry() if parm is not None else None
     return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
-            and region_rule(frozen) >= config.REGION_RULE)
+            and root_area_rule(frozen) >= config.ROOT_AREA_RULE)
 
 
 def _regions_by_older_rule(node) -> bool:
-    """The node holds a split made by a rule older than the one a bake keeps (`config.REGION_RULE_BAKED`), which
-    `update_regions` leaves alone (a rule 3 split is baked into Territory layers on the next write)."""
+    """The node holds a split made by an older rule (`config.ROOT_AREA_RULE`), which `update_regions` leaves alone until
+    Update regions."""
     parm = node.parm(PARM_REGIONS)
     frozen = parm.evalAsGeometry() if parm is not None else None
     return (frozen is not None and bool(frozen.intrinsicValue("pointcount"))
-            and region_rule(frozen) < config.REGION_RULE_BAKED)
+            and root_area_rule(frozen) < config.ROOT_AREA_RULE)
 
 
-# what of a lock the split reads (Territory: root, oval, group, Spread, Take; `grooming_territory` also finds a changed
+# what of a lock the split reads (Root area: root, oval, group, Spread, Take; `grooming_root_area` also finds a changed
 # lock by its inputs), and what moves its mesh (a shape edit anywhere along the lock: its `owner_dist` is measured again)
-_SPLIT_SETTINGS = ("spread_cm", "territory_take", "width_mult", "depth_mult", "length_mult")
+_SPLIT_SETTINGS = ("root_spread_cm", "exclusive", "width_mult", "depth_mult", "length_mult")
 _SPLIT_FIELDS = ("group", "root_flip", "excluded", "spine", "handles", "curve", "width_cm", "depth_cm", "taper",
                  "width_ramp", "depth_ramp", "tilt", "widths", "depths")
 
@@ -1657,11 +1659,11 @@ def _root_frame(spines, prim) -> tuple[float, float, tuple, tuple]:
 
 
 def split_regions(node) -> None:
-    """Update regions: split the whole skin again by the Territory rule (v0.4, `grooming_territory`: each lock's root
-    oval plus its Spread along the skin, Share / Take, Territory layers) and freeze it, clear `regions_stale`. One undo
-    step. Frozen as one point per fine scalp prim with `lock_owners` (int array), the locks reaching it
-    (`territory_reach`), `owner_weight` where Strength x mask divide the density unevenly, and the detail `region_rule`
-    (config.REGION_RULE). An older scene's split is baked first (`grooming_territory.bake`), so its look stays."""
+    """Update regions: split the whole skin again by the Root area rule (v0.4, `grooming_root_area`: each lock's root
+    oval plus its Spread along the skin, Share / Take) and freeze it, clear `regions_stale`. One undo step. Frozen as
+    one point per fine scalp prim with `lock_owners` (int array), the locks reaching it (`root_area_reach`),
+    `owner_weight` where Strength x mask divide the density unevenly, and the detail `root_area_rule`
+    (config.ROOT_AREA_RULE)."""
     data = read_data(node)
     with hou.undos.group(UNDO_PREFIX + "Update regions"):
         res = update_regions(node, data, model.ALL_LOCKS, full=True)
@@ -1675,17 +1677,17 @@ def split_regions(node) -> None:
 
 
 def update_regions(node, data: model.GroomData, changed, full: bool = False, _pending: bool = True) -> dict:
-    """Note 30 by the Territory rule (v0.4, `grooming_territory.update`): after locks were added, deleted, or had their
-    root, root oval, group, Spread, Take / Share or Territory mask changed, split again only the skin those locks reach
-    now or reached before (the same owners as a full split: a lock's territory depends only on its own root, oval,
-    group and Spread). What the next edit needs is stored on the split (`territory_reach`, `territory_inputs`), never in
+    """Note 30 by the Root area rule (v0.4, `grooming_root_area.update`): after locks were added, deleted, or had their
+    root, root oval, group, Spread or Take / Share changed, split again only the skin those locks reach
+    now or reached before (the same owners as a full split: a lock's root area depends only on its own root, oval,
+    group and Spread). What the next edit needs is stored on the split (`root_area_reach`, `root_area_inputs`), never in
     memory, so the first edit after opening a scene, an undo or a redo update locally too. A full split when `full`,
     or the split has no reach lists yet or lies on another scalp. Nothing when there is no split yet or it was made
-    with an older rule (Update regions stays the way to those). A pending bake runs first. Call inside the edit's undo
+    with an older rule (Update regions stays the way to those). Call inside the edit's undo
     group; writes the regions and the data. Returns {"mode": "local" | "full" | "none", "points", "s", ...}.
     Python's cyclic garbage collector is paused meanwhile (its full collections cost 0.05-0.2 s at random, t144)."""
     import gc
-    from apps.houdini import grooming_territory
+    from apps.houdini import grooming_root_area
     if _pending and node.parm(config.SPLIT_PENDING_PARM) is not None:
         # t169f: what a Mesh display edit left to catch up is split with this one (after the split it applies to is
         # put back, should an undo have left another)
@@ -1700,7 +1702,7 @@ def update_regions(node, data: model.GroomData, changed, full: bool = False, _pe
     was = gc.isenabled()
     gc.disable()
     try:
-        out = grooming_territory.update(node, data, changed, full=full)
+        out = grooming_root_area.update(node, data, changed, full=full)
     finally:
         if was:
             gc.enable()
@@ -1726,7 +1728,7 @@ def _same_scalp(frozen, centroids) -> bool:
 
 def _new_frozen(centroids, owners, mesh_near):
     frozen = hou.Geometry()
-    frozen.addAttrib(hou.attribType.Global, ATTR_REGION_RULE, 0)
+    frozen.addAttrib(hou.attribType.Global, ATTR_ROOT_AREA_RULE, 0)
     # whorls: locks whose roots converge on one spot get extra roots packed there (build_hda root_spread)
     frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_LOCKS, hou.attribData.Int)
     frozen.addArrayAttrib(hou.attribType.Global, ATTR_WHORL_CENTRES, hou.attribData.Float)
@@ -1833,8 +1835,7 @@ def _scalp_info(node, scalp, has_group: bool) -> dict:
 
 def _scalp_adjacency(scalp, centroids, vt=None):
     """The fine scalp's prims that share a point (`logic.Adjacency`, links as long as their centres lie apart): the
-    skin a lock grows over above Influence 1 (the user's pick "Influence growth stays connected, measured along the
-    skin", 2026-12-06). Kept for the same scalp (its vertex tables unchanged)."""
+    skin Root spread walks along. Kept for the same scalp (its vertex tables unchanged)."""
     import hashlib
     import numpy as np
     n = len(centroids)
@@ -1952,8 +1953,8 @@ def owner_dists(owners, mesh_near) -> list[list[float]]:
 
 
 def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_FRACTION) -> None:
-    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group/territory (Territory: the skin coloured by who
-    grows there and the root ovals, drawn over the viewers by `grooming_territory.set_view`); `preview` = hair_preview
+    """`mode` in mesh/guide/hair_preview/hair; `color_by` in lock/group/root area (Root area: the skin coloured by who
+    grows there and the root ovals, drawn over the viewers by `grooming_root_area.set_view`); `preview` = hair_preview
     fraction."""
     if mode not in config.DISPLAY_MODES or color_by not in config.COLOR_BY:
         raise ValueError(f"display {mode!r} / colour by {color_by!r}")
@@ -1961,9 +1962,9 @@ def set_display(node, mode: str, color_by: str, preview: float = config.PREVIEW_
         node.parm(PARM_DISPLAY).set(config.DISPLAY_MODES.index(mode))
         node.parm(PARM_COLOR_BY).set(config.COLOR_BY.index(color_by))
         node.parm(PARM_PREVIEW).set(float(preview))
-    after_view_change(node)        # t169f: Hair or Color by Territory read the split
-    from apps.houdini import grooming_territory
-    grooming_territory.set_view(node, color_by == "territory")
+    after_view_change(node)        # t169f: Hair or Color by Root area read the split
+    from apps.houdini import grooming_root_area
+    grooming_root_area.set_view(node, color_by == "root_area")
 
 
 def shown_as_mesh(node, lock_ids: Sequence[int]) -> bool:
@@ -2281,6 +2282,56 @@ def _set_lock_flag(node, lock_ids: Iterable[int], field_name: str, value: bool, 
     return changed
 
 
+_WHORL_OPS = ("make", "add", "remove", "delete", "rename")
+
+
+def edit_whorls(node, op: str, lock_ids: Iterable[int] = (), whorl_id: int | None = None, name: str = "") -> dict:
+    """Whorls tagged by hand (the user, 2026-12-09: no detection): `op` make (a new whorl of these locks, named "Whorl
+    N" unless `name`), add (these locks into `whorl_id`), remove (these locks from theirs), delete (`whorl_id`; its
+    locks stay, untagged), rename. A lock is in one whorl at most. One undo step, in which the split's whorl centres
+    (the mean of each whorl's roots on the skin) follow; no lock is split again. Returns {"changed", "whorl", "locks",
+    "message"}."""
+    if op not in _WHORL_OPS:
+        raise ValueError(f"whorl op {op!r}")
+    from apps.houdini import grooming_root_area
+    data = read_data(node)
+    ids = [int(i) for i in lock_ids]
+    names = lambda ls: (data.lock(ls[0]).name or f"lock {ls[0]}") if len(ls) == 1 else f"{len(ls)} locks"  # noqa: E731
+    wid, locks, label = whorl_id, [], "Whorl"
+    if op == "make":
+        w = data.make_whorl(ids, name)
+        wid, locks, label = w.id, list(w.locks), f"Made {w.name}"
+        msg = f"{w.name}: {names(locks)} start round one centre (extra roots there)"
+    elif op == "add":
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        if w is None:
+            raise ValueError("no such whorl")
+        locks = data.add_to_whorl(w.id, ids)
+        label, msg = f"Added to {w.name}", f"{names(locks)} added to {w.name}" if locks else f"Already in {w.name}"
+    elif op == "remove":
+        locks = data.remove_from_whorl(ids)
+        label, msg = "Removed from whorl", f"{names(locks)} no longer in a whorl" if locks else "Not in a whorl"
+    elif op == "delete":
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        wname = w.name if w is not None else "whorl"
+        locks = data.delete_whorl(int(whorl_id)) if whorl_id is not None else []
+        label, msg = f"Deleted {wname}", f"Deleted {wname} (its locks stay, untagged)" if w is not None else "No such whorl"
+    else:
+        w = data.whorl(int(whorl_id)) if whorl_id is not None else None
+        if w is None:
+            raise ValueError("no such whorl")
+        old = w.name
+        new = data.rename_whorl(w.id, name)
+        locks, label, msg = list(w.locks), "Renamed whorl", f"{old} renamed {new}" if new != old else ""
+    changed = bool(locks) or op == "rename" and bool(msg)
+    if changed:
+        with hou.undos.group(UNDO_PREFIX + label):
+            write_data(node, data, UNDO_PREFIX + label)
+            if op != "rename" and not split_pending(node)["locks"]:
+                grooming_root_area.refresh_whorls(node, data)
+    return {"changed": changed, "whorl": wid, "locks": locks, "message": msg}
+
+
 def set_root_flip(node, lock_ids: Iterable[int], flip: bool) -> int:
     """Root at the mesh piece's other end (`flip`) or back at the end nearer the scalp, for these locks.
     One undo step; kept through re-Detect; marks regions out of date. Returns how many locks changed."""
@@ -2540,7 +2591,7 @@ def cook_assign(sop) -> None:
     for key in ("name", "group", "lock_match"):
         geo.addAttrib(hou.attribType.Prim, key, "")
         geo.setPrimStringAttribValues(key, attrs[key])
-    for key in ("lock_cd", "group_cd", "shade_cd"):
+    for key in ("lock_cd", "group_cd", "whorl_cd", "shade_cd"):
         geo.addAttrib(hou.attribType.Prim, key, (0.0, 0.0, 0.0))
         geo.setPrimFloatAttribValues(key, [c for rgb in attrs[key] for c in rgb])
     for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1)):
@@ -3044,11 +3095,6 @@ def on_loaded(node) -> None:
             node.parm(config.SPLIT_PENDING_PARM).set("")
     if kept:
         _status(f"{config.HDA_LABEL}: {LOOKUP_KEPT_TEXT}")
-    # layers of an older test build's removed kinds are dropped on reading (model.migrate): said once, on
-    # the status bar, never in a dialog
-    dropped = grooming_masks.mask_dropped(node)
-    if dropped:
-        _status(f"{config.HDA_LABEL}: {dropped}")
     install_playbar_callback()
     register_points_state()
 
@@ -3240,18 +3286,18 @@ def on_updated(node) -> None:
 OLD_REGIONS_WHY = "Regions were split by an older rule: Update regions"
 
 
-def region_rule(frozen) -> int:
+def root_area_rule(frozen) -> int:
     """The rule a stored split was made with (0: before the rule was recorded)."""
-    if frozen is None or frozen.findGlobalAttrib(ATTR_REGION_RULE) is None:
+    if frozen is None or frozen.findGlobalAttrib(ATTR_ROOT_AREA_RULE) is None:
         return 0
-    return int(frozen.attribValue(ATTR_REGION_RULE))
+    return int(frozen.attribValue(ATTR_ROOT_AREA_RULE))
 
 
 def mark_old_regions(node) -> bool:
-    """A scene whose regions were split by an older rule (config.REGION_RULE) shows them out of date,
+    """A scene whose regions were split by an older rule (config.ROOT_AREA_RULE) shows them out of date,
     with the reason, until Update regions. No undo step (called while loading). True when marked."""
     frozen = node.parm(PARM_REGIONS).evalAsGeometry() if node.parm(PARM_REGIONS) is not None else None
-    if frozen is None or not frozen.intrinsicValue("pointcount") or region_rule(frozen) >= config.REGION_RULE_BAKED:
+    if frozen is None or not frozen.intrinsicValue("pointcount") or root_area_rule(frozen) >= config.ROOT_AREA_RULE:
         return False
     data = read_data(node)
     if data.regions_stale and OLD_REGIONS_WHY in data.stale_why:
@@ -3507,7 +3553,7 @@ def cook_lock_keys(sop, groom: bool = False) -> None:
     # t168: the Exclusive root ovals a lock's roots stay out of (whorl_tag's take_ex), in the key only when not empty
     take_attr = geo.findPrimAttrib("take_ex")
     take_ex = [tuple(p.attribValue(take_attr)) for p in geo.iterPrims()] if take_attr is not None else [()] * n_prims
-    # v0.4 Territory: a lock of Spread 0 keeps its roots inside its root oval (whorl_tag's oval_only, root_pick); in the
+    # v0.4 Root area: a lock of Spread 0 keeps its roots inside its root oval (whorl_tag's oval_only, root_pick); in the
     # key only when on, so the first such lock in a scene does not recook every other lock
     ovals = column("oval_only", 0)
     oval_cols = [(name, [prim.attribValue(name) for prim in geo.iterPrims()])
@@ -4232,7 +4278,7 @@ def cook_hair_packed(sop) -> None:
     geo.clear()
     lid_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
     name_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_NAME, "")
-    by_group = int(sop.parent().evalParm("color_by")) == 1
+    cd_attr = {1: "group_cd", 3: "whorl_cd"}.get(int(sop.parent().evalParm("color_by")), "lock_cd")
     cache = hair_cache()
     sid = sop.parent().sessionId()
     # Quick shade (t166): every lock drawn as strands (ribbons at their width) but those out of focus, which keep
@@ -4251,7 +4297,7 @@ def cook_hair_packed(sop) -> None:
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
         # the colour goes inside, on a copy of the lock's strands made once per colour and kept in the
         # cache, so a colour change copies, an edit copies one lock, and nothing regrows.
-        cd = tuple(round(c, 4) for c in sp.attribValue("group_cd" if by_group else "lock_cd"))
+        cd = tuple(round(c, 4) for c in sp.attribValue(cd_attr))
         mode, key = sp.stringAttribValue("cache_mode") + "#cd", f"{sp.stringAttribValue('cache_key')}|{cd}"
         coloured = cache.get(sid, lid, mode, key)
         if coloured is None:
@@ -5986,7 +6032,7 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
         name = logic.lock_name(prefix, [x.name for x in data.locks] + [o.name for o in data.orphans])
     lk = data.add_drawn_lock(group, H.tolist(), width_cm, thick_cm, taper, name)
     # t152 (the user's pick C), t168: the nearest lock's Exclusive and Root spread (its group first), not All locks'
-    # (`logic.NEIGHBOUR_SETTINGS`; a bake's "no limit" is not copied)
+    # (`logic.NEIGHBOUR_SETTINGS`)
     nb = logic.drawn_neighbour(Q0, group, [(x.id, x.group, x.root) for x in data.locks if x.id != lk.id])
     lk.overrides.update(logic.new_drawn_overrides(data.resolve(lk.id), data.resolve(nb) if nb is not None else None))
     if edit is not None:
@@ -6005,8 +6051,8 @@ def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edi
                 split_regions(node)
                 has_regions = True
     if res["mode"] != "none":
-        # note 30: the new lock takes skin by the split rule (its oval, then Influence where its mesh lies over the
-        # skin), the skin near it split again; who gave skin = the locks that left a prim it now holds
+        # note 30: the new lock takes skin by the split rule (its root area), the skin near it split again; who gave
+        # skin = the locks that left a prim it now holds
         after = node.parm(PARM_REGIONS).evalAsGeometry().pointIntListAttribValues(ATTR_LOCK_OWNERS)
         gave_set: set[int] = set()
         if len(after) == len(owners):
@@ -6635,9 +6681,10 @@ __all__ = [
     "set_display", "display_state", "selected_lock_ids", "select_locks", "publish_context", "publish",
     "undo", "set_isolate", "isolate_ids", "set_strands", "strand_ids", "frame_locks", "preflight", "geo_stats", "outside_oval", "inject_measured", "measure_again", "measure_locks", "measure_offer", "measure_records", "measured_by", "measure_summary", "section_edits", "unmeasured_ids", "strands_all", "STRANDS_ALL", "cook_display", "set_focus", "focus_ids", "xray_opacity", "set_xray_opacity", "others_mode", "set_others_mode", "edit_xray", "set_edit_xray", "set_drag_preview", "deform_state", "deform_problem", "viewport_prompt", "show_help", "set_overlays", "overlays_lost", "viewer_states", "overlay_defaults", "OVERLAY_SOURCES", "capture_flag", "set_shot_deform", "set_root_flip",
     "set_excluded",
+    "edit_whorls",
     # v0.2a density masks (apps/houdini/grooming_masks.py)
     "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_invert", "mask_values",
-    "mask_cover", "mask_dropped",
+    "mask_cover",
     "mask_stroke", "mask_problem", "mask_rebake", "set_brush", "brush", "paint_enter", "paint_exit", "paint_layer",
     "import_masks", "masks_from_publish",
     # v0.2b control points and drawn locks (the viewer state B3 and the panel B4)

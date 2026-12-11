@@ -1,7 +1,7 @@
-"""Territory W2 (docs/plans/grooming_territory.md): the pure parts of the node side (`grooming_territory`), no Houdini."""
+"""Root area W2 (docs/plans/grooming_territory.md): the pure parts of the node side (`grooming_root_area`), no Houdini."""
 import numpy as np
 
-from apps.houdini import grooming_masks, grooming_territory as gt
+from apps.houdini import grooming_masks, grooming_root_area as gt
 from tools.fx.grooming import config, logic, model
 
 
@@ -30,27 +30,10 @@ def test_lock_key_follows_every_input():
         assert gt.lock_key(*changed) != k, i
 
 
-def test_bake_tables_keep_owners_and_weights_over_the_largest():
-    ids, ws, uneven = gt.baked_tables([[3, 1], [2], []], [[2.0, 1.0], [], []])
-    assert ids == [[3, 1], [2], []]
-    assert ws == [[1.0, 0.5], [1.0], []]
-    assert uneven
-    ids, ws, uneven = gt.baked_tables([[3, 1], [2]])
-    assert ws == [[1.0, 1.0], [1.0]] and not uneven
-
-
-def test_baked_point_values_are_the_mean_of_the_prims_round_the_point():
-    # two quads sharing points 1 and 2
-    vprim = np.array([0, 0, 0, 0, 1, 1, 1, 1])
-    vpoint = np.array([0, 1, 2, 3, 1, 4, 5, 2])
-    v = gt.baked_point_values(np, [1.0, 0.0], vprim, vpoint, 7)
-    assert list(v) == [1.0, 0.5, 0.5, 1.0, 0.0, 0.0, 0.0]   # point 6 is on no prim
-
-
-def test_colour_by_territory_key():
+def test_colour_by_root_area_key():
     cols = {1: (1.0, 0.0, 0.0)}
     out = gt.overlay_colours([[], [1], [1, 2], [9]], cols)
-    assert out == [config.TERRITORY_BARE_CD, (1.0, 0.0, 0.0), config.TERRITORY_SHARED_CD, config.TERRITORY_BARE_CD]
+    assert out == [config.ROOT_AREA_BARE_CD, (1.0, 0.0, 0.0), config.ROOT_AREA_SHARED_CD, config.ROOT_AREA_BARE_CD]
 
 
 def test_oval_ring_is_closed_and_round():
@@ -58,21 +41,6 @@ def test_oval_ring_is_closed_and_round():
     assert len(pts) == 17 and np.allclose(pts[0], pts[-1])
     d = pts - np.array([1.0, 2.1, 3.0])
     assert np.allclose(np.linalg.norm(d, axis=1), 0.5)
-def test_territory_by_prim_multiplies_the_layers_a_lock_is_under():
-    d = data_with_locks()
-    a = d.add_mask(kind="territory", scope="locks", locks=[1])
-    b = d.add_mask(kind="territory", scope="group", group="g")
-    off = d.add_mask(kind="territory", scope="locks", locks=[2])
-    off.on = False
-    baked = {a.id: [1.0, 0.5], b.id: [0.5, 0.5], off.id: [0.0, 0.0]}
-    out = grooming_masks.territory_by_prim(d, None, np.array([0]), np.array([0]), 2, {1: "g", 2: "g", 3: "h"},
-                                           baked=baked)
-    assert set(out) == {1, 2}
-    assert list(out[1]) == [0.5, 0.25]
-    assert list(out[2]) == [0.5, 0.5]
-    assert grooming_masks.territory_by_prim(data_with_locks(), None, np.array([0]), np.array([0]), 2, {1: "g"}) == {}
-
-
 def test_an_oval_alone_changed_is_read_back_from_the_keys():
     ov1 = logic.Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.5, 0.25)
     ov2 = logic.Oval((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.75, 0.25)
@@ -100,7 +68,7 @@ def test_oval_locks_are_the_locks_of_spread_zero_with_the_oval_the_rule_split_th
 
 
 def test_the_network_reads_the_names_the_split_writes():
-    """grooming_territory writes, the HDA's VEX reads: the oval list and frames (whorl_tag), the owners' divisors
+    """grooming_root_area writes, the HDA's VEX reads: the oval list and frames (whorl_tag), the owners' divisors
     (region_prims, region_cut: Share adds)"""
     import pathlib
     import re
@@ -135,9 +103,9 @@ def test_a_full_split_on_a_node_with_no_split_makes_the_first_one(monkeypatch):
         "centroids": [(0.0, 0.0, 0.0)] * 2, "prim_groups": ["g", "g"], "roots": {1: (0.0, 0.0, 0.0)},
         "radii": {1: 1.0}, "groups_of": {1: "g"}, "spread": {1: None}, "adjacency": None, "take": frozenset(),
         "strength": {}, "mask": {}, "divide": {}, "keys": {1: "k"}, "times": {}})
-    monkeypatch.setattr(logic, "territory_reach", lambda *a, **k: "reach")
-    monkeypatch.setattr(logic, "territory_reach_lists", lambda reach, n: [[1]] * n)
-    monkeypatch.setattr(logic, "territory_owners", lambda *a, **k: ([[1], [1]], [[], []], [[], []]))
+    monkeypatch.setattr(logic, "root_area_reach", lambda *a, **k: "reach")
+    monkeypatch.setattr(logic, "root_area_reach_lists", lambda reach, n: [[1]] * n)
+    monkeypatch.setattr(logic, "root_area_owners", lambda *a, **k: ([[1], [1]], [[], []], [[], []]))
     monkeypatch.setattr(gt, "_write_full", lambda node, data, p, old, own, lists, w, dv: written.append((old, own)))
     monkeypatch.setattr(gt, "refresh_view", lambda node: None)
     d = data_with_locks(1)

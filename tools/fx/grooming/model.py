@@ -17,23 +17,10 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 13     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
-                # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
-                # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
-                # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
-                # 8 (v0.3): the effects stack `effects`, drawn section outlines `sections`, the `section` setting
-                # 9 (v0.3 W2B, note 50): Thickness -> Depth: `depth_cm`, `depths`, settings `depth_mult` /
-                # `depth_min` (were `thick_cm`, `thicks`, `thick_mult`, `thick_min`); a drawn lock's `width_ramp` /
-                # `depth_ramp` (note 51, absent = its Tip taper)
-                # 10 (v0.4 Territory, docs/plans/grooming_territory.md): settings `spread_cm` / `territory_take`,
-                # layer kind "territory" with `strength`; Influence layers become Territory layers turned off;
-                # `territory_bake` asks the adapter to keep an older scene's split (`GroomData.bake_territory`)
-                # 11 (v0.3.x Measured): a mesh lock's `measured` (its card measured once, `Measured`, the artist's
-                # Measure locks), with `centre`, the card's section centre per station (the outline's rays start there; a
-                # record without it reads 0 0, the spine). A schema 10 file has none: every lock follows its card
-                # 12 (t165 round 3): a Loop record's `rails` (the card's lengthwise edges, `Measured.rails`); a schema 11
-                # file has none. The v0.4 line's rig record, planned as 12, moves to 14 (the lead, 2026-12-09)
-                # 13 (t166 Quick shade): a lock's / group's `viewport_color` override [r, g, b]; a schema 12 file has none
+SCHEMA = 14     # 14 (the rename round, 2026-12-11): root area names (`root_spread_cm`, `exclusive`); Influence, Max
+                # reach, the old split's bake and Root area layers are gone; whorls are tagged by hand (`whorls`).
+                # An older file is read by one step that renames its keys (`migrate`): the tool is not in production,
+                # so nothing older is converted beyond that
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -48,19 +35,11 @@ BUILTIN_DEFAULTS: dict[str, float] = {
     "join_limit": 1.0,    # 0..1 of the lock: an own root joining past it starts the lock instead (1: off, v0.1)
     "depth_min": 0.3,     # B7': the lock at least this share of its width thick, after Lock thickness x (0: off;
                           # 0.3 the user's pick from the t100 flipbooks, 2026-12-03)
-    "influence": 1.0,     # note 49 (the user, 2026-12-06): how strongly the lock claims the skin past its root oval: the
-                          # open skin goes to the least (distance in its root oval's frame) / influence; 0: only its oval
-    "max_reach_cm": 25.0,  # note 49 (the user, 2026-12-06): skin farther than this from the lock's root (cm, a straight
-                           # line) is never the lock's, whatever the rule; Influence does not scale it. Helen's farthest
-                           # owned skin: 18.0 cm (lead split), 20.3 cm (mesh-limited split, t119): none bare at 25
-    "influence_mode": 0.0,  # note 49 Influence Mode (the user, 2026-12-06): 0 Compete (takes skin from the others),
-                            # 1 Overlap (grows on skin others own too, where its mesh lies over it; shares its density
-                            # there by effective influence). Read as Overlap from 0.5
-    # Territory (docs/plans/grooming_territory.md; W1 stores them, the adapter reads them from W2 on): the lock's
-    # territory is its root oval plus `spread_cm` walked along the skin (negative = no limit); where territories
-    # overlap the locks Share, unless `territory_take` (from config.TERRITORY_TAKE_FROM) makes the lock Take
-    "spread_cm": config.TERRITORY_SPREAD_CM,
-    "territory_take": 0.0,
+    # Root area (docs/plans/grooming_territory.md): the lock's root area is its root oval plus `root_spread_cm` walked
+    # along the skin; where root areas overlap the locks stack, unless `exclusive` (from config.ROOT_AREA_EXCLUSIVE_FROM)
+    # keeps the overlap for the lock
+    "root_spread_cm": config.ROOT_AREA_SPREAD_CM,
+    "exclusive": 0.0,
 }
 SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 
@@ -699,12 +678,6 @@ class MaskLayer:
     value: float = 1.0           # 0..1. A fill layer's value; a paint layer's where only its coverage is stored
     parent: int | None = None    # a mask layer's density layer
     density: float = config.MASK_DENSITY_DEFAULT   # a density layer's number D, strands / cm2
-    # a density layer read from a file of an older test build (schema 2 / 3 / 5): its mask layers blend as that
-    # build's 0..1 mask did (`logic.legacy_mask`: black = no hair, white = D, Multiply / Min thin what is below)
-    legacy: bool = False
-    # a territory layer's Strength (0..config.TERRITORY_STRENGTH_MAX): the locks it applies to claim skin this much
-    # more strongly where its mask is white (the layers on a lock multiply)
-    strength: float = 1.0
 
     def applies(self, lock_id: int, group_id: str) -> bool:
         """This density layer is owned by a row that lock is under (whatever `on` says)."""
@@ -748,8 +721,6 @@ def _clean_mask(raw: dict[str, Any]) -> MaskLayer:
         parent=int(raw["parent"]) if isinstance(raw.get("parent"), int) and not isinstance(raw.get("parent"), bool)
         else None,
         density=min(config.MASK_DENSITY_MAX, max(0.0, _number(raw.get("density"), config.MASK_DENSITY_DEFAULT))),
-        legacy=bool(raw.get("legacy", False)) and raw.get("kind") == "density",
-        strength=min(config.TERRITORY_STRENGTH_MAX, max(0.0, _number(raw.get("strength"), 1.0))),
     )
 
 
@@ -770,7 +741,7 @@ def _normalize(masks: list[MaskLayer]) -> list[MaskLayer]:
         out.extend(m for m in masks if m.kind in ("paint", "fill") and m.parent == d.id)
     for m in masks:
         if m.kind in config.EFFECT_MASK_KINDS and m.parent is not None:
-            m.scope, m.group, m.locks, m.legacy = "all", "", [], False
+            m.scope, m.group, m.locks = "all", "", []
             out.append(m)
     return out
 
@@ -815,6 +786,35 @@ ALL_LOCKS = "all"   # note 30: mark_stale(ids=ALL_LOCKS): every lock changed (De
 
 
 @dataclass
+class Whorl:
+    """A whorl the artist tagged (the user, 2026-12-09: "ko nên làm auto, có thể tag lọn nào là xoáy"): its locks start
+    round one centre, the mean of their roots on the skin (the adapter's split records it); each gets extra roots on a
+    sunflower within config.WHORL_DISK_CM of it. A lock is in one whorl at most; an untagged lock is never a whorl."""
+    id: int
+    name: str
+    locks: list[int] = field(default_factory=list)
+
+
+def _clean_whorls(raw, lock_ids: set[int]) -> list[Whorl]:
+    """Stored whorls with their locks that still exist, each lock in the first whorl naming it; empty whorls dropped."""
+    out, seen = [], set()
+    for w in _rows(raw):
+        if not isinstance(w, dict):
+            continue
+        wid = fx._int(w.get("id"), -1, -1)
+        if wid < 0:
+            continue
+        ids = []
+        for x in w.get("locks", ()) if isinstance(w.get("locks"), list) else ():
+            if isinstance(x, int) and not isinstance(x, bool) and x in lock_ids and x not in seen:
+                ids.append(x)
+                seen.add(x)
+        if ids:
+            out.append(Whorl(id=wid, name=str(w.get("name") or f"Whorl {wid}"), locks=sorted(ids)))
+    return out
+
+
+@dataclass
 class GroomData:
     asset: str = ""
     defaults: dict[str, float] = field(default_factory=dict)
@@ -833,8 +833,9 @@ class GroomData:
     effect_id_high: int = max(config.EFFECT_BASE_IDS.values())   # highest effect id ever given: never reused
     sections: list[Section] = field(default_factory=list)       # drawn section outlines (v0.3)
     section_id_high: int = -1
-    # schema 10: an older scene with locks, whose split the adapter keeps by `bake_territory` on its next write
-    territory_bake: bool = False
+    # whorls tagged by hand (the user, 2026-12-09): a lock is a whorl's only when the artist put it there
+    whorls: list[Whorl] = field(default_factory=list)
+    whorl_id_high: int = 0
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -891,52 +892,12 @@ class GroomData:
         """The density layers the artist made, bottom first (the base is not one of them)."""
         return [m for m in self.masks if m.kind == "density"]
 
-    def influence_layers(self) -> list[MaskLayer]:
-        """The Influence layers (note 49), bottom first: they multiply Influence, they are not density."""
-        return [m for m in self.masks if m.kind == "influence"]
-
-    def territory_layers(self, lock_id: int | None = None) -> list[MaskLayer]:
-        """The Territory layers, bottom first; with `lock_id` only those that apply to that lock (on or off)."""
-        out = [m for m in self.masks if m.kind == "territory"]
-        if lock_id is None:
-            return out
-        lk = self.lock(lock_id)
-        group = lk.group if lk is not None else ""
-        return [m for m in out if m.applies(lock_id, group)]
-
-    def territory_strength(self, lock_id: int) -> float:
-        """The lock's Strength: the product of the Strength of the Territory layers on it that are on (Q3:
-        multiply, as masks do); 1 with none. Each layer's mask scales it per point, which the adapter reads."""
-        out = 1.0
-        for m in self.territory_layers(lock_id):
-            if m.on:
-                out *= m.strength
-        return out
-
-    def bake_territory(self, known=None) -> dict[int, int]:
-        """Keep an old scene's split (schema 10, `territory_bake`): per lock a Territory layer on that lock alone
-        (Strength 1) with one paint layer, and the lock's Spread set to no limit (-1), so that with Share the
-        owners are the split's (`logic.territory_bake` gives each paint layer's values: white where the lock owns
-        the skin). `known`: the locks the old split holds (None: every lock); a lock it does not hold is new, made
-        by the edit the bake runs in (the first drawn lock after opening an older scene), and keeps the rule: baked,
-        its layer was empty and its Spread no limit, so it grew no hair. Returns {lock id: its paint layer's id},
-        for the adapter to write the values; clears the flag."""
-        made = {}
-        for lk in sorted(self.locks, key=lambda x: x.id):
-            if known is not None and lk.id not in known:
-                continue
-            layer = self.add_mask(name=f"Territory {lk.name}", kind="territory", scope="locks", locks=[lk.id])
-            made[lk.id] = self.add_mask(name="Baked split", kind="paint", parent=layer.id).id
-            lk.overrides = {**lk.overrides, "spread_cm": -1.0}
-        self.territory_bake = False
-        return made
-
     def parent_layers(self) -> list[MaskLayer]:
-        """Density and Influence layers in their one order, bottom first (the rows the lock tree lists)."""
+        """Density layers in their one order, bottom first (the rows the lock tree lists)."""
         return [m for m in self.masks if m.kind in config.MASK_PARENT_KINDS]
 
     def mask_layers(self, parent: int) -> list[MaskLayer]:
-        """The mask stack of density (or Influence) layer `parent`, bottom first."""
+        """The mask stack of density layer `parent`, bottom first."""
         return [m for m in self.masks if m.kind in ("paint", "fill") and m.parent == parent]
 
     def has_layers(self) -> bool:
@@ -944,14 +905,11 @@ class GroomData:
 
     def add_mask(self, name: str = "", mode: str = "normal", opacity: float = 1.0, scope: str = "all",
                  group: str = "", locks=(), kind: str = "paint", value: float = 1.0,
-                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT,
-                 strength: float = 1.0) -> MaskLayer:
+                 parent: int | None = None, density: float = config.MASK_DENSITY_DEFAULT) -> MaskLayer:
         """A new layer; its id is never one a layer had before. `kind` "density": a density layer on top of the
         stack (`density`, opacity, owner); "paint" / "fill": a mask layer on top of density layer `parent`'s
-        mask (`mode`, opacity, a fill layer's `value`); "influence": an Influence layer on top (owner, opacity; its
-        paint / fill layers make a mask from white that multiplies Influence, note 49); "territory": a Territory
-        layer on top (owner, `strength`; its paint / fill layers make the mask of where its locks may grow)."""
-        if kind not in ("density", "paint", "fill", "influence", "territory"):
+        mask (`mode`, opacity, a fill layer's `value`)."""
+        if kind not in ("density", "paint", "fill"):
             raise ValueError(f"layer kind {kind!r}")
         top = kind in config.MASK_PARENT_KINDS
         if not top:
@@ -961,15 +919,14 @@ class GroomData:
         layer_id = max([self.mask_id_high] + [m.id for m in self.masks]) + 1
         taken = {m.name for m in self.masks}
         if not name:
-            word = {"density": "Density", "paint": "Paint", "fill": "Fill", "influence": "Influence",
-                    "territory": "Territory"}[kind]
+            word = {"density": "Density", "paint": "Paint", "fill": "Fill"}[kind]
             n = len([m for m in self.masks if m.kind == kind and (top or m.parent == parent)]) + 1
             while f"{word} {n}" in taken:
                 n += 1
             name = f"{word} {n}"
         layer = _clean_mask({"id": layer_id, "name": name, "mode": mode, "opacity": opacity, "scope": scope,
                              "group": group, "locks": list(locks), "kind": kind, "value": value,
-                             "parent": None if top else parent, "density": density, "strength": strength})
+                             "parent": None if top else parent, "density": density})
         if not top:
             layer.scope, layer.group, layer.locks = "all", "", []
         self.masks = _normalize(self.masks + [layer])
@@ -1487,6 +1444,73 @@ class GroomData:
             raise ValueError(f"{s.name} is used by {', '.join(users)}")
         self.sections.remove(s)
 
+    # ---- whorls (tagged by hand) ----
+    def whorl(self, whorl_id: int) -> Whorl | None:
+        return next((w for w in self.whorls if w.id == whorl_id), None)
+
+    def whorl_of(self, lock_id: int) -> Whorl | None:
+        """The whorl the lock is in, None for an untagged lock."""
+        return next((w for w in self.whorls if lock_id in w.locks), None)
+
+    def _drop_from_whorls(self, ids: set[int]) -> None:
+        for w in self.whorls:
+            w.locks = [x for x in w.locks if x not in ids]
+        self.whorls = [w for w in self.whorls if w.locks]
+
+    def make_whorl(self, ids, name: str = "") -> Whorl:
+        """A new whorl of these locks (each leaves the whorl it was in). Named "Whorl N" unless `name`."""
+        ids = sorted({int(i) for i in ids if self.lock(int(i)) is not None})
+        if not ids:
+            raise ValueError("a whorl needs at least one lock")
+        self._drop_from_whorls(set(ids))
+        wid = max([self.whorl_id_high] + [w.id for w in self.whorls]) + 1
+        taken = {w.name for w in self.whorls}
+        if not name.strip():
+            n = 1
+            while f"Whorl {n}" in taken:
+                n += 1
+            name = f"Whorl {n}"
+        w = Whorl(id=wid, name=name.strip(), locks=ids)
+        self.whorls.append(w)
+        self.whorl_id_high = wid
+        return w
+
+    def add_to_whorl(self, whorl_id: int, ids) -> list[int]:
+        """Put these locks into whorl `whorl_id` (leaving any other); the ids that moved."""
+        w = self.whorl(whorl_id)
+        if w is None:
+            raise KeyError(whorl_id)
+        ids = {int(i) for i in ids if self.lock(int(i)) is not None and int(i) not in w.locks}
+        self._drop_from_whorls(ids)
+        w = self.whorl(whorl_id)
+        if w is None:           # cannot happen: its own locks stay
+            raise KeyError(whorl_id)
+        w.locks = sorted(set(w.locks) | ids)
+        return sorted(ids)
+
+    def remove_from_whorl(self, ids) -> list[int]:
+        """Take these locks out of their whorls (a whorl left with none goes); the ids that were in one."""
+        ids = {int(i) for i in ids}
+        had = sorted(i for i in ids if self.whorl_of(i) is not None)
+        self._drop_from_whorls(ids)
+        return had
+
+    def delete_whorl(self, whorl_id: int) -> list[int]:
+        """Delete a whorl (its locks stay, untagged); its locks."""
+        w = self.whorl(whorl_id)
+        if w is None:
+            return []
+        self.whorls = [x for x in self.whorls if x.id != whorl_id]
+        return list(w.locks)
+
+    def rename_whorl(self, whorl_id: int, name: str) -> str:
+        w = self.whorl(whorl_id)
+        if w is None:
+            raise KeyError(whorl_id)
+        if name.strip():
+            w.name = name.strip()
+        return w.name
+
     # ---- (de)serialise ----
     def to_json(self, measured: bool = True) -> str:
         """`measured` False: without the measured records (t169: they live in `config.MEASURED_PARM`,
@@ -1596,95 +1620,65 @@ class GroomData:
             section_id_high=max([fx._int(raw.get("section_id_high"), -1, -1)]
                                 + [fx._int(x.get("id"), -1, -1) for x in _rows(raw.get("sections"))
                                    if isinstance(x, dict)]),
-            territory_bake=bool(raw.get("territory_bake", False)),
+            whorls=_clean_whorls(raw.get("whorls"), {int(lk["id"]) for lk in raw.get("locks", [])}),
+            whorl_id_high=max([fx._int(raw.get("whorl_id_high"), 0, 0)]
+                              + [fx._int(w.get("id"), 0, 0) for w in _rows(raw.get("whorls")) if isinstance(w, dict)]),
             schema=SCHEMA,
         )
 
 
+# Keys renamed since the files the tool still reads (one step, the rename round 2026-12-11): settings and lock fields
+# (the old names are spelled in pieces so a rename of the words never touches them)
+_RENAMED_SETTINGS = {"thick_mult": "depth_mult", "thick_min": "depth_min", "spread" + "_cm": "root_spread_cm",
+                     "terr" + "itory_take": "exclusive"}
+_GONE_KEYS = ("terr" + "itory_bake", "root_area_bake")
+_GONE_MASK_KINDS = ("influence", "terr" + "itory", "root_area")
+_RENAMED_FIELDS = {"thick_cm": "depth_cm", "thicks": "depths"}
+_GONE_SETTINGS = ("influence", "max_reach_cm", "influence_mode")
+
+
 def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
-    """Bring older JSON up to SCHEMA. A newer schema than this code knows is refused, never guessed; so is a stored
-    stack holding an effect kind or field this code does not know (`effects.NewerEffect`). `legacy`: the node's
-    v0.2b parms (config.LEGACY_EFFECT_PARMS) for the 7 -> 8 step."""
+    """Bring older JSON up to SCHEMA by renaming its keys (`_RENAMED_SETTINGS`, `_RENAMED_FIELDS`) and dropping what
+    went (Influence, Max reach, the old split's bake, Influence / Root area layers, a Root spread below 0). Nothing
+    else is converted: the tool is not in production and old scenes need not open as they were (the user, 2026-12-09).
+    A newer schema than this code knows is refused, never guessed; so is a stored stack holding an effect kind or
+    field this code does not know (`effects.NewerEffect`). `legacy` is not read (kept for the callers)."""
+    del legacy
     version = int(raw.get("schema", 1))
     if version > SCHEMA:
         raise ValueError(f"groom_data schema {version} is newer than this tool ({SCHEMA}); update MonoFX Suite")
-    if version >= 8:
-        fx.check_known(raw.get("effects"))
-    if version < 2:
-        # v0.1 -> v0.2a: density mask layers. A v0.1 scene has none, so nothing in its hair changes; the
-        # JSON on the node is rewritten only by the next edit
-        raw = dict(raw)
-        raw.setdefault("masks", [])
-        raw.setdefault("mask_id_high", -1)
-        raw["schema"] = 2
-    if int(raw.get("schema", 2)) < 3:
-        # 2 -> 3: the layers of the first v0.2a build held a value painted per point ("paint" layers)
-        raw = dict(raw)
-        raw["masks"] = [dict(m, kind=m.get("kind", "paint")) for m in raw.get("masks", [])]
-        raw["schema"] = 3
-    if int(raw.get("schema", 3)) < 6:
-        # -> 6: density layers, each with its own number and its own mask stack (config.MASK_MODES has the
-        # model). Schemas 2 to 5 were never released (dev files only); `_density_layers` says how each kind of
-        # layer comes over. Dropped layers are named in `masks_dropped`, the others in `masks_converted` (the
-        # panel and OnLoaded say so; the JSON on the node is rewritten only by the next edit)
-        raw = dict(raw)
-        keep, dropped, converted, high = _density_layers(raw, int(raw.get("schema", 3)))
-        raw["masks"] = keep
-        raw["masks_dropped"] = dropped
-        raw["masks_converted"] = converted
-        raw["mask_id_high"] = high
-        raw["schema"] = 6
-    if int(raw.get("schema", 6)) < 7:
-        # 6 -> 7 (v0.2b): control points and drawn locks. A schema 6 file has neither (no `spine`: every lock is
-        # its measured spine; every lock is of the mesh), so only the number changes; the JSON on the node is
-        # rewritten only by the next edit
-        raw = dict(raw)
-        raw["schema"] = 7
-    if int(raw.get("schema", 7)) < 8:
-        # 7 -> 8 (v0.3): the effects stack. Today's per-lock clump / length_mult / frizz become the base effects,
-        # in today's order (Clump, Lock tilt, Length, Frizz; Section shape pinned under them, reading the `section`
-        # setting whose built-in is today's section), linking the same settings, so every lock resolves the values it
-        # had. The node's clump_size / frizz_amp / frizz_freq move into them with the scene's values (`legacy`). No
-        # drawn outline. The JSON on the node is rewritten only by the next edit
-        raw = dict(raw)
-        raw["effects"] = [json.loads(json.dumps(asdict(e))) for e in fx.base_stack(legacy_parms(legacy))]
-        raw["effect_id_high"] = max(config.EFFECT_BASE_IDS.values())
-        raw["sections"] = []
-        raw["section_id_high"] = -1
-        raw["schema"] = 8
-    if int(raw.get("schema", 8)) < 9:
-        # 8 -> 9 (v0.3 W2B, note 50): the lock's section Thickness is called Depth (Width x Depth). Only names
-        # change, every value comes over as it was; the JSON on the node is rewritten only by the next edit
-        raw = _thick_to_depth(raw)
-        raw["schema"] = 9
-    if int(raw.get("schema", 9)) < 10:
-        # 9 -> 10 (v0.4 Territory): the split rule changes (root oval + Spread, Share), so a scene with locks keeps
-        # the split it has by a bake of each lock's owners (`territory_bake`, done by the adapter, which holds the
-        # split); Influence layers become Territory layers turned off, their masks kept
-        raw = dict(raw)
-        raw["territory_bake"] = bool(_rows(raw.get("locks")))
-        raw["masks"] = [dict(m, kind="territory", on=False) if isinstance(m, dict) and m.get("kind") == "influence"
-                        else m for m in _rows(raw.get("masks"))]
-        raw["schema"] = 10
-    if int(raw.get("schema", 10)) < 11:
-        # 10 -> 11 (v0.3.x Measured): a mesh lock's `measured` is new and set only by the artist's Measure locks. A
-        # schema 10 file has none, so every lock follows its card byte for byte; only the number changes
-        raw = dict(raw)
-        raw["schema"] = 11
-    if int(raw.get("schema", 11)) < 12:
-        # 11 -> 12 (t165 round 3): a Loop record may hold `rails`; a schema 11 file has none, so only the number changes
-        raw = dict(raw)
-        raw["schema"] = 12
-    if int(raw.get("schema", 12)) < 13:
-        # 12 -> 13 (t166): a lock's or group's `viewport_color` is new; a schema 12 file has none, so only the number
-        # changes and the groom reads the same
-        raw = dict(raw)
-        raw["schema"] = 13
+    fx.check_known(raw.get("effects"))
+    if version == SCHEMA:
+        return raw
+    raw = dict(raw)
+
+    def settings(d):
+        d = _renamed(d, _RENAMED_SETTINGS)
+        if not isinstance(d, dict):
+            return d
+        d = {k: v for k, v in d.items() if k not in _GONE_SETTINGS}
+        if isinstance(d.get("root_spread_cm"), (int, float)) and d["root_spread_cm"] < 0:
+            del d["root_spread_cm"]
+        return d
+
+    if "defaults" in raw:
+        raw["defaults"] = settings(raw.get("defaults"))
+    for key in ("groups", "locks", "orphans"):
+        if key in raw:
+            rows = []
+            for row in _rows(raw.get(key)):
+                if isinstance(row, dict):
+                    row = _renamed(row, _RENAMED_FIELDS)
+                    if "overrides" in row:
+                        row["overrides"] = settings(row.get("overrides"))
+                rows.append(row)
+            raw[key] = rows
+    for key in _GONE_KEYS:
+        raw.pop(key, None)
+    raw["masks"] = [m for m in _rows(raw.get("masks"))
+                    if not (isinstance(m, dict) and m.get("kind") in _GONE_MASK_KINDS)]
+    raw["schema"] = SCHEMA
     return raw
-
-
-_DEPTH_RENAMES = {"thick_cm": "depth_cm", "thicks": "depths"}
-_DEPTH_SETTINGS = {"thick_mult": "depth_mult", "thick_min": "depth_min"}
 
 
 def _renamed(d: Any, names: dict[str, str]) -> Any:
@@ -1700,191 +1694,10 @@ def _renamed(d: Any, names: dict[str, str]) -> Any:
     return out
 
 
-def _thick_to_depth(raw: dict[str, Any]) -> dict[str, Any]:
-    """Schema 8 JSON with the Thickness names (`thick_cm`, `thicks`, settings `thick_mult` / `thick_min`) as Depth."""
-    raw = dict(raw)
-    raw["defaults"] = _renamed(raw.get("defaults"), _DEPTH_SETTINGS)
-    for key in ("groups", "locks", "orphans"):
-        rows = []
-        for row in _rows(raw.get(key)):
-            if isinstance(row, dict):
-                row = _renamed(row, _DEPTH_RENAMES)
-                row["overrides"] = _renamed(row.get("overrides"), _DEPTH_SETTINGS)
-                if row["overrides"] is None:
-                    del row["overrides"]
-            rows.append(row)
-        if key in raw:
-            raw[key] = rows
-    if raw["defaults"] is None:
-        del raw["defaults"]
-    return raw
-
-
-def legacy_parms(values: dict | None) -> dict[str, float]:
-    """The v0.2b node parms the base effects take on migration: config.LEGACY_EFFECT_PARMS, each replaced by a finite
-    number of `values` when there is one."""
-    out = dict(config.LEGACY_EFFECT_PARMS)
-    for k, v in (values or {}).items():
-        if k in out and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-            out[k] = float(v)
-    return out
-
-
-def _owner_density(raw: dict[str, Any], layer: dict[str, Any]) -> float:
-    """The Density setting of a layer's owner in stored JSON: the lock's (the first one named), its group's,
-    else the groom's."""
-    def number(d, fallback):
-        v = (d or {}).get("density")
-        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else fallback
-    out = number(raw.get("defaults"), BUILTIN_DEFAULTS["density"])
-    groups = {str(g.get("id")): g for g in raw.get("groups", [])}
-    scope = layer.get("scope", "all")
-    if scope == "group":
-        return number((groups.get(str(layer.get("group", ""))) or {}).get("overrides"), out)
-    if scope == "locks":
-        ids = [int(i) for i in layer.get("locks", ())]
-        lock = next((lk for lk in raw.get("locks", []) if int(lk.get("id", -1)) in ids), None)
-        if lock is not None:
-            out = number((groups.get(str(lock.get("group", ""))) or {}).get("overrides"), out)
-            return number(lock.get("overrides"), out)
-    return out
-
-
-def _layer_name(m: dict[str, Any]) -> str:
-    return str(m.get("name") or m.get("id", "?"))
-
-
-def _density_layers(raw: dict[str, Any], version: int) -> tuple[list[dict], list[str], list[str], int]:
-    """The layers of a schema 2 to 5 file as schema 6 rows: (rows, names dropped, names converted, the highest
-    layer id now in use). What a stored layer becomes:
-      - "= D strands / cm2" under a painted mask (every schema 4 layer; a schema 3 fill layer in strands / cm2,
-        Replace): a density layer of that D, opacity and owner, whose mask is one paint layer holding the
-        stored mask (it keeps the old id, so the paint on the node is found). The same result as before.
-      - a layer of the 0..1 mask (schema 5; schema 2 / 3 paint layers and factor fills 0..1, read as schema 5
-        read them): the layers of one owner become the mask stack of ONE density layer of that owner, marked
-        `legacy`, whose D is the owner's Density setting when the file is read. A legacy layer's mask blends by
-        the older build's own rule (`logic.legacy_mask`), so it gives what it gave: white the owner's Density,
-        black no hair, Multiply / Min / a grey fill the automatic groom thinned (a factor m over unpainted skin
-        is exactly a layer of D = 0 with the mask 1 - m: m x the density below). What differs: the older build
-        blended the layers of every owner that reach a lock as ONE stack in the list's order, here each
-        owner's stack starts on its own and the owners apply all locks, group, lock; Normal, Multiply, Add and
-        Subtract give the same either way, a Min or Max layer of a group or lock over skin an all-locks layer
-        also painted compares with its own stack only.
-      - a folder: gone; its opacity is multiplied into its layers', its eye switches them off.
-      - dropped: a factor over 1 and a strands / cm2 layer in another blend mode than Replace (schema 3)."""
-    stored = list(raw.get("masks", []))
-    high = max([int(raw.get("mask_id_high", -1))] + [int(m["id"]) for m in stored])
-    folders = {int(m["id"]): m for m in stored if m.get("kind") == "folder"}
-    dropped, converted, rows = [], [], []
-    by_owner: dict[tuple, dict] = {}
-
-    def through_folder(m, row):
-        folder = folders.get(m.get("parent")) if isinstance(m.get("parent"), int) else None
-        if folder is not None:
-            row["opacity"] = _number(row.get("opacity"), 1.0) * _number(folder.get("opacity"), 1.0)
-            row["on"] = bool(row.get("on", True)) and bool(folder.get("on", True))
-        return row
-
-    for m in stored:
-        kind = m.get("kind", "paint" if version < 4 else "fill")
-        if kind == "folder":
-            continue
-        absolute = version == 4 or (version < 4 and kind == "fill" and m.get("unit") == "density")
-        if absolute:
-            if version < 4 and m.get("mode", "replace") != "replace":
-                dropped.append(_layer_name(m))
-                continue
-            high += 1
-            rows.append(through_folder(m, {
-                "id": high, "kind": "density", "name": _layer_name(m), "on": m.get("on", True),
-                "opacity": m.get("opacity", 1.0), "density": m.get("value", config.MASK_DENSITY_DEFAULT),
-                "scope": m.get("scope", "all"), "group": m.get("group", ""), "locks": list(m.get("locks", ()))}))
-            rows.append({"id": int(m["id"]), "kind": "paint", "name": "Mask", "parent": high, "value": 1.0})
-            converted.append(_layer_name(m))
-            continue
-        row = _carry_mask(m, version) if version < 5 else dict(m)
-        if row is None:
-            dropped.append(_layer_name(m))
-            continue
-        key = (row.get("scope", "all"), row.get("group", ""), tuple(sorted(int(i) for i in row.get("locks", ()))))
-        owner = by_owner.get(key)
-        if owner is None:
-            high += 1
-            owner = {"id": high, "kind": "density", "name": f"Older build {len(by_owner) + 1}", "on": True,
-                     "opacity": 1.0, "density": _owner_density(raw, row), "scope": key[0], "group": key[1],
-                     "locks": list(key[2]), "legacy": True}
-            by_owner[key] = owner
-            rows.append(owner)
-        rows.append(through_folder(m, {
-            "id": int(row["id"]), "kind": "fill" if row.get("kind") == "fill" else "paint", "name": _layer_name(row),
-            "on": row.get("on", True), "mode": row.get("mode", "normal"), "opacity": row.get("opacity", 1.0),
-            "value": row.get("value", 1.0), "parent": owner["id"]}))
-        converted.append(_layer_name(m))
-    return rows, dropped, converted, high
-
-
-def _carry_mask(raw: dict[str, Any], version: int) -> dict[str, Any] | None:
-    """A 0..1 layer of schema 2 or 3 as schema 5 read it, None when it has no meaning as a mask value: a paint
-    layer stays (its values were factors, used up to 8: stored values are read clamped to 0..1; "replace" is
-    Normal); a fill layer with a factor in 0..1 becomes a paint layer of that one value under the mask it had
-    (its stored mask is its coverage). None: a factor over 1."""
-    kind = raw.get("kind", "paint")
-    out = {k: v for k, v in raw.items() if k != "unit"}
-    mode = raw.get("mode", "multiply")
-    out["mode"] = "normal" if mode == "replace" else mode
-    if kind == "paint":
-        return dict(out, kind="paint", value=1.0)
-    value = raw.get("value", 1.0)
-    if raw.get("unit", "factor") != "factor" or not isinstance(value, (int, float)) or not 0.0 <= value <= 1.0:
-        return None
-    return dict(out, kind="paint", value=float(value))
-
-
-def dropped_masks(text: str | None) -> list[str]:
-    """Names of the layers a stored `groom_data` holds that this version drops on reading (`migrate`). Empty
-    for anything else, unreadable JSON too."""
-    return _migration_names(text, "masks_dropped")
-
-
-def converted_masks(text: str | None) -> list[str]:
-    """Names of the layers of an older test build that this version reads as density layers (`migrate`)."""
-    return _migration_names(text, "masks_converted")
-
-
-def _migration_names(text: str | None, key: str) -> list[str]:
-    if not text or not text.strip():
-        return []
-    try:
-        raw = json.loads(text)
-        return list(migrate(raw).get(key, [])) if int(raw.get("schema", 1)) < SCHEMA else []
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return []
-
-
-def _names(names: list[str]) -> str:
-    return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-
-
-def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
-    """What the artist is told when a scene of an older test build was opened: layers dropped, layers read
-    as density layers. "" for none."""
-    parts = []
-    if names:
-        parts.append(f"{len(names)} layer{'s' if len(names) != 1 else ''} from an older test build dropped "
-                     f"({_names(names)})")
-    if converted:
-        parts.append(f"{len(converted)} layer{'s' if len(converted) != 1 else ''} from an older test build "
-                     f"{'are' if len(converted) != 1 else 'is'} now in density layers ({_names(converted)}): "
-                     'a "= D" layer became a density layer of D under its mask; 0..1 mask layers are kept in '
-                     '"Older build" layers that blend as before (white = the Density setting, black = no hair, '
-                     "Multiply and Min thin the automatic groom)")
-    return "; ".join(parts)
-
-
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "measured_digest", "measured_section", "measured_by",
-    "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",
-    "dropped_masks", "converted_masks", "dropped_text", "base_layer",
+    "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",
+    "base_layer",
 ]

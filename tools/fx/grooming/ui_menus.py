@@ -39,6 +39,10 @@ LUCIDE.setdefault("copy-plus", '<line x1="15" x2="15" y1="12" y2="18"/><line x1=
 LUCIDE.setdefault("clipboard-paste", '<path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/>'
                                      '<path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 '
                                      '2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/>')
+# whorls (tagged by hand, 2026-12-10): Lucide "tornado"
+LUCIDE.setdefault("minus", '<path d="M5 12h14"/>')
+LUCIDE.setdefault("tornado", '<path d="M21 4H3"/><path d="M18 8H6"/><path d="M19 12H9"/><path d="M16 16h-6"/>'
+                  '<path d="M11 20H9"/>')
 LUCIDE.setdefault("folder-input", '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 '
                                   '2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/>'
                                   '<path d="m9 16 3-3-3-3"/>')
@@ -170,6 +174,36 @@ def _move_menu(ui, menu: QMenu, ids: list[int], current: str) -> None:
     menu.addMenu(sub)
 
 
+def _whorl_menu(ui, menu: QMenu, row: dict, ids: list[int]) -> None:
+    """Whorl ›: Make whorl of the picked locks, Add to <whorl>, Remove from whorl, Delete <the row's whorl> (whorls
+    tagged by hand, the user 2026-12-09: their locks start round one centre, extra roots there)."""
+    sub = QMenu("Whorl", menu)
+    sub.setIcon(_icon(ui, "tornado"))
+    whorls = ui._ask("whorl_list") or []
+    own = row.get("whorl") or None
+    n = f"{len(ids)} lock{'s' if len(ids) != 1 else ''}"
+    sub.addAction(_icon(ui, "plus"), f"Make whorl of {n}").triggered.connect(
+        lambda: ui._fire("edit_whorls", "make", list(ids)))
+    if whorls:
+        add = QMenu("Add to", sub)
+        for w in whorls:
+            act = add.addAction(w["name"])
+            if set(ids) <= set(w["locks"]):
+                act.setEnabled(False)
+                act.setToolTip("Already in it")
+            act.triggered.connect(lambda _c=False, wid=w["id"]: ui._fire("edit_whorls", "add", list(ids), wid))
+        sub.addMenu(add)
+    in_one = [i for i in ids if (_row_of(ui, i).get("whorl") or (row.get("whorl") if i == row["id"] else None))]
+    act = sub.addAction(_icon(ui, "minus"), "Remove from whorl")
+    act.setEnabled(bool(in_one))
+    act.triggered.connect(lambda: ui._fire("edit_whorls", "remove", in_one))
+    if own:
+        sub.addSeparator()
+        sub.addAction(_icon(ui, "trash", TEXT_ERROR), f"Delete {own['name']}").triggered.connect(
+            lambda: ui._fire("edit_whorls", "delete", [], own["id"]))
+    menu.addMenu(sub)
+
+
 def new_group(ui, ids: list[int]) -> None:
     """New group with these locks, then its name in place (as F2)."""
     gid = ui._ask("new_group_for", list(ids))
@@ -211,6 +245,7 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
                  lambda on: ui._fire("set_root_flip", ids, on))
     _toggle_item(ui, menu, "circle-slash", "Exclude from hair", bool(row.get("excluded")),
                  lambda on: ui._fire("set_excluded", ids, on))
+    _whorl_menu(ui, menu, row, list(ids))
     menu.addAction(_icon(ui, "rotate-ccw"), "Reset settings").triggered.connect(
         lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("reset_settings")))
     edited = [i for i in _picked(ui, row, "shape_edited")]

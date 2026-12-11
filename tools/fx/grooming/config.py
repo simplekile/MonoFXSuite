@@ -27,10 +27,12 @@ ATTR_CLUMP_ID = "clump_id"
 NO_OWNER = -1
 
 DISPLAY_MODES: tuple[str, ...] = ("mesh", "guide", "hair_preview", "hair")
-COLOR_BY: tuple[str, ...] = ("lock", "group", "territory")
-# v0.4 Territory W2: Color by Territory (the HDA's `color_by` item 2) colours the skin by who grows there and draws
-# each lock's root oval (`grooming_territory.set_view`); the hair keeps its lock colours. The panel checks this flag
-TERRITORY_VIEW = True
+COLOR_BY: tuple[str, ...] = ("lock", "group", "root_area", "whorl")
+# Color by Whorl (item 3, 2026-12-10): a tagged lock in its whorl's colour (`logic.whorl_color`), the others grey
+NO_WHORL_COLOR: tuple[float, float, float] = (0.32, 0.32, 0.32)
+# v0.4 Root area W2: Color by Root area (the HDA's `color_by` item 2) colours the skin by who grows there and draws
+# each lock's root oval (`grooming_root_area.set_view`); the hair keeps its lock colours. The panel checks this flag
+ROOT_AREA_VIEW = True
 PLAY_DISPLAY: tuple[str, ...] = ("same", "guide", "hair_preview")  # index = the DISPLAY_MODES index it caps at
 PREVIEW_FRACTION = 0.10
 PREVIEW_MAX_STRANDS = 20_000
@@ -143,52 +145,30 @@ CRUMB_SHARE = 0.1
 WINDING_TURN_DEG = 400.0
 WINDING_LEN_OVER_SIZE = 1.7
 
-# Region split (logic.region_owners): a lock's footprint radius = this x its measured root width.
+# A drawn lock's footprint radius = this x its width (logic.drawn_footprint_cm)
 REGION_FOOTPRINT = 0.5
-# Past the footprints a scalp prim goes to the lock whose hair mesh lies nearest over it; locks whose
-# meshes are within this (cm) of the nearest share it (layers lying on each other)
-REGION_MESH_SHARE_CM = 0.1
-# note 49 mesh limit: a lock may claim open skin by Influence only where its own mesh lies within this of the nearest
-# mesh over that skin (the test before note 49, same distance), and at most REGION_MESH_OVER_MAX_CM over it
-REGION_MESH_OVER_CM = REGION_MESH_SHARE_CM
-REGION_MESH_OVER_MAX_CM = float("inf")
-# note 49: the weighted pick takes a lock only within this many sizes of its root oval (logic.region_owners oval_max);
-# past it the fallback (nearest mesh). Kept from the Influence limit (10, now Max reach in cm) because without it 610
-# of Helen's 24,320 skin prims left the fallback and hair_bang_08 lay outside its mesh (outside 0.99, t119 N49F,
-# 2026-12-06; the lead's call: keep it, internal). Max reach (max_reach_cm) still caps every rule, this one included
-# Rechecked with Overlap (t119 ov, 2026-12-06): bang_08 stays inside its mesh without it now, but off it moves ~400
-# prims among other bang / base locks and thins hair_bang_02's skin (lock_skin_thin 0.207 -> 0.285): kept
-REGION_WEIGHT_OVALS = 10.0
-# pick 1 (the user's "grow by distance", 2026-12-06): above Influence 1 a lock takes skin past its own mesh only within
-# (Influence - 1) x this (cm, straight line) of the skin it holds by its mesh or its root oval: 1.1 -> 1 cm, 2 -> 10 cm.
-# Past the mesh at once (no band), bang_03 went from 2,033 strands at 1 to 10,628 at 1.05
-INFLUENCE_BAND_CM = 10.0
-# Territory (docs/plans/grooming_territory.md, the user's pick 2026-12-08: only the root oval, a mesh gives none): a
-# lock's default territory is its root oval plus this many cm walked along the skin (setting `spread_cm`; a negative
-# value = no limit, what a bake of an old scene's owners sets). The one place the default is set
-TERRITORY_SPREAD_CM = 0.0
-TERRITORY_STRENGTH_MAX = 10.0   # a Territory layer's Strength is kept inside 0..this
-TERRITORY_TAKE_FROM = 0.5       # setting `territory_take`: Take (has an overlap alone) from this, else Share (adds its density)
+# Root area (docs/plans/grooming_territory.md, the user's pick 2026-12-08: only the root oval, a mesh gives none): a
+# lock's default root area is its root oval plus this many cm walked along the skin (setting `root_spread_cm`, never below
+# 0). The one place the default is set
+ROOT_AREA_SPREAD_CM = 0.0
+ROOT_AREA_EXCLUSIVE_FROM = 0.5       # setting `exclusive`: Take (has an overlap alone) from this, else Share (adds its density)
 # t168 (Helen's hair_bang_07 under Exclusive, its roots split): Exclusive locks whose roots are stacked (either root inside
 # the other's root oval) both grow where the prim lies in their own oval, instead of the least d / e alone, which gave
-# a small oval rooted inside a large one the large lock's middle (logic.territory_owners). On those prims each
+# a small oval rooted inside a large one the large lock's middle (logic.root_area_owners). On those prims each
 # owner's density is divided by their count (owner_div), so the stack is as dense as one lock (False: each adds)
-TERRITORY_STACKED = True
-TERRITORY_STACKED_DIVIDE = True
-# Rule the stored split was made with (detail `region_rule` on the frozen regions): older splits are
+ROOT_AREA_STACKED = True
+ROOT_AREA_STACKED_DIVIDE = True
+# Rule the stored split was made with (detail `root_area_rule` on the frozen regions): older splits are
 # marked out of date when the scene loads. 2 = footprint, then the mesh lying over the scalp
-REGION_RULE = 4     # 3: footprints on the skin, whorls recorded; 4 (v0.4): Territory (root oval + Spread, Share / Take)
-REGION_RULE_BAKED = 3   # a rule 3 split is kept by a bake into Territory layers (grooming_territory.bake), never redone
-# Color by Territory (grooming_territory.set_view): skin no lock grows on, skin several locks share; root ovals lifted
-TERRITORY_BARE_CD = (0.32, 0.32, 0.34)
-TERRITORY_SHARED_CD = (0.95, 0.95, 0.95)
-TERRITORY_OVAL_LIFT_CM = 0.05
-# Whorl (logic.whorls): a lock whose root has WHORL_MIN_LOCKS - 1 other roots within WHORL_RADIUS_CM starts
-# at a whorl; it gets extra roots inside WHORL_DISK_CM of the whorl's centre, enough for its start's
+ROOT_AREA_RULE = 4     # 4 (v0.4): Root area (root oval + Spread, Share / Take); an older split is made again
+# Color by Root area (grooming_root_area.set_view): skin no lock grows on, skin several locks share; root ovals lifted
+ROOT_AREA_BARE_CD = (0.32, 0.32, 0.34)
+ROOT_AREA_SHARED_CD = (0.95, 0.95, 0.95)
+ROOT_AREA_OVAL_LIFT_CM = 0.05
+# Whorl (tagged by hand, the user 2026-12-09: `GroomData.whorls`): a lock of a whorl gets extra roots inside
+# WHORL_DISK_CM of the whorl's centre (the mean of its locks' roots on the skin), enough for its start's
 # cross-section at the set density (build_hda root_spread). The approved Helen v006: 17.5 % of its roots
 # within 1 cm of its crown whorl, ~4,800 / cm2
-WHORL_RADIUS_CM = 1.5
-WHORL_MIN_LOCKS = 3
 WHORL_DISK_CM = 0.7
 # Start extras (build_hda region_frame): strands rooted round a lock's root on top of its count, as many as
 # bring the hair in its first 3/10 to START_TARGET x the mesh's share there: v006's worst start share (t52, 0.47).
@@ -222,14 +202,8 @@ MASK_SCOPES: tuple[str, ...] = ("all", "group", "locks")   # a density layer's o
 #   "density" a density layer: `density` (D), opacity, owner; its mask layers name it as their `parent`
 #   "paint"   a mask layer: the brush paints a value and a coverage per skin point; unpainted skin is transparent
 #   "fill"    a mask layer: one value over all the skin, full coverage
-#   "influence" an Influence layer (note 49, the user's pick (a), 2026-12-06): owner and opacity like a density layer,
-#             paint / fill layers as its mask (from white: unpainted = 1); its 0..1 result multiplies the Influence of
-#             every lock under its owner where the split weighs skin (never inside a lock's own root oval). It adds
-#             and takes no density: the density code reads kind "density" only
-MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill", "influence", "territory")
-MASK_PARENT_KINDS: tuple[str, ...] = ("density", "influence", "territory")   # rows that own a mask of paint / fill
-#   layers. "territory" (docs/plans/grooming_territory.md): where the locks it applies to may grow (its mask) and how
-#   strongly (`strength`); it replaces "influence" (schema 10 turns those into territory layers, off)
+MASK_KINDS: tuple[str, ...] = ("base", "density", "paint", "fill")
+MASK_PARENT_KINDS: tuple[str, ...] = ("density",)   # rows that own a mask of paint / fill layers
 MASK_BASE_ID = -1
 MASK_DENSITY_MAX = 20000.0     # a layer's density is kept inside 0..this (Helen's crown: 7,000 / cm2)
 MASK_DENSITY_DEFAULT = 150.0   # a new density layer's number
@@ -609,7 +583,7 @@ MEASURED_RAIL_TRACK = 2                 # spine segments a rail's next place may
 UNDO_MEASURE ="MONO Grooming: Measure locks"
 UNDO_MEASURE_AGAIN = "MONO Grooming: Measure again from the mesh"
 
-# t169f: a Mesh display edit leaves the Territory split to catch up (grooming_adapter.split_pending): the hidden parm,
+# t169f: a Mesh display edit leaves the Root area split to catch up (grooming_adapter.split_pending): the hidden parm,
 # and how long the panel waits quiet before it catches up by itself
 SPLIT_PENDING_PARM = "split_pending"
 SPLIT_CATCH_UP_MS = 1000

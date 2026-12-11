@@ -250,6 +250,27 @@ class MenusMixin:
         self.view.set_message(text + " (Ctrl+Z brings it back)")
         return True
 
+    def whorl_list(self) -> list[dict[str, Any]]:
+        """The groom's whorls, tagged by hand (the lock menu's Add to whorl ›, Delete whorl)."""
+        data = self.data()
+        return [{"id": w.id, "name": w.name, "locks": list(w.locks)} for w in data.whorls]
+
+    def edit_whorls(self, op: str, ids=(), whorl_id: int | None = None, name: str = "") -> bool:
+        """Whorls tagged by hand (the user, 2026-12-09): `op` make (these locks, a new whorl), add (into `whorl_id`),
+        remove (these locks from theirs), delete (`whorl_id`), rename. One undo step; the split's whorl centres follow."""
+        call = getattr(self.adapter, "edit_whorls", None)
+        if call is None or self.node is None:
+            if call is None:
+                self.view.set_message("Whorls need a newer MONO Grooming adapter", error=True)
+            return False
+        ids = [int(i) for i in (ids or [])]
+        got = self._run("Whorl", lambda: call(self.node, op, ids, whorl_id, name))
+        if got is None:
+            return False
+        self.refresh()
+        self.view.set_message(got.get("message", ""))
+        return bool(got.get("changed"))
+
     def group_menu_state(self, gid: str) -> dict[str, Any]:
         """What the group row's menu shows: every lock excluded (Include group), its lock count."""
         data = self.data()

@@ -1537,7 +1537,7 @@ def q1_painted_qc():
 
 
 # ---------------------------------------------------------------------------
-# persistence: Detect, Update regions, save / reopen, publish, migration, a missing lock
+# persistence: Detect, Update regions, save / reopen, publish, a missing lock
 # ---------------------------------------------------------------------------
 
 def _stack():
@@ -1705,183 +1705,11 @@ def p3_orphan(lk, one, one_p):
           "to it, it grows none there")
 
 
-def _as_old(schema, masks):
-    """Store the node's groom_data as a file of an older schema would hold it: that schema number and layer rows."""
-    raw = json.loads(node.evalParm(config.DATA_PARM))
-    raw["mask_id_high"] = max([int(raw.get("mask_id_high", -1))] + [int(m["id"]) for m in masks])
-    raw["schema"] = schema
-    raw["masks"] = masks
-    node.parm(config.DATA_PARM).set(json.dumps(raw))
-    try:
-        cook_all()
-    except hou.Error as e:
-        return str(e)
-    return None
-
-
-def _drop_values(ids):
-    geo = hou.Geometry(node.parm(config.MASK_PARM).evalAsGeometry())
-    for lid in ids:
-        geo.findPointAttrib(config.MASK_VALUE_ATTR % lid).destroy()
-    node.parm(config.MASK_PARM).set(geo)
-
-
-def _reopen(tag):
-    hip = OUT + "/%s.hiplc" % tag
-    hou.hipFile.save(hip)
-    outf = OUT + "/reopen_%s.json" % tag
-    text = hython([HERE + "/accept_v02a_sub.py", "reopen", SUITE, hip, outf, HERE], "reopen_%s.log" % tag)
-    got = json.load(open(outf, encoding="utf-8")) if os.path.isfile(outf) else {"error": "no file"}
-    status = [ln for ln in text.splitlines() if "older test build" in ln]
-    return {"stored_schema": got.get("stored_schema"), "rows": [(m["kind"], m["name"]) for m in got.get("layers", [])],
-            "said": got.get("dropped"), "errors": got.get("errors"), "error": got.get("error"),
-            "status_line": status[:1], "traceback_in_output": "Traceback (most recent call last)" in text}
-
-
-def _reopen_ok(r, schema):
-    return (r["stored_schema"] == schema and not r["errors"] and not r["error"] and bool(r["status_line"])
-            and not r["traceback_in_output"])
-
-
-def p4_migration():
-    """Dev files of the earlier builds open: schema 3 (factor and strands / cm2 fill layers under a mask, paint
-    layers, blend modes), schema 4 ("= D" layers, folders), schema 5 (one 0..1 mask x the lock's own Density)."""
-    clear_layers()
-    # ---- schema 3
-    _d, keep = _layer(150.0, "ordinary_hair_back_06", value=0.5)
-    _d, x = _layer(150.0, "top_of_head")
-    _d, y = _layer(150.0, "crown_whorl", radius=1.0)
-    _d, z = _layer(150.0, "most_stacked", radius=1.0)
-    cook_all()
-    core_keep, core_x, core_y, core_z = _core(keep), _core(x), _core(y), _core(z)
-    _drop_values((x, y, z))                                   # a fill layer of schema 3 stored its mask only
-    err = _as_old(3, [
-        {"id": keep, "name": "Old paint", "kind": "paint", "mode": "replace", "unit": "factor"},
-        {"id": x, "name": "Old x0.5", "kind": "fill", "mode": "multiply", "value": 0.5, "unit": "factor"},
-        {"id": y, "name": "Old = 40", "kind": "fill", "mode": "replace", "value": 40.0, "unit": "density"},
-        {"id": z, "name": "Old x2", "kind": "fill", "mode": "multiply", "value": 2.0, "unit": "factor"}])
-    data = ga.read_data(node)
-    said = ga.mask_dropped(node)
-    rows3 = [(m.kind, m.name, m.parent is not None) for m in data.masks]
-    dens3 = {m.name: m.density for m in data.density_layers()}
-    # as the older build read them (logic.legacy_mask): painted 0.5 in Replace = 0.5 x the owner's Density, no
-    # automatic root left; a factor fill x 0.5 thins the automatic groom to half (it did nothing at 65e782c: B2)
-    paint = _grade(core_keep, [(75.0, 1.0, ALL)], evenness=False)
-    forty = _grade(core_y, [(40.0, 1.0, ALL)], evenness=False)         # "= 40" under its mask: as it was
-    half_x = _grade(core_x, [(0.0, 0.5, ALL)], evenness=False)         # x 0.5: automatic x 0.5
-    auto_z = K.roots_in(core_z, G.roots())[0] == K.roots_in(core_z, ROOTS0)[0]     # dropped: automatic
-    re3 = _reopen("schema3")
-    ga.mask_set(node, keep, opacity=0.9)                      # the next edit writes the JSON at the current schema
-    stored = json.loads(node.evalParm(config.DATA_PARM))
-    row = {"rows": rows3, "densities": dens3, "said": said, "cook_error": err, "errors": lib.node_errors(node),
-           "paint_layer_0.5": {k: paint[k] for k in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-           "strands_per_cm2_fill_40_under_its_mask": {k: forty[k] for k in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-           "multiply_factor_fill_0.5_thins_the_automatic_groom_to_half":
-               {k: half_x[k] for k in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-           "the_dropped_layer_changes_nothing": auto_z, "reopen": re3,
-           "after_the_next_edit": {"schema": stored.get("schema"), "said": ga.mask_dropped(node)}}
-    want_rows = [("base", "Automatic", False), ("density", "Older build 1", False), ("paint", "Old paint", True),
-                 ("paint", "Old x0.5", True), ("density", "Old = 40", False), ("paint", "Mask", True)]
-    ok3 = (err is None and not row["errors"] and rows3 == want_rows and dens3 == {"Older build 1": 150.0, "Old = 40": 40.0}
-           and "Old x2" in said and "dropped" in said and "black = no hair" in said and paint["pass"] and forty["pass"]
-           and half_x["pass"] and auto_z and _reopen_ok(re3, 3) and stored.get("schema") == model.SCHEMA
-           and row["after_the_next_edit"]["said"] == "")
-    clear_layers()
-    C.add("p4_schema_3_dev_file_opens", ok3, row,
-          "a schema 3 groom_data: its paint layer and its factor fill 0..1 become the mask of one \"Older build\" "
-          "density layer of the owner's Density that blends as that build did (painted 0.5 in Replace gives 75 x skin, "
-          "a factor fill x 0.5 the automatic roots x 0.5); a fill layer in strands / cm2 (Replace) "
-          "becomes a density layer of that number under its mask (40 there); a factor of 2 is dropped and named "
-          "(mask_dropped; OnLoaded's status line in a new process, no traceback) and changes nothing; the next edit "
-          "stores schema %d" % model.SCHEMA)
-    # ---- schema 4: the "= D strands / cm2" layers
-    _d, a = _layer(150.0, "ordinary_hair_back_06")
-    _d, b = _layer(150.0, "top_of_head")
-    cook_all()
-    core_a, core_b = _core(a), _core(b)
-    _drop_values((a, b))
-    folder = max(a, b) + 50
-    err4 = _as_old(4, [{"id": a, "name": "= 120", "kind": "fill", "value": 120.0},
-                       {"id": folder, "name": "Folder", "kind": "folder", "opacity": 0.5},
-                       {"id": b, "name": "= 300 in a folder", "kind": "fill", "value": 300.0, "parent": folder}])
-    data = ga.read_data(node)
-    said4 = ga.mask_dropped(node)
-    rows4 = [(m.kind, m.name) for m in data.masks]
-    g120 = _grade(core_a, [(120.0, 1.0, ALL)], evenness=False)
-    g300 = _grade(core_b, [(300.0, 0.5, ALL)], evenness=False)          # the folder's opacity
-    re4 = _reopen("schema4")
-    new = ga.mask_add(node, "after", density=10.0)
-    row4 = {"rows": rows4, "said": said4, "cook_error": err4, "errors": lib.node_errors(node),
-            "= 120": {k: g120[k] for k in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-            "= 300 in a folder at 0.5": {k: g300[k] for k in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-            "reopen": re4, "next_layer_id": new, "ids_before": [a, b, folder]}
-    ok4 = (err4 is None and not row4["errors"] and g120["pass"] and g300["pass"] and _reopen_ok(re4, 4)
-           and rows4 == [("base", "Automatic"), ("density", "= 120"), ("paint", "Mask"), ("density", "= 300 in a folder"),
-                         ("paint", "Mask")] and new > folder + 2)
-    clear_layers()
-    C.add("p4_schema_4_dev_file_opens", ok4, row4,
-          "a schema 4 groom_data (\"= 120\" under a mask; \"= 300\" under a mask in a folder at opacity 0.5): each "
-          "becomes a density layer of its number whose mask is the stored mask: 120 where painted, automatic x 0.5 + "
-          "150 x skin under the folder; said on the status line in a new process; a new layer takes no id in use")
-    # ---- schema 5: one 0..1 mask x the lock's own Density
-    _d, w = _layer(150.0, "ordinary_hair_back_06")
-    _d, k = _layer(150.0, "top_of_head", value=0.0)
-    _d, h = _layer(150.0, "most_stacked", value=0.5, radius=1.0)
-    cook_all()
-    core_w, core_k, core_h = _core(w), _core(k), _core(h)
-    err5 = _as_old(5, [{"id": w, "name": "White", "kind": "paint", "mode": "normal"},
-                       {"id": k, "name": "Black", "kind": "paint", "mode": "normal"},
-                       {"id": h, "name": "Half", "kind": "paint", "mode": "multiply"},
-                       {"id": h + 59, "name": "Min 0.8", "kind": "fill", "mode": "min", "value": 0.8, "scope": "locks",
-                        "locks": [G.lock_id("hair_bang_08")]},
-                       {"id": h + 60, "name": "Bang half", "kind": "fill", "mode": "normal", "value": 0.5, "opacity": 0.0,
-                        "scope": "group", "group": GROUP_OF[G.lock_id("hair_bang_08")]}])
-    data = ga.read_data(node)
-    said5 = ga.mask_dropped(node)
-    rows5 = [(m.kind, m.name, m.scope) for m in data.masks]
-    white = _grade(core_w, [(150.0, 1.0, ALL)], evenness=False)
-    black = _grade(core_k, [(0.0, 1.0, ALL)], evenness=False)           # black is still no hair
-    half = _grade(core_h, [(0.0, 0.5, ALL)], evenness=False)            # Multiply 0.5: the automatic roots x 0.5
-    # a Min fill of 0.8 on one lock: 0.8 of its automatic strands, the whole lock (grooming-check's count)
-    b8 = G.lock_id("hair_bang_08")
-    n8, n8_0 = int((G.roots()[1] == b8).sum()), int((ROOTS0[1] == b8).sum())
-    min_ok = abs(n8 / max(n8_0 * 0.8, 1e-9) - 1) <= lib.density_limit(n8_0 * 0.8, 1.0)
-    re5 = _reopen("schema5")
-    row5 = {"rows": rows5, "said": said5, "cook_error": err5, "errors": lib.node_errors(node),
-            "white_is_the_owners_density": {k_: white[k_] for k_ in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-            "black_is_still_no_hair": {k_: black[k_] for k_ in ("measured_per_cm2", "pass")},
-            "multiply_0.5_thins_the_automatic_groom_to_half":
-                {k_: half[k_] for k_ in ("ratio", "limit", "pass", "locks_outside_their_limit")},
-            "min_fill_0.8_on_one_lock": {"strands": n8, "automatic": n8_0, "ratio_to_0.8": r3(n8 / max(n8_0 * 0.8, 1e-9)),
-                                        "limit": r3(lib.density_limit(n8_0 * 0.8, 1.0)), "pass": bool(min_ok)},
-            "reopen": re5}
-    ok5 = (err5 is None and not row5["errors"] and white["pass"] and black["pass"] and half["pass"] and min_ok
-           and _reopen_ok(re5, 5)
-           and rows5 == [("base", "Automatic", "all"), ("density", "Older build 1", "all"), ("paint", "White", "all"),
-                         ("paint", "Black", "all"), ("paint", "Half", "all"),
-                         ("density", "Older build 2", "locks"), ("fill", "Min 0.8", "all"),
-                         ("density", "Older build 3", "group"), ("fill", "Bang half", "all")]
-           and "black = no hair" in said5)
-    clear_layers()
-    C.add("p4_schema_5_dev_file_opens", ok5, row5,
-          "a schema 5 groom_data (the 0..1 mask x the lock's own Density): the layers of one owner become the mask of "
-          "one \"Older build\" density layer of that owner's Density, which blends as that build did: white still "
-          "gives 150, black is still no hair, a Multiply layer of 0.5 leaves half the automatic roots, a Min fill of "
-          "0.8 on one lock 0.8 of its strands (at 65e782c the last three did nothing); the message says so")
-    with open(OUT + "/schema99.txt", "w", encoding="utf-8") as fh:
-        try:
-            model.GroomData.from_json(json.dumps({"schema": 99}))
-            fh.write("no error")
-        except ValueError as e:
-            fh.write(str(e))
-
-
 STEPS = [("s1", s1_stroke_speed), ("s2", s2_stroke_speed_lookup_off), ("u1", u1_undo_chain), ("u2", u2_undo_chain_whorl), ("u3", u3_low_limit),
          ("u4", u4_deformed_output), ("u5", u5_usage), ("u6", u6_shot_deform_on), ("d1", d1_density), ("d2", d2_black_and_erase), ("d2t", d2_tiny),
          ("d3", d3_partial), ("d4", d4_soft_edge), ("o1", o1_owner_order), ("o2", o2_what_d_means_for_one_lock),
          ("b1", b1_blend_modes), ("b3", b3_multiply_bounds), ("m1", m1_compose), ("m2", m2_fill),
-         ("r1", r1_states), ("r2", r2_counts), ("r3", r3_qc), ("q1", q1_painted_qc),
-         ("p4", p4_migration)]
+         ("r1", r1_states), ("r2", r2_counts), ("r3", r3_qc), ("q1", q1_painted_qc)]
 
 C.meta["step_s"] = {}       # wall time of each step, also on its "----" lines in the log (the run takes ~40 min)
 RUN_START = time.time()

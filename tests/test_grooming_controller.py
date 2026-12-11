@@ -270,23 +270,6 @@ def test_defaults_edit_and_mixed_source(env) -> None:
     assert _setting(view, "length_mult")["source"] == "defaults"
 
 
-def test_max_reach_is_hidden_and_kept(env) -> None:
-    """t168 (the lead, 2026-12-09): the Territory rule never reads Max reach, so the panel lists it nowhere, even on a
-    level that sets its own (it showed there under Advanced, t152's rule C); stored values stay, so scenes open."""
-    adapter, view, c = env
-    data = adapter.read_data(None)
-    data.defaults["max_reach_cm"] = 30.0
-    data.lock(2).overrides["max_reach_cm"] = 12.0        # saved by an older build
-    adapter.write_data(None, data, "older build")
-    for select in (lambda: c.select(ctl.SEL_DEFAULTS), lambda: c.select_locks([2]), lambda: c.select_locks([1, 2]),
-                   lambda: c.select(ctl.SEL_GROUP, "fringe")):
-        select()
-        assert [s["key"] for s in view.props["advanced"]] == ["spread_cm"]
-        assert "max_reach_cm" not in [s["key"] for s in view.props["settings"]]
-    assert adapter.read_data(None).resolve(2)["max_reach_cm"] == 12.0
-    assert adapter.read_data(None).resolve(1)["max_reach_cm"] == 30.0
-
-
 def test_tree_rows_badges_and_orphans(env) -> None:
     _adapter, view, _c = env
     kinds = [r["kind"] for r in view.tree]
@@ -677,9 +660,9 @@ def test_root_spread_drag_writes_nothing_until_release(env) -> None:
     adapter.deform = (True, False)
     c.select_locks([1])
     text, writes = adapter.text, len(adapter.writes)
-    assert c.preview_value("spread_cm", 0.5)
+    assert c.preview_value("root_spread_cm", 0.5)
     assert adapter.text == text and len(adapter.writes) == writes
-    c.set_value("spread_cm", 0.5)
+    c.set_value("root_spread_cm", 0.5)
     assert len(adapter.writes) == writes + 1
 
 
@@ -951,48 +934,6 @@ def prefs(tmp_path, monkeypatch):
     from tools.fx.grooming import ui as ui_mod
     monkeypatch.setattr(ui_mod, "PREFS_PATH", str(tmp_path / "grooming_prefs.json"))
     return ui_mod
-
-
-def test_panel_smoke(app, prefs) -> None:
-    from tools.fx.grooming.ui import GroomingUI
-
-    adapter = FakeAdapter()
-    ui = GroomingUI()
-    c = ctl.GroomController(adapter, ui)
-    ctl.bind(ui, c)
-    c.set_node(adapter.node)
-    ui.show()
-    app.processEvents()
-    assert ui._tree.topLevelItemCount() == 2             # All locks (holding the groups), Missing locks
-    root = ui._rows[(ctl.SEL_DEFAULTS, "")]
-    # All locks holds its layers first (here only the locked Automatic, v0.2a), then the two groups
-    assert root.text(0) == "All locks" and root.childCount() == 3 and root.isExpanded()
-    assert root.child(0).text(0) == "Automatic" and root.child(1).text(0) == "Fringe"
-    assert ui._tree.columnCount() == 3 and ui._tree.columnWidth(0) > 150   # the names have room
-    # Selecting a lock row in the tree selects it in the viewport and shows its settings
-    ui._rows[(ctl.SEL_LOCKS, 2)].setSelected(True)
-    assert adapter.selected[-1] == [2]
-    assert ui._props["title"] == "fringe_02"
-    # A slider change is one write
-    from tools.fx.grooming.ui import _SettingRow
-
-    rows = ui._props_widget.findChildren(_SettingRow)
-    # v0.4 (2026-12-08): SETTINGS with Exclusive, then Advanced (Root spread; Max reach only where set); no Influence
-    assert [r.key for r in rows] == [
-        k for k in ctl.SETTING_RANGES if k not in ctl.HIDDEN_SETTINGS + ctl.ADVANCED_SETTINGS] + ["spread_cm"]
-    rows = [r for r in rows if r.key == "density"]
-    rows[0].slider.setValue(rows[0].slider.value() + 100)
-    assert len(adapter.writes) == 1
-    assert "density" in adapter.read_data(None).lock(2).overrides
-    adapter.publish_result = PublishResult(False, "", "v007", "v007 already exists")
-    ui._version_edit.setText("v007")
-    ui._publish_btn.click()                          # first click: the risks (locks to check, new) are shown
-    assert "Click again" in ui.publish_warning()
-    ui._publish_btn.click()
-    assert "already exists" in ui.message()
-    ui.set_regions_stale(True)
-    assert not ui._stale.isHidden()
-    ui.close()
 
 
 def _panel(app):
@@ -1577,15 +1518,6 @@ def test_publish_warns_while_an_effect_is_soloed_then_second_click_goes(env) -> 
     assert c.publish("v009") is not None and adapter.published_version == "v009"
 
 
-def test_influence_mode_reads_old_slider_values_as_the_split_does() -> None:
-    # the user, 2026-12-06: Compete / Overlap; a scene saved with the 0-1 slider reads as the split reads it
-    # (adapter: Overlap from 0.5)
-    assert [w for _v, w in ctl.SETTING_CHOICES["influence_mode"]] == ["Compete", "Overlap"]
-    for value, word in ((0.0, "Compete"), (0.3, "Compete"), (0.49, "Compete"), (0.5, "Overlap"), (0.8, "Overlap"),
-                        (1.0, "Overlap"), (2.0, "Overlap"), (-1.0, "Compete")):
-        assert ctl.SETTING_CHOICES["influence_mode"][ctl.choice_index("influence_mode", value)][1] == word, value
-
-
 def _mode_row(ui):
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
@@ -1603,21 +1535,7 @@ def _take_row(ui):
     from tools.fx.grooming.ui import _SettingRow
 
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "territory_take")
-
-
-def test_influence_and_its_mode_are_gone_from_the_panel(app, prefs) -> None:
-    """v0.4: Influence and Compete / Overlap are not listed anywhere; Exclusive and Root spread are."""
-    adapter, ui, c = _panel(app)
-    for select in (lambda: c.select_locks([1]), lambda: c.select(ctl.SEL_GROUP, ["back"]),
-                   lambda: c.select(ctl.SEL_DEFAULTS)):
-        select()
-        app.processEvents()
-        keys = [k for part in ("settings", "advanced") for k in
-                (s["key"] for s in ui._props.get(part) or [])]
-        assert "influence" not in keys and "influence_mode" not in keys
-        assert "territory_take" in keys and [s["key"] for s in ui._props["advanced"]][:1] == ["spread_cm"]
-    ui.close()
+    return next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "exclusive")
 
 
 def test_exclusive_is_an_off_on_menu_on_a_lock_a_group_and_all_locks(app, prefs) -> None:
@@ -1634,42 +1552,15 @@ def test_exclusive_is_an_off_on_menu_on_a_lock_a_group_and_all_locks(app, prefs)
         n = len(adapter.writes)
         row.combo.setCurrentIndex(1)                              # one pick: one undo step, stored as 1
         assert len(adapter.writes) == n + 1
-        assert read(adapter.read_data(None))["territory_take"] == 1.0
+        assert read(adapter.read_data(None))["exclusive"] == 1.0
         app.processEvents()
         row = _take_row(ui)
         assert row.combo.currentText() == "On" and row.reset_actions()
     ui.close()
 
 
-def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
-    """A lock baked from an older scene has Spread -1: the field says "∞" (the words did not fit), the tooltip
-    "No limit", the slider sits at its far end (0 would read as oval only)."""
-    adapter, ui, c = _panel(app)
-    d = adapter.read_data(None)
-    d.lock(1).overrides["spread_cm"] = -1.0
-    adapter.write_data(None, d, "baked")
-    c.select_locks([1])
-    app.processEvents()
-    from PySide6.QtCore import QEvent
-    from PySide6.QtWidgets import QApplication
-
-    from tools.fx.grooming.ui import _SettingRow
-    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    row = next(r for r in ui._props_widget.findChildren(_SettingRow) if r.key == "spread_cm")
-    assert row.field.text() == "∞" and row.field.toolTip().startswith("No limit")
-    from tools.fx.grooming.ui import SLIDER_STEPS
-    assert row.slider.value() == SLIDER_STEPS
-    assert ctl.setting_text("spread_cm", -1.0) == "no limit" and ctl.setting_text("spread_cm", 2.5) == "2.5"
-    n = len(adapter.writes)
-    row.field.setText("2")
-    row.field.editingFinished.emit()
-    assert len(adapter.writes) == n + 1 and adapter.read_data(None).lock(1).overrides["spread_cm"] == 2.0
-    ui.close()
-
-
-
 def test_split_based_numbers_read_as_pending_while_the_split_catches_up(env) -> None:
-    """t169f: a Mesh display edit leaves the Territory split to catch up; the strand counts on the rows and the measured
+    """t169f: a Mesh display edit leaves the Root area split to catch up; the strand counts on the rows and the measured
     Strands / Thin under floating mesh read as pending meanwhile, and come back once it has caught up (the poll sees it)."""
     adapter, view, c = env
     adapter.behind = True

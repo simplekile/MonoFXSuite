@@ -81,9 +81,6 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
         # the value alone (the column is narrow: "40.4 /c…" was cut); the unit is in the cell's tooltip
         text = _fmt_d(row['density']) + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else "")
         parts.append((text, TEXT_PRIMARY))
-    elif kind == "influence":
-        # note 49: says what it is, not a density (the user: make it read as a different kind)
-        parts.append(("× Influence" + (f", {round(row['opacity'] * 100)}%" if row["opacity"] < 1 else ""), TEXT_LABEL))
     else:
         short = MODE_SHORT.get(row["mode"], "")
         bits = ([short] if short else []) + ([f"{round(row['opacity'] * 100)}%"] if short or row["opacity"] < 1 else [])
@@ -118,11 +115,6 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
                                     " (double click or F2 renames)")
         item.setToolTip(U.COL_STATUS, f"Density: {row['density']:g} strands / cm² where its mask is white, opacity"
                                       f" {round(row['opacity'] * 100)}%")
-    elif kind == "influence":
-        icon = _lucide_icon("target", z.px(15), TEXT_META if off else TEXT_LABEL)
-        item.setToolTip(U.COL_NAME, "Influence layer: multiplies the Influence of the locks under its owner where its"
-                                    " mask is darker; adds no hair (double click or F2 renames)")
-        item.setToolTip(U.COL_STATUS, f"Influence × its mask, opacity {round(row['opacity'] * 100)}%")
     elif kind == "fill":
         v = max(0.0, min(1.0, float(row["value"])))
         icon = U._swatch((v, v, v), z.px(14), 0.35 if off else 1.0)
@@ -299,8 +291,7 @@ def show_row_bar(ui, props: dict) -> None:
         return
     z = ui.z
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(15), ACCENT if layer.get("painting") else TEXT_LABEL))
     bar.head_lay.addWidget(icon)
     title = U._label(layer["name"], "name")
@@ -317,8 +308,6 @@ def show_row_bar(ui, props: dict) -> None:
         lay.addWidget(_field(ui, f"{layer['density']:g}", 64, "D: strands / cm² where the mask is white",
                              lambda v: ui._fire("set_layer", lid, density=v)))
         lay.addWidget(U._label("/cm²", "small"))
-    elif layer["layer"] == "influence":
-        lay.addWidget(U._label("× Influence", "small"))
     else:
         combo = U._Combo()
         combo.setMinimumContentsLength(6)
@@ -452,8 +441,7 @@ def _head(ui, props: dict, painting: bool) -> None:
     row.setSpacing(z.px(8))
     layer = props["layer"]
     icon = QLabel()
-    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush",
-            "influence": "target"}[layer["layer"]]
+    name = {"base": "lock", "density": "layers", "fill": "paint-bucket", "paint": "brush"}[layer["layer"]]
     icon.setPixmap(U._lucide_pixmap(name, z.px(18), ACCENT if painting else TEXT_LABEL))
     row.addWidget(icon)
     title = U._label(props["title"], "title")
@@ -616,12 +604,6 @@ def layer_props(ui, props: dict) -> None:
             sec.addWidget(_buttons_row(ui, [(f"{p:g}", abs(p - layer["density"]) < 1e-9, f"Density {p:g} / cm²",
                                              (lambda _c=False, p=p: ui._fire("set_layer", lid, density=p)))
                                             for p in props.get("picks", [])], label="Quick picks"))
-        else:       # note 49: an Influence layer has its opacity and owner only
-            sec.addWidget(_ValueRow(ui, "Opacity", layer["opacity"], 0.0, 1.0,
-                                    lambda v: ui._fire("set_layer", lid, opacity=v), clamp=True,
-                                    tip="How much its mask lowers Influence: 0 none, 1 all of it"))
-            if props.get("note"):
-                sec.addWidget(_note(ui, props["note"]))
         U = _ui()
         row = QHBoxLayout()
         row.setSpacing(z.px(8))

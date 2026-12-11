@@ -34,7 +34,7 @@ def _src(path):
 
 
 def _frame(root, fp):
-    """grooming_territory.oval_frames for one lock (that module needs Houdini): root, a, b, sa, sb."""
+    """grooming_root_area.oval_frames for one lock (that module needs Houdini): root, a, b, sa, sb."""
     if isinstance(fp, logic.Oval):
         return [*root, *fp.a, *fp.b, fp.sa, fp.sb]
     return [*root, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, float(fp), float(fp)]
@@ -74,10 +74,10 @@ def test_take_keep_sits_between_the_roots_and_root_spread():
 
 def test_whorl_tag_lists_only_the_groups_exclusive_ovals_for_other_locks():
     v = build_hda.VEX_WHORL_TAG
-    assert 'hasdetailattrib(1, "territory_take_frames")' in v
+    assert 'hasdetailattrib(1, "root_area_exclusive_frames")' in v
     assert "find(tk, i@lock_id) < 0" in v           # an Exclusive lock gets none
     assert "if (gq != g) continue;" in v            # only its own group's
-    assert 'ATTR_TAKE_FRAMES = "territory_take_frames"' in _src("apps/houdini/grooming_territory.py")
+    assert 'ATTR_TAKE_FRAMES = "root_area_exclusive_frames"' in _src("apps/houdini/grooming_root_area.py")
 
 
 def test_take_ex_is_in_a_locks_key_only_when_not_empty():

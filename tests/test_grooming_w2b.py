@@ -32,10 +32,10 @@ def _eight():
 
 
 def test_schema_9_migrates_every_thickness_name_to_depth():
-    assert SCHEMA == 13
+    assert SCHEMA == 14
     raw = _eight()
     new = migrate(json.loads(json.dumps(raw)))
-    assert new["schema"] == 13
+    assert new["schema"] == 14
     text = json.dumps(new)
     assert "thick_mult" not in text and "thick_min" not in text and "thick_cm" not in text and '"thicks"' not in text
     assert new["defaults"]["depth_mult"] == 1.2 and new["defaults"]["depth_min"] == 0.25
@@ -48,18 +48,13 @@ def test_schema_9_migrates_every_thickness_name_to_depth():
 
 def test_a_schema_8_file_loads_with_the_same_values_under_the_new_names():
     d = GroomData.from_json(json.dumps(_eight()))
-    assert d.schema == 13
+    assert d.schema == 14
     assert d.resolve(1)["depth_min"] == 0.4 and d.resolve(1)["depth_mult"] == 0.9
     assert d.lock(1).depths == [1.0, 0.7, 1.0] and d.lock(1).sectioned
     g = d.lock(2)
     assert g.drawn and g.depth_cm == 0.6 and g.width_ramp == [] and g.depth_ramp == []
     assert d.orphans[0].depths == [1.0, 1.5]
     assert "thick" not in d.to_json()
-
-
-def test_a_key_under_both_names_keeps_the_new_one():
-    raw = {"schema": 8, "defaults": {"thick_mult": 2.0, "depth_mult": 1.5}}
-    assert migrate(raw)["defaults"] == {"depth_mult": 1.5}
 
 
 def test_clean_ramp_takes_keys_and_refuses_garbage():

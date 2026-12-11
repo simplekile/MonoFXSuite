@@ -589,7 +589,7 @@ if (nf > 0) {
         ow = point(2, "owner_weight", src);
         setprimattrib(0, "owner_w", @primnum, ow);
     }
-    // v0.4 Territory: what each owner's density is divided by (Share adds: 1), where the split says it; an older
+    // v0.4 Root area: what each owner's density is divided by (Share adds: 1), where the split says it; an older
     // scene's split has none and reads as before
     if (haspointattrib(2, "owner_div")) {
         float none[];
@@ -624,7 +624,7 @@ for (int k = 0; k < len(own); k++) {
     wsum += wk;
 }
 f@density = len(own) > 0 ? dsum / max(wsum, 1e-9) : 0.0;
-// v0.4 Territory: the prim grows each owner's density over its own divisor (Share adds: the owners' sum)
+// v0.4 Root area: the prim grows each owner's density over its own divisor (Share adds: the owners' sum)
 if (len(od) == len(own) && len(own) > 0) {
     float ds = 0;
     for (int k = 0; k < len(own); k++) {
@@ -699,7 +699,7 @@ if (bare) {
 else if (k < 0) removeprim(0, @primnum, 1);
 // note 49 Overlap: share_w, what this lock's density is divided by on the prim (all weights / its own): 1 + 1 gives 2,
 // 1 + 0.5 gives 1.5 to the first and 3 to the second. Only where the split carries weights (some lock in Overlap)
-// or divisors (v0.4 Territory, owner_div: Share adds, 1); elsewhere the steps below divide by share, the number of
+// or divisors (v0.4 Root area, owner_div: Share adds, 1); elsewhere the steps below divide by share, the number of
 // owners
 else if (hasprimattrib(0, "owner_w") || hasprimattrib(0, "owner_div")) {
     addprimattrib(0, "share_w", 0.0);
@@ -715,7 +715,7 @@ else if (hasprimattrib(0, "owner_w") || hasprimattrib(0, "owner_div")) {
 """
 
 VEX_REGION_MESH = """// per scalp prim of SCALP_FINE: how far each lock's hair mesh (same group) lies from its centroid,
-// for Update regions (logic.region_owners: past the footprints the prim goes to the lock lying over it); a drawn
+// for Update regions (owner_dist: how high each owner's mesh lies over the prim, "thin under floating mesh"); a drawn
 // lock (no piece) by its spine and width. `region_mesh_ids` (hidden, set by update_regions with undo off): only these
 // locks, "" every lock (a local update measures again only the locks whose mesh moved)
 string only_s = chs("../region_mesh_ids");
@@ -817,7 +817,7 @@ f@lock_strands = dens * area;
 // the lock's start: the strands that make its first stretch are only those rooted round its root (the
 // footprint: note 49's root oval, Width x Depth at the root handle turned by the tilt (root_oval), laid on the
 // skin round the root moved onto it; the others join it further along, where its mesh lies over them). A lock starting at a whorl
-// (whorl_tag, logic.whorls) shares that skin with every lock starting there, so it gets whorl_n extra
+// (whorl_tag, a whorl tagged by hand: GroomData.whorls) shares that skin with every lock starting there, so it gets whorl_n extra
 // strands rooted at the whorl, as many as the cross-section of its first %(span)s holds at the set
 // density: Helen's ~12 crown caps share ~15 skin prims, and their first third was see-through.
 int np = len(sp);
@@ -867,15 +867,15 @@ if (prim(1, "oval_only", 0)) {
     if (osa > 0 && osb > 0 && npoints(2) > 0) {
         vector on = normalize(cross(oa, ob));
         int me = prim(1, "lock_id", 0);
-        int takes[] = detail(3, "territory_take_locks");
+        int takes[] = detail(3, "root_area_exclusive_locks");
         string lg = prim(1, "group", 0);
         int hasg = haspointattrib(2, "group");
         int hasdiv = hasprimattrib(2, "owner_div");
-        // the Exclusive locks' ovals (Spread 0, the frozen split's territory_oval_frames): a Share lock's sample inside
+        // the Exclusive locks' ovals (Spread 0, the frozen split's root_area_oval_frames): a Share lock's sample inside
         // one is not its own, even on a prim the rule gave it by its centre (cells ~0.16 cm against ovals 0.24 cm deep:
         // t154 W4, hair_bang_07 kept 9 roots in hair_bang_08's Exclusive oval, 6 once its whorl roots stayed on its oval)
-        int tov[] = detail(3, "territory_oval");
-        float tfr[] = detail(3, "territory_oval_frames");
+        int tov[] = detail(3, "root_area_oval");
+        float tfr[] = detail(3, "root_area_oval_frames");
         int tex[];
         if (find(takes, me) < 0)
             foreach (int tl; takes) { int at = find(tov, tl); if (tl != me && at >= 0 && len(tfr) >= (at + 1) * 11) append(tex, at * 11); }
@@ -1049,20 +1049,21 @@ xyzdist(1, itoa(sp), primuv(0, "P", @primnum, {0.5, 0.5, 0}), sq, suv);
 f@su = suv.x;
 """
 
-VEX_WHORL_TAG = """// i@whorl: the lock starts at a whorl (Update regions, logic.whorls); v@whorl_c its centre
+VEX_WHORL_TAG = """// i@whorl: the lock starts at a whorl (a whorl tagged by hand, GroomData.whorls); v@whorl_c its centre
+// (the mean of its locks' roots on the skin, grooming_root_area.whorl_centres)
 i@whorl = 0; v@whorl_c = 0;
 int ids[] = detail(1, "whorl_locks");
 float cs[] = detail(1, "whorl_centres");
 int k = find(ids, i@lock_id);
 if (k >= 0) { i@whorl = 1; v@whorl_c = set(cs[k * 3], cs[k * 3 + 1], cs[k * 3 + 2]); }
-// v0.4 Territory: i@oval_only, the lock's territory is its root oval alone (Spread 0, grooming_territory.ATTR_OVAL):
+// v0.4 Root area: i@oval_only, the lock's root area is its root oval alone (Spread 0, grooming_root_area.ATTR_OVAL):
 // root_pick keeps every root of it inside the oval. Only on a split that lists such locks (an older scene's has none,
 // and its spines stay as they were)
-// with the oval the rule split it by (territory_oval_frames: root on the skin, a, b, sa, sb), not the footprint
+// with the oval the rule split it by (root_area_oval_frames: root on the skin, a, b, sa, sb), not the footprint
 // region_frame lays from the region (up to 3 mm and 10 degrees apart, t154 W4)
-if (hasdetailattrib(1, "territory_oval")) {
-    int ov[] = detail(1, "territory_oval");
-    float fr[] = detail(1, "territory_oval_frames");
+if (hasdetailattrib(1, "root_area_oval")) {
+    int ov[] = detail(1, "root_area_oval");
+    float fr[] = detail(1, "root_area_oval_frames");
     int at = find(ov, i@lock_id);
     setprimattrib(0, "oval_only", @primnum, at >= 0 && len(fr) >= (at + 1) * 11);
     if (at >= 0 && len(fr) >= (at + 1) * 11) {
@@ -1077,7 +1078,7 @@ if (hasdetailattrib(1, "territory_oval")) {
         // anything here). One number, in the lock's cache key, so an Exclusive neighbour taking the rim recooks this
         // lock and a Share lock moving over it does not: Share adds, its hair is the same (t160, 077's addition: a
         // root drag of a Spread 0 Share lock recooked every lock whose oval it crossed)
-        int tk[] = detail(1, "territory_take_locks");
+        int tk[] = detail(1, "root_area_exclusive_locks");
         float rr = 1.6 * max(fr[b + 9], fr[b + 10]);
         int near[] = pcfind(1, "P", set(fr[b], fr[b + 1], fr[b + 2]), rr, 100000);
         int hsh = 17, mine = 0;
@@ -1114,9 +1115,9 @@ if (hasdetailattrib(1, "territory_oval")) {
 // this lock's group when it is not Exclusive itself; the loop's take_keep drops every root of it inside one (scattered,
 // start, far, whorl, layer roots), so an edge prim partly in the oval, or a start disc on the whole skin, lets none in.
 // Only on a split that lists them; in the lock's key only when not empty (cook_lock_keys)
-if (hasdetailattrib(1, "territory_take_frames")) {
-    int tk[] = detail(1, "territory_take_locks");
-    float tf[] = detail(1, "territory_take_frames");
+if (hasdetailattrib(1, "root_area_exclusive_frames")) {
+    int tk[] = detail(1, "root_area_exclusive_locks");
+    float tf[] = detail(1, "root_area_exclusive_frames");
     float ex[];
     if (find(tk, i@lock_id) < 0 && len(tf) >= len(tk) * 11) {
         string g = prim(0, "group", @primnum);
@@ -1710,9 +1711,9 @@ vector place(float uu; float ss; float tt; float aw; float pz; float wm; float t
 }
 """
 
-OVAL_FILL_TRIES = 12      # v0.4 Territory: random places tried for each root a Spread 0 lock moves into its root oval
+OVAL_FILL_TRIES = 12      # v0.4 Root area: random places tried for each root a Spread 0 lock moves into its root oval
 
-VEX_ROOT_PICK = """// v0.4 Territory: outside the oval the rule split a lock by (whorl_tag's oval_*: logic.oval_distance > 1)
+VEX_ROOT_PICK = """// v0.4 Root area: outside the oval the rule split a lock by (whorl_tag's oval_*: logic.oval_distance > 1)
 int oval_out(vector p, c, a, b; float sa, sb) {
     vector d = p - c;
     float x = dot(d, a) / sa, y = dot(d, b) / sb, z = dot(d, cross(a, b)) / max(sa, sb);   // logic._oval_z
@@ -3198,9 +3199,10 @@ VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so ha
 i@clump_id = i@lock_id * %d + i@clumpid;
 """ % config.CLUMP_ID_STRIDE
 
-VEX_COLOR_POINTS = """// display colour by lock or by group
+VEX_COLOR_POINTS = """// display colour by lock, group or whorl
 int pr = pointprims(0, @ptnum)[0];
-vector c = chi("../color_by") == 1 ? prim(0, "group_cd", pr) : prim(0, "lock_cd", pr);
+int cb = chi("../color_by");
+vector c = prim(0, cb == 1 ? "group_cd" : cb == 3 ? "whorl_cd" : "lock_cd", pr);
 v@Cd = c;
 """
 
@@ -3209,8 +3211,8 @@ VEX_HAIR_COLOR = """// strand display colour by lock or group, looked up on the 
 int sp = findattribval(1, "prim", "lock_id", i@lock_id);
 vector c = {0.25, 0.25, 0.25};
 if (sp >= 0) {
-    vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
-    c = chi("../color_by") == 1 ? gc : lc;
+    int cb = chi("../color_by");
+    c = prim(1, cb == 1 ? "group_cd" : cb == 3 ? "whorl_cd" : "lock_cd", sp);
 }
 v@Cd = c;
 """
@@ -3220,8 +3222,8 @@ VEX_OUTLINE_COLOR = """// P7 D: a made mesh face's outline as the display draws 
 int sp = findattribval(1, "prim", "lock_id", i@card_lock);
 vector c = {0.25, 0.25, 0.25};
 if (sp >= 0) {
-    vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
-    c = chi("../color_by") == 1 ? gc : lc;
+    int cb = chi("../color_by");
+    c = prim(1, cb == 1 ? "group_cd" : cb == 3 ? "whorl_cd" : "lock_cd", sp);
 }
 v@Cd = lerp(c, %(tint)s, %(mix)s);
 f@Alpha = chf("../xray_opacity");
@@ -3233,8 +3235,8 @@ VEX_GHOST_SURFACE = """// Ghost (the user's pick, t164 sheet tile 12): a made me
 int sp = findattribval(1, "prim", "lock_id", i@card_lock);
 vector c = {0.5, 0.5, 0.5};
 if (sp >= 0) {
-    vector lc = prim(1, "lock_cd", sp), gc = prim(1, "group_cd", sp);
-    c = chi("../color_by") == 1 ? gc : lc;
+    int cb = chi("../color_by");
+    c = prim(1, cb == 1 ? "group_cd" : cb == 3 ? "whorl_cd" : "lock_cd", sp);
 }
 v@Cd = c;
 f@Alpha = %(alpha)s;
@@ -3384,7 +3386,8 @@ int m = sp >= 0 ? prim(1, "disp", sp) : chi("../display_eff");
 if (on == 0 || m != 0) { removeprim(0, @primnum, 1); return; }   // only the locks shown as mesh
 i@lock_id = sp >= 0 ? prim(1, "lock_id", sp) : -1;
 vector c = {0.25, 0.25, 0.25};
-if (sp >= 0) c = chi("../color_by") == 1 ? prim(1, "group_cd", sp) : prim(1, "lock_cd", sp);
+int cb = chi("../color_by");
+if (sp >= 0) c = prim(1, cb == 1 ? "group_cd" : cb == 3 ? "whorl_cd" : "lock_cd", sp);
 v@Cd = c;
 """
 
@@ -4825,7 +4828,7 @@ def build_network(sub) -> None:
 
     # ---- publish: the full hair, without display-only attributes ----
     # skinprim / skinprimuv refer to the per-lock region inside the loop, not the scalp: dropped
-    pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
+    pub_clean = _node(sub, "attribdelete", "publish_clean", [hair], primdel="lock_cd group_cd whorl_cd tightness clumpblend fit_s fit_t fit_u0 fit_c0 fit_root fit_blend root_at rx ry whorl_root start_root start_extra start_k start_cnt start_pos "
                       "length_mult frizz clumpid skinprim skinprimuv path visible Cd",
                       ptdel="Cd tightness skinprim skinprimuv pCaptPts pCaptWeights", dtldel="gl_shadeopencurves")
     pub = _node(sub, "usdexport", "PUBLISH_USD",[pub_clean])
@@ -5238,7 +5241,8 @@ PARM_HELP: dict[str, str] = {
                     "Never heavier than Display. Hair deforms about 4 M points a frame (~1 s a frame on Helen); "
                     "Guides or Hair preview keep playback near real time. With Shot deform off nothing cooks while "
                     "playing.",
-    "color_by": "The viewport's colour for each lock: its own colour (Lock) or its group's (Group). Root area: the "
+    "color_by": "The viewport's colour for each lock: its own colour (Lock), its group's (Group) or its whorl's "
+                "(Whorl: locks tagged as a whorl in their whorl's colour, the others grey). Root area: the "
                 "skin coloured by who grows there (grey none, the lock's colour, white shared) and each lock's root "
                 "area outlined, the hair in its lock colours. View only: it changes nothing in the groom or what is "
                 "published.",
@@ -5347,7 +5351,7 @@ PARM_HELP: dict[str, str] = {
     "publish_path": INTERNAL + "the groom's last publish file.",
     "publish_mesh_path": INTERNAL + "the hair mesh's last publish file (output 2).",
     "isolate_ids": INTERNAL + "the isolated locks (view state, undo off).",
-    "split_pending": INTERNAL + "the Territory split a Mesh display edit left to catch up (locks, and the split it applies to).",
+    "split_pending": INTERNAL + "the Root area split a Mesh display edit left to catch up (locks, and the split it applies to).",
     "preview_ids": INTERNAL + "locks drawn light while a slider drags (view state).",
     "strand_ids": INTERNAL + "locks drawn as strands (view state).",
     "focus_ids": INTERNAL + "locks in focus, the others see-through (view state).",
@@ -5469,7 +5473,7 @@ def _parm_templates() -> hou.ParmTemplateGroup:
     playing.hide(True)
     ptg.append(playing)
     ptg.append(hou.MenuParmTemplate("color_by", "Color by", menu_items=config.COLOR_BY,
-                                    menu_labels=("Lock", "Group", "Root area"), default_value=0))
+                                    menu_labels=("Lock", "Group", "Root area", "Whorl"), default_value=0))
     detect = hou.ButtonParmTemplate("detect", "Detect locks", script_callback=cb.format("detect"),
                                     script_callback_language=hou.scriptLanguage.Python)
     detect.setJoinWithNext(True)

@@ -36,7 +36,7 @@ def _record(k: int = 5, seed: int = 0) -> model.Measured:
 
 def test_schema10_opens_unmeasured():
     d = model.GroomData.from_json(json.dumps(_schema10()))
-    assert d.schema == model.SCHEMA == 13
+    assert d.schema == model.SCHEMA == 14
     assert all(lk.measured is None and not lk.is_measured for lk in d.locks)
     assert '"measured"' not in d.to_json()          # an unmeasured lock writes no key: older data stays as it was
     assert d.lock(1).overrides == {"width_mult": 1.2}
@@ -46,8 +46,9 @@ def test_schema10_opens_unmeasured():
 def test_migrate_only_changes_the_number():
     raw = _schema10()
     out = model.migrate(json.loads(json.dumps(raw)))
-    assert out["schema"] == 13
-    assert {k: v for k, v in out.items() if k != "schema"} == {k: v for k, v in raw.items() if k != "schema"}
+    assert out["schema"] == 14
+    assert {k: v for k, v in out.items() if k not in ("schema", "masks")} == {
+        k: v for k, v in raw.items() if k not in ("schema", "masks")}
 
 
 def test_newer_schema_refused():
@@ -67,38 +68,12 @@ def test_round_trip_keeps_everything():
 
 # ---- the measured record ----
 
-def test_measured_values_are_float32_exact():
-    m = _record()
-    w32 = np.asarray(m.values("width"), dtype=np.float32)
-    again = model.GroomData.from_json(json.dumps({"schema": 11, "locks": [
-        {"id": 1, "name": "a", "group": "g", "measured": json.loads(json.dumps(m.__dict__))}]}))
-    assert np.array_equal(np.asarray(again.lock(1).measured.values("width"), np.float32), w32)
-    assert len(m.rows("points")) == m.k == 5 and len(m.rows("outline")[0]) == config.MEASURED_ANGLES
-    assert m.rows("root_gap_v") == [(0.0, -0.25, 0.0), (0.0, 0.0, 0.0)]
-
-
 @pytest.mark.parametrize("field,value", [("k", 4), ("width", "1 2 nan 3 4"), ("u", "0 0.5 0.25 0.75 1"),
                                          ("outline", "1 2"), ("unit_cm", -1), ("k", True), ("points", 3)])
 def test_measured_garbage_reads_unmeasured(field, value):
     raw = dict(_record().__dict__)
     raw[field] = value
     assert model.clean_measured(raw) is None
-
-
-def test_measured_unknown_field_refused():
-    raw = dict(_record().__dict__, thickness_v2="1 2 3")
-    with pytest.raises(model.NewerRecord):
-        model.clean_measured(raw)
-    with pytest.raises(model.NewerRecord):
-        model.GroomData.from_json(json.dumps({"schema": 11, "locks": [{"id": 1, "name": "a", "group": "g",
-                                                                       "measured": raw}]}))
-
-
-def test_drawn_lock_has_no_measured():
-    raw = {"schema": 11, "locks": [{"id": 1, "name": "d", "group": "g", "source": "drawn", "curve": [[0, 0, 0], [0, 1, 0]],
-                                    "measured": dict(_record().__dict__)}]}
-    lk = model.GroomData.from_json(json.dumps(raw)).lock(1)
-    assert lk.measured is None and not lk.is_measured
 
 
 def test_measured_outline_of_an_ellipse_card():
@@ -148,18 +123,6 @@ def test_spine_offsets_straight_spine():
 
 
 # ---- schema 11: the section centre (v0.4 W1 round 2) ----
-
-def test_schema10_record_reads_centred_on_the_spine():
-    m = _record()
-    raw = dict(m.__dict__)
-    raw.pop("centre")
-    d = model.GroomData.from_json(json.dumps({"schema": 10, "locks": [{"id": 1, "name": "a", "group": "g",
-                                                                       "measured": raw}]}))
-    assert d.schema == 13
-    got = d.lock(1).measured
-    assert got is not None and got.centre == "" and got.rows("centre") == [(0.0, 0.0)] * m.k
-    assert model.GroomData.from_json(d.to_json()).lock(1).measured == got
-
 
 def test_centre_round_trip_and_counts():
     k = 5

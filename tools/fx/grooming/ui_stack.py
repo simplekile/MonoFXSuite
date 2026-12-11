@@ -3,7 +3,7 @@ MONO Grooming panel, A5 (note 63, the user's pick "A5", 2026-12-07): the view's 
 
 No Locks list over a Layers panel any more: All locks and the groups are folders, every lock is a layer row, and each
 of these rows carries two cells, Skin and Guide (Painter's content and mask thumbnails):
-  - the Skin cell is the row's skin swatch (skin tint, density dots, its territory patch in the lock's colour), the
+  - the Skin cell is the row's skin swatch (skin tint, density dots, its root area patch in the lock's colour), the
     Guide cell its strand (what the effects that reach it do: plain, curl, frizz, twist; many on a folder);
   - a click on a cell picks it: its stack shows under the row as indented sub-rows (Skin: the density / influence
     layers and their masks, v0.2a; Guide: the effects that act on the row and their masks, v0.3), and the Layers
@@ -123,14 +123,14 @@ def _skin(painter: QPainter, r: QRect, row: dict, z) -> None:
             x += step
         y += step
     kind = row.get("kind")
-    if kind == "defaults":   # every lock's territory: a band of colours along the bottom
+    if kind == "defaults":   # every lock's root area: a band of colours along the bottom
         band = QRect(r.left(), r.bottom() - z.px(9) + 1, r.width(), z.px(9))
         g = QLinearGradient(QPointF(band.topLeft()), QPointF(band.topRight()))
         for k, c in enumerate(RAINBOW):
             g.setColorAt(k / (len(RAINBOW) - 1), QColor(c))
         painter.fillRect(band, g)
         return
-    color = QColor(_hex(row.get("color", (0.6, 0.6, 0.6))))   # its territory, in the lock's (group's) colour
+    color = QColor(_hex(row.get("color", (0.6, 0.6, 0.6))))   # its root area, in the lock's (group's) colour
     side = z.px(13)
     patch = QPainterPath()
     patch.moveTo(r.right() + 1, r.bottom() + 1)
