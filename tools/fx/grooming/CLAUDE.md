@@ -2866,13 +2866,21 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     step a call, and it refuses a non-finite value or an unknown name before setting anything. The defaults are the
     user's: metallic 1, root 0.35, tip 1.35. Every shade parm is in `_KEY_SKIP_PARMS` (`_SHADE_PARMS`), so none
     regrows a lock.
-  - Panel (`ui_shade.py` view, `shade.py` controller mixin): the view bar has Shade (toggle, `blend` icon), an arrow
-    for the look popover, and the chip "Lock color N%". The chip shows only while Shade is on and opens a menu of
-    0-100 %.
-    - The popover is one grid: Hair (color presets or Custom… in Qt's colour dialog, shown modeless, roots, tips,
-      random) and Material (roughness, its random and min, metallic, reflect), then Reset look.
-    - A slider writes on release or on a keyboard step.
-    - Display › Shade is the same toggle.
+  - Panel (`ui_shade.py` view, `shade.py` controller mixin). t177 (the user: "phần shading nên có mục riêng", pick A
+    of three mockups, 2026-12-11; sandbox `tests/t177_shade_section/`): the t166 popover closed as soon as the artist
+    orbited the viewport, so the look moved into a Properties folder tab of its own.
+    - View bar: the Shade toggle only (`blend` icon); the arrow and the "Lock color N%" chip are gone. Display › Shade
+      is the same toggle.
+    - Properties › **Shading** (`PROPS_TABS` last, `ui_shade.ShadingPage`), on a lock, a group or All locks, for the
+      whole groom whatever is selected. The tab reads "Shading  on" while Shade is on. Rows as Settings' (`_LookRow`,
+      a `_SettingRow` without levels: no mark, Reset while a value differs from the tool's default):
+      Shade (checkbox, the same toggle), Lock color (%, the overlay: the panel pref, no undo step, the viewport follows
+      the drag), HAIR (Hair color dropdown: presets, Custom… in Qt's colour dialog shown modeless; Root darkness /
+      length, Tip lightness, Random), MATERIAL (Roughness, its random and min, Metallic, Reflect), Reset look, then
+      THIS LOCK / THIS GROUP / THESE LOCKS with Viewport color (moved from Settings › Look, which keeps Cross-section).
+    - A look slider writes on release or a keyboard step, one undo step each. After a write the controller calls
+      `view.refresh_shade_look`; an undo reaches the tab through the in-place Properties path (`SH.refresh_page`).
+      Rows are set in place (`update_from`), the colour dropdown made again (deleteLater: it may be the sender).
     - Publish stays the only accent.
   - Helen in hython (helen_sample, 108,570 strands, 3.73 M points; `py/shade_cook.py`):
     - Shade on, hair full: 0.28 s the first time, 0.21 s again (shade off 11.2 s cold, the groom's own cook).
@@ -2891,7 +2899,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - `hair_shade_color` uses it in place of the Hair color, before the root / tip / random / lock-colour overlay.
   - `shade_cd` is deleted with prim Cd.
   - An edit recooks only the shade branch: 0.5 s on 10 k strands, no lock regrown.
-  - Panel: Settings › "Viewport color" row (`ui_shade.viewport_color_row`):
+  - Panel: Shading › "Viewport color" row (`ui_shade.viewport_color_row`; on Settings › Look until t177):
     - A swatch button with a menu: the hair presets, Custom… (modeless QColorDialog), None (Reset).
     - Bold = set here; the tooltip says where an inherited value comes from.
     - One undo step a change (`ShadeMixin.set_viewport_color`); nothing to reset writes nothing.
