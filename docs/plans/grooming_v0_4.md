@@ -1497,7 +1497,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   the whole groom (Shade checkbox, Lock color %, HAIR / MATERIAL rows with Reset, Reset look, the selection's Viewport
   color moved from Settings › Look); the view bar keeps only the Shade toggle; the tab reads "Shading  on" while on.
   pytest 1537, grabs 400 / 760 / 1100 at 1 / 1.5, contrast 167 / 172 (5 known); not in the GUI. Trạng thái: ◐ PR #111
-  not merged. The user's blunt tips on the fresh node: none of its 61 locks is measured (Measure from the mesh). The test scene is now
+  not merged. The user's blunt tips on the fresh node: none of its 61 locks is measured (Measure from the mesh).
+  Test Houdini reopened on d33973f + #109 / #110 / #111 (suite 695b9d2, merged locally), Detect then Measure run for the
+  user (61 measured: 60 by edge loops, 1 by samples, hair_bang_18 has triangles; 6.2 s; not saved). Then the user:
+  Ctrl+A in the tree drops the selection to the Automatic layer row, and a small window flashes on a lock pick: 121.
+  120 offers per-lock material from a pool of 8 sets, waiting on the user. Trạng thái: ◐ 121; ◐ 120 waits. The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
