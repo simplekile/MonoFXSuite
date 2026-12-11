@@ -247,7 +247,7 @@ def layer_text(kind: str, layer: float, mm_here: float | None = None) -> str:
         mm = mm_here
     else:
         n = round(layer / shells.SHEET_STEP_MM)
-        mm = layer if mm_here is None else mm_here
+        mm = (layer or None) if mm_here is None else mm_here   # on the sheet itself: "0", not "0, 0 mm"
     head = f"{n:+d}" if n else "0"
     return head if mm is None else f"{head}, {mm:.0f} mm"
 
@@ -294,7 +294,7 @@ def _xyz(p, cm_per_unit: float) -> str:
 
 def cap_properties(sh, cm_per_unit: float, data=None) -> list[tuple[str, str]]:
     """Properties of a picked cap, label / value rows (no "·" joins)."""
-    rows = [("Kind", "Cap"), ("Crown", _xyz(sh.crown, cm_per_unit))]
+    rows = [("Crown", _xyz(sh.crown, cm_per_unit))]   # the row's icon says it is a cap
     for i, (r, h) in enumerate(sorted(sh.keys)):
         rows.append((f"Key {i + 1}", f"{r:g} cm, {h:g} mm"))
     if sh.part:

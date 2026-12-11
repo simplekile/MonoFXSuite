@@ -175,6 +175,9 @@
     {"label": "grooming v14 live: unticked box edge CHECK_EDGE on STACK_BG", "fg": "#83838e", "bg": "#1c1c21", "kind": "ui"},
     {"label": "grooming v14 live: unticked box edge CHECK_EDGE on SELECTED", "fg": "#83838e", "bg": "#273352", "kind": "ui"},
     {"label": "grooming v14 live: unticked box edge CHECK_EDGE on selected + hover", "fg": "#83838e", "bg": "#2c395b", "kind": "ui"},
-    {"label": "grooming v14 live: ticked box CHECK_FILL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "ui"}
+    {"label": "grooming v14 live: ticked box CHECK_FILL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "ui"},
+    {"label": "Shells: kind icon ACCENT on SELECTED row", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
+    {"label": "Shells: lock count TEXT_LABEL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "text"},
+    {"label": "Shells: + Cap TEXT_PRIMARY on FLAT_HOVER", "fg": "#ededf0", "bg": "#2e2e36", "kind": "text"}
   ]
 }

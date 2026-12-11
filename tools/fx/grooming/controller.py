@@ -28,6 +28,7 @@ from tools.fx.grooming.spine import SpineMixin
 from tools.fx.grooming.cells import CellsMixin
 from tools.fx.grooming.menus import MenusMixin
 from tools.fx.grooming.shade import ShadeMixin
+from tools.fx.grooming.shells_panel import ShellsMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -243,7 +244,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -473,6 +474,7 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         self.show_tools(data)
         self.spine_after_refresh(data)
         self.show_effects(data)   # v0.3: the Effects tab
+        self.show_shells(data)    # D2: hair shells
         if getattr(self, "overlays", {}).get("source") == "carried":
             self._draw_overlays()     # the carried mesh follows each edit
         try:
@@ -2404,6 +2406,9 @@ def live_panels() -> list:
 def bind(ui: Any, controller: GroomController) -> None:
     """Wire the Qt panel's events to the controller."""
     ui.on("select", controller.select)
+    for _ev in ("shell_pick", "shell_eye", "shell_layer_step", "shell_rename", "shell_duplicate", "shell_mirror",
+                "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit"):   # D2: hair shells
+        ui.on(_ev, getattr(controller, _ev))
     ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
     ui.on("select_in_stack", controller.select_in_stack)
     ui.on("open_effect", controller.open_effect)
