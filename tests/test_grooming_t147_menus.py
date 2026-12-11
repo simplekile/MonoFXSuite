@@ -500,11 +500,12 @@ def test_menu_a_layout_in_both_steps() -> None:
     edit = pk.menu_blocks(pk.STEP_EDIT)
     assert [_ids(b) for b in edit] == [
         ["handle_mode", "redraw_next"], ["pick_all", "pick_no_handle", "pick_through"],
-        ["menu_handles", "menu_orient", "reset_tilt", "reset_section", "view_isolate", "view_hide", "view_frame"],
+        ["menu_handles", "menu_orient", "reset_tilt", "reset_section", "view_isolate", "view_hide", "view_frame",
+         "menu_display"],
         ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools", "select"]]
     sel = pk.menu_blocks(pk.STEP_SELECT)
     assert [_ids(b) for b in sel] == [
-        ["edit"], ["pick_all", "pick_none", "pick_through"], ["view_isolate", "view_hide", "view_frame"],
+        ["edit"], ["pick_all", "pick_none", "pick_through"], ["view_isolate", "view_hide", "view_frame", "menu_display"],
         ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools"]]
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
         assert all(pk.menu_blocks(step))
@@ -517,8 +518,10 @@ def test_menu_a_layout_in_both_steps() -> None:
     assert _ids(inner) == ["handles_less", "handles_more", "falloff_less", "falloff_more", "live_hair"]
     assert subs["menu_orient"][3][0][0] == "strip" and [i for i, _t, _k in subs["menu_orient"][3][0][3]] == [
         "orient_world", "orient_local", "orient_normal", "orient_view"]
-    assert _ids(subs["menu_lock"][3]) == ["op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape"]
-    assert _ids(subs["menu_hair"][3]) == ["hair_flip", "hair_exclude", "hair_reset_shape"]
+    # the tree's lock actions joined these two (lead 105, 2026-12-12; `test_grooming_viewport_lock_menu.py`)
+    assert _ids([n for n in subs["menu_lock"][3] if n != pk.MENU_SEP])[:4] == [
+        "op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape"]
+    assert {"hair_flip", "hair_exclude", "hair_reset_shape"} <= set(_ids(subs["menu_hair"][3]))
     assert _ids(subs["menu_tools"][3]) == ["tool_draw", "tool_paint"]
 
 

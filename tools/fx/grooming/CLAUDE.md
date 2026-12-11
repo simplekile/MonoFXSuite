@@ -2277,6 +2277,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Root back at the scalp end) and turns them off with no lock (Reset shape: no edited lock). `menu_lock_action`
     acts on the picked locks, else the one under the mouse; Hide / Flip / Exclude / Reset shape one undo step each,
     Isolate / Frame view states.
+  - The tree's lock actions in the viewport menu (lead 105, the user's pick 2026-12-12: lock actions only; group
+    Rename / Color / Delete / Include stay in the tree). Lock › gets Copy settings, Paste settings (of <lock>), Move to
+    group ›, Reset settings; Hair › gets Confirm match (on only for unsure / new), Whorl › (Make / Add to › / Remove /
+    Delete <whorl>), Measure from the mesh / Measure again from the mesh (locks of the mesh, fresh / measured, as the
+    tree shows them); a top-level Display › (Node display, Mesh, Guides, Hair preview, Hair; the locks' own look
+    ticked) joins the View block. Include in hair was already there: Hair's Exclude reads Include when every lock is
+    excluded (`hair_labels`). `pk.lock_menu_states` decides labels / on / shown, `pk.lock_menu_calls` the
+    controller calls, the same the tree fires (`copy_settings`, `paste_settings`, `select` + `reset_settings`,
+    `move_to_group`, `new_group_for`, `confirm_matches`, `measure_locks`, `measure_again`, `edit_whorls`,
+    `set_row_display`): one undo step and the tree's result line, also on the status line. The state defers them to
+    `grooming_workspace.menu_calls` (allow-list `MENU_CALLS`): the controller syncs the panel and the viewport, never
+    from inside the state's own callback. New group with a panel open runs `ui_menus.new_group` (its rename starts).
+    A `ViewerStateMenu` is fixed when the state is bound: Move to group › holds `MOVE_SLOTS` (24) items and Whorl › Add
+    to › `WHORL_SLOTS` (12), which `onMenuPreOpen` labels with the groups (the tree's order, Deleted locks left out) /
+    whorls and hides past their count; past 24 groups the last slot says the rest are in the panel. Copy / Paste
+    settings use the panel's clip: without a panel open the copy is not kept. Pytest
+    `tests/test_grooming_viewport_lock_menu.py`; the GUI (nested submenus labelled at open) is not checked headless.
   - F2 in Houdini (the GUI check): the tree takes F2 itself (`_LayerTree._rename_key`, ShortcutOverride accepted, as
     Del in t145), and `set_selection` makes the first selected row the current one: a group picked from code or
     a refresh left the current row on All locks, so F2 opened no editor. Offscreen tests never saw either.
