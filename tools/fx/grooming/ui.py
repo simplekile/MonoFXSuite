@@ -1442,7 +1442,20 @@ class _LayerTree(QTreeWidget):
                     self._ui._fire("set_visible", kind, ids, not row.get("visible", True))
                 event.accept()
                 return
+        if event.button() == Qt.MouseButton.LeftButton and self.columnAt(pos.x()) == COL_STATUS:
+            # t178 (the user): a drag in the Strands column selects the rows it passes over; in the name column it
+            # moves rows. Qt starts a row drag from any row while drag is on, so it is off until the release, and
+            # the selection goes to the controller once, on the release (`_band`)
+            self._band = True
+            self.setDragEnabled(False)
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        if getattr(self, "_band", False):
+            self._band = False
+            self.setDragEnabled(True)
+            self._ui._on_tree_selection()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         """On the eye a double-click is two clicks: the eye toggles back."""
@@ -3354,6 +3367,12 @@ class GroomingUI(QWidget):
         want = [self._rows[(kind, i)] for i in ids if (kind, i) in self._rows]
         if kind == SEL_DEFAULTS and (SEL_DEFAULTS, "") in self._rows:
             want = [self._rows[(SEL_DEFAULTS, "")]]
+        # t178: group rows picked with a range stay picked while every lock of theirs is
+        picked = getattr(self, "_picked_groups", []) if kind == SEL_LOCKS else []
+        picked = [g for g in picked if (SEL_GROUP, g) in self._rows
+                  and set(self._group_rows_locks(g)) <= set(ids)]
+        self._picked_groups = picked
+        want += [self._rows[(SEL_GROUP, g)] for g in picked]
         if want and set(map(id, self._tree.selectedItems())) == set(map(id, want))                 and self._tree.currentItem() in want:
             # t147: the rows shown selected already (an edit's refresh): no reselect, no scroll to them; the artist
             # may have scrolled the tree away from the lock they edit
@@ -3366,6 +3385,8 @@ class GroomingUI(QWidget):
             if item is not None:
                 item.setSelected(True)
                 first = first or item
+        for g in picked:
+            self._rows[(SEL_GROUP, g)].setSelected(True)
         if kind == SEL_DEFAULTS and (SEL_DEFAULTS, "") in self._rows:
             first = self._rows[(SEL_DEFAULTS, "")]
             first.setSelected(True)
@@ -4088,7 +4109,7 @@ class GroomingUI(QWidget):
         return [item.data(COL_NAME, ROLE_ROW) for item in self._tree.selectedItems()]
 
     def _on_tree_selection(self) -> None:
-        if self._filling:
+        if self._filling or getattr(self._tree, "_band", False):   # t178: a band drag sends its rows on the release
             return
         rows = [r for r in self._selected_rows() if r["kind"] != ORPHANS_ROW]
         self._settings_open = False
@@ -4101,9 +4122,17 @@ class GroomingUI(QWidget):
         # t176: Ctrl+A (or a Shift range) also selects the layer and stack rows; they took the selection, and the
         # panel fell back to the Automatic layer alone. A layer or stack row wins only as the row clicked last
         locks = [r["id"] for r in rows if r["kind"] == SEL_LOCKS]
+        groups = [r["id"] for r in rows if r["kind"] == SEL_GROUP]
+        self._picked_groups = []
+        if len(groups) > 1 or (groups and locks):
+            # t178 (the user): Shift+click from one group to another kept the last group alone. The controller holds
+            # one group, so several groups (or groups and locks) are their locks, and the group rows stay picked
+            self._picked_groups = groups
+            locks = self._locks_with_groups(locks, groups)
         if locks and (current is None or current.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS)):
             self._fire("select", SEL_LOCKS, tuple(locks))
             return
+        self._picked_groups = []
         if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
             return
         layers = [r for r in rows if r["kind"] == SEL_LAYER]
@@ -4119,6 +4148,26 @@ class GroomingUI(QWidget):
             self._fire("select", SEL_LOCKS, tuple(locks))
         else:
             self._fire("select", rows[0]["kind"], (rows[0]["id"],) if rows[0]["kind"] != SEL_DEFAULTS else ())
+
+    def _group_rows_locks(self, gid) -> list:
+        """The lock ids under a group's row, in the tree's order."""
+        out = []
+        for (kind, lid), item in self._rows.items():
+            parent = item.parent() if kind == SEL_LOCKS else None
+            prow = parent.data(COL_NAME, ROLE_ROW) if parent is not None else None
+            if prow and prow.get("kind") == SEL_GROUP and prow.get("id") == gid:
+                out.append(lid)
+        return out
+
+    def _locks_with_groups(self, locks: list, groups: list) -> list:
+        """`locks` and every lock of `groups`, each once, in the tree's order. An open group with some of its locks
+        picked was only passed over (a band or a range through it): its other locks are not added."""
+        want = set(locks)
+        for gid in groups:
+            own = self._group_rows_locks(gid)
+            if not self._rows[(SEL_GROUP, gid)].isExpanded() or not want.intersection(own):
+                want.update(own)
+        return [lid for (kind, lid) in self._rows if kind == SEL_LOCKS and lid in want]
 
     def _targets(self, row: dict) -> tuple[str, list]:
         """The rows an eye / display click acts on: the selection when the clicked row is in it."""
