@@ -161,6 +161,11 @@
     {"label": "grooming v14: picked tab bar on the open tab", "fg": "#9db4ff", "bg": "#3a3a44", "kind": "ui"},
     {"label": "grooming v14: picked segmented bar on the checked preset", "fg": "#9db4ff", "bg": "#1f2a45", "kind": "ui"},
     {"label": "grooming v14: Reset / legend / caption text on the pane", "fg": "#a3a3ae", "bg": "#17171b", "kind": "text"},
-    {"label": "grooming v14: picked preset text", "fg": "#ededf0", "bg": "#1f2a45", "kind": "text"}
+    {"label": "grooming v14: picked preset text", "fg": "#ededf0", "bg": "#1f2a45", "kind": "text"},
+    {"label": "grooming v14: stack checkbox, checked box on the pane", "fg": "#a3a3ae", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox tick (PANE) on the checked box", "fg": "#17171b", "bg": "#a3a3ae", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox, faint (its layer is off) on the pane", "fg": "#6b6b73", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox, unchecked border on the pane", "fg": "#7c7c88", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: empty lock, WARN word on the pane", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"}
   ]
 }

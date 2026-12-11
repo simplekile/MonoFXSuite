@@ -235,3 +235,42 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
     finally:
         ui.close()
         U.houdini_scale = scale_before
+
+
+def test_v14_stack_rows_are_checkboxes_and_the_stack_line_says_whose(app, prefs) -> None:  # noqa: F811
+    """v14: a density layer's / mask's on is a checkbox (the eye is for the viewport), a mask under an off layer
+    says "its layer is off"; the line reads "Stack: <lock> › Skin" with "not the selected lock" while another row
+    is selected; NAME / STRANDS head the columns and LAYER the tools."""
+    from PySide6.QtWidgets import QApplication
+    from tools.fx.grooming import controller as ctl
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_layers as L
+    from test_grooming_layers import LayerAdapter
+
+    adapter = LayerAdapter()
+    data = adapter.read_data(None)
+    off = data.add_mask("Thin", kind="density", scope="locks", locks=[3], density=0.6)
+    off.on = False
+    paint = data.add_mask("Paint", kind="paint", parent=off.id)
+    adapter.text = data.to_json()
+    ui = U.GroomingUI()
+    c = ctl.GroomController(adapter, ui)
+    ctl.bind(ui, c)
+    c.set_node(adapter.node)
+    try:
+        c.pick_cell(ctl.SEL_LOCKS, 3, "skin")
+        QApplication.processEvents()
+        layer = ui._rows[(U.SEL_LAYER, off.id)]
+        mask = ui._rows[(U.SEL_LAYER, paint.id)]
+        assert layer.data(U.COL_EYE, U.ROLE_EYE)[0] == "check-off"
+        assert mask.data(U.COL_EYE, U.ROLE_EYE)[:2] == ("check", U.FAINT)
+        assert L.layer_parts(mask.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "its layer is off"
+        assert L.layer_parts(layer.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "off"
+        assert ui._stack_on.text().startswith("Stack: ") and ui._tools_caps.text() == "LAYER"
+        assert not ui._stack_note.isVisibleTo(ui)
+        c.select_locks([1])
+        QApplication.processEvents()
+        assert ui._stack_note.isVisibleTo(ui) and ui._stack_note.text() == "not the selected lock"
+        assert ui._strands_caps.text() == "STRANDS"
+    finally:
+        ui.close()

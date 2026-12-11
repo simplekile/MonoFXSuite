@@ -2451,6 +2451,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     strands, a muted name, its cells at 0.35 and the word "excluded" underlined (a click on the status cell includes
     it again; its eye is its visibility again, no ban icon); a measured lock with 0 strands says "empty" + the warning
     icon in WARN (`_RowDelegate.empty`, `EMPTY_TIP`); the status tooltip explains ● (own settings).
+    Sub-step 2b: a stack row's on (density layer, effect, mask) is a checkbox (`_check_icon`, ROLE_EYE "check" /
+    "check-off"), faint while its layer / effect is off, which its status says ("its layer is off", an off row "off");
+    the eye stays for what the viewport draws. NAME / STRANDS caps over the columns (the tree's own header stays off),
+    LAYER / EFFECT before the stack tools, the line "Stack: <row> › Skin" with "not the selected lock" at its right
+    while the selection is another row (`ui_stack.note_owner`, from `show_properties`).
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

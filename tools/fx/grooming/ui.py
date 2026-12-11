@@ -50,7 +50,7 @@ import sys
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (
@@ -740,6 +740,42 @@ def _eye_icon(drawn: bool, size: int, color: str) -> QIcon:
     return icon
 
 
+def _check_icon(on: bool, size: int, faint: bool = False) -> QIcon:
+    """v14: a stack row's on / off (a density layer, an effect, a mask) is a checkbox, not an eye: the eye is for
+    what the viewport draws. Checked: a light box with a dark tick; faint: on, but its layer / effect is off."""
+    icon = QIcon()
+    for ratio in (1.0, 1.5, 2.0, 3.0):
+        px = max(1, round(size * ratio))
+        pm = QPixmap(px, px)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = max(1.0, 1.5 * ratio)
+        box = QRectF(px * 0.14, px * 0.14, px * 0.72, px * 0.72)
+        if on:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(FAINT if faint else TEXT_LABEL))
+            p.drawRoundedRect(box, px * 0.12, px * 0.12)
+            pen = QPen(QColor(PANE), max(1.0, 1.8 * ratio))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            path = QPainterPath(QPointF(px * 0.30, px * 0.50))
+            path.lineTo(px * 0.44, px * 0.64)
+            path.lineTo(px * 0.70, px * 0.36)
+            p.drawPath(path)
+        else:
+            p.setPen(QPen(QColor(CHECK_BORDER), w))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box.adjusted(w / 2, w / 2, -w / 2, -w / 2), px * 0.12, px * 0.12)
+        p.end()
+        pm.setDevicePixelRatio(ratio)
+        icon.addPixmap(pm, QIcon.Mode.Normal)
+        icon.addPixmap(pm, QIcon.Mode.Selected)
+    return icon
+
+
 def _swatch(color: tuple[float, float, float] | None, size: int, alpha: float = 1.0) -> QIcon:
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.GlobalColor.transparent)
@@ -959,8 +995,8 @@ class _RowDelegate(QStyledItemDelegate):
         if icon is None:
             return
         eye = index.data(ROLE_EYE)
-        if eye and eye[1] == FAINT and self._tree.is_selected(index):   # 3:1 on the selection too
-            name, _c, px = eye
+        if eye and eye[1] == FAINT and self._tree.is_selected(index) and eye[0] in ("eye", "eye-off", "lock"):
+            name, _c, px = eye   # 3:1 on the selection too
             icon = _eye_icon(name == "eye", px, FAINT_ON_SELECTED) if name != "lock" else                 _fixed_icon("lock", px, FAINT_ON_SELECTED)
         if index.data(ROLE_QUIET) and not (self._tree.is_hovered(index) or self._tree.is_selected(index)):
             return
@@ -2066,6 +2102,9 @@ class GroomingUI(QWidget):
         header = self._tree.header()
         for col, width in ((COL_STATUS, 110), (COL_EYE, 30)):
             header.resizeSection(col, z.px(width))
+        if getattr(self, "_tree_names", None) is not None:   # NAME over the names, STRANDS over the counts' right edge
+            sb = self._tree.verticalScrollBar().sizeHint().width()
+            self._tree_names.layout().setContentsMargins(z.px(30) + z.px(6), z.px(2), sb + z.px(8), z.px(2))
         self._fit_status()
         self._version_edit.setFixedWidth(z.px(84))
         # Color by keeps its words whole (Qt clips a combo's text, it does not elide it); Display gives way first
@@ -2440,6 +2479,17 @@ class GroomingUI(QWidget):
         lay.addWidget(self._banner)
 
         lay = outer
+        names = QWidget()                     # v14: NAME / STRANDS over the columns (the tree's own header is off:
+        names.setObjectName("TreeNames")      # Houdini's style paints it)
+        nh = QHBoxLayout(names)
+        nh.setContentsMargins(36, 2, 16, 2)
+        nh.addWidget(_label("NAME", "caps"))
+        nh.addStretch(1)
+        self._strands_caps = _label("STRANDS", "caps")
+        self._strands_caps.setToolTip("The strands each row grows, as last measured")
+        nh.addWidget(self._strands_caps)
+        self._tree_names = names
+        lay.addWidget(names)
         tree = _LayerTree(self)
         tree.setColumnCount(COL_EYE + 1)
         tree.setHeaderHidden(True)
@@ -3107,6 +3157,8 @@ class GroomingUI(QWidget):
 
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
+        self._last_selection = (kind, tuple(ids))
+        ST.note_owner(self)
         E.set_selection(self, selection)
         if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
             return
@@ -3152,6 +3204,13 @@ class GroomingUI(QWidget):
     def show_properties(self, props: dict) -> None:
         z = self.z
         self._props = props
+        st = props.get("state") or {}
+        if props.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS):   # v14: the Stack line's note follows it
+            ids = ("",) if props["kind"] == SEL_DEFAULTS else tuple(st.get("ids") or ())
+            self._last_selection = (props["kind"], ids)
+        elif props.get("kind"):
+            self._last_selection = None
+        ST.note_owner(self)
         L.show_row_bar(self, props)
         L.update_tree_tools(self, props)
         SP.update_tree_tools(self, props)

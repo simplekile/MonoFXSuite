@@ -286,6 +286,8 @@ def effect_parts(row: dict) -> list[tuple[str, str]]:
         if row.get("warn"):
             parts.append(("dense", U.WARN))
     elif row["kind"] == SEL_EFFECT_MASK:
+        if row.get("on", True) and not row.get("effect_on", True):   # v14
+            return [("its effect is off", TEXT_LABEL)]
         if row.get("painting"):
             parts.append(("painting", TEXT_PRIMARY))
         short = MODE_SHORT.get(row.get("mode"), "")
@@ -329,8 +331,8 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
         item.setToolTip(U.COL_STATUS, "\n".join(t for t in (row.get("chip_tip", ""), row.get("warn", "")) if t))
         on = row.get("on", True)
         eye_color = U.FAINT if on and row.get("soloed_out") else TEXT_LABEL
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), eye_color))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", eye_color, z.px(16)))
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), on and bool(row.get("soloed_out"))))
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", eye_color, z.px(16)))
         item.setToolTip(U.COL_EYE, ("On: click to turn it off" if on else "Off: click to turn it on")
                         + ". Alt+click: solo it alone")
     else:
@@ -342,8 +344,10 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
             item.setIcon(U.COL_NAME, K._crisp_icon("fx-brush", z.px(14), ACCENT if row.get("painting") else color))
         item.setToolTip(U.COL_NAME, "Mask of the effect: where it is darker the effect acts less")
         on = row.get("on", True)
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), TEXT_LABEL))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", TEXT_LABEL, z.px(16)))
+        faint = on and not row.get("effect_on", True)
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), faint))   # v14: a checkbox
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", U.FAINT if faint else TEXT_LABEL,
+                                             z.px(16)))
         item.setToolTip(U.COL_EYE, "On: click to turn it off" if on else "Off: click to turn it on")
     if dim:
         item.setForeground(U.COL_NAME, QColor(U.DIM))
@@ -674,6 +678,11 @@ def build_on_line(ui) -> QWidget:
     label = U._FitLabel("small")
     label.set_forms("", "")
     h.addWidget(label, stretch=1)
+    note = U._label("not the selected lock", "small")
+    note.setToolTip("The stack shown is the picked cell's: pick the selected lock's Skin or Guide cell to work on its"
+                    " own")
+    note.setVisible(False)
+    ui._stack_note = note
     off = QToolButton()
     off.setProperty("flat", True)
     off.setText("Solo off")
@@ -685,6 +694,7 @@ def build_on_line(ui) -> QWidget:
     off.setSizePolicy(pol)
     off.setVisible(False)
     h.addWidget(off)
+    h.addWidget(note)      # at the line's right edge (v14)
     ui._stack_on = label
     ui._fx_solo_bar = off
     line.setFixedHeight(max(24, z.px(24)))
@@ -706,15 +716,34 @@ def show_target(ui, rows: list[dict]) -> None:
     if on is not None:
         if target:
             name = target.get("name", "")
-            on.set_forms(f"on {name} › {CELL_WORDS[cell]}", CELL_WORDS[cell])
+            on.set_forms(f"Stack: {name} › {CELL_WORDS[cell]}", CELL_WORDS[cell])
             on.setToolTip(f"The tools act on {name}'s {CELL_WORDS[cell]} stack: pick another cell to change it")
         else:
             on.set_forms("Pick a Skin or Guide cell", "")
             on.setToolTip("Each row has two cells: Skin (its density layers) and Guide (its effects)")
+    caps = getattr(ui, "_tools_caps", None)
+    if caps is not None:
+        caps.setText("LAYER" if cell == CELL_SKIN else "EFFECT")
+    note_owner(ui)
     for name, b in getattr(ui, "_layer_tools", {}).items():
         b.setVisible(cell == CELL_SKIN)
     for name, b in getattr(ui, "_fx_tools", {}).items():
         b.setVisible(cell == CELL_GUIDE)
+
+
+def note_owner(ui) -> None:
+    """v14: "not the selected lock" at the Stack line's right while the stack the tools act on belongs to another
+    row than the selection (picking a lock does not move the stack: its cell does)."""
+    note = getattr(ui, "_stack_note", None)
+    if note is None:
+        return
+    owner = getattr(ui, "_stack_owner", None)
+    sel = getattr(ui, "_last_selection", None)
+    other = False
+    if owner is not None and sel is not None and sel[0] in ("locks", "group", "defaults"):
+        ids = tuple(sel[1]) if sel[0] != "defaults" else ("",)
+        other = not (owner[0] == sel[0] and owner[1] in ids)
+    note.setVisible(other)
 
 
 def collapse_all(ui) -> None:
@@ -725,7 +754,7 @@ def collapse_all(ui) -> None:
             item.setExpanded(False)
 
 
-__all__ = ["row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
+__all__ = ["note_owner", "row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
            "set_selection", "selected", "renamed", "delete", "menu", "plan_effect_drop", "drop_index",
            "build_on_line", "collapse_all", "base_color", "paint_guide_line", "cells_width", "is_stack"]
 _ = (QLabel, QPainterPath)

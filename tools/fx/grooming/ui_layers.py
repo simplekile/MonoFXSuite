@@ -75,6 +75,10 @@ def layer_parts(row: dict) -> list[tuple[str, str]]:
     if row.get("painting"):
         parts.append(("painting", TEXT_PRIMARY))   # the word in the text colour: ACCENT on SELECTED is 3.95:1
     kind = row["layer"]
+    if kind != "base" and not row.get("on", True):          # v14: an off row says so instead of its numbers
+        return parts + [("off", TEXT_LABEL)]
+    if kind != "base" and not row.get("parent_on", True):
+        return parts + [("its layer is off", TEXT_LABEL)]
     if kind == "base":
         pass   # no words (W1, note 13: "per lock" said nothing to the user); the row's tooltip has the sentence
     elif kind == "density":
@@ -131,9 +135,10 @@ def make_layer_item(ui, row: dict) -> QTreeWidgetItem:
         item.setToolTip(U.COL_EYE, "Automatic is always on")
     else:
         on = row.get("on", True)
-        color = U.FAINT if on and not row.get("parent_on", True) else TEXT_LABEL
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), color))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", color, z.px(16)))
+        faint = on and not row.get("parent_on", True)
+        color = U.FAINT if faint else TEXT_LABEL
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), faint))   # v14: a checkbox
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", color, z.px(16)))
         item.setToolTip(U.COL_EYE, ("On: click to turn it off" if on else "Off: click to turn it on")
                         + ("" if row.get("parent_on", True) else " (its density layer is off)"))
     item.setData(U.COL_EYE, U.ROLE_QUIET, False)
@@ -167,6 +172,10 @@ def build_tree_tools(ui, head: QHBoxLayout) -> None:
         head.addWidget(b)
         return b
 
+    caps = _ui()._label("LAYER", "caps")   # v14: what the tools beside it act on (EFFECT on a Guide cell)
+    caps.setToolTip("These tools act on the picked cell's stack: its density layers (Skin) or effects (Guide)")
+    head.addWidget(caps)
+    ui._tools_caps = caps
     ui._layer_tools = {
         "density": tool("layers", "New density layer: on the selected row (All locks, a group, one lock)",
                         "add_density_layer"),
