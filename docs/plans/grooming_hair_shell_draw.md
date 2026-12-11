@@ -31,7 +31,7 @@ lock) and P3 (Smooth, handle count, Pen lock) fold in here (section 7).
 | D3 Make a sheet | Line across, drag down, corners, 4 bend handles, more sheets from one line | Helen back sheets from clicks: back p95 within 1 mm of t184 | ○ |
 | D4 Draw on a shell | Stroke lands on the picked shell, + / -, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3) | accept: strokes on cap and sheet, points inside the head 0, drawn vs asked gap | ○ |
 | D5 Locks follow | Shell binding per handle, edit a shell -> bound locks follow, Detach, Redraw rebinds | accept: move a corner, bound locks move by the same, unbound ones do not | ○ |
-| D6 Open points | Whatever section 10 decides (3D handles, Bend outward; no cap-to-sheet join) | per item | ○ |
+| D6 Open points | Shift + drag bend handles in 3D, Bend axis "outward" + preset "Flick out" (section 10) | per item | ○ |
 | D7 GUI check | Secondary monitor, the user's OK: keys, drag, list, look | report with grabs | ○ |
 
 ## 1. The artist's tasks
@@ -207,7 +207,7 @@ viewport while making a cap, making a sheet and drawing (section 11).
 
 ## 8. Editing a shell after locks were drawn on it
 
-**The locks follow by default** (recommended). On every shell edit:
+**The locks follow by default** (decided by the user, 2026-12-12). On every shell edit:
 1. Each bound lock's handles are rebuilt from its binding (section 5) on the new shell.
 2. The handles are written into `Lock.spine` in the same undo step.
 3. The locks recook.
@@ -259,8 +259,10 @@ The root stays where it is on the scalp, and the root ramp is recomputed.
   the grooming state runs, as L / B / U are today. A press, not a
   held key + click: a click in Draw starts a stroke. To be checked in the GUI (D7).
 - + / − changes only the layer new strokes go on; drawn locks never move with it. Whether drawn locks follow a
-  **shell edit** (corner, bend handle, profile key) is still the user's to confirm (section 8). Open.
-- (c) and (d): open.
+  **shell edit** (corner, bend handle, profile key): **they follow**, Detach on the lock's row menu (section 8).
+- (c) **Bend handles: a plain drag along the sheet's normal, Shift + drag free in 3D.**
+- (d) **The Bend effect gets an axis "outward" and a preset "Flick out"** (start 0.8, about 30°).
+- So every open point is decided; D6 builds (c) and (d).
 
 
 **(a) Naming and picking sheets where two meet.** On Helen the "inner" sheet carried 14 of 20 locks, the centre ones
