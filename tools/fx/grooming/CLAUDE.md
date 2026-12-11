@@ -3154,3 +3154,29 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (target 2 ms, KNOWN: they run once per stroke; the rebuild of bound handles is `point`, not `coords`). t184 from
   STORED shells (sandbox `t186_shells_d1/repro.py`, the shells through `GroomData` JSON): p95 on the same points
   back -0.32 mm, cap base +0.27, cap bangs +0.32, bangs sheet 0.0 against t184.
+- Hair shells, D2 (124, 2026-12-12; the Cap tool; pytest `tests/test_grooming_cap_tool.py`,
+  `tests/test_grooming_shells_panel.py`, hython `tests/houdini/grooming/accept_shells.py <suite> <scene> <out>`):
+  - Writes: `apps/houdini/grooming_shells.py` (re-exported by the adapter): `add_cap` (crown snapped onto IN_SCALP,
+    refused over `STROKE_SKIN_MAX_CM` off it; default keys `cap_tool.new_cap_keys` at 0, 1/4, 1/2, 3/4 of the crown
+    to hairline distance), `set_cap` (crown / keys / part; nothing changed = no step), `set_part_stroke`,
+    `rename_shell`, `duplicate_shell`, `mirror_shell`, `delete_shell`, each ONE undo step named from
+    `config.UNDO_SHELL`. `mesh(node, sid)` builds a shell over the rest scalp (numpy of IN_SCALP, kept by its cook
+    count). A shell write stores `groom_data` only: the groom cooks in ~0.1 s and grows no lock (the HDA reads no shell).
+  - The gestures are `cap_tool.CapSession` (pure): no cap picked, a click = a new cap at the crown; a ring drag = that
+    key's height (Houdini's mouse y goes UP), Shift + drag = its distance (the scalp point under the mouse), written
+    once on release; a click off the rings = a key, Ctrl + click = the crown, Del on a hovered ring = that key off
+    (3 at least), P = the next drag is the part, Enter / Esc done (Esc first drops a drag, then part mode).
+  - The Cap tool is a MODE of the node's viewer state (`apps/houdini/grooming_cap_state.py`, `CAP["node"]`), not a
+    fifth tool of `points_keys.TOOLS`: the operation toolbar's tool menu is an index into TOOLS. The record says
+    Select while it is on; `_on`, `_mouse`, the key events, `escape`, `_end` / `exit_tool` check `_cap().on()` first.
+    Entered by `grooming_points_state.enter_cap(node, sid)` (the panel's "+ Cap" / a cap row's Edit).
+    NOT CHECKED IN THE HOUDINI GUI: hython drives the mode through a stand-in state (`--only state`).
+  - Panel: SHELLS above LOCKS (`ui_shells.py` view, `shells_panel.ShellsMixin` controller, hooks in
+    `controller.py` / `ui.py`); picked shell, hidden shells and the layer looked at are `cap_tool.VIEW` (view state,
+    shared with the state, never written). Rename in place commits on Enter or clicking away, Esc puts it back
+    (QLineEdit's editingFinished comes BEFORE returnPressed: keep / cancel cannot hang on those two). A picked cap's
+    keys and part show as label / value rows only while wide (narrow: in the row's tooltip). "+ Cap" text is
+    TEXT_PRIMARY with an accent "+": ACCENT text on the hover fill is under 4.5:1.
+  - Helen from clicks (t187 in the sandbox, a copy of t183's scene, Detect + Measure locks first as t183 did): crown
+    click + 5 ring drags reach t184's keys; base p95 31.45 mm (t184 31.19), bangs 10.02 (9.69), within 0.5 mm. Before
+    the measured shapes (Detect alone) the same cap read 29.5 / 8.9: compare caps on the spines t184 measured.
