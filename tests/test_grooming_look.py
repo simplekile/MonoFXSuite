@@ -141,7 +141,11 @@ def test_status_column_takes_its_widest_words_for_every_row(app, prefs) -> None:
     cells = tree.itemDelegateForColumn(U.COL_STATUS)
     widest = max(cells.status_width(it.data(U.COL_NAME, U.ROLE_ROW) or {}) for it in ui._rows.values())
     room = tree.viewport().width() - tree.header().sectionSize(U.COL_EYE)
-    assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, int(room * 0.4)))
+    floor = max(cells.count_width(r) for r in (it.data(U.COL_NAME, U.ROLE_ROW) or {} for it in ui._rows.values())
+                if r.get("kind") in (U.SEL_LOCKS, U.SEL_GROUP, U.SEL_DEFAULTS))
+    # t174 (lead 105): the names first; the column takes its widest words when they fit beside the longest name
+    want = min(widest, max(floor, room - ui._name_need()))
+    assert tree.header().sectionSize(U.COL_STATUS) == max(ui.z.px(24), want)
     auto = ui._rows[(SEL_LAYER, -1)].data(U.COL_NAME, U.ROLE_ROW)
     assert auto["parts"] == []          # W1 (note 13): no words ("per lock" said nothing); the tooltip has them
     ui.close()

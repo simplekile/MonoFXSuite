@@ -2483,6 +2483,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     own palette, seen offscreen and outside Houdini. A stack row's unticked box was a 1.5 px outline in fieldButton
     (1.6:1 on a row, 1.19:1 on the amber): it is now Houdini's fill with a `CHECK_EDGE` outline and a ticked box
     `CHECK_FILL`, both `ensure`d to 3:1 on every row background (`theme_tokens._ROWS`), 3.5:1 measured live.
+    Names first (lead 105, after the live check read "hair…k_01" at 760 px): the status column takes its widest
+    words only while the longest lock / group name (`_name_need`, unfolded rows, stack rows not counted) still fits
+    beside them, else what the names leave, never under the widest count (`count_width`); a status word that does not
+    fit is left out whole (its tooltip lists it). A lock / group name that must be cut keeps its end ("…back_01"),
+    an effect or layer its start. `status_width` no longer counts the grows icon removed in sub-step 2a (~24 px).
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

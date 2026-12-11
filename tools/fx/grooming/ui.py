@@ -1045,7 +1045,9 @@ class _RowDelegate(QStyledItemDelegate):
         painter.setFont(font if isinstance(font, QFont) else option.font)
         fg = index.data(Qt.ItemDataRole.ForegroundRole)
         painter.setPen(fg.color() if fg is not None and hasattr(fg, "color") else QColor(TEXT_PRIMARY))
-        text = painter.fontMetrics().elidedText(str(index.data() or ""), Qt.TextElideMode.ElideMiddle, max(0, r.width()))
+        # t174 (lead 105): a lock / group name keeps its distinctive end ("…back_01"); an effect, a layer: its start
+        mode = Qt.TextElideMode.ElideLeft if row.get("kind") in (SEL_LOCKS, SEL_GROUP) else Qt.TextElideMode.ElideRight
+        text = painter.fontMetrics().elidedText(str(index.data() or ""), mode, max(0, r.width()))
         painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
 
     @staticmethod
@@ -1118,6 +1120,8 @@ class _RowDelegate(QStyledItemDelegate):
                 continue
             if room < metrics.horizontalAdvance("…") + z.px(2):
                 break
+            if x < r.right() - z.px(8) and metrics.horizontalAdvance(text) > room:
+                break   # t174: a status word that does not fit is left out whole (the tooltip lists it)
             text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
             w = metrics.horizontalAdvance(text)
             c = QColor(color)
@@ -1141,6 +1145,19 @@ class _RowDelegate(QStyledItemDelegate):
             painter.setBrush(QColor(DIM if dim else TEXT_LABEL))
             painter.drawEllipse(QPoint(x - rad, cy), rad, rad)
 
+    def count_width(self, row: dict) -> int:
+        """What the status cell needs for the row's first part alone (its strands, "–", "empty", a layer's first
+        number): the column never gets narrower, so a count is never cut (t174, lead 105)."""
+        z = self._tree.z
+        parts = self.parts(row, bool(getattr(self._tree._ui, "_tight", False)))
+        if not parts:
+            return 0
+        t = parts[0][0]
+        w = z.px(13) if t == SP.WARN_ICON else QFontMetrics(z.font("small")).horizontalAdvance(t)
+        if len(parts) > 1 and parts[1][0] == SP.WARN_ICON:   # "empty" and its icon go together
+            w += z.px(13) + z.px(8)
+        return w + z.px(14) + z.px(10) + 2
+
     def status_width(self, row: dict) -> int:
         """What the status cell needs for this row's words (the column takes the widest, `_fit_status`)."""
         z = self._tree.z
@@ -1151,8 +1168,6 @@ class _RowDelegate(QStyledItemDelegate):
         w += z.px(8) * max(0, len(parts) - 1)
         if "edited" in row.get("badges", []) and not tight:
             w += z.px(14)
-        if self.grows(row) is not None:
-            w += z.px(16) + (z.px(8) if w else 0)
         # 8 right + 6 left of padding is what _status uses, plus slack: in Houdini the painter's metrics came out
         # wider than QFontMetrics' and "per lock" was cut to "per lo…" (the user, docked)
         return w + z.px(14) + z.px(10) + 2 if w else 0
@@ -2565,6 +2580,9 @@ class GroomingUI(QWidget):
         tree.itemSelectionChanged.connect(self._on_tree_selection)
         tree.itemClicked.connect(self._on_item_clicked)
         tree.setExpandsOnDoubleClick(True)
+        # t174: the names' need follows what is unfolded (a deeper row needs more room)
+        tree.itemExpanded.connect(self._refit_names)
+        tree.itemCollapsed.connect(self._refit_names)
         header = tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_NAME, header.ResizeMode.Stretch)
@@ -2771,15 +2789,49 @@ class GroomingUI(QWidget):
         return max((cells.status_width(item.data(COL_NAME, ROLE_ROW) or {}) for item in self._rows.values()),
                    default=0)
 
+    def _name_need(self) -> int:
+        """The name column's width for the longest lock / group name as painted (indentation, cells, text). Stack
+        rows (effects, layers) do not count: their names elide at the end when they must (t174, lead 105)."""
+        z, tree = self.z, self._tree
+        best, todo = 0, [(tree.topLevelItem(i), 1) for i in range(tree.topLevelItemCount())]
+        while todo:
+            item, depth = todo.pop()
+            row = item.data(COL_NAME, ROLE_ROW) or {}
+            if not item.isHidden() and row.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS):
+                text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
+                icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)
+                best = max(best, depth * tree.indentation() + icon + text + z.px(10))
+                if item.isExpanded():
+                    todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
+        return best
+
+    def _refit_names(self, _item=None) -> None:
+        """A row folded or opened: the names' need may change; once, after Qt has laid the rows out."""
+        if not getattr(self, "_refit_due", False):
+            self._refit_due = True
+            QTimer.singleShot(0, self, self._refit_now)   # tied to the panel: dropped with it
+
+    def _refit_now(self) -> None:
+        self._refit_due = False
+        if self.is_alive():
+            self._fit_status()
+
     def _fit_status(self) -> None:
-        """The status column: one width for the whole tree, its widest words, at most 40 % (so the vertical
-        separators stand straight, the user's ask 2026-11-19); the name column takes the rest."""
+        """The status column: one width for the whole tree (so the vertical separators stand straight, the user's
+        ask 2026-11-19). t174 (lead 105): the names first. The column takes its widest words when the longest name
+        still fits beside them, else what the names leave, never under the widest count; a word that does not fit
+        is left out whole (the row's tooltip lists it)."""
         tree, z = self._tree, self.z
-        if not isinstance(tree.itemDelegateForColumn(COL_STATUS), _RowDelegate):
+        cells = tree.itemDelegateForColumn(COL_STATUS)
+        if not isinstance(cells, _RowDelegate):
             return
         widest = self._status_words()
+        floor = max((cells.count_width(row) for row in (item.data(COL_NAME, ROLE_ROW) or {} for item in
+                                                       self._rows.values())
+                     if row.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS)), default=0)
         room = max(tree.viewport().width(), 1) - tree.header().sectionSize(COL_EYE)
-        tree.header().resizeSection(COL_STATUS, max(z.px(24), min(widest, int(room * 0.4))))
+        width = min(widest, max(floor, room - self._name_need()))
+        tree.header().resizeSection(COL_STATUS, max(z.px(24), width))
 
     def _fit_message(self) -> None:
         """Two lines at most (the Loader's result line): longer text ends in "…", the whole of it in the tooltip."""

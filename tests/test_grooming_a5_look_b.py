@@ -411,3 +411,34 @@ def test_v14_cross_section_and_viewport_color_are_dropdowns(app, prefs) -> None:
         assert fired[1] == ("section_whole", "ellipse") and fired[2] == ("section_open",)
     finally:
         ui.close()
+
+
+@pytest.mark.parametrize("width,scale", [(760, 1.0), (1100, 1.5)])
+def test_lock_names_get_the_width_first(app, prefs, width, scale) -> None:  # noqa: F811
+    """t174 (lead 105, the live check): Helen's names read "hair…k_01" at 760 px while the status column kept room for
+    its widest words. The names come first; the status column never goes under its counts; a cut name keeps its end
+    (whether Helen's names fit whole depends on the font: checked in the grabs and in Houdini)."""
+    from tools.fx.grooming import ui as U
+    scale_before = U.houdini_scale
+    adapter, ui, c = _panel(app, width=width, scale=scale)
+    try:
+        data = adapter.read_data(adapter.node)
+        for lk in data.locks:
+            lk.name = f"hair_back_{lk.id:02d}"
+        adapter.text = data.to_json()
+        c.refresh()
+        app.processEvents()
+        ui._after_resize()
+        app.processEvents()
+        tree, head = ui._tree, ui._tree.header()
+        cells = tree.itemDelegateForColumn(U.COL_STATUS)
+        rows = [it.data(U.COL_NAME, U.ROLE_ROW) or {} for it in ui._rows.values()]
+        floor = max(cells.count_width(r) for r in rows if r.get("kind") in (U.SEL_LOCKS, U.SEL_GROUP, U.SEL_DEFAULTS))
+        assert head.sectionSize(U.COL_STATUS) >= floor   # a count is never cut
+        room = tree.viewport().width() - head.sectionSize(U.COL_EYE)
+        widest, need = ui._status_words(), ui._name_need()
+        assert head.sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, max(floor, room - need)))
+        assert head.sectionSize(U.COL_NAME) >= min(need, room - max(floor, ui.z.px(24))) - 2
+    finally:
+        ui.close()
+        U.houdini_scale = scale_before
