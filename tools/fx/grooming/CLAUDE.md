@@ -3025,3 +3025,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   changed part can lack one (same signature, so its old part too): that attribute is skipped for it (its range keeps
   the merge's default, as a plain merge gives); one of new / old having it and the other not -> False (plain merge).
   Check: hython `tests/houdini/grooming/accept_splice_missing_attr.py <suite>` (red before: "Invalid attribute name").
+
+- Tree selection and the flash on a pick (t176, 2026-12-11, the user's test on Helen):
+  - Ctrl+A (or a Shift range) selects every row, layer and stack rows too, and `_on_tree_selection` let a layer row
+    win: the panel fell to the Automatic layer alone. Locks now win whenever the current row (the one clicked last)
+    is a lock, group or All locks row; a layer or stack row takes the selection only as the row clicked last.
+  - The small window flashing up on every lock pick was the settings' More rows (Root to skin, Latest join, Lock
+    depth min, Root spread): `show_properties` called `setVisible(self._more_open)` before `addWidget`, so with the
+    More fold open each row was a window of its own for a moment (t48's Reset button, again). Found by a spy on
+    window Show events in the user's Houdini (Python stack on each Show). Rule: add to a layout (or give a parent)
+    BEFORE `setVisible` / `show`. Checks: `tests/test_grooming_tree_select_all.py`.
