@@ -746,7 +746,7 @@ def _eye_icon(drawn: bool, size: int, color: str) -> QIcon:
     return icon
 
 
-def _check_icon(on: bool, size: int, faint: bool = False) -> QIcon:
+def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False) -> QIcon:
     """v14: a stack row's on / off (a density layer, an effect, a mask) is a checkbox, not an eye: the eye is for
     what the viewport draws. Checked: a light box with a dark tick; faint: on, but its layer / effect is off."""
     icon = QIcon()
@@ -757,7 +757,8 @@ def _check_icon(on: bool, size: int, faint: bool = False) -> QIcon:
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w = max(1.0, 1.5 * ratio)
-        box = QRectF(px * 0.14, px * 0.14, px * 0.72, px * 0.72)
+        box = QRectF(px * 0.14, px * 0.14, px * 0.72, px * 0.72) if not ring else \
+            QRectF(px * 0.2, px * 0.2, px * 0.6, px * 0.6)
         if on:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(FAINT if faint else TEXT_LABEL))
@@ -771,6 +772,10 @@ def _check_icon(on: bool, size: int, faint: bool = False) -> QIcon:
             path.lineTo(px * 0.44, px * 0.64)
             path.lineTo(px * 0.70, px * 0.36)
             p.drawPath(path)
+            if ring:   # states v02 (2): the soloed effect's box
+                p.setPen(QPen(QColor(ACCENT), max(1.0, 1.5 * ratio)))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(px * 0.03, px * 0.03, px * 0.94, px * 0.94), px * 0.2, px * 0.2)
         else:
             p.setPen(QPen(QColor(CHECK_BORDER), w))
             p.setBrush(Qt.BrushStyle.NoBrush)

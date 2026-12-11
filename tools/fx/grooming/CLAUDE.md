@@ -2461,6 +2461,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     "Last published v003" (`logic.newest_version`, `set_last_published`) from 860 px; Publish names the version it
     writes ("Publish v004", "… anyway" while armed). The armed fill is the token `PUBLISH_ARMED` (a dark WARN under the
     primary's text, 4.5:1), the result line's error colour `TEXT_ERROR` from the theme's red.
+    Sub-step 3b (states sheet v02): "editing" in the status column on the locks Edit points shows handles of;
+    the soloed effect's box has an accent ring and the other ticked effects say "held by solo"; the row menu of
+    a pick where every lock is excluded reads "Include in hair" (sprout), else "Exclude from hair". Rows outside
+    isolate were already dimmed.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

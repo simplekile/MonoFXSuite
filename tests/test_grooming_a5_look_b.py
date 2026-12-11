@@ -304,3 +304,36 @@ def test_v14_footer_words_last_published_and_publish_version(app, prefs) -> None
         assert TT.ratio("#ffffff", U.PUBLISH_ARMED) >= 4.5
     finally:
         ui.close()
+
+
+def test_states_v02_editing_held_by_solo_and_include_in_hair(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtWidgets import QMenu
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_menus as MN
+    from tools.fx.grooming import ui_spine as SPN
+    from tools.fx.grooming import ui_stack as STK
+    assert SPN.status_parts({"editing": True})[0][0] == "editing"
+    held = STK.effect_parts({"kind": U.SEL_EFFECT, "opacity": 100, "soloed_out": True, "on": True})
+    assert ("held by solo", U.TEXT_LABEL) in held
+    assert all(t != "held by solo" for t, _c in STK.effect_parts({"kind": U.SEL_EFFECT, "opacity": 100,
+                                                                  "soloed_out": True, "on": False}))
+    adapter, ui, c = _panel(app)
+    try:
+        c.set_excluded([1], True)
+        c.select_locks([1])
+        app.processEvents()
+        item = ui._rows[("locks", 1)]
+        ui._tree.setCurrentItem(item)
+        menu = QMenu()
+        MN.lock_menu(ui, item, item.data(U.COL_NAME, U.ROLE_ROW), menu)
+        texts = [a.text() for a in menu.actions()]
+        assert "Include in hair" in texts and "Exclude from hair" not in texts
+        next(a for a in menu.actions() if a.text() == "Include in hair").trigger()
+        app.processEvents()
+        assert not adapter.read_data(adapter.node).lock(1).excluded
+        item = ui._rows[("locks", 1)]
+        menu = QMenu()
+        MN.lock_menu(ui, item, item.data(U.COL_NAME, U.ROLE_ROW), menu)
+        assert "Exclude from hair" in [a.text() for a in menu.actions()]
+    finally:
+        ui.close()

@@ -283,6 +283,8 @@ def effect_parts(row: dict) -> list[tuple[str, str]]:
             parts.append((row["chip"], TEXT_LABEL))
         if row.get("solo"):
             parts.append(("solo", TEXT_PRIMARY))
+        elif row.get("soloed_out") and row.get("on", True):   # states v02 (2): ticked, but solo holds it
+            parts.append(("held by solo", TEXT_LABEL))
         if row.get("warn"):
             parts.append(("dense", U.WARN))
     elif row["kind"] == SEL_EFFECT_MASK:
@@ -331,7 +333,8 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
         item.setToolTip(U.COL_STATUS, "\n".join(t for t in (row.get("chip_tip", ""), row.get("warn", "")) if t))
         on = row.get("on", True)
         eye_color = U.FAINT if on and row.get("soloed_out") else TEXT_LABEL
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), on and bool(row.get("soloed_out"))))
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), on and bool(row.get("soloed_out")),
+                                                           ring=on and bool(row.get("solo"))))
         item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", eye_color, z.px(16)))
         item.setToolTip(U.COL_EYE, ("On: click to turn it off" if on else "Off: click to turn it on")
                         + ". Alt+click: solo it alone")

@@ -667,6 +667,8 @@ def U_fixed_icon(name: str, size: int, color: str):
 def status_parts(row: dict) -> list[tuple[str, str]]:
     """The row's shape words, after the others: a warning icon (WARN_ICON) then `drawn`, then `edited`."""
     parts: list[tuple[str, str]] = []
+    if row.get("editing"):   # states v02 (7): the locks whose handles Edit points shows
+        parts.append(("editing", TEXT_PRIMARY))
     if row.get("shape_edited"):
         parts.append(("edited", TEXT_LABEL))
     if row.get("drawn"):
@@ -681,6 +683,8 @@ WARN_ICON = "\x00warn"   # a part that the delegate draws as the triangle icon
 
 def status_help(row: dict) -> list[str]:
     out = []
+    if row.get("editing"):
+        out.append("editing: Edit points shows its handles in the viewport")
     if row.get("shape_edited"):
         out.append("edited: its shape was edited (Reset shape puts the measured spine back)")
     if row.get("drawn"):

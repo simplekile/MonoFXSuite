@@ -243,8 +243,13 @@ def lock_menu(ui, item, row: dict, menu: QMenu) -> None:
     act.triggered.connect(lambda: ui._fire("confirm", unsure))
     _toggle_item(ui, menu, "flip-vertical", "Flip root", bool(row.get("root_flip")),
                  lambda on: ui._fire("set_root_flip", ids, on))
-    _toggle_item(ui, menu, "circle-slash", "Exclude from hair", bool(row.get("excluded")),
-                 lambda on: ui._fire("set_excluded", ids, on))
+    picked = [r for r in ui._selected_rows() if r.get("kind") == SEL_LOCKS] or [row]
+    if picked and all(r.get("excluded") for r in picked):   # states v02 (6): as the group menu says it
+        menu.addAction(_icon(ui, "sprout"), "Include in hair").triggered.connect(
+            lambda: ui._fire("set_excluded", ids, False))
+    else:   # none or some excluded: Exclude, as the viewport menu
+        menu.addAction(_icon(ui, "circle-slash"), "Exclude from hair").triggered.connect(
+            lambda: ui._fire("set_excluded", ids, True))
     _whorl_menu(ui, menu, row, list(ids))
     menu.addAction(_icon(ui, "rotate-ccw"), "Reset settings").triggered.connect(
         lambda: (ui._fire("select", SEL_LOCKS, tuple(ids)), ui._fire("reset_settings")))
