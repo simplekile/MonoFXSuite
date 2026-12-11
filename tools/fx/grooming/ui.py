@@ -1600,7 +1600,9 @@ def label_width(z: Sz, compact: bool) -> int:
 
 # Properties' folder tabs (A5 look B, the user's pick "B", 2026-12-08): one shown at a time, the last one picked is
 # view state (`GroomingUI._props_tab`, kept in the panel prefs), never in groom_data
-PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "Effects"), ("advanced", "Advanced"))
+# t177 (the user's pick A, 2026-12-11): Shading, the groom's hair look, whatever is selected (`ui_shade.ShadingPage`)
+PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "Effects"), ("advanced", "Advanced"),
+              ("shading", "Shading"))
 PREF_PROPS_TAB = "props_tab"
 PREF_MORE_OPEN = "settings_more_open"      # v14: the Settings tab's More fold (view state)
 
@@ -1678,7 +1680,8 @@ class _FolderTabs(QWidget):
             b.setToolTip({"settings": "The settings of the selection: bold = set here",
                           "measured": "Measured from the hair mesh in the last cook",
                           "effects": "The effects that reach the selection (top acts last)",
-                          "advanced": "Settings most grooms never change"}.get(key, ""))
+                          "advanced": "Settings most grooms never change",
+                          "shading": SH.TAB_TIP}.get(key, ""))
             b.clicked.connect(lambda _c=False, k=key: on_pick(k))
             self.buttons[key] = b
             made.append(b)
@@ -3378,6 +3381,7 @@ class GroomingUI(QWidget):
     def _clear_props(self) -> None:
         self._setting_rows: dict[str, _SettingRow] = {}
         self._props_pages, self._props_tabs = {}, None
+        self._shading_page = None
         self._props_shown = None
         while self._props_lay.count():
             entry = self._props_lay.takeAt(0)
@@ -3404,6 +3408,7 @@ class GroomingUI(QWidget):
             return
         self._in_place = self._settings_in_place(props)   # the GUI check reads it
         if self._in_place:
+            SH.refresh_page(self)   # t177: an undo of a look change reaches the Shading tab too
             return
         scroll = self._scroll.verticalScrollBar().value()
         self._clear_props()
@@ -3468,7 +3473,7 @@ class GroomingUI(QWidget):
             self._setting_rows[s["key"]] = row
             return row
 
-        if props.get("settings") or props.get("section_row") or props.get("viewport_color_row"):
+        if props.get("settings") or props.get("section_row"):
             w, pl = page()
             if props.get("legend") and not self._narrow:   # narrow: each mark's tooltip says it
                 pl.addWidget(self._marks_legend(props["legend"], lw))
@@ -3483,8 +3488,8 @@ class GroomingUI(QWidget):
                         pl.addWidget(self._more_fold(more, lw))
                     r = setting_row(s)
                     self._more_rows.append(r)
+                    pl.addWidget(r)   # t176: into the layout first; shown without a parent it flashed up as a window
                     r.setVisible(self._more_open)
-                    pl.addWidget(r)
                     continue
                 if s["key"] == "overlap_strength":
                     pl.addWidget(self._section_head("Overlap", SECTION_CAPTIONS["overlap"], lw))
@@ -3493,10 +3498,9 @@ class GroomingUI(QWidget):
                                                             lambda k: self._fire("set_overlap_preset", k), compact)
                         pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
-            if props.get("section_row") or props.get("viewport_color_row"):
+            if props.get("section_row"):
                 pl.addWidget(self._section_head("Look", SECTION_CAPTIONS["look"], lw))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # the Cross-section row
-            SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
             pages["settings"] = w
@@ -3515,6 +3519,9 @@ class GroomingUI(QWidget):
             for s in props["advanced"]:
                 pl.addWidget(setting_row(s))
             pages["advanced"] = w
+        if pages:   # t177: Shading, the groom's look and the selection's Viewport color, beside any selection's tabs
+            pages["shading"] = SH.shading_page(self, props, compact)
+            counts["shading"] = "on" if self._shade["button"].isChecked() else ""
         if pages:
             shown = [k for k, _t in PROPS_TABS if k in pages]
             current = self._props_tab if self._props_tab in pages else shown[0]
@@ -4009,6 +4016,10 @@ class GroomingUI(QWidget):
     def shade_overlay(self) -> float:
         return self._shade_overlay
 
+    def refresh_shade_look(self) -> None:
+        """t177: the Shading tab's look rows as the node has them (after a look write)."""
+        SH.refresh_page(self)
+
     def set_shade_overlay(self, amount: float) -> None:
         """The lock colour over the hair colour, saved for this user and sent to the node (no undo step)."""
         self._shade_overlay = min(max(float(amount), 0.0), 1.0)
@@ -4084,6 +4095,12 @@ class GroomingUI(QWidget):
             return
         current = self._tree.currentItem()
         current = current.data(COL_NAME, ROLE_ROW) if current is not None else None
+        # t176: Ctrl+A (or a Shift range) also selects the layer and stack rows; they took the selection, and the
+        # panel fell back to the Automatic layer alone. A layer or stack row wins only as the row clicked last
+        locks = [r["id"] for r in rows if r["kind"] == SEL_LOCKS]
+        if locks and (current is None or current.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS)):
+            self._fire("select", SEL_LOCKS, tuple(locks))
+            return
         if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
             return
         layers = [r for r in rows if r["kind"] == SEL_LAYER]

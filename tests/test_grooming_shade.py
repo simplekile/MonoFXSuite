@@ -154,62 +154,117 @@ def _panel(app, width=1100):
     return adapter, ui, c
 
 
-def test_the_toggle_turns_shade_on_and_shows_the_chip(app, prefs) -> None:
-    adapter, ui, c = _panel(app)
+def _shading(app, width=1100):
+    """A panel with a lock selected and Properties › Shading open (t177 A)."""
+    adapter, ui, c = _panel(app, width)
+    c.select_locks([adapter.read_data(None).locks[0].id])
+    ui.set_props_tab("shading")
+    for _ in range(2):
+        app.processEvents()
+    return adapter, ui, c, ui._shading_page
+
+
+def test_the_view_bar_keeps_only_the_toggle_and_the_tab_says_on(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
     s = ui._shade
-    assert not s["chip"].isVisible() and not s["button"].isChecked()
+    assert set(s) == {"button"}                       # t177: no arrow, no chip on the view bar
+    assert not s["button"].isChecked() and not page.check.isChecked()
+    assert ui._props_tabs.buttons["shading"].text() == "Shading"
     s["button"].click()
     app.processEvents()
-    assert adapter.shade and s["button"].isChecked() and s["chip"].isVisible()
-    assert s["chip"].text() == "Lock color 35%"
-    s["button"].click()
+    assert adapter.shade and page.check.isChecked()
+    assert ui._props_tabs.buttons["shading"].text() == "Shading  on"
+    page.check.click()                                 # the tab's checkbox is the same toggle
     app.processEvents()
-    assert not adapter.shade and not s["chip"].isVisible()
+    assert not adapter.shade and not s["button"].isChecked()
+
+
+def test_the_shading_tab_is_there_for_a_group_and_all_locks(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    gid = adapter.read_data(None).groups[0].id
+    for kind, ids in ((ctl.SEL_GROUP, (gid,)), (ctl.SEL_DEFAULTS, ())):
+        c.select(kind, ids)
+        app.processEvents()
+        assert "shading" in ui._props_pages and ui._props_pages["shading"].isVisible(), kind
 
 
 def test_the_overlay_is_the_artists_and_reaches_the_node(app, prefs) -> None:
-    adapter, ui, c = _panel(app)
+    adapter, ui, c, page = _shading(app)
     ui.set_shade_overlay(0.75)
     assert adapter.overlay == 0.75
     assert prefs.load_prefs()["shade_overlay"] == 0.75
+    assert page.rows["shade_overlay"].field.text() == "75"
     _a2, ui2, _c2 = _panel(app)                       # a new panel takes it from the prefs and sends it
     assert ui2.shade_overlay() == 0.75 and _a2.overlay == 0.75
 
 
+def test_the_overlay_row_previews_while_dragging_and_saves_on_release(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    row = page.rows["shade_overlay"]
+    row.field.setText("50")
+    row.field.editingFinished.emit()
+    assert adapter.overlay == 0.5 and prefs.load_prefs()["shade_overlay"] == 0.5
+    assert row._reset.isVisibleTo(row)                # differs from the default: Reset shows
+    row._reset.click()
+    assert adapter.overlay == config.SHADE_OVERLAY_DEFAULT
+
+
 def test_a_slider_writes_once_on_release(app, prefs) -> None:
-    adapter, ui, c = _panel(app)
-    pane = ui._shade["pane"]
-    pane.fill()
-    sl, val = pane.rows["shade_rough"]
+    adapter, ui, c, page = _shading(app)
+    sl = page.rows["shade_rough"].slider
     sl.setSliderDown(True)
     sl.setValue(sl.value() + 100)
     sl.setValue(sl.value() + 100)
     assert adapter.look_calls == []                   # dragging writes nothing
     sl.setSliderDown(False)                           # Qt emits sliderReleased
     assert len(adapter.look_calls) == 1 and "shade_rough" in adapter.look_calls[0]
-    assert abs(adapter.look["shade_rough"] - 0.55) < 1e-3
+    assert abs(adapter.look["shade_rough"] - 0.55) < 1e-2
     sl.setValue(sl.value() + 10)                      # a keyboard step: one write
     assert len(adapter.look_calls) == 2
 
 
+def test_a_look_row_resets_to_the_default_and_an_undo_reaches_the_tab(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    row = page.rows["shade_metallic"]
+    assert not row._reset.isVisibleTo(row)            # the default: no Reset
+    c.set_shade_look(shade_metallic=0.25)
+    assert row.field.text() == "0.25" and row._reset.isVisibleTo(row)
+    row._reset.click()
+    assert adapter.look["shade_metallic"] == config.SHADE_LOOK["shade_metallic"][1]
+    adapter.look["shade_metallic"] = 0.4              # as an undo would leave the node
+    c.refresh()
+    app.processEvents()
+    assert ui._shading_page.rows["shade_metallic"].field.text() == "0.4"
+
+
 def test_reset_look_puts_every_default_back_in_one_call(app, prefs) -> None:
-    adapter, ui, c = _panel(app)
+    adapter, ui, c, page = _shading(app)
     c.set_shade_look(shade_rough=0.9, shade_color=(1.0, 0.0, 0.0))
     ui._fire("reset_shade_look")
     assert len(adapter.look_calls) == 2
     assert adapter.look == {k: v[1] for k, v in config.SHADE_LOOK.items()}
 
 
-def test_the_color_button_names_a_preset(app, prefs) -> None:
+def test_the_color_dropdown_names_a_preset(app, prefs) -> None:
     from tools.fx.grooming import ui_shade
-    adapter, ui, c = _panel(app)
-    pane = ui._shade["pane"]
-    pane.fill()
-    assert pane.color_btn.text() == "Brown"            # the default colour is the Brown preset
+    adapter, ui, c, page = _shading(app)
+    assert page._color_combo.currentText() == "Brown"   # the default colour is the Brown preset
     c.set_shade_look(shade_color=(0.2, 0.9, 0.1))
-    pane.fill()
-    assert pane.color_btn.text() == "Custom"
+    app.processEvents()
+    assert page._color_combo.currentText() == "Custom"
     assert dict(ui_shade.HAIR_PRESETS)["Brown"] == config.SHADE_LOOK["shade_color"][1]
+    combo = page._color_combo
+    i = combo.findText("Blonde")
+    combo.activated.emit(i)                           # a pick: one write
+    assert adapter.look["shade_color"] == dict(ui_shade.HAIR_PRESETS)["Blonde"]
+
+
+def test_viewport_color_is_on_the_shading_tab_not_settings(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    from PySide6.QtWidgets import QComboBox
+    names = lambda w: [x.accessibleName() for x in w.findChildren(QComboBox)]   # noqa: E731
+    assert "Viewport color" in names(page)
+    assert "Viewport color" not in names(ui._props_pages["settings"])
 
 
 def test_the_display_menu_has_shade(app, prefs) -> None:

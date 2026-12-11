@@ -12,7 +12,7 @@ UNDO_PREFIX = f"{config.HDA_LABEL}: "
 VIEWPORT_COLOR_TIP = ("The hair color this lock draws in while Shade is on (a group's reaches its locks; none = the"
                       " groom's hair color). View only: never in the hair or the publish")
 
-SHADE_ON_TEXT = ("Shade on: every lock as strands at its real width in the hair look; the arrow beside it sets the"
+SHADE_ON_TEXT = ("Shade on: every lock as strands at its real width in the hair look; Properties › Shading sets the"
                  " color, roots, tips and the material")
 SHADE_OFF_TEXT = "Shade off: locks in their own colors again"
 
@@ -61,6 +61,9 @@ class ShadeMixin:
         changed = self._run("Hair look", lambda: call(self.node, **values))
         if changed is None:
             return False
+        refresh = getattr(self.view, "refresh_shade_look", None)   # t177: the Shading tab shows what the node has
+        if refresh is not None:
+            refresh()
         if changed and not self.shade_on():
             self.view.set_message("Hair look set; it shows while Shade is on")
         return True
