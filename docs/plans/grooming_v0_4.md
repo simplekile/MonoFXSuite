@@ -1718,7 +1718,7 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-09, #88 and #89 merged to main (the user: "Merge #88 và #89").** #88 (release v0.1.52, 15c6a7d), then
   #89 retargeted to main (v0.3.x Measured, edge loops, rails, Territory, A5 panel; 46160f8). Left: `release.ps1
   publish` for v0.1.52 at origin/main (the user's word); #89's changelog lacks the loops / rails notes (add before
-  the next release); #84 (Detect fragments) conflicts with main, needs a rebase. Archived 076, 083 goat, 088,
+  the next release); #84 (Detect fragments) conflicts with main, needs a rebase. 2026-12-11 lead: superseded by main's crumb rule 80ae003 (t139: a piece under CRUMB_CM 0.5 cm and under 10 % of the longest is no lock at all, and Detect drops locks made from crumbs before); #84 made such a piece an excluded lock at 0.3 cm. Rebase not done; close #84 on the user's word. Archived 076, 083 goat, 088,
   100-103 (the user's yes).
 
 - **2026-12-09, Goat out of the tests for now (the user: "tạm ko test trên goat nữa, lưới hair mesh ở đó ko chuẩn").**
