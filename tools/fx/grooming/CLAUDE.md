@@ -2277,6 +2277,41 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     Root back at the scalp end) and turns them off with no lock (Reset shape: no edited lock). `menu_lock_action`
     acts on the picked locks, else the one under the mouse; Hide / Flip / Exclude / Reset shape one undo step each,
     Isolate / Frame view states.
+  - The tree's lock actions in the viewport menu (lead 105, the user's pick 2026-12-12: lock actions only; group
+    Rename / Color / Delete / Include stay in the tree), and the menu regrouped by what the artist does (the user: "de y
+    sap xep"). Blocks, top to bottom: shape (Edit: Handle strip, Redraw, Handles and falloff ›, Orientation ›, Reset tilt,
+    Reset width and depth; Select: Edit the picked locks) / pick (Pick all, Pick its group, Pick no lock or handle, Pick
+    through) / view (Isolate, Hide, Frame, Display ›: the locks' own look, where the tree's row menu has it) / Lock › (the
+    lock and its shape: Duplicate, Copy lock, Paste lock, Paste shape, Reset shape), Settings › (Copy, Paste of <lock>,
+    Reset settings | Move to group ›, Whorl › | Confirm match), Hair › (Exclude / Include, Flip root, Measure from the
+    mesh, Measure again from the mesh: locks of the mesh, fresh / measured, as the tree shows them) / Remove / Tools ›
+    (Edit: Back). Include in hair was already there (`hair_labels`). Pick its group: one group is the tree's group click
+    (`select("group", ...)`: its row lights, the state picks its locks, Edit keeps editing them); several groups are
+    their locks, as the tree's Shift+click over group rows (those rows stay unlit: the tree keeps them in its own UI
+    state). No hotkey: G is Houdini's in the viewer (next group, home selection), Shift+G grows the selection.
+    `pk.lock_menu_states` decides labels / on / shown, `pk.lock_menu_calls` the controller calls, the same the tree
+    fires (`copy_settings`, `paste_settings`, `select` + `reset_settings`, `move_to_group`, `new_group_for`,
+    `confirm_matches`, `measure_locks`, `measure_again`, `edit_whorls`, `set_row_display`, `select`): one undo step and
+    the tree's result line, also on the status line. The state defers them to `grooming_workspace.menu_calls`
+    (allow-list `MENU_CALLS`): the controller syncs the panel and the viewport, never from inside the state's own
+    callback. New group with a panel open runs `ui_menus.new_group` (its rename starts). A `ViewerStateMenu` is fixed
+    when the state is bound: Move to group › holds `MOVE_SLOTS` (24) items and Whorl › Add to › `WHORL_SLOTS` (12),
+    which `onMenuPreOpen` labels with the groups (the tree's order, Deleted locks left out) / whorls and hides past
+    their count; past 24 groups the last slot says the rest are in the panel. Copy / Paste settings use the panel's
+    clip: without a panel open the copy is not kept. Pytest `tests/test_grooming_viewport_lock_menu.py`; the GUI
+    (nested submenus labelled at open) is not checked headless (hython has no `ViewerStateMenu`).
+  - t186, the right-click segfault of this menu (2026-12-12, main 9a48e8a, the user's test Houdini): Houdini calls
+    `onMenuPreOpen` once per menu and strip (12 here), each with ITS OWN items, but 22.0.466 also hands the TOP-LEVEL
+    call a stray `display_hair` (the Display submenu's last toggle). Writing "value" to that stray entry is what kills
+    it: Houdini skips the remaining submenus' calls and the next right-click segfaults (no crash log, a crash hip).
+    Bisected in GUI Houdini on the Goat (sandbox `t186_menu_crash/`, posted Qt events only): a callback doing nothing
+    passes; without the lock states passes; without labels still crashes; without "value" passes; "value" only in the
+    Display call passes. Label / enable / visible on the stray entry did no harm, nesting 3 deep and hidden slots
+    neither. Rule: each call writes only the items its own menu holds (`pk.menu_own_items(menu)`: a submenu's or a
+    strip's direct children, any other id = the top level); a menu holding no lock item skips the data read. Pytest
+    `test_a_menus_callback_writes_only_its_own_items` (a fake top-level call with the stray entry). A GUI test can open
+    the state menu with posted Qt events (`qt_input.button(right=True)`): Houdini's menu is an `RE_Window` top-level
+    widget, not a `QMenu`, so `activePopupWidget()` is None; a second right-click while it is open only closes it.
   - F2 in Houdini (the GUI check): the tree takes F2 itself (`_LayerTree._rename_key`, ShortcutOverride accepted, as
     Del in t145), and `set_selection` makes the first selected row the current one: a group picked from code or
     a refresh left the current row on All locks, so F2 opened no editor. Offscreen tests never saw either.

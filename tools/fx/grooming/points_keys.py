@@ -1267,6 +1267,18 @@ HANDLE_STRIP_MODES = ("move", "rotate", "scale", SECTION_MODE)
 MENU_MODE_LABELS = {"move": "Move", "rotate": "Rotate", "scale": "Scale", SECTION_MODE: "Section (width, depth, tilt)"}
 HANDLES_MENU, ORIENT_MENU, LOCK_MENU, HAIR_MENU, TOOLS_MENU = ("menu_handles", "menu_orient", "menu_lock",
                                                                "menu_hair", "menu_tools")
+# The tree's lock actions in the viewport (lead 105, the user's pick 2026-12-12: lock actions only, group Rename / Color
+# / Delete / Include stay in the tree). Each calls the controller's own action, the one `ui_menus.lock_menu` fires
+# (`lock_menu_calls`). Houdini's ViewerStateMenu is fixed when the state is bound, so Move to group › and Whorl › Add
+# to › are fixed slots that `onMenuPreOpen` labels with the groom's groups / whorls (`lock_menu_states`).
+MOVE_MENU, WHORL_MENU, WHORL_ADD_MENU, DISPLAY_MENU = "menu_move", "menu_whorl", "menu_whorl_add", "menu_display"
+SETTINGS_MENU = "menu_settings"
+MOVE_SLOTS = 24         # groups Move to group › lists; past it the last slot says the rest are in the panel
+WHORL_SLOTS = 12
+SEL_LOCKS = "locks"     # the controller's lock selection kind (`controller.SEL_LOCKS`)
+LOCK_PANEL_ITEMS = (("lock_copy_settings", "Copy settings"), ("lock_paste_settings", "Paste settings"))
+DISPLAY_ITEMS = (("display_auto", "Node display"), ("display_mesh", "Mesh"), ("display_guide", "Guides"),
+                 ("display_hair_preview", "Hair preview"), ("display_hair", "Hair"))   # `controller.DISPLAY_LABELS`
 LESS_HOTKEY = "-"
 ISOLATE_HOTKEY = "I"
 # item id -> ("own", default key) | ("houdini", Houdini's symbol for that key)
@@ -1298,18 +1310,14 @@ def menu_tree() -> list:
     """Menu A as one template (both steps): nodes ("item" | "toggle", id, label, steps), ("strip", id, heading,
     [(item id, label)], steps), ("menu", id, label, [nodes], steps), `MENU_SEP`. Its order puts a step's items in
     every block between separators (a block hidden in one step would leave two separators next to each other): Select
-    has Edit the picked locks where Edit has the handle modes, and Edit's Back sits beside Tools."""
+    has Edit the picked locks where Edit has its shaping items, and Edit's Back sits beside Tools. Blocks by what the
+    artist does (lead 105, 2026-12-12): shape, pick, view, the lock's submenus (Lock: the lock and its shape;
+    Settings: its settings; Hair: whether and how it grows hair), Remove, tools."""
     tools = dict((i, l) for i, l, _icon in TOOL_ITEMS)
     return [
+        # what to shape (Edit: the handles; Select: go and edit the picked locks)
         ("strip", HANDLE_STRIP, "Handle", [(f"mode_{m}", MENU_MODE_LABELS[m]) for m in HANDLE_STRIP_MODES], _EDIT),
         ("item", "redraw_next", "Redraw, next drag", _EDIT),
-        ("item", "edit", "Edit the picked locks", _SELECT),
-        MENU_SEP,
-        ("item", "pick_all", {STEP_SELECT: "Pick all locks", STEP_EDIT: "Pick all handles"}, _BOTH),
-        ("item", "pick_none", "Pick no lock", _SELECT),
-        ("item", "pick_no_handle", "Pick no handle", _EDIT),
-        ("toggle", "pick_through", "Pick through", _BOTH),
-        MENU_SEP,
         ("menu", HANDLES_MENU, "Handles and falloff", [
             ("item", "handles_less", "One handle fewer", _EDIT),
             ("item", "handles_more", "One handle more", _EDIT),
@@ -1322,11 +1330,42 @@ def menu_tree() -> list:
          _EDIT),
         ("item", "reset_tilt", "Reset tilt", _EDIT),
         ("item", "reset_section", "Reset width and depth", _EDIT),
-    ] + [("item", i, t, _BOTH) for i, t in VIEW_ITEMS] + [
+        ("item", "edit", "Edit the picked locks", _SELECT),
         MENU_SEP,
+        # picking
+        ("item", "pick_all", {STEP_SELECT: "Pick all locks", STEP_EDIT: "Pick all handles"}, _BOTH),
+        ("item", "pick_group", "Pick its group", _BOTH),
+        ("item", "pick_none", "Pick no lock", _SELECT),
+        ("item", "pick_no_handle", "Pick no handle", _EDIT),
+        ("toggle", "pick_through", "Pick through", _BOTH),
+        MENU_SEP,
+        # what the viewport shows (Display: the locks' own look, where the tree's row menu has it)
+    ] + [("item", i, t, _BOTH) for i, t in VIEW_ITEMS] + [
+        ("menu", DISPLAY_MENU, "Display", [("toggle", i, t, _BOTH) for i, t in DISPLAY_ITEMS], _BOTH),
+        MENU_SEP,
+        # the lock as a thing and its shape / its settings / its hair
         ("menu", LOCK_MENU, "Lock", [("item", f"op_{op}", label, _BOTH)
-                                     for op, (_k, _h, label) in LOCK_OPS.items() if op != "remove"], _BOTH),
-        ("menu", HAIR_MENU, "Hair", [("item", i, t, _BOTH) for i, t in HAIR_ITEMS], _BOTH),
+                                     for op, (_k, _h, label) in LOCK_OPS.items() if op != "remove"] + [
+            ("item", HAIR_ITEMS[2][0], HAIR_ITEMS[2][1], _BOTH)], _BOTH),
+        ("menu", SETTINGS_MENU, "Settings", [("item", i, t, _BOTH) for i, t in LOCK_PANEL_ITEMS] + [
+            ("item", "lock_reset_settings", "Reset settings", _BOTH),
+            MENU_SEP,
+            ("menu", MOVE_MENU, "Move to group", [
+                ("item", f"move_{k}", f"Group {k + 1}", _BOTH) for k in range(MOVE_SLOTS)] + [
+                MENU_SEP, ("item", "move_new", "New group", _BOTH)], _BOTH),
+            ("menu", WHORL_MENU, "Whorl", [
+                ("item", "whorl_make", "Make whorl", _BOTH),
+                ("menu", WHORL_ADD_MENU, "Add to", [("item", f"whorl_add_{k}", f"Whorl {k + 1}", _BOTH)
+                                                    for k in range(WHORL_SLOTS)], _BOTH),
+                ("item", "whorl_remove", "Remove from whorl", _BOTH),
+                ("item", "whorl_delete", "Delete whorl", _BOTH)], _BOTH),
+            MENU_SEP,
+            ("item", "hair_confirm", "Confirm match", _BOTH)], _BOTH),
+        ("menu", HAIR_MENU, "Hair", [
+            ("item", HAIR_ITEMS[1][0], HAIR_ITEMS[1][1], _BOTH),
+            ("item", HAIR_ITEMS[0][0], HAIR_ITEMS[0][1], _BOTH),
+            ("item", "hair_measure", "Measure from the mesh", _BOTH),
+            ("item", "hair_measure_again", "Measure again from the mesh", _BOTH)], _BOTH),
         MENU_SEP,
         ("item", "op_remove", LOCK_OPS["remove"][2], _BOTH),
         MENU_SEP,
@@ -1423,6 +1462,38 @@ def menu_node_ids() -> set[str]:
     return step_item_ids(STEP_SELECT) | step_item_ids(STEP_EDIT)
 
 
+def _menu_children() -> dict:
+    """{menu id (None: the top level): {ids of its direct children}}; a strip's children are its radio items."""
+    out: dict = {}
+
+    def walk(key, nodes):
+        mine = out.setdefault(key, set())
+        for node in nodes:
+            if node == MENU_SEP:
+                continue
+            mine.add(node[1])
+            if node[0] == "strip":
+                out[node[1]] = {i for i, _t in node[3]}
+            elif node[0] == "menu":
+                walk(node[1], node[3])
+    walk(None, menu_tree())
+    return out
+
+
+def menu_ids() -> list:
+    """The template's submenu and strip ids (each gets its own `onMenuPreOpen` call)."""
+    return [k for k in _menu_children() if k is not None]
+
+
+def menu_own_items(menu: str | None) -> set[str]:
+    """The items `onMenuPreOpen` may write in the call for `menu` (t186): that menu's own direct children; any id
+    that is no submenu or strip is the top level (the template's own name). Houdini 22.0.466 also hands the top-level
+    call a stray `display_hair` (the Display submenu's last toggle); writing "value" to it there segfaulted Houdini
+    on the next right-click, so a call never writes past these."""
+    children = _menu_children()
+    return set(children.get(menu, children[None]))
+
+
 def strip_choice(strip: str, value) -> str | None:
     """The item a radio strip's `onMenuAction` names (Houdini passes the new index; an id is taken too)."""
     items = {HANDLE_STRIP: [f"mode_{m}" for m in HANDLE_STRIP_MODES],
@@ -1444,6 +1515,125 @@ def hair_labels(locks: list) -> dict:
     every_flip = bool(locks) and all(getattr(lk, "root_flip", False) for lk in locks)
     return {"hair_exclude": "Include in hair" if every_out else "Exclude from hair",
             "hair_flip": "Root back at the scalp end" if every_flip else "Flip root"}
+
+
+def _n_locks(n: int) -> str:
+    return f"{n} lock{'s' if n != 1 else ''}"
+
+
+def _whorl_of(lock_id: int, whorls) -> dict | None:
+    return next((w for w in whorls if lock_id in w["locks"]), None)
+
+
+def lock_menu_states(locks: list, groups: list, whorls: list, source: str = "") -> dict:
+    """{item: {"enable", "label", "visible"(, "value")}} of the tree's lock actions for the locks the menu acts on
+    (the picked locks, else the one under the mouse; `locks[0]` is the menu's own lock, as the tree's clicked row).
+    `groups`: [(id, name)] in the tree's order, Deleted locks left out; `whorls`: [{"id", "name", "locks"}];
+    `source`: the copied settings' lock name ("" before a copy). As `ui_menus.lock_menu` decides: Measure only on
+    locks of the mesh (fresh / measured), Confirm match only for unsure / new ones, Include in hair when every one is
+    excluded, the group they are all in is off in Move to group."""
+    out: dict = {}
+    has = bool(locks)
+    ids = [lk.id for lk in locks]
+
+    def put(item, label=None, enable=True, visible=True, **kw):
+        out[item] = {"enable": bool(has and enable), "visible": bool(visible), **kw}
+        if label is not None:
+            out[item]["label"] = label
+    for menu in (MOVE_MENU, WHORL_MENU, DISPLAY_MENU, SETTINGS_MENU):
+        put(menu)
+    gids = sorted({lk.group for lk in locks})
+    names = dict(groups)
+    put("pick_group", f"Pick group {names.get(gids[0], gids[0])}" if len(gids) == 1 else
+        f"Pick their {len(gids)} groups" if gids else "Pick its group")
+    put("lock_copy_settings")
+    put("lock_paste_settings", f"Paste settings of {source}" if source else "Paste settings", enable=bool(source))
+    put("lock_reset_settings")
+    own = {lk.group for lk in locks}
+    shown = list(groups)
+    over = len(shown) - MOVE_SLOTS
+    if over > 0:
+        shown = shown[:MOVE_SLOTS - 1]
+    for k in range(MOVE_SLOTS):
+        if k < len(shown):
+            gid, name = shown[k]
+            put(f"move_{k}", name, enable=own != {gid})
+        elif over > 0 and k == MOVE_SLOTS - 1:
+            put(f"move_{k}", f"{over + 1} more groups: the panel's Move to group", enable=False)
+        else:
+            put(f"move_{k}", visible=False)
+    put("move_new")
+    put("hair_confirm", enable=any(lk.match in ("unsure", "new") for lk in locks))
+    put("hair_exclude", hair_labels(locks)["hair_exclude"])
+    mesh = [lk for lk in locks if not lk.drawn]
+    put("hair_measure", visible=any(lk.measured is None for lk in mesh))
+    put("hair_measure_again", visible=any(lk.measured is not None for lk in mesh))
+    put("whorl_make", f"Make whorl of {_n_locks(len(ids))}")
+    put(WHORL_ADD_MENU, visible=bool(whorls))
+    for k in range(WHORL_SLOTS):
+        if k < len(whorls):
+            w = whorls[k]
+            put(f"whorl_add_{k}", w["name"], enable=not set(ids) <= set(w["locks"]))
+        else:
+            put(f"whorl_add_{k}", visible=False)
+    put("whorl_remove", enable=any(_whorl_of(i, whorls) for i in ids))
+    mine = _whorl_of(ids[0], whorls) if ids else None
+    put("whorl_delete", f"Delete {mine['name']}" if mine else "Delete whorl", visible=mine is not None)
+    looks = {lk.display for lk in locks}
+    for item, _t in DISPLAY_ITEMS:
+        mode = None if item == "display_auto" else item[len("display_"):]
+        put(item, value=looks == {mode})
+    return out
+
+
+def lock_menu_calls(item: str, locks: list, groups: list, whorls: list, primary: int | None = None,
+                    every: list | None = None) -> list:
+    """The controller calls [(name, args)] one of the tree's lock actions makes from the viewport menu, the same the
+    tree's `ui_menus.lock_menu` fires (so the same undo step and result line); [] when it has nothing to act on.
+    `primary`: the lock under the mouse (Copy settings copies it), else the first lock; `every`: all the groom's locks
+    (Pick its group)."""
+    ids = [lk.id for lk in locks]
+    if not ids:
+        return []
+    if item == "pick_group":
+        # the tree's group click: one group is its own selection (its row lights, the state picks its locks, Edit
+        # keeps editing them); several are their locks, as the tree's Shift+click over group rows
+        gids = sorted({lk.group for lk in locks})
+        if len(gids) == 1:
+            return [("select", ("group", (gids[0],)))]
+        return [("select", (SEL_LOCKS, tuple(sorted(lk.id for lk in (every or locks) if lk.group in gids))))]
+    if item == "lock_copy_settings":
+        return [("copy_settings", (primary if primary in ids else ids[0],))]
+    if item == "lock_paste_settings":
+        return [("paste_settings", (SEL_LOCKS, ids))]
+    if item == "lock_reset_settings":
+        return [("select", (SEL_LOCKS, tuple(ids))), ("reset_settings", ())]
+    if item.startswith("move_") and item[5:].isdigit():
+        k = int(item[5:])
+        return [("move_to_group", (ids, groups[k][0]))] if k < min(len(groups), MOVE_SLOTS) else []
+    if item == "move_new":
+        return [("new_group_for", (ids,))]
+    if item == "hair_confirm":
+        unsure = [lk.id for lk in locks if lk.match in ("unsure", "new")]
+        return [("confirm_matches", (unsure,))] if unsure else []
+    if item in ("hair_measure", "hair_measure_again"):
+        again = item == "hair_measure_again"
+        some = [lk.id for lk in locks if not lk.drawn and (lk.measured is not None) == again]
+        return [("measure_again" if again else "measure_locks", (some,))] if some else []
+    if item == "whorl_make":
+        return [("edit_whorls", ("make", ids))]
+    if item.startswith("whorl_add_") and item[10:].isdigit():
+        k = int(item[10:])
+        return [("edit_whorls", ("add", ids, whorls[k]["id"]))] if k < min(len(whorls), WHORL_SLOTS) else []
+    if item == "whorl_remove":
+        some = [i for i in ids if _whorl_of(i, whorls)]
+        return [("edit_whorls", ("remove", some))] if some else []
+    if item == "whorl_delete":
+        mine = _whorl_of(ids[0], whorls)
+        return [("edit_whorls", ("delete", [], mine["id"]))] if mine else []
+    if item in dict(DISPLAY_ITEMS):
+        return [("set_row_display", (SEL_LOCKS, ids, None if item == "display_auto" else item[len("display_"):]))]
+    return []
 
 
 def menu_labels(step: str = STEP_EDIT) -> dict:
@@ -1498,6 +1688,14 @@ def mode_key(key_string: str) -> str | None:
     return MODE_KEYS.get(key_name(key_string))
 
 
+LOCK_MENU_ITEMS = frozenset(
+    [i for i, _t in LOCK_PANEL_ITEMS + DISPLAY_ITEMS] + [f"move_{k}" for k in range(MOVE_SLOTS)]
+    + [f"whorl_add_{k}" for k in range(WHORL_SLOTS)]
+    + ["pick_group", "lock_reset_settings", "move_new", "hair_confirm", "hair_measure", "hair_measure_again",
+       "whorl_make",
+       "whorl_remove", "whorl_delete"])
+
+
 def menu_fields(item: str) -> dict:
     """What a menu item asks: {"mode"}, {"held": "redraw"}, {"handles": -1 / +1}, {"pick": "all" / "none"} or
     {"step": "enter" / "esc"} (for `step_event`); {} for one it does not know (the first state's hold_rotate /
@@ -1522,6 +1720,8 @@ def menu_fields(item: str) -> dict:
         return {"view": item[5:]}
     if item in dict(HAIR_ITEMS):
         return {"hair": item[5:]}
+    if item in LOCK_MENU_ITEMS:
+        return {"lock_menu": item}
     return {"redraw_next": {"held": "redraw"}, "handles_less": {"handles": -1}, "handles_more": {"handles": 1},
             "pick_all": {"pick": "all"}, "pick_none": {"pick": "none"}, "pick_no_handle": {"pick": "none"},
             "edit": {"step": "enter"},
@@ -1559,8 +1759,11 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "handle_pick_px", "handle_draw_radius", "snap_tilt_deg", "deg_text", "lock_tooltip", "handle_tooltip",
            "menu_labels", "step_item_ids", "MENU_SEP", "HANDLE_STRIP", "ORIENT_STRIP",
            "HANDLE_STRIP_MODES", "MENU_MODE_LABELS", "HANDLES_MENU", "ORIENT_MENU", "LOCK_MENU", "HAIR_MENU",
-           "TOOLS_MENU", "LESS_HOTKEY", "ISOLATE_HOTKEY", "MENU_HOTKEYS", "menu_tree", "node_label", "menu_hotkey_text",
-           "menu_layout", "menu_node_ids", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
+           "TOOLS_MENU", "SETTINGS_MENU", "MOVE_MENU", "WHORL_MENU", "WHORL_ADD_MENU", "DISPLAY_MENU", "MOVE_SLOTS",
+           "WHORL_SLOTS",
+           "LOCK_PANEL_ITEMS", "DISPLAY_ITEMS", "LOCK_MENU_ITEMS", "lock_menu_states", "lock_menu_calls",
+           "LESS_HOTKEY", "ISOLATE_HOTKEY", "MENU_HOTKEYS", "menu_tree", "node_label", "menu_hotkey_text",
+           "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
            "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",

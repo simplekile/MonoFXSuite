@@ -157,6 +157,51 @@ def toolbar(name: str, *args) -> bool:
         return False
 
 
+# The tree's lock actions from the viewport's right-click menu (`points_keys.lock_menu_calls`): the controller's own
+# functions, the ones the tree's `ui_menus.lock_menu` fires. Group actions are not here: they stay in the tree.
+MENU_CALLS = ("copy_settings", "paste_settings", "select", "reset_settings", "move_to_group", "new_group_for",
+              "confirm_matches", "measure_locks", "measure_again", "edit_whorls", "set_row_display")
+
+
+def menu_calls(calls) -> bool:
+    """Run [(name, args)] on the panel's controller, its messages on the status line too; the result of the last.
+    New group with a panel open goes through the tree's own `ui_menus.new_group`, which then starts its rename (F2).
+    Never raises: a failure goes to the status line."""
+    calls = list(calls)
+    for name, _args in calls:
+        if name not in MENU_CALLS:
+            raise KeyError(name)
+    try:
+        c = controller()
+        if c is None:
+            _status(ws.NO_NODE, error=True)
+            return False
+        ok = False
+        for name, args in calls:
+            ui = next((u for u, pc in _panels() if pc is c), None) if name == "new_group_for" else None
+            if ui is not None:
+                from tools.fx.grooming import ui_menus
+                ok = bool(_said(c, lambda: ui_menus.new_group(ui, list(args[0])) or True))
+            else:
+                ok = bool(_said(c, lambda n=name, a=args: getattr(c, n)(*a)))
+        return ok
+    except Exception as e:
+        _kept()["errors"] = (_kept()["errors"] + [traceback.format_exc()])[-10:]
+        _status(f"MONO Grooming: {calls[-1][0] if calls else 'menu'} failed: {e}", error=True)
+        return False
+
+
+def settings_source() -> str:
+    """The copied settings' lock name for the menu's Paste settings ("" before a copy or with no panel open: a
+    controller made without a panel holds no copy)."""
+    try:
+        panels = _panels()
+        c = (([c for ui, c in panels if _visible(ui)] or [c for _ui, c in panels]) or [None])[-1]
+        return str(c.settings_source() or "") if c is not None else ""
+    except Exception:
+        return ""
+
+
 def toolbar_strip() -> dict:
     """What the panel shows for the tool in hand (`controller.tool_strip`), for the toolbar's values; {} without an
     open panel (the toolbar then shows the tool record alone)."""
@@ -310,5 +355,6 @@ def leave_workspace() -> bool:
     return hou.ui.curDesktop().name() == before
 
 
-__all__ = ["radial", "checked", "toolbar", "toolbar_strip", "TOOLBAR_CALLS", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
+__all__ = ["radial", "checked", "toolbar", "toolbar_strip", "TOOLBAR_CALLS", "menu_calls", "MENU_CALLS",
+           "settings_source", "controller", "radial_on", "radial_off", "active_radial", "open_workspace",
            "leave_workspace", "StatusView"]

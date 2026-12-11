@@ -105,6 +105,30 @@ def _note(text: str) -> None:
     del STATS["errors"][:-20]
 
 
+def _settings_source() -> str:
+    """The panel's copied settings (Paste settings of <lock>), "" without a copy."""
+    from apps.houdini import grooming_workspace as gw
+    return gw.settings_source()
+
+
+def _menu_groups(data) -> list:
+    """[(id, name)] Move to group > lists: the groups in the tree's order (`controller._group_order`: the data's, then
+    groups only the locks name), Deleted locks left out, as the tree's menu."""
+    from tools.fx.grooming import controller as ctl
+    names = {g.id: (g.name or g.id) for g in data.groups}
+    return [(gid, names.get(gid, gid)) for gid in ctl.GroomController._group_order(data)
+            if gid != config.DELETED_GROUP]
+
+
+# the items `_menu_lock_states` writes: a menu holding none of them skips its data read (t186)
+_LOCK_STATE_ITEMS = frozenset([i for i, _t in pk.VIEW_ITEMS + pk.HAIR_ITEMS]) | pk.LOCK_MENU_ITEMS | frozenset(
+    [pk.MOVE_MENU, pk.WHORL_MENU, pk.WHORL_ADD_MENU, pk.DISPLAY_MENU, pk.SETTINGS_MENU])
+
+
+def _menu_whorls(data) -> list:
+    return [{"id": w.id, "name": w.name, "locks": list(w.locks)} for w in getattr(data, "whorls", [])]
+
+
 def _say(text: str, important: bool = False) -> None:
     pk.update(message=text)
     try:
@@ -1558,6 +1582,43 @@ class PointsTool(object):
                     states[item]["label"] = labels[item]
             except (KeyError, TypeError):
                 pass
+        # the tree's lock actions (lead 105, 2026-12-12): labels, slots (groups, whorls), Display's tick
+        if data is None:
+            data = _ga().read_data(self.node)
+        try:
+            source = _settings_source() if locks else ""
+        except Exception:
+            source = ""
+        for item, st in pk.lock_menu_states(locks, _menu_groups(data), _menu_whorls(data), source).items():
+            try:
+                states[item].update(st)
+            except (KeyError, TypeError):
+                pass
+
+    def menu_panel_action(self, item: str):
+        """One of the tree's lock actions from the viewport menu (Pick its group, Copy / Paste / Reset settings, Move to
+        group, Confirm match, Whorl, Measure, Display): the controller's own action, the one the tree's menu fires
+        (one undo step, its result line also on the status line), on the picked locks or the lock under the mouse.
+        Deferred: the controller syncs the panel's selection and the viewport, never from inside this state's own
+        callback."""
+        ids = self._menu_ids()
+        c = {"kind": "menu_" + item, "ids": ids}
+        STATS["ops"] = (STATS.get("ops", []) + [c])[-20:]
+        if not ids:
+            return _say("MONO Grooming: pick a lock first")
+        data = _ga().read_data(self.node)
+        locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
+        hover = self.hover[1] if self.hover and self.hover[0] in ("lock", "other") else None
+        calls = pk.lock_menu_calls(item, locks, _menu_groups(data), _menu_whorls(data), hover, every=data.locks)
+        c["calls"] = calls
+        if not calls:
+            return _say("MONO Grooming: nothing to do on the picked locks")
+
+        def run():
+            from apps.houdini import grooming_workspace as gw
+            gw.menu_calls(calls)
+        _defer(run)
+        return None
 
     def menu_lock_action(self, what: str):
         """t147 (the Goat's item 1): Isolate / Hide / Frame / Flip root / Exclude / Reset shape on the picked locks
@@ -1650,6 +1711,13 @@ class PointsTool(object):
             states = kwargs.get("menu_item_states")
             if states is None:
                 return
+            # t186: write only the items this menu holds. Houdini 22.0.466 also hands the top-level call a stray
+            # `display_hair` (the Display submenu's last toggle); "value" written to it there stopped the submenus'
+            # calls and the next right-click segfaulted Houdini.
+            mine = pk.menu_own_items(menu_id)
+            states = {k: states[k] for k in mine if k in states}
+            if not states:
+                return
             for item in pk.menu_node_ids():
                 try:
                     states[item]["visible"] = item in own
@@ -1661,7 +1729,8 @@ class PointsTool(object):
                         states[item]["value"] = bool(pk.STATE.live_hair)
                 except (KeyError, TypeError):
                     pass
-            self._menu_lock_states(states)
+            if not mine.isdisjoint(_LOCK_STATE_ITEMS):
+                self._menu_lock_states(states)
         except Exception:
             _note(traceback.format_exc())
 
@@ -1718,6 +1787,8 @@ class PointsTool(object):
                 self.lock_op(asked["op"])
             elif "view" in asked or "hair" in asked:
                 self.menu_lock_action(asked.get("view") or asked["hair"])
+            elif "lock_menu" in asked:
+                self.menu_panel_action(asked["lock_menu"])
             elif "step" in asked:
                 self._step_event(asked["step"])
             elif "held" in asked:
