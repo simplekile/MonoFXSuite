@@ -368,7 +368,7 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     assert why["Lock tilt"] == "not tilted"
     assert why["Length"] == "its numbers move nothing here"      # Length x1: B2's network neither runs nor keys it
     # the count the Effects tab's dimming shows (W1, defect 4): Clump, Length and Section shape are in scope and on
-    assert ("Effects", "3 reach it") in props["details"]
+    assert ("Effects", "3 of 5 reach it") in props["details"]   # v14: of how many
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
     assert c.properties()["section"]["target_name"] == "fringe_01" and eid

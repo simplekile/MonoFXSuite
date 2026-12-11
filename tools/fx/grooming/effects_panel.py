@@ -788,7 +788,9 @@ class EffectsMixin:
             # the count the Effects tab's dimming shows (W1, defect 4: "1 reach it" beside three undimmed rows)
             live = [i for i in lock_ids if data.lock(i) is not None]
             n = sum(1 for e in data.effects if e.kind != "tilt" and self._reaches(data, e, live))
-            props.setdefault("details", []).append(("Effects", f"{n} reach {'it' if len(lock_ids) == 1 else 'them'}"))
+            total = sum(1 for e in data.effects if e.kind != "tilt")   # v14: "4 of 5 reach it"
+            props.setdefault("details", []).append(
+                ("Effects", f"{n} of {total} reach {'it' if len(lock_ids) == 1 else 'them'}"))
         return props
 
     @staticmethod
