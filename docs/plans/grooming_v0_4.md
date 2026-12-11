@@ -1540,7 +1540,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Remove | Tools; same order in Select and Edit; no hotkey (G / Shift+G are Houdini's). pytest 1584. Not in the GUI.
   Trạng thái: ✅ PR #116 merged a71fd0c (the user); test Houdini reopened on it (pid 13648), Detect + Measure 61, no
   error. Session 123 archived (the user). 122 PR #118 (no Properties flash on a tree pick, t180; the user saw the flash gone in
-  the test Houdini), session archived by the user; Trạng thái: ◐ PR #118 open. The user: review Draw lock and find
+  the test Houdini), session archived by the user; Trạng thái: ✅ PR #118 merged 9a48e8a (the user). The user: review Draw lock and find
   ways to improve it -> 124 (report only, `t181_draw_review.md`). 124's review: `docs/plans/grooming_draw_review_t181.md` (read from the code, nothing
   measured): top P1 strokes over the skin (today every point after the root is on a view plane through the root, so a
   front stroke crown -> cheek goes through the skull), P2 live lock while drawing, P3 smooth + handle count + Pen lock
