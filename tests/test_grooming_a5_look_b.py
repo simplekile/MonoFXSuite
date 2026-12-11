@@ -442,3 +442,32 @@ def test_lock_names_get_the_width_first(app, prefs, width, scale) -> None:  # no
     finally:
         ui.close()
         U.houdini_scale = scale_before
+
+
+def test_dimmed_text_reads_on_houdinis_amber_selection(app, prefs) -> None:  # noqa: F811
+    """The user's "Theo Houdini" (2026-12-11): in Houdini the selection is the theme's amber. A muted name (excluded,
+    outside isolate) measured 2.6:1 on it: on a selected row any name or status colour under 4.5:1 is TEXT_PRIMARY."""
+    from PySide6.QtGui import QColor
+    from tools.fx.grooming import ui as U
+    sel_before = U.SELECTED
+    adapter, ui, c = _panel(app)
+    U.SELECTED = "#755400"   # after the panel's build, which sets the palette
+    try:
+        c.set_excluded([2], True)
+        app.processEvents()
+        item = ui._rows[("locks", 2)]
+        ui._tree.setCurrentItem(item)
+        item.setSelected(True)
+        app.processEvents()
+        index = ui._tree.indexFromItem(item, U.COL_NAME)
+        cells = ui._tree.itemDelegateForColumn(U.COL_NAME)
+        assert ui._tree.row_color(index) == "#755400"
+        for dim in (U.TEXT_META, U.DIM, U.TEXT_LABEL, U.FAINT):
+            got = cells._readable(QColor(dim), index).name()
+            assert TT.ratio(got, "#755400") >= 4.5, (dim, got)
+        assert cells._readable(QColor(U.TEXT_PRIMARY), index).name() == QColor(U.TEXT_PRIMARY).name()
+        other = ui._tree.indexFromItem(ui._rows[("locks", 1)], U.COL_NAME)   # not selected: as it was
+        assert cells._readable(QColor(U.TEXT_META), other).name() == QColor(U.TEXT_META).name()
+    finally:
+        ui.close()
+        U.SELECTED = sel_before

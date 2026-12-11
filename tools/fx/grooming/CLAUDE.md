@@ -2471,7 +2471,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`set_node_error`, Show the node again = `controller.show_node_again`; the result line keeps the code's
     message); "shot anim" beside the node while Anim runs (from 1000 px x scale, else the menus overflow); Paint
     says "Regions catching up before you paint…" while they do. A missing lock's page already lists its kept settings.
-    The selected row stays blue, not v14's amber (the user's decision, 2026-12-11). The hollow mark is 8 px wide with
+    The selected row follows Houdini (the user's "Theo Houdini", 2026-12-11): inside Houdini it is the theme's
+    highlight (amber #755400 in the default theme); the panel's blue is only the fallback outside Houdini (offscreen
+    grabs, tests). On a selected row a dimmed name or a status word under 4.5:1 is drawn in TEXT_PRIMARY
+    (`_RowDelegate._readable`: a muted name measured 2.6:1 on the amber). The hollow mark is 8 px wide with
     a 2 px outline (`_mark_width`), in a slot as wide in every row; a group row says "check" for "check match".
     Cross-section and Viewport color are dropdowns (`ui_effects.dropdown`, a combo 200 px wide, its list as wide as
     its longest entry, `activated` only). Cross-section lists Auto / Ellipse / Box / Diamond / Star while the section has
@@ -2479,8 +2482,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     shape…" opens the editor (the row's old click). Viewport color: Hair color (none, = Reset when set here), the
     presets with swatches, Custom / mixed as a label, Custom… (the modeless colour dialog).
     Live check (t174, Houdini 22, UI 1 and 1.5, sandbox `panel_p3/live`): under Houdini's default theme the
-    selected row is its amber (`SELECTED` = the theme's highlight, #755400); the blue the user kept is the panel's
-    own palette, seen offscreen and outside Houdini. A stack row's unticked box was a 1.5 px outline in fieldButton
+    selected row is its amber (`SELECTED` = the theme's highlight, #755400). A stack row's unticked box was a 1.5 px outline in fieldButton
     (1.6:1 on a row, 1.19:1 on the amber): it is now Houdini's fill with a `CHECK_EDGE` outline and a ticked box
     `CHECK_FILL`, both `ensure`d to 3:1 on every row background (`theme_tokens._ROWS`), 3.5:1 measured live.
     Names first (lead 105, after the live check read "hair…k_01" at 760 px): the status column takes its widest

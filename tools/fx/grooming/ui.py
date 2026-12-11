@@ -1044,11 +1044,23 @@ class _RowDelegate(QStyledItemDelegate):
         font = index.data(Qt.ItemDataRole.FontRole)
         painter.setFont(font if isinstance(font, QFont) else option.font)
         fg = index.data(Qt.ItemDataRole.ForegroundRole)
-        painter.setPen(fg.color() if fg is not None and hasattr(fg, "color") else QColor(TEXT_PRIMARY))
+        pen = fg.color() if fg is not None and hasattr(fg, "color") else QColor(TEXT_PRIMARY)
+        painter.setPen(self._readable(pen, index))
         # t174 (lead 105): a lock / group name keeps its distinctive end ("…back_01"); an effect, a layer: its start
         mode = Qt.TextElideMode.ElideLeft if row.get("kind") in (SEL_LOCKS, SEL_GROUP) else Qt.TextElideMode.ElideRight
         text = painter.fontMetrics().elidedText(str(index.data() or ""), mode, max(0, r.width()))
         painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+
+    def _readable(self, color: QColor, index) -> QColor:
+        """t174 (the user's "Theo Houdini": the selection is the theme's amber in Houdini): on a selected row a dimmed
+        name or a status word under 4.5:1 is drawn in TEXT_PRIMARY (a muted name measured 2.6:1 on #755400)."""
+        if not self._tree.is_selected(index):
+            return color
+        from tools.fx.grooming import theme_tokens as TT
+        bg = self._tree.row_color(index)
+        if TT.ratio(color.name(), bg) < 4.5:
+            return QColor(TEXT_PRIMARY)
+        return color
 
     @staticmethod
     def grows(row: dict) -> bool | None:
@@ -1126,7 +1138,10 @@ class _RowDelegate(QStyledItemDelegate):
             w = metrics.horizontalAdvance(text)
             c = QColor(color)
             word = text == EXCLUDED_WORD
-            if dim and not word:
+            selected = self._tree.is_selected(index)
+            if selected:
+                c = self._readable(c, index)   # full contrast on the selection, no fading
+            elif dim and not word:
                 c.setAlphaF(0.5)
             painter.setPen(c)
             if word:
