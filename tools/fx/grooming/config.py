@@ -400,6 +400,18 @@ UNDO_SPINE: dict[str, str] = {
     "paste_lock": "MONO Grooming: Paste lock",
     "remove": "MONO Grooming: Remove locks",            # Del: exclude a mesh lock, delete a drawn one
 }
+# Hair shells (docs/plans/grooming_hair_shell_draw.md): one undo step per gesture
+UNDO_SHELL: dict[str, str] = {
+    "add_cap": "MONO Grooming: Add cap",
+    "crown": "MONO Grooming: Move crown",
+    "keys": "MONO Grooming: Profile key",
+    "part": "MONO Grooming: Part",
+    "rename": "MONO Grooming: Rename shell",
+    "duplicate": "MONO Grooming: Duplicate shell",
+    "mirror": "MONO Grooming: Mirror shell",
+    "delete": "MONO Grooming: Delete shell",
+}
+SHELL_PART_WIDTH_CM = (0.2, 10.0)   # a part's width (cm)
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
 # handle the lock's flat cross-section turns about the spine by `Lock.tilt[k]` radians (shown in degrees), the spine
 # unchanged. Between handles the tilt is interpolated MONOTONE (`logic.tilt_at`; Catmull-Rom overshot 12 % with
