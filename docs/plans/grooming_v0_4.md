@@ -1556,7 +1556,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   Brainstorm so far (the user, 2026-12-12): one click picks the crown; the shell is generated from it, draped down
   like a cap (flow out from the crown and down, edge at the hairline); a part stroke is added (a groove, hair splits
   either side); + / - offset the shell. Several kinds of shell; the ones made are kept in a list, the one picked
-  is the one strokes land on. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  is the one strokes land on; shells are saved per character (in the groom node, listed in the panel), not in a
+  shared library. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
