@@ -3137,3 +3137,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   followed the step (`grooming_points_state`, `rec.step == STEP_EDIT`) and are unchanged. A step change reaches the
   tree through the record hook (`_on_tool_record` -> poll -> `_show_tool_change`). A state that cannot say its step
   marks nothing. Check: `test_a_lock_picked_in_select_reads_editing_only_once_edit_starts`.
+- Hair shells, D1 (124, 2026-12-12; spec `docs/plans/grooming_hair_shell_draw.md`, pytest `tests/test_grooming_shells.py`):
+  `groom_data` schema 16 adds `shells` (`model.Shell`, cap / sheet records, section 5 of the spec), `shell_id_high`
+  (ids never reused) and `Lock.shell` ({id, coords}, in the JSON only when set). 15 -> 16 adds nothing (no shells);
+  a record this build cannot read is dropped on load (a sheet whose `{"of": id}` names no sheet too). GroomData:
+  `add_cap`, `add_sheet` (line = 3 points or another sheet's id), `delete_shell` (its locks unbound and kept; sheets
+  made from its line take its points), `mirror_shell` (x -> -x, left / right swapped, a 3D handle's across part
+  flipped), `bind_lock`, `shell_locks`. No `join_cap` (the user turned it down). `shells.py` is pure numpy (no
+  scipy, no hou): a natural cubic spline, the curve through 3 points, `SheetMesh` (64 x 64 loft, bend along the flat
+  sheet's normal away from the head centre, `coords` = Newton on (s, t, h), `hit` = Moller-Trumbore), `CapMesh`
+  (scalp + profile by straight distance to the crown, part pinch fading by layer, `coords` = nearest vertex, its
+  2-ring of triangles ranked flat, the best 3 refined by Newton on the interpolated normal), `bind` / `rebuild`,
+  `step_layer`, `root_ramp`. Off a sheet = past a side or the tip AND mostly beside it (t184's rule, `OFF_SIDE`
+  0.6): with "past the edge" alone the bangs read 2 mm worse than t184. Measured: loft 1.2 ms (target 5), cap
+  coordinates 0.11 s for 2,012 points on Helen's 24 k-vertex scalp, sheet coordinates ~28 ms for 980 points
+  (target 2 ms, KNOWN: they run once per stroke; the rebuild of bound handles is `point`, not `coords`). t184 from
+  STORED shells (sandbox `t186_shells_d1/repro.py`, the shells through `GroomData` JSON): p95 on the same points
+  back -0.32 mm, cap base +0.27, cap bangs +0.32, bangs sheet 0.0 against t184.

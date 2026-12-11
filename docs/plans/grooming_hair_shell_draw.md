@@ -130,7 +130,7 @@ It keeps Width / Depth / Tip, Smooth and Handles (P3). At 400 px the strip takes
 
 The **Properties** of a picked shell:
 - cap: crown, keys (distance and height), part (width, depth, fade by layer);
-- sheet: points as numbers, bend handles in cm, Join to cap (open point (b));
+- sheet: points as numbers, bend handles in cm (no Join to cap: decided (b));
 - both: the Mirror X twin.
 
 Typed values are one undo step each. The three mockups in `t185_shell_mockups/` show this section, the strip and the
@@ -143,8 +143,8 @@ viewport while making a cap, making a sheet and drawing (section 11).
 - **Cap**: `{id, name, kind: "cap", crown: [x, y, z] (rest), keys: [[r_cm, h_mm], ...] (3-4), part: null | {points:
   [[x, y, z], ...], width_cm, depth, fade_layer}, mirror_of: null}`.
 - **Sheet**: `{id, name, kind: "sheet", line: [[x, y, z] x3] | {"of": <shell id>}, bottom: [[x, y, z] x3] (left
-  corner, middle, right corner), bend: [[t, push_cm] or [t, [n, a, l]] x3-4], join_cap: null | <cap id>, mirror_of:
-  null}`. Points are in rest space.
+  corner, middle, right corner), bend: [[t, push_cm] or [t, [n, a, l]] x3-4], mirror_of: null}`
+  (no `join_cap`: decided (b)). Points are in rest space.
 - **Not saved** (view and tool state, kept in the Draw state's record and the viewer prefs, never undoable):
   - the picked shell;
   - each shell's current layer;
@@ -385,7 +385,7 @@ while drawing").
 | W3 | D3 sheet tool (line, length, corners, handles, more from one line) | M-L |
 | W4 | D4 draw on shells + P2 ribbon + P3 Smooth / Handles | M |
 | W5 | D5 locks follow, Detach, Redraw binds | M |
-| W6 | D6: Join to cap (probe first), Shift-drag 3D handles, Bend "outward" + Flick preset | S each |
+| W6 | D6: Shift-drag 3D handles, Bend "outward" + Flick preset | S each |
 | W7 | D7 GUI check, notes in `tools/fx/grooming/CLAUDE.md` | S |
 
 W1 to W4 are the first usable round: making shells and drawing on them. W5 follows at once, since without it a shell
