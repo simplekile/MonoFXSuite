@@ -42,7 +42,7 @@ Name: "custom"; Description: "Pick what to install"; Flags: iscustom
 Name: "houdini"; Description: "Houdini tools (Auto Material, MonoFX Loader, Grooming, Drag & Drop, shelf)"; Types: full custom
 Name: "blender"; Description: "Blender add-on, into every Blender 5.0 or newer on this PC (close Blender first)"; Types: full custom
 ; Fusion is listed only when Fusion Studio is installed or has run on this PC (IsFusionPresent).
-Name: "fusion"; Description: "Fusion Studio Fuses: MonoFX DOF (restart Fusion afterwards)"; Types: full custom; Check: IsFusionPresent
+Name: "fusion"; Description: "Fusion Studio Fuses: MonoFX DOF and Motion Blur (restart Fusion afterwards)"; Types: full custom; Check: IsFusionPresent
 
 [Files]
 ; Source = repo root (chạy ISCC từ repo root)

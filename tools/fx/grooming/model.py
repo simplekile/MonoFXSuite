@@ -17,7 +17,7 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 12     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
+SCHEMA = 13     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" layers; 5: one 0..1 mask, blend modes;
                 # 6: density layers, each with its own number and its own mask stack; 7 (v0.2b): a lock's control
                 # points (`spine`, `handles`) and drawn locks (`source` "drawn": `curve`, `width_cm`, `thick_cm`,
                 # `taper`); also 7 (v0.2b is not released): a lock's `tilt` per handle, absent = no tilt;
@@ -32,7 +32,8 @@ SCHEMA = 12     # 2: `masks` (v0.2a); 3: fill layers, folders; 4: only "= D" lay
                 # Measure locks), with `centre`, the card's section centre per station (the outline's rays start there; a
                 # record without it reads 0 0, the spine). A schema 10 file has none: every lock follows its card
                 # 12 (t165 round 3): a Loop record's `rails` (the card's lengthwise edges, `Measured.rails`); a schema 11
-                # file has none. The v0.4 line's rig record, planned as 12, moves to 13
+                # file has none. The v0.4 line's rig record, planned as 12, moves to 14 (the lead, 2026-12-09)
+                # 13 (t166 Quick shade): a lock's / group's `viewport_color` override [r, g, b]; a schema 12 file has none
 
 # Built-in defaults: the bottom of the resolution chain (defaults -> data.defaults -> group -> lock).
 BUILTIN_DEFAULTS: dict[str, float] = {
@@ -68,6 +69,19 @@ SETTING_KEYS: tuple[str, ...] = tuple(BUILTIN_DEFAULTS)
 # (`effects.clean_section`), read by the base Section shape effect. Resolved like the others (built-in ->
 # defaults -> group -> lock) by `GroomData.resolve_section`; `resolve` gives the numbers only.
 SECTION_SETTING = "section"
+# Schema 13 (t166 Quick shade, the lead's OK 2026-12-09): a lock's or group's viewport colour, [r, g, b] in 0..1. While
+# Quick shade is on it is the hair colour of the locks it reaches (lock > group > none: absent = the groom's hair
+# colour, no tint). View only: in no lock's key, never published into the hair.
+VIEWPORT_COLOR_SETTING = "viewport_color"
+
+
+def clean_viewport_color(v: Any) -> tuple[float, float, float] | None:
+    """[r, g, b] of finite numbers, clamped to 0..1; anything else None."""
+    if not isinstance(v, (list, tuple)) or len(v) != 3:
+        return None
+    if not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v):
+        return None
+    return tuple(min(max(float(c), 0.0), 1.0) for c in v)
 
 
 def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -83,13 +97,17 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
             spec = fx.clean_section(v)
             if spec is not None:
                 out[k] = spec
+        elif k == VIEWPORT_COLOR_SETTING:
+            rgb = clean_viewport_color(v)
+            if rgb is not None:
+                out[k] = list(rgb)
     return out
 
 
 def numeric(overrides: dict[str, Any]) -> dict[str, float]:
     """The numeric settings of an overrides dict (`section` left out): what code that formats settings as numbers
     iterates."""
-    return {k: v for k, v in overrides.items() if k != SECTION_SETTING}
+    return {k: v for k, v in overrides.items() if k not in (SECTION_SETTING, VIEWPORT_COLOR_SETTING)}
 
 
 @dataclass
@@ -350,6 +368,55 @@ class Measured:
         if out is None:
             raise ValueError("not a measured lock record")
         return out
+
+
+def measured_raw(m: "Measured") -> dict:
+    """A record as stored: `method`, `note`, `rails` only when set (t165: a record made before stays as it was)."""
+    out = asdict(m)
+    for name in ("method", "note", "rails"):
+        if not out.get(name):
+            out.pop(name, None)
+    return out
+
+
+_MEASURED_TEXT: dict[int, tuple] = {}     # id(record) -> (record, its JSON): records are never changed in place
+_MEASURED_READ: list = []                 # [(text, {lock id: record})], the last ones read
+
+
+def measured_text(data: "GroomData") -> str:
+    """t169: the measured locks' records, by lock id, as `config.MEASURED_PARM` stores them ("" when no lock is
+    measured). Each record's JSON is made once (a record is replaced whole, never changed in place)."""
+    rows = []
+    for lk in sorted(data.locks, key=lambda x: x.id):
+        m = lk.measured
+        if m is None or lk.source != config.SOURCE_MESH:
+            continue
+        hit = _MEASURED_TEXT.get(id(m))
+        if hit is None or hit[0] is not m:
+            if len(_MEASURED_TEXT) > 4096:
+                _MEASURED_TEXT.clear()
+            hit = (m, json.dumps(measured_raw(m), ensure_ascii=False, sort_keys=True))
+            _MEASURED_TEXT[id(m)] = hit
+        rows.append('"%d": %s' % (lk.id, hit[1]))
+    return "{\n" + ",\n".join(rows) + "\n}" if rows else ""
+
+
+def measured_records(text: str) -> dict:
+    """The records of a `measured_text` by lock id (kept for the last few texts read: the same objects come back,
+    so `measured_text` finds their JSON made)."""
+    for t, recs in _MEASURED_READ:
+        if t == text:
+            return recs
+    raw = json.loads(text)
+    recs = {}
+    for k, v in raw.items():
+        m = clean_measured(v)
+        if m is not None:
+            recs[int(k)] = m
+            _MEASURED_TEXT[id(m)] = (m, json.dumps(measured_raw(m), ensure_ascii=False, sort_keys=True))
+    _MEASURED_READ.insert(0, (text, recs))
+    del _MEASURED_READ[4:]
+    return recs
 
 
 def clean_measured(raw) -> "Measured | None":
@@ -1067,6 +1134,18 @@ class GroomData:
         out.update(numeric(lk.overrides))
         return out
 
+    def resolve_viewport_color(self, lock_id: int) -> tuple[float, float, float] | None:
+        """The lock's viewport colour (schema 13): its own, else its group's, else None (no tint)."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        g = self.group(lk.group)
+        for level in (lk.overrides, g.overrides if g is not None else {}):
+            rgb = clean_viewport_color(level.get(VIEWPORT_COLOR_SETTING))
+            if rgb is not None:
+                return rgb
+        return None
+
     def resolve_section(self, lock_id: int) -> dict:
         """The lock's `section` setting (Q10): built-in (today's section, `effects.section_auto`), then defaults,
         then its group, then itself. A spec naming a drawn outline that is gone reads as today's section."""
@@ -1409,7 +1488,9 @@ class GroomData:
         self.sections.remove(s)
 
     # ---- (de)serialise ----
-    def to_json(self) -> str:
+    def to_json(self, measured: bool = True) -> str:
+        """`measured` False: without the measured records (t169: they live in `config.MEASURED_PARM`,
+        `measured_text`)."""
         out = asdict(self)
         for o in out.get("orphans", []):
             if o.get("root") is None:
@@ -1417,7 +1498,7 @@ class GroomData:
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
-            if lk.get("measured") is None:
+            if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
                 for name in ("method", "note", "rails"):   # t165: only when set (a record made before stays as it was)
@@ -1426,14 +1507,23 @@ class GroomData:
         return json.dumps(out, ensure_ascii=False, sort_keys=True, indent=1, default=_json_default)
 
     @classmethod
-    def from_json(cls, text: str | None, legacy: dict | None = None) -> "GroomData":
+    def from_json(cls, text: str | None, legacy: dict | None = None, measured: str | None = None) -> "GroomData":
         """`legacy`: the node's v0.2b parms the base effects take when an older `groom_data` is migrated
         (config.LEGACY_EFFECT_PARMS keys; their defaults when None). A stored stack of a kind or field this build
-        does not know raises `effects.NewerEffect` (a ValueError), as a newer schema does."""
+        does not know raises `effects.NewerEffect` (a ValueError), as a newer schema does. `measured`: the
+        records stored apart (`measured_text`); a text that is not empty gives every lock of the mesh its record
+        there (none when it has none), "" or None leaves the records `text` holds (data stored before t169)."""
         if not text or not text.strip():
-            return cls()
-        raw = migrate(json.loads(text), legacy)
-        out = cls._from_raw(raw)
+            out = cls()
+        else:
+            raw = migrate(json.loads(text), legacy)
+            out = cls._from_raw(raw)
+        if measured and measured.strip():
+            recs = measured_records(measured)
+            for lk in out.locks:
+                lk.measured = recs.get(lk.id) if lk.source == config.SOURCE_MESH else None
+        if not text or not text.strip():
+            return out
         for lk in out.locks:            # a drawn lock saved before `drawn_curve`: as drawn = as it is now
             if lk.drawn and not lk.drawn_curve:
                 lk.drawn_curve = list(lk.curve)
@@ -1585,6 +1675,11 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
         # 11 -> 12 (t165 round 3): a Loop record may hold `rails`; a schema 11 file has none, so only the number changes
         raw = dict(raw)
         raw["schema"] = 12
+    if int(raw.get("schema", 12)) < 13:
+        # 12 -> 13 (t166): a lock's or group's `viewport_color` is new; a schema 12 file has none, so only the number
+        # changes and the groom reads the same
+        raw = dict(raw)
+        raw["schema"] = 13
     return raw
 
 
@@ -1787,7 +1882,7 @@ def dropped_text(names: list[str], converted: list[str] | None = None) -> str:
 
 
 __all__ = [
-    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "GroomData", "migrate", "legacy_parms", "numeric",

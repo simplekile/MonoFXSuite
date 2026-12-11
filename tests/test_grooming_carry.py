@@ -55,3 +55,69 @@ def test_pick_strands_spreads_evenly():
     assert list(carry.pick_strands([3] * 5, 10)) == [0, 1, 2, 3, 4]
     got = carry.pick_strands([3] * 1000, 48)
     assert len(got) == 48 and got[0] == 0 and got[-1] == 999
+
+
+def _lock(S, n_strands=48, per=40, half_w=0.6, half_b=0.2, seed=3):
+    """Strands and an outline round spine S: offsets across inside a half_w x half_b ellipse, the outline its rim."""
+    rng = np.random.default_rng(seed)
+    T, W, B = carry.frames(S)
+    su = carry.shares(S)
+    u = np.linspace(0.0, 1.0, per)
+    P = np.stack([np.interp(u, su, S[:, j]) for j in range(3)], axis=1)
+    Wu = np.stack([np.interp(u, su, W[:, j]) for j in range(3)], axis=1)
+    Bu = np.stack([np.interp(u, su, B[:, j]) for j in range(3)], axis=1)
+    strands = []
+    for _ in range(n_strands):
+        a, r = rng.uniform(0, 2 * math.pi), math.sqrt(rng.uniform(0, 1)) * 0.9
+        strands.append(P + Wu * (half_w * r * math.cos(a)) + Bu * (half_b * r * math.sin(a)))
+    ring = np.linspace(0, 2 * math.pi, 24, endpoint=False)
+    rim = np.concatenate([P + Wu * (half_w * math.cos(a)) + Bu * (half_b * math.sin(a)) for a in ring])
+    return np.concatenate(strands), [per] * n_strands, rim
+
+
+def _arc(n=49, length=20.0, turn=0.0):
+    """A spine of `length` bent into an arc turning `turn` radians in the xy plane (0: straight along x)."""
+    s = np.linspace(0.0, length, n)
+    if abs(turn) < 1e-9:
+        return np.stack([s, np.zeros(n), np.zeros(n)], axis=1)
+    R = length / turn
+    return np.stack([R * np.sin(s / R), R * (1 - np.cos(s / R)), np.zeros(n)], axis=1)
+
+
+def _near(X, Y):
+    return np.min(np.linalg.norm(X[:, None, :] - Y[None], axis=2), axis=1)
+
+
+def test_a_large_bend_keeps_the_strands_inside_the_carried_outline():
+    """t172: a lock bent into a 200 deg hook: each carried strand point stays as close to the carried spine as it was
+    to the bound one (offsets across kept), so inside the carried outline."""
+    S0 = _arc(turn=0.3)
+    X, counts, rim = _lock(S0)
+    hair, outline = carry.bind(X, S0, lines=counts), carry.bind(rim, S0)
+    S1 = _arc(turn=math.radians(200))
+    H1, O1 = carry.place(hair, S1, S0), carry.place(outline, S1, S0)
+    # across distance kept: distance to the new spine equals the bound offset's across size
+    across = np.linalg.norm(hair.off[:, 1:], axis=1)
+    fine = np.stack([np.interp(np.linspace(0, 1, 2000), carry.shares(S1), S1[:, j]) for j in range(3)], axis=1)
+    assert np.abs(_near(H1, fine) - across).max() < 0.02
+    # every carried strand point lies within the carried outline's reach across (0.6 cm half width)
+    assert _near(H1, fine).max() <= 0.6 + 1e-6
+    assert carry.fits(carry.bind(H1, S1, lines=counts), carry.bind(O1, S1))
+
+
+def test_strands_of_another_shape_do_not_fit_the_lock():
+    """t172: the cache's newest strands of a lock edited in Mesh display are its older shape: they do not fit the
+    spine now and are not carried (hair_bang_01: kinked strands far off the carried outline)."""
+    old = _arc(turn=0.2)
+    X, counts, _rim = _lock(old)
+    now = old.copy()
+    now[:, 1] += 3.0 * np.sin(np.linspace(0, math.pi, len(now)))      # the middle moved 3 cm across
+    _x, _c, rim_now = _lock(now)
+    outline = carry.bind(rim_now, now)
+    assert not carry.fits(carry.bind(X, now, lines=counts), outline)
+    # its own strands fit, and so do strands moved by less than the lock's size
+    own, own_c, _r = _lock(now, seed=4)
+    assert carry.fits(carry.bind(own, now, lines=own_c), outline)
+    assert carry.fits(carry.bind(X, old, lines=counts), carry.bind(_lock(old)[2], old))
+    # nothing to judge by: they fit
+    assert carry.fits(carry.bind(X, now, lines=counts), carry.bind(np.zeros((0, 3)), now))

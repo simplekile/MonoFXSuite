@@ -164,6 +164,19 @@ def test_field_change(rec):
     assert pk.field_change("nothing", 1, rec) == {}
 
 
+def test_field_echo_tells_houdinis_echo_from_a_refused_value(rec):
+    """t172c: the toolbar's own write of the record's value comes back as a parm change; it must show nothing again
+    (showing again for it looped: CPU high, the status line flickering, Edit points idle)."""
+    assert pk.field_echo("taper", rec.taper, rec) and pk.field_echo("taper", str(rec.taper), rec)
+    assert pk.field_echo("width", rec.width_cm, rec) and pk.field_echo("thickness", rec.thick_cm, rec)
+    assert pk.field_echo("drag_mode", 0, rec)                     # move, as the record has
+    rec.taper = 1.0
+    assert pk.field_change("taper", 5, rec) == {} and not pk.field_echo("taper", 5, rec)   # refused: shown again
+    assert not pk.field_echo("taper", "abc", rec) and not pk.field_echo("taper", float("nan"), rec)
+    assert not pk.field_echo("width", 3.0, rec) and not pk.field_echo("nothing", 1, rec)
+    assert not pk.field_echo("drag_mode", 1, rec)
+
+
 def test_no_hou_no_qt():
     import sys
     assert "hou" not in pk.__dict__
@@ -572,3 +585,86 @@ def test_double_click_in_edit_switches_to_another_lock_the_user_2026_12_09():
 def test_the_hud_names_the_double_click_switch():
     rows = {r.get("id"): r for r in pk.hud_template("points", pk.STEP_EDIT)["rows"]}
     assert rows["solo"]["label"] == "Edit another lock" and rows["solo"]["key"] == "double-click"
+
+
+# t173 f1: Pick through walks only on a click again with nothing changed since, so one gesture writes focus once.
+def _clicked(lock, step=pk.STEP_SELECT, at=(100.0, 50.0)):
+    rec = pk.click_record(at, lock, step)
+    rec["picks"], rec["step"] = pk.Picks([lock] if lock is not None else []), step
+    return rec
+
+
+def test_click_walk_again_at_the_spot_walks_behind():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (101.0, 52.0), pk.STEP_SELECT, pk.Picks([32])) == 32
+
+
+def test_click_walk_needs_the_spot():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (104.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+
+
+def test_click_walk_not_after_the_picks_changed():
+    # b7h: a double-click on B minutes after a click at the same spot; Edit, Esc, undo in between
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([31])) is None
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([])) is None
+
+
+def test_click_walk_not_in_another_step():
+    rec = _clicked(32)
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_EDIT, pk.Picks([32])) is None
+
+
+def test_click_walk_not_before_the_click_was_written():
+    rec = pk.click_record((100.0, 50.0), 32, pk.STEP_SELECT)      # no picks yet: the click never finished
+    assert pk.click_walk(rec, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+    assert pk.click_walk(None, (100.0, 50.0), pk.STEP_SELECT, pk.Picks([32])) is None
+
+
+def test_click_record_keeps_its_own_picks():
+    picks = pk.Picks([32])
+    rec = pk.click_record((1, 2), 32, pk.STEP_SELECT, picks)
+    picks.locks.append(5)
+    assert rec["picks"] == pk.Picks([32]) and rec["at"] == (1.0, 2.0)
+
+
+def test_double_click_forgets_the_last_click():
+    """The state drops `last_click` on a double-click (its two clicks are one gesture)."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    body = text[text.index("def onMouseDoubleClickEvent"):text.index("def _ray")]
+    assert 'LIVE.pop("last_click", None)' in body
+    assert "pk.click_walk(" in text and 'last["picks"], last["step"] = self.picks.copy()' in text
+
+
+
+def test_a_press_refreshes_without_writing_the_view():
+    """t173 f1: after an undo the deferred refresh may not have run by the next press; that press refreshed and wrote
+    focus to the undone picks, and its click wrote focus again 6 ms later. The press now refreshes without the view
+    (`view_due`); the click's pick or the end of the gesture writes it once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    assert text.count("self.refresh(view=False)") == 2      # the press, and a step event (b7h, below)
+    refresh = text[text.index("    def refresh(self, view"):text.index("    def pickable")]
+    assert "if view:" in refresh and "self.view_due = True" in refresh
+    write = text[text.index("    def _write_picks"):text.index("    def _write_picks") + 1600]
+    assert write.index("self.view_due = False") < write.index("self._apply_view()")
+    release = text[text.index("    def _release"):text.index("    def _view_if_due")]
+    assert "self._view_if_due()" in release.split("finally:")[-1]
+
+
+def test_a_step_event_reads_a_pending_undo_before_it_writes_the_view():
+    """t173 f1 (b7h, main after #95): an undo's refresh waits for the next input (hdefereval). An Esc acting before it
+    stepped on the old picks, the refresh wrote focus again and the double-click after it a third time (focus 31 then
+    32 0.14 s apart). A step event reads what is pending without the view, and writes the view once."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_points_state.py"
+    text = src.read_text(encoding="utf-8")
+    body = text[text.index("    def _step_event(self"):text.index("    def _step_event_now(self")]
+    assert body.index("self.refresh(view=False)") < body.index("self._step_event_now(")
+    assert "self._view_if_due()" in body.split("finally:")[-1]
+    view = text[text.index("    def _apply_view(self"):text.index("    def _key_pick(self")]
+    assert view.index("self.view_due = False") < view.index("pv.view_rule(")

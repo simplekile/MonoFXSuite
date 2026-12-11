@@ -1666,3 +1666,22 @@ def test_spread_shows_no_limit_for_a_baked_lock(app, prefs) -> None:
     assert len(adapter.writes) == n + 1 and adapter.read_data(None).lock(1).overrides["spread_cm"] == 2.0
     ui.close()
 
+
+
+def test_split_based_numbers_read_as_pending_while_the_split_catches_up(env) -> None:
+    """t169f: a Mesh display edit leaves the Territory split to catch up; the strand counts on the rows and the measured
+    Strands / Thin under floating mesh read as pending meanwhile, and come back once it has caught up (the poll sees it)."""
+    adapter, view, c = env
+    adapter.behind = True
+    adapter.split_behind = lambda node: adapter.behind
+    c.refresh()
+    c.select(ctl.SEL_LOCKS, [1])
+    rows = [r for r in view.tree if r.get("strands") is not None]
+    assert rows and all(r.get("pending") for r in rows)
+    cells = dict(view.props["measured"])
+    assert cells["Strands"] == "1,000 " + ctl.PENDING_WORD
+    assert dict(ctl._floating_row(2.4, True)) == {"Thin under floating mesh": "2.4 cm² " + ctl.PENDING_WORD}
+    adapter.behind = False
+    c.poll()
+    assert not any(r.get("pending") for r in view.tree)
+    assert dict(view.props["measured"])["Strands"] == "1,000"

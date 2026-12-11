@@ -378,6 +378,8 @@ class _RawNode:
         self.p = _RawParm()
 
     def parm(self, name):
+        if name == config.MEASURED_PARM:      # t169: a node of an HDA without it keeps everything in groom_data
+            return None
         assert name == config.DATA_PARM
         return self.p
 

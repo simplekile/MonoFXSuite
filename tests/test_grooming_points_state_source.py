@@ -186,3 +186,38 @@ def test_the_toolbar_is_bound_from_points_keys_and_calls_the_panel():
     assert "pk.toolbar_change(" in changed and "gw.toolbar(*call)" in changed
     shown = _method("PointsTool", "_show_toolbar")
     assert "_setCurrentStateParm" in shown and "pk.toolbar_visible(" in shown and "pk.toolbar_enabled(" in shown
+
+
+def test_the_tools_line_is_the_states_prompt_sent_when_it_changes():
+    """t172 (the user: Houdini's status line flickers while Edit points is on): the tool's line is the viewer state's
+    prompt (`setPromptMessage`, which Houdini keeps while the state runs), sent only when its text changes and cleared
+    when the state closes; `show()` never writes the status message, which Houdini's own prompt took turns with."""
+    show = _method("PointsTool", "show")
+    assert "setStatusMessage" not in show and "self._prompt(pk.status_text(" in show
+    prompt = _method("PointsTool", "_prompt")
+    assert "if text == self.prompt:" in prompt and "setPromptMessage(text, hou.promptMessageType.Prompt)" in prompt
+    assert prompt.index("if text == self.prompt:") < prompt.index("setPromptMessage")
+    assert "clearPromptMessage()" in _method("PointsTool", "_close")
+    assert "self.prompt = None" in _method("PointsTool", "__init__")
+
+
+def test_an_idle_draw_does_not_empty_the_rings_again_every_time():
+    """t172c (CPU high with Edit points idle): outside Section the rings and grips were set to a new empty geometry on
+    every draw. They are emptied once (`ring_key` "empty") and drawn again when Section's key changes."""
+    draw = _method("PointsTool", "onDraw")
+    assert "elif self.ring_key != 'empty':" in draw
+    assert draw.index("elif self.ring_key != 'empty':") < draw.index("self.d_rings.setGeometry(hou.Geometry())")
+    assert "self.ring_key = 'empty'" in draw
+
+
+def test_an_echo_of_the_toolbars_own_write_shows_nothing_again():
+    """t172c (measured in GUI Houdini, Edit points idle): `show()` wrote the hidden Tip taper field, Houdini sent it
+    back as `onParmChangeEvent`, and the state showed again for it: ~225 events and 19 shows a second. An echo
+    (`points_keys.field_echo`) queues no show, and `_show_toolbar` writes a parm only when its text changed."""
+    ev = _method("PointsTool", "onParmChangeEvent")
+    assert "echo = pk.field_echo(name, value, pk.STATE)" in ev
+    assert "elif not echo:" in ev and ev.count("self.queue_show()") == 3
+    bar = _method("PointsTool", "_show_toolbar")
+    assert "if self.bar_put.get(name) == text:" in bar and "self.bar_put[name] = text" in bar
+    assert bar.index("if self.bar_put.get(name) == text:") < bar.index("put(name, text)")
+    assert "self.bar_put: dict = {}" in _method("PointsTool", "__init__")

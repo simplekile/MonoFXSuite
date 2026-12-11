@@ -55,7 +55,8 @@ def _masks():
 
 
 def _read(node) -> model.GroomData:
-    return model.GroomData.from_json(node.parm(config.DATA_PARM).unexpandedString())
+    from apps.houdini import grooming_store
+    return grooming_store.read(node)
 
 
 def _label(key: str) -> str:

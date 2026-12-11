@@ -732,6 +732,9 @@ class LayersMixin:
                 f"{_gb(use.get('undo_bytes', 0))} GB")
         if use.get("capture_bytes"):
             text += f". Deform captures {_gb(use['capture_bytes'])} GB (outside the limit)"
+        if use.get("side"):
+            text += (f". Other caches {_gb(use.get('side_bytes', 0))} GB, each with its own cap"
+                     f" (outside the limit, {_gb(use.get('side_cap_bytes', 0))} GB at most beside the splits and merges)")
         if use.get("dropped"):
             text += f". {use['dropped']} dropped: an undo past them grows the hair again"
         return text
@@ -753,6 +756,9 @@ class LayersMixin:
                 ("Earlier", f"{use.get('undo_states', 0)} states, {_gb(use.get('undo_bytes', 0))} GB")]
         if use.get("capture_bytes"):
             rows.append(("Captures", f"{_gb(use['capture_bytes'])} GB (outside the limit)"))
+        for side in use.get("side") or ():      # t169f: fixed caps of their own, outside the limit
+            cap = f"at most {_gb(side['cap'])} GB" if side.get("cap") else f"at most {side.get('count', '')}"
+            rows.append((side["name"], f"{_gb(side['bytes'])} GB, {cap} (outside the limit)"))
         if use.get("dropped"):
             rows.append(("Dropped", f"{use['dropped']}: an undo past them grows the hair again"))
         return rows

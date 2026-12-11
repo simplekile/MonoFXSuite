@@ -498,6 +498,29 @@ def click_lock(step: str, picks: Picks, hit: int | None, shift: bool = False, ct
     return Picks(locks, picks.handles), ""
 
 
+CLICK_AGAIN_PX = 3.0     # Pick through: a click this near the last one is "again at this spot"
+
+
+def click_record(mouse, lock: int | None, step: str, picks: Picks | None = None) -> dict:
+    """What a click on hair leaves for the next one (`click_walk`): where, the lock it hit, the step and the picks it
+    left (None until written: then the next click never walks)."""
+    return {"at": (float(mouse[0]), float(mouse[1])), "lock": lock, "step": step,
+            "picks": None if picks is None else picks.copy()}
+
+
+def click_walk(last: dict | None, mouse, step: str, picks: Picks):
+    """Pick through: the lock a click at `mouse` walks past (the next one behind it), or None (the front one). Only a
+    click again at the last click's spot, with nothing changed since: the same step and the picks that click left.
+    t173 f1: the record never expired, so a double-click on a spot clicked minutes before walked on its first click
+    (focus to the lock behind, or none) and the double-click then edited the front lock: two focus writes 4 ms apart."""
+    if not last or last.get("picks") is None or last.get("step") != step or last["picks"] != picks:
+        return None
+    x, y = last["at"]
+    if abs(x - float(mouse[0])) > CLICK_AGAIN_PX or abs(y - float(mouse[1])) > CLICK_AGAIN_PX:
+        return None
+    return last["lock"]
+
+
 def click_handle(picks: Picks, lock: int, k: int, shift: bool = False, ctrl: bool = False) -> Picks:
     """A click on handle k of lock `lock` (an edited lock) in Edit: the handles picked by the modifiers."""
     if int(lock) not in picks.locks:
@@ -1080,6 +1103,29 @@ def field_change(parm: str, value, rec: ToolRecord) -> dict:
         return {}
     new = normal_fields({field: value}, rec)[field]
     return {} if math.isclose(new, getattr(rec, field), abs_tol=1e-6) else {field: new}
+
+
+def field_echo(parm: str, value, rec: ToolRecord) -> bool:
+    """t172c: True when a bar parm's change is Houdini echoing what the record already holds (the state's own write
+    of the toolbar, `_show_toolbar`), not something to show again. False for a value the record refused (a taper of
+    5 kept at 1: the toolbar must show the true value again) and for parms that are not fields.
+    The user saw Houdini's CPU high and its status line flicker with Edit points idle. The hidden Tip taper field,
+    written on every show, came back as a parm change of the same value, and the state showed again for it: ~225
+    events a second, 19 shows a second (each a viewport and HUD redraw)."""
+    if parm == "drag_mode":
+        try:
+            i = int(round(float(value)))
+        except (TypeError, ValueError):
+            i = MODES.index(value) if value in MODES else -1
+        return 0 <= i < len(MODES) and MODES[i] == rec.mode
+    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper"}.get(parm)
+    if field is None:
+        return False
+    try:
+        given = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(given) and math.isclose(given, float(getattr(rec, field)), abs_tol=1e-6)
 
 
 # ---- the operation toolbar (W1, P3 T, notes 1, 2, 16, 29): the four tools, then the tool's own parameters ----

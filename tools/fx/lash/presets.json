@@ -1,5 +1,7 @@
 {
- "YN": {
+ "winged": {
+  "label": "Winged",
+  "source": "YN (AOV)",
   "eye_width_cm": 3.255,
   "upper": {
    "count": 160,
@@ -408,7 +410,9 @@
    ]
   }
  },
- "LD": {
+ "natural": {
+  "label": "Natural",
+  "source": "LD (AOV)",
   "eye_width_cm": 2.753,
   "upper": {
    "count": 140,
@@ -817,7 +821,9 @@
    ]
   }
  },
- "Su": {
+ "short_dense": {
+  "label": "Short Dense",
+  "source": "Su (AOV)",
   "eye_width_cm": 2.581,
   "upper": {
    "count": 254,
@@ -1226,7 +1232,9 @@
    ]
   }
  },
- "ShaJia": {
+ "subtle": {
+  "label": "Subtle",
+  "source": "ShaJia (AOV)",
   "eye_width_cm": 4.09,
   "upper": {
    "count": 120,
@@ -1635,7 +1643,9 @@
    ]
   }
  },
- "ALS": {
+ "doll": {
+  "label": "Doll",
+  "source": "ALS (AOV)",
   "eye_width_cm": 4.469,
   "upper": {
    "count": 185,

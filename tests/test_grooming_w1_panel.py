@@ -183,6 +183,7 @@ def test_the_poll_draws_the_overlays_again_after_a_viewer_state_change(app, pref
         n = len(drawn)
         assert not c.poll_overlays() and len(drawn) == n      # drawn and enabled: left alone
         for step in ("enter Edit points", "Esc to Select", "Esc out of the state"):
+            adapter.viewer_states = lambda step=step: (step,)     # each step is a viewer state change
             lost[0] = True
             c.poll()
             assert drawn[-1] == (True, "off") and not lost[0], step
@@ -196,5 +197,34 @@ def test_the_poll_draws_the_overlays_again_after_a_viewer_state_change(app, pref
         lost[0] = True
         n = len(drawn)
         assert not c.poll_overlays() and len(drawn) == n
+    finally:
+        ui.close()
+
+
+def test_overlays_a_viewer_keeps_disabling_are_not_redrawn_on_every_poll(app, prefs) -> None:  # noqa: F811
+    """t172c (the user: Houdini's CPU high and its status line flickering while Edit points sat idle): drawables the
+    viewer disables again at once were copied and drawn again on every poll tick. At most OVERLAY_RETRIES in a row for
+    one viewer state; a state change, or overlays that stayed drawn once, let the poll try again."""
+    adapter, ui, c = _panel(app)
+    try:
+        drawn = []
+        adapter.set_overlays = lambda node, scalp, source: drawn.append((scalp, source))
+        adapter.overlays_lost = lambda node: True                # disabled again whatever is done
+        states = ["edit"]
+        adapter.viewer_states = lambda: tuple(states)
+        c.set_overlay("scalp", True)
+        n = len(drawn)
+        for _tick in range(20):
+            c.poll()
+        assert len(drawn) - n == c.OVERLAY_RETRIES
+        states[0] = "select"                                     # a real state change: drawn again
+        c.poll()
+        assert len(drawn) - n == c.OVERLAY_RETRIES + 1
+        adapter.overlays_lost = lambda node: False               # they stayed: the count starts again
+        c.poll()
+        adapter.overlays_lost = lambda node: True
+        for _tick in range(20):
+            c.poll()
+        assert len(drawn) - n == 2 * c.OVERLAY_RETRIES + 1
     finally:
         ui.close()

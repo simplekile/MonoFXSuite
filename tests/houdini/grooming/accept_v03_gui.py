@@ -27,10 +27,13 @@ import time
 import traceback
 
 SUITE = os.environ["ACCEPT_SUITE"].replace("\\", "/")
+HANG_S = int(os.environ.get("ACCEPT_HANG_S", "150"))   # the main thread not back in the harness this long: hung
+WATCHDOG_S = int(os.environ.get("ACCEPT_WATCHDOG_S", "660"))   # 11 min: under the runner's 12
 SCENE = os.environ["ACCEPT_SCENE"].replace("\\", "/")
 OUT = os.environ["ACCEPT_OUT"].replace("\\", "/")
 RUN = os.environ.get("ACCEPT_RUN", "full")
 ONLY = [s for s in os.environ.get("ACCEPT_STEPS", "").split(",") if s]
+SKIP = [s for s in os.environ.get("ACCEPT_SKIP", "").split(",") if s]   # t173: steps another entry owns
 SHOTS = OUT + "/shots"
 os.makedirs(SHOTS, exist_ok=True)
 sys.stderr = open(OUT + "/stderr.txt", "a", encoding="utf-8", buffering=1)
@@ -44,7 +47,11 @@ import numpy as np  # noqa: E402
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 import accept_lib as lib  # noqa: E402
-import real_input as ri  # noqa: E402
+API = os.environ.get("ACCEPT_INPUT") == "api"   # t173: Qt events to Houdini's widgets, the OS untouched
+if API:
+    import qt_input as ri  # noqa: E402
+else:
+    import real_input as ri  # noqa: E402
 
 T0 = time.perf_counter()
 app = QtWidgets.QApplication.instance()
@@ -66,18 +73,32 @@ def now():
     return round(time.perf_counter() - T0, 4)
 
 
+def _plain(v):
+    """JSON-safe: dict keys as text (a tuple key, e.g. a (lock, k) ring, made json.dump raise and the run hang)."""
+    if isinstance(v, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
+
+
 def log(what, **kw):
     kw.update(t=now(), what=what)
     try:
-        LOGF.write(json.dumps(kw, default=str) + "\n")
+        LOGF.write(json.dumps(_plain(kw), default=str) + "\n")
         LOGF.flush()
     except Exception:
         pass
 
 
 def save():
+    try:
+        text = json.dumps(_plain(RES), indent=1, default=str)
+    except Exception:                        # never let the report stop the run: DONE must still come
+        text = json.dumps({"save_error": traceback.format_exc()[-1500:],
+                           "failed": [n for n, c in RES.get("checks", {}).items() if not c.get("ok")]})
     with open(OUT + "/accept_gui.json", "w", encoding="utf-8") as fh:
-        json.dump(RES, fh, indent=1, default=str)
+        fh.write(text)
 
 
 def _plain(v):
@@ -342,6 +363,8 @@ def keys_since(t):
 
 # ------------------------------------------------------------------------------------------------ real input
 def qcur():
+    if API:
+        return ri.logical_cursor()
     p = QtGui.QCursor.pos()
     return (float(p.x()), float(p.y()))
 
@@ -373,12 +396,23 @@ def g_click(gp, mods=(), settle=700, hover_ms=120):
 def g_double(gp, settle=900):
     yield from g_move(gp)
     yield 150
-    for _ in range(2):
-        ri.button(True)
-        yield 45
-        ri.button(False)
-        yield 70
+    if API:                         # one call: the time between two timed presses is the machine's load, not ours
+        ri.double_click()
+        yield 120
+    else:
+        for _ in range(2):
+            ri.button(True)
+            yield 45
+            ri.button(False)
+            yield 70
     yield settle
+
+
+def wait_until(cond, ms=4000, every=100):
+    """Ticks until `cond()` is true or `ms` passed: a fixed settle was too short on a loaded machine (t173 v02b_api9)."""
+    end = time.perf_counter() + ms / 1000.0
+    while not cond() and time.perf_counter() < end:
+        yield every
 
 
 def g_drag(pts, mods=(), ms=18, settle=1100, mid_mods=()):
@@ -421,7 +455,15 @@ def quiet_spot():
     on = S["ui"]._stack_on
     if on.isVisible() and on.width() > 20:
         return on, 0.6, 0.5
-    return S["ui"].findChild(QtWidgets.QMenuBar, "MenuBar"), 0.97, 0.5
+    bar = S["ui"].findChild(QtWidgets.QMenuBar, "MenuBar")
+    row = bar.parentWidget() or S["ui"]
+    # the menu bar is only as wide as its menus (a click at its right end opened Help, and every key after went to
+    # that menu): a spot on the row beside it where no child widget is
+    for fx in (0.97, 0.9, 0.8, 0.7, 0.6, 0.5):
+        pt = QtCore.QPoint(int(row.width() * fx), int(row.height() * 0.5))
+        if row.childAt(pt) is None:
+            return row, fx, 0.5
+    raise RuntimeError("no free spot beside the panel's menu bar to give Houdini the focus")
 
 
 def g_activate():
@@ -454,15 +496,73 @@ class Done(Exception):
 
 
 def run_steps():
-    todo = [s for s in STEPS if RUN in s.runs and (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open",
-                                                                                                     "z_done"))]
+    todo = [s for s in STEPS if RUN in s.runs and s.__name__ not in SKIP and
+            (not ONLY or s.__name__ in ONLY or s.__name__ in ("s0_open", "z_done"))]
     it = iter(todo)
 
     def finish():
-        ri.release_all()
-        z = [s for s in STEPS if s.__name__ == "z_done"][0]
-        for _ in z():
+        if S.get("finished"):
+            return
+        S["finished"] = True
+        try:
+            ri.release_all()
+            z = [s for s in STEPS if s.__name__ == "z_done"][0]
+            for _ in z():
+                pass
+        except Exception:
+            log("finish_error", tb=traceback.format_exc()[-2500:])
+            log("DONE")
+            print("DONE", flush=True)
+
+    def watchdog():                          # a hard stop: whatever hangs, the log still ends with DONE
+        if not S.get("finished"):
+            RES["abort"] = f"watchdog after {WATCHDOG_S} s in {S.get('step')}"
+            log("abort", step=S.get("step"), why="watchdog")
+            S["abort"] = True
+            finish()
+    QtCore.QTimer.singleShot(WATCHDOG_S * 1000, watchdog)
+
+    import threading
+    main_id = threading.get_ident()          # set up from Houdini's main thread
+    S["tick"] = time.perf_counter()
+
+    def hung(why):
+        """The main thread stuck (a modal loop, a cook that never ends: t173 v02b_api8 sat 6 min in b7e): no timer
+        runs, so this thread fails the step, keeps the main thread's stack (`hang_stack.txt`: what it was doing, the
+        tool's code or the harness's), ends the log with DONE and closes Houdini instead of leaving the run stalled."""
+        S["finished"] = True
+        name = S.get("step")
+        try:
+            import faulthandler
+            with open(os.path.join(OUT, "hang_stack.txt"), "w", encoding="utf-8", newline="\n") as f:
+                faulthandler.dump_traceback(file=f, all_threads=True)
+        except Exception:
             pass
+        try:
+            frame = sys._current_frames().get(main_id)
+            stack = "".join(traceback.format_stack(frame))[-4000:] if frame is not None else "(no Python frame)"
+        except Exception:
+            stack = traceback.format_exc()[-1000:]
+        RES["abort"] = f"{name}: {why}"
+        log("abort", step=name, why=why, idle_s=round(time.perf_counter() - S["tick"], 1))
+        check(f"{name}_hung", False, why=why, main_stack=stack, ri_log=[list(e) for e in list(ri.LOG)[-12:]])
+        log("DONE")
+        print("DONE", flush=True)
+        os._exit(4)
+
+    def heartbeat():
+        end = time.perf_counter() + WATCHDOG_S + 30
+        while not S.get("finished"):
+            time.sleep(2.0)
+            if S.get("finished"):
+                return
+            idle = time.perf_counter() - S["tick"]
+            if idle > HANG_S:
+                return hung(f"main thread not back for {idle:.0f} s")
+            if time.perf_counter() > end:
+                return hung("main thread blocked: thread watchdog")
+    t = threading.Thread(target=heartbeat, name="accept_heartbeat", daemon=True)
+    t.start()
 
     def nxt():
         if S.get("abort"):
@@ -472,11 +572,13 @@ def run_steps():
         except StopIteration:
             return
         S["step"] = fn.__name__
+        S["tick"] = time.perf_counter()
         log("step", name=fn.__name__)
         gen = fn()
         t_step = time.perf_counter()
 
         def resume():
+            S["tick"] = time.perf_counter()
             try:
                 ms = next(gen)
             except StopIteration:
@@ -489,12 +591,17 @@ def run_steps():
                 save()
                 return QtCore.QTimer.singleShot(100, nxt)
             except Exception:
-                ri.release_all()
-                RES.setdefault("errors", []).append({"step": fn.__name__, "tb": traceback.format_exc()[-2500:]})
-                log("step_error", step=fn.__name__, tb=traceback.format_exc()[-2500:])
+                tb = traceback.format_exc()[-2500:]
+                try:
+                    ri.release_all()
+                    RES.setdefault("errors", []).append({"step": fn.__name__, "tb": tb})
+                    log("step_error", step=fn.__name__, tb=tb)
+                    # the step's checks that did not run count as one failed check, then the run goes on
+                    check(fn.__name__ + "_raised", False, error=tb.strip().splitlines()[-1])
+                except Exception:
+                    log("step_error_report_failed", step=fn.__name__)
                 if fn.__name__ == "s0_open":
                     S["abort"] = True
-                save()
                 return QtCore.QTimer.singleShot(300, nxt)
             QtCore.QTimer.singleShot(int(ms or 0), resume)
         resume()
@@ -576,7 +683,10 @@ def s0_open():
     look_at([A, B, C])
     # cursor calibration: physical = logical + offset on our screen
     cg = SECOND.geometry()
-    if not os.environ.get("ACCEPT_DRY"):
+    if API:
+        ri.set_viewport_widget(S["gl"])
+        ri.move(cg.center().x(), cg.center().y())
+    elif not os.environ.get("ACCEPT_DRY"):
         ri.user32.SetCursorPos(int(cg.center().x()), int(cg.center().y()))
     q = qcur()
     ri.OFFSET[:] = [int(cg.center().x()) - int(q[0]), int(cg.center().y()) - int(q[1])]
@@ -609,15 +719,34 @@ def _edit_one(lid):
     for _ in range(3):
         if S["pk"].STATE.tool == "points" and S["pk"].STATE.step == "edit":
             yield from g_move(empty_spot())
-            yield from g_key("esc", settle=900)
+            yield from g_key("esc", settle=300)
+            # a second Esc sent before the first is done steps on, from Select to nothing picked to the tool off
+            yield from wait_until(lambda: S["pk"].STATE.step != "edit")
     if S["pk"].STATE.tool != "points":
         S["node"].setSelected(True, clear_all_selected=True)
         yield from g_move(empty_spot())
         yield 200
         yield from g_key("enter", settle=1500)
+        yield from _api_enter()
         if S["pk"].STATE.step == "edit":
             yield from g_key("esc", settle=900)
-    yield from g_double(mid_hair(lid), settle=1400)
+    yield from g_double(mid_hair(lid), settle=600)
+    yield from wait_until(lambda: S["pk"].STATE.step == "edit" and picks().locks == [lid])
+
+
+def _api_enter():
+    """API runs: when the Qt Enter did not reach Houdini's hotkey (the real part checks that key), the node's state is
+    entered as Houdini's Enter does."""
+    if API and S["pk"].STATE.tool != "points":
+        viewer().enterCurrentNodeState()
+        yield 1500
+
+
+def _ensure_edit(lid):
+    """Edit on `lid` alone unless it already is (nothing sent then): a step run without the ones before it."""
+    pk = S["pk"]
+    if not (pk.STATE.tool == "points" and pk.STATE.step == "edit" and picks().locks == [lid]):
+        yield from _edit_one(lid)
 
 
 def _snap(lids):
@@ -817,7 +946,28 @@ def slider_point(sl, frac=None):
 
 
 def param_row(label):
-    return next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
+    row = next(w for w in props_widgets("_ParamRow") if w.slider.accessibleName() == label)
+    sl = row.slider
+    if API and hasattr(sl, "button_down"):
+        # the slider polls the button and the cursor itself (Windows' GetAsyncKeyState, QCursor.pos: "tests swap
+        # these two"): the virtual ones of qt_input
+        sl.button_down = ri.left_down
+        sl.cursor_x = lambda w=sl: w.mapFromGlobal(QtCore.QPoint(*map(int, ri.logical_cursor()))).x()
+    return row
+
+
+def _ensure_kink():
+    """p05 (a real QDrag) adds Kink in the real part; the API part's later steps add it here when it is missing."""
+    try:
+        there = FX.get("kink") is not None and eff(FX["kink"]) is not None
+    except Exception:
+        there = False
+    if not there:
+        yield from ensure_guide()
+        ids = effect_ids()
+        yield from g_click(widget_global(ui()._fx_tools["add"]), settle=500)
+        yield from g_menu_pick("Kink", settle=1500)
+        FX["kink"] = new_effect(ids)
 
 
 def props_widgets(cls_name, pred=lambda w: True):
@@ -975,13 +1125,17 @@ def p04_opacity_scrub():
     field = param_row("Opacity").field
     before = undo_labels()
     yield from g_click(widget_global(field), settle=300)
+    field = param_row("Opacity").field      # Properties may be rebuilt after the drag's commit: the live field
+    if not field.hasFocus():
+        yield from g_click(widget_global(field), settle=300)
     yield from g_key("a", mods=("ctrl",), settle=150)
     ri.type_text("50")
     yield from g_key("enter", settle=1500)
     o2 = eff(eid).opacity
     lab2 = new_labels(before)
     check("p04_scrub_and_type_one_step_each", abs(o1 - 0.7) < 0.04 and len(lab1) == 1 and abs(o2 - 0.5) < 1e-6
-          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2])
+          and len(lab2) == 1, drag_opacity=o1, typed_opacity=o2, new_undo=[lab1, lab2], field_text=field.text(),
+          field_focus=field.hasFocus(), focus=repr(app.focusWidget())[:80])
     panel_shot("p04_opacity")
 
 
@@ -1171,6 +1325,7 @@ def p09_section():
 
 @step("full", "scale")
 def p10_lock_properties():
+    yield from _ensure_kink()
     yield from ensure_tab(0)
     lid = S["ID"]["hair_back_04"]
     yield from g_click(tree_row("locks", lid), settle=1200)
@@ -1280,6 +1435,7 @@ def p11_narrow_edit_points():
 
 @step("full", "scale")
 def p12_keys_in_stack():
+    yield from _ensure_kink()
     eid = FX["kink"]
     yield from ensure_guide()
     yield from g_click(row_point("effect", eid, "name"), settle=900)
@@ -1415,9 +1571,14 @@ def _sdrag(dx_px, mods=(), mid_mods=(), probe=None):
 @step("full", "scale")
 def s15_drag_anywhere():
     B = S["B"]
+    yield from _ensure_edit(B)          # the API part: s14 (U, real keys) is the real part's
     yield from _pick_handles(B, [2])
     yield from g_move(empty_spot())
-    yield from g_key("u", settle=900)
+    if API:     # U is read by Houdini's own key handling, which a Qt event does not reach (as T / R / E)
+        st().set_handle_mode("section")
+        yield 900
+    else:
+        yield from g_key("u", settle=900)
     t0 = tilts_deg(B)
     before = undo_labels()
     probe = {}
@@ -1449,6 +1610,9 @@ def s15_drag_anywhere():
 def s16_width_thickness():
     B = S["B"]
     yield from _pick_handles(B, [2])
+    if S["pk"].STATE.mode != "section":     # run without s15 (the real-input entry): Section mode first
+        yield from g_move(empty_spot())
+        yield from g_key("u", settle=900)
     w0, th0 = widths(B, "width"), widths(B, "thick")
     before = undo_labels()
     yield from _sdrag(200 * _scale(), mods=("shift",))
@@ -1476,6 +1640,14 @@ def s17_falloff():
     m0 = len(S["gps"].STATS.get("menu", []))
     yield from g_key("bracketright", settle=600)
     yield from g_key("bracketright", settle=900)
+    # UniKey's Telex (on on the user's machine) rewrites ] to "ư" before Houdini sees it (tools/fx/grooming/
+    # CLAUDE.md: "do not map those letters back"): the keys then do nothing, which is the IME, not the tool. The menu
+    # items the keys are bound to are chosen then (`onMenuAction`, how a GUI test picks a menu item), and it is said
+    telex = S["pk"].STATE.falloff == fo0 and any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-6:])
+    if telex:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_more"})
+            yield 500
     fo = S["pk"].STATE.falloff
     hud = _hud()
     t0 = tilts_deg(B)
@@ -1486,13 +1658,17 @@ def s17_falloff():
     lab = new_labels(before)
     yield from g_key("bracketleft", settle=600)
     yield from g_key("bracketleft", settle=900)
+    if telex and S["pk"].STATE.falloff:
+        for _ in range(2):
+            st().onMenuAction({"menu_item": "falloff_less"})
+            yield 500
     want = {2: 30.0, 1: 20.0, 3: 20.0, 0: 10.0, 4: 10.0}
     sign = -1.0 if len(d) > 2 and d[2] < 0 else 1.0     # note 8: the view decides the tilt's sign (s15)
     ok = fo == 2 and hud.get("falloff") == "2 handles each side" and len(lab) == 1 and \
         all(abs(d[k] * sign - v) <= 1.0 for k, v in want.items() if k < len(d)) and S["pk"].STATE.falloff == 0
     check("s17_falloff_neighbours_one_step", ok, falloff=fo, hud=hud, delta=d, new_undo=lab,
           keys=S["gps"].STATS["keys"][-12:], menu=S["gps"].STATS.get("menu", [])[-8:], fo0=fo0,
-          menu_new=S["gps"].STATS.get("menu", [])[m0:],
+          menu_new=S["gps"].STATS.get("menu", [])[m0:], keys_rewritten_by_telex_menu_used=telex,
           telex_on=any(k[1] in ("ư", "ơ") for k in S["gps"].STATS["keys"][-12:]),
           drags=S["gps"].STATS.get("drags", [])[-2:])
 

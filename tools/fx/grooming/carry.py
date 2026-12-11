@@ -159,6 +159,31 @@ def place(b: Bound, spine_P, ref_P, ref_axis=None, width: float = 1.0, depth: fl
     return P1 + t1 * b.off[:, :1] + w1 * (b.off[:, 1:2] * width) + b1 * (b.off[:, 2:3] * depth)
 
 
+FIT_ACROSS = 1.0      # bound strands fit the lock when FIT_SHARE of their points lie within this x the outline's half-size
+FIT_SHARE = 75        # per cent (roots spread on the skin and frizz put a lock's own tail past its outline)
+FIT_FLOOR = 0.05      # the outline's half-size is never taken under this share of its larger one (a flat card)
+
+
+def fits(hair: Bound, outline: Bound) -> bool:
+    """t172: whether strands bound to a spine are this spine's hair. The per-lock cache keeps a lock's strands from its
+    last hair cook; edited in Mesh or Guides display no hair cooks, so its latest strands can be an older shape's.
+    Bound to the new spine by their nearest place they come out kinked and off the lock (hair_bang_01 edited 8 cm in
+    Mesh display: carried strands 3.3 cm out of a 1.2 x 0.43 cm outline). They fit when FIT_SHARE % of their points lie
+    within FIT_ACROSS x the outline's half-size across (width W, thickness B: its largest bound offset on each).
+    Measured on Helen (34 locks cooked as hair): a lock's own strands 0.40-0.79 at the 75th percentile (up to 2.9 at the
+    95th: root spread, frizz); hair_bang_01's strands from before an edit in Mesh display 0.59 / 0.74 / 1.23 / 1.70 /
+    2.77 for 0.5 / 1 / 2 / 3 / 8 cm. No outline to judge by: they fit."""
+    np = _np()
+    if not len(hair) or not len(outline):
+        return True
+    half = np.abs(outline.off[:, 1:]).max(axis=0)
+    if half.max() <= 0:
+        return True
+    half = np.maximum(half, half.max() * FIT_FLOOR)
+    r = np.sqrt(np.sum((hair.off[:, 1:] / half) ** 2, axis=1))
+    return bool(np.percentile(r, FIT_SHARE) <= FIT_ACROSS)
+
+
 def pick_strands(counts, n: int = PREVIEW_STRANDS):
     """Indices of `n` curves spread evenly over `counts` curves (all when fewer)."""
     np = _np()
