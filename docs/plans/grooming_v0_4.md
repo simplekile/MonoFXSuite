@@ -1552,7 +1552,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   probe: a VDB shell of Helen's 196k-prim card mesh cooks < 0.1 s at 5 mm. Offset by SDF level; grooves fill in as it
   grows. Sent to 124: shell source without a mesh (procedural from scalp + whorls + parts + volume controls / an
   optional blockout mesh / grown from drawn locks), interaction, 2-3 mockups, optional hython spike; then held at
-  once (the user: "đừng làm vội, chúng ta đang brainstorm"). Trạng thái: ○ brainstorming with the user, 124 paused. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  once (the user: "đừng làm vội, chúng ta đang brainstorm"). Trạng thái: ○ brainstorming with the user, 124 paused.
+  Brainstorm so far (the user, 2026-12-12): one click picks the crown; the shell is generated from it, draped down
+  like a cap (flow out from the crown and down, edge at the hairline); a part stroke is added (a groove, hair splits
+  either side); + / - offset the shell. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
