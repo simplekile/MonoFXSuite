@@ -253,10 +253,10 @@ The root stays where it is on the scalp, and the root ramp is recomputed.
 - Look: **the picked shell at 20 % with a rim, the others at 8 %**.
 - (a) **Not Alt + click**: Alt drives Houdini's camera. Number keys are taken too (Houdini 22's
   `HotkeyDefaultBindings.json`: 1 objects, 2-5 point / edge / prim / vertex selection, 9 groups, 6-9 saved views,
-  Ctrl+1-4 viewport layouts). Proposed, the user to confirm: the panel's Shells list is the main way; in the viewport
+  Ctrl+1-4 viewport layouts). Decided (the user, 2026-12-12): the panel's Shells list is the main way; in the viewport
   **J** with the cursor over a shell picks it, J again at the same spot picks the next shell under the cursor, J over
   a lock picks that lock's shell and layer. J is bound only in Houdini's first-person view state, so it is free while
-  the grooming state runs, as L / B / U are today. M and O are free the same way, if J reads badly. A press, not a
+  the grooming state runs, as L / B / U are today. A press, not a
   held key + click: a click in Draw starts a stroke. To be checked in the GUI (D7).
 - + / − changes only the layer new strokes go on; drawn locks never move with it. Whether drawn locks follow a
   **shell edit** (corner, bend handle, profile key) is still the user's to confirm (section 8). Open.
