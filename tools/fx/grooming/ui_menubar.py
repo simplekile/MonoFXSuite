@@ -266,6 +266,8 @@ def set_rest_anim(ui, wired: bool, on: bool) -> None:
     anim.setChecked(bool(on and wired))
     anim.setEnabled(bool(wired))
     anim.setToolTip(ANIM_TIP if wired else NO_ANIM_TIP)
+    if getattr(ui, "_shot_anim", None) is not None:   # states v03 (6): "shot anim" while Anim runs
+        ui._show_shot_anim()
 
 
 __all__ = ["build_menu_bar", "build_rest_anim", "set_rest_anim", "fill", "SOURCE_LABELS", "TOOL_MENU"]

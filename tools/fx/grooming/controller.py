@@ -707,10 +707,12 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
             if key in OWN_ONLY_SETTINGS and not any(key in lv for lv in levels) and source != "mixed":
                 continue        # t152: shown only where this level sets its own (a drawn lock does)
             section = next((n for n, ks in SETTING_SECTIONS.items() if key in ks), "more")
-            mark = ("own" if any(key in lv for lv in levels) else
+            n_set = sum(key in lv for lv in levels)
+            # states v02 (4): set on every picked lock = "own"; on some of them = "some" (a dashed bar, "set on 1 of 3")
+            mark = ("own" if levels and n_set == len(levels) else "some" if n_set else
                     "group" if kind == SEL_LOCKS and source == "group" else "")
             (advanced if key in ADVANCED_SETTINGS else settings).append({
-                "section": section, "mark": mark,
+                "section": section, "mark": mark, "set_on": (n_set, len(levels)) if mark == "some" else None,
                 "key": key, "label": SETTING_LABELS[key], "unit": SETTING_UNITS.get(key, ""),
                 "value": value, "source": source, "source_name": self._source_name(data, source),
                 "below": self._below(data, key), "mixed": mixed, "range": SETTING_RANGES[key],
@@ -829,6 +831,8 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
         if here is None:
             return []
         out = [("own", f"set on {here}")]
+        if any(s["mark"] == "some" for s in settings):   # several locks: set on some of them
+            out = [("own", "set on all of them"), ("some", "on some of them")]
         if kind == SEL_LOCKS:
             out.append(("group", "set on its group"))
         rest = {s["source"] for s in settings if not s["mark"]}
@@ -2268,6 +2272,27 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
     def select_group(self, gid: str) -> None:
         self.select(SEL_GROUP, (gid,))
 
+    def _show_node_error(self) -> None:
+        """states v03 (5): the panel's body says it, with the one way on; the result line keeps the code's message."""
+        if hasattr(self.view, "set_node_error"):
+            name = (self.node_path() or "The node").rsplit("/", 1)[-1]
+            self.view.set_node_error(f"{name} can no longer be read",
+                                     "Locks and settings stay as they were published. Fix the node's inputs, then "
+                                     "read it again.")
+
+    def show_node_again(self) -> bool:
+        """The error card's button: read the node again; the body comes back once it reads."""
+        try:
+            data = self.data()
+        except Exception as e:
+            self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
+            return False
+        self._node_lost = False
+        if hasattr(self.view, "set_node_error"):
+            self.view.set_node_error("")
+        self.refresh(data)
+        return True
+
     def poll(self) -> None:
         """Timer tick: the node's data changed outside (undo, the HDA's parms) → show it again; the
         viewport selection changed → select those locks here."""
@@ -2292,7 +2317,10 @@ class GroomController(ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixi
             if not self._node_lost:
                 self._node_lost = True
                 self.view.set_message(f"{self.node_path() or 'The node'} can no longer be read: {e}", error=True)
+                self._show_node_error()
             return
+        if self._node_lost and hasattr(self.view, "set_node_error"):
+            self.view.set_node_error("")
         self._node_lost = False
         self._say_split_error()
         if (data.to_json() != self._last_json or self._read_isolate() != self.isolated
@@ -2408,6 +2436,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh
     ui.on("set_excluded", controller.set_excluded)
     ui.on("set_overlap_preset", controller.set_overlap_preset)
+    ui.on("show_node_again", controller.show_node_again)
     ui.on("can_drop", controller.plan_drop)
     ui.on("drop", controller.drop)
     # t147, the Goat's menus (layout A): lock row, group row, Give settings › Keep the name

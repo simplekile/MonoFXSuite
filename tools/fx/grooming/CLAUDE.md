@@ -2465,6 +2465,12 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     the soloed effect's box has an accent ring and the other ticked effects say "held by solo"; the row menu of
     a pick where every lock is excluded reads "Include in hair" (sprout), else "Exclude from hair". Rows outside
     isolate were already dimmed.
+    Sub-step 3c (states sheets): a setting set on some of the picked locks has mark "some" (a dotted bar,
+    `set_on` = (n, of), "set on 1 of 3" in the Reset slot, which keeps one width so every slider is the same
+    length) and a "mixed" slider has no thumb; a node that can no longer be read takes the panel's body
+    (`set_node_error`, Show the node again = `controller.show_node_again`; the result line keeps the code's
+    message); "shot anim" beside the node while Anim runs (from 1000 px x scale, else the menus overflow); Paint
+    says "Regions catching up before you paint…" while they do. A missing lock's page already lists its kept settings.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

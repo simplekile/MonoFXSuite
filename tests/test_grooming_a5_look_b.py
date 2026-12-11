@@ -337,3 +337,39 @@ def test_states_v02_editing_held_by_solo_and_include_in_hair(app, prefs) -> None
         assert "Exclude from hair" in [a.text() for a in menu.actions()]
     finally:
         ui.close()
+
+
+def test_states_mixed_set_on_some_node_error_and_shot_anim(app, prefs) -> None:  # noqa: F811
+    """states v02 (4): a setting set on some of the picked locks is "some" with "set on 1 of 2"; v03 (5): a node
+    that can no longer be read takes the body until Show the node again reads it; v03 (6): "shot anim"."""
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_menubar as MBR
+    adapter, ui, c = _panel(app)
+    try:
+        c.select_locks([1, 2])            # the fake's lock 2 sets clump 0.8, lock 1 does not
+        app.processEvents()
+        clump = next(s for s in c.properties()["settings"] if s["key"] == "clump")
+        assert clump["mark"] == "some" and clump["set_on"] == (1, 2)
+        assert ("some", "on some of them") in c.properties()["legend"]
+        row = next(r for r in ui._props_widget.findChildren(U._SettingRow) if r.key == "clump")
+        assert row._some.text() == "set on 1 of 2" and row._reset.isHidden()
+
+        real = c.data
+        c.data = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('no point attribute "lock_id"'))
+        c.poll()
+        app.processEvents()
+        assert ui._node_error.isVisibleTo(ui) and not ui._body.isVisibleTo(ui)
+        assert ui._node_error_title.text().endswith("can no longer be read")
+        c.data = real
+        assert c.show_node_again()
+        app.processEvents()
+        assert not ui._node_error.isVisibleTo(ui) and ui._body.isVisibleTo(ui)
+
+        ui.resize(ui.z.px(1100), ui.height())
+        app.processEvents()
+        MBR.set_rest_anim(ui, True, True)
+        assert ui._shot_anim.isVisibleTo(ui)
+        MBR.set_rest_anim(ui, False, True)
+        assert not ui._shot_anim.isVisibleTo(ui)
+    finally:
+        ui.close()

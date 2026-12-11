@@ -485,7 +485,7 @@ def _sheet(z: Sz) -> str:
     QSlider::handle:horizontal {{ background: {TEXT_PRIMARY}; width: {p(14)}px; height: {p(14)}px;
                                   margin: -{p(5)}px 0; border-radius: {p(6)}px; }}
     QSlider::handle:horizontal:hover {{ background: #ffffff; }}
-    QSlider[mixed="true"]::handle:horizontal {{ background: {TEXT_META}; }}
+    QSlider[mixed="true"]::handle:horizontal {{ background: transparent; border: none; }}
     QSlider[mixed="true"]::sub-page:horizontal {{ background: #2c2c34; }}
 
     QWidget[setting="true"] {{ border-bottom: 1px solid {ROW_LINE}; }}
@@ -519,6 +519,7 @@ def _sheet(z: Sz) -> str:
     {ROOT} QLabel#SetMark {{ background: transparent; border: none; }}
     {ROOT} QLabel#SetMark[mark="own"] {{ background: {ACCENT}; }}
     {ROOT} QLabel#SetMark[mark="group"] {{ border: {b}px solid {ACCENT}; }}
+    {ROOT} QLabel#SetMark[mark="some"] {{ border: none; border-left: {max(2, p(3))}px dotted {ACCENT}; }}
     {ROOT} QToolButton#SetReset {{ background: transparent; border: none; color: {TEXT_LABEL};
                                    padding: 0px {p(4)}px; font-size: {p(13)}px; }}
     {ROOT} QToolButton#SetReset:hover {{ color: {TEXT_PRIMARY}; background: {BG_HOVER}; }}
@@ -582,7 +583,7 @@ def _theme_sheet(z: Sz) -> str:
     QSlider::handle:horizontal {{ background: {t["primary"]}; width: {p(12)}px; height: {p(12)}px;
                                   margin: -{p(5)}px 0; border-radius: {p(6)}px; }}
     QSlider::handle:horizontal:hover {{ background: {TT.mix(t["primary"], t["fg"], 0.3)}; }}
-    QSlider[mixed="true"]::handle:horizontal {{ background: {t["dim"]}; }}
+    QSlider[mixed="true"]::handle:horizontal {{ background: transparent; border: none; }}
     QSlider[mixed="true"]::sub-page:horizontal {{ background: {t["field"]}; }}
     QWidget[setting="true"] {{ border-bottom: none; }}
     QWidget[setting="true"]:hover {{ background: {t["hover"]}; }}
@@ -813,6 +814,8 @@ LUCIDE.setdefault("power-off", '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path 
 EXCLUDED_WORD = "excluded"   # v12: the status word of a lock left out of the hair; a click on it includes it again
 EMPTY_TIP = ("0 strands: its root area holds no skin it may grow on (another lock's root area takes it, or the skin is"
              " thin under a floating mesh)")
+LUCIDE.setdefault("circle-alert", '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/>'
+                  '<line x1="12" x2="12.01" y1="16" y2="16"/>')   # states v03 (5): the node error
 TIGHT_PX = 320    # A5 look B: under this layout width (x scale) the tree's counts and words go to the tooltip
 TIGHT_INDENT = 8  # ... and each level indents this much
 
@@ -1766,10 +1769,20 @@ class _SettingRow(QWidget):
         self._reset.setMinimumSize(max(24, z.px(28)), max(24, z.px(28)))
         self._reset.setAccessibleName(f"Reset {s['label']}")
         self._reset.clicked.connect(lambda: self._on_reset(self.key))
-        keep = self._reset.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)      # the sliders of every row stay the same length
-        self._reset.setSizePolicy(keep)
-        lay.addWidget(self._reset)
+        self._some = _label("", "small")   # states v02 (4): "set on 1 of 3" when some of the picked locks set it
+        self._some.setVisible(False)
+        self._some.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._compact_some = compact
+        slot = QWidget()   # one slot for Reset and "set on N of M": every row's slider keeps one length
+        sl = QHBoxLayout(slot)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(0)
+        sl.addWidget(self._reset)
+        sl.addWidget(self._some, 1)
+        fm = QFontMetrics(self._some.font())
+        slot.setFixedWidth(max(self._reset.sizeHint().width(), max(24, z.px(28)),
+                               fm.horizontalAdvance("9/9" if compact else "set on 99 of 99") + z.px(4)))
+        lay.addWidget(slot)
 
         self._on_reset = on_reset
         self._show_source(s)
@@ -1823,8 +1836,13 @@ class _SettingRow(QWidget):
             self._mark.setProperty("mark", mark)
             self._mark.style().unpolish(self._mark)
             self._mark.style().polish(self._mark)
-        self._mark.setToolTip({"own": "Set here", "group": f"Set on its group, {name_of}"}.get(mark, ""))
-        self._reset.setVisible(own)
+        some = s.get("set_on") if mark == "some" else None
+        self._mark.setToolTip({"own": "Set here", "group": f"Set on its group, {name_of}",
+                               "some": f"Set on {some[0]} of the {some[1]} picked locks" if some else ""}.get(mark, ""))
+        self._some.setText(("" if not some else f"{some[0]}/{some[1]}" if self._compact_some
+                            else f"set on {some[0]} of {some[1]}"))
+        self._some.setVisible(bool(some))
+        self._reset.setVisible(own and not some)
         self._reset.setToolTip(f"Reset: take the value from {'the levels below' if own else name_of} again")
         if self._name.property("own") != own:
             self._name.setProperty("own", own)
@@ -2041,6 +2059,8 @@ class GroomingUI(QWidget):
         body.addWidget(self._build_properties())
         body.setStretchFactor(1, 1)
         self._body = body
+        self._node_error = self._build_node_error()   # states v03 (5): a node that can no longer be read
+        root.addWidget(self._node_error, stretch=1)
         # once the user drags the divider the tree keeps their width; until then it follows the window (TREE_SHARE)
         self._tree_user = False
         body.splitterMoved.connect(lambda *_a: setattr(self, "_tree_user", True))
@@ -2273,6 +2293,11 @@ class GroomingUI(QWidget):
         self._asset_label = _label("", "meta")
         self._asset_label.setToolTip("Asset mode: the groom of the asset, published to 04_grooming")
         lay.addWidget(self._asset_label)
+        self._shot_anim = _label("shot anim", "meta")   # states v03 (6): while Anim runs, beside the asset
+        self._shot_anim.setToolTip("Anim: the hair follows the animated hair mesh wired into input 3 (Point Deform),"
+                                   " as in the shot")
+        self._shot_anim.setVisible(False)   # `_show_shot_anim`: Rest | Anim may be set before this exists
+        lay.addWidget(self._shot_anim)
         # Settings: the artist's own choices, saved per user (font size, X-ray strength)
         self._xray_level = load_prefs().get("xray", config.XRAY_DEFAULT)
         if self._xray_level not in config.XRAY_LEVELS:
@@ -2779,6 +2804,7 @@ class GroomingUI(QWidget):
         narrow = self.width() < z.px(NARROW_PX)
         if narrow == self._narrow:
             self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)
+            self._show_shot_anim()
             return
         self._narrow = narrow
         self._body.setOrientation(Qt.Orientation.Vertical if narrow else Qt.Orientation.Horizontal)
@@ -2801,12 +2827,58 @@ class GroomingUI(QWidget):
                                       QBoxLayout.Direction.LeftToRight)
         self._props_lay.setContentsMargins(z.px(14 if narrow else 22), z.px(14), z.px(12 if narrow else 18), z.px(14))
         self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)   # the view controls get the room first
+        self._show_shot_anim()
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
         if getattr(self, "_fx_data", None) and self._fx_data[1]:
             E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
             self.show_properties(self._props)   # stat cells and setting rows in their narrow / wide sizes
+
+    def _build_node_error(self) -> QWidget:
+        """states v03 (5): the panel's body when the node can no longer be read: what happened, what stays, the one
+        way on (Show the node again). The tree and the settings come back once it reads."""
+        z = self.z
+        card = QWidget()
+        card.setObjectName("NodeError")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(z.px(22), z.px(22), z.px(22), z.px(22))
+        v.setSpacing(z.px(10))
+        head = QHBoxLayout()
+        icon = QLabel()
+        icon.setPixmap(_lucide_pixmap("circle-alert", z.px(18), TEXT_ERROR))
+        head.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        self._node_error_title = _label("", "title", TEXT_ERROR)
+        self._node_error_title.setWordWrap(True)
+        head.addWidget(self._node_error_title, 1)
+        v.addLayout(head)
+        self._node_error_text = _label("", "body", TEXT_LABEL)
+        self._node_error_text.setWordWrap(True)
+        v.addWidget(self._node_error_text)
+        again = QToolButton()
+        again.setText("Show the node again")
+        again.setIcon(_lucide_icon("refresh", z.px(16), TEXT_PRIMARY))
+        again.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        again.setMinimumHeight(max(24, z.px(30)))
+        again.setToolTip("Read the node again (after fixing its inputs)")
+        again.clicked.connect(lambda: self._fire("show_node_again"))
+        v.addWidget(again, 0, Qt.AlignmentFlag.AlignLeft)
+        v.addStretch(1)
+        card.setVisible(False)
+        return card
+
+    SHOT_ANIM_PX = 1000  # states v03 (6): "shot anim" from this panel width (x scale); narrower the menus keep the room
+
+    def _show_shot_anim(self) -> None:
+        on = bool(getattr(self, "_deform", (False, False))[1])
+        self._shot_anim.setVisible(on and self.width() >= self.z.px(self.SHOT_ANIM_PX))
+
+    def set_node_error(self, title: str, text: str = "") -> None:
+        """states v03 (5): the error takes the body ("" gives the body back)."""
+        self._node_error_title.setText(title)
+        self._node_error_text.setText(text)
+        self._node_error.setVisible(bool(title))
+        self._body.setVisible(not title)
 
     def _tree_width(self, width: int, share: bool = True) -> int:
         """The tree pane's width beside the settings: TREE_SHARE of the window, wider for the longest name (a

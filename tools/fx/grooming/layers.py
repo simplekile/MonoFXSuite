@@ -568,7 +568,8 @@ class LayersMixin:
         self.paint_layer_id = layer.id
         self._show_paint()
         if not quiet:
-            self.view.set_message(("Rest: switched from Anim for editing. " if rested else "") +
+            catching = ("Regions catching up before you paint… " if getattr(self, "split_pending", False) else "")
+            self.view.set_message(catching + ("Rest: switched from Anim for editing. " if rested else "") +
                                   f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
                                   " Ctrl+Shift+drag sizes, Esc ends (the viewport's hints list every key;"
                                   " Shift+F1 hides them). Each stroke is one undo step")
