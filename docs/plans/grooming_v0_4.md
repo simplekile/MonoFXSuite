@@ -1485,7 +1485,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   go of held buttons. Then the rest (e4b06ff): v02b k1 / m4 / k3 / b6b / p1 / b7g 13 / 13, v03 s14 / s16 / s17 / s18
   green: every real-mouse step of both parts green on 707c953 + the branch. UniKey keeps E / V per window: the s0
   probe in its own Tool window passed while the viewport was in Telex, so the probe field is now a child of the main
-  window (s17 green only with UniKey closed). Trạng thái: ◐ PR #108 not merged.
+  window (s17 green only with UniKey closed). Trạng thái: ✅ PR #108 merged d33973f.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
