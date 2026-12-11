@@ -1533,7 +1533,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   (branch from origin/main). Trạng thái: ◐ 122.
   The user: the viewport right-click menu (Edit points) gets the tree's lock actions only (Measure / Measure again,
   Include, Move to group, Copy / Paste settings, Reset settings, Confirm match, Whorl, Display); group actions stay in
-  the tree. Sent to 123. Trạng thái: ◐ 123.
+  the tree, plus Pick its group (every lock of the picked locks' groups); the menu laid out by task, not a flat list
+  (the user: "để ý sắp xếp"). Sent to 123. Trạng thái: ◐ 123.
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
