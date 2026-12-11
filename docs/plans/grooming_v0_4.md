@@ -1486,6 +1486,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   green: every real-mouse step of both parts green on 707c953 + the branch. UniKey keeps E / V per window: the s0
   probe in its own Tool window passed while the viewport was in Telex, so the probe field is now a child of the main
   window (s17 green only with UniKey closed). Trạng thái: ✅ PR #108 merged d33973f.
+  Then, still in the user's test: X-ray off had no effect in Edit points (`points_view.view_rule` forced Strong in
+  the Edit step); 118 PR #109: X off in Edit shows the whole groom as Select does, X on stays Strong; pytest 1535.
+  Trạng thái: ◐ PR #109 not merged. The panel's poll raised IndexError in `_value_and_source` (a lock selection
+  whose ids are all gone), again and again: 119 on it. Trạng thái: ◐ 119. The test scene is now
+  `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
+  made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
