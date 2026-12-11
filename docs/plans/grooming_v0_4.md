@@ -1528,6 +1528,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   1559 (new test red before). Not in the GUI: whether the tree redraws when the step changes from the viewport is
   still to see. Trạng thái: ✅ PR #115 merged 20ab21f (the user). Test Houdini reopened on 20ab21f (pid 49996),
   Detect + Measure 61 locks (60 edge loops, 1 samples), no error; the user checks the tree.
+  Session 121 archived (the user; PRs #112, #114, #115 merged).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
