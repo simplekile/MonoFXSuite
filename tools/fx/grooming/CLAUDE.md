@@ -3057,3 +3057,13 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     More fold open each row was a window of its own for a moment (t48's Reset button, again). Found by a spy on
     window Show events in the user's Houdini (Python stack on each Show). Rule: add to a layout (or give a parent)
     BEFORE `setVisible` / `show`. Checks: `tests/test_grooming_tree_select_all.py`.
+- Range selection in the locks tree (t178, 2026-12-11, the user's reports in session 120):
+  - A drag that starts in the Strands column (`COL_STATUS`) selects the rows it passes over; one in the name column
+    still moves rows. Qt starts a row drag from any row while drag is on, so `_LayerTree.mousePressEvent` turns drag
+    off for a left press there (`_band`) and `mouseReleaseEvent` turns it back on; `_on_tree_selection` waits for
+    the release and sends the rows once (no controller select per mouse move).
+  - The controller holds one group (`ids[0]` everywhere), so several group rows, or groups with locks, are sent as
+    the union of their locks (`_locks_with_groups`): Shift+click from a lower group up kept the last group alone. An
+    open group with some of its locks picked was only passed over (a band from lock to lock through its row): its
+    other locks are not added. The group rows stay picked while all their locks are (`_picked_groups`,
+    `set_selection`). One group alone is still the group. Checks: `tests/test_grooming_tree_range_select.py`.
