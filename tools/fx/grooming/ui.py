@@ -518,7 +518,7 @@ def _sheet(z: Sz) -> str:
                                     border-bottom: {p(3)}px solid {PICKED_BAR}; }}
     {ROOT} QLabel#SetMark {{ background: transparent; border: none; }}
     {ROOT} QLabel#SetMark[mark="own"] {{ background: {ACCENT}; }}
-    {ROOT} QLabel#SetMark[mark="group"] {{ border: {b}px solid {ACCENT}; }}
+    {ROOT} QLabel#SetMark[mark="group"] {{ border: {max(2, b)}px solid {ACCENT}; }}
     {ROOT} QLabel#SetMark[mark="some"] {{ border: none; border-left: {max(2, p(3))}px dotted {ACCENT}; }}
     {ROOT} QToolButton#SetReset {{ background: transparent; border: none; color: {TEXT_LABEL};
                                    padding: 0px {p(4)}px; font-size: {p(13)}px; }}
@@ -590,6 +590,11 @@ def _theme_sheet(z: Sz) -> str:
     QWidget#Measured {{ background: {t["surface"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
     QWidget#Banner {{ background: {t["surfaceHigh"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
 """
+
+
+def _mark_width(z, mark: str) -> int:
+    """v14 (lead's review): the hollow mark is wider than the solid one, so its 2 px outline leaves a hole you see."""
+    return max(7, z.px(8)) if mark == "group" else max(3, z.px(4))
 
 
 def _label(text: str, role: str, color: str | None = None) -> QLabel:
@@ -1064,9 +1069,10 @@ class _RowDelegate(QStyledItemDelegate):
         elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
             n = row["count"]
             parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
+        group = row.get("kind") in (SEL_GROUP, SEL_DEFAULTS)
         for badge in ("new", "unsure"):
-            if badge in row.get("badges", []):
-                parts.append((STATUS_WORD[badge], STATUS_TEXT[badge]))
+            if badge in row.get("badges", []):   # a group row: the short word (its tooltip has the sentence)
+                parts.append((("check" if group and badge == "unsure" else STATUS_WORD[badge]), STATUS_TEXT[badge]))
         if row.get("display"):
             parts.append((SHORT_DISPLAY.get(row["display"], row["display"]), TEXT_LABEL))
         if row.get("root_flip"):                 # per-lock choices: neutral words, not status colours
@@ -1719,7 +1725,13 @@ class _SettingRow(QWidget):
         self._mark = QLabel()
         self._mark.setObjectName("SetMark")
         self._mark.setFixedSize(max(3, z.px(4)), max(16, z.px(18)))
-        lay.addWidget(self._mark, 0, Qt.AlignmentFlag.AlignVCenter)
+        hold = QWidget()   # one width for every mark: the fields line up whether the bar is solid or hollow
+        hold.setFixedWidth(_mark_width(z, "group"))
+        self._mark_z = z
+        hl = QHBoxLayout(hold)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self._mark, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(hold, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.slider = self.field = self.combo = None
         if s.get("choices"):
@@ -1833,6 +1845,7 @@ class _SettingRow(QWidget):
                               + self.past_range(s))
         mark = s.get("mark", "own" if own else "")
         if self._mark.property("mark") != mark:
+            self._mark.setFixedWidth(_mark_width(self._mark_z, mark))
             self._mark.setProperty("mark", mark)
             self._mark.style().unpolish(self._mark)
             self._mark.style().polish(self._mark)
@@ -3556,7 +3569,7 @@ class GroomingUI(QWidget):
                 m = QLabel()
                 m.setObjectName("SetMark")
                 m.setProperty("mark", mark)
-                m.setFixedSize(max(3, z.px(4)), max(12, z.px(14)))
+                m.setFixedSize(_mark_width(z, mark), max(12, z.px(14)))
                 h.addWidget(m, 0, Qt.AlignmentFlag.AlignVCenter)
             t = _label(words, "small")
             t.setWordWrap(True)

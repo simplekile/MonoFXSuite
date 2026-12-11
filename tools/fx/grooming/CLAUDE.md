@@ -2471,6 +2471,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (`set_node_error`, Show the node again = `controller.show_node_again`; the result line keeps the code's
     message); "shot anim" beside the node while Anim runs (from 1000 px x scale, else the menus overflow); Paint
     says "Regions catching up before you paint…" while they do. A missing lock's page already lists its kept settings.
+    The selected row stays blue, not v14's amber (the user's decision, 2026-12-11). The hollow mark is 8 px wide with
+    a 2 px outline (`_mark_width`), in a slot as wide in every row; a group row says "check" for "check match".
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,
