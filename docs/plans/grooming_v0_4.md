@@ -1501,7 +1501,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   Test Houdini reopened on d33973f + #109 / #110 / #111 (suite 695b9d2, merged locally), Detect then Measure run for the
   user (61 measured: 60 by edge loops, 1 by samples, hair_bang_18 has triangles; 6.2 s; not saved). Then the user:
   Ctrl+A in the tree drops the selection to the Automatic layer row, and a small window flashes on a lock pick: 121.
-  120 offers per-lock material from a pool of 8 sets, waiting on the user. Trạng thái: ◐ 121; ◐ 120 waits. The test scene is now
+  120 offers per-lock material from a pool of 8 sets, waiting on the user. 121 PR #112 (merged b3f0d21): Ctrl+A
+  keeps the locks (a layer / stack row wins only as the row clicked last), and the flash was the More rows shown
+  before `addWidget`. 118 added a GUI check of X-ray off in Edit (4 / 4, via `set_xray_on`, not the real X key).
+  Merged on the user's word: ✅ #109 82717b2, ✅ #111 fad2fd7, ✅ #110 da662de (its CLAUDE.md conflict with main
+  resolved by the lead, both notes kept, pytest 1544). Test suite at main da662de. Trạng thái: ◐ 120 per-lock
+  material (new branch). The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
