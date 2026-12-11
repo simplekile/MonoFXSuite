@@ -1591,10 +1591,11 @@ class PointsTool(object):
                 pass
 
     def menu_panel_action(self, item: str):
-        """One of the tree's lock actions from the viewport menu (Copy / Paste / Reset settings, Move to group,
-        Confirm match, Whorl, Measure, Display): the controller's own action, the one the tree's menu fires (one undo
-        step, its result line also on the status line), on the picked locks or the lock under the mouse. Deferred:
-        the controller syncs the panel's selection and the viewport, never from inside this state's own callback."""
+        """One of the tree's lock actions from the viewport menu (Pick its group, Copy / Paste / Reset settings, Move to
+        group, Confirm match, Whorl, Measure, Display): the controller's own action, the one the tree's menu fires
+        (one undo step, its result line also on the status line), on the picked locks or the lock under the mouse.
+        Deferred: the controller syncs the panel's selection and the viewport, never from inside this state's own
+        callback."""
         ids = self._menu_ids()
         c = {"kind": "menu_" + item, "ids": ids}
         STATS["ops"] = (STATS.get("ops", []) + [c])[-20:]
@@ -1603,7 +1604,7 @@ class PointsTool(object):
         data = _ga().read_data(self.node)
         locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
         hover = self.hover[1] if self.hover and self.hover[0] in ("lock", "other") else None
-        calls = pk.lock_menu_calls(item, locks, _menu_groups(data), _menu_whorls(data), hover)
+        calls = pk.lock_menu_calls(item, locks, _menu_groups(data), _menu_whorls(data), hover, every=data.locks)
         c["calls"] = calls
         if not calls:
             return _say("MONO Grooming: nothing to do on the picked locks")

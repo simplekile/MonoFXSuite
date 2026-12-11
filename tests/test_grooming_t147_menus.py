@@ -498,15 +498,10 @@ def test_menu_a_layout_in_both_steps() -> None:
     """t164 (menu A, the user's pick 2026-12-09): Handle modes on top, submenus for the less used groups, Back last;
     Select the same order where its items apply. No block is empty in a step (no two separators side by side)."""
     edit = pk.menu_blocks(pk.STEP_EDIT)
-    assert [_ids(b) for b in edit] == [
-        ["handle_mode", "redraw_next"], ["pick_all", "pick_no_handle", "pick_through"],
-        ["menu_handles", "menu_orient", "reset_tilt", "reset_section", "view_isolate", "view_hide", "view_frame",
-         "menu_display"],
-        ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools", "select"]]
+    # the blocks themselves were regrouped by lead 105 (2026-12-12): `test_grooming_viewport_lock_menu.py`
+    assert _ids(edit[0])[:2] == ["handle_mode", "redraw_next"] and _ids(edit[-1]) == ["menu_tools", "select"]
     sel = pk.menu_blocks(pk.STEP_SELECT)
-    assert [_ids(b) for b in sel] == [
-        ["edit"], ["pick_all", "pick_none", "pick_through"], ["view_isolate", "view_hide", "view_frame", "menu_display"],
-        ["menu_lock", "menu_hair"], ["op_remove"], ["menu_tools"]]
+    assert _ids(sel[0]) == ["edit"] and _ids(sel[-1]) == ["menu_tools"]
     for step in (pk.STEP_SELECT, pk.STEP_EDIT):
         assert all(pk.menu_blocks(step))
         assert {"view_frame", "hair_exclude", "op_duplicate", "tool_draw"} <= pk.step_item_ids(step)
@@ -521,7 +516,8 @@ def test_menu_a_layout_in_both_steps() -> None:
     # the tree's lock actions joined these two (lead 105, 2026-12-12; `test_grooming_viewport_lock_menu.py`)
     assert _ids([n for n in subs["menu_lock"][3] if n != pk.MENU_SEP])[:4] == [
         "op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape"]
-    assert {"hair_flip", "hair_exclude", "hair_reset_shape"} <= set(_ids(subs["menu_hair"][3]))
+    assert {"hair_flip", "hair_exclude"} <= set(_ids(subs["menu_hair"][3]))
+    assert "hair_reset_shape" in _ids(subs["menu_lock"][3])
     assert _ids(subs["menu_tools"][3]) == ["tool_draw", "tool_paint"]
 
 

@@ -49,14 +49,18 @@ def _measured():
 # the template
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("step", [pk.STEP_SELECT, pk.STEP_EDIT])
-def test_the_lock_actions_are_in_the_lock_and_hair_submenus_in_both_steps(step) -> None:
+def test_the_lock_actions_are_in_lock_settings_and_hair_in_both_steps(step) -> None:
+    """Lead 105 / the user ("de y sap xep", 2026-12-12): grouped by what the artist does. Lock > the lock as a thing
+    and its shape; Settings > its settings; Hair > whether and how it grows hair."""
     layout = pk.menu_layout(step)
     lock = _sub(layout, pk.LOCK_MENU)
-    assert _ids(lock[3]) == ["op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape", "lock_copy_settings",
-                             "lock_paste_settings", pk.MOVE_MENU, "lock_reset_settings"]
+    assert _ids(lock[3]) == ["op_duplicate", "op_copy", "op_paste_lock", "op_paste_shape", "hair_reset_shape"]
+    settings = _sub(layout, pk.SETTINGS_MENU)
+    assert _ids(settings[3]) == ["lock_copy_settings", "lock_paste_settings", "lock_reset_settings", pk.MOVE_MENU,
+                                 pk.WHORL_MENU, "hair_confirm"]
+    assert settings[3].count(pk.MENU_SEP) == 2
     hair = _sub(layout, pk.HAIR_MENU)
-    assert _ids(hair[3]) == ["hair_confirm", "hair_flip", "hair_exclude", pk.WHORL_MENU, "hair_reset_shape",
-                             "hair_measure", "hair_measure_again"]
+    assert _ids(hair[3]) == ["hair_exclude", "hair_flip", "hair_measure", "hair_measure_again"]
     move = _sub(layout, pk.MOVE_MENU)
     assert _ids(move[3]) == [f"move_{k}" for k in range(pk.MOVE_SLOTS)] + ["move_new"]
     whorl = _sub(layout, pk.WHORL_MENU)
@@ -67,24 +71,44 @@ def test_the_lock_actions_are_in_the_lock_and_hair_submenus_in_both_steps(step) 
                                 "display_hair"]
     labels = pk.menu_labels(step)
     assert labels["lock_copy_settings"] == "Copy settings" and labels["lock_reset_settings"] == "Reset settings"
-    assert labels["hair_measure"] == "Measure from the mesh"
+    assert labels["hair_measure"] == "Measure from the mesh" and labels[pk.SETTINGS_MENU] == "Settings"
     assert labels["hair_measure_again"] == "Measure again from the mesh"
     assert labels["hair_confirm"] == "Confirm match" and labels[pk.MOVE_MENU] == "Move to group"
     assert labels[pk.WHORL_MENU] == "Whorl" and labels["move_new"] == "New group"
     assert labels["display_auto"] == "Node display" and labels["display_hair_preview"] == "Hair preview"
-    assert {"hair_measure", "move_3", "whorl_add_0", "display_hair"} <= pk.step_item_ids(step)
+    assert labels["pick_group"] == "Pick its group"
+    assert {"hair_measure", "move_3", "whorl_add_0", "display_hair", "pick_group"} <= pk.step_item_ids(step)
 
 
-def test_display_joins_the_view_block_and_the_top_level_grows_by_one() -> None:
+def test_the_top_level_is_grouped_by_what_the_artist_does() -> None:
+    """Edit: shaping the handles, picking, view, the lock's submenus, Remove, tools. Select: the same blocks, with
+    Edit the picked locks where Edit's shape items are (no block empty in a step: no two separators together)."""
     edit = [_ids(b) for b in pk.menu_blocks(pk.STEP_EDIT)]
     sel = [_ids(b) for b in pk.menu_blocks(pk.STEP_SELECT)]
-    assert edit[2][-4:] == ["view_isolate", "view_hide", "view_frame", pk.DISPLAY_MENU]
-    assert sel[2] == ["view_isolate", "view_hide", "view_frame", pk.DISPLAY_MENU]
-    assert edit[3] == sel[3] == [pk.LOCK_MENU, pk.HAIR_MENU]
+    assert edit == [
+        ["handle_mode", "redraw_next", "menu_handles", "menu_orient", "reset_tilt", "reset_section"],
+        ["pick_all", "pick_group", "pick_no_handle", "pick_through"],
+        ["view_isolate", "view_hide", "view_frame", pk.DISPLAY_MENU],
+        [pk.LOCK_MENU, pk.SETTINGS_MENU, pk.HAIR_MENU],
+        ["op_remove"],
+        ["menu_tools", "select"]]
+    assert sel == [
+        ["edit"],
+        ["pick_all", "pick_group", "pick_none", "pick_through"],
+        ["view_isolate", "view_hide", "view_frame", pk.DISPLAY_MENU],
+        [pk.LOCK_MENU, pk.SETTINGS_MENU, pk.HAIR_MENU],
+        ["op_remove"],
+        ["menu_tools"]]
+
+
+def test_no_hotkey_for_pick_its_group() -> None:
+    """G is Houdini's in the viewer (next group, home selection), Shift+G grows the selection: no free key."""
+    keys = {i: k for i, _t, k in pk.menu_items(pk.STEP_SELECT) + pk.menu_items(pk.STEP_EDIT)}
+    assert keys["pick_group"] == ""
 
 
 def test_each_new_item_asks_for_the_panels_lock_action() -> None:
-    for item in ("lock_copy_settings", "lock_paste_settings", "lock_reset_settings", "move_0", "move_new",
+    for item in ("pick_group", "lock_copy_settings", "lock_paste_settings", "lock_reset_settings", "move_0", "move_new",
                  "hair_confirm", "hair_measure", "hair_measure_again", "whorl_make", "whorl_add_2", "whorl_remove",
                  "whorl_delete", "display_auto", "display_hair"):
         assert pk.menu_fields(item) == {"lock_menu": item}, item
@@ -339,3 +363,41 @@ def test_move_to_group_lists_the_trees_groups(S) -> None:
     data = _Data([_lock(1, "zz_loose"), _lock(2, config.DELETED_GROUP)],
                  groups=GROUPS + [(config.DELETED_GROUP, "Deleted locks")])
     assert S._menu_groups(data) == GROUPS + [("zz_loose", "zz_loose")]
+
+
+# ---------------------------------------------------------------------------
+# Pick its group (lead 105, the user's yes 2026-12-12)
+# ---------------------------------------------------------------------------
+EVERY = [_lock(1, "back"), _lock(2, "back"), _lock(3, "main"), _lock(4, "fringe"), _lock(5, "back")]
+
+
+def test_pick_its_group_is_the_trees_group_click() -> None:
+    """One group: the tree's own group selection, so its row lights and the state picks its locks (Edit keeps
+    editing them, as Pick all). Several: their locks, as the tree's Shift+click over group rows."""
+    assert pk.lock_menu_calls("pick_group", [EVERY[0]], GROUPS, WHORLS, every=EVERY) == [
+        ("select", ("group", ("back",)))]
+    assert pk.lock_menu_calls("pick_group", [EVERY[0], EVERY[4]], GROUPS, WHORLS, every=EVERY) == [
+        ("select", ("group", ("back",)))]
+    assert pk.lock_menu_calls("pick_group", [EVERY[0], EVERY[3]], GROUPS, WHORLS, every=EVERY) == [
+        ("select", ("locks", (1, 2, 4, 5)))]
+    assert pk.lock_menu_calls("pick_group", [], GROUPS, WHORLS, every=EVERY) == []
+
+
+def test_pick_its_group_names_the_group() -> None:
+    st = pk.lock_menu_states([EVERY[0]], GROUPS, WHORLS, "")
+    assert st["pick_group"] == {"enable": True, "visible": True, "label": "Pick group Back hair"}
+    st = pk.lock_menu_states([EVERY[0], EVERY[2]], GROUPS, WHORLS, "")
+    assert st["pick_group"]["label"] == "Pick their 2 groups"
+    assert pk.lock_menu_states([], GROUPS, WHORLS, "")["pick_group"]["enable"] is False
+
+
+def test_the_state_passes_every_lock_for_pick_its_group(S, monkeypatch) -> None:
+    data = _Data(list(EVERY))
+    monkeypatch.setattr(S, "_ga", lambda: types.SimpleNamespace(read_data=lambda node: data))
+    later, sent = [], []
+    monkeypatch.setattr(S, "_defer", later.append)
+    import apps.houdini.grooming_workspace as gw_mod
+    monkeypatch.setattr(gw_mod, "menu_calls", lambda calls: sent.append(calls) or True)
+    _state(S, data, hover=("lock", 4)).menu_panel_action("pick_group")
+    later[0]()
+    assert sent == [[("select", ("group", ("fringe",)))]]
