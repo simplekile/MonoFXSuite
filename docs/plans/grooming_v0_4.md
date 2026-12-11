@@ -1576,7 +1576,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   a way to pick one where they meet; big side flicks (07/17, 08/16, ~5 cm) as lock settings; the base locks' ends lift
   4-7 cm at the nape (cap -> sheet step); bend only along the normal (3D handles); back roots 12-26 mm inside the head.
   Trạng thái: ✅ t184. The user: 124 writes the spec (`docs/plans/grooming_hair_shell_draw.md`, v0.3.x) and
-  mockups (t185), with options for the open points. Trạng thái: ◐ 124 spec.
+  mockups (t185), with options for the open points. The user picked with 124: mockup A (Shells list above the lock
+  tree), pick a shell in the list or J over it, no cap-sheet join at the nape, bend handles normal / Shift = 3D, Bend
+  "outward" + preset Flick out, + / - with mm (no layer numbers), picked shell 20 % + outline / others 8 %, locks
+  follow a shell edit (Detach to keep). Spec 5eef79a on `claude/t181-draw-review`, waves D1-D7.
+  Trạng thái: ✅ D0 spec; ○ PR / D1 on the user's word.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
