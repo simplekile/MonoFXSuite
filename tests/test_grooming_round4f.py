@@ -233,3 +233,11 @@ def test_a_splice_refuses_geometry_with_groups():
     body = src.split('"""', 2)[2]
     assert "pointGroups()" in body and "primGroups()" in body and "vertexGroups()" in body
     assert body.index("return False") < body.index("plan = []")
+
+
+def test_a_splice_skips_an_attribute_the_changed_part_lacks():
+    # the whole merge holds the union of every part's attributes; a changed part can lack one (user, 2026-12-11)
+    body = inspect.getsource(ga._splice).split('"""', 2)[2]
+    assert "findPrimAttrib" in body and "findPointAttrib" in body and "findVertexAttrib" in body
+    assert body.index("findPrimAttrib") < body.index("primStringAttribValues(n)")
+    assert body.index("findPrimAttrib") < body.index("getattr(g, get)(n")

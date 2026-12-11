@@ -4522,9 +4522,18 @@ def _splice(geo, offs: list, rows: list, news: list, olds: list) -> bool:
             if dt not in (hou.attribData.Float, hou.attribData.Int):
                 return False
             plan.append((kind, n, "f" if dt == hou.attribData.Float else "i", a.numericDataType(), col, a.size()))
+    find = {"pt": "findPointAttrib", "pr": "findPrimAttrib", "vx": "findVertexAttrib"}
     for kind, n, t, ndt, col, size in plan:
+        # the merge holds the union of every part's attributes: a changed part can lack one (same signature, so its old
+        # part too); its range keeps the merge's default there, as a plain merge gives. Only one of the two having it
+        # cannot happen with the same signature: a plain merge then
+        has = [(getattr(g, find[kind])(n) is not None, getattr(og, find[kind])(n) is not None)
+               for g, og in zip(news, olds)]
+        if any(a != b for a, b in has):
+            return False
+        news_n = [x for x, (a, _) in zip(zip(rows, news, olds), has) if a]
         if t == "s":
-            moved = [(r, nv) for r, g, og in zip(rows, news, olds)
+            moved = [(r, nv) for r, g, og in news_n
                      for nv in (g.primStringAttribValues(n),) if tuple(nv) != tuple(og.primStringAttribValues(n))]
             if moved:
                 vals = list(geo.primStringAttribValues(n))
@@ -4540,7 +4549,7 @@ def _splice(geo, offs: list, rows: list, news: list, olds: list) -> bool:
         if npdt is None:
             return False
         arr = None
-        for r, g, og in zip(rows, news, olds):
+        for r, g, og in news_n:
             o, c = offs[r][col], offs[r][col + 1]
             raw = getattr(g, get)(n, **{kw: ndt})
             if raw == getattr(og, get)(n, **{kw: ndt}):
