@@ -125,7 +125,28 @@ def store(node, data: model.GroomData) -> str:
     p = node.parm(config.DATA_PARM)
     if p.unexpandedString() != main:
         p.set(main)
+    sync_shade_sets(node, data)
     return main
 
 
-__all__ = ["texts", "clone", "view", "read", "store", "store_texts", "part_keys", "view_parts", "measured_token", "SHARED_SKIP"]
+def shade_set_values(data: model.GroomData) -> dict[str, float]:
+    """t177: {set parm: value} for every material set: the groups' / locks' own material, -1 = the groom's."""
+    sets, _of, _over = data.shade_material_sets()
+    out = {}
+    for n in range(1, config.SHADE_SETS):
+        own = sets[n - 1] if n <= len(sets) else {}
+        for key in config.SHADE_MATERIAL_KEYS:
+            out[config.shade_set_parm(key, n)] = float(own.get(key, -1.0))
+    return out
+
+
+def sync_shade_sets(node, data: model.GroomData) -> None:
+    """The material sets' parms as groom_data says, in the caller's undo step; a parm already right is not set (an
+    HDA from before t177 has none)."""
+    for name, v in shade_set_values(data).items():
+        p = node.parm(name)
+        if p is not None and abs(p.eval() - v) > 1e-7:
+            p.set(v)
+
+
+__all__ = ["texts", "clone", "view", "read", "store", "store_texts", "shade_set_values", "sync_shade_sets", "part_keys", "view_parts", "measured_token", "SHARED_SKIP"]

@@ -83,10 +83,27 @@ def test_a_strand_picks_one_of_the_materials() -> None:
     code = build_hda.VEX_SHADE_MATERIAL
     assert '"gl_shadeopencurves", 1' in code
     assert "%d - 1" % config.SHADE_MATERIALS in code
-    assert 's@shop_materialpath = chs("mat_root") + itoa(b);' in code
+    # t177: set 0 is hair_r<b>, a lock's own material set n is hair_s<n>_r<b>
+    assert 's@shop_materialpath = chs("mat_root") + (mset > 0 ? "s" + itoa(mset) + "_r" : "r") + itoa(b);' in code
+    assert 'mset = prim(1, "shade_set", sp);' in code
     exprs = [build_hda.shade_rough_expr(i) for i in range(config.SHADE_MATERIALS)]
     assert len(set(exprs)) == config.SHADE_MATERIALS
     assert all('ch("../../shade_rough_min")' in e for e in exprs)
+
+
+def test_a_material_set_reads_its_own_parm_unless_it_is_minus_one() -> None:
+    e = build_hda.shade_value_expr("shade_metallic", 3)
+    assert e == 'if(ch("../../shade_metallic_s3") < 0, ch("../../shade_metallic"), ch("../../shade_metallic_s3"))'
+    assert build_hda.shade_value_expr("shade_metallic", 0) == 'ch("../../shade_metallic")'
+    assert 'ch("../../shade_rough_min_s2")' in build_hda.shade_rough_expr(1, 2)
+
+
+def test_the_colour_reads_the_locks_own_look_first() -> None:
+    code = build_hda.VEX_SHADE_COLOR
+    for k in config.SHADE_COLOR_KEYS:
+        assert f'float' in code and f'prim(0, "{k}", pr)' in code and f'chf("../{k}")' in code, k
+    mat = build_hda.VEX_SHADE_MATERIAL
+    assert all(f'f@{k} = prim(1, "{k}", sp);' in mat for k in config.SHADE_COLOR_KEYS)
 
 
 def test_both_displays_go_through_the_shade_switch() -> None:
@@ -104,6 +121,67 @@ def test_no_shade_parm_regrows_a_lock() -> None:
     for name in (config.SHADE_PARM, config.SHADE_OVERLAY_PARM, "shade_colorr", "shade_colorg", "shade_colorb",
                  "shade_rough", "shade_metallic", "shade_reflect", "shade_root_dark"):
         assert name in ga._KEY_SKIP_PARMS, name
+    for n in range(1, config.SHADE_SETS):   # t177: the material sets' parms
+        for k in config.SHADE_MATERIAL_KEYS:
+            assert config.shade_set_parm(k, n) in ga._KEY_SKIP_PARMS
+    for k in ("shade_set", *config.SHADE_COLOR_KEYS):
+        assert k in ga._KEY_SKIP_ATTRIBS, k
+
+
+# ---------------------------------------------------------------------------
+# t177: the look by level (lock > group > All locks), the material sets
+# ---------------------------------------------------------------------------
+def _look_data():
+    from tools.fx.grooming.model import GroomData, Group, Lock
+    return GroomData(asset="a", groups=[Group(id="g", name="Fringe"), Group(id="h", name="Back")],
+                     locks=[Lock(id=i, name=f"l{i}", group="g" if i < 3 else "h") for i in range(1, 6)])
+
+
+def test_a_locks_look_is_its_own_else_its_groups_key_by_key() -> None:
+    from tools.fx.grooming import model
+    d = _look_data()
+    d.group("g").overrides[model.SHADE_LOOK_SETTING] = {"shade_root_dark": 0.1, "shade_rough": 0.8}
+    d.lock(1).overrides[model.SHADE_LOOK_SETTING] = {"shade_rough": 0.2, "bogus": 3, "shade_random": 9.0}
+    assert d.resolve_shade_look(1) == {"shade_root_dark": 0.1, "shade_rough": 0.2, "shade_random": 0.5}  # clamped
+    assert d.resolve_shade_look(2) == {"shade_root_dark": 0.1, "shade_rough": 0.8}
+    assert d.resolve_shade_look(3) == {}
+    assert model.numeric(d.lock(1).overrides) == {}                 # never a setting: in no lock's key
+    back = model.GroomData.from_json(d.to_json())
+    assert back.resolve_shade_look(1) == d.resolve_shade_look(1)
+
+
+def test_material_sets_go_to_distinct_materials_and_run_out_at_seven() -> None:
+    from tools.fx.grooming import model
+    d = _look_data()
+    d.group("g").overrides[model.SHADE_LOOK_SETTING] = {"shade_rough": 0.8, "shade_root_dark": 0.2}
+    d.lock(4).overrides[model.SHADE_LOOK_SETTING] = {"shade_root_dark": 0.5}       # colour only: the groom's material
+    sets, of, over = d.shade_material_sets()
+    assert sets == [{"shade_rough": 0.8}] and of == {1: 1, 2: 1} and over == []
+    for i in range(10):
+        lk = model.Lock(id=100 + i, name=f"x{i}", group="h", overrides={model.SHADE_LOOK_SETTING: {
+            "shade_metallic": i / 10}})
+        d.locks.append(lk)
+    sets, of, over = d.shade_material_sets()
+    assert len(sets) == config.SHADE_SETS - 1 and over == [106, 107, 108, 109]
+    assert 106 not in of and of[105] == 7
+
+
+def test_the_spines_carry_each_locks_look_and_set() -> None:
+    from tools.fx.grooming import model
+    d = _look_data()
+    d.lock(2).overrides[model.SHADE_LOOK_SETTING] = {"shade_tip_light": 1.8, "shade_reflect": 0.1}
+    attrs = ga.lock_display_attribs(d, [1, 2, -1])
+    assert attrs["shade_tip_light"] == [-1.0, 1.8, -1.0] and attrs["shade_set"] == [0, 1, 0]
+
+
+def test_store_writes_the_material_sets_parms() -> None:
+    from apps.houdini import grooming_store
+    from tools.fx.grooming import model
+    d = _look_data()
+    d.lock(3).overrides[model.SHADE_LOOK_SETTING] = {"shade_metallic": 0.25}
+    vals = grooming_store.shade_set_values(d)
+    assert len(vals) == (config.SHADE_SETS - 1) * len(config.SHADE_MATERIAL_KEYS)
+    assert vals["shade_metallic_s1"] == 0.25 and vals["shade_rough_s1"] == -1.0 and vals["shade_metallic_s2"] == -1.0
 
 
 def test_shade_is_off_when_the_scene_opens() -> None:
@@ -154,10 +232,13 @@ def _panel(app, width=1100):
     return adapter, ui, c
 
 
-def _shading(app, width=1100):
-    """A panel with a lock selected and Properties › Shading open (t177 A)."""
+def _shading(app, width=1100, all_locks=False):
+    """A panel with a lock (or All locks: the node's look) selected and Properties › Shading open (t177 A)."""
     adapter, ui, c = _panel(app, width)
-    c.select_locks([adapter.read_data(None).locks[0].id])
+    if all_locks:
+        c.select(ctl.SEL_DEFAULTS)
+    else:
+        c.select_locks([adapter.read_data(None).locks[0].id])
     ui.set_props_tab("shading")
     for _ in range(2):
         app.processEvents()
@@ -210,7 +291,7 @@ def test_the_overlay_row_previews_while_dragging_and_saves_on_release(app, prefs
 
 
 def test_a_slider_writes_once_on_release(app, prefs) -> None:
-    adapter, ui, c, page = _shading(app)
+    adapter, ui, c, page = _shading(app, all_locks=True)
     sl = page.rows["shade_rough"].slider
     sl.setSliderDown(True)
     sl.setValue(sl.value() + 100)
@@ -224,7 +305,7 @@ def test_a_slider_writes_once_on_release(app, prefs) -> None:
 
 
 def test_a_look_row_resets_to_the_default_and_an_undo_reaches_the_tab(app, prefs) -> None:
-    adapter, ui, c, page = _shading(app)
+    adapter, ui, c, page = _shading(app, all_locks=True)
     row = page.rows["shade_metallic"]
     assert not row._reset.isVisibleTo(row)            # the default: no Reset
     c.set_shade_look(shade_metallic=0.25)
@@ -247,7 +328,7 @@ def test_reset_look_puts_every_default_back_in_one_call(app, prefs) -> None:
 
 def test_the_color_dropdown_names_a_preset(app, prefs) -> None:
     from tools.fx.grooming import ui_shade
-    adapter, ui, c, page = _shading(app)
+    adapter, ui, c, page = _shading(app, all_locks=True)
     assert page._color_combo.currentText() == "Brown"   # the default colour is the Brown preset
     c.set_shade_look(shade_color=(0.2, 0.9, 0.1))
     app.processEvents()
@@ -259,12 +340,58 @@ def test_the_color_dropdown_names_a_preset(app, prefs) -> None:
     assert adapter.look["shade_color"] == dict(ui_shade.HAIR_PRESETS)["Blonde"]
 
 
-def test_viewport_color_is_on_the_shading_tab_not_settings(app, prefs) -> None:
+def test_a_locks_hair_color_is_its_viewport_color_on_the_shading_tab(app, prefs) -> None:
     adapter, ui, c, page = _shading(app)
     from PySide6.QtWidgets import QComboBox
     names = lambda w: [x.accessibleName() for x in w.findChildren(QComboBox)]   # noqa: E731
-    assert "Viewport color" in names(page)
+    assert "Hair color" in names(page)
     assert "Viewport color" not in names(ui._props_pages["settings"])
+    assert page.level == "locks"
+
+
+def test_a_lock_sets_its_own_look_and_resets_to_its_group(app, prefs) -> None:
+    from tools.fx.grooming import model
+    adapter, ui, c, page = _shading(app)
+    data = adapter.read_data(None)
+    lid = c.selection[1][0]
+    gid = data.lock(lid).group
+    c.select(ctl.SEL_GROUP, (gid,))
+    assert c.set_shade_value("shade_root_dark", 0.6)                       # the group's, one write
+    c.select_locks([lid])
+    row = c.properties()["shade"]["rows"][0]
+    assert row["key"] == "shade_root_dark" and row["value"] == 0.6 and row["mark"] == "group"
+    assert c.set_shade_value("shade_root_dark", 0.2) and c.set_shade_value("shade_metallic", 0.3)
+    row = c.properties()["shade"]["rows"][0]
+    assert row["value"] == 0.2 and row["mark"] == "own" and row["resettable"]
+    assert adapter.read_data(None).shade_material_sets()[1] == {lid: 1}
+    assert c.reset_shade_value("shade_root_dark")
+    assert c.properties()["shade"]["rows"][0]["value"] == 0.6
+    assert not c.reset_shade_value("shade_root_dark")                       # nothing set: no undo step
+    assert c.reset_selection_look()
+    assert model.SHADE_LOOK_SETTING not in adapter.read_data(None).lock(lid).overrides
+    assert adapter.look_calls == []                                         # the node's look never touched
+
+
+def test_all_locks_rows_write_the_nodes_look(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    c.select(ctl.SEL_DEFAULTS)
+    app.processEvents()
+    page = ui._shading_page
+    assert page.level == "defaults" and page._color_combo.currentText() == "Brown"
+    page.rows["shade_metallic"].field.setText("0.4")
+    page.rows["shade_metallic"].field.editingFinished.emit()
+    assert adapter.look["shade_metallic"] == 0.4
+    assert ui._shading_page.rows["shade_metallic"].field.text() == "0.4"
+
+
+def test_several_locks_show_mixed_and_set_on_n_of_m(app, prefs) -> None:
+    adapter, ui, c, page = _shading(app)
+    ids = [lk.id for lk in adapter.read_data(None).locks][:2]
+    c.select_locks([ids[0]])
+    c.set_shade_value("shade_random", 0.3)
+    c.select_locks(ids)
+    row = [r for r in c.properties()["shade"]["rows"] if r["key"] == "shade_random"][0]
+    assert row["mixed"] and row["mark"] == "some" and row["set_on"] == (1, 2)
 
 
 def test_the_display_menu_has_shade(app, prefs) -> None:
