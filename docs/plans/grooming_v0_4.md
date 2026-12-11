@@ -1539,7 +1539,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   Settings › (copy / paste / reset, Move to group, Whorl, Confirm match) / Hair › (include-exclude, flip, measure) |
   Remove | Tools; same order in Select and Edit; no hotkey (G / Shift+G are Houdini's). pytest 1584. Not in the GUI.
   Trạng thái: ✅ PR #116 merged a71fd0c (the user); test Houdini reopened on it (pid 13648), Detect + Measure 61, no
-  error. Session 123 archived (the user). 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  error. Session 123 archived (the user). 122 PR #118 (no Properties flash on a tree pick, t180; the user saw the flash gone in
+  the test Houdini), session archived by the user; Trạng thái: ◐ PR #118 open. The user: review Draw lock and find
+  ways to improve it -> 124 (report only, `t181_draw_review.md`). Trạng thái: ◐ 124. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
