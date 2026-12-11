@@ -1477,7 +1477,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   v02b_real 13 / 15, v03_real 9 / 10. b6b (Esc in a drag, 3), p1, b7g now pass (red on 112's real1). Left: b6d row 4
   (UniKey Telex turned "t","e" into "tê": the E key never reached Houdini, as in 113's run), b6c (tool kept Edit,
   menu closed, Esc to the menu: the check's verdict looks wrong, red since real1), p05 (script error, None.actions).
-  No step drives a move in Mesh display yet.
+  No step drives a move in Mesh display yet. 117 (PR #108, real mouse on 707c953 + branch, all touched steps green):
+  b6c verdict fixed (the tool was right), p05 opens the Guide stack itself and drags from a thread, an IME guard
+  (`ime_guard.py`, step s0) stops the run under UniKey Telex ("turn UniKey to E": Telex rewrites VK and scan-code
+  keys, VK_PACKET misses Houdini's T/R/E), new `t175_mesh_display_drags` / `t175_guide_display_drags` (T/R/E drags:
+  no node errors, no strands in the preview, outline on the carried surface p90 0.004-0.033 cm) 6/6; `hung()` lets
+  go of held buttons. Other real steps not rerun. Trạng thái: ◐ PR #108 not merged.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
