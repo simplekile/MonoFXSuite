@@ -1535,7 +1535,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   the "excluded" word is the include click (hover underline, tooltip "Click to include it again"; row menu Include
   and the Properties checkbox stay); stack checkboxes off / on / faint tick when the parent layer is off, on every
   stack row incl. effects. Still to draw: Isolate, Solo off, "(updating)", tool on, multi-select, group pages.
-  Trạng thái: ✅ picked (v12); ○ built in 112.
+  Trạng thái: ✅ picked (v12); ◐ built in 114 (phase 3).
 
 - **2026-12-10, panel redesign mockup v07 reviewed (design session, at the user's ask).** Lead's notes sent back: the
   overlap rows stay per-lock settings (inherited like Density), not a summary pointing to All locks; the activation
@@ -1568,7 +1568,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   Contrast addendum (screenshot pixels, to confirm with `contrast_check.py`): strand counts 3.69:1 (need 4.5);
   a dimmed name on the amber selection 2.59:1 (full-contrast text on the selection); the excluded icon's grey
   dot 1.6:1 (a glyph reaching 3:1 if (1)-after is picked). Mockup of (1): `E:/00 Project/.claude/mockups/
-  grooming_activation_icon_before_after.png`. Trạng thái: ○ (rename round); ? (1) the user.
+  grooming_activation_icon_before_after.png`. Trạng thái: ◐ 114 (phase 3); ? (1) the user.
 
 - **2026-12-10, two bugs from the user's GUI check, to 111 (the user: "Cho kiểm luôn").** (1) Edit points drag
   preview: the 48 carried strands leave the carried outline on a big bend (hair_bang_01, a kinked S). (2) A double-click
@@ -1627,7 +1627,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   replace Exclusive On/Off in the same session as the rename and the old-scene cleanup (after 108 / 109 land), so
   `territory_take` is renamed once. Mockups first (skill dcc-panel-design); default Stack 1 = today's Share. Exclusive
   On today = Stack 0 + a high Strength; 108's stacked rule (ca63f12) and the leak guard (af13ec9) are its base.
-  Trạng thái: ○ sliders (with the rename).
+  Trạng thái: ◐ 114 (phase 2).
 
 - **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
   0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
@@ -1653,7 +1653,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   -> right-click **Make whorl** (named: Whorl 1, Crown...; several per groom), Add to / Remove from whorl, Delete
   whorl; centre = mean of its locks' roots on the skin (a handle later); the panel shows whorls as a set, Color by
   gets a whorl item; roots still on the sunflower within `WHORL_DISK_CM` 0.7 of the centre. An untagged lock is never
-  a whorl. Goes into the rename session after 108 / 109. Trạng thái: ○ (with the rename).
+  a whorl. Goes into the rename session after 108 / 109. Trạng thái: ◐ 114 (phase 1).
 
 - **2026-12-09, rename and drop old-scene code, after 108 / 109 land (the user: "Duyệt, làm sau 108/109"; the tool is
   not in production, old scenes need not open).** Names follow the panel: Territory / `territory_*` /
@@ -1664,7 +1664,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   `_LAST_SPLIT`, mesh limit); old-scene bake (`territory_bake`, `territory_baked`, baked `owner_div`, Root spread -1);
   old schema migrations (one migration renames old keys). Sandbox test scenes (Helen v01 / edited, Goat,
   helen_density) are re-saved once with the new tool and become the new baselines. 108's bake() fix dropped.
-  Trạng thái: ○ rename (after 108, 109).
+  Trạng thái: ◐ 114 (phase 1, from main 46e248a).
 
 - **2026-12-09, overlap as sliders: direction kept, not built now (the user: "ok để vậy đi").** After the user's four
   modes (split / blend / win / add) left gaps, the lead proposed per-lock sliders instead of modes: Strength (claim,
