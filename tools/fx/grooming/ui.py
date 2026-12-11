@@ -3413,6 +3413,27 @@ class GroomingUI(QWidget):
                 entry.layout().setParent(None)
 
     def show_properties(self, props: dict) -> None:
+        self._show_properties(props)
+        self._settle_props()
+
+    def _settle_props(self) -> None:
+        """t180 (the user, 2026-12-12: a lock picked in the tree flashed Properties, a viewport pick did not): Qt shows
+        a widget added to a shown layout later (a queued show) and lays the column out later too. A tree pick rebuilds
+        Properties inside Qt's selection signal, then calls Houdini (Edit points' picks, a cook), which repaints the
+        panel at once: a frame without title, facts and tabs, the setting rows stretched over the column. The new
+        widgets are shown and the column laid out here, so any paint from now on is the finished one."""
+        lay = self._props_lay
+        for i in range(lay.count()):
+            w = lay.itemAt(i).widget()
+            if w is not None and w.isHidden() and not w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide):
+                w.show()
+        host = lay.parentWidget()
+        while host is not None and host is not self._scroll:
+            if host.layout() is not None:
+                host.layout().activate()
+            host = host.parentWidget()
+
+    def _show_properties(self, props: dict) -> None:
         z = self.z
         self._props = props
         st = props.get("state") or {}

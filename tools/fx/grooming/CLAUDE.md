@@ -3075,6 +3075,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     More fold open each row was a window of its own for a moment (t48's Reset button, again). Found by a spy on
     window Show events in the user's Houdini (Python stack on each Show). Rule: add to a layout (or give a parent)
     BEFORE `setVisible` / `show`. Checks: `tests/test_grooming_tree_select_all.py`.
+- Properties flashing on a tree pick (t180, the user 2026-12-12, "a lock picked in the tree flashes, the viewport's
+  does not", Select and Edit points alike): not a parm write (both picks write the same `edit_picks` / `focus_ids` /
+  `strand_ids`, no undo step, no node change; a spy on node events in the user's Houdini and a headless probe agree),
+  and not Houdini's parm pane. A tree pick rebuilds Properties inside Qt's selection signal (`controller.select` ->
+  `show_properties`), then calls Houdini (`spine_follow` -> the state's picks, a cook), which repaints the panel at
+  once. Qt shows a widget added to a shown layout only later (a queued show) and lays the column out later too, so
+  that paint had no title, facts or tabs and the setting rows stretched over the column; the next pass drew it whole
+  (two frames 35-120 ms apart, measured; a viewport pick rebuilds in the poll after Houdini's writes: one frame).
+  `show_properties` now ends with `_settle_props`: the new widgets shown and the column laid out before it returns
+  (a grab inside the pick equals the final one). Rule: a view rebuilt inside a Qt signal that then calls hou must be
+  shown and laid out before the call. Check: `test_a_tree_pick_draws_properties_whole_inside_the_pick`.
 - Range selection in the locks tree (t178, 2026-12-11, the user's reports in session 120):
   - A drag that starts in the Strands column (`COL_STATUS`) selects the rows it passes over; one in the name column
     still moves rows. Qt starts a row drag from any row while drag is on, so `_LayerTree.mousePressEvent` turns drag
