@@ -2871,16 +2871,34 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     orbited the viewport, so the look moved into a Properties folder tab of its own.
     - View bar: the Shade toggle only (`blend` icon); the arrow and the "Lock color N%" chip are gone. Display › Shade
       is the same toggle.
-    - Properties › **Shading** (`PROPS_TABS` last, `ui_shade.ShadingPage`), on a lock, a group or All locks, for the
-      whole groom whatever is selected. The tab reads "Shading  on" while Shade is on. Rows as Settings' (`_LookRow`,
-      a `_SettingRow` without levels: no mark, Reset while a value differs from the tool's default):
-      Shade (checkbox, the same toggle), Lock color (%, the overlay: the panel pref, no undo step, the viewport follows
-      the drag), HAIR (Hair color dropdown: presets, Custom… in Qt's colour dialog shown modeless; Root darkness /
-      length, Tip lightness, Random), MATERIAL (Roughness, its random and min, Metallic, Reflect), Reset look, then
-      THIS LOCK / THIS GROUP / THESE LOCKS with Viewport color (moved from Settings › Look, which keeps Cross-section).
-    - A look slider writes on release or a keyboard step, one undo step each. After a write the controller calls
-      `view.refresh_shade_look`; an undo reaches the tab through the in-place Properties path (`SH.refresh_page`).
-      Rows are set in place (`update_from`), the colour dropdown made again (deleteLater: it may be the sender).
+    - Properties › **Shading** (`PROPS_TABS` last, `ui_shade.ShadingPage`, from `props["shade"]` that
+      `ShadeMixin.shade_props` makes) on a lock, a group or All locks. The tab reads "Shading  on" while Shade is on.
+      Top, the groom's view state: Shade (checkbox, the same toggle), Lock color (%, the overlay: the panel pref, no
+      undo step, the viewport follows the drag). Then HAIR (Hair color, Root darkness / length, Tip lightness,
+      Random), MATERIAL (Roughness, Rough random, Rough min, Metallic, Reflect) and Reset look, all of the
+      selection's level.
+    - Look by level (the user: "đổi sang từng lọn ... quy tắc vẫn giống effect", then picks: Settings' rule, and
+      "Yes, 8 sets" for material, 2026-12-11): All locks is the node's look (`set_shade_look`, as t166). A group or
+      locks keep their own in groom_data, override `shade_look` {key: value} (`model.SHADE_LOOK_SETTING`, keys
+      `SHADE_LOOK_KEYS`, cleaned and clamped by `clean_shade_look`; not a setting: `numeric()` leaves it out, so it is
+      in no lock's key and never published). `resolve_shade_look` is key by key lock > group; a key in neither is
+      the node's. Hair color below All locks is the schema 13 Viewport color (item "Inherited" = none). Rows are
+      `_SettingRow`s with Settings' marks, legend, "set on N of M" and Reset (`set_shade_value` / `reset_shade_value`,
+      one undo step; Reset look here = `reset_selection_look`, drops `shade_look` and Viewport color); All locks'
+      rows are `_LookRow` (Reset to the tool's default).
+    - Colour keys (`config.SHADE_COLOR_KEYS`) reach each strand as spine prim floats (-1 = the node's), copied by
+      `hair_shade_material` and read first by `VEX_SHADE_COLOR`. Material keys cannot (the viewport reads no
+      per-strand roughness): `config.SHADE_SETS` (8) sets of 5 Principled materials, set 0 the groom's (`hair_r<b>`),
+      sets 1-7 `hair_s<n>_r<b>` whose values are the hidden parms `<key>_s<n>` (-1 = the node's,
+      `build_hda.shade_value_expr`). `GroomData.shade_material_sets` gives every distinct own material a set in lock
+      id order; past 7 the rest stay on set 0 and the result line / MATERIAL caption say so. The spine prim
+      `shade_set` picks it. `grooming_store.store` writes the set parms with groom_data (`sync_shade_sets`), so one
+      undo step takes both back. Every one of these parms / attribs is in `_KEY_SKIP_PARMS` / `_KEY_SKIP_ATTRIBS`.
+    - Checked in hython on a copy of helen_density_shade (sandbox `t177_shade_section/py/per_lock.py`): a lock's own
+      material draws with `hair_s1_r*`, the rest `hair_r*`; the edit cooks 0.41 s (no lock regrown); one undo puts
+      the data and the parm back. No schema bump: an older tool drops the unknown override (view only).
+    - A look slider writes on release or a keyboard step. After a write of the node's look the controller calls
+      `view.refresh_shade_look(shade)`; any other change rebuilds Properties (props["shade"] differs).
     - Publish stays the only accent.
   - Helen in hython (helen_sample, 108,570 strands, 3.73 M points; `py/shade_cook.py`):
     - Shade on, hair full: 0.28 s the first time, 0.21 s again (shade off 11.2 s cold, the groom's own cook).

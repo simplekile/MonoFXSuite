@@ -66,6 +66,25 @@ def clean_viewport_color(v: Any) -> tuple[float, float, float] | None:
     return tuple(min(max(float(c), 0.0), 1.0) for c in v)
 
 
+# t177: a lock's or group's own hair look (the user's pick, 2026-12-11), {key of config.SHADE_LOOK: value}, its
+# colour excepted (that is Viewport color). Resolved lock > group > the node's look (All locks); view only like
+# Viewport color: in no lock's key, never published
+SHADE_LOOK_SETTING = "shade_look"
+SHADE_LOOK_KEYS = config.SHADE_COLOR_KEYS + config.SHADE_MATERIAL_KEYS
+
+
+def clean_shade_look(v: Any) -> dict[str, float]:
+    """The keys of SHADE_LOOK_KEYS with finite numbers, clamped to their ranges; the rest dropped."""
+    out: dict[str, float] = {}
+    if not isinstance(v, dict):
+        return out
+    for k, x in v.items():
+        if k in SHADE_LOOK_KEYS and isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x):
+            _label, _d, lo, hi = config.SHADE_LOOK[k]
+            out[k] = min(max(float(x), lo), hi)
+    return out
+
+
 def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
     """Keep only known keys with numeric values, and a `section` that cleans to a section spec (Q10's typed
     exception); unknown keys from a newer schema and garbage values are dropped."""
@@ -83,13 +102,18 @@ def _clean_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
             rgb = clean_viewport_color(v)
             if rgb is not None:
                 out[k] = list(rgb)
+        elif k == SHADE_LOOK_SETTING:
+            look = clean_shade_look(v)
+            if look:
+                out[k] = look
     return out
 
 
 def numeric(overrides: dict[str, Any]) -> dict[str, float]:
     """The numeric settings of an overrides dict (`section` left out): what code that formats settings as numbers
     iterates."""
-    return {k: v for k, v in overrides.items() if k not in (SECTION_SETTING, VIEWPORT_COLOR_SETTING)}
+    return {k: v for k, v in overrides.items() if k not in (SECTION_SETTING, VIEWPORT_COLOR_SETTING,
+                                                         SHADE_LOOK_SETTING)}
 
 
 @dataclass
@@ -1106,6 +1130,40 @@ class GroomData:
                 return rgb
         return None
 
+    def resolve_shade_look(self, lock_id: int) -> dict[str, float]:
+        """The lock's own hair look (t177), key by key: its own, else its group's; a key in neither is the node's."""
+        lk = self.lock(lock_id)
+        if lk is None:
+            raise KeyError(lock_id)
+        g = self.group(lk.group)
+        out = clean_shade_look((g.overrides if g is not None else {}).get(SHADE_LOOK_SETTING))
+        out.update(clean_shade_look(lk.overrides.get(SHADE_LOOK_SETTING)))
+        return out
+
+    def shade_material_sets(self) -> tuple[list[dict[str, float]], dict[int, int], list[int]]:
+        """t177: which material set each lock draws with. Set 0 is the groom's; every distinct own material (the
+        material keys of `resolve_shade_look`) takes the next of config.SHADE_SETS - 1 sets, in lock id order.
+        Returns (sets 1.. as {key: value}, {lock id: set} for the locks not on 0, the locks left on 0 because every
+        set was taken)."""
+        sets: list[dict[str, float]] = []
+        index: dict[tuple, int] = {}
+        of: dict[int, int] = {}
+        over: list[int] = []
+        for lk in sorted(self.locks, key=lambda x: x.id):
+            own = {k: v for k, v in self.resolve_shade_look(lk.id).items() if k in config.SHADE_MATERIAL_KEYS}
+            if not own:
+                continue
+            key = tuple(sorted((k, round(v, 6)) for k, v in own.items()))
+            n = index.get(key)
+            if n is None:
+                if len(sets) >= config.SHADE_SETS - 1:
+                    over.append(lk.id)
+                    continue
+                sets.append(own)
+                n = index[key] = len(sets)
+            of[lk.id] = n
+        return sets, of, over
+
     def resolve_section(self, lock_id: int) -> dict:
         """The lock's `section` setting (Q10): built-in (today's section, `effects.section_auto`), then defaults,
         then its group, then itself. A spec naming a drawn outline that is gone reads as today's section."""
@@ -1703,6 +1761,7 @@ def _renamed(d: Any, names: dict[str, str]) -> Any:
 
 __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
+    "SHADE_LOOK_SETTING", "SHADE_LOOK_KEYS", "clean_shade_look",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",

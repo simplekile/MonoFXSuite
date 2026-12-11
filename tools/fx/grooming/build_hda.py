@@ -3300,9 +3300,14 @@ int sid = prim(0, "id", pr);
 vector c = chv("../shade_color");
 vector own = prim(0, "shade_cd", pr);       // the lock's Viewport color (schema 13), -1 = none
 if (own.x >= 0) c = own;
-c *= lerp(chf("../shade_root_dark"), 1.0, smooth(0.0, max(chf("../shade_root_len"), 1e-3), u));
-c *= lerp(1.0, chf("../shade_tip_light"), u);
-c *= 1.0 + (rand(sid * 13.37 + 0.5) - 0.5) * 2.0 * chf("../shade_random");
+// t177: the lock's own look (lock > group), -1 = the node's
+float rd = prim(0, "shade_root_dark", pr);   if (rd < 0) rd = chf("../shade_root_dark");
+float rl = prim(0, "shade_root_len", pr);    if (rl < 0) rl = chf("../shade_root_len");
+float tl = prim(0, "shade_tip_light", pr);   if (tl < 0) tl = chf("../shade_tip_light");
+float rn = prim(0, "shade_random", pr);      if (rn < 0) rn = chf("../shade_random");
+c *= lerp(rd, 1.0, smooth(0.0, max(rl, 1e-3), u));
+c *= lerp(1.0, tl, u);
+c *= 1.0 + (rand(sid * 13.37 + 0.5) - 0.5) * 2.0 * rn;
 v@Cd = lerp(c, lockc, chf("../shade_overlay"));
 """
 
@@ -3310,6 +3315,8 @@ VEX_SHADE_MATERIAL = """// Quick shade: one of SHADE_MATERIALS Principled hair m
 // per-strand roughness, so the roughness steps are materials); the viewport draws curves as ribbons of their width
 if (@primnum == 0) setdetailattrib(0, "gl_shadeopencurves", 1);
 v@shade_cd = {-1, -1, -1};
+f@shade_root_dark = -1; f@shade_root_len = -1; f@shade_tip_light = -1; f@shade_random = -1;
+int mset = 0;
 if (primvertexcount(0, @primnum) < 2) return;
 if (hasprimattrib(0, "Alpha")) {
     float al = prim(0, "Alpha", @primnum);
@@ -3320,18 +3327,36 @@ int sp = findattribval(1, "prim", "lock_id", i@lock_id);
 if (sp >= 0) {
     vector vc = prim(1, "shade_cd", sp);
     v@shade_cd = vc;
+    // t177: the lock's own look (lock > group) and its material set, -1 / 0 = the node's
+    if (hasprimattrib(1, "shade_set")) {
+        f@shade_root_dark = prim(1, "shade_root_dark", sp);
+        f@shade_root_len = prim(1, "shade_root_len", sp);
+        f@shade_tip_light = prim(1, "shade_tip_light", sp);
+        f@shade_random = prim(1, "shade_random", sp);
+        mset = prim(1, "shade_set", sp);
+    }
 }
 int sid = prim(0, "id", @primnum);
 int b = min(int(floor(rand(sid * 7.31 + 0.17) * %(n)d)), %(n)d - 1);
-s@shop_materialpath = chs("mat_root") + itoa(b);
+s@shop_materialpath = chs("mat_root") + (mset > 0 ? "s" + itoa(mset) + "_r" : "r") + itoa(b);
 """ % {"n": config.SHADE_MATERIALS}
 
 
-def shade_rough_expr(i: int) -> str:
+def shade_value_expr(key: str, set_n: int = 0) -> str:
+    """A material's value of `key`: the node's look for set 0, else the set's parm unless it is -1 (t177)."""
+    groom = 'ch("../../%s")' % key
+    if not set_n:
+        return groom
+    own = 'ch("../../%s")' % config.shade_set_parm(key, set_n)
+    return "if(%s < 0, %s, %s)" % (own, groom, own)
+
+
+def shade_rough_expr(i: int, set_n: int = 0) -> str:
     """Material i's roughness: the look's roughness stepped across +- its random, floored at its min."""
     n = config.SHADE_MATERIALS
-    return ('clamp(ch("../../shade_rough") + (%d / %s - 0.5) * 2 * ch("../../shade_rough_rand"), '
-            'ch("../../shade_rough_min"), 1)' % (i, float(n - 1)))
+    return ('clamp(%s + (%d / %s - 0.5) * 2 * %s, %s, 1)'
+            % (shade_value_expr("shade_rough", set_n), i, float(n - 1), shade_value_expr("shade_rough_rand", set_n),
+               shade_value_expr("shade_rough_min", set_n)))
 
 
 def _shade_branch(sub, name, src, mats, spines):
@@ -3340,9 +3365,9 @@ def _shade_branch(sub, name, src, mats, spines):
     mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [src, spines])
     root = hou.StringParmTemplate("mat_root", "Material path root", 1)
     mat.addSpareParmTuple(root)
-    mat.parm("mat_root").setExpression('opfullpath("../%s") + "/hair_r"' % mats.name(), hou.exprLanguage.Hscript)
+    mat.parm("mat_root").setExpression('opfullpath("../%s") + "/hair_"' % mats.name(), hou.exprLanguage.Hscript)
     col = _wrangle(sub, name + "_color", VEX_SHADE_COLOR, POINT, [mat])
-    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [col], primdel="Cd shade_cd")
+    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [col], primdel="Cd shade_cd " + " ".join(config.SHADE_COLOR_KEYS))
     sw = _node(sub, "switch", name + "_on", [src, clean])
     sw.parm("input").setExpression('ch("../%s")' % config.SHADE_PARM)
     return sw
@@ -3352,14 +3377,15 @@ def _shade_materials(sub):
     """The Quick shade materials: classic Principled shaders (the Vulkan viewport applies them to curves, a
     MaterialX surface it does not), white base colour times the point colour, their look from the node's parms."""
     mats = _node(sub, "matnet", "hair_mats")
-    for i in range(config.SHADE_MATERIALS):
-        m = mats.createNode("principledshader::2.0", "hair_r%d" % i)
-        for c in "rgb":
-            m.parm("basecolor" + c).set(1.0)
-        m.parm("basecolor_usePointColor").set(1)
-        m.parm("rough").setExpression(shade_rough_expr(i))
-        m.parm("metallic").setExpression('ch("../../shade_metallic")')
-        m.parm("reflect").setExpression('ch("../../shade_reflect")')
+    for set_n in range(config.SHADE_SETS):   # t177: set 0 the groom's, then the sets groups / locks take
+        for i in range(config.SHADE_MATERIALS):
+            m = mats.createNode("principledshader::2.0", ("hair_s%d_r%d" % (set_n, i)) if set_n else "hair_r%d" % i)
+            for c in "rgb":
+                m.parm("basecolor" + c).set(1.0)
+            m.parm("basecolor_usePointColor").set(1)
+            m.parm("rough").setExpression(shade_rough_expr(i, set_n))
+            m.parm("metallic").setExpression(shade_value_expr("shade_metallic", set_n))
+            m.parm("reflect").setExpression(shade_value_expr("shade_reflect", set_n))
     mats.layoutChildren()
     return mats
 
@@ -5365,8 +5391,11 @@ PARM_HELP: dict[str, str] = {
     config.SHADE_PARM: INTERNAL + "Quick shade on: every lock drawn as strands in the hair look (view state).",
     config.SHADE_OVERLAY_PARM: INTERNAL + "Quick shade: how much of the lock colour shows over the hair colour "
                                "(view state).",
-    **{k: INTERNAL + "Quick shade look: " + v[0].lower() + " (the panel's Shade menu)."
+    **{k: INTERNAL + "Quick shade look: " + v[0].lower() + " (the panel's Shading tab, All locks)."
        for k, v in config.SHADE_LOOK.items()},
+    **{config.shade_set_parm(k, n): INTERNAL + "Quick shade material set %d: %s of the groups / locks with this "
+       "material (-1: the groom's; written with groom_data)." % (n, config.SHADE_LOOK[k][0].lower())
+       for n in range(1, config.SHADE_SETS) for k in config.SHADE_MATERIAL_KEYS},
     "drag_factor": INTERNAL + "share of strands drawn on locks being dragged.",
     "cook_all": INTERNAL + "unused; kept so older scenes load without a warning.",
 }
@@ -5668,6 +5697,12 @@ def _parm_templates() -> hou.ParmTemplateGroup:
             t = hou.FloatParmTemplate(pname, label, 1, default_value=(default,), min=lo, max=hi)
         t.hide(True)
         ptg.append(t)
+    for n in range(1, config.SHADE_SETS):   # t177: the material sets groups / locks take, -1 = the groom's value
+        for key in config.SHADE_MATERIAL_KEYS:
+            t = hou.FloatParmTemplate(config.shade_set_parm(key, n), "%s (set %d)" % (config.SHADE_LOOK[key][0], n), 1,
+                                      default_value=(-1.0,), min=-1.0, max=1.0)
+            t.hide(True)
+            ptg.append(t)
     drag_f = hou.FloatParmTemplate("drag_factor", "Strand fraction of dragged locks", 1, default_value=(1.0,))
     drag_f.hide(True)
     ptg.append(drag_f)
