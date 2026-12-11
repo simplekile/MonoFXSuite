@@ -3483,8 +3483,8 @@ class GroomingUI(QWidget):
                         pl.addWidget(self._more_fold(more, lw))
                     r = setting_row(s)
                     self._more_rows.append(r)
+                    pl.addWidget(r)   # t176: into the layout first; shown without a parent it flashed up as a window
                     r.setVisible(self._more_open)
-                    pl.addWidget(r)
                     continue
                 if s["key"] == "overlap_strength":
                     pl.addWidget(self._section_head("Overlap", SECTION_CAPTIONS["overlap"], lw))
@@ -4084,6 +4084,12 @@ class GroomingUI(QWidget):
             return
         current = self._tree.currentItem()
         current = current.data(COL_NAME, ROLE_ROW) if current is not None else None
+        # t176: Ctrl+A (or a Shift range) also selects the layer and stack rows; they took the selection, and the
+        # panel fell back to the Automatic layer alone. A layer or stack row wins only as the row clicked last
+        locks = [r["id"] for r in rows if r["kind"] == SEL_LOCKS]
+        if locks and (current is None or current.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS)):
+            self._fire("select", SEL_LOCKS, tuple(locks))
+            return
         if ST.selected(self, rows, current):   # A5: a stack row, through the row that owns it
             return
         layers = [r for r in rows if r["kind"] == SEL_LAYER]
