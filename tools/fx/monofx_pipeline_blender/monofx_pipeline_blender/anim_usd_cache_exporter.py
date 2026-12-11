@@ -1205,6 +1205,21 @@ def _write_publish_meta(
         json.dump(meta, handle, indent=2)
         handle.write("\n")
     logger.info("Wrote publish meta: %s", meta_path)
+    _tell_monos_published(version_dir)
+
+
+def _tell_monos_published(version_dir) -> None:
+    """Monos records who published this version (the person signed in to Monos on this PC), so its
+    Home and Tracker can say who. Only when Monos' Blender bridge is loaded; never fails the publish."""
+    try:
+        import sys
+
+        bridge = sys.modules.get("monos_blender_bridge")
+        report = getattr(bridge, "report_published", None)
+        if callable(report):
+            report(str(version_dir), "monofx")
+    except Exception:
+        logger.debug("Couldn't tell Monos who published %s", version_dir, exc_info=True)
 
 
 class UsdAnimCacheExporter:
