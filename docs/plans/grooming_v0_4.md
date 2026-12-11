@@ -1523,7 +1523,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   picked in Edit points already reads "editing" in the tree (`spine.attach_spine` marks every edit target whenever the
   tool is Edit points, its Select step too). The user's pick: "editing" only once the lock is really edited (Enter,
   double-click, a handle drag), a pick in the Select step shows the selection colour only. Sent to 121 (new branch from
-  main 4bdb9bb, new PR). Trạng thái: ◐ 121.
+  main 4bdb9bb, new PR). 121 PR #115 3c542f2: `attach_spine` marks editing only when `in_edit_step()` (Edit points
+  and its state step "edit"); viewport handles / outline / X-ray untouched (they read the step themselves). pytest
+  1559 (new test red before). Not in the GUI: whether the tree redraws when the step changes from the viewport is
+  still to see. Trạng thái: ◐ PR #115 open.
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
