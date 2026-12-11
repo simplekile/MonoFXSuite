@@ -1,9 +1,9 @@
 """Root areas with overlap on: a Spread 0 Share lock's root handle (t160, 077's addition), one scene in its own process
-(accept_v03.py step `territory`):
+(accept_v03.py step `root area`):
 
-    hython accept_territory_share.py <suite> <scene.hiplc> <out.json>
+    hython accept_root_area_share.py <suite> <scene.hiplc> <out.json>
 
-Every lock is put on the rule's defaults (Share, Spread 0, no bake) and split by the rule, so locks overlap and add.
+Every lock is put on the rule's defaults (Share, Spread 0) and split by the rule, so locks overlap and add.
 Then one lock's root handle moves 0.3 cm, twice (out and back), and per move:
 1. the locks the loop cooks again: the moved lock, plus a lock whose whorl changed. A Share lock moving over another
    lock's oval changes nothing of that lock's hair (Share adds), so its cache key must stay: the key's `oval_ctx` read
@@ -82,9 +82,9 @@ try:
         return {int(i): tuple(cs[3 * k:3 * k + 3]) for k, i in enumerate(ids)}
 
     d = ga.read_data(node)
-    d.territory_bake = False
     for lk in d.locks:
-        lk.overrides = {k: v for k, v in lk.overrides.items() if k not in ("spread_cm", "territory_take")}
+        lk.overrides = {k: v for k, v in lk.overrides.items() if k not in ("root_spread_cm", "overlap_strength", "overlap_edge",
+                                                                       "overlap_stack")}
     ga.write_data(node, d, "accept overlap on")
     with hou.undos.group("accept split"):
         ga.update_regions(node, ga.read_data(node), model.ALL_LOCKS, full=True)

@@ -3,7 +3,7 @@ MONO Grooming panel, A5 (note 63, the user's pick "A5", 2026-12-07): the view's 
 
 No Locks list over a Layers panel any more: All locks and the groups are folders, every lock is a layer row, and each
 of these rows carries two cells, Skin and Guide (Painter's content and mask thumbnails):
-  - the Skin cell is the row's skin swatch (skin tint, density dots, its territory patch in the lock's colour), the
+  - the Skin cell is the row's skin swatch (skin tint, density dots, its root area patch in the lock's colour), the
     Guide cell its strand (what the effects that reach it do: plain, curl, frizz, twist; many on a folder);
   - a click on a cell picks it: its stack shows under the row as indented sub-rows (Skin: the density / influence
     layers and their masks, v0.2a; Guide: the effects that act on the row and their masks, v0.3), and the Layers
@@ -123,14 +123,14 @@ def _skin(painter: QPainter, r: QRect, row: dict, z) -> None:
             x += step
         y += step
     kind = row.get("kind")
-    if kind == "defaults":   # every lock's territory: a band of colours along the bottom
+    if kind == "defaults":   # every lock's root area: a band of colours along the bottom
         band = QRect(r.left(), r.bottom() - z.px(9) + 1, r.width(), z.px(9))
         g = QLinearGradient(QPointF(band.topLeft()), QPointF(band.topRight()))
         for k, c in enumerate(RAINBOW):
             g.setColorAt(k / (len(RAINBOW) - 1), QColor(c))
         painter.fillRect(band, g)
         return
-    color = QColor(_hex(row.get("color", (0.6, 0.6, 0.6))))   # its territory, in the lock's (group's) colour
+    color = QColor(_hex(row.get("color", (0.6, 0.6, 0.6))))   # its root area, in the lock's (group's) colour
     side = z.px(13)
     patch = QPainterPath()
     patch.moveTo(r.right() + 1, r.bottom() + 1)
@@ -214,8 +214,11 @@ def paint_cells(tree, painter: QPainter, rect: QRect, index, row: dict) -> int:
         size = z.px(FOLDER_PX)
         icon.paint(painter, QRect(rect.left() + z.px(4), rect.center().y() - size // 2 + 1, size, size))
     painter.setClipRect(rects[CELL_SKIN].united(rects[CELL_GUIDE]).adjusted(-z.px(4), -z.px(4), z.px(4), z.px(4)))
+    if row.get("excluded") and row.get("kind") == _ui().SEL_LOCKS:
+        painter.setOpacity(0.35)        # v12: an excluded lock's cells, still clickable
     _skin(painter, rects[CELL_SKIN], row, z)
     _guide(painter, rects[CELL_GUIDE], row.get("strand", "plain"), z, bool(row.get("dimmed")))
+    painter.setOpacity(1.0)
     cell = row.get("cell", CELL_SKIN)
     item = tree._item_of(index)
     open_ = item is not None and item.isExpanded() and item.childCount() > 0
@@ -280,9 +283,13 @@ def effect_parts(row: dict) -> list[tuple[str, str]]:
             parts.append((row["chip"], TEXT_LABEL))
         if row.get("solo"):
             parts.append(("solo", TEXT_PRIMARY))
+        elif row.get("soloed_out") and row.get("on", True):   # states v02 (2): ticked, but solo holds it
+            parts.append(("held by solo", TEXT_LABEL))
         if row.get("warn"):
             parts.append(("dense", U.WARN))
     elif row["kind"] == SEL_EFFECT_MASK:
+        if row.get("on", True) and not row.get("effect_on", True):   # v14
+            return [("its effect is off", TEXT_LABEL)]
         if row.get("painting"):
             parts.append(("painting", TEXT_PRIMARY))
         short = MODE_SHORT.get(row.get("mode"), "")
@@ -326,8 +333,9 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
         item.setToolTip(U.COL_STATUS, "\n".join(t for t in (row.get("chip_tip", ""), row.get("warn", "")) if t))
         on = row.get("on", True)
         eye_color = U.FAINT if on and row.get("soloed_out") else TEXT_LABEL
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), eye_color))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", eye_color, z.px(16)))
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), on and bool(row.get("soloed_out")),
+                                                           ring=on and bool(row.get("solo"))))
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", eye_color, z.px(16)))
         item.setToolTip(U.COL_EYE, ("On: click to turn it off" if on else "Off: click to turn it on")
                         + ". Alt+click: solo it alone")
     else:
@@ -339,8 +347,10 @@ def _stack_item(ui, row: dict, owner_cur: bool) -> QTreeWidgetItem:
             item.setIcon(U.COL_NAME, K._crisp_icon("fx-brush", z.px(14), ACCENT if row.get("painting") else color))
         item.setToolTip(U.COL_NAME, "Mask of the effect: where it is darker the effect acts less")
         on = row.get("on", True)
-        item.setData(U.COL_EYE, U.ROLE_ICON, U._eye_icon(on, z.px(16), TEXT_LABEL))
-        item.setData(U.COL_EYE, U.ROLE_EYE, ("eye" if on else "eye-off", TEXT_LABEL, z.px(16)))
+        faint = on and not row.get("effect_on", True)
+        item.setData(U.COL_EYE, U.ROLE_ICON, U._check_icon(on, z.px(16), faint))   # v14: a checkbox
+        item.setData(U.COL_EYE, U.ROLE_EYE, ("check" if on else "check-off", U.FAINT if faint else TEXT_LABEL,
+                                             z.px(16)))
         item.setToolTip(U.COL_EYE, "On: click to turn it off" if on else "Off: click to turn it on")
     if dim:
         item.setForeground(U.COL_NAME, QColor(U.DIM))
@@ -671,6 +681,11 @@ def build_on_line(ui) -> QWidget:
     label = U._FitLabel("small")
     label.set_forms("", "")
     h.addWidget(label, stretch=1)
+    note = U._label("not the selected lock", "small")
+    note.setToolTip("The stack shown is the picked cell's: pick the selected lock's Skin or Guide cell to work on its"
+                    " own")
+    note.setVisible(False)
+    ui._stack_note = note
     off = QToolButton()
     off.setProperty("flat", True)
     off.setText("Solo off")
@@ -682,6 +697,7 @@ def build_on_line(ui) -> QWidget:
     off.setSizePolicy(pol)
     off.setVisible(False)
     h.addWidget(off)
+    h.addWidget(note)      # at the line's right edge (v14)
     ui._stack_on = label
     ui._fx_solo_bar = off
     line.setFixedHeight(max(24, z.px(24)))
@@ -703,15 +719,34 @@ def show_target(ui, rows: list[dict]) -> None:
     if on is not None:
         if target:
             name = target.get("name", "")
-            on.set_forms(f"on {name} › {CELL_WORDS[cell]}", CELL_WORDS[cell])
+            on.set_forms(f"Stack: {name} › {CELL_WORDS[cell]}", CELL_WORDS[cell])
             on.setToolTip(f"The tools act on {name}'s {CELL_WORDS[cell]} stack: pick another cell to change it")
         else:
             on.set_forms("Pick a Skin or Guide cell", "")
             on.setToolTip("Each row has two cells: Skin (its density layers) and Guide (its effects)")
+    caps = getattr(ui, "_tools_caps", None)
+    if caps is not None:
+        caps.setText("LAYER" if cell == CELL_SKIN else "EFFECT")
+    note_owner(ui)
     for name, b in getattr(ui, "_layer_tools", {}).items():
         b.setVisible(cell == CELL_SKIN)
     for name, b in getattr(ui, "_fx_tools", {}).items():
         b.setVisible(cell == CELL_GUIDE)
+
+
+def note_owner(ui) -> None:
+    """v14: "not the selected lock" at the Stack line's right while the stack the tools act on belongs to another
+    row than the selection (picking a lock does not move the stack: its cell does)."""
+    note = getattr(ui, "_stack_note", None)
+    if note is None:
+        return
+    owner = getattr(ui, "_stack_owner", None)
+    sel = getattr(ui, "_last_selection", None)
+    other = False
+    if owner is not None and sel is not None and sel[0] in ("locks", "group", "defaults"):
+        ids = tuple(sel[1]) if sel[0] != "defaults" else ("",)
+        other = not (owner[0] == sel[0] and owner[1] in ids)
+    note.setVisible(other)
 
 
 def collapse_all(ui) -> None:
@@ -722,7 +757,7 @@ def collapse_all(ui) -> None:
             item.setExpanded(False)
 
 
-__all__ = ["row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
+__all__ = ["note_owner", "row_px", "paint_cells", "cell_at", "press", "add_stack", "expand_stacks", "show_guides", "show_target",
            "set_selection", "selected", "renamed", "delete", "menu", "plan_effect_drop", "drop_index",
            "build_on_line", "collapse_all", "base_color", "paint_guide_line", "cells_width", "is_stack"]
 _ = (QLabel, QPainterPath)

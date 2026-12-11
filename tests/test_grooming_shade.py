@@ -251,13 +251,6 @@ def test_a_bad_viewport_color_is_dropped_and_values_are_clamped() -> None:
         assert model._clean_overrides({"viewport_color": bad}) == {}
 
 
-def test_schema_12_opens_as_13_and_reads_the_same() -> None:
-    from tools.fx.grooming import model
-    assert model.SCHEMA == 13
-    out = model.migrate({"schema": 12, "locks": []})
-    assert out["schema"] == 13 and set(out) == {"schema", "locks"}
-
-
 def test_the_shade_reads_the_locks_viewport_color() -> None:
     assert 'prim(1, "shade_cd", sp)' in build_hda.VEX_SHADE_MATERIAL
     assert "if (own.x >= 0) c = own;" in build_hda.VEX_SHADE_COLOR

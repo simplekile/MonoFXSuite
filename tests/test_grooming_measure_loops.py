@@ -329,11 +329,6 @@ def test_broken_rails_drop_the_record():
     assert model.clean_measured(raw) is None
 
 
-def test_schema_11_opens_as_13_with_nothing_else_changed():
-    out = model.migrate({"schema": 11, "locks": []})
-    assert out["schema"] == 13 == model.SCHEMA
-
-
 def test_rail_turn_is_small_on_straight_rails_and_large_where_they_cross():
     np = pytest.importorskip("numpy")
     S = 8

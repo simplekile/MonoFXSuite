@@ -75,7 +75,7 @@ try:
 
     for name, fn, shape in (("handle", handle, True), ("width", setv("width_mult", 1.2), True),
                             ("density", setv("density", 0.8), False),
-                            ("exclusive", setv("territory_take", 1.0), False),
+                            ("exclusive", setv("overlap_stack", 0.0), False),
                             ("select_lock", lambda: c.select_locks([other]), False)):
         before = {n.name(): n.cookCount() for n in strand}
         m0 = made.cookCount()

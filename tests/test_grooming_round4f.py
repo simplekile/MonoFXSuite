@@ -183,29 +183,6 @@ def test_the_split_pending_parm_is_left_out_of_every_lock_key():
     assert "config.SPLIT_PENDING_PARM" in src and "pend.hide(True)" in src
 
 
-def test_every_reader_of_the_split_catches_it_up_first():
-    """t169f B: the Territory split a Mesh display edit leaves to catch up is caught up (or refused) before anything
-    grows from it: the views that read it, undo / redo, publish, a scene opened, Paint's views, a save, the cooks."""
-    src = (ROOT / "apps" / "houdini" / "grooming_adapter.py").read_text("utf-8")
-
-    def body(name):
-        i = src.index("\ndef %s(" % name)
-        j = src.index("\ndef ", i + 5)
-        return src[i:j]
-    for fn in ("cook_display", "undo", "set_isolate", "set_display"):
-        assert "after_view_change(node)" in body(fn), fn
-    assert "ensure_split(node)" in body("publish")
-    assert "ensure_split(node)" in body("on_loaded")
-    assert "_refuse_stale_split(top, geo, groom)" in body("cook_lock_keys")
-    masks = (ROOT / "apps" / "houdini" / "grooming_masks.py").read_text("utf-8")
-    assert "grooming_adapter.ensure_split(node)" in masks
-    assert "hou.hipFile.addEventCallback" in body("_hook_save")
-    # deferring needs: nothing grows, no Territory view, no Paint, the split's own rule
-    d = body("_defer_split")
-    for need in ("_grows_any", "view_wanted", "PAINT", "territory_bake"):
-        assert need in d, need
-
-
 # ---- the lead's review of f56b5c0 ---------------------------------------------------------------------------
 
 def test_the_caches_beside_the_undo_limit_are_shown_with_their_caps():

@@ -313,23 +313,9 @@ def test_publish_record_fields():
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1234, "/obj/g/n", "22.0")
     assert rec["asset"] == "char_Helen" and rec["version"] == "v007"
     assert rec["locks"] == 1 and rec["strands"] == 1234 and rec["department"] == "grooming"
-    assert rec["masks"] == {} and rec["schema"] == 13
+    assert rec["masks"] == {} and rec["schema"] == 15
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1, "/obj/g/n", masks={"file": "m.bgeo"})
     assert rec["masks"] == {"file": "m.bgeo"}
-
-
-def test_adapter_api_is_complete():
-    for name in ("find_nodes", "create_node", "read_data", "write_data", "lock_infos", "detect",
-                 "split_regions", "set_display", "selected_lock_ids", "select_locks", "publish",
-                 "set_isolate", "isolate_ids", "set_root_flip", "set_excluded",
-                 # v0.2a density masks
-                 "mask_add", "mask_remove", "mask_move", "mask_set", "mask_fill", "mask_clear", "mask_values",
-                 "mask_cover", "mask_dropped", "mask_stroke", "mask_problem", "mask_rebake", "set_brush", "brush",
-                 "paint_enter", "paint_exit", "paint_layer", "import_masks", "masks_from_publish",
-                 "cook_mask_read"):
-        assert callable(getattr(ga, name))
-        assert name in ga.__all__ or name == "cook_mask_read"
-    assert logic.LockInfo is ga.LockInfo
 
 
 def test_adapter_has_every_function_the_panel_calls():
@@ -399,23 +385,6 @@ def test_anim_mismatch_text():
     assert callable(ga.deform_problem)
 
 
-def test_a_scene_from_before_the_fit_lookup_keeps_it_off():
-    """Whether the saved scene file holds the parm decides (the parm came in the middle of the schema 4 test
-    builds, t66 N2); the schema only when there is no file to read. A new node (no data) keeps the default."""
-    import json
-    v01, s4, s6 = (json.dumps({"schema": n, "locks": []}) for n in (1, 4, 6))
-    assert ga.scene_before_lookup(v01, held=False) and ga.scene_before_lookup(s4, held=False)
-    assert ga.scene_before_lookup(s6, held=False)        # data written again before this library took over (t67)
-    assert not ga.scene_before_lookup(v01, held=True)    # saved again by a build with the parm: the artist's
-    assert not ga.scene_before_lookup(s4, held=True) and not ga.scene_before_lookup(s6, held=True)
-    assert ga.scene_before_lookup(v01) and ga.scene_before_lookup(json.dumps({"locks": []}))   # no file: schema
-    assert ga.scene_before_lookup(json.dumps({"schema": 3})) and not ga.scene_before_lookup(s4)
-    assert not ga.scene_before_lookup(s6)
-    for held in (None, False, True):
-        assert not ga.scene_before_lookup("", held) and not ga.scene_before_lookup(None, held)
-    assert not ga.scene_before_lookup("{broken")
-
-
 def test_hip_holds_reads_the_parm_record_from_the_file(tmp_path):
     f = tmp_path / "a.hip"
     rec = b"\nlookup_per_piece\t[ 0\tlocks=0 ]\t(\t\"on\"\t)\n"     # a parm record as Houdini writes it
@@ -425,20 +394,6 @@ def test_hip_holds_reads_the_parm_record_from_the_file(tmp_path):
     f.write_bytes(rec[1:] + b"y")                                                  # the file's first line
     assert ga.hip_holds(str(f), "lookup_per_piece") is True
     assert ga.hip_holds(str(tmp_path / "none.hip"), "lookup_per_piece") is None and ga.hip_holds("", "x") is None
-
-
-def test_hip_holds_is_not_fooled_by_the_word(tmp_path):
-    """t68: a sticky note whose text holds the parm name opened an old scene with the lookup ON. Neither a note,
-    a node name, a comment, an expression on another parm nor an embedded definition is the parm's record."""
-    f = tmp_path / "old.hiplc"
-    f.write_bytes(
-        b"HouLC1033600b8f06af9c356054e29a88obj/Helen_grooming/note.postitdef text \"TODO check lookup_per_piece later\"\n"
-        b"comment \"lookup_per_piece off\"\n"
-        b"lookup_per_piece.init\ntype = null\n"
-        b"other\t[ 0\tlocks=0 ]\t(\t[ \"ch(\\\"../lookup_per_piece\\\")\" ]\t)\n"
-        b"            name    \"lookup_per_piece\"\n")
-    assert ga.hip_holds(str(f), "lookup_per_piece") is False
-    assert ga.scene_before_lookup('{"schema": 1, "locks": []}', ga.hip_holds(str(f), "lookup_per_piece"))
 
 
 def test_the_note_follows_the_toggle_set_by_hand(monkeypatch):
@@ -710,40 +665,6 @@ def test_density_layers_stack_and_each_reads_its_own_mask():
     md2.a[low_paint.id][idx] = 1.0
     low_paint.value = 0.5
     assert md2.mask_of(data, low.id)[40] == pytest.approx(0.5)
-
-
-def test_a_layer_of_an_older_build_thins_and_keeps_black_as_no_hair():
-    """A `legacy` density layer (a schema 5 file's 0..1 mask): its mask layers blend by that build's rule."""
-    import json
-    from tools.fx.grooming.model import GroomData
-    gm, np, P, N, nb = _grid_brush()
-    five = json.dumps({"schema": 5, "defaults": {"density": 200.0}, "masks": [
-        {"id": 0, "name": "Paint", "kind": "paint"},
-        {"id": 1, "name": "Min", "kind": "fill", "mode": "min", "value": 0.9},
-        {"id": 2, "name": "Group", "kind": "fill", "mode": "multiply", "value": 0.5, "scope": "group", "group": "g"}]})
-    data = GroomData.from_json(five)
-    old, grp = data.density_layers()
-    assert old.legacy and grp.legacy and old.density == 200.0
-    md = gm.MaskData(P)
-    md.ensure(0)
-    md.a[0][:3] = 1.0
-    md.v[0][:3] = (1.0, 0.0, 0.5)                                  # white, black, grey
-    keep, add = md.compose(data, [old])
-    # white: 0.9 of the owner's Density (the Min fill over it); black: no hair; grey: 0.5 of it; unpainted
-    # skin: the automatic groom thinned to 0.9 by the Min fill (it did nothing before the fix)
-    assert list(keep[:4]) == pytest.approx([0.0, 0.0, 0.0, 0.9]) and list(add[:4]) == pytest.approx([180.0, 0.0, 100.0, 0.0])
-    assert list(md.mask_of(data, old.id)[:4]) == pytest.approx([1.0, 1.0, 1.0, 0.1])     # what it takes of the density below
-    keep, add = md.compose(data, [old, grp])                       # the group's stack over it: x 0.5 on both parts
-    assert list(keep[:4]) == pytest.approx([0.0, 0.0, 0.0, 0.45]) and list(add[:4]) == pytest.approx([90.0, 0.0, 50.0, 0.0])
-    old.opacity = 0.5                                              # the layer's own opacity: half way to what is below
-    keep, add = md.compose(data, [old])
-    assert list(keep[:4]) == pytest.approx([0.5, 0.5, 0.5, 0.95]) and list(add[:4]) == pytest.approx([90.0, 0.0, 50.0, 0.0])
-    # under a plain density layer nothing changed: a layer of 300 over the older build's
-    old.opacity = 1.0
-    top = data.add_mask(kind="density", density=300.0)
-    data.add_mask(kind="fill", parent=top.id, value=0.5)
-    keep, add = md.compose(data, [old, top])
-    assert keep[3] == pytest.approx(0.45) and add[0] == pytest.approx(180.0 * 0.5 + 150.0)
 
 
 def test_layers_for_view_shows_what_a_lock_of_the_painted_owner_gets():

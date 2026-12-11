@@ -21,27 +21,6 @@ def _data():
     return d
 
 
-def test_a_migrated_stack_passes_the_v02b_numbers():
-    """The base effects carry the node parms' values and the lock's settings, as the v0.2b nodes read them."""
-    d = model.GroomData.from_json(model.GroomData(asset="t").to_json().replace('"schema": %d' % model.SCHEMA, '"schema": 7'),
-                                  legacy={"clump_size": 0.0075, "frizz_amp": 0.003, "frizz_freq": 9.5})
-    d.groups = _data().groups
-    d.locks = _data().locks
-    row = net.pack_lock(d.lock_stack(2), 100.0)
-    kinds = [k for k, v in net.KIND_CODES.items() for c in row["fx_kind"] if v == c]
-    assert kinds == ["clump", "length", "frizz"]          # Section is auto, the lock is not tilted
-    clump = row["fx_p"][0:net.STRIDE]
-    assert clump[net.P0 + 1] == 0.7                        # the lock's clump setting is the blend
-    assert row["fx_s"][0] == repr(0.0075) and row["fx_s"][3] == repr(0.5)   # hairclump gets the doubles
-    frizz = row["fx_p"][2 * net.STRIDE:3 * net.STRIDE]
-    assert frizz[net.P0] == 0.003 and frizz[net.P0 + 1] == 9.5 and frizz[net.P0 + 3] == 1.0
-    length = row["fx_p"][net.STRIDE:2 * net.STRIDE]
-    assert length[net.P0] == 0 and length[net.P0 + 2] == 1.0          # multiply by length_mult (1)
-    for e in range(3):     # no influence: opacity 1, amount 1, no variation, no mask, no ramp
-        p = row["fx_p"][e * net.STRIDE:(e + 1) * net.STRIDE]
-        assert p[:8] == [1.0, 1.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0]
-
-
 def test_units_go_to_scene_units():
     d = _data()
     d.add_effect("curl", params={"radius_cm": 0.5, "turns_per_cm": 0.2})

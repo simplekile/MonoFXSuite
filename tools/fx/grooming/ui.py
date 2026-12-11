@@ -46,11 +46,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (
@@ -115,9 +116,11 @@ from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
 from tools.fx.grooming.layers import SEL_LAYER
 from tools.fx.grooming.controller import (
+    OVERLAP_PRESET_LABELS,
+    OVERLAP_PRESET_TIPS,
+    SECTION_CAPTIONS,
     PENDING_HELP,
     COLOR_BY_LABELS,
-    NEGATIVE_WORDS,
     DISPLAY_LABELS,
     DROP_ABOVE,
     DROP_BELOW,
@@ -223,6 +226,15 @@ CHECK_OFF = "#18181d"
 CHECK_ON = "#1f2a45"
 CHECK_MARK = "#5b8cff"
 CHECK_BORDER = "#7c7c88"   # 3:1 on the window (t125's checkbox border)
+# v14 live check (t174, 2026-12-11): a stack row's checkbox on every row background, the selection too. Under Houdini's
+# theme CHECK_BORDER is its fieldButton (Houdini fills its checkboxes with it): as a 1.5 px outline it read 1.6:1 on
+# a row and 1.19:1 on the amber selection. `theme_tokens.palette` sets both from the theme with `ensure`
+CHECK_EDGE = "#83838e"    # an unticked box's outline, 3:1 on PANE, hover, STACK_BG, SELECTED, selected + hover
+CHECK_FILL = "#a3a3ae"    # a ticked box, the same
+# v13 / v14 (the user's pick, 2026-12-10): a 3 px light bar under a picked folder tab or segmented button (Houdini's
+# picked button alone is 1.19:1 against a plain one); `theme_tokens.palette` sets it from checkedFg
+PICKED_BAR = "#9db4ff"
+PUBLISH_ARMED = "#8a5a12"   # v14: Publish while a warning stands (hidden / isolated locks): a dark WARN, white text 5.9:1
 NARROW_PX = 760      # below this width (at size 1) the tree sits above the settings
 TREE_SHARE = 0.4     # wide: the tree's part of the window at least (docked ~1150 px, the tree had ~350, the user)
 MESSAGE_MS = 6000    # the result line fades after this; errors stay twice as long
@@ -235,6 +247,7 @@ FILTER_WORDS = {      # words the tree's filter knows besides names
     "hidden": lambda r: not r.get("visible", True) or bool(r.get("hidden_by_group")),
     "excluded": lambda r: bool(r.get("excluded")),
     "flipped": lambda r: bool(r.get("root_flip")),
+    "whorl": lambda r: bool(r.get("whorl")),               # tagged in a whorl (right click › Whorl)
 }
 SLIDER_STEPS = 1000
 
@@ -415,7 +428,11 @@ def _sheet(z: Sz) -> str:
     }}
     QPushButton#Publish:hover {{ background: #4b78f5; }}
     QPushButton#Publish:pressed {{ background: {K.PRIMARY_PRESSED}; }}
-    QPushButton#Publish[armed="true"] {{ background: #8a5a12; }}
+    QPushButton#Publish[armed="true"] {{ background: {PUBLISH_ARMED}; }}
+    QToolButton#FootButton[words="true"] {{ padding: {p(3)}px {p(10)}px; }}
+    QToolButton#FootButton[words="false"] {{ padding: 0px; background: transparent; border: none; }}
+    QToolButton#FootButton[words="false"]:hover {{ background: {K.FLAT_HOVER}; }}
+    QToolButton#FootButton[words="false"][warn="true"] {{ border: {b}px solid {WARN}; }}
     QPushButton[warn="true"], QToolButton[warn="true"] {{ border-color: {WARN}; color: {WARN}; }}
     QToolButton[toggle="true"] {{ padding: {p(5)}px {p(10)}px; font-size: {p(15)}px; }}
     QToolButton[toggle="true"]:checked {{ background: {K.CHECKED}; border-color: {ACCENT_LINE}; color: {TEXT_PRIMARY}; }}
@@ -473,7 +490,7 @@ def _sheet(z: Sz) -> str:
     QSlider::handle:horizontal {{ background: {TEXT_PRIMARY}; width: {p(14)}px; height: {p(14)}px;
                                   margin: -{p(5)}px 0; border-radius: {p(6)}px; }}
     QSlider::handle:horizontal:hover {{ background: #ffffff; }}
-    QSlider[mixed="true"]::handle:horizontal {{ background: {TEXT_META}; }}
+    QSlider[mixed="true"]::handle:horizontal {{ background: transparent; border: none; }}
     QSlider[mixed="true"]::sub-page:horizontal {{ background: #2c2c34; }}
 
     QWidget[setting="true"] {{ border-bottom: 1px solid {ROW_LINE}; }}
@@ -502,7 +519,18 @@ def _sheet(z: Sz) -> str:
                             border-top-left-radius: {p(3)}px; border-top-right-radius: {p(3)}px;
                             padding: {p(4)}px {p(9)}px; font-size: {p(14)}px; }}
     QToolButton#FolderTab:hover {{ background: {BG_HOVER}; }}
-    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; }}
+    QToolButton#FolderTab:checked {{ background: {FTAB_ON}; color: {FTAB_ON_FG}; font-weight: 600;
+                                    border-bottom: {p(3)}px solid {PICKED_BAR}; }}
+    {ROOT} QLabel#SetMark {{ background: transparent; border: none; }}
+    {ROOT} QLabel#SetMark[mark="own"] {{ background: {ACCENT}; }}
+    {ROOT} QLabel#SetMark[mark="group"] {{ border: {max(2, b)}px solid {ACCENT}; }}
+    {ROOT} QLabel#SetMark[mark="some"] {{ border: none; border-left: {max(2, p(3))}px dotted {ACCENT}; }}
+    {ROOT} QToolButton#SetReset {{ background: transparent; border: none; color: {TEXT_LABEL};
+                                   padding: 0px {p(4)}px; font-size: {p(13)}px; }}
+    {ROOT} QToolButton#SetReset:hover {{ color: {TEXT_PRIMARY}; background: {BG_HOVER}; }}
+    {ROOT} QToolButton#MoreFold {{ background: transparent; border: none; color: {TEXT_PRIMARY};
+                                   font-size: {p(14)}px; font-weight: 600; padding: {p(2)}px {p(4)}px; }}
+    {ROOT} QToolButton#MoreFold:hover {{ background: {BG_HOVER}; }}
     QCheckBox {{ color: {TEXT_PRIMARY}; spacing: {p(7)}px; font-size: {p(15)}px; background: transparent;
                 min-height: {max(24, p(28))}px; }}
     QCheckBox::indicator {{ width: {p(14)}px; height: {p(14)}px; border: {b}px solid {CHECK_BORDER};
@@ -560,13 +588,18 @@ def _theme_sheet(z: Sz) -> str:
     QSlider::handle:horizontal {{ background: {t["primary"]}; width: {p(12)}px; height: {p(12)}px;
                                   margin: -{p(5)}px 0; border-radius: {p(6)}px; }}
     QSlider::handle:horizontal:hover {{ background: {TT.mix(t["primary"], t["fg"], 0.3)}; }}
-    QSlider[mixed="true"]::handle:horizontal {{ background: {t["dim"]}; }}
+    QSlider[mixed="true"]::handle:horizontal {{ background: transparent; border: none; }}
     QSlider[mixed="true"]::sub-page:horizontal {{ background: {t["field"]}; }}
     QWidget[setting="true"] {{ border-bottom: none; }}
     QWidget[setting="true"]:hover {{ background: {t["hover"]}; }}
     QWidget#Measured {{ background: {t["surface"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
     QWidget#Banner {{ background: {t["surfaceHigh"]}; border: {b}px solid {t["divider"]}; border-radius: {p(3)}px; }}
 """
+
+
+def _mark_width(z, mark: str) -> int:
+    """v14 (lead's review): the hollow mark is wider than the solid one, so its 2 px outline leaves a hole you see."""
+    return max(7, z.px(8)) if mark == "group" else max(3, z.px(4))
 
 
 def _label(text: str, role: str, color: str | None = None) -> QLabel:
@@ -724,6 +757,47 @@ def _eye_icon(drawn: bool, size: int, color: str) -> QIcon:
     return icon
 
 
+def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False, selected: bool = False) -> QIcon:
+    """v14: a stack row's on / off (a density layer, an effect, a mask) is a checkbox, not an eye: the eye is for
+    what the viewport draws. Checked: a light box with a dark tick; faint: on, but its layer / effect is off."""
+    icon = QIcon()
+    for ratio in (1.0, 1.5, 2.0, 3.0):
+        px = max(1, round(size * ratio))
+        pm = QPixmap(px, px)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = max(1.0, 1.5 * ratio)
+        box = QRectF(px * 0.14, px * 0.14, px * 0.72, px * 0.72) if not ring else \
+            QRectF(px * 0.2, px * 0.2, px * 0.6, px * 0.6)
+        if on:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor((FAINT_ON_SELECTED if selected else FAINT) if faint else CHECK_FILL))
+            p.drawRoundedRect(box, px * 0.12, px * 0.12)
+            pen = QPen(QColor(PANE), max(1.0, 1.8 * ratio))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            path = QPainterPath(QPointF(px * 0.30, px * 0.50))
+            path.lineTo(px * 0.44, px * 0.64)
+            path.lineTo(px * 0.70, px * 0.36)
+            p.drawPath(path)
+            if ring:   # states v02 (2): the soloed effect's box
+                p.setPen(QPen(QColor(ACCENT), max(1.0, 1.5 * ratio)))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(px * 0.03, px * 0.03, px * 0.94, px * 0.94), px * 0.2, px * 0.2)
+        else:
+            p.setPen(QPen(QColor(CHECK_EDGE), w))
+            p.setBrush(QColor(CHECK_OFF))   # Houdini's own box fill, the edge 3:1 on every row background
+            p.drawRoundedRect(box.adjusted(w / 2, w / 2, -w / 2, -w / 2), px * 0.12, px * 0.12)
+        p.end()
+        pm.setDevicePixelRatio(ratio)
+        icon.addPixmap(pm, QIcon.Mode.Normal)
+        icon.addPixmap(pm, QIcon.Mode.Selected)
+    return icon
+
+
 def _swatch(color: tuple[float, float, float] | None, size: int, alpha: float = 1.0) -> QIcon:
     pm = QPixmap(size * 2, size * 2)
     pm.fill(Qt.GlobalColor.transparent)
@@ -747,6 +821,11 @@ _active_cache: dict[tuple, QPixmap] = {}
 LUCIDE.setdefault("power", '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>')
 LUCIDE.setdefault("power-off", '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path d="M6.16 6.16a9 9 0 1 0 12.68'
                                ' 12.68"/><path d="M12 2v4"/><path d="m2 2 20 20"/>')
+EXCLUDED_WORD = "excluded"   # v12: the status word of a lock left out of the hair; a click on it includes it again
+EMPTY_TIP = ("0 strands: its root area holds no skin it may grow on (another lock's root area takes it, or the skin is"
+             " thin under a floating mesh)")
+LUCIDE.setdefault("circle-alert", '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/>'
+                  '<line x1="12" x2="12.01" y1="16" y2="16"/>')   # states v03 (5): the node error
 TIGHT_PX = 320    # A5 look B: under this layout width (x scale) the tree's counts and words go to the tooltip
 TIGHT_INDENT = 8  # ... and each level indents this much
 
@@ -940,9 +1019,11 @@ class _RowDelegate(QStyledItemDelegate):
         if icon is None:
             return
         eye = index.data(ROLE_EYE)
-        if eye and eye[1] == FAINT and self._tree.is_selected(index):   # 3:1 on the selection too
-            name, _c, px = eye
+        if eye and eye[1] == FAINT and self._tree.is_selected(index) and eye[0] in ("eye", "eye-off", "lock"):
+            name, _c, px = eye   # 3:1 on the selection too
             icon = _eye_icon(name == "eye", px, FAINT_ON_SELECTED) if name != "lock" else                 _fixed_icon("lock", px, FAINT_ON_SELECTED)
+        if eye and eye[0] == "check" and eye[1] == FAINT and self._tree.is_selected(index):
+            icon = _check_icon(True, eye[2], faint=True, selected=True)   # 3:1 on the selection too
         if index.data(ROLE_QUIET) and not (self._tree.is_hovered(index) or self._tree.is_selected(index)):
             return
         size = self._tree.z.px(16)
@@ -963,9 +1044,23 @@ class _RowDelegate(QStyledItemDelegate):
         font = index.data(Qt.ItemDataRole.FontRole)
         painter.setFont(font if isinstance(font, QFont) else option.font)
         fg = index.data(Qt.ItemDataRole.ForegroundRole)
-        painter.setPen(fg.color() if fg is not None and hasattr(fg, "color") else QColor(TEXT_PRIMARY))
-        text = painter.fontMetrics().elidedText(str(index.data() or ""), Qt.TextElideMode.ElideMiddle, max(0, r.width()))
+        pen = fg.color() if fg is not None and hasattr(fg, "color") else QColor(TEXT_PRIMARY)
+        painter.setPen(self._readable(pen, index))
+        # t174 (lead 105): a lock / group name keeps its distinctive end ("…back_01"); an effect, a layer: its start
+        mode = Qt.TextElideMode.ElideLeft if row.get("kind") in (SEL_LOCKS, SEL_GROUP) else Qt.TextElideMode.ElideRight
+        text = painter.fontMetrics().elidedText(str(index.data() or ""), mode, max(0, r.width()))
         painter.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+
+    def _readable(self, color: QColor, index) -> QColor:
+        """t174 (the user's "Theo Houdini": the selection is the theme's amber in Houdini): on a selected row a dimmed
+        name or a status word under 4.5:1 is drawn in TEXT_PRIMARY (a muted name measured 2.6:1 on #755400)."""
+        if not self._tree.is_selected(index):
+            return color
+        from tools.fx.grooming import theme_tokens as TT
+        bg = self._tree.row_color(index)
+        if TT.ratio(color.name(), bg) < 4.5:
+            return QColor(TEXT_PRIMARY)
+        return color
 
     @staticmethod
     def grows(row: dict) -> bool | None:
@@ -975,23 +1070,36 @@ class _RowDelegate(QStyledItemDelegate):
         return not row.get("excluded")
 
     @staticmethod
+    def empty(row: dict) -> bool:
+        """v14: a lock that grows no strand (measured, not excluded, not waiting on the regions)."""
+        return (row.get("kind") == SEL_LOCKS and row.get("strands") == 0 and not row.get("excluded")
+                and not row.get("pending") and not row.get("deleted"))
+
+    @staticmethod
     def parts(row: dict, tight: bool = False) -> list[tuple[str, str]]:
         parts: list[tuple[str, str]] = list(row.get("parts", []))   # a layer row: its numbers
-        if row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
+        if row.get("kind") == SEL_LOCKS and row.get("excluded"):
+            parts.insert(0, ("–", TEXT_LABEL))   # v12: no strands, it grows none
+        elif row.get("strands") is not None:       # A5 look B: the strands it grows (the lock count: its tooltip)
             # t169f: greyed while the regions catch up with the last edit (the count is from before it)
-            parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
+            if _RowDelegate.empty(row):
+                parts.insert(0, ("empty", WARN))
+                parts.insert(1, (SP.WARN_ICON, WARN))
+            else:
+                parts.insert(0, (f"{row['strands']:,}", FAINT if row.get("pending") else TEXT_LABEL))
         elif row.get("count") is not None:       # All locks / a group: how many locks, so a group reads as one
             n = row["count"]
             parts.insert(0, (f"{n} lock{'s' if n != 1 else ''}", TEXT_LABEL))
+        group = row.get("kind") in (SEL_GROUP, SEL_DEFAULTS)
         for badge in ("new", "unsure"):
-            if badge in row.get("badges", []):
-                parts.append((STATUS_WORD[badge], STATUS_TEXT[badge]))
+            if badge in row.get("badges", []):   # a group row: the short word (its tooltip has the sentence)
+                parts.append((("check" if group and badge == "unsure" else STATUS_WORD[badge]), STATUS_TEXT[badge]))
         if row.get("display"):
             parts.append((SHORT_DISPLAY.get(row["display"], row["display"]), TEXT_LABEL))
         if row.get("root_flip"):                 # per-lock choices: neutral words, not status colours
             parts.append(("root flipped", TEXT_LABEL))
         if row.get("excluded"):
-            parts.append(("excluded", TEXT_LABEL))
+            parts.append((EXCLUDED_WORD, TEXT_PRIMARY))   # drawn underlined: the click that includes it again
         parts = parts + SP.status_parts(row)   # v0.2b: edited, drawn (neutral), the at-rest icon
         if tight:   # under TIGHT_PX: counts and words go to the tooltip, the warning icon stays
             parts = [p for p in parts if p[0] == SP.WARN_ICON]
@@ -1009,15 +1117,12 @@ class _RowDelegate(QStyledItemDelegate):
         cy = r.center().y()
         dim = row.get("dimmed")
         left = r.left() + z.px(6)
-        grows = self.grows(row)
-        if grows is not None and x - left >= z.px(16):   # A5 look B: grows hair, at the right edge
-            size = z.px(16)
-            painter.drawPixmap(QRect(x - size, cy - size // 2, size, size), _active_icon(size, grows))
-            x -= size + z.px(8)
+        # v11 pick A (the user, 2026-12-10): no activation column; an excluded lock says "excluded" (a click on it
+        # includes it again), a lock that grows nothing says "empty" in WARN
         tight = bool(getattr(self._tree._ui, "_tight", False))
         for text, color in self.parts(row, tight):
             room = x - left
-            if text == SP.WARN_ICON:   # a drawn lock at rest in a shot (review 10): the icon, its tooltip says why
+            if text == SP.WARN_ICON:   # a drawn lock at rest in a shot (review 10), an empty lock: the icon, its tooltip
                 size = z.px(13)
                 if room < size:
                     break
@@ -1027,20 +1132,46 @@ class _RowDelegate(QStyledItemDelegate):
                 continue
             if room < metrics.horizontalAdvance("…") + z.px(2):
                 break
+            if x < r.right() - z.px(8) and metrics.horizontalAdvance(text) > room:
+                break   # t174: a status word that does not fit is left out whole (the tooltip lists it)
             text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
             w = metrics.horizontalAdvance(text)
             c = QColor(color)
-            if dim:
+            word = text == EXCLUDED_WORD
+            selected = self._tree.is_selected(index)
+            if selected:
+                c = self._readable(c, index)   # full contrast on the selection, no fading
+            elif dim and not word:
                 c.setAlphaF(0.5)
             painter.setPen(c)
+            if word:
+                f = painter.font()
+                f.setUnderline(True)
+                painter.setFont(f)
             painter.drawText(QRect(x - w, r.top(), w, r.height()),
                              Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
+            if word:
+                f.setUnderline(False)
+                painter.setFont(f)
             x -= w + z.px(8)
         if "edited" in row.get("badges", []) and x - z.px(6) > left and not tight:
             rad = z.px(3)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(DIM if dim else TEXT_LABEL))
             painter.drawEllipse(QPoint(x - rad, cy), rad, rad)
+
+    def count_width(self, row: dict) -> int:
+        """What the status cell needs for the row's first part alone (its strands, "–", "empty", a layer's first
+        number): the column never gets narrower, so a count is never cut (t174, lead 105)."""
+        z = self._tree.z
+        parts = self.parts(row, bool(getattr(self._tree._ui, "_tight", False)))
+        if not parts:
+            return 0
+        t = parts[0][0]
+        w = z.px(13) if t == SP.WARN_ICON else QFontMetrics(z.font("small")).horizontalAdvance(t)
+        if len(parts) > 1 and parts[1][0] == SP.WARN_ICON:   # "empty" and its icon go together
+            w += z.px(13) + z.px(8)
+        return w + z.px(14) + z.px(10) + 2
 
     def status_width(self, row: dict) -> int:
         """What the status cell needs for this row's words (the column takes the widest, `_fit_status`)."""
@@ -1052,8 +1183,6 @@ class _RowDelegate(QStyledItemDelegate):
         w += z.px(8) * max(0, len(parts) - 1)
         if "edited" in row.get("badges", []) and not tight:
             w += z.px(14)
-        if self.grows(row) is not None:
-            w += z.px(16) + (z.px(8) if w else 0)
         # 8 right + 6 left of padding is what _status uses, plus slack: in Houdini the painter's metrics came out
         # wider than QFontMetrics' and "per lock" was cut to "per lo…" (the user, docked)
         return w + z.px(14) + z.px(10) + 2 if w else 0
@@ -1282,6 +1411,14 @@ class _LayerTree(QTreeWidget):
         pos = event.position().toPoint()
         item = self.itemAt(pos)
         if item is not None and event.button() == Qt.MouseButton.LeftButton \
+                and self.columnAt(pos.x()) == COL_STATUS and not event.modifiers():
+            row = item.data(COL_NAME, ROLE_ROW)
+            if row and row["kind"] == SEL_LOCKS and row.get("excluded"):   # v12: "excluded" is the include click
+                kind, ids = self._ui._targets(row)
+                self._ui._fire("set_excluded", [i for i in ids if i is not None], False)
+                event.accept()
+                return
+        if item is not None and event.button() == Qt.MouseButton.LeftButton \
                 and self.columnAt(pos.x()) == COL_EYE:
             row = item.data(COL_NAME, ROLE_ROW)
             if row and row["kind"] == SEL_LAYER:   # a layer's own eye (Automatic has none)
@@ -1465,6 +1602,59 @@ def label_width(z: Sz, compact: bool) -> int:
 # view state (`GroomingUI._props_tab`, kept in the panel prefs), never in groom_data
 PROPS_TABS = (("settings", "Settings"), ("measured", "Measured"), ("effects", "Effects"), ("advanced", "Advanced"))
 PREF_PROPS_TAB = "props_tab"
+PREF_MORE_OPEN = "settings_more_open"      # v14: the Settings tab's More fold (view state)
+
+
+class _OverlapPresets(QWidget):
+    """The overlap row's presets (mockup B, the user's pick 2026-12-09): "Preset" in the label column, then Add | Blend |
+    Split | Win; the one the values are lights (checked fill), "Custom" when the values match none, "mixed" when the
+    picked locks differ. A click calls `on_pick(name)` (one undo step)."""
+
+    def __init__(self, z: Sz, preset: str, label_w: int, on_pick: Callable[[str], None], compact: bool = False):
+        super().__init__()
+        self.setObjectName("OverlapPresets")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, z.px(4), 0, z.px(4))
+        lay.setSpacing(z.px(6 if compact else 10))
+        name = _label("Preset", "meta")
+        name.setFixedWidth(label_w)
+        name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)   # as the setting rows
+        name.setToolTip("Where this lock's root area overlaps others: a starting point for Strength, Edge and Stack")
+        lay.addWidget(name)
+        seg = QHBoxLayout()
+        seg.setSpacing(z.px(2))
+        self.buttons: dict[str, QToolButton] = {}
+        for key, text in OVERLAP_PRESET_LABELS.items():
+            b = QToolButton()
+            b.setObjectName("OverlapPreset")
+            b.setCheckable(True)
+            b.setText(text)
+            b.setToolTip(OVERLAP_PRESET_TIPS[key])
+            b.setAccessibleName(f"Overlap preset {text}")
+            b.setMinimumHeight(z.px(28))   # 24 px hit target at the panel's smaller sizes too
+            b.setStyleSheet(
+                f"QToolButton#OverlapPreset {{ background: {BG_RAISED}; color: {TEXT_LABEL}; border: none;"
+                f" padding: {z.px(2)}px {z.px(8 if compact else 10)}px; font-size: {z.px(13)}px; }}"
+                f" QToolButton#OverlapPreset:hover {{ background: {BG_HOVER}; color: {TEXT_PRIMARY}; }}"
+                f" QToolButton#OverlapPreset:checked {{ background: {CHECK_ON}; color: {TEXT_PRIMARY};"
+                f" border-bottom: {z.px(3)}px solid {PICKED_BAR}; }}")
+            b.clicked.connect(lambda _c=False, k=key: (self.set_preset(self._preset), on_pick(k)))
+            self.buttons[key] = b
+            seg.addWidget(b)
+        lay.addLayout(seg)
+        self.state = _label("", "small")
+        lay.addWidget(self.state)
+        lay.addStretch(1)
+        self._preset = ""
+        self.set_preset(preset)
+
+    def set_preset(self, preset: str) -> None:
+        self._preset = preset or ""
+        for k, b in self.buttons.items():
+            b.setChecked(k == preset)
+        self.state.setText({"custom": "Custom", "mixed": "mixed"}.get(preset, ""))
+        self.state.setToolTip({"custom": "Strength, Edge and Stack match no preset",
+                               "mixed": "The picked locks have different values"}.get(preset, ""))
 
 
 class _FolderTabs(QWidget):
@@ -1567,10 +1757,22 @@ class _SettingRow(QWidget):
             name.setFixedWidth(width)
             lay.addWidget(name)
         self._name = name
+        # v13 / v14: where the value is set, as a mark before the field: a solid bar set on this level, a hollow bar
+        # set on its group (the tooltip names it); no mark: from All locks or the tool default (the legend says so)
+        self._mark = QLabel()
+        self._mark.setObjectName("SetMark")
+        self._mark.setFixedSize(max(3, z.px(4)), max(16, z.px(18)))
+        hold = QWidget()   # one width for every mark: the fields line up whether the bar is solid or hollow
+        hold.setFixedWidth(_mark_width(z, "group"))
+        self._mark_z = z
+        hl = QHBoxLayout(hold)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self._mark, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(hold, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.slider = self.field = self.combo = None
         if s.get("choices"):
-            # a menu (Influence mode: Compete / Overlap, the user 2026-12-06): one pick writes the item's value
+            # a menu (Exclusive: Off / On): one pick writes the item's value
             self.combo = _Combo()
             self.combo.setMinimumContentsLength(6)
             self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1585,7 +1787,7 @@ class _SettingRow(QWidget):
             lay.addWidget(self.combo, stretch=1)
         else:
             self.field = QLineEdit()
-            self.field.setFixedWidth(z.px(64 if compact else 84))
+            self.field.setFixedWidth(z.px(72 if compact else 84))   # 64 elided the "mixed" placeholder (t171)
             self.field.setFixedHeight(max(24, z.px(27)))
             self.field.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.field.setProperty("inherited", not own)
@@ -1604,13 +1806,32 @@ class _SettingRow(QWidget):
             self.slider.sliderReleased.connect(self._commit_slider)
             lay.addWidget(self.slider, stretch=1)
 
-        # where an inherited value comes from, as words, when there is room (compact: the tooltip says it)
+        # v14: Reset on the row while the value is set here (the source column is gone: the mark and the tooltip say
+        # where an inherited value comes from); compact: the icon only. The right-click menu keeps it too
         self.source = None
+        self._reset = QToolButton()
+        self._reset.setObjectName("SetReset")
+        self._reset.setIcon(_lucide_icon("rotate-ccw", z.px(14)))
         if not compact:
-            self.source = _label("", "small", TEXT_META)
-            self.source.setFixedWidth(z.px(92))
-            self.source.setProperty("source", True)
-            lay.addWidget(self.source)
+            self._reset.setText("Reset")
+            self._reset.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._reset.setMinimumSize(max(24, z.px(28)), max(24, z.px(28)))
+        self._reset.setAccessibleName(f"Reset {s['label']}")
+        self._reset.clicked.connect(lambda: self._on_reset(self.key))
+        self._some = _label("", "small")   # states v02 (4): "set on 1 of 3" when some of the picked locks set it
+        self._some.setVisible(False)
+        self._some.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._compact_some = compact
+        slot = QWidget()   # one slot for Reset and "set on N of M": every row's slider keeps one length
+        sl = QHBoxLayout(slot)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(0)
+        sl.addWidget(self._reset)
+        sl.addWidget(self._some, 1)
+        fm = QFontMetrics(self._some.font())
+        slot.setFixedWidth(max(self._reset.sizeHint().width(), max(24, z.px(28)),
+                               fm.horizontalAdvance("9/9" if compact else "set on 99 of 99") + z.px(4)))
+        lay.addWidget(slot)
 
         self._on_reset = on_reset
         self._show_source(s)
@@ -1656,10 +1877,23 @@ class _SettingRow(QWidget):
                  else f"Inherited from {name_of}. ")
         self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
                       " default." + (" Right click: Reset" if own else ""))
-        if self.key in NEGATIVE_WORDS and float(s["value"]) < 0:
-            self.where = f"{NEGATIVE_WORDS[self.key].capitalize()} (∞). " + self.where
         (self.combo or self.field).setToolTip(self.where)
-        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where)
+        self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where
+                              + self.past_range(s))
+        mark = s.get("mark", "own" if own else "")
+        if self._mark.property("mark") != mark:
+            self._mark.setFixedWidth(_mark_width(self._mark_z, mark))
+            self._mark.setProperty("mark", mark)
+            self._mark.style().unpolish(self._mark)
+            self._mark.style().polish(self._mark)
+        some = s.get("set_on") if mark == "some" else None
+        self._mark.setToolTip({"own": "Set here", "group": f"Set on its group, {name_of}",
+                               "some": f"Set on {some[0]} of the {some[1]} picked locks" if some else ""}.get(mark, ""))
+        self._some.setText(("" if not some else f"{some[0]}/{some[1]}" if self._compact_some
+                            else f"set on {some[0]} of {some[1]}"))
+        self._some.setVisible(bool(some))
+        self._reset.setVisible(own and not some)
+        self._reset.setToolTip(f"Reset: take the value from {'the levels below' if own else name_of} again")
         if self._name.property("own") != own:
             self._name.setProperty("own", own)
             self._name.style().unpolish(self._name)
@@ -1671,6 +1905,15 @@ class _SettingRow(QWidget):
             self.source.setText(QFontMetrics(self.source.font()).elidedText(
                 text, Qt.TextElideMode.ElideRight, self.source.width()))
             self.source.setToolTip(self.where)
+
+    @staticmethod
+    def past_range(s: dict) -> str:
+        """v13: a value past the slider's end says so (the field keeps it; the slider stops at its end)."""
+        lo, hi = s["range"]
+        v = float(s.get("value", lo))
+        if s.get("mixed") or lo <= v <= hi:
+            return ""
+        return "\n\nThis value is beyond the slider's range; type in the field to change it"
 
     def can_update(self, s: dict) -> bool:
         """The same row with other values: same setting, label, range and menu, the same "below" cell."""
@@ -1727,15 +1970,9 @@ class _SettingRow(QWidget):
         menu.exec(self.mapToGlobal(pos))
 
     def _text(self) -> str:
-        """The field's text: the number, or "∞" for a value below 0 (Spread -1: no limit; the words did not fit the
-        70 px field, t154). The tooltip says it in words."""
-        if self.key in NEGATIVE_WORDS and self._value < 0:
-            return "∞"
         return _fmt(self._value)
 
     def _to_steps(self, value: float) -> int:
-        if self.key in NEGATIVE_WORDS and value < 0:     # no limit: past the slider's far end, not at 0 (= oval only)
-            return SLIDER_STEPS
         t = (value - self._lo) / (self._hi - self._lo) if self._hi > self._lo else 0.0
         return int(round(min(max(t, 0.0), 1.0) * SLIDER_STEPS))
 
@@ -1819,6 +2056,7 @@ class GroomingUI(QWidget):
         QApplication.instance().focusChanged.connect(self._note_focus)
         prefs = load_prefs()
         self._props_tab = prefs.get(PREF_PROPS_TAB) or "settings"   # Properties' open folder tab (view state)
+        self._more_open = bool(prefs.get(PREF_MORE_OPEN, False))
         apply_theme()   # A5 look B: Houdini's theme colours before anything is built (MonoFX palette outside it)
         self._theme_off = TT.on_theme_change(lambda: QTimer.singleShot(0, self._on_theme_changed))
         self._props_pages, self._props_tabs = {}, None
@@ -1871,6 +2109,8 @@ class GroomingUI(QWidget):
         body.addWidget(self._build_properties())
         body.setStretchFactor(1, 1)
         self._body = body
+        self._node_error = self._build_node_error()   # states v03 (5): a node that can no longer be read
+        root.addWidget(self._node_error, stretch=1)
         # once the user drags the divider the tree keeps their width; until then it follows the window (TREE_SHARE)
         self._tree_user = False
         body.splitterMoved.connect(lambda *_a: setattr(self, "_tree_user", True))
@@ -1925,6 +2165,7 @@ class GroomingUI(QWidget):
             b.setFixedSize(z.px(28), z.px(28))
         for b in getattr(self, "_icon_buttons_small", []):
             b.setFixedSize(*SP.step_size(z))
+        self._footer_words()
         self._hda_label.setPixmap(_hda_icon(z.px(20)))
         self._tree.z = z
         self._tree.setIndentation(z.px(TIGHT_INDENT if getattr(self, "_tight", False) else 14))   # A5: 12 + 12
@@ -1943,6 +2184,9 @@ class GroomingUI(QWidget):
         header = self._tree.header()
         for col, width in ((COL_STATUS, 110), (COL_EYE, 30)):
             header.resizeSection(col, z.px(width))
+        if getattr(self, "_tree_names", None) is not None:   # NAME over the names, STRANDS over the counts' right edge
+            sb = self._tree.verticalScrollBar().sizeHint().width()
+            self._tree_names.layout().setContentsMargins(z.px(30) + z.px(6), z.px(2), sb + z.px(8), z.px(2))
         self._fit_status()
         self._version_edit.setFixedWidth(z.px(84))
         # Color by keeps its words whole (Qt clips a combo's text, it does not elide it); Display gives way first
@@ -2099,6 +2343,11 @@ class GroomingUI(QWidget):
         self._asset_label = _label("", "meta")
         self._asset_label.setToolTip("Asset mode: the groom of the asset, published to 04_grooming")
         lay.addWidget(self._asset_label)
+        self._shot_anim = _label("shot anim", "meta")   # states v03 (6): while Anim runs, beside the asset
+        self._shot_anim.setToolTip("Anim: the hair follows the animated hair mesh wired into input 3 (Point Deform),"
+                                   " as in the shot")
+        self._shot_anim.setVisible(False)   # `_show_shot_anim`: Rest | Anim may be set before this exists
+        lay.addWidget(self._shot_anim)
         # Settings: the artist's own choices, saved per user (font size, X-ray strength)
         self._xray_level = load_prefs().get("xray", config.XRAY_DEFAULT)
         if self._xray_level not in config.XRAY_LEVELS:
@@ -2317,6 +2566,17 @@ class GroomingUI(QWidget):
         lay.addWidget(self._banner)
 
         lay = outer
+        names = QWidget()                     # v14: NAME / STRANDS over the columns (the tree's own header is off:
+        names.setObjectName("TreeNames")      # Houdini's style paints it)
+        nh = QHBoxLayout(names)
+        nh.setContentsMargins(36, 2, 16, 2)
+        nh.addWidget(_label("NAME", "caps"))
+        nh.addStretch(1)
+        self._strands_caps = _label("STRANDS", "caps")
+        self._strands_caps.setToolTip("The strands each row grows, as last measured")
+        nh.addWidget(self._strands_caps)
+        self._tree_names = names
+        lay.addWidget(names)
         tree = _LayerTree(self)
         tree.setColumnCount(COL_EYE + 1)
         tree.setHeaderHidden(True)
@@ -2335,6 +2595,9 @@ class GroomingUI(QWidget):
         tree.itemSelectionChanged.connect(self._on_tree_selection)
         tree.itemClicked.connect(self._on_item_clicked)
         tree.setExpandsOnDoubleClick(True)
+        # t174: the names' need follows what is unfolded (a deeper row needs more room)
+        tree.itemExpanded.connect(self._refit_names)
+        tree.itemCollapsed.connect(self._refit_names)
         header = tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_NAME, header.ResizeMode.Stretch)
@@ -2423,20 +2686,33 @@ class GroomingUI(QWidget):
                                              " keeps its id and settings by name, then root position, then shape")
         self._detect_btn.clicked.connect(lambda: self._fire("detect"))
         groom.addWidget(self._detect_btn)
+        self._detect_btn.setText("Detect locks")   # v14: words beside the icon (icon only when tight)
         self._split_btn = self._icon_button("layout-grid", "Update regions: give each lock its growth region on the skin"
                                             " again. Regions stay as they are until you update them, so an edit never"
                                             " moves another lock's hair")
         self._split_btn.clicked.connect(lambda: self._fire("split_regions"))
         groom.addWidget(self._split_btn)
+        self._split_btn.setText("Update regions")
+        for b in (self._detect_btn, self._split_btn):
+            self._icon_buttons.remove(b)       # sized by `_footer_words`, not as a 28 px icon
+            b.setObjectName("FootButton")
+            b.setProperty("flat", False)
+            b.setProperty("iconflat", False)
         self._stale = QLabel()
         self._stale.setToolTip("Regions out of date: locks were added, moved, flipped or excluded since the last"
                                " update. Update regions to grow each from its own skin area")
         self._stale.setVisible(False)
         groom.addWidget(self._stale)
+        self._stale_text = _label("Regions out of date", "small", WARN)
+        self._stale_text.setVisible(False)
+        groom.addWidget(self._stale_text)
         self._groom_lay = groom
         groom.addStretch(1)
         publish = QHBoxLayout()
         publish.setSpacing(8)
+        self._last_pub = _label("", "small")    # v14: "Last published v003"
+        self._last_pub.setVisible(False)
+        publish.addWidget(self._last_pub)
         self._version_edit = QLineEdit()
         self._version_edit.setPlaceholderText("Version")
         self._version_edit.setToolTip("Publish version (vNNN)")
@@ -2448,6 +2724,7 @@ class GroomingUI(QWidget):
         self._publish_btn.setToolTip("04_grooming/publish/vNNN/char_<name>_grooming_publish.usd: every lock,"
                                      " hidden or not; never overwrites")
         self._publish_btn.clicked.connect(lambda: self._fire("publish", self._version_edit.text()))
+        self._version_edit.textChanged.connect(lambda _t: self._publish_words())
         publish.addWidget(self._publish_btn)
         self._action_lay.addLayout(groom, stretch=1)
         self._action_lay.addLayout(publish)
@@ -2527,15 +2804,49 @@ class GroomingUI(QWidget):
         return max((cells.status_width(item.data(COL_NAME, ROLE_ROW) or {}) for item in self._rows.values()),
                    default=0)
 
+    def _name_need(self) -> int:
+        """The name column's width for the longest lock / group name as painted (indentation, cells, text). Stack
+        rows (effects, layers) do not count: their names elide at the end when they must (t174, lead 105)."""
+        z, tree = self.z, self._tree
+        best, todo = 0, [(tree.topLevelItem(i), 1) for i in range(tree.topLevelItemCount())]
+        while todo:
+            item, depth = todo.pop()
+            row = item.data(COL_NAME, ROLE_ROW) or {}
+            if not item.isHidden() and row.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS):
+                text = QFontMetrics(item.font(COL_NAME)).horizontalAdvance(item.text(COL_NAME))
+                icon = ST.cells_width(z, row) if row.get("kind") in ST.CELL_ROW_KINDS else z.px(16 + 12)
+                best = max(best, depth * tree.indentation() + icon + text + z.px(10))
+                if item.isExpanded():
+                    todo += [(item.child(k), depth + 1) for k in range(item.childCount())]
+        return best
+
+    def _refit_names(self, _item=None) -> None:
+        """A row folded or opened: the names' need may change; once, after Qt has laid the rows out."""
+        if not getattr(self, "_refit_due", False):
+            self._refit_due = True
+            QTimer.singleShot(0, self, self._refit_now)   # tied to the panel: dropped with it
+
+    def _refit_now(self) -> None:
+        self._refit_due = False
+        if self.is_alive():
+            self._fit_status()
+
     def _fit_status(self) -> None:
-        """The status column: one width for the whole tree, its widest words, at most 40 % (so the vertical
-        separators stand straight, the user's ask 2026-11-19); the name column takes the rest."""
+        """The status column: one width for the whole tree (so the vertical separators stand straight, the user's
+        ask 2026-11-19). t174 (lead 105): the names first. The column takes its widest words when the longest name
+        still fits beside them, else what the names leave, never under the widest count; a word that does not fit
+        is left out whole (the row's tooltip lists it)."""
         tree, z = self._tree, self.z
-        if not isinstance(tree.itemDelegateForColumn(COL_STATUS), _RowDelegate):
+        cells = tree.itemDelegateForColumn(COL_STATUS)
+        if not isinstance(cells, _RowDelegate):
             return
         widest = self._status_words()
+        floor = max((cells.count_width(row) for row in (item.data(COL_NAME, ROLE_ROW) or {} for item in
+                                                       self._rows.values())
+                     if row.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS)), default=0)
         room = max(tree.viewport().width(), 1) - tree.header().sectionSize(COL_EYE)
-        tree.header().resizeSection(COL_STATUS, max(z.px(24), min(widest, int(room * 0.4))))
+        width = min(widest, max(floor, room - self._name_need()))
+        tree.header().resizeSection(COL_STATUS, max(z.px(24), width))
 
     def _fit_message(self) -> None:
         """Two lines at most (the Loader's result line): longer text ends in "…", the whole of it in the tooltip."""
@@ -2576,9 +2887,11 @@ class GroomingUI(QWidget):
             # the version field and Publish under the icons: on one line they asked 399 px at UI 1.5 (t128)
             self._action_lay.setDirection(QBoxLayout.Direction.TopToBottom if tight else
                                           QBoxLayout.Direction.LeftToRight)
+        self._footer_words()
         narrow = self.width() < z.px(NARROW_PX)
         if narrow == self._narrow:
             self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)
+            self._show_shot_anim()
             return
         self._narrow = narrow
         self._body.setOrientation(Qt.Orientation.Vertical if narrow else Qt.Orientation.Horizontal)
@@ -2592,7 +2905,7 @@ class GroomingUI(QWidget):
         if narrow:
             self._action_outer.insertWidget(1, self._message_label)
         else:
-            self._groom_lay.insertWidget(self._groom_lay.indexOf(self._stale) + 1, self._message_label, 1)
+            self._groom_lay.insertWidget(self._groom_lay.indexOf(self._stale_text) + 1, self._message_label, 1)
         w, h = max(self.width(), 1), max(self.height(), 1)    # the body's own size is not laid out yet
         tree_w = self._tree_width(w)
         self._body.setSizes([int(h * 0.45), int(h * 0.55)] if narrow else [tree_w, max(w - tree_w, 1)])
@@ -2601,12 +2914,58 @@ class GroomingUI(QWidget):
                                       QBoxLayout.Direction.LeftToRight)
         self._props_lay.setContentsMargins(z.px(14 if narrow else 22), z.px(14), z.px(12 if narrow else 18), z.px(14))
         self._asset_label.setVisible(self.width() >= z.px(1000) and not tight)   # the view controls get the room first
+        self._show_shot_anim()
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
         if getattr(self, "_fx_data", None) and self._fx_data[1]:
             E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
             self.show_properties(self._props)   # stat cells and setting rows in their narrow / wide sizes
+
+    def _build_node_error(self) -> QWidget:
+        """states v03 (5): the panel's body when the node can no longer be read: what happened, what stays, the one
+        way on (Show the node again). The tree and the settings come back once it reads."""
+        z = self.z
+        card = QWidget()
+        card.setObjectName("NodeError")
+        v = QVBoxLayout(card)
+        v.setContentsMargins(z.px(22), z.px(22), z.px(22), z.px(22))
+        v.setSpacing(z.px(10))
+        head = QHBoxLayout()
+        icon = QLabel()
+        icon.setPixmap(_lucide_pixmap("circle-alert", z.px(18), TEXT_ERROR))
+        head.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        self._node_error_title = _label("", "title", TEXT_ERROR)
+        self._node_error_title.setWordWrap(True)
+        head.addWidget(self._node_error_title, 1)
+        v.addLayout(head)
+        self._node_error_text = _label("", "body", TEXT_LABEL)
+        self._node_error_text.setWordWrap(True)
+        v.addWidget(self._node_error_text)
+        again = QToolButton()
+        again.setText("Show the node again")
+        again.setIcon(_lucide_icon("refresh", z.px(16), TEXT_PRIMARY))
+        again.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        again.setMinimumHeight(max(24, z.px(30)))
+        again.setToolTip("Read the node again (after fixing its inputs)")
+        again.clicked.connect(lambda: self._fire("show_node_again"))
+        v.addWidget(again, 0, Qt.AlignmentFlag.AlignLeft)
+        v.addStretch(1)
+        card.setVisible(False)
+        return card
+
+    SHOT_ANIM_PX = 1000  # states v03 (6): "shot anim" from this panel width (x scale); narrower the menus keep the room
+
+    def _show_shot_anim(self) -> None:
+        on = bool(getattr(self, "_deform", (False, False))[1])
+        self._shot_anim.setVisible(on and self.width() >= self.z.px(self.SHOT_ANIM_PX))
+
+    def set_node_error(self, title: str, text: str = "") -> None:
+        """states v03 (5): the error takes the body ("" gives the body back)."""
+        self._node_error_title.setText(title)
+        self._node_error_text.setText(text)
+        self._node_error.setVisible(bool(title))
+        self._body.setVisible(not title)
 
     def _tree_width(self, width: int, share: bool = True) -> int:
         """The tree pane's width beside the settings: TREE_SHARE of the window, wider for the longest name (a
@@ -2886,12 +3245,13 @@ class GroomingUI(QWidget):
         if kind in (SEL_DEFAULTS, ORPHANS_ROW, SEL_GROUP) and row.get("meta"):
             item.setToolTip(COL_NAME, row["meta"])
         if kind == SEL_LOCKS:                      # the per-lock choices: words in the status column
-            notes = (["excluded from hair"] if row.get("excluded") else []) + (["root flipped"] if row.get("root_flip") else [])
+            notes = (["excluded from hair"] if row.get("excluded") else []) + (["root flipped"] if row.get("root_flip") else [])                 + ([f"in {row['whorl']['name']}"] if row.get("whorl") else [])
             if notes:
                 item.setToolTip(COL_NAME, ", ".join(notes).capitalize() + ". Right click to change")
             if row.get("excluded"):
                 row["dimmed"] = True
                 item.setData(COL_NAME, ROLE_ROW, row)
+                item.setForeground(COL_NAME, QColor(TEXT_META))      # v12: a muted name
         item.setText(COL_NAME, name)
         flags = item.flags()
         if kind not in (SEL_GROUP, SEL_LOCKS) or row.get("deleted"):
@@ -2933,7 +3293,11 @@ class GroomingUI(QWidget):
                        {f"{row.get('strands') or 0:,}"}]
         grows = _RowDelegate.grows(row)
         if grows is not None:
-            help_lines.append("Grows hair" if grows else "Left out of the hair (Exclude from hair)")
+            help_lines.append("Grows hair" if grows else "Left out of the hair. Click \"excluded\" to include it again")
+        if _RowDelegate.empty(row):
+            help_lines.append(EMPTY_TIP)
+        if kind == SEL_LOCKS and "edited" in row.get("badges", []):
+            help_lines.append("●: sets some settings of its own (the Settings tab marks them)")
         if counts:
             help_lines.insert(0, ", ".join(counts))
         item.setToolTip(COL_STATUS, "\n".join(help_lines))
@@ -2950,11 +3314,7 @@ class GroomingUI(QWidget):
             own = "its own eye: shown" if visible else "its own eye: hidden"
             isolating = bool(row.get("isolated_in") or row.get("isolated_out"))
             row["eye_does"] = "eye"
-            if kind == SEL_LOCKS and row.get("excluded") and not isolating:
-                icon, color = "ban", TEXT_LABEL
-                tip = "Left out of the hair. Click to include it again"
-                row["eye_does"] = "include"
-            elif row.get("isolated_in"):
+            if row.get("isolated_in"):
                 icon, color = "focus", TEXT_LABEL
                 tip = "Isolated. Click to end isolate (I)"
                 row["eye_does"] = "end_isolate"
@@ -2983,6 +3343,8 @@ class GroomingUI(QWidget):
 
     def set_selection(self, selection: tuple[str, tuple]) -> None:
         kind, ids = selection
+        self._last_selection = (kind, tuple(ids))
+        ST.note_owner(self)
         E.set_selection(self, selection)
         if ST.set_selection(self, selection):   # A5: the effect's row in the picked row's Guide stack
             return
@@ -3028,6 +3390,13 @@ class GroomingUI(QWidget):
     def show_properties(self, props: dict) -> None:
         z = self.z
         self._props = props
+        st = props.get("state") or {}
+        if props.get("kind") in (SEL_LOCKS, SEL_GROUP, SEL_DEFAULTS):   # v14: the Stack line's note follows it
+            ids = ("",) if props["kind"] == SEL_DEFAULTS else tuple(st.get("ids") or ())
+            self._last_selection = (props["kind"], ids)
+        elif props.get("kind"):
+            self._last_selection = None
+        ST.note_owner(self)
         L.show_row_bar(self, props)
         L.update_tree_tools(self, props)
         SP.update_tree_tools(self, props)
@@ -3101,19 +3470,32 @@ class GroomingUI(QWidget):
 
         if props.get("settings") or props.get("section_row") or props.get("viewport_color_row"):
             w, pl = page()
-            own = {"lock": "this lock", "group": "this group", "defaults": ALL_LOCKS}.get(level, "")
-            if own and not self._narrow:   # narrow: the source column's tooltip says it
-                below = "" if level == "lock" else ". The last column: levels below that set their own"
-                # wraps: on one line it asked for 401 px and pushed the whole pane past its column (t86 (f) 1)
-                hint = _label("bold: set here, grey: inherited", "small")
-                hint.setToolTip(f"Right click a row to reset it{below}; the right column says where an inherited"
-                                " value comes from")
-                hint.setWordWrap(True)
-                hint.setContentsMargins(lw + z.px(14), 0, 0, z.px(4))
-                pl.addWidget(hint)
-            for s in props.get("settings") or []:
+            if props.get("legend") and not self._narrow:   # narrow: each mark's tooltip says it
+                pl.addWidget(self._marks_legend(props["legend"], lw))
+            self._overlap_row = None
+            self._more_rows = []
+            rows = props.get("settings") or []
+            more = [s for s in rows if s.get("section") == "more"]
+            for s in rows:
+                sec = s.get("section", "shape")
+                if sec == "more":
+                    if s is more[0]:
+                        pl.addWidget(self._more_fold(more, lw))
+                    r = setting_row(s)
+                    self._more_rows.append(r)
+                    r.setVisible(self._more_open)
+                    pl.addWidget(r)
+                    continue
+                if s["key"] == "overlap_strength":
+                    pl.addWidget(self._section_head("Overlap", SECTION_CAPTIONS["overlap"], lw))
+                    if s.get("preset") is not None:
+                        self._overlap_row = _OverlapPresets(z, s["preset"], lw,
+                                                            lambda k: self._fire("set_overlap_preset", k), compact)
+                        pl.addWidget(self._overlap_row)
                 pl.addWidget(setting_row(s))
-            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Section row
+            if props.get("section_row") or props.get("viewport_color_row"):
+                pl.addWidget(self._section_head("Look", SECTION_CAPTIONS["look"], lw))
+            E.lock_extras(self, props, lay=pl, parts=("section",))   # the Cross-section row
             SH.viewport_color_row(self, props, pl)                    # t166 (schema 13): the Viewport color row
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
@@ -3173,6 +3555,9 @@ class GroomingUI(QWidget):
                 return False
             for key, row in rows.items():
                 row.update_from(new[key])
+            orow = getattr(self, "_overlap_row", None)
+            if orow is not None and "overlap_strength" in new:
+                orow.set_preset(new["overlap_strength"].get("preset") or "")
         except RuntimeError:   # a row Qt deleted under its wrapper: build again
             self._in_place_miss = "a row was deleted"
             return False
@@ -3246,6 +3631,88 @@ class GroomingUI(QWidget):
         grid.setColumnStretch(1, 1)
         return box
 
+    def _marks_legend(self, legend: list[tuple[str, str]], lw: int) -> QWidget:
+        """v13 / v14: the marks the rows use, in words, on the field column: a solid bar, a hollow bar."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(lw + z.px(14) if not self._compact() else 0, 0, 0, z.px(6))
+        h.setSpacing(z.px(6))
+        for mark, words in legend:
+            if mark:
+                m = QLabel()
+                m.setObjectName("SetMark")
+                m.setProperty("mark", mark)
+                m.setFixedSize(_mark_width(z, mark), max(12, z.px(14)))
+                h.addWidget(m, 0, Qt.AlignmentFlag.AlignVCenter)
+            t = _label(words, "small")
+            t.setWordWrap(True)
+            h.addWidget(t, 1 if words.startswith("set on its group") or not mark else 0)
+            h.addSpacing(z.px(8))
+        w.setToolTip("Right click a set row, or its Reset, to take the value from the level below again")
+        return w
+
+    def _section_head(self, title: str, caption: str, lw: int) -> QWidget:
+        """v14: OVERLAP / LOOK: the caps title right-aligned on the label column, a caption on the field column."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(z.px(4), z.px(14), z.px(2), z.px(4))
+        h.setSpacing(z.px(6 if self._compact() else 10))
+        cap = _label(title.upper(), "caps")
+        if not getattr(self, "_tight", False):
+            cap.setFixedWidth(lw)
+            cap.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(cap)
+        if caption:
+            c = _label(caption, "small")
+            c.setWordWrap(True)
+            h.addWidget(c, 1)
+        else:
+            h.addStretch(1)
+        return w
+
+    def _more_fold(self, rows: list[dict], lw: int) -> QWidget:
+        """v14: "More" folds the settings most grooms never change (Root to skin, Latest join, Lock depth min, Root
+        spread); its line names them, and how many are set here. Open / closed is view state (panel prefs)."""
+        z = self.z
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(lw + z.px(14) if not self._compact() else z.px(4), z.px(6), 0, z.px(2))
+        h.setSpacing(z.px(6))
+        b = QToolButton()
+        b.setObjectName("MoreFold")
+        b.setCheckable(True)
+        b.setChecked(self._more_open)
+        b.setIcon(_lucide_icon("chevron-down" if self._more_open else "chevron-right", z.px(14)))
+        b.setText("More")
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setMinimumHeight(max(24, z.px(28)))
+        b.setAccessibleName("More settings")
+        n_set = sum(1 for s in rows if s.get("resettable") and not s.get("mixed"))
+        names = ", ".join(s["label"] for s in rows)
+        b.setToolTip(f"Show or hide: {names}")
+        h.addWidget(b)
+        t = _label(names + (f"  ({n_set} set here)" if n_set else ""), "small")
+        t.setWordWrap(True)
+        h.addWidget(t, 1)
+
+        def flip(on: bool) -> None:
+            self._more_open = on
+            prefs = load_prefs()
+            if prefs.get(PREF_MORE_OPEN) != on:
+                prefs[PREF_MORE_OPEN] = on
+                save_prefs(prefs)
+            b.setIcon(_lucide_icon("chevron-down" if on else "chevron-right", z.px(14)))
+            for r in getattr(self, "_more_rows", []):
+                try:
+                    r.setVisible(on)
+                except RuntimeError:
+                    pass
+        b.toggled.connect(flip)
+        self._more_button = b
+        return w
+
     def set_props_tab(self, key: str) -> None:
         """Open one of Properties' folder tabs (view state, saved in the panel prefs; nothing is rebuilt)."""
         self._props_tab = key
@@ -3270,7 +3737,8 @@ class GroomingUI(QWidget):
         kind, ids, lock_ids = state["kind"], state["ids"], state["lock_ids"]
         hidden = state.get("visible") is False
         buttons = [
-            ("Hidden", "eye-off", hidden, "Its eye is off: not drawn, not cooked for display (Publish still writes it)",
+            ("Hide this group" if kind == SEL_GROUP else "Hide these locks" if len(ids) > 1 else "Hide this lock",
+             "eye-off", hidden, "Its eye is off: not drawn, not cooked for display (Publish still writes it)",
              lambda _on: self._fire("set_visible", kind, list(ids), hidden)),
         ]
         if kind == SEL_LOCKS:
@@ -3286,7 +3754,8 @@ class GroomingUI(QWidget):
         for text, _icon, on, tip, act in buttons:
             b = QCheckBox(text)
             b.setChecked(on)
-            mixed = {"Flip root": "root_flip", "Exclude from hair": "excluded", "Hidden": "visible"}.get(text)
+            mixed = {"Flip root": "root_flip", "Exclude from hair": "excluded"}.get(
+                text, "visible" if text.startswith("Hide ") else None)
             b.setToolTip(tip + (". The selected locks differ" if mixed and state.get(mixed) is None else ""))
             b.clicked.connect(act)
             made.append(b)
@@ -3410,6 +3879,45 @@ class GroomingUI(QWidget):
     def is_busy(self) -> bool:
         return self._busy.isVisible()
 
+    FOOT_WORDS_PX = 900   # v14: Detect locks / Update regions keep their words from this panel width (x scale)
+    FOOT_LAST_PX = 860    # ... "Last published v003" from this one (narrower: the result line keeps the room)
+    FOOT_STALE_PX = 560   # ... "Regions out of date" beside its icon from this one
+
+    def _footer_words(self) -> None:
+        """v14: Detect locks / Update regions with their words, "Regions out of date" and "Last published" beside,
+        each while the panel has the room (narrower: the icons alone, the tooltips say the rest; the words never
+        squeeze to "…")."""
+        z, w = self.z, self.width()
+        words = w >= z.px(self.FOOT_WORDS_PX)
+        for b in (self._detect_btn, self._split_btn):
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if words
+                                 else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            if b.property("words") != words:
+                b.setProperty("words", words)
+                b.style().unpolish(b)
+                b.style().polish(b)
+            side = max(24, z.px(28))
+            if words:
+                b.setMinimumSize(b.sizeHint().width(), side)
+                b.setMaximumSize(16777215, side)
+            else:
+                b.setFixedSize(side, side)
+        self._stale_text.setVisible(self._stale.isVisibleTo(self) and w >= z.px(self.FOOT_STALE_PX))
+        self._last_pub.setVisible(bool(self._last_pub.text()) and w >= z.px(self.FOOT_LAST_PX))
+
+    def _publish_words(self) -> None:
+        """v14: the button names the version it writes ("Publish v004"); "Publish anyway" while armed."""
+        v = self._version_edit.text().strip()
+        ok = bool(re.fullmatch(r"v\d{3,}", v))
+        armed = bool(self._publish_btn.property("armed"))
+        self._publish_btn.setText("  Publish" + (f" {v}" if ok else "") + (" anyway" if armed else ""))
+
+    def set_last_published(self, version: str) -> None:
+        """v14: "Last published v003" before the version field (nothing before the first publish)."""
+        self._last_pub.setText(f"Last published {version}" if version else "")
+        self._last_pub.setToolTip("The newest version in 04_grooming/publish" if version else "")
+        self._footer_words()
+
     def set_regions_stale(self, stale: bool, why: list[str] | None = None) -> None:
         """Out of date: a warning icon next to Update regions, the button in the warning colour, and the
         tooltip saying what changed since the last update."""
@@ -3422,9 +3930,11 @@ class GroomingUI(QWidget):
                                    " skin again. Regions stay as they are until you update them, so an edit never"
                                    " moves another lock's hair"))
         self._stale.setVisible(stale)
+        self._stale_text.setToolTip(tip)
         self._split_btn.setProperty("warn", bool(stale))
         self._split_btn.style().unpolish(self._split_btn)
         self._split_btn.style().polish(self._split_btn)
+        self._footer_words()
 
     def set_display_state(self, mode: str, color_by: str) -> None:
         self._filling = True
@@ -3519,8 +4029,8 @@ class GroomingUI(QWidget):
         self._warning.setVisible(bool(text))
         if text:
             self._warning_icon.setPixmap(_lucide_pixmap("triangle-alert", self.z.px(16), WARN))
-        self._publish_btn.setText("  Publish anyway" if text else "  Publish")
         self._publish_btn.setProperty("armed", bool(text))
+        self._publish_words()
         self._publish_btn.style().unpolish(self._publish_btn)
         self._publish_btn.style().polish(self._publish_btn)
 

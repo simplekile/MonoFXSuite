@@ -43,7 +43,7 @@ KIND_TIPS: dict[str, str] = {
 }
 MODE_LABELS = {"normal": "Normal", "multiply": "Multiply", "add": "Add", "subtract": "Subtract", "min": "Min",
                "max": "Max"}
-SHAPE_LABELS = {"auto": "Today's", "ellipse": "Ellipse", "box": "Box", "diamond": "Diamond", "star": "Star",
+SHAPE_LABELS = {"auto": "Auto", "ellipse": "Ellipse", "box": "Box", "diamond": "Diamond", "star": "Star",
                 "drawn": "Drawn"}
 SHAPE_TIPS = {
     "auto": "Today's section: the card's own for a mesh lock, the box a drawn lock fills (no strand moves)",
@@ -746,7 +746,9 @@ class EffectsMixin:
         lock_ids = self.lock_ids_of(data, self.selection) if kind != "defaults" else []
         spec, source, own, mixed = self._section_spec(data)
         props["section_row"] = {"text": "mixed" if mixed else section_words(spec, self.outlines(data)),
-                                "source": "" if own else source, "own": own,
+                                "source": "" if own else source, "own": own, "mixed": bool(mixed),
+                                "keys": len((spec or {}).get("keys") or [{}]),
+                                "shape": ((spec or {}).get("keys") or [{"shape": "auto"}])[0].get("shape", "auto"),
                                 "tip": "The lock's cross-section shape (Section shape effect): click to edit it"}
         if kind == "locks" and lock_ids:
             solo = set(self.solo_ids)
@@ -788,7 +790,9 @@ class EffectsMixin:
             # the count the Effects tab's dimming shows (W1, defect 4: "1 reach it" beside three undimmed rows)
             live = [i for i in lock_ids if data.lock(i) is not None]
             n = sum(1 for e in data.effects if e.kind != "tilt" and self._reaches(data, e, live))
-            props.setdefault("details", []).append(("Effects", f"{n} reach {'it' if len(lock_ids) == 1 else 'them'}"))
+            total = sum(1 for e in data.effects if e.kind != "tilt")   # v14: "4 of 5 reach it"
+            props.setdefault("details", []).append(
+                ("Effects", f"{n} of {total} reach {'it' if len(lock_ids) == 1 else 'them'}"))
         return props
 
     @staticmethod
@@ -1390,6 +1394,16 @@ class EffectsMixin:
 
     def section_pick_point(self, point: int | None) -> None:
         self.section_point = point
+
+    def section_whole(self, preset: str) -> bool:
+        """v14's Cross-section dropdown: one shape for the whole strand, while the section has a single key (more keys
+        change along the strand: the editor's)."""
+        spec = self._section_spec(self.data())[0]
+        if len((spec or {}).get("keys") or [{}]) != 1:
+            self.view.set_message("This section changes along the strand: edit it in Section shape", warn=True)
+            return False
+        self.section_key = 0
+        return self.section_preset(preset)
 
     def section_open(self) -> None:
         """The lock settings' Section row: select the Section shape effect, keeping the lock rows it edits."""

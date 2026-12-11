@@ -24,7 +24,9 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
 - A lock is spine + `lock_width` / `lock_thick` / `lock_twist` along `curveu`; the hair mesh is only an
   input. `lock_width` is the lock's width; Houdini's `width` stays the strand thickness.
 - Growth regions are frozen in the node and change only on Update regions: editing one lock never changes
-  another lock's look without telling. Rule (`logic.region_owners`): the scalp is subdivided bilinearly
+  another lock's look without telling. Today's rule is the Root area one (see "v0.4 rename round" below); the rest
+  of this bullet and the note 49 / 30, Max reach, Overlap and Influence notes after it describe code removed on
+  2026-12-11 (history only). Rule before (`logic.region_owners`): the scalp is subdivided bilinearly
   (`region_subdiv`), each prim belongs to every lock whose footprint (0.5 x widest head width, centred on
   the root moved onto the skin: `_roots_on_skin`, a cap whose root lies on another cap sits ~1 cm up and
   its footprint covered no skin) covers its centroid, else the lock of its group whose hair MESH lies nearest over it (HDA node `region_mesh`, layers
@@ -2386,6 +2388,108 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     them (`layers.influence_zero_locks`): it only multiplies Influence.
   - Roots outside the oval at Influence below 1 (forehead_03 61 %) are the rule's step 3, unchanged here (review
     section 1); the Territory design for v0.4 (section 5) replaces it.
+- v0.4 rename round (2026-12-11, the user's decisions in `docs/plans/grooming_v0_4.md` section 10, 2026-12-09 / 10;
+  a session from lead 105). The notes after this one keep the old names; what holds now:
+  - Names: Territory -> root area everywhere in the code (`grooming_root_area.py`, `logic.root_area_*`,
+    `config.ROOT_AREA_*`, tests `test_grooming_root_area*.py`, `accept_root_area*.py`); Take -> Exclusive (setting
+    `exclusive`, `logic.exclusive_on`), Share -> stack (`ROOT_AREA_STACKED`); `spread_cm` -> `root_spread_cm`;
+    `REGION_RULE` / `region_rule` -> `ROOT_AREA_RULE` (4) / detail `root_area_rule`. Only the split RULE's names moved:
+    the lock "regions" stay (`regions` parm, `split_regions` / `update_regions`, nodes `region_frame` / `region_join`
+    / `region_mesh`, Update regions in the panel). The effects' "Show influence" is another thing and stays.
+  - Removed: Influence, Influence mode (Compete / Overlap) and Influence layers; Max reach; the old split
+    (`region_owners` and its helpers, `_shrink_given`, `_LAST_SPLIT`, the mesh limit; `region_mesh` stays for
+    `owner_dist`, "thin under floating mesh"); the old-scene bake (`territory_bake`, `territory_baked*`, baked
+    `owner_div`, Root spread -1 "no limit"). A scene split by an older rule opens with regions out of date
+    (`mark_old_regions`) and Update regions splits it by today's rule. Stacked prims get `owner_div` [1, 1, ...] (each
+    owner keeps its full density; `ROOT_AREA_STACKED_DIVIDE` divides by the count).
+  - Migration (`model.migrate`, SCHEMA 14): one step for any older file: renames settings (`thick_*` -> `depth_*`,
+    `spread_cm` -> `root_spread_cm`, `territory_take` -> `exclusive`) and lock fields (`thick_cm`, `thicks`), drops
+    Influence / Max reach / Influence mode, a Root spread below 0, the bake flag and Influence / Territory layers.
+    Nothing else is converted (not in production, the user 2026-12-09). The old names are spelled in pieces there so a
+    rename of the words never rewrites them (the first pass of this round did: `"root_spread_cm": "root_spread_cm"`).
+  - Whorls are tagged by hand (`GroomData.whorls`, `Whorl(id, name, locks)`, ids never reused, a lock in one whorl
+    at most, an emptied whorl goes): lock row menu › Whorl › Make whorl of N locks / Add to › / Remove from whorl /
+    Delete <name> (`menus.edit_whorls` -> `adapter.edit_whorls`, one undo step; `grooming_root_area.refresh_whorls`
+    writes the split's `whorl_locks` / `whorl_centres` in the same step, nothing split again). Centre = the mean of
+    the whorl's locks' roots on the skin (`whorl_centres`); a local split whose owners do not change still writes when
+    the centres moved (`whorls_same`). Roots still go on the sunflower within `WHORL_DISK_CM` 0.7. `logic.whorls`
+    (auto-detect) is gone. The row's tooltip says "In <whorl>", the tree filter knows "whorl". Color by **Whorl**
+    (`config.COLOR_BY` item 3): prim `whorl_cd` (`logic.whorl_color`, untagged `NO_WHORL_COLOR` grey), picked by the
+    display VEX (`cb == 3`) and `_cached_hair`'s colour.
+  - Accept: `accept_root_area.py` now checks the scene split in full by the rule, every local edit = the full rule
+    (`off_rule` 0), Root spread 0 trims to the root area, six undos back; the bake / frozen-skin / migration checks
+    (`accept_v02a` p4) are gone.
+  - Phase 2 (2026-12-11, the user's OK of the rule via lead 105): Exclusive is replaced by three sliders per lock, with a
+    Preset row above them (mockup B, `ui._OverlapPresets`: Add | Blend | Split | Win, "Custom" when the values match
+    none, "mixed" for a picked set that differs; a click is one undo step, `controller.set_overlap_preset`):
+    `overlap_strength` 0-4 (default 1), `overlap_edge` 0-1 (0), `overlap_stack` 0-1 (1). Presets
+    (`config.OVERLAP_PRESETS`): Add = Stack 1 (a click sets only Stack), Blend (1, 0, 0), Split (1, 1, 0), Win (4, 0, 0).
+    Rule (`logic.overlap_shares`, per prim over the locks that grow there): claim c = Strength x mask / d (d =
+    `oval_distance`), p = the largest 1 / (1 - Edge) of them, q = c^p, share f_k = q_k / (q_k + sum_j (1 - Stack_k x
+    Stack_j) q_j); `owner_div` = 1 / f (the HDA divides density by it), owners under `OVERLAP_MIN_SHARE` dropped.
+    Every lock Add gives f = 1, `owner_div` [1, 1, ...]: the split and the hair are byte-equal to Phase 1's Share
+    (checked on the four t174 scenes). Win next to an Add lock shares ~80 / 20 by claim. `_stacked_takes` /
+    `ROOT_AREA_STACKED*` / `exclusive_on` are gone: stacked locks now share by these sliders.
+  - The root leak guard (`take_keep`, `oval_take`, detail `root_area_exclusive_*`, names kept) is on for Split and Win
+    (`logic.keeps_roots_out`: Stack 0 and (Edge 1 or Strength > 1); Win keeps Edge 0 to share 80 / 20, so Strength
+    stands for it). Migration (SCHEMA 15): `exclusive` On -> Strength 4, Edge 1, Stack 0 (nearest the old Take,
+    shows "Custom"), Off -> nothing. With any Stack 0 lock the local split skips its oval-only shortcut (an oval moves
+    the claims wherever the lock grows). The lock key (`lock_key`) carries (Strength, Edge, Stack).
+  - Later (the user, 2026-12-11): a Strength mask layer (Strength x a painted layer per lock). This round Strength is a
+    slider only; `root_area_owners` already takes `mask` per lock for it.
+  - Phase 3 (panel v14, `E:/00 Project/.claude/mockups/grooming_redesign_v14.png`, states v02 / v03), in sub-steps.
+    Sub-step 1, the Settings tab: sections (`controller.SETTING_SECTIONS`): shape rows (Density, Length, Lock width,
+    Lock depth, Twist, Clump, Frizz), More folded (Root to skin, Latest join, Lock depth min, Root spread; open /
+    closed is the pref `settings_more_open`), OVERLAP (Preset, Strength, Edge, Stack), LOOK (Cross-section, Viewport
+    color); the Advanced tab is gone. Each row has a mark before its field (`mark`: solid bar set here, hollow bar
+    set on its group, its tooltip names the group) and a Reset button while set here (the source column is gone;
+    right click keeps Reset). A legend above the rows says the marks in words (`controller._legend`, hidden when
+    narrow). A picked folder tab / segmented button has a 3 px `PICKED_BAR` under it (`theme_tokens.palette`, from
+    checkedFg, 4.5:1). Checkbox "Hide this lock / group / these locks"; Section is "Cross-section", its default "Auto".
+    A value past the slider's range says so in the name's tooltip.
+    Sub-step 2a, the tree (v11 pick A, v12): no activation icon in the status column; an excluded lock shows "–"
+    strands, a muted name, its cells at 0.35 and the word "excluded" underlined (a click on the status cell includes
+    it again; its eye is its visibility again, no ban icon); a measured lock with 0 strands says "empty" + the warning
+    icon in WARN (`_RowDelegate.empty`, `EMPTY_TIP`); the status tooltip explains ● (own settings).
+    Sub-step 2b: a stack row's on (density layer, effect, mask) is a checkbox (`_check_icon`, ROLE_EYE "check" /
+    "check-off"), faint while its layer / effect is off, which its status says ("its layer is off", an off row "off");
+    the eye stays for what the viewport draws. NAME / STRANDS caps over the columns (the tree's own header stays off),
+    LAYER / EFFECT before the stack tools, the line "Stack: <row> › Skin" with "not the selected lock" at its right
+    while the selection is another row (`ui_stack.note_owner`, from `show_properties`).
+    Sub-step 3a, the action bar: Detect locks / Update regions keep their words from 900 px (x scale,
+    `FOOT_WORDS_PX`; narrower the icons alone, never "…"), "Regions out of date" beside the warning icon from 560 px,
+    "Last published v003" (`logic.newest_version`, `set_last_published`) from 860 px; Publish names the version it
+    writes ("Publish v004", "… anyway" while armed). The armed fill is the token `PUBLISH_ARMED` (a dark WARN under the
+    primary's text, 4.5:1), the result line's error colour `TEXT_ERROR` from the theme's red.
+    Sub-step 3b (states sheet v02): "editing" in the status column on the locks Edit points shows handles of;
+    the soloed effect's box has an accent ring and the other ticked effects say "held by solo"; the row menu of
+    a pick where every lock is excluded reads "Include in hair" (sprout), else "Exclude from hair". Rows outside
+    isolate were already dimmed.
+    Sub-step 3c (states sheets): a setting set on some of the picked locks has mark "some" (a dotted bar,
+    `set_on` = (n, of), "set on 1 of 3" in the Reset slot, which keeps one width so every slider is the same
+    length) and a "mixed" slider has no thumb; a node that can no longer be read takes the panel's body
+    (`set_node_error`, Show the node again = `controller.show_node_again`; the result line keeps the code's
+    message); "shot anim" beside the node while Anim runs (from 1000 px x scale, else the menus overflow); Paint
+    says "Regions catching up before you paint…" while they do. A missing lock's page already lists its kept settings.
+    The selected row follows Houdini (the user's "Theo Houdini", 2026-12-11): inside Houdini it is the theme's
+    highlight (amber #755400 in the default theme); the panel's blue is only the fallback outside Houdini (offscreen
+    grabs, tests). On a selected row a dimmed name or a status word under 4.5:1 is drawn in TEXT_PRIMARY
+    (`_RowDelegate._readable`: a muted name measured 2.6:1 on the amber). The hollow mark is 8 px wide with
+    a 2 px outline (`_mark_width`), in a slot as wide in every row; a group row says "check" for "check match".
+    Cross-section and Viewport color are dropdowns (`ui_effects.dropdown`, a combo 200 px wide, its list as wide as
+    its longest entry, `activated` only). Cross-section lists Auto / Ellipse / Box / Diamond / Star while the section has
+    one key (`section_whole` sets key 1); several keys or a drawn outline show their words, and "Edit in Section
+    shape…" opens the editor (the row's old click). Viewport color: Hair color (none, = Reset when set here), the
+    presets with swatches, Custom / mixed as a label, Custom… (the modeless colour dialog).
+    Live check (t174, Houdini 22, UI 1 and 1.5, sandbox `panel_p3/live`): under Houdini's default theme the
+    selected row is its amber (`SELECTED` = the theme's highlight, #755400). A stack row's unticked box was a 1.5 px outline in fieldButton
+    (1.6:1 on a row, 1.19:1 on the amber): it is now Houdini's fill with a `CHECK_EDGE` outline and a ticked box
+    `CHECK_FILL`, both `ensure`d to 3:1 on every row background (`theme_tokens._ROWS`), 3.5:1 measured live.
+    Names first (lead 105, after the live check read "hair…k_01" at 760 px): the status column takes its widest
+    words only while the longest lock / group name (`_name_need`, unfolded rows, stack rows not counted) still fits
+    beside them, else what the names leave, never under the widest count (`count_width`); a status word that does not
+    fit is left out whole (its tooltip lists it). A lock / group name that must be cut keeps its end ("…back_01"),
+    an effect or layer its start. `status_width` no longer counts the grows icon removed in sub-step 2a (~24 px).
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

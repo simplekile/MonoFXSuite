@@ -280,34 +280,6 @@ def test_paint_paints_an_effects_paint_mask_with_the_density_brush(env) -> None:
     assert adapter.painting is None and fill is not None
 
 
-def test_solo_and_color_by_influence_are_view_state_never_written(env) -> None:
-    adapter, view, c = env
-    eid = c.effects_add("curl")
-    other = c.effects_add("kink")
-    n = len(adapter.writes)
-    assert c.effects_solo(eid)
-    # as built (grooming_fx.solo_view, t113 should fix 2): the other ADDED effects stop, the base effects run
-    assert c.solo_ids == (eid,) and _row(view, other)["soloed_out"]
-    assert not _row(view, config.EFFECT_BASE_IDS["clump"])["soloed_out"]
-    assert view.messages[-1][0].startswith("Solo: Curl; the other added effects stop, the base effects run.")
-    c.select(SEL_EFFECT, (other,))
-    # W1 (notes 3, 21): no note line above the On button; the subtitle says it, the sentence is its tooltip
-    props = c.properties()
-    assert props["notes"] == [] and props["subtitle"].endswith(", not soloed")
-    assert props["subtitle_tip"].startswith("Not soloed: while an effect is soloed the other added effects stop; the"
-                                            " base effects always run")
-    c.select(SEL_EFFECT, (config.EFFECT_BASE_IDS["clump"],))
-    assert "not soloed" not in c.properties()["subtitle"]
-    assert "does not run solo yet" in view.messages[-1][0]       # no fx_solo parm here (B2's grooming_fx)
-    c.select(SEL_EFFECT, (eid,))
-    assert c.set_display(None, "influence") and c.influence_id == eid
-    assert len(adapter.writes) == n and json.loads(adapter.text) == json.loads(adapter.text)
-    assert c.properties()["influence_on"]
-    assert c.set_display(None, "lock") and c.influence_id is None
-    assert c.effects_solo_off() and c.solo_ids == ()
-    assert len(adapter.writes) == n
-
-
 def test_solo_reaches_the_node_when_its_hda_has_the_parm(monkeypatch) -> None:
     """Solo goes through B2's grooming_fx.set_solo / solo_ids (parm fx_solo, space-separated ids); faked here."""
     import sys
@@ -388,7 +360,7 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     c.effects_toggle(config.EFFECT_BASE_IDS["frizz"])
     c.select("locks", (1,))
     props = c.properties()
-    assert props["section_row"]["text"] == "Today's" and props["section_row"]["source"] == "tool default"
+    assert props["section_row"]["text"] == "Auto" and props["section_row"]["source"] == "tool default"
     why = {r["name"]: r["why"] for r in props["effects_here"]}
     runs = {r["name"]: r["runs"] for r in props["effects_here"]}
     assert why["Curl"] == "not in its scope" and not runs["Curl"]
@@ -396,7 +368,7 @@ def test_lock_properties_show_the_section_row_and_the_effects_on_the_lock(env) -
     assert why["Lock tilt"] == "not tilted"
     assert why["Length"] == "its numbers move nothing here"      # Length x1: B2's network neither runs nor keys it
     # the count the Effects tab's dimming shows (W1, defect 4): Clump, Length and Section shape are in scope and on
-    assert ("Effects", "3 reach it") in props["details"]
+    assert ("Effects", "3 of 5 reach it") in props["details"]   # v14: of how many
     c.section_open()
     assert c.selection == (SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
     assert c.properties()["section"]["target_name"] == "fringe_01" and eid
@@ -459,32 +431,6 @@ def _panel(app, width=1100, scale=None):
 def _guide_item(ui, kind, eid, owner=("defaults", "")):
     from tools.fx.grooming import ui_stack as ST
     return ui._rows.get(ST.stack_key(kind, eid, owner))
-
-
-def test_panel_guide_stack_rows_properties_and_cells(app, prefs) -> None:
-    """A5 (note 63): the stack is All locks' Guide stack in the tree; a new effect shows there selected."""
-    adapter, ui, c = _panel(app)
-    try:
-        c.pick_cell("defaults", "", "guide")
-        app.processEvents()
-        assert ui._stack_cell == "guide" and ui._fx_tools["add"].isVisibleTo(ui)
-        assert not ui._layer_tools["density"].isVisibleTo(ui)
-        eid = c.effects_add("curl")
-        app.processEvents()
-        item = _guide_item(ui, SEL_EFFECT, eid)
-        assert item is not None and item.isSelected()
-        assert ui._props.get("kind") == SEL_EFFECT
-        assert ui._color_combo.findData("influence") >= 0          # Color by offers "Influence: Curl"
-        ui._fire("set_display", None, "influence")
-        assert c.influence_id == eid and ui._color_combo.currentData() == "influence"
-        ui._fire("select", SEL_EFFECT, (config.EFFECT_BASE_IDS["section"],))
-        app.processEvents()
-        assert ui._props["effect"] == "section"
-        c.select("locks", (1,))
-        app.processEvents()
-        assert ui._props.get("kind") == "locks"
-    finally:
-        ui.close()
 
 
 def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
@@ -601,31 +547,6 @@ def test_the_setters_say_what_they_cleaned(env) -> None:
     assert view.messages[-1][0].endswith("nothing changed, cleaned: radius cm -1 -> 0")
 
 
-def test_show_influence_is_hidden_until_v031(app, prefs, monkeypatch) -> None:
-    """t113 should fix 1, the user's call (2026-12-04): the toggle, the row menu item and Color by's "Influence:" entry
-    are hidden, and nothing can turn it on (so no amber "not drawn yet" line). The code and `effect_view` stay."""
-    from pathlib import Path as _P
-    from PySide6.QtWidgets import QToolButton as _TB
-    from tools.fx.grooming import ui_effects as E
-    monkeypatch.setattr(config, "SHOW_INFLUENCE", False)
-    adapter, ui, c = _panel(app)
-    try:
-        eid = c.effects_add("curl")
-        c.select(SEL_EFFECT, (eid,))
-        app.processEvents()
-        assert not [b for b in ui._props_widget.findChildren(_TB) if "influence" in b.text().lower()]
-        assert ui._color_combo.findData("influence") < 0
-        n = len(ui.messages) if hasattr(ui, "messages") else 0
-        assert not c.set_influence(eid) and c.influence_id is None and not c.properties()["influence_on"]
-        assert not c.set_display(None, "influence") and ui._color_combo.findData("influence") < 0
-    finally:
-        ui.close()
-    from tools.fx.grooming import ui_stack as ST
-    src = (_P(ST.__file__)).read_text(encoding="utf-8")
-    menu = src[src.index("def menu("):]
-    assert menu.index("if config.SHOW_INFLUENCE:") < menu.index('"Color by its influence"')
-
-
 def test_selecting_a_row_keeps_its_item_so_a_drag_lands(app, prefs) -> None:
     """t110 GUI p05, kept for A5: a press selects the row; that changes only the tools, and the pressed item must not
     be rebuilt under the mouse, or a drag never starts."""
@@ -643,19 +564,6 @@ def test_selecting_a_row_keeps_its_item_so_a_drag_lands(app, prefs) -> None:
         assert ui._fx_tools["delete"].isEnabled()      # the tools still follow the selection
     finally:
         ui.close()
-
-
-def test_back_from_influence_to_the_same_color_by_writes_no_display_step(env) -> None:
-    """t110 GUI p08: Influence then "Color by lock" (what the node already had) wrote a "Display" undo step."""
-    adapter, view, c = env
-    eid = c.effects_add("curl")
-    c.select(SEL_EFFECT, (eid,))
-    view.set_display_state = lambda mode, color_by: setattr(view, "display_state", (mode, color_by))
-    n = len(adapter.display)
-    assert c.set_display(None, "influence") and c.influence_id == eid
-    assert c.set_display(None, c.color_by) and c.influence_id is None
-    assert len(adapter.display) == n                   # the adapter's set_display (an undo step) never ran
-    assert c.set_display(None, "group") and len(adapter.display) == n + 1   # a real change still writes
 
 
 def test_stack_rows_eye_rename_and_delete_in_the_tree(app, prefs) -> None:

@@ -9,7 +9,7 @@ import random
 import pytest
 
 from tools.fx.grooming import config, logic
-from tools.fx.grooming.logic import MeshPiece, match_locks, split_regions
+from tools.fx.grooming.logic import MeshPiece, match_locks
 from tools.fx.grooming.model import Lock
 
 
@@ -159,65 +159,6 @@ def test_match_zero_length_lock_does_not_crash():
 # split_regions
 # ---------------------------------------------------------------------------
 
-def test_split_nearest_root_within_group():
-    pts = [(0.0, 0.0, 0.0), (0.9, 0.0, 0.0), (5.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
-    roots = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0), 3: (0.1, 0.0, 0.0)}
-    groups = {1: "mai", 2: "mai", 3: "gay"}
-    out = split_regions(pts, roots, groups, ["mai", "mai", "mai", "gay"])
-    assert out == [1, 2, 2, 3]
-
-
-def test_split_group_without_lock_has_no_owner():
-    out = split_regions([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)], {1: (0.0, 0.0, 0.0)}, {1: "mai"}, ["mai", "tai"])
-    assert out == [1, config.NO_OWNER]
-
-
-def test_split_ignores_closer_lock_of_another_group():
-    out = split_regions([(0.0, 0.0, 0.0)], {1: (0.1, 0.0, 0.0), 2: (5.0, 0.0, 0.0)},
-                        {1: "gay", 2: "mai"}, ["mai"])
-    assert out == [2]
-
-
-def test_split_tie_goes_to_lowest_id():
-    out = split_regions([(0.0, 0.0, 0.0)], {7: (1.0, 0.0, 0.0), 3: (-1.0, 0.0, 0.0)},
-                        {7: "g", 3: "g"}, ["g"])
-    assert out == [3]
-
-
-def test_split_empty_inputs():
-    assert split_regions([], {}, {}, []) == []
-    assert split_regions([(0.0, 0.0, 0.0)], {}, {}, ["g"]) == [config.NO_OWNER]
-
-
-def test_split_length_mismatch_raises():
-    with pytest.raises(ValueError):
-        split_regions([(0.0, 0.0, 0.0)], {}, {}, [])
-
-
-def test_split_pure_python_matches_numpy():
-    pytest.importorskip("numpy")
-    rng = random.Random(4)
-    pts = [(rng.random(), rng.random(), rng.random()) for _ in range(2000)]
-    groups = [rng.choice("abc") for _ in pts]
-    roots = {i: (rng.random(), rng.random(), rng.random()) for i in range(1, 31)}
-    gof = {i: rng.choice("ab") for i in roots}
-    assert logic._split_numpy(pts, roots, gof, groups) == logic._split_python(pts, roots, gof, groups)
-
-
-def test_split_50k_points_100_locks_is_fast():
-    import time
-    rng = random.Random(1)
-    pts = [(rng.uniform(-10, 10), rng.uniform(0, 20), rng.uniform(-10, 10)) for _ in range(50_000)]
-    groups = [rng.choice(("mai", "gay", "mai_trai", "mai_phai", "tai")) for _ in pts]
-    roots = {i: (rng.uniform(-10, 10), rng.uniform(0, 20), rng.uniform(-10, 10)) for i in range(1, 101)}
-    gof = {i: rng.choice(("mai", "gay", "mai_trai", "mai_phai")) for i in roots}
-    t = time.perf_counter()
-    out = split_regions(pts, roots, gof, groups)
-    assert time.perf_counter() - t < 5.0
-    assert len(out) == 50_000
-    assert all(o == config.NO_OWNER for o, g in zip(out, groups) if g == "tai")
-
-
 # ---------------------------------------------------------------------------
 # publish_version
 # ---------------------------------------------------------------------------
@@ -328,40 +269,6 @@ def test_lock_name_empty_prefix():
 
 # ---- region_owners: footprint split, stacked locks share ----
 
-def test_region_owners_stacked_locks_share_their_patch():
-    # Two fringe layers 2 mm apart with 3 cm wide roots (radius 1.5 cm) over the same scalp points,
-    # and a third lock far away: nearest-root would give the patch to one layer only.
-    pts = [(0.0, 0.0, 0.0), (0.005, 0.0, 0.0), (0.01, 0.0, 0.0), (0.2, 0.0, 0.0)]
-    roots = {1: (0.0, 0.0, 0.0), 2: (0.002, 0.0, 0.0), 3: (0.2, 0.0, 0.0)}
-    radii = {1: 0.015, 2: 0.015, 3: 0.015}
-    groups = {1: "bang", 2: "bang", 3: "bang"}
-    owners = logic.region_owners(pts, roots, radii, groups, ["bang"] * 4)
-    assert set(owners[0]) == set(owners[1]) == set(owners[2]) == {1, 2}
-    assert owners[3] == [3]
-    assert owners[1][0] == 2          # nearest first (0.003 from lock 2, 0.005 from lock 1)
-
-
-def test_region_owners_point_outside_every_footprint_goes_to_nearest():
-    owners = logic.region_owners([(0.1, 0, 0), (0.3, 0, 0)], {1: (0, 0, 0), 2: (0.3, 0, 0)},
-                                 {1: 0.01, 2: 0.01}, {1: "g", 2: "g"}, ["g", "g"])
-    assert owners == [[1], [2]]
-
-
-def test_region_owners_every_lock_gets_a_point_and_groups_stay_apart():
-    # Lock 2 is crowded out (its footprint has no point and no point is nearest to it) but still
-    # gets its nearest point; lock 3 is in another group and never takes "g" points.
-    pts = [(0, 0, 0), (0.01, 0, 0)]
-    roots = {1: (0, 0, 0), 2: (0.004, 0, 0.05), 3: (0.01, 0, 0)}
-    owners = logic.region_owners(pts, roots, {1: 0.02, 2: 0.0, 3: 0.02}, {1: "g", 2: "g", 3: "h"},
-                                 ["g", "g"])
-    flat = [lid for o in owners for lid in o]
-    assert 2 in flat and 3 not in flat
-
-
-def test_region_owners_point_in_group_without_locks_has_none():
-    assert logic.region_owners([(0, 0, 0)], {1: (0, 0, 0)}, {1: 1.0}, {1: "g"}, ["other"]) == [[]]
-
-
 def test_note49_no_section_floor_and_a_warning_instead():
     # the cross-section is still measured (information), but the count is density x the lock's skin only
     s = logic.section_cm2(0.02, 0.0, 100.0)
@@ -388,61 +295,7 @@ def _with_roots(pt, near, roots):
     return pts, [near] + [[] for _ in roots]
 
 
-def test_region_owners_scalp_goes_to_the_mesh_lying_over_it_not_the_nearest_root():
-    # Lock 1's root is nearer the point, but lock 2's mesh lies over it (Helen: 0.8 cm fringe locks
-    # owned 8 x 8 cm of scalp by nearest root, while other locks' meshes lay over it).
-    roots = {1: (0.0, 0, 0), 2: (0.2, 0, 0)}
-    pts, near = _with_roots((0.05, 0, 0), [(0.04, 1), (0.002, 2)], roots)
-    owners = logic.region_owners(pts, roots, {1: 0.01, 2: 0.01}, {1: "g", 2: "g"}, ["g"] * 3, near)
-    assert owners[0] == [2]
-
-
-def test_region_owners_footprint_comes_before_the_mesh():
-    # A cap lying over another one's root: the root area stays with the lock rooted there.
-    roots = {1: (0.0, 0, 0), 2: (0.3, 0, 0)}
-    pts, near = _with_roots((0.005, 0, 0), [(0.001, 2), (0.01, 1)], roots)
-    owners = logic.region_owners(pts, roots, {1: 0.02, 2: 0.02}, {1: "g", 2: "g"}, ["g"] * 3, near)
-    assert owners[0] == [1]
-
-
-def test_region_owners_layered_meshes_share_within_mesh_share():
-    roots = {1: (0, 0, 0), 2: (0.3, 0, 0), 3: (0.5, 0, 0)}
-    radii = {1: 0.01, 2: 0.01, 3: 0.01}
-    groups = {1: "g", 2: "g", 3: "g"}
-    pts, near = _with_roots((0.1, 0, 0), [(0.0030, 1), (0.0035, 2), (0.02, 3)], roots)
-    assert logic.region_owners(pts, roots, radii, groups, ["g"] * 4, near, mesh_share=0.001)[0] == [1, 2]
-    assert logic.region_owners(pts, roots, radii, groups, ["g"] * 4, near, mesh_share=0.0)[0] == [1]
-
-
-def test_region_owners_mesh_of_another_group_or_an_excluded_lock_is_ignored():
-    roots = {1: (0, 0, 0), 2: (0.3, 0, 0), 3: (0.6, 0, 0)}
-    pts, near = _with_roots((0.1, 0, 0), [(0.001, 3), (0.002, 9), (0.05, 2)], roots)  # 9: excluded
-    owners = logic.region_owners(pts, roots, {1: 0.01, 2: 0.01, 3: 0.01}, {1: "g", 2: "g", 3: "h"},
-                                 ["g", "g", "g", "h"], near)
-    assert owners[0] == [2]
-
-
-def test_region_owners_needs_one_mesh_list_per_point():
-    import pytest
-    with pytest.raises(ValueError):
-        logic.region_owners([(0, 0, 0), (1, 0, 0)], {1: (0, 0, 0)}, {1: 0.1}, {1: "g"}, ["g", "g"], [[]])
-
-
 # ---- whorls: locks whose roots converge on one spot ----
-
-def test_whorls_finds_locks_starting_at_one_spot_with_its_centre():
-    roots = {1: (0.0, 0, 0), 2: (0.01, 0, 0), 3: (0.0, 0.01, 0), 4: (0.5, 0, 0)}
-    out = logic.whorls(roots, radius=0.015, min_locks=3)
-    assert set(out) == {1, 2, 3}
-    cx, cy, _ = out[1]
-    assert abs(cx - 0.01 / 3) < 1e-9 and abs(cy - 0.01 / 3) < 1e-9
-
-
-def test_whorls_needs_min_locks_and_none_alone():
-    roots = {1: (0.0, 0, 0), 2: (0.01, 0, 0), 3: (0.3, 0, 0)}
-    assert logic.whorls(roots, radius=0.015, min_locks=3) == {}
-    assert set(logic.whorls(roots, radius=0.015, min_locks=2)) == {1, 2}
-
 
 def test_floating_text_lists_the_worst_roots_first() -> None:
     assert logic.floating_text([]) == ""
@@ -602,15 +455,6 @@ def _D(id, density=150.0, **kw):
     return _L(id, kind="density", density=density, **kw)
 
 
-def test_the_model_is_density_layers_with_a_mask_each():
-    assert config.MASK_MODES == ("normal", "multiply", "add", "subtract", "min", "max")
-    assert config.MASK_KINDS == ("base", "density", "paint", "fill", "influence", "territory")   # note 49: Influence layers
-    assert config.MASK_DENSITY_PICKS == (0.0, 75.0, 150.0, 300.0)       # the quick picks are densities
-    assert config.BRUSH_VALUE == 1.0 and config.MASK_BASE_ID == -1
-    with pytest.raises(ValueError):
-        logic.mask_blend(1.0, 0.5, "screen")
-
-
 @pytest.mark.parametrize("mode,want", [("normal", 0.3), ("multiply", 0.6 * 0.3), ("add", 0.9), ("subtract", 0.3),
                                        ("min", 0.3), ("max", 0.6)])
 def test_mask_blend_modes(mode, want):
@@ -669,38 +513,6 @@ def test_a_density_layer_is_below_plus_d_minus_below_times_mask_times_opacity():
     np = pytest.importorskip("numpy")
     keep, add = logic.density_compose([(120.0, np.array([0.0, 0.5, 1.0])), (40.0, np.array([1.0, 0.0, 0.5]))], np.ones(3))
     assert list(keep) == pytest.approx([0.0, 0.5, 0.0]) and list(add) == pytest.approx([40.0, 60.0, 80.0])
-
-
-def test_an_older_builds_mask_keeps_its_rule():
-    """`legacy_mask`: the 0..1 mask of the build before density layers, as (keep, add): the density was
-    automatic x keep + the lock's Density x add."""
-    def parts(*rows):
-        k, a = logic.legacy_mask(list(rows))
-        return float(k), float(a)
-    assert parts() == (1.0, 0.0)                                                # nothing painted: the automatic groom
-    assert parts((_L(0), 1.0, 1.0)) == (0.0, 1.0)                               # white: the lock's Density
-    assert parts((_L(0), 0.0, 1.0)) == (0.0, 0.0)                               # black: no hair
-    assert parts((_L(0), 0.5, 1.0)) == (0.0, 0.5)
-    assert parts((_L(0), 1.0, 0.25)) == (0.75, 0.25)                            # a soft edge mixes the two
-    # thinning the automatic groom: a factor m is exactly a layer of D = 0 under the mask 1 - m
-    for mode, value, m in (("multiply", 0.5, 0.5), ("min", 0.9, 0.9), ("multiply", 0.0, 0.0), ("min", 0.0, 0.0)):
-        keep, add = parts((_L(0, mode), value, 1.0))
-        assert (keep, add) == pytest.approx((m, 0.0))
-        k0, a0 = logic.density_compose([(0.0, 1.0 - m)])
-        assert logic.layer_density(700.0, keep, add) == pytest.approx(logic.layer_density(700.0, k0, a0))
-    assert parts((_L(0, "multiply", opacity=0.5), 0.5, 1.0)) == pytest.approx((0.75, 0.0))
-    assert parts((_L(0, "subtract"), 0.25, 1.0)) == pytest.approx((0.75, 0.0))  # under 0 it eats into the automatic part
-    assert parts((_L(0, "add"), 0.5, 1.0)) == pytest.approx((1.0, 0.0))         # never over 1
-    assert parts((_L(0, "max"), 0.5, 1.0)) == pytest.approx((1.0, 0.0))
-    # on painted skin Multiply bounds both parts; a layer that is off is skipped
-    assert parts((_L(0), 1.0, 0.5), (_L(1, "multiply"), 0.5, 1.0)) == pytest.approx((0.25, 0.25))
-    assert parts((_L(0), 1.0, 1.0), (_L(1, "multiply", on=False), 0.0, 1.0)) == (0.0, 1.0)
-    with pytest.raises(ValueError):
-        logic.legacy_mask([(_L(0, "screen"), 1.0, 1.0)])
-    np = pytest.importorskip("numpy")
-    k, a = logic.legacy_mask([(_L(0, "min"), 0.9, np.ones(3)), (_L(1), np.array([1.0, 0.0, 0.5]), np.array([0.0, 1.0, 1.0]))],
-                             np.ones(3))
-    assert list(k) == pytest.approx([0.9, 0.0, 0.0]) and list(a) == pytest.approx([0.0, 0.0, 0.5])
 
 
 def test_density_layers_apply_all_locks_then_group_then_lock():
@@ -777,15 +589,6 @@ def test_layer_color_shows_one_layer_alone():
     assert logic.LAYER_UNPAINTED[0] < mid[0] < 1.0
 
 
-def test_region_owners_on_a_few_points_gives_no_lock_a_point_it_does_not_reach():
-    """v0.2b: a deleted drawn lock's skin given back runs the rule on those points only (every_lock=False)."""
-    roots = {1: (0.0, 0.0, 0.0), 2: (10.0, 0.0, 0.0), 3: (20.0, 0.0, 0.0)}
-    pts = [(0.1, 0.0, 0.0), (0.2, 0.0, 0.0)]
-    kw = dict(radii={1: 0.05, 2: 0.05, 3: 0.05}, groups_of={1: "", 2: "", 3: ""}, point_groups=["", ""])
-    assert logic.region_owners(pts, roots, **kw, every_lock=False) == [[1], [1]]
-    assert sorted(x for o in logic.region_owners(pts, roots, **kw) for x in o) == [1, 1, 2, 3]
-
-
 # ---- W3: region_owners in numpy gives the reference's owners exactly ----
 
 def _random_split_case(seed):
@@ -802,19 +605,6 @@ def _random_split_case(seed):
     near = [[(rnd.randint(0, 6) * 0.005, rnd.choice(list(roots) + [999])) for _ in range(rnd.randint(0, 6))]
             for _ in range(n)]
     return pts, roots, radii, groups_of, pg, near, rnd.choice([0.0, 0.005, 0.01])
-
-
-@pytest.mark.parametrize("seed", range(60))
-def test_region_owners_numpy_equals_the_reference(seed):
-    pts, roots, radii, groups_of, pg, near, share = _random_split_case(seed)
-    for mesh in (None, near):
-        for every in (True, False):
-            want = logic._region_owners_python(pts, roots, radii, groups_of, pg, mesh, share, every)
-            got = logic.region_owners(pts, roots, radii, groups_of, pg, mesh, share, every)
-            assert got == want
-            if mesh is not None:
-                got2 = logic.region_owners(pts, roots, radii, groups_of, pg, logic.MeshNear.from_lists(mesh), share, every)
-                assert got2 == want
 
 
 def test_mesh_near_reads_like_its_lists():

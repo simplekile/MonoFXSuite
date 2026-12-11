@@ -273,26 +273,6 @@ def match_locks(pieces: Sequence[MeshPiece], locks: Sequence["object"], next_id:
 # Region split
 # ---------------------------------------------------------------------------
 
-def _locks_by_group(roots, groups_of) -> dict[str, list[int]]:
-    out: dict[str, list[int]] = {}
-    for lid in sorted(roots):
-        out.setdefault(groups_of.get(lid, ""), []).append(lid)
-    return out
-
-
-def _split_python(scalp_points, roots, groups_of, point_groups) -> list[int]:
-    by_group = {g: [(lid, *roots[lid]) for lid in ids] for g, ids in _locks_by_group(roots, groups_of).items()}
-    out = []
-    for (px, py, pz), g in zip(scalp_points, point_groups):
-        best, best_d = config.NO_OWNER, math.inf
-        for lid, x, y, z in by_group.get(g, ()):
-            d = (px - x) ** 2 + (py - y) ** 2 + (pz - z) ** 2
-            if d < best_d:
-                best, best_d = lid, d
-        out.append(best)
-    return out
-
-
 class ScalpList(list):
     """A scalp's points (tuples) or groups (strings) that keep their numpy array (`arr`, read-only): the regions code
     turns the same 95 k points into an array in a dozen places per update (Goat: ~0.15 s). A plain list works too."""
@@ -322,47 +302,6 @@ def _as_groups(np, point_groups, as_str=False):
     if as_str:
         return np.asarray([str(g) for g in point_groups], dtype=object)
     return np.asarray(list(point_groups), dtype=object)
-
-
-def _split_numpy(scalp_points, roots, groups_of, point_groups) -> list[int]:
-    import numpy as np
-
-    pts = _as_points(np, scalp_points)
-    grp = np.asarray(point_groups, dtype=object)
-    out = np.full(len(pts), config.NO_OWNER, dtype=np.int64)
-    for g, ids in _locks_by_group(roots, groups_of).items():
-        rows = np.nonzero(grp == g)[0]
-        if not len(rows):
-            continue
-        r = np.asarray([roots[i] for i in ids], dtype=np.float64)
-        ids_arr = np.asarray(ids, dtype=np.int64)
-        for start in range(0, len(rows), 8192):     # chunks keep the distance matrix small
-            chunk = rows[start:start + 8192]
-            d = ((pts[chunk, None, :] - r[None, :, :]) ** 2).sum(axis=2)
-            out[chunk] = ids_arr[d.argmin(axis=1)]  # argmin keeps the first (lowest id) on a tie
-    return out.tolist()
-
-
-def split_regions(scalp_points: Sequence[tuple[float, float, float]],
-                  roots: dict[int, tuple[float, float, float]],
-                  groups_of: dict[int, str],
-                  point_groups: Sequence[str]) -> list[int]:
-    """`lock_owner` per scalp point: the nearest lock root among locks of the point's group (region),
-    `config.NO_OWNER` where the group has no lock.
-
-    Straight-line distance to the root; on a tie the lowest lock id wins. A lock missing from
-    `groups_of` counts as group "". Uses numpy when present (Houdini ships it). Measured, 50k points x
-    100 locks: numpy 0.04 s in 4 groups, 0.2 s all in one group; the pure-Python fallback 0.2 s / 0.75 s.
-    """
-    if len(scalp_points) != len(point_groups):
-        raise ValueError(f"{len(scalp_points)} scalp points but {len(point_groups)} point groups")
-    if not len(scalp_points):
-        return []
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        return _split_python(scalp_points, roots, groups_of, point_groups)
-    return _split_numpy(scalp_points, roots, groups_of, point_groups)
 
 
 class Oval(NamedTuple):
@@ -465,137 +404,6 @@ def oval_cm2(width: float, depth: float, unit_cm: float) -> float:
     return math.pi / 4.0 * max(width, 0.0) * max(depth, 0.0) * unit_cm * unit_cm
 
 
-def reach_floor(reach: dict, radii: dict) -> dict:
-    """Max reach never cuts a lock's own root oval (the user's pick 3 after the L1-L5 repro, 2026-12-06: dragged
-    towards 1 cm, hair_base_20's reach emptied skin inside its oval and its neighbours took it). Per lock its reach
-    (scene units, None: no limit), raised to the farthest its footprint reaches from the root: an `Oval`'s larger half
-    (a point inside it is at most that far: x² sa² + y² sb² + z² max² <= max²), a radius itself, with a hair of margin
-    for rounding. A reach already that far is returned as it was (Helen's 25 cm: the split as before)."""
-    out = {}
-    for lid, r in reach.items():
-        fp = radii.get(lid, 0.0)
-        far = max(fp.sa, fp.sb) if isinstance(fp, Oval) else max(float(fp), 0.0)
-        out[lid] = r if r is None or far <= 0 or float(r) >= far * (1 + 1e-9) else far * (1 + 1e-9)
-    return out
-
-
-def footprint_covers(p, root, fp) -> bool:
-    """Whether a lock's footprint covers point `p`: `fp` a radius (the rule before note 49: within it of the root) or
-    an `Oval` ((d.a / sa)² + (d.b / sb)² <= 1, d = p - root; an oval with a zero half covers nothing)."""
-    if isinstance(fp, Oval):
-        if fp.sa <= 0 or fp.sb <= 0:
-            return False
-        d = (p[0] - root[0], p[1] - root[1], p[2] - root[2])
-        x = (d[0] * fp.a[0] + d[1] * fp.a[1] + d[2] * fp.a[2]) / fp.sa
-        y = (d[0] * fp.b[0] + d[1] * fp.b[1] + d[2] * fp.b[2]) / fp.sb
-        z = _oval_z(d, fp)
-        return x * x + y * y + z * z <= 1.0
-    return _dist(p, root) <= max(float(fp), 0.0)
-
-
-def region_owners(scalp_points: Sequence[tuple[float, float, float]],
-                  roots: dict[int, tuple[float, float, float]],
-                  radii: dict[int, float | Oval],
-                  groups_of: dict[int, str],
-                  point_groups: Sequence[str],
-                  mesh_near: Sequence[Sequence[tuple[float, int]]] | None = None,
-                  mesh_share: float = 0.0, every_lock: bool = True,
-                  influence: dict[int, float] | None = None,
-                  reach: dict[int, float] | None = None,
-                  influence_mask: dict[int, Sequence[float]] | None = None,
-                  mesh_over: float = 0.0, mesh_over_max: float = math.inf,
-                  stats: dict | None = None, oval_max: float = math.inf,
-                  past_band: float | None = None, territory: dict | None = None,
-                  shrink: bool = False, adjacency: Adjacency | None = None) -> list[list[int]]:
-    """Locks growing hair at each scalp point: every lock of the point's group whose footprint covers
-    it (`footprint_covers`: distance to its root <= its radius, or inside its root `Oval`, note 49), else the lock of the group
-    whose MESH lies nearest over it (`mesh_near`: per point, (distance, lock) to each lock's hair mesh;
-    locks within `mesh_share` of the nearest share), else the nearest lock root of the group, else none.
-
-    Stacked locks (Helen's fringe layers: roots 1-4 mm apart, under one scalp polygon) share the
-    patch they stand on instead of the nearest one taking it all; the HDA divides a shared patch's
-    density between its owners, so the strand count of the scalp does not change. The footprint comes
-    first so a cap lying on another one's root keeps its own root area. Past the footprints the scalp
-    goes to the lock lying over it: by nearest root, Helen's 0.8 cm wide fringe locks owned 8 x 8 cm of
-    scalp, and 59 % of roots spread at the set density sat over 1 cm from their own lock's mesh (under a
-    neighbour's). Every lock of a group that has points gets at least its nearest point (`every_lock`;
-    False for a few points of the scalp only, a deleted drawn lock's skin given back: there it would hand every
-    lock one of them). Lists are sorted by distance (nearest first), a tie by lock id.
-
-    Note 49 (lead, 2026-12-06): Update regions passes no `mesh_near` with root ovals: skin no oval covers goes to the
-    nearest root, never to a mesh lying over it from far away (Helen's crown went to a fringe lock whose root was 21 cm
-    away). `mesh_near` stays for the rule before note 49.
-
-    Note 49, weighted (the user, 2026-12-06): with `influence` (per lock) the skin no footprint covers goes to the lock
-    with the least score = d / influence, d the point's distance in the lock's root oval's own frame (`oval_distance`:
-    each axis over that oval's half-axis, so d <= 1 is the oval; a circle footprint: distance over its radius); a tie to
-    the lowest id. A lock of influence 0 takes only its footprint; a point no lock claims stays bare ([]).
-    `reach` (the user, 2026-12-06: Max reach, in cm on the panel; here in scene units, per lock, None: no limit): with
-    `influence`, a point farther from a lock's root (straight line) than its reach is never that lock's, by its oval,
-    the weighted rule, the mesh limit's nearest mesh, the fallback or `every_lock`: past its reach the lock is not
-    there. Influence does not scale it. `oval_max`: the weighted pick takes a lock only within that oval distance d
-    (`config.REGION_WEIGHT_OVALS`, kept from the Influence limit of 10 oval sizes so Helen's split stays as it was);
-    a point past it for every passing lock goes to the fallback. A bigger root claims more skin, its shape carries
-    over, and the inner locks of a cluster keep theirs.
-    `influence_mask` (the user, 2026-12-06: Influence works like density, parm x mask): per lock, a factor per scalp
-    point (0..1; a lock not in it: 1), multiplied into its influence there. It never acts inside a footprint; where a
-    lock's product is 0 the next-best lock takes the point, bare only when every lock is 0 there. 1 everywhere is the
-    plain geometric split; 0.5 / 2 move the boundary toward / away from the lock (equal ovals 6 radii apart: 3 / 3,
-    2 from A at A = 0.5, 4 at A = 2).
-    With `influence` AND `mesh_near` (the user, 2026-12-06: the mesh limit) a lock claims open skin only where its own
-    mesh lies over it: its mesh distance there within `mesh_over` of the nearest mesh's and at most `mesh_over_max`
-    (the layers stacked over that skin); among those the least score wins. Where none of them can (no mesh lies over,
-    or their influence is 0 / past the limit) the rule before note 49 decides: the nearest mesh of a lock of influence
-    > 0 (layers within `mesh_share` share), else its nearest root, else bare. `stats["mesh_fallback"]` counts those
-    points. Above Influence 1 (the user's pick 1 after the L1-L5 repro, 2026-12-06: Influence did nothing around a
-    fringe lock, where its own mesh is the only one passing) a lock is a candidate past the mesh limit too, on skin
-    under a neighbour's mesh, by the same least d / Influence and within its reach and `oval_max`: where its effective
-    influence (x its mask) is over 1. At 1 and below the mesh limit is as before, so a scene whose every Influence is
-    <= 1 splits the same to the bit. `past_band` (scene units per unit of Influence over 1; the user's pick "grow by
-    distance", 2026-12-06: past the mesh limit at once, bang_03 went 2,033 -> 10,628 strands at 1.05): past its mesh
-    a lock is a candidate only within (effective influence - 1) x `past_band` (straight line) of its territory, the
-    points where it passes the mesh limit or its root oval covers (`config.INFLUENCE_BAND_CM`: 1.1 -> 1 cm, 2 -> 10 cm).
-    None: no band (any distance). `territory`: `band_territory` of the whole scalp, when these points are only part of
-    it (`region_owners_local`); else it is measured on these points.
-    `shrink` (the user's pick (a), 2026-12-06: from 0.15 to 1 nothing moved around a fringe lock, and a band in cm
-    emptied Helen's fringe locks, ~1 cm deep, by 0.88): the split is made as if every effective influence under 1 were
-    1 (its Compete territory), then a lock gives up, from its edge inwards, the skin of it whose depth (distance to the
-    nearest point of its group it does not own) is at most (1 - effective influence) x its deepest point's depth,
-    never inside its own root oval; that skin is split again by the same rules without it (`_shrink_split`). False:
-    the rule before (d / Influence below 1 too, 0 only the oval). With `stats`, `stats["first"]`: the owners before
-    any lock gives skin up and before `every_lock` (what `region_owners_local` starts from next time).
-    `adjacency` (`Adjacency`, with `past_band` and `shrink`; the user's pick "Influence growth stays connected,
-    measured along the skin", 2026-12-06: bang_03 took a forehead patch 10-15 cm from its root strip): the band above 1
-    is a walk over the prims that touch (`band_geodesic`), not a straight line, and a lock keeps only the prims a chain
-    of its own links to its territory; the others are split again without it (`_settle`).
-
-    W3 (v0.3 speed round): in numpy when present, the same owners as `_region_owners_python` (the rule as first
-    written, kept as the reference and the fallback): the same float64 distances (dx² + dy², + dz², then the square
-    root), the same tie order. Helen's fine scalp: 3.2 s -> well under 0.1 s. `mesh_near` may also be a `MeshNear`
-    (flat arrays, what the adapter reads from `region_mesh` in bulk).
-    """
-    if mesh_near is not None and len(mesh_near) != len(scalp_points):
-        raise ValueError(f"{len(scalp_points)} scalp points but {len(mesh_near)} mesh distance lists")
-    if len(scalp_points) != len(point_groups):
-        raise ValueError(f"{len(scalp_points)} scalp points but {len(point_groups)} point groups")
-    if shrink and stats is not None:
-        stats["keep_first"] = True
-    if (adjacency is not None and territory is None and past_band is not None and influence is not None
-            and mesh_near is not None):
-        territory = band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency,
-                                  past_band, reach, mesh_over, mesh_over_max, influence_mask)
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        return _region_owners_python(scalp_points, roots, radii, groups_of, point_groups,
-                                     None if mesh_near is None else list(mesh_near), mesh_share, every_lock,
-                                     influence, reach, influence_mask, mesh_over, mesh_over_max, stats, oval_max,
-                                     past_band, territory, shrink)
-    return _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock,
-                                influence, reach, influence_mask, mesh_over, mesh_over_max, stats, oval_max, past_band,
-                                territory, shrink)
-
-
 class MeshNear:
     """Per scalp point, (distance, lock) to each lock's hair mesh, as flat arrays: `start[i]:start[i + 1]` of `dist` /
     `lock` are point i's entries, in the order `region_mesh` wrote them. Reads like the list of lists it replaces
@@ -664,346 +472,10 @@ def _dist_rows(np, p, r):
     return np.sqrt(f)
 
 
-def _shrinks(roots, influence, influence_mask, shrink, territory=None) -> bool:
-    """`shrink` is on (`region_owners`) and some lock's effective influence is under 1 somewhere, or some lock grows
-    along the skin (a `GeoBand` territory: its prims must stay linked)."""
-    if not shrink or influence is None:
-        return False
-    if any(isinstance(T, GeoBand) for T in (territory or {}).values()):
-        return True
-    for lid in roots:
-        v = max(float(influence.get(lid, 0.0)), 0.0)
-        if v < 1.0:
-            return True
-        m = None if influence_mask is None else influence_mask.get(lid)
-        if m is not None and any(v * float(x) < 1.0 for x in m):
-            return True
-    return False
-
-
-def _effs(lid, influence, influence_mask, n):
-    """The lock's effective influence per point (parm x mask), as the splits compute it."""
-    v = max(float(influence.get(lid, 0.0)), 0.0)
-    m = None if influence_mask is None else influence_mask.get(lid)
-    return [v] * n if m is None else [v * float(x) for x in m]
-
-
-def _raised(influence, influence_mask):
-    """(influence, mask) of the first split of `_shrink_split`: every effective influence under 1 raised to 1. A lock
-    with a mask and a parm of 1 or more: influence 1.0 x the product raised to 1 (the product once, times 1.0 in the
-    split: the same float)."""
-    infl1, mask1 = {}, {}
-    for lid, v in influence.items():
-        v = max(float(v), 0.0)
-        m = None if influence_mask is None else influence_mask.get(lid)
-        if v < 1.0:
-            infl1[lid] = 1.0
-        elif m is not None:
-            infl1[lid] = 1.0
-            mask1[lid] = [max(v * float(x), 1.0) for x in m]
-        else:
-            infl1[lid] = v
-    return infl1, mask1
-
-
-def _given_key(lid, roots, radii, groups_of, influence):
-    """What of a lock besides its mask and its territory `_shrink_given` reads (`reuse`)."""
-    return (roots.get(lid), radii.get(lid, 0.0), groups_of.get(lid, ""), influence.get(lid, 0.0))
-
-
-def _same_mask(a, b) -> bool:
-    if a is None or b is None:
-        return a is None and b is None
-    import numpy as np
-    return len(a) == len(b) and bool(np.array_equal(np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)))
-
-
-def _shrink_given(use_np, scalp_points, roots, radii, groups_of, point_groups, first, influence, influence_mask,
-                  reuse=None, record=None):
-    """{point: locks giving it up} (`_shrink_split` 2): per lock with an effective influence under 1, the points of its
-    territory in `first` (the owners at 1) where it is under 1, outside its root oval, whose depth (distance to the
-    nearest point of its group it does not own) is at most (1 - effective influence) x its deepest point's depth.
-    numpy's matrix distances away from a limit, the exact `_dist_rows` near it: the same answer as the reference.
-    A lock's points depend only on its root, oval, group, Influence, mask and its territory in `first` (the rest of its
-    group is the group's points it does not own): `reuse` ({lock: (key, mask, points)} of an earlier call on the same
-    scalp, given only for locks whose territory in `first` is the same) keeps a lock's points while its key and mask
-    are the same (Goat, 76 locks: 13 depth searches, 2.6 s of every local update, for one lock edited). `record`: filled
-    with {lock: (key, mask, points)} for the next call."""
-    n = len(scalp_points)
-    given: dict[int, set] = {}
-    grp = list(point_groups)
-    P = None
-    ctx: dict = {}       # numpy's tables of `first`, made once for the locks searched
-    for lid in sorted(roots):
-        m = None if influence_mask is None else influence_mask.get(lid)
-        key = _given_key(lid, roots, radii, groups_of, influence)
-        old = None if reuse is None else reuse.get(lid)
-        if old is not None and old[0] == key and _same_mask(old[1], m):
-            for i in old[2]:
-                given.setdefault(i, set()).add(lid)
-            if record is not None:
-                record[lid] = old
-            continue
-        got = _shrink_given_lock(use_np, scalp_points, roots, radii, groups_of, grp, first, influence,
-                                 influence_mask, lid, n, P, ctx)
-        if got is None:
-            continue
-        pts_, P = got
-        if record is not None:
-            record[lid] = (key, m, tuple(pts_))
-        for i in pts_:
-            given.setdefault(i, set()).add(lid)
-    return given
-
-
-def _shrink_given_lock(use_np, scalp_points, roots, radii, groups_of, grp, first, influence, influence_mask, lid, n, P,
-                       ctx=None):
-    """One lock's points of `_shrink_given` (sorted), and the points array; None for a lock not under 1. `ctx`: a dict
-    for numpy's tables of `first` and the groups, shared by the locks of one call."""
-    eff = _effs(lid, influence, influence_mask, n)
-    if min(eff, default=1.0) >= 1.0:
-        return None
-    g = groups_of.get(lid, "")
-    if use_np and ctx is not None:
-        import numpy as np
-        if "pt" not in ctx:      # every (point, owner) of `first`, and the points of each group
-            lens = np.fromiter((len(o) for o in first), np.int64, n)
-            ctx["pt"] = np.repeat(np.arange(n, dtype=np.int64), lens)
-            ctx["lock"] = np.fromiter((l for o in first for l in o), np.int64, int(lens.sum()))
-            ctx["grp"] = np.asarray(grp, dtype=object)
-        if ("g", g) not in ctx:
-            ctx[("g", g)] = ctx["grp"] == g
-        in_g = ctx[("g", g)]
-        own = np.zeros(n, dtype=bool)
-        own[ctx["pt"][ctx["lock"] == lid]] = True
-        mine = np.nonzero(in_g & own)[0].tolist()
-        rest = np.nonzero(in_g & ~own)[0].tolist()
-    else:
-        rows = [i for i in range(n) if grp[i] == g]
-        mine = [i for i in rows if lid in first[i]]
-        rest = [i for i in rows if lid not in first[i]]
-    fp = radii.get(lid, 0.0)
-    cand = [i for i in mine if eff[i] < 1.0 and not footprint_covers(scalp_points[i], roots[lid], fp)]
-    if not cand or not rest:
-        return [], P
-    if use_np:
-        import numpy as np
-        if P is None:
-            P = _as_points(np, scalp_points)
-        M, R = P[mine], P[rest]
-        approx, near = _nearest_cells(np, M, R)
-        mg = _fast_margin(np, M, R)
-
-        def exact(k):
-            return float(_dist_rows(np, M[k:k + 1], R[near[k]]).min())
-        top = float(approx.max())
-        deep = max(exact(k) for k in np.nonzero(approx >= top - 2 * mg)[0].tolist())
-        pos = {i: k for k, i in enumerate(mine)}
-        hit = []
-        for i in cand:
-            k, lim = pos[i], (1.0 - eff[i]) * deep
-            hit.append(bool(exact(k) <= lim) if abs(approx[k] - lim) <= mg else bool(approx[k] <= lim))
-    else:
-        depth = {i: min(_dist(scalp_points[i], scalp_points[j]) for j in rest) for i in mine}
-        deep = max(depth.values())
-        hit = [depth[i] <= (1.0 - eff[i]) * deep for i in cand]
-    return [i for i, h in zip(cand, hit) if h], P
-
-
-def _cells_of(np, c):
-    """{cell (x, y, z): the rows of `c` (n, 3 int64 cells) in it, ascending}, cells in the order they first show (the
-    dict a row-by-row loop built, without the loop: 95 k rows a lock under Influence 1 took ~0.07 s)."""
-    if not len(c):
-        return {}
-    c0 = c - c.min(axis=0)
-    span = c0.max(axis=0) + 1
-    key = (c0[:, 0] * span[1] + c0[:, 1]) * span[2] + c0[:, 2]
-    order = np.argsort(key, kind="stable")
-    ks = key[order]
-    cut = np.concatenate([[0], np.nonzero(np.diff(ks))[0] + 1, [len(ks)]])
-    first = order[cut[:-1]]          # each cell's first row: the cells in the order they first show
-    out = {}
-    for j in np.argsort(first, kind="stable").tolist():
-        rows = order[cut[j]:cut[j + 1]]
-        out[tuple(int(v) for v in c[rows[0]])] = rows.astype(np.int64)
-    return out
-
-
-def _nearest_cells(np, M, R):
-    """Per point of `M` (n, 3): (its distance to the nearest point of `R` (m, 3) by `_min_dist_fast`, the indices of
-    `R` that hold that nearest point). `R` is binned in cells of h (a 16th of `M`'s extent); the points of one cell of
-    `M` take the cells within k of it, which hold every point nearer than k x h, k doubled until the nearest is
-    within it (a margin short), else all of `R`."""
-    n = len(M)
-    approx = np.full(n, np.inf)
-    cand = [np.zeros(0, dtype=np.int64)] * n
-    if not n or not len(R):
-        return approx, cand
-    lo = np.minimum(M.min(axis=0), R.min(axis=0))
-    h = max(float((M.max(axis=0) - M.min(axis=0)).max()) / 16.0, 1e-9)
-    mg = _fast_margin(np, M, R)
-    cr = np.floor((R - lo) / h).astype(np.int64)
-    cm = np.floor((M - lo) / h).astype(np.int64)
-    # R's points by cell (a cell as one number, x major, z minor; each cell's points ascending): the cells of a cube are
-    # a run of numbers per (x, y), so a cube's points are slices, in the order a loop over x, y, z gathered them
-    span = np.maximum(cr.max(axis=0), cm.max(axis=0)) + 1
-    key = (cr[:, 0] * span[1] + cr[:, 1]) * span[2] + cr[:, 2]
-    order = np.argsort(key, kind="stable")
-    ks = key[order]
-    n_cells = int(np.count_nonzero(np.diff(ks))) + 1
-    every = np.arange(len(R), dtype=np.int64)
-    groups = _cells_of(np, cm)
-    none = np.zeros(0, dtype=np.int64)
-    for (cx, cy, cz), todo in groups.items():
-        k = 1
-        while len(todo):
-            if (2 * k + 1) ** 3 >= n_cells:
-                got = every
-            else:
-                z0, z1 = max(cz - k, 0), min(cz + k, int(span[2]) - 1)
-                xs = np.arange(max(cx - k, 0), min(cx + k, int(span[0]) - 1) + 1, dtype=np.int64)
-                ys = np.arange(max(cy - k, 0), min(cy + k, int(span[1]) - 1) + 1, dtype=np.int64)
-                got = none
-                if z0 <= z1 and len(xs) and len(ys):
-                    base = ((xs[:, None] * span[1] + ys[None, :]) * span[2]).reshape(-1)
-                    a = np.searchsorted(ks, base + z0, side="left")
-                    b = np.searchsorted(ks, base + z1, side="right")
-                    parts = [order[i:j] for i, j in zip(a.tolist(), b.tolist()) if j > i]
-                    if parts:
-                        got = np.concatenate(parts).astype(np.int64)
-            if len(got):
-                d = _min_dist_fast(np, M[todo], R[got])
-                done = d <= k * h - 2 * mg if got is not every else np.ones(len(todo), dtype=bool)
-                for t, dd in zip(todo[done].tolist(), d[done].tolist()):
-                    approx[t] = dd
-                    cand[t] = got
-                todo = todo[~done]
-            k *= 2
-    return approx, cand
-
-
-def _shrink_again(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1,
-                  reach, mesh_over, mesh_over_max, oval_max, past_band, territory, given, stats=None):
-    """The points given up split again (`_shrink_split` 3) by `split` (a core, or `region_owners`), every lock that
-    gave a point up at influence 0 there (its root oval is not there, so it is no candidate, nor in the fallback):
-    {point: owners}."""
-    if not given:
-        return {}
-    idx = sorted(given)
-    sub_mesh = None
-    if mesh_near is not None:
-        sub_mesh = mesh_near.take(idx) if isinstance(mesh_near, MeshNear) else [mesh_near[i] for i in idx]
-    if _has_numpy():
-        # the same values as the lists below, as arrays (every lock that gave a point up: ~80 x 16 k on Goat)
-        import numpy as np
-        ia = np.asarray(idx, dtype=np.int64)
-        mask2 = {lid: np.asarray(m, dtype=np.float64)[ia] for lid, m in mask1.items()}
-        lens = np.fromiter((len(given[i]) for i in idx), np.int64, len(idx))
-        gpos = np.repeat(np.arange(len(idx), dtype=np.int64), lens)
-        glid = np.fromiter((l for i in idx for l in given[i]), np.int64, int(lens.sum()))
-        order = np.argsort(glid, kind="stable")
-        gpos, glid = gpos[order], glid[order]
-        cuts = np.nonzero(np.diff(glid))[0] + 1
-        for pos, lids in zip(np.split(gpos, cuts), np.split(glid, cuts)):
-            if not len(lids):
-                continue
-            lid = int(lids[0])
-            arr = mask2[lid].copy() if lid in mask2 else np.ones(len(idx))
-            arr[pos] = 0.0
-            mask2[lid] = arr
-    else:
-        mask2 = {lid: [m[i] for i in idx] for lid, m in mask1.items()}
-        for lid in {l for ls in given.values() for l in ls}:
-            base = mask2.get(lid, [1.0] * len(idx))
-            mask2[lid] = [0.0 if lid in given[i] else base[k] for k, i in enumerate(idx)]
-    again = split([scalp_points[i] for i in idx], roots, radii, groups_of, [point_groups[i] for i in idx], sub_mesh,
-                  mesh_share, False, infl1, reach, mask2, mesh_over, mesh_over_max, stats, oval_max, past_band,
-                  territory)
-    return dict(zip(idx, again))
-
-
-def _shrink_split(core, use_np, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock,
-                  influence, reach, influence_mask, mesh_over, mesh_over_max, stats, oval_max, past_band, territory,
-                  shrink):
-    """`region_owners` with `shrink` while some effective influence is under 1 (the user's pick (a), 2026-12-06),
-    through `core` (the numpy or the reference split, without it):
-    1. the split with every effective influence under 1 raised to 1 (a lock at 0.5 competes as at 1): its Compete
-       territory. An effective influence over 1 stays (x its mask, raised to 1 where under);
-    2. a lock gives up the points of it `_shrink_given` names: from its edge inwards, a share 1 - influence of its
-       depth;
-    3. those points are split again by the same rules without the locks that gave each up (`_shrink_again`).
-    `stats["mesh_fallback"]`: the points the fallback decided in 1 and in 3 (a point given up counts in both);
-    `stats["first"]`: the owners of 1."""
-    infl1, mask1 = _raised(influence, influence_mask)
-    if territory is None and past_band is not None and mesh_near is not None:   # above 1: from the influence set
-        territory = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach,
-                                   mesh_over, mesh_over_max)
-    st1: dict = {}
-    first = core(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, False, infl1, reach,
-                 mask1 or None, mesh_over, mesh_over_max, st1, oval_max, past_band, territory)
-    rec: dict = {}
-    given = _shrink_given(use_np, scalp_points, roots, radii, groups_of, point_groups, first, influence,
-                          influence_mask, record=rec)
-    st2: dict = {}
-    out = _settle(core, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1, reach,
-                  mesh_over, mesh_over_max, oval_max, past_band, territory, first, given, st2)
-    if every_lock:
-        covered = {lid for own in out for lid in own}
-        for lid, i in _nearest_points(scalp_points, point_groups, roots, groups_of, None, reach).items():
-            if lid not in covered:
-                out[i].append(lid)
-    if stats is not None:
-        stats["mesh_fallback"] = st1.get("mesh_fallback", 0) + st2.get("mesh_fallback", 0)
-        stats["first"] = first
-        stats["given"] = rec
-    return out
-
-
-def band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach=None,
-                   mesh_over=0.0, mesh_over_max=math.inf, as_index=False) -> dict:
-    """Pick 1's band (the user's "grow by distance", 2026-12-06): per lock above Influence 1 (the parm, not its mask),
-    its territory over the whole scalp, an (m, 3) float64 array: the points of its group within its reach where it
-    passes the mesh limit (its mesh within `mesh_over` of the nearest mesh of the locks there, and within
-    `mesh_over_max`) or its root oval covers. Past its mesh the lock grows from these points only."""
-    import numpy as np
-    pts = _as_points(np, scalp_points)
-    n = len(pts)
-    grp = _as_groups(np, point_groups)
-    out: dict[int, object] = {}
-    big = {lid for lid in roots if max(float(influence.get(lid, 0.0)), 0.0) > 1.0}
-    if not big:
-        return out
-    col = {lid: k for k, lid in enumerate(sorted(roots))}
-    MD = _mesh_matrix(mesh_near, n, col)
-    for g, ids in _locks_by_group(roots, groups_of).items():
-        js = [j for j, i in enumerate(ids) if i in big]
-        rows = np.nonzero(grp == g)[0]
-        if not js or not len(rows):
-            continue
-        r = np.asarray([roots[i] for i in ids], dtype=np.float64)
-        rch = np.asarray([np.inf if reach is None or reach.get(i) is None else float(reach[i]) for i in ids],
-                         dtype=np.float64)
-        cols_g = [col[i] for i in ids]
-        tm = {j: np.zeros(len(rows), dtype=bool) for j in js}
-        for start in range(0, len(rows), 4096):
-            chunk = rows[start:start + 4096]
-            d = _dist_rows(np, pts[chunk], r)
-            inr = d <= rch[None, :]
-            mc = np.where(inr, MD[chunk][:, cols_g], np.inf)
-            dmin = mc.min(axis=1)
-            for j in js:
-                t = np.isfinite(mc[:, j]) & (mc[:, j] <= dmin + mesh_over) & (mc[:, j] <= mesh_over_max)
-                t |= _inside_rows(np, pts[chunk], r[j], radii.get(ids[j], 0.0), d[:, j]) & inr[:, j]
-                tm[j][start:start + len(chunk)] = t
-        for j in js:
-            out[ids[j]] = rows[tm[j]] if as_index else pts[rows[tm[j]]]
-    return out
-
-
 class Adjacency:
     """The scalp's prims that touch (share a point), as CSR arrays over the prims in order, and each link's length
     (the straight distance between the two prims' centres): the skin a lock's extra growth walks over (the user's pick
-    "Influence growth stays connected, measured along the skin", 2026-12-06)."""
+    root area's growth stays connected, measured along the skin, 2026-12-06)."""
 
     def __init__(self, n, pairs, points):
         import numpy as np
@@ -1025,672 +497,6 @@ class Adjacency:
         return self._nb[i]
 
 
-class GeoBand(NamedTuple):
-    """A lock's territory (`band_territory`) for its growth above Influence 1, measured along the skin: `coords` its
-    points (an (m, 3) array: `region_candidates` takes a straight-line band from it, never wider than this one),
-    `seeds` their prim numbers on the whole scalp, `dist` the walk from them over `adj` per point (a coordinate tuple),
-    only where it is within the lock's largest band. `seeds` is the piece of the territory (prims linked over `adj`)
-    that holds the root oval (the lead's (a), 2026-12-06: bang_03's mesh lies over a forehead patch 5-13 cm from its
-    root, its own at 1; it keeps it but grows only from its root's piece); `held` the whole territory, never given up."""
-    coords: object
-    seeds: frozenset
-    dist: dict
-    adj: Adjacency
-    held: frozenset = frozenset()
-
-    def at(self, p) -> float:
-        return self.dist.get(tuple(float(x) for x in p), math.inf)
-
-    def within(self, P, lims):
-        import numpy as np
-        return np.asarray([self.at(q) <= float(l) for q, l in zip(P.tolist(), np.asarray(lims).tolist())], dtype=bool)
-
-
-def band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency, past_band,
-                  reach=None, mesh_over=0.0, mesh_over_max=math.inf, influence_mask=None) -> dict:
-    """`band_territory` as `GeoBand`s: per lock above Influence 1, the walk over `adjacency` (prims of its group only)
-    from its territory, up to (its largest effective influence - 1) x `past_band`."""
-    import heapq
-    import numpy as np
-    idx = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach, mesh_over,
-                         mesh_over_max, as_index=True)
-    pts = _as_points(np, scalp_points)
-    keys = [tuple(p) for p in pts.tolist()]
-    grp = list(point_groups)
-    out = {}
-    for lid, terr in idx.items():
-        terr_l = [int(i) for i in np.asarray(terr).tolist()]
-        tset = set(terr_l)
-        fp = radii.get(lid, 0.0)
-        start = [i for i in terr_l if footprint_covers(scalp_points[i], roots[lid], fp)]
-        if not start and terr_l:      # an oval on no prim: the territory prim nearest the root
-            dd = [_dist(scalp_points[i], roots[lid]) for i in terr_l]
-            start = [terr_l[dd.index(min(dd))]]
-        piece = set(start)
-        stack = list(start)
-        while stack:
-            i = stack.pop()
-            for j, _w in adjacency.neighbours(i):
-                if j in tset and j not in piece:
-                    piece.add(j)
-                    stack.append(j)
-        seeds = sorted(piece)
-        v = max(float(influence.get(lid, 0.0)), 0.0)
-        m = None if influence_mask is None else influence_mask.get(lid)
-        top = v * max((float(x) for x in m), default=1.0) if m is not None else v
-        cut = (top - 1.0) * past_band
-        g = groups_of.get(lid, "")
-        seeds_l = [int(i) for i in np.asarray(seeds).tolist()]
-        dist = {i: 0.0 for i in seeds_l}
-        heap = [(0.0, i) for i in sorted(seeds_l)]
-        while heap:
-            d, i = heapq.heappop(heap)
-            if d > dist.get(i, math.inf):
-                continue
-            for j, w in adjacency.neighbours(i):
-                nd = d + w
-                if nd <= cut and grp[j] == g and nd < dist.get(j, math.inf):
-                    dist[j] = nd
-                    heapq.heappush(heap, (nd, j))
-        byc: dict = {}
-        for i, d in dist.items():
-            k = keys[i]
-            byc[k] = min(d, byc.get(k, math.inf))
-        out[lid] = GeoBand(pts[terr_l], frozenset(seeds_l), byc, adjacency, frozenset(terr_l))
-    return out
-
-
-def _detached(out, territory) -> dict:
-    """{prim: locks}: per lock with a `GeoBand`, the prims it holds in `out` outside its territory that no chain of its
-    prims (over the adjacency) links to its root's piece of the territory (the user's pick, 2026-12-06: bang_03 took a forehead patch 10-15 cm away)."""
-    res: dict[int, set] = {}
-    for lid, T in sorted((territory or {}).items()):
-        if not isinstance(T, GeoBand):
-            continue
-        owned = {i for i, o in enumerate(out) if lid in o}
-        if not owned:
-            continue
-        reached = set(T.seeds & owned)
-        stack = sorted(reached)
-        while stack:
-            i = stack.pop()
-            for j, _w in T.adj.neighbours(i):
-                if j in owned and j not in reached:
-                    reached.add(j)
-                    stack.append(j)
-        for i in owned - reached - T.held:
-            res.setdefault(i, set()).add(lid)
-    return res
-
-
-def _settle(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, infl1, mask1, reach,
-            mesh_over, mesh_over_max, oval_max, past_band, territory, first, given, stats=None):
-    """From the first split (`first`): the points given up (`given`, {point: locks}) split again without those locks;
-    then, while some lock above 1 holds prims not linked to its territory (`_detached`), those are given up too and
-    split again, the locks that gave each up left out for good. Returns the owners (before `every_lock`)."""
-    out = [list(o) for o in first]
-    excl = {i: set(v) for i, v in given.items()}
-    todo = dict(excl)
-    nfb = 0
-    for _round in range(256):
-        st: dict = {}
-        for i, own in _shrink_again(split, scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share,
-                                    infl1, mask1, reach, mesh_over, mesh_over_max, oval_max, past_band, territory, todo,
-                                    st).items():
-            out[i] = list(own)
-        nfb += st.get("mesh_fallback", 0)
-        rel = _detached(out, territory)
-        if not rel:
-            break
-        for i, ls in rel.items():
-            excl.setdefault(i, set()).update(ls)
-        todo = {i: excl[i] for i in rel}
-    if stats is not None:
-        stats["mesh_fallback"] = stats.get("mesh_fallback", 0) + nfb
-    return out
-
-
-def _inside_rows(np, P, root, fp, d):
-    """Per point of `P` (n, 3): inside the footprint `fp` (a radius or an `Oval`) of the root `root`, `d` the points'
-    distances to it (`_dist_rows`): the same float64 steps as `footprint_covers`."""
-    if isinstance(fp, Oval):
-        if not (fp.sa > 0 and fp.sb > 0):
-            return np.zeros(len(P), dtype=bool)
-        dd = P - np.asarray(root, dtype=np.float64)
-        x = (dd[:, 0] * fp.a[0] + dd[:, 1] * fp.a[1] + dd[:, 2] * fp.a[2]) / fp.sa
-        y = (dd[:, 0] * fp.b[0] + dd[:, 1] * fp.b[1] + dd[:, 2] * fp.b[2]) / fp.sb
-        z = _oval_z(dd, fp)
-        return x * x + y * y + z * z <= 1.0
-    return d <= max(float(fp), 0.0)
-
-
-def _min_dist_fast(np, P, T):
-    """Per point of `P` (n, 3), its distance to the nearest point of `T` (m, 3), from |p|^2 + |t|^2 - 2 p.t (one
-    matrix product a block): off by up to ~1e-7 of the scene's size, so callers test within a margin."""
-    out = np.empty(len(P))
-    if not len(T):
-        out.fill(np.inf)
-        return out
-    c = T.mean(axis=0)              # centred: the squares stay small
-    Tc = T - c
-    t2 = (Tc * Tc).sum(axis=1)
-    for a in range(0, len(P), 2048):
-        Pc = P[a:a + 2048] - c
-        d2 = (Pc * Pc).sum(axis=1)[:, None] + t2[None, :] - 2.0 * (Pc @ Tc.T)
-        out[a:a + 2048] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
-    return out
-
-
-def _fast_margin(np, P, T) -> float:
-    """How far `_min_dist_fast` may be off for these points: 1e-6 of their extent (a thousand times its error)."""
-    if not len(P) or not len(T):
-        return 0.0
-    ext = float(max(np.abs(P).max(), np.abs(T).max()))
-    return 1e-6 * max(ext, 1e-9)
-
-
-def _within_of_set(np, P, T, lims):
-    """Per point of `P` (n, 3): its distance to the nearest point of `T` (m, 3) is at most `lims` (n,), bit for bit
-    `min(_dist(p, t)) <= lim`: numpy's plain distance first (in blocks), the exact `_dist_rows` only for points within
-    a hair of their limit."""
-    out = np.zeros(len(P), dtype=bool)
-    if not len(P) or not len(T):
-        return out
-    fast = _min_dist_fast(np, P, T)
-    out = fast <= lims
-    near = np.nonzero(np.abs(fast - lims) <= _fast_margin(np, P, T))[0]
-    for k in near.tolist():
-        out[k] = bool(_dist_rows(np, P[k:k + 1], T).min() <= lims[k])
-    return out
-
-
-def _region_owners_numpy(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share, every_lock,
-                         influence=None, reach=None, influence_mask=None, mesh_over=0.0,
-                         mesh_over_max=math.inf, stats=None, oval_max=math.inf, past_band=None, territory=None,
-                         shrink=False):
-    if _shrinks(roots, influence, influence_mask, shrink, territory):
-        return _shrink_split(_region_owners_numpy, True, scalp_points, roots, radii, groups_of, point_groups, mesh_near,
-                             mesh_share, every_lock, influence, reach, influence_mask, mesh_over, mesh_over_max, stats,
-                             oval_max, past_band, territory, shrink)
-    import numpy as np
-
-    n = len(scalp_points)
-    pts = _as_points(np, scalp_points)
-    grp = _as_groups(np, point_groups)
-    by_group = _locks_by_group(roots, groups_of)
-    out: list[list[int]] = [[] for _ in range(n)]
-    decided = np.zeros(n, dtype=bool)
-    nearest_of: dict[int, int] = {}            # lock -> its nearest point (the first on a tie)
-    near_root = np.full(n, -1, dtype=np.int64)  # per point the nearest root of its group (lowest id on a tie)
-    fallback: dict[int, list[int]] = {}         # note 49 mesh limit: points no mesh-passing lock can claim
-    use_mesh = influence is not None and mesh_near is not None
-    if use_mesh:     # per point, each lock's mesh distance (inf where not listed; a lock listed twice: its least)
-        col = {lid: k for k, lid in enumerate(sorted(roots))}
-        MD = _mesh_matrix(mesh_near, n, col)
-    band_terr = None
-    if use_mesh and past_band is not None:
-        band_terr = territory if territory is not None else band_territory(
-            pts, point_groups, roots, radii, groups_of, mesh_near, influence, reach, mesh_over, mesh_over_max)
-    for g, ids in by_group.items():
-        rows = np.nonzero(grp == g)[0]
-        if not len(rows):
-            continue
-        ids_arr = np.asarray(ids, dtype=np.int64)            # sorted ascending (_locks_by_group)
-        r = np.asarray([roots[i] for i in ids], dtype=np.float64)
-        fps = [radii.get(i, 0.0) for i in ids]
-        rad = np.asarray([-1.0 if isinstance(f, Oval) else max(float(f), 0.0) for f in fps], dtype=np.float64)
-        ovals = [(j, f) for j, f in enumerate(fps) if isinstance(f, Oval)]
-        oq = _OvalRows(np, r, fps)       # every oval of the group at once
-        rad_j = np.nonzero(rad > 0)[0]
-        best_d = np.full(len(ids), np.inf)
-        best_i = np.zeros(len(ids), dtype=np.int64)
-        if influence is not None:   # note 49 weighted: each lock's influence and its reach (straight-line distance)
-            infl = np.asarray([max(float(influence.get(i, 0.0)), 0.0) for i in ids], dtype=np.float64)
-            rch = np.asarray([np.inf if reach is None or reach.get(i) is None
-                              else float(reach[i]) for i in ids], dtype=np.float64)
-            any_reach = bool((infl > 0).any())
-            masked = [(j, np.asarray(influence_mask[i], dtype=np.float64)) for j, i in enumerate(ids)
-                      if influence_mask is not None and i in influence_mask]
-        # pick 1 band: each lock above Influence 1, its territory (`band_territory`, by column)
-        terr = {} if band_terr is None else {j: band_terr[i] for j, i in enumerate(ids) if i in band_terr}
-        for start in range(0, len(rows), 4096):
-            chunk = rows[start:start + 4096]
-            d = _dist_rows(np, pts[chunk], r)
-            inr = d <= rch[None, :] if influence is not None else None    # within each lock's reach
-            dn = d if inr is None else np.where(inr, d, np.inf)
-            # nearest point per lock: strictly smaller wins, so the first point on a tie (chunks in point order); with
-            # a reach, only a point within it (its nearest point past it: no point is)
-            cmin = dn.argmin(axis=0)
-            cd = dn[cmin, np.arange(len(ids))]
-            better = cd < best_d
-            best_d[better] = cd[better]
-            best_i[better] = chunk[cmin[better]]
-            # nearest root per point: argmin keeps the first column, the lowest lock id (min((d, lid)))
-            if influence is None:
-                near_root[chunk] = ids_arr[d.argmin(axis=1)]
-            q = oq.q(pts[chunk]) if len(oq.cols) else None
-            if influence is None:
-                pass
-            elif any_reach:
-                dov = np.full(d.shape, np.inf)      # oval_distance per lock, the same float64 steps
-                if q is not None:
-                    dov[:, oq.cols] = np.sqrt(q)
-                if len(rad_j):
-                    dov[:, rad_j] = d[:, rad_j] / rad[rad_j]
-                eff = np.repeat(infl[None, :], len(chunk), axis=0)
-                for j, m in masked:     # the lock's Influence mask at these points (parm x mask)
-                    eff[:, j] = infl[j] * m[chunk]
-                ok = (eff > 0) & np.isfinite(dov) & inr & (dov <= oval_max)
-                if use_mesh:    # a lock past its reach is no mesh there either
-                    mc = np.where(inr, MD[chunk][:, [col[i] for i in ids]], np.inf)
-                    dmin = mc.min(axis=1)
-                    gate = np.isfinite(mc) & (mc <= dmin[:, None] + mesh_over) & (mc <= mesh_over_max)
-                    past = eff > 1.0             # past the mesh limit above Influence 1 (pick 1, 2026-12-06)
-                    if past_band is not None:    # ... within (Influence - 1) x past_band of its territory
-                        band = np.zeros_like(past)
-                        for j, T in terr.items():
-                            need = np.nonzero(past[:, j] & ~gate[:, j] & ok[:, j])[0]
-                            if len(need) and isinstance(T, GeoBand):     # along the skin
-                                band[need, j] = T.within(pts[chunk[need]], (eff[need, j] - 1.0) * past_band)
-                            elif len(need):
-                                band[need, j] = _within_of_set(np, pts[chunk[need]], T,
-                                                               (eff[need, j] - 1.0) * past_band)
-                        past = band
-                    ok &= gate | past
-                w = np.where(ok, dov / np.where(eff > 0, eff, 1.0), np.inf)
-                best = w.argmin(axis=1)
-                win = np.isfinite(w[np.arange(len(chunk)), best])
-                near_root[chunk] = np.where(win, ids_arr[best], -1)
-                if use_mesh:     # the rule before note 49 among the locks of influence > 0
-                    mf = np.where(eff > 0, mc, np.inf)
-                    dm2 = mf.min(axis=1)
-                    dr = np.where((eff > 0) & inr, d, np.inf)
-                    for k in np.nonzero(~win)[0].tolist():
-                        if np.isfinite(dm2[k]):
-                            js = np.nonzero(mf[k] <= dm2[k] + max(mesh_share, 0.0))[0]
-                            js = js[np.lexsort((ids_arr[js], mf[k, js]))]
-                            fallback[int(chunk[k])] = ids_arr[js].tolist()
-                        elif np.isfinite(dr[k]).any():
-                            fallback[int(chunk[k])] = [int(ids_arr[int(dr[k].argmin())])]
-            inside = d <= rad[None, :]
-            if q is not None:           # note 49: inside the root oval (footprint_covers, the same float64 sums)
-                inside[:, oq.cols] = q <= 1.0
-            if inr is not None:
-                inside &= inr
-            rr, cc = np.nonzero(inside)
-            if len(rr):
-                # per point sorted by (distance, lock id): lexsort's last key is the primary one
-                order = np.lexsort((ids_arr[cc], d[rr, cc], rr))
-                rr, ll = rr[order], ids_arr[cc][order].tolist()
-                bounds = np.nonzero(np.r_[True, rr[1:] != rr[:-1], True])[0].tolist()
-                at = chunk[rr].tolist()
-                for a, b in zip(bounds[:-1], bounds[1:]):
-                    out[at[a]] = ll[a:b]
-                decided[chunk[rr]] = True
-        for j, lid in enumerate(ids):
-            if np.isfinite(best_d[j]):
-                nearest_of[lid] = int(best_i[j])
-    # the lock whose mesh lies nearest over the point (layers within mesh_share share), for points no footprint covers
-    if mesh_near is not None and influence is None:
-        mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
-        if len(mn.dist):
-            pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
-            # an entry counts when its lock has a root and lies in the point's group: groups as numbers, locks looked
-            # up among the sorted root ids
-            names = sorted({str(x) for x in grp.tolist()} | {groups_of.get(lid, "") for lid in roots})
-            code = {g: i for i, g in enumerate(names)}
-            pt_code = np.fromiter((code[str(x)] for x in grp.tolist()), np.int64, n)
-            rid = np.asarray(sorted(roots), dtype=np.int64)
-            rcode = np.asarray([code[groups_of.get(lid, "")] for lid in rid.tolist()], dtype=np.int64)
-            open_ = np.nonzero(~decided[pt_of])[0]          # entries of points no footprint covers
-            e_pt, e_d, e_l = pt_of[open_], mn.dist[open_], mn.lock[open_]
-            if len(rid):
-                at = np.minimum(np.searchsorted(rid, e_l), len(rid) - 1)
-                keep = (rid[at] == e_l) & (rcode[at] == pt_code[e_pt])
-            else:
-                keep = np.zeros(len(e_l), dtype=bool)
-            e_pt, e_d, e_l = e_pt[keep], e_d[keep], e_l[keep]
-            if len(e_pt):
-                # entries are grouped by point (pt_of ascending): each point's nearest mesh, then only the entries
-                # within mesh_share of it are sorted by (distance, lock id) (sorting all ~800 k took 0.2 s)
-                starts = np.nonzero(np.r_[True, e_pt[1:] != e_pt[:-1]])[0]
-                dmin = np.minimum.reduceat(e_d, starts)
-                sel = e_d <= np.repeat(dmin, np.diff(np.r_[starts, len(e_pt)])) + max(mesh_share, 0.0)
-                e_pt, e_d, e_l = e_pt[sel], e_d[sel], e_l[sel]
-                order = np.lexsort((e_l, e_d, e_pt))           # by point, then (distance, lock id)
-                e_pt, e_l = e_pt[order], e_l[order]
-                bounds = np.nonzero(np.r_[True, e_pt[1:] != e_pt[:-1], True])[0].tolist()
-                at, ll = e_pt.tolist(), e_l.tolist()
-                for a, b in zip(bounds[:-1], bounds[1:]):
-                    out[at[a]] = ll[a:b]
-                decided[e_pt] = True
-    rest = np.nonzero(~decided & (near_root >= 0))[0]
-    for i in rest.tolist():
-        out[i] = [int(near_root[i])]
-    n_fb = 0
-    for i, owners in fallback.items():
-        if not decided[i]:
-            out[i] = owners
-            n_fb += 1
-    if stats is not None:
-        stats["mesh_fallback"] = n_fb
-        if stats.get("keep_first"):
-            stats["first"] = [list(o) for o in out]
-    covered = {lid for owners in out for lid in owners}
-    for lid, i in (nearest_of.items() if every_lock else ()):
-        if lid not in covered:
-            out[i].append(lid)
-    return out
-
-
-def _mesh_matrix(mesh_near, n: int, col: dict[int, int]):
-    """Per point, each lock's least mesh distance as an (n, len(col)) array, inf where a lock is not listed."""
-    import numpy as np
-    mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
-    key = (n, tuple(col.items()))
-    if mn.matrix is not None and mn.matrix[:2] == key:
-        return mn.matrix[2]         # every caller only reads it
-    MD = _mesh_matrix_new(np, mn, n, col)
-    MD.flags.writeable = False
-    mn.matrix = key + (MD,)
-    return MD
-
-
-def _mesh_matrix_new(np, mn, n, col):
-    L = (len(mn.start) - 1) and int(mn.start[1] - mn.start[0])
-    if mn.uniform is None:
-        mn.uniform = bool(len(mn.dist) and len(mn.start) == n + 1 and L and len(mn.dist) == n * L
-                          and len(set(mn.lock[:L].tolist())) == L
-                          and np.array_equal(np.diff(mn.start), np.full(n, L))
-                          and bool((mn.lock.reshape(n, L) == mn.lock[:L]).all()))
-    if col and mn.uniform and len(mn.start) == n + 1 and len(mn.dist) == n * L:
-        # every point lists the same locks in the same order, each once (region_mesh with one group): columns
-        D = mn.dist.reshape(n, L)
-        locks = mn.lock[:L].tolist()
-        if len(col) == L and [col.get(lid) for lid in locks] == list(range(L)):
-            return D.copy()         # the columns in the locks' order already
-        MD = np.full((n, len(col)), np.inf)
-        for j, lid in enumerate(locks):
-            if lid in col:
-                MD[:, col[lid]] = D[:, j]
-        return MD
-    MD = np.full((n, len(col)), np.inf)
-    if len(mn.dist) and col:
-        pt_of = np.repeat(np.arange(n, dtype=np.int64), np.diff(mn.start))
-        lo, hi = int(mn.lock.min()), int(mn.lock.max())
-        lut = np.full(hi - lo + 1, -1, dtype=np.int64)       # lock id -> column, -1 for a lock not in `col`
-        for lid, k in col.items():
-            if lo <= lid <= hi:
-                lut[lid - lo] = k
-        cols = lut[mn.lock - lo]
-        known = cols >= 0
-        pk, ck, dk = pt_of[known], cols[known], mn.dist[known]
-        flat = pk * len(col) + ck
-        if len(flat) < 2 or bool(np.all(flat[1:] > flat[:-1])):
-            MD.reshape(-1)[flat] = dk           # each (point, lock) once (region_mesh lists each lock once)
-        else:
-            np.minimum.at(MD, (pk, ck), dk)
-    return MD
-
-
-def _past_reach(np, p, r, lims):
-    """(n, k) bool: `_dist_rows(np, p, r) > lims` bit for bit, the exact (slow) distance only near each limit: a plain
-    numpy distance is within a few ulps of it, so away from the limit the answer is the same (t119: region_candidates
-    spent ~0.08 s a call on exact distances to most roots of the head)."""
-    diff = p[:, None, :] - r[None, :, :]
-    fast = np.sqrt((diff * diff).sum(axis=2))
-    lim = np.asarray(lims, dtype=np.float64)[None, :]
-    out = fast > lim
-    near = np.abs(fast - lim) <= 1e-9 * np.maximum(np.abs(lim), 1.0)
-    if near.any():
-        ii, jj = np.nonzero(near)
-        for j in np.unique(jj).tolist():
-            at = ii[jj == j]
-            out[at, j] = _dist_rows(np, p[at], r[j:j + 1])[:, 0] > lim[0, j]
-    return out
-
-
-def _same_split_inputs(mesh_a, mesh_b, *pairs) -> bool:
-    """Whether two MeshNear (or their lists) hold the same entries and each pair of dicts is equal (region_candidates:
-    the mesh before is the mesh now, so its pass marks nothing new)."""
-    import numpy as np
-    try:
-        a = mesh_a if isinstance(mesh_a, MeshNear) else MeshNear.from_lists(mesh_a)
-        b = mesh_b if isinstance(mesh_b, MeshNear) else MeshNear.from_lists(mesh_b)
-        if not (np.array_equal(a.start, b.start) and np.array_equal(a.lock, b.lock) and np.array_equal(a.dist, b.dist)):
-            return False
-        for x, y in pairs:
-            if x is y:
-                continue
-            if set(x) != set(y) or any(tuple(np.ravel(x[k])) != tuple(np.ravel(y[k])) if x[k] is not None
-                                       and y[k] is not None else x[k] != y[k] for k in x):
-                return False
-        return True
-    except Exception:
-        return False
-
-
-def region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, old_owners, reach=None,
-                      mesh_near=None, mesh_old=None, groups_old=None, mesh_tol: float = 0.0, influence=None,
-                      influence_mask=None, nearest=None, roots_old=None, reach_old=None, past_band=None,
-                      territory=None, cache=None):
-    """Note 30: the points whose owners may differ from `old_owners` after the locks in `changed` were added, deleted,
-    or had their root, root oval, group or mesh changed (every other lock as when `old_owners` was split). A point
-    outside this set keeps its owners exactly (`region_owners` there gives the same answer), so only these need
-    the split again:
-    - the points a changed lock owned;
-    - with `influence` and a reach for a changed lock now and before (`reach`, `reach_old`, roots `roots_old`; a lock
-      new or deleted: the side it has), every point the rules below take for it is kept to within that reach of its
-      root, now or before: past it the lock takes no part in the split (`region_owners`' reach);
-    - the points a changed lock (as it is now) can claim: inside its root oval, and with the mesh limit where its
-      mesh passes it (below); without the mesh limit, or at an Influence over 1 (past the mesh limit), its whole group;
-    - where a changed lock's mesh lies, now or before (`mesh_old`, groups `groups_old`), within `mesh_tol` of the
-      nearest mesh of the point's group: it moves the nearest mesh, so which locks pass the mesh limit, and the
-      fallback;
-    - where a changed lock of influence > 0 now lies within `mesh_tol` of the nearest mesh among the locks of
-      influence > 0, or no other such lock has a mesh there (the fallback picks among those locks only);
-    - with `past_band` (pick 1's band) and `territory` (`band_territory` now; without it the whole group), for every lock
-      above Influence 1 that changed or shares a changed lock's group (now or before; its territory moves with any
-      mesh or oval there): the points it owned, and those within (Influence - 1) x `past_band` of its territory now,
-      or inside its root oval. Past its mesh it is a candidate nowhere else now; where it was one before and is not
-      now, it did not own the point, and a candidate that lost leaves the winner as it was.
-      Without `past_band`, a changed lock above 1: its whole group;
-    - points of a changed lock's group without any mesh listed (the nearest-root fallback);
-    - every lock's nearest point (where `every_lock` adds a lock that owns nothing).
-    `cache`: a dict kept for these `scalp_points` only (`overlap_owners`'): which points lie past a root's reach, per
-    root and reach (Goat: every lock's, 95 k points each, twice an update).
-    Returns sorted point indices."""
-    import numpy as np
-    n = len(scalp_points)
-    if not n:
-        return []
-    pts = _as_points(np, scalp_points)
-    cache = {} if cache is None else cache
-
-    def past_reach(rows, rts, lims):
-        """`_past_reach(np, pts[rows], rts, lims)`, each column from one over every point, kept per root and reach"""
-        out = np.empty((len(rows), len(lims)), dtype=bool)
-        for j, (r, lim) in enumerate(zip(rts, lims)):
-            key = ("past", tuple(float(x) for x in r), float(lim))
-            col = cache.get(key)
-            if col is None or len(col) != n:
-                if sum(1 for k in cache if k[0] == "past") > 512:
-                    for k in [k for k in cache if k[0] == "past"]:
-                        del cache[k]
-                col = _past_reach(np, pts, np.asarray([r], dtype=np.float64), [float(lim)])[:, 0]
-                cache[key] = col
-            out[:, j] = col[rows]
-        return out
-    grp = _as_groups(np, point_groups)
-    all_rows = np.arange(n, dtype=np.int64)
-    one_group: dict = {}
-
-    def _one_group(g):
-        """every point is in group g"""
-        if g not in one_group:
-            one_group[g] = bool((grp == g).all())
-        return one_group[g]
-    changed = set(int(i) for i in changed)
-    take = np.zeros(n, dtype=bool)
-    # every (point, owner) of `old_owners` as two flat arrays
-    lens = np.fromiter((len(o) for o in old_owners), np.int64, len(old_owners))
-    own_pt = np.repeat(np.arange(len(old_owners), dtype=np.int64), lens)
-    own_lk = np.fromiter((l for o in old_owners for l in o), np.int64, int(lens.sum()))
-    if changed:
-        take[own_pt[np.isin(own_lk, np.fromiter(changed, np.int64, len(changed)))]] = True
-    # Max reach (lead, 2026-12-06): a changed lock with a reach before and now touches only the points within it
-    reach_now = reach or {}
-    reach0 = reach_old if reach_old is not None else reach_now
-    roots0 = roots_old if roots_old is not None else roots
-    gmap0 = groups_old if groups_old is not None else groups_of
-
-    def _fin(x):
-        return x is not None and math.isfinite(float(x))
-
-    # each changed lock's points (the rules below) are kept to within its reach, now or before: both bound what it
-    # can change, so their intersection does too (Helen's 25 cm reach alone covers the head)
-    disc: dict[int, object] = {}
-    if influence is not None:
-        for lid in sorted(changed):
-            sides = [(R, RT, G) for R, RT, G in ((roots, reach_now, groups_of), (roots0, reach0, gmap0)) if lid in R]
-            if not sides or not all(_fin(RT.get(lid)) for _R, RT, _G in sides):
-                continue
-            m = np.zeros(n, dtype=bool)
-            for R, RT, G in sides:
-                rows = np.nonzero(grp == G.get(lid, ""))[0]
-                if len(rows):
-                    past = past_reach(rows, [R[lid]], [float(RT[lid])])[:, 0]
-                    m[rows[~past]] = True
-            disc[lid] = m
-
-    def mark(lid, sel):
-        """take the points `sel` (a bool mask or indices over all points) for lock `lid`, within its reach"""
-        if lid in disc:
-            if not (isinstance(sel, np.ndarray) and sel.dtype == bool):
-                b = np.zeros(n, dtype=bool); b[np.asarray(sel, dtype=np.int64)] = True; sel = b
-            sel = sel & disc[lid]
-        take[sel] = True
-
-    mesh_limited = influence is not None and mesh_near is not None
-    banded = mesh_limited and past_band is not None and territory is not None   # else the whole group, as before
-    def band_rows(lid, rows):
-        """pick 1's band: the points of `rows` within (Influence - 1) x past_band of the lock's territory (a hair
-        wider: a superset is safe) or inside its root oval"""
-        lim = (max(float(influence.get(lid, 0.0)), 0.0) - 1.0) * past_band
-        T = territory.get(lid)
-        if isinstance(T, GeoBand):         # along the skin: never past the straight-line band
-            T = T.coords
-        sel = np.zeros(len(rows), dtype=bool)
-        if T is not None and len(T):
-            P = pts[rows]
-            sel = _min_dist_fast(np, P, T) <= lim * (1 + 1e-6) + 2 * _fast_margin(np, P, T)
-        d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
-        return rows[sel | (np.isfinite(d) & (d <= 1.0 + 1e-9))]
-
-    for lid in sorted(changed & set(roots)):
-        rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
-        if not len(rows):
-            continue
-        if not mesh_limited or max(float(influence.get(lid, 0.0)), 0.0) > 1.0:   # above 1: past the mesh limit
-            mark(lid, band_rows(lid, rows) if banded else rows)
-            continue
-        d = _oval_distance_rows(pts[rows], roots[lid], radii.get(lid, 0.0))
-        mark(lid, rows[np.isfinite(d) & (d <= 1.0 + 1e-9)])
-    if mesh_limited and past_band is not None:
-        # pick 1 band: a lock above Influence 1 grows from its territory, which any change in its group may move (the
-        # nearest mesh, an oval): every such lock of a changed lock's group, now or before, takes its band and the points
-        # it owned again (without `territory`: its reach)
-        touched = {groups_of[l] for l in changed if l in groups_of} | {gmap0[l] for l in changed if l in gmap0}
-        for lid in sorted(roots):
-            if groups_of.get(lid, "") not in touched or max(float(influence.get(lid, 0.0)), 0.0) <= 1.0:
-                continue
-            rows = np.nonzero(grp == groups_of.get(lid, ""))[0]
-            if len(rows) and banded:
-                rows = band_rows(lid, rows)
-            if len(rows) and _fin(reach_now.get(lid)):
-                rows = rows[~past_reach(rows, [roots[lid]], [float(reach_now[lid])])[:, 0]]
-            take[rows] = True
-            take[own_pt[own_lk == lid]] = True     # the points it owned (by its band before, too)
-    # the mesh before is the mesh now (an Influence or reach edit of other locks): its pass marks nothing new
-    old_same = mesh_old is not None and mesh_near is not None and _same_split_inputs(
-        mesh_near, mesh_old, (groups_of, gmap0), (roots, roots0), (reach_now, reach0))
-    # by position, not identity: the mesh now may be the very object of before (nothing moved)
-    for which, (mesh, gmap, R, RT) in enumerate(((mesh_near, groups_of, roots, reach_now),
-                                                 (mesh_old, gmap0, roots0, reach0))):
-        if mesh is None or (old_same and which == 1):
-            continue
-        ids = sorted(gmap)
-        col = {lid: k for k, lid in enumerate(ids)}
-        MD = _mesh_matrix(mesh, n, col)
-        lock_grp = np.asarray([gmap[i] for i in ids], dtype=object)
-        for g in set(lock_grp.tolist()):     # a group with no lock has nothing to mark
-            cols = np.nonzero(lock_grp == g)[0]
-            rows = all_rows if len(cols) == len(ids) and _one_group(g) else np.nonzero(grp == g)[0]
-            if not len(rows) or not len(cols):
-                continue
-            # the group's block of MD (MD itself when it is all of it: read only, copied below before a change)
-            whole_r, whole_c = len(rows) == n, len(cols) == MD.shape[1]
-            sub = (MD if whole_r and whole_c else MD[:, cols] if whole_r else MD[rows][:, cols] if whole_c
-                   else MD[np.ix_(rows, cols)])
-            if influence is not None:    # a lock past its reach is no mesh there (region_owners' reach)
-                # only locks whose reach ends inside the group's box need the distances (Helen at 25 cm: none)
-                lo, hi = pts[rows].min(axis=0), pts[rows].max(axis=0)
-                ks = []
-                for k, c in enumerate(cols):
-                    lid = ids[c]
-                    if lid in R and _fin(RT.get(lid)):
-                        far = np.maximum(np.abs(lo - np.asarray(R[lid])), np.abs(hi - np.asarray(R[lid])))
-                        if float(np.sqrt((far * far).sum())) > float(RT[lid]) * (1 - 1e-9):   # margin: rounding
-                            ks.append(k)
-                if ks:
-                    sub = sub.copy()
-                    past = past_reach(rows, [R[ids[cols[k]]] for k in ks], [float(RT[ids[cols[k]]]) for k in ks])
-                    for j, k in enumerate(ks):
-                        sub[past[:, j], k] = np.inf
-            dmin = sub.min(axis=1)
-            for k, lid in enumerate(ids[c] for c in cols):
-                if lid in changed:
-                    mark(lid, rows[np.isfinite(sub[:, k]) & (sub[:, k] <= dmin + max(mesh_tol, 0.0))])
-            if which == 0 and influence is not None:
-                eff = np.empty((len(rows), len(cols)))
-                for k, c in enumerate(cols):
-                    lid = ids[c]
-                    e = max(float(influence.get(lid, 0.0)), 0.0)
-                    if influence_mask is not None and lid in influence_mask:
-                        eff[:, k] = e * np.asarray(influence_mask[lid], dtype=np.float64)[rows]
-                    else:
-                        eff[:, k] = e
-                pos = eff > 0
-                live = sub if pos.all() else np.where(pos, sub, np.inf)
-                is_ch = np.asarray([ids[c] in changed for c in cols], dtype=bool)
-                dm_eff = live.min(axis=1)
-                # the least over the locks not changed: dm_eff, but where a changed lock holds it, measured again
-                # without them (a min of the same values, so exact)
-                dm_oth = dm_eff.copy()
-                if is_ch.any():
-                    redo = np.nonzero(is_ch[live.argmin(axis=1)])[0]
-                    keep = np.nonzero(~is_ch)[0]
-                    if len(redo):
-                        dm_oth[redo] = (live[redo][:, keep].min(axis=1) if len(keep)
-                                        else np.full(len(redo), np.inf))
-                for k in np.nonzero(is_ch)[0].tolist():
-                    on = eff[:, k] > 0
-                    near_ok = np.isfinite(live[:, k]) & (live[:, k] <= dm_eff + max(mesh_tol, 0.0))
-                    mark(ids[cols[k]], rows[on & (near_ok | ~np.isfinite(dm_oth))])
-            none = ~np.isfinite(dmin)
-            if none.any():
-                for c in cols:
-                    if ids[c] in changed:
-                        mark(ids[c], rows[none])
-    if mesh_near is None:     # no mesh: the nearest root decides everywhere in a changed lock's group
-        for lid in changed & set(roots):
-            mark(lid, grp == groups_of.get(lid, ""))
-    near = nearest if nearest is not None else _nearest_points(scalp_points, point_groups, roots, groups_of)
-    for i in near.values():
-        take[i] = True
-    return np.nonzero(take)[0].tolist()
-
-
 def _oval_distance_rows(P, root, fp):
     """`oval_distance` for many points at once (the same float steps)."""
     import numpy as np
@@ -1708,279 +514,79 @@ def _oval_distance_rows(P, root, fp):
     return out
 
 
-def overlap_owners(owners, scalp_points, roots, radii, groups_of, point_groups, mesh_near, overlap,
-                   influence=None, reach=None, influence_mask=None, stats=None, mesh_over: float = 0.0,
-                   mesh_over_max: float = math.inf, cache=None):
-    """Note 49, Influence Mode Overlap (the user, 2026-12-06): `owners` (the Compete split, made without the
-    `overlap` locks) with every Overlap lock added where it grows too: inside its own root oval / footprint, and
-    wherever its hair mesh lies over the skin (the mesh limit's test: its mesh distance at the point within `mesh_over`
-    of the nearest mesh listed there, and at most `mesh_over_max`; `region_mesh` lists every lock of the group at
-    every point, so being listed says nothing), the point in its group, within its
-    `reach` (scene units, None: no limit) and of effective influence > 0 (Influence x its mask there). It never takes
-    a point from another lock: it shares it. An Overlap lock that gets no point takes its nearest point within reach
-    (as `every_lock`). Compete owners keep their order; Overlap locks follow by id. `stats["overlap"]`: per Overlap lock
-    the points it got and how many of them another lock owns too. Returns new lists.
-    `cache`: a dict the caller keeps for these `scalp_points` and `point_groups` only (empties it for another scalp):
-    each lock's distance to its root at every point and which points its root oval covers, kept while its root and
-    oval are the same (a local update after one lock's edit measured all 79, 62 ovals on Goat, again)."""
-    import numpy as np
-    ov = sorted(int(i) for i in overlap if i in roots)
-    out = [list(o) for o in owners]
-    if not ov:
-        return out
-    n = len(scalp_points)
-    pts = _as_points(np, scalp_points)
-    grp = _as_groups(np, point_groups, as_str=True)
-    col = {lid: k for k, lid in enumerate(ov)}
-    cache = {} if cache is None else cache
-
-    def root_dist(lid):
-        """np.sqrt(((pts - r) ** 2).sum(1)) for the lock's root r, kept per root"""
-        r = tuple(float(x) for x in roots[lid])
-        got = cache.get(("d", lid))
-        if got is None or got[0] != r or len(got[1]) != n:
-            got = (r, np.sqrt(((pts - np.asarray(roots[lid], dtype=np.float64)) ** 2).sum(1)))
-            cache[("d", lid)] = got
-        return got[1]
-    # the nearest mesh at each point as the mesh limit reads it (region_owners): among the locks with a root, of the
-    # point's group, each only within its own reach
-    near_min = np.full(n, np.inf)
-    in_group: dict = {}       # a group's points, once a group (79 locks of one group compared 95 k names each)
-
-    def group_rows(g):
-        g = str(g)
-        if g not in in_group:
-            in_group[g] = grp == g
-        return in_group[g]
-    MD = np.full((n, len(ov)), np.inf)
-    if mesh_near is not None:
-        every = sorted(roots)
-        acol = {lid: k for k, lid in enumerate(every)}
-        MA = _mesh_matrix(mesh_near, n, acol)
-        MD = MA[:, [acol[lid] for lid in ov]]     # the same entries as their own matrix
-        if acol:
-            OK = np.empty((n, len(acol)), dtype=bool)    # per point, the locks it may take a mesh from
-            for lid, k in acol.items():
-                ok = group_rows(groups_of.get(lid, ""))
-                rch = None if reach is None or reach.get(lid) is None else float(reach[lid])
-                OK[:, k] = ok if rch is None else ok & (root_dist(lid) <= rch)
-            near_min = np.where(OK, MA, np.inf).min(axis=1)     # a min of the same values: exact in any order
-    over = (MD <= near_min[:, None] + mesh_over) & (MD <= mesh_over_max) & np.isfinite(MD)
-    took: dict[int, np.ndarray] = {}
-    for lid in ov:
-        k = col[lid]
-        r = np.asarray(roots[lid], dtype=np.float64)
-        d = root_dist(lid)
-        here = group_rows(groups_of.get(lid, "")).copy()
-        rch = None if reach is None or reach.get(lid) is None else float(reach[lid])
-        if rch is not None:
-            here &= d <= rch
-        infl = 1.0 if influence is None else max(float(influence.get(lid, 0.0)), 0.0)
-        eff = np.full(n, infl)
-        if influence_mask is not None and lid in influence_mask:
-            eff = infl * np.asarray(influence_mask[lid], dtype=np.float64)
-        fp = radii.get(lid, 0.0)
-        ikey = (tuple(float(x) for x in roots[lid]), fp)
-        got = cache.get(("inside", lid))
-        if got is not None and got[0] == ikey and len(got[1]) == n:
-            inside = got[1]
-        elif isinstance(fp, Oval):
-            if fp.sa > 0 and fp.sb > 0:
-                dd = pts - r
-                x = (dd @ np.asarray(fp.a, dtype=np.float64)) / fp.sa
-                y = (dd @ np.asarray(fp.b, dtype=np.float64)) / fp.sb
-                z = _oval_z(dd, fp)
-                inside = x * x + y * y + z * z <= 1.0
-            else:
-                inside = np.zeros(n, dtype=bool)
-        else:
-            inside = d <= max(float(fp), 0.0)
-        cache[("inside", lid)] = (ikey, inside)
-        take = here & (inside | (over[:, k] & (eff > 0)))
-        if not take.any():
-            cand = np.nonzero(here)[0]
-            if len(cand):
-                take[cand[int(np.argmin(d[cand]))]] = True
-        took[lid] = np.nonzero(take)[0]
-    shared = {}
-    for lid in ov:
-        idx = took[lid]
-        shared[lid] = int(sum(1 for i in idx.tolist() if out[i]))
-        for i in idx.tolist():
-            if lid not in out[i]:
-                out[i].append(lid)
-    if stats is not None:
-        stats["overlap"] = {lid: {"points": int(len(took[lid])), "shared": shared[lid]} for lid in ov}
-    return out
+# ---- Root area (v0.4, docs/plans/grooming_territory.md; the user's picks, 2026-12-08) ----
+# A lock's root area is its root oval plus its Spread (cm on the panel, scene units here) walked along the skin; a mesh
+# lying over the skin gives no root area ("thường đó là do artist kéo mesh nhanh ko căn hết đc"). Where root areas
+# overlap the locks Share by default (each grows there at its full density); an Exclusive lock has the
+# overlap alone. Skin no lock reaches is bare. No older split is kept (the old-scene bake went, 2026-12-10): a scene
+# opened with an older rule is split again by this one. Panel names: Root spread, Exclusive, Color by Root area.
 
 
-def owner_weights(owners, overlap, influence=None, influence_mask=None, compete=None):
-    """Note 49 Overlap: how a point's density is divided among its owners where an Overlap lock is one of them, by
-    effective influence (Influence x mask there; 1 + 1: half each, 1 + 0.5: 2/3 and 1/3; all 0: evenly). Per point
-    the weights in the order of its owners, [] where no Overlap lock owns it (the network divides evenly there, as
-    before). None when no point has an Overlap owner (nothing to store: the groom as before).
-    `compete` (the user's pick 2 after the L1-L5 repro, 2026-12-06): the Compete owners per point, made with the
-    Overlap locks taking their own skin like any lock. A point whose owners are its Compete owners weighs as Compete
-    ([]: an Overlap lock alone on its own skin grows there at full density); only where an Overlap lock was added over
-    other owners is the density split by influence. None if every point is so."""
-    ov = set(int(i) for i in overlap)
-    if not ov or all(ov.isdisjoint(own) for own in owners):
-        return None
+def root_area_spread_cm(value: float) -> float:
+    """A lock's `root_spread_cm` setting as `root_area_reach` reads it (in cm), never below 0."""
+    return max(0.0, float(value))
+
+
+def overlap_values(settings: dict) -> tuple[float, float, float]:
+    """(Strength, Edge, Stack) of a lock's resolved settings, clamped to their ranges (the overlap sliders, the user's
+    pick of mockup B, 2026-12-09)."""
+    st = float(settings.get("overlap_strength", 1.0))
+    ed = float(settings.get("overlap_edge", 0.0))
+    sk = float(settings.get("overlap_stack", 1.0))
+    return (min(config.OVERLAP_STRENGTH_MAX, max(0.0, st)), min(1.0, max(0.0, ed)), min(1.0, max(0.0, sk)))
+
+
+def keeps_roots_out(strength: float, edge: float, stack: float) -> bool:
+    """The root leak guard (`take_keep`, `oval_take`: the other locks of its group root outside its oval) is on for the
+    Split and Win presets (the user, via lead 105, 2026-12-11): Stack 0 with Edge 1 (Split) or Strength over 1 (Win,
+    whose Edge stays 0)."""
+    return stack <= 0.0 and (edge >= 1.0 or strength > 1.0)
+
+
+def overlap_preset(strength: float, edge: float, stack: float) -> str:
+    """The preset these values are (`config.OVERLAP_PRESETS`), "custom" when none. Add is any Stack 1."""
+    if stack >= 1.0:
+        return "add"
+    for name, vals in config.OVERLAP_PRESETS.items():
+        if name != "add" and all(abs(v - x) <= 1e-6 for v, x in zip(vals, (strength, edge, stack))):
+            return name
+    return "custom"
+
+
+def overlap_shares(claims, edges, stacks) -> list[float]:
+    """Each owner's share of its density on one prim (1 = full density), the overlap rule (the user's OK via lead 105,
+    2026-12-11): claim c = Strength x mask / d (d the prim's distance in the owner's root oval, `oval_distance`);
+    sharpness p = the largest 1 / (1 - Edge) of the owners (Edge 1: the strongest claim takes it all); q = c^p;
+    f_k = q_k / (q_k + sum over j != k of (1 - Stack_k x Stack_j) q_j). Two Stack 1 locks add (each its full
+    density); Stack 0 locks share the overlap by claim."""
+    n = len(claims)
+    pmax = 1.0
+    for e in edges:
+        pmax = max(pmax, 1.0 / max(1.0 - float(e), 1e-6))
+    logs = [math.log(c) if c > 0.0 else -math.inf for c in claims]
+    top = max(logs)
+    if top == -math.inf:
+        q = [1.0] * n
+    else:
+        q = [math.exp(pmax * (lg - top)) if lg > -math.inf else 0.0 for lg in logs]
     out = []
-    added = False
-    for i, own in enumerate(owners):
-        if ov.isdisjoint(own) or (compete is not None and sorted(own) == sorted(compete[i])):
-            out.append([])
-            continue
-        added = True
-        w = []
-        for o in own:
-            f = 1.0 if influence is None else max(float(influence.get(o, 1.0)), 0.0)
-            if influence_mask is not None and o in influence_mask:
-                f *= float(influence_mask[o][i])
-            w.append(f)
-        if sum(w) <= 0:
-            w = [1.0] * len(own)
-        out.append(w)
-    return out if added else None
-
-
-def region_owners_local(scalp_points, roots, radii, groups_of, point_groups, old_owners, changed, mesh_near=None,
-                        mesh_share=0.0, influence=None, reach=None, influence_mask=None, mesh_over=0.0,
-                        mesh_over_max=math.inf, mesh_old=None, groups_old=None, stats=None, nearest_old=None,
-                        roots_old=None, reach_old=None, oval_max=math.inf, past_band=None, shrink=False,
-                        first_old=None, adjacency=None, given_old=None, cache=None):
-    """Note 30: `region_owners(..., every_lock=True)` on the whole scalp, computed only at `region_candidates`'
-    points; every other point keeps `old_owners` (the split before the change). Same answer as the full split.
-    `stats["points"]`: how many points were split again; `stats["idx"]`: the points whose owners may have changed.
-    `nearest_old`: each lock's nearest point from before (`stats["nearest"]` of the last call, on the same scalp):
-    only the changed locks' are measured again. `roots_old` / `reach_old`: the roots and reaches of that split (Max
-    reach bounds the points split again).
-    `shrink` (`region_owners`, the user's pick (a), 2026-12-06): the first split (every influence under 1 raised to 1)
-    is updated locally from `first_old` (`stats["first"]` of the last call); then each lock under 1 gives its skin up
-    again from it (its depth needs its whole territory) and only the points given up are split again: a point given up
-    had that lock as an owner, so the others' owners elsewhere do not change. Without `first_old`: the full split.
-    `adjacency` (`region_owners`): the band along the skin, and prims not linked to their lock's territory split again
-    (`_settle`, from the whole first split, as the full split does).
-    `given_old`: `stats["given"]` of the last call (or of the full split), per lock under 1 the points it gave up: a lock
-    whose territory in the first split, root, oval, group, Influence and mask are the same gives up the same points
-    (`_shrink_given`'s `reuse`), so only the others search their depth again. `stats["given"]`: the same for this one."""
-    nearest = _nearest_points(scalp_points, point_groups, roots, groups_of,
-                              None if nearest_old is None else {k: v for k, v in nearest_old.items()
-                                                                if k not in set(changed)},
-                              reach if influence is not None else None)
-    terr = None
-    if past_band is not None and influence is not None and mesh_near is not None:   # pick 1's band, whole scalp
-        if adjacency is not None:
-            terr = band_geodesic(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, adjacency,
-                                 past_band, reach, mesh_over, mesh_over_max, influence_mask)
-        else:
-            terr = band_territory(scalp_points, point_groups, roots, radii, groups_of, mesh_near, influence, reach,
-                                  mesh_over, mesh_over_max)
-    shrinking = shrink and influence is not None
-    if shrinking and first_old is None:
-        st: dict = {}
-        out = region_owners(scalp_points, roots, radii, groups_of, point_groups, mesh_near, mesh_share,
-                            influence=influence, reach=reach, influence_mask=influence_mask, mesh_over=mesh_over,
-                            mesh_over_max=mesh_over_max, stats=st, oval_max=oval_max, past_band=past_band,
-                            territory=terr, shrink=True)
-        if stats is not None:
-            stats.update(st)
-            stats["points"] = len(scalp_points)
-            stats["idx"] = list(range(len(scalp_points)))
-            stats["nearest"] = nearest
-        return out
-    infl, mask = (_raised(influence, influence_mask) if shrinking else (influence, influence_mask))
-    mask = mask or None if shrinking else mask
-    start = first_old if shrinking else old_owners
-    idx = region_candidates(scalp_points, point_groups, roots, radii, groups_of, changed, start, reach,
-                            mesh_near, mesh_old, groups_old, max(mesh_share, mesh_over), infl, mask,
-                            nearest, roots_old, reach_old, past_band, terr, cache=cache)
-    sub_mesh = None
-    mn = None
-    if mesh_near is not None:
-        mn = mesh_near if isinstance(mesh_near, MeshNear) else MeshNear.from_lists(mesh_near)
-        sub_mesh = mn.take(idx)
-    st1: dict = {}
-    part = region_owners([scalp_points[i] for i in idx], roots, radii, groups_of, [point_groups[i] for i in idx],
-                         sub_mesh, mesh_share, every_lock=False, influence=infl, reach=reach,
-                         influence_mask=None if mask is None else {k: [v[i] for i in idx] for k, v in mask.items()},
-                         mesh_over=mesh_over, mesh_over_max=mesh_over_max, stats=st1, oval_max=oval_max,
-                         past_band=past_band, territory=terr)
-    out = [list(o) for o in start]
-    for i, own in zip(idx, part):
-        out[i] = list(own)
-    first = None
-    split_again = len(idx)
-    if shrinking:
-        first = out     # `_settle` copies it; `out` is replaced below
-        reuse = None
-        if given_old:
-            # a lock whose territory in the first split moved searches its depth again
-            moved = set()
-            for i in idx:
-                a, b = start[i], first[i]
-                if a != b:
-                    moved.update(set(a) ^ set(b))
-            reuse = {lid: v for lid, v in given_old.items() if lid not in moved}
-        rec: dict = {}
-        given = _shrink_given(_has_numpy(), scalp_points, roots, radii, groups_of, point_groups, first, influence,
-                              influence_mask, reuse=reuse, record=rec)
-        infl1, mask1 = infl, mask or {}
-
-        def split(pts, r, rad, gof, pg, mesh, share, every, inf, rch, msk, over, over_max, st_, omax, band, ter):
-            return region_owners(pts, r, rad, gof, pg, mesh, share, every_lock=every, influence=inf, reach=rch,
-                                 influence_mask=msk, mesh_over=over, mesh_over_max=over_max, stats=st_,
-                                 oval_max=omax, past_band=band, territory=ter)
-        out = _settle(split, scalp_points, roots, radii, groups_of, point_groups, mn, mesh_share, infl1, mask1, reach,
-                      mesh_over, mesh_over_max, oval_max, past_band, terr, first, given)
-        split_again += sum(1 for a, b in zip(out, first) if a != b)
-    covered = {lid for own in out for lid in own}
-    for lid, i in nearest.items():
-        if lid not in covered:
-            out[i].append(lid)
-    if stats is not None:
-        stats["points"] = split_again
-        stats["idx"] = idx if not shrinking else [i for i, (a, b) in enumerate(zip(out, old_owners)) if a != b]
-        stats["nearest"] = nearest
-        if shrinking:
-            stats["first"] = first
-            stats["given"] = rec
+    for k in range(n):
+        den = q[k] + sum((1.0 - stacks[k] * stacks[j]) * q[j] for j in range(n) if j != k)
+        out.append(q[k] / den if den > 0.0 else 1.0)
     return out
 
 
-# ---- Territory (v0.4, docs/plans/grooming_territory.md; the user's picks, 2026-12-08) ----
-# A lock's territory is its root oval plus its Spread (cm on the panel, scene units here) walked along the skin; a mesh
-# lying over the skin gives no territory ("thường đó là do artist kéo mesh nhanh ko căn hết đc"). Where territories
-# overlap the locks Share by default (each grows there at its full density); a Take lock (the panel's Exclusive) has the
-# overlap alone. Skin no lock reaches is bare. Old scenes are baked (`territory_bake`): a baked lock's frozen skin is its
-# `mask` here (Strength stays 1: the panel has no Territory layers since 2026-12-08). Panel names: Root spread for
-# Spread, Exclusive for Take, Color by Root area for the view.
-
-
-def territory_spread_cm(value: float) -> float | None:
-    """A lock's `spread_cm` setting as `territory_reach` reads it (in cm): a negative value = no limit (None)."""
-    return None if value < 0 else float(value)
-
-
-def territory_takes(value: float) -> bool:
-    """A lock's `territory_take` setting: Take (has an overlap alone, inside root ovals too; between Take locks by
-    distance / strength) from config.TERRITORY_TAKE_FROM, else Share (the default: adds its density in an overlap)."""
-    return value >= config.TERRITORY_TAKE_FROM
-
-
-def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
+def root_area_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency=None, only=None) -> dict:
     """Per lock (of `only`, else every lock of `roots`), the prims it reaches, a sorted int array: the prims of its
     group inside its root oval (`oval_distance` <= 1; an oval on no prim: the group's prim nearest its root), and those
     within `spread[lock]` of them walked over `adjacency` through prims of its group. Spread 0 (or no adjacency): the
-    oval only; None or negative: every prim of its group linked to the oval (no limit, what a baked lock gets)."""
+    oval only."""
     import heapq
     import numpy as np
     P = _as_points(np, scalp_points)
     grp = _as_groups(np, point_groups)
     out: dict[int, object] = {}
     rows_of: dict = {}
-    comp_of: dict = {}
     ids = sorted(roots) if only is None else sorted(int(i) for i in only if i in roots)
     for lid in ids:
         g = groups_of.get(lid, "")
@@ -1995,17 +601,10 @@ def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread,
         if not len(seeds):
             dd = ((P[rows] - np.asarray(roots[lid], dtype=np.float64)) ** 2).sum(axis=1)
             seeds = rows[[int(np.argmin(dd))]]
-        cut = spread.get(lid, 0.0)
-        if adjacency is None or (cut is not None and 0.0 <= float(cut) <= 0.0):
+        cut = max(0.0, float(spread.get(lid, 0.0) or 0.0))
+        if adjacency is None or cut <= 0.0:
             out[lid] = np.sort(seeds).astype(np.int64)
             continue
-        if cut is None or float(cut) < 0.0:          # no limit: the pieces of the group holding the oval
-            if g not in comp_of:
-                comp_of[g] = _components_cached(np, adjacency, grp == g, g)
-            lab = comp_of[g]
-            out[lid] = rows[np.isin(lab[rows], np.unique(lab[seeds]))].astype(np.int64)
-            continue
-        cut = float(cut)
         ok = grp == g
         dist = {int(i): 0.0 for i in seeds.tolist()}
         heap = [(0.0, i) for i in sorted(dist)]
@@ -2022,47 +621,9 @@ def territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread,
     return out
 
 
-def _components_cached(np, adjacency, allowed, key):
-    """`_components`, kept on the adjacency (the adapter keeps one per scalp) while `allowed` is the same: a baked lock
-    reaches its whole group, and the walk over Goat's 95,456 prims cost 0.13 s on every edit."""
-    cache = getattr(adjacency, "_components", None)
-    if cache is None:
-        cache = {}
-        try:
-            adjacency._components = cache
-        except AttributeError:
-            return _components(np, adjacency, allowed)
-    got = cache.get(key)
-    if got is not None and np.array_equal(got[0], allowed):
-        return got[1]
-    lab = _components(np, adjacency, allowed)
-    cache[key] = (allowed.copy(), lab)
-    return lab
-
-
-def _components(np, adjacency, allowed):
-    """A label per prim (-1 where not `allowed`): the prims linked over `adjacency` through allowed prims."""
-    n = len(allowed)
-    lab = np.full(n, -1, dtype=np.int64)
-    c = 0
-    for s0 in np.nonzero(allowed)[0].tolist():
-        if lab[s0] >= 0:
-            continue
-        lab[s0] = c
-        stack = [s0]
-        while stack:
-            i = stack.pop()
-            for j, _w in adjacency.neighbours(i):
-                if allowed[j] and lab[j] < 0:
-                    lab[j] = c
-                    stack.append(j)
-        c += 1
-    return lab
-
-
-def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
+def root_area_reach_lists(reach: dict, n: int) -> list[list[int]]:
     """Per prim, the locks reaching it (sorted ids): what the split stores so the next edit re-decides only the skin of
-    the locks that changed (`territory_update`), without any earlier split kept in memory."""
+    the locks that changed (`root_area_update`), without any earlier split kept in memory."""
     import numpy as np
     lids = sorted(reach)
     if not lids:
@@ -2080,30 +641,21 @@ def territory_reach_lists(reach: dict, n: int) -> list[list[int]]:
     return out
 
 
-def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach, take=(), strength=None, mask=None,
-                     rows=None, divide=None, with_divs=False):
-    """(owners, weights) per prim (of `rows`, else every prim) by the Territory rule over `reach` (`territory_reach`,
+def root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach, overlap=None, strength=None, mask=None,
+                     rows=None, with_divs=False):
+    """(owners, weights) per prim (of `rows`, else every prim) by the Root area rule over `reach` (`root_area_reach`,
     or {lock: prims} for at least those rows):
       1. a lock grows where it reaches and either the prim is inside its root oval (whatever its mask) or its effective
          strength e = Strength x mask there is above 0 (`strength` per lock, default 1; `mask` per lock, a factor per
          prim of the whole scalp, default 1; inside its own oval e is its Strength);
-      2. where a Take lock (`take`) grows, the Take lock with the least d / e has the prim alone (d in its oval's frame,
-         `oval_distance`, <= 1 inside its oval; a tie to the lowest id), inside root ovals too: a Share lock does not
-         grow there (the user's call, 2026-12-08: Take beats Share where the shapes overlap); with
-         `config.TERRITORY_STACKED` a Take lock STACKED with that winner (either root inside the other's root oval,
-         `_stacked_takes`) also grows there when the prim lies in its own oval, so a lock keeps the middle of its root
-         oval under fringe locks rooted on it (t168, Helen's hair_bang_07: 8 of its 17 oval prims, in 2 pieces); on such
-         a prim each owner's density is divided by their count (`TERRITORY_STACKED_DIVIDE`, divs), else each adds;
-      3. elsewhere every Share lock that grows there owns the prim, and each keeps its own full density: an overlap of
-         two Share locks is as dense as both added together (the user's call, 2026-12-08: Share adds, it does not split).
+      2. the owners share it by the overlap rule (`overlap_shares`; `overlap` per lock (Edge, Stack), default (0, 1)
+         = Add): Stack 1 locks add, each keeping its full density (the default, as Share did); Stack 0 locks share
+         by claim e / d, sharpened by Edge. An owner whose share is under `config.OVERLAP_MIN_SHARE` is dropped.
     Owners are sorted by distance to their root (straight), a tie by id. `weights`: per prim each owner's e, [] where
-    they are all equal. `divide` ({lock: bool per prim of the whole scalp}): where a lock's skin is an older scene's
-    baked split, whose owners still divide the density among themselves as that scene did (by their e, evenly where
-    equal). With `with_divs` a third list, per prim what each owner's density is divided by there (1 for an owner that
-    adds, sum of the baked owners' e over its own for a baked one), [] where there is one owner or every owner is baked
-    (the split's weights / owner count say it, as before), so an old scene's split reads as it did.
+    they are all equal. With `with_divs` a third list, per prim what each owner's density is divided by there (1 / its
+    share; 1 for an owner that adds), [] where there is one owner.
     Per lock at once (`_oval_distance_rows`, `_dist_rows`: Python's float steps), then per prim only the pairs that
-    grow: a baked scene reaches every prim of a group with every lock (t155: 3.5 s per prim and lock on Helen)."""
+    grow."""
     import numpy as np
     P = _as_points(np, scalp_points)
     n = len(P)
@@ -2111,12 +663,12 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     m = len(rows)
     pos = np.full(n, -1, dtype=np.int64)
     pos[rows] = np.arange(m)
-    take = {int(i) for i in take}
+    ov = {int(i): (min(1.0, max(0.0, float(v[0]))), min(1.0, max(0.0, float(v[1]))))
+          for i, v in (overlap or {}).items()}
     strength = strength or {}
     mask = mask or {}
     grp = _as_groups(np, point_groups)
-    divide = divide or {}
-    ks, ls, ds, es, rds, bks = [], [], [], [], [], []
+    ks, ls, ds, es, rds = [], [], [], [], []
     for lid in sorted(reach):
         if lid not in roots:
             continue
@@ -2145,8 +697,6 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
         ds.append(d)
         es.append(e)
         rds.append(_dist_rows(np, P[at], np.asarray(roots[lid], dtype=np.float64)[None, :])[:, 0])
-        dv = divide.get(lid)
-        bks.append(np.zeros(len(at), dtype=bool) if dv is None else np.asarray(dv, dtype=bool)[at])
     if not ks:
         empty = [[] for _ in range(m)], [[] for _ in range(m)]
         return (*empty, [[] for _ in range(m)]) if with_divs else empty
@@ -2155,103 +705,64 @@ def territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach,
     d = np.concatenate(ds)
     e = np.concatenate(es)
     rd = np.concatenate(rds)
-    bk = np.concatenate(bks)
-    is_take = np.isin(lk, np.asarray(sorted(take), dtype=np.int64)) if take else np.zeros(len(k), dtype=bool)
-    keep = ~is_take
-    tk = np.nonzero(is_take)[0]
-    stacked = np.zeros(m, dtype=bool)
-    if len(tk):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            score = np.where(e[tk] > 0.0, d[tk] / np.where(e[tk] > 0.0, e[tk], 1.0), np.inf)
-        o = np.lexsort((lk[tk], score, k[tk]))
-        first = np.ones(len(o), dtype=bool)
-        first[1:] = k[tk][o][1:] != k[tk][o][:-1]
-        keep[tk[o[first]]] = True
-        if config.TERRITORY_STACKED:
-            stk = _stacked_takes(np, roots, radii, groups_of, sorted(set(lk[tk].tolist())))
-            if stk:
-                win = np.full(m, -1, dtype=np.int64)
-                win[k[tk][o[first]]] = lk[tk][o[first]]
-                for j in tk[~keep[tk]].tolist():
-                    w = int(win[k[j]])
-                    if d[j] <= 1.0 and (min(int(lk[j]), w), max(int(lk[j]), w)) in stk:
-                        keep[j] = True
-                        stacked[k[j]] = True
-        has_take = np.zeros(m, dtype=bool)
-        has_take[k[tk]] = True
-        keep &= is_take | ~has_take[k]
+    keep = np.ones(len(k), dtype=bool)
     sel = np.nonzero(keep)[0]
     o = sel[np.lexsort((lk[sel], rd[sel], k[sel]))]
-    kk, ll, ee, bb = k[o], lk[o].tolist(), e[o].tolist(), bk[o].tolist()
+    kk, ll, ee, dd = k[o], lk[o].tolist(), e[o].tolist(), d[o].tolist()
     cuts = np.searchsorted(kk, np.arange(m + 1)).tolist()
     owners: list[list[int]] = []
     weights: list[list[float]] = []
     divs: list[list[float]] = []
     for j in range(m):
         a, b = cuts[j], cuts[j + 1]
-        owners.append(ll[a:b])
-        ws = ee[a:b]
+        own, ws = ll[a:b], ee[a:b]
+        dv = [1.0] * len(own)                      # Add (Stack 1): each owner keeps its full density
+        if len(own) > 1 and any(ov.get(x, (0.0, 1.0))[1] < 1.0 for x in own):
+            eds = [ov.get(x, (0.0, 1.0))[0] for x in own]
+            sks = [ov.get(x, (0.0, 1.0))[1] for x in own]
+            f = overlap_shares([w / max(dd[a + i], 1e-6) for i, w in enumerate(ws)], eds, sks)
+            kept = [i for i in range(len(own)) if f[i] >= config.OVERLAP_MIN_SHARE]
+            own, ws = [own[i] for i in kept], [ws[i] for i in kept]
+            dv = [1.0 / f[i] for i in kept]
+        owners.append(own)
         weights.append(ws if len(ws) > 1 and any(w != ws[0] for w in ws) else [])
         if with_divs:
-            bs = bb[a:b]
-            if stacked[j] and len(ws) > 1:
-                divs.append([float(len(ws)) if config.TERRITORY_STACKED_DIVIDE else 1.0] * len(ws))
-            elif len(ws) < 2 or all(bs):
-                divs.append([])
-            else:
-                sb = sum(w for w, x in zip(ws, bs) if x)
-                divs.append([sb / max(w, 1e-12) if x else 1.0 for w, x in zip(ws, bs)])
+            divs.append(dv if len(own) > 1 else [])
     return (owners, weights, divs) if with_divs else (owners, weights)
 
 
-def _stacked_takes(np, roots, radii, groups_of, lids) -> set:
-    """Pairs (a, b), a < b, of the Take locks `lids` of one group whose roots are stacked: either root inside the
-    other's root oval."""
-    out = set()
-    for i, a in enumerate(lids):
-        ra = np.asarray(roots[a], dtype=np.float64)[None, :]
-        for b in lids[i + 1:]:
-            if groups_of.get(a, "") != groups_of.get(b, ""):
-                continue
-            rb = np.asarray(roots[b], dtype=np.float64)[None, :]
-            if (_oval_distance_rows(rb, roots[a], radii.get(a, 0.0))[0] <= 1.0
-                    or _oval_distance_rows(ra, roots[b], radii.get(b, 0.0))[0] <= 1.0):
-                out.add((a, b))
-    return out
-
-
-def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
-                     take=(), strength=None, mask=None, with_weights=False, oval_only=None,
-                     divide=None, with_divs=False, before=None):
+def root_area_update(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency, old_lists, changed,
+                     overlap=None, strength=None, mask=None, with_weights=False, oval_only=None,
+                     with_divs=False, before=None):
     """A local split after `changed` locks moved (root, oval, group, Spread, Take / Strength, mask) or came or went:
-    their reach is walked again, every other lock's is read from `old_lists` (`territory_reach_lists` of the last split,
+    their reach is walked again, every other lock's is read from `old_lists` (`root_area_reach_lists` of the last split,
     stored with it), and only the prims a changed lock reached before or reaches now are decided again. Returns (prims,
     their owners, their reach lists), and their weights after them with `with_weights`; the rest of the split stays as
     it is, which is what a full split gives (a lock's reach depends only on its own root, oval, group and Spread).
     `oval_only`: {lock: its oval before} for changed Share locks whose root, group, Spread, Strength and mask are as
     they were (Width, Depth, tilt, a handle that leaves the root): where the lock reaches before and after and lies
     outside both ovals nothing about it changed, so only the prims where its reach or its oval's inside changed are
-    decided again (a baked lock reaches its whole group: Width on Helen 24,320 prims -> its two ovals).
+    decided again.
     `before`: {lock: (root, oval, take, strength) before} for changed locks whose group and mask are as they were (any
     other input may have changed: a root moved, Take / Share, Strength, Spread). A prim's owners depend on the locks that
-    GROW there (`territory_owners` rule 1) and nothing else, so only the prims where such a lock grew before or grows
-    now, or where its reach changed, are decided again; the rest is what a full split gives, bit for bit. A baked lock
-    (Spread no limit) reaches its whole group but grows only on its baked skin and its oval: a root handle or Exclusive
-    on it decided 24,320 prims on Helen, now its skin and its two ovals (t160).
-    `divide` / `with_divs`: as `territory_owners`; with both flags the divisors come last."""
+    GROW there (`root_area_owners` rule 1) and nothing else, so only the prims where such a lock grew before or grows
+    now, or where its reach changed, are decided again; the rest is what a full split gives, bit for bit.
+    `with_divs`: as `root_area_owners`; with both flags the divisors come last."""
     import numpy as np
     ch = {int(i) for i in changed}
-    take_s = {int(i) for i in take}
+    # a lock's oval moves its claim (e / d) wherever it grows: with any Stack 0 lock about, shares outside the ovals
+    # change too, so the oval-only shortcut holds only while every lock adds
+    compete = any(float(v[1]) < 1.0 for v in (overlap or {}).values())
     oval_only = {int(k): v for k, v in (oval_only or {}).items()
-                 if int(k) in ch and int(k) in roots and int(k) not in take_s}
-    new = territory_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
+                 if int(k) in ch and int(k) in roots and not compete}
+    new = root_area_reach(scalp_points, point_groups, roots, radii, groups_of, spread, adjacency,
                           only=[i for i in ch if i in roots])
     before = {int(k): v for k, v in (before or {}).items()
               if int(k) in ch and int(k) in roots and int(k) not in oval_only}
     full_ch = ch - set(oval_only) - set(before)
     cand = set()
     old_of: dict[int, set] = {lid: set() for lid in (*oval_only, *before)}
-    for i, ls in enumerate(old_lists):      # a baked scene lists every lock of a group at each prim: C-level tests
+    for i, ls in enumerate(old_lists):
         if not ls:
             continue
         if full_ch and not full_ch.isdisjoint(ls):
@@ -2286,7 +797,7 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
                 at = at[grp[at] == g] if len(at) else at
                 if not len(at):
                     continue
-                # where it grows, as territory_owners rule 1 reads it (inside its oval, or Strength x mask above 0)
+                # where it grows, as root_area_owners rule 1 reads it (inside its oval, or Strength x mask above 0)
                 inside = _oval_distance_rows(P[at], r, fp) <= 1.0
                 e = np.full(len(at), sv) if mk is None else sv * np.asarray(mk, dtype=np.float64)[at]
                 cand.update(at[inside | (e > 0.0)].tolist())
@@ -2319,185 +830,10 @@ def territory_update(scalp_points, point_groups, roots, radii, groups_of, spread
     fl, at = ll[o], pp[o]
     cut = np.nonzero(np.diff(fl))[0] + 1
     reach_a = {int(f[0]): a for f, a in zip(np.split(fl, cut), np.split(at, cut)) if len(f)}
-    got = territory_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, take, strength, mask,
-                           rows=idx, divide=divide, with_divs=with_divs)
+    got = root_area_owners(scalp_points, point_groups, roots, radii, groups_of, reach_a, overlap, strength, mask,
+                           rows=idx, with_divs=with_divs)
     owners, w = got[0], got[1]
     out = (idx, owners, lists) + ((w,) if with_weights else ()) + ((got[2],) if with_divs else ())
-    return out
-
-
-def territory_bake(owners, lock_ids) -> dict:
-    """Old scenes (the user's pick, 2026-12-08: keep their look): per lock a mask over the prims, 1 where the stored split
-    gives it the prim, 0 elsewhere. With unlimited Spread and Share for every baked lock, `territory_owners` gives the
-    same owners (t153 W0: Goat 0 / 95,456 prims differ, 399,302 strands as before; Spread = Max reach lost 1,942)."""
-    import numpy as np
-    n = len(owners)
-    out = {int(lid): np.zeros(n, dtype=np.float64) for lid in lock_ids}
-    for i, own in enumerate(owners):
-        for lid in own:
-            if lid in out:
-                out[lid][i] = 1.0
-    return out
-
-
-def _has_numpy() -> bool:
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-def _nearest_points(scalp_points, point_groups, roots, groups_of, known=None, reach=None) -> dict[int, int]:
-    """Each lock's nearest point of its group (the first on a tie), in the order `region_owners` adds them.
-    `known`: locks whose nearest point is already known (their root and group unchanged on the same scalp). `reach`:
-    a lock whose nearest point lies past its reach has none (`region_owners`' every_lock with a reach)."""
-    import numpy as np
-    pts = _as_points(np, scalp_points)
-    grp = _as_groups(np, point_groups)
-    known = known or {}
-    out: dict[int, int] = {}
-    for g, ids in _locks_by_group(roots, groups_of).items():
-        todo = [i for i in ids if i not in known]
-        found: dict[int, int] = {}
-        if todo:
-            rows = np.nonzero(grp == g)[0]
-            if len(rows):
-                d = _dist_rows(np, pts[rows], np.asarray([roots[i] for i in todo], dtype=np.float64))
-                for j, lid in enumerate(todo):
-                    k = int(d[:, j].argmin())
-                    lim = None if reach is None else reach.get(lid)
-                    if lim is None or d[k, j] <= float(lim):
-                        found[lid] = int(rows[k])
-        for lid in ids:
-            if lid in known:
-                out[lid] = known[lid]
-            elif lid in found:
-                out[lid] = found[lid]
-    return out
-
-
-def _region_owners_python(scalp_points, roots, radii, groups_of, point_groups, mesh_near=None, mesh_share=0.0,
-                          every_lock=True, influence=None, reach=None,
-                          influence_mask=None, mesh_over=0.0, mesh_over_max=math.inf,
-                          stats=None, oval_max=math.inf, past_band=None, territory=None,
-                          shrink=False) -> list[list[int]]:
-    """`region_owners` as first written, point by point (the reference the numpy version is held to, and the
-    fallback without numpy)."""
-    if _shrinks(roots, influence, influence_mask, shrink, territory):
-        return _shrink_split(_region_owners_python, False, scalp_points, roots, radii, groups_of, point_groups,
-                             mesh_near, mesh_share, every_lock, influence, reach, influence_mask, mesh_over,
-                             mesh_over_max, stats, oval_max, past_band, territory, shrink)
-    by_group = _locks_by_group(roots, groups_of)
-    # pick 1 band: each lock above Influence 1, the points of its territory (it passes the mesh limit there, or its root
-    # oval covers it; within its reach)
-    terr: dict[int, list] = {}
-    big = set() if influence is None or mesh_near is None or past_band is None else \
-        {lid for lid in roots if max(float(influence.get(lid, 0.0)), 0.0) > 1.0}
-    if territory is not None:        # every lock it holds (a split made at Influence 1 below 1 too: _shrink_split)
-        terr = {lid: (pts_ if isinstance(pts_, GeoBand) else [tuple(q) for q in pts_])
-                for lid, pts_ in territory.items()}
-    elif big:
-        for i, (p, g) in enumerate(zip(scalp_points, point_groups)):
-            here = set()
-            for lid in by_group.get(g, ()):
-                lim = None if reach is None else reach.get(lid)
-                if lim is None or _dist(p, roots[lid]) <= float(lim):
-                    here.add(lid)
-            ents: dict[int, float] = {}
-            for dd, lid in mesh_near[i]:
-                if lid in here:
-                    ents[lid] = min(ents.get(lid, math.inf), dd)
-            dmin = min(ents.values()) if ents else math.inf
-            for lid in big & here:
-                if (lid in ents and ents[lid] <= dmin + mesh_over and ents[lid] <= mesh_over_max) or \
-                        footprint_covers(p, roots[lid], radii.get(lid, 0.0)):
-                    terr.setdefault(lid, []).append(p)
-    out: list[list[int]] = []
-    n_fb = 0
-    nearest_of: dict[int, tuple[float, int]] = {}   # lock -> (distance, point) of its nearest point
-    for i, (p, g) in enumerate(zip(scalp_points, point_groups)):
-        cands = []
-        for lid in by_group.get(g, ()):
-            d = _dist(p, roots[lid])
-            lim = None if influence is None or reach is None else reach.get(lid)
-            if lim is not None and d > float(lim):
-                continue    # past its reach the lock is not there
-            cands.append((d, lid))
-            if lid not in nearest_of or d < nearest_of[lid][0]:
-                nearest_of[lid] = (d, i)
-        here = {lid for _d, lid in cands}
-        inside = sorted((d, lid) for d, lid in cands if footprint_covers(p, roots[lid], radii.get(lid, 0.0)))
-        over = sorted((d, lid) for d, lid in (mesh_near[i] if mesh_near is not None else ())
-                      if lid in here)
-        if inside:
-            out.append([lid for _, lid in inside])
-        elif over and influence is None:
-            out.append([lid for d, lid in over if d <= over[0][0] + max(mesh_share, 0.0)])
-        elif cands and influence is None:
-            out.append([min(cands)[1]])
-        else:
-            far, effs = [], {}
-            ents: dict[int, float] = {}
-            for dd, lid in over:
-                ents[lid] = min(ents.get(lid, math.inf), dd)
-            dmin = min(ents.values()) if ents else math.inf
-            for _d, lid in (cands if influence is not None else ()):
-                inf_ = max(float(influence.get(lid, 0.0)), 0.0)
-                if influence_mask is not None and lid in influence_mask:
-                    inf_ = inf_ * float(influence_mask[lid][i])
-                effs[lid] = inf_
-                dov = oval_distance(p, roots[lid], radii.get(lid, 0.0))
-                mesh_ok = mesh_near is None or (lid in ents and ents[lid] <= dmin + mesh_over
-                                                 and ents[lid] <= mesh_over_max)
-                if not mesh_ok and inf_ > 1.0:      # pick 1: past the mesh limit, within its band
-                    T = terr.get(lid, ())
-                    mesh_ok = past_band is None or (T.at(p) if isinstance(T, GeoBand) else min(
-                        (_dist(p, q) for q in T), default=math.inf)) <= (inf_ - 1.0) * past_band
-                if inf_ > 0 and math.isfinite(dov) and dov <= oval_max and mesh_ok:
-                    far.append((dov / inf_, lid))
-            if far:
-                out.append([min(far)[1]])
-            elif influence is not None and mesh_near is not None:
-                e2 = sorted((dd, lid) for lid, dd in ents.items() if effs.get(lid, 0.0) > 0)
-                live = [(dd, lid) for dd, lid in cands if effs.get(lid, 0.0) > 0]
-                if e2:
-                    out.append([lid for dd, lid in e2 if dd <= e2[0][0] + max(mesh_share, 0.0)])
-                elif live:
-                    out.append([min(live)[1]])
-                else:
-                    out.append([])
-                if e2 or live:
-                    n_fb += 1
-            else:
-                out.append([])
-    if stats is not None:
-        stats["mesh_fallback"] = n_fb
-        if stats.get("keep_first"):
-            stats["first"] = [list(o) for o in out]
-    covered = {lid for owners in out for lid in owners}
-    # in lock id order per group (as the numpy version): with a reach a lock may first be met at a later point
-    for lid in ([x for ids in by_group.values() for x in ids if x in nearest_of] if every_lock else ()):
-        if lid not in covered:
-            out[nearest_of[lid][1]].append(lid)
-    return out
-
-
-def whorls(roots: dict[int, tuple[float, float, float]], radius: float,
-           min_locks: int = 3) -> dict[int, tuple[float, float, float]]:
-    """Locks that start at a whorl, each with its whorl's centre: a lock with at least `min_locks` - 1
-    other roots within `radius` of its own (roots on the skin). The centre is the mean of those roots.
-
-    Helen: ~12 crown caps start at one spot, whose skin cannot hold enough roots at the set density for
-    all their starts (the approved v006 put 17.5 % of its roots within 1 cm of it), so those locks get
-    extra roots packed there; the rest of the scalp stays at the set density."""
-    out: dict[int, tuple[float, float, float]] = {}
-    ids = sorted(roots)
-    for lid in ids:
-        near = [roots[o] for o in ids if _dist(roots[lid], roots[o]) <= radius]
-        if len(near) >= max(min_locks, 1):
-            n = len(near)
-            out[lid] = (sum(p[0] for p in near) / n, sum(p[1] for p in near) / n, sum(p[2] for p in near) / n)
     return out
 
 
@@ -2546,6 +882,12 @@ _VERSION_RE = re.compile(r"^v(\d+)$", re.IGNORECASE)
 
 def _fmt_version(n: int) -> str:
     return f"v{n:03d}"
+
+
+def newest_version(existing: Sequence[str]) -> str:
+    """The newest vNNN among `existing` ("" when none): the panel's "Last published v003"."""
+    taken = [int(m.group(1)) for v in existing if (m := _VERSION_RE.match(v.strip()))]
+    return _fmt_version(max(taken)) if taken else ""
 
 
 def publish_version(scene_name: str, existing: Sequence[str]) -> tuple[str, str]:
@@ -2730,6 +1072,16 @@ def lock_color(lock_id: int) -> tuple[float, float, float]:
     return tuple(round(c, 4) for c in colorsys.hsv_to_rgb(hue, 0.55, 0.92))  # type: ignore[return-value]
 
 
+def whorl_color(whorl_id: int | None) -> tuple[float, float, float]:
+    """Color by Whorl: a whorl's colour (saturated, hues spread like the locks'), grey for an untagged lock."""
+    import colorsys
+
+    if whorl_id is None:
+        return config.NO_WHORL_COLOR
+    hue = (0.11 + whorl_id * 0.618033988749895) % 1.0
+    return tuple(round(c, 4) for c in colorsys.hsv_to_rgb(hue, 0.75, 0.95))  # type: ignore[return-value]
+
+
 
 def lock_name(group_prefix: str, taken: Sequence[str]) -> str:
     """Next free name like "fringe_03" for a group prefix.
@@ -2754,16 +1106,9 @@ def drawn_lock_prefix(group_id: str | None, group_name: str | None, fallback: st
     return "_".join(words) or fallback
 
 
-# t152 (the user's pick C, 2026-12-08; review docs/plans/grooming_influence_review.md): a new drawn lock grows as the
-# lock beside it does: its Influence Mode, Influence and Max reach, whatever All locks says. On Goat All locks said
-# Overlap, Influence 0, Max reach 6 while the forehead's drawn locks had Compete, 0, 2.5: a lock drawn there took skin
-# up to 6.2 cm from its 2 x 0.6 cm oval (98 % of its roots outside it) and covered the forehead. Forcing Compete and
-# Influence 1 instead (the first build) fixed the forehead but on the crown, among locks at 0, the skin they give up
-# went to the new lock: 8,999 strands, 99 % outside its oval (the lead's call, 2026-12-08: the neighbour's values).
-# t168 (the lead, 2026-12-09): Influence, its mode and Max reach decide nothing under Territory; what decides a root
-# area today is Exclusive (`territory_take`) and Root spread (`spread_cm`). A neighbour's Root spread below 0 (no limit)
-# is a bake's mark of an older split, not a choice: never copied (the new lock keeps the rule).
-NEIGHBOUR_SETTINGS: tuple[str, ...] = ("territory_take", "spread_cm")
+# t152 (the user's pick C, 2026-12-08): a new drawn lock grows as the lock beside it does, whatever All locks says.
+# What decides a root area is Exclusive (`exclusive`) and Root spread (`root_spread_cm`).
+NEIGHBOUR_SETTINGS: tuple[str, ...] = ("overlap_strength", "overlap_edge", "overlap_stack", "root_spread_cm")
 
 
 def drawn_neighbour(root, group: str, locks) -> int | None:
@@ -2786,10 +1131,7 @@ def new_drawn_overrides(own: dict[str, float], neighbour: dict[str, float] | Non
     resolved settings `own` (All locks, its group) do not already give. No neighbour: none (All locks' values)."""
     if neighbour is None:
         return {}
-    out = {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
-    if out.get("spread_cm", 0.0) < 0:
-        del out["spread_cm"]
-    return out
+    return {k: float(neighbour[k]) for k in NEIGHBOUR_SETTINGS if k in neighbour and own.get(k) != neighbour[k]}
 
 
 def share_outside_oval(P, owners, lock_id: int, root, fp, weights=None) -> float | None:
@@ -2863,50 +1205,6 @@ def mask_stack(rows, start=0.0):
             continue
         m = np.clip(m + (mask_blend(m, value, layer.mode) - m) * (coverage * layer.opacity), 0.0, 1.0)
     return m
-
-
-def legacy_mask(rows, start=1.0):
-    """(keep, add) of a 0..1 mask as the test build before density layers read it (`groom_data` schema 5, and
-    the 0..1 layers of schemas 2 / 3): the stack's value t = keep + add starts at 1, the automatic groom (keep 1,
-    add 0), and a layer changes it to t + (blend(t, value) - t) x coverage x opacity, moving the two parts as
-    its mode means:
-      Normal    overrides what is below, automatic groom included: both x (1 - e), add + value x e
-      Multiply  scales what is below: both x (1 - e + e x value)
-      Add       add + value x e          Subtract  add - value x e (under 0 it eats into keep)
-      Min       where t is over value both are scaled down to it
-      Max       where t is under value the difference goes to add
-    The density was automatic x keep + the lock's Density x add: white = the lock's Density, black = no hair,
-    Multiply and Min thin the automatic groom. `rows`, bottom first: (layer, value, coverage) as `mask_stack`.
-    A density layer marked `legacy` carries such a stack: over (keep, add) below it gives keep x keep',
-    add x keep' + D x add' (`MaskData.weights`), D the owner's Density when the file was read."""
-    np = _np()
-    keep = np.asarray(start, dtype=np.float64) * 1.0
-    add = keep * 0.0
-    for layer, value, coverage in rows:
-        if not layer.on:
-            continue
-        e = coverage * layer.opacity
-        t = keep + add
-        mode = layer.mode
-        if mode == "normal":
-            keep, add = keep * (1.0 - e), add * (1.0 - e) + value * e
-        elif mode == "multiply":
-            f = 1.0 - e + e * value
-            keep, add = keep * f, add * f
-        elif mode == "add":
-            add = add + value * e
-        elif mode == "subtract":
-            add = add - value * e
-        elif mode == "min":
-            f = np.where(t > value, 1.0 + (value / np.maximum(t, 1e-12) - 1.0) * e, 1.0)
-            keep, add = keep * f, add * f
-        elif mode == "max":
-            add = add + np.maximum(value - t, 0.0) * e
-        else:
-            raise ValueError(f"mask blend mode {mode!r}")
-        add = np.clip(add, -keep, 1.0 - keep)
-    keep = np.clip(keep + np.minimum(add, 0.0), 0.0, 1.0)
-    return keep, np.clip(add, 0.0, 1.0)
 
 
 def density_over(keep, add, density, effect):

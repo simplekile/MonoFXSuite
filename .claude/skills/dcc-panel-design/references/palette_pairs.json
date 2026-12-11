@@ -156,6 +156,25 @@
     {"label": "t166 Shade look: slider handle TEXT_PRIMARY on BG_RAISED", "fg": "#ededf0", "bg": "#18181d", "kind": "ui"},
     {"label": "t166 Shade look: slider filled groove on BG_RAISED", "fg": "#6e6e7a", "bg": "#18181d", "kind": "ui"},
     {"label": "t166 Shade look: slider handle against the empty groove", "fg": "#ededf0", "bg": "#2c2c34", "kind": "ui"},
-    {"label": "t166 Shade look: row label TEXT_LABEL on BG_RAISED (meta)", "fg": "#a3a3ae", "bg": "#18181d", "kind": "text"}
+    {"label": "t166 Shade look: row label TEXT_LABEL on BG_RAISED (meta)", "fg": "#a3a3ae", "bg": "#18181d", "kind": "text"},
+    {"label": "grooming v14: set mark (solid / hollow bar) on the pane", "fg": "#5b8cff", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: picked tab bar on the open tab", "fg": "#9db4ff", "bg": "#3a3a44", "kind": "ui"},
+    {"label": "grooming v14: picked segmented bar on the checked preset", "fg": "#9db4ff", "bg": "#1f2a45", "kind": "ui"},
+    {"label": "grooming v14: Reset / legend / caption text on the pane", "fg": "#a3a3ae", "bg": "#17171b", "kind": "text"},
+    {"label": "grooming v14: picked preset text", "fg": "#ededf0", "bg": "#1f2a45", "kind": "text"},
+    {"label": "grooming v14: stack checkbox, checked box on the pane", "fg": "#a3a3ae", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox tick (PANE) on the checked box", "fg": "#17171b", "bg": "#a3a3ae", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox, faint (its layer is off) on the pane", "fg": "#6b6b73", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: stack checkbox, unchecked border on the pane", "fg": "#7c7c88", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14: empty lock, WARN word on the pane", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"},
+    {"label": "grooming v14: Publish anyway, white text on PUBLISH_ARMED", "fg": "#ffffff", "bg": "#8a5a12", "kind": "text"},
+    {"label": "grooming v14: Regions out of date (WARN) on the window", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
+    {"label": "grooming v14: Last published (TEXT_LABEL) on the window", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on PANE", "fg": "#83838e", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on hover", "fg": "#83838e", "bg": "#1f1f25", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on STACK_BG", "fg": "#83838e", "bg": "#1c1c21", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on SELECTED", "fg": "#83838e", "bg": "#273352", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on selected + hover", "fg": "#83838e", "bg": "#2c395b", "kind": "ui"},
+    {"label": "grooming v14 live: ticked box CHECK_FILL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "ui"}
   ]
 }

@@ -27,7 +27,7 @@ MODE_LABELS: dict[str, str] = {"normal": "Normal", "multiply": "Multiply", "add"
                                "min": "Min", "max": "Max"}
 MODE_SHORT: dict[str, str] = {"normal": "", "multiply": "×", "add": "+", "subtract": "−", "min": "min", "max": "max"}
 KIND_WORDS: dict[str, str] = {"density": "Density layer", "paint": "Paint layer", "fill": "Fill layer",
-                              "base": "Automatic", "influence": "Influence layer"}
+                              "base": "Automatic"}
 # W1 (note 35): Paint opens on Layer (the mask being painted, grey 0-1); Result (strands / cm2, all layers) second
 VIEW_LABELS: dict[str, str] = {"layer": "Layer", "density": "Result", "roots": "Roots"}
 OPACITY_RANGE = (0.0, 1.0)
@@ -89,7 +89,7 @@ class LayersMixin:
     def layer_row(self, data: model.GroomData, layer: model.MaskLayer) -> dict:
         row = {"kind": SEL_LAYER, "id": layer.id, "layer": layer.kind, "name": layer.name, "on": layer.on,
                "density": layer.density, "opacity": layer.opacity, "mode": layer.mode, "value": layer.value,
-               "legacy": layer.legacy, "painting": layer.id == self.paint_layer_id, "masks": []}
+               "painting": layer.id == self.paint_layer_id, "masks": []}
         if layer.kind in config.MASK_PARENT_KINDS:
             row["masks"] = [self.layer_row(data, m) for m in reversed(data.mask_layers(layer.id))]
             row["parent_on"] = True
@@ -100,9 +100,8 @@ class LayersMixin:
 
     def layers_of(self, data: model.GroomData, key: tuple) -> list[dict]:
         """The density layers under one lock-tree row, top first (the upper one wins); All locks ends with the locked
-        Automatic row. A bake's frozen skin (kind "territory", schema 10) is data the split reads, never a row."""
-        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers())
-                if owner_key(d) == key and d.kind != "territory"]
+        Automatic row."""
+        rows = [self.layer_row(data, d) for d in reversed(data.parent_layers()) if owner_key(d) == key]
         if key == ("all",):
             base = next((m for m in data.masks if m.kind == "base"), None) or model.base_layer()
             rows.append(self.layer_row(data, base))
@@ -162,38 +161,9 @@ class LayersMixin:
             n_mask = len(data.mask_layers(layer.id))
             mask_words = f"{n_mask} layer{'s' if n_mask != 1 else ''}"
             names = [m.name for m in data.mask_layers(layer.id)]
-            if layer.kind == "influence":
-                # note 49 (the user's pick (a), 2026-12-06): it multiplies Influence; it is not density
-                props.update({
-                    "subtitle": f"{KIND_WORDS['influence']}, {owner_name(data, layer)}, its mask: {mask_words}",
-                    "details": [("Kind", KIND_WORDS["influence"] + ", not density"),
-                                ("Owner", owner_name(data, layer)),
-                                ("Mask", ", ".join(names) if names else "no layer yet (all white: Influence as set)"),
-                                ("Result", "Influence × (1 − (1 − mask) × opacity)"),
-                                ("Black", "the locks claim no skin there past their own root areas"),
-                                ("Root areas", "never changed: a lock keeps its own root area"),
-                                ("Density", "not changed: Paint's Result shows density only")],
-                    "owners": [label for label, _o in owners], "owner_index": index,
-                    "owner_help": {"all": "every lock's Influence is multiplied by it",
-                                   "group": "the group's locks' Influence is multiplied by it",
-                                   "locks": "this lock's Influence is multiplied by it"}[layer.scope],
-                    "note": "Multiplies the Influence of the locks under its owner where it is painted: white keeps "
-                            "it, black takes it to 0 (they claim no skin there past their root areas). Unpainted "
-                            "skin keeps Influence as it is. It adds or takes no hair: the regions move, the "
-                            "regions update as you paint.",
-                })
-                zero = influence_zero_locks(data, layer)
-                if zero:
-                    # t152 (the user's pick C): a layer multiplies Influence, so on a lock at 0 it does nothing
-                    names = _names_short([lk.name for lk in zero])
-                    props["details"].append(("No effect on", names))
-                    props["note"] = (f"No effect on {names}: Influence 0, and this layer only lowers Influence. "
-                                     "Raise their Influence for it to act. ") + props["note"]
-                return props
             props.update({
-                "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}"
-                            + (", from an older build" if layer.legacy else ""),
-                "details": [("Kind", KIND_WORDS["density"] + (", from an older build" if layer.legacy else "")),
+                "subtitle": f"{KIND_WORDS['density']}, {owner_name(data, layer)}, its mask: {mask_words}",
+                "details": [("Kind", KIND_WORDS["density"]),
                             ("Owner", owner_name(data, layer)),
                             ("Mask", ", ".join(names) if names else "no layer yet (all black: it does not apply)"),
                             ("Result", "below + (D − below) × mask × opacity"),
@@ -209,15 +179,13 @@ class LayersMixin:
             })
             return props
         parent = data.mask(layer.parent) if layer.parent is not None else None
-        of_infl = parent is not None and parent.kind == "influence"
-        what = ((" (x Influence)" if of_infl else f" ({parent.density:g} / cm²)") if parent else "")
+        what = f" ({parent.density:g} / cm²)" if parent else ""
         props.update({
             "subtitle": f"{KIND_WORDS[layer.kind]}, mask of {parent.name if parent else '?'}"
                         + what
                         + (f", {owner_name(data, parent)}" if parent else ""),
             "details": [("Kind", KIND_WORDS[layer.kind]),
-                        ("Mask of", (f"{parent.name}, " + ("Influence layer" if of_infl else f"{parent.density:g} / cm²")
-                                     if parent else "?")),
+                        ("Mask of", f"{parent.name}, {parent.density:g} / cm²" if parent else "?"),
                         ("Blend", f"{MODE_LABELS.get(layer.mode, layer.mode)}, {round(layer.opacity * 100)}%")]
                        + ([("Owner", owner_name(data, parent))] if parent else []),
             "modes": [(k, MODE_LABELS[k]) for k in config.MASK_MODES],
@@ -349,9 +317,6 @@ class LayersMixin:
         if kind == "paint":
             self.view.set_message(f"New paint layer {new.name} in the mask of {parent.name}: nothing painted yet."
                                   " Paint turns the viewport's tool into the brush")
-        elif parent.kind == "influence":
-            self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
-                                  " skin, Influence as set; lower its value to lower Influence everywhere")
         else:
             self.view.set_message(f"New fill layer {new.name} in the mask of {parent.name}: white over all the"
                                   f" skin, so {parent.name} now applies everywhere ({parent.density:g} / cm²)")
@@ -401,8 +366,7 @@ class LayersMixin:
             return False
         if layer.kind in config.MASK_PARENT_KINDS:
             same = [d.id for d in data.parent_layers()]
-            mine = [d.id for d in data.parent_layers()      # a bake's frozen skin is no row: never a step
-                    if owner_key(d) == owner_key(layer) and d.kind != "territory"]
+            mine = [d.id for d in data.parent_layers() if owner_key(d) == owner_key(layer)]
             k = mine.index(layer.id)
             other = (mine[k + 1] if k + 1 < len(mine) else None) if up else (mine[k - 1] if k > 0 else None)
             index = same.index(other) if other is not None else None
@@ -604,7 +568,8 @@ class LayersMixin:
         self.paint_layer_id = layer.id
         self._show_paint()
         if not quiet:
-            self.view.set_message(("Rest: switched from Anim for editing. " if rested else "") +
+            catching = ("Regions catching up before you paint… " if getattr(self, "split_pending", False) else "")
+            self.view.set_message(catching + ("Rest: switched from Anim for editing. " if rested else "") +
                                   f"Painting {layer.name}: LMB paints, Ctrl+LMB the other way, F swaps, wheel or"
                                   " Ctrl+Shift+drag sizes, Esc ends (the viewport's hints list every key;"
                                   " Shift+F1 hides them). Each stroke is one undo step")
@@ -833,7 +798,7 @@ class LayersMixin:
     def load_notes(self) -> None:
         """Opening a node: what the artist should know about it, on the message line (never a dialog)."""
         notes = []
-        for name in ("mask_dropped", "mask_problem", "scalp_change"):
+        for name in ("mask_problem", "scalp_change"):
             fn = getattr(self.adapter, name, None)
             if fn is None or self.node is None:
                 continue
@@ -849,21 +814,3 @@ class LayersMixin:
         if notes:
             self.view.set_message("; ".join(notes), error=True)
 
-
-def influence_zero_locks(data: model.GroomData, layer: model.MaskLayer) -> list[model.Lock]:
-    """t152: the locks under an Influence layer's owner whose Influence resolves to 0 (or less): the layer multiplies
-    Influence, so it changes nothing on them."""
-    if layer.scope == "group":
-        locks = [lk for lk in data.locks if lk.group == layer.group]
-    elif layer.scope == "locks":
-        locks = [lk for lk in (data.lock(i) for i in layer.locks) if lk is not None]
-    else:
-        locks = list(data.locks)
-    return [lk for lk in locks if not lk.excluded and data.resolve(lk.id).get("influence", 1.0) <= 0.0]
-
-
-def _names_short(names: list[str], most: int = 4) -> str:
-    """Names joined by commas, the rest counted ("a, b, c, d and 5 more")."""
-    if len(names) <= most:
-        return ", ".join(names)
-    return ", ".join(names[:most]) + f" and {len(names) - most} more"

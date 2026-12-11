@@ -41,6 +41,20 @@ def test_derive_keeps_the_a5_guards(roles) -> None:
         assert all(TT.ratio(t["st_warn"], b) >= 3.0 for b in (t["bg"], t["view"], t["sel"]))
     # every palette name the panel paints with gets a colour
     assert set(TT.palette(t)) <= set(TT.PALETTE_NAMES)
+    # t174 live check: a stack row's checkbox reads 3:1 on every row background, the selection too
+    pal = TT.palette(t)
+    rows = [t["view"], t["hover"], t["viewAlt"], t["sel"], pal["SELECTED_HOVER"]]
+    assert all(TT.ratio(pal[k], b) >= 3.0 for k in ("CHECK_EDGE", "CHECK_FILL") for b in rows)
+
+
+def test_stack_checkbox_on_houdinis_amber_selection() -> None:
+    """t174 live check (Houdini 22's default theme, measured in the window): the selection is #755400 and fieldButton
+    #474e62; the unticked box's outline in fieldButton read 1.19:1 there and 1.6:1 on a row."""
+    t = TT.derive(dict(DARK, highlightSurface="#755400", viewSurface="#2f2f2f", fieldButton="#474e62"))
+    pal = TT.palette(t)
+    assert t["sel"] == "#755400"
+    for b in (t["view"], t["sel"], pal["SELECTED_HOVER"]):
+        assert TT.ratio(pal["CHECK_EDGE"], b) >= 3.0 and TT.ratio(pal["CHECK_FILL"], b) >= 3.0
 
 
 def test_apply_rebinds_the_palette_names_and_restores_them() -> None:
@@ -90,7 +104,7 @@ def test_properties_are_folder_tabs_one_shown_and_remembered(app, prefs) -> None
         c.pick_cell(ctl.SEL_LOCKS, 1, "skin")
         app.processEvents()
         tabs = ui._props_tabs
-        assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects", "advanced"]
+        assert tabs is not None and list(tabs.buttons) == ["settings", "measured", "effects"]   # v14: no Advanced
         assert tabs.buttons["settings"].isChecked()
         shown = [k for k, w in ui._props_pages.items() if w.isVisible()]
         assert shown == ["settings"]
@@ -126,6 +140,35 @@ def test_lock_rows_show_strands_and_whether_they_grow_hair(app, prefs) -> None: 
         assert U._RowDelegate.grows(row) is True
         assert U._RowDelegate.grows(dict(row, excluded=True)) is False
         assert "Grows hair" in ui._rows[("locks", 1)].toolTip(U.COL_STATUS)
+    finally:
+        ui.close()
+
+
+def test_v12_excluded_lock_says_so_and_the_word_includes_it(app, prefs) -> None:  # noqa: F811
+    """v11 pick A / v12: no activation icon; an excluded lock shows "–" strands and the word "excluded" (a click
+    on the status cell includes it again), a lock that grows nothing says "empty" in WARN."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        row = dict(ui._rows[("locks", 1)].data(U.COL_NAME, U.ROLE_ROW))
+        texts = [t for t, _c in U._RowDelegate.parts(dict(row, excluded=True, strands=900))]
+        assert texts[0] == "–" and U.EXCLUDED_WORD in texts
+        empty = U._RowDelegate.parts(dict(row, excluded=False, strands=0, pending=False))
+        assert empty[0] == ("empty", U.WARN) and empty[1][0] == U.SP.WARN_ICON
+        assert not U._RowDelegate.empty(dict(row, strands=0, pending=True))   # catching up: not yet known
+        c.set_excluded([1], True)
+        app.processEvents()
+        item = ui._rows[("locks", 1)]
+        assert "to include it again" in item.toolTip(U.COL_STATUS)
+        tree = ui._tree
+        rect = tree.visualItemRect(item)
+        x = tree.header().sectionViewportPosition(U.COL_STATUS) + tree.columnWidth(U.COL_STATUS) // 2
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         QPoint(x, rect.center().y()))
+        app.processEvents()
+        assert not adapter.read_data(adapter.node).lock(1).excluded
     finally:
         ui.close()
 
@@ -206,3 +249,225 @@ def test_tight_panel_fits_a_398_px_pane_at_ui_1_5(app, prefs) -> None:  # noqa: 
     finally:
         ui.close()
         U.houdini_scale = scale_before
+
+
+def test_v14_stack_rows_are_checkboxes_and_the_stack_line_says_whose(app, prefs) -> None:  # noqa: F811
+    """v14: a density layer's / mask's on is a checkbox (the eye is for the viewport), a mask under an off layer
+    says "its layer is off"; the line reads "Stack: <lock> › Skin" with "not the selected lock" while another row
+    is selected; NAME / STRANDS head the columns and LAYER the tools."""
+    from PySide6.QtWidgets import QApplication
+    from tools.fx.grooming import controller as ctl
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_layers as L
+    from test_grooming_layers import LayerAdapter
+
+    adapter = LayerAdapter()
+    data = adapter.read_data(None)
+    off = data.add_mask("Thin", kind="density", scope="locks", locks=[3], density=0.6)
+    off.on = False
+    paint = data.add_mask("Paint", kind="paint", parent=off.id)
+    adapter.text = data.to_json()
+    ui = U.GroomingUI()
+    c = ctl.GroomController(adapter, ui)
+    ctl.bind(ui, c)
+    c.set_node(adapter.node)
+    try:
+        c.pick_cell(ctl.SEL_LOCKS, 3, "skin")
+        QApplication.processEvents()
+        layer = ui._rows[(U.SEL_LAYER, off.id)]
+        mask = ui._rows[(U.SEL_LAYER, paint.id)]
+        assert layer.data(U.COL_EYE, U.ROLE_EYE)[0] == "check-off"
+        assert mask.data(U.COL_EYE, U.ROLE_EYE)[:2] == ("check", U.FAINT)
+        assert L.layer_parts(mask.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "its layer is off"
+        assert L.layer_parts(layer.data(U.COL_NAME, U.ROLE_ROW))[-1][0] == "off"
+        assert ui._stack_on.text().startswith("Stack: ") and ui._tools_caps.text() == "LAYER"
+        assert not ui._stack_note.isVisibleTo(ui)
+        c.select_locks([1])
+        QApplication.processEvents()
+        assert ui._stack_note.isVisibleTo(ui) and ui._stack_note.text() == "not the selected lock"
+        assert ui._strands_caps.text() == "STRANDS"
+    finally:
+        ui.close()
+
+
+def test_v14_footer_words_last_published_and_publish_version(app, prefs) -> None:  # noqa: F811
+    from tools.fx.grooming import logic
+    from tools.fx.grooming import theme_tokens as TT
+    from tools.fx.grooming import ui as U
+    adapter, ui, c = _panel(app)
+    try:
+        assert logic.newest_version(["v001", "v003", "_grooming", "v002"]) == "v003"
+        assert logic.newest_version([]) == ""
+        ui.set_last_published("v003")
+        ui.set_publish_version("v004", "")
+        app.processEvents()
+        assert ui._last_pub.text() == "Last published v003"
+        assert ui._publish_btn.text().strip() == "Publish v004"
+        ui.set_publish_warning("2 locks are hidden")
+        assert ui._publish_btn.text().strip() == "Publish v004 anyway"
+        ui.set_publish_warning("")
+        ui._version_edit.setText("next")
+        assert ui._publish_btn.text().strip() == "Publish"
+        ui.set_regions_stale(True, ["a lock moved"])
+        app.processEvents()
+        assert ui._stale_text.text() == "Regions out of date" and not ui._stale_text.isHidden()
+        assert "PUBLISH_ARMED" in TT.PALETTE_NAMES and "TEXT_ERROR" in TT.PALETTE_NAMES
+        t = TT.derive({k: "#808080" for k in TT.NEEDED})
+        armed = TT.palette(dict(t, st_warn="#f5b14c"))["PUBLISH_ARMED"]
+        assert TT.ratio(t["primarySurfaceFg"], armed) >= 4.5
+        assert TT.ratio("#ffffff", U.PUBLISH_ARMED) >= 4.5
+    finally:
+        ui.close()
+
+
+def test_states_v02_editing_held_by_solo_and_include_in_hair(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtWidgets import QMenu
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_menus as MN
+    from tools.fx.grooming import ui_spine as SPN
+    from tools.fx.grooming import ui_stack as STK
+    assert SPN.status_parts({"editing": True})[0][0] == "editing"
+    held = STK.effect_parts({"kind": U.SEL_EFFECT, "opacity": 100, "soloed_out": True, "on": True})
+    assert ("held by solo", U.TEXT_LABEL) in held
+    assert all(t != "held by solo" for t, _c in STK.effect_parts({"kind": U.SEL_EFFECT, "opacity": 100,
+                                                                  "soloed_out": True, "on": False}))
+    adapter, ui, c = _panel(app)
+    try:
+        c.set_excluded([1], True)
+        c.select_locks([1])
+        app.processEvents()
+        item = ui._rows[("locks", 1)]
+        ui._tree.setCurrentItem(item)
+        menu = QMenu()
+        MN.lock_menu(ui, item, item.data(U.COL_NAME, U.ROLE_ROW), menu)
+        texts = [a.text() for a in menu.actions()]
+        assert "Include in hair" in texts and "Exclude from hair" not in texts
+        next(a for a in menu.actions() if a.text() == "Include in hair").trigger()
+        app.processEvents()
+        assert not adapter.read_data(adapter.node).lock(1).excluded
+        item = ui._rows[("locks", 1)]
+        menu = QMenu()
+        MN.lock_menu(ui, item, item.data(U.COL_NAME, U.ROLE_ROW), menu)
+        assert "Exclude from hair" in [a.text() for a in menu.actions()]
+    finally:
+        ui.close()
+
+
+def test_states_mixed_set_on_some_node_error_and_shot_anim(app, prefs) -> None:  # noqa: F811
+    """states v02 (4): a setting set on some of the picked locks is "some" with "set on 1 of 2"; v03 (5): a node
+    that can no longer be read takes the body until Show the node again reads it; v03 (6): "shot anim"."""
+    from tools.fx.grooming import ui as U
+    from tools.fx.grooming import ui_menubar as MBR
+    adapter, ui, c = _panel(app)
+    try:
+        c.select_locks([1, 2])            # the fake's lock 2 sets clump 0.8, lock 1 does not
+        app.processEvents()
+        clump = next(s for s in c.properties()["settings"] if s["key"] == "clump")
+        assert clump["mark"] == "some" and clump["set_on"] == (1, 2)
+        assert ("some", "on some of them") in c.properties()["legend"]
+        row = next(r for r in ui._props_widget.findChildren(U._SettingRow) if r.key == "clump")
+        assert row._some.text() == "set on 1 of 2" and row._reset.isHidden()
+
+        real = c.data
+        c.data = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('no point attribute "lock_id"'))
+        c.poll()
+        app.processEvents()
+        assert ui._node_error.isVisibleTo(ui) and not ui._body.isVisibleTo(ui)
+        assert ui._node_error_title.text().endswith("can no longer be read")
+        c.data = real
+        assert c.show_node_again()
+        app.processEvents()
+        assert not ui._node_error.isVisibleTo(ui) and ui._body.isVisibleTo(ui)
+
+        ui.resize(ui.z.px(1100), ui.height())
+        app.processEvents()
+        MBR.set_rest_anim(ui, True, True)
+        assert ui._shot_anim.isVisibleTo(ui)
+        MBR.set_rest_anim(ui, False, True)
+        assert not ui._shot_anim.isVisibleTo(ui)
+    finally:
+        ui.close()
+
+
+def test_v14_cross_section_and_viewport_color_are_dropdowns(app, prefs) -> None:  # noqa: F811
+    from PySide6.QtWidgets import QComboBox
+    from tools.fx.grooming import ui_shade as SHD
+    adapter, ui, c = _panel(app)
+    try:
+        c.select_locks([1])
+        app.processEvents()
+        combos = {b.accessibleName(): b for b in ui._props_widget.findChildren(QComboBox)}
+        sec, col = combos["Section shape"], combos["Viewport color"]
+        assert sec.currentText() == "Auto" and sec.itemText(sec.count() - 1).startswith("Edit in Section shape")
+        assert col.currentText() == "Hair color"
+        name = SHD.HAIR_PRESETS[0][0]
+        fired = []
+        ui._fire, real = (lambda *a: fired.append(a)), ui._fire
+        col.activated.emit(col.findText(name))
+        sec.activated.emit(sec.findText("Ellipse"))
+        sec.activated.emit(sec.count() - 1)
+        ui._fire = real
+        assert fired[0] == ("set_viewport_color", SHD.HAIR_PRESETS[0][1])
+        assert fired[1] == ("section_whole", "ellipse") and fired[2] == ("section_open",)
+    finally:
+        ui.close()
+
+
+@pytest.mark.parametrize("width,scale", [(760, 1.0), (1100, 1.5)])
+def test_lock_names_get_the_width_first(app, prefs, width, scale) -> None:  # noqa: F811
+    """t174 (lead 105, the live check): Helen's names read "hair…k_01" at 760 px while the status column kept room for
+    its widest words. The names come first; the status column never goes under its counts; a cut name keeps its end
+    (whether Helen's names fit whole depends on the font: checked in the grabs and in Houdini)."""
+    from tools.fx.grooming import ui as U
+    scale_before = U.houdini_scale
+    adapter, ui, c = _panel(app, width=width, scale=scale)
+    try:
+        data = adapter.read_data(adapter.node)
+        for lk in data.locks:
+            lk.name = f"hair_back_{lk.id:02d}"
+        adapter.text = data.to_json()
+        c.refresh()
+        app.processEvents()
+        ui._after_resize()
+        app.processEvents()
+        tree, head = ui._tree, ui._tree.header()
+        cells = tree.itemDelegateForColumn(U.COL_STATUS)
+        rows = [it.data(U.COL_NAME, U.ROLE_ROW) or {} for it in ui._rows.values()]
+        floor = max(cells.count_width(r) for r in rows if r.get("kind") in (U.SEL_LOCKS, U.SEL_GROUP, U.SEL_DEFAULTS))
+        assert head.sectionSize(U.COL_STATUS) >= floor   # a count is never cut
+        room = tree.viewport().width() - head.sectionSize(U.COL_EYE)
+        widest, need = ui._status_words(), ui._name_need()
+        assert head.sectionSize(U.COL_STATUS) == max(ui.z.px(24), min(widest, max(floor, room - need)))
+        assert head.sectionSize(U.COL_NAME) >= min(need, room - max(floor, ui.z.px(24))) - 2
+    finally:
+        ui.close()
+        U.houdini_scale = scale_before
+
+
+def test_dimmed_text_reads_on_houdinis_amber_selection(app, prefs) -> None:  # noqa: F811
+    """The user's "Theo Houdini" (2026-12-11): in Houdini the selection is the theme's amber. A muted name (excluded,
+    outside isolate) measured 2.6:1 on it: on a selected row any name or status colour under 4.5:1 is TEXT_PRIMARY."""
+    from PySide6.QtGui import QColor
+    from tools.fx.grooming import ui as U
+    sel_before = U.SELECTED
+    adapter, ui, c = _panel(app)
+    U.SELECTED = "#755400"   # after the panel's build, which sets the palette
+    try:
+        c.set_excluded([2], True)
+        app.processEvents()
+        item = ui._rows[("locks", 2)]
+        ui._tree.setCurrentItem(item)
+        item.setSelected(True)
+        app.processEvents()
+        index = ui._tree.indexFromItem(item, U.COL_NAME)
+        cells = ui._tree.itemDelegateForColumn(U.COL_NAME)
+        assert ui._tree.row_color(index) == "#755400"
+        for dim in (U.TEXT_META, U.DIM, U.TEXT_LABEL, U.FAINT):
+            got = cells._readable(QColor(dim), index).name()
+            assert TT.ratio(got, "#755400") >= 4.5, (dim, got)
+        assert cells._readable(QColor(U.TEXT_PRIMARY), index).name() == QColor(U.TEXT_PRIMARY).name()
+        other = ui._tree.indexFromItem(ui._rows[("locks", 1)], U.COL_NAME)   # not selected: as it was
+        assert cells._readable(QColor(U.TEXT_META), other).name() == QColor(U.TEXT_META).name()
+    finally:
+        ui.close()
+        U.SELECTED = sel_before
