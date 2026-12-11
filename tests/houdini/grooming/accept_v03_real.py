@@ -10,7 +10,7 @@ The steps' code is in accept_v03_gui.py (s0_open and z_done run in both parts); 
 steps (accept_split.py says which). Every log ends with DONE: a step that raises counts as the failed check
 `<step>_raised`, and an 11 min watchdog finishes the run.
 
-Its 7 checks, by step:
+Its 8 checks, by step (s0_keys_reach_houdini first, t175):
     p05_drag_reorder: p05_drag_moves_under_length_one_step
     s14_u_mode: s14_t_with_no_picks_stays_in_edit_points, s14_u_section_hides_handle_t_back
     s16_width_thickness: s16_shift_width_x2_ctrl_shift_thick_half
