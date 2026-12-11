@@ -1466,7 +1466,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   attributes, a changed part lacked one). 115 fixed it (PR #106 057ec5d: skip an attribute the changed part lacks,
   plain merge when old / new differ; hython `accept_splice_missing_attr.py` red before, green after; pytest 1533). The
   test Houdini's suite moved to 057ec5d and the adapter reloaded; the node cooks clean. Trạng thái: ◐ the user's
-  test; PR #106 not merged.
+  test; ✅ PR #106 merged 6937dcc.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
   round 4: t172 d1, the first double-click on a lock after Enter in Edit points arrives as two presses 0.45 s apart
