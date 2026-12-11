@@ -1493,7 +1493,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   picked lock away properties read gone ids. 119 PR #110: `_drop_gone_locks` at the start of `properties` and in
   `_show_tool_change`, `_value_and_source` safe on none; pytest 1536 (2 new, red before). Trạng thái: ◐ PR #110 not
   merged. The shading part gets its own section (the user, with a screenshot of the view bar's Lock color chip):
-  120, mockups first. Trạng thái: ◐ 120 waits on the user's pick. The test scene is now
+  120 (t177, the user's pick A of three): a fourth Properties tab Settings | Measured | Effects | Shading for
+  the whole groom (Shade checkbox, Lock color %, HAIR / MATERIAL rows with Reset, Reset look, the selection's Viewport
+  color moved from Settings › Look); the view bar keeps only the Shade toggle; the tab reads "Shading  on" while on.
+  pytest 1537, grabs 400 / 760 / 1100 at 1 / 1.5, contrast 167 / 172 (5 known); not in the GUI. Trạng thái: ◐ PR #111
+  not merged. The user's blunt tips on the fresh node: none of its 61 locks is measured (Measure from the mesh). The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
