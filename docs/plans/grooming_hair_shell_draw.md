@@ -26,7 +26,7 @@ lock) and P3 (Smooth, handle count, Pen lock) fold in here (section 7).
 | Việc | Nội dung | Xong khi | Trạng thái |
 |---|---|---|---|
 | D0 Spec + mockups | This file, open points (section 10), 3 mockups | the user picks a mockup and answers section 10 | ✅ 5eef79a |
-| D1 Shell model | `model.Shell` (cap / sheet), schema 16, migrate, pure-numpy `shells.py` (cap mesh, sheet loft, bend curve, coordinates, hit), pytest | pytest pass; t184 numbers reproduced from stored shells | ○ |
+| D1 Shell model | `model.Shell` (cap / sheet), schema 16, migrate, pure-numpy `shells.py` (cap mesh, sheet loft, bend curve, coordinates, hit), pytest | pytest pass; t184 numbers reproduced from stored shells | ◐ 124 |
 | D2 Make a cap | Shell tool: crown click, profile keys (drag on the skin), part stroke; panel list row; one undo step each | Helen cap rebuilt in hython from clicks: t184 cap numbers; panel grabs | ○ |
 | D3 Make a sheet | Line across, drag down, corners, 4 bend handles, more sheets from one line | Helen back sheets from clicks: back p95 within 1 mm of t184 | ○ |
 | D4 Draw on a shell | Stroke lands on the picked shell, + / -, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3) | accept: strokes on cap and sheet, points inside the head 0, drawn vs asked gap | ○ |
