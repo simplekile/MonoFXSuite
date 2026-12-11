@@ -47,7 +47,7 @@ def kinds(d):
 
 def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     d = GroomData()
-    assert SCHEMA == 15 and kinds(d) == BASE_ORDER
+    assert SCHEMA == 16 and kinds(d) == BASE_ORDER
     assert all(e.base for e in d.effects) and [e.id for e in d.effects] == [4, 1, 0, 2, 3]
     assert {e.kind: e.params for e in d.effects} == {
         "section": {"value": "setting:section"}, "tilt": {},
@@ -72,7 +72,7 @@ def test_schema_8_round_trips_through_json():
     text = d.to_json()
     again = GroomData.from_json(text)
     assert again == d and again.to_json() == text
-    assert json.loads(text)["schema"] == 15
+    assert json.loads(text)["schema"] == 16
 
 
 # ---------------------------------------------------------------------------------------------------------------------
