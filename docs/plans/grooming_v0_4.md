@@ -1509,7 +1509,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   Measure 61. 120 per-lock hair look (lock > group > All locks, key `shade_look` in groom_data, colour keys as spine
   prim floats, material sets 0-7 `<key>_s<n>` written with groom_data in one undo step, HDA rebuilt, no schema bump):
   PR #113 519c02c (cherry-pick of 072b3d7, pushed to #111's branch after its merge); pytest 1554; hython on Helen 0.41 s
-  a material edit, no lock regrown; not in the GUI. Trạng thái: ◐ PR #113 not merged. The test scene is now
+  a material edit, no lock regrown. 120's GUI check (own Houdini 8102, through the Shading tab's widgets): group
+  hair_bang Blonde / rough 0.8 / metallic 0.2, hair_bang_01 also tip 2 / metallic 1 -> hair_s1 / hair_s2 / hair_r as
+  meant, ~1 s an edit. Trạng thái: ◐ PR #113 not merged. The user's tree reports (via 120): drag-select from the
+  right-hand column, Shift+click a group range upward selects only the last group -> 121. Trạng thái: ◐ 121. The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
