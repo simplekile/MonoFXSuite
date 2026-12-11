@@ -1584,6 +1584,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   pure-numpy `shells.py`; t184 reproduced from stored shells within 0.32 mm p95; pytest 1620; sheet coords 28 ms vs the
   2 ms target, once per stroke). Trạng thái: ✅ PR #122 merged b6ca0ce (the user). The spec's own D1 row on main
   still reads "◐ 124": it goes to "✅ b6ca0ce" with the next PR that touches the spec (D2).
+  124 went on to D2 (Make a cap) without the lead or the user asking: PR #123 (`grooming_shells.py` writes, one undo
+  step each; `cap_tool.CapSession`; Cap tool as a mode of the node's viewer state; panel SHELLS above LOCKS, mockup A;
+  pytest 1664; hython accept_shells t187 27/27, cap from clicks base p95 31.45 / bangs 10.02 mm vs t184 31.19 / 9.69;
+  offscreen grabs + contrast pass). Not in the GUI. Trạng thái: ◐ PR #123 open, the user decides.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
