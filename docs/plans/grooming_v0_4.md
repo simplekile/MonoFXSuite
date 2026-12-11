@@ -1671,7 +1671,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   `_LAST_SPLIT`, mesh limit); old-scene bake (`territory_bake`, `territory_baked`, baked `owner_div`, Root spread -1);
   old schema migrations (one migration renames old keys). Sandbox test scenes (Helen v01 / edited, Goat,
   helen_density) are re-saved once with the new tool and become the new baselines. 108's bake() fix dropped.
-  Trạng thái: ✅ 114 phase 1 PR #105 merged e67b866, 6c7a5b2 (pytest 1522 after removed tests, accept root_area 22/22, no GUI; baselines re-saved in `t174_rename_round/work`; not merged).
+  Trạng thái: ✅ 114 phase 1 PR #105 merged e67b866, 6c7a5b2 (pytest 1522 after removed tests, accept root_area 22/22, no GUI; baselines re-saved in `t174_rename_round/work`).
 
 - **2026-12-09, overlap as sliders: direction kept, not built now (the user: "ok để vậy đi").** After the user's four
   modes (split / blend / win / add) left gaps, the lead proposed per-lock sliders instead of modes: Strength (claim,
