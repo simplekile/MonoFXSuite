@@ -169,6 +169,12 @@
     {"label": "grooming v14: empty lock, WARN word on the pane", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"},
     {"label": "grooming v14: Publish anyway, white text on PUBLISH_ARMED", "fg": "#ffffff", "bg": "#8a5a12", "kind": "text"},
     {"label": "grooming v14: Regions out of date (WARN) on the window", "fg": "#f5b14c", "bg": "#111113", "kind": "text"},
-    {"label": "grooming v14: Last published (TEXT_LABEL) on the window", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"}
+    {"label": "grooming v14: Last published (TEXT_LABEL) on the window", "fg": "#a3a3ae", "bg": "#111113", "kind": "text"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on PANE", "fg": "#83838e", "bg": "#17171b", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on hover", "fg": "#83838e", "bg": "#1f1f25", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on STACK_BG", "fg": "#83838e", "bg": "#1c1c21", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on SELECTED", "fg": "#83838e", "bg": "#273352", "kind": "ui"},
+    {"label": "grooming v14 live: unticked box edge CHECK_EDGE on selected + hover", "fg": "#83838e", "bg": "#2c395b", "kind": "ui"},
+    {"label": "grooming v14 live: ticked box CHECK_FILL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "ui"}
   ]
 }

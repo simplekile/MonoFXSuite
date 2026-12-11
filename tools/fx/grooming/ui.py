@@ -226,6 +226,11 @@ CHECK_OFF = "#18181d"
 CHECK_ON = "#1f2a45"
 CHECK_MARK = "#5b8cff"
 CHECK_BORDER = "#7c7c88"   # 3:1 on the window (t125's checkbox border)
+# v14 live check (t174, 2026-12-11): a stack row's checkbox on every row background, the selection too. Under Houdini's
+# theme CHECK_BORDER is its fieldButton (Houdini fills its checkboxes with it): as a 1.5 px outline it read 1.6:1 on
+# a row and 1.19:1 on the amber selection. `theme_tokens.palette` sets both from the theme with `ensure`
+CHECK_EDGE = "#83838e"    # an unticked box's outline, 3:1 on PANE, hover, STACK_BG, SELECTED, selected + hover
+CHECK_FILL = "#a3a3ae"    # a ticked box, the same
 # v13 / v14 (the user's pick, 2026-12-10): a 3 px light bar under a picked folder tab or segmented button (Houdini's
 # picked button alone is 1.19:1 against a plain one); `theme_tokens.palette` sets it from checkedFg
 PICKED_BAR = "#9db4ff"
@@ -752,7 +757,7 @@ def _eye_icon(drawn: bool, size: int, color: str) -> QIcon:
     return icon
 
 
-def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False) -> QIcon:
+def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False, selected: bool = False) -> QIcon:
     """v14: a stack row's on / off (a density layer, an effect, a mask) is a checkbox, not an eye: the eye is for
     what the viewport draws. Checked: a light box with a dark tick; faint: on, but its layer / effect is off."""
     icon = QIcon()
@@ -767,7 +772,7 @@ def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False) ->
             QRectF(px * 0.2, px * 0.2, px * 0.6, px * 0.6)
         if on:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(FAINT if faint else TEXT_LABEL))
+            p.setBrush(QColor((FAINT_ON_SELECTED if selected else FAINT) if faint else CHECK_FILL))
             p.drawRoundedRect(box, px * 0.12, px * 0.12)
             pen = QPen(QColor(PANE), max(1.0, 1.8 * ratio))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -783,8 +788,8 @@ def _check_icon(on: bool, size: int, faint: bool = False, ring: bool = False) ->
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(px * 0.03, px * 0.03, px * 0.94, px * 0.94), px * 0.2, px * 0.2)
         else:
-            p.setPen(QPen(QColor(CHECK_BORDER), w))
-            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(CHECK_EDGE), w))
+            p.setBrush(QColor(CHECK_OFF))   # Houdini's own box fill, the edge 3:1 on every row background
             p.drawRoundedRect(box.adjusted(w / 2, w / 2, -w / 2, -w / 2), px * 0.12, px * 0.12)
         p.end()
         pm.setDevicePixelRatio(ratio)
@@ -1017,6 +1022,8 @@ class _RowDelegate(QStyledItemDelegate):
         if eye and eye[1] == FAINT and self._tree.is_selected(index) and eye[0] in ("eye", "eye-off", "lock"):
             name, _c, px = eye   # 3:1 on the selection too
             icon = _eye_icon(name == "eye", px, FAINT_ON_SELECTED) if name != "lock" else                 _fixed_icon("lock", px, FAINT_ON_SELECTED)
+        if eye and eye[0] == "check" and eye[1] == FAINT and self._tree.is_selected(index):
+            icon = _check_icon(True, eye[2], faint=True, selected=True)   # 3:1 on the selection too
         if index.data(ROLE_QUIET) and not (self._tree.is_hovered(index) or self._tree.is_selected(index)):
             return
         size = self._tree.z.px(16)

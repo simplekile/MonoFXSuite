@@ -2478,6 +2478,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     one key (`section_whole` sets key 1); several keys or a drawn outline show their words, and "Edit in Section
     shape…" opens the editor (the row's old click). Viewport color: Hair color (none, = Reset when set here), the
     presets with swatches, Custom / mixed as a label, Custom… (the modeless colour dialog).
+    Live check (t174, Houdini 22, UI 1 and 1.5, sandbox `panel_p3/live`): under Houdini's default theme the
+    selected row is its amber (`SELECTED` = the theme's highlight, #755400); the blue the user kept is the panel's
+    own palette, seen offscreen and outside Houdini. A stack row's unticked box was a 1.5 px outline in fieldButton
+    (1.6:1 on a row, 1.19:1 on the amber): it is now Houdini's fill with a `CHECK_EDGE` outline and a ticked box
+    `CHECK_FILL`, both `ensure`d to 3:1 on every row background (`theme_tokens._ROWS`), 3.5:1 measured live.
 - v0.4 root areas ("Territory" in the code) W2 (2026-12-08, plan `docs/plans/grooming_territory.md` "W2 kết quả"; sandbox `tests/t155_territory_w2/`):
   the split is the Territory rule, on the node in `apps/houdini/grooming_territory.py` (the adapter's `split_regions` /
   `update_regions` call it). The notes above on Influence, Max reach, the mesh limit, `_shrink_given`, Overlap,

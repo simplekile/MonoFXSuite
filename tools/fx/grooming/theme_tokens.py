@@ -132,6 +132,11 @@ def derive(P: dict[str, str]) -> dict[str, str]:
     return t
 
 
+def _ROWS(t: dict[str, str]) -> list[str]:   # noqa: N802
+    """Every background a tree row is drawn on: the pane, hover, a stack row, the selection, selected + hover."""
+    return [t["view"], t["hover"], t["viewAlt"], t["sel"], mix(t["sel"], t["fg"], 0.08)]
+
+
 def palette(t: dict[str, str]) -> dict[str, str]:
     """The tokens under the names the panel's modules paint with (module globals of ui, ui_look, ui_stack, ...)."""
     pal = {
@@ -152,6 +157,9 @@ def palette(t: dict[str, str]) -> dict[str, str]:
         "FTAB_ON": t["button"], "FTAB_ON_FG": t["buttonFg"], "FTAB_OFF": t["surfaceHigh"],
         "CHECK_OFF": t["fieldButton"], "CHECK_ON": t["checkedBase"], "CHECK_MARK": t["checkedFg"],
         "CHECK_BORDER": t["fieldButton"],
+        # t174 live check: a stack row's checkbox, 3:1 on every row background (fieldButton alone: 1.6:1, amber 1.19:1)
+        "CHECK_EDGE": ensure(t["fieldButton"], _ROWS(t), 3.0, t["fg"]),
+        "CHECK_FILL": ensure(t["label"], _ROWS(t), 3.0, t["fg"]),
         # v13 / v14: the light bar under a picked folder tab / segmented button
         "PICKED_BAR": ensure(t["checkedFg"], [t["button"], t["view"]], 4.5, t["fg"]),
     }

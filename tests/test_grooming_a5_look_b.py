@@ -41,6 +41,20 @@ def test_derive_keeps_the_a5_guards(roles) -> None:
         assert all(TT.ratio(t["st_warn"], b) >= 3.0 for b in (t["bg"], t["view"], t["sel"]))
     # every palette name the panel paints with gets a colour
     assert set(TT.palette(t)) <= set(TT.PALETTE_NAMES)
+    # t174 live check: a stack row's checkbox reads 3:1 on every row background, the selection too
+    pal = TT.palette(t)
+    rows = [t["view"], t["hover"], t["viewAlt"], t["sel"], pal["SELECTED_HOVER"]]
+    assert all(TT.ratio(pal[k], b) >= 3.0 for k in ("CHECK_EDGE", "CHECK_FILL") for b in rows)
+
+
+def test_stack_checkbox_on_houdinis_amber_selection() -> None:
+    """t174 live check (Houdini 22's default theme, measured in the window): the selection is #755400 and fieldButton
+    #474e62; the unticked box's outline in fieldButton read 1.19:1 there and 1.6:1 on a row."""
+    t = TT.derive(dict(DARK, highlightSurface="#755400", viewSurface="#2f2f2f", fieldButton="#474e62"))
+    pal = TT.palette(t)
+    assert t["sel"] == "#755400"
+    for b in (t["view"], t["sel"], pal["SELECTED_HOVER"]):
+        assert TT.ratio(pal["CHECK_EDGE"], b) >= 3.0 and TT.ratio(pal["CHECK_FILL"], b) >= 3.0
 
 
 def test_apply_rebinds_the_palette_names_and_restores_them() -> None:
