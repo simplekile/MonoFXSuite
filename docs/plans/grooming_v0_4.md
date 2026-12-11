@@ -1489,7 +1489,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   Then, still in the user's test: X-ray off had no effect in Edit points (`points_view.view_rule` forced Strong in
   the Edit step); 118 PR #109: X off in Edit shows the whole groom as Select does, X on stays Strong; pytest 1535.
   Trạng thái: ◐ PR #109 not merged. The panel's poll raised IndexError in `_value_and_source` (a lock selection
-  whose ids are all gone), again and again: 119 on it. Trạng thái: ◐ 119. The test scene is now
+  whose ids are all gone), again and again: `poll_spine` ran before the refresh, so after an undo took a
+  picked lock away properties read gone ids. 119 PR #110: `_drop_gone_locks` at the start of `properties` and in
+  `_show_tool_change`, `_value_and_source` safe on none; pytest 1536 (2 new, red before). Trạng thái: ◐ PR #110 not
+  merged. The shading part gets its own section (the user, with a screenshot of the view bar's Lock color chip):
+  120, mockups first. Trạng thái: ◐ 120 waits on the user's pick. The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
