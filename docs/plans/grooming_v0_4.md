@@ -1567,7 +1567,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   profile in any direction, several sheets from one line, rim flick. Helen has no part. ~15-17 gestures of shells +
   ~61 strokes. Trạng thái: ✅ t183; ○ the user decides. The user: gravity-draped hair is the main case, and Helen's hair in this pose is
   draped, not floating (t183's "underwater" was 124's wrong reading): so a gravity-draped back sheet still missed by
-  p50 21-37 mm; it has to widen (14 -> 70 cm) and bend back along her (15-57 deg), in two rows. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  p50 21-37 mm; it has to widen (14 -> 70 cm) and bend back along her (15-57 deg), in two rows. The user: the sheet's bend is
+  set by hand, no body input and no automatic fit to the body. 124's draft (t182, scalp-offset shell images) is reference only. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
