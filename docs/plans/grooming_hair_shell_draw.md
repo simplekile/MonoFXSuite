@@ -31,7 +31,7 @@ lock) and P3 (Smooth, handle count, Pen lock) fold in here (section 7).
 | D3 Make a sheet | Line across, drag down, corners, 4 bend handles, more sheets from one line | Helen back sheets from clicks: back p95 within 1 mm of t184 | ○ |
 | D4 Draw on a shell | Stroke lands on the picked shell, + / -, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3) | accept: strokes on cap and sheet, points inside the head 0, drawn vs asked gap | ○ |
 | D5 Locks follow | Shell binding per handle, edit a shell -> bound locks follow, Detach, Redraw rebinds | accept: move a corner, bound locks move by the same, unbound ones do not | ○ |
-| D6 Open points | Whatever section 10 decides (cap-to-sheet join, 3D handles, Bend outward) | per item | ○ |
+| D6 Open points | Whatever section 10 decides (3D handles, Bend outward; no cap-to-sheet join) | per item | ○ |
 | D7 GUI check | Secondary monitor, the user's OK: keys, drag, list, look | report with grabs | ○ |
 
 ## 1. The artist's tasks
@@ -243,6 +243,20 @@ The root stays where it is on the scalp, and the root ramp is recomputed.
 
 ## 10. Open points: options, recommendation first
 
+**Decided (the user, 2026-12-12, in session 124):**
+- Mockup **A**: a shell list above the lock tree, and − Layer + in the Draw strip.
+- (b) **No join between the cap and a sheet.** A stroke past the cap's edge goes on in its last direction (section
+  6); the base locks' ends that lift 4-7 cm at the nape are drawn, not carried by a shell. "Join to cap" (option 1
+  below) is turned down; the hop of option 2 stays only as section 6 has it.
+- Layer: **+ / − and a height readout**, no layer numbers.
+- Look: **the picked shell at 20 % with a rim, the others at 8 %**.
+- (a) **Not Alt + click**: Alt drives Houdini's camera. Picking a shell stays in the list; a viewport pick needs its
+  own key (number keys 1, 2, 3 by list order, or hold a free key and click), to be checked in Houdini. Open.
+- + / − changes only the layer new strokes go on; drawn locks never move with it. Whether drawn locks follow a
+  **shell edit** (corner, bend handle, profile key) is still the user's to confirm (section 8). Open.
+- (c) and (d): open.
+
+
 **(a) Naming and picking sheets where two meet.** On Helen the "inner" sheet carried 14 of 20 locks, the centre ones
 included, as a U around the sides; the "outer" one was a flat band at the back centre. Both start at the same nape
 line.
@@ -259,7 +273,7 @@ line.
 
 **(b) The cap-to-sheet step at the nape.** The base locks' ends come down to the nape and lift 4-7 cm off the scalp
 there (y ≈ 1.56, z ≈ −0.08). Their last 20 % is 26 / 45 mm off any layer.
-1. **Join to cap** on a sheet (recommended).
+1. **Join to cap** on a sheet (was recommended; turned down by the user).
    - The sheet's line sits on the cap's outer layer, not on the scalp.
    - The cap's profile blends into the sheet over a **Join** band, 4 cm above the line by default.
    - A stroke crosses from the cap onto the sheet with no edge.
