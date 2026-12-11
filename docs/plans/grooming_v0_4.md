@@ -1515,8 +1515,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   right-hand column, Shift+click a group range upward selects only the last group -> 121 PR #114 2b39b83: a drag
   from the Strands column rubber-band selects (the name column still drags rows; the selection is sent once, on
   release); several groups (or groups with locks) become every lock of them, group rows lit; a group passed over by a
-  lock-to-lock range counts as passed only. pytest 1549 (3 new red before). Not in the GUI. Trạng thái: ◐ PR #114 not
-  merged. The test scene is now
+  lock-to-lock range counts as passed only. pytest 1549 (3 new red before). Not in the GUI. Trạng thái: ✅ PR #114
+  merged (the user). The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
