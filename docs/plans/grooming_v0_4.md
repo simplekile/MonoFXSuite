@@ -1545,7 +1545,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   measured): top P1 strokes over the skin (today every point after the root is on a view plane through the root, so a
   front stroke crown -> cheek goes through the skull), P2 live lock while drawing, P3 smooth + handle count + Pen lock
   (note 47), P5 new lock takes after its neighbour, P4 mirror X; stopgap P9 warn when hair lands inside the head.
-  Trạng thái: ✅ review; ○ the user picks directions (4 open questions in its section 6). 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
+  Trạng thái: ✅ review; ○ the user picks directions (4 open questions in its section 6).
+  The user's direction (2026-12-12), replacing P1: strokes land on a precomputed hair shell (the hairstyle's frame,
+  with whorls, parts, rise / out / in); + / - offset the shell to pick the layer; the root stays on the scalp. Draw is
+  mainly for grooming from scratch (no hair-card mesh), so the shell's form cannot come from a hair mesh. Lead's
+  probe: a VDB shell of Helen's 196k-prim card mesh cooks < 0.1 s at 5 mm. Offset by SDF level; grooves fill in as it
+  grows. Sent to 124: shell source without a mesh (procedural from scalp + whorls + parts + volume controls / an
+  optional blockout mesh / grown from drawn locks), interaction, 2-3 mockups, optional hython spike.
+  Trạng thái: ◐ 124 design. 122 (stopped by the user mid-turn) waited on the user (tree click flashes: pane focus moving is the lead).
   Sessions 118, 119, 120 archived (the user; PRs #109, #110, #111, #113 merged).
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
   on the check build 0791f4e and on the same build without round 4 (24da144 + main a63f5c9). Only one regression of
