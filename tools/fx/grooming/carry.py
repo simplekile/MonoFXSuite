@@ -184,6 +184,23 @@ def fits(hair: Bound, outline: Bound) -> bool:
     return bool(np.percentile(r, FIT_SHARE) <= FIT_ACROSS)
 
 
+STRAND_MODES = ("hair_preview", "hair")   # the displays whose drag preview draws the lock's strands
+
+
+def lock_mode(lock_display, group_display, node_mode: str) -> str:
+    """The Display a lock is drawn in: its own, else its group's, else the node's (the network's rule)."""
+    return lock_display or group_display or node_mode
+
+
+def shows_strands(mode: str) -> bool:
+    """t175 (the user, moving a lock in Mesh display: "the guide preview still shows, and it does not match the mesh
+    preview"): a drag preview draws what the lock's display shows. Mesh and Guide display grow no hair, so the cache's
+    strands are from the lock's last hair cook, an older shape: they passed `fits` (it judges against the outline's
+    widest half-size, so strands a width off a thin tip still fit) and floated beside the carried mesh. Only Hair and
+    Hair preview draw strands; the others draw the spine and the made outline."""
+    return mode in STRAND_MODES
+
+
 def pick_strands(counts, n: int = PREVIEW_STRANDS):
     """Indices of `n` curves spread evenly over `counts` curves (all when fewer)."""
     np = _np()

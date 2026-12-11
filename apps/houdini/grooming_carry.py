@@ -7,7 +7,7 @@ the other locks and the panel's refresh wait for it. `DragPreview.update` costs 
 once, a tick ~2-4 ms) where a live write cooked the groom (0.2-0.3 s a tick, and the split with it in the state).
 
 Strands come from the per-lock cache (the state the lock was last cooked in: full hair, preview or a drag's), never
-cooked for this; a lock with none cached shows its spine and outline only."""
+cooked for this; a lock with none cached, or drawn in Mesh / Guide display (t175), shows its spine and outline only."""
 from __future__ import annotations
 
 import hou
@@ -91,17 +91,21 @@ def _outline(node, lid: int):
 class DragPreview:
     """The dragged locks bound to their spines once; `geometry(...)` places them for a tick (node space)."""
 
-    def __init__(self, node, lock_ids, strands: bool = True):
+    def __init__(self, node, lock_ids, strands: bool | None = None):
+        """`strands` None: a lock's strands only where its display draws hair (`carry.shows_strands`, t175: Mesh and
+        Guide display show the spine and the outline); True / False: every lock / none."""
         from apps.houdini import grooming_adapter as ga
         np = _np()
         self.locks: dict = {}
         spines = ga.lock_spines(node, list(lock_ids))
+        modes = ga.display_modes(node, list(spines)) if strands is None else {}
         for lid, rec in spines.items():
             S = np.asarray(rec["spine"]["P"], dtype=np.float64)
             A = np.asarray(rec["spine"]["axis"], dtype=np.float64)
             OP, OT = _outline(node, lid)
             outline = carry.bind(OP, S, A)
-            hair = bound_strands(node, lid, S, A, outline) if strands else carry.bind(np.zeros((0, 3)), S, A, [])
+            want = strands if strands is not None else carry.shows_strands(modes.get(int(lid), "hair"))
+            hair = bound_strands(node, lid, S, A, outline) if want else carry.bind(np.zeros((0, 3)), S, A, [])
             self.locks[int(lid)] = {"S": S, "A": A, "hair": hair, "outline": outline, "tris": OT}
         self._templates()
 

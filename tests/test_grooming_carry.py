@@ -121,3 +121,15 @@ def test_strands_of_another_shape_do_not_fit_the_lock():
     assert carry.fits(carry.bind(X, old, lines=counts), carry.bind(_lock(old)[2], old))
     # nothing to judge by: they fit
     assert carry.fits(carry.bind(X, now, lines=counts), carry.bind(np.zeros((0, 3)), now))
+
+
+def test_strands_show_only_where_the_display_draws_hair():
+    """t175 (the user, Mesh display: "the guide preview still shows while moving, and it does not match the mesh
+    preview"): a drag draws a lock's strands only in Hair / Hair preview display; Mesh and Guide display draw what
+    they show (spine and outline), never the cache's strands of an older shape."""
+    assert carry.shows_strands("hair") and carry.shows_strands("hair_preview")
+    assert not carry.shows_strands("mesh") and not carry.shows_strands("guide")
+    # the lock's own Display, else its group's, else the node's (the network's rule)
+    assert carry.lock_mode(None, None, "mesh") == "mesh"
+    assert carry.lock_mode(None, "hair", "mesh") == "hair"
+    assert carry.lock_mode("mesh", "hair", "hair") == "mesh"
