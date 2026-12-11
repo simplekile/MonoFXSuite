@@ -187,7 +187,8 @@ viewport while making a cap, making a sheet and drawing (section 11).
   the ray hits another shown shell further on, the stroke goes onto it. This is how a base lock can run from the cap
   onto the back sheet; open point (b) decides whether that hop is the whole answer.
 - **On: Skin** is layer 0 of the cap with no part. **On: View plane** is today's rule.
-- **Alt + click** on a lock takes its shell and layer (an eyedropper); Alt + click on a shell picks it.
+- **J** over a lock takes its shell and layer (an eyedropper); **J** over a shell picks it (section 10 (a)). No
+  click: Alt is Houdini's camera.
 
 ## 7. Folding in t181's P2 and P3
 
@@ -250,8 +251,13 @@ The root stays where it is on the scalp, and the root ramp is recomputed.
   below) is turned down; the hop of option 2 stays only as section 6 has it.
 - Layer: **+ / − and a height readout**, no layer numbers.
 - Look: **the picked shell at 20 % with a rim, the others at 8 %**.
-- (a) **Not Alt + click**: Alt drives Houdini's camera. Picking a shell stays in the list; a viewport pick needs its
-  own key (number keys 1, 2, 3 by list order, or hold a free key and click), to be checked in Houdini. Open.
+- (a) **Not Alt + click**: Alt drives Houdini's camera. Number keys are taken too (Houdini 22's
+  `HotkeyDefaultBindings.json`: 1 objects, 2-5 point / edge / prim / vertex selection, 9 groups, 6-9 saved views,
+  Ctrl+1-4 viewport layouts). Proposed, the user to confirm: the panel's Shells list is the main way; in the viewport
+  **J** with the cursor over a shell picks it, J again at the same spot picks the next shell under the cursor, J over
+  a lock picks that lock's shell and layer. J is bound only in Houdini's first-person view state, so it is free while
+  the grooming state runs, as L / B / U are today. M and O are free the same way, if J reads badly. A press, not a
+  held key + click: a click in Draw starts a stroke. To be checked in the GUI (D7).
 - + / − changes only the layer new strokes go on; drawn locks never move with it. Whether drawn locks follow a
   **shell edit** (corner, bend handle, profile key) is still the user's to confirm (section 8). Open.
 - (c) and (d): open.
@@ -265,8 +271,8 @@ line.
      sides", "Bangs", "Left side". The artist can rename.
    - Strokes land on the picked sheet even where the other is in front of it. The other is drawn at 8 % so the
      artist sees the crossing.
-   - Alt + click on a shell, or a repeat Alt + click at the same spot, picks it or cycles through the shells under
-     the cursor.
+   - J with the cursor over a shell picks it; J again at the same spot cycles through the shells under the cursor
+     (see "Decided" above).
 2. Whatever sheet the ray hits first: no picking, but the stroke jumps between sheets where they cross near the nape.
 3. Names "Inner / Outer" by order: matches the user's words, but t184 shows they are not what the sheets turn out to
    be.
@@ -363,7 +369,7 @@ while drawing").
   - `undo`: each gesture is one step;
   - `byteq`: a scene without shells keeps its output byte for byte.
 - **GUI** (secondary monitor, only with the user's OK):
-  - the keys (`=`, `Shift+=`, `-` in Draw), the drags, Alt + click;
+  - the keys (`=`, `Shift+=`, `-` in Draw), the drags, J to pick a shell;
   - the list;
   - the look at 400 / 760 / 1100 px;
   - grabs from `grab_offscreen.py` and the contrast check (dcc-panel-design).
