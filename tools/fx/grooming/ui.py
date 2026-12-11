@@ -3408,7 +3408,7 @@ class GroomingUI(QWidget):
             return
         self._in_place = self._settings_in_place(props)   # the GUI check reads it
         if self._in_place:
-            SH.refresh_page(self)   # t177: an undo of a look change reaches the Shading tab too
+            SH.refresh_page(self, props.get("shade"))   # t177: the Shading tab's values too
             return
         scroll = self._scroll.verticalScrollBar().value()
         self._clear_props()
@@ -4016,9 +4016,12 @@ class GroomingUI(QWidget):
     def shade_overlay(self) -> float:
         return self._shade_overlay
 
-    def refresh_shade_look(self) -> None:
-        """t177: the Shading tab's look rows as the node has them (after a look write)."""
-        SH.refresh_page(self)
+    def refresh_shade_look(self, shade: dict | None = None) -> None:
+        """t177: the Shading tab's rows after a write of the node's look (All locks), set in place."""
+        SH.refresh_page(self, shade)
+        shown = getattr(self, "_props_shown", None)
+        if shade is not None and isinstance(shown, dict) and "shade" in shown:
+            self._props_shown = dict(shown, shade=shade)   # the next refresh compares with what is on screen
 
     def set_shade_overlay(self, amount: float) -> None:
         """The lock colour over the hair colour, saved for this user and sent to the node (no undo step)."""

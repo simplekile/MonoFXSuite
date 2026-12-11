@@ -108,11 +108,25 @@ SHADE_LOOK: dict[str, tuple[str, object, float, float]] = {
     "shade_tip_light": ("Tip lightness", 1.35, 0.5, 2.0),
     "shade_random": ("Random", 0.1, 0.0, 0.5),
     "shade_rough": ("Roughness", 0.35, 0.0, 1.0),
-    "shade_rough_rand": ("Roughness random", 0.1, 0.0, 0.5),
-    "shade_rough_min": ("Roughness min", 0.2, 0.0, 1.0),
+    "shade_rough_rand": ("Rough random", 0.1, 0.0, 0.5),
+    "shade_rough_min": ("Rough min", 0.2, 0.0, 1.0),
     "shade_metallic": ("Metallic", 1.0, 0.0, 1.0),
     "shade_reflect": ("Reflect", 0.5, 0.0, 1.0),
 }
+# t177 (the user's pick, 2026-12-11): every look setting but the colour may be set on a group or a lock (Settings'
+# rule: lock > group > the node's look, which is All locks'). The colour ones reach each strand as attributes; the
+# material ones cannot (the viewport reads no per-strand roughness), so a group / lock with its own material takes one
+# of SHADE_SETS - 1 more sets of SHADE_MATERIALS materials (set 0 is the groom's). Its parms are `<key>_s<n>`,
+# -1 = the groom's value
+SHADE_SETS = 8
+SHADE_COLOR_KEYS = ("shade_root_dark", "shade_root_len", "shade_tip_light", "shade_random")
+SHADE_MATERIAL_KEYS = ("shade_rough", "shade_rough_rand", "shade_rough_min", "shade_metallic", "shade_reflect")
+
+
+def shade_set_parm(key: str, n: int) -> str:
+    return f"{key}_s{n}"
+
+
 NEARBY_CM = 3.0               # as the t164 sheet's Nearby tiles the user picked from
 CLUMP_ID_STRIDE = 100_000      # clump_id = lock_id x this + hairclump's clump: clumped per lock, unique per groom
 

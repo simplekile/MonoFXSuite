@@ -7,8 +7,19 @@ from __future__ import annotations
 
 from tools.fx.grooming import config, model
 
-SEL_GROUP, SEL_LOCKS = "group", "locks"   # controller's selection kinds
+SEL_DEFAULTS, SEL_GROUP, SEL_LOCKS = "defaults", "group", "locks"   # controller's selection kinds
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
+SHADE_TIPS = {
+    "shade_root_dark": "How dark the hair is at the root (0 black, 1 no darker)",
+    "shade_root_len": "How far up the strand the root darkness reaches (share of the strand's length)",
+    "shade_tip_light": "Tip brightness against the hair color (1: the same)",
+    "shade_random": "A random brightness per strand",
+    "shade_rough": "The material's roughness: low is a sharp highlight",
+    "shade_rough_rand": "A random roughness per strand (five materials, stepped)",
+    "shade_rough_min": "The lowest roughness a strand gets from the random",
+    "shade_metallic": "Metallic: the highlight takes the hair color",
+    "shade_reflect": "How strong the highlight is",
+}
 VIEWPORT_COLOR_TIP = ("The hair color this lock draws in while Shade is on (a group's reaches its locks; none = the"
                       " groom's hair color). View only: never in the hair or the publish")
 
@@ -63,7 +74,7 @@ class ShadeMixin:
             return False
         refresh = getattr(self.view, "refresh_shade_look", None)   # t177: the Shading tab shows what the node has
         if refresh is not None:
-            refresh()
+            refresh(self.shade_props(self.data(), {}).get("shade"))
         if changed and not self.shade_on():
             self.view.set_message("Hair look set; it shows while Shade is on")
         return True
@@ -78,15 +89,20 @@ class ShadeMixin:
             self.set_shade_overlay(overlay())
         self.show_shade()
 
-    # ---- schema 13: a lock's / group's Viewport color ----
+    # ---- t177: the Shading tab, the look by level (All locks = the node's, group / locks = groom_data) ----
     def shade_props(self, data: model.GroomData, props: dict) -> dict:
-        """The Settings tab's Viewport color row, for a group or locks (lock > group > none; All locks has none)."""
+        """props["shade"] for the Shading tab: the level, its rows as Settings rows (lock > group > All locks) and
+        the colour; plus the schema 13 "viewport_color_row" for a group or locks (All locks has the node's colour)."""
         kind, ids = self.selection
+        if kind not in (SEL_GROUP, SEL_LOCKS, SEL_DEFAULTS):
+            return props
+        groom = self.shade_look()
         if kind == SEL_GROUP:
             g = data.group(ids[0])
             own = model.clean_viewport_color((g.overrides if g is not None else {}).get(model.VIEWPORT_COLOR_SETTING))
             props["viewport_color_row"] = {"value": own, "source": "", "own": own is not None, "mixed": False,
                                            "tip": VIEWPORT_COLOR_TIP}
+            props["shade"] = self._shade_rows(data, kind, [g] if g is not None else [], groom)
         elif kind == SEL_LOCKS:
             locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
             if not locks:
@@ -98,7 +114,136 @@ class ShadeMixin:
             source = "" if all(owns) else ((g.name or g.id) if g is not None and vals[0] is not None else "")
             props["viewport_color_row"] = {"value": vals[0], "source": source, "own": any(owns), "mixed": mixed,
                                            "tip": VIEWPORT_COLOR_TIP}
+            props["shade"] = self._shade_rows(data, kind, locks, groom)
+        else:
+            props["shade"] = self._shade_rows(data, kind, [], groom)
         return props
+
+    def _shade_rows(self, data: model.GroomData, kind: str, items: list, groom: dict) -> dict:
+        """One row spec per look key, the shape `_SettingRow` takes. All locks: the node's value, Reset while it is
+        not the default. A group: its own, else All locks'. Locks: own > group > All locks, mixed / "set on N of M"."""
+        rows = []
+        for key in model.SHADE_LOOK_KEYS:
+            label, default, lo, hi = config.SHADE_LOOK[key]
+            spec = {"key": key, "label": label, "unit": "", "range": (lo, hi), "tip": SHADE_TIPS.get(key, ""),
+                    "source": "defaults", "source_name": "All locks", "mark": "", "mixed": False}
+            if kind == SEL_DEFAULTS:
+                v = float(groom.get(key, default))
+                spec.update(value=v, resettable=abs(v - float(default)) > 1e-6, source="default",
+                            source_name="the tool's default")
+            elif kind == SEL_GROUP:
+                own = model.clean_shade_look((items[0].overrides if items else {}).get(model.SHADE_LOOK_SETTING))
+                v = own.get(key, float(groom.get(key, default)))
+                spec.update(value=v, resettable=key in own, mark="own" if key in own else "")
+            else:
+                vals, n_own, group_set = [], 0, ""
+                for lk in items:
+                    own = model.clean_shade_look(lk.overrides.get(model.SHADE_LOOK_SETTING))
+                    n_own += key in own
+                    vals.append(data.resolve_shade_look(lk.id).get(key, float(groom.get(key, default))))
+                    g = data.group(lk.group)
+                    if key not in own and g is not None and key in model.clean_shade_look(
+                            g.overrides.get(model.SHADE_LOOK_SETTING)):
+                        group_set = group_set or (g.name or g.id)
+                mark = ("own" if n_own == len(items) else "some" if n_own else "group" if group_set else "")
+                spec.update(value=vals[0], mixed=any(abs(v - vals[0]) > 1e-6 for v in vals[1:]),
+                            resettable=n_own > 0, mark=mark, set_on=(n_own, len(items)),
+                            source="group" if group_set else "defaults", source_name=group_set or "All locks")
+            rows.append(spec)
+        sets, _of, over = data.shade_material_sets()
+        legend = []
+        if kind != SEL_DEFAULTS:   # the marks in words, as on Settings; what no level sets is All locks'
+            here = "this group" if kind == SEL_GROUP else "this lock"
+            legend = ([("own", "set on all of them"), ("some", "on some of them")]
+                      if any(r["mark"] == "some" for r in rows) else [("own", f"set on {here}")])
+            if kind == SEL_LOCKS:
+                legend.append(("group", "set on its group"))
+            legend[-1] = (legend[-1][0], legend[-1][1] + "; the rest come from All locks")
+        return {"level": kind, "rows": rows, "legend": legend, "color": tuple(groom.get("shade_color", config.SHADE_LOOK["shade_color"][1])),
+                "sets_used": len(sets), "over": [lid for lid in over]}
+
+    def _look_levels(self, data: model.GroomData) -> list[dict]:
+        """The overrides dicts the Shading tab writes for the selection (a group, or every selected lock)."""
+        kind, ids = self.selection
+        if kind == SEL_GROUP:
+            return [self._ensure_group(data, ids[0]).overrides]
+        if kind == SEL_LOCKS:
+            return [lk.overrides for lk in (data.lock(i) for i in ids) if lk is not None]
+        return []
+
+    def set_shade_value(self, key: str, value: float) -> bool:
+        """One look setting on the selection's level, one undo step: All locks = the node's look, a group / locks =
+        their own (groom_data)."""
+        if key not in model.SHADE_LOOK_KEYS:
+            raise ValueError(f"not a hair look setting: {key}")
+        if self.selection[0] == SEL_DEFAULTS:
+            return self.set_shade_look(**{key: float(value)})
+        clean = model.clean_shade_look({key: value})
+        if not clean:
+            raise ValueError(f"{key}: not a finite number")
+
+        def change(data: model.GroomData):
+            hit = False
+            for lv in self._look_levels(data):
+                look = dict(lv.get(model.SHADE_LOOK_SETTING) or {})
+                if look.get(key) != clean[key]:
+                    look[key] = clean[key]
+                    lv[model.SHADE_LOOK_SETTING] = look
+                    hit = True
+            return None if hit else False
+        label = config.SHADE_LOOK[key][0]
+        ok = self._edit(f"{UNDO_PREFIX}{label} on {self._label_target()}", change)
+        if ok:
+            self._say_look(f"{label} set on {self._label_target()}")
+        return bool(ok)
+
+    def reset_shade_value(self, key: str) -> bool:
+        """Back to the level above (All locks: the tool's default), one undo step; nothing set writes nothing."""
+        if self.selection[0] == SEL_DEFAULTS:
+            return self.set_shade_look(**{key: config.SHADE_LOOK[key][1]})
+
+        def change(data: model.GroomData):
+            hit = False
+            for lv in self._look_levels(data):
+                look = dict(lv.get(model.SHADE_LOOK_SETTING) or {})
+                if look.pop(key, None) is not None:
+                    hit = True
+                    if look:
+                        lv[model.SHADE_LOOK_SETTING] = look
+                    else:
+                        lv.pop(model.SHADE_LOOK_SETTING, None)
+            return None if hit else False
+        label = config.SHADE_LOOK[key][0]
+        ok = self._edit(f"{UNDO_PREFIX}reset {label} on {self._label_target()}", change)
+        if ok:
+            self._say_look(f"{label} reset on {self._label_target()}")
+        return bool(ok)
+
+    def reset_selection_look(self) -> bool:
+        """Reset look: All locks puts the node's look back to the defaults; a group / locks drop their own look and
+        Viewport color (one undo step)."""
+        if self.selection[0] == SEL_DEFAULTS:
+            return self.reset_shade_look()
+
+        def change(data: model.GroomData):
+            hit = False
+            for lv in self._look_levels(data):
+                for k in (model.SHADE_LOOK_SETTING, model.VIEWPORT_COLOR_SETTING):
+                    hit = lv.pop(k, None) is not None or hit
+            return None if hit else False
+        ok = self._edit(f"{UNDO_PREFIX}reset look on {self._label_target()}", change)
+        if ok:
+            self._say_look(f"Look reset on {self._label_target()}: it follows its group / All locks again")
+        return bool(ok)
+
+    def _say_look(self, text: str) -> None:
+        """The result line after a group / lock look edit: every material set taken, or Shade off, said too."""
+        over = self.data().shade_material_sets()[2]
+        if over:
+            self.view.set_message(f"{text}; every material set is taken ({config.SHADE_SETS - 1}): {len(over)} locks"
+                                  " draw with All locks' material", warn=True)
+        else:
+            self.view.set_message(text + ("" if self.shade_on() else "; it shows while Shade is on"))
 
     def set_viewport_color(self, rgb) -> bool:
         """Set the selection's own Viewport color (a group, or every selected lock), one undo step; None resets it."""

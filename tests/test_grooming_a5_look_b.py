@@ -397,9 +397,9 @@ def test_v14_cross_section_and_viewport_color_are_dropdowns(app, prefs) -> None:
         c.select_locks([1])
         app.processEvents()
         combos = {b.accessibleName(): b for b in ui._props_widget.findChildren(QComboBox)}
-        sec, col = combos["Section shape"], combos["Viewport color"]
+        sec, col = combos["Section shape"], combos["Hair color"]   # t177: the Viewport color on Shading, as Hair color
         assert sec.currentText() == "Auto" and sec.itemText(sec.count() - 1).startswith("Edit in Section shape")
-        assert col.currentText() == "Hair color"
+        assert col.currentText() == "Inherited"
         name = SHD.HAIR_PRESETS[0][0]
         fired = []
         ui._fire, real = (lambda *a: fired.append(a)), ui._fire
