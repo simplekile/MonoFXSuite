@@ -1462,6 +1462,38 @@ def menu_node_ids() -> set[str]:
     return step_item_ids(STEP_SELECT) | step_item_ids(STEP_EDIT)
 
 
+def _menu_children() -> dict:
+    """{menu id (None: the top level): {ids of its direct children}}; a strip's children are its radio items."""
+    out: dict = {}
+
+    def walk(key, nodes):
+        mine = out.setdefault(key, set())
+        for node in nodes:
+            if node == MENU_SEP:
+                continue
+            mine.add(node[1])
+            if node[0] == "strip":
+                out[node[1]] = {i for i, _t in node[3]}
+            elif node[0] == "menu":
+                walk(node[1], node[3])
+    walk(None, menu_tree())
+    return out
+
+
+def menu_ids() -> list:
+    """The template's submenu and strip ids (each gets its own `onMenuPreOpen` call)."""
+    return [k for k in _menu_children() if k is not None]
+
+
+def menu_own_items(menu: str | None) -> set[str]:
+    """The items `onMenuPreOpen` may write in the call for `menu` (t186): that menu's own direct children; any id
+    that is no submenu or strip is the top level (the template's own name). Houdini 22.0.466 also hands the top-level
+    call a stray `display_hair` (the Display submenu's last toggle); writing "value" to it there segfaulted Houdini
+    on the next right-click, so a call never writes past these."""
+    children = _menu_children()
+    return set(children.get(menu, children[None]))
+
+
 def strip_choice(strip: str, value) -> str | None:
     """The item a radio strip's `onMenuAction` names (Houdini passes the new index; an id is taken too)."""
     items = {HANDLE_STRIP: [f"mode_{m}" for m in HANDLE_STRIP_MODES],
@@ -1731,7 +1763,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "WHORL_SLOTS",
            "LOCK_PANEL_ITEMS", "DISPLAY_ITEMS", "LOCK_MENU_ITEMS", "lock_menu_states", "lock_menu_calls",
            "LESS_HOTKEY", "ISOLATE_HOTKEY", "MENU_HOTKEYS", "menu_tree", "node_label", "menu_hotkey_text",
-           "menu_layout", "menu_node_ids", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
+           "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
            "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",

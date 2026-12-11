@@ -120,6 +120,11 @@ def _menu_groups(data) -> list:
             if gid != config.DELETED_GROUP]
 
 
+# the items `_menu_lock_states` writes: a menu holding none of them skips its data read (t186)
+_LOCK_STATE_ITEMS = frozenset([i for i, _t in pk.VIEW_ITEMS + pk.HAIR_ITEMS]) | pk.LOCK_MENU_ITEMS | frozenset(
+    [pk.MOVE_MENU, pk.WHORL_MENU, pk.WHORL_ADD_MENU, pk.DISPLAY_MENU, pk.SETTINGS_MENU])
+
+
 def _menu_whorls(data) -> list:
     return [{"id": w.id, "name": w.name, "locks": list(w.locks)} for w in getattr(data, "whorls", [])]
 
@@ -1706,6 +1711,13 @@ class PointsTool(object):
             states = kwargs.get("menu_item_states")
             if states is None:
                 return
+            # t186: write only the items this menu holds. Houdini 22.0.466 also hands the top-level call a stray
+            # `display_hair` (the Display submenu's last toggle); "value" written to it there stopped the submenus'
+            # calls and the next right-click segfaulted Houdini.
+            mine = pk.menu_own_items(menu_id)
+            states = {k: states[k] for k in mine if k in states}
+            if not states:
+                return
             for item in pk.menu_node_ids():
                 try:
                     states[item]["visible"] = item in own
@@ -1717,7 +1729,8 @@ class PointsTool(object):
                         states[item]["value"] = bool(pk.STATE.live_hair)
                 except (KeyError, TypeError):
                     pass
-            self._menu_lock_states(states)
+            if not mine.isdisjoint(_LOCK_STATE_ITEMS):
+                self._menu_lock_states(states)
         except Exception:
             _note(traceback.format_exc())
 

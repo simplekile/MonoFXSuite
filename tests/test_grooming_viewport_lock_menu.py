@@ -401,3 +401,49 @@ def test_the_state_passes_every_lock_for_pick_its_group(S, monkeypatch) -> None:
     _state(S, data, hover=("lock", 4)).menu_panel_action("pick_group")
     later[0]()
     assert sent == [[("select", ("group", ("fringe",)))]]
+
+
+# ---------------------------------------------------------------------------
+# t186: the right-click segfault (main 9a48e8a, Houdini 22.0.466)
+# ---------------------------------------------------------------------------
+TOP_MENU = "mono__grooming__0.1_menu"
+
+
+def test_each_menu_owns_its_direct_children() -> None:
+    """`pk.menu_own_items(menu)`: what Houdini lists in that menu's own `onMenuPreOpen` call (measured in GUI Houdini,
+    t186): the top level holds its items, strips and submenus, not their children; a submenu its own; a strip its
+    radio items."""
+    top = pk.menu_own_items(TOP_MENU)
+    assert {"pick_all", "pick_through", pk.HANDLE_STRIP, pk.DISPLAY_MENU, pk.SETTINGS_MENU} <= top
+    assert not top & {"display_hair", "move_0", "whorl_add_0", "mode_move", "live_hair"}
+    assert pk.menu_own_items(pk.DISPLAY_MENU) == {i for i, _t in pk.DISPLAY_ITEMS}
+    assert pk.menu_own_items(pk.WHORL_MENU) == {"whorl_make", pk.WHORL_ADD_MENU, "whorl_remove", "whorl_delete"}
+    assert pk.menu_own_items(pk.HANDLE_STRIP) == {f"mode_{m}" for m in pk.HANDLE_STRIP_MODES}
+    assert pk.menu_own_items(None) == top
+    every = set().union(*(pk.menu_own_items(m) for m in [TOP_MENU] + pk.menu_ids()))
+    assert every == pk.menu_node_ids()
+
+
+@pytest.mark.parametrize("step", [pk.STEP_SELECT, pk.STEP_EDIT])
+def test_a_menus_callback_writes_only_its_own_items(S, monkeypatch, step) -> None:
+    """The segfault: Houdini 22.0.466 hands the TOP-LEVEL `onMenuPreOpen` a stray entry for `display_hair` (the
+    Display submenu's last toggle). Writing "value" to it there stopped the submenus' calls and the next right-click
+    died (Segmentation fault). Each call now writes only the items its own menu holds."""
+    data = _Data([_lock(1), _lock(2)], whorls=WHORLS)
+    monkeypatch.setattr(S, "_ga", lambda: types.SimpleNamespace(read_data=lambda node: data))
+    monkeypatch.setattr(S, "_settings_source", lambda: "")
+    monkeypatch.setattr(S.pk, "STATE", pk.ToolRecord())
+    pk.update(S.pk.STATE, tool=pk.TOOL_POINTS, step=step)
+    st = _state(S, data, picks=[1, 2])
+    st.last_mouse = None
+    for menu in [TOP_MENU] + pk.menu_ids():
+        own = pk.menu_own_items(menu)
+        stray = {"display_hair"} - own if menu == TOP_MENU else set()
+        states = {i: {"enable": -1} for i in own | stray}
+        st.onMenuPreOpen({"menu": menu, "menu_states": {"enable": 1}, "menu_item_states": states})
+        for item in stray:
+            assert states[item] == {"enable": -1}, f"{menu} wrote {item}: {states[item]}"
+        assert all("visible" in states[i] for i in own), menu
+    disp = {i: {} for i in pk.menu_own_items(pk.DISPLAY_MENU)}
+    st.onMenuPreOpen({"menu": pk.DISPLAY_MENU, "menu_states": {}, "menu_item_states": disp})
+    assert disp["display_auto"]["value"] is True        # the tick still comes, in its own menu's call
