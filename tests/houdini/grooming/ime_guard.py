@@ -46,10 +46,11 @@ def _want_keys(QtCore):
 
 
 def probe(ri, QtWidgets, QtCore, parent, where, result: dict):
-    """Generator (yields ms to wait). `where` is a global (logical) point on our own window where the probe field
-    may sit; `result` gets {"mode", "tries": [(mode, text)]}. Raises ImeRewrites when every mode is rewritten."""
+    """Generator (yields ms to wait). `where` is a point in `parent`'s own coordinates where the probe field sits, a
+    child of `parent` (Houdini's main window): UniKey keeps its mode per window, and a probe in a window of its own
+    passed while the main window's keys were rewritten ("]" became "u-horn" in s17, t175 v03_t175c / e). `result`
+    gets {"mode", "tries": [(mode, text, keys_ok)], "pressed"}. Raises ImeRewrites when every mode is rewritten."""
     field = QtWidgets.QLineEdit(parent)
-    field.setWindowFlags(QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.FramelessWindowHint)
     field.setObjectName("monofx_ime_probe")
     field.resize(360, 28)
     field.move(int(where[0]), int(where[1]))
@@ -71,8 +72,8 @@ def probe(ri, QtWidgets, QtCore, parent, where, result: dict):
             del pressed[:]
             field.clear()
             field.raise_()
-            field.activateWindow()
-            field.setFocus()
+            parent.activateWindow()
+            field.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
             yield 400
             yield from _typed(ri, PROBE)
             yield 400

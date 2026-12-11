@@ -666,10 +666,9 @@ def _keys_reach_houdini():
     the run stops here, before any step, with what to do."""
     import ime_guard
     mw = hou.qt.mainWindow()
-    corner = mw.mapToGlobal(QtCore.QPoint(40, 60))
     got = {}
     try:
-        yield from ime_guard.probe(ri, QtWidgets, QtCore, mw, (corner.x(), corner.y()), got)
+        yield from ime_guard.probe(ri, QtWidgets, QtCore, mw, (40, 60), got)
     except ime_guard.ImeRewrites as e:
         check("s0_keys_reach_houdini", False, tries=got.get("tries"), pressed=got.get("pressed"), why=str(e))
         raise ri.Abort(str(e))
