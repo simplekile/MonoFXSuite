@@ -1630,7 +1630,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   2026-12-11, the user ("Đồng ý"): 114's rule (claim c = e / d; sharpness p from the largest 1 / (1 - Edge); share
   f_k = q_k / (q_k + sum (1 - Stack_k x Stack_j) q_j)), so Win next to Add shares by claim (~80 / 20); the root leak
   guard (take_keep / oval_take) applies to Stack 0 + Edge 1 locks (Split, Win); Strength mask later (slider only now).
-  Trạng thái: ◐ 114 phase 2.
+  Built (114 2d02836 on PR #105): presets Add = Stack 1, Blend (1, 0, 0), Split (1, 1, 0), Win (4, 0, 0); the guard
+  reads "Stack 0 and (Edge 1 or Strength > 1)" so it covers Win (Edge 0); an old Exclusive On becomes (4, 1, 0),
+  "Custom"; schema 15; panel Preset row + sliders, "Custom" / "mixed", one undo step. Every lock Add = phase 1 byte for
+  byte on the 4 sandbox scenes (one unreproduced difference on helen_density_hand under load). pytest 1522, accept
+  root_area 22/22, contrast 4/4, no GUI. Trạng thái: ✅ 114 phase 2 (2d02836, PR #105 not merged).
 
 - **2026-12-09, 109 done (`claude/grooming-edit-speed-9a4a90` 0a022bc, not pushed).** Dense Helen (rail locks) edits
   0.95-1.31 -> 0.57-0.74 s (hython, median of 3): `lock_keys` stringified `rail_d` 3x per lock, `strand_smooth` looked
