@@ -1580,3 +1580,29 @@ def test_split_based_numbers_read_as_pending_while_the_split_catches_up(env) -> 
     c.poll()
     assert not any(r.get("pending") for r in view.tree)
     assert dict(view.props["measured"])["Strands"] == "1,000"
+
+
+def test_a_selection_naming_gone_locks_never_raises_in_properties_or_the_tool_change(env) -> None:
+    """An undo removed the picked lock before the poll's refresh: poll_spine -> _show_tool_change built the
+    properties from ids that no longer exist (IndexError in _value_and_source, repeated every tick)."""
+    adapter, view, c = env
+    c.select_locks([1, 2])
+    data = _data()
+    data.locks = [lk for lk in data.locks if lk.id not in (1, 2)]
+    adapter.text = data.to_json()                       # undone away; the panel has not refreshed yet
+    props = c.properties()                              # a poll can never raise
+    assert props["kind"] == ctl.SEL_NONE
+    assert c.selection == (ctl.SEL_NONE, ())            # the stale ids fell back to nothing
+    c.select_locks([1])                                 # select() filters too
+    c._show_tool_change()
+    assert c.selection == (ctl.SEL_NONE, ())
+
+
+def test_a_selection_partly_gone_keeps_the_locks_that_remain(env) -> None:
+    adapter, view, c = env
+    c.select_locks([1, 2])
+    data = _data()
+    data.locks = [lk for lk in data.locks if lk.id != 1]
+    adapter.text = data.to_json()
+    c._show_tool_change()
+    assert c.selection == (ctl.SEL_LOCKS, (2,))

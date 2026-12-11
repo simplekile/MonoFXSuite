@@ -863,6 +863,7 @@ class SpineMixin:
             self.show_tools()
             return
         data = data or self.data()
+        self._drop_gone_locks(data)   # poll_spine runs before the poll's refresh: an undo may have removed a pick
         self.view.show_tree(self.tree_rows(data))      # the editing rows' icons
         self.view.set_selection(self.selection)
         self.view.show_properties(self.properties(data))
