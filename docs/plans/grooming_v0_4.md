@@ -1505,8 +1505,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   keeps the locks (a layer / stack row wins only as the row clicked last), and the flash was the More rows shown
   before `addWidget`. 118 added a GUI check of X-ray off in Edit (4 / 4, via `set_xray_on`, not the real X key).
   Merged on the user's word: ✅ #109 82717b2, ✅ #111 fad2fd7, ✅ #110 da662de (its CLAUDE.md conflict with main
-  resolved by the lead, both notes kept, pytest 1544). Test suite at main da662de. Trạng thái: ◐ 120 per-lock
-  material (new branch). The test scene is now
+  resolved by the lead, both notes kept, pytest 1544). Test suite at main da662de, test Houdini reopened, Detect +
+  Measure 61. 120 per-lock hair look (lock > group > All locks, key `shade_look` in groom_data, colour keys as spine
+  prim floats, material sets 0-7 `<key>_s<n>` written with groom_data in one undo step, HDA rebuilt, no schema bump):
+  PR #113 519c02c (cherry-pick of 072b3d7, pushed to #111's branch after its merge); pytest 1554; hython on Helen 0.41 s
+  a material edit, no lock regrown; not in the GUI. Trạng thái: ◐ PR #113 not merged. The test scene is now
   `t175_user_check/work/helen_fresh.hiplc`, a NEW grooming node on the same three inputs (the user: no old node),
   made by `py/make_fresh.py`; the test Houdini opens in the MONO_Grooming workspace.
 - 2026-12-10 GUI interaction checks (t173, lead 105, the user's "tự test gui đi"): six real-input accept scripts
