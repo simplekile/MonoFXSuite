@@ -1580,7 +1580,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   tree), pick a shell in the list or J over it, no cap-sheet join at the nape, bend handles normal / Shift = 3D, Bend
   "outward" + preset Flick out, + / - with mm (no layer numbers), picked shell 20 % + outline / others 8 %, locks
   follow a shell edit (Detach to keep). Spec 5eef79a on `claude/t181-draw-review`, waves D1-D7.
-  Trạng thái: ✅ D0 spec; spec PR #121 open (the user); ◐ D1 Shell model -> 124.
+  Trạng thái: ✅ D0 spec; spec PR #121 merged 574ee64 (the user); ◐ D1 Shell model -> 124.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
