@@ -30,6 +30,7 @@ from tools.fx.grooming.cells import CellsMixin
 from tools.fx.grooming.menus import MenusMixin
 from tools.fx.grooming.shade import ShadeMixin
 from tools.fx.grooming.shells_panel import ShellsMixin
+from tools.fx.grooming.motion import MOTION_CHOICES, MOTION_KEY, MotionMixin
 
 # How often the panel reads the viewport selection and the node's data (ms)
 SELECTION_POLL_MS = 400
@@ -72,6 +73,7 @@ SETTING_LABELS: dict[str, str] = {
 # Settings that are a menu, not a slider: (stored value, word) per item. A stored value between items reads as the
 # nearest one, a tie as the later one.
 SETTING_CHOICES: dict[str, tuple[tuple[float, str], ...]] = {}
+SETTING_CHOICES[MOTION_KEY] = MOTION_CHOICES   # v0.4 W6: the lock's Motion menu (not a setting: `motion.py`)
 # The overlap sliders' presets (mockup B, the user's pick 2026-12-09): the row above Strength / Edge / Stack
 OVERLAP_KEYS = ("overlap_strength", "overlap_edge", "overlap_stack")
 OVERLAP_PRESET_LABELS: dict[str, str] = {"add": "Add", "blend": "Blend", "split": "Split", "win": "Win"}
@@ -108,7 +110,8 @@ SETTING_SECTIONS: dict[str, tuple[str, ...]] = {
     "more": ("root_skin", "join_limit", "depth_min", "root_spread_cm"),
     "overlap": ("overlap_strength", "overlap_edge", "overlap_stack"),
 }
-SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "in the viewport"}
+SECTION_CAPTIONS: dict[str, str] = {"overlap": "where this lock meets its neighbours", "look": "in the viewport",
+                                     "shot": "how the lock moves with the animation"}
 OWN_ONLY_SETTINGS: tuple[str, ...] = ()
 SETTING_UNITS: dict[str, str] = {"density": "/cm²", "twist_add": "°", "root_skin": "cm", "root_spread_cm": "cm"}
 # Stored value x scale = the value the panel shows (twist is stored in radians, shown in degrees like the
@@ -245,7 +248,8 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin,
+                      MotionMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -784,7 +788,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixi
                                         "measured": measured + outside, "attribs": attribs})
         # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
         props = self.shade_props(data, self.effects_lock_props(data, props))
-        return self.bones_props(data, props)            # v0.4 W3: Bones 6, frozen at v003
+        props = self.bones_props(data, props)           # v0.4 W3: Bones 6, frozen at v003
+        return self.motion_props(data, props)           # v0.4 W6: the lock's Motion (Rig mesh / Houdini sim)
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
@@ -2440,6 +2445,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("select_in_stack", controller.select_in_stack)
     ui.on("open_effect", controller.open_effect)
     ui.on("set_value", controller.set_value)
+    ui.on("set_motion", controller.set_motion)
     ui.on("preview_value", controller.preview_value)
     ui.on("reset_value", controller.reset_value)
     ui.on("reset_settings", controller.reset_settings)   # W1 (note 25): the row menu's Reset settings

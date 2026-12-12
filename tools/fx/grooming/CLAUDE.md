@@ -3513,6 +3513,30 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   scalp face it is bound to (`accept_v04_shot.ROOTS_VEX`: the rest root's face and uv on the rest scalp `IN_SCALP`,
   as `VEX_SHOT_BIND` binds it, then `primuv` on the animated scalp), not `xyzdist` to the animated scalp; the
   nearest-surface reading is kept in the shot JSON as `roots_nearest_surface`. The shot code is unchanged.
+- Sim fallback (v0.4 W6, P11 (a): the hook only, no Vellum built; plan 5.6). A lock's `motion` (schema 18) is Rig mesh
+  (W5's follow) or Houdini sim, set lock by lock (never inherited) in Properties › Settings, section SHOT, a Motion menu
+  row (`motion.MotionMixin`: `motion_props`, `set_motion`, one undo step "MONO Grooming: Motion Houdini sim on …";
+  the row is a `_SettingRow` built outside `_setting_rows`, so a change rebuilds the page; Details says whether input 4
+  is wired). Network, after RIG_SHOT in `_shot_net`: `sim_guides_rest` (Python, `cook_sim_rest`) + `sim_guides` (prim
+  wrangle `VEX_SIM_GUIDES`) -> `SIM_GUIDES` -> **output 4 "Sim guides"**: one polyline a sim lock, its root point on the
+  scalp (bound at rest by `xyzdist` on IN_SCALP, `primuv` on ANIM_SCALP while `deform_ok`) then its R ring centres
+  (RIG_SHOT's this frame; a lock RIG_SHOT lacks: rest carried by the root's skin frame), point `rest`, `pin` (1 on the
+  root), prim `lock_id` / `name`. **Input 4 "Sim guides"** (0-based 4, the 5th: a subnet has 4, so `build()` wires
+  `IN_SIM` after `createDigitalAsset` and adds its `inputlabel` line to the DialogScript; `inputs()` of an inner node
+  shows nothing for it, `inputConnections()` does): `RIG_SIM` (Python, `cook_sim`) rewrites each sim lock's frames in
+  RIG_SHOT's layout from its simmed guide (`shot.sim_centres`: same point count read point for point, else resampled
+  at the guide's arc shares; `shot.sim_frames`: centres from the sim, normal = the centre line's tangent, width axis =
+  RIG_SHOT's (else rest's) turned by the smallest rotation, section = rest's), and switch `rig_sim_wired` (input 4
+  wired?) feeds both shot deforms: nothing wired = RIG_SHOT itself, so W5 cooks as before. Roots stay the animated
+  scalp's (W5's rule): only the tube's frames change. A sim lock with no usable guide follows the rig and the line says
+  so (`shot.sim_lines`, appended to `rig_line` / `rig_info`; detail `sim_following`, `sim_locks`). Only with a rig
+  mesh wired as W5 reads it (the sim replaces the rig follow, not the piece deform). FX recipe: Object Merge of
+  `<node>/SIM_GUIDES` (no cycle) -> Vellum hair constraints, pin group `@pin==1`, Match Animation on -> Vellum solver
+  -> into input 4. Checks: `tests/test_grooming_sim_hook.py`, `tests/test_grooming_motion.py`; hython accept item 12
+  (`accept_v04.py --only i12 --sim-base <main build>`, `accept_v04_sim.py` modes base / nosim / pass / moved / vellum).
+  No build is byte-stable from run to run here either: main's own sh025 cold cook gave lock 40 one of two ways in 1 of
+  4 runs, so "unwired = main" is graded lock by lock against any of three base runs (`SIM_BASES`), and the frame cook
+  in a run alone (five hythons at once read 2.5 s for a 0.6 s frame).
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

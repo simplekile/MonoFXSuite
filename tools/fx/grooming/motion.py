@@ -1,0 +1,97 @@
+"""v0.4 W6, a lock's Motion in a shot (docs/plans/grooming_v0_4.md 5.6, P11 (a)): Rig mesh (default, W5's follow of
+its tube) or Houdini sim (it follows the FX artist's simmed guide on input 4, "Sim guides"). Controller mixin, no Qt,
+no hou: the Properties row's spec (`motion_props`) and its write (`set_motion`, one undo step).
+
+The value lives on the lock (`Lock.motion`, schema 18), never as a setting a group or All locks passes down: a sim is
+picked lock by lock (long hair). The row is the Settings tab's menu row (`ui._SettingRow` with choices), shown only
+for a lock selection; several locks with both values read "mixed".
+"""
+from __future__ import annotations
+
+from tools.fx.grooming import config, model
+
+MOTION_KEY = "motion"
+MOTION_LABEL = "Motion"
+MOTION_WORDS = {config.MOTION_RIG_MESH: "Rig mesh", config.MOTION_HOUDINI_SIM: "Houdini sim"}
+# the menu row's (stored value, word) pairs: the row is a float menu (`_SettingRow`), 0 rig mesh, 1 Houdini sim
+MOTION_CHOICES: tuple[tuple[float, str], ...] = tuple((float(i), MOTION_WORDS[m]) for i, m in enumerate(config.MOTIONS))
+MOTION_TIP = ("How this lock moves in a shot. Rig mesh: it follows its tube of the animated rig mesh (input 2). "
+              "Houdini sim: its guide goes out on output 4 (Sim guides) for a Vellum hair sim, and the simmed guide "
+              "wired into input 4 carries it, roots on the scalp; with nothing wired it follows the rig mesh.")
+UNDO_PREFIX = f"{config.HDA_LABEL}: "
+
+
+def motion_value(motion: str) -> float:
+    return float(config.MOTIONS.index(motion)) if motion in config.MOTIONS else 0.0
+
+
+def motion_of(value: float) -> str:
+    i = int(round(float(value)))
+    return config.MOTIONS[i] if 0 <= i < len(config.MOTIONS) else config.MOTION_RIG_MESH
+
+
+class MotionMixin:
+    """For GroomController: the Motion row of a lock selection and its write."""
+
+    def _sim_wired(self) -> bool:
+        node = getattr(self, "node", None)
+        try:
+            ins = node.inputs() if node is not None else ()
+        except Exception:
+            return False
+        return len(ins) > 4 and ins[4] is not None
+
+    def motion_props(self, data: model.GroomData, props: dict) -> dict:
+        """props["motion_row"] (a `_SettingRow` spec) for a lock selection, and a Details line while a sim lock is
+        shown ("Houdini sim, input 4 wired" / "..., input 4 not wired: follows the rig mesh")."""
+        kind, ids = self.selection
+        if kind != "locks":
+            return props
+        locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
+        if not locks:
+            return props
+        values = [lk.motion for lk in locks]
+        mixed = any(v != values[0] for v in values[1:])
+        n_sim = sum(v == config.MOTION_HOUDINI_SIM for v in values)
+        props["motion_row"] = {
+            "key": MOTION_KEY, "label": MOTION_LABEL, "unit": "", "value": motion_value(values[0]),
+            "mixed": mixed, "resettable": n_sim > 0, "range": (0.0, float(len(config.MOTIONS) - 1)),
+            "choices": MOTION_CHOICES, "tip": MOTION_TIP, "below": None,
+            "source": "mixed" if mixed else "lock" if n_sim else "builtin", "source_name": "",
+            "mark": "own" if n_sim == len(locks) else "some" if n_sim else "",
+            "set_on": (n_sim, len(locks)) if 0 < n_sim < len(locks) else None, "scale": 1.0,
+            "where": "Each lock has its own Motion: a group or All locks pass none down (Rig mesh unless set)."}
+        if n_sim:
+            wired = self._sim_wired()
+            text = (f"Houdini sim{'' if n_sim == len(locks) else f' on {n_sim} of {len(locks)}'}, "
+                    + ("input 4 wired" if wired else "input 4 not wired: follows the rig mesh"))
+            props.setdefault("details", []).append((MOTION_LABEL, text))
+        return props
+
+    def set_motion(self, value: float) -> bool:
+        """Every selected lock's Motion, one undo step ("MONO Grooming: Motion Houdini sim on hair_back_04")."""
+        kind, ids = self.selection
+        if kind != "locks" or not ids:
+            return False
+        motion = motion_of(value)
+        holder: dict = {}
+
+        def change(data: model.GroomData):
+            locks = [lk for lk in (data.lock(i) for i in ids) if lk is not None]
+            if not locks or all(lk.motion == motion for lk in locks):
+                return False
+            for lk in locks:
+                lk.motion = motion
+            holder["name"] = locks[0].name if len(locks) == 1 else f"{len(locks)} locks"
+
+        name = self._label_target()
+        ok = self._edit(f"{UNDO_PREFIX}{MOTION_LABEL} {MOTION_WORDS[motion]} on {name}", change)
+        if ok:
+            tail = "" if motion == config.MOTION_RIG_MESH or self._sim_wired() else \
+                "; wire the simmed guides into input 4 (output 4 holds the guides to sim)"
+            self.view.set_message(f"{MOTION_LABEL} = {MOTION_WORDS[motion]} on {holder['name']}{tail}")
+        return ok
+
+
+__all__ = ["MOTION_CHOICES", "MOTION_KEY", "MOTION_LABEL", "MOTION_TIP", "MOTION_WORDS", "MotionMixin", "motion_of",
+           "motion_value"]

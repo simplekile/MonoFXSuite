@@ -61,7 +61,7 @@ LOOP_ONLY_ATTRIBS = ("tightness", "clumpblend", "fit_s", "fit_t", "fit_u0", "fit
 # The HDA's output 1 "Groom" (and the publish) carry only these besides P, in whatever class the cache has
 # them (docs/plans/grooming_v0_1.md, Geometry contract); output 0 "Display" is what the viewport draws
 GROOM_ATTRIBS = ("width", "lock_id", "name", "group", "clump_id", "id")
-OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh")   # B7' item 11: output 2, the hair mesh as groomed + drawn
+OUTPUT_LABELS = ("Display", "Groom", "Mesh", "Rig mesh", "Sim guides")   # B7' item 11: output 2, the hair mesh as groomed + drawn
 # locks' cards; v0.4 W2: output 3, the rig mesh (frozen topology per lock, for rig / anim)
 # v0.4 W2: the rig mesh's R x S per lock are RIG_RINGS / RIG_SIDES below (P9 (a), frozen in `model.RigLock`)
 # `groom_id` UV (plan 5.2, laid out as spike S-UV's test mesh, t130): a cell per frozen slot, RIG_GRID_COLUMNS cells a

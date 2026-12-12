@@ -82,7 +82,8 @@ def test_the_adapter_exports_shot_status():
 
 def test_the_shot_module_imports_without_hou():
     from apps.houdini import grooming_shot as gs
-    assert set(gs.__all__) == {"cook_rest_frames", "cook_shot", "shot_status", "is_rig_input"}
+    assert set(gs.__all__) == {"cook_rest_frames", "cook_shot", "shot_status", "is_rig_input",
+                               "cook_sim_rest", "cook_sim", "sim_lock_ids", "sim_wired"}     # W6
 
 
 class _View:

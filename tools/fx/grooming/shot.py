@@ -6,6 +6,8 @@ block "W5 logic"). No `hou`, no network, no UI: numpy over what the network half
   publish's. A mesh or a lock that cannot be read for certain is refused with a line, never matched by a guess.
 - `solve_frame`: per frame. Each matched lock's rings -> spine points and section frames; the locks that stay at rest.
 - `root_on_scalp`, `lock_kind`, `root_zone`: the root zone of plan 5.5 by lock kind (P7, the user's pick 2026-12-07).
+- `sim_centres`, `sim_frames`, `sim_lines`: W6 (plan 5.6, P11 (a)): a lock whose motion is Houdini sim takes its ring
+  frames from the FX artist's simmed guide (input 4 "Sim guides") instead of its tube.
 
 A ring is R x S + 2 points' worth of W2's rig mesh: ring root to tip, side 0 on the width axis turning to the depth
 axis (side S / 4 on it), then the root and tip cap centres. Local index of a point in its lock: ring * S + side, R * S
@@ -662,3 +664,99 @@ def shot_lines(m: Match, kinds: dict, frame: Frame | None = None, scalp: str = "
     now = list(frame.lines) if frame is not None else []
     parts = [x for x in (head, "; ".join(now), scalp) if x]
     return "; ".join(parts), lines + now + ([scalp] if scalp else []) + zone_lines(kinds)
+
+
+# ---- W6: locks that follow a Houdini hair sim (plan 5.6, P11 (a): the hook only) --------------------------------------
+# A sim lock's guide (output 4 "Sim guides") is SIM_ROOT_POINTS root point on the scalp, then one point a ring centre
+# of its rig-mesh tube (R). The simmed guide comes back on input 4 by prim `lock_id`; its centres replace the tube's.
+
+SIM_ROOT_POINTS = 1
+
+
+def _arcs(points) -> np.ndarray:
+    P = np.asarray(points, dtype=float)
+    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    return np.concatenate([[0.0], np.cumsum(seg)])
+
+
+def resample(points, fractions) -> np.ndarray:
+    """`points` (N, 3), a polyline, at `fractions` (0 .. 1) of its arc length."""
+    P = np.asarray(points, dtype=float)
+    arc = _arcs(P)
+    total = arc[-1]
+    if total <= 0.0:
+        return np.repeat(P[:1], len(fractions), axis=0)
+    t = np.clip(np.asarray(fractions, dtype=float), 0.0, 1.0) * total
+    return np.stack([np.interp(t, arc, P[:, k]) for k in range(3)], axis=1)
+
+
+def sim_centres(sim_points, guide_points):
+    """(the R ring centres of a simmed guide, "" | why it cannot be read). `guide_points`: this lock's guide as output
+    4 wrote it this frame (SIM_ROOT_POINTS + R points). A simmed guide with the same count is read point for point
+    (Vellum keeps the points); another count is resampled at the guide's own arc fractions."""
+    G = np.asarray(guide_points, dtype=float)
+    S = np.asarray(sim_points, dtype=float).reshape(-1, 3)
+    if len(S) < 2:
+        return None, "the simmed guide has fewer than 2 points"
+    if not np.isfinite(S).all():
+        return None, "the simmed guide has a point that is not a number"
+    if len(S) != len(G):
+        arc = _arcs(G)
+        S = resample(S, arc / arc[-1] if arc[-1] > 0 else np.linspace(0.0, 1.0, len(G)))
+    return S[SIM_ROOT_POINTS:], ""
+
+
+def _turn(v, u, w):
+    """`v` (R, 3) turned by the smallest rotation taking unit `u` to unit `w` (per row)."""
+    k = np.cross(u, w)
+    c = np.einsum("rk,rk->r", u, w)
+    f = 1.0 / np.maximum(1.0 + c, 1e-12)
+    out = v * c[:, None] + np.cross(k, v) + k * (np.einsum("rk,rk->r", k, v) * f)[:, None]
+    flip = c < -1.0 + 1e-9                     # opposite: no smallest rotation; the projection below decides
+    out[flip] = v[flip]
+    return out
+
+
+def sim_frames(centres, ref: Frames, rest: Frames) -> Frames:
+    """A sim lock's ring frames this frame: centres from the simmed guide, the normal its centre line's tangent (as
+    `frames_of`), the width axis the reference frame's (the tube's this frame, else rest) turned by the smallest
+    rotation from the reference normal to that tangent, the section (width, depth) kept from rest. A guide equal to
+    the reference centres gives the reference frames back (the hook wired with nothing simmed = the rig)."""
+    C = np.asarray(centres, dtype=float)
+    R = len(C)
+    if R > 1:
+        T = np.empty_like(C)
+        T[1:-1] = C[2:] - C[:-2]
+        T[0], T[-1] = C[1] - C[0], C[-1] - C[-2]
+        T, lt = _unit(T)
+        bad = lt <= 1e-12
+        T[bad] = np.asarray(ref.normal, float)[bad]
+    else:
+        T = np.asarray(ref.normal, dtype=float).copy()
+    a = _turn(np.asarray(ref.width_axis, float), np.asarray(ref.normal, float), T)
+    a, la = _unit(a - T * np.einsum("rk,rk->r", a, T)[:, None])
+    if (la <= 1e-12).any():                    # the width axis along the tangent: any square axis
+        alt = np.cross(T, np.asarray(ref.depth_axis, float))
+        a[la <= 1e-12] = _unit(alt[la <= 1e-12])[0]
+    b = np.cross(T, a)
+    return Frames(C, a, b, np.cross(a, b), np.asarray(rest.width, float).copy(),
+                  np.asarray(rest.depth, float).copy(), np.ones(R, bool))
+
+
+def sim_lines(names: dict, following: list, missing: list, refused: dict, wired: bool) -> tuple[str, list]:
+    """(the panel's part, the node info's lines) for the sim locks. `names` {lock id: name} of every lock marked
+    Houdini sim that the shot holds; `following` ids that take the simmed guide; `missing` ids with no guide on input
+    4; `refused` {id: why}. Unwired, the marked locks follow the rig, which is said once."""
+    if not names:
+        return "", []
+    nm = lambda i: names.get(i, f"lock {i}")                     # noqa: E731
+    if not wired:
+        verb = "follows" if len(names) == 1 else "follow"
+        return "", [f"{_count(len(names), 'lock')} marked Houdini sim {verb} the rig: input 4 (Sim guides) is not wired"]
+    verb = "follows" if len(following) == 1 else "follow"
+    info = [f"{_count(len(following), 'lock')} {verb} the simmed guides"] if following else []
+    info += [f"{nm(i)}: no simmed guide on input 4, follows the rig" for i in missing]
+    info += [f"{nm(i)}: {why}, follows the rig" for i, why in sorted(refused.items())]
+    off = len(missing) + len(refused)
+    line = f"{_count(off, 'sim lock')} without a usable simmed guide (follow the rig)" if off else ""
+    return line, info

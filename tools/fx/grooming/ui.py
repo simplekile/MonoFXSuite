@@ -1894,8 +1894,8 @@ class _SettingRow(QWidget):
         self.own, self.source_name = own, name_of
         where = ("The picked locks differ. " if source == "mixed" else "Set here. " if own
                  else f"Inherited from {name_of}. ")
-        self.where = (where + "Each value comes from the lock, else its group, else All locks, else the tool's own"
-                      " default." + (" Right click: Reset" if own else ""))
+        self.where = (where + (s.get("where") or "Each value comes from the lock, else its group, else All locks, else"
+                               " the tool's own default.") + (" Right click: Reset" if own else ""))
         (self.combo or self.field).setToolTip(self.where)
         self._name.setToolTip((s["tip"] + "\n\n" if s.get("tip") else "") + self.where
                               + self.past_range(s))
@@ -3554,6 +3554,12 @@ class GroomingUI(QWidget):
             if props.get("section_row"):
                 pl.addWidget(self._section_head("Look", SECTION_CAPTIONS["look"], lw))
             E.lock_extras(self, props, lay=pl, parts=("section",))   # the Cross-section row
+            if props.get("motion_row"):   # v0.4 W6: a lock's Motion; not in `_setting_rows` (a change rebuilds)
+                pl.addWidget(self._section_head("Shot", SECTION_CAPTIONS.get("shot", ""), lw))
+                pl.addWidget(_SettingRow(
+                    props["motion_row"], z, lambda key, value: self._fire("set_motion", value),
+                    lambda key: self._fire("set_motion", 0.0), None, compact=compact, level=level,
+                    tight=bool(getattr(self, "_tight", False))))
             n_own = sum(1 for s in props.get("settings") or [] if s.get("resettable") and not s.get("mixed"))
             counts["settings"] = f"{n_own} set" if n_own and level else ""
             pages["settings"] = w

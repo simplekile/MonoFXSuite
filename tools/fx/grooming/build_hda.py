@@ -4697,7 +4697,7 @@ def _compile_loop(sub, body, begin, end, inner, cb_name="loop_compile"):
 
 DETAIL, PRIM, POINT, VERTEX = 0, 1, 2, 3
 # the node's inputs (v0.2b added the fourth, U2: a contract change decided by the user 2026-11-20)
-INPUT_LABELS = ("Scalp (UV)", "Hair mesh (rest)", "Animated hair mesh", "Animated scalp")
+INPUT_LABELS = ("Scalp (UV)", "Hair mesh (rest)", "Animated hair mesh", "Animated scalp", "Sim guides")
 # input 1 is optional (t151): 0 = the rest hair mesh as wired, 1 = nothing wired, an empty geometry
 HAIR_PICK_EXPR = 'if(strcmp(opinputpath("..", 1), ""), 0, 1)'
 
@@ -4722,6 +4722,8 @@ def build_network(sub) -> None:
     in_anim = _node(sub, "null", "IN_ANIM", [ins[2]])
     # v0.2b (U2): the animated scalp, which drawn locks follow in a shot (they have no mesh to follow)
     in_anim_scalp = _node(sub, "null", "IN_ANIM_SCALP", [ins[3]])
+    # v0.4 W6: the FX artist's simmed guides of the locks marked Houdini sim (read by RIG_SIM only while wired)
+    _node(sub, "null", "IN_SIM", [ins[4] if len(ins) > 4 else None])   # a subnet has 4: build() wires it
     sections = []
 
     def section(title):
@@ -5515,6 +5517,54 @@ if (fp >= 0) {
     }
 }
 """
+# v0.4 W6 (plan 5.6, P11 (a)): the sim fallback's two hooks (apps/houdini/grooming_shot.py, rules in shot.py)
+PY_SIM_REST = '''from apps.houdini import grooming_shot
+grooming_shot.cook_sim_rest(hou.pwd())
+'''
+PY_RIG_SIM = '''from apps.houdini import grooming_shot
+grooming_shot.cook_sim(hou.pwd())
+'''
+VEX_SIM_GUIDES = """// v0.4 W6, per frame: output 4 "Sim guides", the guide of each lock marked Houdini sim for the FX artist's Vellum
+// hair sim. Point 0 is the root on the scalp: the rest guide's first point bound to the rest scalp (input 2), carried
+// by the animated scalp (input 3) while it is good (ANIM_SCALP's deform_ok), else moved with ring 0. Points 1.. are the
+// tube's ring centres this frame (input 1, RIG_SHOT) when the shot holds the lock, else the rest centres carried
+// rigidly by the skin at the root (the follicle frame, as VEX_SHOT_DEFORM carries a lock at rest), else at rest.
+// `rest` stays the rest place; i@pin 1 on the root (the point to pin to the animation)
+int pts[] = primpoints(0, @primnum);
+int np = len(pts);
+if (np < 2) return;
+int scalp = detail(3, "deform_ok", 0);
+vector r0 = point(0, "rest", pts[0]);
+int sp; vector suv;
+xyzdist(2, r0, sp, suv);
+vector root0 = sp >= 0 ? primuv(2, "P", sp, suv) : r0;
+setpointattrib(0, "rest", pts[0], root0);
+int fp = findattribval(1, "prim", "lock_id", i@lock_id);
+int rp[];
+if (fp >= 0) rp = primpoints(1, fp);
+int follow = len(rp) == np - 1;
+vector root = root0;
+if (follow) {
+    for (int i = 1; i < np; i++) setpointattrib(0, "P", pts[i], vector(point(1, "P", rp[i - 1])));
+    if (scalp && sp >= 0) root = primuv(3, "P", sp, suv);
+    else root = root0 + vector(point(1, "P", rp[0])) - vector(point(0, "rest", pts[1]));
+} else if (scalp && sp >= 0) {
+    int hp[] = primpoints(2, sp);
+    vector p0 = root0, n0 = normalize(prim_normal(2, sp, suv));
+    vector e0 = point(2, "P", hp[1]) - point(2, "P", hp[0]); e0 = normalize(e0 - n0 * dot(e0, n0));
+    vector p1 = primuv(3, "P", sp, suv), n1 = normalize(prim_normal(3, sp, suv));
+    vector e1 = point(3, "P", hp[1]) - point(3, "P", hp[0]); e1 = normalize(e1 - n1 * dot(e1, n1));
+    matrix3 Rf = transpose(set(e0, cross(n0, e0), n0)) * set(e1, cross(n1, e1), n1);
+    for (int i = 1; i < np; i++) {
+        vector x = point(0, "rest", pts[i]);
+        setpointattrib(0, "P", pts[i], p1 + (x - p0) * Rf);
+    }
+    root = p1;
+}
+setpointattrib(0, "P", pts[0], root);
+for (int i = 0; i < np; i++) setpointattrib(0, "pin", pts[i], int(i == 0));
+"""
+SIM_WIRED_EXPR = 'if(strcmp(opinputpath("..", 4), ""), 1, 0)'
 SHOT_POINT_ATTRIBS = "rs_r rs_a rs_b rs_z rs_w"
 SHOT_PRIM_ATTRIBS = "rs_ok rs_sprim rs_suv rs_root0 rs_rr rs_m0"
 
@@ -5546,6 +5596,19 @@ def _shot_net(sub) -> None:
     rest.parm("python").set(PY_REST_FRAMES)
     rig_shot = _node(sub, "python", "RIG_SHOT", [topo, rest, sub.node("ANIM_SCALP")])
     rig_shot.parm("python").set(PY_RIG_SHOT)
+    # W6 (plan 5.6): output 4 the sim locks' guides; input 4 their simmed guides, read only while wired, so a scene
+    # without a sim cooks what W5 cooked (the switch passes RIG_SHOT itself)
+    sim_rest = _node(sub, "python", "sim_guides_rest", [rest])
+    sim_rest.parm("python").set(PY_SIM_REST)
+    guides = _wrangle(sub, "sim_guides", VEX_SIM_GUIDES, PRIM,
+                      [sim_rest, rig_shot, sub.node("IN_SCALP"), sub.node("ANIM_SCALP")])
+    g_null = _node(sub, "null", "SIM_GUIDES", [guides])
+    out4 = _node(sub, "output", "output4", [g_null])
+    out4.parm("outputidx").set(4)
+    rig_sim = _node(sub, "python", "RIG_SIM", [rig_shot, rest, sub.node("IN_SIM"), g_null])
+    rig_sim.parm("python").set(PY_RIG_SIM)
+    rig_shot = _node(sub, "switch", "rig_sim_wired", [rig_shot, rig_sim])
+    rig_shot.parm("input").setExpression(SIM_WIRED_EXPR)
     is_rig = 'detail("../RIG_TOPO", "rig_input", 0)'
     # output 1: where the piece deform refuses the input, the rig path when it is a rig mesh, else the rest groom
     groom = _shot_rig_deform(sub, "groom_rig", sub.node("GROOM_REST"), rest, rig_shot)
@@ -5934,12 +5997,17 @@ INPUT_HELP = (
     "Optional: the same hair mesh animated (same point count), for Shot deform; or the rig mesh animated (output 3 "
     "of the publish, with groom_id), whose tubes then carry the hair.",
     "Optional: the scalp animated, so drawn locks follow it in a shot.",
+    "Optional: the simmed guides of the locks whose Motion is Houdini sim (output 4 after the FX artist's Vellum hair "
+    "sim, prim lock_id kept). Those locks then follow them instead of the rig mesh, roots on the scalp.",
 )
 OUTPUT_HELP = (
     "What the viewport shows (Display): mesh, guides, hair preview or hair.",
     "The groom at full density: every strand, as Publish writes it.",
     "Each lock's made mesh and the drawn locks' cards (the hair mesh as groomed).",
     "The rig mesh for rig and anim: each lock a tube of frozen rings x sides, UV maps uv and groom_id, point lock_id.",
+    "Sim guides: each lock whose Motion is Houdini sim as a curve, a root point on the scalp (point group by i@pin) "
+    "then its tube's ring centres, following the shot; point rest, prim lock_id and name. For a Vellum hair sim: "
+    "read it with an Object Merge of <this node>/SIM_GUIDES and wire the result into input 4.",
 )
 
 
@@ -6258,12 +6326,18 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     geo = hou.node("/obj").createNode("geo", "mono_grooming_build")
     sub = geo.createNode("subnet", "mono_grooming")
     for i, label in enumerate(INPUT_LABELS):
-        sub.parm(f"label{i + 1}").set(label)
+        if sub.parm(f"label{i + 1}") is not None:     # a SOP subnet has 4; the 5th (W6) is labelled below
+            sub.parm(f"label{i + 1}").set(label)
     build_network(sub)
     hda = sub.createDigitalAsset(
         name=config.HDA_TYPE, hda_file_name=out_path, description=config.HDA_LABEL,
         min_num_inputs=1, max_num_inputs=len(INPUT_LABELS), version="0.1", ignore_external_references=True,
         change_node_type=True, create_backup=False)
+    # v0.4 W6: a subnet has 4 indirect inputs; the asset has len(INPUT_LABELS), so the 5th is wired here
+    ins = hda.indirectInputs()
+    for name, k in (("IN_SIM", 4),):
+        if len(ins) > k:
+            hda.node(name).setInput(0, ins[k])
     definition = hda.type().definition()
     definition.setParmTemplateGroup(_parm_templates())
     # the outputs, labelled in the DialogScript (hou has no setter for output labels)
@@ -6271,6 +6345,9 @@ def build(out_path: str = DEFAULT_OUT) -> str:
     ds = definition.sections()["DialogScript"]
     labels = "".join(f'    outputlabel\t{i + 1}\t"{t}"\n' for i, t in enumerate(config.OUTPUT_LABELS))
     text = ds.contents()
+    # inputs past the subnet's 4 (W6's "Sim guides") get their label line here too
+    labels = "".join(f'    inputlabel\t{i + 1}\t"{t}"\n' for i, t in enumerate(INPUT_LABELS)
+                     if f"inputlabel\t{i + 1}\t" not in text) + labels
     at = text.index("    parm {")
     ds.setContents(text[:at] + labels + "\n" + text[at:])
     # the node's own icon, embedded so it needs no icon folder (tools/fx/grooming/icons)

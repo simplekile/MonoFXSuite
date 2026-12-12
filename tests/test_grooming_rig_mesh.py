@@ -24,7 +24,7 @@ def _vex(name: str) -> str:
 
 
 def test_output_3_is_the_rig_mesh():
-    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh", "Rig mesh")
+    assert config.OUTPUT_LABELS[:4] == ("Display", "Groom", "Mesh", "Rig mesh")
     assert (config.RIG_RINGS, config.RIG_SIDES) == (24, 8)          # pick P9 (a)
     src = _build_src()
     assert 'out3.parm("outputidx").set(3)' in src
@@ -124,7 +124,8 @@ def test_rig_mesh_reads_nothing_of_the_hair_and_nothing_reads_it():
     bones = src[src.index("def _rig_bones_net"):src.index("def _shot_rig_deform")]
     assert 'sub.node("RIG_MESH")' in bones and '"output"' not in bones
     shot = src[src.index("def _shot_net"):src.index("def _copy_loop")]
-    assert '"rig_rest_frames", [sub.node("RIG_MESH")]' in shot and '"output"' not in shot
+    # W6: the shot net's one output is output 4, the sim guides (never output 1's rig mesh)
+    assert '"rig_rest_frames", [sub.node("RIG_MESH")]' in shot and shot.count('"output"') == 1 and '"output4"' in shot
 
 
 def test_rig_slots_reads_the_record():
