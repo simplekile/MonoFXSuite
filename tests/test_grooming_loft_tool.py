@@ -273,6 +273,23 @@ def test_a_drag_down_into_the_scalp_is_held_by_the_guard():
     assert "at the scalp, 2 mm" in r["message"]
 
 
+def test_a_point_pushed_through_the_scalp_stops_at_the_guard_not_past_it():
+    """The user's tryout, 2026-12-12 (lead 105): a point pushed deep in came out where the guard holds nothing (past
+    the hairline, inside the head). The move is cut where it first goes under the guard."""
+    m = ring_cap()
+    k = (2, 3)
+    A = m.sections[k]
+    n = lt.normals_at(m, [k])[0]
+    deep = A - n * 0.25                                                   # 25 cm in: through the head and out
+    X, cut = lt.guard_path(m.scalp, [A], [deep])
+    assert cut.tolist() == [True]
+    assert m.scalp.height_mm(X)[0] == pytest.approx(shells.GUARD_MM, abs=0.05)
+    assert np.linalg.norm(X[0] - A) < np.linalg.norm(deep - A)
+    up = A + n * 0.01
+    Y, cut = lt.guard_path(m.scalp, [A], [up])                          # a move that never goes under: kept
+    assert cut.tolist() == [False] and np.allclose(Y[0], up)
+
+
 def test_ctrl_drag_on_a_ring_scales_it_about_its_centre():
     m = ring_cap()
     sh = shell_of(m)

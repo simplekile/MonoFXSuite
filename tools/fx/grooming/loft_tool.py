@@ -33,6 +33,7 @@ VISIBLE_MM = 3.0            # a point this far behind the surface under the mous
 DRAG_START_PX = 3.0         # under this a press and release is a click
 NORMAL_MIN_PX_MM = 0.2      # a normal under this many px a mm on screen is seen end on
 MOVE_MAX_MM = 300.0
+GUARD_PATH_STEPS = 64       # a move is checked this many steps along for the guard (`guard_path`)
 SCALE_RANGE = (0.2, 5.0)
 SYM_TOL_MM = 1.0            # a point and its twin's mirror closer than this are even
 OFF_SCALP_SHOWN_MM = 50.0   # "off the scalp" shown within this of it
@@ -153,14 +154,55 @@ def guard(scalp: "shells.Scalp | None", X) -> tuple[np.ndarray, np.ndarray]:
     return X, held
 
 
-def guarded_grid(scalp, apex, S, keys) -> tuple[np.ndarray | None, np.ndarray, bool]:
-    """(apex, S) with the given keys held at the guard; True when one was."""
+def _under_guard(scalp, X) -> np.ndarray:
+    """Points over the scalp (the guard's rule: not past the hairline) and lower than GUARD_MM: (n,) bool."""
+    f = scalp.nearest(X)
+    h = scalp.height_mm(X, f)
+    dist = np.linalg.norm(X - scalp.V[f], axis=1) * shells.mm_per_unit(scalp.cm)
+    return ~(scalp.border[f] & (np.abs(h) < 0.8 * dist)) & (h < shells.GUARD_MM - 1e-3)
+
+
+def guard_path(scalp: "shells.Scalp | None", X0, X1, steps: int = GUARD_PATH_STEPS) -> tuple[np.ndarray, np.ndarray]:
+    """Each point's move X0 -> X1 cut where it first goes under the guard over the scalp (the user's tryout,
+    2026-12-12: a point pushed 8 cm in came out past the forehead's hairline, inside the head, where the guard by
+    its rule holds nothing). A point that starts under it is left to `guard`. (points, cut (n,) bool)."""
+    A = np.array(X0, float).reshape(-1, 3)
+    B = np.array(X1, float).reshape(-1, 3)
+    cut = np.zeros(len(B), bool)
+    if scalp is None or not len(B):
+        return B, cut
+    t = np.linspace(0.0, 1.0, int(steps) + 1)
+    ok0 = ~_under_guard(scalp, A)
+    for i in np.where(ok0 & (np.linalg.norm(B - A, axis=1) > 0))[0]:
+        P = A[i] + t[:, None] * (B[i] - A[i])
+        bad = _under_guard(scalp, P)
+        if not bad.any():
+            continue
+        k = int(np.argmax(bad))
+        lo, hi = t[k - 1], t[k]
+        for _ in range(24):                     # the last place along the move still over the guard
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if not _under_guard(scalp, (A[i] + mid * (B[i] - A[i]))[None])[0] else (lo, mid)
+        B[i] = A[i] + lo * (B[i] - A[i])
+        cut[i] = True
+    return B, cut
+
+
+def guarded_grid(scalp, apex, S, keys, start=None) -> tuple[np.ndarray | None, np.ndarray, bool]:
+    """(apex, S) with the given keys held at the guard; True when one was. With `start` (apex0, S0), the grid the
+    move started from, each key's move is first cut where it goes under the guard (`guard_path`)."""
     a = None if apex is None else np.array(apex, float)
     T = np.array(S, float)
     keys = [tuple(k) for k in keys]
     if scalp is None or not keys:
         return a, T, False
-    X, held = guard(scalp, [get(a, T, k) for k in keys])
+    X = np.array([get(a, T, k) for k in keys])
+    cut = np.zeros(len(keys), bool)
+    if start is not None:
+        a0 = None if start[0] is None else np.asarray(start[0], float)
+        X, cut = guard_path(scalp, [get(a0, np.asarray(start[1], float), k) for k in keys], X)
+    X, held = guard(scalp, X)
+    held = held | cut
     for k, p in zip(keys, X):
         put(a, T, k, p)
     return a, T, bool(held.any())
@@ -747,7 +789,7 @@ class LoftSession:
             return self._act()
         apex, S = apply_moves(apex0, S0, mesh.closed, moves, bool(shell.mirror))
         moved = with_twins(d["keys"], S.shape[1], mesh.closed) if shell.mirror else d["keys"]
-        apex, S, held = guarded_grid(mesh.scalp, apex, S, moved)
+        apex, S, held = guarded_grid(mesh.scalp, apex, S, moved, start=(apex0, S0))
         self.preview = (apex, S)
         d["held"] = held
         k0 = d["keys"][0]
@@ -892,7 +934,7 @@ class LoftSession:
 
 __all__ = [
     "APEX", "PX_PER_MM", "POINT_PICK_PX", "LINE_PICK_PX", "SIDES", "grid_of", "keys_of", "twin", "twin_col",
-    "is_centre", "normals_at", "apply_moves", "guard", "add_section", "add_column", "remove_section",
+    "is_centre", "normals_at", "apply_moves", "guard", "guard_path", "add_section", "add_column", "remove_section",
     "remove_column", "scale_keys", "uneven", "make_symmetric", "line_points", "sheet_sections", "first_length_point",
     "project", "plane_point", "ray", "line_polys", "point_name", "line_name", "axes_text", "free_text",
     "normal_text", "off_text",

@@ -222,6 +222,58 @@ def test_the_crown_click_makes_a_smooth_dome_over_the_scalp_not_the_scalp_lifted
     assert np.abs(twin - secs).max() * 1000 < 6.0                         # the test scalp's own grid, not the rule
 
 
+def _ring_numbers(ring):
+    """(out of plane as a share of the ring's size, spread of the gaps between neighbours as a share of their mean)."""
+    o = ring.mean(0)
+    _u, sv, _vt = np.linalg.svd(ring - o)
+    gaps = np.linalg.norm(np.roll(ring, -1, 0) - ring, axis=1)
+    return sv[2] / sv[0], (gaps.max() - gaps.min()) / gaps.mean()
+
+
+def _tilted_scalp(lump=True):
+    """The test dome cut by a tilted hairline (low at the back, high in front) and a lump: a wobbly hairline."""
+    P, T = dome(top=1.5)
+    if lump:
+        bump = np.exp(-np.linalg.norm(P - (C + R * np.array([0.0, 0.7, 0.71])), axis=1) ** 2 / 0.02 ** 2)
+        P = P + (P - C) / np.linalg.norm(P - C, axis=1, keepdims=True) * (0.006 * bump)[:, None]
+    d = P - C
+    keep = d[:, 1] > 0.35 * d[:, 2] - 0.03 + 0.006 * np.sin(5 * np.arctan2(d[:, 0], d[:, 2]))
+    tri = [t for t in T if keep[t].all()]
+    used = np.unique(np.array(tri))
+    remap = -np.ones(len(P), int)
+    remap[used] = np.arange(len(used))
+    return P[used], remap[np.array(tri)]
+
+
+def test_the_dome_cap_rings_are_round_plane_cuts_evenly_spaced_and_exact_twins():
+    """The user, 2026-12-12 (wavy, not round loft lines): each ring is the dome cut by one tilted plane, its points even
+    round it, column 0 at the back, twins exact across x = 0, and the rings still low at the nape and high in front."""
+    P, T = _tilted_scalp()
+    scalp = shells.Scalp.of(P, T, C, U)
+    crown = C + [0, R, 0]
+    _apex, secs = shells.dome_cap_sections(crown, scalp)
+    M = secs.shape[1]
+    for ring in secs:
+        planar, spread = _ring_numbers(ring)
+        assert planar < 1e-9 and spread < 0.01
+        assert ring[0, 2] < C[2] and abs(ring[0, 0]) == 0.0                  # column 0 at the back, on x = 0
+        assert ring[1, 0] < 0.0                                              # then towards -x, as the feet
+        assert ring[M // 2, 2] > C[2] and ring[M // 2, 1] > ring[0, 1]       # front higher than the nape
+    twin = secs[:, [(M - j) % M for j in range(M)]] * [-1, 1, 1]
+    assert np.array_equal(twin, secs)
+    assert scalp.height_mm(secs.reshape(-1, 3)).min() > shells.GUARD_MM
+
+
+def test_the_dome_cap_rings_are_plane_cuts_off_centre_too():
+    P, T = _tilted_scalp()
+    P = P + [0.03, 0.0, 0.0]
+    scalp = shells.Scalp.of(P, T, C + [0.03, 0, 0], U)
+    _apex, secs = shells.dome_cap_sections(C + [0.03, R, 0], scalp)
+    for ring in secs:
+        planar, spread = _ring_numbers(ring)
+        assert planar < 1e-9 and spread < 0.01
+
+
 def test_mirror_x_starts_on_for_a_crown_near_x_0():
     assert shells.mirror_on([[0.005, 1.7, 0.0]], U) and not shells.mirror_on([[0.02, 1.7, 0.0]], U)
 
