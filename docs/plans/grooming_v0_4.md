@@ -1754,7 +1754,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-12, L3 to 126 (the user: "Giao 126 làm L3").** t184's cap + back sheets as lofts from clicks / drags
   through the state's handlers: back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm (the dome starts at 33.44 / 9.78 against
   31.19 / 9.69), hair_bang_11 0 % past the shell on a cap with its bang pulled; gesture counts per shell; the Pen's
-  trace. Trạng thái: L3 ◐ 126.
+  trace. 126 opened PR #140 (6eb47aec), pytest 2700, accept_shells pass (`--only l3`, sandbox t196_l3).
+  Cap: 6 gestures (crown click from the top view, rings 4 and 3 Shift-dragged out 10 mm, the bang pulled 8 cm),
+  base / bangs p95 29.81 / 7.66 (t184 31.19 / 9.69); hair_bang_11 0 % past, but 9.4 / 3.4 / 2.3 mm off at
+  20 / 40 / 60 % of its length (section 15's ≤ 2 mm not met near the root). Back: 22 + 20 gestures, p95 13.79 mm
+  (t184 13.8). Pen on the L3 cap: front 1.86 cm, 3/4 3.63 cm (over 3 cm). Gesture gaps, follow-up candidates: no
+  Ctrl+drag for a new sheet, no row bend, a point behind its own sheet cannot be picked, a 5 mm Shift drag is under
+  the 3 px drag start, the crown click needs the top view, the sheet's root row stays on the skin (1.9-3.1 cm off
+  t184's nape line). Trạng thái: L3 ◐ PR #140.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
