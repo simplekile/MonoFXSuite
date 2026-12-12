@@ -55,11 +55,12 @@ def test_the_state_filter_maps_every_key_it_must_take():
         text = fh.read()
     table = re.search(r"VIEWPORT_QT_KEYS = \{([^}]*)\}", text).group(1)
     letters = dict((int(a, 16), b) for a, b in re.findall(r'(0x[0-9A-Fa-f]+): "([a-z])"', table))
-    assert sorted(letters.values()) == sorted(pk.HOUDINI_TOOL_KEYS + (pk.ISOLATE_KEY, pk.PEN_KEY.lower()))
-    # the Pen's Enter (Return, keypad Enter) and Backspace: Qt's Key_Return / Key_Enter / Key_Backspace
+    assert sorted(letters.values()) == sorted(pk.HOUDINI_TOOL_KEYS + (pk.ISOLATE_KEY, pk.PEN_KEY.lower(), "p"))
+    # Enter (Return, keypad Enter), Backspace (the Pen and the Shell tool), Del (the Shell tool): Qt's Key_Return /
+    # Key_Enter / Key_Backspace / Key_Delete
     named = dict((int(a, 16), b) for a, b in re.findall(r'(0x[0-9A-Fa-f]+): "([a-z]{2,})"', table))
-    assert named == {0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace"}
-    assert all(pk.pen_key(v) for v in named.values())
+    assert named == {0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace", 0x01000007: "delete"}
+    assert all(pk.pen_key(v) or pk.shell_viewport_key(v, True) for v in named.values())
     for code, letter in letters.items():
         assert code == ord(letter.upper())             # Qt's Key_A..Key_Z are the upper-case ASCII codes
 
@@ -100,3 +101,27 @@ def test_set_handle_mode_leaves_section_and_sets_the_handle(monkeypatch):
     calls.clear()
     S.PointsTool.set_handle_mode(me, "move")             # the same mode: the handle again, nothing else
     assert calls == ["translate(1) rotate(0) scale(0)"]
+
+
+def test_the_filter_takes_the_shell_tools_keys_only_while_it_is_on():
+    """Lead 105 (2026-12-12): the Shell tool's P (part) is Houdini's floating parameter pane in the Scene Viewer, its
+    Enter / Backspace / Del are Houdini's accept / operator menu / delete: the filter takes them while it is on."""
+    for k in ("p", "enter", "backspace", "delete"):
+        assert pk.shell_viewport_key(k, True) == k
+        assert pk.shell_viewport_key(k, False) is None
+    for k in ("o", "t", "esc", "x", ""):
+        assert pk.shell_viewport_key(k, True) is None
+
+
+def test_the_shell_tools_keys_are_houdinis_in_the_scene_viewer():
+    """Why the filter takes them: Houdini 22 binds P, Enter, Backspace and Del in the Scene Viewer."""
+    import glob
+    import json
+    import pytest
+    files = glob.glob("C:/Program Files/Side Effects Software/Houdini 22*/houdini/config/Hotkeys/"
+                      "HotkeyDefaultBindings.json")
+    if not files:
+        pytest.skip("Houdini 22 not installed")
+    ctx = json.load(open(files[-1], encoding="utf-8"))["contexts"]
+    gview = {k for c in ctx if c["symbol"] == "h.pane.gview" for b in c["bindings"] for k in b["keys"]}
+    assert {"P", "Enter", "Backspace", "Del"} <= gview

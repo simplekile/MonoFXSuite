@@ -897,6 +897,18 @@ def pen_viewport_key(letter: str, tool: str, in_progress: bool) -> str | None:
     return None
 
 
+SHELL_FILTER_KEYS = ("p", "enter", "backspace", "delete")
+
+
+def shell_viewport_key(letter: str, shell_tool_on: bool) -> str | None:
+    """What the application filter does with a key over the viewer while the Shell tool is on: its name for
+    `grooming_loft_state.key` for P (the part), Enter, Backspace and Del, which Houdini 22 binds in the Scene Viewer
+    (floating parameter pane, accept, operator menu, delete) and which would run instead (lead 105, 2026-12-12);
+    else None. Esc is the Esc filter's own."""
+    k = (letter or "").lower()
+    return k if shell_tool_on and k in SHELL_FILTER_KEYS else None
+
+
 def _rows(*groups) -> list[dict]:
     """HUD rows from groups (lists of rows), a divider between two groups (note 15: what you edit and its state, the
     gestures of the mode, picking, then the tools and Esc; one action a row)."""
@@ -1872,7 +1884,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
-           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key",
+           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key", "shell_viewport_key",
            "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
            "toolbar_enabled", "toolbar_text", "toolbar_change",
            "HOUDINI_TOOL_KEYS", "ISOLATE_KEY", "VIEWPORT_TAKE", "VIEWPORT_ISOLATE", "viewport_key",

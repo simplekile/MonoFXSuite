@@ -3516,8 +3516,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   no `hou.hotkeys`); free plain letters there in Houdini 22: B I L M O U Z (B, I, L, U are the tool's). The Pen is O,
   and O / Enter / Backspace go through the points state's application filter (`VIEWPORT_QT_KEYS`,
   `points_keys.pen_viewport_key`; Enter / Backspace only while a pen lock is in progress) like I / T / R / E; the
-  state's onKeyTransitEvent keeps them for tests. Not checked in the GUI. The Shell tool's P (part) is likely the same
-  problem: not looked at here.
+  state's onKeyTransitEvent keeps them for tests. Not checked in the GUI. The Shell tool's keys had the
+  same problem (lead 105, 2026-12-12): Houdini 22 binds P (parameter pane), Enter (accept), Backspace (operator menu)
+  and Del (delete) in `h.pane.gview`, a state's onKeyEvent never saw them. While the Shell tool is on the filter takes
+  all four (`points_keys.shell_viewport_key`, checked before the Pen's) and hands them to `grooming_loft_state.key`;
+  the keys stay P / Del, so HUD and tooltips are unchanged. Not checked in the GUI.
 - The Pen without a shell (the user, 2026-12-12, "Có, không cần khung"; replaced the "Pen needs a shell" hint the
   same day): `PenLock(picked=None)` (`free`): the root by the scalp alone (hit, else nearest to the ray within
   ROOT_RAY_NEAR_CM), each next click on the view plane through the handle before it (`past_step`, `where` "plane", not
