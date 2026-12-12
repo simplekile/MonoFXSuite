@@ -1632,6 +1632,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   41/41, pytest 1691; cap strokes at layers 0.5 / 1 / 1.5 = 7.9 / 16.0 / 24.0 mm, 0 points under the scalp.
   hair_bang_11 from a front-view stroke: mean 1.1 cm off, max 3.6, tip 5.2 cm off (past the hairline it goes forward
   where the lock turns down: needs a loft section). Not in the GUI. Interface sent to 126. Trạng thái: D4 ◐ PR #127.
+  126: loft spec PR #128 (5fa37c9, spec only): what carries over from D3 (relative view-plane / normal-slope drags,
+  level "out" for open lofts, line snap, back p95 13.72 as reference, L3 asks <= 14.5); D4's interface kept (a LoftMesh
+  brings layer_surface(layer_mm) / step_layer / layer_text; GUARD_MM 2 mm shared; layer in mm on every shell);
+  hair_bang_11 needs a loft section at ring 4's front; mirror relative + Make symmetric as an action, never on enable,
+  open point (i). Mockups M_a / M_b / M_c in t188_loft_shell/mock, sent to the user in 126. Waves L0-L3.
+  Trạng thái: loft spec ◐ PR #128, waiting on the user's mockup pick and open points (a)-(i) in 126.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
