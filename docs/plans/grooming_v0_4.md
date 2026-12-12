@@ -1680,6 +1680,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   PR #131 merged 4c82722 (the user); test Houdini reopened on it (pid 3388), Detect + Measure 61, no error.
   Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ✅ 4c82722 (not yet tried in the GUI).
   127 archived (the user, 2026-12-12).
+  126: L2 Shell tool PR #132 (`claude/grooming-loft-l2`): every gesture one undo step in hython (crown click, normal
+  drag, Shift drag, guard, Ctrl scale, add / remove ring and point, Del, part, Mirror X, Make symmetric, sheet line and
+  length); D4 hair_bang_11 on the loft cap 2.19 / 1.42 cm max; grabs 400 / 760 / 1100 at 1 / 1.5; pytest 1705.
+  Not built: Ctrl + drag down for a new sheet from a section (Ctrl + drag is the line scale). Not in the GUI.
+  Trạng thái: L2 ◐ PR #132.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
