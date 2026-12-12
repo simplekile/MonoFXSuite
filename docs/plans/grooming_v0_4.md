@@ -1745,7 +1745,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   is in progress); Pen without a shell (root on the scalp, handles on the view plane through the previous one, guard
   holds, twin when `shells.scalp_symmetric`). --only pen 12/12; hair_bang_11 without a shell: 3/4-front-3/4 0.63 /
   0.44 cm, front-side 1.4 / 0.85, front + one 3/4 pass 3.42 / 2.41 (depth only partly fixed, reported); pytest 2697.
-  Shell tool's P (part) likely hit by the same binding: sent back to fix in #138. Trạng thái: Pen fixes ◐ PR #138.
+  Shell tool's P (part) likely hit by the same binding: sent to 126 as a new small PR. PR #138 merged 47008be (the
+  user: "Merge + mở lại"); test Houdini reopened (pid 10304). Trạng thái: Pen fixes ✅ 47008be; Shell P ◐ 126.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
