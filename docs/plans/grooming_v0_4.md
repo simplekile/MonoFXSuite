@@ -1726,7 +1726,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   Pen lock clicks handles one at a time, each on the shell), no task row yet.
   The user: "Giao 126 làm". 126: 2-3 mockups of the Pen first (the user picks in 126), then build on `shell_draw`
   (landing, root rule, guard, live ribbon), hython gestures, hair_bang_11 by 6-8 clicks on Cap 1 (under 3 cm), one PR.
-  Trạng thái: Pen tool ◐ 126 (mockups).
+  The user picked mockup A ("Chọn A"): Pen a mode of Draw (P or a Pen cell beside Stroke), click = handle (the
+  first the root, D4's rule), drag a placed handle to move it, Backspace / Ctrl + click remove, Enter or double-click
+  finishes, Esc cancels, right-click menu; the lock keeps exactly the clicked handles. Trạng thái: Pen tool ◐ 126.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
