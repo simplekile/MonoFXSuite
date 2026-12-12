@@ -3224,8 +3224,18 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     and its layer, "past the edge".
   - A shell is hit from OUTSIDE only (a face turned to the ray): from the front, a ray under Helen's hairline went
     through the face and landed on the inside of the cap at the back of the head.
-  - Past the edge: the stroke goes on in the tangent plane at its last point on a shell (dashed); a ray that meets
-    another shown shell there hops onto it. Then Smooth (Gaussian along the stroke, sigma Smooth x 2 cm, each point put
+  - Past the edge: the stroke goes on in the VIEW plane through its last point (dashed), Draw's own rule without a
+    shell; a ray that meets another shown shell there hops onto it. The tangent plane at the last shell point was
+    the first rule and ran away where it grazed the rays (lead 105's GUI test, 2026-12-12, a 3/4 view: hair_bang_11
+    traced became a 62 cm lock); clamped (view plane under cos 0.4, steps at most 2.5 x the view plane's) it still
+    carried a fringe stroke forward off the forehead while the hand went down. hair_bang_11 traced in 16 views
+    (hython, `t190_draw_fix/`): max off the lock 8.2 cm (3/4) / 3.6 cm (front) with the tangent plane, 2.3 / 1.4 on
+    the view plane, no view worse but two side-on views from below (+0.1 / +0.2 cm).
+  - The root is where the stroke's FIRST RAY meets the scalp (the skin pressed on, seen through the shell; a ray just
+    over the head's outline: the scalp point nearest it within 1 cm; else the scalp under the first point), within
+    10 cm of the shell hit; the start of the stroke follows the root over the ramp. Under the shell's point an
+    oblique view put the root 3-5 cm off, which also gave the lock another group (hair_back_21 for a bang stroke).
+  - The HUD says "Draw a lock on <shell>" with a Layer row (- / +) while a shell is picked, else "from the skin". Then Smooth (Gaussian along the stroke, sigma Smooth x 2 cm, each point put
     back on its shell, so only the sideways jitter goes), the root on the scalp under the first point, the root ramp
     (Rise = max(2 cm, 1.5 x the height there), smoothstep along the skin's normal) and the guard: no point under the
     scalp + `GUARD_MM` 2 (the scalp is only the guard and the roots, the loft's rule too). A point whose closest scalp

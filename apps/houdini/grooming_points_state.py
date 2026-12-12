@@ -1350,7 +1350,8 @@ class PointsTool(object):
             if _cap().on(self.node):
                 template = _cap().hud(self)[0]      # D2: the Cap tool's own rows (lead 105, 2026-12-12)
             else:
-                template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
+                template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note,
+                                           shell=_sds().hud_shell(self))
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
@@ -1377,7 +1378,8 @@ class PointsTool(object):
             return
         info = self._hud_locks()
         view = STATS.get("view") or {}
-        values = pk.hud_values(rec, info, self.picks, view.get("strands") not in (None, "all"))
+        values = pk.hud_values(rec, info, self.picks, view.get("strands") not in (None, "all"),
+                               layer=_sds().hud_layer(self) if rec.tool == pk.TOOL_DRAW else "")
         if rec.tool == pk.TOOL_POINTS and rec.step == pk.STEP_EDIT and self.section_preview is not None:
             which, f = self.section_preview
             values["width" if which == "width" else "thick"] = f"x{f:.2f}"
@@ -3338,6 +3340,7 @@ class PointsTool(object):
             return _sds().mouse(self, left, mx, my, o, d)       # D4: the stroke lands on the picked shell
         if self.cur is None:
             _sds().hide(self)
+            _sds()._hud_follow(self)                            # the HUD back to "from the skin"
         hit, nrm = self._skin_hit(o, d)
         if self.cur is None:
             if hit is not None:

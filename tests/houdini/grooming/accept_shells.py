@@ -486,6 +486,48 @@ if "draw" in ONLY:
               "report: lead 105's target on the cap and past its edge (no sheet yet)")
     else:
         C.add("draw_bang_11_how_close", False, None, "lock 31 not found")
+    # lead 105's GUI find (2026-12-12): hair_bang_11's spine traced on screen in a 3/4 view gave a 62 cm lock (past
+    # the cap's edge its tangent plane grazed the rays), the root 5 cm off, named hair_back_21. The same trace here:
+    # a perspective camera, each mouse ray from the eye through the spine's point (= through its pixel), the press on
+    # the skin under the lock's root. Length within 30 % of the spine's, at most 3 cm from it, nothing under the scalp.
+    if T is not None:
+        ct.VIEW.layers[sid] = 1.0
+        P0s, _T0s = gs.scalp_mesh(node)
+        mid = (P0s.min(0) + P0s.max(0)) / 2
+        seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(T, axis=0), axis=1))]
+        ts = np.linspace(0, seg[-1], 60)
+        trace = np.stack([np.interp(ts, seg, T[:, k]) for k in range(3)], 1)
+        trace[0] = scalp.closest(trace[:1])[0][0]                    # the press: the skin under the root
+        tlen = float(seg[-1] * U)
+        for view, rot in (("three_quarter", (-10, 55, 0)), ("front", (0, 0, 0))):
+            R3 = np.array(hou.hmath.buildRotate(hou.Vector3(*rot)).asTupleOfTuples())[:3, :3]
+            eye = mid + np.array([0.0, 0.0, 1.0]) @ R3 * 0.55
+            fwd, right, up = -(np.array([0, 0, 1.0]) @ R3), np.array([1.0, 0, 0]) @ R3, np.array([0, 1.0, 0]) @ R3
+            n_ids = {lk.id for lk in ga.read_data(node).locks}
+            before = labels()
+            for k, p in enumerate(trace):
+                v = p - eye
+                mx, my = 1500 * (v @ right) / (v @ fwd), 1500 * (v @ up) / (v @ fwd)
+                sds.mouse(st, k < len(trace) - 1, float(mx), float(my), eye, v)
+            added = labels()[: len(labels()) - len(before)]
+            new = [lk for lk in ga.read_data(node).locks if lk.id not in n_ids]
+            if not new:
+                C.add(f"draw_traced_{view}", False, said[-1:], "a lock drawn")
+                continue
+            lk = new[0]
+            S = np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"], float)
+            hS, insS = heights_mm(S)
+            dmax = float(np.linalg.norm(S[:, None] - trace[None], axis=2).min(1).max() * U)
+            slen = float(np.linalg.norm(np.diff(S, axis=0), axis=1).sum() * U)
+            v = {"lock": lk.name, "group": lk.group, "steps": added, "length_cm": round(slen, 2),
+                 "traced_cm": round(tlen, 2), "max_off_cm": round(dmax, 2),
+                 "root_off_cm": round(float(np.linalg.norm(S[0] - trace[0]) * U), 2),
+                 "under_scalp": int(((hS < -0.05) & insS).sum()),
+                 "past_points": (ps.STATS["draws"][-1].get("finish") or {}).get("past")}
+            C.add(f"draw_traced_{view}", abs(slen / tlen - 1) <= 0.3 and dmax < 3.0 and v["under_scalp"] == 0
+                  and len(added) == 1, v, "length within 30 % of the traced spine, at most 3 cm from it, 0 under the "
+                  "scalp, one undo step")
+            hou.undos.performUndo()
     ga.draw_lock = real_draw
     pk.update(tool=pk.TOOL_SELECT)
 

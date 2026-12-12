@@ -110,22 +110,58 @@ def test_a_stroke_lands_on_the_cap_with_its_root_on_the_scalp_and_a_ramp():
     assert (h < -1e-9).sum() == 0                            # nothing inside the head
 
 
-def test_past_the_edge_goes_on_in_the_tangent_plane_and_hops_onto_another_shell():
+def test_past_the_edge_goes_on_in_the_view_plane_and_hops_onto_another_shell():
     P, T = dome(bottom=-0.2)                                 # the cap ends 0.94 rad from the top
     cap = sd.Surface(P * (R + 0.01) / R, T, P / R, "Cap")
     wall = sd.Surface(np.array([[-0.2, 0.2, -0.2], [0.2, 0.2, -0.2], [0.2, -0.3, -0.2], [-0.2, -0.3, -0.2]]),
                       np.array([[0, 2, 1], [0, 3, 2]]), np.tile([0, 0, -1.0], (4, 1)), "Back")   # out = back
     st = sd.ShellStroke(cap, scalp_surface(), shown=[wall], cm_per_unit=U)
+    rays = []
     for a in np.linspace(0.1, 1.2, 30):                     # over the crown and back, each ray at the head
         d = np.array([0.0, np.cos(a), -np.sin(a)])
         st.add(d * 0.15, -d)                                # from inside the Back sheet
-    assert st.on[-1] == -1 and st.past                       # off the cap: in its tangent plane
-    k = st.on.index(-1)
-    n0 = st.N[k - 1]
-    assert abs(float((st.P[-1] - st.P[k - 1]) @ n0)) < 1e-9
+        rays.append(-d)
+    assert st.on[-1] == -1 and st.past                       # off the cap
+    Q = np.asarray(st.P)
+    for i in range(st.on.index(-1), len(Q)):                 # each step on the view plane through the point before
+        assert abs(float((Q[i] - Q[i - 1]) @ rays[i])) < 1e-9
     assert st.add(np.array([0.0, -0.1, -0.5]), np.array([0.0, 0.0, 1.0]))
     assert st.on[-1] == 1 and st.hops == [(len(st.P) - 1, 1)]   # onto the Back sheet
     assert st.finish()["hops"] == ["Back"]
+
+
+def test_past_the_edge_never_runs_away_where_the_shell_grazes_the_view():
+    """Lead 105's 3/4 test (2026-12-12): off a cap's rim seen side on, its tangent plane lies almost along the rays and
+    a few px became 62 cm of lock. Past the edge a screen step is the same step at that depth."""
+    P, T = dome(bottom=0.02)
+    cap = sd.Surface(P * (R + 0.02) / R, T, P / R, "Cap")
+    st = sd.ShellStroke(cap, scalp_surface(), cm_per_unit=U)
+    view = np.array([1.0, 0.0, 0.0])                         # side on, orthographic
+    screen = [np.array([-1.0, y, z]) for y, z in zip(np.linspace(0.11, -0.05, 80), np.linspace(0.0, 0.09, 80))]
+    for o in screen:
+        st.add(o, view)
+    assert st.past
+    drawn = st.length_cm()
+    traced = float(np.linalg.norm(np.diff(np.asarray(screen), axis=0), axis=1).sum() * U)
+    assert 0.7 * traced < drawn < 1.3 * traced
+
+
+def test_the_root_is_where_the_first_ray_meets_the_scalp():
+    """An oblique press: the ray meets the cap 2 cm up, then the skin further on. The root is that skin, not the
+    skin under the cap's point (up to 5 cm off in lead 105's 3/4 test)."""
+    P, T = dome()
+    scalp = scalp_surface()
+    cap = sd.Surface(P * (R + 0.02) / R, T, P / R, "Cap")
+    st = sd.ShellStroke(cap, scalp, cm_per_unit=U)
+    target = np.array([0.0, R * np.cos(0.3), R * np.sin(0.3)])
+    eye = target + np.array([0.0, 0.08, 0.4])
+    assert st.start(eye, target - eye)
+    for k in range(1, 12):
+        st.add(eye, target + np.array([0.0, -0.01 * k, 0.02 * k]) - eye)
+    out = st.finish()
+    on_skin = scalp.hit(eye, target - eye)[0]
+    assert np.linalg.norm(out["root"] - on_skin) < 1e-9
+    assert np.linalg.norm(st.P[0] - on_skin) * U > 2.0       # the cap's own point is far from it
 
 
 def test_a_shell_is_hit_from_outside_only():
@@ -187,3 +223,19 @@ def test_draw_strip_has_smooth_and_handles():
     assert pk.field_change("draw_handles", 6, rec) == {"draw_handles": 6}
     assert pk.field_change("draw_handles", 2, rec) == {}           # under 4: Auto, which it is
     assert "smooth" in pk.TOOLBAR_PARMS and "draw_handles" in pk.TOOLBAR_PARMS
+
+
+def test_the_draw_hud_names_the_shell_it_lands_on():
+    """Lead 105's GUI test: the HUD said "Draw a lock from the skin" while a shell was picked."""
+    from tools.fx.grooming import points_keys as pk
+    rows = lambda t: [r for g in t["rows"] for r in (g if isinstance(g, list) else [g]) if isinstance(r, dict)]
+    on = pk.hud_template(pk.TOOL_DRAW, shell="Cap 1")
+    off = pk.hud_template(pk.TOOL_DRAW)
+    assert any(r.get("label") == "Draw a lock on Cap 1" for r in rows(on))
+    assert any(r.get("id") == "layer" for r in rows(on))
+    assert any(r.get("label") == "Draw a lock from the skin" for r in rows(off))
+    assert not any(r.get("id") == "layer" for r in rows(off))
+    rec = pk.ToolRecord()
+    rec.tool = pk.TOOL_DRAW
+    assert pk.hud_values(rec, layer="1, 16 mm here")["layer"] == "1, 16 mm here"
+    assert "layer" not in pk.hud_values(rec)

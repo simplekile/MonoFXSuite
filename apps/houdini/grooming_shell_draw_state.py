@@ -93,6 +93,34 @@ def active(state) -> bool:
     return pk.STATE.tool == pk.TOOL_DRAW and picked_shell(state.node) is not None
 
 
+def hud_shell(state) -> str:
+    """The shell Draw lands on, for the HUD's "Draw a lock on <shell>" ("" = from the skin; lead 105's GUI test: the HUD
+    said "from the skin" while a shell was picked)."""
+    try:
+        got = picked_shell(state.node) if pk.STATE.tool == pk.TOOL_DRAW else None
+    except Exception:
+        return ""
+    return got[0].name if got else ""
+
+
+def hud_layer(state) -> str:
+    got = picked_shell(state.node) if state.node is not None else None
+    if got is None:
+        return ""
+    s = surfaces(state.node)
+    layer = cap_tool.VIEW.layer(got[0])
+    return sd.layer_text(s[3], layer) if s else f"{layer:g}"
+
+
+def _hud_follow(state) -> None:
+    """A shell picked or dropped in the panel while Draw is on: the HUD's template follows (on the next mouse move)."""
+    now = hud_shell(state)
+    if getattr(state, "hud_shell_sent", None) != now:
+        state.hud_shell_sent = now
+        if hasattr(state, "_hud_template"):
+            state._hud_template()
+
+
 # ----------------------------------------------------------------------------------------------------- drawables
 def _drawables(state):
     got = getattr(state, "shell_draw_drawables", None)
@@ -211,6 +239,7 @@ def mouse(state, left: bool, mx: float, my: float, o, d) -> bool:
     ps = _ps()
     c = state.cur
     if c is None:
+        _hud_follow(state)
         redraw(state)
         if not left:
             return False
@@ -273,5 +302,7 @@ def step(state, steps: int) -> bool:
         return False
     cap_tool.VIEW.layers[sh.id] = sd.layer_step(s[3], cap_tool.VIEW.layer(sh), steps)
     _ps()._say("MONO Grooming: " + _readout(state))
+    if hasattr(state, "show"):
+        state.show()                        # the HUD's Layer row
     redraw(state)
     return True
