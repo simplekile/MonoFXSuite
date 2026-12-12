@@ -3,21 +3,25 @@ MONO Grooming panel, hair shells (D2, docs/plans/grooming_hair_shell_draw.md; mo
 2026-12-12): the view's part. `ui.GroomingUI` builds the section above LOCKS and calls `show_shells`; events go back
 through `ui._fire` (the controller's `shells_panel.ShellsMixin` answers). No data is kept here.
 
-  - SHELLS head: the caps label, "+ Cap" (enters the Cap tool), "+ Sheet" (D3: dimmed, its tooltip says so);
+  - SHELLS head: the caps label, "+ Cap" and "+ Sheet" (each enters the Shell tool, L2, for a quick start);
   - one row a shell, painted (as the lock tree, one background, a hairline under each row): the eye at the left edge
-    (drawn in the viewport or not: view state), the kind's icon, the name, the lock count and the layer readout in
+    (drawn in the viewport or not: view state), the kind's icon, the name (a twin arrow after it while Mirror X is
+    on), the lock count and the layer readout in
     one right-hand column; a sheet made from another's line sits indented under it. A click picks the shell (again:
     unpicks), the eye toggles it, a double click or F2 renames it in place, Del deletes (the controller asks a second
     click), + / - step the picked shell's layer;
-  - the right-click menu: Rename, Duplicate, Mirror in X, Select its locks, Edit (the Cap tool), Delete;
-  - under the rows, the picked cap's properties (label / value rows: crown, keys, part, locks).
+  - the right-click menu: Edit in the Shell tool, Rename, Duplicate, Mirror in X, Select its locks, Delete;
+  - under the rows, the picked shell's strip (L2, section 6): the Mirror X chip, Make symmetric (a menu: left to
+    right, right to left), Part (P), the grid ("4 rings, 10 points") and a hint line; then its Properties (label /
+    value rows: grid, Mirror X, the picked point, off the scalp, its twin, part, locks).
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from tools.fx.auto_material.ui import ACCENT, LINE, LUCIDE, TEXT_LABEL, TEXT_META, TEXT_PRIMARY
 from tools.fx.grooming import ui_look as K
@@ -36,8 +40,12 @@ LUCIDE.update({
 
 KIND_ICON = {"cap": "shell-cap", "sheet": "shell-sheet"}
 KIND_TIP = {"cap": "Cap: a dome over the scalp from its crown", "sheet": "Sheet: a surface hanging from a line"}
-ADD_CAP_TIP = "Add a cap: click its crown on the scalp, then drag its rings for their height (the Cap tool)"
-ADD_SHEET_TIP = "Add a sheet: comes with the Sheet tool (D3)"
+ADD_CAP_TIP = "Add a cap: click its crown on the scalp, then drag its points and rings out or in (the Shell tool)"
+ADD_SHEET_TIP = "Add a sheet: drag across the scalp for its line, then down to where it ends (the Shell tool)"
+TWIN = "\u21cb"          # the Mirror X mark on a row and the chip
+MIRROR_TIP = "Mirror X: a point's twin across x = 0 moves the mirrored way (relative: an uneven shell stays uneven)"
+SYMMETRIC_TIP = "Make symmetric: one side wins and the other becomes its mirror (one undo step)"
+PART_TIP = "Part (P): the next drag along the scalp is this shell's part"
 ROW_PX = 28
 INDENT_PX = 16
 
@@ -121,10 +129,15 @@ class _ShellList(QWidget):
                        right)
             p.setFont(z.font("name" if r.get("picked") else "body"))
             fm = p.fontMetrics()
-            room = max(0, w - rw - x - z.px(8))
+            twin = fm.horizontalAdvance(" " + TWIN) if r.get("mirror") else 0
+            room = max(0, w - rw - x - z.px(8) - twin)
             p.setPen(QColor(TEXT_PRIMARY if r.get("shown", True) else TEXT_META))
-            p.drawText(QRect(x, top, room, h), Qt.AlignmentFlag.AlignVCenter,
-                       fm.elidedText(r.get("name", ""), Qt.TextElideMode.ElideRight, room))
+            name = fm.elidedText(r.get("name", ""), Qt.TextElideMode.ElideRight, room)
+            p.drawText(QRect(x, top, room, h), Qt.AlignmentFlag.AlignVCenter, name)
+            if twin:
+                p.setPen(QColor(TEXT_LABEL))
+                p.drawText(QRect(x + fm.horizontalAdvance(name), top, twin, h), Qt.AlignmentFlag.AlignVCenter,
+                           " " + TWIN)
         p.end()
 
     # ------------------------------------------------------------------ input
@@ -134,6 +147,8 @@ class _ShellList(QWidget):
             self._hover = i
             r = self.rows[i] if i >= 0 else None
             tip = "" if r is None else f"{KIND_TIP.get(r['kind'], '')}\n{r['name']}: {r['locks_text']}"
+            if r is not None and r.get("mirror"):
+                tip += f"\nMirror X on ({TWIN})"
             if r is not None and r.get("picked") and getattr(self, "props_tip", ""):
                 tip += "\n" + self.props_tip
             self.setToolTip(tip)
@@ -192,8 +207,7 @@ class _ShellList(QWidget):
             a.triggered.connect(lambda: self.ui._fire(event, *args) if event else self.rename(i))
             return a
 
-        if r["kind"] == "cap":
-            add("pencil", "Edit in the Cap tool", "shell_edit", sid)
+        add("pencil", "Edit in the Shell tool", "shell_edit", sid)
         add("text-cursor-input", "Rename", None, shortcut="F2")
         add("copy", "Duplicate", "shell_duplicate", sid)
         add("flip-horizontal", "Mirror in X", "shell_mirror", sid)
@@ -247,6 +261,81 @@ class _RenameEdit(QLineEdit):
         super().keyPressEvent(e)
 
 
+class _Strip(QWidget):
+    """The picked shell's strip (section 6): Mirror X chip, Make symmetric, Part (P) on one row (they wrap to two
+    under the width they need), the grid text and a hint line under them. Hidden while no shell is picked."""
+
+    def __init__(self, ui) -> None:
+        super().__init__()
+        U = _ui()
+        z = ui.z
+        self.ui = ui
+        self.sid: int | None = None
+        self.setObjectName("ShellStrip")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, z.px(2), 0, z.px(2))
+        lay.setSpacing(z.px(3))
+        self.row = QHBoxLayout()
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(z.px(6))
+        self.mirror = self._button(f"{TWIN} Mirror X", MIRROR_TIP, "Mirror X")
+        self.mirror.setCheckable(True)
+        self.mirror.clicked.connect(lambda on: self.sid is not None and ui._fire("shell_mirror_x", self.sid, bool(on)))
+        self.symmetric = self._button("Make symmetric", SYMMETRIC_TIP, "Make symmetric", "flip-horizontal")
+        menu = QMenu(self.symmetric)
+        menu.setObjectName("ShellMenu")
+        for side in ("left to right", "right to left"):
+            act = menu.addAction(side[0].upper() + side[1:])
+            act.triggered.connect(lambda _c=False, sd=side: self.sid is not None and
+                                  ui._fire("shell_symmetric", self.sid, sd))
+        self.symmetric.setMenu(menu)
+        self.part = self._button("Part (P)", PART_TIP, "Part", "pencil")
+        self.part.clicked.connect(lambda: self.sid is not None and ui._fire("shell_part", self.sid))
+        for b in (self.mirror, self.symmetric, self.part):
+            self.row.addWidget(b)
+        self.row.addStretch(1)
+        lay.addLayout(self.row)
+        self.grid = U._label("", "small", TEXT_LABEL)
+        self.grid.setWordWrap(True)
+        lay.addWidget(self.grid)
+        self.hint = U._label("", "small", TEXT_LABEL)
+        self.hint.setWordWrap(True)
+        lay.addWidget(self.hint)
+        self.setVisible(False)
+
+    def _button(self, text: str, tip: str, name: str, icon: str = "") -> QPushButton:
+        z = self.ui.z
+        b = QPushButton(text)
+        b.setObjectName("ShellStripButton")
+        if icon:
+            b.setIcon(K._crisp_icon(icon, z.px(14), TEXT_LABEL))
+        b.setToolTip(tip)
+        b.setAccessibleName(name)
+        b.setMinimumHeight(max(24, z.px(28)))   # the host's 28 px buttons (24 px the WCAG 2.5.8 floor)
+        b.setStyleSheet(f"QPushButton#ShellStripButton {{ background: {K.BUTTON}; color: {TEXT_PRIMARY};"
+                        f" border: {max(2, z.px(2))}px solid {LINE}; border-radius: {z.px(4)}px;"
+                        f" padding: 0 {z.px(8)}px; }}"
+                        f" QPushButton#ShellStripButton:hover {{ background: {K.BUTTON_HOVER}; }}"
+                        f" QPushButton#ShellStripButton:pressed {{ background: {K.BUTTON_PRESSED}; }}"
+                        f" QPushButton#ShellStripButton:checked {{ border-color: {ACCENT}; }}")
+        return b
+
+    def show_strip(self, strip: dict | None) -> None:
+        self.setVisible(strip is not None)
+        if strip is None:
+            self.sid = None
+            return
+        self.sid = strip["id"]
+        self.mirror.setChecked(bool(strip.get("mirror")))
+        uneven = int(strip.get("uneven") or 0)
+        self.mirror.setText(f"{TWIN} Mirror X" + (f", {uneven} uneven" if uneven else ""))
+        self.symmetric.setEnabled(True)
+        grid = strip.get("grid") or ""
+        self.grid.setText(grid)
+        self.grid.setVisible(bool(grid))
+        self.hint.setText(strip.get("hint") or "")
+
+
 def build_shells(ui) -> QWidget:
     """The SHELLS section (above LOCKS): head, rows, the picked cap's properties. Hidden while the node has no shell
     and no Cap tool is on? No: always there, so "+ Cap" is found; with no shell a one-line hint stands in the rows."""
@@ -277,8 +366,8 @@ def build_shells(ui) -> QWidget:
     sheet.setIcon(K._crisp_icon("plus", z.px(14), ACCENT))
     sheet.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     sheet.setAutoRaise(True)
-    sheet.setEnabled(False)
     sheet.setToolTip(ADD_SHEET_TIP)
+    sheet.clicked.connect(lambda: ui._fire("shell_add_sheet"))
     sheet.setAccessibleName("Add a sheet")
     for b in (cap, sheet):   # TEXT_PRIMARY, the "+" in the accent: ACCENT text on the hover fill is under 4.5:1
         b.setStyleSheet(f"QToolButton {{ color: {TEXT_PRIMARY}; border: none; padding: 0 {z.px(2)}px; }}"
@@ -289,22 +378,29 @@ def build_shells(ui) -> QWidget:
     lay.addLayout(head)
     rows = _ShellList(ui)
     lay.addWidget(rows)
-    hint = U._label("No shell yet: + Cap, then click the crown on the scalp", "small", TEXT_LABEL)
+    hint = U._label("No shell yet: + Cap, then click the crown on the scalp; + Sheet, then drag its line", "small",
+                    TEXT_LABEL)
     hint.setWordWrap(True)
     lay.addWidget(hint)
+    strip = _Strip(ui)
+    lay.addWidget(strip)
     props = K._Props(z)
     lay.addWidget(props)
     lay.addSpacing(z.px(6))
     lay.addWidget(U._line())   # the shells end here; LOCKS starts under the line
     ui._shell_rows, ui._shell_hint, ui._shell_props, ui._shell_add = rows, hint, props, (cap, sheet)
+    ui._shell_strip = strip
     return box
 
 
-def show_shells(ui, rows: list[dict], props: list[tuple[str, str]] | None = None) -> None:
-    """Rows from `cap_tool.shell_rows`, the picked cap's properties from `cap_tool.cap_properties`."""
+def show_shells(ui, rows: list[dict], props: list[tuple[str, str]] | None = None, strip: dict | None = None) -> None:
+    """Rows from `cap_tool.shell_rows`, the picked shell's properties (`loft_tool.loft_properties`, a seeded cap's
+    `cap_tool.cap_properties`) and its strip (`shells_panel.shell_strip`, None: nothing picked)."""
     if not hasattr(ui, "_shell_rows"):
         return
     ui._shell_rows.set_rows(rows)
+    ui._shell_last_strip = strip
+    ui._shell_strip.show_strip(strip)
     ui._shell_rows.setVisible(bool(rows))
     ui._shell_hint.setVisible(not rows)
     # narrow, the tree keeps the room: the picked cap's keys are in its row's tooltip and the Cap tool's HUD
@@ -317,11 +413,12 @@ def show_shells(ui, rows: list[dict], props: list[tuple[str, str]] | None = None
 def relayout(ui) -> None:
     """The window crossed NARROW_PX: show the rows again with what they last had."""
     if hasattr(ui, "_shell_rows"):
-        show_shells(ui, ui._shell_rows.rows, getattr(ui, "_shell_last_props", None))
+        show_shells(ui, ui._shell_rows.rows, getattr(ui, "_shell_last_props", None),
+                    getattr(ui, "_shell_last_strip", None))
 
 
 def set_cap_on(ui, on: bool) -> None:
-    """The Cap tool in hand: "+ Cap" draws as pressed."""
+    """The Shell tool in hand making a cap: "+ Cap" draws as pressed."""
     if hasattr(ui, "_shell_add"):
         cap = ui._shell_add[0]
         cap.setCheckable(True)

@@ -1,22 +1,23 @@
 """
-MONO Grooming panel, hair shells (D2): the controller's part, mixed into `controller.GroomController`. Qt-free.
+MONO Grooming panel, hair shells (D2, L2): the controller's part, mixed into `controller.GroomController`. Qt-free.
 
 The view (`ui_shells`) fires shell_pick / shell_eye / shell_layer_step / shell_rename / shell_duplicate / shell_mirror
-/ shell_delete / shell_select_locks / shell_add_cap / shell_edit; each write is ONE adapter call (its own undo step,
-`config.UNDO_SHELL`) inside `_run`. What is picked, hidden and the layer looked at are view state
-(`cap_tool.VIEW`), never written to the node. The viewer state's Cap tool shares the same VIEW and reads its picks
-from it; `points_keys.HOOKS["shells"]` (when set by the state) is told to redraw after a view change.
+/ shell_delete / shell_select_locks / shell_add_cap / shell_add_sheet / shell_edit / shell_mirror_x / shell_symmetric
+/ shell_part; each write is ONE adapter call (its own undo step, `config.UNDO_SHELL`) inside `_run`. What is picked,
+hidden and the layer looked at are view state (`cap_tool.VIEW`), never written to the node. The viewer state's Shell
+tool (L2, `grooming_loft_state`; it replaced D2's Cap tool) shares the same VIEW and reads its picks from it;
+`points_keys.HOOKS["shells"]` (when set by the state) is told to redraw after a view change.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from tools.fx.grooming import cap_tool, config
+from tools.fx.grooming import cap_tool, config, loft_tool
 
 TOOL_CAP = "cap"
 DELETE_AGAIN = "Click Delete again to delete {name}; {locks} stay where they are, on no shell"
-NO_CAP_TOOL = "The Cap tool is not installed here (Houdini's viewer state): the shell list still works"
+NO_CAP_TOOL = "The Shell tool is not installed here (Houdini's viewer state): the shell list still works"
 TOOL_SCALP: dict[str, bool] = {}   # node path -> Display > Scalp as the artist had it, while a shell tool shows it
 
 
@@ -33,12 +34,56 @@ class ShellsMixin:
         return cap_tool.shell_rows(data, cap_tool.VIEW)
 
     def shell_props(self, data=None) -> list[tuple[str, str]]:
+        """The picked shell's Properties (section 6): a seeded cap (not moved by the Shell tool yet) its crown and
+        keys, any other its grid, Mirror X, the picked point, how far off the scalp it is and its twin."""
         data = data or self.data()
         sid = cap_tool.VIEW.picked
         sh = data.shell(sid) if sid is not None else None
-        if sh is None or not sh.is_seeded_cap:
+        if sh is None:
             return []
-        return cap_tool.cap_properties(sh, self._shell_unit(), data)
+        if sh.seeded:
+            return cap_tool.cap_properties(sh, self._shell_unit(), data) if sh.is_seeded_cap else []
+        m = self._shell_mesh(sh)
+        return [] if m is None else loft_tool.loft_properties(sh, m, self._shell_picks(sh.id), self._shell_unit(), data)
+
+    def _shell_mesh(self, sh):
+        """The shell's `LoftMesh`: the adapter's (over the rest scalp), else from its points alone."""
+        fn = getattr(self.adapter, "shell_mesh", None)
+        try:
+            if fn is not None:
+                return fn(self.node, sh.id)
+            from tools.fx.grooming import shells
+            return shells.LoftMesh(sh.sections, sh.closed, sh.apex, cm_per_unit=self._shell_unit())
+        except Exception:
+            return None
+
+    def _shell_picks(self, sid: int) -> list:
+        """The Shell tool's picked points, while it edits this shell."""
+        try:
+            from apps.houdini import grooming_loft_state as ls
+        except Exception:
+            return []
+        s = ls.session() if ls.on() else None
+        return list(s.picks) if s is not None and cap_tool.VIEW.picked == sid else []
+
+    def shell_strip(self, data=None) -> dict | None:
+        """The picked shell's strip (section 6): name, Mirror X, the grid text and the hint line; None: nothing
+        picked."""
+        data = data or self.data()
+        sid = cap_tool.VIEW.picked
+        sh = data.shell(sid) if sid is not None else None
+        if sh is None:
+            return None
+        m = None if sh.seeded and not getattr(self.adapter, "shell_mesh", None) else self._shell_mesh(sh)
+        grid = "" if m is None else loft_tool.grid_text(m.sections.shape[0], m.M, m.closed, m.apex is not None)
+        uneven = 0
+        if m is not None and sh.mirror:
+            uneven = loft_tool.uneven(m.apex, m.sections, m.closed, cm_per_unit=self._shell_unit())
+        on = self.shell_tool_on()
+        hint = ("Drag a point or a ring out or in; Shift + drag moves it freely; Ctrl + click adds a ring or a point"
+                if on else "Edit opens the Shell tool in the viewport")
+        return {"id": sh.id, "name": sh.name, "mirror": bool(sh.mirror), "uneven": uneven, "grid": grid,
+                "part": bool(sh.part), "hint": hint, "tool_on": on}
 
     def _shell_unit(self) -> float:
         unit = getattr(self.adapter, "unit_cm", None)
@@ -55,7 +100,10 @@ class ShellsMixin:
             data = data or self.data()
         except Exception:
             return
-        show(self.shell_rows(data), self.shell_props(data))
+        try:
+            show(self.shell_rows(data), self.shell_props(data), self.shell_strip(data))
+        except TypeError:          # a view from before L2's strip
+            show(self.shell_rows(data), self.shell_props(data))
 
     def _shells_changed(self) -> None:
         """A view change: the list again, and the viewport's shells drawn again."""
@@ -139,14 +187,41 @@ class ShellsMixin:
         self._shell_delete_armed = None
         self._shell_write("delete", lambda: self.adapter.delete_shell(self.node, sid))
 
-    # ------------------------------------------------------------------ the Cap tool
+    def shell_mirror_x(self, sid: int, on: bool | None = None) -> None:
+        """Mirror X on / off (None: the other way)."""
+        sh = self.data().shell(int(sid))
+        if sh is None:
+            return
+        value = (not sh.mirror) if on is None else bool(on)
+        self._shell_write("mirror_x", lambda: self.adapter.set_mirror(self.node, sh.id, value))
+
+    def shell_symmetric(self, sid: int, side: str = loft_tool.SIDES[0]) -> None:
+        self._shell_write("symmetric", lambda: self.adapter.make_symmetric(self.node, int(sid), side))
+
+    # ------------------------------------------------------------------ the Shell tool (L2)
     def shell_add_cap(self) -> None:
         cap_tool.VIEW.picked = None
-        self._cap_tool()
+        self._shell_tool("cap")
+
+    def shell_add_sheet(self) -> None:
+        cap_tool.VIEW.picked = None
+        self._shell_tool("sheet")
 
     def shell_edit(self, sid: int) -> None:
         cap_tool.VIEW.picked = int(sid)
-        self._cap_tool()
+        self._shell_tool("")
+
+    def shell_part(self, sid: int) -> None:
+        """Part (P): the Shell tool on this shell with the next drag on the scalp as its part."""
+        cap_tool.VIEW.picked = int(sid)
+        if self._shell_tool(""):
+            try:
+                from apps.houdini import grooming_loft_state as ls
+                if ls.session() is not None:
+                    ls.session().part_mode = True
+                    self._say("Part: drag along the scalp where the hair parts")
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ the scalp while a shell tool is on
     def shell_tool_on(self) -> bool:
@@ -210,21 +285,31 @@ class ShellsMixin:
                 ui.set_overlays(dict(self.overlays))
         return self._draw_overlays()
 
-    def _cap_tool(self) -> None:
+    def _shell_tool(self, start: str = "") -> bool:
+        """The Shell tool on this node: the picked shell to edit, else `start` "cap" / "sheet" makes one."""
         state = getattr(self.adapter, "points_state", None)
         if state is None and getattr(self.adapter, "__name__", "") == "apps.houdini.grooming_adapter":
             try:
                 from apps.houdini import grooming_points_state as state
             except Exception:
                 state = None
-        enter = getattr(state, "enter_cap", None) if state is not None else None
-        if enter is None or self.node is None:
+        shell = getattr(state, "enter_shell", None) if state is not None else None
+        cap = getattr(state, "enter_cap", None) if state is not None else None
+        if (shell is None and cap is None) or self.node is None:
             self._say(NO_CAP_TOOL, warn=True)
             self._shells_changed()
-            return
+            return False
+        ok = True
         try:
-            enter(self.node, cap_tool.VIEW.picked)
+            if shell is not None:
+                shell(self.node, cap_tool.VIEW.picked, start)
+            else:
+                cap(self.node, cap_tool.VIEW.picked)
         except Exception as e:
-            self._say(f"Cap tool: {e}", error=True)
+            self._say(f"Shell tool: {e}", error=True)
+            ok = False
         self.sync_tool_scalp()
         self._shells_changed()
+        return ok
+
+    _cap_tool = _shell_tool

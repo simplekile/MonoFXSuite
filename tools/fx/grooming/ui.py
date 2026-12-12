@@ -3146,8 +3146,8 @@ class GroomingUI(QWidget):
         path = getattr(self, "_node_path", "")
         self._node_label.setText("" if path else "No node")
 
-    def show_shells(self, rows: list[dict], props=None) -> None:
-        SHL.show_shells(self, rows, props)
+    def show_shells(self, rows: list[dict], props=None, strip=None) -> None:
+        SHL.show_shells(self, rows, props, strip)
 
     def show_tree(self, rows: list[dict]) -> None:
         # t147 (the user's "the panel flickers on every edit"): rows the tree already shows are left as they are, so

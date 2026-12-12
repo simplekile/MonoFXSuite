@@ -153,3 +153,60 @@ def test_the_section_in_the_panel(app, prefs):
     img = ui.grab().toImage()
     assert img.width() > 0
     ui.close()
+
+
+# ------------------------------------------------------------------------------------------------ L2, the Shell tool
+def _loft_ctl():
+    import math
+
+    import numpy as np
+    a, v, c = _ctl()
+    data = GroomData.from_json(a.text)
+    secs = [[[0.1 * math.sin(t) * math.sin(p), 1.6 + 0.1 * math.cos(t), -0.1 * math.sin(t) * math.cos(p)]
+             for p in np.linspace(0, 2 * math.pi, 10, endpoint=False)] for t in np.linspace(0.4, 1.0, 4)]
+    sh = data.add_loft(secs, True, [0.0, 1.7, 0.0], "cap", "Loft", mirror=True)
+    a.text = data.to_json()
+
+    def set_mirror(node, sid, on):
+        def f(d):
+            d.shell(sid).mirror = on
+            return {"message": f"Mirror X {'on' if on else 'off'}"}
+        return a._go("mirror_x", f)
+
+    def make_symmetric(node, sid, side):
+        return a._go("symmetric", lambda d: {"message": f"made symmetric, {side}"})
+
+    a.set_mirror, a.make_symmetric = set_mirror, make_symmetric
+    c.refresh() if hasattr(c, "refresh") else None
+    return a, v, c, sh.id
+
+
+def test_a_loft_row_shows_mirror_x_and_its_strip_and_properties():
+    a, v, c, sid = _loft_ctl()
+    c.shell_pick(sid)
+    rows, props = v.shells
+    row = next(r for r in rows if r["id"] == sid)
+    assert row["mirror"] and row["picked"]
+    strip = c.shell_strip()
+    assert strip["mirror"] and strip["grid"] == "4 rings, 10 points and the apex" and strip["uneven"] == 0
+    got = dict(props)
+    assert got["Grid"] == "4 rings, 10 points and the apex" and got["Mirror X"] == "on"
+    assert not any("\u00b7" in f"{k}{x}" for k, x in props)
+
+
+def test_mirror_x_and_make_symmetric_are_one_step_each():
+    a, v, c, sid = _loft_ctl()
+    c.shell_mirror_x(sid)
+    c.shell_symmetric(sid, "right to left")
+    assert a.writes[-2:] == [config.UNDO_SHELL["mirror_x"], config.UNDO_SHELL["symmetric"]]
+    assert not GroomData.from_json(a.text).shell(sid).mirror
+
+
+def test_add_sheet_enters_the_shell_tool_for_a_sheet():
+    a, v, c = _ctl()
+    got = {}
+    from types import SimpleNamespace
+    a.points_state = SimpleNamespace(enter_shell=lambda node, sid, start: got.update(sid=sid, start=start),
+                                     shell_tool_on=lambda node: True)
+    c.shell_add_sheet()
+    assert got == {"sid": None, "start": "sheet"} and not a.writes

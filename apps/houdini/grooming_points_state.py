@@ -142,13 +142,13 @@ def _node():
 
 
 def _cap():
-    from apps.houdini import grooming_cap_state as cs   # D2: the Cap tool, a mode of this state
-    return cs
+    from apps.houdini import grooming_loft_state as ls   # L2: the Shell tool (it replaced D2's Cap tool), a mode
+    return ls
 
 
 def _on() -> bool:
     if _cap().on():
-        return hou.node(_cap().CAP["node"]) is not None
+        return hou.node(_cap().LOFT["node"]) is not None
     return pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW) and _node() is not None
 
 
@@ -1348,7 +1348,7 @@ class PointsTool(object):
                 self._hud_sent = None
                 return
             if _cap().on(self.node):
-                template = _cap().hud(self)[0]      # D2: the Cap tool's own rows (lead 105, 2026-12-12)
+                template = _cap().hud(self)[0]      # the Shell tool's own rows (D2 rule, lead 105, 2026-12-12)
             else:
                 template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note,
                                            shell=_sds().hud_shell(self))
@@ -1401,8 +1401,8 @@ class PointsTool(object):
         self._prompt(pk.status_text(rec, len(rec.lock_ids)))
 
     def _show_cap(self, rec) -> None:
-        """D2: while the Cap tool is on, the hint box and the prompt line are its own (`grooming_cap_state.hud`); they
-        read Edit points' keys (lead 105, 2026-12-12)."""
+        """While the Shell tool is on, the hint box and the prompt line are its own (`grooming_loft_state.hud`; the D2
+        rule: they read Edit points' keys, lead 105, 2026-12-12)."""
         want, values, prompt = _cap().hud(self)
         self._hud_send(rec, values, want)
         self._prompt(prompt)
@@ -1968,7 +1968,7 @@ class PointsTool(object):
             key = _key(dev)
             STATS["keys"] = (STATS["keys"] + [("key", key, bool(dev.isAutoRepeat()))])[-40:]
             if _cap().on(self.node):
-                return key in ("p", "enter", "esc", "del", "delete", "backspace")   # taken by onKeyTransitEvent
+                return key in _cap().KEYS                 # taken by onKeyTransitEvent
             if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
                 return True                         # D4: taken by onKeyTransitEvent (the shell's layer)
             if pk.STATE.tool != pk.TOOL_POINTS:
@@ -3590,7 +3590,7 @@ def enter_points(node, lock_ids=None, step: str | None = None) -> bool:
 
 
 def shell_tool_on(node) -> bool:
-    """Draw lock or a shell-making mode (the Cap tool) is on for this node: the panel shows the scalp meanwhile."""
+    """Draw lock or the Shell tool is on for this node: the panel shows the scalp meanwhile."""
     if node is None:
         return False
     if _cap().on(node):
@@ -3598,11 +3598,17 @@ def shell_tool_on(node) -> bool:
     return pk.STATE.tool == pk.TOOL_DRAW and pk.STATE.node == node.path() and _node() is not None
 
 
-def enter_cap(node, shell_id=None) -> bool:
-    """D2: the Cap tool on this node (`grooming_cap_state`); `shell_id` the cap to edit, None: click a new crown."""
+def enter_shell(node, shell_id=None, start: str = "") -> bool:
+    """L2: the Shell tool on this node (`grooming_loft_state`); `shell_id` the shell to edit, else `start` "cap" (click
+    a new crown) or "sheet" (drag a new sheet's line)."""
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
-        exit_tool("Cap tool", leave_viewer=False)
-    return _cap().enter(node, shell_id)
+        exit_tool("Shell tool", leave_viewer=False)
+    return _cap().enter(node, shell_id, start)
+
+
+def enter_cap(node, shell_id=None) -> bool:
+    """The D2 name, kept for callers: the Shell tool with a new cap (or `shell_id` to edit)."""
+    return enter_shell(node, shell_id, "cap")
 
 
 def enter_draw(node) -> bool:
@@ -3873,7 +3879,7 @@ def _came_back() -> None:
         _note(traceback.format_exc())
 
 
-__all__ = ["enter_points", "enter_draw", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on", "set_rest_note",
+__all__ = ["enter_points", "enter_draw", "enter_shell", "enter_cap", "exit_tool", "escape", "set_mode", "set_locks", "set_step", "set_xray_on", "set_rest_note",
            "set_orient", "set_through", "reset_handles", "set_section", "lock_op",
            "set_new_lock", "current_tool", "current_step", "current_picks", "running", "register", "template",
            "yield_to_paint", "paint_ended", "STATS", "STATE", "LABEL", "HANDLE"]

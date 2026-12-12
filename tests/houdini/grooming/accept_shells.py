@@ -1,9 +1,10 @@
 """Acceptance of hair shells (docs/plans/grooming_hair_shell_draw.md section 12): L1 (`loft`: a schema 16 scene with
-D2's cap and t184's two back sheets opens as schema 17 lofts, measured against section 12), D2 (a cap made the way the
-Cap tool makes it: a crown click, ring drags, a part stroke; each gesture one undo step; now built as a loft) and D4
-(`draw`: Draw on the migrated cap, hair_bang_11 traced on screen).
+D2's cap and t184's two back sheets opens as schema 17 lofts, measured against section 12), D2 (`cap`: a seeded cap,
+its keys set as the D2 Cap tool did, each one undo step; built as a loft), L2 (`tool`: the Shell tool's every gesture
+through the viewer state's own handlers, one undo step each) and D4 (`draw`: Draw on the cap after the Shell tool
+stored its points, hair_bang_11 traced on screen).
 
-    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,state,draw]
+    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw]
 
 <scene> is a copy of the Helen grooming scene in the sandbox (t183's `helen_t183.hiplc`). Writes <out_dir>/accept.json
 ({item, pass, value, limit} per check, `passed`). Read the JSON, not the exit code.
@@ -29,7 +30,7 @@ sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
 ONLY = (set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv
-        else {"loft", "cap", "undo", "ops", "state", "draw"})
+        else {"loft", "cap", "undo", "ops", "tool", "draw"})
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -214,7 +215,7 @@ if "loft" in ONLY:
 # ------------------------------------------------------------------------------------------------ cap
 if ONLY & {"cap", "undo", "ops"}:
     t0 = time.perf_counter()
-    res, added = one_step(lambda: ga.add_cap(node, CROWN), "add_cap")
+    res, added = one_step(lambda: ga.add_cap(node, CROWN, seeded=True), "add_cap")
     C.add("cap_add_one_step", len(added) == 1 and added[0].startswith(config.UNDO_SHELL["add_cap"]), added,
           config.UNDO_SHELL["add_cap"])
     sid = res["id"]
@@ -317,122 +318,304 @@ if ONLY & {"cap", "undo", "ops"}:
         sh = ga.read_data(node).shell(sid)
         C.add("redo_puts_them_back", sh is not None, None if sh is None else sh.keys, "the cap again")
 
-# ------------------------------------------------------------------------------------------------ state
-if "state" in ONLY:
-    # the Cap tool's viewport side without a GUI: its rings and its gestures' writes, through a stand-in for the
-    # viewer state (no drawables: `redraw` is left out); screen = x, y of node space x 1000 (a front view)
-    from apps.houdini import grooming_cap_state as cs
+# ------------------------------------------------------------------------------------------------ tool (L2)
+if "tool" in ONLY:
+    # L2's Shell tool without a GUI: every gesture through the state's own mouse and key handlers
+    # (`grooming_loft_state.mouse` / `key`) with a stand-in for the viewer state: a front view (orthographic, 1000 px a
+    # scene unit, y up), each ray straight into the screen, the skin under the mouse from the rest scalp. Each gesture
+    # is ONE undo step of its own name; drags are relative to the press; Mirror X moves the twin.
+    from apps.houdini import grooming_loft_state as ls, grooming_points_state as ps
+    from tools.fx.grooming import loft_tool as lt
+
+    said = []
+    ps._say = lambda text, important=False: said.append(text)
+    ps._keep_selected = lambda n: ""
+    ls.redraw = lambda state: None
+    M = np.array([[1000.0, 0, 0, 0], [0, 1000.0, 0, 0], [0, 0, -1.0, 0], [500.0, -1000.0, 0, 1.0]])
+    P0s, T0s = gs.scalp_mesh(node)
+    scalp_hit = shells.Scalp.of(P0s, T0s, gs._centre(P0s), U)
+
+    def skin_under(mouse):
+        o, d = lt.ray(M, mouse)
+        A, B, Cc = P0s[T0s[:, 0]], P0s[T0s[:, 1]], P0s[T0s[:, 2]]
+        r = shells._ray_tris(o, d, A, B, Cc)
+        return None if r is None else o + d * r[0]
+
+    class Dev:
+        def __init__(self, mx, my, left, shift=False, ctrl=False):
+            self.v = (mx, my, left, shift, ctrl)
+
+        def mouseX(self): return self.v[0]
+        def mouseY(self): return self.v[1]
+        def isLeftButton(self): return self.v[2]
+        def isShiftKey(self): return self.v[3]
+        def isCtrlKey(self): return self.v[4]
+
+    class Ev:
+        def __init__(self, *a, **k):
+            self.d = Dev(*a, **k)
+
+        def device(self): return self.d
+        def reason(self): return hou.uiEventReason.Active
 
     class Stub:
         def __init__(self):
             self.node, self.unit, self.cur = node, U, None
-            self.cap_rings = []
+            self.prompts = []
 
-        def _matrix(self):
-            M = np.zeros((4, 4))
-            M[0, 0] = M[1, 1] = 1000.0
-            M[3, 3] = 1.0
-            return M, (1000, 1000)
+        def _matrix(self): return M, (1000, 1000)
+        def _ray(self, ev): return lt.ray(M, (ev.device().mouseX(), ev.device().mouseY()))
+        def _skin_hit(self, o, d):
+            got = skin_under(self.mouse)
+            return got, None
+        def _prompt(self, text): self.prompts.append(text)
 
-    from apps.houdini import grooming_points_state as ps
-    said = []
-    ps._say = lambda text, important=False: said.append(text)      # hython has no status line
-    cs.redraw = lambda state: setattr(state, "cap_rings", cs.rings_3d(state, cs._picked(state)) if cs._picked(state)
-                                      else [])
     st = Stub()
-    cs.CAP["node"], cs.CAP["session"] = node.path(), ct.CapSession(U)
-    cap_tool_view = ct.VIEW
-    cap_tool_view.picked = None
-    before = labels()
-    s = cs.session()
-    cs._do(st, s.press(None, (0, 0), np.array(CROWN), []))
-    sid = cap_tool_view.picked
-    C.add("state_click_makes_a_cap", sid is not None and len(labels()) == len(before) + 1, sid, "one step, picked")
-    sh = ga.read_data(node).shell(sid)
-    rings = cs.rings_3d(st, sh)
-    worst = 0.0
-    for (r, h), lines in zip(sorted(sh.keys), rings):
-        if r <= 0.05 or not lines:
-            continue
-        cap = cs._cap_mesh(st, sh)
-        P = np.concatenate(lines)
-        tri, u, v, layer, _off = cap.coords(P)                     # where each ring point stands on the cap
-        w = np.stack([1 - u - v, u, v], 1)
-        r_here = np.einsum("ik,ik->i", w, cap.r_cm[cap.T[tri]])
-        worst = max(worst, float(np.abs(r_here - r).max()), float(np.abs(layer - 1.0).max()))
-    C.add("state_rings_at_their_keys", all(len(l) for l in rings) and worst < 0.05, round(worst, 4),
-          "every key a ring, at the key's distance (cm) and on layer 1, within 0.05")
-    r2 = cs.rings_2d(st, rings)
-    target = r2[2][0][len(r2[2][0]) // 2]
-    k0 = [list(k) for k in sorted(sh.keys)]
-    s.hover = None
-    cs._do(st, s.press(sh, tuple(target), None, r2))
-    C.add("state_press_on_a_ring_takes_it", s.drag is not None and s.drag.get("i") == 2, s.drag, "ring 3")
-    s.move(sh, (target[0], target[1] + 10), None)
-    n = len(labels())
-    cs._do(st, s.release(sh))
-    sh = ga.read_data(node).shell(sid)
-    C.add("state_ring_drag_one_step", len(labels()) == n + 1 and sorted(sh.keys)[2][1] == k0[2][1] + 5,
-          sorted(sh.keys)[2], f"{k0[2][1] + 5} mm, one step")
-    # lead 105's four (2026-12-12): Shift + drag follows the hand, off the scalp too; the cap stays a dome; the part
-    # shows over the cap; the hint box is the Cap tool's
-    def drag_out(i, px, more=0.0):
-        """Shift + drag ring i from its right end (seen from the front) px along the way it grows, then `more` px on;
-        (from cm, cm after px, the gap ring-mouse after px in px, cm after more, the last mouse over the cap)."""
-        cap = cs._cap_mesh(st, sh)
-        r0 = sorted(sh.keys)[i][0]
-        ring = np.concatenate(cs.ring_2d_at(st, cap)(r0))
-        grab = ring[int(np.argmax(ring[:, 0]))]
-        way = cs.slope(st, cap)(r0, grab)[1]
-        way = way / max(np.linalg.norm(way), 1e-9)
-        s.press(sh, tuple(grab), None, cs.rings_2d(st, cs.rings_3d(st, sh, cap)), shift=True)
-        end = grab + way * px
-        for k in range(1, 11):
-            s.move(sh, tuple(grab + (end - grab) * k / 10), None, cs.slope(st, cs._cap_mesh(st, sh)))
-        r1 = s.drag["r"]
-        gap = min(np.linalg.norm(q - end) for line in cs.ring_2d_at(st, cs._cap_mesh(st, sh))(r1) for q in line)
-        last = end
-        for k in range(1, 11):
-            last = end + way * more * k / 10
-            s.move(sh, tuple(last), None, cs.slope(st, cs._cap_mesh(st, sh)))
-        r2 = s.drag["r"]
-        over = cs._cap_mesh(st, sh).hit((last[0] / 1000.0, last[1] / 1000.0, 1.0), (0.0, 0.0, -1.0), 1.0)
-        s.key(sh, "esc")
-        return r0, r1, float(gap), r2, over is not None
 
-    # screen: 10 px a cm (the stub's front view)
-    r0, r1, gap, _r2, _over = drag_out(2, 15.0)
-    C.add("state_shift_drag_out_goes_out", r1 > r0 + 1.0, {"from_cm": r0, "to_cm": round(r1, 2)},
-          "dragged 15 px out: the distance grows (it went 12 -> 11.4 cm)")
-    C.add("state_shift_drag_under_the_hand", gap < 4.0, round(gap, 2), "the ring within 4 px of the mouse")
-    r0, r1, gap, r2, over = drag_out(3, 15.0, 40.0)
-    C.add("state_shift_drag_off_the_scalp_moves", r2 > r1 + 0.5 and not over,
-          {"cm": [r0, round(r1, 2), round(r2, 2)], "gap_px": round(gap, 2), "mouse_over_the_cap": over},
-          "the outer ring, then 40 px on with the mouse off the head: it still moves out")
-    s.key(sh, "esc")
-    cap = cs._cap_mesh(st, sh)
-    Q, TT = cap.draw_mesh(1.0)
-    k1 = [list(k) for k in sorted(sh.keys)]
-    k1[1][1] = 42.0
-    high = shells.CapMesh(sh.crown, k1, cap.V, cap.T, centre=gs._centre(cap.V), cm_per_unit=U)
-    n0 = np.cross(cap.V[cap.T[:, 1]] - cap.V[cap.T[:, 0]], cap.V[cap.T[:, 2]] - cap.V[cap.T[:, 0]])
-    Hp = high.points(1.0)
-    n1 = np.cross(Hp[cap.T[:, 1]] - Hp[cap.T[:, 0]], Hp[cap.T[:, 2]] - Hp[cap.T[:, 0]])
-    real = np.linalg.norm(n0, axis=1) / 2 * U * U > 0.001
-    C.add("state_cap_at_42mm_no_face_inside_out", int(((n0 * n1).sum(1)[real] < 0).sum()) == 0,
-          int(((n0 * n1).sum(1)[real] < 0).sum()), "0 faces over 0.001 cm2 turned (was 72)")
-    C.add("state_cap_drawn_finer", len(TT) > 3 * len(cap.T), {"scalp": len(cap.T), "drawn": len(TT)},
-          "cut finer than the scalp")
-    L = ct.part_line(cap, [(0.0, 1.73, 0.02 + 0.01 * k) for k in range(9)])
-    tri, u, v, layer, _off = cap.coords(L)
-    _S, _N, prof = cap._surf(tri, u, v)
-    over = (layer - 1.0) * prof
-    C.add("state_part_drawn_over_the_cap", bool(np.all(over > 1.0)), round(float(over.min()), 2),
-          "every point over 1 mm above the cap at layer 1")
-    t, v, prompt = cs.hud(st)
-    C.add("state_hint_box_is_the_caps", t["desc"] == "Cap" and v.get("cap") == sh.name and "Cap" in prompt
-          and "pick locks" not in str(t).lower(), {"desc": t["desc"], "values": v}, "the Cap tool's rows")
-    cs.CAP["node"], cs.CAP["session"] = "", None
+    def ev(state, mxy, left, **k):
+        state.mouse = mxy
+        return ls.mouse(state, Ev(float(mxy[0]), float(mxy[1]), left, **k))
+
+    def drag(a, b, n=8, **k):
+        """Press at a, move to b in n steps, release; the undo labels added."""
+        before = labels()
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        ev(st, a, False)                      # hover
+        ev(st, a, True, **k)                  # press
+        for i in range(1, n + 1):
+            ev(st, a + (b - a) * i / n, True, **k)
+        ev(st, b, False, **k)                 # release
+        after = labels()
+        return after[: len(after) - len(before)]
+
+    def click(at, **k):
+        return drag(at, at, n=0, **k)
+
+    def px(X):
+        return lt.project(M, X)[0][0]
+
+    def mesh_now():
+        return gs.mesh(node, ct.VIEW.picked)
+
+    def front_col(m, i):
+        """The column whose point of section i faces the camera most."""
+        return int(np.argmax(m.sections[i, :, 2]))
+
+    def one(item, added, step, value=None, ok=True):
+        C.add(item, ok and len(added) == 1 and added[0].startswith(config.UNDO_SHELL[step]),
+              {"steps": added, **(value or {})}, f"one step: {config.UNDO_SHELL[step]}")
+
+    ls.LOFT["node"], ls.LOFT["session"] = node.path(), lt.LoftSession(U, 1.0, "cap")
+    ct.VIEW.picked = None
+    S = ls.session()
+    t0 = time.perf_counter()
+    added = click(px(CROWN) + [0, 0])
+    sid = ct.VIEW.picked
+    sh = ga.read_data(node).shell(sid) if sid is not None else None
+    one("tool_crown_click_makes_a_cap", added, "add_cap",
+        {"grid": None if sh is None else [len(sh.sections), len(sh.sections[0]) if sh.sections else 0],
+         "mirror": None if sh is None else sh.mirror},
+        ok=sh is not None and not sh.seed and len(sh.sections) == 4 and len(sh.sections[0]) == 10 and sh.mirror)
+
+    # a plain drag on a point: out along its normal, the twin mirrored, relative to the press
+    m = mesh_now()
+    i = 2
+    j = front_col(m, i)
+    j = j if j != 0 and j != m.M // 2 else j + 1           # not a centre point
+    X0 = m.sections.copy()
+    n = lt.normals_at(m, [(i, j)])[0]
+    p0 = px(X0[i, j])
+    added = drag(p0 + [0, 2.0], p0 + [0, 22.0])
+    m = mesh_now()
+    moved = (m.sections[i, j] - X0[i, j]) * 10.0 * U
+    tw = lt.twin((i, j), m.M, True)
+    tmove = (m.sections[tw] - X0[tw]) * 10.0 * U
+    read = said[-1] if said else ""
+    one("tool_drag_out_along_the_normal", added, "move",
+        {"mm_along_normal": round(float(moved @ n), 2), "off_normal_mm": round(float(np.linalg.norm(moved - n * (moved @ n))), 3),
+         "twin_mirrored": bool(np.allclose(tmove, moved * [-1, 1, 1], atol=1e-6)), "readout": read},
+        ok=float(moved @ n) > 3.0 and np.linalg.norm(moved - n * (moved @ n)) < 0.5
+        and np.allclose(tmove, moved * [-1, 1, 1], atol=1e-6) and "\u00b7" not in read)
+    others = np.delete(np.arange(m.M), [j, tw[1]])
+    C.add("tool_drag_moves_only_its_points", np.allclose(m.sections[:, others], X0[:, others]),
+          None, "the rest of the shell where it was")
+
+    # Shift + drag: free on the view plane (here: straight down 15 mm)
+    X0 = m.sections.copy()
+    i, j = 1, front_col(m, 1)
+    j = j if j != 0 and j != m.M // 2 else j + 1
+    p0 = px(X0[i, j])
+    added = drag(p0, p0 + [0, -15.0], shift=True)
+    m = mesh_now()
+    d = (m.sections[i, j] - X0[i, j]) * U
+    held = any("at the scalp" in x for x in said[-1:])
+    one("tool_shift_drag_on_the_view_plane", added, "move", {"moved_cm": np.round(d, 3).tolist(), "readout": said[-1:]},
+        ok=np.allclose(d, [0, -1.5, 0], atol=0.02) or (held and d[1] < -0.3))
+
+    # the guard: a point dragged into the head stays at the scalp + 2 mm
+    X0 = m.sections.copy()
+    i, j = 3, front_col(m, 3)
+    p0 = px(X0[i, j])
+    n = lt.normals_at(m, [(i, j)])[0]
+    g = px(X0[i, j] + n * 0.01) - p0
+    way = g if np.linalg.norm(g) > 1 else np.array([0, 20.0])
+    added = drag(p0, p0 - way * 8)
+    m = mesh_now()
+    h = float(m.scalp.height_mm(m.sections[i, j][None])[0])
+    read = [x for x in said[-3:] + st.prompts[-3:] if "at the scalp" in x]
+    one("tool_guard_holds_at_the_scalp", added, "move", {"height_mm": round(h, 2), "readout": read[-1:]},
+        ok=h >= shells.GUARD_MM - 0.3 and bool(read))
+
+    # Ctrl + drag a ring: scale about its centre
+    X0 = m.sections.copy()
+    ring = 2
+    ts = lt.section_ts(m)
+    jf = front_col(m, ring)
+    s_mid = (jf + 0.5) / m.M
+    on_ring = m._eval([s_mid], [ts[ring]])[0]
+    c2 = px(X0[ring].mean(0))
+    p0 = px(on_ring)
+    added = drag(p0, c2 + (p0 - c2) * 1.15, ctrl=True)
+    m = mesh_now()
+    r0 = np.linalg.norm(X0[ring] - X0[ring].mean(0), axis=1)
+    r1 = np.linalg.norm(m.sections[ring] - m.sections[ring].mean(0), axis=1)
+    one("tool_ctrl_drag_scales_a_ring", added, "scale", {"ratio": round(float(np.median(r1 / r0)), 3)},
+        ok=1.05 < float(np.median(r1 / r0)) < 1.3)
+
+    # Ctrl + click between rings: a ring; on a ring: a point (and its twin). Where: the first place between two rings
+    # that is no point and no ring line on screen (seen from the front the top rings lie close together)
+    def place(m, want, cands):
+        for s_, t_ in cands:
+            q = px(m._eval([s_], [t_])[0])
+            got = S.target(m, M, q)
+            if got == want or (want == "between" and (got is None or got[1][0] == "column")):
+                return q
+        return None
+
+    K0 = m.sections.shape[0]
+    jf = front_col(m, 2)
+    cands = [((jf + f) / m.M, ts[k] + (ts[k + 1] - ts[k]) * g) for k in range(len(ts) - 1) for g in (0.5, 0.35, 0.65)
+             for f in (0.5, 0.3, 0.7)]
+    q = place(m, "between", cands)
+    added = click(q, ctrl=True) if q is not None else []
+    m = mesh_now()
+    one("tool_ctrl_click_adds_a_ring", added, "add_ring", {"sections": m.sections.shape[0]},
+        ok=m.sections.shape[0] == K0 + 1)
+    M0 = m.M
+    ts = lt.section_ts(m)
+    jf = front_col(m, 2)
+    added = click(px(m._eval([(jf + 0.4) / m.M], [ts[2]])[0]), ctrl=True)
+    m = mesh_now()
+    one("tool_ctrl_click_on_a_ring_adds_a_point_and_its_twin", added, "add_point",
+        {"points": m.M, "uneven_mm1": lt.uneven(m.apex, m.sections, True, cm_per_unit=U)}, ok=m.M == M0 + 2)
+
+    # Del: the hovered point's column (with its twin), the hovered ring
+    jf = front_col(m, 1)
+    jf = jf if jf not in (0,) else jf + 1
+    st.mouse = px(m.sections[1, jf])
+    ev(st, st.mouse, False)
+    before = labels()
+    ls.key(st, "delete")
+    added = labels()[: len(labels()) - len(before)]
+    m2 = mesh_now()
+    one("tool_del_removes_a_point_and_its_twin", added, "remove_point", {"points": m2.M},
+        ok=m2.M == m.M - (1 if lt.twin_col(jf, m.M, True) == jf else 2))
+    m = m2
+    ts = lt.section_ts(m)
+    q = None
+    for k in range(len(ts) - 1, 0, -1):
+        jf = front_col(m, k)
+        q = place(m, ("line", ("section", k)), [((jf + f) / m.M, ts[k]) for f in (0.5, 0.3, 0.7)])
+        if q is not None:
+            break
+    st.mouse = q if q is not None else px(m.sections[1].mean(0))
+    ev(st, st.mouse, False)
+    before = labels()
+    ls.key(st, "delete")
+    added = labels()[: len(labels()) - len(before)]
+    m2 = mesh_now()
+    one("tool_del_removes_a_ring", added, "remove_ring", {"sections": m2.sections.shape[0], "hover": str(S.hover)},
+        ok=m2.sections.shape[0] == m.sections.shape[0] - 1)
+    m = m2
+
+    # P, then a drag along the scalp: the part
+    ls.key(st, "p")
+    before = labels()
+    pts = [px((x, 1.70, 0.0)) for x in np.linspace(-0.04, 0.04, 12)]     # across the top, seen from the front
+    ev(st, pts[0], True)
+    for q in pts[1:]:
+        ev(st, q, True)
+    ev(st, pts[-1], False)
+    added = labels()[: len(labels()) - len(before)]
+    sh = ga.read_data(node).shell(sid)
+    one("tool_part_stroke", added, "part", {"part_cm": None if not sh.part else round(ct.part_length_cm(sh.part, U), 2)},
+        ok=bool(sh.part))
+
+    # Mirror X off and on, Make symmetric
+    _o, added = one_step(lambda: ga.set_mirror(node, sid, False), "mirror_x")
+    one("tool_mirror_x_off", added, "mirror_x", ok=not ga.read_data(node).shell(sid).mirror)
+    X0 = mesh_now().sections.copy()
+    jj = 2
+    p0 = px(X0[1, jj])
+    drag(p0, p0 + [0, -8.0], shift=True)                   # one side only
+    m = mesh_now()
+    un = lt.uneven(m.apex, m.sections, True, cm_per_unit=U)
+    _o, added = one_step(lambda: ga.make_symmetric(node, sid, "left to right"), "symmetric")
+    m = mesh_now()
+    one("tool_make_symmetric", added, "symmetric", {"uneven_before": un,
+                                                    "uneven_after": lt.uneven(m.apex, m.sections, True, cm_per_unit=U)},
+        ok=un > 0 and lt.uneven(m.apex, m.sections, True, cm_per_unit=U) == 0)
+    _o, added = one_step(lambda: ga.set_mirror(node, sid, True), "mirror_x")
+    one("tool_mirror_x_on", added, "mirror_x", ok=ga.read_data(node).shell(sid).mirror)
+
+    # the hint box and Properties are the Shell tool's, no dot joins
+    tpl, vals, prompt = ls.hud(st)
+    rows = lt.loft_properties(ga.read_data(node).shell(sid), mesh_now(), [(1, 2)], U, ga.read_data(node))
+    C.add("tool_texts", tpl["desc"] == "Shell" and vals.get("shell") and "\u00b7" not in
+          (str(tpl) + str(vals) + prompt + str(rows) + " ".join(said)),
+          {"values": vals, "rows": rows[:6]}, "the Shell tool's rows, no dot joins")
+
+    # nothing that is not points is stored
+    for bad, sec in (("nan", [[[float("nan"), 0, 0]] * 4] * 2), ("three points a ring", [[[0, 1.7, 0], [0.01, 1.7, 0],
+                                                                                         [0, 1.7, 0.01]]] * 2),
+                     ("one place", [[[0, 1.7, 0]] * 4] * 2),
+                     ("far", (np.asarray(mesh_now().sections) + [0, 10.0, 0]).tolist())):
+        n0 = len(labels())
+        try:
+            ga.set_loft(node, sid, sec)
+            ok = False
+        except ValueError:
+            ok = len(labels()) == n0
+        C.add(f"tool_refuses_{bad.replace(' ', '_')}", ok, bad, "ValueError, nothing written")
+
+    # the quick sheet: a line across the scalp, then drag down
+    ls.LOFT["session"] = lt.LoftSession(U, 1.0, "sheet")
+    S = ls.session()
+    ct.VIEW.picked = None
+    line = [np.array([x, 1.66, -0.075]) for x in np.linspace(-0.05, 0.05, 20)]
+    line = [skin_under(px(q)) for q in line]                 # from the front: the line's points on the skin
+    added = drag(px(line[0]), px(line[-1]), n=20)
+    sid2 = ct.VIEW.picked
+    sh2 = ga.read_data(node).shell(sid2) if sid2 not in (None, sid) else None
+    one("tool_sheet_line", added, "add_sheet",
+        {"grid": None if sh2 is None else [len(sh2.sections), len(sh2.sections[0])], "length_for": S.length_for},
+        ok=sh2 is not None and not sh2.closed and len(sh2.sections[0]) == 5 and S.length_for == sid2)
+    if sh2 is not None:
+        mid = px(np.asarray(sh2.sections[0][2]))
+        added = drag(mid, mid + [0, -220.0])
+        m = mesh_now()
+        drop = float((m.sections[0].mean(0) - m.sections[-1].mean(0))[1] * U)
+        one("tool_sheet_drag_down", added, "length", {"rows": m.sections.shape[0], "drop_cm": round(drop, 2)},
+            ok=m.sections.shape[0] == 6 and abs(drop - 22.0) < 0.5)
+
+    # undo: each gesture one step back
+    n = len(labels())
+    hou.undos.performUndo()
+    hou.undos.performUndo()
+    data_u = ga.read_data(node)
+    C.add("tool_undo_two_steps", data_u.shell(sid2) is None, len(labels()) - n, "the sheet's length, then the sheet")
+    C.add("tool_gestures_s", True, round(time.perf_counter() - t0, 2), "report")
+    ls.LOFT["node"], ls.LOFT["session"] = "", None
 
 # ------------------------------------------------------------------------------------------------ draw (D4)
 if "draw" in ONLY:
@@ -470,8 +653,11 @@ if "draw" in ONLY:
     if caps:
         sid = caps[0].id
     else:
-        sid = ga.add_cap(node, CROWN)["id"]
+        sid = ga.add_cap(node, CROWN, seeded=True)["id"]
     ga.set_cap(node, sid, keys=KEYS_T184, what="t184")
+    # L2: the Shell tool's first gesture stores the cap's points and drops the seed: Draw lands on that loft
+    ga.set_loft(node, sid, gs.mesh(node, sid).sections.tolist(), what="as built")
+    C.add("draw_on_a_point_loft", not ga.read_data(node).shell(sid).seed, None, "the cap is points (L2), no seed")
     ct.VIEW.picked, ct.VIEW.show, ct.VIEW.hidden = sid, True, set()
     pk.update(tool=pk.TOOL_DRAW, smooth=0.3, draw_handles=0)
     st = DrawStub()
