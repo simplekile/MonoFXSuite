@@ -1593,7 +1593,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   The user: the scalp shows by itself while Draw lock or Cap is on (back to the artist's own state after); sent to
   124: PR #124 (`shells_panel.sync_tool_scalp`, `shell_tool_on(node)`, state to restore per node path; pytest 1674;
   not in the GUI). The spec's D1 / D2 rows set ✅ by the lead on the PR's branch (cc37038; 124's own edit of the column
-  was refused, as the user's rule says). Trạng thái: ◐ PR #124 open.
+  was refused, as the user's rule says). Trạng thái: ✅ PR #124 merged 3230700 (the user); test Houdini reopened on
+  it (pid 8548), Detect + Measure 61, no error.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
