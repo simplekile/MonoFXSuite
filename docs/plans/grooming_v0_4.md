@@ -1623,7 +1623,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   124 had finished D3 before the stop reached it: PR #126 (two Helen back sheets from gestures, back p95 13.72 mm vs
   t184 13.77; corners relative on the view plane; sheet "out" level away from the head's axis, t184's outer bend
   sign flips; line snapped to the skin; accept 44/44, pytest 1693). Not merged (loft decision); passed to 126 as
-  reference. Trạng thái: D3 ⏸ PR #126 open, held.
+  reference; the user: keep it open as reference (2026-12-12). Mirror on an uneven shell: 3 options sent to 126 as an
+  open point (lead's pick: relative, + Make symmetric). Trạng thái: D3 ⏸ PR #126 open, held.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
