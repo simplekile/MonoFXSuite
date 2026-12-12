@@ -1644,6 +1644,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   scalp, tip 34 cm to the side: past the cap's edge the tangent plane ran away (near parallel to the view rays). Root
   5 cm off; named back; hint says "from the skin". Sent to 124 (fix on a new PR, accept in 3/4 and front views).
   Trạng thái: D4 ✅ ede1d63, fix ◐ 124.
+  124: PR #129. Past the edge = the view plane through the last point (tangent plane dropped; 16 views of hair_bang_11:
+  3/4 max 8.2 -> 2.3 cm, front 3.6 -> 1.4); root = the first ray on the scalp (grazing: nearest within 1 cm), so the
+  bang stroke is hair_bang_21 in hair_bang; HUD "Draw a lock on Cap 1" + Layer row. accept --only draw 9/9 (3/4 18.9
+  cm vs 18.3 traced, max 2.2 cm off; front 15.9, 1.4), pytest 1694. Not in the GUI. Spec change sent to 126 (#128).
+  Trạng thái: D4 fix ◐ PR #129 open.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
