@@ -3461,3 +3461,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     scalp's 34.93 / 9.36 (t184 31.19 / 9.69), reported by accept `cap_dome_fit_report`, not held. Seeded (migrated)
     caps keep the lifted scalp: the cap step's `cap_*_p95_as_t184` are unchanged (28.24 / 8.11). D4's draw step now
     draws on the dome cap: hair_bang_11 1.69 cm max, 0.77 mean, 0 under the scalp; layers stack 25.3 / 29.1 / 35.5 mm.
+  - The dome cap's rings are round plane cuts (the user, 2026-12-12, after a screenshot of wavy, not round loft lines;
+    sandbox `t194_round_rings/`, `probe.py`, `rings_before_after.png`): rings through the feet copied the hairline's
+    wobble (Helen: out of plane sv3 / sv1 0.10-0.12, ring 3's radius 8.3-12.8 cm, gaps 4.05-8.27 cm). `_dome_ring`
+    fits a plane to each ring's feet on the dome (least squares; normal kept in the y-z plane when the dome's centre is
+    on x = 0), cuts the ellipsoid (an ellipse in the plane's axes, `(w - w0)^T M (w - w0) = s`), puts the ring's
+    points evenly by arc length from the back (the azimuth nearest +-pi about the ring's centre), the same way round as
+    the feet, then copies j to points - j mirrored so twins are bit-exact; a plane missing the dome keeps the feet.
+    Helen: every ring flat (1e-15), gaps 6.06-6.19 cm on ring 3, twins 0.0; base / bangs p95 33.44 / 9.78 (dome through
+    the feet 34.40 / 10.17, lifted scalp 34.93 / 9.36, t184 31.19 / 9.69). The last ring is no longer the hairline: its
+    nape point is 19 mm past the scalp's edge (the guard does not hold past the hairline, by its rule); ring 4's front
+    point sits just over the forehead's hairline with its normal nearly up, so a Shift push of 8 cm leaves the scalp
+    sideways and ends in front of the forehead (accept `tool_shift_drag_past_the_hairline`, a report: the guard knows
+    only the scalp; the guard check now pushes ring 3's side point). D4's hair_bang_11 on the new cap: 1.5 cm max,
+    0.95 mean, 0 under the scalp; traced 2.0 / 1.44 cm.
+  - `loft_tool.guard_path` (with `guarded_grid(start=)` in every drag): a move is cut where it first goes under the
+    guard over the scalp (`GUARD_PATH_STEPS` 64, then bisection). The 3-pass lift alone let a point pushed through the
+    head come out on the far side, past the hairline, unheld (the test dome: 25 cm in, 52 mm under).

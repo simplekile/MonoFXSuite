@@ -55,7 +55,7 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | D7 GUI check | Secondary monitor, the user's OK: keys, drags, list, look | report with grabs | ○ |
 | L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188); the user picked A and every recommendation (section 13) | the user picks a mockup and answers section 13 | ✅ 7832b49 (PR #128) |
 | L1 Loft model | `model.Shell` kind `loft`, schema 17, migrate 16 caps / sheets, `shells.LoftMesh` (loft, guard, coordinates, hit), `mesh()` returns it, pytest | pytest pass; t184's sheets and D2's cap rebuilt as lofts within section 12's numbers | ○ |
-| L2 Loft tool | Quick cap (crown click; a smooth dome since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
+| L2 Loft tool | Quick cap (crown click; a smooth dome with round plane-cut rings since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
 | L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ○ |
 
 ## 1. The artist's tasks
@@ -120,6 +120,13 @@ loft and after Mirror X, so a side part on a symmetric cap is fine.
   none at the guard; t184's measure base / bangs p95 34.4 / 10.2 mm against 34.9 / 9.4 for the lifted scalp (base
   0.5 mm better, bangs 0.8 mm worse); a starting shape, which the user picked knowing it. Seeded D2 caps (migrated)
   keep their lifted-scalp shape;
+- **each ring a round, tilted plane cut of the dome** (the user, 2026-12-12, after a screenshot of wavy loft lines:
+  rings through those points copied the hairline's wobble, 11-13 % out of plane on Helen, gaps 4-8 cm): the plane
+  fitted to the ring's points on the dome (least squares; its normal in the y-z plane when the dome lies about x = 0)
+  cuts the ellipsoid in an ellipse and the ring's 10 points go evenly round it by arc length, column 0 at the back
+  (`shells._dome_ring`). The tilt stays: low at the nape, high at the forehead. On Helen (t194): every ring flat
+  (1e-15), gaps within 2-3 %, twins exact; base / bangs p95 33.4 / 9.8 mm (t184 31.2 / 9.7). The last ring is no longer
+  the hairline itself: its nape point lies past the hairline (19 mm from the scalp's edge, no guard there by its rule);
 - the columns are spread evenly around the crown, starting at the back, so they pair across x = 0;
 - Mirror X is on when the crown is within 1 cm of x = 0, off otherwise.
 

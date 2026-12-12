@@ -442,10 +442,24 @@ if "tool" in ONLY:
             lo, hi = (mid, hi) if np.sqrt(((X[0] / (r_ + mid)) ** 2).sum()) > 1 else (lo, mid)
         q = np.sqrt(((X / (r_ + hi)) ** 2).sum(1))
         hh = m.scalp.height_mm(X + c_)
-        C.add("tool_crown_click_cap_is_a_dome", float(np.abs(q - 1).max()) < 1e-6 and float(hh.min()) > shells.GUARD_MM,
+        from tools.fx.grooming import loft_tool as lt
+        _g, held = lt.guard(m.scalp, X + c_)                 # the guard's own rule: over the scalp, not past the hairline
+        rings = []
+        for ring in m.sections:                              # each ring a round plane cut (the user, 2026-12-12)
+            o_ = ring.mean(0)
+            _u, sv, vt = np.linalg.svd(ring - o_)
+            gaps = np.linalg.norm(np.roll(ring, -1, 0) - ring, axis=1)
+            rings.append({"out_of_plane": float(sv[2] / sv[0]), "gap_spread": float((gaps.max() - gaps.min()) / gaps.mean())})
+        M_ = m.sections.shape[1]
+        twin_ = m.sections[:, [(M_ - j) % M_ for j in range(M_)]] * [-1, 1, 1]
+        flat = max(r["out_of_plane"] for r in rings) < 1e-6 and max(r["gap_spread"] for r in rings) < 0.05
+        C.add("tool_crown_click_cap_is_a_dome",
+              float(np.abs(q - 1).max()) < 1e-6 and not held.any() and flat and float(np.abs(twin_ - m.sections).max()) < 1e-9,
               {"off_one_ellipsoid": float(np.abs(q - 1).max()), "radii_cm": np.round((r_ + hi) * U, 2).tolist(),
+               "held_by_the_guard": int(held.sum()), "rings": rings,
+               "twin_off_cm": float(np.abs(twin_ - m.sections).max() * U),
                "height_mm_min_med_max": [round(float(x), 1) for x in (hh.min(), np.median(hh), hh.max())]},
-              "every point on one ellipsoid, all over the scalp + the guard")
+              "every point on one ellipsoid, none the guard holds, each ring a plane cut evenly spaced, twins exact")
 
     # Shift + drag on a point: out along its normal, the twin mirrored, relative to the press
     m = mesh_now()
@@ -500,9 +514,20 @@ if "tool" in ONLY:
         ok=h >= shells.GUARD_MM - 0.3 and bool(read))
     M = M_FRONT
 
-    # the guard: a point dragged into the head stays at the scalp + 2 mm
+    # the guard: a point dragged into the head stays at the scalp + 2 mm. A point well over the scalp: ring 3's on the
+    # +x side. Since 2026-12-12 the dome's last ring is a plane cut and its front point lies just over the forehead's
+    # hairline with its normal nearly up: pushed 8 cm along it, it leaves the scalp sideways and hangs in front of the
+    # forehead, past the hairline, where the guard by its rule holds nothing (bangs hang there). Reported below.
     X0 = m.sections.copy()
-    i, j = 3, front_col(m, 3)
+
+    def over(X):
+        f = m.scalp.nearest(X)
+        hh_ = m.scalp.height_mm(X, f)
+        dd = np.linalg.norm(X - m.scalp.V[f], axis=1) * shells.mm_per_unit(m.scalp.cm)
+        return ~(m.scalp.border[f] & (np.abs(hh_) < 0.8 * dd))
+
+    i = 2
+    j = int(np.argmax(X0[i, :, 0]))
     p0 = px(X0[i, j])
     n = lt.normals_at(m, [(i, j)])[0]
     g = px(X0[i, j] + n * 0.01) - p0
@@ -511,8 +536,27 @@ if "tool" in ONLY:
     m = mesh_now()
     h = float(m.scalp.height_mm(m.sections[i, j][None])[0])
     read = [x for x in said[-3:] + st.prompts[-3:] if "at the scalp" in x]
-    one("tool_shift_drag_held_by_the_guard", added, "move", {"height_mm": round(h, 2), "readout": read[-1:]},
-        ok=h >= shells.GUARD_MM - 0.3 and bool(read))
+    one("tool_shift_drag_held_by_the_guard", added, "move", {"point": [i, j], "height_mm": round(h, 2),
+                                                             "readout": read[-1:]},
+        ok=h >= shells.GUARD_MM - 0.3 and bool(over(m.sections[i, j][None])[0]) and bool(read))
+    hou.undos.performUndo()                              # the next checks start from the cap as it was
+    m = mesh_now()
+    X0 = m.sections.copy()
+    i, j = 3, front_col(m, 3)
+    p0 = px(X0[i, j])
+    n = lt.normals_at(m, [(i, j)])[0]
+    g = px(X0[i, j] + n * 0.01) - p0
+    way = g if np.linalg.norm(g) > 1 else np.array([0, 20.0])
+    added = drag(p0, p0 - way * 8, shift=True)
+    m = mesh_now()
+    C.add("tool_shift_drag_past_the_hairline", None,
+          {"point": [i, j], "starts_over_the_scalp": bool(over(X0[i, j][None])[0]),
+           "ends_over_the_scalp": bool(over(m.sections[i, j][None])[0]),
+           "from_cm": np.round(X0[i, j] * U, 2).tolist(), "to_cm": np.round(m.sections[i, j] * U, 2).tolist(),
+           "steps": added},
+          "report: ring 4's front point pushed 8 cm in leaves the scalp past the forehead's hairline (no guard there)")
+    hou.undos.performUndo()
+    m = mesh_now()
 
     # Ctrl + drag a ring: scale about its centre
     X0 = m.sections.copy()
