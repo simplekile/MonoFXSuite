@@ -1787,6 +1787,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   (finish the render-time deform spike, sandbox only) to 131; W6 sim fallback (P11 (a): Motion per lock, output 4
   guides out, input 5 simmed guides in) to 132. P7's bang zone and P8's side rule wait for the user.
   Trạng thái: W5b ◐ 131, W6 ◐ 132.
+- **2026-12-13, lag audit (the user: "tôi muốn kiểm tra toàn bộ lỗi lag giựt ảnh hưởng trải nghiệm"; picked Opus at
+  max effort and a GUI run on the secondary monitor).** Session 133 measures every artist action on Helen and the Goat
+  against the 50 ms drag preview / 0.3 s result targets, names each cause, ranks fixes; no fixes until the user picks.
+  Trạng thái: lag audit ◐ 133.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
