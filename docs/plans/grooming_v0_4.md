@@ -1657,7 +1657,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   124 archived (the user, 2026-12-12). D3 stays on origin `claude/grooming-shells-d3` (draft PR #126, reference).
   The user's picks in 126: mockup A (cage), Mirror X relative, every recommendation for open points (a)-(i); recorded in
   PR #128 (7832b49). Lead set the spec's status cells on its branch (db886f2): D2 ✅ + fixes, D3 ⏸ #126, D4 ✅ ede1d63 +
-  fix e9c6025, L0 ✅. Trạng thái: loft spec ✅ ready, PR #128 waits on the user's merge; L1 (loft model, schema 17) ○.
+  fix e9c6025, L0 ✅. PR #128 merged f87700a (the user); L1 (loft model, schema 17, migrate, LoftMesh +
+  guard, D4 still lands) sent to 126. Trạng thái: L0 ✅ f87700a; L1 ◐ 126.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
