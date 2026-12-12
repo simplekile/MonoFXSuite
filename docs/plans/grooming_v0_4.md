@@ -1705,7 +1705,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   equal to main; rig nets on helen_edited bit for bit the lead's; accept_shells 67/67; shade ramp 11/11; Blender
   accept_hair_rig_import 103/103; pytest 2636 (12 skipped). Fixed: `clean_rig._number` shadowed by a later function.
   Not run: GUI, the lead's item 4, check5, two-process checks. Conflicts in section 6's "Port of the v0.4 lead onto
-  main". Trạng thái: v0.4 port ◐ PR #134.
+  main". The user: "Chạy nốt rồi merge". 128 re-ran the lead's sandbox checks on the port (3b1227ae): check4 (topology
+  after 33 edit steps, two processes) equal to the lead, output 1 now equal across processes (the lead differed on
+  12 steps); check5 (freezing across publishes) every field equal; W3 rig in two processes, hashes equal to the lead.
+  PR #134 merged 5b01f1d. Next: W4 export (091's branch) and the W5 shot network (094's), from main.
+  Trạng thái: v0.4 port ✅ 5b01f1d.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
