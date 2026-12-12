@@ -1638,6 +1638,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   hair_bang_11 needs a loft section at ring 4's front; mirror relative + Make symmetric as an action, never on enable,
   open point (i). Mockups M_a / M_b / M_c in t188_loft_shell/mock, sent to the user in 126. Waves L0-L3.
   Trạng thái: loft spec ◐ PR #128, waiting on the user's mockup pick and open points (a)-(i) in 126.
+  PR #127 merged ede1d63 (the user); test Houdini reopened (pid 44072). Lead's draw try (`py/draw_shell_demo.py`:
+  Cap 1 at t184's keys, layer 1, 3/4 view, a stroke tracing hair_bang_11's spine on screen through
+  `grooming_shell_draw_state.mouse`): lock 62 "hair_back_21", 12 handles, 62.1 cm (target 17.6), up to 391 mm off the
+  scalp, tip 34 cm to the side: past the cap's edge the tangent plane ran away (near parallel to the view rays). Root
+  5 cm off; named back; hint says "from the skin". Sent to 124 (fix on a new PR, accept in 3/4 and front views).
+  Trạng thái: D4 ✅ ede1d63, fix ◐ 124.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
