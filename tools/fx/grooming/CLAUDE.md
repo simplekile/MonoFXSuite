@@ -3509,7 +3509,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   tangent). A root is the bound scalp quad's bilinear place (`primuv`); where that quad bends out of plane (the neck
   under the back hair, sh025 f29-32, 0.9-1.2 cm) Houdini's `xyzdist` reads it up to 0.16 cm away, and snapping with
   `minpos` (on the quad or a Divide copy) disagrees with `xyzdist` too (t197: 0.069 / 0.094 cm): a question of how
-  item 8 measures, left to the lead.
+  item 8 measures. Decided (the user, 2026-12-13, "Đo theo mặt đang bám"): item 8 measures each root against the
+  scalp face it is bound to (`accept_v04_shot.ROOTS_VEX`: the rest root's face and uv on the rest scalp `IN_SCALP`,
+  as `VEX_SHOT_BIND` binds it, then `primuv` on the animated scalp), not `xyzdist` to the animated scalp; the
+  nearest-surface reading is kept in the shot JSON as `roots_nearest_surface`. The shot code is unchanged.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

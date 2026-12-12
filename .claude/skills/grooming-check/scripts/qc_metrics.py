@@ -2504,11 +2504,11 @@ def judge_shot(rows, steps, grade_joint=True):
 
     over = [r for r in rows if not r["roots_p95_cm"] <= L["roots_p95_cm"]]
     out = [row("shot_roots_lock_frames_over", len(over) if rows else None, 0, rows and not over,
-               "lock-frames whose roots are over 0.1 cm (p95) off the animated scalp",
+               "lock-frames whose roots are over 0.1 cm (p95) off their bound scalp face",
                [[r["lock"], r["frame"]] for r in over[:8]], lock_frames=len(rows))]
     v, at = worst(rows, "roots_max_cm")
     out.append(row("shot_roots_worst_cm", v, L["roots_worst_cm"], v is not None and v < L["roots_worst_cm"],
-                   "the root farthest off the animated scalp", at, worst_lock_p95_cm=worst(rows, "roots_p95_cm")[0]))
+                   "the root farthest off its bound scalp face", at, worst_lock_p95_cm=worst(rows, "roots_p95_cm")[0]))
     v, at = worst(rows, "stretch_max")
     out.append(row("shot_stretch_first_worst", v, L["stretch_first"], v is not None and v <= L["stretch_first"],
                    "the first 35 % of the most stretched strand, x rest", at,

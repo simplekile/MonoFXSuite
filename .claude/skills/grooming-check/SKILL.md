@@ -96,7 +96,7 @@ before changing code for a failure.
 
 | what | function | limit |
 |---|---|---|
-| roots off the animated scalp | `root_gap`, `shot_lock_frame`, `judge_shot` | no lock-frame p95 over 0.1; single worst root under 0.02 |
+| roots off their bound scalp face (the face each root was bound to at rest, on the animated scalp; 2026-12-13) | `root_gap`, `shot_lock_frame`, `judge_shot` | no lock-frame p95 over 0.1; single worst root under 0.02 |
 | stretch of the first 35 % | `stretch_first` | 1.45 x rest, every strand (lock p95 beside) |
 | joint turn in the root half | `joint_turn` | 30 deg, graded on sh025 (`grade_joint`) |
 | frame to frame step | `consecutive_pairs`, `shot_step` | 1.4 x the tube's, every pair of frames |
