@@ -1732,7 +1732,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   126: PR #137 (bf5f9ca5), spec row D8: Pen a mode of Draw on a shell (P or the toolbar toggle); no right-click menu
   (the keys cover it); Mirror X twin in the same undo step "Pen lock". accept_shells --only pen 9/9; hair_bang_11 by
   6-8 clicks: front 1.29 / 0.54 cm max / mean (worst of 12 tries 1.97), 3/4 1.43 / 0.90, 0 under the scalp; --only
-  draw passes; pytest 2690. No panel change, no GUI. Trạng thái: Pen tool ◐ PR #137.
+  draw passes; pytest 2690. No panel change, no GUI. The lead set D8's cell on the PR branch (370f79d3); PR #137
+  merged 235adc3 (the user); test Houdini reopened (pid 58932), Detect + Measure 61. Trạng thái: Pen tool ✅ 235adc3.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
