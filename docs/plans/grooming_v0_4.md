@@ -1598,6 +1598,13 @@ counted: the production pilot after the release, and any spike that sends a deci
   4 key writes; panel SHELLS lists Cap 1 with crown / keys, the viewport draws crown dot, 4 rings, faint fill
   (`t175_user_check/report/cap_demo_head.png`). Seen: the viewport's hint box and footer still read "Edit points: pick
   locks" in Cap mode; a key write whose radius passes the next key's is refused (keys stay ordered).
+  Then the user's "dùng chuột vẽ thử" (lead's `t175_user_check/py/cap_mouse_demo.py`: mouse events built in Houdini and
+  sent to `grooming_cap_state.mouse`, the user's cursor never moved; grabs `report/cap_mouse_*.png`):
+  ring 2 dragged up 60 px -> 18 to 42 mm (works); P + a stroke from the crown -> part of 15 points written (works,
+  but not to be seen in the viewport under the cap's fill); Shift + drag ring 3 OUT 40 px -> 12 to 11.4 cm (moved IN:
+  the distance is the scalp point under the cursor, while the ring is drawn on the lifted cap, so the ring jumps
+  to the skin point and the drag does not follow the hand; at the head's silhouette, off the scalp, nothing moves).
+  At 42 mm the cap reads as flat angular planes (a wedge), ring 2 kinked. Hint box still "Edit points".
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
