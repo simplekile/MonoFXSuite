@@ -8,11 +8,12 @@ replaces them (or gives its mesh a `layer_surface` / `step_layer` / `layer_text`
 
 What a stroke does (`ShellStroke`):
 - it starts where the mouse ray meets the picked shell, at its layer;
-- each move lands where the ray meets that shell; past its edge the stroke goes on in the shell's tangent plane at
+- each move lands where the ray meets that shell; past its edge the stroke goes on in the view plane through
   its last point (drawn dashed, the HUD says "past the edge"), and a ray meeting another shown shell there hops onto
   it;
-- `finish`: Smooth takes the hand's sideways jitter (the shell keeps the depth), the root goes on the scalp under the
-  first point and the root ramp rises from the skin to the shell over Rise = max(2 cm, 1.5 x the height there) as a
+- `finish`: Smooth takes the hand's sideways jitter (the shell keeps the depth), the root goes where the first ray meets
+  the scalp (the skin pressed on, seen through the shell; else the scalp under the first point), the start of the
+  stroke follows it, and the root ramp rises from the skin to the shell over Rise = max(2 cm, 1.5 x the height there) as a
   smoothstep along the skin's normal; no point is left under the scalp + `GUARD_MM` (the scalp is the guard).
 - `ribbon`: the live lock while dragging (P2), a strip of its width and taper along the fitted curve.
 """
@@ -26,7 +27,9 @@ from tools.fx.grooming import config, logic, shells
 
 GUARD_MM = 2.0           # no stroke point under the scalp + this (the scalp is the guard)
 SMOOTH_SIGMA_CM = 2.0    # Smooth 1: a Gaussian along the stroke of this sigma, cm
-PAST_MIN_COS = 0.05      # past the edge: a ray this close to the tangent plane's own direction lands nowhere
+ROOT_RAY_MAX_CM = 10.0   # the root is where the first ray meets the scalp, when that is within this of the shell hit
+ROOT_RAY_NEAR_CM = 1.0   # a first ray that passes just over the scalp (a press on the head's outline): the scalp
+#                          point nearest the ray, when it is within this of it
 RIBBON_MS = 50           # the live lock refits at most this often
 CLOSEST_CHUNK = 64       # points per chunk of the closest-point search (x triangles)
 
@@ -96,6 +99,21 @@ class Surface:
             return None
         i = int(np.where(hit)[0][np.argmin(t[hit])])
         return o + d * float(t[i]), self.normal_at(i, float(u[i]), float(v[i]))
+
+    def nearest_to_ray(self, origin, direction):
+        """(the surface point nearest the ray, its distance to it), over the surface's points ahead of the origin, then
+        put on the surface; None when no point lies ahead."""
+        o = np.asarray(origin, float)
+        d = _unit(np.asarray(direction, float))
+        t = (self.P - o) @ d
+        ahead = t > 0
+        if not ahead.any():
+            return None
+        dist = np.linalg.norm(self.P - o - t[:, None] * d, axis=1)
+        dist[~ahead] = np.inf
+        i = int(np.argmin(dist))
+        q = self.closest(self.P[i:i + 1])[0][0]
+        return q, float(np.linalg.norm(np.cross(q - o, d)))
 
     def closest(self, X):
         """For each point: (closest point on the surface, outward face normal there, inside: the closest point lies
@@ -236,6 +254,7 @@ class ShellStroke:
         if got is None:
             return False
         self.P, self.N, self.on, self.cur = [got[0]], [got[1]], [0], 0
+        self.first_ray = (np.asarray(origin, float), np.asarray(direction, float))
         return True
 
     @property
@@ -266,20 +285,33 @@ class ShellStroke:
                 self.N.append(got[1])
                 self.on.append(i)
                 return True
-        # past the edge: the tangent plane at the last point on a shell
-        k = max(j for j, s in enumerate(self.on) if s >= 0)
-        p0, n0 = np.asarray(self.P[k]), np.asarray(self.N[k])
-        d = _unit(np.asarray(direction, float))
-        den = float(d @ n0)
-        if abs(den) < PAST_MIN_COS:
+        q = past_step(self.P[-1], origin, direction)
+        if q is None:
             return False
-        t = float((p0 - np.asarray(origin, float)) @ n0) / den
-        if t <= 0:
-            return False
-        self.P.append(np.asarray(origin, float) + d * t)
-        self.N.append(n0)
+        self.P.append(q)
+        self.N.append(self._past_normal())
         self.on.append(-1)
         return True
+
+    def _past_normal(self) -> np.ndarray:
+        k = max(j for j, s in enumerate(self.on) if s >= 0)
+        return np.asarray(self.N[k], float)
+
+    def root_at(self, under) -> np.ndarray:
+        """The root: where the stroke's first ray meets the scalp (the skin the artist pressed on, seen through the
+        shell), when that is within ROOT_RAY_MAX_CM of the first shell point; else the scalp under that point. Under
+        the shell's point alone, an oblique view put the root up to 5 cm off (lead 105's 3/4 test)."""
+        ray = getattr(self, "first_ray", None)
+        if ray is not None and self.P:
+            p0 = np.asarray(self.P[0], float)
+            got = self.scalp.hit(*ray)
+            if got is not None and np.linalg.norm(got[0] - p0) * self.cm <= ROOT_RAY_MAX_CM:
+                return got[0]
+            near = self.scalp.nearest_to_ray(*ray)
+            if near is not None and near[1] * self.cm <= ROOT_RAY_NEAR_CM \
+                    and np.linalg.norm(near[0] - p0) * self.cm <= ROOT_RAY_MAX_CM:
+                return near[0]
+        return np.asarray(under, float)
 
     def landed(self) -> Landed:
         return Landed(np.asarray(self.P, float), np.asarray(self.N, float), np.asarray(self.on, int), self.surfaces)
@@ -303,6 +335,8 @@ class ShellStroke:
         # the root ramp: from the skin under the first point to the shell, along the skin's normal
         lower = inside & (ramp < 1.0)
         P = np.where(lower[:, None], P - n * (h * (1.0 - ramp))[:, None], P)
+        root = self.root_at(foot[0])
+        P = P + (root - P[0])[None] * (1.0 - ramp)[:, None]     # the start follows the root, faded over the rise
         # the guard: nothing under the scalp + GUARD_MM (it fades in with the ramp, so the root stays on the skin)
         foot, n, inside = self.scalp.closest(P)
         h = np.einsum("ij,ij->i", P - foot, n)
@@ -310,9 +344,22 @@ class ShellStroke:
         low = inside & (h < want)
         low[0] = False
         P = np.where(low[:, None], foot + n * want[:, None], P)
-        P[0] = foot[0]
+        P[0] = root
         return {"stroke": P, "root": P[0].copy(), "rise_cm": float(rise * self.cm), "height_mm": h0 * self.cm * 10.0,
                 "past": int((L.on < 0).sum()), "hops": [self.surfaces[i].name for _k, i in self.hops]}
+
+
+def past_step(last, origin, direction):
+    """Past the edge, where the next ray puts the stroke: on the view plane through the LAST point (Draw's own rule
+    without a shell), so a few px on screen stay a few px of lock at that depth; None behind the eye.
+    The shell's tangent plane was the first rule (D4): where it grazes the ray a few px became tens of cm (lead 105's
+    3/4 test, 2026-12-12: a 62 cm lock for a 17.6 cm stroke), and even clamped (view plane under cos 0.4, steps at most
+    2.5 x the view plane's) it carried a fringe stroke forward off the forehead while the hand went down: hair_bang_11
+    traced in 16 views, max off the lock 8.2 cm in the 3/4 view against 2.3 cm on the view plane, front 3.6 / 1.4."""
+    o = np.asarray(origin, float)
+    d = _unit(np.asarray(direction, float))
+    tv = float((np.asarray(last, float) - o) @ d)
+    return o + d * tv if tv > 0 else None
 
 
 def smooth_on(L: Landed, smooth: float, cm_per_unit: float) -> np.ndarray:

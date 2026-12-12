@@ -882,9 +882,10 @@ def _tools_rows() -> list[dict]:
             {"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]}]
 
 
-def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, rest_note: str = "") -> dict:
+def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, rest_note: str = "",
+                 shell: str = "") -> dict:
     """The HUD's rows of a tool and, for Edit points, of its step and handle mode (set on entering and when any of
-    them changes; `hud_values` fills them). Grouped (note 15, the user's yes on P4, 2026-12-05): what you edit and its
+    them changes; `hud_values` fills them). `shell`: Draw lands on this hair shell (D4), its layer a row with - / +. Grouped (note 15, the user's yes on P4, 2026-12-05): what you edit and its
     state, the gestures of this mode, picking, the tools, Esc; one action a row. Keys live here and in tooltips, not on
     the panel (t90: no key chips)."""
     rest = _rest_rows(rest_note)
@@ -893,7 +894,9 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
             rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
                     {"id": "thickness", "label": "Depth", "value": ""},
                     {"id": "taper", "label": "Tip taper", "value": ""}],
-            [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}],
+            ([{"id": "draw", "label": f"Draw a lock on {shell}", "key": "LMB drag"},
+              {"id": "layer", "label": "Layer", "key": "- / +", "value": ""}] if shell else
+             [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}]),
             [{"id": "last", "label": "Last", "value": ""}],
             [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
              {"id": "esc", "label": "Done", "key": "esc"}])}
@@ -952,14 +955,14 @@ def cm_text(x: float) -> str:
 
 
 def hud_values(rec: ToolRecord, locks: dict | None = None, picks: Picks | None = None,
-               narrowed: bool = False) -> dict:
+               narrowed: bool = False, layer: str = "") -> dict:
     """The HUD's values for the record, the locks shown ({id: {"name", "edited", "count", "count_set", "tilt"}},
     "tilt" the handles' tilts in radians) and the picks: per step the rows of `hud_template(rec.tool, rec.step)`.
     `narrowed`: only the picked locks are drawn as strands (pick 4: the Strands row says so and how to see all)."""
     rest = {"rest": rec.rest_note} if rec.rest_note else {}
     if rec.tool == TOOL_DRAW:
         return {"width": cm_text(round(rec.width_cm, 2)), "thickness": cm_text(round(rec.thick_cm, 2)),
-                "taper": f"{rec.taper:g}", "last": rec.message[:60], **rest}
+                "taper": f"{rec.taper:g}", "last": rec.message[:60], **rest, **({"layer": layer} if layer else {})}
     locks = locks or {}
     rows = [locks[i] for i in rec.lock_ids if i in locks]
     text = locks_text(len(rows), sum(1 for r in rows if r.get("edited")), [r.get("name", "") for r in rows])
