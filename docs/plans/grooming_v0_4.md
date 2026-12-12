@@ -1777,6 +1777,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   shell / loft work (L3's gesture gaps, the cap's root distance, the Pen on a shell) until the user brings it back.
   What is merged stays (Pen without a shell, Shell tool keys, L1-L3). Trạng thái: Shells ⏸ hold.
 - **2026-12-13, 126 archived (the user).**
+- **2026-12-13, 083, 094, 091, 082 archived (the user).** All on main: W1a #134, W1 Measured #89, W5 network #141,
+  W4 #135 (its save-path fix already there), 082's branch in main (PR #84 closed).
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
