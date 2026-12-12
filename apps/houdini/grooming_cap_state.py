@@ -22,7 +22,7 @@ from tools.fx.grooming import cap_tool, points_keys as pk, shells
 ACCENT_RGB = (0.357, 0.549, 1.0)     # #5b8cff, the panel's accent
 WHITE = (1.0, 1.0, 1.0)
 FILL_ALPHA = 0.2                     # decided with the user (point 5): 20 % cap fill
-CAP = {"node": "", "session": None}  # the mode: the node's path while on
+CAP = {"node": "", "session": None, "kind": "cap"}  # the mode: the node's path while on; kind "sheet": the Sheet tool (D3)
 
 
 def on(node=None) -> bool:
@@ -42,19 +42,41 @@ def _gs():
 
 
 def session() -> cap_tool.CapSession | None:
-    return CAP["session"]
+    s = CAP["session"]
+    return s if isinstance(s, cap_tool.CapSession) else None
 
 
-def enter(node, shell_id=None) -> bool:
-    """The Cap tool on this node; `shell_id` the cap to edit (None: the next click makes one)."""
+def _sheet():
+    from apps.houdini import grooming_sheet_state as ss
+    return ss
+
+
+def is_sheet() -> bool:
+    return bool(CAP["node"]) and CAP.get("kind") == "sheet"
+
+
+def enter(node, shell_id=None, kind: str = "cap") -> bool:
+    """The Cap tool (kind "cap") or the Sheet tool ("sheet", D3) on this node; `shell_id` the shell to edit (None:
+    the next click / drag makes one)."""
     ps = _ps()
     cap_tool.VIEW.picked = None if shell_id is None else int(shell_id)
     CAP["node"] = node.path()
-    CAP["session"] = cap_tool.CapSession(max(float(node.evalParm("unit_cm")), 1e-9), ps._ui_scale())
+    CAP["kind"] = "sheet" if kind == "sheet" else "cap"
+    unit = max(float(node.evalParm("unit_cm")), 1e-9)
+    if CAP["kind"] == "sheet":
+        from tools.fx.grooming import sheet_tool
+        CAP["session"] = sheet_tool.SheetSession(unit, ps._ui_scale())
+    else:
+        CAP["session"] = cap_tool.CapSession(unit, ps._ui_scale())
     ok = ps._enter(node, pk.TOOL_SELECT, [])
     state = ps.running()
     if state is not None:
         redraw(state)
+    if CAP["kind"] == "sheet":
+        ps._say("MONO Grooming: Sheet. " + ("Drag a corner, the length point or a bend handle; Ctrl + drag down from"
+                                            " the line for another sheet; Enter when done" if shell_id is not None
+                                            else "Drag across the scalp for the sheet's line"))
+        return ok
     ps._say("MONO Grooming: Cap. " + ("Drag a ring up or down for its height, Shift + drag for its distance; click the"
                                       " scalp for a key, P for a part, Enter when done" if shell_id is not None
                                       else "Click the crown of the new cap on the scalp"))
@@ -64,9 +86,11 @@ def enter(node, shell_id=None) -> bool:
 def leave(why: str = "") -> None:
     if not CAP["node"]:
         return
-    CAP["node"], CAP["session"] = "", None
+    kind = CAP.get("kind")
+    CAP["node"], CAP["session"], CAP["kind"] = "", None, "cap"
     state = _ps().running()
     if state is not None:
+        _sheet().hide(state)
         for d in _drawables(state, create=False):
             try:
                 d.show(False)
@@ -79,12 +103,14 @@ def leave(why: str = "") -> None:
         except Exception:
             pass
     if why:
-        _ps()._say(f"MONO Grooming: Cap tool ended, {why}")
+        _ps()._say(f"MONO Grooming: {'Sheet' if kind == 'sheet' else 'Cap'} tool ended, {why}")
 
 
 def hud(state) -> tuple[dict, dict, str]:
     """The hint box (template, values) and the prompt line while the Cap tool is on (lead 105, 2026-12-12: they still
     read Edit points)."""
+    if is_sheet():
+        return _sheet().hud(state)
     s = session()
     sh = _picked(state) if state is not None and state.node is not None else None
     part = bool(s is not None and s.part_mode)
@@ -178,6 +204,8 @@ def rings_2d(state, rings) -> list:
 
 def redraw(state) -> None:
     """The picked cap's fill, rings, crown and part (empty while none is picked or it is hidden)."""
+    if is_sheet():
+        return _sheet().redraw(state)
     ds = _drawables(state)
     fill, ring_d, crown_d, part_d = ds
     sh = _picked(state)
@@ -242,7 +270,7 @@ def _do(state, act: dict) -> None:
             ps._say(f"MONO Grooming: {e}", important=True)
             res = None
         if isinstance(res, dict):
-            if name == "add_cap":
+            if name in ("add_cap", "add_sheet"):
                 cap_tool.VIEW.picked = res["id"]
             if res.get("message"):
                 ps._say("MONO Grooming: " + res["message"])
@@ -261,6 +289,8 @@ def _do(state, act: dict) -> None:
 
 def mouse(state, ui_event) -> bool:
     """`PointsTool._mouse` while the Cap tool is on."""
+    if is_sheet():
+        return _sheet().mouse(state, ui_event)
     s = session()
     if s is None or state.node is None:
         return False
@@ -309,11 +339,13 @@ def mouse(state, ui_event) -> bool:
 
 def key(state, name: str) -> bool:
     """A key while the Cap tool is on; True when it was the Cap tool's."""
+    name = (name or "").lower()
+    name = {"return": "enter", "escape": "esc", "del": "delete"}.get(name, name)
+    if is_sheet():
+        return _sheet().key(state, name)
     s = session()
     if s is None:
         return False
-    name = (name or "").lower()
-    name = {"return": "enter", "escape": "esc", "del": "delete"}.get(name, name)
     act = s.key(_picked(state), name)
     if act is None:
         return False

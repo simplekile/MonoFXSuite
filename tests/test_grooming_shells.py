@@ -63,8 +63,14 @@ def test_bend_is_zero_at_the_line_and_at_the_tip():
 
 
 def test_normal_points_away_from_the_head():
-    sh = sheet(bend=())
-    assert np.einsum("ijk,ijk->", sh.N, sh.G - np.array(HEAD)) > 0
+    """Away from the head's vertical axis, read level (D3): a back sheet pushes back whatever the centre's height."""
+    for dy in (0.0, -0.07, 0.05):
+        c = np.array(HEAD) + [0.0, dy, 0.0]
+        sh = shells.SheetMesh(LINE, BOTTOM, (), centre=c)
+        away = sh.G - c
+        away[..., 1] = 0.0
+        assert np.einsum("ijk,ijk->", sh.N, away) > 0
+        assert sh.flat_normal[32, 32, 2] < 0                 # Helen's back: "out" is backwards (-z)
 
 
 def test_a_3d_handle_moves_the_sheet_across():

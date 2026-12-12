@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tools.fx.grooming import cap_tool, config
+from tools.fx.grooming import cap_tool, sheet_tool, config
 
 TOOL_CAP = "cap"
 DELETE_AGAIN = "Click Delete again to delete {name}; {locks} stay where they are, on no shell"
@@ -36,8 +36,15 @@ class ShellsMixin:
         data = data or self.data()
         sid = cap_tool.VIEW.picked
         sh = data.shell(sid) if sid is not None else None
-        if sh is None or sh.kind != "cap":
+        if sh is None:
             return []
+        if sh.kind == "sheet":       # D3
+            from tools.fx.grooming import shells
+            try:
+                line = shells.resolve_line(sh, data.shells_by_id())
+            except KeyError:
+                return []
+            return sheet_tool.sheet_properties(sh, line, self._shell_unit(), data)
         return cap_tool.cap_properties(sh, self._shell_unit(), data)
 
     def _shell_unit(self) -> float:
@@ -146,7 +153,13 @@ class ShellsMixin:
 
     def shell_edit(self, sid: int) -> None:
         cap_tool.VIEW.picked = int(sid)
-        self._cap_tool()
+        sh = self.data().shell(int(sid)) if self.node is not None else None
+        self._cap_tool("sheet" if sh is not None and sh.kind == "sheet" else "cap")
+
+    def shell_add_sheet(self) -> None:
+        """D3: the Sheet tool, a new sheet (drag its line across the scalp)."""
+        cap_tool.VIEW.picked = None
+        self._cap_tool("sheet")
 
     # ------------------------------------------------------------------ the scalp while a shell tool is on
     def shell_tool_on(self) -> bool:
@@ -210,14 +223,14 @@ class ShellsMixin:
                 ui.set_overlays(dict(self.overlays))
         return self._draw_overlays()
 
-    def _cap_tool(self) -> None:
+    def _cap_tool(self, kind: str = "cap") -> None:
         state = getattr(self.adapter, "points_state", None)
         if state is None and getattr(self.adapter, "__name__", "") == "apps.houdini.grooming_adapter":
             try:
                 from apps.houdini import grooming_points_state as state
             except Exception:
                 state = None
-        enter = getattr(state, "enter_cap", None) if state is not None else None
+        enter = getattr(state, "enter_sheet" if kind == "sheet" else "enter_cap", None) if state is not None else None
         if enter is None or self.node is None:
             self._say(NO_CAP_TOOL, warn=True)
             self._shells_changed()
@@ -225,6 +238,6 @@ class ShellsMixin:
         try:
             enter(self.node, cap_tool.VIEW.picked)
         except Exception as e:
-            self._say(f"Cap tool: {e}", error=True)
+            self._say(f"{'Sheet' if kind == 'sheet' else 'Cap'} tool: {e}", error=True)
         self.sync_tool_scalp()
         self._shells_changed()

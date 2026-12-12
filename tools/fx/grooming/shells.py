@@ -218,7 +218,13 @@ class SheetMesh:
         ds = np.gradient(G0, axis=0)
         dt = np.gradient(G0, axis=1)
         N0 = _unit(np.cross(ds, dt))
-        if np.einsum("ijk,ijk->", N0, G0 - self.centre) < 0:
+        # "out" = away from the head's vertical axis (through `centre`), read level: back sheets push back, bangs
+        # forward, side sheets sideways. Away from the centre itself was ambiguous for a sheet hanging from the head,
+        # which lies nearly along the rays from the centre: Helen's back sheet flipped "out" into the body with a
+        # centre 7 cm lower (D3, 2026-12-12; t184's outer bend was fitted with that flipped normal)
+        away = G0 - self.centre
+        away[..., 1] = 0.0
+        if np.einsum("ijk,ijk->", N0, away) < 0:
             N0 = -N0
         self.flat, self.flat_normal = G0, N0
         ts, vals = bend_values(bend)
@@ -230,7 +236,7 @@ class SheetMesh:
         self.G = G
         dsb, dtb = np.gradient(G, axis=0), np.gradient(G, axis=1)
         N = _unit(np.cross(dsb, dtb))
-        if np.einsum("ijk,ijk->", N, G - self.centre) < 0:
+        if np.einsum("ijk,ijk->", N, N0) < 0:            # the bent sheet's normal on the flat one's side
             N = -N
         self.N = N
         self.tris = _grid_tris(self.n)

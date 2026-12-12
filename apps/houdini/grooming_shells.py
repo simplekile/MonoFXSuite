@@ -15,7 +15,7 @@ try:
 except ImportError:
     hou = None  # type: ignore[assignment]
 
-from tools.fx.grooming import cap_tool, config, model, shells
+from tools.fx.grooming import cap_tool, config, model, sheet_tool, shells
 
 KEEP = object()
 _SCALP: dict = {}       # node session id -> (IN_SCALP cook count, P, T)
@@ -219,6 +219,97 @@ def set_part_stroke(node, shell_id: int, stroke, width_cm: float | None = None) 
     return set_cap(node, shell_id, part=part, step="part")
 
 
+def _sheet(data, shell_id) -> model.Shell:
+    sh = _shell(data, shell_id)
+    if sh.kind != "sheet":
+        raise ValueError(f"{sh.name} is not a sheet")
+    return sh
+
+
+def _bottom(node, line, bottom) -> list[list[float]]:
+    pts = [_point(p, "a bottom point") for p in (bottom or ())]
+    if len(pts) != 3:
+        raise ValueError("a sheet's bottom is 3 points: left corner, length point, right corner")
+    long = sheet_tool.length_cm(line, pts, unit_cm(node))
+    if long < sheet_tool.LENGTH_MIN_CM:
+        raise ValueError(f"a sheet is {sheet_tool.LENGTH_MIN_CM:g} cm long at least")
+    reach = max(math.dist(p, q) for p in pts for q in line) * unit_cm(node)
+    if reach > config.LOCK_REACH_MAX_CM:
+        raise ValueError(f"a sheet reaches {config.LOCK_REACH_MAX_CM:g} cm from its line at most")
+    return pts
+
+
+def _bend(bend) -> list[list]:
+    rows = []
+    for row in bend or ():
+        try:
+            t, v = float(row[0]), row[1]
+        except (TypeError, ValueError, IndexError):
+            raise ValueError("a bend handle is [t, push cm]") from None
+        vec = [float(v)] if isinstance(v, (int, float)) else [float(x) for x in v][:3]
+        if not (math.isfinite(t) and 0.0 < t < 1.0) or not all(math.isfinite(x) for x in vec):
+            raise ValueError("a bend handle sits between the line and the tip (t 0 to 1)")
+        if any(abs(x) > sheet_tool.PUSH_MAX_CM for x in vec):
+            raise ValueError(f"a bend handle pushes {sheet_tool.PUSH_MAX_CM:g} cm at most")
+        rows.append([t, vec[0] if len(vec) == 1 else vec + [0.0] * (3 - len(vec))])
+    return sorted(rows, key=lambda r: r[0])
+
+
+def add_sheet(node, line, bottom, bend=None, name: str = "") -> dict:
+    """A new sheet (D3): `line` 3 points across the scalp (each snapped onto it), or the id of a sheet whose line it
+    shares (Ctrl + drag); `bottom` left corner, length point, right corner; `bend` handles (default: flat, 4 down the
+    sheet, 3 under 15 cm). Named by where its line lies ("Back", "Bangs", "Left side") unless named. ONE undo step
+    "Add sheet". Returns {id, name, message}."""
+    data = _ga().read_data(node)
+    if isinstance(line, int) and not isinstance(line, bool):
+        other = _sheet(data, line)
+        pts = shells.resolve_line(other, data.shells_by_id())
+    else:
+        pts = [_on_skin(node, _point(p, "a line point")) for p in (line or ())]
+        if len(pts) != 3:
+            raise ValueError("a sheet's line is 3 points across the scalp")
+    bot = _bottom(node, pts, bottom)
+    rows = _bend(bend) if bend is not None else shells.default_bend(sheet_tool.length_cm(pts, bot, unit_cm(node)))
+    if not name.strip():
+        P, _T = scalp_mesh(node)
+        base = sheet_tool.place_name(pts, _centre(P))
+        taken = {s.name for s in data.shells}
+        name, n = base, 2
+        while name in taken:
+            name, n = f"{base} {n}", n + 1
+    sh = data.add_sheet(line if isinstance(line, int) and not isinstance(line, bool) else pts, bot, rows, name)
+    _write(node, data, "add_sheet", sh.name)
+    cap_tool.VIEW.picked = sh.id
+    return {"id": sh.id, "name": sh.name,
+            "message": f"{sh.name} added: drag its corners out to spread it, its dots to bend it, Enter when done"}
+
+
+def set_sheet(node, shell_id: int, line=None, bottom=None, bend=None, step: str = "corner", what: str = "") -> dict:
+    """Change a sheet: its line (3 points, snapped onto the scalp; a sheet sharing another's line gets its own),
+    bottom, bend. ONE undo step (config.UNDO_SHELL[step]: "line", "corner", "length", "bend"); nothing that differs:
+    no step. Returns {id, changed, message}."""
+    data = _ga().read_data(node)
+    sh = _sheet(data, shell_id)
+    before = (sh.line if isinstance(sh.line, dict) else [list(p) for p in sh.line], [list(p) for p in sh.bottom],
+              [list(b) for b in sh.bend])
+    if line is not None:
+        pts = [_on_skin(node, _point(p, "a line point")) for p in line]
+        if len(pts) != 3:
+            raise ValueError("a sheet's line is 3 points across the scalp")
+        sh.line = pts
+    resolved = shells.resolve_line(sh, data.shells_by_id())
+    if bottom is not None:
+        sh.bottom = _bottom(node, resolved, bottom)
+    if bend is not None:
+        sh.bend = _bend(bend)
+    after = (sh.line if isinstance(sh.line, dict) else [list(p) for p in sh.line], [list(p) for p in sh.bottom],
+             [list(b) for b in sh.bend])
+    if after == before:
+        return {"id": sh.id, "changed": False, "message": "nothing changed"}
+    _write(node, data, step, what or sh.name)
+    return {"id": sh.id, "changed": True, "message": f"{sh.name}: {what or step}"}
+
+
 def rename_shell(node, shell_id: int, name: str) -> dict:
     data = _ga().read_data(node)
     sh = _shell(data, shell_id)
@@ -267,6 +358,7 @@ def shell_lock_ids(node, shell_id: int) -> list[int]:
 
 
 __all__ = [
-    "scalp_mesh", "shells_of", "mesh", "hairline_cm", "add_cap", "set_cap", "set_part_stroke", "rename_shell",
+    "scalp_mesh", "shells_of", "mesh", "hairline_cm", "add_cap", "set_cap", "set_part_stroke", "add_sheet", "set_sheet",
+    "rename_shell",
     "duplicate_shell", "mirror_shell", "delete_shell", "shell_lock_ids",
 ]

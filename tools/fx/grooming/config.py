@@ -410,6 +410,11 @@ UNDO_SHELL: dict[str, str] = {
     "duplicate": "MONO Grooming: Duplicate shell",
     "mirror": "MONO Grooming: Mirror shell",
     "delete": "MONO Grooming: Delete shell",
+    "add_sheet": "MONO Grooming: Add sheet",          # D3: the Sheet tool
+    "line": "MONO Grooming: Sheet line",
+    "corner": "MONO Grooming: Sheet corner",
+    "length": "MONO Grooming: Sheet length",
+    "bend": "MONO Grooming: Bend",
 }
 SHELL_PART_WIDTH_CM = (0.2, 10.0)   # a part's width (cm)
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a
