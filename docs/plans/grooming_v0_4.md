@@ -1811,6 +1811,16 @@ counted: the production pilot after the release, and any spike that sends a deci
   runs. Grabs t198_w6/grabs/motion (400 / 760 px) shown to the user. PR #143 merged 041164f (the user); test Houdini
   reopened (pid 57872). Trạng thái: W6 ✅ 041164f.
 - **2026-12-13, 132 archived (the user).** Left: 133 lag audit; P7, P8; W8, W9.
+- **2026-12-13, 133 lag audit done (measure only, no code change).** Report
+  `E:/01 Dev/sandbox/claude/grooming/tests/t199_lag/report.md`: 22 ranked rows, 58 proposals (P1-P61), 23 one-line
+  changes (OL1-OL23), all re-checked by a second pass on a quiet machine. Headlines: release after an edit 0.45-0.9 s
+  against 0.3 s, two thirds the panel rebuilding (P1-P4), then the cook floor of ~20 whole-groom nodes (P47, 42 ms
+  Helen / 107-121 ms Goat) and per-lock whole-skin costs (P48, P61: Goat Clump 1.29 -> 0.47 s); drags cook every tick
+  (group slider 150-560 ms, OL13); show all 0.17-0.44 s (P7); Overlap Win 1.3 s (P27); W5 frame step 0.57-0.63 s,
+  bind 1.08 -> 0.11 s (P29); Measure all 8 s and first Measure 2.4-3.7 s without progress or Esc (OL21); publish
+  5.5-11.6 s (OL17 + OL18 -3 to -4 s); open usable after 8-9 s (P57); shells last (on hold). Order of value: P1-P4,
+  P47, OL17 + OL18, OL21, OL13, OL5, then P27 / P48 / P61 / P7, then P29 / P32 / P12 / P31.
+  Trạng thái: ○ chờ anh chọn phần sửa.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
