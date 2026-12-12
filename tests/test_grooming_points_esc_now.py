@@ -171,3 +171,35 @@ def test_the_filter_reads_t_r_e_at_once(S, monkeypatch):
     f = S._key_filter()
     assert f.eventFilter(None, _key(QtCore.Qt.Key_E)) is False      # never taken: Houdini's handle gets it
     assert seen == ["e"] and not S._test_deferred
+
+
+def test_the_shell_tools_p_enter_backspace_del_go_to_the_shell_tool_not_houdini(S, monkeypatch):
+    """Lead 105 (2026-12-12): with the Shell tool on, P (Houdini's floating parameter pane), Enter, Backspace and Del
+    over the viewer are taken by the filter (ShortcutOverride accepted) and handed to `grooming_loft_state.key`; with it
+    off P is left to Houdini."""
+    from PySide6 import QtCore
+    st = _State()
+    st.node = object()
+    st.scene_viewer = types.SimpleNamespace(qtScreenGeometry=lambda: types.SimpleNamespace(contains=lambda p: True))
+    monkeypatch.setattr(S, "running", lambda: st)
+    got = []
+    loft = types.SimpleNamespace(on=lambda node=None: True, key=lambda state, name: got.append(name) or True)
+    monkeypatch.setattr(S, "_cap", lambda: loft)
+    S.LIVE["test_cursor"] = (1, 1)
+    try:
+        f = S._key_filter()
+        for key, name in ((QtCore.Qt.Key_P, "p"), (QtCore.Qt.Key_Return, "enter"),
+                          (QtCore.Qt.Key_Backspace, "backspace"), (QtCore.Qt.Key_Delete, "delete")):
+            S.LIVE["key_at"] = {}
+            over = _key(key, QtCore.QEvent.ShortcutOverride)
+            assert f.eventFilter(None, over) is True and over.isAccepted()
+            assert f.eventFilter(None, _key(key)) is True
+            for fn in S._test_deferred:
+                fn()
+            S._test_deferred.clear()
+            assert got[-1] == name
+        loft.on = lambda node=None: False                       # Shell tool off: P is Houdini's again
+        S.LIVE["key_at"] = {}
+        assert f.eventFilter(None, _key(QtCore.Qt.Key_P, QtCore.QEvent.ShortcutOverride)) is False
+    finally:
+        S.LIVE.pop("test_cursor", None)

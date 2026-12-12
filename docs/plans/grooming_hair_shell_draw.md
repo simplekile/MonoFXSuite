@@ -184,6 +184,9 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 
 - A drag writes once, on release (the panel rule); the viewport redraws the loft live (≤ 5 ms, section 11).
 - Alt stays Houdini's camera; number keys stay Houdini's.
+- P, Enter, Backspace and Del are Houdini 22's in the Scene Viewer (floating parameter pane, accept, operator menu,
+  delete): while the Shell tool is on the tool's key filter takes them over the viewer (lead 105, 2026-12-12, after
+  the Pen's P opened the parameter pane in the user's GUI try). The keys themselves are unchanged.
 - **Readouts** (the HUD, the panel's Properties and the result line):
   - during a plain drag: "14 mm off the scalp; down 9.3 cm, forward 0.7 cm" (where it is now, then the move in the
     head's axes);
