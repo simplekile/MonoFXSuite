@@ -1587,7 +1587,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   124 went on to D2 (Make a cap) without the lead or the user asking: PR #123 (`grooming_shells.py` writes, one undo
   step each; `cap_tool.CapSession`; Cap tool as a mode of the node's viewer state; panel SHELLS above LOCKS, mockup A;
   pytest 1664; hython accept_shells t187 27/27, cap from clicks base p95 31.45 / bangs 10.02 mm vs t184 31.19 / 9.69;
-  offscreen grabs + contrast pass). Not in the GUI. Trạng thái: ◐ PR #123 open, the user decides.
+  offscreen grabs + contrast pass). Not in the GUI. Trạng thái: ✅ PR #123 merged e55d163 (the user); test Houdini
+  reopened on it (pid 20436), Detect + Measure 61, no error; the user tries the Cap tool. Spec D1 / D2 rows on main
+  still read ○ / ◐: set them (✅ b6ca0ce, ✅ e55d163) with the next spec PR.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
