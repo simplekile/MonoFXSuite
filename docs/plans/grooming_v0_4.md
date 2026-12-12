@@ -1762,6 +1762,13 @@ counted: the production pilot after the release, and any spike that sends a deci
   Ctrl+drag for a new sheet, no row bend, a point behind its own sheet cannot be picked, a 5 mm Shift drag is under
   the 3 px drag start, the crown click needs the top view, the sheet's root row stays on the skin (1.9-3.1 cm off
   t184's nape line). Trạng thái: L3 ◐ PR #140.
+- **2026-12-12, W5 PR #141 (130).** 094's network (9fddd32, 8323d9a) on main + `shot.frames_of` (a ring's normal is
+  the tube's centre-line tangent). pytest 2715; item 1 rows equal to main, outputs 1 / 2 same hashes; item 14 within
+  1.3e-5 cm. hair_bang_11 frame step 1.065 (fixed). Open for the user: sh025 hair_back_19 f31 root 0.160 cm by
+  `xyzdist` on a face bent 0.9-1.2 cm (measure against the bound face, or triangulate the shot scalp); sh025 item 10
+  hair_back_03 0.34 cm (S-ROOT's root zone); sh020 bang step 2.02, item 10 1.63 cm, 1 fold (P7 provisional); sh020
+  back / base step 1.48 (as S-ROOT). Round trip v001 → Blender → anim USD → shot: 61 locks by `groom_id`, f1 equals
+  rest within 6e-5 cm. Trạng thái: W5 ◐ PR #141.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
@@ -1780,7 +1787,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   `claude/fervent-tu-cb02f6` (9fddd323 network, 8323d9a6 WIP + its block in 5.5); 130 lands it on main (53866ee+),
   re-runs the shot accept on the s_anim scenes (sh025, sh020), explains the two frame-varying faults, fills the
   per-kind root-zone table, one PR. 094's four choices made without the lead go to the user with the report.
-  Trạng thái: W5 ◐ 130.
+  Trạng thái: W5 ◐ 130, PR #141 below.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
