@@ -3269,8 +3269,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     vertex's blurred normal, pushed again against the new nearest vertex (Helen at -40 mm read 0.55 mm without).
     Not guarded: a point whose nearest scalp vertex is on the scalp's border with |h| < 0.8 x the distance (past
     the hairline). Coordinates (s, t, h) are on the raw loft, before part and guard.
-  - mm to scene units is `mm / (10 x cm_per_unit)`; older shell code writes `mm / 1000 x cm / 100`, right only at
-    100 (Helen's metres).
+  - mm <-> scene units go through `shells.mm_per_unit(cm)` (10 x cm_per_unit) / `shells.unit_per_mm(cm)` in every
+    shell path (CapMesh, SheetMesh, LoftMesh, Scalp, Draw's guard and ramp, the Cap tool's part line). Before L1 the
+    cap and sheet wrote `mm / 1000 x cm / 100`, right only at 100 (Helen's metres): at 1 cm a unit a 20 mm cap sat
+    0.002 mm off the scalp. pytest builds every shell at both scales (`test_grooming_loft.py`); Helen's accept
+    numbers are the same to the digit.
   - Accept on Helen (t183 copy, a schema 16 record of D2's cap and t184's two back sheets): cap base p95 28.14
     (t184 31.19), bangs 8.03 (9.69), back 14.32 (section 12's 6 x 5: 15.1), the 6 x 5 lofts 0.12 / 1.38 mm p95 off
     t184's sheets, guard 2.0 mm at -40. t184 fitted the outer sheet's bend about its own centre (0, 1.62, 0); about

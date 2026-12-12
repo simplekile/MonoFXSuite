@@ -298,7 +298,7 @@ def part_line(cap: "shells.CapMesh", points, layer: float = 1.0, lift_mm: float 
         return X
     tri, u, v, _layer, _off = cap.coords(X)
     _P, N, _prof = cap._surf(tri, u, v)
-    return cap.point(tri, u, v, layer) + N * (float(lift_mm) / 1000.0 * cap.cm / 100.0)
+    return cap.point(tri, u, v, layer) + N * (float(lift_mm) * shells.unit_per_mm(cap.cm))
 
 
 def part_length_cm(part: dict | None, cm_per_unit: float) -> float:

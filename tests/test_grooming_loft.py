@@ -216,3 +216,60 @@ def test_build_makes_a_loft_from_a_seed_or_from_points():
     assert np.allclose(c.P0, a.P0)
     with pytest.raises(ValueError):
         shells.build(cap)                                                 # a seeded cap needs the scalp
+
+
+# ------------------------------------------------------------------------------------------------ scene scale
+K = 100.0          # the same head in a scene of 1 cm a unit: positions x 100, cm_per_unit 1
+
+
+def test_mm_and_scene_units_go_through_one_rule():
+    assert shells.mm_per_unit(100.0) == 1000.0 and shells.mm_per_unit(1.0) == 10.0
+    assert shells.unit_per_mm(1.0) == pytest.approx(0.1) and shells.unit_per_mm(2.54) * shells.mm_per_unit(2.54) == pytest.approx(1.0)
+
+
+def test_a_loft_at_1_cm_a_unit_is_the_same_loft_in_mm():
+    P, T = dome()
+    m = ring_loft(scalp_P=P, scalp_T=T, part={"points": [C + [-0.05, R, 0.0], C + [0.05, R, 0.0]], "width_cm": 2.0,
+                                             "depth": 0.5, "fade_mm": 30.0})
+    big = shells.LoftMesh(m.sections * K, True, m.apex * K, P * K, T, C * K,
+                          {"points": [(C + [-0.05, R, 0.0]) * K, (C + [0.05, R, 0.0]) * K], "width_cm": 2.0,
+                           "depth": 0.5, "fade_mm": 30.0}, 1.0)
+    for layer in (-20.0, 0.0, 15.0):
+        assert np.abs(big.layer_points(layer) - m.layer_points(layer) * K).max() < 1e-6 * K
+    assert np.allclose(big.height_mm, m.height_mm, atol=1e-6) and (big.guarded == m.guarded).all()
+    X = m.point([0.3, 0.6], [0.4, 0.7], [7.0, -3.0])
+    assert np.allclose(big.coords(X * K)[2], [7.0, -3.0], atol=0.05)
+    assert big.layer_floor_mm() == m.layer_floor_mm() and big.layer_text(10.0) == m.layer_text(10.0)
+    assert big.length_cm() == pytest.approx(m.length_cm() * 1.0, rel=1e-9) and m.length_cm() > 10
+
+
+def test_the_older_shells_at_1_cm_a_unit_give_the_same_mm():
+    P, T = dome()
+    keys = [[0, 20.0], [8, 15.0], [14, 30.0]]
+    cap = shells.CapMesh(C + [0, R, 0], keys, P, T, centre=C, cm_per_unit=U)
+    big = shells.CapMesh((C + [0, R, 0]) * K, keys, P * K, T, centre=C * K, cm_per_unit=1.0)
+    assert np.abs(big.points(1.0) - cap.points(1.0) * K).max() < 1e-6 * K
+    X = cap.points(0.6)[::40]
+    assert np.allclose(big.coords(X * K)[3], cap.coords(X)[3], atol=1e-6)
+    sh = shells.SheetMesh(LINE, BOTTOM, BEND, C, 32, U)
+    sb = shells.SheetMesh(np.array(LINE) * K, np.array(BOTTOM) * K, BEND, C * K, 32, 1.0)
+    assert np.abs(sb.point(0.3, 0.5, 12.0) - sh.point(0.3, 0.5, 12.0) * K).max() < 1e-6 * K
+    assert sb.coords(sh.point(0.3, 0.5, 12.0) * K)[2] == pytest.approx(12.0, abs=0.05)
+    sc, sk = shells.Scalp.of(P, T, C, U), shells.Scalp.of(P * K, T, C * K, 1.0)
+    assert np.allclose(sk.height_mm((C + [0, R + 0.004, 0])[None] * K), 4.0, atol=0.05)
+    assert np.allclose(sc.height_mm((C + [0, R + 0.004, 0])[None]), 4.0, atol=0.05)
+
+
+def test_draw_guard_and_part_line_at_1_cm_a_unit():
+    from tools.fx.grooming import cap_tool, shell_draw as sd
+    P, T = dome()
+    s = sd.Surface(P * K, T, None, "scalp")
+    assert sd.ShellStroke(s, s, cm_per_unit=1.0).guard == pytest.approx(shells.GUARD_MM / 10.0)
+    assert sd.ShellStroke(s, s, cm_per_unit=U).guard == pytest.approx(shells.GUARD_MM / 1000.0)
+    keys = [[0, 20.0], [8, 15.0], [14, 30.0]]
+    cap = shells.CapMesh(C + [0, R, 0], keys, P, T, centre=C, cm_per_unit=U)
+    big = shells.CapMesh((C + [0, R, 0]) * K, keys, P * K, T, centre=C * K, cm_per_unit=1.0)
+    line = [C + [x, R, 0.01] for x in (-0.02, 0.0, 0.02)]
+    a = cap_tool.part_line(cap, line)
+    b = cap_tool.part_line(big, np.array(line) * K)
+    assert np.abs(b - a * K).max() < 1e-6 * K

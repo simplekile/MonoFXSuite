@@ -224,7 +224,7 @@ class ShellStroke:
         self.surfaces = [picked] + [s for s in shown if s is not picked]
         self.scalp = scalp
         self.cm = float(cm_per_unit)
-        self.guard = float(guard_mm) / 1000.0 * 100.0 / self.cm
+        self.guard = float(guard_mm) * shells.unit_per_mm(self.cm)
         self.P: list = []
         self.N: list = []
         self.on: list[int] = []
@@ -312,7 +312,7 @@ class ShellStroke:
         foot, n, inside = self.scalp.closest(P)
         h = np.einsum("ij,ij->i", P - foot, n)
         h0 = max(float(h[0]), 0.0)
-        rise = shells.rise_cm(h0 * self.cm * 10.0) / self.cm
+        rise = shells.rise_cm(h0 * shells.mm_per_unit(self.cm)) / self.cm
         u = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
         ramp = shells.root_ramp(u, rise)
         # the root ramp: from the skin under the first point to the shell, along the skin's normal
@@ -328,7 +328,7 @@ class ShellStroke:
         low[0] = False
         P = np.where(low[:, None], foot + n * want[:, None], P)
         P[0] = root
-        return {"stroke": P, "root": P[0].copy(), "rise_cm": float(rise * self.cm), "height_mm": h0 * self.cm * 10.0,
+        return {"stroke": P, "root": P[0].copy(), "rise_cm": float(rise * self.cm), "height_mm": h0 * shells.mm_per_unit(self.cm),
                 "past": int((L.on < 0).sum()), "hops": [self.surfaces[i].name for _k, i in self.hops]}
 
 

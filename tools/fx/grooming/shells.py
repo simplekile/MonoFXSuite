@@ -41,6 +41,17 @@ CAP_DRAW_SPLIT_MAX = 8
 
 
 # ----------------------------------------------------------------------------------------------------- curves
+
+def mm_per_unit(cm_per_unit: float) -> float:
+    """Millimetres in one scene unit: 10 x cm_per_unit (Helen, metres: 1000). Every mm <-> scene unit conversion of
+    the shell code goes through this or `unit_per_mm` (before L1 some wrote mm / 1000 x cm / 100, right only at 100)."""
+    return 10.0 * float(cm_per_unit)
+
+
+def unit_per_mm(cm_per_unit: float) -> float:
+    """Scene units in one mm: 1 / (10 x cm_per_unit)."""
+    return 1.0 / mm_per_unit(cm_per_unit)
+
 def profile_mm(keys, r_cm) -> np.ndarray:
     """A cap's profile (mm) at distances from the crown (cm): a monotone cubic through the keys (no overshoot, no kink
     at a key: a linear profile kinked every ring), flat at the first and last key and past them."""
@@ -250,7 +261,7 @@ class SheetMesh:
     def point(self, s, t, h_mm=0.0) -> np.ndarray:
         """Positions at (s across, t down, h mm along the normal); arrays broadcast."""
         s, t = np.atleast_1d(np.asarray(s, float)), np.atleast_1d(np.asarray(t, float))
-        h = np.broadcast_to(np.asarray(h_mm, float), s.shape) / 1000.0 * (self.cm / 100.0)
+        h = np.broadcast_to(np.asarray(h_mm, float), s.shape) * unit_per_mm(self.cm)
         return self._interp(self.G, s, t) + h[:, None] * _unit(self._interp(self.N, s, t))
 
     def coords(self, X) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -261,7 +272,7 @@ class SheetMesh:
         idx = _nearest(X, P)
         s = (idx // self.n) / (self.n - 1)
         t = (idx % self.n) / (self.n - 1)
-        unit_mm = 1000.0 * 100.0 / self.cm
+        unit_mm = mm_per_unit(self.cm)
         h = np.einsum("ij,ij->i", X - self._interp(self.G, s, t), _unit(self._interp(self.N, s, t))) * unit_mm
         eps = 1e-4
         for _ in range(_NEWTON):
@@ -287,7 +298,7 @@ class SheetMesh:
 
     def hit(self, origin, direction, h_mm=0.0):
         """Where a ray meets the sheet pushed h mm along its normal: (position, s, t), or None."""
-        P = self.G.reshape(-1, 3) + self.N.reshape(-1, 3) * (h_mm / 1000.0 * self.cm / 100.0)
+        P = self.G.reshape(-1, 3) + self.N.reshape(-1, 3) * (h_mm * unit_per_mm(self.cm))
         A, B, C = P[self.tris[:, 0]], P[self.tris[:, 1]], P[self.tris[:, 2]]
         r = _ray_tris(origin, direction, A, B, C)
         if r is None:
@@ -353,7 +364,7 @@ class CapMesh:
 
     def points(self, layer: float) -> np.ndarray:
         """The cap's vertices at a layer (same topology as the scalp)."""
-        return self.V + self.Nv * (self.heights_mm(layer) / 1000.0 * self.cm / 100.0)[:, None]
+        return self.V + self.Nv * (self.heights_mm(layer) * unit_per_mm(self.cm))[:, None]
 
     def _surf(self, tri, u, v):
         w = np.stack([1 - u - v, u, v], 1)
@@ -371,7 +382,7 @@ class CapMesh:
         u, v = np.atleast_1d(np.asarray(u, float)), np.atleast_1d(np.asarray(v, float))
         layer = np.broadcast_to(np.asarray(layer, float), tri.shape)
         P, N, prof = self._surf(tri, u, v)
-        return P + N * (layer * prof / 1000.0 * self.cm / 100.0)[:, None]
+        return P + N * (layer * prof * unit_per_mm(self.cm))[:, None]
 
     def _rings(self) -> np.ndarray:
         """Per scalp vertex, the triangles touching it or its neighbours (padded with -1); built once, on first use."""
@@ -402,7 +413,7 @@ class CapMesh:
         and its share of the profile there; `off` past the hairline (no triangle holds it). Vectorised: the
         triangles round the nearest scalp vertex are ranked by a flat projection, the best few refined by Newton."""
         X = np.atleast_2d(np.asarray(X, float))
-        unit_mm = 1000.0 * 100.0 / self.cm
+        unit_mm = mm_per_unit(self.cm)
         cand = self._rings()[self._nearest_vertex(X)]                       # (n, K), -1 padded
         valid = cand >= 0
         c = np.maximum(cand, 0)
@@ -609,7 +620,7 @@ class Scalp:
         """Signed height (mm) of each point over its nearest scalp vertex, along that vertex's blurred normal."""
         X = np.atleast_2d(np.asarray(X, float))
         foot = self.nearest(X) if foot is None else foot
-        return np.einsum("ij,ij->i", X - self.V[foot], self.Nv[foot]) * self.cm * 10.0
+        return np.einsum("ij,ij->i", X - self.V[foot], self.Nv[foot]) * mm_per_unit(self.cm)
 
     def samples(self) -> tuple[np.ndarray, np.ndarray]:
         """Points on the scalp, denser than its vertices (each triangle's centre and edge middles too), with their
@@ -662,7 +673,7 @@ def quick_cap_sections(crown, keys, scalp: Scalp, rings: int = QUICK_CAP_RINGS, 
     r_line = np.interp(thetas, th, rh, period=2 * np.pi)
     az, rr = _az(SP, crown), np.linalg.norm(SP - crown, axis=1)
     lift = lambda P, N: P + N * (profile_mm(keys, np.linalg.norm(P - crown, axis=1) * scalp.cm)  # noqa: E731
-                                 / (10.0 * scalp.cm))[:, None]
+                                 * unit_per_mm(scalp.cm))[:, None]
     i0 = int(np.argmin(rr))
     apex = lift(SP[i0:i0 + 1], SN[i0:i0 + 1])[0]
     out = []
@@ -770,7 +781,7 @@ class LoftMesh:
         if self.scalp is not None:
             self.foot = self.scalp.nearest(self.P0)
             self.height_mm = self.scalp.height_mm(self.P0, self.foot)
-            dist = np.linalg.norm(self.P0 - self.scalp.V[self.foot], axis=1) * self.cm * 10.0
+            dist = np.linalg.norm(self.P0 - self.scalp.V[self.foot], axis=1) * mm_per_unit(self.cm)
             # over the scalp unless its nearest scalp point is on the border and it lies mostly beside it (past the
             # hairline: bangs over the forehead, sheets down the back)
             self.guarded = ~(self.scalp.border[self.foot] & (np.abs(self.height_mm) < 0.8 * dist))
@@ -837,7 +848,7 @@ class LoftMesh:
 
     def _unit_mm(self) -> float:
         """Scene units in a mm."""
-        return 1.0 / (10.0 * self.cm)
+        return unit_per_mm(self.cm)
 
     def point(self, s, t, h_mm=0.0) -> np.ndarray:
         """Positions at (s, t, h mm along the normal) on the loft (no part, no guard); arrays broadcast."""
@@ -1069,6 +1080,7 @@ def mirror_point(p) -> list[float]:
 
 
 __all__ = [
+    "mm_per_unit", "unit_per_mm",
     "SHEET_GRID", "CAP_LAYER_STEP", "CAP_LAYER_RANGE", "SHEET_STEP_MM", "SHEET_RANGE_MM", "BEND_T", "BEND_T_SHORT",
     "natural_spline", "curve_through", "profile_mm", "smooth_normals", "CAP_NORMAL_SIGMA_CM", "bend_values", "default_bend", "SheetMesh", "CapMesh", "step_layer",
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
