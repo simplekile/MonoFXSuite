@@ -1714,7 +1714,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   The dome is a smooth ellipsoid, but `dome_cap_sections` puts each ring's points where rays through the hairline
   feet meet it, so rings copy the hairline's wobble (test scene: 11-13 % out of plane, ring 3 radius 8.3-12.3 cm).
   The user's pick (1 of 3): each ring is a tilted plane fitted to its feet cutting the ellipsoid (a round ellipse,
-  points evenly round it, mirror kept). Sent to 126. Trạng thái: dome rings ◐ 126.
+  points evenly round it, mirror kept). Sent to 126.
+  126: PR #136 (e761b69): `shells._dome_ring` (plane per ring, y-z normal with Mirror X, points by arc length). Helen:
+  every ring flat (was 10-12 % out), ring 3 gaps 6.06-6.19 cm (were 4.05-8.27); fit p95 33.44 / 9.78 (dome before
+  34.40 / 10.17, t184 31.19 / 9.69); D4 hair_bang_11 max 1.5 cm; pytest 1927; accept_shells 67 pass, 2 reports.
+  Also: `guard_path` cuts a drag where it first goes under the guard. Reported, not fixed: the guard is scalp only,
+  so a Shift push of the front ring slides past the hairline, maybe into the forehead (a head-mesh guard is a
+  follow-up if the user wants). The last ring is no longer the hairline (nape point 19 mm past the scalp's edge).
+  Trạng thái: dome rings ◐ PR #136.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
