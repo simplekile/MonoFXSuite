@@ -57,7 +57,7 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188); the user picked A and every recommendation (section 13) | the user picks a mockup and answers section 13 | ✅ 7832b49 (PR #128) |
 | L1 Loft model | `model.Shell` kind `loft`, schema 17, migrate 16 caps / sheets, `shells.LoftMesh` (loft, guard, coordinates, hit), `mesh()` returns it, pytest | pytest pass; t184's sheets and D2's cap rebuilt as lofts within section 12's numbers | ○ |
 | L2 Loft tool | Quick cap (crown click; a smooth dome with round plane-cut rings since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
-| L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ○ |
+| L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ✅ 6eb47aec (PR #140) |
 
 ## 1. The artist's tasks
 

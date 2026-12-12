@@ -3538,3 +3538,31 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`pen_bang_11_no_shell`, front clicks then drags onto the spine's pixels): front then one 3/4 pass 3.42 / 2.41 cm (a
   3/4 drag moves a handle in its own view plane, so only part of the front view's depth error goes); front, 3/4, front,
   3/4 0.63 / 0.44; front then side 1.4 / 0.85; 0 under the scalp in all 9 tries. Not checked in the GUI.
+- Hair shells, L3 Helen from clicks (lead 105, 2026-12-12; spec L3 row and section 12; hython
+  `accept_shells.py --only l3`, sandbox `t196_l3/`, numpy probes `p_cap*.py` / `p_back*.py` there): t184's cap and back
+  sheets made again through the Shell tool's own handlers (`grooming_loft_state.mouse` / `key`), orthographic stand-in
+  views (front, side, back, top, and "turned": a view orbited so a drag lies on the screen).
+  - Cap, 6 gestures / 4 undo steps: the crown click (from the top view: from the front it lands on the forehead and
+    the dome comes out 31.8 / 9.6 instead of 33.4 / 9.8), Shift + drag ring 4 and ring 3 out 10 mm each, click + Shift
+    + click ring 4's front two points, drag them (Mirror X: three) down 8 cm. Base / bangs p95 33.44 / 9.78 (dome) ->
+    29.81 / 7.24 -> 29.81 / 7.66 mm, t184 31.19 / 9.69: inside t184 + 0.5 mm. hair_bang_11 0 % past the shell, but
+    9.4 / 3.4 / 2.3 mm off at 20 / 40 / 60 % (section 15 asks <= 2 mm): the lock starts under the dome near its root.
+  - Back, two quick sheets (a line drag across the nape in the back view, a drag down to the length in the side view)
+    and 20 / 22 gestures (inner / outer, 42 undo steps, 34 views turned): 17 point drags each onto t184's sheet (rows
+    0-5, columns 0-2, Mirror X moves the twin; the bottom middle is where the drag down put it), then 4 Shift + drags
+    (outer row 4 -10 mm, point (2, 0) -20 mm, row 5 +5 mm; inner row 5 +10 mm) found by a greedy in numpy. Back p95
+    13.79 mm (p50 6.4, max 16.1), t184's sheets 13.8: under 14.5. The root row stays on the skin, 1.9 / 3.1 cm from
+    t184's nape line (which lies under the guard): every point on t184's sheet leaves p95 at 17.6. Rows' middles, row
+    scales or corners alone leave 25-42 mm: the quick sheet's rows are the nape line's shape moved down, and the back
+    hair needs each row's own curve, so most points get a drag.
+  - What was missing or awkward (follow-up candidates): no "Ctrl + drag down from a section -> new sheet" (spec section
+    3), so the second sheet is its own nape line drag; no gesture bends a whole row (a row's curve takes three point
+    drags); a point behind its own sheet's surface cannot be picked, the press takes the nearest line and moves the
+    whole row (the harness orbits until the point is seen); a Shift + drag of 5 mm in a view the normal faces is under
+    the 3 px drag start (done from the side); with Mirror X the twin of a point on a side view is one pixel (drags
+    from above or behind).
+  - Pen on hair_bang_11 with the L3 cap there too: two caps over one crown spoil each other's trace (the other one is
+    hidden while each traces). Pen on the crown click's dome: front 1.29 / 0.54 cm, 3/4 1.43 / 0.90; on the finished
+    L3 cap: front 1.86 / 0.52, 3/4 3.63 / 1.05 (over D4's 3 cm: the bang pulled down 8 cm leaves the 3/4 view's
+    clicks a layer that is not where the lock is); no shell: front + 3/4 3.42 / 2.41, front, 3/4, front, 3/4 0.63 /
+    0.44, front + side 1.4 / 0.85 (max / mean).
