@@ -1605,6 +1605,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   the distance is the scalp point under the cursor, while the ring is drawn on the lifted cap, so the ring jumps
   to the skin point and the drag does not follow the hand; at the head's silhouette, off the scalp, nothing moves).
   At 42 mm the cap reads as flat angular planes (a wedge), ring 2 kinked. Hint box still "Edit points".
+  The user: 124 fixes these 4 (Shift-drag follows the hand, smooth cap, part visible, Cap hints), then D3 (sheet)
+  and D4 (draw on a shell); target lock hair_bang_11 (id 31: 17.6 cm, drop 11.6, forward 4.5, 9/28/30/61 mm off the
+  scalp). Sent 2026-12-12. Trạng thái: ◐ 124 (fixes, D3, D4). The spec's D3 / D4 rows get "◐ 124" with its next PR.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
