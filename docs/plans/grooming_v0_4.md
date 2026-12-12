@@ -1728,7 +1728,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   (landing, root rule, guard, live ribbon), hython gestures, hair_bang_11 by 6-8 clicks on Cap 1 (under 3 cm), one PR.
   The user picked mockup A ("Chọn A"): Pen a mode of Draw (P or a Pen cell beside Stroke), click = handle (the
   first the root, D4's rule), drag a placed handle to move it, Backspace / Ctrl + click remove, Enter or double-click
-  finishes, Esc cancels, right-click menu; the lock keeps exactly the clicked handles. Trạng thái: Pen tool ◐ 126.
+  finishes, Esc cancels, right-click menu; the lock keeps exactly the clicked handles.
+  126: PR #137 (bf5f9ca5), spec row D8: Pen a mode of Draw on a shell (P or the toolbar toggle); no right-click menu
+  (the keys cover it); Mirror X twin in the same undo step "Pen lock". accept_shells --only pen 9/9; hair_bang_11 by
+  6-8 clicks: front 1.29 / 0.54 cm max / mean (worst of 12 tries 1.97), 3/4 1.43 / 0.90, 0 under the scalp; --only
+  draw passes; pytest 2690. No panel change, no GUI. Trạng thái: Pen tool ◐ PR #137.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
