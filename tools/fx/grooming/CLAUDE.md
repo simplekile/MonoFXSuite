@@ -3485,3 +3485,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`faces_after_anim`: each face from its last corner), not the rig mesh's: check any change to face order with
   `accept_w4_table.py` on a real Blender anim cache. Each lock's mesh is named after its chain base (`cook_weights`),
   so only Rename bones renames it. ROP FBX Character Output needs `cliprangemode` off for a rest pose.
+- Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
+  Draw on a shell, not a tool of its own: `ToolRecord.pen`, P in Draw (`points_keys.pen_key`, free there: the Shell
+  tool's P is its own) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
+  part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the
+  shell but on the scalp roots there), each next one lands on the picked shell at its layer, then the other shown
+  shells, past the edge on the view plane through the handle before it (`past_step`); `move` / `remove` (the root
+  only last) / `set_surfaces` (- / + between clicks); `handles()` applies the guard to every handle but the root. The
+  viewport side (`grooming_shell_draw_state.pen_*`): a press within `PEN_GRAB_PX` of a placed handle grabs it (drag
+  moves, Ctrl + click removes), else places one (a drag right after moves the new one), a second press within
+  `PEN_DOUBLE_S` where the first was finishes, and the state's own double-click event too; Enter finishes, Backspace
+  takes the last, Esc (`escape`) cancels the lock in progress before it ends Draw. No right-click menu for the Pen.
+- A pen lock keeps EXACTLY the clicked handles: `grooming_adapter.pen_lock` -> `draw_lock(exact=True)` (no
+  `stroke_handles` refit; under `HANDLES_MIN` the same curve at 4 equal lengths, `drawn_handle_count`; at most
+  `HANDLES_MAX` clicks), root snapped to the skin. Its Mirror X twin (picked shell Mirror X, or a twin shell by
+  `mirror_of`; none for a root within one width of x = 0) is `PenLock.twin`: the handles mirrored, NOT put back onto a
+  surface: a Mirror X shell and its twin are exact mirrors, and projecting onto the layer in hand moved the handles
+  placed before a + by 5 mm (t195). Lock and twin are one undo step "Pen lock" (`hou.undos.group` around two
+  `draw_lock` calls: the inner groups merge). `PenLock.dip_mm` reports a curve that dips into the skin between two
+  handles (the guard holds handles, not the Catmull-Rom between them); the state says so on the line.
+- Pen accept (`accept_shells.py --only pen`, Helen t195 copy, the crown click's dome, perspective stand-in camera):
+  every gesture through the state's handlers (5 clicks, Ctrl + click, Backspace, drag, +, Enter: the clicked handles
+  kept to 0.0 mm, twin mirrored to 0.0 mm, one undo step for both, one undo removes both; double-click; Esc writes
+  nothing). hair_bang_11 by 6-8 clicks on its spine's pixels, best of layers 0-15 mm: front 1.29 cm max / 0.54 mean
+  (worst of the 12 tries 1.97), 3/4 view 1.43 / 0.90 (layers 0-5 under 2.7; at 15 mm up to 3.75), 0 under the
+  scalp in every try.

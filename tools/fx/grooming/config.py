@@ -407,6 +407,7 @@ UNDO_SPINE: dict[str, str] = {
     "reset": "MONO Grooming: Reset lock",
     "handles": "MONO Grooming: Set handle count",
     "draw": "MONO Grooming: Draw lock",
+    "pen": "MONO Grooming: Pen lock",                   # P3: a lock clicked handle by handle (+ its twin)
     "delete": "MONO Grooming: Delete drawn lock",
     "drawn": "MONO Grooming: Drawn lock settings",     # width, thickness, taper of drawn locks
     "tilt": "MONO Grooming: Tilt handle",               # v0.2b redesign: a handle's tilt (ring, strip field)
