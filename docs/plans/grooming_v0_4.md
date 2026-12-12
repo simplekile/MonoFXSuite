@@ -1654,6 +1654,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   target, tip 1.53 cm off, 0 to 53 mm off the scalp (was 62 cm, 391 mm). Grabs `report/draw_fix_129.png` (the lock is
   hard to see among the ribbons). The HUD line was not checked: the demo feeds D4's handler, not the state's mouse
   event that refreshes it.
+  124 archived (the user, 2026-12-12). D3 stays on origin `claude/grooming-shells-d3` (draft PR #126, reference).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
