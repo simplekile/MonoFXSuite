@@ -1710,6 +1710,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   12 steps); check5 (freezing across publishes) every field equal; W3 rig in two processes, hashes equal to the lead.
   PR #134 merged 5b01f1d. Next: W4 export (091's branch) and the W5 shot network (094's), from main.
   Trạng thái: v0.4 port ✅ 5b01f1d.
+- **2026-12-12, dome rings (the user's screenshot: "các đường loft ko tròn, thẳng hàng mà vẫn bám theo khung à").**
+  The dome is a smooth ellipsoid, but `dome_cap_sections` puts each ring's points where rays through the hairline
+  feet meet it, so rings copy the hairline's wobble (test scene: 11-13 % out of plane, ring 3 radius 8.3-12.3 cm).
+  The user's pick (1 of 3): each ring is a tilted plane fitted to its feet cutting the ellipsoid (a round ellipse,
+  points evenly round it, mirror kept). Sent to 126. Trạng thái: dome rings ◐ 126.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
