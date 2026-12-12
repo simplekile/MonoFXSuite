@@ -1,20 +1,23 @@
-"""Acceptance of hair shells (docs/plans/grooming_hair_shell_draw.md section 12), the D2 part: a cap made the way the
-Cap tool makes it (a crown click, ring drags, a part stroke: the adapter calls the state makes), each gesture one undo
-step, the cap giving t184's numbers, and no hair regrown by a shell write.
+"""Acceptance of hair shells (docs/plans/grooming_hair_shell_draw.md section 12): L1 (`loft`: a schema 16 scene with
+D2's cap and t184's two back sheets opens as schema 17 lofts, measured against section 12), D2 (a cap made the way the
+Cap tool makes it: a crown click, ring drags, a part stroke; each gesture one undo step; now built as a loft) and D4
+(`draw`: Draw on the migrated cap, hair_bang_11 traced on screen).
 
-    hython accept_shells.py <suite> <scene> <out_dir> [--only cap,undo,ops]
+    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,state,draw]
 
 <scene> is a copy of the Helen grooming scene in the sandbox (t183's `helen_t183.hiplc`). Writes <out_dir>/accept.json
 ({item, pass, value, limit} per check, `passed`). Read the JSON, not the exit code.
 
-The cap's numbers are measured as t184 measured them (its run.py `cap_err`, scaled mode): each base / bangs lock's
-spine from 0.15 of its length, without the points past the hairline (t184's rule: nearest scalp point on the border
-and mostly beside it, over 12 cm away, or 3 mm under the skin), its layer's spread about the lock's median layer x
-max(profile, 3 mm); per group the median over the locks of each lock's p95. t184: base 31.19, bangs 9.69 mm;
-held to at most those + 0.5 mm (with the blurred normals of 2026-12-12: 30.24, 9.82).
+The cap's numbers are measured as t184 / t188 measured them: each base / bangs lock's spine from 0.15 of its length,
+without the points past the hairline (t184's rule: nearest scalp point on the border and mostly beside it, over 12 cm
+away, or 3 mm under the skin), its height over the loft (mm along its normal, `LoftMesh.coords`) about the lock's
+median; per group the median over the locks of each lock's p95. t184: base 31.19, bangs 9.69 mm, held to at most
+those + 0.5 mm (section 12's quick cap 4 x 10: 29.6, 9.7). The back: each back lock's whole spine on the better of the
+two back lofts, without the points past a side or the tip (`off`); section 12's 6 x 5 sample: p95 15.1, held to + 0.5.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -25,7 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state", "draw"}
+ONLY = (set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv
+        else {"loft", "cap", "undo", "ops", "state", "draw"})
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -38,6 +42,16 @@ CROWN = (0.0, 1.722, 0.055)                 # t184's crown click (Helen, metres)
 KEYS_T184 = [[0.0, 23.0], [6.0, 18.0], [12.0, 15.0], [18.0, 41.0]]
 T184 = {"hair_base": 31.19, "hair_bang": 9.69}
 TOL_MM = 0.5
+# t184's back (its run.py CTRL and fitted bend handles, cm): one nape line, two sheets. A bend pushes along the flat
+# sheet's normal turned away from the head's centre: t184 fitted its handles about its own centre (0, 1.62, 0), the
+# adapter's for Helen is (0, 1.546, 0.024), under which the outer sheet's "out" is the other way (D3's find, PR #126),
+# so a D1 record of t184's outer sheet carries its bend negated (the same surface; 14.3 mm p95 against 18.6 as fitted)
+NAPE = [[-0.065, 1.61, 0.012], [0.0, 1.597, -0.006], [0.065, 1.61, 0.012]]
+OUTER = [[-0.30, 1.06, -0.46], [0.0, 1.03, -0.54], [0.30, 1.06, -0.46]]
+INNER = [[-0.345, 1.00, -0.19], [0.0, 1.18, -0.41], [0.345, 1.00, -0.19]]
+OUTER_BEND = [[0.2, -2.0], [0.4, 6.0], [0.6, 11.0], [0.8, 3.5]]
+INNER_BEND = [[0.2, -2.5], [0.4, 1.5], [0.6, 6.5], [0.8, 6.0]]
+BACK_6X5_P95 = 15.1             # section 12: t184's back sampled as 6 x 5 lofts
 
 ga, node = lib.open_scene(SUITE, SCENE)
 C = lib.Checks(OUT, meta={"suite": SUITE, "scene": SCENE, "library": node.type().definition().libraryFilePath()})
@@ -92,27 +106,109 @@ def border_vertices(T, n):
     return out
 
 
+def _past(mesh, P):
+    """t184's past-the-hairline rule on the loft's scalp: the nearest scalp point on the border and the point mostly
+    beside it, over 12 cm away, or 3 mm under the skin."""
+    sc = mesh.scalp
+    i = sc.nearest(P)
+    dist = np.linalg.norm(P - sc.V[i], axis=1) * U / 100.0          # metres, as t184
+    along = np.einsum("ij,ij->i", P - sc.V[i], sc.Nv[i]) * U / 100.0
+    return (sc.border[i] & (np.abs(along) < 0.8 * dist)) | (dist > 0.12) | (along < -0.003)
+
+
+def _spread(h, k):
+    return np.abs(h[k] - np.median(h[k]))
+
+
 def cap_numbers(cap, spines_, groups):
-    B = border_vertices(cap.T, len(cap.V))
+    """Per group: median over the locks of each lock's p50 / p95 / max spread (mm) about its own best height."""
     res = {}
     for g in ("hair_base", "hair_bang"):
-        p95s = []
+        rows = []
         for lid, P in spines_.items():
             if groups.get(lid) != g:
                 continue
-            tri, u, v, layer, _off = cap.coords(P)
-            _S, _N, prof = cap._surf(tri, u, v)
-            i = cap._nearest_vertex(P)
-            dist = np.linalg.norm(P - cap.V[i], axis=1) * U / 100.0          # metres, as t184
-            along = np.einsum("ij,ij->i", P - cap.V[i], cap.Nv[i]) * U / 100.0
-            past = (B[i] & (np.abs(along) < 0.8 * dist)) | (dist > 0.12) | (along < -0.003)
-            k = (arcu(P) >= 0.15) & ~past
+            _s, _t, h, _off = cap.coords(P)
+            k = (arcu(P) >= 0.15) & ~_past(cap, P)
             if k.sum() < 3:
                 continue
-            e = np.abs(layer[k] - np.median(layer[k])) * np.maximum(prof[k], 3)
-            p95s.append(np.percentile(e, 95))
-        res[g] = {"locks": len(p95s), "p95": round(float(np.median(p95s)), 2) if p95s else None}
+            e = _spread(h, k)
+            rows.append([np.percentile(e, 50), np.percentile(e, 95), e.max()])
+        med = np.median(rows, axis=0) if rows else [None] * 3
+        res[g] = {"locks": len(rows), "p50": None if not rows else round(float(med[0]), 2),
+                  "p95": None if not rows else round(float(med[1]), 2), "max": None if not rows else round(float(med[2]), 2)}
     return res
+
+
+def back_numbers(meshes, spines_, groups):
+    """t184's back measure: each back lock on the better of the back lofts (by its p95), the points past a side or the
+    tip left out; the median over locks of p50 / p95 / max."""
+    rows = []
+    for lid, P in spines_.items():
+        if groups.get(lid) != "hair_back":
+            continue
+        best = None
+        for m in meshes:
+            _s, _t, h, off = m.coords(P)
+            k = ~off
+            if k.sum() < 3:
+                continue
+            e = _spread(h, k)
+            row = [np.percentile(e, 50), np.percentile(e, 95), e.max()]
+            if best is None or row[1] < best[1]:
+                best = row
+        if best is not None:
+            rows.append(best)
+    med = np.median(rows, axis=0)
+    return {"locks": len(rows), "p50": round(float(med[0]), 2), "p95": round(float(med[1]), 2),
+            "max": round(float(med[2]), 2)}
+
+
+# ------------------------------------------------------------------------------------------------ loft (L1)
+if "loft" in ONLY:
+    # a schema 16 scene: D2's cap (t184's crown and keys) and t184's two back sheets (one nape line, the second sheet
+    # made from the first's line), written into groom_data as D1 / D2 wrote them, then read back by this build
+    parm = node.parm(config.DATA_PARM)
+    raw = json.loads(parm.unexpandedString())
+    raw.update(schema=16, shell_id_high=3, shells=[
+        {"id": 1, "name": "Cap 1", "kind": "cap", "crown": list(CROWN), "keys": KEYS_T184, "part": None,
+         "mirror_of": None},
+        {"id": 2, "name": "Back outer", "kind": "sheet", "line": NAPE, "bottom": OUTER, "bend": OUTER_BEND},
+        {"id": 3, "name": "Back inner", "kind": "sheet", "line": {"of": 2}, "bottom": INNER, "bend": INNER_BEND}])
+    with hou.undos.group("accept: a schema 16 scene"):
+        parm.set(json.dumps(raw))
+    data = ga.read_data(node)
+    got = [(s.id, s.kind, s.start, s.closed, s.seeded) for s in data.shells]
+    C.add("loft_migrate_16_to_17", data.schema == 17 and got == [(1, "loft", "cap", True, True),
+                                                                 (2, "loft", "sheet", False, True),
+                                                                 (3, "loft", "sheet", False, True)]
+          and data.shell(3).seed["line"] == NAPE, got, "a cap and two sheets as seeded lofts, the shared line copied")
+    t0 = time.perf_counter()
+    meshes = {s.id: gs.mesh(node, s.id, data) for s in data.shells}
+    C.add("loft_build_s", True, round(time.perf_counter() - t0, 3), "report: the three lofts from their seeds")
+    cap, outer, inner = meshes[1], meshes[2], meshes[3]
+    C.add("loft_cap_shape", cap.closed and cap.apex is not None and cap.sections.shape == (4, 10, 3)
+          and outer.sections.shape == (6, 5, 3), {"cap": list(cap.sections.shape), "sheet": list(outer.sections.shape)},
+          "quick cap 4 x 10 + apex, sheets 6 x 5")
+    groups = {lk.id: lk.group for lk in data.locks}
+    sp = spines()
+    nums = cap_numbers(cap, sp, groups)
+    for g, want in T184.items():
+        C.add(f"loft_cap_{g}_p95", nums[g]["p95"] is not None and nums[g]["p95"] <= want + TOL_MM, nums[g],
+              f"<= {want} + {TOL_MM} mm (t184; section 12's quick cap 4 x 10: base 29.6, bangs 9.7)")
+    back = back_numbers([outer, inner], sp, groups)
+    C.add("loft_back_p95", back["p95"] <= BACK_6X5_P95 + TOL_MM, back,
+          f"<= {BACK_6X5_P95} + {TOL_MM} mm (section 12: 6 x 5 sampled 5.7 / 15.1 / 19.2; t184 sheets 5.3 / 13.8 / 18.0)")
+    P0, _T0 = gs.scalp_mesh(node)
+    for name, bottom, bend, m in (("outer", OUTER, OUTER_BEND, outer), ("inner", INNER, INNER_BEND, inner)):
+        old = shells.SheetMesh(NAPE, bottom, bend, gs._centre(P0), 96, U)
+        _s, _t, h, _off = m.coords(old.G.reshape(-1, 3)[::4])
+        C.add(f"loft_back_{name}_on_t184s_sheet", float(np.percentile(np.abs(h), 95)) <= 2.0,
+              {"p50_mm": round(float(np.percentile(np.abs(h), 50)), 2), "p95_mm": round(float(np.percentile(np.abs(h), 95)), 2)},
+              "the 6 x 5 loft within 2 mm (p95) of t184's sheet (section 7)")
+    over = np.array([cap.scalp.height_mm(cap.layer_points(L))[cap.guarded].min() for L in (0.0, -40.0)])
+    C.add("loft_cap_guard", bool(np.all(over >= shells.GUARD_MM - 0.3)), [round(float(x), 2) for x in over],
+          "over the scalp, every grid point at least the guard (2 mm) over it, at the loft and at its lowest layer")
 
 
 # ------------------------------------------------------------------------------------------------ cap
@@ -159,8 +255,7 @@ if ONLY & {"cap", "undo", "ops"}:
         nums = cap_numbers(cap, spines(), groups)
         for g, want in T184.items():
             got = nums[g]["p95"]
-            # at most t184's + TOL_MM: the cap's normals are blurred since lead 105's fixes (2026-12-12), which put
-            # Helen's base at 30.24 (a closer fit), bangs 9.82
+            # at most t184's + TOL_MM, the cap now a loft (L1: the quick cap from the crown and keys)
             C.add(f"cap_{g}_p95_as_t184", got is not None and got <= want + TOL_MM, nums[g],
                   f"<= {want} + {TOL_MM} mm (t184)")
         C.add("cap_measure_s", True, round(time.perf_counter() - t1, 2), "report")
@@ -186,10 +281,11 @@ if ONLY & {"cap", "undo", "ops"}:
         if sh.part:
             cap = gs.mesh(node, sid)
             P0 = np.asarray(sh.part["points"][len(sh.part["points"]) // 2])
-            i = int(np.argmin(np.linalg.norm(cap.V - P0, axis=1)))
-            share = float(cap.heights_mm(1.0)[i] / max(cap.prof_mm[i], 1e-6))
+            i = int(np.argmin(np.linalg.norm(cap.scalp.V[cap.foot] - P0, axis=1)))       # the loft point over it
+            share = float(cap.scalp.height_mm(cap.layer_points(0.0)[i:i + 1], cap.foot[i:i + 1])[0]
+                          / max(cap.height_mm[i], 1e-6))
             C.add("part_pinches_the_cap", abs(share - (1 - ct.PART_DEPTH)) < 0.1, round(share, 3),
-                  f"{1 - ct.PART_DEPTH:.2f} of the profile on the part line")
+                  f"{1 - ct.PART_DEPTH:.2f} of the loft's height on the part line")
         for name, fn, step in (("rename", lambda: ga.rename_shell(node, sid, "Helen cap"), "rename"),
                                ("duplicate", lambda: ga.duplicate_shell(node, sid), "duplicate"),
                                ("mirror", lambda: ga.mirror_shell(node, sid), "mirror")):
@@ -370,7 +466,7 @@ if "draw" in ONLY:
             pass
 
     data = ga.read_data(node)
-    caps = [s for s in data.shells if s.kind == "cap"]
+    caps = [s for s in data.shells if s.is_seeded_cap]       # the migrated cap when `loft` ran
     if caps:
         sid = caps[0].id
     else:
@@ -412,7 +508,8 @@ if "draw" in ONLY:
         return np.array(out)
 
     results = {}
-    for layer in (0.5, 1.0, 1.5):
+    LAYERS = (-5.0, 0.0, 10.0)                              # mm along the loft's normal (L1)
+    for layer in LAYERS:
         ct.VIEW.layers[sid] = layer
         path = guide_on_cap(layer, 0.05, 0.9)
         lk, added = gesture(path, np.array([0.0, -0.5, 0.3]))
@@ -435,14 +532,14 @@ if "draw" in ONLY:
               and r["steps"][0].startswith(config.UNDO_SPINE["draw"]) and r["root_mm"] is not None
               and r["root_mm"] < 0.05 and r["under_scalp"] == 0 and r["spine_under_scalp"] == 0 and r["ramp_rises"], r,
               "one step Draw lock, root on the scalp, no stroke or spine point under it, the ramp rising")
-    hm = [results[k]["height_mm_mid"] for k in (0.5, 1.0, 1.5)]
+    hm = [results[k]["height_mm_mid"] for k in LAYERS]
     C.add("draw_cap_layers_stack", hm[0] < hm[1] < hm[2], hm, "higher layer, higher lock (mm over the scalp)")
     # - / + with the readout
     said.clear()
-    ct.VIEW.layers[sid] = 1.0
+    ct.VIEW.layers[sid] = 0.0
     sds.step(st, 1)
-    C.add("draw_plus_steps_the_layer", ct.VIEW.layers[sid] == 1.25 and said and "\u00b7" not in said[-1], said[-1:],
-          "1.25, a readout without dot joins")
+    C.add("draw_plus_steps_the_layer", ct.VIEW.layers[sid] == 5.0 and said and "\u00b7" not in said[-1]
+          and "+1, 5 mm" in said[-1], said[-1:], "5 mm, read \"+1, 5 mm\" without dot joins")
     # lead 105's target: hair_bang_11 (lock 31), drawn on the cap at the layer that suits it and past its edge
     data = ga.read_data(node)
     tgt = data.lock(31) if hasattr(data, "lock") else next((x for x in data.locks if x.id == 31), None)
@@ -452,7 +549,7 @@ if "draw" in ONLY:
         Tlen = float(np.linalg.norm(np.diff(T, axis=0), axis=1).sum() * U)
         Th, _ = heights_mm(T)
         best = None
-        for layer in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5):
+        for layer in (-10.0, -5.0, 0.0, 5.0, 10.0, 15.0):
             ct.VIEW.layers[sid] = layer
             view = np.array([0.0, 0.0, -1.0])                    # the front view
             undo_mark = len(labels())
@@ -491,7 +588,7 @@ if "draw" in ONLY:
     # a perspective camera, each mouse ray from the eye through the spine's point (= through its pixel), the press on
     # the skin under the lock's root. Length within 30 % of the spine's, at most 3 cm from it, nothing under the scalp.
     if T is not None:
-        ct.VIEW.layers[sid] = 1.0
+        ct.VIEW.layers[sid] = 0.0
         P0s, _T0s = gs.scalp_mesh(node)
         mid = (P0s.min(0) + P0s.max(0)) / 2
         seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(T, axis=0), axis=1))]

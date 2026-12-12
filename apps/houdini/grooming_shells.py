@@ -63,8 +63,9 @@ def shells_of(node) -> list[model.Shell]:
     return list(_ga().read_data(node).shells)
 
 
-def mesh(node, shell_id: int, data: model.GroomData | None = None, layer_n: int = shells.SHEET_GRID):
-    """The mesh of a shell (`shells.CapMesh` / `SheetMesh`), kept by the record and the scalp's state."""
+def mesh(node, shell_id: int, data: model.GroomData | None = None) -> "shells.LoftMesh":
+    """The mesh of a shell, a `shells.LoftMesh` (schema 17: every shell is a loft; a seeded cap is built by the quick
+    cap over the rest scalp, a seeded sheet sampled 6 x 5), kept by the record and the scalp's state."""
     import json
     from dataclasses import asdict
     data = data or _ga().read_data(node)
@@ -74,14 +75,12 @@ def mesh(node, shell_id: int, data: model.GroomData | None = None, layer_n: int 
     P, T = scalp_mesh(node)
     scalp_key = _SCALP[node.sessionId()][0]
     rec = json.dumps(asdict(sh), sort_keys=True)
-    if sh.kind == "sheet" and isinstance(sh.line, dict):
-        rec += json.dumps(shells.resolve_line(sh, data.shells_by_id()))
     key = (node.sessionId(), scalp_key, rec)
     got = _MESH.get(key)
     if got is None:
         if len(_MESH) > 32:
             _MESH.clear()
-        got = shells.build(sh, data.shells_by_id(), P, T, centre=_centre(P), n=layer_n, cm_per_unit=unit_cm(node))
+        got = shells.build(sh, P, T, centre=_centre(P), cm_per_unit=unit_cm(node))
         _MESH[key] = got
     return got
 
@@ -129,8 +128,8 @@ def _shell(data: model.GroomData, shell_id) -> model.Shell:
 
 def _cap(data, shell_id) -> model.Shell:
     sh = _shell(data, shell_id)
-    if sh.kind != "cap":
-        raise ValueError(f"{sh.name} is not a cap")
+    if not sh.is_seeded_cap:
+        raise ValueError(f"{sh.name} is not a cap the Cap tool edits")
     return sh
 
 
@@ -149,7 +148,7 @@ def add_cap(node, crown, keys=None, name: str = "") -> dict:
     if why:
         raise ValueError(why)
     data = _ga().read_data(node)
-    sh = data.add_cap(crown, keys, name)
+    sh = data.add_cap(crown, keys, name, mirror=shells.mirror_on([crown], unit_cm(node)))
     _write(node, data, "add_cap", sh.name)
     cap_tool.VIEW.picked = sh.id
     return {"id": sh.id, "name": sh.name, "keys": sh.keys,
@@ -192,15 +191,15 @@ def _clean_part(part, node) -> dict | None:
         raise ValueError("a part needs a stroke of 2 points or more")
     width = float(part.get("width_cm", cap_tool.PART_WIDTH_CM))
     depth = float(part.get("depth", cap_tool.PART_DEPTH))
-    fade = float(part.get("fade_layer", cap_tool.PART_FADE_LAYER))
+    fade = float(part.get("fade_mm", cap_tool.PART_FADE_MM))
     lo, hi = config.SHELL_PART_WIDTH_CM
     if not (math.isfinite(width) and lo <= width <= hi):
         raise ValueError(f"part width is {lo:g} to {hi:g} cm")
     if not (math.isfinite(depth) and 0.0 <= depth <= 1.0):
         raise ValueError("part depth is 0 to 100 %")
-    if not (math.isfinite(fade) and 0.0 <= fade <= shells.CAP_LAYER_RANGE[1] * 4):
-        raise ValueError("fade by layer is 0 (none) or a layer")
-    return {"points": pts, "width_cm": width, "depth": depth, "fade_layer": fade}
+    if not (math.isfinite(fade) and 0.0 <= fade <= shells.LOFT_RANGE_MM[1]):
+        raise ValueError(f"fade is 0 (none) to {shells.LOFT_RANGE_MM[1]:g} mm")
+    return {"points": pts, "width_cm": width, "depth": depth, "fade_mm": fade}
 
 
 def set_part_stroke(node, shell_id: int, stroke, width_cm: float | None = None) -> dict:
@@ -213,7 +212,7 @@ def set_part_stroke(node, shell_id: int, stroke, width_cm: float | None = None) 
     old = sh.part or {}
     part = cap_tool.part_from_stroke(pts, unit_cm(node), width_cm or old.get("width_cm", cap_tool.PART_WIDTH_CM),
                                      old.get("depth", cap_tool.PART_DEPTH),
-                                     old.get("fade_layer", cap_tool.PART_FADE_LAYER))
+                                     old.get("fade_mm", cap_tool.PART_FADE_MM))
     if part is None:
         return {"id": sh.id, "changed": False, "message": "the part stroke is too short"}
     return set_cap(node, shell_id, part=part, step="part")

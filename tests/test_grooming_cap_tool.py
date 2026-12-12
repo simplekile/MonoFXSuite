@@ -82,22 +82,23 @@ def test_part_from_stroke_thins_and_refuses_a_dab():
 
 
 def test_layer_text():
-    assert ct.layer_text("cap", 1.0) == "0"
-    assert ct.layer_text("cap", 1.5, 18.2) == "+2, 18 mm"
-    assert ct.layer_text("sheet", -10.0) == "-2, -10 mm"
+    """Schema 17: a layer is mm along the loft's normal on every shell; a new shell starts at 0 (the loft itself)."""
+    assert ct.layer_text(0.0) == "0, on the shell"
+    assert ct.layer_text(10.0) == "+2, 10 mm" and ct.layer_text(-10.0) == "-2, -10 mm"
+    assert ct.layer_text(-15.0, 2.0) == "at the scalp here"
 
 
 def test_view_steps_and_forgets():
     d = model.GroomData()
     cap = d.add_cap([0, 1.7, 0], KEYS)
     v = ct.ShellView(picked=cap.id)
-    assert v.step(cap, 2) == 1.5 and v.step(cap, 9) == 1.5
+    assert v.layer(cap) == 0.0 and v.step(cap, 2) == 10.0 and v.step(cap, 9) == 50.0
     v.hidden.add(cap.id)
     v.forget([])
     assert v.picked is None and not v.layers and not v.hidden
 
 
-def test_shell_rows_indent_a_sheet_made_from_another_line_and_count_locks():
+def test_shell_rows_list_the_shells_and_count_locks():
     d = model.GroomData()
     cap = d.add_cap([0, 1.7, 0], KEYS, "Cap")
     a = d.add_sheet([[-1, 0, 0], [0, 0, 0], [1, 0, 0]], [[-1, -1, 0], [0, -1, 0], [1, -1, 0]], name="Back")
@@ -106,14 +107,15 @@ def test_shell_rows_indent_a_sheet_made_from_another_line_and_count_locks():
     d.locks.append(model.Lock(id=1, name="x", group="g"))
     d.bind_lock(1, cap.id, [[0, [0.1, 0.1], 1.0]])
     rows = ct.shell_rows(d, ct.ShellView(picked=a.id))
-    assert [(r["name"], r["indent"]) for r in rows] == [("Cap", 0), ("Back", 0), ("Back sides", 1), ("Cap 2", 0)]
-    assert rows[0]["locks_text"] == "1 lock" and rows[1]["picked"] and rows[3]["layer_text"] == "0"
+    assert [(r["name"], r["kind"], r["indent"]) for r in rows] == [("Cap", "cap", 0), ("Back", "sheet", 0),
+                                                                    ("Cap 2", "cap", 0), ("Back sides", "sheet", 0)]
+    assert rows[0]["locks_text"] == "1 lock" and rows[1]["picked"] and rows[3]["layer_text"] == "0, on the shell"
 
 
 def test_cap_properties_have_no_dot_joins():
     d = model.GroomData()
     cap = d.add_cap([0, 1.7, 0.05], KEYS, "Cap", {"points": [[0, 1.7, 0], [0, 1.7, 0.1]], "width_cm": 1.5,
-                                                  "depth": 0.7, "fade_layer": 0.0})
+                                                  "depth": 0.7, "fade_mm": 0.0})
     rows = ct.cap_properties(cap, 100.0, d)
     text = " ".join(v for _l, v in rows)
     assert "·" not in text and ("Key 4", "18 cm, 41 mm") in rows and ("Part", "10.0 cm long") in rows

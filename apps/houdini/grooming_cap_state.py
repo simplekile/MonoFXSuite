@@ -116,7 +116,7 @@ def _picked(state):
     if sid is None or state.node is None:
         return None
     sh = _ps()._ga().read_data(state.node).shell(int(sid))
-    return sh if sh is not None and sh.kind == "cap" else None
+    return sh if sh is not None and sh.is_seeded_cap else None
 
 
 def _cap_mesh(state, sh):

@@ -36,7 +36,7 @@ class ShellsMixin:
         data = data or self.data()
         sid = cap_tool.VIEW.picked
         sh = data.shell(sid) if sid is not None else None
-        if sh is None or sh.kind != "cap":
+        if sh is None or not sh.is_seeded_cap:
             return []
         return cap_tool.cap_properties(sh, self._shell_unit(), data)
 
@@ -96,7 +96,7 @@ class ShellsMixin:
         if sh is None:
             return
         cap_tool.VIEW.step(sh, int(n))
-        self.view.set_message(f"{sh.name}: layer {cap_tool.layer_text(sh.kind, cap_tool.VIEW.layer(sh))}")
+        self.view.set_message(f"{sh.name}: layer {cap_tool.layer_text(cap_tool.VIEW.layer(sh))}")
         self._shells_changed()
 
     def shell_select_locks(self, sid: int) -> None:

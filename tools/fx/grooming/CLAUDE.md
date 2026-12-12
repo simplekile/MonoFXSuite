@@ -3248,3 +3248,33 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     past its edge: 15.2 cm, drop 10.6, forward 8.1, 7 handles, 22 points past the edge, mean 1.1 cm / max 3.6 cm from
     the lock, tip 5.2 cm off, 0 points under the scalp. Past the hairline the tangent plane carries it forward where
     the lock turns down along the forehead: that part is a sheet's (or the loft's) job.
+- Hair shells, L1 the loft (lead 105, 2026-12-12; spec `docs/plans/grooming_hair_shell_draw.md` sections 2, 3, 7, 15;
+  pytest `tests/test_grooming_loft.py`, hython `accept_shells.py --only loft`, sandbox `t191_loft_l1/`):
+  - `groom_data` schema 17: every shell is `kind = "loft"` (`model.Shell`: `start` cap / sheet, `closed`, `apex`,
+    `sections` K x M points, `mirror`, `part`, `seed`). `shells.LoftMesh` builds every one: Catmull-Rom across
+    (closed periodic; open with the phantom 3P0 - 3P1 + P2, a parabola stays one), natural cubic along, separable
+    weights evaluated as one einsum on a 96 x 48 (closed) / 64 x 64 (open) grid, the apex welded. Normals: closed
+    away from the centre, open the level part away from the head's vertical axis (D3's rule). ~8 ms a loft, ~40 ms
+    with Helen's guard (nearest scalp vertex dominates).
+  - Seeded lofts (a departure from spec section 7): 16 -> 17 keeps a cap's `{crown, keys}` and a sheet's `{line,
+    bottom, bend}` as `seed`, and `shells.build` makes the points when the mesh is built (quick cap 4 rings x 10
+    points + apex, columns from the back; a sheet sampled 6 x 5 on its SheetMesh). A sheet's bend sign needs the
+    head's centre, which a JSON migrate cannot see. The D2 Cap tool goes on editing a seeded cap (it still draws its
+    rings with `CapMesh`); L2's first point gesture stores the points and drops the seed. Lock bindings of 16 are
+    dropped (no real file had one).
+  - Layers are mm along the normal on every shell: 5 mm steps up to +50; the floor is the deepest guarded height
+    rounded to 5 (sheets -30 with nothing guarded); readout "+2, 10 mm", "0, on the shell", "at the scalp here".
+    The part pinches max(h, 0) x depth, fading to nothing at `fade_mm` (0 = no fade; it replaced the layer fade).
+  - Guard (`GUARD_MM` 2, shared with D4's stroke): a point stays 2 mm over its nearest scalp vertex along that
+    vertex's blurred normal, pushed again against the new nearest vertex (Helen at -40 mm read 0.55 mm without).
+    Not guarded: a point whose nearest scalp vertex is on the scalp's border with |h| < 0.8 x the distance (past
+    the hairline). Coordinates (s, t, h) are on the raw loft, before part and guard.
+  - mm to scene units is `mm / (10 x cm_per_unit)`; older shell code writes `mm / 1000 x cm / 100`, right only at
+    100 (Helen's metres).
+  - Accept on Helen (t183 copy, a schema 16 record of D2's cap and t184's two back sheets): cap base p95 28.14
+    (t184 31.19), bangs 8.03 (9.69), back 14.32 (section 12's 6 x 5: 15.1), the 6 x 5 lofts 0.12 / 1.38 mm p95 off
+    t184's sheets, guard 2.0 mm at -40. t184 fitted the outer sheet's bend about its own centre (0, 1.62, 0); about
+    the adapter's (0, 1.546, 0.024) its flat normal turns the other way, so the record carries the bend negated
+    (as fitted: back p95 18.6).
+  - D4 on the migrated cap (same run): strokes at -5 / 0 / +10 mm sit 12.2 / 17.2 / 26.9 mm over the scalp halfway;
+    hair_bang_11 traced: 3/4 view max 2.19 cm off, front 1.42 (t190 on the old cap: 2.23 / 1.43), 0 under the scalp.

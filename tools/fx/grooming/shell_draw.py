@@ -3,8 +3,8 @@ sections 6 and 7). Pure numpy, no hou.
 
 Shell-type agnostic (lead 105, 2026-12-12: the cap and the sheet become one loft shell): everything here works on a
 `Surface`, triangles at the current layer, which `layer_surface(mesh, layer)` makes from whatever shell mesh it gets.
-That function, `layer_step` and `layer_text` are the only places that know what a "layer" means for a shell; the loft
-replaces them (or gives its mesh a `layer_surface` / `step_layer` / `layer_text` method, which they call first).
+That function, `layer_step` and `layer_text` are the only places that know what a "layer" means for a shell; each
+calls the mesh's own method (`shells.LoftMesh`, L1: a layer is mm along the loft's normal on every shell).
 
 What a stroke does (`ShellStroke`):
 - it starts where the mouse ray meets the picked shell, at its layer;
@@ -25,7 +25,7 @@ import numpy as np
 
 from tools.fx.grooming import config, logic, shells
 
-GUARD_MM = 2.0           # no stroke point under the scalp + this (the scalp is the guard)
+GUARD_MM = shells.GUARD_MM   # no stroke point under the scalp + this (the scalp is the guard; one constant)
 SMOOTH_SIGMA_CM = 2.0    # Smooth 1: a Gaussian along the stroke of this sigma, cm
 ROOT_RAY_MAX_CM = 10.0   # the root is where the first ray meets the scalp, when that is within this of the shell hit
 ROOT_RAY_NEAR_CM = 1.0   # a first ray that passes just over the scalp (a press on the head's outline): the scalp
@@ -175,52 +175,35 @@ def _closest_on_tris(X, A, B, C):
 
 # ------------------------------------------------------------------------------------- what a layer means
 def layer_surface(mesh, layer: float, name: str = "", sid: int | None = None) -> Surface:
-    """The shell `mesh` at `layer` as a `Surface`: THE place that turns a shell and a layer into triangles (the loft
-    gives its mesh a `layer_surface(layer)` method, called first). Today: a cap is its profile x the layer over the
-    scalp (`CapMesh.points`, the scalp's triangles); a sheet is its loft pushed `layer` mm along its normal."""
+    """The shell `mesh` at `layer` as a `Surface`: THE place that turns a shell and a layer into triangles, through the
+    mesh's own `layer_surface(layer)` (`shells.LoftMesh`: the loft pushed `layer` mm along its normal, held at the
+    guard; or anything else that has one, which may return a `Surface` or (points, triangles, normals))."""
     own = getattr(mesh, "layer_surface", None)
-    if callable(own):
-        got = own(layer)
-        if isinstance(got, Surface):
-            got.name, got.sid = got.name or name, sid if got.sid is None else got.sid
-            return got
-        P, T, N = got
-        return Surface(P, T, N, name, sid)
-    if isinstance(mesh, shells.CapMesh):
-        return Surface(mesh.points(layer), mesh.T, mesh.Nv, name, sid)
-    if isinstance(mesh, shells.SheetMesh):
-        P = mesh.G.reshape(-1, 3) + mesh.N.reshape(-1, 3) * (float(layer) / 1000.0 * mesh.cm / 100.0)
-        return Surface(P, mesh.tris, mesh.N.reshape(-1, 3), name, sid)
-    raise TypeError(f"no layer surface for {type(mesh).__name__}")
-
-
-def layer_kind(mesh) -> str:
-    return "cap" if isinstance(mesh, shells.CapMesh) else "sheet"
+    if not callable(own):
+        raise TypeError(f"no layer surface for {type(mesh).__name__}")
+    got = own(layer)
+    if isinstance(got, Surface):
+        got.name, got.sid = got.name or name, sid if got.sid is None else got.sid
+        return got
+    P, T, N = got
+    return Surface(P, T, N, name, sid)
 
 
 def layer_step(mesh, layer: float, steps: int) -> float:
-    """+ / - on the picked shell (the loft's mesh may give `step_layer(layer, steps)`)."""
+    """+ / - on the picked shell: its mesh's `step_layer`, else 5 mm steps (`shells.step_layer_mm`)."""
     own = getattr(mesh, "step_layer", None)
     if callable(own):
         return float(own(layer, steps))
-    return shells.step_layer(layer_kind(mesh), float(layer), int(steps))
-
-
-_QUARTERS = {0: "0", 1: "¼", 2: "½", 3: "¾", 4: "1", 5: "1¼", 6: "1½"}
+    return shells.step_layer_mm(float(layer), int(steps))
 
 
 def layer_text(mesh, layer: float, height_mm: float | None = None) -> str:
-    """The readout: what the layer is and what it means here. Cap: "3/4, 14 mm here" (its profile under the cursor);
-    sheet: "+2, 10 mm". No dot joins (the panel's rule)."""
+    """The readout: "+2, 10 mm", "0, on the shell", "at the scalp here" (`shells.loft_layer_text`), or the mesh's own.
+    No dot joins (the panel's rule)."""
     own = getattr(mesh, "layer_text", None)
     if callable(own):
         return str(own(layer, height_mm))
-    if layer_kind(mesh) == "cap":
-        q = int(round(float(layer) / shells.CAP_LAYER_STEP))
-        word = _QUARTERS.get(q, f"{layer:g}")
-        return word if height_mm is None else f"{word}, {height_mm:.0f} mm here"
-    n = int(round(float(layer) / shells.SHEET_STEP_MM))
-    return f"{n:+d}, {float(layer):.0f} mm" if n else "0, on the sheet"
+    return shells.loft_layer_text(layer, height_mm)
 
 
 # ----------------------------------------------------------------------------------------------------- the stroke

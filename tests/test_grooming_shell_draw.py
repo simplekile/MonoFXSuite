@@ -1,6 +1,6 @@
 """Hair shells D4, a Draw stroke on a shell (`tools/fx/grooming/shell_draw.py`): landing, + / - and the readout,
 past the edge, the hop onto another shell, the root ramp, the scalp guard, Smooth, the handles and the live ribbon.
-Shell-type agnostic: a cap, a sheet and a plain triangle surface go through the same code."""
+Shell-type agnostic: a loft (`shells.LoftMesh`, schema 17) and a plain triangle surface go through the same code."""
 import numpy as np
 import pytest
 
@@ -34,10 +34,13 @@ def scalp_surface():
     return sd.Surface(P, T, P / np.linalg.norm(P, axis=1, keepdims=True), "scalp")
 
 
-def cap_mesh():
+def cap_mesh(lift=0.02):
+    """A closed loft 20 mm over the test head: an apex and 14 rings of 24 points on the sphere of radius R + lift."""
     P, T = dome()
-    return shells.CapMesh([0.0, R, 0.0], [[0, 20.0], [6, 20.0], [12, 20.0], [18, 20.0]], P, T, centre=(0, 0, 0),
-                          cm_per_unit=U)
+    rr = R + lift
+    rings = [[[rr * np.sin(t) * np.cos(p), rr * np.cos(t), rr * np.sin(t) * np.sin(p)]
+              for p in np.linspace(0, 2 * np.pi, 24, endpoint=False)] for t in np.linspace(0.12, 1.75, 14)]
+    return shells.LoftMesh(rings, True, [0.0, rr, 0.0], P, T, (0, 0, 0), None, U)
 
 
 def heights_mm(P):
@@ -52,15 +55,18 @@ def ray_down_to(p, from_dir=(0.0, 0.0, 1.0)):
     return np.asarray(p, float) - d * 1.0, d
 
 
-def test_layer_surface_takes_a_cap_a_sheet_and_anything_with_its_own():
+def test_layer_surface_takes_a_loft_and_anything_with_its_own():
     cap = cap_mesh()
-    s = sd.layer_surface(cap, 1.0, "Cap")
+    s = sd.layer_surface(cap, 0.0, "Cap")
     r = np.linalg.norm(s.P, axis=1)
     assert np.allclose(r, R + 0.02, atol=2e-4)              # 20 mm over the head everywhere
-    sheet = shells.SheetMesh([[-0.05, 0.1, -0.08], [0, 0.1, -0.1], [0.05, 0.1, -0.08]],
-                             [[-0.08, -0.2, -0.1], [0, -0.2, -0.12], [0.08, -0.2, -0.1]], (), (0, 0, 0))
+    assert np.allclose(np.linalg.norm(sd.layer_surface(cap, 10.0).P, axis=1), R + 0.03, atol=2e-4)
+    sheet = shells.LoftMesh([[[-0.05, 0.1, -0.08], [0, 0.1, -0.1], [0.05, 0.1, -0.08]],
+                             [[-0.08, -0.2, -0.1], [0, -0.2, -0.12], [0.08, -0.2, -0.1]]], False)
     a, b = sd.layer_surface(sheet, 0.0), sd.layer_surface(sheet, 10.0)
     assert np.allclose(np.linalg.norm(b.P - a.P, axis=1), 0.01)
+    with pytest.raises(TypeError):
+        sd.layer_surface(object(), 0.0)
 
     class Loft:                                              # the loft gives its own
         def layer_surface(self, layer):
@@ -78,15 +84,19 @@ def test_layer_surface_takes_a_cap_a_sheet_and_anything_with_its_own():
 
 
 def test_plus_minus_and_the_readout():
-    cap = cap_mesh()
-    assert sd.layer_step(cap, 1.0, 1) == 1.25 and sd.layer_step(cap, 1.5, 1) == 1.5 and sd.layer_step(cap, 0, -1) == 0
-    assert sd.layer_text(cap, 0.75, 14.2) == "¾, 14 mm here"
-    sheet = shells.SheetMesh([[-0.05, 0.1, 0], [0, 0.1, 0], [0.05, 0.1, 0]], [[-0.05, 0, 0], [0, 0, 0], [0.05, 0, 0]])
-    assert sd.layer_step(sheet, 0.0, 2) == 10.0 and sd.layer_text(sheet, 10.0) == "+2, 10 mm"
+    cap = cap_mesh()                                         # 20 mm thick: - stops at -20 (the guard is 2 mm)
+    assert sd.layer_step(cap, 0.0, 1) == 5.0 and sd.layer_step(cap, 45.0, 3) == 50.0
+    assert sd.layer_step(cap, 0.0, -10) == -20.0
+    assert sd.layer_text(cap, 10.0) == "+2, 10 mm" and sd.layer_text(cap, 0.0) == "0, on the shell"
+    assert sd.layer_text(cap, -20.0, 2.1) == "at the scalp here" and sd.layer_text(cap, -5.0) == "-1, -5 mm"
+    sheet = shells.LoftMesh([[[-0.05, 0.1, 0], [0, 0.1, 0], [0.05, 0.1, 0]], [[-0.05, 0, 0], [0, 0, 0], [0.05, 0, 0]]],
+                            False)                          # nowhere over a scalp: down to -30 mm
+    assert sd.layer_step(sheet, 0.0, 2) == 10.0 and sd.layer_step(sheet, -25.0, -3) == -30.0
+    assert sd.layer_step(object(), 0.0, 2) == 10.0 and sd.layer_text(object(), 10.0) == "+2, 10 mm"
     assert "·" not in sd.status_text(7, 23.4, "Back", "+2, 10 mm", past=True)
 
 
-def _stroke_over_cap(n=40, layer=1.0, smooth=0.0):
+def _stroke_over_cap(n=40, layer=0.0, smooth=0.0):
     cap = cap_mesh()
     surf = sd.layer_surface(cap, layer, "Cap")
     st = sd.ShellStroke(surf, scalp_surface(), cm_per_unit=U)
@@ -190,7 +200,7 @@ def test_the_guard_keeps_every_point_off_the_scalp():
 
 def test_smooth_takes_sideways_jitter_and_keeps_the_depth():
     cap = cap_mesh()
-    surf = sd.layer_surface(cap, 1.0, "Cap")
+    surf = sd.layer_surface(cap, 0.0, "Cap")
     rng = np.random.default_rng(1)
     st = sd.ShellStroke(surf, scalp_surface(), cm_per_unit=U)
     for a in np.linspace(0.05, 1.0, 60):
