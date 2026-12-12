@@ -1336,6 +1336,59 @@ check `tests/blender/accept_hair_rig_import.py`; sandbox `tests/t142_w4b/`. `too
   hair into a shot with library overrides, and the rig publish of it; disk cost of `groom_id` on 48 frames (S-ORDER's
   +1.41 % not re-measured); changing the head bone on a rig that already has the constraint (it is left as it is).
 
+### Port of the v0.4 lead onto main (2026-12-12; branch `claude/grooming-v04-onto-main`)
+
+v0.4 resumed ("làm v4 đi", 2026-12-12). This merges `claude/grooming-v04-lead` (d7edb71a: W1a, W2, W3, W4b, W5 logic,
+W7) into `origin/main` (1882510b, schema 17, ~327 commits since the lead branched), one merge commit (a merge, not
+cherry-picks: the lead's 105 commits are mostly docs and the conflicts sat in few files). Main's behaviour wins where
+both changed a thing; v0.4's additions sit on top. Sandbox `tests/t194_v04_port/`. Not in this port: W4 export (091's
+branch), the W5 shot network (094's), W1's measured branch (main already has its own v0.3.x Measured).
+
+**Conflicts and how they were resolved** (16 files):
+
+| File | Conflict | Resolution |
+|---|---|---|
+| `model.py` (17 hunks) | both added `Measured` / `NewerRecord` / `clean_measured` / `Lock.measured`; main dropped the old migrations | main's file whole; added the lead's `_motion`, `RigLock`, `RigGroup`, `RigPending`, `RigRecord`, `clean_rig`, `clean_rig_pending`, `rig_numbers`, `Lock.motion`, `GroomData.rig` / `rig_pending`, their read and write. **SCHEMA 18**; migrate 17 -> 18 changes only the number. `to_json` writes `motion` only when not `rig_mesh`, `rig` only when set, `rig_pending` only when not empty: an untouched schema 17 groom writes the same JSON but the number |
+| `model.py`, a bug found | the lead's `clean_rig` called `_number(v, what)`, a name the module defined again further down as `_number(raw, default)`: the later one won, so a bad `unit_cm` / `root` number read back as the field's name instead of being refused | the rig helpers renamed `_rig_number` / `_rig_triple` (strict, as written); test `test_rig_numbers_are_checked` |
+| `config.py` (2) | both added the measured constants | main's; the lead's `OUTPUT_LABELS` (4th "Rig mesh"), `RIG_GRID_COLUMNS` / `RIG_GUTTER` / `RIG_RING_V0`, `MOTION_*`, `RIG_*` added |
+| `logic.py` (6) | both added `measured_outline`, `outline_rays`, `spine_offsets` | main's kept; the lead's `RigSlot`, `rig_layout`, `rig_ring_v`, `groom_id_uv` / `groom_id_cell`, `rig_points`, `bone_base` / `bone_names` / `group_bone` / `joint_count` / `lock_side` appended |
+| `controller.py` (3) | main's mixin list (Shells, Shade, Menus) and Properties' `shade_props` | `BonesMixin` after `CellsMixin`; `attach_bones` after main's rows; `bones_props` after `shade_props` |
+| `ui.py`, `ui_menubar.py` (whole file: main moved them CRLF -> LF) | main's file | the lead's W3 hooks placed by hand: `ui_bones` import, filter word `bones`, `BN.status_parts` before main's tight filter, `BN.sheet`, Bones toggle after X-ray, the strip after the publish warning, `BN.relayout`, the four view methods, Display > Bones after X-ray. Rename bones now goes after main's layout-A lock menu (`ui_menus.lock_menu`), last; `test_grooming_t147_menus` lists it |
+| `grooming_adapter.py` (whole file, line endings) | main's file | the `grooming_rig` imports, `rig_bone_info`, the `__all__` names |
+| `palette_pairs.json` | both appended pairs | both kept |
+| `tools/fx/grooming/CLAUDE.md` | both appended notes | both kept; "Schema stays 10" now says schema 18 |
+| 6 test files | schema literals (17 vs 10) and the lead's tests of migrations main removed | main's tests, 17 -> 18; also `test_grooming_measured_model`, `test_grooming_shells`, `accept_shells` (`loft_migrate_16_to_17` reads the current SCHEMA). `test_grooming_w1a_model.py` rewritten: schema 9 -> 10 became 17 -> 18 (and "unset v0.4 fields are not written"); its measured-record tests dropped (main's `test_grooming_measured_model.py` covers main's record, whose fields differ, e.g. `centre`) |
+| `otls/mono_grooming.hdalc` | binary | rebuilt from the merged `build_hda.py` (`_rig_mesh_net` / `_rig_bones_net` after main's network; built in the sandbox, copied in) |
+
+`docs/plans/grooming_v0_4.md` merged by itself (the lead's full plan over main's decisions-only file; main's "Root
+area overlap" section kept).
+
+**Checks** (hython 22.0.466, Blender 5.2.2):
+
+- pytest: 2636 passed, 12 skipped (the whole `tests/`, grooming and the Blender add-on's).
+- Rig nets on main's network (`probe_rig.py`, t141's probe): helen_edited's RIG_MESH 12,028 points / 12,400 prims,
+  RIG_SKEL 866 points (400 deform, 400 control, 62 end, 3 group, 1 root), sides l 18 / r 18 / x 26, weights 12,028
+  points, none empty, sums 1 +- 3e-8: **the skeleton, weights and record hashes equal the lead's t141 run bit for bit**.
+  On helen_t193 after Detect + main's Measure (61 locks, all measured): RIG_MESH 11,834 points (61 x 194), skeleton
+  889 points, no error, weights sum 1.
+- `accept_shells.py` on helen_t193: 67 checks, all pass (as main's t193 run; `draw_bang_11_how_close` reported only).
+- `accept_shade_ramp.py`: 11 checks pass; r1 (every Cd of output 0 with Shade on) bit-equal to main's build.
+- `tests/blender/accept_hair_rig_import.py`: 103 / 103 PASS (the lead's t142 run: 103 / 103), same lines.
+- **accept_v04 item 1** (`--only i1`, eq-base = a `git archive` of origin/main 1882510b, `t194_v04_port/i1_vs_main/`):
+  **42 checks, 42 pass, 0 FAIL, 0 KNOWN** (on the lead, against v0.3's `det_base_ffeb23c`: 42 / 42). Same scenes and
+  definitions: shots' outputs 1 / 2 and publish equal SHA-1, Helen's 7 scenes every lock a base state (10 base runs of
+  main's build, 2 of the port), nothing measured or rigged on open. `v04_accepted` false (an `--only` run).
+- **Outputs 0-2 untouched, against main** (`probe012.py`, every attribute of every class + topology, single-threaded,
+  2 runs a build): sh020_t79 and sh025_t79 outputs 0, 1, 2 equal SHA-1; helen_edited and t98_h1_counts outputs 0 and 2
+  equal, output 1 differs between main's own two runs (hairclump::2.0's known spread) and each port run equals one of
+  main's; helen_t193 (no locks stored) empty on both.
+
+**Not tested:** Houdini's GUI (the Bones toggle, strip, Rename bones menu placement in main's layout-A menu: only
+pytest's recording stubs); accept_v04 item 1 against v0.3's eq-base `det_base_ffeb23c` (main's v0.3.x changes move
+those grooms by design, so it is held against main's build instead); the lead's sandbox checks `t137_w2/check4.py`
+(item 4 edits), `t141_w3/check5.py` (freeze / rename / gone across publishes) and `run2.sh` (two processes) on the port
+build; a rig on a groom with shells / lofts beyond helen_t193's measured locks; W4 / W5 network / W1 branch work.
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
