@@ -1749,7 +1749,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   user: "Merge + mở lại"); test Houdini reopened (pid 10304). Trạng thái: Pen fixes ✅ 47008be.
   126's Shell keys (26f6e077: while the Shell tool is on, the key filter takes P, Enter, Backspace and Del, which
   Houdini binds in the viewer, `points_keys.shell_viewport_key`; pytest 2700) landed on the merged #138 branch: sent
-  back for a new PR from main. Trạng thái: Shell keys ◐ 126.
+  back for a new PR from main: PR #139 (3aedf09b, from 47008be0), pytest 2700. Trạng thái: Shell keys ◐ PR #139.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
