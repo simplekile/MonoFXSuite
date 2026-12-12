@@ -311,7 +311,9 @@ def _mode_key_seen(key: str) -> None:
 
 VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i",   # Qt.Key_T ... Key_I
                     # the Pen (`points_keys.pen_viewport_key`): O, Enter (Return / keypad Enter), Backspace
-                    0x4F: "o", 0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace"}
+                    0x4F: "o", 0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace",
+                    # the Shell tool's part and Del (`points_keys.shell_viewport_key`)
+                    0x50: "p", 0x01000007: "delete"}
 
 
 def _key_once(letter: str) -> bool:
@@ -344,6 +346,20 @@ def _viewport_key(letter: str, kind, event) -> bool:
     except hou.Error:
         shown = False
     rec = pk.STATE
+    shell_node = getattr(state, "node", None)
+    shell_key = pk.shell_viewport_key(letter, shell_node is not None and _cap().on(shell_node))
+    if shell_key is not None:
+        # the Shell tool's P (part), Enter, Backspace and Del (lead 105, 2026-12-12): Houdini's parameter pane,
+        # accept, operator menu and delete would run instead; taken here as the Pen's keys are
+        if kind == QtCore.QEvent.ShortcutOverride:
+            event.accept()
+            return True
+        if event.isAutoRepeat() or not _key_once(letter):
+            return True
+        STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, "shell_" + shell_key, rec.tool,
+                                                                     rec.step, shown)])[-20:]
+        _defer(lambda: _cap().key(state, shell_key))
+        return True
     pen = pk.pen_viewport_key(letter, rec.tool, getattr(state, "pen_lock", None) is not None)
     if pen is not None:
         # P3 Pen (lead 105's GUI find, 2026-12-12): O / Enter / Backspace are taken here, before Houdini's hotkeys
