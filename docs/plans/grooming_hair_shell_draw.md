@@ -259,8 +259,8 @@ one, so `shells.LoftMesh` brings:
 - `layer_text(layer_mm, height_mm)` -> "+2, 10 mm", "0, on the shell", "at the scalp here".
 
 What D4 already does and the loft keeps: it hits a shell from outside only; past the edge (the ray misses the shell) it
-goes on in the tangent plane at the last point, from the drawn mesh's normal; a ray that meets another shown shell hops
-onto it; it keeps the scalp + `GUARD_MM`; it uses `root_ramp` / `rise_cm`. D4 reads no cap keys, sheet line or kind,
+goes on in the view plane through its last landed point (D4's fix, PR #129); a ray that meets another shown shell hops
+onto it; its root is where the first ray meets the scalp; it keeps the scalp + `GUARD_MM`; it uses `root_ramp` / `rise_cm`. D4 reads no cap keys, sheet line or kind,
 and does not touch bind / rebuild (D5). Its layer lives in `cap_tool.VIEW.layers`; with the loft the value is mm on
 every shell. With L1, `grooming_shells.mesh()` returns a `LoftMesh` and D4's `CapMesh` / `SheetMesh` branches in
 `layer_surface` / `layer_step` / `layer_text` become dead code, removed with L1. Nothing else in D4 changes.
@@ -276,13 +276,18 @@ every shell. With L1, `grooming_shells.mesh()` returns a `LoftMesh` and D4's `Ca
   - The ray hits the loft pushed by the layer, **from its outside only** (D4: a front-view ray under Helen's
     hairline went through the face and hit the inside of the cap at the back of the head; faces turned away from the
     ray are skipped).
-- **The root** goes on the scalp inside its root oval, as today: the scalp under the stroke's first point, or the
-  nearest scalp point when the first point is off the scalp.
+- **The root** (D4's fix, PR #129) goes where the stroke's first ray meets the scalp. If that ray only grazes the head's
+  outline, it is the scalp point nearest the ray, within 1 cm. Otherwise the old rule: the scalp under the shell's first
+  point. It stays inside its root oval, as today.
 - **The root ramp** rises from the scalp to the shell over Rise = max(2 cm, 1.5 × the shell's height there), a
   smoothstep along the skin normal. After the rise the stroke is used as drawn.
-- **Past the edge** (a closed loft's last ring, an open loft's sides and tip): the stroke goes on in the plane through
-  its last point on the shell and its last direction, drawn dashed, the HUD says "past the shell". If the ray hits
-  another shown shell further on, the stroke goes onto it.
+- **Past the edge** (a closed loft's last ring, an open loft's sides and tip): the stroke goes on in the **view plane**
+  through its last landed point (Draw's own rule without a shell), drawn dashed, and the HUD says "past the shell". If
+  the ray hits another shown shell further on, the stroke goes onto it.
+  - D4's first build went on in the tangent plane. In the lead's 3/4-view try it ran away: a 62 cm lock, 39 cm off the
+    scalp. Even with a clamp it carried the fringe forward while the hand went down.
+  - With the view plane (PR #129), hair_bang_11 traced in 16 views lies at most 2.3 cm from the real lock in a 3/4 view
+    (was 8.2) and 1.4 cm from the front (was 3.6).
 - **On: Skin** is the scalp itself; **On: View plane** is today's rule.
 - **J** over a lock takes its shell and layer; **J** over a shell picks it, again at the same spot the next one.
 
@@ -379,10 +384,12 @@ Two picks and two drags. After them:
 - all 20 bangs: p95 9.6 -> 10.3 mm, while the share of their length past the shell goes from 37 % to 0 %;
 - the base locks do not change (29.6).
 
-D4 (PR #127) drew hair_bang_11 on the D2 cap alone: mean 1.1 cm off the real lock, max 3.6 cm, the tip 5.2 cm off.
-Past the hairline the stroke goes on in the cap's tangent plane, forward, where the real lock turns down along the
-forehead. So the bang needs loft surface there: the pulled front of ring 4 above is that section, and the stroke then
-stays on the shell to 80 % of its length instead of leaving it at the hairline.
+D4 drew hair_bang_11 on the D2 cap alone. With the first rule past the edge (the tangent plane, PR #127) it lay on
+average 1.1 cm off the real lock, at most 3.6 cm, and the tip 5.2 cm off: past the hairline the plane carried it
+forward, where the real lock turns down along the forehead. With the view plane (PR #129) it stays within 2.3 cm in a
+3/4 view and 1.4 cm from the front, but its last 40 % is then wherever the hand puts it in that plane, at no depth
+from the shell. So the bang still wants loft surface there: the pulled front of ring 4 above is that section, and the
+stroke stays on the shell to 80 % of its length instead of leaving it at the hairline.
 
 So the bangs come out of the cap's own front ring; the D1 bangs sheet is not needed. The mockups' bangs frames show
 this loft (section 14).
