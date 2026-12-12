@@ -1648,7 +1648,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   3/4 max 8.2 -> 2.3 cm, front 3.6 -> 1.4); root = the first ray on the scalp (grazing: nearest within 1 cm), so the
   bang stroke is hair_bang_21 in hair_bang; HUD "Draw a lock on Cap 1" + Layer row. accept --only draw 9/9 (3/4 18.9
   cm vs 18.3 traced, max 2.2 cm off; front 15.9, 1.4), pytest 1694. Not in the GUI. Spec change sent to 126 (#128).
-  Trạng thái: D4 fix ◐ PR #129 open.
+  Trạng thái: ✅ PR #129 merged e9c6025 (the user); test Houdini reopened (pid 15784, Detect + Measure 61).
+  Lead's same draw try again (3/4 view, Cap 1 layer 1, hair_bang_11's spine traced): lock 62 "hair_bang_21" in
+  hair_bang, 12 handles, 19.8 cm (target 17.6), drop 10.9 (11.6), forward 3.1 (4.5), mean 1.58 cm / max 3.02 cm off the
+  target, tip 1.53 cm off, 0 to 53 mm off the scalp (was 62 cm, 391 mm). Grabs `report/draw_fix_129.png` (the lock is
+  hard to see among the ribbons). The HUD line was not checked: the demo feeds D4's handler, not the state's mouse
+  event that refreshes it.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
