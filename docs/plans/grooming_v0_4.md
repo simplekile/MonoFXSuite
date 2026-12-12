@@ -1771,6 +1771,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   rest within 6e-5 cm. PR #141 merged 15f63ce (the user); main pytest 2715; test Houdini reopened
   (pid 36164), Detect + Measure 61 locks. Still the user's: sh025 root measure, P7 bang zone, P8 sides.
   Trạng thái: W5 ✅ 15f63ce.
+- **2026-12-13, root measure (the user: "Đo theo mặt đang bám").** Accept item 8 measures each root against the
+  scalp face it is bound to, not `xyzdist`; shot code unchanged. To 130, new PR from main. Trạng thái: item 8 ◐ 130.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
