@@ -1664,6 +1664,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   it replaces Root darkness + Tip lightness (their values as the default keys, untouched grooms unchanged), view only.
   Trạng thái: shade ramp ◐ 127.
   107, 110, 111 archived (the user, 2026-12-12).
+  126: L1 PR #130 (1e45bb7): loft kind, schema 17, migration (a sheet keeps a seed {line, bottom, bend} sampled 6x5;
+  a D2 cap keeps {crown, keys} until L2), LoftMesh + guard. pytest 1686 + 16, accept_shells 6/6 steps: cap base p95
+  28.14 (t184 31.19), bangs 8.03 (9.69), back 14.32, guard 2.0 mm; D4 on the migrated cap: hair_bang_11 max 2.19 cm
+  (3/4) / 1.42 (front), 0 under the scalp. Found: older shell code converts mm as mm/1000*cm/100 (right only at 100
+  cm a unit): sent back to fix in #130 with a test at another scale. Trạng thái: L1 ◐ PR #130.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
