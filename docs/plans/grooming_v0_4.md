@@ -1625,6 +1625,13 @@ counted: the production pilot after the release, and any spike that sends a deci
   sign flips; line snapped to the skin; accept 44/44, pytest 1693). Not merged (loft decision); passed to 126 as
   reference; the user: keep it open as reference (2026-12-12). Mirror on an uneven shell: 3 options sent to 126 as an
   open point (lead's pick: relative, + Make symmetric). Trạng thái: D3 ⏸ PR #126 open, held.
+  124: D3 parked on `claude/grooming-shells-d3` 89dfc4b, PR #126 made a draft. D4 PR #127 (base main): shell-type
+  agnostic (`shell_draw.layer_surface` / `layer_step` / `layer_text` the only layer code; a loft mesh brings its own),
+  hits from the outside only, - / + with readout, past the edge in the tangent plane (dashed) and hop onto another
+  shown shell, live ribbon 50 ms, Smooth / Handles in the Draw strip, root ramp, 2 mm scalp guard. accept_shells
+  41/41, pytest 1691; cap strokes at layers 0.5 / 1 / 1.5 = 7.9 / 16.0 / 24.0 mm, 0 points under the scalp.
+  hair_bang_11 from a front-view stroke: mean 1.1 cm off, max 3.6, tip 5.2 cm off (past the hairline it goes forward
+  where the lock turns down: needs a loft section). Not in the GUI. Interface sent to 126. Trạng thái: D4 ◐ PR #127.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
