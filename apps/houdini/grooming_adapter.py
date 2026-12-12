@@ -2544,7 +2544,7 @@ def publish(node, version: str | None = None) -> PublishResult:
     # change; refused before anything is written
     from apps.houdini import grooming_rig
     from tools.fx.grooming import rig as rig_rules
-    with_rig = grooming_rig.has_export(node)
+    with_rig = grooming_rig.has_export(node) and rig_rules.publish_has_rig(data.rig, [lk.excluded for lk in data.locks])
     if with_rig:
         try:
             refusal = rig_rules.publish_refusal(data.rig, rig_rules.last_rig_map(os.path.dirname(os.path.dirname(usd))))

@@ -186,3 +186,13 @@ def test_the_rig_usd_skins_to_its_own_points_at_rest(tmp_path):
     skinned = type(pts)(pts)
     query.ComputeSkinnedPoints(xf, skinned, Usd.TimeCode.Default())
     assert np.abs(np.asarray(skinned) - P).max() < 1e-6
+
+
+def test_a_groom_with_nothing_to_rig_publishes_no_rig() -> None:
+    """No locks and no record: Publish writes the files it wrote before W4 (no empty skeleton)."""
+    assert not rig.publish_has_rig(None, [])
+    assert not rig.publish_has_rig(None, [True, True])        # every lock excluded, never rigged
+    assert rig.publish_has_rig(None, [True, False])
+    record, _ = rig.next_record(None, [lock(1, "hair_bang_01")], version="v001", unit_cm=UNIT, centre_x=0.0,
+                                root=(0.0, 1.7, 0.0))
+    assert rig.publish_has_rig(record, [])                    # every lock deleted: the gone chains are still written

@@ -616,6 +616,16 @@ def last_rig_map(publish_dir: str) -> RigRecord | None:
 
 
 # ---------------------------------------------------------------------------
+# W4: whether a publish writes the hair rig
+
+def publish_has_rig(copy: RigRecord | None, excluded: Sequence[bool]) -> bool:
+    """Whether Publish writes the rig's three files: a lock that grows a chain (`excluded`: each lock's flag), or a
+    record to carry on (its chains stay, gone ones too). A groom with neither (no locks, never rigged) publishes
+    exactly the files it did before W4: an empty skeleton would be no rig at all."""
+    return copy is not None or any(not x for x in excluded)
+
+
+# ---------------------------------------------------------------------------
 # P2: the scene's copy against the last publish
 
 def publish_refusal(copy: RigRecord | None, published: RigRecord | None) -> str:
