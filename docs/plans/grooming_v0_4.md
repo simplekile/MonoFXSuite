@@ -1677,7 +1677,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   view only, no schema bump. pytest 1690 (16 new); hython: no ramp = byte-equal to main at preview and full hair
   (4.69 M points), ramps right within 1e-7, 0.03 -> 0.06 s at full hair; grabs 400 / 760 / 1100 at 1 / 1.5. Position
   along a strand = point index share (as before), not arc length. Not in the GUI.
-  Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ◐ PR #131.
+  PR #131 merged 4c82722 (the user); test Houdini reopened on it (pid 3388), Detect + Measure 61, no error.
+  Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ✅ 4c82722 (not yet tried in the GUI).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
