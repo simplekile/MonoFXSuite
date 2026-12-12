@@ -52,7 +52,7 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | D5 Locks follow | Shell binding per handle, edit a shell -> bound locks follow, Detach, Redraw rebinds; on a loft: section 10 | accept: move a point 3 cm, bound locks near it move, unbound ones do not | ○ |
 | D6 Open points | Bend axis "outward" + preset "Flick out". (Shift + drag in 3D is part of L2 now) | per item | ○ |
 | D7 GUI check | Secondary monitor, the user's OK: keys, drags, list, look | report with grabs | ○ |
-| L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188) | the user picks a mockup and answers section 13 | ○ |
+| L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188); the user picked A and every recommendation (section 13) | the user picks a mockup and answers section 13 | ○ |
 | L1 Loft model | `model.Shell` kind `loft`, schema 17, migrate 16 caps / sheets, `shells.LoftMesh` (loft, guard, coordinates, hit), `mesh()` returns it, pytest | pytest pass; t184's sheets and D2's cap rebuilt as lofts within section 12's numbers | ○ |
 | L2 Loft tool | Quick cap (crown click), quick sheet (line + drag down), point / line drags, Shift 3D, add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
 | L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ○ |
@@ -184,7 +184,7 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
   the back. The quick starts place columns so they pair. Points of a centre column (its own twin, and the apex) keep
   x = 0: a drag moves them in y and z only.
 - **Moving a point with Mirror X on** moves its twin, in the same undo step. How the twin moves on a shell that is
-  already uneven is open point (i); the recommendation, written here, is **relative**:
+  already uneven was open point (i); the user picked **relative** (2026-12-12):
   - the twin moves by the mirrored move (x flipped); differences already there stay, and nothing jumps;
   - turning Mirror X on for an uneven shell never changes it by itself: the HUD and the strip say "uneven, 6 points
     differ" with a **Make symmetric** action beside the chip;
@@ -396,7 +396,21 @@ this loft (section 14).
 
 ## 13. Open points: options, recommendation first
 
-**(a) Which mockup** (section 14): A cage, B rings first, C section editor. **A** is recommended.
+**Decided (the user, 2026-12-12): every recommendation below.**
+- (a) Mockup **A, the cage**.
+- (b) The layer is mm along the normal on every shell, clamped at the guard.
+- (c) Add a point adds a whole column.
+- (d) No presets beyond the two quick starts for now.
+- (e) Ctrl + drag a line scales the ring about its centre.
+- (f) A side shell's Mirror X twin stays linked until Unlink.
+- (g) The guard is the scalp only.
+- (h) A Shift + drag reads in the head's axes.
+- (i) Mirror X on an uneven shell is **relative**, with Make symmetric as a separate action.
+
+The options are kept below as the record of what was weighed.
+
+
+**(a) Which mockup** (section 14): A cage, B rings first, C section editor. **A** is recommended (picked).
 
 **(b) The layer on a closed loft.**
 1. **mm along the normal everywhere, clamped at the guard** (recommended). One rule for every shell; "−" toward the
@@ -456,7 +470,7 @@ the surface. The head's axes read the same from any view.
   - **narrow**: the panel alone at 400 px.
 
 The three options:
-- **A · Cage** (recommended). Every point, every ring (section) and every column is drawn; a drag on a point moves it,
+- **A · Cage** (picked by the user, 2026-12-12). Every point, every ring (section) and every column is drawn; a drag on a point moves it,
   on a line moves that ring or column. Twins show as hollow amber rings. The fastest for "fuller at the front" (drag the
   front column) and for a bang (pick, Shift + drag). The busiest picture: 41 dots on a cap.
 - **B · Rings first.** Each ring has one diamond handle; a drag on it moves the whole ring out or in; a click shows that
