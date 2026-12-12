@@ -47,8 +47,8 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | D0 Spec + mockups | First spec: cap + sheet, 3 mockups (t185) | the user picks a mockup and answers section 10 | ✅ 5eef79a |
 | D1 Shell model | `model.Shell` (cap / sheet), schema 16, migrate, pure-numpy `shells.py`, pytest | pytest pass; t184 numbers reproduced from stored shells | ✅ b6ca0ce |
 | D2 Make a cap | Cap tool: crown click, profile keys, part stroke; panel list row (+ fixes 51e640c). Its crown click, part stroke and panel row carry into L2 | Helen cap rebuilt in hython from clicks: t184 cap numbers; panel grabs | ✅ e55d163 |
-| D3 Make a sheet | **Stopped 2026-12-12**: a sheet is now a loft (L2). The relative drags of its branch (`sheet_tool.py`, not merged) may be reused | — | ○ |
-| D4 Draw on a shell | Stroke lands on the picked shell, + / −, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3). Built by 124 against the contract of section 7, shell-kind agnostic, so it carries over to the loft unchanged | accept: strokes on a shell, points inside the head 0, drawn vs asked gap | ○ |
+| D3 Make a sheet | **Stopped 2026-12-12**: a sheet is now a loft (L2). Done before the stop as draft PR #126 (back p95 13.72 from gestures); its drags, out direction and skin snap carry over (section 3) | — | ○ |
+| D4 Draw on a shell | Stroke lands on the picked shell, + / −, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3). PR #127 (124), shell-kind agnostic; the loft keeps its interface (section 7) | accept: strokes on a shell, points inside the head 0, drawn vs asked gap | ○ |
 | D5 Locks follow | Shell binding per handle, edit a shell -> bound locks follow, Detach, Redraw rebinds; on a loft: section 10 | accept: move a point 3 cm, bound locks near it move, unbound ones do not | ○ |
 | D6 Open points | Bend axis "outward" + preset "Flick out". (Shift + drag in 3D is part of L2 now) | per item | ○ |
 | D7 GUI check | Secondary monitor, the user's OK: keys, drags, list, look | report with grabs | ○ |
@@ -86,8 +86,9 @@ t183's Bezier controls, which the surface misses, were the reason for t184's "po
 
 **The scalp is a guard, not the shape.** The loft reads the scalp in only two places:
 1. the quick start (section 3) places the first points on the scalp and lifts them;
-2. the **guard**: no point of the surface lies under the scalp + `guard_mm` (3 mm by default). A dragged point stops
-   at the guard, and the readout says "at the scalp". After each gesture, grid points under the guard are pushed out
+2. the **guard**: no point of the surface lies under the scalp + `shells.GUARD_MM` (2 mm). It is ONE constant shared
+   with D4's stroke guard (`shell_draw.GUARD_MM` today, 2 mm; it moves to `shells` and D4 imports it). A dragged point
+   stops at the guard, and the readout says "at the scalp". After each gesture, grid points under the guard are pushed out
    along the scalp's blurred normal. The guard acts only where the surface lies over the scalp (its nearest scalp
    point is not on the scalp's border); bangs over the forehead and sheets down the back are not guarded.
 
@@ -126,6 +127,21 @@ fringe) the default is 4 sections.
 whose first section copies that one. Helen's two back sheets start from one nape line this way. The two shells are
 apart from then on (no shared line, unlike D1's `{"of": id}`).
 
+**What carries over from D3** (PR #126, draft, parked on `claude/grooming-shells-d3` 89dfc4b; session 124 finished it
+before the stop; not to be merged as it stands):
+- **The drags.** Its corner and bend-handle drags move relative to the press, on the view plane, and its handle drag
+  reads the mouse along the normal's slope on screen (`sheet_tool.py`). That fixed the D2 Cap's Shift + drag going
+  against the hand. L2's point and line drags (section 4) reuse that maths, not D2's ring drag.
+- **The out direction.** A sheet's "out" points level, away from the head's vertical axis; the old rule (away from a
+  centre point) flipped with the centre's height, so t184's outer bend (+2, −6, −11, −3.5 cm) reads (−2, +6, +11, +3.5)
+  under the new one. Open lofts take #126's rule for their normal; closed lofts keep "away from the head's centre"
+  (a dome's top has no level direction).
+- **The line snaps onto the skin.** t184's nape middle was 3.3 cm off it. The quick sheet's first section snaps the
+  same way.
+- **The numbers.** #126 rebuilt Helen's two back sheets in hython from gestures only (nape stroke, drag down, corners,
+  Ctrl + drag for the second sheet, bend handles): back p95 13.72 mm (t184 13.77). That is the sheet gestures' reference;
+  the loft's 6 × 5 grid costs up to 1.3 mm of it when sampled (section 12), so L3 asks for ≤ 14.5 mm.
+
 **Bangs** need no tool of their own: pull the cap's front points out and down (section 12's hair_bang_11), or start a
 sheet at the front hairline. The quick cap is recommended: one surface, no edge between the bangs and the cap.
 
@@ -153,12 +169,13 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 - A drag writes once, on release (the panel rule); the viewport redraws the loft live (≤ 5 ms, section 11).
 - Alt stays Houdini's camera; number keys stay Houdini's.
 - **Readouts** (the HUD, the panel's Properties and the result line):
-  - during a plain drag: "+12 mm · 31 mm off the scalp" (how far it moved, and where it is now);
-  - during a Shift + drag: "down 9.3 cm · forward 0.7 cm" in the head's axes;
-  - hovering a point: "ring 3 · front · 15 mm off the scalp";
+  - during a plain drag: "+12 mm, 31 mm off the scalp" (how far it moved, and where it is now);
+  - during a Shift + drag: "down 9.3 cm, forward 0.7 cm" in the head's axes;
+  - hovering a point: "ring 3, front, 15 mm off the scalp";
+  - no "·" joins in the text (the panel's rule, as D4's readouts); the mockups still show "·" and change with L2;
   - "off the scalp" is the distance along the scalp normal from the nearest scalp point, shown within 5 cm of the
     scalp; further away (a sheet's tip) the HUD gives the move only;
-  - at the guard: "at the scalp (3 mm)".
+  - at the guard: "at the scalp, 2 mm".
 
 ## 5. Mirror X
 
@@ -166,13 +183,15 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 - **Twins.** Column j pairs with column M − 1 − j on an open loft; on a closed one with (M − j) mod M, column 0 being
   the back. The quick starts place columns so they pair. Points of a centre column (its own twin, and the apex) keep
   x = 0: a drag moves them in y and z only.
-- **Moving a point** moves its twin by the mirrored move (x flipped), in the same undo step.
-- **Turning it on for a shell that is not symmetric**: nothing changes until the artist says which side wins.
-  - Beside the chip: "Mirror X: keep Left · keep Right" (the character's left is +x). No dialog.
-  - With points picked, the side most of them are on is offered first, and Enter takes it.
-  - The losing side becomes the mirror of the winning side. If the columns do not pair (a column was added on one
-    side while Mirror X was off), the losing side's columns are rebuilt from the winning side's.
-  - One undo step ("Mirror X: keep Left"). Locks bound on the losing side follow (D5).
+- **Moving a point with Mirror X on** moves its twin, in the same undo step. How the twin moves on a shell that is
+  already uneven is open point (i); the recommendation, written here, is **relative**:
+  - the twin moves by the mirrored move (x flipped); differences already there stay, and nothing jumps;
+  - turning Mirror X on for an uneven shell never changes it by itself: the HUD and the strip say "uneven, 6 points
+    differ" with a **Make symmetric** action beside the chip;
+  - Make symmetric picks a side, "left to right" or "right to left" (the character's left is +x; with points picked,
+    their side is offered first and Enter takes it). The losing side becomes the mirror of the winning side; if the
+    columns do not pair (a column was added on one side while Mirror X was off), the losing side's columns are rebuilt
+    from the winning side's. One undo step ("Make symmetric, left to right"); locks bound on the losing side follow (D5).
 - **Turning it off** changes nothing; points move alone from then on.
 - **The part stroke is never mirrored.** A centre part is symmetric anyway; a side part pinches one side of a
   symmetric cap.
@@ -184,7 +203,7 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 
 The panel keeps the first round's layout (Shells list above the lock tree, t185 A):
 - **Shells**: one row per shell: the eye, the start icon (cap / sheet), the name, ⇋ when Mirror X is on, the bound
-  lock count, the layer ("+2 · 10 mm"). "+ Cap" and "+ Sheet" start the quick starts. Row menu: Rename (F2), Duplicate,
+  lock count, the layer ("+2, 10 mm"). "+ Cap" and "+ Sheet" start the quick starts. Row menu: Rename (F2), Duplicate,
   Mirror X twin, Delete, Select its locks, Edit.
 - **The Shell strip** (while the Shell tool is on): the shell's name, the "⇋ Mirror X" chip, "Part (P)", the grid
   ("4 rings · 10 points"), and one hint line of the gestures.
@@ -206,7 +225,7 @@ picked mockup draws for the points and lines (section 14).
   {id, name, kind: "loft", start: "cap" | "sheet", closed: bool,
    apex: [x, y, z] | null,                      # closed only
    sections: [[[x, y, z] × M] × K],             # rest space; every section M points
-   mirror: bool, guard_mm: 3.0,
+   mirror: bool,
    part: null | {points: [[x, y, z], ...], width_cm, depth, fade_mm},
    mirror_of: null | <shell id>}
   ```
@@ -230,26 +249,33 @@ picked mockup draws for the points and lines (section 14).
   seed) when needed, cached by the record's hash and the scalp's cook count, as `grooming_shells.mesh()` does today.
 - **The HDA does not read shells.** A shell write stores `groom_data` and grows no hair.
 
-**The D4 contract.** D4 (session 124) is built against `grooming_shells.mesh(node, shell_id)` and must use only:
-- `m.hit(origin, direction, layer_mm)` -> None, or a tuple whose first item is the position (D4 reads only that);
-- `m.draw_mesh(layer_mm)` -> `(points, triangles)`;
-- `shells.step_layer(value_mm, steps)` and `shells.layer_text(value_mm, mm_here)`, the one small layer function pair;
-- `shells.bind(m, points)` / `shells.rebuild(m, coords)`: the coordinates are opaque to D4 (on a loft `[s, t, h_mm]`);
-- `m.off(points)`, which points lie past the shell's edge (from `coords` today);
-- `shells.root_ramp`, `shells.rise_cm`.
+**The D4 contract** (D4 is PR #127, session 124; it stays as it is). D4 turns a shell and a layer into triangles in
+ONE place, `shell_draw.layer_surface(mesh, layer)`, and hits those itself, from the outside only. `layer_step` and
+`layer_text` are the only other code that knows a layer. Each of the three first calls the mesh's own method when it has
+one, so `shells.LoftMesh` brings:
+- `layer_surface(layer_mm)` -> `(points, triangles, normals)` (or a `shell_draw.Surface`): the loft pushed `layer_mm`
+  along its normal, at the guard where that goes under it;
+- `step_layer(layer_mm, steps)` -> mm: 5 mm a step, from the guard to +50;
+- `layer_text(layer_mm, height_mm)` -> "+2, 10 mm", "0, on the shell", "at the scalp here".
 
-D4 must not read `kind`, `crown`, a triangle id or a layer fraction. Until L1 lands, a thin wrapper gives `CapMesh`
-and `SheetMesh` this interface (on a cap the layer in mm becomes the fraction × the profile under the cursor). L1 then
-swaps `mesh()` to `LoftMesh` and the wrapper goes. Nothing else in D4 changes.
+What D4 already does and the loft keeps: it hits a shell from outside only; past the edge (the ray misses the shell) it
+goes on in the tangent plane at the last point, from the drawn mesh's normal; a ray that meets another shown shell hops
+onto it; it keeps the scalp + `GUARD_MM`; it uses `root_ramp` / `rise_cm`. D4 reads no cap keys, sheet line or kind,
+and does not touch bind / rebuild (D5). Its layer lives in `cap_tool.VIEW.layers`; with the loft the value is mm on
+every shell. With L1, `grooming_shells.mesh()` returns a `LoftMesh` and D4's `CapMesh` / `SheetMesh` branches in
+`layer_surface` / `layer_step` / `layer_text` become dead code, removed with L1. Nothing else in D4 changes.
 
 ## 8. How a stroke lands
 
 - **On the picked shell, at its layer.** The layer is a height in mm along the loft's normal, the same on every shell:
-  - + / − step 5 mm, from "at the guard" (−) to +50 mm. The readout is "+2 · 10 mm".
-  - Going down stops at the guard point by point, so "−3" on a cap lands on the scalp + 3 mm where the cap is 15 mm
+  - + / − step 5 mm, from "at the guard" (−) to +50 mm. The readout is "+2, 10 mm". A new cap starts at 0 mm (the
+    loft itself), not D2's layer 1.0.
+  - Going down stops at the guard point by point, so "−3" on a cap lands on the scalp + 2 mm where the cap is 15 mm
     thick and the readout says "at the scalp here". The D2 rule "layer = a share of the profile" is gone: the loft
     has no profile.
-  - The ray hits the loft pushed by the layer (`LoftMesh.hit`).
+  - The ray hits the loft pushed by the layer, **from its outside only** (D4: a front-view ray under Helen's
+    hairline went through the face and hit the inside of the cap at the back of the head; faces turned away from the
+    ray are skipped).
 - **The root** goes on the scalp inside its root oval, as today: the scalp under the stroke's first point, or the
   nearest scalp point when the first point is off the scalp.
 - **The root ramp** rises from the scalp to the shell over Rise = max(2 cm, 1.5 × the shell's height there), a
@@ -287,7 +313,7 @@ normal. On every gesture that changes the surface, in the same undo step:
   lock's handles are rebuilt on the old mesh and bound again on the new one (`coords`), so nothing moves.
 - **Remove a section or a column** changes the surface. The bound locks are bound again from where their handles are
   now: they stay where they are, and follow later edits.
-- **Mirror X "keep Left"** is a surface change like any drag.
+- **Make symmetric** is a surface change like any drag.
 - A lock bound to a deleted shell is unbound and stays where it is. Edit points keeps a lock bound (the moved handle is
   bound again from its new place). Redraw binds to the shell it is redrawn on. Paste shape and Duplicate copy the
   binding. Detach (the lock's row menu) unbinds it.
@@ -353,6 +379,11 @@ Two picks and two drags. After them:
 - all 20 bangs: p95 9.6 -> 10.3 mm, while the share of their length past the shell goes from 37 % to 0 %;
 - the base locks do not change (29.6).
 
+D4 (PR #127) drew hair_bang_11 on the D2 cap alone: mean 1.1 cm off the real lock, max 3.6 cm, the tip 5.2 cm off.
+Past the hairline the stroke goes on in the cap's tangent plane, forward, where the real lock turns down along the
+forehead. So the bang needs loft surface there: the pulled front of ring 4 above is that section, and the stroke then
+stays on the shell to 80 % of its length instead of leaving it at the hairline.
+
 So the bangs come out of the cap's own front ring; the D1 bangs sheet is not needed. The mockups' bangs frames show
 this loft (section 14).
 
@@ -362,7 +393,7 @@ this loft (section 14).
 
 **(b) The layer on a closed loft.**
 1. **mm along the normal everywhere, clamped at the guard** (recommended). One rule for every shell; "−" toward the
-   scalp stops at the scalp + 3 mm point by point.
+   scalp stops at the scalp + 2 mm point by point.
 2. A share of the height over the scalp on closed lofts (D2's rule). An under-layer then follows the cap's thickness,
    but the loft would read the scalp again, and the rule differs between shells.
 
@@ -393,12 +424,23 @@ sideburns over the cheeks are not guarded.
    in t188.
 2. Add an optional head input later as a second guard.
 
+**(i) Mirror X on an uneven shell: does the other side correct itself when a point is dragged?** (the user's
+question, 2026-12-12; mockup frames `M_a`, `M_b`, `M_c`)
+1. **Relative** (recommended): the twin moves by the mirrored move; differences already there stay, nothing jumps.
+   "Make symmetric" (left to right / right to left) is a separate action, one undo step; turning Mirror X on never
+   changes the shell by itself, the HUD says "uneven, 6 points differ".
+2. **Snap per pair**: a drag puts the twin exactly at the mirror of the dragged point, so that pair corrects itself and
+   the rest stays uneven. The twin can jump several cm on the first touch.
+3. **Symmetrize on enable**: turning Mirror X on asks which side wins and makes the whole shell symmetric at once. Simple
+   to explain, but an uneven style (a side-swept fringe) cannot keep Mirror X on.
+
 **(h) Readout of a Shift + drag**: in the head's axes ("down 9.3 cm · forward 0.7 cm", recommended) or along / across
 the surface. The head's axes read the same from any view.
 
 ## 14. Mockups (`E:/01 Dev/sandbox/claude/grooming/tests/t188_loft_shell/mock/`)
 
-- `index.html`, readable on a phone; `frames/<A|B|C>_<cap|bang|sheet|narrow>.png`.
+- `index.html`, readable on a phone; `frames/<A|B|C>_<cap|bang|sheet|narrow>.png`; `frames/M_<a|b|c>.png` for open
+  point (i) (Mirror X on an uneven shell, drawn in option A).
 - Each frame is the panel docked at 400 px plus the viewport, on Helen's real head and scalp (t184 data):
   - **cap**: right after the crown click: the quick cap, 4 rings × 10 points, Mirror X on;
   - **bang**: ring 4's front 3 points Shift-dragged down to the bangs' tips, hair_bang_11 drawn on it, the ring before
@@ -424,7 +466,7 @@ The three options:
     have no seam; normals point out; coordinates round-trip (hit, then coordinates again) within 0.1 mm;
   - the guard: no grid point under the scalp + guard; a dragged point stops there;
   - add a section / a column: the surface does not move (≤ 0.1 mm), bound handles do not move;
-  - Mirror X: a move moves the twin mirrored; centre points keep x = 0; "keep Left" on an uneven shell;
+  - Mirror X: a move moves the twin mirrored; centre points keep x = 0; an uneven shell stays uneven on a drag and "Make symmetric" fixes it;
   - schema 16 -> 17: a cap becomes a seeded loft, a sheet 6 × 5 points within 2 mm p95 of its surface, a 16 binding is
     dropped; a 17 file refused by a 16 build;
   - every gesture of section 4 as a pure session (as `cap_tool.CapSession`), one write each.
