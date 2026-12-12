@@ -92,10 +92,11 @@ def _body(src: str, name: str) -> str:
 def test_the_state_sends_values_only_through_hud_send():
     src = STATE_SRC.read_text(encoding="utf-8")
     assert src.count("hudInfo(values=") == 1
-    show = _body(src, "show")
-    assert "pk.hud_plan(" in show
-    assert show.index("pk.hud_plan(") < show.index("hudInfo(values=")
-    assert "hudInfo(template=" in show          # the template the record needs goes first
+    send = _body(src, "_hud_send")              # show() and the Cap tool's rows (D2) both go through it
+    assert "self._hud_send(" in _body(src, "show") and "self._hud_send(" in _body(src, "_show_cap")
+    assert "pk.hud_plan(" in send
+    assert send.index("pk.hud_plan(") < send.index("hudInfo(values=")
+    assert send.index("hudInfo(template=") < send.index("hudInfo(values=")   # the template the record needs first
     tpl = _body(src, "_hud_template")
     assert "self._hud_sent" in tpl
     assert tpl.index("self._viewer_state() != STATE") < tpl.index("hudInfo(template=")
@@ -173,3 +174,16 @@ def test_any_state_switch_never_raises():
             v.switch(state, rows)
             shown = _show(v, shown, rec)
             shown = _show(v, shown, rec)
+
+
+def test_the_cap_tools_rows_go_up_through_hud_plan():
+    """D2 (lead 105, 2026-12-12): the Cap tool's hint box replaced Edit points' and its values keep to its own ids."""
+    from tools.fx.grooming import cap_tool as ct
+    rec = pk.ToolRecord()
+    rec.tool, rec.step = pk.TOOL_SELECT, pk.STEP_SELECT
+    cap = ct.hud_template(True)
+    values = {"cap": "Cap 1", "key": "hover a ring", "part": "none", "locks": "x"}
+    template, kept, on_screen = pk.hud_plan("mono_grooming_points", "mono_grooming_points",
+                                            pk.hud_template(rec.tool, rec.step), rec, values, cap)
+    assert template == cap and on_screen == cap and "locks" not in kept and kept["cap"] == "Cap 1"
+    assert pk.hud_plan("mono_grooming_points", "mono_grooming_points", cap, rec, values, cap)[0] is None

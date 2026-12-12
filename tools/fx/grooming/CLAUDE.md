@@ -3188,3 +3188,26 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   meanwhile is the artist's and is what comes back (`tool_scalp_choice`). Kept per node path in
   `shells_panel.TOOL_SCALP`, so two panels on a node hold it once; a node change drops it. Scalp X-ray is not
   touched. View only: the overlays' drawing, no undo step, no node write.
+- The Cap tool's four defects from lead 105's mouse test (2026-12-12; `t175_user_check/py/cap_mouse_demo.py`; pytest
+  `test_grooming_cap_tool.py`, `test_grooming_shells.py`, `test_grooming_hud_send.py`, hython `accept_shells.py`
+  state checks):
+  - Shift + drag a ring follows the hand: `cap_tool.ring_slide` moves the ring by what the mouse moved along the
+    ring's own way on screen, read in 3D by `ring_slope` (the ring's point nearest the mouse, moved 0.5 cm along the
+    scalp away from the crown, lifted onto the cap, projected). The first build took the skin point under the mouse,
+    which lies under the lifted ring: the ring jumped inward on the first move (12 -> 11.4 cm for 40 px out) and
+    stopped off the scalp. Do not pair a ring with the nearest point of a ring further out on screen: at the head's
+    side the rings crowd and that pairing read 0.6 px a cm, the drag stuck. D3's corner and bend-handle drags must
+    move relative to the press in the same way, never to a surface point under the mouse.
+  - A cap stays a dome at any height: Helen's IN_SCALP has ~1,100 sliver triangles (median edge 0.13 cm, p95 1.76),
+    whose own vertex normals turned 72 faces over 0.001 cm2 inside out at 42 mm (644 of all). `CapMesh` now pushes
+    along `shells.smooth_normals` (face normals within a Gaussian of `CAP_NORMAL_SIGMA_CM` 1.5, kept per scalp: ~70 ms
+    once), the profile is a monotone cubic through the keys (`shells.profile_mm`, flat at the ends, no overshoot; the
+    linear one kinked every ring) evaluated at each point's own distance (`_surf`), and the fill is drawn from
+    `draw_mesh` (each scalp triangle cut to edges under `CAP_DRAW_EDGE_CM` 0.6, ~13 k triangles, 4 ms). Rings get a
+    point every 0.4 cm inside a triangle (`RING_STEP_CM`), placed by `cap.point`. The cap's fit against t184 moved:
+    base 31.19 -> 30.24 mm, bangs 9.69 -> 9.82; the accept now holds them to at most t184 + 0.5.
+  - The part is drawn 2 mm over the cap at layer 1, in the accent, 4 px (`cap_tool.part_line`): at the skin it was
+    under the cap's fill.
+  - The hint box and the prompt line are the Cap tool's (`cap_tool.hud_template` / `hud_values` / `prompt_text`,
+    `grooming_cap_state.hud`), sent by the points state's one `_hud_send` through `pk.hud_plan(..., want=)`; they read
+    "Edit points: pick locks". NOT CHECKED IN THE GUI.

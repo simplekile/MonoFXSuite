@@ -3,9 +3,10 @@ viewer state (`grooming_points_state.PointsTool`), not a tool of its own record:
 its four tools. The gestures are `cap_tool.CapSession` (pure, tested); this module only turns Houdini's events into
 its calls, does the writes it answers (each one undo step, `grooming_shells`) and draws the picked cap:
 
-  the cap at layer 1 as a faint fill, its rings (one a key, white, the hovered or dragged one in the accent), the
-  crown as a dot, the part as a line. While a ring is dragged the rings and fill follow the keys being dragged
-  (nothing is written until the release).
+  the cap at layer 1 as a faint fill (`CapMesh.draw_mesh`, cut finer than the scalp), its rings (one a key, white,
+  the hovered or dragged one in the accent), the crown as a dot, the part as an accent line just over the cap
+  (`cap_tool.part_line`). While a ring is dragged the rings and fill follow the keys being dragged (nothing is written
+  until the release). The hint box and the prompt line are the Cap tool's own (`hud`).
 
 Entered from the panel (`enter_cap`: "+ Cap", a cap row's Edit); Enter / Esc, another tool or another node end it.
 NOT CHECKED IN THE GUI (no Houdini GUI in this task): the pure part is pytest's, the writes are hython's.
@@ -71,8 +72,24 @@ def leave(why: str = "") -> None:
                 d.show(False)
             except hou.Error:
                 pass
+    if state is not None:
+        try:
+            state._hud_sent = None             # Edit points' rows go up again
+            state.queue_show()
+        except Exception:
+            pass
     if why:
         _ps()._say(f"MONO Grooming: Cap tool ended, {why}")
+
+
+def hud(state) -> tuple[dict, dict, str]:
+    """The hint box (template, values) and the prompt line while the Cap tool is on (lead 105, 2026-12-12: they still
+    read Edit points)."""
+    s = session()
+    sh = _picked(state) if state is not None and state.node is not None else None
+    part = bool(s is not None and s.part_mode)
+    return (cap_tool.hud_template(sh is not None, part), cap_tool.hud_values(s, sh, getattr(state, "unit", 100.0)),
+            cap_tool.prompt_text(sh is not None, part))
 
 
 # ------------------------------------------------------------------------------------------------ drawing
@@ -86,7 +103,7 @@ def _drawables(state, create: bool = True) -> list:
                ps._geo_drawable(v, G.Line, "cap_rings", line_width=2.5),
                ps._geo_drawable(v, G.Point, "cap_crown", style=dot, radius=6.0, color1=ps._vec4(WHITE),
                                 use_cd=False),
-               ps._geo_drawable(v, G.Line, "cap_part", color1=ps._vec4(WHITE, 0.9), line_width=2.0, use_cd=False)]
+               ps._geo_drawable(v, G.Line, "cap_part", color1=ps._vec4(ACCENT_RGB), line_width=4.0, use_cd=False)]
         for d in got:
             d.setTransform(state.xf)
         state.cap_drawables = got
@@ -124,6 +141,28 @@ def rings_3d(state, sh, cap=None) -> list:
     return out
 
 
+def project(state):
+    """Node space -> (viewport px (n, 2), in front of the camera (n,))."""
+    ps = _ps()
+    M, _size = state._matrix()
+
+    def f(X):
+        s, w, _z = ps.pv.project(ps._np().atleast_2d(X), M)
+        return s, w > 0
+    return f
+
+
+def ring_2d_at(state, cap):
+    """The ring at a distance on the cap (layer 1) as screen polylines."""
+    return lambda r: rings_2d(state, [cap_tool.ring_lines(cap, float(r), 1.0)])[0]
+
+
+def slope(state, cap):
+    """What a distance drag follows: the ring's point near the mouse and its px a cm (`cap_tool.ring_slope`)."""
+    to_screen = project(state)
+    return lambda r, mouse: cap_tool.ring_slope(cap, float(r), mouse, to_screen)
+
+
 def rings_2d(state, rings) -> list:
     ps = _ps()
     M, _size = state._matrix()
@@ -151,8 +190,9 @@ def redraw(state) -> None:
     try:
         cap = _cap_mesh(state, sh)
         g = hou.Geometry()
-        pts = g.createPoints([tuple(map(float, p)) for p in cap.points(1.0)])
-        for a, b, c in cap.T:
+        Q, TT = cap.draw_mesh(1.0)
+        pts = g.createPoints([tuple(map(float, p)) for p in Q])
+        for a, b, c in TT:
             poly = g.createPolygon()
             for k in (a, b, c):
                 poly.addVertex(pts[int(k)])
@@ -172,11 +212,16 @@ def redraw(state) -> None:
         crown_d.setGeometry(cg)
         stroke = (s.drag or {}).get("stroke") if s is not None else None
         line = stroke or (sh.part or {}).get("points")
-        part_d.setGeometry(state._lines([line]) if line and len(line) > 1 else hou.Geometry())
+        part_d.setGeometry(state._lines([cap_tool.part_line(cap, line)]) if line and len(line) > 1
+                           else hou.Geometry())
         for d in ds:
             d.show(True)
     except Exception:
         _ps()._note(traceback.format_exc())
+    try:
+        state.queue_show()                     # the hint box follows the ring, the part mode, a new cap
+    except Exception:
+        pass
     state._redraw_viewport()
 
 
@@ -249,7 +294,10 @@ def mouse(state, ui_event) -> bool:
             _do(state, s.release(sh))
         return True
     if left:
-        act = s.move(sh, (mx, my), hit)
+        slide = None
+        if s.drag is not None and s.drag.get("kind") == "distance" and sh is not None:
+            slide = slope(state, _cap_mesh(state, sh))
+        act = s.move(sh, (mx, my), hit, slide)
         if act.get("message"):
             state._prompt(act["message"])
         redraw(state)

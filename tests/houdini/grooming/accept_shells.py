@@ -10,7 +10,8 @@ step, the cap giving t184's numbers, and no hair regrown by a shell write.
 The cap's numbers are measured as t184 measured them (its run.py `cap_err`, scaled mode): each base / bangs lock's
 spine from 0.15 of its length, without the points past the hairline (t184's rule: nearest scalp point on the border
 and mostly beside it, over 12 cm away, or 3 mm under the skin), its layer's spread about the lock's median layer x
-max(profile, 3 mm); per group the median over the locks of each lock's p95. t184: base 31.19, bangs 9.69 mm.
+max(profile, 3 mm); per group the median over the locks of each lock's p95. t184: base 31.19, bangs 9.69 mm;
+held to at most those + 0.5 mm (with the blurred normals of 2026-12-12: 30.24, 9.82).
 """
 from __future__ import annotations
 
@@ -158,8 +159,10 @@ if ONLY & {"cap", "undo", "ops"}:
         nums = cap_numbers(cap, spines(), groups)
         for g, want in T184.items():
             got = nums[g]["p95"]
-            C.add(f"cap_{g}_p95_as_t184", got is not None and abs(got - want) <= TOL_MM, nums[g],
-                  f"{want} +- {TOL_MM} mm")
+            # at most t184's + TOL_MM: the cap's normals are blurred since lead 105's fixes (2026-12-12), which put
+            # Helen's base at 30.24 (a closer fit), bangs 9.82
+            C.add(f"cap_{g}_p95_as_t184", got is not None and got <= want + TOL_MM, nums[g],
+                  f"<= {want} + {TOL_MM} mm (t184)")
         C.add("cap_measure_s", True, round(time.perf_counter() - t1, 2), "report")
         # a shell write regrows no hair: the groom's keys see no change
         rest = node.node("GROOM_REST")
@@ -275,6 +278,64 @@ if "state" in ONLY:
     sh = ga.read_data(node).shell(sid)
     C.add("state_ring_drag_one_step", len(labels()) == n + 1 and sorted(sh.keys)[2][1] == k0[2][1] + 5,
           sorted(sh.keys)[2], f"{k0[2][1] + 5} mm, one step")
+    # lead 105's four (2026-12-12): Shift + drag follows the hand, off the scalp too; the cap stays a dome; the part
+    # shows over the cap; the hint box is the Cap tool's
+    def drag_out(i, px, more=0.0):
+        """Shift + drag ring i from its right end (seen from the front) px along the way it grows, then `more` px on;
+        (from cm, cm after px, the gap ring-mouse after px in px, cm after more, the last mouse over the cap)."""
+        cap = cs._cap_mesh(st, sh)
+        r0 = sorted(sh.keys)[i][0]
+        ring = np.concatenate(cs.ring_2d_at(st, cap)(r0))
+        grab = ring[int(np.argmax(ring[:, 0]))]
+        way = cs.slope(st, cap)(r0, grab)[1]
+        way = way / max(np.linalg.norm(way), 1e-9)
+        s.press(sh, tuple(grab), None, cs.rings_2d(st, cs.rings_3d(st, sh, cap)), shift=True)
+        end = grab + way * px
+        for k in range(1, 11):
+            s.move(sh, tuple(grab + (end - grab) * k / 10), None, cs.slope(st, cs._cap_mesh(st, sh)))
+        r1 = s.drag["r"]
+        gap = min(np.linalg.norm(q - end) for line in cs.ring_2d_at(st, cs._cap_mesh(st, sh))(r1) for q in line)
+        last = end
+        for k in range(1, 11):
+            last = end + way * more * k / 10
+            s.move(sh, tuple(last), None, cs.slope(st, cs._cap_mesh(st, sh)))
+        r2 = s.drag["r"]
+        over = cs._cap_mesh(st, sh).hit((last[0] / 1000.0, last[1] / 1000.0, 1.0), (0.0, 0.0, -1.0), 1.0)
+        s.key(sh, "esc")
+        return r0, r1, float(gap), r2, over is not None
+
+    # screen: 10 px a cm (the stub's front view)
+    r0, r1, gap, _r2, _over = drag_out(2, 15.0)
+    C.add("state_shift_drag_out_goes_out", r1 > r0 + 1.0, {"from_cm": r0, "to_cm": round(r1, 2)},
+          "dragged 15 px out: the distance grows (it went 12 -> 11.4 cm)")
+    C.add("state_shift_drag_under_the_hand", gap < 4.0, round(gap, 2), "the ring within 4 px of the mouse")
+    r0, r1, gap, r2, over = drag_out(3, 15.0, 40.0)
+    C.add("state_shift_drag_off_the_scalp_moves", r2 > r1 + 0.5 and not over,
+          {"cm": [r0, round(r1, 2), round(r2, 2)], "gap_px": round(gap, 2), "mouse_over_the_cap": over},
+          "the outer ring, then 40 px on with the mouse off the head: it still moves out")
+    s.key(sh, "esc")
+    cap = cs._cap_mesh(st, sh)
+    Q, TT = cap.draw_mesh(1.0)
+    k1 = [list(k) for k in sorted(sh.keys)]
+    k1[1][1] = 42.0
+    high = shells.CapMesh(sh.crown, k1, cap.V, cap.T, centre=gs._centre(cap.V), cm_per_unit=U)
+    n0 = np.cross(cap.V[cap.T[:, 1]] - cap.V[cap.T[:, 0]], cap.V[cap.T[:, 2]] - cap.V[cap.T[:, 0]])
+    Hp = high.points(1.0)
+    n1 = np.cross(Hp[cap.T[:, 1]] - Hp[cap.T[:, 0]], Hp[cap.T[:, 2]] - Hp[cap.T[:, 0]])
+    real = np.linalg.norm(n0, axis=1) / 2 * U * U > 0.001
+    C.add("state_cap_at_42mm_no_face_inside_out", int(((n0 * n1).sum(1)[real] < 0).sum()) == 0,
+          int(((n0 * n1).sum(1)[real] < 0).sum()), "0 faces over 0.001 cm2 turned (was 72)")
+    C.add("state_cap_drawn_finer", len(TT) > 3 * len(cap.T), {"scalp": len(cap.T), "drawn": len(TT)},
+          "cut finer than the scalp")
+    L = ct.part_line(cap, [(0.0, 1.73, 0.02 + 0.01 * k) for k in range(9)])
+    tri, u, v, layer, _off = cap.coords(L)
+    _S, _N, prof = cap._surf(tri, u, v)
+    over = (layer - 1.0) * prof
+    C.add("state_part_drawn_over_the_cap", bool(np.all(over > 1.0)), round(float(over.min()), 2),
+          "every point over 1 mm above the cap at layer 1")
+    t, v, prompt = cs.hud(st)
+    C.add("state_hint_box_is_the_caps", t["desc"] == "Cap" and v.get("cap") == sh.name and "Cap" in prompt
+          and "pick locks" not in str(t).lower(), {"desc": t["desc"], "values": v}, "the Cap tool's rows")
     cs.CAP["node"], cs.CAP["session"] = "", None
 
 C.write(done=True)

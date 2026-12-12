@@ -32,9 +32,72 @@ PART_DEPTH = 0.7
 _NEWTON = 8
 OFF_SIDE = 0.6          # off a sheet: the part beside it over this share of the distance (t184)
 CAP_CANDIDATES = 3      # triangles refined per point on a cap
+CAP_NORMAL_SIGMA_CM = 1.5   # a cap pushes along the scalp's normal blurred over this (Gaussian, cm): Helen's scalp has
+                            # ~1,100 sliver triangles whose own normals turned 644 of the cap's faces inside out at 42 mm
+CAP_DRAW_EDGE_CM = 0.6      # the drawn cap: each scalp triangle cut until its edges are under this (a smooth dome)
+CAP_DRAW_SPLIT_MAX = 8
 
 
 # ----------------------------------------------------------------------------------------------------- curves
+def profile_mm(keys, r_cm) -> np.ndarray:
+    """A cap's profile (mm) at distances from the crown (cm): a monotone cubic through the keys (no overshoot, no kink
+    at a key: a linear profile kinked every ring), flat at the first and last key and past them."""
+    ks = sorted([[float(a), float(b)] for a, b in keys])
+    xs = np.array([k[0] for k in ks])
+    ys = np.array([k[1] for k in ks])
+    x = np.asarray(r_cm, float)
+    if len(xs) < 2:
+        return np.full(x.shape, ys[0] if len(ys) else 0.0)
+    h = np.maximum(np.diff(xs), 1e-9)
+    d = np.diff(ys) / h
+    m = np.zeros(len(xs))
+    for i in range(1, len(xs) - 1):
+        if d[i - 1] * d[i] > 0:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+    xc = np.clip(x, xs[0], xs[-1])
+    k = np.clip(np.searchsorted(xs, xc, side="right") - 1, 0, len(xs) - 2)
+    t = (xc - xs[k]) / h[k]
+    t2, t3 = t * t, t * t * t
+    return ((2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * h[k] * m[k] + (-2 * t3 + 3 * t2) * ys[k + 1]
+            + (t3 - t2) * h[k] * m[k + 1])
+
+
+_NORMALS: dict = {}
+
+
+def smooth_normals(V, T, centre, cm_per_unit: float, sigma_cm: float = CAP_NORMAL_SIGMA_CM) -> np.ndarray:
+    """Per vertex the area-weighted face normals within a Gaussian of sigma_cm, pointing away from `centre`; kept per
+    scalp (a drag redraws the cap on every mouse move)."""
+    import hashlib
+    V = np.asarray(V, float)
+    T = np.asarray(T, int)
+    key = hashlib.sha1(V.tobytes() + T.tobytes() + np.asarray(centre, float).tobytes()
+                       + repr((float(cm_per_unit), float(sigma_cm))).encode()).hexdigest()
+    got = _NORMALS.get(key)
+    if got is not None:
+        return got
+    A, B, C = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    fn = np.cross(B - A, C - A)                          # |fn| = 2 x area: area-weighted
+    cen = (A + B + C) / 3
+    c = np.asarray(centre, float)
+    if np.einsum("ij,ij->i", fn, cen - c).sum() < 0:
+        fn = -fn
+    s2 = (float(sigma_cm) / float(cm_per_unit)) ** 2
+    N = np.zeros_like(V)
+    for a in range(0, len(V), 512):
+        x = V[a:a + 512]
+        d2 = (x * x).sum(1)[:, None] - 2.0 * (x @ cen.T) + (cen * cen).sum(1)[None]
+        N[a:a + 512] = np.exp(-np.maximum(d2, 0.0) / (2 * s2)) @ fn
+    N = _unit(N)
+    flip = np.einsum("ij,ij->i", N, V - c) < 0
+    N[flip] *= -1
+    if len(_NORMALS) > 8:
+        _NORMALS.clear()
+    _NORMALS[key] = N
+    return N
+
+
 def natural_spline(xs: Sequence[float], ys, x) -> np.ndarray:
     """A natural cubic spline through (xs, ys) (xs increasing; ys a list of numbers or of vectors) at x."""
     xs = np.asarray(xs, float)
@@ -249,22 +312,16 @@ class CapMesh:
         self.T = np.asarray(scalp_T, int)
         self.crown = np.asarray(crown, float)
         c = self.V.mean(0) if centre is None else np.asarray(centre, float)
-        Nv = np.zeros_like(self.V)
         A, B, C = self.V[self.T[:, 0]], self.V[self.T[:, 1]], self.V[self.T[:, 2]]
         fn = np.cross(B - A, C - A)
-        for k in range(3):
-            np.add.at(Nv, self.T[:, k], fn)
-        Nv = _unit(Nv)
-        flip = np.einsum("ij,ij->i", Nv, self.V - c) < 0
-        Nv[flip] *= -1
         if np.einsum("ij,ij->i", fn, (A + B + C) / 3 - c).sum() < 0:
             self.T = self.T[:, [0, 2, 1]]
-        self.Nv = Nv
+        self.Nv = smooth_normals(self.V, self.T, c, self.cm)
         keys = sorted([[float(r), float(h)] for r, h in keys])
         self.keys = keys
         r_cm = np.linalg.norm(self.V - self.crown, axis=1) * self.cm
         self.r_cm = r_cm
-        self.prof_mm = np.interp(r_cm, [k[0] for k in keys], [k[1] for k in keys])
+        self.prof_mm = profile_mm(keys, r_cm)
         self.part = part
         self.pinch = self._pinch(part)
 
@@ -300,7 +357,9 @@ class CapMesh:
         ids = self.T[tri]
         P = np.einsum("ik,ikj->ij", w, self.V[ids])
         N = _unit(np.einsum("ik,ikj->ij", w, self.Nv[ids]))
-        prof = np.einsum("ik,ik->i", w, self.prof_mm[ids] * (1.0 - self.pinch[ids]))
+        # the profile at the point's own distance (a large scalp triangle would otherwise be one flat slope)
+        prof = profile_mm(self.keys, np.linalg.norm(P - self.crown, axis=1) * self.cm) \
+            * (1.0 - np.einsum("ik,ik->i", w, self.pinch[ids]))
         return P, N, prof
 
     def point(self, tri, u, v, layer) -> np.ndarray:
@@ -384,6 +443,36 @@ class CapMesh:
         _, _, prof = self._surf(out_t, out_u, out_v)
         layer = h[sel] * unit_mm / np.maximum(prof, 1e-6)
         return out_t, out_u, out_v, layer, off
+
+    def draw_mesh(self, layer: float, edge_cm: float = CAP_DRAW_EDGE_CM) -> tuple[np.ndarray, np.ndarray]:
+        """The cap at a layer as drawn: (points (n, 3), triangles (m, 3)), each scalp triangle cut into k x k (its
+        longest edge / edge_cm, at most CAP_DRAW_SPLIT_MAX) and placed by `point`, so a large scalp triangle draws as
+        part of the dome, not as a flat plane."""
+        A, B, C = self.V[self.T[:, 0]], self.V[self.T[:, 1]], self.V[self.T[:, 2]]
+        longest = np.maximum.reduce([np.linalg.norm(B - A, axis=1), np.linalg.norm(C - B, axis=1),
+                                     np.linalg.norm(A - C, axis=1)]) * self.cm
+        ks = np.clip(np.ceil(longest / max(edge_cm, 1e-6)).astype(int), 1, CAP_DRAW_SPLIT_MAX)
+        pts, tris, base = [], [], 0
+        for k in np.unique(ks):
+            sel = np.where(ks == k)[0]
+            ii, jj = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+            keep = (ii + jj) <= k
+            u, v = (ii[keep] / k), (jj[keep] / k)                 # local grid, row-major over (i, j)
+            idx = -np.ones((k + 1, k + 1), int)
+            idx[keep] = np.arange(keep.sum())
+            loc = []
+            for i in range(k):
+                for j in range(k - i):
+                    loc.append((idx[i, j], idx[i + 1, j], idx[i, j + 1]))
+                    if j < k - i - 1:
+                        loc.append((idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1]))
+            loc = np.array(loc, int)
+            n = len(u)
+            tri = np.repeat(sel, n)
+            pts.append(self.point(tri, np.tile(u, len(sel)), np.tile(v, len(sel)), layer))
+            tris.append((loc[None] + (base + np.arange(len(sel)) * n)[:, None, None]).reshape(-1, 3))
+            base += n * len(sel)
+        return np.concatenate(pts), np.concatenate(tris)
 
     def hit(self, origin, direction, layer: float):
         """Where a ray meets the cap at a layer: (position, triangle, u, v), or None."""
@@ -485,6 +574,6 @@ def mirror_point(p) -> list[float]:
 
 __all__ = [
     "SHEET_GRID", "CAP_LAYER_STEP", "CAP_LAYER_RANGE", "SHEET_STEP_MM", "SHEET_RANGE_MM", "BEND_T", "BEND_T_SHORT",
-    "natural_spline", "curve_through", "bend_values", "default_bend", "SheetMesh", "CapMesh", "step_layer",
+    "natural_spline", "curve_through", "profile_mm", "smooth_normals", "CAP_NORMAL_SIGMA_CM", "bend_values", "default_bend", "SheetMesh", "CapMesh", "step_layer",
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
 ]

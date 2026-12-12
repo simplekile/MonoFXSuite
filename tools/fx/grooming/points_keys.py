@@ -981,27 +981,28 @@ def hud_ids(template: dict | None) -> set:
     return {r["id"] for r in (template or {}).get("rows", ()) if "id" in r}
 
 
-def hud_send(on_screen: dict | None, rec: ToolRecord, values: dict) -> tuple[dict | None, dict]:
+def hud_send(on_screen: dict | None, rec: ToolRecord, values: dict, want: dict | None = None
+             ) -> tuple[dict | None, dict]:
     """What to send the HUD for `values` (note 26): (the template to send first, or None when the one `on_screen` is
     already the record's), and the values kept to that template's ids. The record's tool / step / mode can change
     without a template switch (the panel, Draw lock ending, an undo); Houdini then raised KeyError 'locks' on every
     update ('through' in B7'), so the template follows the record here, whoever changed it."""
-    want = hud_template(rec.tool, rec.step, rec.mode, rec.rest_note)
+    want = want if want is not None else hud_template(rec.tool, rec.step, rec.mode, rec.rest_note)
     ids = hud_ids(want)
     return (None if want == on_screen else want), {k: v for k, v in values.items() if k in ids}
 
 
-def hud_plan(viewer_state: str | None, ours: str, on_screen: dict | None, rec: ToolRecord, values: dict
-             ) -> tuple[dict | None, dict | None, dict | None]:
+def hud_plan(viewer_state: str | None, ours: str, on_screen: dict | None, rec: ToolRecord, values: dict,
+             want: dict | None = None) -> tuple[dict | None, dict | None, dict | None]:
     """What `show` sends the viewer's HUD: (template to send first or None, values or None, the template on screen
     after). The HUD belongs to the viewer's current state: while that is not this tool (`ours`), nothing goes out and
     nothing is known to be on screen, so the template goes up again first when the tool is back. The user's test
     (2026-12-09, Helen, PR #88 to 053988b alike): the viewer was back in sopview while the module still held the
     state (entered twice, left once), and every `show` sent the Edit rows to sopview's HUD: KeyError 'locks' on
-    each one."""
+    each one. `want`: another template than the record's (the Cap tool's, `cap_tool.hud_template`)."""
     if viewer_state != ours:
         return None, None, None
-    template, kept = hud_send(on_screen, rec, values)
+    template, kept = hud_send(on_screen, rec, values, want)
     return template, kept, (template if template is not None else on_screen)
 
 
