@@ -1663,6 +1663,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   127 (`127 · DCC · Thêm ramp màu cho Shading`, local_426417a9): mockups first, ramp per level (node / group / lock),
   it replaces Root darkness + Tip lightness (their values as the default keys, untouched grooms unchanged), view only.
   Trạng thái: shade ramp ◐ 127.
+  107, 110, 111 archived (the user, 2026-12-12).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
