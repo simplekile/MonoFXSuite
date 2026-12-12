@@ -3312,3 +3312,35 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     (as fitted: back p95 18.6).
   - D4 on the migrated cap (same run): strokes at -5 / 0 / +10 mm sit 12.2 / 17.2 / 26.9 mm over the scalp halfway;
     hair_bang_11 traced: 3/4 view max 2.19 cm off, front 1.42 (t190 on the old cap: 2.23 / 1.43), 0 under the scalp.
+- Hair shells, L2 the Shell tool (lead 105, 2026-12-12; spec `docs/plans/grooming_hair_shell_draw.md` L2 row and
+  mockup A, the user's picks "A, mirror relative, open points as proposed"; pytest `tests/test_grooming_loft_tool.py`,
+  hython `accept_shells.py --only tool,draw`, sandbox `t192_loft_l2/`, panel grabs in `t192_loft_l2/grabs/`):
+  - It replaces the Cap tool mode: `apps/houdini/grooming_loft_state.py` (the viewer state's side, drawables, `mouse`
+    / `key`, `KEYS`) over `tools/fx/grooming/loft_tool.py` (no hou: `LoftSession`, the grid edits, texts). The old
+    `grooming_cap_state.py` and `cap_tool.CapSession` are gone; `grooming_points_state.enter_shell(node, id, start)`
+    enters it (`enter_cap` stays as start "cap"). Writes go out as `{"write": (adapter fn, kwargs), ...}`; the state
+    calls the adapter, then `session.after_write` and `HOOKS["write"]`.
+  - Gestures, one undo step each (`config.UNDO_SHELL`): crown click = quick cap (4 x 10 points, Mirror X on, stored
+    as points, `add_cap`; `seeded=True` keeps D2's record for tests and migrated caps); a drag across the scalp =
+    quick sheet line (5 points), then a drag down = its length (`set_sheet_length`, 6 rows, 4 under 15 cm); a drag on
+    a point = along its normal, relative to the press (`NORMAL_MIN_PX_MM`; end on, it falls back to the view plane);
+    Shift + drag = the view plane; a drag on a ring / column line moves the line; Ctrl + drag on a line = scale it
+    about its centre; Ctrl + click on a line = a point (column) there, between lines = a ring; Del = the hovered point's
+    column or the hovered ring (2 rings, 4 closed / 3 open columns at least); P then a drag = the part. Picking takes
+    only what is not behind the shell under the mouse (a ray hit + `VISIBLE_MM` 3): back points share screen places
+    with front ones. Ctrl + drag down for a new sheet from a section is NOT built (Ctrl + drag is the scale).
+  - Mirror X is relative (`apply_moves`): a twin (closed `(M - j) % M`, column 0 at the back; open `M - 1 - j`) moves
+    the mirrored way; a centre point keeps x. `set_mirror` (step "mirror_x"), `make_symmetric(side)` (step "symmetric",
+    "left to right" / "right to left"), `loft_tool.uneven` counts the points off by over `SYM_TOL_MM`.
+  - The guard re-pushes every point to scalp + `GUARD_MM` (3 passes) and the readout says "at the scalp, 2 mm".
+    `set_loft` refuses NaN, a section with its points in one place (< 1 mm across), too few points or rings, and
+    points past `LOCK_REACH_MAX_CM` from the scalp's centre; nothing changed = no step. Any write drops the seed.
+  - Panel: "+ Sheet" works; `⇋` after a mirrored shell's name; a strip under the list (`ui_shells._Strip`: Mirror X
+    with "N uneven", Make symmetric with a side menu, Part (P), the grid, a hint), 28 px buttons; Properties of a loft
+    by `loft_tool.loft_properties` (Shell, Grid, Mirror X, Picked, Off the scalp, Twin, Part, Locks), no "·".
+  - Accept on Helen (t183 copy): every gesture one step of its name (crown click 4 x 10, a drag 19 mm along the
+    normal with the twin mirrored and nothing else moved, Shift 1.5 cm, guard 2.0 mm, scale x 1.15, add / remove ring
+    and point, part 9.6 cm, mirror off / on, symmetric 2 -> 0 uneven, sheet 5 points then 22.0 cm); the gestures
+    2.3 s in all. D4 Draw on the cap after `set_loft` stored its points: hair_bang_11 traced 3/4 view 2.19 cm max,
+    front 1.42 (L1: 2.19 / 1.42), 0 under the scalp. Panel grabs at 400 / 760 / 1100 px, scale 1 / 1.5: no overflow,
+    small targets only Qt's own (search icon, menu bar extension). Not checked in the GUI.

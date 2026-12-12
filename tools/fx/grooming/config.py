@@ -416,6 +416,17 @@ UNDO_SHELL: dict[str, str] = {
     "duplicate": "MONO Grooming: Duplicate shell",
     "mirror": "MONO Grooming: Mirror shell",
     "delete": "MONO Grooming: Delete shell",
+    # the Shell tool (L2): every point gesture is one step
+    "move": "MONO Grooming: Move shell points",
+    "scale": "MONO Grooming: Scale shell points",
+    "add_ring": "MONO Grooming: Add ring",
+    "add_point": "MONO Grooming: Add shell point",
+    "remove_ring": "MONO Grooming: Remove ring",
+    "remove_point": "MONO Grooming: Remove shell point",
+    "add_sheet": "MONO Grooming: Add sheet",
+    "length": "MONO Grooming: Sheet length",
+    "mirror_x": "MONO Grooming: Mirror X",
+    "symmetric": "MONO Grooming: Make symmetric",
 }
 SHELL_PART_WIDTH_CM = (0.2, 10.0)   # a part's width (cm)
 # Tilt (the Edit points redesign, the user 2026-11-30; plan "Spikes S1-S4 run ... and the user's answers"): at a

@@ -176,14 +176,15 @@ def test_any_state_switch_never_raises():
             shown = _show(v, shown, rec)
 
 
-def test_the_cap_tools_rows_go_up_through_hud_plan():
-    """D2 (lead 105, 2026-12-12): the Cap tool's hint box replaced Edit points' and its values keep to its own ids."""
-    from tools.fx.grooming import cap_tool as ct
+def test_the_shell_tools_rows_go_up_through_hud_plan():
+    """D2 rule, L2's Shell tool (lead 105, 2026-12-12): its hint box replaces Edit points' and its values keep to its
+    own ids."""
+    from tools.fx.grooming import loft_tool as lt
     rec = pk.ToolRecord()
     rec.tool, rec.step = pk.TOOL_SELECT, pk.STEP_SELECT
-    cap = ct.hud_template(True)
-    values = {"cap": "Cap 1", "key": "hover a ring", "part": "none", "locks": "x"}
+    cap = lt.hud_template("edit")
+    values = {"shell": "Cap 1", "pick": "none", "locks": "x"}
     template, kept, on_screen = pk.hud_plan("mono_grooming_points", "mono_grooming_points",
                                             pk.hud_template(rec.tool, rec.step), rec, values, cap)
-    assert template == cap and on_screen == cap and "locks" not in kept and kept["cap"] == "Cap 1"
+    assert template == cap and on_screen == cap and "locks" not in kept and kept["shell"] == "Cap 1"
     assert pk.hud_plan("mono_grooming_points", "mono_grooming_points", cap, rec, values, cap)[0] is None

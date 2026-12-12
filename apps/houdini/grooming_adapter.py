@@ -42,9 +42,9 @@ from apps.houdini.grooming_effects import (  # noqa: F401  (v0.3 B3: the panel's
     effects_outline_remove, effects_outline_set, effects_remove, effects_section, effects_set, effects_solo,
     effects_solo_ids, effects_view, effects_view_id,
 )
-from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells, D2: the panel's and the Cap tool's writes)
-    add_cap, delete_shell, duplicate_shell, mirror_shell, rename_shell, set_cap, set_part_stroke, shell_lock_ids,
-    shells_of,
+from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells: the panel's and the Shell tool's writes)
+    add_cap, add_sheet, delete_shell, duplicate_shell, make_symmetric, mirror_shell, rename_shell, set_cap, set_loft,
+    set_mirror, set_part_stroke, set_sheet_length, shell_lock_ids, shell_mesh, shells_of,
 )
 from tools.fx.grooming import config, logic, model, shade_ramp
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
