@@ -1669,7 +1669,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   28.14 (t184 31.19), bangs 8.03 (9.69), back 14.32, guard 2.0 mm; D4 on the migrated cap: hair_bang_11 max 2.19 cm
   (3/4) / 1.42 (front), 0 under the scalp. Found: older shell code converts mm as mm/1000*cm/100 (right only at 100
   cm a unit): fixed in #130 (566115c): one helper pair `shells.mm_per_unit` / `unit_per_mm` on every shell path, 4
-  pytests at 1 cm a unit, 1690 pass, Helen's 52 accept checks unchanged to the digit. Trạng thái: L1 ◐ PR #130 ready.
+  pytests at 1 cm a unit, 1690 pass, Helen's 52 accept checks unchanged to the digit. PR #130 merged ac686f7 (the
+  user); L2 (Loft tool, mockup A cage) sent to 126. 127 sent 3 shade-ramp mockups (B recommended), waiting on the
+  user's pick in 127. Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ◐ 127 (mockups).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
