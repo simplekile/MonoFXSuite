@@ -1726,7 +1726,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   i5 / i6 / i15 12/13, the fail `i5_sides_of_helen` as 091's (P8 rule 17 l / 18 r / 26 x against the hand list
   27 / 25 / 9, 29 of 61 differ; P8 still open); i15 passes with input 1 never wired; Blender -b names exact, W4b
   import 103/103; helen_edited groom / mesh USDs byte-equal to main. Not run: GUI, item 1 on this build.
-  Trạng thái: W4 ◐ PR #135.
+  PR #135 merged 53866ee (the user: "Merge + giao W5"). P8 (sides) is still the user's pick before the first real
+  publish: the sides freeze with the bone names.
+  Trạng thái: W4 ✅ 53866ee.
+- **2026-12-12, W5 network to 130 (`local_…` in the sidebar, "130 · DCC · Làm W5 network shot").** 094's network is on
+  `claude/fervent-tu-cb02f6` (9fddd323 network, 8323d9a6 WIP + its block in 5.5); 130 lands it on main (53866ee+),
+  re-runs the shot accept on the s_anim scenes (sh025, sh020), explains the two frame-varying faults, fills the
+  per-kind root-zone table, one PR. 094's four choices made without the lead go to the user with the report.
+  Trạng thái: W5 ◐ 130.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
