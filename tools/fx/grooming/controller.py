@@ -2412,7 +2412,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     """Wire the Qt panel's events to the controller."""
     ui.on("select", controller.select)
     for _ev in ("shell_pick", "shell_eye", "shell_layer_step", "shell_rename", "shell_duplicate", "shell_mirror",
-                "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit"):   # D2: hair shells
+                "shell_delete", "shell_select_locks", "shell_add_cap", "shell_edit", "shell_add_sheet"):   # D2 / D3: hair shells
         ui.on(_ev, getattr(controller, _ev))
     ui.on("pick_cell", controller.pick_cell)            # A5 (note 63): a lock row's Skin / Guide cell
     ui.on("select_in_stack", controller.select_in_stack)

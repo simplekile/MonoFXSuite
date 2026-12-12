@@ -3211,3 +3211,28 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The hint box and the prompt line are the Cap tool's (`cap_tool.hud_template` / `hud_values` / `prompt_text`,
     `grooming_cap_state.hud`), sent by the points state's one `_hud_send` through `pk.hud_plan(..., want=)`; they read
     "Edit points: pick locks". NOT CHECKED IN THE GUI.
+- Hair shells, D3 Make a sheet (124, 2026-12-12; pure `sheet_tool.py`, viewport `apps/houdini/grooming_sheet_state.py`,
+  writes `grooming_shells.add_sheet` / `set_sheet`; pytest `tests/test_grooming_sheet_tool.py`, hython
+  `accept_shells.py --only sheet`, sandbox `t188_sheet_d3/`):
+  - The Sheet tool is the Cap tool's mode with `CAP["kind"]` "sheet" (`cap_state.enter(node, sid, kind)`,
+    `points_state.enter_sheet`); `mouse` / `key` / `hud` / `redraw` hand over to `grooming_sheet_state` while it is on.
+    Panel: "+ Sheet" is live (`shell_add_sheet`), a sheet row's Edit opens the Sheet tool, Properties by
+    `sheet_tool.sheet_properties`.
+  - Gestures: drag across the scalp = the line (`line_from_stroke`: ends + the stroke's arc middle, snapped onto the skin
+    by the write), then drag down = the length (`first_bottom`: the line moved by the drag, one step "Add sheet", named
+    by place: Bangs / Back / Left side / Right side, a number when taken). Corners and the length point move by what
+    the mouse moved on the view plane through the point (`plane_at` = unproject at the point's depth), never to a
+    surface under the mouse; a bend handle moves along the sheet's flat normal by the screen slope of 1 cm there
+    (`push_slope`, `push_slide`; a normal seen end-on does not move). Ctrl + drag down from a sheet's line makes
+    another sheet on that line (`add_sheet(line=<sheet id>)`). Each drag is one undo step; Esc drops the drag, then a
+    pending line, then ends the tool.
+  - "Out" of a sheet (`SheetMesh`, the bend's +) is now LEVEL away from the head's vertical axis through `centre`: the
+    sum over the whole sheet against `G - centre` flipped with the centre's height on a sheet hanging down the back
+    (Helen's outer back sheet read "out" into the body with the adapter's centre, 7 cm lower than t184's). t184's outer
+    bend (2, -6, -11, -3.5) was fitted with the flipped normal: in today's sign it is (-2, 6, 11, 3.5). The bent
+    normal is kept on the flat normal's side.
+  - Acceptance (Helen copy t183): two back sheets from gestures only (stub viewer, orthographic views rotated about y;
+    corners land within 0.5 mm of where they were dragged, bend handles within 0.05 cm of the push asked), back p95
+    13.72 mm against t184's 13.77. The line is snapped onto the skin: t184's nape middle was 3.3 cm off it (clicked by
+    eye from the hair), so t184's handles on the snapped line give 19.27 mm; the accept fits the handles in 5 mm steps
+    (the artist's eye) and drags them there. 44/44 accept checks pass.

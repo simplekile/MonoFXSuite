@@ -3,7 +3,7 @@ MONO Grooming panel, hair shells (D2, docs/plans/grooming_hair_shell_draw.md; mo
 2026-12-12): the view's part. `ui.GroomingUI` builds the section above LOCKS and calls `show_shells`; events go back
 through `ui._fire` (the controller's `shells_panel.ShellsMixin` answers). No data is kept here.
 
-  - SHELLS head: the caps label, "+ Cap" (enters the Cap tool), "+ Sheet" (D3: dimmed, its tooltip says so);
+  - SHELLS head: the caps label, "+ Cap" (enters the Cap tool), "+ Sheet" (enters the Sheet tool, D3);
   - one row a shell, painted (as the lock tree, one background, a hairline under each row): the eye at the left edge
     (drawn in the viewport or not: view state), the kind's icon, the name, the lock count and the layer readout in
     one right-hand column; a sheet made from another's line sits indented under it. A click picks the shell (again:
@@ -37,7 +37,8 @@ LUCIDE.update({
 KIND_ICON = {"cap": "shell-cap", "sheet": "shell-sheet"}
 KIND_TIP = {"cap": "Cap: a dome over the scalp from its crown", "sheet": "Sheet: a surface hanging from a line"}
 ADD_CAP_TIP = "Add a cap: click its crown on the scalp, then drag its rings for their height (the Cap tool)"
-ADD_SHEET_TIP = "Add a sheet: comes with the Sheet tool (D3)"
+ADD_SHEET_TIP = ("Add a sheet: drag its line across the scalp, then down to its length; corners spread it, dots bend it"
+                 " (the Sheet tool)")
 ROW_PX = 28
 INDENT_PX = 16
 
@@ -192,8 +193,7 @@ class _ShellList(QWidget):
             a.triggered.connect(lambda: self.ui._fire(event, *args) if event else self.rename(i))
             return a
 
-        if r["kind"] == "cap":
-            add("pencil", "Edit in the Cap tool", "shell_edit", sid)
+        add("pencil", "Edit in the Sheet tool" if r["kind"] == "sheet" else "Edit in the Cap tool", "shell_edit", sid)
         add("text-cursor-input", "Rename", None, shortcut="F2")
         add("copy", "Duplicate", "shell_duplicate", sid)
         add("flip-horizontal", "Mirror in X", "shell_mirror", sid)
@@ -277,7 +277,7 @@ def build_shells(ui) -> QWidget:
     sheet.setIcon(K._crisp_icon("plus", z.px(14), ACCENT))
     sheet.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     sheet.setAutoRaise(True)
-    sheet.setEnabled(False)
+    sheet.clicked.connect(lambda: ui._fire("shell_add_sheet"))
     sheet.setToolTip(ADD_SHEET_TIP)
     sheet.setAccessibleName("Add a sheet")
     for b in (cap, sheet):   # TEXT_PRIMARY, the "+" in the accent: ACCENT text on the hover fill is under 4.5:1

@@ -3587,6 +3587,14 @@ def enter_cap(node, shell_id=None) -> bool:
     return _cap().enter(node, shell_id)
 
 
+def enter_sheet(node, shell_id=None) -> bool:
+    """D3: the Sheet tool on this node (the Cap tool's mode, kind "sheet"); `shell_id` the sheet to edit, None: drag a
+    new line."""
+    if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
+        exit_tool("Sheet tool", leave_viewer=False)
+    return _cap().enter(node, shell_id, kind="sheet")
+
+
 def enter_draw(node) -> bool:
     """Draw lock on this node. True when the viewer was asked to enter the node's state."""
     return _enter(node, pk.TOOL_DRAW, [])

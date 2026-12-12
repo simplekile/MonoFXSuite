@@ -117,6 +117,37 @@ def test_add_cap_without_the_state_says_so():
     assert "not installed" in v.messages[-1][0] and not a.writes
 
 
+def test_add_sheet_and_edit_a_sheet_enter_the_sheet_tool():
+    """D3: "+ Sheet" and a sheet row's Edit go to the Sheet tool (the Cap tool's mode, kind "sheet"); a cap's Edit
+    stays the Cap tool's."""
+    import types
+
+    from tools.fx.grooming import cap_tool
+    a, v, c = _ctl()
+    went = []
+    a.points_state = types.SimpleNamespace(enter_cap=lambda node, sid: went.append(("cap", sid)) or True,
+                                           enter_sheet=lambda node, sid: went.append(("sheet", sid)) or True)
+    cap_tool.VIEW.picked = 5
+    c.shell_add_sheet()
+    assert went[-1] == ("sheet", None) and cap_tool.VIEW.picked is None
+    cap_id, sheet_id = v.shells[0][0]["id"], v.shells[0][1]["id"]
+    c.shell_edit(sheet_id)
+    assert went[-1] == ("sheet", sheet_id)
+    c.shell_edit(cap_id)
+    assert went[-1] == ("cap", cap_id) and not a.writes
+
+
+def test_a_picked_sheet_shows_its_properties():
+    a, v, c = _ctl()
+    from tools.fx.grooming import cap_tool
+    cap_tool.VIEW.picked = v.shells[0][1]["id"]
+    try:
+        rows = dict(c.shell_props())
+    finally:
+        cap_tool.VIEW.picked = None
+    assert rows["Length"].endswith("cm") and "Line" in rows
+
+
 def test_the_section_in_the_panel(app, prefs):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest

@@ -2,7 +2,7 @@
 Cap tool makes it (a crown click, ring drags, a part stroke: the adapter calls the state makes), each gesture one undo
 step, the cap giving t184's numbers, and no hair regrown by a shell write.
 
-    hython accept_shells.py <suite> <scene> <out_dir> [--only cap,undo,ops]
+    hython accept_shells.py <suite> <scene> <out_dir> [--only cap,undo,ops,state,sheet]
 
 <scene> is a copy of the Helen grooming scene in the sandbox (t183's `helen_t183.hiplc`). Writes <out_dir>/accept.json
 ({item, pass, value, limit} per check, `passed`). Read the JSON, not the exit code.
@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state"}
+ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state", "sheet"}
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -337,6 +337,193 @@ if "state" in ONLY:
     C.add("state_hint_box_is_the_caps", t["desc"] == "Cap" and v.get("cap") == sh.name and "Cap" in prompt
           and "pick locks" not in str(t).lower(), {"desc": t["desc"], "values": v}, "the Cap tool's rows")
     cs.CAP["node"], cs.CAP["session"] = "", None
+
+# ------------------------------------------------------------------------------------------------ sheet (D3)
+if "sheet" in ONLY:
+    # Helen's two back sheets from the Sheet tool's gestures only (t184's clicks: the nape stroke, a drag down, the
+    # corners; Ctrl + drag from the line for the second; then the bend handles), through a stand-in for the viewer
+    # state with orthographic views (screen = rotated x, y x 1000 px); what the artist does with the mouse, never
+    # the record typed in. Then the back locks' spread on the sheets, as t184 measured it: at most 13.77 + 1 mm.
+    # The stroke lands on the skin: t184's nape middle was 3.3 cm off it (its clicks were by eye from the hair), so
+    # t184's handles do not fit this line (19.3 mm). Where the artist would drag the handles until the hair lies on
+    # the sheets, a fit stands in (as t184's own `fit_bend`: 5 mm steps), and the handles are dragged there.
+    from apps.houdini import grooming_cap_state as cs, grooming_points_state as ps, grooming_sheet_state as ss
+    from tools.fx.grooming import sheet_tool as stl
+
+    NAPE = [[-0.065, 1.61, 0.012], [0.0, 1.597, -0.006], [0.065, 1.61, 0.012]]
+    OUTER = [[-0.30, 1.06, -0.46], [0.0, 1.03, -0.54], [0.30, 1.06, -0.46]]
+    INNER = [[-0.345, 1.00, -0.19], [0.0, 1.18, -0.41], [0.345, 1.00, -0.19]]
+    BEND_T = [0.2, 0.4, 0.6, 0.8]
+    # t184's handles fitted and rounded to 5 mm (cm along the normal, + = out: back for these sheets). t184 fitted the
+    # outer sheet with its normal into the body (2, -6, -11, -3.5); "out" is level away from the head since D3
+    BEND_OUTER = [-2.0, 6.0, 11.0, 3.5]
+    BEND_INNER = [-2.5, 1.5, 6.5, 6.0]
+    BACK_T184 = 13.77
+
+    def rot_y(deg):
+        a = np.radians(deg)
+        return np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+
+    class View:
+        def __init__(self):
+            self.node, self.unit, self.cur = node, U, None
+            self.R = np.eye(3)
+
+        def _matrix(self):
+            M = np.zeros((4, 4))
+            M[:3, 0], M[:3, 1], M[:3, 2] = self.R[0] * 1000.0, self.R[1] * 1000.0, self.R[2]
+            M[3, 3] = 1.0
+            return M, (1000, 1000)
+
+    said = []
+    ps._say = lambda text, important=False: said.append(text)
+    cs.redraw = lambda state: None
+    ss.redraw = lambda state: None
+    v = View()
+    FRONT, SIDE, QUARTER = np.eye(3), rot_y(-90.0), rot_y(-60.0)      # SIDE: from +x (screen x = -z)
+    cs.CAP["node"], cs.CAP["kind"], cs.CAP["session"] = node.path(), "sheet", stl.SheetSession(U)
+    ct.VIEW.picked = None
+    s = ss.session()
+
+    def scr(P):
+        return cs.project(v)(np.atleast_2d(P))[0][0]
+
+    def gesture(press_at, path, sh, ctrl=False, slope_fn=None):
+        """Press at a screen point, move along `path` (screen points), release; (action, undo labels added)."""
+        before = labels()
+        handles, line2d = ss.screen(v, sh) if sh is not None else ((), None)
+        act = s.press(sh, tuple(press_at), None, handles, line2d, ss.plane_at(v), ss.line_of(v, sh) if sh else None,
+                      ctrl=ctrl)
+        cs._do(v, act)
+        drag = dict(s.drag or {})
+        for m in path:
+            s.move(sh, tuple(m), None, slope_fn)
+        cs._do(v, s.release(sh))
+        after = labels()
+        return drag, after[: len(after) - len(before)]
+
+    def picked():
+        return ss.picked(v)
+
+    def corner_to(j, target):
+        """Drag handle j to the target in two views in turn (the drag moves it on each view's plane)."""
+        for R in (FRONT, QUARTER, FRONT, QUARTER, FRONT, SIDE):
+            v.R = R
+            sh = picked()
+            here = np.asarray(sh.bottom[j], float)
+            if np.linalg.norm(here - target) * U < 0.01:
+                break
+            a, b = scr(here), scr(target)
+            drag, _added = gesture(a, [a + (b - a) * k / 6 for k in range(1, 7)], sh)
+            if drag.get("kind") != "point" or drag.get("j") != j:
+                return None
+        return float(np.linalg.norm(np.asarray(picked().bottom[j], float) - target) * U)
+
+    def bend_to(i, want):
+        v.R = SIDE
+        sh = picked()
+        sl = ss.slope(v, sh)
+        handles, _l = ss.screen(v, sh)
+        a = handles[3 + i]
+        g = sl(i, sh.bend)[1]
+        end = a + g * (want - stl.push_of(sh.bend, i))
+        drag, added = gesture(a, [a + (end - a) * k / 8 for k in range(1, 9)], sh, slope_fn=sl)
+        if drag.get("kind") != "bend" or drag.get("i") != i:
+            return None, added
+        return abs(stl.push_of(picked().bend, i) - want), added
+
+    t0 = time.perf_counter()
+    # 1. the line: a stroke across the nape (the points the ray hits on the skin, snapped onto it by the write)
+    v.R = FRONT
+    stroke = shells.curve_through(NAPE, np.linspace(0, 1, 30))
+    act = s.press(None, tuple(scr(stroke[0])), stroke[0])
+    for p in stroke[1:]:
+        s.move(None, tuple(scr(p)), p)
+    act = s.release(None)
+    C.add("sheet_line_waits_for_its_length", s.pending is not None and act["write"] is None,
+          None if s.pending is None else [[round(c, 4) for c in p] for p in s.pending], "the line, nothing written")
+    # 2. drag down to the length (seen from the side: the length point goes down and back)
+    v.R = SIDE
+    a, b = scr(s.pending[1]), scr(OUTER[1])
+    _drag, added = gesture(a, [a + (b - a) * k / 6 for k in range(1, 7)], None)
+    outer = picked()
+    step_ok("sheet_drag_down_adds_one", added, "add_sheet")
+    C.add("sheet_named_by_place", outer is not None and outer.name.startswith("Back"),
+          None if outer is None else outer.name, "Back")
+    # 3. corners out to the outer tips, 4. the bend handles
+    gaps = [corner_to(j, np.asarray(OUTER[j], float)) for j in (0, 1, 2)]
+    C.add("sheet_corners_follow_the_hand", all(g_ is not None and g_ < 0.05 for g_ in gaps), gaps,
+          "each corner where it was dragged, within 0.5 mm (cm), off the head")
+    # 4. another sheet from the same line: Ctrl + drag down from it
+    v.R = SIDE
+    sh = picked()
+    _h, line2d = ss.screen(v, sh)
+    a = line2d[len(line2d) // 2]
+    b = scr(INNER[1]) + (a - scr(ss.line_of(v, sh)[1]))
+    drag, added = gesture(a, [a + (b - a) * k / 6 for k in range(1, 7)], sh, ctrl=True)
+    inner = picked()
+    C.add("sheet_ctrl_drag_shares_the_line", drag.get("kind") == "new" and inner is not None
+          and inner.id != outer.id and inner.line == {"of": outer.id} and len(added) == 1,
+          None if inner is None else {"line": inner.line, "steps": added}, "a second sheet on the first's line")
+    gaps = [corner_to(j, np.asarray(INNER[j], float)) for j in (0, 1, 2)]
+    C.add("sheet_second_corners", all(g_ is not None and g_ < 0.05 for g_ in gaps), gaps, "as dragged, cm")
+    # 5. the back locks on the two sheets: each lock on the one it lies closer along (t184's `back_err`)
+    data = ga.read_data(node)
+    groups = {lk.id: lk.group for lk in data.locks}
+    back = [P for lid, P in spines().items() if groups.get(lid) == "hair_back"]
+    centre = gs._centre(gs.scalp_mesh(node)[0])
+    lines = [ss.line_of(v, picked()), ss.line_of(v, picked())]
+    bottoms = [data.shell(outer.id).bottom, data.shell(inner.id).bottom]
+
+    def back_p95(meshes):
+        p95s = []
+        for P in back:
+            best = None
+            for m in meshes:
+                _s, _t, h, off = m.coords(P)
+                k = ~off
+                if k.sum() < 3:
+                    continue
+                e = np.percentile(np.abs(h[k] - np.median(h[k])), 95)
+                best = e if best is None else min(best, e)
+            p95s.append(60.0 if best is None else best)
+        return float(np.median(p95s)), len(p95s)
+
+    def made(b8):
+        return [shells.SheetMesh(lines[k], bottoms[k], [[t, x] for t, x in zip(BEND_T, b8[4 * k:4 * k + 4])],
+                                 centre=centre, cm_per_unit=U) for k in (0, 1)]
+
+    t184_handles = back_p95(made(BEND_OUTER + BEND_INNER))[0]
+    b8, best = list(BEND_OUTER + BEND_INNER), back_p95(made(BEND_OUTER + BEND_INNER))[0]
+    for step_cm in (2.0, 1.0, 0.5):                                   # the artist's eye: 5 mm steps at the end
+        moved = True
+        while moved:
+            moved = False
+            for i in range(8):
+                for sgn in (1.0, -1.0):
+                    c = list(b8)
+                    c[i] = round(c[i] + sgn * step_cm, 3)
+                    sc = back_p95(made(c))[0]
+                    if sc < best - 1e-6:
+                        b8, best, moved = c, sc, True
+    # 6. the bend handles dragged to where the eye put them
+    ct.VIEW.picked = outer.id
+    bends = [bend_to(i, w) for i, w in enumerate(b8[:4])]
+    ct.VIEW.picked = inner.id
+    bends += [bend_to(i, w) for i, w in enumerate(b8[4:])]
+    C.add("sheet_bend_handles_follow_the_hand", all(b_[0] is not None and b_[0] < 0.05 for b_ in bends),
+          {"asked_cm": b8, "off_cm": [None if b_[0] is None else round(b_[0], 3) for b_ in bends]},
+          "each handle within 0.05 cm of the push asked")
+    C.add("sheet_each_drag_one_step", all(len(b_[1]) == 1 and b_[1][0].startswith(config.UNDO_SHELL["bend"])
+                                          for w, b_ in zip(b8, bends) if w != 0.0), [b_[1] for b_ in bends],
+          "one step a handle moved: " + config.UNDO_SHELL["bend"])
+    C.add("sheet_gestures_s", True, round(time.perf_counter() - t0, 2), "report")
+    data = ga.read_data(node)
+    got, n = back_p95([gs.mesh(node, outer.id, data), gs.mesh(node, inner.id, data)])
+    C.add("sheet_back_p95_as_t184", got <= BACK_T184 + 1.0,
+          {"locks": n, "p95": round(got, 2), "with_t184s_handles": round(t184_handles, 2)},
+          f"<= {BACK_T184} + 1 mm (t184)")
+    cs.CAP["node"], cs.CAP["session"], cs.CAP["kind"] = "", None, "cap"
 
 C.write(done=True)
 print("passed" if all(i["pass"] is not False for i in C.items) else "FAILED", [i["item"] for i in C.items
