@@ -2201,8 +2201,8 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   so its numbers hold; every point's vertices agree (u 1 = 0), as the per-point `groom_id` of the anim cache (P5 after
   S-ORDER) needs. Texturing `uv` as made_mesh. cos / sin only through `det_cossin`. Excluded locks are left out.
   Slots: a lock in the record keeps its slot and R x S; others get provisional slots from `RigRecord.next_slot()` (0
-  without a record) in lock id order, frozen by the publish that writes the record (W3 / W4). Publish does not write
-  the rig mesh yet (W4). Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the
+  without a record) in lock id order, frozen by the publish that writes the record (W3 / W4). Publish writes it inside
+  the rig USD / FBX (W4). Checks: `tests/test_grooming_rig_mesh.py`; hython sandbox `tests/t137_w2/` (`check4.py` the
   item-4 edits, `run2.sh` two processes, `compare2.py`, `final_probe.py` cells / facing / cost, `run_out12.sh` outputs
   1 / 2 against the eq-base).
 - Hair rig logic (v0.4 W3, `rig.py`, no hou; plan block "W3 logic"): names, count, side, slot, R / S and the Z side are
@@ -3478,3 +3478,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - `loft_tool.guard_path` (with `guarded_grid(start=)` in every drag): a move is cut where it first goes under the
     guard over the scalp (`GUARD_PATH_STEPS` 64, then bisection). The 3-pass lift alone let a point pushed through the
     head come out on the far side, past the hairline, unheld (the test dome: 25 cm in, 52 mm under).
+- Hair rig export at Publish (v0.4 W4, plan block "W4 export"; `rig_usd.py`, `grooming_rig.export_files`, node
+  `PUBLISH_RIG_FBX`): P2's refusal comes before anything is written; the three files ride the publish's StagedFiles.
+  The rig USD is our own writer (Houdini's UsdSkel needs S-SKEL's fixes), faces reversed whole so the FBX and the USD
+  give Blender the same loops. The point-order table hashes the faces a shot's SOP holds after the anim round trip
+  (`faces_after_anim`: each face from its last corner), not the rig mesh's: check any change to face order with
+  `accept_w4_table.py` on a real Blender anim cache. Each lock's mesh is named after its chain base (`cook_weights`),
+  so only Rename bones renames it. ROP FBX Character Output needs `cliprangemode` off for a rest pose.

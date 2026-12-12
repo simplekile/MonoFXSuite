@@ -1048,6 +1048,89 @@ files, nothing published.
   re-imports onto an existing rig: same names keep their keys; new chains are added; gone chains handled per P10.
   bpy-free logic in a module with pytest; checked with `blender -b`.
 
+#### W4 export (091, 2026-12-07; branch `claude/grooming-v04-w4-export-361837`, from the lead at 9edde0a)
+
+Files: `tools/fx/grooming/rig_usd.py` (new, the UsdSkel writer: arrays pure, pxr only in `write`), `rig.py`
+(`rig_map_text`, `chains_view`, `point_table_of`; `from_json` reads them back), `config.py` / `logic.py` (file names,
+`publish_rig_paths`), `apps/houdini/grooming_rig.py` (`export_meshes`, `export_files`, `has_export`; `cook_weights`
+names each lock's mesh after its chain's base), `grooming_adapter.publish`, `build_hda.py` (`PUBLISH_RIG_FBX` in
+`_rig_bones_net`, hidden parm `publish_rig_fbx_path`; W1's measure / per-lock regions not touched), HDA rebuilt.
+Checks: `tests/test_grooming_rig_export.py` (16), `tests/houdini/grooming/accept_v04_rig_publish.py` /
+`accept_v04_rig_fail.py` / `accept_w4_truth.py` / `accept_w4_table.py`, `tests/blender/accept_hair_rig_export.py`,
+accept_v04 steps i5 / i6 (their NOT_HERE rows removed); sandbox `tests/t143_w4/`.
+
+- **Publish** (nodes built before W4 publish as before, no rig): before anything is written, P2:
+  `rig.publish_refusal(scene copy, rig.last_rig_map(publish folder))`; a refusal is the result line and writes
+  nothing. Then, with the groom and mesh USDs, through the same `StagedFiles`: `<asset>_grooming_rig.usd`,
+  `<asset>_grooming_rig.fbx` and `_grooming/rig_map.json` of `rig.next_record` at the real version (the dry run's record,
+  checked against RIG_SKEL's joint names). `grooming_data.json` holds the scene as it is after the publish (the record
+  frozen, `rig_pending` empty); after the commit the scene's copy is set to it in one undo step "MONO Grooming: Publish
+  vNNN (hair rig record)". The result line adds "hair rig N new, N frozen, N gone, N renamed". A version folder holding
+  any of the five files is refused and names the file.
+- **Rig USD** (our own writer, S-SKEL's fixes built in): `/hair_rig` SkelRoot (default prim), `/hair_rig/skeleton`
+  with joint paths (`.` -> `_`), `jointNames` = the real names, bind = world rest, rest = local rest, no guide purpose,
+  not invisible; one Mesh a lock, `/hair_rig/<chain base>` (the name the FBX gives it too), right-handed, every face
+  reversed (`usd_faces`: the loops the FBX gives Blender, so either file gives the same anim publish), `st` (the
+  texturing `uv`) and `groom_id` texCoord2f faceVarying, `lock_id` int vertex, skel joint indices / weights (vertex,
+  two influences, heaviest first), `geomBindTransform` identity, metersPerUnit = unit_cm / 100, Y up. A point with no
+  weight, over two influences or weights off 1 refuses the publish. Gone chains are in both files at their last rest,
+  unweighted (W4b lists them from `rig_map.json`).
+- **FBX**: `kinefx::rop_fbxcharacteroutput` on RIG_SKIN / RIG_SKEL / RIG_SKEL, Remove Scaling from Joint Transforms
+  and Convert Units on, `cliprangemode` off (any other value fails: "Missing clipinfo detail attribute").
+- **rig_map.json** = `rig.to_json` + `chains` (W4b's form: per chain `lock_id`, `name`, `side`, `gone`, names as
+  `controls` / `deform` / `end`; `from_json` refuses chains that disagree with the record) + `point_table`
+  (`shot.point_table`, keyed by mesh name; `RigLock.points` stays None). **How the hash is made sure:** the table hashes
+  the faces a shot's SOP will hold, not the rig mesh's: `rig_usd.faces_after_anim` (each face from its last corner).
+  Measured chain: Houdini face [a, b, c, d] -> FBX -> Blender loops [d, c, b, a] -> the add-on's anim cache as they are
+  -> Houdini's USD Import (reverses each face from its first vertex) -> [d, a, b, c]. Checked end to end on W4's own
+  files (accept_w4_table.py on the Blender anim caches): Helen v001 61 / 61 meshes and v003 60 / 60 with the same
+  count and topology hash, FBX and USD path alike, and `shot.match` gives every lock MATCHED both by `groom_id` and by
+  the table alone. Before `usd_faces` reversed whole faces (Houdini's own USD export's [a, d, c, b]) the USD path gave
+  0 / 61.
+- **Numbers** (head 9edde0a + this work, Helen `helen_v01`, rest pose, no frames; cm):
+  - item 5 (three publishes: v001; then rename hair_bang_01, lengthen hair_back_01 65.4 -> 98.0 cm, draw a lock,
+    exclude hair_base_01 -> v002; Rename bones on the renamed lock, delete the drawn lock -> v003): names, counts and
+    sides equal to v001's for 60 / 60 kept chains at v002 and 59 / 59 at v003 (the renamed chain changes only at v003,
+    by Rename bones, listed as `["hair_bang_01.l", "hair_fringe_renamed.l", "v003"]`); the lengthened chain keeps 10
+    joints; joints on the edited guide at equal arc length 2.3e-14 cm; end joints in USD and FBX 61 / 62 / 62 (one a
+    chain, gone ones too), none in Blender; 3 group bones for 3 groups; P2 refuses a v002 copy at v004 and writes
+    nothing. Publish 19.9 s (v001, a first cook) / 7.3 / 9.5 s; FBX 7.6 MB.
+  - item 5 sides: **FAIL**, P8's rule gives 17 l / 18 r / 26 x, the hand-made list 27 l / 25 r / 9 x, 29 of 61 locks
+    differ (`tests/houdini/grooming/helen_v01_sides_hand.json`; pictures and candidate rules in the shared note
+    `w4_helen_sides.md`). Not changed: the lead or the user decides P8 before a real publish freezes the sides.
+  - item 6 (Blender 5.2.2 `-b --factory-startup`, W4b's import; Houdini's Joint Deform for the pose,
+    `c_hair_root.x` and `c_hair_back_01_03.l` at 30 deg): names 796 / 796 (v001) and 816 / 816 (v003, gone chains in),
+    parents all, weights max diff 0 (both float32 of one source), heads 5.2e-5 (FBX) / 1.3e-5 (USD), rest points
+    5.8e-5 / 3.8e-5, posed 9.8e-5 / 8.2e-5 (v003: 1.4e-4 / 1.1e-4); `usdchecker` clean on v001-v003; Joint Deform
+    against a numpy LBS of the same pose 4.2e-5.
+  - StagedFiles cases for the three new files (rig USD disk full, FBX ROP failing after part of its file, rig_map
+    failing, disk full on the FBX's rename, the rig USD's final name appearing meanwhile, a rig FBX in the way): each
+    refused, 0 files of the publish left, v001 byte-equal, the scene's copy and pending list unchanged; v002 then
+    publishes clean.
+  - accept_v04 `--only i5,i6`: 11 / 12 PASS, the one FAIL is the sides. accept_v03 eq against `det_base_ffeb23c`:
+    21 / 0 FAIL. pytest 2266 passed / 13 skipped.
+- **Item 15, the publish part** (accept_v04 step `i15`, row `i15_publish_groom_and_rig`;
+  `tests/houdini/grooming/accept_v04_drawn_publish.py`): a new MONO Grooming node in place of Helen's
+  (`helen_v01`), scalp wired, four locks drawn along four of Helen's guides, never Detected, Publish v001, then the same
+  truth / Blender / point-table / usdchecker as item 6. The row judges the run with input 1 **never wired**; the run
+  with the mesh wired and no mesh lock is shown beside it (the lead's ask until W1's `hair_wired` is in).
+  Head 9edde0a + this work, rest pose, no frames, cm:
+  - mesh wired, no mesh lock: Publish OK in 5.9 s, all 7 files (groom, mesh, rig USD, FBX, grooming_data, publish,
+    rig_map); 4 chains, one a drawn lock (l 10 joints, r 11, x 4, x 5), 66 joints, 4 end joints, 4 meshes in the USD
+    and the table; the scene's copy = the record; outputs 0-3 hold 4 / 3,360,123 / 1,568 / 776 points; Blender 62
+    bones, weights 0, heads 3.0e-5 (FBX) / 1.3e-5 (USD), rest 4.0e-5 / 2.6e-5, posed 1.6e-4 / 2.1e-4; table 4 / 4 same
+    topology on both paths, every lock MATCHED by `groom_id` and by the table; usdchecker clean. **Passes.**
+  - input 1 never wired: **FAIL until W1's fix**: the node errors at `rest_frame_hair` ("Not enough sources
+    specified", spreading to IN_HAIR, pieces...), Publish says "failed, nothing written" and leaves 0 files. Nothing
+    in W4's export depends on the hair mesh; re-run `--only i15` once 083's `hair_wired` is in the lead.
+  - For W1 (scene side, not W4's): the wired drawn-only groom publishes 95,417 strands for 4 drawn locks and
+    warns "61 locks are not in the groom data yet: press Detect locks".
+- **Not tested:** a GUI publish (panel strip, undo of the record step in the GUI); a scene in another unit than
+  metres; a lock with a tube but no live chain (its points would have no weight: the publish refuses); W5's network
+  reading these files (it is not built: the table is keyed by the mesh name, the last element of the anim cache's
+  prim path); the anim publish of a rig re-imported after a rename (mesh names follow the chain base); the FBX
+  imported by anything but Blender 5.2 and Houdini 22; disk cost on a real asset beyond Helen.
+
 ### 5.5 The shot reads the animated made mesh
 
 - **Inputs** of the grooming node in a shot: input 2 the animated rig mesh (the hair's anim publish), input 4 the
@@ -1405,6 +1488,46 @@ those grooms by design, so it is held against main's build instead); a rig on a 
 helen_t193's measured locks; W4 / W5 network / W1 branch work. accept_v04's items 2-14 are still `not_here` rows (no
 wave has turned them into steps), so item 4 runs as check4 above.
 
+### W4 export onto main (2026-12-12; branch `claude/grooming-v04-w4-export-main-b250e0`, from main 5b01f1d)
+
+091's W4 (block "W4 export" in 5.4) brought onto main after the v0.4 port. Sandbox `tests/t195_w4_main/`.
+
+- **How.** 663c841 (export) and 0d4bf8f (item 15 publish step) cherry-picked. Conflicts: `grooming_adapter.py`'s
+  `_KEY_SKIP_PARMS` (main's set plus `publish_rig_fbx_path`), `tools/fx/grooming/CLAUDE.md` and this plan's section 10
+  (both sides kept), the HDA (rebuilt). f9596e4 (no "no save path set" warning) not taken: main already has it
+  (`_usdexport_save_path`, ported in t147). 091's merge plan with 083's item 15 rows (`w4_083_merge_i15.md`) does not
+  apply: main has no `judge_i15` / `test_grooming_i15_no_mesh.py`; main's `hair_wired` (t151) is what 091's unwired
+  run waited for, and it now passes.
+- **One change.** Publish writes the rig only when a lock grows a chain or the scene holds a record
+  (`rig.publish_has_rig`): a groom with no locks published an empty skeleton (0 chains) beside main's files.
+- **A groom never rigged, against main** (`run_cmp.sh`, `pub_cmp.py`, single-threaded, main = `git archive` of
+  5b01f1d): helen_edited (62 locks) publishes the same groom and mesh USDs byte for byte (file and flattened text), plus
+  the rig's three files; grooming_data.json differs only by `rig`, publish.json by `rig_usd` / `rig_fbx` (and the date
+  and sandbox paths). A new node with no locks: the same five files as main, every one byte-equal but publish.json
+  (date, paths); no rig files.
+- **Checks** (hython 22.0.466, Blender 5.2.2), next to 091's:
+  - pytest: 2670 passed, 13 skipped (the whole `tests/`; 091: 2266 / 13 on the old base).
+  - accept_v04 `--only i5,i6,i15` (`run_v04.sh`, out `out_v04/`): **12 / 13 PASS**; the FAIL is `i5_sides_of_helen`,
+    the same as 091's (P8's rule 17 l / 18 r / 26 x, the hand list 27 / 25 / 9, 29 of 61 differ): P8 still to decide.
+    Every other number equals 091's: v002 60 / 60 and v003 59 / 59 chains frozen, the lengthened lock keeps 10 joints
+    (guide 65.4 -> 98.0 cm), joints on the guide 2.3e-14 cm, end joints USD / FBX 61 / 62 / 62, 3 group bones, Rename
+    bones listed `["hair_bang_01.l", "hair_fringe_renamed.l", "v003"]`; names 796 / 816 (v001 / v003), weights 0, rest
+    5.8e-5 (FBX) / 3.8e-5 (USD) cm, posed 9.8e-5 / 8.2e-5 (v003 1.4e-4 / 1.1e-4); usdchecker 0 on v001-v003; the five
+    StagedFiles cases leave 0 files, the rig FBX in the way is refused, v002 then publishes; P2 refuses a v002 copy at
+    v004; point-order table 61 / 61 (v001) and 60 / 60 (v003) meshes, FBX and USD path, every lock MATCHED by
+    `groom_id` and by the table. Publish 24.1 / 8.1 / 8.2 s (091: 19.9 / 7.3 / 9.5).
+  - Item 15 (`i15_publish_groom_and_rig`): **PASS on input 1 never wired** (091: FAIL, waiting for `hair_wired`).
+    4 drawn locks, 568 strands, 7 files, chains l 10 / r 11 / x 4 / x 5 joints; Blender FBX heads 3.0e-5, rest 5.0e-5,
+    posed 1.5e-4 cm; USD 1.3e-5 / 2.6e-5 / 2.1e-4; weights 0; table 4 / 4 both paths; usdchecker 0. The mesh-wired run
+    gives the same rig numbers (95,417 strands).
+  - Blender: every publish's FBX and USD through W4b's import (`accept_hair_rig_export.py`): ALL PASS, names exact;
+    W4b's own `accept_hair_rig_import.py` on this branch: 103 / 103 PASS (as the port).
+- **Not tested:** Houdini's GUI (a publish from the panel, the strip, undo of the record step); accept_v04 item 1 and
+  accept_v03 eq on this build (the publish's groom / mesh USDs were compared against main on helen_edited and an empty
+  node only, not sh020 / sh025); a scene in another unit than metres; W5's network reading these files (not built);
+  the anim publish of a re-imported rig after a rename; any FBX reader but Blender 5.2 and Houdini 22; a groom whose
+  locks are all excluded with no record (pytest only).
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
@@ -1652,6 +1775,14 @@ counted: the production pilot after the release, and any spike that sends a deci
   3 / 9 cm fails only frame-to-frame on four bang locks (32 pairs), every other zone fails the strand-max stretch, from
   the bangs' bending the anim carries. Clean anims for W5 / W7: sandbox `t136_clean_anim/out/<shot>/`
   (`rig_mesh.$F4.bgeo.sc`, `tube_anim.npz`). P7 back to the user (3 / 9 cm, or a zone per lock kind). No push.
+- **2026-12-07, W4 item 15 publish step (091):** same branch, block "W4 export" (item 15). accept_v04 `--only i15`:
+  mesh wired + drawn locks only publishes groom + rig and round-trips (all W4 limits); input 1 never wired fails at
+  `rest_frame_hair` and writes nothing, so the row is FAIL until 083's `hair_wired` is in the lead: re-run then.
+  083's own i15 rows are scene-side; mine is `i15_publish_groom_and_rig`.
+- **2026-12-07, W4 export done (091):** branch `claude/grooming-v04-w4-export-361837` (one commit on 9edde0a), block
+  "W4 export" in 5.4. Publish writes the rig USD, FBX and rig_map.json (with the point-order table) through StagedFiles,
+  P2 refuses first. Items 5 / 6: 11 / 12 PASS; **item 5 sides FAIL** (P8's rule 26 x on Helen against 9 x by hand, 29
+  of 61 differ): decide P8 before the first real publish. accept_v03 eq (`--eq-base det_base_ffeb23c`) 21 / 0 FAIL (sh020's publish now carries the rig, its USDs still equal); pytest 2266 / 13 skipped. No push.
 - **2026-12-07, W3 network + UI done (088):** branch `claude/grooming-v04-w3-bones-2e7229`: 6b548be one record,
   682b20e hair rig network + `apps/houdini/grooming_rig.py`, e6a2764 docs, then the UI half (mockup A, the user's
   pick); block "W3 network + UI" in 5.3. pytest 2130 passed / 12 skipped; accept_v03 eq 21 / 0 FAIL. Not built: the

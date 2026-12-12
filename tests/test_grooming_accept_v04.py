@@ -110,7 +110,8 @@ def test_nothing_may_be_measured_or_rigged_on_open(av):
 
 def test_every_item_of_the_plan_is_named_and_not_here_until_its_wave(av):
     items = av.NOT_HERE
-    assert {int(k.split("_")[0][1:]) for k in items} == set(range(2, 15))
+    assert {int(k.split("_")[0][1:]) for k in list(items) + list(av.STEP_ROWS)} == set(range(2, 16))
+    assert not set(items) & set(av.STEP_ROWS)                        # a wave's rows leave NOT_HERE when it lands
     for name, (wave, limit, what) in items.items():
         assert wave.startswith("W") and limit is not None and what, name
     rows = av.not_here_rows(["i8"])
@@ -147,3 +148,105 @@ def test_the_summary_never_reads_not_here_as_done(av):
     assert av.summary([ok, {"item": "i1_b", "pass": False}])["v04_accepted"] is False
     # a run of some steps only is never the version's acceptance
     assert av.summary([ok], only=["i1"])["v04_accepted"] is False
+
+
+# ---- items 5 and 6 (W4): judged from the runs' JSONs ----------------------------------------------------------------
+
+def _rig_runs(hand_differs=()):
+    v = {"ok": True, "joints_off_guide_cm": [2e-14, "hair_back_01"],
+         "usd": {"end_joints": 61}, "fbx": {"end_joints": 61},
+         "groups": {"bones": ["c_hair_back_grp.x", "c_hair_bang_grp.x"], "lock_groups": ["hair_back", "hair_bang"]}}
+    pub = {"v001": dict(v), "v002": dict(v), "v003": dict(v), "frozen_v002": [60, 60], "frozen_v003_except_A": [59, 59],
+           "A": {"v001": "hair_bang_01_01.l", "v002": "hair_bang_01_01.l", "v003": "hair_x_01.l", "joints": [4, 4],
+                 "renames": [["hair_bang_01.l", "hair_x.l", "v003"]]},
+           "B_joints": [10, 10, 10], "C_gone": [True, True], "edited": {"B_guide_cm": [65.4, 98.0]},
+           "sides": {"locks": 61, "rule": {}, "hand": {}, "differ": list(hand_differs)},
+           "p2_refusal": {"message": "Publish refused: ..."}}
+    case = {"ok": False, "files_left": 0, "v001_same": True, "copy_same": True}
+    fail = {"cases": {k: dict(case) for k in ("a", "b", "c", "d", "e")}, "v002_after": {"ok": True}}
+    fail["cases"]["rig_fbx_in_the_way"] = {"ok": False, "left": ["char_Helen_grooming_rig.fbx"], "v001_same": True,
+                                           "copy_same": True}
+    x = {"bones": 796, "weights": 0.0, "rest_cm": 6e-5, "posed_cm": 1e-4, "names_ok": True, "no_end_bones": True}
+    blender = {"v01 a.fbx": dict(x), "v01 a.usd": dict(x)}
+    t = {"meshes": 61, "table_meshes": 61, "count_same": 61, "topo_same": 61, "match_by_groom_id": {"matched": 61},
+         "match_by_table": {"matched": 61}}
+    return pub, fail, blender, {"v01 fbx": dict(t)}, {"v001": 0}
+
+
+def test_items_5_and_6_pass_on_good_runs_and_name_every_row(av):
+    rows = av.judge_rig(*_rig_runs())
+    assert {r[0] for r in rows} == set(av.STEP_ROWS) - {"i15_publish_groom_and_rig"}
+    assert all(ok for _i, ok, _v in rows)
+
+
+@pytest.mark.parametrize("item, breaker", [
+    ("i5_sides_of_helen", lambda r: r[0]["sides"].update(differ=["hair_bang_02"])),
+    ("i5_joints_on_the_guide", lambda r: r[0]["v002"].update(joints_off_guide_cm=[0.02, "x"])),
+    ("i5_names_and_counts_frozen", lambda r: r[0].update(frozen_v002=[59, 60])),
+    ("i5_end_and_group_bones", lambda r: r[2]["v01 a.fbx"].update(no_end_bones=False)),
+    ("i5_rename_bones", lambda r: r[0]["A"].update(renames=[])),
+    ("i6_posed", lambda r: r[2]["v01 a.usd"].update(posed_cm=0.011)),
+    ("i6_weights", lambda r: r[2]["v01 a.usd"].update(weights=2e-4)),
+    ("i6_usdchecker", lambda r: r[4].update(v002=1)),
+    ("i6_failed_publish_leaves_no_file", lambda r: r[1]["cases"]["a"].update(files_left=1)),
+    ("i6_point_table", lambda r: r[3]["v01 fbx"].update(topo_same=60)),
+])
+def test_items_5_and_6_fail_on_their_own_miss_only(av, item, breaker):
+    runs = _rig_runs()
+    breaker(runs)
+    rows = {i: ok for i, ok, _v in av.judge_rig(*runs)}
+    assert rows.pop(item) is False
+    assert all(rows.values())
+
+
+def test_items_5_and_6_fail_when_nothing_ran(av):
+    rows = av.judge_rig({}, {}, {}, {}, {})
+    assert not any(ok for _i, ok, _v in rows)
+
+
+def _drawn_run(ok=True):
+    n = 4
+    names = [f"hair_drawn_{i}" for i in range(n)]
+    return {"drawn": [{"id": i + 1} for i in range(n)], "publish": {"ok": ok, "message": "m"}, "files": list(av_files()),
+            "rig": {"chains_of_drawn": True, "usd_joint_names_equal": True, "end_joints": n, "usd_meshes": names,
+                    "table_meshes": names, "scene_copy_equals": True, "chains": []},
+            "rig_mesh_tubes": n, "errors": [], "steps": []}
+
+
+def av_files():
+    return _load(RUNNER, "accept_v04_files").DRAWN_FILES  # noqa
+
+
+def _trip():
+    num = {"weights": 0.0, "rest_cm": 3e-5, "posed_cm": 2e-4}
+    tab = {"meshes": 4, "topo_same": 4, "table_meshes": 4}
+    return {"usdchecker": 0, "blender_pass": True, "blender": {"r.fbx": dict(num), "r.usd": dict(num)},
+            "tables": {"fbx": dict(tab), "usd": dict(tab)}}
+
+
+def test_item_15_is_judged_on_the_unwired_run_only(av):
+    good, bad = _drawn_run(), _drawn_run(ok=False)
+    both = {"unwired": _trip(), "wired": _trip()}
+    assert [ok for _i, ok, _v in av.judge_drawn(good, bad, both)] == [True]
+    rows = av.judge_drawn(bad, good, both)
+    assert rows[0][1] is False and rows[0][2]["mesh_wired_no_mesh_lock"]["publish_ok"] is True   # beside, not instead
+    assert av.judge_drawn(good, good)[0][1] is False                          # no round trip, no pass
+    missing = _drawn_run()
+    missing["files"] = missing["files"][:-1]
+    assert av.judge_drawn(missing, good, both)[0][1] is False
+    assert av.judge_drawn({}, {})[0][1] is False
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda t: t.update(usdchecker=1),
+    lambda t: t.update(blender_pass=False),
+    lambda t: t["blender"]["r.usd"].update(posed_cm=0.02),
+    lambda t: t["blender"]["r.fbx"].update(weights=2e-4),
+    lambda t: t["tables"]["usd"].update(topo_same=3),
+    lambda t: t["tables"].pop("fbx"),
+])
+def test_item_15_round_trip_holds_item_6s_limits(av, break_it):
+    t = _trip()
+    assert av.drawn_trip_ok(t)
+    break_it(t)
+    assert not av.drawn_trip_ok(t)
