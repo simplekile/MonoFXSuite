@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state"}
+ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else {"cap", "undo", "ops", "state", "draw"}
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -337,6 +337,157 @@ if "state" in ONLY:
     C.add("state_hint_box_is_the_caps", t["desc"] == "Cap" and v.get("cap") == sh.name and "Cap" in prompt
           and "pick locks" not in str(t).lower(), {"desc": t["desc"], "values": v}, "the Cap tool's rows")
     cs.CAP["node"], cs.CAP["session"] = "", None
+
+# ------------------------------------------------------------------------------------------------ draw (D4)
+if "draw" in ONLY:
+    # D4: Draw lock on a shell through the points state's own Draw mouse (`grooming_shell_draw_state.mouse`), with a
+    # stand-in for the viewer state (orthographic views, no drawables). Strokes on Helen's cap at three layers (one
+    # undo step each, root on the scalp, the ramp rising, no point under the scalp), then lead 105's hair_bang_11
+    # target (lock 31) drawn on the cap and past its edge, reported against the lock as modelled.
+    from apps.houdini import grooming_points_state as ps, grooming_shell_draw_state as sds
+    from tools.fx.grooming import points_keys as pk, shell_draw as sd
+
+    said = []
+    ps._say = lambda text, important=False: said.append(text)
+    ps._keep_selected = lambda n: ""
+    sds.redraw = lambda state: None
+    drawn_strokes = []
+    real_draw = ga.draw_lock
+
+    def spy_draw(*a, **k):
+        drawn_strokes.append(np.asarray(a[1], float))
+        return real_draw(*a, **k)
+    ga.draw_lock = spy_draw
+
+    class DrawStub:
+        def __init__(self):
+            self.node, self.unit, self.cur, self.shell_live = node, U, None, {}
+
+        def _write(self, step, fn, c=None):
+            return fn()
+
+        def redraw(self, stroke=None):
+            pass
+
+    data = ga.read_data(node)
+    caps = [s for s in data.shells if s.kind == "cap"]
+    if caps:
+        sid = caps[0].id
+    else:
+        sid = ga.add_cap(node, CROWN)["id"]
+    ga.set_cap(node, sid, keys=KEYS_T184, what="t184")
+    ct.VIEW.picked, ct.VIEW.show, ct.VIEW.hidden = sid, True, set()
+    pk.update(tool=pk.TOOL_DRAW, smooth=0.3, draw_handles=0)
+    st = DrawStub()
+    scalp = sds.scalp_surface(node)
+
+    def heights_mm(P):
+        foot, n, inside = scalp.closest(np.asarray(P, float))
+        return np.einsum("ij,ij->i", np.asarray(P) - foot, n) * U * 10.0, inside
+
+    def gesture(path, view):
+        """A drag along node-space points `path`, seen along `view` (orthographic: each ray parallel to it)."""
+        view = np.asarray(view, float) / np.linalg.norm(view)
+        before = labels()
+        n_ids = {lk.id for lk in ga.read_data(node).locks}
+        for k, p in enumerate(path):
+            o = np.asarray(p, float) - view * 2.0
+            sds.mouse(st, k < len(path) - 1, k * 4.0, 0.0, o, view)
+        after = labels()
+        new = [lk for lk in ga.read_data(node).locks if lk.id not in n_ids]
+        return (new[0] if new else None), after[: len(after) - len(before)]
+
+    def guide_on_cap(layer, a0, a1, n=40, lift_mm=0.0):
+        """Points on the cap at a layer: from the crown towards the back, ending at a share a1 of the way down."""
+        cap = gs.mesh(node, sid)
+        surf = sd.layer_surface(cap, layer)
+        top = np.asarray(CROWN, float)
+        out = []
+        for t in np.linspace(a0, a1, n):
+            target = top + np.array([0.0, -0.20 * t, -0.17 * t])
+            o = target + np.array([0.0, 0.5, -0.3])
+            got = surf.hit(o, target - o)
+            if got is not None:
+                out.append(got[0] + got[1] * lift_mm / 1000.0 * 100.0 / U)
+        return np.array(out)
+
+    results = {}
+    for layer in (0.5, 1.0, 1.5):
+        ct.VIEW.layers[sid] = layer
+        path = guide_on_cap(layer, 0.05, 0.9)
+        lk, added = gesture(path, np.array([0.0, -0.5, 0.3]))
+        stroke = drawn_strokes[-1] if drawn_strokes else np.zeros((0, 3))
+        h, inside = heights_mm(stroke)
+        Psp = np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"], float) if lk else np.zeros((0, 3))
+        hs, ins_s = heights_mm(Psp)
+        u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(stroke, axis=0), axis=1))] * U if len(stroke) else []
+        cap = gs.mesh(node, sid)
+        rise = shells.rise_cm(float(h[np.searchsorted(u, 4.0)]) if len(u) else 0)
+        ramp = h[u < 2.0]
+        results[layer] = {"lock": lk.name if lk else None, "steps": added, "points": len(stroke),
+                          "root_mm": round(float(abs(h[0])), 4) if len(h) else None,
+                          "under_scalp": int(((h < -1e-6) & inside).sum()),
+                          "spine_under_scalp": int(((hs < -0.05) & ins_s).sum()),
+                          "height_mm_mid": round(float(np.median(h[(u > 4) & (u < 12)])), 2) if len(u) else None,
+                          "ramp_rises": bool(np.all(np.diff(ramp) > -0.05)) if len(ramp) > 1 else False}
+    for layer, r in results.items():
+        C.add(f"draw_cap_layer_{layer}", r["lock"] is not None and len(r["steps"]) == 1
+              and r["steps"][0].startswith(config.UNDO_SPINE["draw"]) and r["root_mm"] is not None
+              and r["root_mm"] < 0.05 and r["under_scalp"] == 0 and r["spine_under_scalp"] == 0 and r["ramp_rises"], r,
+              "one step Draw lock, root on the scalp, no stroke or spine point under it, the ramp rising")
+    hm = [results[k]["height_mm_mid"] for k in (0.5, 1.0, 1.5)]
+    C.add("draw_cap_layers_stack", hm[0] < hm[1] < hm[2], hm, "higher layer, higher lock (mm over the scalp)")
+    # - / + with the readout
+    said.clear()
+    ct.VIEW.layers[sid] = 1.0
+    sds.step(st, 1)
+    C.add("draw_plus_steps_the_layer", ct.VIEW.layers[sid] == 1.25 and said and "\u00b7" not in said[-1], said[-1:],
+          "1.25, a readout without dot joins")
+    # lead 105's target: hair_bang_11 (lock 31), drawn on the cap at the layer that suits it and past its edge
+    data = ga.read_data(node)
+    tgt = data.lock(31) if hasattr(data, "lock") else next((x for x in data.locks if x.id == 31), None)
+    sp = spines()
+    T = sp.get(31)
+    if T is not None:
+        Tlen = float(np.linalg.norm(np.diff(T, axis=0), axis=1).sum() * U)
+        Th, _ = heights_mm(T)
+        best = None
+        for layer in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5):
+            ct.VIEW.layers[sid] = layer
+            view = np.array([0.0, 0.0, -1.0])                    # the front view
+            undo_mark = len(labels())
+            lk, added = gesture(T, view)
+            if lk is None:
+                continue
+            S = np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"], float)
+            hS, insS = heights_mm(S)
+            gap = float(np.max(np.linalg.norm(S[:, None] - T[None], axis=2).min(1)) * U)
+            mean = float(np.mean(np.linalg.norm(S[:, None] - T[None], axis=2).min(1)) * U)
+            m = {"layer": layer, "lock": lk.name, "length_cm": round(float(np.linalg.norm(np.diff(S, axis=0), axis=1)
+                                                                            .sum() * U), 2),
+                 "drop_cm": round(float((S[0, 1] - S[-1, 1]) * U), 2),
+                 "forward_cm": round(float((S[-1, 2] - S[0, 2]) * U), 2),
+                 "tip_off_cm": round(float(np.linalg.norm(S[-1] - T[-1]) * U), 2),
+                 "gap_max_cm": round(gap, 2), "gap_mean_cm": round(mean, 2),
+                 "off_scalp_mm_at": [round(float(np.interp(f, np.linspace(0, 1, len(hS)), hS)), 1)
+                                     for f in (0.25, 0.5, 0.75, 1.0)],
+                 "under_scalp": int(((hS < -0.05) & insS).sum()),
+                 "past_points": (ps.STATS["draws"][-1].get("finish") or {}).get("past"),
+                 "handles": len(ga.lock_handles(node, [lk.id])[lk.id]["points"])}
+            if best is None or mean < best["gap_mean_cm"]:
+                best = m
+            hou.undos.performUndo()
+        target = {"length_cm": round(Tlen, 2), "drop_cm": round(float((T[0, 1] - T[-1, 1]) * U), 2),
+                  "forward_cm": round(float((T[-1, 2] - T[0, 2]) * U), 2),
+                  "off_scalp_mm_at": [round(float(np.interp(f, np.linspace(0, 1, len(Th)), Th)), 1)
+                                      for f in (0.25, 0.5, 0.75, 1.0)]}
+        C.add("draw_bang_11_no_point_under_the_scalp", best is not None and best["under_scalp"] == 0, best, "0")
+        C.add("draw_bang_11_how_close", None, {"drawn": best, "target": target},
+              "report: lead 105's target on the cap and past its edge (no sheet yet)")
+    else:
+        C.add("draw_bang_11_how_close", False, None, "lock 31 not found")
+    ga.draw_lock = real_draw
+    pk.update(tool=pk.TOOL_SELECT)
 
 C.write(done=True)
 print("passed" if all(i["pass"] is not False for i in C.items) else "FAILED", [i["item"] for i in C.items

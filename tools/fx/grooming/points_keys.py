@@ -136,11 +136,14 @@ def clamp(x, lo: float, hi: float, default: float) -> float:
     return min(max(_finite(x, default), lo), hi)
 
 
+SMOOTH_DEFAULT = 0.3     # D4: Draw's Smooth for a new session
+
+
 class ToolRecord:
     """The tool in hand, one source for the state, its bar and HUD, and the panel."""
 
     FIELDS = ("tool", "step", "mode", "lock_ids", "width_cm", "thick_cm", "taper", "held", "message", "node", "orient",
-              "through", "falloff", "live_hair", "rest_note")
+              "through", "falloff", "live_hair", "rest_note", "smooth", "draw_handles")
 
     def __init__(self) -> None:
         self.tool = TOOL_SELECT
@@ -158,6 +161,8 @@ class ToolRecord:
         self.falloff = 0           # v0.3: Section mode's falloff, neighbouring handles a drag reaches (view state)
         self.live_hair = False     # v0.3 note 7: a drag cooks the hair live too, not only in a view of meshes
         self.rest_note = ""        # W1 (note 54): "" or why the tool put the node in Rest (a HUD row while it is on)
+        self.smooth = SMOOTH_DEFAULT  # D4 (P3): Draw's sideways smoothing of a stroke on a shell, 0..1
+        self.draw_handles = 0      # D4 (P3): the next drawn lock's handles, 0 = Auto (fewest within the tolerance)
 
     def as_dict(self) -> dict:
         return {f: (list(getattr(self, f)) if f == "lock_ids" else getattr(self, f)) for f in self.FIELDS}
@@ -212,6 +217,11 @@ def normal_fields(fields: dict, rec: ToolRecord | None = None) -> dict:
             out[name] = bool(value)
         elif name == "falloff":
             out[name] = int(clamp(value, 0, FALLOFF_MAX, rec.falloff))
+        elif name == "smooth":
+            out[name] = clamp(value, 0.0, 1.0, rec.smooth)
+        elif name == "draw_handles":
+            n = int(round(clamp(value, 0, config.HANDLES_MAX, rec.draw_handles)))
+            out[name] = 0 if n < config.HANDLES_MIN else n
         else:
             raise KeyError(f"no field {name!r} in the tool record")
     return out
@@ -1099,7 +1109,8 @@ def field_change(parm: str, value, rec: ToolRecord) -> dict:
         return {"mode": MODES[i]}
     if parm == "handles":
         return {"handles": bar_handles(value)}
-    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper"}.get(parm)
+    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper", "smooth": "smooth",
+             "draw_handles": "draw_handles"}.get(parm)
     if field is None:
         return {}
     new = normal_fields({field: value}, rec)[field]
@@ -1119,7 +1130,8 @@ def field_echo(parm: str, value, rec: ToolRecord) -> bool:
         except (TypeError, ValueError):
             i = MODES.index(value) if value in MODES else -1
         return 0 <= i < len(MODES) and MODES[i] == rec.mode
-    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper"}.get(parm)
+    field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper", "smooth": "smooth",
+             "draw_handles": "draw_handles"}.get(parm)
     if field is None:
         return False
     try:
@@ -1167,6 +1179,11 @@ TOOLBAR = (
     ("thickness", "float", "Depth", "The next lock's depth, cm", {"draw"}),
     ("taper", "float", "Tip taper",
      "The next lock's tip: the share of its width left there, 0 pointed, 1 as wide as the root", {"draw"}),
+    ("smooth", "float", "Smooth",
+     "On a shell: how much of the hand's sideways jitter a stroke loses, 0 none, 1 most (the shell keeps its depth)",
+     {"draw"}),
+    ("draw_handles", "int", "Handles",
+     "The next lock's handles, 4 to 12; 0 = Auto (the fewest that keep the stroke within 2.5 mm)", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
 
@@ -1193,6 +1210,7 @@ def toolbar_values(rec: ToolRecord, strip: dict | None = None, locks: dict | Non
     out = {"tool": rec.tool, "through": bool(rec.through), "section": rec.mode == SECTION_MODE,
            "redraw": rec.held == "redraw", "handles": int(bar["handles"]), "handles_auto": True,
            "width": bar["width"], "thickness": bar["thickness"], "taper": bar["taper"],
+           "smooth": float(rec.smooth), "draw_handles": int(rec.draw_handles),
            "tilt": "", "width_x": "", "thick_x": ""}
     h = strip.get("handles") or {}
     if h:

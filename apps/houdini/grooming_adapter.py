@@ -6000,7 +6000,7 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
               taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
-              tol_cm: float = config.STROKE_TOL_CM) -> dict:
+              tol_cm: float = config.STROKE_TOL_CM, handles: int | None = None) -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
     region points within `logic.drawn_footprint_cm(width)` of its root, taken from the locks that owned them), so
@@ -6026,7 +6026,15 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     snap = _skin_snap(node)[0]
     Q = _stroke_on_skin(node, stroke, unit, snap)
     Q[0] = snap(Q[0])
-    H, gap = logic.stroke_handles(Q, unit, tol_cm)
+    if handles:
+        # D4 (P3): the Draw strip's Handles, a count at equal lengths (0 / None = Auto, the fewest within tol_cm)
+        if isinstance(handles, bool) or int(handles) != handles \
+                or not config.HANDLES_MIN <= int(handles) <= config.HANDLES_MAX:
+            raise ValueError(f"handles {handles!r}: a whole number {config.HANDLES_MIN} to {config.HANDLES_MAX}")
+        H = np.asarray(logic._fit_stroke(Q, int(handles)), dtype=float)
+        gap = logic.curve_gap(logic.curve_points(H), Q) * unit
+    else:
+        H, gap = logic.stroke_handles(Q, unit, tol_cm)
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
     lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,

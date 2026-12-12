@@ -3211,3 +3211,30 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - The hint box and the prompt line are the Cap tool's (`cap_tool.hud_template` / `hud_values` / `prompt_text`,
     `grooming_cap_state.hud`), sent by the points state's one `_hud_send` through `pk.hud_plan(..., want=)`; they read
     "Edit points: pick locks". NOT CHECKED IN THE GUI.
+- Hair shells, D4 Draw on a shell (124, 2026-12-12; pure `shell_draw.py`, viewport `apps/houdini/grooming_shell_draw_state.py`;
+  pytest `tests/test_grooming_shell_draw.py`, hython `accept_shells.py --only draw`, sandbox `t189_draw_d4/`). Built
+  shell-type agnostic (lead 105, the user's decision 2026-12-12: the cap and the sheet become one loft shell; D3 waits
+  on draft PR #126):
+  - Everything works on a `shell_draw.Surface` (triangles at the layer, outward normals). `layer_surface(mesh, layer)`,
+    `layer_step`, `layer_text` are the only code that knows what a layer is (cap: profile x layer; sheet: mm along its
+    normal); a mesh with its own `layer_surface` / `step_layer` / `layer_text` methods is used through them (the loft).
+  - Draw lock lands on the panel's picked shell (`cap_tool.VIEW.picked`, while Show shells is on and its eye open);
+    no shell picked = Draw as before. - / + in Draw step that shell's layer with a readout. The live lock is a ribbon
+    (width, taper) refitted every `RIBBON_MS` 50 with its handle dots; the status line says handles, length, the shell
+    and its layer, "past the edge".
+  - A shell is hit from OUTSIDE only (a face turned to the ray): from the front, a ray under Helen's hairline went
+    through the face and landed on the inside of the cap at the back of the head.
+  - Past the edge: the stroke goes on in the tangent plane at its last point on a shell (dashed); a ray that meets
+    another shown shell there hops onto it. Then Smooth (Gaussian along the stroke, sigma Smooth x 2 cm, each point put
+    back on its shell, so only the sideways jitter goes), the root on the scalp under the first point, the root ramp
+    (Rise = max(2 cm, 1.5 x the height there), smoothstep along the skin's normal) and the guard: no point under the
+    scalp + `GUARD_MM` 2 (the scalp is only the guard and the roots, the loft's rule too). A point whose closest scalp
+    point is on the scalp's open rim is past the scalp and left alone.
+  - The Draw strip has Smooth (0-1, default 0.3) and Handles (0 = Auto, 4-12): `ToolRecord.smooth` / `draw_handles`,
+    `draw_lock(handles=)` (a count at equal lengths, refused outside 4-12).
+  - Accept (Helen copy, t184's cap): strokes at layers 0.5 / 1 / 1.5 sit 7.9 / 16.0 / 24.0 mm over the scalp halfway,
+    each one undo step, root on the scalp, ramp rising, no stroke or spine point under the scalp. Lead 105's target
+    hair_bang_11 (lock 31, 18.3 cm, drop 11.6, forward 4.5) drawn in the front view on the cap (best at layer 1) and
+    past its edge: 15.2 cm, drop 10.6, forward 8.1, 7 handles, 22 points past the edge, mean 1.1 cm / max 3.6 cm from
+    the lock, tip 5.2 cm off, 0 points under the scalp. Past the hairline the tangent plane carries it forward where
+    the lock turns down along the forehead: that part is a sheet's (or the loft's) job.
