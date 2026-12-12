@@ -1751,6 +1751,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   Houdini binds in the viewer, `points_keys.shell_viewport_key`; pytest 2700) landed on the merged #138 branch: sent
   back for a new PR from main: PR #139 (3aedf09b, from 47008be0), pytest 2700. PR #139 merged 95857c3 (the user);
   test Houdini reopened (pid 39208). Trạng thái: Shell keys ✅ 95857c3.
+- **2026-12-12, L3 to 126 (the user: "Giao 126 làm L3").** t184's cap + back sheets as lofts from clicks / drags
+  through the state's handlers: back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm (the dome starts at 33.44 / 9.78 against
+  31.19 / 9.69), hair_bang_11 0 % past the shell on a cap with its bang pulled; gesture counts per shell; the Pen's
+  trace. Trạng thái: L3 ◐ 126.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
