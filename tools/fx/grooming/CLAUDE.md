@@ -3344,3 +3344,24 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     2.3 s in all. D4 Draw on the cap after `set_loft` stored its points: hair_bang_11 traced 3/4 view 2.19 cm max,
     front 1.42 (L1: 2.19 / 1.42), 0 under the scalp. Panel grabs at 400 / 760 / 1100 px, scale 1 / 1.5: no overflow,
     small targets only Qt's own (search icon, menu bar extension). Not checked in the GUI.
+- The user's two changes after trying L2 (2026-12-12, lead 105; sandbox `t193_dome/`, `probe.py` there):
+  - A plain drag follows the cursor ("sao drag ko theo vị trí chuột"): the pressed point goes EXACTLY under the cursor
+    on the view plane through it (a point target: the move is `plane_point(anchor, mouse) - anchor`, so a press a few
+    px off the point jumps it under the cursor on the first move; a line keeps the spot pressed under it), depth by
+    orbiting as in Blender; Shift + drag is now the push along the normals (the old plain drag, `normal_mm`). The
+    plain drag's readout is `free_text`: the height over the scalp first, then the move ("42 mm off the scalp; up
+    1.5 cm, left 0.6 cm"); at the guard "at the scalp, 2 mm; ...". HUD row ids `drag` / `push`. Hints in the prompt,
+    the HUD, the strip, `ADD_CAP_TIP` and `add_cap`'s message say the same. Accept `tool_drag_follows_the_cursor`
+    (0.0 px off the cursor, depth unchanged), `tool_drag_held_by_the_guard` (a plain drag into the head from above),
+    `tool_shift_drag_out_along_the_normal`, `tool_shift_drag_held_by_the_guard`.
+  - The crown click's cap is a smooth dome ("cap vẫn theo form đầu à?"): `shells.dome_fit` (axis-aligned ellipsoid,
+    linear least squares A x2 + B y2 + C z2 + E y + F z = 1, no x term for a scalp about x = 0, so twins stay exact;
+    a sphere if the fit is not an ellipsoid) and `dome_cap_sections` (radii grown by bisection until `DOME_COVER` 0.95
+    of the scalp is `DOME_HEIGHT_MM` 15 under it along the centre's rays; each grid point on the ray through the old
+    quick cap's foot, `_cap_feet`, shared with `quick_cap_sections`). Tried and dropped: a fixed centre (the scalp's,
+    a third down) gave radii 6.5 x 33 x 8 cm and points up to 20 cm off; scaling the radii instead of growing them, or
+    clearing 100 % of the scalp, put the dome 40-60 mm up (a few hairline points drive it). Helen, t184's crown:
+    points 3.6-42.6 mm over the scalp (median 22), none at the guard; base / bangs p95 34.4 / 10.17 against the lifted
+    scalp's 34.93 / 9.36 (t184 31.19 / 9.69), reported by accept `cap_dome_fit_report`, not held. Seeded (migrated)
+    caps keep the lifted scalp: the cap step's `cap_*_p95_as_t184` are unchanged (28.24 / 8.11). D4's draw step now
+    draws on the dome cap: hair_bang_11 1.69 cm max, 0.77 mean, 0 under the scalp; layers stack 25.3 / 29.1 / 35.5 mm.

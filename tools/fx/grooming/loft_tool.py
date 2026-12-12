@@ -8,10 +8,13 @@ A grid point is a key (i, j): section i (0 = the first ring or row; `APEX` = (-1
 answers {"write": (adapter function, kwargs) | None, "message": str, "exit": bool}; a write is ONE undo step, a drag
 writes once, on release, and shows its points meanwhile (`preview`).
 
-Drags move RELATIVE TO THE PRESS (D3's lesson, lead 105): a plain drag moves each point along its own normal by what
-the mouse moved along the pressed point's normal on screen (`normal_mm`; a normal seen end on falls back to the
-vertical, `PX_PER_MM`); Shift + drag moves every point by the same vector on the view plane through the pressed point
-(`plane_point`), never to a surface point under the mouse. Mirror X is relative: a twin moves by the mirrored move.
+A plain drag follows the cursor (the user, 2026-12-12: "sao drag ko theo vị trí chuột"): the pressed point goes
+exactly under the cursor on the view plane through it (`plane_point`; a pressed line keeps the spot pressed under it),
+every moving point by the same vector, never to a surface point under the mouse; depth changes by orbiting, as in
+Blender. Shift + drag pushes each point out / in along its own normal by what the mouse moved along the pressed point's
+normal on screen (`normal_mm`; a normal seen end on falls back to the vertical, `PX_PER_MM`), relative to the press
+(D3's lesson). Both readouts give the point's height over the scalp in mm; the guard holds both. Mirror X is relative:
+a twin moves by the mirrored move.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ import numpy as np
 from tools.fx.grooming import cap_tool, shells
 
 APEX = (-1, 0)
-PX_PER_MM = 2.0             # a plain drag with the normal seen end on: this many px (x the UI scale) a mm, up = out
+PX_PER_MM = 2.0             # a Shift + drag with the normal seen end on: this many px (x the UI scale) a mm, up = out
 POINT_PICK_PX = 10.0        # a press within this of a point takes it (x the UI scale)
 LINE_PICK_PX = 8.0          # else within this of a section / column line
 VISIBLE_MM = 3.0            # a point this far behind the surface under the mouse is still taken
@@ -430,8 +433,15 @@ def normal_text(mm: float, h: float | None, held: bool) -> str:
     return f"{mm:+.0f} mm" + (f", {rest}" if rest else "")
 
 
+def free_text(v, h: float | None, held: bool, cm_per_unit: float) -> str:
+    """A plain drag's readout: the point's height over the scalp in mm first, then its move ("14 mm off the scalp;
+    down 0.9 cm")."""
+    first = f"at the scalp, {shells.GUARD_MM:g} mm" if held else off_text(h)
+    return "; ".join(t for t in (first, axes_text(v, cm_per_unit)) if t)
+
+
 def axes_text(v, cm_per_unit: float) -> str:
-    """A Shift + drag's move in the head's axes (open point (h)): "down 9.3 cm, forward 0.7 cm", largest first."""
+    """A plain drag's move in the head's axes (open point (h)): "down 9.3 cm, forward 0.7 cm", largest first."""
     v = np.asarray(v, float) * cm_per_unit
     words = (("left", "right"), ("up", "down"), ("forward", "back"))
     parts = [(abs(c), f"{w[0] if c > 0 else w[1]} {abs(c):.1f} cm") for c, w in zip(v, words) if abs(c) >= 0.05]
@@ -502,8 +512,8 @@ def hud_template(mode: str) -> dict:
     else:
         rows = [{"id": "shell", "label": "Shell", "value": ""}, {"id": "pick", "label": "Point", "value": ""},
                 {"type": "divider"},
-                {"id": "drag", "label": "Out / in: drag a point or a line", "key": "LMB drag"},
-                {"id": "free", "label": "Free on the view plane", "key": "Shift drag"},
+                {"id": "drag", "label": "Move a point or a line with the mouse", "key": "LMB drag"},
+                {"id": "push", "label": "Out / in along the normals", "key": "Shift drag"},
                 {"id": "add", "label": "Add a ring or a point", "key": "Ctrl click"},
                 {"id": "scale", "label": "Scale a ring", "key": "Ctrl drag"},
                 {"id": "del", "label": "Remove the point or ring under the mouse", "key": "Del"},
@@ -517,8 +527,8 @@ def prompt_text(mode: str) -> str:
         "new_sheet": "MONO Grooming: Shell. Drag across the scalp where the sheet starts; Esc ends",
         "length": "MONO Grooming: Shell. Drag down to where the sheet ends; Enter or Esc keeps it as it is",
         "part": "MONO Grooming: Shell, part. Drag along the scalp where the hair parts; P or Esc: part off",
-    }.get(mode, "MONO Grooming: Shell. Drag a point or a line out or in, Shift + drag to move it freely, Ctrl + click"
-                " to add a ring or a point, Del removes, P: part; Enter or Esc when done")
+    }.get(mode, "MONO Grooming: Shell. Drag a point or a line to move it with the mouse (orbit for depth), Shift +"
+                " drag out or in, Ctrl + click to add a ring or a point, Del removes, P: part; Enter or Esc when done")
 
 
 # ------------------------------------------------------------------------------------------------ the session
@@ -531,7 +541,8 @@ class LoftSession:
       no shell, start "sheet":  drag across the scalp = a new sheet ("add_sheet"), then drag down = its length
                                 ("set_sheet_length"); "sheet_from" starts the length step from a picked section;
       a shell:                  click a point / a line = pick it (Shift: add / take), empty space = drop the pick;
-                                drag = out / in along each point's normal; Shift + drag = free on the view plane;
+                                drag = the pressed point under the cursor on the view plane; Shift + drag = out /
+                                in along each point's normal;
                                 Ctrl + drag a line = scale it; Ctrl + click a ring = a column there, elsewhere on the
                                 surface = a section there; Del = remove the hovered point's column or the hovered
                                 line; P = the next drag on the scalp is the part; Enter / Esc = done."""
@@ -672,9 +683,9 @@ class LoftSession:
             return
         anchor_key = tuple(tgt[1]) if tgt[0] == "point" else keys[len(keys) // 2]
         d["anchor"] = get(apex, S, anchor_key)
-        if d["shift"]:
-            d["kind"] = "free"
-            d["p0"] = plane_point(M, d["anchor"], d["m0"])
+        if not d["shift"]:
+            d["kind"] = "free"              # a point goes under the cursor; a line keeps the spot pressed under it
+            d["p0"] = d["anchor"] if tgt[0] == "point" else plane_point(M, d["anchor"], d["m0"])
             return
         d["kind"] = "normal"
         d["normals"] = normals_at(mesh, keys)
@@ -743,9 +754,8 @@ class LoftSession:
         if d["kind"] == "normal":
             self.readout = normal_text(mm, off_scalp_mm(mesh.scalp, get(apex, S, k0)), held)
         elif d["kind"] == "free":
-            self.readout = axes_text(get(apex, S, k0) - get(apex0, S0, k0), self.cm)
-            if held:
-                self.readout += f", at the scalp, {shells.GUARD_MM:g} mm"
+            p = get(apex, S, k0)
+            self.readout = free_text(p - get(apex0, S0, k0), off_scalp_mm(mesh.scalp, p), held, self.cm)
         else:
             self.readout = f"x {d['factor']:.2f}"
         return self._act(message=self.readout)
@@ -884,7 +894,8 @@ __all__ = [
     "APEX", "PX_PER_MM", "POINT_PICK_PX", "LINE_PICK_PX", "SIDES", "grid_of", "keys_of", "twin", "twin_col",
     "is_centre", "normals_at", "apply_moves", "guard", "add_section", "add_column", "remove_section",
     "remove_column", "scale_keys", "uneven", "make_symmetric", "line_points", "sheet_sections", "first_length_point",
-    "project", "plane_point", "ray", "line_polys", "point_name", "line_name", "axes_text", "normal_text", "off_text",
+    "project", "plane_point", "ray", "line_polys", "point_name", "line_name", "axes_text", "free_text",
+    "normal_text", "off_text",
     "grid_text", "mirror_text", "loft_properties", "hud_template", "prompt_text", "LoftSession",
     "part_polyline", "get", "section_ts",
 ]

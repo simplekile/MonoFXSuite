@@ -40,7 +40,7 @@ LUCIDE.update({
 
 KIND_ICON = {"cap": "shell-cap", "sheet": "shell-sheet"}
 KIND_TIP = {"cap": "Cap: a dome over the scalp from its crown", "sheet": "Sheet: a surface hanging from a line"}
-ADD_CAP_TIP = "Add a cap: click its crown on the scalp, then drag its points and rings out or in (the Shell tool)"
+ADD_CAP_TIP = "Add a cap: click its crown on the scalp, then drag its points and rings where they go (the Shell tool)"
 ADD_SHEET_TIP = "Add a sheet: drag across the scalp for its line, then down to where it ends (the Shell tool)"
 TWIN = "\u21cb"          # the Mirror X mark on a row and the chip
 MIRROR_TIP = "Mirror X: a point's twin across x = 0 moves the mirrored way (relative: an uneven shell stays uneven)"

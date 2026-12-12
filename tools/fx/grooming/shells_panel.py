@@ -80,7 +80,8 @@ class ShellsMixin:
         if m is not None and sh.mirror:
             uneven = loft_tool.uneven(m.apex, m.sections, m.closed, cm_per_unit=self._shell_unit())
         on = self.shell_tool_on()
-        hint = ("Drag a point or a ring out or in; Shift + drag moves it freely; Ctrl + click adds a ring or a point"
+        hint = ("Drag a point or a ring to move it with the mouse; Shift + drag pushes it out or in; Ctrl + click adds"
+                " a ring or a point"
                 if on else "Edit opens the Shell tool in the viewport")
         return {"id": sh.id, "name": sh.name, "mirror": bool(sh.mirror), "uneven": uneven, "grid": grid,
                 "part": bool(sh.part), "hint": hint, "tool_on": on}

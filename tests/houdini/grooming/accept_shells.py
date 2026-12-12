@@ -2,7 +2,7 @@
 D2's cap and t184's two back sheets opens as schema 17 lofts, measured against section 12), D2 (`cap`: a seeded cap,
 its keys set as the D2 Cap tool did, each one undo step; built as a loft), L2 (`tool`: the Shell tool's every gesture
 through the viewer state's own handlers, one undo step each) and D4 (`draw`: Draw on the cap after the Shell tool
-stored its points, hair_bang_11 traced on screen).
+stored its points, hair_bang_11 traced on screen; on the crown click's dome since 2026-12-12).
 
     hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw]
 
@@ -260,6 +260,20 @@ if ONLY & {"cap", "undo", "ops"}:
             C.add(f"cap_{g}_p95_as_t184", got is not None and got <= want + TOL_MM, nums[g],
                   f"<= {want} + {TOL_MM} mm (t184)")
         C.add("cap_measure_s", True, round(time.perf_counter() - t1, 2), "report")
+        # the crown click's cap is a smooth dome (the user, 2026-12-12), a starting shape: its numbers against the quick
+        # cap it replaced (the scalp lifted by the default keys), both from t184's crown; reported, not held
+        Ps, Ts = gs.scalp_mesh(node)
+        sc = shells.Scalp.of(Ps, Ts, gs._centre(Ps), U)
+        crown_ = gs._on_skin(node, CROWN)
+        d_ = ga.read_data(node)
+        apex_, secs_ = shells.quick_cap_sections(crown_, ct.new_cap_keys(gs.hairline_cm(node, crown_)), sc)
+        old = d_.add_loft(np.asarray(secs_).tolist(), True, np.asarray(apex_).tolist(), "cap", "old", mirror=True)
+        dome_id, _added = one_step(lambda: ga.add_cap(node, CROWN)["id"], "add_cap")
+        dome_nums = cap_numbers(gs.mesh(node, dome_id), spines(), groups)
+        old_nums = cap_numbers(shells.build(old, Ps, Ts, centre=gs._centre(Ps), cm_per_unit=U), spines(), groups)
+        C.add("cap_dome_fit_report", True, {"dome": dome_nums, "scalp_plus_default_keys": old_nums,
+                                            "t184": T184}, "report: base / bangs p95 (mm), the dome against today's")
+        hou.undos.performUndo()
         # a shell write regrows no hair: the groom's keys see no change
         rest = node.node("GROOM_REST")
         rest.cook()
@@ -323,7 +337,8 @@ if "tool" in ONLY:
     # L2's Shell tool without a GUI: every gesture through the state's own mouse and key handlers
     # (`grooming_loft_state.mouse` / `key`) with a stand-in for the viewer state: a front view (orthographic, 1000 px a
     # scene unit, y up), each ray straight into the screen, the skin under the mouse from the rest scalp. Each gesture
-    # is ONE undo step of its own name; drags are relative to the press; Mirror X moves the twin.
+    # is ONE undo step of its own name; a plain drag puts the pressed point under the cursor, Shift + drag pushes along
+    # the normals relative to the press (the user, 2026-12-12); Mirror X moves the twin.
     from apps.houdini import grooming_loft_state as ls, grooming_points_state as ps
     from tools.fx.grooming import loft_tool as lt
 
@@ -416,8 +431,23 @@ if "tool" in ONLY:
         {"grid": None if sh is None else [len(sh.sections), len(sh.sections[0]) if sh.sections else 0],
          "mirror": None if sh is None else sh.mirror},
         ok=sh is not None and not sh.seed and len(sh.sections) == 4 and len(sh.sections[0]) == 10 and sh.mirror)
+    # the crown click's cap is a smooth dome (the user, 2026-12-12): every point on one ellipsoid, none under the guard
+    if sh is not None:
+        m = mesh_now()
+        c_, r_ = shells.dome_fit(m.scalp)
+        X = np.vstack([m.apex[None], m.sections.reshape(-1, 3)]) - c_
+        lo, hi = 0.0, 1.0
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if np.sqrt(((X[0] / (r_ + mid)) ** 2).sum()) > 1 else (lo, mid)
+        q = np.sqrt(((X / (r_ + hi)) ** 2).sum(1))
+        hh = m.scalp.height_mm(X + c_)
+        C.add("tool_crown_click_cap_is_a_dome", float(np.abs(q - 1).max()) < 1e-6 and float(hh.min()) > shells.GUARD_MM,
+              {"off_one_ellipsoid": float(np.abs(q - 1).max()), "radii_cm": np.round((r_ + hi) * U, 2).tolist(),
+               "height_mm_min_med_max": [round(float(x), 1) for x in (hh.min(), np.median(hh), hh.max())]},
+              "every point on one ellipsoid, all over the scalp + the guard")
 
-    # a plain drag on a point: out along its normal, the twin mirrored, relative to the press
+    # Shift + drag on a point: out along its normal, the twin mirrored, relative to the press
     m = mesh_now()
     i = 2
     j = front_col(m, i)
@@ -425,13 +455,13 @@ if "tool" in ONLY:
     X0 = m.sections.copy()
     n = lt.normals_at(m, [(i, j)])[0]
     p0 = px(X0[i, j])
-    added = drag(p0 + [0, 2.0], p0 + [0, 22.0])
+    added = drag(p0 + [0, 2.0], p0 + [0, 22.0], shift=True)
     m = mesh_now()
     moved = (m.sections[i, j] - X0[i, j]) * 10.0 * U
     tw = lt.twin((i, j), m.M, True)
     tmove = (m.sections[tw] - X0[tw]) * 10.0 * U
     read = said[-1] if said else ""
-    one("tool_drag_out_along_the_normal", added, "move",
+    one("tool_shift_drag_out_along_the_normal", added, "move",
         {"mm_along_normal": round(float(moved @ n), 2), "off_normal_mm": round(float(np.linalg.norm(moved - n * (moved @ n))), 3),
          "twin_mirrored": bool(np.allclose(tmove, moved * [-1, 1, 1], atol=1e-6)), "readout": read},
         ok=float(moved @ n) > 3.0 and np.linalg.norm(moved - n * (moved @ n)) < 0.5
@@ -440,17 +470,35 @@ if "tool" in ONLY:
     C.add("tool_drag_moves_only_its_points", np.allclose(m.sections[:, others], X0[:, others]),
           None, "the rest of the shell where it was")
 
-    # Shift + drag: free on the view plane (here: straight down 15 mm)
+    # a plain drag: the pressed point under the cursor on the view plane (pressed 3.6 px off it, up and right)
     X0 = m.sections.copy()
     i, j = 1, front_col(m, 1)
     j = j if j != 0 and j != m.M // 2 else j + 1
     p0 = px(X0[i, j])
-    added = drag(p0, p0 + [0, -15.0], shift=True)
+    end = p0 + [6.0, 15.0]
+    added = drag(p0 + [3.0, 2.0], end)
     m = mesh_now()
     d = (m.sections[i, j] - X0[i, j]) * U
-    held = any("at the scalp" in x for x in said[-1:])
-    one("tool_shift_drag_on_the_view_plane", added, "move", {"moved_cm": np.round(d, 3).tolist(), "readout": said[-1:]},
-        ok=np.allclose(d, [0, -1.5, 0], atol=0.02) or (held and d[1] < -0.3))
+    read = [x for x in said[-4:] + st.prompts[-4:] if "off the scalp" in x][-1:]
+    one("tool_drag_follows_the_cursor", added, "move",
+        {"moved_cm": np.round(d, 3).tolist(), "px_off_cursor": round(float(np.linalg.norm(px(m.sections[i, j]) - end)), 4),
+         "depth_cm": round(float(d[2]), 6), "readout": read},
+        ok=np.linalg.norm(px(m.sections[i, j]) - end) < 0.01 and abs(d[2]) < 1e-6
+        and bool(read) and "mm off the scalp" in read[0] and "\u00b7" not in read[0])
+
+    # a plain drag into the head, seen from above: the guard holds it at the scalp + 2 mm, the readout says so
+    M_FRONT = M
+    M = np.array([[1000.0, 0, 0, 0], [0, 0, -1.0, 0], [0, -1000.0, 0, 0], [500.0, 500.0, 0, 1.0]])
+    X0 = m.sections.copy()
+    i, j = 2, front_col(m, 2)
+    p0 = px(X0[i, j])
+    added = drag(p0, px(np.asarray(CROWN, float)))
+    m = mesh_now()
+    h = float(m.scalp.height_mm(m.sections[i, j][None])[0])
+    read = [x for x in said[-3:] + st.prompts[-3:] if "at the scalp" in x]
+    one("tool_drag_held_by_the_guard", added, "move", {"height_mm": round(h, 2), "readout": read[-1:]},
+        ok=h >= shells.GUARD_MM - 0.3 and bool(read))
+    M = M_FRONT
 
     # the guard: a point dragged into the head stays at the scalp + 2 mm
     X0 = m.sections.copy()
@@ -459,11 +507,11 @@ if "tool" in ONLY:
     n = lt.normals_at(m, [(i, j)])[0]
     g = px(X0[i, j] + n * 0.01) - p0
     way = g if np.linalg.norm(g) > 1 else np.array([0, 20.0])
-    added = drag(p0, p0 - way * 8)
+    added = drag(p0, p0 - way * 8, shift=True)
     m = mesh_now()
     h = float(m.scalp.height_mm(m.sections[i, j][None])[0])
     read = [x for x in said[-3:] + st.prompts[-3:] if "at the scalp" in x]
-    one("tool_guard_holds_at_the_scalp", added, "move", {"height_mm": round(h, 2), "readout": read[-1:]},
+    one("tool_shift_drag_held_by_the_guard", added, "move", {"height_mm": round(h, 2), "readout": read[-1:]},
         ok=h >= shells.GUARD_MM - 0.3 and bool(read))
 
     # Ctrl + drag a ring: scale about its centre
@@ -557,7 +605,7 @@ if "tool" in ONLY:
     X0 = mesh_now().sections.copy()
     jj = 2
     p0 = px(X0[1, jj])
-    drag(p0, p0 + [0, -8.0], shift=True)                   # one side only
+    drag(p0, p0 + [0, 8.0])                                # one side only
     m = mesh_now()
     un = lt.uneven(m.apex, m.sections, True, cm_per_unit=U)
     _o, added = one_step(lambda: ga.make_symmetric(node, sid, "left to right"), "symmetric")
@@ -648,16 +696,9 @@ if "draw" in ONLY:
         def redraw(self, stroke=None):
             pass
 
-    data = ga.read_data(node)
-    caps = [s for s in data.shells if s.is_seeded_cap]       # the migrated cap when `loft` ran
-    if caps:
-        sid = caps[0].id
-    else:
-        sid = ga.add_cap(node, CROWN, seeded=True)["id"]
-    ga.set_cap(node, sid, keys=KEYS_T184, what="t184")
-    # L2: the Shell tool's first gesture stores the cap's points and drops the seed: Draw lands on that loft
-    ga.set_loft(node, sid, gs.mesh(node, sid).sections.tolist(), what="as built")
-    C.add("draw_on_a_point_loft", not ga.read_data(node).shell(sid).seed, None, "the cap is points (L2), no seed")
+    # the crown click's cap, a smooth dome (the user, 2026-12-12), as the Shell tool makes it: Draw lands on that loft
+    sid = ga.add_cap(node, CROWN)["id"]
+    C.add("draw_on_a_point_loft", not ga.read_data(node).shell(sid).seed, None, "the dome cap is points, no seed")
     ct.VIEW.picked, ct.VIEW.show, ct.VIEW.hidden = sid, True, set()
     pk.update(tool=pk.TOOL_DRAW, smooth=0.3, draw_handles=0)
     st = DrawStub()

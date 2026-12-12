@@ -526,6 +526,8 @@ LOFT_GRID_CLOSED = (96, 48)  # around x along: what is drawn and hit (1.2 ms, t1
 LOFT_GRID_OPEN = (64, 64)    # across x along
 QUICK_CAP_RINGS = 4
 QUICK_CAP_POINTS = 10
+DOME_HEIGHT_MM = 15.0       # the quick cap's dome (the user, 2026-12-12): DOME_COVER of the scalp at least this under it
+DOME_COVER = 0.95           # the rest (a few points at the hairline) is the guard's: t193, every grid point 5 mm up or more
 QUICK_SHEET_SECTIONS = 6
 QUICK_SHEET_POINTS = 5
 MIRROR_ON_CM = 1.0          # a quick start within this of x = 0 starts with Mirror X on
@@ -668,14 +670,80 @@ def quick_cap_sections(crown, keys, scalp: Scalp, rings: int = QUICK_CAP_RINGS, 
     points, 3))."""
     crown = np.asarray(crown, float)
     SP, SN = scalp.samples()
-    th, rh = hairline_by_azimuth(scalp, crown)
-    thetas = -np.pi + 2 * np.pi * np.arange(points) / points
-    r_line = np.interp(thetas, th, rh, period=2 * np.pi)
-    az, rr = _az(SP, crown), np.linalg.norm(SP - crown, axis=1)
+    rr = np.linalg.norm(SP - crown, axis=1)
     lift = lambda P, N: P + N * (profile_mm(keys, np.linalg.norm(P - crown, axis=1) * scalp.cm)  # noqa: E731
                                  * unit_per_mm(scalp.cm))[:, None]
     i0 = int(np.argmin(rr))
     apex = lift(SP[i0:i0 + 1], SN[i0:i0 + 1])[0]
+    return apex, np.array([lift(SP[idx], SN[idx]) for idx in _cap_feet(crown, scalp, SP, rings, points)])
+
+
+def dome_fit(scalp: Scalp) -> tuple[np.ndarray, np.ndarray]:
+    """An ellipsoid with its axes along x / y / z fitted to the scalp's points: least squares of
+    A x^2 + B y^2 + C z^2 + D x + E y + F z = 1 (linear), centre and radii by completing the squares. The x terms
+    are about 0 and D is left out when the scalp lies about x = 0, so Mirror X stays exact. Falls back to a sphere
+    round the scalp's centre when the fit is not an ellipsoid. (centre, radii)."""
+    V = np.asarray(scalp.V, float)
+    sym = abs(float(V[:, 0].mean())) * scalp.cm <= MIRROR_ON_CM
+    o = V.mean(0)
+    if sym:
+        o[0] = 0.0
+    X = V - o
+    cols = [X[:, 0] ** 2, X[:, 1] ** 2, X[:, 2] ** 2, X[:, 1], X[:, 2]] + ([] if sym else [X[:, 0]])
+    w, *_r = np.linalg.lstsq(np.stack(cols, 1), np.ones(len(X)), rcond=None)
+    A, B, C, E, F = w[:5]
+    D = 0.0 if sym else w[5]
+    span = V.max(0) - V.min(0)
+    if min(A, B, C) > 1e-12:
+        c = np.array([-D / (2 * A), -E / (2 * B), -F / (2 * C)])
+        g = 1.0 + A * c[0] ** 2 + B * c[1] ** 2 + C * c[2] ** 2
+        if g > 0:
+            r = np.sqrt(g / np.array([A, B, C]))
+            if np.all(r < 4.0 * span.max()):
+                return o + c, r
+    c = np.array(scalp.centre, float)
+    return c, np.full(3, float(np.linalg.norm(V - c, axis=1).mean()))
+
+
+def dome_cap_sections(crown, scalp: Scalp, height_mm: float = DOME_HEIGHT_MM, rings: int = QUICK_CAP_RINGS,
+                      points: int = QUICK_CAP_POINTS, cover: float = DOME_COVER):
+    """The crown click (section 3, the user 2026-12-12: "cap vẫn theo form đầu à?"): a smooth dome, not the scalp
+    lifted. `dome_fit`'s ellipsoid with every radius grown by the least amount that leaves `cover` of the scalp's points
+    at least `height_mm` under it (along the ray from its centre); the apex over the crown and `rings` rings of `points` points where the rays
+    through the quick cap's feet on the scalp (1/rings .. 1 of each direction's crown-to-hairline distance) meet it.
+    Columns as `quick_cap_sections`. The scalp is only the guard after that. (apex, (rings, points, 3))."""
+    crown = np.asarray(crown, float)
+    c, r = dome_fit(scalp)
+    h = float(height_mm) * unit_per_mm(scalp.cm)
+    V = scalp.V - c
+    dist = np.linalg.norm(V, axis=1)
+
+    def clearance(grow):
+        return dist / np.sqrt(((V / (r + grow)) ** 2).sum(1)) - dist
+
+    lo, hi = -0.5 * float(r.min()), float(r.max()) + 10.0 * h
+    for _ in range(48):                         # the least growth that leaves every scalp point h under the dome
+        mid = 0.5 * (lo + hi)
+        lo, hi = (lo, mid) if np.quantile(clearance(mid), 1.0 - cover) >= h else (mid, hi)
+    R = r + hi
+
+    def on_dome(P):
+        d = np.atleast_2d(P) - c
+        return c + d / np.sqrt(((d / R) ** 2).sum(1))[:, None]
+
+    SP, _SN = scalp.samples()
+    feet = _cap_feet(crown, scalp, SP, rings, points)
+    apex = on_dome(crown)[0]
+    return apex, np.array([on_dome(SP[idx]) for idx in feet])
+
+
+def _cap_feet(crown, scalp: Scalp, SP, rings: int, points: int) -> list[list[int]]:
+    """The quick cap's feet: per ring, the scalp sample nearest each column's direction at its share of the way to the
+    hairline."""
+    th, rh = hairline_by_azimuth(scalp, crown)
+    thetas = -np.pi + 2 * np.pi * np.arange(points) / points
+    r_line = np.interp(thetas, th, rh, period=2 * np.pi)
+    az, rr = _az(SP, crown), np.linalg.norm(SP - crown, axis=1)
     out = []
     for k in range(1, rings + 1):
         share = k / rings
@@ -684,8 +752,8 @@ def quick_cap_sections(crown, keys, scalp: Scalp, rings: int = QUICK_CAP_RINGS, 
             r = share * r_j
             da = np.abs((az - th_j + np.pi) % (2 * np.pi) - np.pi)
             idx.append(int(np.argmin((da * max(r, 0.01 * 100.0 / scalp.cm)) ** 2 + (rr - r) ** 2)))
-        out.append(lift(SP[idx], SN[idx]))
-    return apex, np.array(out)
+        out.append(idx)
+    return out
 
 
 def sheet_sections(line, bottom, bend=(), centre=(0.0, 0.0, 0.0), cm_per_unit: float = 100.0,
@@ -1086,6 +1154,6 @@ __all__ = [
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
     "GUARD_MM", "LOFT_STEP_MM", "LOFT_RANGE_MM", "LOFT_GRID_CLOSED", "LOFT_GRID_OPEN", "QUICK_CAP_RINGS", "QUICK_CAP_POINTS",
     "QUICK_SHEET_SECTIONS", "QUICK_SHEET_POINTS", "MIRROR_ON_CM", "catmull_weights", "spline_weights", "Scalp",
-    "hairline_by_azimuth", "quick_cap_sections", "sheet_sections", "mirror_on", "loft_layer_text", "step_layer_mm",
+    "hairline_by_azimuth", "quick_cap_sections", "dome_fit", "dome_cap_sections", "DOME_HEIGHT_MM", "DOME_COVER", "sheet_sections", "mirror_on", "loft_layer_text", "step_layer_mm",
     "LoftMesh",
 ]
