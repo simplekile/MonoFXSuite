@@ -5307,6 +5307,8 @@ def build_network(sub) -> None:
     section("Rig mesh (output 3): frozen topology per lock, for rig / anim")
     _rig_bones_net(sub)
     section("Hair rig (v0.4 W3): bones and skin for the export, chains for the Bones toggle")
+    _shot_net(sub)
+    section("Shot from the rig mesh (v0.4 W5): match, ring frames, roots on the scalp")
     _layout_sections(sub, sections)
 
 
@@ -5362,6 +5364,202 @@ def _rig_bones_net(sub) -> None:
     balls = _node(sub, "copytopoints::2.0", "rig_joints", [ball, sized])
     shown = _node(sub, "merge", "rig_bones_merge", [skel_null, balls])
     _node(sub, "null", "RIG_BONES_SHOW", [shown])
+
+
+# ---------------------------------------------------------------------------
+# v0.4 W5: the shot reads the animated rig mesh (docs/plans/grooming_v0_4.md 5.5, block "W5 network";
+# apps/houdini/grooming_shot.py, rules in tools/fx/grooming/shot.py)
+# ---------------------------------------------------------------------------
+PY_REST_FRAMES = '''from apps.houdini import grooming_shot
+grooming_shot.cook_rest_frames(hou.pwd())
+'''
+PY_RIG_SHOT = '''from apps.houdini import grooming_shot
+grooming_shot.cook_shot(hou.pwd())
+'''
+VEX_RIG_TOPO = """// v0.4 W5: is input 2 a rig mesh (it carries groom_id: W2's output 3, W4b's anim cache)? Only then its faces and
+// vertex groom_id as flat arrays for the match (RIG_SHOT, once per input change); an animated modelled mesh (v0.2b's
+// piece deform) costs this check only
+int hasv = hasvertexattrib(0, "groom_id"), hasp = haspointattrib(0, "groom_id");
+i@rig_input = hasv || hasp;
+if (!i@rig_input) return;
+int counts[], faces[]; float vuv[];
+for (int pr = 0; pr < nprimitives(0); pr++) {
+    int vs[] = primvertices(0, pr);
+    append(counts, len(vs));
+    foreach (int v; vs) {
+        append(faces, vertexpoint(0, v));
+        if (!hasp) { vector g = vertex(0, "groom_id", v); append(vuv, g.x); append(vuv, g.y); }
+    }
+}
+i[]@rig_counts = counts; i[]@rig_faces = faces; f[]@rig_vuv = vuv;
+"""
+_VEX_RIG_FRAME = """// the frame at station r (0 .. R-1) along a lock's ring frames (input g, its polyline's points rp): centre, width
+// axis a, depth axis b, normal n (a x b), width, depth; lerped, the normal first, a made square to it, b = n x a
+function void rig_frame(int g; int rp[]; float r; vector c; vector a; vector b; vector n; float w; float d) {
+    int R = len(rp);
+    int i0 = clamp(int(floor(r)), 0, R - 2);
+    float t = clamp(r - i0, 0.0, 1.0);
+    int p0 = rp[i0], p1 = rp[i0 + 1];
+    c = lerp(vector(point(g, "P", p0)), vector(point(g, "P", p1)), t);
+    n = normalize(lerp(vector(point(g, "an", p0)), vector(point(g, "an", p1)), t));
+    a = lerp(vector(point(g, "ax", p0)), vector(point(g, "ax", p1)), t);
+    a = normalize(a - n * dot(a, n));
+    b = cross(n, a);
+    w = max(lerp(float(point(g, "aw", p0)), float(point(g, "aw", p1)), t), 1e-9);
+    d = max(lerp(float(point(g, "ad", p0)), float(point(g, "ad", p1)), t), 1e-9);
+}
+"""
+VEX_SHOT_BIND = _VEX_RIG_FRAME + """// v0.4 W5, rest only (plan 5.5): each strand bound to its lock's rig-mesh tube at rest (input 1, rig_rest_frames
+// from output 3) and its root to the rest scalp (input 2). Per point: its station along the tube (projection on the
+// ring centres, never going back along the strand), its offset in that ring's frame (rs_a, rs_b over the ring's
+// width / depth, rs_z along the normal) and its root-zone weight rs_w = smoothstep(z0, z0 + zb, s), s its rest arc
+// from the root in cm, the zone its lock kind's (P7: back and base 10 % / 10 % of the strand, bangs 3 / 9 cm). Per
+// strand: the root's scalp prim and place (rs_sprim, rs_suv, rs_root0) and the tube's frame at the root's station
+// (rs_rr, rs_m0 rows a, b, n). A lock the frozen record does not hold (rs_ok 0) follows the skin at its root only
+float U = max(chf("../unit_cm"), 1e-6);
+int pts[] = primpoints(0, @primnum);
+int np = len(pts);
+i@rs_ok = 0; i@rs_sprim = -1;
+if (np < 1) return;
+vector r0 = point(0, "P", pts[0]);
+int sp; vector suv;
+xyzdist(2, r0, sp, suv);
+i@rs_sprim = sp; v@rs_suv = suv;
+v@rs_root0 = sp >= 0 ? primuv(2, "P", sp, suv) : r0;
+int fp = findattribval(1, "prim", "lock_id", i@lock_id);
+if (fp < 0) return;
+int rp[] = primpoints(1, fp);
+int R = len(rp);
+if (R < 2) return;
+float s[]; resize(s, np);
+s[0] = 0;
+for (int i = 1; i < np; i++) s[i] = s[i - 1] + distance(vector(point(0, "P", pts[i])), vector(point(0, "P", pts[i - 1]))) * U;
+float z0 = prim(1, "z0", fp), zb = prim(1, "zb", fp);
+if (prim(1, "zshare", fp)) { z0 *= s[np - 1]; zb *= s[np - 1]; }
+vector C[]; resize(C, R);
+for (int k = 0; k < R; k++) C[k] = point(1, "P", rp[k]);
+float last = 0;
+for (int i = 0; i < np; i++) {
+    vector x = point(0, "P", pts[i]);
+    float best = 1e30, st = 0;
+    for (int k = 0; k < R - 1; k++) {
+        vector ab = C[k + 1] - C[k];
+        float t = clamp(dot(x - C[k], ab) / max(dot(ab, ab), 1e-30), 0.0, 1.0);
+        float dd = length2(x - C[k] - t * ab);
+        if (dd < best) { best = dd; st = k + t; }
+    }
+    st = max(st, last);
+    last = st;
+    vector c, a, b, n; float w, d;
+    rig_frame(1, rp, st, c, a, b, n, w, d);
+    vector dv = x - c;
+    setpointattrib(0, "rs_r", pts[i], st);
+    setpointattrib(0, "rs_a", pts[i], dot(dv, a) / w);
+    setpointattrib(0, "rs_b", pts[i], dot(dv, b) / d);
+    setpointattrib(0, "rs_z", pts[i], dot(dv, n));
+    setpointattrib(0, "rs_w", pts[i], smooth(z0, z0 + max(zb, 1e-9), s[i]));
+    if (i == 0) {
+        f@rs_rr = st;
+        3@rs_m0 = set(a, b, n);
+    }
+}
+i@rs_ok = 1;
+"""
+VEX_SHOT_DEFORM = _VEX_RIG_FRAME + """// v0.4 W5, per frame (plan 5.5): a strand of a lock that follows its tube (input 1, RIG_SHOT: this frame's ring
+// frames) is rebuilt from the frame at each point's station, P = c + rs_a w a + rs_b d b + rs_z n, and its root zone
+// blended in from the animated scalp (input 3): scalp-carried = the root's place there + (rest P - rest root) turned
+// by the tube's frame at the root's station since rest (S-ROOT's "tube" rotation), P = mix(scalp-carried, tube,
+// rs_w). The roots are the scalp's, never the rig mesh's (its root ring sits up to 2.55 cm off the skin). A frame
+// whose scalp cannot carry the roots (RIG_SHOT's rig_scalp_ok 0: not wired, another point count, a point not a number)
+// takes the tube-carried root. A lock that does not follow a tube this frame (not matched, not in the record, its tube
+// not a number) is carried rigidly by the skin at its root (the follicle frame, input 2 rest -> input 3), or stays at
+// rest without a good scalp
+int pts[] = primpoints(0, @primnum);
+int np = len(pts);
+if (np < 1) return;
+int scalp = detail(1, "rig_scalp_ok", 0) && i@rs_sprim >= 0;
+int fp = i@rs_ok ? findattribval(1, "prim", "lock_id", i@lock_id) : -1;
+vector c, a, b, n; float w, d;
+if (fp >= 0) {
+    int rp[] = primpoints(1, fp);
+    matrix3 Rt = ident();
+    vector now = 0, root0 = v@rs_root0;
+    if (scalp) {
+        rig_frame(1, rp, f@rs_rr, c, a, b, n, w, d);
+        Rt = transpose(3@rs_m0) * set(a, b, n);
+        now = primuv(3, "P", i@rs_sprim, v@rs_suv);
+    }
+    for (int i = 0; i < np; i++) {
+        int p = pts[i];
+        rig_frame(1, rp, point(0, "rs_r", p), c, a, b, n, w, d);
+        vector tube = c + float(point(0, "rs_a", p)) * w * a + float(point(0, "rs_b", p)) * d * b
+                      + float(point(0, "rs_z", p)) * n;
+        if (scalp) {
+            vector x = point(0, "P", p);
+            tube = lerp(now + (x - root0) * Rt, tube, float(point(0, "rs_w", p)));
+        }
+        setpointattrib(0, "P", p, tube);
+    }
+} else if (scalp) {
+    int hp = i@rs_sprim; vector huv = v@rs_suv;
+    int sp[] = primpoints(2, hp);
+    vector p0 = primuv(2, "P", hp, huv), n0 = normalize(prim_normal(2, hp, huv));
+    vector e0 = point(2, "P", sp[1]) - point(2, "P", sp[0]); e0 = normalize(e0 - n0 * dot(e0, n0));
+    vector p1 = primuv(3, "P", hp, huv), n1 = normalize(prim_normal(3, hp, huv));
+    vector e1 = point(3, "P", sp[1]) - point(3, "P", sp[0]); e1 = normalize(e1 - n1 * dot(e1, n1));
+    matrix3 m0 = set(e0, cross(n0, e0), n0), m1 = set(e1, cross(n1, e1), n1);
+    matrix3 Rf = transpose(m0) * m1;
+    for (int i = 0; i < np; i++) {
+        vector x = point(0, "P", pts[i]);
+        setpointattrib(0, "P", pts[i], p1 + (x - p0) * Rf);
+    }
+}
+"""
+SHOT_POINT_ATTRIBS = "rs_r rs_a rs_b rs_z rs_w"
+SHOT_PRIM_ATTRIBS = "rs_ok rs_sprim rs_suv rs_root0 rs_rr rs_m0"
+
+
+def _shot_rig_deform(sub, prefix: str, strands, rest_frames, rig_shot):
+    """`strands` bound once at rest (VEX_SHOT_BIND) and rebuilt per frame (VEX_SHOT_DEFORM); the binding attributes
+    are taken off after."""
+    scalp = sub.node("IN_SCALP")
+    bind = _wrangle(sub, prefix + "_bind", VEX_SHOT_BIND, PRIM, [strands, rest_frames, scalp])
+    deform = _wrangle(sub, prefix, VEX_SHOT_DEFORM, PRIM, [bind, rig_shot, scalp, sub.node("ANIM_SCALP")])
+    return _node(sub, "attribdelete", prefix + "_clean", [deform], ptdel=SHOT_POINT_ATTRIBS,
+                 primdel=SHOT_PRIM_ATTRIBS)
+
+
+def _shot_net(sub) -> None:
+    """v0.4 W5 (plan 5.5): input 2 holding a rig mesh (RIG_TOPO's `rig_input`: it carries groom_id) drives the hair by
+    its tubes, matched once per input change and solved per frame in RIG_SHOT. An animated modelled mesh keeps v0.2b's
+    piece deform: the rig branch sits behind the switches that took the rest groom where the piece deform refuses the
+    input (another point count than the rest hair mesh), so a v0.3 shot cooks what it cooked. Output 1 (GROOM) and
+    the display's Shot deform both; the display's mesh and guide parts stay at rest on this path."""
+    # a packed USD input: every gprim as polygons with its groom_id primvar (the body reads (0, 0) and is left out)
+    r_polys = _node(sub, "unpackusd", "rig_anim_unpack", [sub.node("anim_gprims")], output="polygons",
+                    unpacktraversal="std:boundables", importprimvars="groom_id", addpathattrib=0,
+                    addfilepathattrib=0, addnameattrib=0, detailattributes=0)
+    r_pick = _node(sub, "switch", "rig_anim_packed", [sub.node("IN_ANIM"), r_polys])
+    r_pick.parm("input").setExpression('detail("../anim_kind", "packed", 0)')
+    topo = _wrangle(sub, "RIG_TOPO", VEX_RIG_TOPO, DETAIL, [r_pick])
+    rest = _node(sub, "python", "rig_rest_frames", [sub.node("RIG_MESH")])
+    rest.parm("python").set(PY_REST_FRAMES)
+    rig_shot = _node(sub, "python", "RIG_SHOT", [topo, rest, sub.node("ANIM_SCALP")])
+    rig_shot.parm("python").set(PY_RIG_SHOT)
+    is_rig = 'detail("../RIG_TOPO", "rig_input", 0)'
+    # output 1: where the piece deform refuses the input, the rig path when it is a rig mesh, else the rest groom
+    groom = _shot_rig_deform(sub, "groom_rig", sub.node("GROOM_REST"), rest, rig_shot)
+    g_ok = _node(sub, "switch", "groom_rig_ok", [sub.node("GROOM_REST"), groom])
+    g_ok.parm("input").setExpression(is_rig)
+    sub.node("groom_deform_ok").setInput(0, g_ok)
+    # the display (Shot deform on): every growing lock's strands from the hair cache, coloured as the piece deform's
+    disp = _shot_rig_deform(sub, "disp_rig", sub.node("hair_cache"), rest, rig_shot)
+    col = _wrangle(sub, "disp_rig_color", VEX_HAIR_COLOR + _vex_ghost(2, "i@lock_id", "prim"), PRIM,
+                   [disp, sub.node("SPINES"), sub.node("focus")])
+    both = _node(sub, "merge", "disp_rig_merge", [sub.node("mesh_guide"), col])
+    d_ok = _node(sub, "switch", "disp_rig_ok", [sub.node("display_fast"), both])
+    d_ok.parm("input").setExpression(is_rig)
+    sub.node("deform_ok").setInput(0, d_ok)
 
 
 def _copy_loop(sub, nodes, prefix: str, first_input) -> dict:
@@ -5733,7 +5931,8 @@ Edit points, Draw lock and Paint. Everything the panel sets is stored on this no
 INPUT_HELP = (
     "The scalp the hair grows from, with UVs. Read at Rest frame.",
     "The hair mesh as modelled, one connected piece a lock. Read at Rest frame.",
-    "Optional: the same hair mesh animated (same point count), for Shot deform.",
+    "Optional: the same hair mesh animated (same point count), for Shot deform; or the rig mesh animated (output 3 "
+    "of the publish, with groom_id), whose tubes then carry the hair.",
     "Optional: the scalp animated, so drawn locks follow it in a shot.",
 )
 OUTPUT_HELP = (
