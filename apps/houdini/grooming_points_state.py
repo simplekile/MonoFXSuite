@@ -141,7 +141,14 @@ def _node():
     return hou.node(pk.STATE.node) if pk.STATE.node else None
 
 
+def _cap():
+    from apps.houdini import grooming_cap_state as cs   # D2: the Cap tool, a mode of this state
+    return cs
+
+
 def _on() -> bool:
+    if _cap().on():
+        return hou.node(_cap().CAP["node"]) is not None
     return pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW) and _node() is not None
 
 
@@ -1921,6 +1928,8 @@ class PointsTool(object):
             LIVE["menu_open"] = False
             if not dev.isKeyDown():
                 return False
+            if _cap().on(self.node):
+                return bool(dev.isAutoRepeat()) or _cap().key(self, key)
             used = self._key_down(key, bool(dev.isAutoRepeat()))
             if not used and not dev.isAutoRepeat():
                 _defer(lambda k=key: self._sync_handle_mode(k))     # after Houdini's handle took T / R / E / Y
@@ -1936,6 +1945,8 @@ class PointsTool(object):
             dev = kwargs["ui_event"].device()
             key = _key(dev)
             STATS["keys"] = (STATS["keys"] + [("key", key, bool(dev.isAutoRepeat()))])[-40:]
+            if _cap().on(self.node):
+                return key in ("p", "enter", "esc", "del", "delete", "backspace")   # taken by onKeyTransitEvent
             if pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             ours = pk.key_action(key, pk.STATE.step) is not None
@@ -2260,6 +2271,8 @@ class PointsTool(object):
         LIVE["last_mouse"] = (mx, my)
         reason = ui_event.reason()
         left = bool(dev.isLeftButton())
+        if _cap().on(self.node):
+            return _cap().mouse(self, ui_event)
         if pk.STATE.tool == pk.TOOL_DRAW:
             o, d = self._ray(ui_event)
             return self._mouse_draw(dev, left, mx, my, o, d)
@@ -3541,6 +3554,13 @@ def enter_points(node, lock_ids=None, step: str | None = None) -> bool:
     return _enter(node, pk.TOOL_POINTS, lock_ids, step)
 
 
+def enter_cap(node, shell_id=None) -> bool:
+    """D2: the Cap tool on this node (`grooming_cap_state`); `shell_id` the cap to edit, None: click a new crown."""
+    if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
+        exit_tool("Cap tool", leave_viewer=False)
+    return _cap().enter(node, shell_id)
+
+
 def enter_draw(node) -> bool:
     """Draw lock on this node. True when the viewer was asked to enter the node's state."""
     return _enter(node, pk.TOOL_DRAW, [])
@@ -3669,6 +3689,10 @@ def set_section(which: str, value: float, mul: bool = False):
 def escape() -> None:
     """Esc: a gesture in progress is dropped; else Edit -> Select (picks kept) -> the tool off."""
     state = running()
+    if _cap().on():
+        if state is None or not _cap().key(state, "esc"):
+            _cap().leave("Esc")
+        return
     if pk.STATE.tool == pk.TOOL_DRAW or state is None:
         exit_tool("Esc")
         return
@@ -3726,6 +3750,7 @@ def _leave_viewer() -> None:
 def _end(why: str, leave_viewer: bool = True) -> None:
     """The tool off without the artist asking (another node, the node deleted, the scene cleared)."""
     LIVE.pop("solo_from", None)
+    _cap().leave(why if _cap().on() else "")
     if pk.STATE.tool not in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         return
     STATS["ended"] = (STATS["ended"] + [why])[-20:]
@@ -3742,6 +3767,7 @@ def exit_tool(why: str = "", leave_viewer: bool = True) -> None:
     the other shape tool starts next on the same node (t145): the viewer stays in the node's state, which starts
     again in place, so no Select comes between to be taken for the artist's pick."""
     LIVE.pop("solo_from", None)
+    _cap().leave()
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         STATS["ended"] = (STATS["ended"] + [why or "exit_tool"])[-20:]
         _restore_xray()

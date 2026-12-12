@@ -1817,6 +1817,18 @@ class GroomData:
         twin.mirror_of = sh.id
         return twin
 
+    def duplicate_shell(self, shell_id: int, name: str = "") -> Shell:
+        """A copy of a shell under a new id ("<name> copy"); a copy of a sheet made from another's line shares that
+        line too."""
+        sh = self.shell(shell_id)
+        if sh is None:
+            raise KeyError(shell_id)
+        name = name or f"{sh.name} copy"
+        if sh.kind == "cap":
+            return self.add_cap(sh.crown, sh.keys, name, dict(sh.part) if sh.part else None)
+        line = int(sh.line["of"]) if isinstance(sh.line, dict) else sh.line
+        return self.add_sheet(line, sh.bottom, sh.bend, name)
+
     def bind_lock(self, lock_id: int, shell_id: int | None, coords: list | None = None) -> None:
         """Bind a lock to a shell with its handles' coordinates (`shells.bind`), or unbind it (None: Detach)."""
         lk = self.lock(lock_id)

@@ -1,0 +1,155 @@
+"""Hair shells, D2: the panel's Shells section (`shells_panel.ShellsMixin`, `ui_shells`)."""
+from __future__ import annotations
+
+import pytest
+
+from tools.fx.grooming import cap_tool, config
+from tools.fx.grooming import controller as ctl
+from tools.fx.grooming.model import GroomData
+
+from test_grooming_controller import FakeAdapter, RecordingView, app, prefs  # noqa: F401  (pytest fixtures)
+
+KEYS = [[0.0, 23.0], [6.0, 18.0], [12.0, 15.0], [18.0, 41.0]]
+
+
+class ShellAdapter(FakeAdapter):
+    """FakeAdapter + grooming_shells' writes, each one step."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        data = self.read_data(self.node)
+        cap = data.add_cap([0.0, 1.7, 0.0], KEYS, "Cap")
+        data.bind_lock(data.locks[0].id, cap.id, [[0, [0.2, 0.2], 1.0]])
+        data.add_sheet([[-1, 0, 0], [0, 0, 0], [1, 0, 0]], [[-1, -1, 0], [0, -1, 0], [1, -1, 0]], name="Back")
+        self.text = data.to_json()
+
+    def unit_cm(self, node) -> float:
+        return 100.0
+
+    def _go(self, step, fn):
+        data = self.read_data(self.node)
+        out = fn(data)
+        self.write_data(self.node, data, config.UNDO_SHELL[step])
+        return out
+
+    def rename_shell(self, node, sid, name):
+        def f(d):
+            d.shell(sid).name = name
+            return {"message": f"renamed {name}"}
+        return self._go("rename", f)
+
+    def duplicate_shell(self, node, sid):
+        return self._go("duplicate", lambda d: {"message": d.duplicate_shell(sid).name + " made"})
+
+    def mirror_shell(self, node, sid):
+        return self._go("mirror", lambda d: {"message": d.mirror_shell(sid).name + " made"})
+
+    def delete_shell(self, node, sid):
+        return self._go("delete", lambda d: {"message": f"deleted {len(d.delete_shell(sid))}"})
+
+
+@pytest.fixture(autouse=True)
+def _view_state():
+    cap_tool.VIEW.__init__()
+    yield
+    cap_tool.VIEW.__init__()
+
+
+class ShellView(RecordingView):
+    def __init__(self) -> None:
+        super().__init__()
+        self.shells = None
+
+    def show_shells(self, rows, props=None):
+        self.shells = (rows, props)
+
+
+def _ctl():
+    a, v = ShellAdapter(), ShellView()
+    c = ctl.GroomController(a, v)
+    c.set_node(a.node)
+    return a, v, c
+
+
+def test_refresh_shows_the_rows_and_a_picked_caps_properties():
+    a, v, c = _ctl()
+    rows, props = v.shells
+    assert [r["name"] for r in rows] == ["Cap", "Back"] and rows[0]["locks"] == 1 and props == []
+    c.shell_pick(rows[0]["id"])
+    rows, props = v.shells
+    assert rows[0]["picked"] and ("Key 4", "18 cm, 41 mm") in props
+    c.shell_pick(rows[0]["id"])
+    assert v.shells[1] == [] and not a.writes            # picking is view state: nothing written
+
+
+def test_eye_and_layer_step_are_view_state():
+    a, v, c = _ctl()
+    sid = v.shells[0][0]["id"]
+    c.shell_eye(sid)
+    assert not v.shells[0][0]["shown"] and sid in cap_tool.VIEW.hidden
+    c.shell_layer_step(sid, 2)
+    assert v.shells[0][0]["layer_text"] == "+2" and not a.writes
+
+
+def test_writes_are_one_step_each_and_delete_asks_a_second_click():
+    a, v, c = _ctl()
+    sid = v.shells[0][0]["id"]
+    c.shell_rename(sid, "Helen cap")
+    c.shell_duplicate(sid)
+    c.shell_mirror(sid)
+    assert a.writes == [config.UNDO_SHELL[k] for k in ("rename", "duplicate", "mirror")]
+    assert [r["name"] for r in v.shells[0]][:1] == ["Helen cap"] and len(v.shells[0]) == 4
+    c.shell_delete(sid)
+    assert len(a.writes) == 3 and "again" in v.messages[-1][0] and "1 lock" in v.messages[-1][0]
+    c.shell_delete(sid)
+    assert a.writes[-1] == config.UNDO_SHELL["delete"] and len(v.shells[0]) == 3
+
+
+def test_select_its_locks_selects_them_in_the_tree():
+    a, v, c = _ctl()
+    c.shell_select_locks(v.shells[0][0]["id"])
+    assert c.selection[1] == (GroomData.from_json(a.text).locks[0].id,)
+
+
+def test_add_cap_without_the_state_says_so():
+    a, v, c = _ctl()
+    c.shell_add_cap()
+    assert "not installed" in v.messages[-1][0] and not a.writes
+
+
+def test_the_section_in_the_panel(app, prefs):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from tools.fx.grooming.ui import GroomingUI
+
+    a = ShellAdapter()
+    ui = GroomingUI()
+    c = ctl.GroomController(a, ui)
+    ctl.bind(ui, c)
+    c.set_node(a.node)
+    ui.resize(900, 700)
+    ui.show()
+    app.processEvents()
+    lst = ui._shell_rows
+    assert lst.isVisible() and not ui._shell_hint.isVisible() and len(lst.rows) == 2
+    h = lst._row_h()
+    QTest.mouseClick(lst, Qt.MouseButton.LeftButton, pos=QPoint(lst.width() // 2, h // 2))
+    app.processEvents()
+    assert lst.rows[0]["picked"] and ui._shell_props.isVisible()
+    QTest.mouseClick(lst, Qt.MouseButton.LeftButton, pos=QPoint(4, h // 2))   # the eye
+    app.processEvents()
+    assert not lst.rows[0]["shown"]
+    lst.rename(0)
+    lst._edit.setText("Crown cap")
+    QTest.keyClick(lst._edit, Qt.Key.Key_Return)
+    app.processEvents()
+    assert lst.rows[0]["name"] == "Crown cap" and a.writes == [config.UNDO_SHELL["rename"]]
+    lst.rename(0)
+    lst._edit.setText("Other")
+    QTest.keyClick(lst._edit, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert lst.rows[0]["name"] == "Crown cap" and len(a.writes) == 1
+    img = ui.grab().toImage()
+    assert img.width() > 0
+    ui.close()

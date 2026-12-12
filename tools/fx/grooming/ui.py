@@ -111,6 +111,7 @@ from tools.fx.grooming import ui_stack as ST
 from tools.fx.grooming import ui_menubar as MB
 from tools.fx.grooming import ui_menus as MN
 from tools.fx.grooming import ui_shade as SH
+from tools.fx.grooming import ui_shells as SHL
 from tools.fx.grooming import spine as S
 from tools.fx.grooming import theme_tokens as TT
 from tools.fx.grooming.effects_panel import SEL_EFFECT, SEL_EFFECT_MASK
@@ -2517,6 +2518,7 @@ class GroomingUI(QWidget):
         lay.setContentsMargins(0, 0, 8, 0)
         lay.setSpacing(6)
         outer.addWidget(top)
+        lay.addWidget(SHL.build_shells(self))   # D2: hair shells, above LOCKS (mockup A of t185)
         self._count_label = _FitLabel("small")
         head = _TreeHead(_label("LOCKS", "caps"), self._count_label)
         L.build_tree_tools(self, head.tools_row)
@@ -2933,6 +2935,7 @@ class GroomingUI(QWidget):
         self._show_shot_anim()
         self._show_node_label()
         SP.relayout(self)   # the Tool bar's words, the strip
+        SHL.relayout(self)  # D2: a picked cap's properties only while wide
         if getattr(self, "_fx_data", None) and self._fx_data[1]:
             E.show_effects(self, *self._fx_data)   # rows compact when narrow
         if self._props:
@@ -3142,6 +3145,9 @@ class GroomingUI(QWidget):
         so the view controls stay right; the path is in its tooltip and the window title."""
         path = getattr(self, "_node_path", "")
         self._node_label.setText("" if path else "No node")
+
+    def show_shells(self, rows: list[dict], props=None) -> None:
+        SHL.show_shells(self, rows, props)
 
     def show_tree(self, rows: list[dict]) -> None:
         # t147 (the user's "the panel flickers on every edit"): rows the tree already shows are left as they are, so
