@@ -684,7 +684,7 @@ def dome_fit(scalp: Scalp) -> tuple[np.ndarray, np.ndarray]:
     are about 0 and D is left out when the scalp lies about x = 0, so Mirror X stays exact. Falls back to a sphere
     round the scalp's centre when the fit is not an ellipsoid. (centre, radii)."""
     V = np.asarray(scalp.V, float)
-    sym = abs(float(V[:, 0].mean())) * scalp.cm <= MIRROR_ON_CM
+    sym = scalp_symmetric(V, scalp.cm)
     o = V.mean(0)
     if sym:
         o[0] = 0.0
@@ -821,6 +821,13 @@ def sheet_sections(line, bottom, bend=(), centre=(0.0, 0.0, 0.0), cm_per_unit: f
     sm = SheetMesh(line, bottom, bend, centre, SHEET_GRID, cm_per_unit)
     s, t = np.meshgrid(np.linspace(0, 1, points), np.linspace(0, 1, sections))
     return sm.point(s.ravel(), t.ravel()).reshape(sections, points, 3)
+
+
+def scalp_symmetric(V, cm_per_unit: float) -> bool:
+    """The scalp lies about x = 0 (its points' mean x within MIRROR_ON_CM): the dome's rule (`dome_fit`), and the Pen's
+    for a Mirror X twin without a shell."""
+    V = np.asarray(V, float).reshape(-1, 3)
+    return bool(len(V)) and abs(float(V[:, 0].mean())) * float(cm_per_unit) <= MIRROR_ON_CM
 
 
 def mirror_on(points, cm_per_unit: float) -> bool:
@@ -1212,6 +1219,6 @@ __all__ = [
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
     "GUARD_MM", "LOFT_STEP_MM", "LOFT_RANGE_MM", "LOFT_GRID_CLOSED", "LOFT_GRID_OPEN", "QUICK_CAP_RINGS", "QUICK_CAP_POINTS",
     "QUICK_SHEET_SECTIONS", "QUICK_SHEET_POINTS", "MIRROR_ON_CM", "catmull_weights", "spline_weights", "Scalp",
-    "hairline_by_azimuth", "quick_cap_sections", "dome_fit", "dome_cap_sections", "DOME_HEIGHT_MM", "DOME_COVER", "sheet_sections", "mirror_on", "loft_layer_text", "step_layer_mm",
+    "hairline_by_azimuth", "quick_cap_sections", "dome_fit", "dome_cap_sections", "DOME_HEIGHT_MM", "DOME_COVER", "sheet_sections", "scalp_symmetric", "mirror_on", "loft_layer_text", "step_layer_mm",
     "LoftMesh",
 ]

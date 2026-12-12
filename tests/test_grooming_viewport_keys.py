@@ -55,7 +55,11 @@ def test_the_state_filter_maps_every_key_it_must_take():
         text = fh.read()
     table = re.search(r"VIEWPORT_QT_KEYS = \{([^}]*)\}", text).group(1)
     letters = dict((int(a, 16), b) for a, b in re.findall(r'(0x[0-9A-Fa-f]+): "([a-z])"', table))
-    assert sorted(letters.values()) == sorted(pk.HOUDINI_TOOL_KEYS + (pk.ISOLATE_KEY,))
+    assert sorted(letters.values()) == sorted(pk.HOUDINI_TOOL_KEYS + (pk.ISOLATE_KEY, pk.PEN_KEY.lower()))
+    # the Pen's Enter (Return, keypad Enter) and Backspace: Qt's Key_Return / Key_Enter / Key_Backspace
+    named = dict((int(a, 16), b) for a, b in re.findall(r'(0x[0-9A-Fa-f]+): "([a-z]{2,})"', table))
+    assert named == {0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace"}
+    assert all(pk.pen_key(v) for v in named.values())
     for code, letter in letters.items():
         assert code == ord(letter.upper())             # Qt's Key_A..Key_Z are the upper-case ASCII codes
 

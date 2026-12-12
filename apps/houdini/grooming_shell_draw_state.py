@@ -5,8 +5,8 @@ edge the stroke goes on in its tangent plane (dashed) and onto another shown she
 every `shell_draw.RIBBON_MS`, and the release draws the lock (`grooming_adapter.draw_lock`, one undo step) with the
 strip's Smooth and Handles.
 
-The Pen (P3, the user's pick A of three mockups, 2026-12-12; `shell_draw.PenLock`): P or the toolbar's Pen turns it on
-in Draw. A click places a handle (the first the root), a press on a placed handle drags it, Ctrl + click removes one,
+The Pen (P3, the user's pick A of three mockups, 2026-12-12; `shell_draw.PenLock`): O or the toolbar's Pen turns it on
+in Draw, on the picked shell or, with none, on the view plane (the root on the scalp). A click places a handle (the first the root), a press on a placed handle drags it, Ctrl + click removes one,
 Backspace the last, Enter or a double-click finishes (`grooming_adapter.pen_lock`, one undo step with the Mirror X
 twin), Esc cancels the lock in progress. Between clicks the live ribbon runs through the handles to the cursor.
 
@@ -28,6 +28,7 @@ RIBBON_RGB = (1.0, 0.82, 0.35)
 PAST_RGB = (0.75, 0.75, 0.8)
 
 CACHE: dict = {}         # (node path, data text, layers, hidden) -> the surfaces
+SCALP: dict = {}         # the scalp Surface, by the arrays `grooming_shells.scalp_mesh` keeps
 
 
 def _ps():
@@ -38,6 +39,11 @@ def _ps():
 def _gs():
     from apps.houdini import grooming_shells as gs
     return gs
+
+
+def _shells():
+    from tools.fx.grooming import shells
+    return shells
 
 
 def _np():
@@ -57,14 +63,31 @@ def picked_shell(node):
 
 
 def scalp_surface(node):
-    """The rest scalp as a `shell_draw.Surface`, its normals outward (from the head's inside point)."""
+    """The rest scalp as a `shell_draw.Surface`, its normals outward (from the head's inside point); kept while
+    `grooming_shells.scalp_mesh` hands back the same arrays (the scalp has not cooked again)."""
     np = _np()
     gs = _gs()
     P, T = gs.scalp_mesh(node)
+    got = SCALP.get("value")
+    if got is not None and SCALP.get("key") == (id(P), id(T)):
+        return got
     N = sd.vertex_normals(P, T)
     if float(np.einsum("ij,ij->", N, P - gs._centre(P))) < 0:
         N = -N
-    return sd.Surface(P, T, N, "scalp")
+    value = sd.Surface(P, T, N, "scalp")
+    SCALP.clear()
+    SCALP.update(key=(id(P), id(T)), value=value, arrays=(P, T))      # the arrays kept: their ids stay theirs
+    return value
+
+
+def scalp_or_none(node):
+    """The scalp Surface, or None when the node has none to read (no scalp wired)."""
+    if node is None:
+        return None
+    try:
+        return scalp_surface(node)
+    except Exception:
+        return None
 
 
 def surfaces(node):
@@ -98,6 +121,12 @@ def active(state) -> bool:
     return pk.STATE.tool == pk.TOOL_DRAW and picked_shell(state.node) is not None
 
 
+def pen_blocker(node) -> str:
+    """Why the Pen cannot place a handle: only a node without a scalp (`shell_draw.PEN_NEEDS_SCALP`); "" otherwise.
+    With no shell picked the Pen works on the view plane (the user, 2026-12-12), whatever Show shells says."""
+    return "" if scalp_or_none(node) is not None else sd.PEN_NEEDS_SCALP
+
+
 def hud_shell(state) -> str:
     """The shell Draw lands on, for the HUD's "Draw a lock on <shell>" ("" = from the skin; lead 105's GUI test: the HUD
     said "from the skin" while a shell was picked)."""
@@ -120,6 +149,8 @@ def hud_layer(state) -> str:
 def _hud_follow(state) -> None:
     """A shell picked or dropped in the panel while Draw is on: the HUD's template follows (on the next mouse move)."""
     now = hud_shell(state)
+    if not now and pk.STATE.pen:
+        now = ("", pen_blocker(state.node))        # the Pen's "needs a shell" line follows its reason too
     if getattr(state, "hud_shell_sent", None) != now:
         state.hud_shell_sent = now
         if hasattr(state, "_hud_template"):
@@ -300,8 +331,12 @@ def mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False) -> 
 
 
 def step(state, steps: int) -> bool:
-    """- / + in Draw: the picked shell's layer, with the readout. True when a shell took it."""
+    """- / + in Draw: the picked shell's layer, with the readout. True when a shell took it; with the Pen and no shell
+    they do nothing and the line says so (True: taken)."""
     got = picked_shell(state.node)
+    if got is None and pk.STATE.pen and pk.STATE.tool == pk.TOOL_DRAW:
+        _ps()._say("MONO Grooming: " + sd.PEN_NO_LAYER)
+        return True
     if got is None or state.cur is not None:
         return False
     sh, _data = got
@@ -320,8 +355,12 @@ def step(state, steps: int) -> bool:
 def _pen_new(state):
     got = surfaces(state.node)
     if got is None:
-        return None
-    picked, others, scalp, _mesh = got
+        scalp = scalp_or_none(state.node)      # no shell picked: the root on the scalp, handles on the view plane
+        if scalp is None:
+            return None
+        picked, others = None, []
+    else:
+        picked, others, scalp, _mesh = got
     pen = getattr(state, "pen_lock", None)
     if pen is None:
         pen = sd.PenLock(picked, scalp, others, state.unit)
@@ -363,7 +402,10 @@ def _pen_live(state, pen, o=None, d=None) -> None:
 def pen_readout(state) -> str:
     got = picked_shell(state.node)
     if got is None:
-        return ""
+        pen = getattr(state, "pen_lock", None)
+        if pen is None:
+            return sd.pen_text(0, 0.0, "", "")
+        return sd.pen_text(len(pen), pen.length_cm(), "", "")
     sh, _data = got
     s = surfaces(state.node)
     layer = cap_tool.VIEW.layer(sh)
@@ -404,7 +446,9 @@ def pen_mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False)
             return True
         pen = _pen_new(state)
         if pen is None:
-            return False
+            ps._say("MONO Grooming: " + (pen_blocker(state.node) or "nothing to draw on"))
+            state.cur = {"kind": "shell_draw", "pen": "done", "press_px": (mx, my)}
+            return True
         k = pen.nearest(_pen_screen(state, pen), (mx, my), sd.PEN_GRAB_PX * ps._ui_scale())
         if k is not None and ctrl:
             if not pen.remove(k):
@@ -444,10 +488,11 @@ def pen_mouse(state, left: bool, mx: float, my: float, o, d, ctrl: bool = False)
 
 def has_twin(state) -> bool:
     """A pen lock gets a Mirror X twin: the picked shell is Mirror X itself, or it has a twin shell (`mirror_of` either
-    way)."""
+    way); with no shell, the scalp lies about x = 0 (`shells.scalp_symmetric`, the dome's rule)."""
     got = picked_shell(state.node)
     if got is None:
-        return False
+        scalp = scalp_or_none(state.node)
+        return scalp is not None and _shells().scalp_symmetric(scalp.P, state.unit)
     sh, data = got
     return bool(sh.mirror) or any(o.id != sh.id and (o.mirror_of == sh.id or sh.mirror_of == o.id)
                                   for o in data.shells)
@@ -466,13 +511,21 @@ def pen_finish(state) -> bool:
     rec = pk.STATE
     H = out["handles"]
     twin = None
-    if has_twin(state) and abs(float(H[0][0])) * state.unit > rec.width_cm:
+    off_middle = abs(float(H[0][0])) * state.unit > rec.width_cm
+    no_twin = ""
+    if has_twin(state) and off_middle:
         twin = pen.twin(H).tolist()            # a root on the middle (within a width of x = 0) has no twin
+    elif off_middle and pen.free:
+        no_twin = "; no Mirror X twin: the scalp is not symmetric about x = 0"
     c = {"kind": "pen", "t0": time.perf_counter(), "handles": len(H), "twin": twin is not None,
          "dip_mm": out["dip_mm"], "past": out["past"]}
     res = state._write("pen", lambda: ps._ga().pen_lock(state.node, H.tolist(), rec.width_cm, rec.thick_cm, rec.taper,
                                                        twin=twin), c)
     c["result"] = res
+    if res and no_twin:
+        res["message"] = res.get("message", "") + no_twin
+        ps._say("MONO Grooming: " + res["message"])
+    c["no_twin"] = bool(no_twin)
     state.pen_lock = None
     state.shell_live = {}
     if res:
@@ -510,7 +563,9 @@ def pen_key(state, action: str) -> bool:
         if not on and getattr(state, "pen_lock", None) is not None:
             pen_finish(state)
         pk.update(pen=on)
-        ps._say("MONO Grooming: " + ("Pen on: click the root, then each handle" if on else "Pen off: drag a lock"))
+        need = pen_blocker(state.node) if on else ""
+        ps._say("MONO Grooming: " + (need if need else
+                                     "Pen on: click the root, then each handle" if on else "Pen off: drag a lock"))
         if hasattr(state, "_hud_template"):
             state._hud_template()
         if hasattr(state, "show"):

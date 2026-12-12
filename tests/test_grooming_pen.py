@@ -152,7 +152,8 @@ def test_pen_text():
 
 
 def test_the_pen_keys_and_the_record():
-    assert pk.pen_key("P") == "toggle" and pk.pen_key("p") == "toggle"
+    assert pk.PEN_KEY == "O"                    # not P: Houdini's floating parameter pane (lead 105's GUI find)
+    assert pk.pen_key("O") == "toggle" and pk.pen_key("o") == "toggle" and pk.pen_key("P") is None
     assert pk.pen_key("Enter") == "finish" and pk.pen_key("Return") == "finish"
     assert pk.pen_key("BackSpace") == "back"
     assert pk.pen_key("L") is None and pk.pen_key("") is None
@@ -173,7 +174,102 @@ def test_the_hud_of_the_pen():
     for want in ("place", "move", "remove", "back", "layer", "finish", "pen", "esc"):
         assert want in ids
     keys = {r["id"]: r.get("key") for r in t["rows"] if r.get("id")}
-    assert keys["finish"] == "Enter / double-click" and keys["pen"] == "P"
-    assert pk.hud_template(pk.TOOL_DRAW, pen=True)["desc"] == "Draw lock"            # no shell: drag from the skin
+    assert keys["finish"] == "Enter / double-click" and keys["pen"] == "O"
     stroke = pk.hud_template(pk.TOOL_DRAW, shell="Cap 1")
-    assert any(r.get("id") == "pen" for r in stroke["rows"])                          # P is listed in stroke Draw too
+    assert any(r.get("id") == "pen" for r in stroke["rows"])                          # O is listed in stroke Draw too
+    assert pk.hud_template(pk.TOOL_DRAW)["desc"] == "Draw lock"                       # no shell, no Pen: from the skin
+
+
+def test_without_a_shell_the_root_is_on_the_scalp_and_handles_on_the_view_plane():
+    """The user (2026-12-12, "Có, không cần khung"): no shell picked, the Pen still draws; each handle on the view plane
+    through the one before (Blender's curve draw: orbit for depth); shown shells are not landed on."""
+    cap = sd.layer_surface(cap_mesh(), 0.0, "Cap")
+    p = sd.PenLock(None, scalp_surface(), (cap,), U)
+    assert p.free and p.surfaces == []
+    assert p.click(*top_ray(0.0, 0.05))
+    assert p.where == ["root"] and abs(heights_mm(np.array(p.P[:1]))[0]) < 0.5
+    o, d = np.array([0.0, 0.2, 2.0]), np.array([0.0, 0.0, -1.0])      # front view, a pixel above the head
+    assert p.click(o, d)
+    assert p.where[-1] == "plane"
+    assert np.isclose(p.P[1][2], p.P[0][2])                           # the root's depth: never onto the shown cap
+    assert p.click(np.array([0.0, 0.25, 2.0]), d) and np.isclose(p.P[2][2], p.P[1][2])
+    assert sd.pen_text(len(p), p.length_cm(), "", "").endswith("on the view plane")
+    assert sd.pen_text(0, 0.0, "", "") == "Pen on the view plane: click the root"
+
+
+def test_without_a_shell_a_moved_handle_stays_on_the_view_plane_through_itself():
+    """Front view places, a side view moves a handle in depth: the handle keeps its height, takes the new depth."""
+    p = sd.PenLock(None, scalp_surface(), (), U)
+    p.click(*top_ray(0.0, 0.05))
+    p.click(np.array([0.0, 0.2, 2.0]), np.array([0.0, 0.0, -1.0]))
+    before = np.array(p.P[1])
+    side = np.array([2.0, 0.2, 0.08]), np.array([-1.0, 0.0, 0.0])      # seen from +x, aimed 8 cm forward
+    assert p.move(1, *side)
+    assert np.isclose(p.P[1][0], before[0]) and np.isclose(p.P[1][1], 0.2) and np.isclose(p.P[1][2], 0.08)
+    assert not p.move(1, np.array([2.0, 0.2, 0.08]), np.array([1.0, 0.0, 0.0]))   # behind the eye: stays
+    assert np.isclose(p.P[1][2], 0.08)
+
+
+def test_without_a_shell_the_guard_holds():
+    p = sd.PenLock(None, scalp_surface(), (), U)
+    p.click(*top_ray(0.0, 0.0))
+    p.click(np.array([0.0, 0.11, 2.0]), np.array([0.0, 0.0, -1.0]))       # the root's plane
+    p.P.append(np.array([0.03, 0.05, 0.0]))                               # a handle inside the head
+    p.N.append(p.N[-1])
+    p.where.append("plane")
+    h = heights_mm(p.handles())
+    assert h[0] == pytest.approx(0.0, abs=0.5) and (h[1:] >= sd.GUARD_MM - 1e-6).all()
+
+
+def test_without_a_shell_the_twin_rule_is_the_domes():
+    from tools.fx.grooming import shells
+    V = scalp_surface().P
+    assert shells.scalp_symmetric(V, U)                                   # the test head lies about x = 0
+    assert not shells.scalp_symmetric(V + [0.05, 0.0, 0.0], U)            # 5 cm off: no twin
+    p = sd.PenLock(None, scalp_surface(), (), U)
+    p.click(*top_ray(0.03, 0.03))
+    p.click(np.array([0.03, 0.15, 2.0]), np.array([0.0, 0.0, -1.0]))
+    H = p.handles()
+    assert np.allclose(p.twin(H), H * [-1, 1, 1])
+
+
+def test_the_hud_of_the_pen_without_a_shell():
+    t = pk.hud_template(pk.TOOL_DRAW, pen=True)
+    assert t["desc"] == "Draw lock: Pen on the view plane"
+    rows = {r["id"]: r for r in t["rows"] if r.get("id")}
+    for want in ("place", "move", "remove", "back", "finish", "pen", "esc"):
+        assert want in rows
+    assert rows["layer"]["label"] == "Layer: needs a shell" and "value" not in rows["layer"]
+    assert "orbit" in rows["move"]["label"] and rows["pen"]["key"] == "O"
+    need = pk.hud_template(pk.TOOL_DRAW, pen=True, pen_need=sd.PEN_NEEDS_SCALP)     # no scalp wired
+    assert need["rows"][0]["label"] == sd.PEN_NEEDS_SCALP and "place" not in [r.get("id") for r in need["rows"]]
+    for text in (sd.PEN_NEEDS_SCALP, sd.PEN_NO_LAYER):
+        assert "\u00b7" not in text
+
+
+def test_the_filter_takes_the_pen_keys_over_the_viewer_in_draw_only():
+    """O, Enter and Backspace are Houdini's hotkeys in the Scene Viewer (Enter accept, Backspace the operator menu):
+    the points state's application filter takes them in Draw. Enter / Backspace only while a lock is in progress."""
+    v = pk.pen_viewport_key
+    assert v("o", pk.TOOL_DRAW, False) == "toggle" and v("O", pk.TOOL_DRAW, True) == "toggle"
+    assert v("enter", pk.TOOL_DRAW, True) == "finish" and v("backspace", pk.TOOL_DRAW, True) == "back"
+    assert v("enter", pk.TOOL_DRAW, False) is None and v("backspace", pk.TOOL_DRAW, False) is None
+    for tool in (pk.TOOL_POINTS, pk.TOOL_SELECT, pk.TOOL_PAINT):
+        assert v("o", tool, True) is None and v("enter", tool, True) is None
+    assert v("p", pk.TOOL_DRAW, True) is None                                           # P stays Houdini's
+
+
+def test_o_is_free_in_houdinis_scene_viewer():
+    """O is bound in no Scene Viewer context of Houdini 22's default hotkeys (where Houdini is installed)."""
+    import glob
+    import json
+    files = glob.glob("C:/Program Files/Side Effects Software/Houdini 22*/houdini/config/Hotkeys/"
+                      "HotkeyDefaultBindings.json")
+    if not files:
+        pytest.skip("Houdini 22 not installed")
+    ctx = json.load(open(files[-1], encoding="utf-8"))["contexts"]
+    viewer = [c for c in ctx if c["symbol"] in ("h", "h.pane", "h.pane.gview")
+              or (c["symbol"].startswith("h.pane.gview.") and c["symbol"].count(".") == 3)]
+    keys = {k for c in viewer for b in c["bindings"] for k in b["keys"]}
+    assert pk.PEN_KEY not in keys
+    assert "P" in keys and "Enter" in keys and "Backspace" in keys          # why P moved, why the filter takes these
