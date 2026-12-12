@@ -1693,7 +1693,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   126: PR #133: plain drag under the cursor (0.0 px off), Shift = along the normals, readout mm first; dome = ellipsoid
   fitted to the scalp, grown until 95 % of it is 15 mm under, 4 x 10 grid, 3.6-42.6 mm over Helen's scalp. Fit p95
   base / bangs: dome 34.40 / 10.17, lifted scalp 34.93 / 9.36, t184 31.19 / 9.69. pytest 1724 (one order-dependent
-  panel test fails on main too), accept 68/68, D4 hair_bang_11 on the dome 1.69 cm max. Trạng thái: ◐ PR #133.
+  panel test fails on main too), accept 68/68, D4 hair_bang_11 on the dome 1.69 cm max. PR #133 merged 1882510 (the
+  user); test Houdini reopened (pid 39360), Detect + Measure 61. Trạng thái: ✅ 1882510; L3 ○.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
