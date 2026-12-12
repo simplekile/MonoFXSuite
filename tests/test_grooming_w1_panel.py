@@ -228,3 +228,46 @@ def test_overlays_a_viewer_keeps_disabling_are_not_redrawn_on_every_poll(app, pr
         assert len(drawn) - n == 2 * c.OVERLAY_RETRIES + 1
     finally:
         ui.close()
+
+
+def test_the_scalp_shows_while_a_shell_tool_is_on_and_goes_back_after(app, prefs) -> None:  # noqa: F811
+    """Lead 105 (2026-12-12): Draw lock and the Cap tool click on the skin, so the scalp shows by itself while one is
+    on; leaving puts back what the artist had; a toggle meanwhile is the artist's and is what comes back. View only."""
+    from tools.fx.grooming import shells_panel as SP
+    adapter, ui, c = _panel(app)
+    try:
+        drawn = []
+        adapter.set_overlays = lambda node, scalp, source: drawn.append((scalp, source))
+        writes = len(adapter.writes)
+        c.select_locks([1])
+        c.set_tool(S.TOOL_DRAW)
+        assert drawn[-1] == (True, "off") and ui._overlays["scalp"]       # on with the tool, the menu ticked
+        c.poll()
+        c.set_tool(S.TOOL_SELECT)
+        assert drawn[-1] == (False, "off") and not ui._overlays["scalp"]  # back as it was
+        c.set_overlay("scalp", True)                                       # on already: stays on, nothing put back
+        c.set_tool(S.TOOL_DRAW)
+        n = len(drawn)
+        c.set_tool(S.TOOL_SELECT)
+        assert ui._overlays["scalp"] and all(d[0] for d in drawn[n - 1:])
+        c.set_overlay("scalp", False)
+        c.set_tool(S.TOOL_DRAW)
+        c.set_overlay("scalp", False)                                      # the artist's pick while drawing holds
+        assert drawn[-1] == (False, "off")
+        c.poll()
+        assert drawn[-1] == (False, "off")
+        c.set_overlay("scalp", True)
+        c.set_tool(S.TOOL_SELECT)
+        assert ui._overlays["scalp"] and drawn[-1] == (True, "off")       # ... and is what comes back
+        c.set_overlay("scalp", False)
+        on = {"cap": False}                                                # the Cap tool, a mode of the viewer state
+        adapter.points_state.shell_tool_on = lambda node: on["cap"]
+        adapter.points_state.enter_cap = lambda node, sid: on.__setitem__("cap", True)
+        c.shell_add_cap()
+        assert drawn[-1] == (True, "off") and ui._overlays["scalp"]
+        on["cap"] = False                                                  # Enter / Esc in the viewport
+        c.poll()
+        assert drawn[-1] == (False, "off") and not ui._overlays["scalp"]
+        assert len(adapter.writes) == writes and not SP.TOOL_SCALP          # nothing written, nothing left held
+    finally:
+        ui.close()

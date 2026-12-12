@@ -869,6 +869,9 @@ class SpineMixin:
         if self.node is None or not self.node_alive():
             self.show_tools()
             return
+        sync = getattr(self, "sync_tool_scalp", None)
+        if sync is not None:
+            sync()                    # Draw lock shows the scalp while it is on (lead 105, 2026-12-12)
         data = data or self.data()
         self._drop_gone_locks(data)   # poll_spine runs before the poll's refresh: an undo may have removed a pick
         self.view.show_tree(self.tree_rows(data))      # the editing rows' icons

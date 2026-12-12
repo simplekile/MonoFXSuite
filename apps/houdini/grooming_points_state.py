@@ -3554,6 +3554,15 @@ def enter_points(node, lock_ids=None, step: str | None = None) -> bool:
     return _enter(node, pk.TOOL_POINTS, lock_ids, step)
 
 
+def shell_tool_on(node) -> bool:
+    """Draw lock or a shell-making mode (the Cap tool) is on for this node: the panel shows the scalp meanwhile."""
+    if node is None:
+        return False
+    if _cap().on(node):
+        return True
+    return pk.STATE.tool == pk.TOOL_DRAW and pk.STATE.node == node.path() and _node() is not None
+
+
 def enter_cap(node, shell_id=None) -> bool:
     """D2: the Cap tool on this node (`grooming_cap_state`); `shell_id` the cap to edit, None: click a new crown."""
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
