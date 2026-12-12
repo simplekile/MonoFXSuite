@@ -1,7 +1,9 @@
 """Acceptance of MONO Grooming v0.4, the anim mesh and hair rig (docs/plans/grooming_v0_4.md, section 7). In v0.3's
-shape (accept_v03.py). W7's scaffold: item 1 runs; items 2-14 are named and report "not_here" until their wave lands.
+shape (accept_v03.py). W7's scaffold: items 1, 5 and 6 run (5 and 6 since W4); the others are named and report "not_here" until their
+wave lands.
 
     hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--only i1,i8] [--jobs N]
+                         [--blender <blender.exe>] [--sides <hand-made sides .json>]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
 held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
@@ -73,20 +75,6 @@ NOT_HERE = {
                                 "remove, Influence, density layer, rename, regroup, Update regions, save and reopen"),
     "i4_second_process": ("W2", "identical", "the rig mesh built in a second process"),
     "i4_new_and_deleted_lock": ("W2", "appends a tube and a slot; leaves its slot empty", "slots are never reused"),
-    "i5_names_and_counts_frozen": ("W3", "equal to the first publish's",
-                                   "three publishes with a rename, a lock lengthened 50 %, one added, one deleted"),
-    "i5_joints_on_the_guide": ("W3", {"within_cm": 0.01}, "joints on the edited guide at equal arc length"),
-    "i5_end_and_group_bones": ("W3", {"end_joints_in_blender": 0, "group_bones_a_group": 1},
-                               "end joints in USD and FBX, none in Blender after import; one group bone a group"),
-    "i5_sides_of_helen": ("W3", {"locks": 61}, "left / right / centre equal to a hand-made list"),
-    "i5_rename_bones": ("W3", "only through its command, listed in the record", "Rename bones"),
-    "i6_names": ("W4", {"share": 1.0}, "bone names after the round trip"),
-    "i6_weights": ("W4", {"max_diff": 1e-4}, "skin weights"),
-    "i6_rest_points": ("W4", {"within_cm": 0.001}, "rest points"),
-    "i6_posed": ("W4", {"within_cm": 0.01, "deg": 30},
-                 "c_hair_root.x and one control at 30 deg, Houdini against Blender"),
-    "i6_usdchecker": ("W4", "clean", "usdchecker on the rig USD"),
-    "i6_failed_publish_leaves_no_file": ("W4", {"files_left": 0}, "StagedFiles' t54 cases for the three new files"),
     "i7_points_matched": ("W5", {"share": 1.0}, "S-ORDER's cases that keep groom_id (rename, join, separate, re-sort)"),
     "i7_breaks_reported": ("W5", "that lock only, at rest", "point count, re-unwrap, copied cell"),
     "i7_other_locks": ("W5", "byte-equal to the clean run", "the locks a breaking case does not touch"),
@@ -216,6 +204,123 @@ def compare_states(bases, news, spread):
             "publish_mesh": all(n["publish"]["mesh"] in [b["publish"]["mesh"] for b in bases] for n in news)}
 
 
+# items 5 and 6 (W4): the checks steps i5 / i6 make, with their limits (plan section 7, never loosened)
+STEP_ROWS = {
+    "i5_names_and_counts_frozen": "equal to the first publish's (three publishes: rename, lengthen 50 %, add, delete)",
+    "i5_joints_on_the_guide": {"within_cm": 0.01},
+    "i5_end_and_group_bones": {"end_joints_in_blender": 0, "group_bones_a_group": 1},
+    "i5_sides_of_helen": {"locks": 61, "differ": 0},
+    "i5_rename_bones": "only through its command, listed in the record",
+    "i6_names": {"share": 1.0},
+    "i6_weights": {"max_diff": 1e-4},
+    "i6_rest_points": {"within_cm": 0.001},
+    "i6_posed": {"within_cm": 0.01, "deg": 30},
+    "i6_usdchecker": "clean",
+    "i6_failed_publish_leaves_no_file": {"files_left": 0},
+    "i6_point_table": "every mesh's count and topology hash as the shot reads the anim publish; every lock matched",
+    "i15_publish_groom_and_rig": "a new node, input 1 never wired, drawn locks only: Publish writes the groom and "
+                                 "the rig's three files, a chain and a mesh a drawn lock, the scene's copy = the record",
+}
+BLENDER = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
+
+
+def judge_rig(pub, fail, blender, tables, usdchecker):
+    """Items 5 and 6 from the W4 runs' JSONs: [(item, ok, value)] (no Houdini: tests/test_grooming_accept_v04.py)."""
+    vs = [pub.get(v) or {} for v in ("v001", "v002", "v003")]
+    ran = all(v.get("ok") for v in vs)
+    rows = []
+    f2, f3 = pub.get("frozen_v002") or [0, 1], pub.get("frozen_v003_except_A") or [0, 1]
+    a, b = pub.get("A") or {}, pub.get("B_joints") or []
+    rows.append(("i5_names_and_counts_frozen",
+                 ran and f2[0] == f2[1] > 0 and f3[0] == f3[1] > 0 and len(set(b)) == 1 and a.get("v001") == a.get("v002")
+                 and len(set(a.get("joints") or [0, 1])) == 1 and (pub.get("C_gone") or [False]) == [True, True],
+                 {"v002": f2, "v003_except_renamed": f3, "lengthened_joints": b, "guide_cm": (pub.get("edited") or {})
+                  .get("B_guide_cm"), "renamed_lock": a, "excluded_gone": pub.get("C_gone")}))
+    off = max((v.get("joints_off_guide_cm") or [1.0])[0] for v in vs) if ran else None
+    rows.append(("i5_joints_on_the_guide", ran and off <= 0.01, off))
+    ends = [(v.get("usd", {}).get("end_joints"), v.get("fbx", {}).get("end_joints"),
+             sum(1 for _ in (v.get("groups") or {}).get("bones", []))) for v in vs]
+    chains = [v.get("usd", {}).get("end_joints") for v in vs]
+    groups_ok = all(sorted("c_%s_grp.x" % g for g in (v.get("groups") or {}).get("lock_groups", []))
+                    == (v.get("groups") or {}).get("bones") for v in vs)
+    no_end_in_blender = bool(blender) and all(x.get("bones") for x in blender.values()) and \
+        all(x.get("no_end_bones") for x in blender.values())
+    rows.append(("i5_end_and_group_bones", ran and all(u and u == f for u, f, _g in ends) and groups_ok
+                 and no_end_in_blender, {"usd_fbx_end_joints": [(u, f) for u, f, _g in ends], "chains": chains,
+                                         "group_bones": [g for _u, _f, g in ends], "blender_end_bones": not no_end_in_blender}))
+    sides = pub.get("sides") or {}
+    rows.append(("i5_sides_of_helen", sides.get("locks") == 61 and "hand" in sides and not sides.get("differ"),
+                 {"rule": sides.get("rule"), "hand": sides.get("hand"), "differ": len(sides.get("differ") or [1]),
+                  "locks_differing": (sides.get("differ") or [])[:40]}))
+    renames = a.get("renames") or []
+    rows.append(("i5_rename_bones", ran and a.get("v002") == a.get("v001") and a.get("v003") != a.get("v001")
+                 and len(renames) == 1 and renames[0][2] == "v003", {"first_bone": a, "line": pub.get("rename_line")}))
+    numbers = list(blender.values())
+    rows.append(("i6_names", bool(numbers) and all(x.get("names_ok") for x in numbers),
+                 {k: x.get("bones") for k, x in blender.items()}))
+    for item, key, limit in (("i6_weights", "weights", 1e-4), ("i6_rest_points", "rest_cm", 0.001),
+                             ("i6_posed", "posed_cm", 0.01)):
+        worst = max((x.get(key, float("inf")) for x in numbers), default=None)
+        rows.append((item, worst is not None and worst <= limit, {k: x.get(key) for k, x in blender.items()}))
+    rows.append(("i6_usdchecker", bool(usdchecker) and all(code == 0 for code in usdchecker.values()), usdchecker))
+    cases = (fail.get("cases") or {})
+    left = {k: c.get("files_left", len(c.get("left") or [])) for k, c in cases.items() if k != "rig_fbx_in_the_way"}
+    fail_ok = len(cases) == 6 and all(not c.get("ok") and c.get("v001_same") and c.get("copy_same") for c in cases.values()) \
+        and not any(left.values()) and cases["rig_fbx_in_the_way"].get("left") == ["char_Helen_grooming_rig.fbx"] \
+        and (fail.get("v002_after") or {}).get("ok")
+    rows.append(("i6_failed_publish_leaves_no_file", bool(fail_ok), {"files_left": left, "after": (
+        fail.get("v002_after") or {}).get("ok"), "p2_refusal": (pub.get("p2_refusal") or {}).get("message")}))
+    t_ok = bool(tables) and all(t.get("meshes") and t["meshes"] == t["table_meshes"] == t["count_same"] == t["topo_same"]
+                                and set(t["match_by_groom_id"]) == {"matched"} and set(t["match_by_table"]) == {"matched"}
+                                for t in tables.values())
+    rows.append(("i6_point_table", t_ok, {k: {x: t.get(x) for x in ("meshes", "topo_same", "match_by_groom_id",
+                                                                     "match_by_table")} for k, t in tables.items()}))
+    return rows
+
+
+DRAWN_FILES = ["_grooming/grooming_data.json", "_grooming/publish.json", "_grooming/rig_map.json",
+               "char_Helen_grooming_mesh.usd", "char_Helen_grooming_publish.usd", "char_Helen_grooming_rig.fbx",
+               "char_Helen_grooming_rig.usd"]
+
+
+def drawn_publish_ok(run):
+    """Item 15's publish part on one run of accept_v04_drawn_publish.py."""
+    rig_ = run.get("rig") or {}
+    n = len(run.get("drawn") or [])
+    return bool(n and (run.get("publish") or {}).get("ok") and run.get("files") == DRAWN_FILES
+                and rig_.get("chains_of_drawn") and rig_.get("usd_joint_names_equal") and rig_.get("end_joints") == n
+                and len(rig_.get("usd_meshes") or []) == n and rig_.get("usd_meshes") == rig_.get("table_meshes")
+                and rig_.get("scene_copy_equals") and run.get("rig_mesh_tubes") == n and not run.get("errors"))
+
+
+def drawn_trip_ok(trip):
+    """Blender's round trip and the point-order table of one drawn-locks publish (W4's item 6 limits)."""
+    numbers, tables = trip.get("blender") or {}, trip.get("tables") or {}
+    return bool(len(numbers) == 2 and trip.get("usdchecker") == 0 and trip.get("blender_pass")
+                and all(x.get("weights", 1) <= 1e-4 and x.get("rest_cm", 1) <= 0.001 and x.get("posed_cm", 1) <= 0.01
+                        for x in numbers.values())
+                and len(tables) == 2 and all(t.get("meshes") and t.get("topo_same") == t.get("meshes") == t.get(
+                    "table_meshes") for t in tables.values()))
+
+
+def judge_drawn(unwired, wired, trips=None):
+    """[(item, ok, value)]: the item is the unwired run (plan 7 item 15) and its round trip; the wired one (the mesh
+    wired, no mesh lock) is shown beside it, never instead of it."""
+    trips = trips or {}
+
+    def brief(r, t):
+        return {"publish": (r.get("publish") or {}).get("message"), "files": len(r.get("files") or []),
+                "chains": (r.get("rig") or {}).get("chains"), "failed_steps": [x for x in r.get("steps", [])
+                                                                                if not x.get("ok")],
+                "errors": (r.get("errors") or [])[:3], "publish_ok": drawn_publish_ok(r),
+                "round_trip_ok": drawn_trip_ok(t), "round_trip": {k: t.get(k) for k in ("blender", "usdchecker")},
+                "tables": {k: {x: v.get(x) for x in ("meshes", "topo_same", "match_by_groom_id", "match_by_table")}
+                           for k, v in (t.get("tables") or {}).items()}}
+    un, wi = trips.get("unwired") or {}, trips.get("wired") or {}
+    return [("i15_publish_groom_and_rig", drawn_publish_ok(unwired) and drawn_trip_ok(un),
+             {"unwired": brief(unwired, un), "mesh_wired_no_mesh_lock": brief(wired, wi)})]
+
+
 def not_here_rows(steps):
     return [{"item": name, "pass": "not_here", "value": "not_here", "limit": limit, "evidence": "plan section 7",
              "note": f"{wave}: {what}"}
@@ -243,6 +348,9 @@ class Run:
         self.work, self.eq_base = _arg(argv, "--work"), _arg(argv, "--eq-base")
         self.only = ["i1" if x == "eq" else x for x in _arg(argv, "--only").split(",") if x]
         self.jobs = int(_arg(argv, "--jobs", "3"))
+        self.blender = _arg(argv, "--blender", BLENDER)
+        self.sides = _arg(argv, "--sides", f"{HERE}/helen_v01_sides_hand.json")
+        self._rig = None
         os.makedirs(self.out, exist_ok=True)
         sys.path.insert(0, self.suite)
         sys.path.insert(0, HERE)
@@ -364,9 +472,148 @@ class Run:
                      evidence=f"eq_{tag}_*.json")
             opens(tag, news)
 
+    def _rig_runs(self):
+        """W4's runs, once for steps i5 and i6 (rig/ under the out folder): the three publishes, the failed ones, the
+        truth of v001 and v003, Blender's round trip of both files of each, the point-order table on the anim caches."""
+        if self._rig is not None:
+            return self._rig
+        import hou
+        out, scene = f"{self.out}/rig", f"{self.work}/helen_v01.hiplc"
+        os.makedirs(out, exist_ok=True)
+        env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1", SUITE=self.suite,
+                   PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+
+        def run(tag, argv, exe=None):
+            if not os.path.isfile(f"{out}/{tag}.json"):
+                with open(f"{out}/{tag}.out", "w", encoding="utf-8") as fh:
+                    code = subprocess.run([exe or self.hython, *argv], env=env, stdout=fh, stderr=subprocess.STDOUT,
+                                          timeout=7200).returncode
+                self.checks.log("ran", tag, "exit", code)
+            try:
+                return json.load(open(f"{out}/{tag}.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+        pub_root, fail_root = f"{out}/project_publish", f"{out}/project_fail"
+        jobs = [("publish", [f"{HERE}/accept_v04_rig_publish.py", scene, pub_root, f"{out}/publish.json", self.sides]),
+                ("fail", [f"{HERE}/accept_v04_rig_fail.py", scene, fail_root, f"{out}/fail.json"])]
+        with cf.ThreadPoolExecutor(2) as ex:
+            pub, fail = ex.map(lambda j: run(*j), jobs)
+        dept = "01_assets/_characters/char_Helen/04_grooming"
+        files = {"v01": (scene, f"{fail_root}/{dept}/publish/v002"),
+                 "v003": (f"{pub_root}/{dept}/work/char_Helen_grooming_v003.hiplc", f"{pub_root}/{dept}/publish/v003")}
+        blender, tables, usdchecker = {}, {}, {}
+        checker = os.path.join(hou.expandString("$HFS"), "bin", "usdchecker.exe" if os.name == "nt" else "usdchecker")
+        for v in ("v001", "v002", "v003"):
+            usd = f"{pub_root}/{dept}/publish/{v}/char_Helen_grooming_rig.usd"
+            if os.path.isfile(usd):
+                with open(f"{out}/usdchecker_{v}.out", "w", encoding="utf-8") as fh:
+                    usdchecker[v] = subprocess.run([checker, usd], stdout=fh, stderr=subprocess.STDOUT).returncode
+        for tag, (src, folder) in files.items():
+            run(f"truth_{tag}", [f"{HERE}/accept_w4_truth.py", src, f"{out}/truth_{tag}.json"])
+            rig_files = [f"{folder}/char_Helen_grooming_rig.fbx", f"{folder}/char_Helen_grooming_rig.usd"]
+            if not os.path.isfile(f"{out}/blender_{tag}/numbers.json"):
+                with open(f"{out}/blender_{tag}.out", "w", encoding="utf-8") as fh:
+                    subprocess.run([self.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                                    f"{self.suite}/tests/blender/accept_hair_rig_export.py", "--",
+                                    f"{out}/truth_{tag}.json", f"{out}/blender_{tag}", *rig_files],
+                                   env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=7200)
+            try:
+                numbers = json.load(open(f"{out}/blender_{tag}/numbers.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                numbers = {}
+            text = open(f"{out}/blender_{tag}.out", encoding="utf-8", errors="replace").read() \
+                if os.path.isfile(f"{out}/blender_{tag}.out") else ""
+            for name, x in numbers.items():
+                x["names_ok"] = f"PASS {name}: names 100 %" in text
+                x["no_end_bones"] = f"PASS {name}: no end bones in Blender" in text
+                blender[f"{tag} {name}"] = x
+                stem = "fbx" if name.endswith(".fbx") else "usd"
+                tables[f"{tag} {stem}"] = run(f"table_{tag}_{stem}", [
+                    f"{HERE}/accept_w4_table.py", x["anim_usd"], f"{folder}/_grooming/rig_map.json",
+                    f"{out}/table_{tag}_{stem}.json"])
+        self._rig = (pub, fail, blender, tables, usdchecker)
+        return self._rig
+
+    def _rig_rows(self, prefix):
+        if not self.work or not os.path.isfile(f"{self.work}/helen_v01.hiplc"):
+            self.add(f"{prefix}_inputs", False, "no helen_v01.hiplc in --work", "there")
+            return
+        for item, ok, value in judge_rig(*self._rig_runs()):
+            if item.startswith(prefix + "_"):
+                self.add(item, ok, value, STEP_ROWS[item], evidence="rig/*.json")
+
+    def step_i5(self):
+        """Item 5: bones frozen over three publishes (W4 publishes them; W3 made the record)."""
+        self._rig_rows("i5")
+
+    def step_i15(self):
+        """Item 15, the publish part (W4): drawn locks only, from a new node; the scene part is W1's."""
+        scene = f"{self.work}/helen_v01.hiplc"
+        if not os.path.isfile(scene):
+            self.add("i15_inputs", False, "no helen_v01.hiplc in --work", "there")
+            return
+        out = f"{self.out}/drawn"
+        os.makedirs(out, exist_ok=True)
+        env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1", SUITE=self.suite,
+                   PYTHONPATH=os.pathsep.join([self.suite, self.suite + "/packages/monofx_pipeline_common/src"]))
+        import hou
+        checker = os.path.join(hou.expandString("$HFS"), "bin", "usdchecker.exe" if os.name == "nt" else "usdchecker")
+        dept = "01_assets/_characters/char_Helen/04_grooming"
+
+        def run(tag, argv, exe=None):
+            if not os.path.isfile(f"{out}/{tag}.json"):
+                with open(f"{out}/{tag}.out", "w", encoding="utf-8") as fh:
+                    code = subprocess.run([exe or self.hython, *argv], env=env, stdout=fh, stderr=subprocess.STDOUT,
+                                          timeout=7200).returncode
+                self.checks.log("ran", tag, "exit", code)
+            try:
+                return json.load(open(f"{out}/{tag}.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+        runs, trips = {}, {}
+        for tag, extra in (("unwired", ["--unwired"]), ("wired", [])):
+            proj = f"{out}/project_{tag}"
+            runs[tag] = run(tag, [f"{HERE}/accept_v04_drawn_publish.py", scene, proj, f"{out}/{tag}.json", *extra])
+            if not (runs[tag].get("publish") or {}).get("ok"):
+                continue
+            folder = f"{proj}/{dept}/publish/v001"
+            rig_files = [f"{folder}/char_Helen_grooming_rig.fbx", f"{folder}/char_Helen_grooming_rig.usd"]
+            trip = {}
+            with open(f"{out}/usdchecker_{tag}.out", "w", encoding="utf-8") as fh:
+                trip["usdchecker"] = subprocess.run([checker, rig_files[1]], stdout=fh,
+                                                    stderr=subprocess.STDOUT).returncode
+            run(f"truth_{tag}", [f"{HERE}/accept_w4_truth.py", f"{proj}/{dept}/work/char_Helen_grooming_v001.hiplc",
+                                 f"{out}/truth_{tag}.json"])
+            log = f"{out}/blender_{tag}.out"
+            if not os.path.isfile(f"{out}/blender_{tag}/numbers.json"):
+                with open(log, "w", encoding="utf-8") as fh:
+                    subprocess.run([self.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                                    f"{self.suite}/tests/blender/accept_hair_rig_export.py", "--",
+                                    f"{out}/truth_{tag}.json", f"{out}/blender_{tag}", *rig_files],
+                                   env=env, stdout=fh, stderr=subprocess.STDOUT, timeout=7200)
+            try:
+                trip["blender"] = json.load(open(f"{out}/blender_{tag}/numbers.json", encoding="utf-8"))
+            except (OSError, ValueError):
+                trip["blender"] = {}
+            trip["blender_pass"] = os.path.isfile(log) and "ALL PASS" in open(log, encoding="utf-8",
+                                                                               errors="replace").read()
+            trip["tables"] = {}
+            for name, x in trip["blender"].items():
+                stem = "fbx" if name.endswith(".fbx") else "usd"
+                trip["tables"][stem] = run(f"table_{tag}_{stem}", [f"{HERE}/accept_w4_table.py", x["anim_usd"],
+                                                                   f"{folder}/_grooming/rig_map.json",
+                                                                   f"{out}/table_{tag}_{stem}.json"])
+            trips[tag] = trip
+        for item, ok, value in judge_drawn(runs["unwired"], runs["wired"], trips):
+            self.add(item, ok, value, STEP_ROWS[item], evidence="drawn/*.json")
+
+    def step_i6(self):
+        """Item 6: the export round trip, usdchecker, failed publishes, and the point-order table (W4)."""
+        self._rig_rows("i6")
+
     def run(self):
-        steps = {"i1": self.step_i1}
-        wanted = self.only or ["i%d" % k for k in range(1, 15)]
+        steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15}
+        wanted = self.only or ["i%d" % k for k in range(1, 16)]
         try:
             for name in wanted:
                 if name in steps:
