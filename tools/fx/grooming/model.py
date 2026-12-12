@@ -75,15 +75,21 @@ SHADE_LOOK_SETTING = "shade_look"
 SHADE_LOOK_KEYS = config.SHADE_COLOR_KEYS + config.SHADE_MATERIAL_KEYS
 
 
-def clean_shade_look(v: Any) -> dict[str, float]:
-    """The keys of SHADE_LOOK_KEYS with finite numbers, clamped to their ranges; the rest dropped."""
-    out: dict[str, float] = {}
+def clean_shade_look(v: Any) -> dict[str, Any]:
+    """The keys of SHADE_LOOK_KEYS with finite numbers, clamped to their ranges, and the colour ramp (t191,
+    `shade_ramp.clean`); the rest dropped."""
+    from tools.fx.grooming import shade_ramp
+    out: dict[str, Any] = {}
     if not isinstance(v, dict):
         return out
     for k, x in v.items():
         if k in SHADE_LOOK_KEYS and isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x):
             _label, _d, lo, hi = config.SHADE_LOOK[k]
             out[k] = min(max(float(x), lo), hi)
+        elif k == config.SHADE_RAMP_KEY:
+            ramp = shade_ramp.clean(x)
+            if ramp is not None:
+                out[k] = ramp
     return out
 
 

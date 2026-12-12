@@ -46,7 +46,7 @@ from apps.houdini.grooming_shells import (  # noqa: F401  (hair shells, D2: the 
     add_cap, delete_shell, duplicate_shell, mirror_shell, rename_shell, set_cap, set_part_stroke, shell_lock_ids,
     shells_of,
 )
-from tools.fx.grooming import config, logic, model
+from tools.fx.grooming import config, logic, model, shade_ramp
 from tools.fx.grooming.logic import DetectReport, LockInfo, MeshPiece, PublishResult
 
 # Color by Root area ("root_area" in the code) is drawn by this adapter (`set_display(node, mode, "root_area")`): the
@@ -114,11 +114,12 @@ _KEY_SKIP_PARMS = {"mesh_sides", "mesh_modelled", config.DATA_PARM, config.MEASU
 # components are named shade_colorr / g / b)
 _SHADE_PARMS = {config.SHADE_PARM, config.SHADE_OVERLAY_PARM} | {
     n + c for n, v in config.SHADE_LOOK.items() for c in (("r", "g", "b") if isinstance(v[1], tuple) else ("",))} | {
-    config.shade_set_parm(k, n) for n in range(1, config.SHADE_SETS) for k in config.SHADE_MATERIAL_KEYS}   # t177
+    config.shade_set_parm(k, n) for n in range(1, config.SHADE_SETS) for k in config.SHADE_MATERIAL_KEYS} | {
+    config.SHADE_RAMP_PARM}   # t177, t191
 _KEY_SKIP_PARMS |= _SHADE_PARMS
 # Spine prim attributes the hair loop does not read (display, filters, cache bookkeeping).
 _KEY_SKIP_ATTRIBS = {"visible", "shown", "grows", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "shade_set",
-                     *config.SHADE_COLOR_KEYS, "lock_match", "cached", "cache_key",
+                     *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY, "lock_match", "cached", "cache_key",
                      "cache_mode", "disp", "row_display",   # a lock's display reaches its key as its factor
                      "mask_set", "mask_add_n",              # its layers reach it as the digest of their cover
                      "auto_key", "auto_cached",
@@ -707,7 +708,8 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
     What the in-network "assign" Python SOP writes, kept here so it is testable."""
     out: dict[str, list] = {k: [] for k in ("name", "group", "lock_cd", "group_cd", "whorl_cd", "shade_cd", "visible",
                                            "lock_match", "root_flip", "excluded", "row_display", "shade_set",
-                                           *config.SHADE_COLOR_KEYS, *model.SETTING_KEYS)}
+                                           *config.SHADE_COLOR_KEYS, config.SHADE_RAMP_KEY,
+                                           *model.SETTING_KEYS)}
     _sets, set_of, _over = data.shade_material_sets()   # t177: each lock's material set (0 = the groom's)
     for lid in lock_ids:
         lk = data.lock(lid) if lid >= 0 else None
@@ -726,6 +728,8 @@ def lock_display_attribs(data: model.GroomData, lock_ids: Sequence[int]) -> dict
         look = data.resolve_shade_look(lid) if lk is not None else {}
         for k in config.SHADE_COLOR_KEYS:
             out[k].append(float(look.get(k, -1.0)))
+        # t191: the lock's own colour ramp (lock > group, whole) as the network's floats, [] = the node's
+        out[config.SHADE_RAMP_KEY].append(shade_ramp.to_flat(look.get(config.SHADE_RAMP_KEY)))
         out["shade_set"].append(int(set_of.get(lid, 0)))
         out["visible"].append(int(lk is not None and lk.shown(g)))
         out["lock_match"].append(lk.match if lk else "undetected")
@@ -2141,8 +2145,10 @@ def set_shade_overlay(node, amount: float) -> None:
 
 
 def shade_look(node) -> dict:
-    """The groom's Quick shade look: {parm: value} (a colour as a 3-tuple), the defaults where a parm is missing."""
-    out = {}
+    """The groom's Quick shade look: {parm: value} (a colour as a 3-tuple), the defaults where a parm is missing;
+    `config.SHADE_RAMP_KEY` the node's colour ramp (t191), None for none (the classic profile)."""
+    p = node.parm(config.SHADE_RAMP_PARM)
+    out = {config.SHADE_RAMP_KEY: shade_ramp.from_text(p.unexpandedString()) if p is not None else None}
     for name, (_label, default, _lo, _hi) in config.SHADE_LOOK.items():
         t = node.parmTuple(name)
         if t is None:
@@ -2156,9 +2162,17 @@ def shade_look(node) -> dict:
 
 def set_shade_look(node, **values) -> list[str]:
     """Set parts of the look, one undo step for the call ("MONO Grooming: Hair look"); a name outside
-    config.SHADE_LOOK or a value that is not finite raises ValueError before anything is set. Returns what changed."""
+    config.SHADE_LOOK or a value that is not finite raises ValueError before anything is set. Returns what changed.
+    t191: `shade_ramp=` a ramp (`shade_ramp.clean`; one it cannot clean raises) or None (the classic profile)."""
     import math
     clean = {}
+    ramp_text = None
+    if config.SHADE_RAMP_KEY in values:
+        ramp = values.pop(config.SHADE_RAMP_KEY)
+        cleaned = shade_ramp.clean(ramp) if ramp is not None else None
+        if ramp is not None and cleaned is None:
+            raise ValueError(f"not a colour ramp: {ramp!r}")
+        ramp_text = shade_ramp.to_text(cleaned)
     for name, v in values.items():
         if name not in config.SHADE_LOOK:
             raise ValueError(f"not a hair look setting: {name}")
@@ -2172,6 +2186,10 @@ def set_shade_look(node, **values) -> list[str]:
         clean[name] = tuple(min(max(x, lo), hi) for x in vals)
     changed = []
     with hou.undos.group(UNDO_PREFIX + "Hair look"):
+        p = node.parm(config.SHADE_RAMP_PARM) if ramp_text is not None else None
+        if p is not None and p.unexpandedString() != ramp_text:
+            p.set(ramp_text)
+            changed.append(config.SHADE_RAMP_KEY)
         for name, vals in clean.items():
             t = node.parmTuple(name)
             if t is None or all(abs(a - b) < 1e-7 for a, b in zip(t.eval(), vals)):
@@ -2618,6 +2636,10 @@ def cook_assign(sop) -> None:
     for key in config.SHADE_COLOR_KEYS:   # t177: a lock's own look, -1 = the node's
         geo.addAttrib(hou.attribType.Prim, key, -1.0)
         geo.setPrimFloatAttribValues(key, attrs[key])
+    ramp = geo.addArrayAttrib(hou.attribType.Prim, config.SHADE_RAMP_KEY, hou.attribData.Float, 1)   # t191
+    for prim, values in zip(geo.prims(), attrs[config.SHADE_RAMP_KEY]):
+        if values:
+            prim.setAttribValue(ramp, values)
     for key, default in (("visible", 1), ("root_flip", 0), ("excluded", 0), ("row_display", -1), ("shade_set", 0)):
         geo.addAttrib(hou.attribType.Prim, key, default)
         geo.setPrimIntAttribValues(key, attrs[key])

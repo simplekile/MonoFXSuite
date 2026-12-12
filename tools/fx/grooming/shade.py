@@ -5,7 +5,7 @@ look is the groom's: `adapter.set_shade_look` is one undo step a call. Qt-free, 
 """
 from __future__ import annotations
 
-from tools.fx.grooming import config, model
+from tools.fx.grooming import config, model, shade_ramp
 
 SEL_DEFAULTS, SEL_GROUP, SEL_LOCKS = "defaults", "group", "locks"   # controller's selection kinds
 UNDO_PREFIX = f"{config.HDA_LABEL}: "
@@ -80,7 +80,7 @@ class ShadeMixin:
         return True
 
     def reset_shade_look(self) -> bool:
-        return self.set_shade_look(**{k: v[1] for k, v in config.SHADE_LOOK.items()})
+        return self.set_shade_look(**{k: v[1] for k, v in config.SHADE_LOOK.items()}, **{config.SHADE_RAMP_KEY: None})
 
     def attach_shade(self) -> None:
         """On attach: the overlay is the artist's own (the panel's prefs), the toggle the node's."""
@@ -160,7 +160,84 @@ class ShadeMixin:
                 legend.append(("group", "set on its group"))
             legend[-1] = (legend[-1][0], legend[-1][1] + "; the rest come from All locks")
         return {"level": kind, "rows": rows, "legend": legend, "color": tuple(groom.get("shade_color", config.SHADE_LOOK["shade_color"][1])),
-                "sets_used": len(sets), "over": [lid for lid in over]}
+                "sets_used": len(sets), "over": [lid for lid in over], "ramp": self._ramp_spec(data, kind, items, groom)}
+
+    def _ramp_spec(self, data: model.GroomData, kind: str, items: list, groom: dict) -> dict:
+        """t191: the Color ramp row: the ramp this level draws with (None: the classic profile), whether it is set
+        here (mark as Settings' rows), and what to paint a follow key and the classic profile with (the level's Hair
+        color and Root darkness / length, Tip lightness)."""
+        key = config.SHADE_RAMP_KEY
+        node_ramp = shade_ramp.clean(groom.get(key))
+        hair = tuple(groom.get("shade_color", config.SHADE_LOOK["shade_color"][1]))
+
+        def classic(look: dict) -> tuple:
+            return tuple(float(look.get(k, groom.get(k, config.SHADE_LOOK[k][1])))
+                         for k in ("shade_root_dark", "shade_root_len", "shade_tip_light"))
+        spec = {"mark": "", "mixed": False, "source_name": "All locks", "set_on": None}
+        if kind == SEL_DEFAULTS:
+            spec.update(value=node_ramp, own=node_ramp is not None, hair=hair, classic=classic({}),
+                        source_name="the tool's default")
+        elif kind == SEL_GROUP:
+            g = items[0] if items else None
+            own_look = model.clean_shade_look((g.overrides if g is not None else {}).get(model.SHADE_LOOK_SETTING))
+            own = own_look.get(key)
+            vc = model.clean_viewport_color((g.overrides if g is not None else {}).get(model.VIEWPORT_COLOR_SETTING))
+            spec.update(value=own or node_ramp, own=own is not None, mark="own" if own is not None else "",
+                        hair=vc or hair, classic=classic(own_look))
+        else:
+            vals, n_own, group_set = [], 0, ""
+            for lk in items:
+                own = model.clean_shade_look(lk.overrides.get(model.SHADE_LOOK_SETTING)).get(key)
+                n_own += own is not None
+                look = data.resolve_shade_look(lk.id)
+                vals.append(look.get(key) or node_ramp)
+                g = data.group(lk.group)
+                if own is None and g is not None and key in model.clean_shade_look(
+                        g.overrides.get(model.SHADE_LOOK_SETTING)):
+                    group_set = group_set or (g.name or g.id)
+            first = items[0]
+            spec.update(value=vals[0], own=n_own > 0, mixed=any(not shade_ramp.same(v, vals[0]) for v in vals[1:]),
+                        mark="own" if n_own == len(items) else "some" if n_own else "group" if group_set else "",
+                        set_on=(n_own, len(items)), source_name=group_set or "All locks",
+                        hair=data.resolve_viewport_color(first.id) or hair,
+                        classic=classic(data.resolve_shade_look(first.id)))
+        return spec
+
+    def set_shade_ramp(self, ramp) -> bool:
+        """The selection level's colour ramp (t191), one undo step: All locks = the node's, a group / locks = their
+        own in groom_data; None takes it off (All locks: back to the classic profile)."""
+        clean = shade_ramp.clean(ramp) if ramp is not None else None
+        if ramp is not None and clean is None:
+            raise ValueError(f"not a colour ramp: {ramp!r}")
+        if self.selection[0] == SEL_DEFAULTS:
+            return self.set_shade_look(**{config.SHADE_RAMP_KEY: clean})
+        key = config.SHADE_RAMP_KEY
+
+        def change(data: model.GroomData):
+            hit = False
+            for lv in self._look_levels(data):
+                look = dict(lv.get(model.SHADE_LOOK_SETTING) or {})
+                if clean is None:
+                    if look.pop(key, None) is None:
+                        continue
+                elif shade_ramp.same(look.get(key), clean, eps=1e-7):
+                    continue
+                else:
+                    look[key] = clean
+                hit = True
+                if look:
+                    lv[model.SHADE_LOOK_SETTING] = look
+                else:
+                    lv.pop(model.SHADE_LOOK_SETTING, None)
+            return None if hit else False
+        word = "reset Color ramp" if clean is None else "Color ramp"
+        ok = self._edit(f"{UNDO_PREFIX}{word} on {self._label_target()}", change)
+        if ok:
+            self._say_look(f"Color ramp {'reset' if clean is None else 'set'} on {self._label_target()}")
+        return bool(ok)
+
+    def reset_shade_ramp(self) -> bool:
+        return self.set_shade_ramp(None)
 
     def _look_levels(self, data: model.GroomData) -> list[dict]:
         """The overrides dicts the Shading tab writes for the selection (a group, or every selected lock)."""

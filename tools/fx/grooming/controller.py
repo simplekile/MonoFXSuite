@@ -2450,7 +2450,7 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_edit_xray", controller.set_edit_xray)
     for name in ("set_shade", "set_shade_overlay", "shade_look", "set_shade_look", "reset_shade_look",   # t166, t177
                  "set_shade_value", "reset_shade_value", "reset_selection_look",
-                 "set_viewport_color", "reset_viewport_color"):
+                 "set_viewport_color", "reset_viewport_color", "set_shade_ramp", "reset_shade_ramp"):
         ui.on(name, getattr(controller, name))
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)

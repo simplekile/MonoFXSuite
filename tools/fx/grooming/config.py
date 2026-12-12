@@ -121,6 +121,12 @@ SHADE_LOOK: dict[str, tuple[str, object, float, float]] = {
 SHADE_SETS = 8
 SHADE_COLOR_KEYS = ("shade_root_dark", "shade_root_len", "shade_tip_light", "shade_random")
 SHADE_MATERIAL_KEYS = ("shade_rough", "shade_rough_rand", "shade_rough_min", "shade_metallic", "shade_reflect")
+# t191 (the user's pick B, 2026-12-12): a root-to-tip colour ramp (`shade_ramp.py`) replaces Root darkness / length
+# and Tip lightness where it is set. The node's is this hidden string parm (the ramp's floats by spaces, "" = none:
+# the classic profile); a group's / lock's is groom_data shade_look[SHADE_RAMP_KEY], reaching each strand as the
+# spine prim float array of the same name ([] = the node's)
+SHADE_RAMP_PARM = "shade_ramp"
+SHADE_RAMP_KEY = "shade_ramp"
 
 
 def shade_set_parm(key: str, n: int) -> str:
