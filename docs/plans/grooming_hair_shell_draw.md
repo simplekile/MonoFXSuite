@@ -50,12 +50,13 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | D2 Make a cap | Cap tool: crown click, profile keys, part stroke; panel list row (+ fixes 51e640c). Its crown click, part stroke and panel row carry into L2 | Helen cap rebuilt in hython from clicks: t184 cap numbers; panel grabs | ✅ e55d163, fixes 51e640c |
 | D3 Make a sheet | **Stopped 2026-12-12**: a sheet is now a loft (L2). Done before the stop as draft PR #126 (back p95 13.72 from gestures); its drags, out direction and skin snap carry over (section 3) | — | ⏸ PR #126 draft (reference; L2 replaces it) |
 | D4 Draw on a shell | Stroke lands on the picked shell, + / −, root ramp, past the edge, live ribbon (P2), Smooth / Handles (P3). PR #127 (124), shell-kind agnostic; the loft keeps its interface (section 7) | accept: strokes on a shell, points inside the head 0, drawn vs asked gap | ✅ ede1d63, fix e9c6025 |
+| D8 Pen lock | P3's Pen, the user's pick A of three mockups (2026-12-12): O (P until the GUI check: Houdini's parameter pane) or the toolbar's Pen in Draw, on the picked shell or, with none, on the view plane (the user, 2026-12-12); a click a handle (the first the root, D4's root rule), drag one to move it, Ctrl + click / Backspace remove, - / + between clicks, Enter / double-click finish, Esc cancels; the lock keeps exactly the clicked handles; Mirror X twin in the same undo step | hython drives every gesture, one undo step a lock; hair_bang_11 by 6-8 clicks on Cap 1 under 3 cm, 0 under the scalp | ✅ bf5f9ca5 (PR #137) |
 | D5 Locks follow | Shell binding per handle, edit a shell -> bound locks follow, Detach, Redraw rebinds; on a loft: section 10 | accept: move a point 3 cm, bound locks near it move, unbound ones do not | ○ |
 | D6 Open points | Bend axis "outward" + preset "Flick out". (Shift + drag in 3D is part of L2 now) | per item | ○ |
 | D7 GUI check | Secondary monitor, the user's OK: keys, drags, list, look | report with grabs | ○ |
 | L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188); the user picked A and every recommendation (section 13) | the user picks a mockup and answers section 13 | ✅ 7832b49 (PR #128) |
 | L1 Loft model | `model.Shell` kind `loft`, schema 17, migrate 16 caps / sheets, `shells.LoftMesh` (loft, guard, coordinates, hit), `mesh()` returns it, pytest | pytest pass; t184's sheets and D2's cap rebuilt as lofts within section 12's numbers | ○ |
-| L2 Loft tool | Quick cap (crown click; a smooth dome since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
+| L2 Loft tool | Quick cap (crown click; a smooth dome with round plane-cut rings since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
 | L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ○ |
 
 ## 1. The artist's tasks
@@ -120,6 +121,13 @@ loft and after Mirror X, so a side part on a symmetric cap is fine.
   none at the guard; t184's measure base / bangs p95 34.4 / 10.2 mm against 34.9 / 9.4 for the lifted scalp (base
   0.5 mm better, bangs 0.8 mm worse); a starting shape, which the user picked knowing it. Seeded D2 caps (migrated)
   keep their lifted-scalp shape;
+- **each ring a round, tilted plane cut of the dome** (the user, 2026-12-12, after a screenshot of wavy loft lines:
+  rings through those points copied the hairline's wobble, 11-13 % out of plane on Helen, gaps 4-8 cm): the plane
+  fitted to the ring's points on the dome (least squares; its normal in the y-z plane when the dome lies about x = 0)
+  cuts the ellipsoid in an ellipse and the ring's 10 points go evenly round it by arc length, column 0 at the back
+  (`shells._dome_ring`). The tilt stays: low at the nape, high at the forehead. On Helen (t194): every ring flat
+  (1e-15), gaps within 2-3 %, twins exact; base / bangs p95 33.4 / 9.8 mm (t184 31.2 / 9.7). The last ring is no longer
+  the hairline itself: its nape point lies past the hairline (19 mm from the scalp's edge, no guard there by its rule);
 - the columns are spread evenly around the crown, starting at the back, so they pair across x = 0;
 - Mirror X is on when the crown is within 1 cm of x = 0, off otherwise.
 
@@ -176,6 +184,9 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 
 - A drag writes once, on release (the panel rule); the viewport redraws the loft live (≤ 5 ms, section 11).
 - Alt stays Houdini's camera; number keys stay Houdini's.
+- P, Enter, Backspace and Del are Houdini 22's in the Scene Viewer (floating parameter pane, accept, operator menu,
+  delete): while the Shell tool is on the tool's key filter takes them over the viewer (lead 105, 2026-12-12, after
+  the Pen's P opened the parameter pane in the user's GUI try). The keys themselves are unchanged.
 - **Readouts** (the HUD, the panel's Properties and the result line):
   - during a plain drag: "14 mm off the scalp; down 9.3 cm, forward 0.7 cm" (where it is now, then the move in the
     head's axes);
@@ -312,6 +323,20 @@ every shell. With L1, `grooming_shells.mesh()` returns a `LoftMesh` and D4's `Ca
   23.4 cm · on Cap +2 · skin from hair_bang_03".
 - **P3**: Smooth (0-1) and Handles (Auto / 4-12) stay in the strip; Pen lock clicks handles one at a time, each on the
   shell.
+  Built as D8 (the user's pick A, 2026-12-12): Pen is a mode of Draw (O, or the toolbar's Pen), not a tool of its
+  own and without tangents: the lock's curve runs through exactly the clicked handles (under 4 clicks, the same
+  curve at 4 equal lengths). No right-click menu for the Pen: Enter, double-click, Backspace and Esc do it.
+  After the user's GUI try (2026-12-12): the key is O, not P (P is Houdini's floating parameter pane in the Scene
+  Viewer and never reached the tool; O is bound in no Scene Viewer context of Houdini 22's defaults nor by the tool,
+  and sits beside P); O, Enter and Backspace are taken by the tool's key filter over the viewer in Draw (Enter and
+  Backspace are Houdini's accept and operator menu there). With no shell to land on (none picked, its eye closed, Show
+  shells off) the Pen still works (the user, 2026-12-12: "Có, không cần khung"): the root on the scalp,
+  each next click on the view plane through the handle before it (as Blender's curve draw: orbit for depth), a placed
+  handle dragged on the view plane through itself, the guard as with a shell; - / + do nothing and say layers need a
+  shell; the Mirror X twin when the scalp lies about x = 0 (`shells.scalp_symmetric`, the dome's rule), else none and
+  the line says so. Only a node without a scalp stops the Pen ("Pen needs the scalp"). hair_bang_11 by 6-8 front clicks:
+  one 3/4 pass of drags leaves 3.4 cm max (a 3/4 drag fixes part of the depth); front, 3/4, front, 3/4: 0.63 / 0.44 cm;
+  front then side: 1.4 / 0.85 cm; 0 under the scalp in every try.
 - **P4 (Mirror X of locks)** works as it is; a drawn twin lands on the shell's mirror side (Mirror X on) or on the twin
   shell.
 - **P5-P9** are unchanged.

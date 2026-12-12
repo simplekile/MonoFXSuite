@@ -6065,12 +6065,14 @@ def most_skin_group(data: model.GroomData, owners: Sequence[Sequence[int]]) -> s
 
 def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
               taper: float = config.DRAWN_TAPER_NEW, group: str | None = None, name: str = "",
-              tol_cm: float = config.STROKE_TOL_CM, handles: int | None = None) -> dict:
+              tol_cm: float = config.STROKE_TOL_CM, handles: int | None = None, exact: bool = False,
+              label: str = "draw") -> dict:
     """A new lock drawn on bare skin along `stroke` (node space, root first; the root goes onto the skin), with
     its width, thickness and tip taper. ONE undo step "Draw lock" that also gives it its footprint (U3: the frozen
     region points within `logic.drawn_footprint_cm(width)` of its root, taken from the locks that owned them), so
     it has hair at once and only the locks that gave skin recook. Returns {"id", "name", "gave": [names of the
-    locks that gave skin], "gave_ids", "gap_cm", "count", "message"}."""
+    locks that gave skin], "gave_ids", "gap_cm", "count", "message"}. `exact` (the Pen, P3): `stroke` IS the
+    handles, kept as given (2 to config.HANDLES_MAX; under HANDLES_MIN the same curve at HANDLES_MIN equal lengths)."""
     import numpy as np
     data = read_data(node)
     unit = _unit(node)
@@ -6091,7 +6093,11 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     snap = _skin_snap(node)[0]
     Q = _stroke_on_skin(node, stroke, unit, snap)
     Q[0] = snap(Q[0])
-    if handles:
+    if exact:
+        if len(Q) > config.HANDLES_MAX:
+            raise ValueError(f"handles: {len(Q)}, at most {config.HANDLES_MAX}")
+        H, gap = (Q, 0.0) if len(Q) >= config.HANDLES_MIN else logic.drawn_handle_count(Q, config.HANDLES_MIN, unit)
+    elif handles:
         # D4 (P3): the Draw strip's Handles, a count at equal lengths (0 / None = Auto, the fewest within tol_cm)
         if isinstance(handles, bool) or int(handles) != handles \
                 or not config.HANDLES_MIN <= int(handles) <= config.HANDLES_MAX:
@@ -6103,12 +6109,25 @@ def draw_lock(node, stroke, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: f
     H = np.asarray(H, dtype=float)
     H[0] = Q[0]
     lk, gave, gave_ids, no_regions = _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name,
-                                                config.UNDO_SPINE["draw"])
+                                                config.UNDO_SPINE[label])
     msg = f"Drew {lk.name}" + (f"; skin from {', '.join(gave)}" if gave else "") + _gap_text(gap, len(H), tol_cm)
     if no_regions:
         msg += "; no regions yet: Update regions gives it skin"
     return {"id": lk.id, "name": lk.name, "gave": gave, "gave_ids": gave_ids, "gap_cm": float(gap),
             "count": int(len(H)), "message": msg}
+
+
+def pen_lock(node, handles, width_cm: float = config.DRAWN_WIDTH_CM, thick_cm: float = config.DRAWN_THICK_CM,
+             taper: float = config.DRAWN_TAPER_NEW, twin=None, group: str | None = None, name: str = "") -> dict:
+    """The Pen's lock (P3): a drawn lock with exactly `handles` (node space, root first, the root snapped onto the
+    skin; `draw_lock(exact=True)`), and with `twin` (the Mirror X twin's handles) a second one, both in ONE undo step
+    "Pen lock". Returns draw_lock's result, with "twin" (the twin's) when one was drawn."""
+    with hou.undos.group(config.UNDO_SPINE["pen"]):
+        res = draw_lock(node, handles, width_cm, thick_cm, taper, group, name, exact=True, label="pen")
+        if twin is not None:
+            res["twin"] = draw_lock(node, twin, width_cm, thick_cm, taper, group, exact=True, label="pen")
+            res["message"] += f"; its Mirror X twin {res['twin']['name']}"
+    return res
 
 
 def _new_drawn(node, data, H, width_cm, thick_cm, taper, group, name, label, edit=None):
@@ -6805,7 +6824,7 @@ __all__ = [
     "handle_share_at", "redraw_lock",
     "set_tilt", "picks", "set_picks", "edit_tilt_values", "set_section", "edit_section_values", "lock_shapes",
     "lock_record", "duplicate_lock", "paste_lock", "paste_shape", "remove_locks", "shown_as_mesh",
-    "draw_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
+    "draw_lock", "pen_lock", "set_drawn", "drawn_ramp", "set_drawn_ramp", "delete_drawn_locks", "edited_ids", "drawn_ids", "hair_wired", "scalp_wired", "animated_scalp", "current_frame",
     "import_spines", "spines_from_publish", "spine_record", "NODE_SPINES_MEASURED", "NODE_MESH_CARRIED",
     # v0.3 effects stack, the panel's part (B3; apps/houdini/grooming_effects.py)
     "effects_add", "effects_remove", "effects_move", "effects_set", "effects_mask_add", "effects_mask_move",

@@ -143,7 +143,7 @@ class ToolRecord:
     """The tool in hand, one source for the state, its bar and HUD, and the panel."""
 
     FIELDS = ("tool", "step", "mode", "lock_ids", "width_cm", "thick_cm", "taper", "held", "message", "node", "orient",
-              "through", "falloff", "live_hair", "rest_note", "smooth", "draw_handles")
+              "through", "falloff", "live_hair", "rest_note", "smooth", "draw_handles", "pen")
 
     def __init__(self) -> None:
         self.tool = TOOL_SELECT
@@ -163,6 +163,7 @@ class ToolRecord:
         self.rest_note = ""        # W1 (note 54): "" or why the tool put the node in Rest (a HUD row while it is on)
         self.smooth = SMOOTH_DEFAULT  # D4 (P3): Draw's sideways smoothing of a stroke on a shell, 0..1
         self.draw_handles = 0      # D4 (P3): the next drawn lock's handles, 0 = Auto (fewest within the tolerance)
+        self.pen = False           # P3 Pen (the user's pick A, 2026-12-12): Draw on a shell places handles by clicks
 
     def as_dict(self) -> dict:
         return {f: (list(getattr(self, f)) if f == "lock_ids" else getattr(self, f)) for f in self.FIELDS}
@@ -213,8 +214,8 @@ def normal_fields(fields: dict, rec: ToolRecord | None = None) -> dict:
             if value not in ORIENTS:
                 raise ValueError(f"orientation {value!r}")
             out[name] = value
-        elif name in ("through", "live_hair"):
-            out[name] = bool(value)
+        elif name in ("through", "live_hair", "pen"):
+            out[name] = value.strip().lower() in ("1", "on", "true") if isinstance(value, str) else bool(value)
         elif name == "falloff":
             out[name] = int(clamp(value, 0, FALLOFF_MAX, rec.falloff))
         elif name == "smooth":
@@ -856,6 +857,56 @@ HUD_MODES = ("move", "rotate", "scale", "section")   # the choice graph's cells,
 # rows only once the state does them, so it never lists a key that does nothing; the state does both (075's check).
 HANDLES_IN_PLACE = True
 TOOL_KEYS = {TOOL_DRAW: "L", TOOL_PAINT: "B"}       # P5 (the user, 2026-12-05): free viewport keys, hotkeys of the state
+# P3 Pen: in Draw, O turns the Pen on / off. Not P (lead 105's GUI find, 2026-12-12): P is Houdini's floating
+# parameter pane in the Scene Viewer (`h.pane.gview.operation_parameters`) and never reached the state. O is bound in no
+# Scene Viewer context of Houdini 22's defaults (`HotkeyDefaultBindings.json`: h, h.pane, h.pane.gview.*) and by no
+# MONO Grooming state (L Draw, B Paint, U Section, I isolate, F frame), and sits beside P. Enter
+# (`h.pane.gview.accept`) and Backspace (`h.pane.gview.operator_menu`) are Houdini's there too, so the points state's
+# application filter takes all three over the viewer while Draw is on (`pen_viewport_key`), as it takes I / T / R / E.
+PEN_KEY = "O"
+PEN_FINISH_KEYS = ("enter", "return", "keypadenter", "kp_enter")
+PEN_BACK_KEYS = ("backspace",)
+
+
+def pen_key(key_string: str) -> str | None:
+    """What a key does in Draw for the Pen: "toggle" (P), "finish" (Enter), "back" (Backspace: the last handle goes),
+    else None."""
+    k = key_name(key_string)
+    if k == PEN_KEY.lower():
+        return "toggle"
+    if k in PEN_FINISH_KEYS:
+        return "finish"
+    if k in PEN_BACK_KEYS:
+        return "back"
+    return None
+
+
+def pen_viewport_key(letter: str, tool: str, in_progress: bool) -> str | None:
+    """What the application filter does with O / Enter / Backspace over the viewer (`letter`: "o", "enter",
+    "backspace"): "toggle" (O in Draw), "finish" / "back" (Enter / Backspace while a pen lock is in progress), else None
+    (left to Houdini)."""
+    if tool != TOOL_DRAW:
+        return None
+    k = (letter or "").lower()
+    if k == PEN_KEY.lower():
+        return "toggle"
+    if in_progress and k in PEN_FINISH_KEYS:
+        return "finish"
+    if in_progress and k in PEN_BACK_KEYS:
+        return "back"
+    return None
+
+
+SHELL_FILTER_KEYS = ("p", "enter", "backspace", "delete")
+
+
+def shell_viewport_key(letter: str, shell_tool_on: bool) -> str | None:
+    """What the application filter does with a key over the viewer while the Shell tool is on: its name for
+    `grooming_loft_state.key` for P (the part), Enter, Backspace and Del, which Houdini 22 binds in the Scene Viewer
+    (floating parameter pane, accept, operator menu, delete) and which would run instead (lead 105, 2026-12-12);
+    else None. Esc is the Esc filter's own."""
+    k = (letter or "").lower()
+    return k if shell_tool_on and k in SHELL_FILTER_KEYS else None
 
 
 def _rows(*groups) -> list[dict]:
@@ -883,19 +934,61 @@ def _tools_rows() -> list[dict]:
 
 
 def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, rest_note: str = "",
-                 shell: str = "") -> dict:
+                 shell: str = "", pen: bool = False, pen_need: str = "") -> dict:
     """The HUD's rows of a tool and, for Edit points, of its step and handle mode (set on entering and when any of
     them changes; `hud_values` fills them). `shell`: Draw lands on this hair shell (D4), its layer a row with - / +. Grouped (note 15, the user's yes on P4, 2026-12-05): what you edit and its
     state, the gestures of this mode, picking, the tools, Esc; one action a row. Keys live here and in tooltips, not on
     the panel (t90: no key chips)."""
     rest = _rest_rows(rest_note)
+    if tool == TOOL_DRAW and pen and shell:
+        # P3 Pen (mockup A): one click a handle, the first the root
+        return {"title": "MONO Grooming", "desc": f"Draw lock: Pen on {shell}", "icon": "SOP_curve", "rows": _rows(
+            rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
+                    {"id": "thickness", "label": "Depth", "value": ""},
+                    {"id": "taper", "label": "Tip taper", "value": ""}],
+            [{"id": "place", "label": "Place a handle (1st: the root)", "key": "LMB"},
+             {"id": "move", "label": "Move a placed handle", "key": "LMB drag"},
+             {"id": "remove", "label": "Remove a handle: Ctrl + click it", "key": "LMB"},
+             {"id": "back", "label": "Remove the last", "key": "Backspace"},
+             {"id": "layer", "label": "Layer", "key": "- / +", "value": ""}],
+            [{"id": "finish", "label": "Finish the lock", "key": "Enter / double-click"},
+             {"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
+             {"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Cancel this lock, then Done", "key": "esc"}])}
+    if tool == TOOL_DRAW and pen and pen_need:
+        # the Pen with nothing to draw on (no scalp wired): say so, never draw a plain lock in its place
+        return {"title": "MONO Grooming", "desc": "Draw lock: Pen", "icon": "SOP_curve", "rows": _rows(
+            rest + [{"id": "pen_need", "label": pen_need, "value": ""}],
+            [{"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
+             {"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Done", "key": "esc"}])}
+    if tool == TOOL_DRAW and pen:
+        # the Pen with no shell (the user, 2026-12-12): the root on the scalp, handles on the view plane
+        return {"title": "MONO Grooming", "desc": "Draw lock: Pen on the view plane", "icon": "SOP_curve",
+                "rows": _rows(
+            rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
+                    {"id": "thickness", "label": "Depth", "value": ""},
+                    {"id": "taper", "label": "Tip taper", "value": ""}],
+            [{"id": "place", "label": "Place a handle (1st: the root on the scalp)", "key": "LMB"},
+             {"id": "move", "label": "Move a placed handle (orbit for depth)", "key": "LMB drag"},
+             {"id": "remove", "label": "Remove a handle: Ctrl + click it", "key": "LMB"},
+             {"id": "back", "label": "Remove the last", "key": "Backspace"},
+             {"id": "layer", "label": "Layer: needs a shell", "key": "- / +"}],
+            [{"id": "finish", "label": "Finish the lock", "key": "Enter / double-click"},
+             {"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
+             {"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Cancel this lock, then Done", "key": "esc"}])}
     if tool == TOOL_DRAW:
         return {"title": "MONO Grooming", "desc": "Draw lock", "icon": "SOP_curve", "rows": _rows(
             rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
                     {"id": "thickness", "label": "Depth", "value": ""},
                     {"id": "taper", "label": "Tip taper", "value": ""}],
             ([{"id": "draw", "label": f"Draw a lock on {shell}", "key": "LMB drag"},
-              {"id": "layer", "label": "Layer", "key": "- / +", "value": ""}] if shell else
+              {"id": "layer", "label": "Layer", "key": "- / +", "value": ""},
+              {"id": "pen", "label": "Pen: a handle a click", "key": PEN_KEY}] if shell else
              [{"id": "draw", "label": "Draw a lock from the skin", "key": "LMB drag"}]),
             [{"id": "last", "label": "Last", "value": ""}],
             [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
@@ -1113,7 +1206,7 @@ def field_change(parm: str, value, rec: ToolRecord) -> dict:
     if parm == "handles":
         return {"handles": bar_handles(value)}
     field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper", "smooth": "smooth",
-             "draw_handles": "draw_handles"}.get(parm)
+             "draw_handles": "draw_handles", "pen": "pen"}.get(parm)
     if field is None:
         return {}
     new = normal_fields({field: value}, rec)[field]
@@ -1134,7 +1227,7 @@ def field_echo(parm: str, value, rec: ToolRecord) -> bool:
             i = MODES.index(value) if value in MODES else -1
         return 0 <= i < len(MODES) and MODES[i] == rec.mode
     field = {"width": "width_cm", "thickness": "thick_cm", "taper": "taper", "smooth": "smooth",
-             "draw_handles": "draw_handles"}.get(parm)
+             "draw_handles": "draw_handles", "pen": "pen"}.get(parm)
     if field is None:
         return False
     try:
@@ -1187,6 +1280,9 @@ TOOLBAR = (
      {"draw"}),
     ("draw_handles", "int", "Handles",
      "The next lock's handles, 4 to 12; 0 = Auto (the fewest that keep the stroke within 2.5 mm)", {"draw"}),
+    ("pen", "toggle", "Pen",
+     "O; on the picked shell, else on the view plane: each click places a handle, the first the root; drag a placed"
+     " one to move it, Backspace removes the last, Enter or a double-click finishes, Esc cancels. Off: a drag draws the lock", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
 
@@ -1213,7 +1309,7 @@ def toolbar_values(rec: ToolRecord, strip: dict | None = None, locks: dict | Non
     out = {"tool": rec.tool, "through": bool(rec.through), "section": rec.mode == SECTION_MODE,
            "redraw": rec.held == "redraw", "handles": int(bar["handles"]), "handles_auto": True,
            "width": bar["width"], "thickness": bar["thickness"], "taper": bar["taper"],
-           "smooth": float(rec.smooth), "draw_handles": int(rec.draw_handles),
+           "smooth": float(rec.smooth), "draw_handles": int(rec.draw_handles), "pen": bool(rec.pen),
            "tilt": "", "width_x": "", "thick_x": ""}
     h = strip.get("handles") or {}
     if h:
@@ -1788,7 +1884,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
-           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS",
+           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key", "shell_viewport_key",
            "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
            "toolbar_enabled", "toolbar_text", "toolbar_change",
            "HOUDINI_TOOL_KEYS", "ISOLATE_KEY", "VIEWPORT_TAKE", "VIEWPORT_ISOLATE", "viewport_key",

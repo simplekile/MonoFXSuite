@@ -309,7 +309,11 @@ def _mode_key_seen(key: str) -> None:
         _note(traceback.format_exc())
 
 
-VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i"}   # Qt.Key_T ... Key_I
+VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i",   # Qt.Key_T ... Key_I
+                    # the Pen (`points_keys.pen_viewport_key`): O, Enter (Return / keypad Enter), Backspace
+                    0x4F: "o", 0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace",
+                    # the Shell tool's part and Del (`points_keys.shell_viewport_key`)
+                    0x50: "p", 0x01000007: "delete"}
 
 
 def _key_once(letter: str) -> bool:
@@ -342,6 +346,33 @@ def _viewport_key(letter: str, kind, event) -> bool:
     except hou.Error:
         shown = False
     rec = pk.STATE
+    shell_node = getattr(state, "node", None)
+    shell_key = pk.shell_viewport_key(letter, shell_node is not None and _cap().on(shell_node))
+    if shell_key is not None:
+        # the Shell tool's P (part), Enter, Backspace and Del (lead 105, 2026-12-12): Houdini's parameter pane,
+        # accept, operator menu and delete would run instead; taken here as the Pen's keys are
+        if kind == QtCore.QEvent.ShortcutOverride:
+            event.accept()
+            return True
+        if event.isAutoRepeat() or not _key_once(letter):
+            return True
+        STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, "shell_" + shell_key, rec.tool,
+                                                                     rec.step, shown)])[-20:]
+        _defer(lambda: _cap().key(state, shell_key))
+        return True
+    pen = pk.pen_viewport_key(letter, rec.tool, getattr(state, "pen_lock", None) is not None)
+    if pen is not None:
+        # P3 Pen (lead 105's GUI find, 2026-12-12): O / Enter / Backspace are taken here, before Houdini's hotkeys
+        # (Enter = accept, Backspace = the operator menu), as I / T / R / E are
+        if kind == QtCore.QEvent.ShortcutOverride:
+            event.accept()
+            return True
+        if event.isAutoRepeat() or not _key_once(letter):
+            return True
+        STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, "pen_" + pen, rec.tool, rec.step,
+                                                                     shown)])[-20:]
+        _defer(lambda: _sds().pen_key(state, pen))
+        return True
     what = pk.viewport_key(letter, rec.tool, rec.step, shown)
     if what is None:
         return False
@@ -673,6 +704,7 @@ class PointsTool(object):
     def _close(self) -> None:
         self.cur = None
         self.hdrag = None
+        self.pen_lock = None        # P3 Pen: a lock in progress is dropped with the state (nothing was written)
         if self.node is not None and self.callbacks:
             for kind, fn in (((hou.nodeEventType.ParmTupleChanged,), self._parm_changed),
                              ((hou.nodeEventType.BeingDeleted,), self._deleted)):
@@ -1351,7 +1383,8 @@ class PointsTool(object):
                 template = _cap().hud(self)[0]      # the Shell tool's own rows (D2 rule, lead 105, 2026-12-12)
             else:
                 template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note,
-                                           shell=_sds().hud_shell(self))
+                                           shell=_sds().hud_shell(self), pen=pk.STATE.pen,
+                                           pen_need=_sds().pen_blocker(self.node) if pk.STATE.pen else "")
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
@@ -1511,6 +1544,9 @@ class PointsTool(object):
                 self.queue_show()
                 return
             asked = pk.field_change(name, value, pk.STATE)
+            if "pen" in asked:
+                _sds().pen_key(self, "toggle")     # P3 Pen from the toolbar: as P (off finishes a lock in progress)
+                return
             if "handles" in asked:
                 ids = list(self.order)
                 if ids and any(self.locks[i]["count_set"] != asked["handles"] for i in ids):
@@ -1949,9 +1985,14 @@ class PointsTool(object):
                 return False
             if _cap().on(self.node):
                 return bool(dev.isAutoRepeat()) or _cap().key(self, key)
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
-                # D4: - / + step the picked shell's layer in Draw (they did nothing there, t181)
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and (_sds().active(self) or pk.STATE.pen):
+                # D4: - / + step the picked shell's layer in Draw (they did nothing there, t181); the Pen without a
+                # shell: the line says layers need one
                 return bool(dev.isAutoRepeat()) or _sds().step(self, pk.handle_step(key))
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and (pk.pen_key(key) == "toggle" or
+                                                                      getattr(self, "pen_lock", None) is not None):
+                # P3 Pen: O on / off, Enter finishes, Backspace removes the last handle (with or without a shell)
+                return bool(dev.isAutoRepeat()) or _sds().pen_key(self, pk.pen_key(key))
             used = self._key_down(key, bool(dev.isAutoRepeat()))
             if not used and not dev.isAutoRepeat():
                 _defer(lambda k=key: self._sync_handle_mode(k))     # after Houdini's handle took T / R / E / Y
@@ -1969,8 +2010,11 @@ class PointsTool(object):
             STATS["keys"] = (STATS["keys"] + [("key", key, bool(dev.isAutoRepeat()))])[-40:]
             if _cap().on(self.node):
                 return key in _cap().KEYS                 # taken by onKeyTransitEvent
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and (_sds().active(self) or pk.STATE.pen):
                 return True                         # D4: taken by onKeyTransitEvent (the shell's layer)
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and (pk.pen_key(key) == "toggle" or
+                                                                      getattr(self, "pen_lock", None) is not None):
+                return True                         # the Pen's keys: taken by onKeyTransitEvent
             if pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             ours = pk.key_action(key, pk.STATE.step) is not None
@@ -2211,6 +2255,9 @@ class PointsTool(object):
         stay (`pk.edit_switch`). In Edit, on empty space (no lock, handle, ring or grip) it leaves the lock as Esc
         does (t172d)."""
         try:
+            if not self.passive and self.node is not None and pk.STATE.tool == pk.TOOL_DRAW \
+                    and getattr(self, "pen_lock", None) is not None and self.cur is None:
+                return _sds().pen_finish(self)     # P3 Pen: a double-click finishes the lock
             if self.passive or self.node is None or pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             dev = kwargs["ui_event"].device()
@@ -3335,9 +3382,11 @@ class PointsTool(object):
     # ---- Draw lock ----
     def _mouse_draw(self, dev, left, mx, my, o, d) -> bool:
         np = _np()
-        if (self.cur is None and _sds().active(self)) or (self.cur or {}).get("kind") == "shell_draw":
+        if (self.cur is None and (_sds().active(self) or pk.STATE.pen)) or \
+                (self.cur or {}).get("kind") == "shell_draw":
+            # D4 on a shell; the Pen with or without a shell (without: the view plane, the user 2026-12-12)
             self.draw_ring.show(False)
-            return _sds().mouse(self, left, mx, my, o, d)       # D4: the stroke lands on the picked shell
+            return _sds().mouse(self, left, mx, my, o, d, bool(dev.isCtrlKey()))   # D4 / the Pen: on the shell
         if self.cur is None:
             _sds().hide(self)
             _sds()._hud_follow(self)                            # the HUD back to "from the skin"
@@ -3743,6 +3792,8 @@ def escape() -> None:
         if state is None or not _cap().key(state, "esc"):
             _cap().leave("Esc")
         return
+    if pk.STATE.tool == pk.TOOL_DRAW and state is not None and _sds().pen_cancel(state):
+        return                              # P3 Pen: Esc drops the lock in progress first, then ends Draw
     if pk.STATE.tool == pk.TOOL_DRAW or state is None:
         exit_tool("Esc")
         return
@@ -3818,6 +3869,9 @@ def exit_tool(why: str = "", leave_viewer: bool = True) -> None:
     again in place, so no Select comes between to be taken for the artist's pick."""
     LIVE.pop("solo_from", None)
     _cap().leave()
+    st = LIVE.get("state")
+    if st is not None:
+        st.pen_lock = None          # P3 Pen: Draw ends, a lock in progress goes (nothing was written)
     if pk.STATE.tool in (pk.TOOL_POINTS, pk.TOOL_DRAW):
         STATS["ended"] = (STATS["ended"] + [why or "exit_tool"])[-20:]
         _restore_xray()

@@ -3461,6 +3461,23 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     scalp's 34.93 / 9.36 (t184 31.19 / 9.69), reported by accept `cap_dome_fit_report`, not held. Seeded (migrated)
     caps keep the lifted scalp: the cap step's `cap_*_p95_as_t184` are unchanged (28.24 / 8.11). D4's draw step now
     draws on the dome cap: hair_bang_11 1.69 cm max, 0.77 mean, 0 under the scalp; layers stack 25.3 / 29.1 / 35.5 mm.
+  - The dome cap's rings are round plane cuts (the user, 2026-12-12, after a screenshot of wavy, not round loft lines;
+    sandbox `t194_round_rings/`, `probe.py`, `rings_before_after.png`): rings through the feet copied the hairline's
+    wobble (Helen: out of plane sv3 / sv1 0.10-0.12, ring 3's radius 8.3-12.8 cm, gaps 4.05-8.27 cm). `_dome_ring`
+    fits a plane to each ring's feet on the dome (least squares; normal kept in the y-z plane when the dome's centre is
+    on x = 0), cuts the ellipsoid (an ellipse in the plane's axes, `(w - w0)^T M (w - w0) = s`), puts the ring's
+    points evenly by arc length from the back (the azimuth nearest +-pi about the ring's centre), the same way round as
+    the feet, then copies j to points - j mirrored so twins are bit-exact; a plane missing the dome keeps the feet.
+    Helen: every ring flat (1e-15), gaps 6.06-6.19 cm on ring 3, twins 0.0; base / bangs p95 33.44 / 9.78 (dome through
+    the feet 34.40 / 10.17, lifted scalp 34.93 / 9.36, t184 31.19 / 9.69). The last ring is no longer the hairline: its
+    nape point is 19 mm past the scalp's edge (the guard does not hold past the hairline, by its rule); ring 4's front
+    point sits just over the forehead's hairline with its normal nearly up, so a Shift push of 8 cm leaves the scalp
+    sideways and ends in front of the forehead (accept `tool_shift_drag_past_the_hairline`, a report: the guard knows
+    only the scalp; the guard check now pushes ring 3's side point). D4's hair_bang_11 on the new cap: 1.5 cm max,
+    0.95 mean, 0 under the scalp; traced 2.0 / 1.44 cm.
+  - `loft_tool.guard_path` (with `guarded_grid(start=)` in every drag): a move is cut where it first goes under the
+    guard over the scalp (`GUARD_PATH_STEPS` 64, then bisection). The 3-pass lift alone let a point pushed through the
+    head come out on the far side, past the hairline, unheld (the test dome: 25 cm in, 52 mm under).
 - Hair rig export at Publish (v0.4 W4, plan block "W4 export"; `rig_usd.py`, `grooming_rig.export_files`, node
   `PUBLISH_RIG_FBX`): P2's refusal comes before anything is written; the three files ride the publish's StagedFiles.
   The rig USD is our own writer (Houdini's UsdSkel needs S-SKEL's fixes), faces reversed whole so the FBX and the USD
@@ -3493,3 +3510,56 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   under the back hair, sh025 f29-32, 0.9-1.2 cm) Houdini's `xyzdist` reads it up to 0.16 cm away, and snapping with
   `minpos` (on the quad or a Divide copy) disagrees with `xyzdist` too (t197: 0.069 / 0.094 cm): a question of how
   item 8 measures, left to the lead.
+- Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
+  Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
+  part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the
+  shell but on the scalp roots there), each next one lands on the picked shell at its layer, then the other shown
+  shells, past the edge on the view plane through the handle before it (`past_step`); `move` / `remove` (the root
+  only last) / `set_surfaces` (- / + between clicks); `handles()` applies the guard to every handle but the root. The
+  viewport side (`grooming_shell_draw_state.pen_*`): a press within `PEN_GRAB_PX` of a placed handle grabs it (drag
+  moves, Ctrl + click removes), else places one (a drag right after moves the new one), a second press within
+  `PEN_DOUBLE_S` where the first was finishes, and the state's own double-click event too; Enter finishes, Backspace
+  takes the last, Esc (`escape`) cancels the lock in progress before it ends Draw. No right-click menu for the Pen.
+- A pen lock keeps EXACTLY the clicked handles: `grooming_adapter.pen_lock` -> `draw_lock(exact=True)` (no
+  `stroke_handles` refit; under `HANDLES_MIN` the same curve at 4 equal lengths, `drawn_handle_count`; at most
+  `HANDLES_MAX` clicks), root snapped to the skin. Its Mirror X twin (picked shell Mirror X, or a twin shell by
+  `mirror_of`; none for a root within one width of x = 0) is `PenLock.twin`: the handles mirrored, NOT put back onto a
+  surface: a Mirror X shell and its twin are exact mirrors, and projecting onto the layer in hand moved the handles
+  placed before a + by 5 mm (t195). Lock and twin are one undo step "Pen lock" (`hou.undos.group` around two
+  `draw_lock` calls: the inner groups merge). `PenLock.dip_mm` reports a curve that dips into the skin between two
+  handles (the guard holds handles, not the Catmull-Rom between them); the state says so on the line.
+- Pen accept (`accept_shells.py --only pen`, Helen t195 copy, the crown click's dome, perspective stand-in camera):
+  every gesture through the state's handlers (5 clicks, Ctrl + click, Backspace, drag, +, Enter: the clicked handles
+  kept to 0.0 mm, twin mirrored to 0.0 mm, one undo step for both, one undo removes both; double-click; Esc writes
+  nothing). hair_bang_11 by 6-8 clicks on its spine's pixels, best of layers 0-15 mm: front 1.29 cm max / 0.54 mean
+  (worst of the 12 tries 1.97), 3/4 view 1.43 / 0.90 (layers 0-5 under 2.7; at 15 mm up to 3.75), 0 under the
+  scalp in every try.
+- Pen keys (lead 105 relaying the user's GUI try, 2026-12-12): P never reached the state: in the Scene Viewer it is
+  Houdini's `h.pane.gview.operation_parameters` (the floating parameter pane). Enter (`h.pane.gview.accept`) and
+  Backspace (`h.pane.gview.operator_menu`) are Houdini's there too. Read what a key does in
+  `$HFS/houdini/config/Hotkeys/HotkeyDefaultBindings.json` (contexts h, h.pane, h.pane.gview and its children; hython has
+  no `hou.hotkeys`); free plain letters there in Houdini 22: B I L M O U Z (B, I, L, U are the tool's). The Pen is O,
+  and O / Enter / Backspace go through the points state's application filter (`VIEWPORT_QT_KEYS`,
+  `points_keys.pen_viewport_key`; Enter / Backspace only while a pen lock is in progress) like I / T / R / E; the
+  state's onKeyTransitEvent keeps them for tests. Not checked in the GUI. The Shell tool's keys had the
+  same problem (lead 105, 2026-12-12): Houdini 22 binds P (parameter pane), Enter (accept), Backspace (operator menu)
+  and Del (delete) in `h.pane.gview`, a state's onKeyEvent never saw them. While the Shell tool is on the filter takes
+  all four (`points_keys.shell_viewport_key`, checked before the Pen's) and hands them to `grooming_loft_state.key`;
+  the keys stay P / Del, so HUD and tooltips are unchanged. Not checked in the GUI.
+- The Pen without a shell (the user, 2026-12-12, "Có, không cần khung"; replaced the "Pen needs a shell" hint the
+  same day): `PenLock(picked=None)` (`free`): the root by the scalp alone (hit, else nearest to the ray within
+  ROOT_RAY_NEAR_CM), each next click on the view plane through the handle before it (`past_step`, `where` "plane", not
+  drawn dashed), never on a shell that is merely shown; `move` of a handle on the view plane through itself; the
+  guard as with a shell. The points state routes Draw's mouse to the Pen whenever `pk.STATE.pen` is on
+  (`_mouse_draw`); Show shells does not matter. `pen_blocker` says only "Pen needs the scalp" (no scalp wired; the
+  HUD's `pen_need` template). - / + say `shell_draw.PEN_NO_LAYER`, the HUD's Layer row reads "needs a shell". Mirror X
+  twin: `has_twin` without a shell = `shells.scalp_symmetric` (the dome's rule, mean x within MIRROR_ON_CM), the
+  handles mirrored; not symmetric and the root off the middle: no twin, the message says so. `scalp_surface` is kept
+  by the arrays `scalp_mesh` keeps (it is read on every hover now).
+- Accept (`--only pen`, t195, perspective stand-in camera): `pen_without_a_shell` (Cap 1 hidden, then none picked):
+  5 clicks on the view plane, Ctrl + click, Backspace, a drag from a side view moves a handle ~3 cm in depth, + says
+  layers need a shell, Enter: one undo step with the twin (Helen's scalp is symmetric), root 0.11 mm off the skin (with
+  a shell 0.003: the scalp's hit, not its closest point), one undo takes both. hair_bang_11 without a shell
+  (`pen_bang_11_no_shell`, front clicks then drags onto the spine's pixels): front then one 3/4 pass 3.42 / 2.41 cm (a
+  3/4 drag moves a handle in its own view plane, so only part of the front view's depth error goes); front, 3/4, front,
+  3/4 0.63 / 0.44; front then side 1.4 / 0.85; 0 under the scalp in all 9 tries. Not checked in the GUI.

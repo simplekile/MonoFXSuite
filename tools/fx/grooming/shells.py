@@ -684,7 +684,7 @@ def dome_fit(scalp: Scalp) -> tuple[np.ndarray, np.ndarray]:
     are about 0 and D is left out when the scalp lies about x = 0, so Mirror X stays exact. Falls back to a sphere
     round the scalp's centre when the fit is not an ellipsoid. (centre, radii)."""
     V = np.asarray(scalp.V, float)
-    sym = abs(float(V[:, 0].mean())) * scalp.cm <= MIRROR_ON_CM
+    sym = scalp_symmetric(V, scalp.cm)
     o = V.mean(0)
     if sym:
         o[0] = 0.0
@@ -709,9 +709,11 @@ def dome_cap_sections(crown, scalp: Scalp, height_mm: float = DOME_HEIGHT_MM, ri
                       points: int = QUICK_CAP_POINTS, cover: float = DOME_COVER):
     """The crown click (section 3, the user 2026-12-12: "cap vẫn theo form đầu à?"): a smooth dome, not the scalp
     lifted. `dome_fit`'s ellipsoid with every radius grown by the least amount that leaves `cover` of the scalp's points
-    at least `height_mm` under it (along the ray from its centre); the apex over the crown and `rings` rings of `points` points where the rays
-    through the quick cap's feet on the scalp (1/rings .. 1 of each direction's crown-to-hairline distance) meet it.
-    Columns as `quick_cap_sections`. The scalp is only the guard after that. (apex, (rings, points, 3))."""
+    at least `height_mm` under it (along the ray from its centre); the apex over the crown and `rings` rings of `points`
+    points. Each ring is a round, tilted plane cut of the dome (`_dome_ring`, the user 2026-12-12: rings through the
+    feet copied the hairline's wobble, 11-13 % out of plane): the plane fitted to where the rays through the quick cap's
+    feet on the scalp (1/rings .. 1 of each direction's crown-to-hairline distance) meet the dome, its points even by
+    arc length. Columns as `quick_cap_sections`. The scalp is only the guard after that. (apex, (rings, points, 3))."""
     crown = np.asarray(crown, float)
     c, r = dome_fit(scalp)
     h = float(height_mm) * unit_per_mm(scalp.cm)
@@ -734,7 +736,63 @@ def dome_cap_sections(crown, scalp: Scalp, height_mm: float = DOME_HEIGHT_MM, ri
     SP, _SN = scalp.samples()
     feet = _cap_feet(crown, scalp, SP, rings, points)
     apex = on_dome(crown)[0]
-    return apex, np.array([on_dome(SP[idx]) for idx in feet])
+    sym = abs(float(c[0])) * scalp.cm <= 1e-9 * max(1.0, scalp.cm)
+    return apex, np.array([_dome_ring(on_dome(SP[idx]), c, R, points, sym) for idx in feet])
+
+
+def _dome_ring(F, c, R, points: int, sym: bool) -> np.ndarray:
+    """One ring of the dome cap (the user, 2026-12-12, after the wavy lines): the plane fitted to the ring's feet on
+    the dome (least squares; its normal kept in the y-z plane when the dome lies about x = 0, so Mirror X is exact) cuts
+    the ellipsoid (centre `c`, radii `R`) in an ellipse; `points` points go evenly round it by arc length, column 0 at
+    the back (the azimuth seen from above nearest -pi), then towards -x as the feet go. With `sym` column j and column
+    (points - j) are exact twins across x = 0. A plane that misses the dome keeps the feet. (points, 3)."""
+    F = np.asarray(F, float)
+    o = F.mean(0)
+    if sym:
+        o[0] = 0.0
+        d = F[:, 1:] - o[1:]
+        _w, v = np.linalg.eigh(d.T @ d)
+        n = np.array([0.0, v[0, 0], v[1, 0]])
+    else:
+        d = F - o
+        _w, v = np.linalg.eigh(d.T @ d)
+        n = v[:, 0]
+    n = n / np.linalg.norm(n)
+    e1 = np.array([1.0, 0.0, 0.0]) - n[0] * n
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+    E = np.stack([e1, e2], 1)                                   # 3 x 2, the plane's axes
+    Q = np.diag(1.0 / np.asarray(R, float) ** 2)
+    M = E.T @ Q @ E
+    b = E.T @ Q @ (o - c)
+    k = float((o - c) @ Q @ (o - c))
+    w0 = -np.linalg.solve(M, b)
+    s = 1.0 - k + float(b @ np.linalg.solve(M, b))
+    if s <= 1e-12:
+        return F
+    lam, U = np.linalg.eigh(M / s)                               # (w - w0)^T (M / s) (w - w0) = 1
+    t = np.linspace(0.0, 2.0 * np.pi, 4097)
+    W = w0[None] + (U @ np.stack([np.cos(t) / np.sqrt(lam[0]), np.sin(t) / np.sqrt(lam[1])])).T
+    P = o + W @ E.T                                              # dense ring, closed (last = first)
+    mid = P[:-1].mean(0)
+    az = np.arctan2(P[:-1, 0] - mid[0], P[:-1, 2] - mid[2])
+    i0 = int(np.argmax(np.abs(az)))                              # nearest the back, +-pi
+    P = np.vstack([np.roll(P[:-1], -i0, 0), np.roll(P[:-1], -i0, 0)[:1]])
+    if np.sign(np.mean(F[: len(F) // 2, 0] - mid[0])) != np.sign(np.mean(P[1:len(P) // 2, 0] - mid[0])):
+        P = P[::-1]                                              # the same way round as the feet
+    if sym:                                                      # the back point exactly on x = 0
+        P[0, 0] = P[-1, 0] = 0.0
+    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    L = np.r_[0.0, np.cumsum(seg)]
+    want = L[-1] * np.arange(points) / points
+    ring = np.stack([np.interp(want, L, P[:, i]) for i in range(3)], 1)
+    if sym:
+        for j in range(1, (points + 1) // 2):
+            ring[points - j] = ring[j] * [-1.0, 1.0, 1.0]
+        ring[0, 0] = 0.0
+        if points % 2 == 0:
+            ring[points // 2, 0] = 0.0
+    return ring
 
 
 def _cap_feet(crown, scalp: Scalp, SP, rings: int, points: int) -> list[list[int]]:
@@ -763,6 +821,13 @@ def sheet_sections(line, bottom, bend=(), centre=(0.0, 0.0, 0.0), cm_per_unit: f
     sm = SheetMesh(line, bottom, bend, centre, SHEET_GRID, cm_per_unit)
     s, t = np.meshgrid(np.linspace(0, 1, points), np.linspace(0, 1, sections))
     return sm.point(s.ravel(), t.ravel()).reshape(sections, points, 3)
+
+
+def scalp_symmetric(V, cm_per_unit: float) -> bool:
+    """The scalp lies about x = 0 (its points' mean x within MIRROR_ON_CM): the dome's rule (`dome_fit`), and the Pen's
+    for a Mirror X twin without a shell."""
+    V = np.asarray(V, float).reshape(-1, 3)
+    return bool(len(V)) and abs(float(V[:, 0].mean())) * float(cm_per_unit) <= MIRROR_ON_CM
 
 
 def mirror_on(points, cm_per_unit: float) -> bool:
@@ -1154,6 +1219,6 @@ __all__ = [
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
     "GUARD_MM", "LOFT_STEP_MM", "LOFT_RANGE_MM", "LOFT_GRID_CLOSED", "LOFT_GRID_OPEN", "QUICK_CAP_RINGS", "QUICK_CAP_POINTS",
     "QUICK_SHEET_SECTIONS", "QUICK_SHEET_POINTS", "MIRROR_ON_CM", "catmull_weights", "spline_weights", "Scalp",
-    "hairline_by_azimuth", "quick_cap_sections", "dome_fit", "dome_cap_sections", "DOME_HEIGHT_MM", "DOME_COVER", "sheet_sections", "mirror_on", "loft_layer_text", "step_layer_mm",
+    "hairline_by_azimuth", "quick_cap_sections", "dome_fit", "dome_cap_sections", "DOME_HEIGHT_MM", "DOME_COVER", "sheet_sections", "scalp_symmetric", "mirror_on", "loft_layer_text", "step_layer_mm",
     "LoftMesh",
 ]

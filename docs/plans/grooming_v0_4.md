@@ -1636,7 +1636,7 @@ wave has turned them into steps), so item 4 runs as check4 above.
   the bent frames (f12: hair_bang_10 0.44, bang_06 0.41, bang_18 / 09 / 20 / 15 / 19 / 16 0.18-0.36 cm; f6 bang_07 0.10; f24: bang_06 0.15, bang_09
   0.12): this bend turns every joint, so the tube bends inside the 3 / 9 cm bang zone, where the hair keeps
   to the scalp. A posed body, not bent hair, is what the zone is for: one more point for P7's bang zone.
-- **pytest:** 2686 passed, 13 skipped (the whole `tests/`).
+- **pytest:** 2686 passed, 13 skipped (the whole `tests/`); 2715 passed, 13 skipped after merging main 95857c3 (Pen lock, Shell keys; no HDA or shot change there, so no rebuild).
 - **Not tested:**
   - the panel in the GUI (no GUI without the user's OK);
   - item 10's Curl case; item 14's fault runs; item 11's Cache flow (Cache shot not built);
