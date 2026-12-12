@@ -3486,3 +3486,10 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `geo.clear()` empties it. Panel: `adapter.shot_status` (the line, not an error; `deform_problem` refuses a rig input
   only when no lock moves). Checks: `tests/test_grooming_shot_net.py`; hython `tests/houdini/grooming/accept_v04_shot.py`
   (one shot a process; `accept_v04.py --anims <t136_clean_anim/out>` runs sh025 / sh020 for items 8-11 and 14).
+  Ring frames (`shot.frames_of`): the normal is the tube's centre-line tangent, the width axis side 0 made square to
+  it (S-ROOT's frame, t197). From the ring's own points the normal wobbled where the root ring deforms near the scalp,
+  and the root zone turns with that frame: hair_bang_11 sh025 f45 stepped 1.69 x its tube's move (1.03 with the
+  tangent). A root is the bound scalp quad's bilinear place (`primuv`); where that quad bends out of plane (the neck
+  under the back hair, sh025 f29-32, 0.9-1.2 cm) Houdini's `xyzdist` reads it up to 0.16 cm away, and snapping with
+  `minpos` (on the quad or a Divide copy) disagrees with `xyzdist` too (t197: 0.069 / 0.094 cm): a question of how
+  item 8 measures, left to the lead.

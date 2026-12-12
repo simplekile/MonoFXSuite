@@ -467,9 +467,10 @@ def _unit(v):
 
 
 def frames_of(rings) -> Frames:
-    """Each ring's frame from its points, `rings` (R, S, 3). Width axis: side S / 2 to side 0. Depth axis: side 3S / 4
-    to side S / 4, made square to the width axis. Both pairs lie on the rig mesh's section axes whatever the shape
-    (S not a multiple of 4: the ring's first harmonic). Width and depth are the ring's extents along them. The centre
+    """Each ring's frame from its points, `rings` (R, S, 3). Normal: the centre line's tangent (central differences;
+    a single ring: its own plane's). Width axis: side S / 2 to side 0, made square to the normal. Depth axis: normal x
+    width (a single ring: side 3S / 4 to side S / 4, made square to the width axis). The pairs lie on the rig mesh's
+    section axes whatever the shape (S not a multiple of 4: the ring's first harmonic). Width and depth are the ring's extents along them. The centre
     is the mean of the ring's points: not the groom's spine point where a section box sits off its spine, so rest and
     animated frames must both come from here. A ring with no section takes the nearest good ring's axes (ok False)."""
     Q = np.asarray(rings, dtype=float)
@@ -484,6 +485,17 @@ def frames_of(rings) -> Frames:
         y = np.einsum("s,rsk->rk", np.sin(th), Q - centre[:, None]) * 4.0 / S
     a, la = _unit(x)
     b, lb = _unit(y - a * np.einsum("rk,rk->r", y, a)[:, None])
+    if R > 1:
+        # the normal is the centre line's tangent (S-ROOT's frame, t197): a ring's own plane wobbles as its points
+        # deform near the scalp, and the root zone turns with the root's frame (hair_bang_11 sh025 f45: step 1.69 x
+        # its tube's move with the ring's normal, 1.03 with the tangent)
+        T = np.empty_like(centre)
+        T[1:-1] = centre[2:] - centre[:-2]
+        T[0], T[-1] = centre[1] - centre[0], centre[-1] - centre[-2]
+        T, lt = _unit(T)
+        a, la = _unit(x - T * np.einsum("rk,rk->r", x, T)[:, None])
+        b = np.cross(T, a)
+        lb = la
     floor = max(FLAT_TOL * float(la.max(initial=0.0)), 1e-12)
     ok = (la > floor) & (lb > floor)
     if ok.any() and not ok.all():

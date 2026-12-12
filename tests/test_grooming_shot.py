@@ -419,6 +419,22 @@ def test_side_0_and_side_s_over_4_give_the_axes_of_an_off_centre_reshaped_ring()
     assert f.width[0] == pytest.approx(np.ptp(ring[:, 0])) and f.depth[0] == pytest.approx(np.ptp(ring[:, 1]))
 
 
+def test_the_normal_is_the_centre_lines_tangent_not_a_tilted_rings_own_plane():
+    """t197: a ring's own plane wobbles where its points deform near the scalp; the root zone turns with the root
+    ring's frame, so the frame's normal comes from the centre line (S-ROOT's frame), the width axis made square to it."""
+    th = 2 * math.pi * np.arange(S) / S
+    rings = []
+    for r in range(4):
+        tilt = 0.3 if r == 0 else 0.0                    # the root ring tilted about the width axis
+        ring = np.stack([np.cos(th), 0.5 * np.sin(th) * math.cos(tilt), 0.5 * np.sin(th) * math.sin(tilt) + r], 1)
+        rings.append(ring)
+    f = shot.frames_of(np.array(rings))
+    assert f.normal[0] == pytest.approx([0, 0, 1], abs=1e-9)
+    assert f.width_axis[0] == pytest.approx([1, 0, 0], abs=1e-9)
+    assert f.depth_axis[0] == pytest.approx([0, 1, 0], abs=1e-9)
+    assert f.ok.all()
+
+
 def test_six_sides_still_give_the_axes():
     th = 2 * math.pi * np.arange(6) / 6
     ring = np.stack([np.cos(th), 0.25 * np.sin(th), np.zeros(6)], 1)
