@@ -1488,6 +1488,46 @@ those grooms by design, so it is held against main's build instead); a rig on a 
 helen_t193's measured locks; W4 / W5 network / W1 branch work. accept_v04's items 2-14 are still `not_here` rows (no
 wave has turned them into steps), so item 4 runs as check4 above.
 
+### W4 export onto main (2026-12-12; branch `claude/grooming-v04-w4-export-main-b250e0`, from main 5b01f1d)
+
+091's W4 (block "W4 export" in 5.4) brought onto main after the v0.4 port. Sandbox `tests/t195_w4_main/`.
+
+- **How.** 663c841 (export) and 0d4bf8f (item 15 publish step) cherry-picked. Conflicts: `grooming_adapter.py`'s
+  `_KEY_SKIP_PARMS` (main's set plus `publish_rig_fbx_path`), `tools/fx/grooming/CLAUDE.md` and this plan's section 10
+  (both sides kept), the HDA (rebuilt). f9596e4 (no "no save path set" warning) not taken: main already has it
+  (`_usdexport_save_path`, ported in t147). 091's merge plan with 083's item 15 rows (`w4_083_merge_i15.md`) does not
+  apply: main has no `judge_i15` / `test_grooming_i15_no_mesh.py`; main's `hair_wired` (t151) is what 091's unwired
+  run waited for, and it now passes.
+- **One change.** Publish writes the rig only when a lock grows a chain or the scene holds a record
+  (`rig.publish_has_rig`): a groom with no locks published an empty skeleton (0 chains) beside main's files.
+- **A groom never rigged, against main** (`run_cmp.sh`, `pub_cmp.py`, single-threaded, main = `git archive` of
+  5b01f1d): helen_edited (62 locks) publishes the same groom and mesh USDs byte for byte (file and flattened text), plus
+  the rig's three files; grooming_data.json differs only by `rig`, publish.json by `rig_usd` / `rig_fbx` (and the date
+  and sandbox paths). A new node with no locks: the same five files as main, every one byte-equal but publish.json
+  (date, paths); no rig files.
+- **Checks** (hython 22.0.466, Blender 5.2.2), next to 091's:
+  - pytest: 2670 passed, 13 skipped (the whole `tests/`; 091: 2266 / 13 on the old base).
+  - accept_v04 `--only i5,i6,i15` (`run_v04.sh`, out `out_v04/`): **12 / 13 PASS**; the FAIL is `i5_sides_of_helen`,
+    the same as 091's (P8's rule 17 l / 18 r / 26 x, the hand list 27 / 25 / 9, 29 of 61 differ): P8 still to decide.
+    Every other number equals 091's: v002 60 / 60 and v003 59 / 59 chains frozen, the lengthened lock keeps 10 joints
+    (guide 65.4 -> 98.0 cm), joints on the guide 2.3e-14 cm, end joints USD / FBX 61 / 62 / 62, 3 group bones, Rename
+    bones listed `["hair_bang_01.l", "hair_fringe_renamed.l", "v003"]`; names 796 / 816 (v001 / v003), weights 0, rest
+    5.8e-5 (FBX) / 3.8e-5 (USD) cm, posed 9.8e-5 / 8.2e-5 (v003 1.4e-4 / 1.1e-4); usdchecker 0 on v001-v003; the five
+    StagedFiles cases leave 0 files, the rig FBX in the way is refused, v002 then publishes; P2 refuses a v002 copy at
+    v004; point-order table 61 / 61 (v001) and 60 / 60 (v003) meshes, FBX and USD path, every lock MATCHED by
+    `groom_id` and by the table. Publish 24.1 / 8.1 / 8.2 s (091: 19.9 / 7.3 / 9.5).
+  - Item 15 (`i15_publish_groom_and_rig`): **PASS on input 1 never wired** (091: FAIL, waiting for `hair_wired`).
+    4 drawn locks, 568 strands, 7 files, chains l 10 / r 11 / x 4 / x 5 joints; Blender FBX heads 3.0e-5, rest 5.0e-5,
+    posed 1.5e-4 cm; USD 1.3e-5 / 2.6e-5 / 2.1e-4; weights 0; table 4 / 4 both paths; usdchecker 0. The mesh-wired run
+    gives the same rig numbers (95,417 strands).
+  - Blender: every publish's FBX and USD through W4b's import (`accept_hair_rig_export.py`): ALL PASS, names exact;
+    W4b's own `accept_hair_rig_import.py` on this branch: 103 / 103 PASS (as the port).
+- **Not tested:** Houdini's GUI (a publish from the panel, the strip, undo of the record step); accept_v04 item 1 and
+  accept_v03 eq on this build (the publish's groom / mesh USDs were compared against main on helen_edited and an empty
+  node only, not sh020 / sh025); a scene in another unit than metres; W5's network reading these files (not built);
+  the anim publish of a re-imported rig after a rename; any FBX reader but Blender 5.2 and Houdini 22; a groom whose
+  locks are all excluded with no record (pytest only).
+
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
 1. **v0.3 scenes open the same.** Every scene in v0.3's `--eq-base` list (and the eq-base snapshot taken on v0.3's
