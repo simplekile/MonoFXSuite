@@ -1700,7 +1700,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   Step 1, session 128 (`local_45332f09-e7c3-48b4-b5cf-79832ab9978e`): a branch from origin/main with that work,
   v0.4's model additions as schema 18, HDA rebuilt, accept_v04 + the v0.3.x accepts, one PR to main. Then W4 export
   (091's branch) and the W5 shot network (094's) continue from main. Shells L3 waits.
-  Trạng thái: v0.4 port ◐ 128.
+  128: PR #134: one merge of the lead (d7edb71a) into main (1882510b), main wins on conflicts; schema 18 (number
+  only, unset v0.4 fields not written). accept_v04 item 1 42/42 against main's build; untouched grooms outputs 0-2
+  equal to main; rig nets on helen_edited bit for bit the lead's; accept_shells 67/67; shade ramp 11/11; Blender
+  accept_hair_rig_import 103/103; pytest 2636 (12 skipped). Fixed: `clean_rig._number` shadowed by a later function.
+  Not run: GUI, the lead's item 4, check5, two-process checks. Conflicts in section 6's "Port of the v0.4 lead onto
+  main". Trạng thái: v0.4 port ◐ PR #134.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
