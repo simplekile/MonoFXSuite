@@ -1679,6 +1679,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   along a strand = point index share (as before), not arc length. Not in the GUI.
   PR #131 merged 4c82722 (the user); test Houdini reopened on it (pid 3388), Detect + Measure 61, no error.
   Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ✅ 4c82722 (not yet tried in the GUI).
+  127 archived (the user, 2026-12-12).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
