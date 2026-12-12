@@ -3485,6 +3485,31 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`faces_after_anim`: each face from its last corner), not the rig mesh's: check any change to face order with
   `accept_w4_table.py` on a real Blender anim cache. Each lock's mesh is named after its chain base (`cook_weights`),
   so only Rename bones renames it. ROP FBX Character Output needs `cliprangemode` off for a rest pose.
+- Shot from the rig mesh (v0.4 W5 network, plan block "W5 network"; `apps/houdini/grooming_shot.py`, region
+  `_shot_net` after `_rig_bones_net`): input 3 is a rig mesh when it carries `groom_id` (RIG_TOPO's detail
+  `rig_input`; a packed USD input is unpacked with that primvar first). The rig branch sits behind the switches that
+  took the rest groom where the piece deform refuses the input (`groom_deform_ok` / `deform_ok` input 0 =
+  `groom_rig_ok` / `disp_rig_ok`, whose input 0 is that same rest geometry), so a v0.3 shot cooks byte for byte what it
+  cooked: never wire the rig branch in front of the piece deform. `rig_rest_frames` (Python SOP on RIG_MESH) gives
+  every lock of the frozen record its rest ring frames (`shot.frames_of`) as a polyline; `RIG_SHOT` (RIG_TOPO, rest
+  frames, ANIM_SCALP) matches once per input change (cached per node session id by a signature of the faces and
+  groom_id) and writes this frame's frames in the same layout. Strands bind once at rest (`VEX_SHOT_BIND`: station
+  along the rest centres, offsets over width / depth, along the normal; the scalp prim and uv of the root) and are
+  rebuilt per frame (`VEX_SHOT_DEFORM`); the root zone blends from the scalp-carried place to the tube's, sizes by
+  lock kind (`shot.lock_kind` from the group's then the lock's name words; `shot.ROOT_ZONES`: back / base 10 % of the
+  strand over 10 %, bang 3 / 9 cm provisional, said per lock in the node info). Roots come from the animated scalp,
+  never the rig mesh. A lock that does not match stays at rest carried rigidly by the skin at its root (rest without a
+  good scalp). Read input geometry in a Python SOP from `sop.inputs()[0].geometry()`: `geo.freeze()` then
+  `geo.clear()` empties it. Panel: `adapter.shot_status` (the line, not an error; `deform_problem` refuses a rig input
+  only when no lock moves). Checks: `tests/test_grooming_shot_net.py`; hython `tests/houdini/grooming/accept_v04_shot.py`
+  (one shot a process; `accept_v04.py --anims <t136_clean_anim/out>` runs sh025 / sh020 for items 8-11 and 14).
+  Ring frames (`shot.frames_of`): the normal is the tube's centre-line tangent, the width axis side 0 made square to
+  it (S-ROOT's frame, t197). From the ring's own points the normal wobbled where the root ring deforms near the scalp,
+  and the root zone turns with that frame: hair_bang_11 sh025 f45 stepped 1.69 x its tube's move (1.03 with the
+  tangent). A root is the bound scalp quad's bilinear place (`primuv`); where that quad bends out of plane (the neck
+  under the back hair, sh025 f29-32, 0.9-1.2 cm) Houdini's `xyzdist` reads it up to 0.16 cm away, and snapping with
+  `minpos` (on the quad or a Divide copy) disagrees with `xyzdist` too (t197: 0.069 / 0.094 cm): a question of how
+  item 8 measures, left to the lead.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
   Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the

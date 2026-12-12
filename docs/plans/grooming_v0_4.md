@@ -1217,6 +1217,56 @@ accept_v04 steps i5 / i6 (their NOT_HERE rows removed); sandbox `tests/t143_w4/`
   rest shape could tell.
 - **Not built:** the SOP network, reading input 2 / 4, strand binding to the frames (resampling to the strand
   stations, offsets, rebuild), scalp barycentric binding, `Lock.motion` houdini_sim (W6), Cache shot, panel.
+
+#### W5 network (t146, 2026-12-07; on hold with v0.4, the user: "v04 cứ hold đã, tập trung v03")
+
+Branch `claude/fervent-tu-cb02f6` (from the lead 1d21113), not pushed. Sandbox `tests/t146_w5_network/`.
+
+- **Built** (commit 9fddd32 + the WIP commit after it): `apps/houdini/grooming_shot.py` (hou side) and the region
+  `_shot_net` in `build_hda.py` after `_rig_bones_net`. RIG_TOPO says input 3 is a rig mesh (`groom_id`; a packed
+  USD input unpacked with that primvar). `rig_rest_frames` gives every lock of the frozen record its rest ring
+  frames from output 3. RIG_SHOT matches once per input change (cached by a faces + groom_id signature) and solves
+  each frame. Strands bind once at rest (`VEX_SHOT_BIND`) and are rebuilt per frame (`VEX_SHOT_DEFORM`). The roots
+  come from the animated scalp, blended to the tube by the root zone of the lock's kind (P7: back / base 10 % over
+  10 %, bang 3 / 9 cm, said provisional per lock in the node info; kind from the group's, then the lock's name
+  words, `shot.lock_kind`). A lock that does not match stays at rest, carried rigidly by the skin at its root.
+  The rig branch sits behind the switches that took the rest groom where the piece deform refuses the input, so a
+  v0.3 shot cooks what it cooked. The panel line goes through `adapter.shot_status` (not an error); `deform_problem`
+  refuses a rig input only when no lock moves. `accept_v04.py` runs items 8-11 and 14's control through
+  `accept_v04_shot.py` (`--anims`, `--shot-work`); the rows it measures left NOT_HERE, and
+  `i8_transfer_and_blender_anims` was added for what it cannot run.
+- **Checks so far.** pytest 2253 passed, 12 skipped. accept_v03 `--only eq --eq-base det_base_ffeb23c`: 20 / 20,
+  0 FAIL (the working tree equal to 9fddd32; `t146/eq1`). Item 14's control on sh025: output 1 = the rest groom
+  within 1.3e-5 cm (frames 1 and 8).
+- **The first sh025 run was on the wrong scene** (item 1's t79 copy, 95,467 strands). The clean anim t136 was made
+  from t134's `sh025_s_anim.hiplc` (99,927 strands). Its rest frame is up to 11.6 cm off the t79 groom's output 3
+  per lock (rigid-aligned; median 0.27 cm). The faults that run showed are this offset, carried from frame 0 on:
+  - joint 66 deg on hair_base_02;
+  - folds on hair_base_02 / 04;
+  - stretch 1.996 on hair_base_03;
+  - tube diff up to -0.41 cm.
+  The offset is largest on ids 42-44 (5.1 / 4.4 / 5.2 cm) and 16. On the s_anim scene the anim's rest frame is
+  output 3 within 0.0018 cm (`probe4.py`). Two faults of that run vary with the frame and still need the re-run:
+  - root worst 0.084 cm on hair_back_05, frames 29-32 (limit 0.02);
+  - frame step 1.67 on hair_bang_11, frame 45 (limit 1.4).
+  Cook there: median 0.59 s a frame, worst 1.25 s, the first frame 1.96 s; other runs shared the machine. The match
+  time was not caught (the setup's cooks had matched); `accept_v04_shot.py` now clears the cache first. The re-run
+  on the s_anim scenes (`t146/shot1`) was stopped at the hold, before any frame.
+- **Done on main:** see section 6's block "W5 network onto main" (2026-12-12). Was next: run `t146/run_shot_accept.sh` (sh025 + sh020 on the s_anim copies in `t146/work/`). Read the two
+  frame-varying faults first if they stay. Then fill the per-kind table beside S-ROOT's (`scripts/compare_sroot.py`)
+  and the handoff.
+- **Not tested:**
+  - the winding on a real round trip (W4);
+  - the Blender anim and the transfer anim;
+  - the point-order table route (waits for W4's table);
+  - Cache shot (not built; S-SHOT kept today's layout, so the loader is untouched);
+  - the panel in the GUI;
+  - item 10's Curl case.
+- **Choices made without the lead** (to confirm):
+  - lock kind from group, then lock name words;
+  - a PATH_REST lock carried rigidly by the skin at its root;
+  - the display's mesh and guide parts stay at rest on the rig path;
+  - a packed USD input unpacks every gprim that has `groom_id`.
 - **Not tested:** anything cooked in Houdini; a W2 rig mesh of a real groom through Blender; library overrides, ARP
   rig, cloth / Vellum, a strongly deformed ring (the frames drop a ring's shear); R x S other than 24 x 8 on real
   data; `leftHanded` caches; accept_v04 items 7-10.
@@ -1527,6 +1577,76 @@ wave has turned them into steps), so item 4 runs as check4 above.
   node only, not sh020 / sh025); a scene in another unit than metres; W5's network reading these files (not built);
   the anim publish of a re-imported rig after a rename; any FBX reader but Blender 5.2 and Houdini 22; a groom whose
   locks are all excluded with no record (pytest only).
+
+### W5 network onto main (2026-12-12; branch `claude/grooming-v04-w5-shot-main-7f7538`, from main 53866ee)
+
+094's W5 network (block "W5 network (t146 ...)" in 5.5) brought onto main after W4. Sandbox `tests/t197_w5_main/`.
+
+- **How.** 9fddd32 (network) and 8323d9a (runs on the s_anim scenes) cherry-picked. Conflicts: `grooming_adapter.py`
+  (main's imports plus `shot_status`), `tools/fx/grooming/CLAUDE.md` (both notes kept), `accept_v04.py` (main's W4
+  steps i1 / i5 / i6 / i15 and W5's shot steps i8-i11 / i14 side by side; `--anims`, `--shot-work`, `--blender`,
+  `--sides`), `test_grooming_accept_v04.py` (the item check counts both), the HDA (rebuilt).
+- **One fix** (486f0c4, `shot.frames_of`): a ring's normal is now the centre line's tangent (S-ROOT's frame), the
+  width axis made square to it. The normal from the ring's own points wobbles from frame to frame on a tilted root
+  ring and the root zone turned with it: hair_bang_11 sh025 f45 moved 0.117 cm at point 8 of 33 against its tube's
+  0.069 (step 1.69); with the tangent 1.03. Test `test_the_normal_is_the_centre_lines_tangent_...`.
+- **094's two faults** (run `shot3`, sh025 + sh020 on the s_anim copies, anims `t136_clean_anim/out`):
+  - Frame step 1.67 on hair_bang_11 f45: **fixed** by the frame above (sh025 worst now 1.065, the same hair_bang_11 f45).
+  - Root worst on sh025 (094: 0.084 cm hair_back_05 f29-32; here 0.160 cm hair_back_19 f31): **explained, not
+    changed; the lead's call.** The root sits exactly where it is bound, on its scalp quad's bilinear place
+    (rs_w = 0, the scalp matched, all 61 locks moving). That quad bends out of plane on those frames (prim 1107 by
+    1.21 cm for hair_back_19, prim 1103 by 0.92 cm for hair_back_05), and item 8 measures with `xyzdist` to the
+    animated scalp, which reads a folded quad as two triangles: 0.16 cm off, 0.18 cm to its own prim. Snapping the
+    root to the nearest scalp point instead (minpos on the quad: 0.069; a triangulated scalp: 0.094 and a 0.0055 cm
+    gap at rest) did not pass either and was taken out. Pick: measure item 8 against the bound prim's bilinear surface
+    (what the hair rides on; then 0), or keep the limit and triangulate the shot's scalp (the root then slides on
+    folded quads). p95 per lock-frame stays 0 over 0.1 cm on both shots.
+  - Item 10 sh025 hair_back_03 f30 0.342 cm off its tube: the back root ring swings ~3 cm off the scalp there and the
+    10 % zone keeps the hair on the scalp (S-ROOT's design; tube_only is 2.7 cm off the scalp at p95).
+  - sh020 bangs (step 2.02 hair_bang_20 f12, item 10 up to 1.63 cm on bang_20 / 19 / 02 / 03): the provisional 3 / 9 cm
+    bang zone on the transfer anim's bang crumple, the same as S-ROOT's z3_9 run (step 2.021). New against S-ROOT: one
+    fold, hair_bang_20 f9 (S-ROOT 0). P7's bang zone is still provisional.
+- **Item 9 / 10 per kind** (`shot3/per_kind_<shot>.md`, beside S-ROOT's runs):
+
+  | shot | kind | roots worst cm | stretch | joint p95 deg | step | folds | tube diff cm |
+  |---|---|---|---|---|---|---|---|
+  | sh025 | back (10 % / 10 %) | 0.160 | 1.050 | 25.86 | 1.044 | 0 | 0.342 |
+  | sh025 | base (10 % / 10 %) | 0.0016 | 1.061 | 2.27 | 1.045 | 0 | 0.0033 |
+  | sh025 | bang (3 / 9 cm) | 0.0015 | 1.005 | 1.78 | 1.065 | 0 | 0.0033 |
+  | sh020 | back | 0.0015 | 1.045 | 2.90 | 1.479 | 0 | 0.012 |
+  | sh020 | base | 0.0016 | 1.002 | 1.80 | 1.476 | 0 | 0.0028 |
+  | sh020 | bang | 0.0016 | 1.024 | 10.69 | 2.020 | 1 | 1.626 |
+
+  S-ROOT's own runs on the same anims: back 1.047 / 1.483 step, base 1.042 / 1.233, bang 1.049 / 2.021, 0 folds.
+  sh020 back / base steps (1.48) are over the 1.4 limit per kind but under the shot's worst (the bang); S-ROOT had them
+  too.
+- **Cook time** (item 11, hython, 99,927 strands, 61 locks, `--jobs 2` so two shots shared the machine): sh025 median
+  0.672 s a frame, worst 1.318, first 2.644; sh020 0.686 / 1.296 / 2.686; the match 0.179 / 0.182 s.
+- **Item 14's control:** output 1 = the rest groom within 1.34e-5 cm (frames 1 and 8), both shots.
+- **Same as main** (`run_i1.sh`, accept_v04 item 1 with `--eq-base` = `git archive` of 53866ee, `t119_w2b/work_v03`):
+  every i1 row PASS (sh020 / sh025 rest and f30 outputs 1 and 2 hash-equal, helen fresh / edited / v01 as saved,
+  t97 / t98 scenes, publishes); i5 / i6 / i15 as W4's block (12 / 13, `i5_sides_of_helen` = P8).
+- **Round trip** (W4's publish v001 of t195 -> Blender 5.2.2 anim -> the shot; `roundtrip/`): **runs**, FBX and USD paths alike. Blender
+  (`blender_anim.py`) imports v001's rig through W4b, keys every hair control past the first joint (335) to 12 deg /
+  -8 deg about X at f12 / f24 and exports the anim USD (frames 1-24, 61 meshes); `rt_shot.py` gives the work file the
+  publish's `rig_map.json` (the work file is saved before the publish and holds none) and wires the anim into input 3.
+  All 61 locks MATCHED by `groom_id`, all moving every frame, no line on the panel. f1 = rest within 6.1e-5 cm (tube
+  5.4e-5). Roots 1.6e-5 cm off the animated scalp at worst. Cook median 0.33 s a frame (FBX) / 0.34 (USD), worst 0.49,
+  the first 5.2 s (match included). Item 10's measure at f1 / 6 / 12 / 18 / 24: f1 and f18 pass; bang locks fail on
+  the bent frames (f12: hair_bang_10 0.44, bang_06 0.41, bang_18 / 09 / 20 / 15 / 19 / 16 0.18-0.36 cm; f6 bang_07 0.10; f24: bang_06 0.15, bang_09
+  0.12): this bend turns every joint, so the tube bends inside the 3 / 9 cm bang zone, where the hair keeps
+  to the scalp. A posed body, not bent hair, is what the zone is for: one more point for P7's bang zone.
+- **pytest:** 2686 passed, 13 skipped (the whole `tests/`); 2715 passed, 13 skipped after merging main 95857c3 (Pen lock, Shell keys; no HDA or shot change there, so no rebuild).
+- **Not tested:**
+  - the panel in the GUI (no GUI without the user's OK);
+  - item 10's Curl case; item 14's fault runs; item 11's Cache flow (Cache shot not built);
+  - a real Blender anim of a body (the round trip bends hair controls only), the transfer anim (item 8's
+    `i8_transfer_and_blender_anims`);
+  - the point-order table route (every lock here matched by `groom_id`);
+  - library overrides, an ARP rig, cloth / Vellum; a scene in another unit than metres.
+- **094's choices made without the lead** (still to confirm): lock kind from the group, then from words in the lock's
+  name; a PATH_REST lock carried rigidly by the skin at its root; the display's mesh and guide parts stay at rest on
+  the rig path; a packed USD input unpacks every gprim that has `groom_id`.
 
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
@@ -1966,6 +2086,8 @@ counted: the production pilot after the release, and any spike that sends a deci
   import" above section 7; `accept_hair_rig_import.py` 103 / 103, pytest 2132 / 12 skipped, sandbox `tests/t142_w4b/`.
   For the lead: the head link is a Child Of constraint, not a join (say if the user wants a join); the notes for
   `tools/fx/grooming/CLAUDE.md` were not written (that folder was out of bounds). Not pushed.
+- **2026-12-07, W5 network on hold (t146):** branch `claude/fervent-tu-cb02f6`, block "W5 network" in 5.5 (built,
+  numbers so far, next). pytest green, accept_v03 eq 0 FAIL. The shot runs need a re-run on the s_anim scenes. No push.
 - **2026-12-07, W5 logic done (090):** branch `claude/grooming-v04-w5-logic-4f2d8f`: `tools/fx/grooming/shot.py` +
   `tests/test_grooming_shot.py`, block "W5 logic" at the end of 5.5 (API, two readings to confirm, the winding and
   table-hash musts for W4 / the network half, what is not tested), sandbox `tests/t141_w5/`. Root-on-scalp is
