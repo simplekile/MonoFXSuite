@@ -152,6 +152,8 @@ def _fill_display(ui, m: QMenu) -> None:
     m.addSeparator()
     _act(m, "Isolate", "I", fn=lambda: ui._fire("isolate"), checkable=True, checked=ui._isolate_btn.isChecked())
     _act(m, "X-ray", "X", fn=lambda: ui._fire("xray"), checkable=True, checked=ui._xray_toggle.isChecked())
+    from tools.fx.grooming import ui_bones as BN
+    BN.menu_action(ui, m, _act)   # v0.4 W3: Display > Bones (the view bar's bone toggle)
     shade = getattr(ui, "_shade", None)
     if shade is not None:   # t166 Quick shade (the view bar's Shade toggle)
         _act(m, "Shade", fn=lambda on: ui._fire("set_shade", bool(on)), checkable=True,

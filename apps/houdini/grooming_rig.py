@@ -1,0 +1,359 @@
+"""
+The hair rig's network half (v0.4 W3, docs/plans/grooming_v0_4.md 5.3, block "W3 network + UI"), hou side.
+`tools/fx/grooming/rig.py` holds the rules (names, freeze, re-place, roll, weights; no hou); this module reads the
+node's geometry into them and writes what the HDA's rig nets and the panel need.
+
+- `cook_skeleton` (the HDA's `rig_skel` Python SOP): the record the next publish would write (`rig.next_record` over
+  the scene's copy `GroomData.rig` and the locks as they are now: frozen chains re-placed on the edited guides, new
+  ones from their guides, gone ones at their last rest), as a KineFX skeleton: a point a bone (`name`, 3x3
+  `transform` rows X, Y along the bone, Z; `P`), a two-point line parent -> child, parents first. Point `kind`
+  (root / group / control / deform / end), `lock_id`, `gone`, `Cd` (the lock's colour; gone chains grey). Detail
+  `rig_record` (the record as `rig.to_json`) and `rig_summary` (the pre-publish list as JSON) or `rig_error`.
+- `cook_weights` (`rig_weights`, after Joint Capture Proximity and Capture Attribute Unpack): every rig-mesh point's
+  weights replaced by its ring's (`rig.ring_weights`): the two deform bones around the ring, caps their ring's.
+- `preview` / `review`: the same dry run for the panel (the pre-publish list), from the inner nodes.
+- `rename_bones`: "Rename bones" on locks, one undo step (the scene's pending list, carried out by the next publish).
+- `set_bones_overlay`: the viewport's Bones toggle, a drawable per Scene Viewer of `RIG_BONES_SHOW` (view only).
+
+Where `c_hair_root.x` and the centre plane come from: the rest scalp's bounding box centre (`rig.scalp_place`).
+The depth axis for the roll (P15): the rig mesh's side S/4 minus its ring's centre (the tilt counts), along the guide
+(`rig.depth_along`). Outward: the scalp polygon's normal under the root, turned away from the scalp's centre.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+try:
+    import hou
+except ImportError:
+    hou = None  # type: ignore[assignment]
+
+from tools.fx.grooming import logic, model, rig
+
+UNDO_PREFIX = "MONO Grooming: "
+NODE_RIG_SLOTS = "rig_slots"
+NODE_RIG_MESH = "RIG_MESH"
+NODE_RIG_SKEL = "RIG_SKEL"
+NODE_RIG_SKIN = "RIG_SKIN"
+NODE_RIG_BONES_SHOW = "RIG_BONES_SHOW"
+NODE_IN_SCALP = "IN_SCALP"
+PREVIEW_VERSION = "next"            # the version a dry run's new chains carry (Publish passes the real one, W4)
+GONE_GREY = (0.45, 0.45, 0.48)
+ROOT_GREY = (0.85, 0.85, 0.88)
+UNDO_RENAME = UNDO_PREFIX + "Rename bones"
+
+
+def _np():
+    import numpy as np
+    return np
+
+
+# ---------------------------------------------------------------------------
+# Reading the node into rig.LockGuide
+
+def _tubes(mesh_geo) -> dict[int, list]:
+    """The rig mesh's points per lock, in their order (lock_id per point; W2's order holds them together)."""
+    np = _np()
+    ids = mesh_geo.pointIntAttribValues("lock_id")
+    P = np.asarray(mesh_geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    out: dict[int, list] = {}
+    for i, lid in enumerate(ids):
+        out.setdefault(int(lid), []).append(P[i])
+    return out
+
+
+def _ring_depths(tube, rings: int, sides: int):
+    """Per ring: side S/4 minus the ring's centre (the depth axis as the rig mesh lays it out, plan 5.2)."""
+    np = _np()
+    T = np.asarray(tube[:rings * sides], dtype=float).reshape(rings, sides, 3)
+    centre = T.sum(axis=1) / sides
+    return T[:, sides // 4, :] - centre
+
+
+def _outward(scalp_geo, root, centre) -> tuple:
+    """The scalp's normal under `root`, on the side away from the scalp's centre (a scalp may be wound inward)."""
+    np = _np()
+    if scalp_geo is None or not scalp_geo.iterPrims():
+        v = np.asarray(root, float) - np.asarray(centre, float)
+    else:
+        hit = scalp_geo.nearestPrim(hou.Vector3(root))
+        prim = hit[0] if hit else None
+        v = np.asarray(prim.normal(), float) if prim is not None and hasattr(prim, "normal") else \
+            np.asarray(root, float) - np.asarray(centre, float)
+        if float(np.dot(v, np.asarray(root, float) - np.asarray(centre, float))) < 0:
+            v = -v
+    return tuple(float(c) for c in v)
+
+
+def lock_guides(data: model.GroomData, slots_geo, mesh_geo, scalp_geo) -> tuple[list, float, tuple]:
+    """(locks, centre_x, root) for `rig.next_record`: every lock on the spines (prim `lock_id` >= 0, its frozen place
+    `rig_slot` / `rig_rings` / `rig_sides` from `rig_slots`; slot -1 = excluded), its guide the edited spine at rest."""
+    scalp_pts = scalp_geo.pointFloatAttribValues("P") if scalp_geo is not None else ()
+    centre_x, root = rig.scalp_place(scalp_pts) if len(scalp_pts) else (0.0, (0.0, 0.0, 0.0))
+    tubes = _tubes(mesh_geo) if mesh_geo is not None and mesh_geo.findPointAttrib("lock_id") else {}
+    groups = {g.id: g.name for g in data.groups}
+    by_id = {lk.id: lk for lk in data.locks}
+    locks = []
+    for prim in slots_geo.prims():
+        lid = int(prim.attribValue("lock_id"))
+        if lid < 0:
+            continue
+        lk = by_id.get(lid)
+        name = lk.name if lk is not None else str(prim.attribValue("name"))
+        group = lk.group if lk is not None else ""
+        slot, R, S = (int(prim.attribValue(a)) for a in ("rig_slot", "rig_rings", "rig_sides"))
+        guide = [tuple(v.point().position()) for v in prim.vertices()]
+        tube = tubes.get(lid)
+        excluded = slot < 0 or tube is None or len(guide) < 2
+        if not excluded and len(tube) >= R * S and R >= 2 and S >= 4:
+            depth = rig.depth_along(guide, _ring_depths(tube, R, S))
+        else:
+            minor = [tuple(v.point().attribValue("lock_minor")) for v in prim.vertices()] \
+                if slots_geo.findPointAttrib("lock_minor") else [(0.0, 0.0, 1.0)] * len(guide)
+            depth = minor
+        outward = _outward(scalp_geo, guide[0], root) if guide else (0.0, 0.0, 1.0)
+        locks.append(rig.LockGuide(lock_id=lid, name=name, group=group, group_name=groups.get(group, group),
+                                   guide=guide, depth=depth, outward=outward, excluded=excluded,
+                                   slot=slot, rings=max(R, 2), sides=max(S, 4)))
+    return locks, centre_x, root
+
+
+def _unit_cm(node) -> float:
+    p = node.parm("unit_cm")
+    return max(float(p.eval()), 1e-9) if p is not None else 100.0
+
+
+def next_of(node, data: model.GroomData, slots_geo, mesh_geo, scalp_geo, version: str = PREVIEW_VERSION):
+    """(record, summary) the publish `version` would write (rig.next_record, pure)."""
+    locks, centre_x, root = lock_guides(data, slots_geo, mesh_geo, scalp_geo)
+    return rig.next_record(data.rig, locks, version=version, unit_cm=_unit_cm(node), centre_x=centre_x, root=root,
+                           pending=data.rig_pending)
+
+
+def _cooked(node, name: str):
+    inner = node.node(name)
+    if inner is None:
+        raise RuntimeError(f"{node.path()} has no {name}: rebuild the MONO Grooming HDA (v0.4)")
+    inner.cook()
+    return inner.geometry()
+
+
+def preview(node, data: model.GroomData | None = None, version: str = PREVIEW_VERSION):
+    """The dry run from the node's inner nets: (record, summary). ValueError says why the rig cannot be made."""
+    from apps.houdini import grooming_adapter as ga
+    data = data if data is not None else ga.read_data(node)
+    return next_of(node, data, _cooked(node, NODE_RIG_SLOTS), _cooked(node, NODE_RIG_MESH),
+                   _cooked(node, NODE_IN_SCALP), version)
+
+
+def summary_dict(summary: rig.Summary) -> dict:
+    return {"counts": summary.counts(), "text": summary.text(), "changed": summary.changed,
+            "new": summary.new, "frozen": summary.frozen, "gone": summary.gone, "renamed": summary.renamed,
+            "still_gone": summary.still_gone, "warnings": summary.warning_lines()}
+
+
+def review(node, version: str = PREVIEW_VERSION) -> dict:
+    """The pre-publish list for the panel: `summary_dict`, or {"error": line} when the rig cannot be made."""
+    try:
+        _, summary = preview(node, version=version)
+    except (ValueError, RuntimeError) as e:
+        return {"error": str(e)}
+    return summary_dict(summary)
+
+
+def bone_info(data: model.GroomData, lock_id: int) -> str:
+    """Guide Properties' meta text: "6, frozen at v003", or "" for a lock with no published bones."""
+    e = data.rig.entry(lock_id) if data.rig is not None else None
+    if e is None:
+        return ""
+    return f"{e.joints}, gone since the last publish" if e.gone else f"{e.joints}, frozen at {e.first_version}"
+
+
+# ---------------------------------------------------------------------------
+# The HDA's Python SOPs
+
+def cook_skeleton(sop) -> None:
+    """`rig_skel`: inputs 0 rig_slots, 1 RIG_MESH, 2 IN_SCALP."""
+    from apps.houdini import grooming_adapter as ga
+    geo = sop.geometry()
+    geo.clear()
+    for name, default in (("name", ""), ("kind", "")):
+        geo.addAttrib(hou.attribType.Point, name, default)
+    geo.addAttrib(hou.attribType.Point, "transform", (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
+    geo.addAttrib(hou.attribType.Point, "lock_id", -1)
+    geo.addAttrib(hou.attribType.Point, "gone", 0)
+    geo.addAttrib(hou.attribType.Point, "Cd", (1.0, 1.0, 1.0))
+    for name in ("rig_record", "rig_summary", "rig_error"):
+        geo.addAttrib(hou.attribType.Global, name, "")
+    ins = sop.inputs()
+    node = sop.parent()
+    try:
+        record, summary = next_of(node, ga.read_data(node), ins[0].geometry(), ins[1].geometry(),
+                                  ins[2].geometry() if len(ins) > 2 and ins[2] is not None else None)
+    except ValueError as e:
+        geo.setGlobalAttribValue("rig_error", str(e))
+        raise hou.NodeWarning(str(e))
+    write_skeleton(geo, rig.hierarchy(record))
+    geo.setGlobalAttribValue("rig_record", rig.to_json(record))
+    geo.setGlobalAttribValue("rig_summary", json.dumps(summary_dict(summary), sort_keys=True))
+
+
+def write_skeleton(geo, bones: list) -> None:
+    """Bones (rig.hierarchy, parents first) as KineFX joints: points and parent -> child lines."""
+    pts = geo.createPoints([b.position for b in bones])
+    by_name = {}
+    names, kinds, xf, lids, gone, cd = [], [], [], [], [], []
+    for pt, b in zip(pts, bones):
+        by_name[b.name] = pt
+        names.append(b.name)
+        kinds.append(b.kind)
+        xf.extend(c for row in b.axes for c in row)
+        lids.append(-1 if b.lock_id is None else int(b.lock_id))
+        gone.append(int(b.gone))
+        col = GONE_GREY if b.gone else (ROOT_GREY if b.lock_id is None else logic.lock_color(int(b.lock_id)))
+        cd.extend(col)
+    geo.setPointStringAttribValues("name", names)
+    geo.setPointStringAttribValues("kind", kinds)
+    geo.setPointFloatAttribValues("transform", xf)
+    geo.setPointIntAttribValues("lock_id", lids)
+    geo.setPointIntAttribValues("gone", gone)
+    geo.setPointFloatAttribValues("Cd", cd)
+    for b in bones:
+        if b.parent is not None:
+            line = geo.createPolygon(is_closed=False)
+            line.addVertex(by_name[b.parent])
+            line.addVertex(by_name[b.name])
+
+
+def cook_weights(sop) -> None:
+    """`rig_weights`: input 0 the rig mesh with boneCapture unpacked (Joint Capture Proximity gave its paths), 1
+    RIG_SKEL, 2 rig_slots. Each point takes its ring's weights; a point of a lock with no live chain keeps none."""
+    geo = sop.geometry()
+    ins = sop.inputs()
+    skel, slots = ins[1].geometry(), ins[2].geometry()
+    paths = list(geo.attribValue("boneCapture_pCaptPath"))
+    index = {p: i for i, p in enumerate(paths)}
+    deform: dict[int, list[str]] = {}
+    for name, kind, lid, gone in zip(skel.pointStringAttribValues("name"), skel.pointStringAttribValues("kind"),
+                                     skel.pointIntAttribValues("lock_id"), skel.pointIntAttribValues("gone")):
+        if kind == "deform" and not gone:
+            deform.setdefault(int(lid), []).append(name)
+    size = {int(p.attribValue("lock_id")): (int(p.attribValue("rig_rings")), int(p.attribValue("rig_sides")))
+            for p in slots.prims() if int(p.attribValue("rig_slot")) >= 0}
+    seen: dict[int, int] = {}
+    missing = set()
+    cache: dict[tuple, list] = {}
+    for pt, lid in zip(geo.points(), geo.pointIntAttribValues("lock_id")):
+        k = seen.get(lid, 0)
+        seen[lid] = k + 1
+        names = deform.get(lid)
+        if not names or lid not in size:
+            pt.setAttribValue("boneCapture_index", [])
+            pt.setAttribValue("boneCapture_data", [])
+            continue
+        R, S = size[lid]
+        key = (R, len(names))
+        if key not in cache:
+            cache[key] = rig.ring_weights(R, len(names))
+        ring = k // S if k < R * S else (0 if k == R * S else R - 1)
+        ii, ww = [], []
+        for j, w in cache[key][ring]:
+            n = names[j]
+            if n not in index:
+                missing.add(n)
+                continue
+            ii.append(index[n])
+            ww.append(w)
+        pt.setAttribValue("boneCapture_index", ii)
+        pt.setAttribValue("boneCapture_data", ww)
+    if missing:
+        raise hou.NodeError(f"deform bones not in the capture: {', '.join(sorted(missing)[:4])}")
+
+
+# ---------------------------------------------------------------------------
+# Panel commands
+
+def rename_bones(node, lock_ids) -> str:
+    """"Rename bones" on `lock_ids` (the panel asked it twice: the warn line, then the click): each chain's names
+    derived again from its lock's name and side now, pending until the next publish. One undo step. Returns the
+    result line; ValueError says why nothing changed."""
+    from apps.houdini import grooming_adapter as ga
+    data = ga.read_data(node)
+    locks, centre_x, _ = lock_guides(data, _cooked(node, NODE_RIG_SLOTS), _cooked(node, NODE_RIG_MESH),
+                                     _cooked(node, NODE_IN_SCALP))
+    by_id = {lk.lock_id: lk for lk in locks}
+    pending = list(data.rig_pending)
+    done = []
+    for lid in lock_ids:
+        lock = by_id.get(int(lid))
+        if lock is None:
+            raise ValueError(f"lock {lid} is not on the spines")
+        pending = rig.rename_bones(data.rig, pending, lock, centre_x=centre_x, unit_cm=_unit_cm(node))
+        done.append(lock.name)
+    data.rig_pending = pending
+    ga.write_data(node, data, UNDO_RENAME)
+    return f"Bones of {logic.names_text(done)} take their new names at the next publish"
+
+
+_BONES: dict = {}   # node path -> its Bones drawables (view only: never in the node's output, no undo)
+
+
+def set_bones_overlay(node, on: bool) -> None:
+    """The view bar's Bones toggle: the chains that would be exported (RIG_BONES_SHOW: joints as small spheres, bones
+    as lines in the lock's colour, gone chains grey) drawn in every Scene Viewer. Called again after a cook."""
+    for d in _BONES.pop(node.path(), []):
+        try:
+            d.show(False)
+            d.enable(False)
+        except hou.Error:
+            pass
+    if not on or not hou.isUIAvailable():
+        return
+    try:
+        geo = _cooked(node, NODE_RIG_BONES_SHOW)
+    except (RuntimeError, hou.Error):
+        return
+    parent = node.parent()
+    xform = parent.worldTransform() if hasattr(parent, "worldTransform") else hou.hmath.identityTransform()
+    made = []
+    for k, pane in enumerate(p for p in hou.ui.paneTabs() if p.type() == hou.paneTabType.SceneViewer):
+        d = hou.SimpleDrawable(pane, geo.freeze(), f"mono_grooming_bones_{k}")
+        d.setDisplayMode(hou.drawableDisplayMode.CurrentViewportMode)
+        d.setTransform(xform)
+        d.enable(True)
+        d.show(True)
+        made.append(d)
+    _BONES[node.path()] = made
+
+
+def bones_shown(node) -> bool:
+    return bool(_BONES.get(node.path()))
+
+
+def joint_near(node, origin, direction, radius_cm: float = 0.6) -> dict[str, Any] | None:
+    """The joint nearest a ray (the viewport's cursor) within `radius_cm`, for the HUD: {"name", "lock_id", "kind"}."""
+    np = _np()
+    try:
+        geo = _cooked(node, NODE_RIG_SKEL)
+    except (RuntimeError, hou.Error):
+        return None
+    P = np.asarray(geo.pointFloatAttribValues("P"), dtype=float).reshape(-1, 3)
+    if not len(P):
+        return None
+    o, d = np.asarray(origin, float), np.asarray(direction, float)
+    d = d / max(float(np.linalg.norm(d)), 1e-12)
+    rel = P - o
+    t = np.clip(rel @ d, 0.0, None)
+    dist = np.linalg.norm(rel - t[:, None] * d, axis=1)
+    i = int(np.argmin(dist))
+    if dist[i] * _unit_cm(node) > radius_cm:
+        return None
+    return {"name": geo.pointStringAttribValues("name")[i], "lock_id": geo.pointIntAttribValues("lock_id")[i],
+            "kind": geo.pointStringAttribValues("kind")[i]}
+
+
+__all__ = ["lock_guides", "next_of", "preview", "review", "summary_dict", "bone_info", "cook_skeleton",
+           "write_skeleton", "cook_weights", "rename_bones", "set_bones_overlay", "bones_shown", "joint_near",
+           "NODE_RIG_SKEL", "NODE_RIG_SKIN", "NODE_RIG_BONES_SHOW", "UNDO_RENAME", "PREVIEW_VERSION"]

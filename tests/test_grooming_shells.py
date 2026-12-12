@@ -265,7 +265,7 @@ def _data_with_shells():
 def test_schema_17_round_trips_the_shells():
     d = _data_with_shells()
     e = model.GroomData.from_json(d.to_json())
-    assert e.schema == model.SCHEMA == 17
+    assert e.schema == model.SCHEMA == 18
     assert [(s.id, s.name, s.kind, s.start, s.closed, s.seeded) for s in e.shells] == [
         (1, "Cap", "loft", "cap", True, True), (2, "Back centre", "loft", "sheet", False, True),
         (3, "Back sides", "loft", "sheet", False, True), (4, "Bun", "loft", "cap", True, False)]
@@ -292,7 +292,7 @@ def test_schema_16_caps_and_sheets_become_seeded_lofts_and_bindings_go():
     raw["locks"] = [{"id": 1, "name": "a", "group": "g", "shell": {"id": 2, "coords": [[0.5, 0.2, 5.0]]}}]
     del lk
     e = model.GroomData.from_json(json.dumps(raw))
-    assert e.schema == 17
+    assert e.schema == 18
     assert [(s.id, s.start, s.closed, s.seeded) for s in e.shells] == [(1, "cap", True, True),
                                                                        (2, "sheet", False, True),
                                                                        (3, "sheet", False, True)]
@@ -311,7 +311,7 @@ def test_schema_15_opens_with_no_shells():
     raw.pop("shells")
     raw.pop("shell_id_high")
     e = model.GroomData.from_json(json.dumps(raw))
-    assert e.shells == [] and e.schema == 17 and json.loads(e.to_json())["schema"] == 17
+    assert e.shells == [] and e.schema == 18 and json.loads(e.to_json())["schema"] == 18
 
 
 def test_a_newer_schema_is_refused():

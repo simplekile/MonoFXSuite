@@ -20,6 +20,7 @@ import math
 from typing import Any, Callable
 
 from tools.fx.grooming import config, logic, model, workspace
+from tools.fx.grooming.bones import BonesMixin
 from tools.fx.grooming.layers import SEL_LAYER, LayersMixin
 from tools.fx.grooming.effects_panel import EFFECT_KINDS_SEL, EffectsMixin
 from tools.fx.grooming import spine
@@ -175,7 +176,7 @@ SHORTCUTS: tuple[tuple[str, str], ...] = (
     ("I", "Isolate the selection (again: show all), in the panel and over the viewport while Edit points is on"),
     ("Esc", "Leave isolate, else deselect: the whole groom as strands"),
     ("Alt+click an eye", "Show only that lock or group (again: the eyes as they were)"),
-    ("Right-click a row", "Display, Flip root, Exclude from hair, Confirm match, group color"),
+    ("Right-click a row", "Display, Flip root, Exclude from hair, Rename bones, Confirm match, group color"),
     ("Drag rows", "Reorder, or move locks into another group"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
     ("Shift / Ctrl click", "Select several locks"),
@@ -244,7 +245,7 @@ def _names(names: list[str], most: int = 3) -> str:
     return shown + (f" +{len(names) - most}" if len(names) > most else "")
 
 
-class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixin, LayersMixin, EffectsMixin):
+class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, BonesMixin, SpineMixin, LayersMixin, EffectsMixin):
     """The panel's actions on one node. *view* gets what to show (see the module docstring)."""
 
     def __init__(self, adapter: Any, view: Any, node: Any = None) -> None:
@@ -323,6 +324,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
         if hasattr(self.view, "set_deform_state"):
             self.view.set_deform_state(*self.deform_state())
         self.refresh_publish_version()
+        self.bones_reset()   # v0.4 W3: the Bones toggle says what is drawn for this node
         self.load_notes()
         self.spine_notes()
         self.show_tools()
@@ -479,6 +481,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
         self.show_shells(data)    # D2: hair shells
         if getattr(self, "overlays", {}).get("source") == "carried":
             self._draw_overlays()     # the carried mesh follows each edit
+        self.bones_redraw()           # v0.4 W3: the drawn chains follow the guides
         try:
             self.view.set_regions_stale(data.regions_stale, data.stale_why)
         except TypeError:   # a view without the reasons
@@ -638,7 +641,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
             for r in rows:
                 if r.get("strands") is not None:
                     r["pending"] = True
-        return self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
+        rows = self.attach_cells(data, self.attach_spine(data, self.attach_layers(data, rows)))   # A5: Skin / Guide
+        return self.attach_bones(data, rows)   # v0.4 W3: Show of the review strip
 
     @staticmethod
     def _group_order(data: model.GroomData) -> list[str]:
@@ -779,7 +783,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
                                         "legend": self._legend(kind, settings),
                                         "measured": measured + outside, "attribs": attribs})
         # v0.3: the Section row, Effects on this lock; t166 (schema 13): the Viewport color row
-        return self.shade_props(data, self.effects_lock_props(data, props))
+        props = self.shade_props(data, self.effects_lock_props(data, props))
+        return self.bones_props(data, props)            # v0.4 W3: Bones 6, frozen at v003
 
     def _outside_oval_row(self, data: model.GroomData, lock_id: int) -> list[tuple[str, str]]:
         """t152 (the user's pick C): the share of the lock's skin outside its root oval, about its roots outside it
@@ -1768,6 +1773,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
             self._publish_armed = unseen
             self.view.set_publish_warning(warning)
             return None
+        if not self.bones_gate(version):   # v0.4 W3: the chains change, the review strip first
+            return None
         self._publish_armed = None
         self.view.set_publish_warning("")
         version = (version or "").strip() or None
@@ -1818,7 +1825,9 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
 
     def escape(self) -> bool:
         """Esc / the banner's button: Edit points / Draw lock off first, then Paint, then out of isolate; else
-        nothing selected."""
+        nothing selected. The review strip and Rename bones' warning (v0.4 W3) go first."""
+        if self.rename_bones_cancel() or self.bones_back():
+            return True
         if self.tool_off():
             return True
         if self.paint_off():
@@ -2455,6 +2464,11 @@ def bind(ui: Any, controller: GroomController) -> None:
     ui.on("set_root_flip", controller.set_root_flip)
     ui.on("set_shot_deform", controller.set_shot_deform)
     ui.on("set_overlay", controller.set_overlay)
+    ui.on("toggle_bones", controller.toggle_bones)          # v0.4 W3: the hair rig's chains
+    ui.on("bones_show", controller.bones_show)
+    ui.on("bones_back", controller.bones_back)
+    ui.on("rename_bones", controller.rename_bones)
+    ui.on("rename_bones_again", controller.rename_bones_again)
     ui.on("help", controller.show_help)              # W1 (note 59): Help > the node's help, F1     # W1 (note 56): Display > Scalp, Source mesh
     ui.on("set_excluded", controller.set_excluded)
     ui.on("set_overlap_preset", controller.set_overlap_preset)

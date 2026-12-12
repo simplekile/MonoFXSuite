@@ -28,6 +28,7 @@ is the one this script gave before v0.2b.
 """
 
 import json
+import math
 import os
 import sys
 import time
@@ -2288,6 +2289,282 @@ def stack_reasons(data):
 
 def ref_txt(c):
     return "" if c["ref"] is None else f"{c['ref']:.3g}"
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# v0.4 shot metrics (docs/plans/grooming_v0_4.md section 7, items 8, 9, 10, 14): the hair rebuilt from the animated
+# rig mesh. Pure numpy, every length in cm; accept_v04.py feeds them from a shot, tests/test_grooming_check_shot.py
+# runs their control and fault cases. "Strands" = {strand id: points (n, 3)} of one lock. Fold, joint turn, centre
+# line and frame step are s6's (tests/houdini/grooming/accept_v02b_deform.py), the stretch S-ROOT's (t135), the tube
+# distance t56's (accept_v03_fx.py VEX_DIST) with numpy in place of xyzdist (a quad is fanned, not bilinear).
+# Items 8 and 9 follow the lead's readings written in plan section 7 (2026-12-07): the roots' "worst" is the single
+# worst root, the stretch is graded on every strand with the lock p95 beside it. The tube distance (item 10) is also
+# graded on each lock's own tube, stricter than a whole-groom p95, which one wrong tube of 61 cannot move.
+
+SHOT_LIMITS = {
+    "roots_p95_cm": 0.1,      # item 8: no lock-frame whose roots' p95 is over this off the animated scalp
+    "roots_worst_cm": 0.02,   # item 8: worst under this
+    "stretch_first": 1.45,    # item 9: the first `stretch_share` of a strand, x rest
+    "stretch_share": 0.35,
+    "joint_turn_deg": 30.0,   # item 9: joint turn over rest in the root half, p95 of a lock's strands; graded on sh025
+    "joint_share": 0.5,
+    "frame_step": 1.4,        # item 9: a lock's largest hair move frame to frame over its tube's, every frame
+    "folds": 0,               # item 9
+    "fold_deg": 90.0,         # s6's fold rule
+    "tube_diff_cm": 0.1,      # item 10: strand points to the tube, p95, frame against rest
+    "tube_every": 20,         # item 10: every 20th point
+}
+
+
+def triangulate(counts, vertex_points):
+    """Polygons (points a polygon, their point numbers in order) -> triangles (m, 3), each polygon fanned."""
+    out, at = [], 0
+    v = np.asarray(vertex_points)
+    for n in np.asarray(counts):
+        out += [(v[at], v[at + k], v[at + k + 1]) for k in range(1, n - 1)]
+        at += n
+    return np.array(out, dtype=np.int64).reshape(-1, 3)
+
+
+def _segment_dist(x, a, b):
+    ab = b - a
+    t = np.clip(((x - a) * ab).sum(-1) / np.maximum((ab * ab).sum(-1), 1e-18), 0, 1)
+    return np.linalg.norm(x - a - t[..., None] * ab, axis=-1)
+
+
+def _triangle_dist(x, a, b, c):
+    """Distance of points x (n, 1, 3) to triangles (k, 3) each: (n, k)."""
+    u, v, w = b - a, c - a, x - a
+    nrm = np.cross(u, v)
+    nn = (nrm * nrm).sum(-1)
+    flat = nn > 1e-18
+    div = np.where(flat, nn, 1.0)
+    gamma = (np.cross(u[None], w) * nrm).sum(-1) / div
+    beta = (np.cross(w, v[None]) * nrm).sum(-1) / div
+    inside = flat & (beta >= 0) & (gamma >= 0) & (beta + gamma <= 1)
+    edge = np.minimum(np.minimum(_segment_dist(x, a, b), _segment_dist(x, b, c)), _segment_dist(x, c, a))
+    return np.where(inside, np.abs((w * nrm).sum(-1)) / np.sqrt(div), edge)
+
+
+def mesh_distance(X, mesh_P, tris, chunk=256):
+    """Each point's distance to the surface of a triangle mesh (exact; the pruning only drops triangles that cannot
+    be the nearest). A non-finite point reads inf, so it fails a limit."""
+    X, mesh_P = np.asarray(X, float).reshape(-1, 3), np.asarray(mesh_P, float)
+    tris = np.asarray(tris).reshape(-1, 3)
+    out = np.full(len(X), np.inf)
+    good = np.flatnonzero(np.isfinite(X).all(1))
+    if not len(good) or not len(tris):
+        return out
+    a, b, c = (mesh_P[tris[:, k]] for k in range(3))
+    mid = (a + b + c) / 3
+    rad = np.sqrt(np.maximum.reduce([((p - mid) ** 2).sum(1) for p in (a, b, c)]))
+    cell = max(float(np.ptp(X[good], axis=0).max()) / 16, 1e-9)
+    key = np.floor((X[good] - X[good].min(0)) / cell).astype(np.int64)
+    good = good[np.lexsort((key[:, 0], key[:, 1], key[:, 2]))]          # neighbours share a chunk
+    for i in range(0, len(good), chunk):
+        ids = good[i:i + chunk]
+        x = X[ids]
+        q = (x.min(0) + x.max(0)) / 2
+        R = np.linalg.norm(x - q, axis=1).max()
+        dq = np.linalg.norm(mid - q, axis=1)
+        near = np.flatnonzero(dq - R - rad <= dq.min() + R)
+        best = np.full(len(ids), np.inf)
+        for j in range(0, len(near), 512):
+            k = near[j:j + 512]
+            best = np.minimum(best, _triangle_dist(x[:, None, :], a[k], b[k], c[k]).min(1))
+        out[ids] = best
+    return out
+
+
+def root_gap(dist_cm, lock_of_root):
+    """Item 8: {lock: p95, max and number} of its roots' distances to the animated scalp."""
+    d = np.where(np.isfinite(dist_cm), dist_cm, np.inf)
+    lock = np.asarray(lock_of_root)
+    out = {}
+    for k in np.unique(lock):
+        m = d[lock == k]
+        p95 = float(np.percentile(m, 95)) if np.isfinite(m).all() else float("inf")
+        out[int(k)] = {"p95_cm": p95, "max_cm": float(m.max()), "roots": int(len(m))}
+    return out
+
+
+def stretch_first(rest, now, share=SHOT_LIMITS["stretch_share"]):
+    """Item 9: the length of one strand's first `share` (the segments ending within it by rest arc, at least the
+    first) at the frame over rest."""
+    seg0 = np.linalg.norm(np.diff(rest, axis=0), axis=1)
+    seg1 = np.linalg.norm(np.diff(now, axis=0), axis=1)
+    use = np.cumsum(seg0) <= share * seg0.sum() + 1e-9
+    use[0] = True
+    r = float(seg1[use].sum() / max(seg0[use].sum(), 1e-12))
+    return r if math.isfinite(r) else float("inf")
+
+
+def joint_turn(rest, now, share=SHOT_LIMITS["joint_share"]):
+    """s6: one strand's largest joint turn in the root `share` (by point count) at the frame minus rest, degrees."""
+    h = max(3, int(len(rest) * share))
+
+    def turns(P):
+        t = _unit_rows(np.diff(P[:h], axis=0))
+        return np.degrees(np.arccos(np.clip((t[1:] * t[:-1]).sum(1), -1, 1)))
+    v = float((turns(now) - turns(rest)).max())
+    return v if math.isfinite(v) else float("inf")
+
+
+def centre_line(strands, n=32):
+    """s6: the strands resampled by length and averaged, n points."""
+    acc = np.zeros((n, 3))
+    for S in strands:
+        L = arc(S)
+        t = np.linspace(0, L[-1], n)
+        acc += np.stack([np.interp(t, L, S[:, k]) for k in range(3)], 1)
+    return acc / max(len(strands), 1)
+
+
+def turning(C):
+    """s6: (total turning, largest turn) of a polyline, degrees."""
+    t = _unit_rows(np.diff(C, axis=0))
+    a = np.degrees(np.arccos(np.clip((t[1:] * t[:-1]).sum(1), -1, 1)))
+    return float(a.sum()), (float(a.max()) if len(a) else 0.0)
+
+
+def is_fold(hair_rest_line, hair_line, tube_rest_line, tube_line, deg=SHOT_LIMITS["fold_deg"]):
+    """s6's rule: the hair turns over `deg` more than its tube does (both over rest), or has a new kink over `deg`
+    that the tube does not have."""
+    (t0, k0), (t1, k1) = turning(hair_rest_line), turning(hair_line)
+    (p0, _), (p1, pk1) = turning(tube_rest_line), turning(tube_line)
+    if not np.isfinite(hair_line).all():
+        return True
+    return bool((t1 - t0) - (p1 - p0) > deg or (k1 > deg and k0 <= deg and pk1 <= deg))
+
+
+def ring_centres(tube_P, rings, sides):
+    """A lock's tube line from its rig-mesh points in the plan's order (ring by ring, `sides` a ring; cap points
+    after the rings are left out)."""
+    return np.asarray(tube_P, float)[:rings * sides].reshape(rings, sides, 3).mean(1)
+
+
+def _paired(a, b):
+    return [s for s in a if s in b and a[s].shape == b[s].shape]
+
+
+def shot_lock_frame(lock, frame, rest, now, tube_rest_line, tube_line, root_dist_cm):
+    """One lock at one frame: `rest` / `now` its strands, the tube lines its ring centres, `root_dist_cm` its roots'
+    distances to the animated scalp."""
+    ids = _paired(rest, now)
+    st = np.array([stretch_first(rest[s], now[s]) for s in ids])
+    jt = np.array([joint_turn(rest[s], now[s]) for s in ids])
+    d = np.asarray(root_dist_cm, float)
+    gap = root_gap(d, np.zeros(len(d), int))[0] if len(d) else {"p95_cm": float("inf"), "max_cm": float("inf"),
+                                                                  "roots": 0}
+    p95 = (lambda v: float(np.percentile(v, 95)) if np.isfinite(v).all() else float("inf"))
+    fold = bool(ids) and is_fold(centre_line([rest[s] for s in ids]), centre_line([now[s] for s in ids]),
+                                 tube_rest_line, tube_line)
+    return {"lock": lock, "frame": frame, "strands": len(ids),
+            "unpaired": len(set(rest) | set(now)) - len(ids),
+            "roots_p95_cm": gap["p95_cm"], "roots_max_cm": gap["max_cm"], "roots": gap["roots"],
+            "stretch_max": float(st.max()) if len(st) else float("inf"),
+            "stretch_p95": p95(st) if len(st) else float("inf"),
+            "joint_p95_deg": p95(jt) if len(jt) else float("inf"), "fold": fold}
+
+
+def consecutive_pairs(frames):
+    """Item 9 (s6's rule, every frame, not windows): the frame pairs of a playbar; a gap is refused."""
+    frames = list(frames)
+    if any(b - a != 1 for a, b in zip(frames, frames[1:])):
+        raise ValueError(f"the frame-to-frame line needs every frame of the playbar, got {frames}")
+    return list(zip(frames, frames[1:]))
+
+
+def shot_step(lock, frame, hair_prev, hair_now, tube_prev, tube_now):
+    """s6: the lock's largest hair point move from the frame before over its tube's largest point move."""
+    ids = _paired(hair_prev, hair_now)
+    moves = [float(np.linalg.norm(hair_now[s] - hair_prev[s], axis=1).max()) for s in ids]
+    hm = float(np.max(moves)) if moves else float("inf")
+    tm = float(np.linalg.norm(np.asarray(tube_now) - np.asarray(tube_prev), axis=1).max())
+    ratio = hm / max(tm, 1e-6)
+    if not (math.isfinite(hm) and math.isfinite(tm)):
+        ratio = float("inf")
+    return {"lock": lock, "frame": frame, "hair_max_cm": hm, "tube_max_cm": tm, "ratio": ratio}
+
+
+def judge_shot(rows, steps, grade_joint=True):
+    """Items 8 and 9 over every lock-frame (`shot_lock_frame`) and every frame pair (`shot_step`). Nothing measured
+    fails. `grade_joint`: the joint line is graded on sh025 only; elsewhere it is reported."""
+    L = SHOT_LIMITS
+
+    def row(check, value, limit, ok, why, where=None, **extra):
+        return {"check": check, "value": value, "limit": limit, "pass": bool(ok), "judged": value is not None,
+                "where": where, "why": why, **extra}
+
+    def worst(items, key):
+        if not items:
+            return None, None
+        r = max(items, key=lambda r: r[key])
+        return float(r[key]), [r["lock"], r["frame"]]
+
+    over = [r for r in rows if not r["roots_p95_cm"] <= L["roots_p95_cm"]]
+    out = [row("shot_roots_lock_frames_over", len(over) if rows else None, 0, rows and not over,
+               "lock-frames whose roots are over 0.1 cm (p95) off the animated scalp",
+               [[r["lock"], r["frame"]] for r in over[:8]], lock_frames=len(rows))]
+    v, at = worst(rows, "roots_max_cm")
+    out.append(row("shot_roots_worst_cm", v, L["roots_worst_cm"], v is not None and v < L["roots_worst_cm"],
+                   "the root farthest off the animated scalp", at, worst_lock_p95_cm=worst(rows, "roots_p95_cm")[0]))
+    v, at = worst(rows, "stretch_max")
+    out.append(row("shot_stretch_first_worst", v, L["stretch_first"], v is not None and v <= L["stretch_first"],
+                   "the first 35 % of the most stretched strand, x rest", at,
+                   worst_lock_p95=worst(rows, "stretch_p95")[0]))
+    v, at = worst(rows, "joint_p95_deg")
+    joint = row("shot_joint_turn_worst_deg", v, L["joint_turn_deg"], v is not None and v <= L["joint_turn_deg"],
+                "joint turn over rest in the root half, p95 of a lock's strands", at)
+    if not grade_joint and v is not None:
+        joint.update({"pass": True, "judged": False, "why": joint["why"] + " (reported: graded on sh025)"})
+    out.append(joint)
+    v, at = worst(steps, "ratio")
+    out.append(row("shot_frame_step_worst", v, L["frame_step"], v is not None and v <= L["frame_step"],
+                   "a lock's largest hair move frame to frame over its tube's", at, pairs=len(steps)))
+    folds = [r for r in rows if r["fold"]]
+    out.append(row("shot_folds", len(folds) if rows else None, L["folds"], rows and not folds,
+                   "lock-frames whose hair folds where its tube does not", [[r["lock"], r["frame"]] for r in folds[:8]]))
+    lost = sum(r["unpaired"] for r in rows)
+    out.append(row("shot_unpaired_strands", lost if rows else None, 0, rows and not lost,
+                   "strands missing, new or with another point count than at rest"))
+    return out
+
+
+def judge_tube(rest_P, rest_mesh_P, frame_P, frame_mesh_P, tris, lock_of_point, lock_of_tri,
+               every=SHOT_LIMITS["tube_every"]):
+    """Item 10 at one frame: every 20th strand point's distance to the rig mesh, p95, at the frame against rest.
+    `diff_cm` is t56's number (the whole mesh); `own_diff_cm` the same against each point's own lock's tube, whole
+    groom and per lock (a wrong match or one tube off shows there, not in a p95 over 61 locks)."""
+    lim = SHOT_LIMITS["tube_diff_cm"]
+    rest_P, frame_P = np.asarray(rest_P, float), np.asarray(frame_P, float)
+    if not len(rest_P) or rest_P.shape != frame_P.shape:
+        raise ValueError("the rest and frame strand points must be the same points, and not none")
+    pick = np.arange(0, len(rest_P), every)
+    lock = np.asarray(lock_of_point)[pick]
+    tris, lock_of_tri = np.asarray(tris), np.asarray(lock_of_tri)
+
+    def p95(v):
+        return float(np.percentile(v, 95)) if np.isfinite(v).all() else float("inf")
+    all0, all1 = mesh_distance(rest_P[pick], rest_mesh_P, tris), mesh_distance(frame_P[pick], frame_mesh_P, tris)
+    own0, own1 = np.full(len(pick), np.inf), np.full(len(pick), np.inf)
+    for k in np.unique(lock):
+        m, t = lock == k, tris[lock_of_tri == k]
+        own0[m] = mesh_distance(rest_P[pick][m], rest_mesh_P, t)
+        own1[m] = mesh_distance(frame_P[pick][m], frame_mesh_P, t)
+    by_lock = {}
+    for k in np.unique(np.asarray(lock_of_point)):
+        m = lock == k
+        if not m.any():
+            by_lock[int(k)] = {"points": 0, "own_diff_cm": None, "pass": False}
+            continue
+        r, f = p95(own0[m]), p95(own1[m])
+        by_lock[int(k)] = {"points": int(m.sum()), "rest_p95_cm": r, "frame_p95_cm": f, "own_diff_cm": f - r,
+                           "pass": bool(abs(f - r) <= lim)}
+    diff, own = p95(all1) - p95(all0), p95(own1) - p95(own0)
+    return {"check": "shot_tube_follow", "points": int(len(pick)), "rest_p95_cm": p95(all0), "frame_p95_cm": p95(all1),
+            "diff_cm": diff, "own_diff_cm": own, "limit": lim, "by_lock": by_lock,
+            "pass": bool(abs(diff) <= lim and abs(own) <= lim and all(r["pass"] for r in by_lock.values()))}
 
 
 def main():

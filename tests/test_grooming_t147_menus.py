@@ -367,7 +367,8 @@ def test_lock_menu_is_layout_a(panel) -> None:
     words = [t for t in texts if t]
     assert words == ["Hide", "Isolate    I", "Frame    F", "Display", "Duplicate    Ctrl+D", "Copy settings",
                      "Paste settings", "Move to group", "Confirm match", "Flip root", "Exclude from hair",
-                     "Whorl", "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter"]
+                     "Whorl", "Reset settings", "Reset shape", "Measure from the mesh", "Edit points    Enter",
+                     "Rename bones"]   # v0.4 W3, last
     assert texts.count("") == 3   # separators between the blocks
     assert all(not a.icon().isNull() for a in menu.actions() if a.text())
     paste = next(a for a in menu.actions() if a.text() == "Paste settings")

@@ -17,7 +17,9 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 17     # 17: a shell is one loft (`Shell.sections` / `seed`; schema 16 caps and sheets become seeded lofts,
+SCHEMA = 18     # 18 (v0.4, docs/plans/grooming_v0_4.md W1a): a lock's `motion` (`config.MOTIONS`), the hair rig's
+                # frozen record `rig` (`RigRecord`) and `rig_pending` (W3); a 17 file has none (only the number moves).
+                # 17: a shell is one loft (`Shell.sections` / `seed`; schema 16 caps and sheets become seeded lofts,
                 # a 16 lock binding is dropped; docs/plans/grooming_hair_shell_draw.md section 7). 16: hair shells (`shells`, `shell_id_high`, `Lock.shell`; docs/plans/grooming_hair_shell_draw.md);
                 # an older file gets none. 15: the overlap sliders (`overlap_strength` / `_edge` / `_stack`; Exclusive On -> Win). 14 (the
                 # rename round, 2026-12-11): root area names (`root_spread_cm`, `exclusive`); Influence, Max
@@ -543,6 +545,202 @@ def measured_section(spec: dict, m: Measured, flip: bool = False) -> dict:
     return out
 
 
+def _motion(raw) -> str:
+    """A lock's stored motion (plan 5.6): absent = config.MOTION_RIG_MESH; a value this build does not know is refused
+    (`NewerRecord`), never dropped."""
+    if raw is None:
+        return config.MOTION_RIG_MESH
+    if isinstance(raw, str) and raw in config.MOTIONS:
+        return raw
+    raise NewerRecord(f"a lock's motion {raw!r} is not one this build knows ({', '.join(config.MOTIONS)})")
+
+
+@dataclass
+class RigLock:
+    """One lock's frozen hair-rig entry (plan 5.3): fixed at the publish that first exported it, its rest re-placed
+    by every later one (W3, `rig.next_record`)."""
+    lock_id: int
+    slot: int                  # its `groom_id` cell, never reused (W2)
+    side: str                  # "l" | "r" | "x" (P8 (a)), frozen with the names
+    name: str                  # the bones' base, `logic.bone_base` of the lock's name then ("hair_bang_05")
+    group: str                 # the lock's group id at the latest publish ("" = none); its bone is in `RigRecord.groups`
+    joints: int                # deform joints (`logic.joint_count` then, RIG_JOINTS_MIN..MAX)
+    rings: int = config.RIG_RINGS     # the rig mesh's R x S for this lock (P9 (a))
+    sides: int = config.RIG_SIDES
+    first_version: str = ""    # "v003"
+    gone: bool = False         # the lock was deleted or excluded since (P10 (a): kept at its last rest, unweighted)
+    # [[old "base.side", new "base.side", version], ...] by Rename bones, oldest first (a base holds no dot)
+    renames: list[list[str]] = field(default_factory=list)
+    # W3: the chain itself
+    lock_name: str = ""        # the lock's name at the latest publish (the bones may keep an older one)
+    first_bone_cm: float = 0.0     # one bone's length at the first publish (P14)
+    rest: str = ""             # joints + 1 rest places, scene units, "x y z x y z ..." (repr), the last the end joint
+    zaxes: str = ""            # joints + 1 unit Z axes (P15) the same way
+    depth_first: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])   # depth axis at the root then
+    points: str | None = None  # the rig mesh's point-order table (W4), "i i i ..."; None until written
+
+    def bones(self) -> dict:
+        """Its bone names (`logic.bone_names`)."""
+        return logic.bone_names(self.name, self.joints, self.side)
+
+    def rest_points(self) -> list[tuple[float, float, float]]:
+        return _triples(self.rest)
+
+    def zaxis_rows(self) -> list[tuple[float, float, float]]:
+        return _triples(self.zaxes)
+
+    def point_table(self) -> list[int] | None:
+        return None if self.points is None else [int(t) for t in self.points.split()]
+
+
+def _triples(text: str) -> list[tuple[float, float, float]]:
+    v = _decode(text) if text else ()
+    return [(v[i], v[i + 1], v[i + 2]) for i in range(0, len(v) - 2, 3)]
+
+
+def rig_numbers(values) -> str:
+    """Points as a record string (`RigLock.rest` / `zaxes`): repr of each, so a float reads back the same float."""
+    return " ".join(repr(float(c)) for p in values for c in p)
+
+
+@dataclass
+class RigGroup:
+    """A lock group's control bone (plan 5.3), frozen by group id at its first publish; it stays, at its last place,
+    when no live chain is in the group any more (anim may have keyed it)."""
+    group_id: str
+    name: str                  # "c_hair_bang_grp.x"
+    position: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])   # its live chains' roots' centre
+
+
+@dataclass
+class RigPending:
+    """"Rename bones" asked in the scene and not published yet (`GroomData.rig_pending`): kept beside the scene's
+    copy of the record, not in it, so the copy still equals the last publish (P2)."""
+    lock_id: int
+    name: str                  # the new base
+    side: str
+
+
+@dataclass
+class RigRecord:
+    """The hair rig's frozen record as the scene keeps it (P2 (a): a copy of the last publish's
+    `_grooming/rig_map.json`, which is the truth; Publish refuses when they disagree, W4). Empty until the first
+    publish that exports the rig. `rig.to_json` / `from_json` write and read the file form."""
+    version: str = ""          # the publish this copy is of ("" = none yet)
+    slot_high: int = -1        # the highest slot ever given (a deleted lock's slot is never given again)
+    locks: list[RigLock] = field(default_factory=list)      # in the order first published
+    unit_cm: float = 0.0       # cm a scene unit when published (0 = not known: a record before W3)
+    root: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])     # `c_hair_root.x`
+    groups: list[RigGroup] = field(default_factory=list)
+
+    def entry(self, lock_id: int) -> RigLock | None:
+        return next((r for r in self.locks if r.lock_id == lock_id), None)
+
+    def next_slot(self) -> int:
+        """The slot a new lock takes; call `take_slot` to give it."""
+        return max([self.slot_high] + [r.slot for r in self.locks]) + 1
+
+    def take_slot(self) -> int:
+        s = self.next_slot()
+        self.slot_high = s
+        return s
+
+
+def _fields_only(raw: dict, cls, what: str) -> None:
+    extra = sorted(set(raw) - set(cls.__dataclass_fields__))
+    if extra:
+        raise NewerRecord(f"{what} holds {', '.join(extra)}: made by a newer MonoFX Suite; update it")
+
+
+def _rig_number(v, what: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        raise ValueError(f"{what} is not a number")
+    return float(v)
+
+
+def _rig_triple(v, what: str) -> list[float]:
+    if not isinstance(v, (list, tuple)) or len(v) != 3:
+        raise ValueError(f"{what} is not a point")
+    return [_rig_number(c, what) for c in v]
+
+
+def clean_rig(raw) -> "RigRecord | None":
+    """The stored rig record: None when absent; a field this build does not know is refused (`NewerRecord`); an entry
+    with wrong types is refused too (ValueError): a frozen bone name is never guessed."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("the hair rig record is not a record")
+    _fields_only(raw, RigRecord, "the hair rig record")
+    locks = []
+    for r in raw.get("locks", []) or []:
+        if not isinstance(r, dict):
+            raise ValueError("a hair rig entry is not a record")
+        _fields_only(r, RigLock, "a hair rig entry")
+        try:
+            side = r["side"]
+            if side not in config.RIG_SIDES_NAMES:
+                raise ValueError(f"side {side!r}")
+            ints = {key: r[key] if key in ("lock_id", "slot", "joints") else r.get(key, RigLock.__dataclass_fields__[key].default)
+                    for key in ("lock_id", "slot", "joints", "rings", "sides")}
+            if any(isinstance(v, bool) or not isinstance(v, int) for v in ints.values()):
+                raise ValueError("a count or id is not a whole number")
+            renames = r.get("renames", []) or []
+            if not all(isinstance(x, list) and len(x) == 3 and all(isinstance(c, str) for c in x) for x in renames):
+                raise ValueError("renames")
+            for key in ("name", "group", "first_version", "lock_name", "rest", "zaxes"):
+                if not isinstance(r.get(key, ""), str):
+                    raise ValueError(key)
+            entry = RigLock(name=r["name"], group=r.get("group", ""), side=side,
+                            first_version=r.get("first_version", ""), gone=bool(r.get("gone", False)),
+                            renames=[list(x) for x in renames], lock_name=r.get("lock_name", ""),
+                            first_bone_cm=_rig_number(r.get("first_bone_cm", 0.0), "first_bone_cm"),
+                            rest=r.get("rest", ""), zaxes=r.get("zaxes", ""),
+                            depth_first=_rig_triple(r.get("depth_first", [0.0, 0.0, 0.0]), "depth_first"),
+                            points=r.get("points"), **ints)
+            for key in ("rest", "zaxes"):
+                text = getattr(entry, key)
+                if text and len(_decode(text)) != 3 * (entry.joints + 1):
+                    raise ValueError(f"{key} does not hold {entry.joints + 1} points")
+            if entry.points is not None:
+                if not isinstance(entry.points, str) or not all(t.isdigit() for t in entry.points.split()):
+                    raise ValueError("points")
+        except KeyError as e:
+            raise ValueError(f"a hair rig entry has no {e.args[0]}") from None
+        locks.append(entry)
+    groups = []
+    for g in raw.get("groups", []) or []:
+        if not isinstance(g, dict):
+            raise ValueError("a hair rig group bone is not a record")
+        _fields_only(g, RigGroup, "a hair rig group bone")
+        if not isinstance(g.get("group_id"), str) or not isinstance(g.get("name"), str):
+            raise ValueError("a hair rig group bone's id or name")
+        groups.append(RigGroup(g["group_id"], g["name"], _rig_triple(g.get("position", [0.0, 0.0, 0.0]), "position")))
+    version, high = raw.get("version", ""), raw.get("slot_high", -1)
+    if not isinstance(version, str) or isinstance(high, bool) or not isinstance(high, int):
+        raise ValueError("the hair rig record's version or slot_high")
+    unit = _rig_number(raw.get("unit_cm", 0.0), "unit_cm")
+    if unit < 0:
+        raise ValueError("unit_cm")
+    return RigRecord(version=version, slot_high=high, locks=locks, unit_cm=unit,
+                     root=_rig_triple(raw.get("root", [0.0, 0.0, 0.0]), "root"), groups=groups)
+
+
+def clean_rig_pending(raw) -> list[RigPending]:
+    """The scene's pending "Rename bones" (W3); wrong types are refused like the record's."""
+    out = []
+    for p in raw or []:
+        if not isinstance(p, dict):
+            raise ValueError("a pending bone rename is not a record")
+        _fields_only(p, RigPending, "a pending bone rename")
+        lid, name, side = p.get("lock_id"), p.get("name"), p.get("side")
+        if isinstance(lid, bool) or not isinstance(lid, int) or not isinstance(name, str) \
+                or side not in config.RIG_SIDES_NAMES:
+            raise ValueError("a pending bone rename's lock, name or side")
+        out.append(RigPending(lid, name, side))
+    return out
+
+
 @dataclass
 class Lock:
     """One lock. `source` "mesh": detected from a hair mesh piece; "drawn" (v0.2b): drawn on the skin by the
@@ -607,6 +805,7 @@ class Lock:
     # "coords": [...]} (`shells.bind`: [s, t, h_mm] on a sheet, [prim, [u, v], layer] on a cap); None = on no shell.
     # How to rebuild the handles when the shell is edited; `curve` / `spine` stay the lock's shape
     shell: dict | None = None
+    motion: str = config.MOTION_RIG_MESH     # v0.4 (schema 18, plan 5.6): config.MOTIONS
 
     @property
     def is_measured(self) -> bool:
@@ -1100,6 +1299,8 @@ class GroomData:
     # hair shells (schema 16, docs/plans/grooming_hair_shell_draw.md): surfaces Draw lands strokes on
     shells: list[Shell] = field(default_factory=list)
     shell_id_high: int = 0
+    rig: RigRecord | None = None        # v0.4 (schema 18): the hair rig's frozen record (a copy of the last publish's)
+    rig_pending: list[RigPending] = field(default_factory=list)   # v0.4 W3: "Rename bones" not published yet
     schema: int = SCHEMA
 
     # ---- regions out of date ----
@@ -1954,11 +2155,17 @@ class GroomData:
             for key in ("seed", "apex"):
                 if sh.get(key) is None:
                     sh.pop(key, None)        # schema 17: only on a seeded shell / a loft with an apex
+        if out.get("rig") is None:
+            out.pop("rig", None)             # schema 18: only once a publish wrote the rig record
+        if not out.get("rig_pending"):
+            out.pop("rig_pending", None)     # schema 18: only while a Rename bones waits for a publish
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
             if lk.get("shell") is None:
                 lk.pop("shell", None)        # schema 16: only on a lock drawn on a shell
+            if lk.get("motion") == config.MOTION_RIG_MESH:
+                lk.pop("motion", None)       # schema 18: only when not the default
             if lk.get("measured") is None or not measured:
                 lk.pop("measured", None)     # schema 11: only on a measured lock (older data stays as it was)
             else:
@@ -2034,6 +2241,7 @@ class GroomData:
                     measured=clean_measured(lk.get("measured")) if _source(lk.get("source")) == config.SOURCE_MESH
                     else None,
                     shell=_clean_binding(lk.get("shell")),
+                    motion=_motion(lk.get("motion")),
                 )
                 for lk in raw.get("locks", [])
             ],
@@ -2064,6 +2272,8 @@ class GroomData:
             shells=_clean_shells(raw.get("shells")),
             shell_id_high=max([fx._int(raw.get("shell_id_high"), 0, 0)]
                               + [fx._int(x.get("id"), 0, 0) for x in _rows(raw.get("shells")) if isinstance(x, dict)]),
+            rig=clean_rig(raw.get("rig")),
+            rig_pending=clean_rig_pending(raw.get("rig_pending")),
             schema=SCHEMA,
         )
 
@@ -2092,6 +2302,11 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
     if version == SCHEMA:
         return raw
     raw = dict(raw)
+    if version == 17:
+        # 17 -> 18 (v0.4): a lock's `motion`, the rig record `rig` and `rig_pending` are new; a schema 17 file has none,
+        # so every lock moves with the rig mesh and nothing is frozen. Only the number changes
+        raw["schema"] = SCHEMA
+        return raw
 
     def settings(d):
         d = _renamed(d, _RENAMED_SETTINGS)
@@ -2149,6 +2364,7 @@ __all__ = [
     "SCHEMA", "BUILTIN_DEFAULTS", "SETTING_KEYS", "SECTION_SETTING", "VIEWPORT_COLOR_SETTING", "PAINT_KINDS", "FILL_KINDS",
     "SHADE_LOOK_SETTING", "SHADE_LOOK_KEYS", "clean_shade_look",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
+    "RigLock", "RigRecord", "RigGroup", "RigPending", "clean_rig", "clean_rig_pending", "rig_numbers",
     "measured_digest", "measured_section", "measured_by",
     "Group", "Lock", "Orphan", "Shell", "SHELL_KINDS", "SHELL_STARTS", "clean_part", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",
     "base_layer",

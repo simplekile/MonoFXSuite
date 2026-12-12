@@ -182,6 +182,15 @@
     {"label": "t191 ramp handle (set here) TEXT_PRIMARY on BG_APP", "fg": "#ededf0", "bg": "#111113", "kind": "ui"},
     {"label": "t191 ramp handle (inherited) TEXT_META on BG_APP", "fg": "#8e8e98", "bg": "#111113", "kind": "ui"},
     {"label": "t191 ramp handle (picked) ACCENT on BG_APP", "fg": "#5b8cff", "bg": "#111113", "kind": "ui"},
-    {"label": "t191 ramp key line TEXT_PRIMARY on SELECTED (picked key)", "fg": "#ededf0", "bg": "#273352", "kind": "text"}
+    {"label": "t191 ramp key line TEXT_PRIMARY on SELECTED (picked key)", "fg": "#ededf0", "bg": "#273352", "kind": "text"},
+    {"label": "Grooming v0.4 W3: new count on the bones strip", "fg": "#a78bfa", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: gone count and warn line on the bones strip", "fg": "#f5b14c", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: frozen count (TEXT_LABEL) on the bones strip", "fg": "#a3a3ae", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Show / Back (TEXT_LABEL) on the bones strip", "fg": "#a3a3ae", "bg": "#151a28", "kind": "text"},
+    {"label": "Grooming v0.4 W3: warn icon on the bones strip", "fg": "#f5b14c", "bg": "#151a28", "kind": "ui"},
+    {"label": "Grooming v0.4 W3: new chain row word on SELECTED row", "fg": "#a78bfa", "bg": "#273352", "kind": "text"},
+    {"label": "Grooming v0.4 W3: chain gone row word on SELECTED row", "fg": "#f5b14c", "bg": "#273352", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Rename bones warning on PANE", "fg": "#f5b14c", "bg": "#17171b", "kind": "text"},
+    {"label": "Grooming v0.4 W3: Bones toggle icon on (ACCENT) on its checked fill", "fg": "#5b8cff", "bg": {"color": "#5b8cff", "alpha": 0.18, "over": "#17171b"}, "kind": "ui"}
   ]
 }

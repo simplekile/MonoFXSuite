@@ -36,7 +36,7 @@ def _record(k: int = 5, seed: int = 0) -> model.Measured:
 
 def test_schema10_opens_unmeasured():
     d = model.GroomData.from_json(json.dumps(_schema10()))
-    assert d.schema == model.SCHEMA == 17
+    assert d.schema == model.SCHEMA == 18
     assert all(lk.measured is None and not lk.is_measured for lk in d.locks)
     assert '"measured"' not in d.to_json()          # an unmeasured lock writes no key: older data stays as it was
     assert d.lock(1).overrides == {"width_mult": 1.2}
@@ -46,7 +46,7 @@ def test_schema10_opens_unmeasured():
 def test_migrate_only_changes_the_number():
     raw = _schema10()
     out = model.migrate(json.loads(json.dumps(raw)))
-    assert out["schema"] == 17
+    assert out["schema"] == 18
     assert {k: v for k, v in out.items() if k not in ("schema", "masks")} == {
         k: v for k, v in raw.items() if k not in ("schema", "masks")}
 

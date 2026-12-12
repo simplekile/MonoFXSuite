@@ -21,6 +21,7 @@ from .anim_usd_cache_camera_writer import (
     camera_usd_output_path,
     export_camera_anim_usd_cache,
 )
+from .anim_usd_cache_groom_id import GROOM_ID, per_point_groom_id, texture_maps
 from .anim_usd_cache_mesh_writer import UsdAnimCacheMeshWriter
 from .anim_usd_cache_points import PointSampleFilter, degenerate_points_reason
 from .anim_usd_cache_subdiv import (
@@ -1131,19 +1132,34 @@ def _extract_topology(mesh: bpy.types.Mesh) -> _MeshTopology:
 
 
 def _extract_uvs(mesh: bpy.types.Mesh) -> list[tuple[str, np.ndarray]]:
-    """Every UV map as ``(primvar name, (loops, 2) array)``; the render-active one is ``st``."""
+    """Every UV map as ``(primvar name, (loops, 2) array)``; the render-active one is ``st``.
+
+    A MONO rig mesh's ``groom_id`` is not one of them (see ``_extract_groom_id``)."""
     layers = list(getattr(mesh, "uv_layers", []) or [])
     if not layers:
         return []
     active = next((i for i, uv in enumerate(layers) if getattr(uv, "active_render", False)), 0)
+    keep, active = texture_maps([uv.name for uv in layers], active)
+    layers = [layers[i] for i in keep]
     names = uv_primvar_names([uv.name for uv in layers], active)
-    out: list[tuple[str, np.ndarray]] = []
-    loops = len(mesh.loops)
-    for name, uv in zip(names, layers):
-        flat = np.empty(loops * 2, dtype=np.float32)
-        uv.uv.foreach_get("vector", flat)
-        out.append((name, flat.reshape(-1, 2)))
-    return out
+    return [(name, _corner_uvs(mesh, uv)) for name, uv in zip(names, layers)]
+
+
+def _corner_uvs(mesh: bpy.types.Mesh, uv) -> np.ndarray:
+    flat = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    uv.uv.foreach_get("vector", flat)
+    return flat.reshape(-1, 2)
+
+
+def _extract_groom_id(mesh: bpy.types.Mesh) -> Optional[tuple[np.ndarray, int]]:
+    """``(one groom_id per point, points without a single value)`` of a MONO rig mesh, else ``None``."""
+    layers = getattr(mesh, "uv_layers", None)
+    layer = layers.get(GROOM_ID) if layers else None
+    if layer is None:
+        return None
+    corners = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    return per_point_groom_id(corners, _corner_uvs(mesh, layer), len(mesh.vertices))
 
 
 def _extract_corner_normals(mesh: bpy.types.Mesh) -> Optional[np.ndarray]:
@@ -1452,6 +1468,17 @@ class UsdAnimCacheExportSession:
                     topo.face_vertex_counts,
                     topo.face_vertex_indices,
                 )
+                groom_id = _extract_groom_id(mesh_data)
+                if groom_id is not None:
+                    values, broken = groom_id
+                    self._writer.write_point_uvs(self._mesh_prims[mesh_obj.name], GROOM_ID, values)
+                    if broken:
+                        msg = (
+                            f"{strip_blender_namespace(mesh_obj.name)}: {broken} points have no single "
+                            "groom_id; the shot will report them."
+                        )
+                        self.result.warnings.append(msg)
+                        logger.warning(msg)
                 if self.export_uvs:
                     for uv_name, uvs in _extract_uvs(mesh_data):
                         self._writer.write_uvs(self._mesh_prims[mesh_obj.name], uv_name, uvs)

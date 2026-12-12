@@ -3524,3 +3524,116 @@ def rail_turn(top, bot, top_share, bot_share, cap_share, across: int = 9, deep: 
                 cos = np.clip(np.einsum("ij,ij->i", v[1:], v[:-1]), -1.0, 1.0)
                 worst = max(worst, float(np.degrees(np.arccos(cos.min()))))
     return worst
+
+
+# ---- v0.4 W2: the rig mesh (plan 5.2) ----
+
+class RigSlot(NamedTuple):
+    """One lock's frozen place in the rig mesh: its `groom_id` cell and its R rings x S sides."""
+    lock_id: int
+    slot: int
+    rings: int
+    sides: int
+
+
+def rig_layout(lock_ids, record=None) -> dict[int, RigSlot]:
+    """{lock id: RigSlot} for the locks the rig mesh builds (`lock_ids`: the locks there are, excluded ones left out;
+    ids < 0 skipped). `record`: the scene's `model.RigRecord` (W1a; a copy of the last rig publish's), or None.
+
+    A lock the record holds keeps its slot and its R x S, whatever happened since (a `gone` entry too, if its lock is
+    back). A lock the record does not hold (new since that publish, or every lock before the first rig publish) gets a
+    PROVISIONAL slot: from `record.next_slot()` (0 without a record) on, in lock id order, and RIG_RINGS x RIG_SIDES;
+    the publish that writes the record freezes it (W3 / W4, `RigRecord.take_slot`). A deleted lock's slot is never
+    given to another (its entry stays, `next_slot` passes it), so its cell stays empty; before the first rig publish
+    nothing is frozen and a deletion moves the provisional slots after it."""
+    ids = sorted({int(i) for i in lock_ids if int(i) >= 0})
+    out: dict[int, RigSlot] = {}
+    nxt = 0
+    if record is not None:
+        nxt = int(record.next_slot())
+        for i in ids:
+            e = record.entry(i)
+            if e is not None:
+                out[i] = RigSlot(i, int(e.slot), int(e.rings), int(e.sides))
+    for i in ids:
+        if i not in out:
+            out[i] = RigSlot(i, nxt, config.RIG_RINGS, config.RIG_SIDES)
+            nxt += 1
+    return out
+
+
+def rig_ring_v(ring: int, rings: int) -> float:
+    """v inside a `groom_id` cell of side ring `ring` (0 = root) of `rings`; the cap centres sit at 0 and 1."""
+    v0 = config.RIG_RING_V0
+    return v0 + (1.0 - 2.0 * v0) * ring / max(rings - 1, 1)
+
+
+def groom_id_uv(slot: int, u: float, v: float) -> tuple[float, float]:
+    """The `groom_id` UV of the place (u round the tube, v root to tip, both 0..1) in slot `slot`'s cell. The rig
+    mesh's VEX (build_hda.VEX_RIG_MESH) computes the same in float32."""
+    cols, g = config.RIG_GRID_COLUMNS, config.RIG_GUTTER
+    cell = 1.0 / cols
+    cx, cy = slot % cols, slot // cols
+    return cell * (cx + g + (1.0 - 2.0 * g) * u), cell * (cy + g + (1.0 - 2.0 * g) * v)
+
+
+def groom_id_cell(U: float, V: float) -> tuple[int, float, float] | None:
+    """(slot, u, v) of a `groom_id` UV, the inverse of groom_id_uv; None when it lies in a gutter or below the grid
+    (a point that is no rig-mesh point: the shot reports it)."""
+    cols, g = config.RIG_GRID_COLUMNS, config.RIG_GUTTER
+    x, y = U * cols, V * cols
+    cx, cy = math.floor(x), math.floor(y)
+    if cx < 0 or cx >= cols or cy < 0:
+        return None
+    u, v = (x - cx - g) / (1.0 - 2.0 * g), (y - cy - g) / (1.0 - 2.0 * g)
+    tol = 1e-4
+    if u < -tol or u > 1 + tol or v < -tol or v > 1 + tol:
+        return None
+    return int(cy * cols + cx), min(max(u, 0.0), 1.0), min(max(v, 0.0), 1.0)
+
+
+def rig_points(rings: int, sides: int) -> int:
+    """Points of one lock's tube: rings x sides, then the root and the tip cap centres."""
+    return rings * sides + 2
+
+
+# ---- v0.4 W1a: the hair rig's names (plan 5.3) ----
+
+_BONE_BAD = re.compile(r"[^A-Za-z0-9_]+")
+
+
+def bone_base(name: str) -> str:
+    """The frozen base of a lock's (or group's) bone names: its name with anything but letters, digits and "_" made
+    "_" (a dot is the side's), starting with config.RIG_BONE_PREFIX ("hair_bang_05"; "bang" -> "hair_bang")."""
+    base = _BONE_BAD.sub("_", str(name or "")).strip("_") or "lock"
+    return base if base.startswith(config.RIG_BONE_PREFIX) else config.RIG_BONE_PREFIX + base
+
+
+def bone_names(base: str, joints: int, side: str) -> dict:
+    """A lock's bones (decided, plan 5.3): deform `<base>_NN.<side>` (01 at the root), controls `c_` + the same, the
+    end joint `<base>_end.<side>` (USD / FBX only, no weight, no control)."""
+    if side not in config.RIG_SIDES_NAMES:
+        raise ValueError(f"side {side!r} is not one of {config.RIG_SIDES_NAMES}")
+    deform = [f"{base}_{i:02d}.{side}" for i in range(1, int(joints) + 1)]
+    return {"deform": deform, "control": ["c_" + n for n in deform], "end": f"{base}_end.{side}"}
+
+
+def group_bone(group: str) -> str:
+    """A lock group's control bone, `c_<group>_grp.x` (plan 5.3; "hair_bang" -> "c_hair_bang_grp.x")."""
+    return f"c_{bone_base(group)}_grp.x"
+
+
+def joint_count(length_cm: float) -> int:
+    """Deform joints of a lock's chain at its first publish (decided: one per ~8 cm, 4-12), the handles' rule
+    (`handle_count`) with config.RIG_JOINT_SPACING_CM."""
+    n = int(math.ceil(max(float(length_cm), 0.0) / config.RIG_JOINT_SPACING_CM - 1e-9)) + 1
+    return min(config.RIG_JOINTS_MAX, max(config.RIG_JOINTS_MIN, n))
+
+
+def lock_side(root_x: float, centre_x: float, unit_cm: float = 1.0, band_cm: float = config.RIG_SIDE_BAND_CM) -> str:
+    """P8 (a): "x" when the root lies within half the centre band of the scalp's centre plane (x), "l" on +x (the
+    character's left, facing +z), "r" on -x."""
+    d = (float(root_x) - float(centre_x)) * float(unit_cm)
+    if abs(d) <= 0.5 * float(band_cm):
+        return "x"
+    return "l" if d > 0 else "r"
