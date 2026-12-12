@@ -147,6 +147,7 @@ from . import anim_camera
 from . import scene_version
 from . import department
 from . import rig_publish
+from . import hair_rig_import
 from . import crowd_usd_ops
 from . import publish_check_ops
 from . import loop_open
@@ -772,6 +773,23 @@ class MonoFXProperties(bpy.types.PropertyGroup):
         default="",
     )
     rig_publish_ok: BoolProperty(default=False)
+    hair_rig_head_armature: PointerProperty(
+        name="Head Rig",
+        description="The character armature the MONO hair rig follows",
+        type=bpy.types.Object,
+        poll=lambda _self, obj: obj.type == "ARMATURE",
+    )
+    hair_rig_head_bone: StringProperty(
+        name="Head Bone",
+        description="Bone of the head rig that c_hair_root.x follows",
+        default="head.x",
+    )
+    hair_rig_status: StringProperty(
+        name="Hair Rig Status",
+        description="Last hair rig import message shown in the Rig panel",
+        default="",
+    )
+    hair_rig_ok: BoolProperty(default=False)
     publish_status_report: StringProperty(
         name="Publish Status",
         description="Last successful publish message shown in the UI",
@@ -3686,7 +3704,7 @@ class MONOFX_PT_rig(Panel):
     # showing / hiding it reordered the tab and moved the switch from under the cursor.
     bl_parent_id = "MONOFX_PT_scene"
     bl_order = 1
-    bl_description = "Rig publish for Anim > Link"
+    bl_description = "Rig publish for Anim > Link, and the MONO hair rig import"
 
     @classmethod
     def poll(cls, context: Context) -> bool:
@@ -3694,6 +3712,7 @@ class MONOFX_PT_rig(Panel):
 
     def draw(self, context: Context) -> None:
         rig_publish.draw_rig_publish(self.layout, context)
+        hair_rig_import.draw_hair_rig(self.layout, context)
 
 
 class MONOFX_PT_fx(Panel):
@@ -3776,6 +3795,7 @@ classes = (
     *anim_usd_cache_ops.ANIM_USD_OPERATOR_CLASSES,
     *anim_ops.ANIM_OPERATOR_CLASSES,
     *rig_publish.CLASSES,
+    *hair_rig_import.CLASSES,
     *crowd_usd_ops.CLASSES,
     MONOFX_PT_model,
     MONOFX_PT_rig,

@@ -132,7 +132,7 @@ SIX = {"schema": 6, "asset": "char_Helen", "defaults": {"density": 140.0}, "id_h
 def test_schema_6_file_loads_the_same_data():
     d = GroomData.from_json(json.dumps(SIX))
     six = GroomData.from_json(json.dumps(SIX))
-    assert d == six and d.schema == 17
+    assert d == six and d.schema == 18
     out = json.loads(d.to_json())
     for key in ("asset", "defaults", "id_high", "mask_id_high", "regions_stale", "stale_why"):
         assert out[key] == SIX[key], key
@@ -145,7 +145,7 @@ def test_schema_6_file_loads_the_same_data():
     for lk in d.locks:
         assert (lk.source, lk.spine, lk.handles, lk.curve, lk.edited, lk.drawn) == ("mesh", [], None, [], False, False)
     assert d.orphans[0].spine == [] and d.orphans[0].handles is None and d.edited_locks() == []
-    assert out["schema"] == 17 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
+    assert out["schema"] == 18 and out["locks"][0]["spine"] == [] and out["locks"][0]["handles"] is None
 
 
 def test_an_edit_and_a_drawn_lock_round_trip_through_json():
@@ -154,7 +154,7 @@ def test_an_edit_and_a_drawn_lock_round_trip_through_json():
     d.lock(3).handles = 7
     dr = d.add_drawn_lock("bang", [(0.0, 1.5, 0.1), (0.0, 1.45, 0.14), (0.0, 1.4, 0.16)], 2.0, 0.6, 0.25)
     again = GroomData.from_json(d.to_json())
-    assert again == d and again.schema == 17
+    assert again == d and again.schema == 18
     assert again.lock(1).spine == d.lock(1).spine and again.lock(1).edited and again.edited_locks() == [1]
     assert again.lock(3).handles == 7 and again.lock(3).spine == []
     g = again.lock(dr.id)

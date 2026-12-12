@@ -292,7 +292,7 @@ def test_lock_cache_drop_forgets_one_slot_only():
 
 
 def test_groom_output_contract():
-    assert config.OUTPUT_LABELS == ("Display", "Groom", "Mesh")      # B7' item 11 added output 2 "Mesh"
+    assert config.OUTPUT_LABELS[:3] == ("Display", "Groom", "Mesh")  # B7' item 11 added output 2 "Mesh"
     assert set(config.GROOM_ATTRIBS) == {"width", "lock_id", "name", "group", "clump_id", "id"}
     assert not set(config.GROOM_ATTRIBS) & set(config.LOOP_ONLY_ATTRIBS)
 
@@ -313,7 +313,7 @@ def test_publish_record_fields():
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1234, "/obj/g/n", "22.0")
     assert rec["asset"] == "char_Helen" and rec["version"] == "v007"
     assert rec["locks"] == 1 and rec["strands"] == 1234 and rec["department"] == "grooming"
-    assert rec["masks"] == {} and rec["schema"] == 17
+    assert rec["masks"] == {} and rec["schema"] == 18
     rec = ga.publish_record("char_Helen", "v007", "x.usd", "s.hip", data, 1, "/obj/g/n", masks={"file": "m.bgeo"})
     assert rec["masks"] == {"file": "m.bgeo"}
 

@@ -180,7 +180,7 @@ if "loft" in ONLY:
         parm.set(json.dumps(raw))
     data = ga.read_data(node)
     got = [(s.id, s.kind, s.start, s.closed, s.seeded) for s in data.shells]
-    C.add("loft_migrate_16_to_17", data.schema == 17 and got == [(1, "loft", "cap", True, True),
+    C.add("loft_migrate_16_to_17", data.schema == ga.model.SCHEMA and got == [(1, "loft", "cap", True, True),
                                                                  (2, "loft", "sheet", False, True),
                                                                  (3, "loft", "sheet", False, True)]
           and data.shell(3).seed["line"] == NAPE, got, "a cap and two sheets as seeded lofts, the shared line copied")

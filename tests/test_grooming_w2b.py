@@ -32,10 +32,10 @@ def _eight():
 
 
 def test_schema_9_migrates_every_thickness_name_to_depth():
-    assert SCHEMA == 17
+    assert SCHEMA == 18
     raw = _eight()
     new = migrate(json.loads(json.dumps(raw)))
-    assert new["schema"] == 17
+    assert new["schema"] == 18
     text = json.dumps(new)
     assert "thick_mult" not in text and "thick_min" not in text and "thick_cm" not in text and '"thicks"' not in text
     assert new["defaults"]["depth_mult"] == 1.2 and new["defaults"]["depth_min"] == 0.25
@@ -48,7 +48,7 @@ def test_schema_9_migrates_every_thickness_name_to_depth():
 
 def test_a_schema_8_file_loads_with_the_same_values_under_the_new_names():
     d = GroomData.from_json(json.dumps(_eight()))
-    assert d.schema == 17
+    assert d.schema == 18
     assert d.resolve(1)["depth_min"] == 0.4 and d.resolve(1)["depth_mult"] == 0.9
     assert d.lock(1).depths == [1.0, 0.7, 1.0] and d.lock(1).sectioned
     g = d.lock(2)
