@@ -1772,7 +1772,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   (pid 36164), Detect + Measure 61 locks. Still the user's: sh025 root measure, P7 bang zone, P8 sides.
   Trạng thái: W5 ✅ 15f63ce.
 - **2026-12-13, root measure (the user: "Đo theo mặt đang bám").** Accept item 8 measures each root against the
-  scalp face it is bound to, not `xyzdist`; shot code unchanged. To 130, new PR from main. Trạng thái: item 8 ◐ 130.
+  scalp face it is bound to, not `xyzdist`; shot code unchanged. To 130, new PR from main. 130 opened PR #142: the accept binds each root's face and place from
+  the rest root as the shot does and measures there; the old reading stays as `roots_nearest_surface`. sh025 / sh020
+  every kind 0.0 cm, hair_back_19 f31 passes (0.160 by nearest surface). Item 8 now catches only a root bound to the
+  wrong face, not drift. pytest 2715. Frames ran ~30 s (machine busy: Steam, msiexec). Trạng thái: item 8 ◐ PR #142.
 - **2026-12-13, Shells on hold (the user: "phần shells hold lại, tôi cảm thấy nó ko thực sự hữu dụng").** No more
   shell / loft work (L3's gesture gaps, the cap's root distance, the Pen on a shell) until the user brings it back.
   What is merged stays (Pen without a shell, Shell tool keys, L1-L3). Trạng thái: Shells ⏸ hold.
