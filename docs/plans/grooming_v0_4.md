@@ -1720,6 +1720,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
   Blender import check on the new publish; one PR. W5's network follows after (same `build_hda.py` / adapter).
   Trạng thái: W4 ◐ 129.
+  128 archived (the user, 2026-12-12).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
