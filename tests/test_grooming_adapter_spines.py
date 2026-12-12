@@ -212,7 +212,7 @@ def _build_hda():
 
 def test_input_labels_are_four():
     bh = _build_hda()
-    assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 4
+    assert bh.INPUT_LABELS[3] == "Animated scalp" and len(bh.INPUT_LABELS) == 5   # v0.4 W6: input 4 "Sim guides"
 
 
 def test_most_skin_group_is_the_group_that_gave_most():

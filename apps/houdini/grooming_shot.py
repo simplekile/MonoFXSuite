@@ -12,6 +12,10 @@ the node's geometry into them and writes what the HDA's shot net needs.
   by a signature of its faces and `groom_id`), this frame's ring frames (`shot.solve_frame`) of the locks that follow
   their tube, in the same layout; detail `rig_line` (the panel's line), `rig_info` (the node info's list),
   `rig_scalp_ok` (the animated scalp carries the roots at this frame), counts and timings.
+- `cook_sim_rest` (`sim_guides_rest`, W6): the rest guide of every lock marked Houdini sim (`Lock.motion`, plan 5.6),
+  one point on the scalp then its ring centres; VEX_SIM_GUIDES moves it for this frame -> output 4 "Sim guides".
+- `cook_sim` (`RIG_SIM`, W6, only while input 4 is wired): RIG_SHOT's frames with each sim lock's replaced by its
+  simmed guide's (`shot.sim_frames`); everything else copied as it is.
 - `shot_status`: the same for the panel and the preflight, without cooking anything for a shot of the v0.2b kind.
 
 Input 2 is a rig mesh when it carries `groom_id` (point or vertex; RIG_TOPO's `rig_input`): W2's output 3 or W4b's
@@ -36,6 +40,8 @@ NODE_RIG_TOPO = "RIG_TOPO"
 NODE_RIG_SHOT = "RIG_SHOT"
 NODE_REST_FRAMES = "rig_rest_frames"
 NODE_ANIM_HAIR = "ANIM_HAIR"
+NODE_RIG_SIM = "RIG_SIM"
+NODE_SIM_GUIDES = "SIM_GUIDES"          # output 4; an Object Merge of <node>/SIM_GUIDES feeds the FX artist's sim
 
 _MATCH: dict = {}          # node session id -> (signature, Match, kept point numbers, layout signature)
 _DATA: dict = {}           # node session id -> (data text hash, GroomData)
@@ -270,6 +276,117 @@ def cook_shot(sop) -> None:
 
 
 # ---------------------------------------------------------------------------
+# W6: the sim fallback (plan 5.6, P11 (a): the hook only; the Vellum sim is the FX artist's)
+
+def sim_lock_ids(data: model.GroomData) -> set:
+    from tools.fx.grooming import config
+    return {lk.id for lk in data.locks if lk.motion == config.MOTION_HOUDINI_SIM}
+
+
+def cook_sim_rest(sop) -> None:
+    """Input 0: rig_rest_frames. Per sim lock an open polyline of shot.SIM_ROOT_POINTS + R points at rest (the first
+    the ring-0 centre, which VEX_SIM_GUIDES puts on the scalp), point `rest`, prim `lock_id` and `name`."""
+    np = _np()
+    node = sop.parent()
+    geo = sop.geometry()
+    rest_geo = sop.inputs()[0].geometry()
+    geo.clear()
+    geo.addAttrib(hou.attribType.Point, "rest", (0.0, 0.0, 0.0))
+    geo.addAttrib(hou.attribType.Prim, "lock_id", -1)
+    geo.addAttrib(hou.attribType.Prim, "name", "")
+    data = _data(node)
+    ids = sim_lock_ids(data)
+    if not ids:
+        return
+    names = {lk.id: lk.name for lk in data.locks}
+    rest = _frames_of_lines(rest_geo)
+    rows = [(i, rest[i].centre) for i in sorted(ids) if i in rest]
+    if not rows:
+        return
+    pts = np.concatenate([np.concatenate([c[:shot.SIM_ROOT_POINTS], c]) for _i, c in rows]).astype(np.float32)
+    geo.createPoints([hou.Vector3()] * len(pts))
+    geo.setPointFloatAttribValuesFromString("P", pts.tobytes())
+    geo.setPointFloatAttribValuesFromString("rest", pts.tobytes())
+    at, all_pts = 0, geo.points()
+    for _i, c in rows:
+        poly = geo.createPolygon(is_closed=False)
+        for k in range(len(c) + shot.SIM_ROOT_POINTS):
+            poly.addVertex(all_pts[at + k])
+        at += len(c) + shot.SIM_ROOT_POINTS
+    geo.setPrimIntAttribValues("lock_id", [int(i) for i, _c in rows])
+    geo.setPrimStringAttribValues("name", [names.get(i, f"lock {i}") for i, _c in rows])
+
+
+def _lines_by_lock(geo) -> dict:
+    """{lock id: (N, 3) points} of a polyline geometry with prim `lock_id` (the first prim of an id wins)."""
+    np = _np()
+    out = {}
+    if geo is None or geo.findPrimAttrib("lock_id") is None or not len(geo.iterPoints()):
+        return out
+    P = _floats(geo, "P")
+    for prim, lid in zip(geo.iterPrims(), geo.primIntAttribValues("lock_id")):
+        if int(lid) in out:
+            continue
+        out[int(lid)] = P[[v.point().number() for v in prim.vertices()]]
+    return out
+
+
+def cook_sim(sop) -> None:
+    """Inputs: 0 RIG_SHOT, 1 rig_rest_frames, 2 the simmed guides (input 4, IN_SIM), 3 SIM_GUIDES (this frame's
+    guides). Writes RIG_SHOT's lines with each sim lock's frames from its simmed guide, its details copied, the panel
+    line and node info extended, and `sim_following` / `sim_locks`."""
+    node = sop.parent()
+    geo = sop.geometry()
+    shot_geo = sop.inputs()[0].geometry()
+    geo.clear()
+    frames = _frames_of_lines(shot_geo)
+    rest = _frames_of_lines(sop.inputs()[1].geometry())
+    sims = _lines_by_lock(sop.inputs()[2].geometry())
+    guides = _lines_by_lock(sop.inputs()[3].geometry())
+    data = _data(node)
+    names = {lk.id: lk.name for lk in data.locks}
+    marked = {i: names.get(i, f"lock {i}") for i in sim_lock_ids(data) if i in rest}
+    following, missing, refused = [], [], {}
+    for i in sorted(marked):
+        if i not in sims:
+            missing.append(i)
+            continue
+        if i not in guides:
+            refused[i] = "no guide on output 4"
+            continue
+        c, why = shot.sim_centres(sims[i], guides[i])
+        if c is None or len(c) != len(rest[i].centre):
+            refused[i] = why or "another ring count than its tube"
+            continue
+        frames[i] = shot.sim_frames(c, frames.get(i, rest[i]), rest[i])
+        following.append(i)
+    for a in shot_geo.globalAttribs():
+        if a.isArrayType():
+            geo.addArrayAttrib(hou.attribType.Global, a.name(), a.dataType(), a.size())
+        else:
+            geo.addAttrib(hou.attribType.Global, a.name(), a.defaultValue())
+        geo.setGlobalAttribValue(a.name(), shot_geo.attribValue(a.name()))
+    _write_lines(geo, sorted(frames.items()), {})
+    line, info = shot.sim_lines(marked, following, missing, refused, True)
+    geo.addAttrib(hou.attribType.Global, "sim_following", 0)
+    geo.addAttrib(hou.attribType.Global, "sim_locks", 0)
+    geo.setGlobalAttribValue("sim_following", len(following))
+    geo.setGlobalAttribValue("sim_locks", len(marked))
+    if geo.findGlobalAttrib("rig_line") is not None:
+        old = str(geo.attribValue("rig_line"))
+        geo.setGlobalAttribValue("rig_line", "; ".join(x for x in (old, line) if x))
+        geo.setGlobalAttribValue("rig_info", list(geo.attribValue("rig_info")) + info)
+        if geo.attribValue("rig_input"):
+            moving = len(frames)
+            geo.setGlobalAttribValue("rig_moving", moving)
+            geo.setGlobalAttribValue("rig_at_rest", max(int(geo.attribValue("rig_locks")) - moving, 0))
+
+
+def sim_wired(node) -> bool:
+    return len(node.inputs()) > 4 and node.inputs()[4] is not None
+
+
+# ---------------------------------------------------------------------------
 # the panel
 
 def shot_status(node) -> dict:
@@ -287,7 +404,7 @@ def shot_status(node) -> dict:
         g = topo.geometry()
         if g.findGlobalAttrib("rig_input") is None or not g.attribValue("rig_input"):
             return out
-        sh = node.node(NODE_RIG_SHOT)
+        sh = node.node(NODE_RIG_SIM) if sim_wired(node) and node.node(NODE_RIG_SIM) else node.node(NODE_RIG_SHOT)
         sh.cook()
         g = sh.geometry()
     except hou.Error:
@@ -302,5 +419,6 @@ def is_rig_input(node) -> bool:
     return shot_status(node)["rig"]
 
 
-__all__ = ["cook_rest_frames", "cook_shot", "shot_status", "is_rig_input"]
+__all__ = ["cook_rest_frames", "cook_shot", "cook_sim_rest", "cook_sim", "sim_lock_ids", "sim_wired",
+           "shot_status", "is_rig_input"]
 

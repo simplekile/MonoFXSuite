@@ -1,10 +1,10 @@
 """Acceptance of MONO Grooming v0.4, the anim mesh and hair rig (docs/plans/grooming_v0_4.md, section 7). In v0.3's
-shape (accept_v03.py). W7's scaffold: items 1, 5, 6 and 15 run (W4), W5's shot items 8-11 and 14's control run;
-the others are named and report "not_here" until their wave lands.
+shape (accept_v03.py). W7's scaffold: items 1, 5, 6 and 15 run (W4), W5's shot items 8-11 and 14's control run,
+W6's item 12 runs (accept_v04_sim.py, --sim-base); the others are named and report "not_here" until their wave lands.
 
     hython accept_v04.py <suite> <out_dir> --work <scenes dir> --eq-base <v0.3 suite> [--only i1,i8] [--jobs N]
                          [--blender <blender.exe>] [--sides <hand-made sides .json>] [--anims <dir>]
-                         [--shot-work <dir>]
+                         [--shot-work <dir>] [--sim-base <main suite>]
 
 <scenes dir> holds v0.3's sandbox scene copies (accept_v03.py's list). <v0.3 suite> is the v0.3 build the bytes are
 held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge 630486b by the node icon only).
@@ -12,6 +12,9 @@ held to: sandbox `tests/t119_w2b/det_base_ffeb23c` (it differs from v0.3's merge
 --only takes item names i1..i14 ("eq" = i1). <dir> (--anims) holds W2's clean rig mesh anims, `<shot>/rig_mesh.$F4.bgeo.sc`
 (sandbox `tests/t136_clean_anim/out`): items 8-11 and 14's control run each shot of SHOT_RUNS once (accept_v04_shot.py)
 on its scene in --shot-work (default --work): copies of t134_s_anim's `<shot>_s_anim.hiplc`, the anims' own grooms.
+Item 12 (W6) runs SIM_RUN's shot eight times (accept_v04_sim.py): --sim-base (a build without W6, main's) three times,
+this build with the sim locks marked (no sim wired, the hook passed through, a bent guide, a tiny Vellum sim), then
+the bent guide again alone, every third frame, for the frame cook.
 
 Every scene runs in a process of its own (accept_v04_eq.py), single-threaded, its JSON beside accept.json. Hython's
 exit code is not reliable: read accept.json ({item, pass, value, limit, evidence}; pass null = a KNOWN miss the user
@@ -99,8 +102,6 @@ NOT_HERE = {
                                       "shot step runs the clean anims of W2's rig mesh only"),
     "i10_sh025_curl": ("W5", {"diff_cm": 0.1}, "the same on the sh025 Curl case (t113 blocker 2)"),
     "i11_cache_flow": ("W5", {"within_share": 0.10}, "disk and time as S-SHOT measured them"),
-    "i12_sim_lock_follows_guide": ("W6", {"p95_cm": 0.1}, "centreline against the simmed guide"),
-    "i12_other_locks": ("W6", "byte-equal to the run without the mark", "locks not marked Houdini sim"),
     "i13_undo_steps": ("W3", {"edit": 1, "view": 0},
                        "Bones toggle, hover names, pre-publish strip, Measured, Measure again, Rename bones, Motion "
                        "(also W1 / W6; on 076's A5)"),
@@ -354,6 +355,153 @@ def shot_rows(tag, run):
     return out
 
 
+# item 12 (W6, plan 5.6): accept_v04_sim.py's modes on one shot; the base is a build without W6 (main's)
+SIM_RUN = ("sh025", "sh025_s_anim.hiplc")
+SIM_MODES = ("base", "base2", "base3", "nosim", "pass", "moved", "vellum")
+# a base build is not byte-stable from run to run (t198: main's sh025 lock 40 came out one of two ways in 1 of 4 cold
+# runs; this build gave each), so nosim is graded lock by lock against any of SIM_BASES' runs, never one
+SIM_BASES = ("base", "base2", "base3")
+# a lock whose SHA-1 is none of the base runs' is measured against the nearest base run (every 200th point): within
+# the run-to-run spread a cold sh025 cook of a build before W6 shows (0.084 cm at worst, t79 r1 / s5)
+SIM_NOISE_CM = 0.1
+SIM_TIME_MODE, SIM_TIME_EVERY = "moved", 3   # the frame cook, timed alone after the others (5 at once: 2.3x slower)
+SIM_FOLLOW_CM, SIM_PASS_CM, SIM_MOVED_MIN_CM, SIM_GUIDE_CM = 0.1, 0.01, 1.0, 0.001
+ROOTS_WORST_CM = 0.02                     # item 8's worst root
+SIM_ITEMS = ("i12_no_sim_wired_equals_main", "i12_other_locks", "i12_hook_wired_nothing_simmed",
+             "i12_sim_lock_follows_guide", "i12_vellum_smoke", "i12_roots_on_scalp", "i12_frame_cook")
+
+
+def _sim_local_diff(a, b):
+    """{lock: (p95, max)} cm between two runs' per-point frame offsets (accept_v04_sim's npz), frames in common."""
+    out = {}
+    if not a or not b:
+        return out
+    fa, fb = list(a["frames"]), list(b["frames"])
+    common = [f for f in fa if f in fb]
+    for k in a:
+        if not k.startswith("L") or k not in b:
+            continue
+        xa = np.asarray(a[k])[[fa.index(f) for f in common]]
+        xb = np.asarray(b[k])[[fb.index(f) for f in common]]
+        d = np.linalg.norm(xa - xb, axis=2)
+        out[k[1:]] = (float(np.nanpercentile(d, 95)), float(np.nanmax(d))) if np.isfinite(d).any() else (np.inf, np.inf)
+    return out
+
+
+def _nearest_base_cm(npz, bases, frame, lock):
+    """cm: lock `lock`'s sampled points at `frame` in nosim against the nearest of the base runs (inf: not sampled)."""
+    def pts(m):
+        z = npz.get(m) or {}
+        if f"O{lock}" not in z or "frames" not in z or frame not in list(z["frames"]):
+            return None
+        return np.asarray(z[f"O{lock}"][list(z["frames"]).index(frame)], float)
+    new = pts("nosim")
+    got = [np.linalg.norm(new - b, axis=1).max() for b in map(pts, bases) if new is not None and b is not None and b.shape == new.shape]
+    return float(min(got)) if got else float("inf")
+
+
+def judge_sim(runs, npz=None):
+    """Item 12 from accept_v04_sim.py's runs {mode: JSON}, `npz` {mode: arrays}: [(item, ok, value, limit, note)]
+    (no Houdini: tests/test_grooming_accept_v04.py)."""
+    npz = npz or {}
+    rows = []
+    ran = {m: bool((runs.get(m) or {}).get("done")) and not (runs.get(m) or {}).get("errors") for m in SIM_MODES}
+    by = {m: {r["frame"]: r for r in (runs.get(m) or {}).get("rows", [])} for m in SIM_MODES}
+    sim = [str(i) for i in (runs.get("nosim") or {}).get("sim_ids", [])]
+
+    def same_as_main():
+        bases = [m for m in SIM_BASES if ran[m]]
+        frames = sorted(set(by["nosim"]).intersection(*(set(by[m]) for m in bases))) if bases else []
+        off, spread, noisy = [], set(), {}
+        for f in frames:
+            new = by["nosim"][f]
+            if any(new.get(o) is None or all(new.get(o) != by[m][f].get(o) for m in bases)
+                   for o in ("output2", "output3")):
+                off.append([f, "output2/3"])
+            if all(new.get("output1") != by[m][f].get("output1") for m in bases):
+                locks = new.get("per_lock") or {}
+                miss = sorted(k for k, h in locks.items() if all(by[m][f]["per_lock"].get(k) != h for m in bases))
+                for k in miss:
+                    d = _nearest_base_cm(npz, bases, f, k)
+                    noisy[k] = max(noisy.get(k, 0.0), d)
+                    if not d <= SIM_NOISE_CM:
+                        off.append([f, k])
+                if not locks:
+                    off.append([f, "output1"])
+            spread |= {k for m in bases for k, h in by[m][f]["per_lock"].items()
+                       if h != by[bases[0]][f]["per_lock"].get(k)}
+        ok = len(bases) == len(SIM_BASES) and ran["nosim"] and bool(frames) and not off
+        return ok, {"frames": len(frames), "base_runs": len(bases), "differing": off[:12],
+                    "base_runs_disagree_on_locks": sorted(spread),
+                    "not_byte_equal_max_cm": {k: round(v, 5) for k, v in sorted(noisy.items())}}
+    ok, v = same_as_main()
+    rows.append(("i12_no_sim_wired_equals_main", ok, v,
+                 {"outputs_2_3": "the same SHA-1 every frame", "output_1_lock": "the SHA-1 of one of the base runs, "
+                  "else within noise_cm of the nearest", "noise_cm": SIM_NOISE_CM},
+                 "the sim locks marked, input 4 not wired, against a build without W6 (nothing marked), run 3 times"))
+
+    def others_equal(m):
+        frames = sorted(set(by["nosim"]) & set(by[m]))
+        off = sorted({k for f in frames for k, h in by["nosim"][f]["per_lock"].items()
+                      if k not in sim and by[m][f]["per_lock"].get(k) != h})
+        return bool(frames) and bool(sim) and not off, {"frames": len(frames), "locks_differing": off[:12]}
+    other = {m: others_equal(m) for m in ("pass", "moved", "vellum") if ran[m] and ran["nosim"]}
+    rows.append(("i12_other_locks", len(other) == 3 and all(o for o, _v in other.values()),
+                 {m: v for m, (_o, v) in other.items()} or {"ran": ran},
+                 "byte-equal to the run without a sim, every frame", "locks not marked Houdini sim, in every sim run"))
+
+    passd = _sim_local_diff(npz.get("nosim"), npz.get("pass"))
+    worst = max((x[1] for x in passd.values()), default=None)
+    rows.append(("i12_hook_wired_nothing_simmed", ran["pass"] and bool(passd) and worst <= SIM_PASS_CM,
+                 {"by_lock_p95_max_cm": passd}, {"max_cm": SIM_PASS_CM},
+                 "input 4 = output 4 as it is: each sim-lock strand point past its root zone in its frame, against the "
+                 "rig's (the section is rest's, not the tube's this frame)"))
+
+    def moved_cm(m):
+        frames = sorted(set(by["pass"]) & set(by[m]))
+        return max((float(np.linalg.norm(np.subtract(by[m][f]["tips"][k], by["pass"][f]["tips"][k])))
+                    for f in frames for k in by[m][f].get("tips", {})), default=0.0)
+
+    def follows(m):
+        d = _sim_local_diff(npz.get("pass"), npz.get(m))
+        cen = [r.get("centres_off_guide_cm") for r in by[m].values()]
+        cen_ok = bool(cen) and all(c is not None and c <= SIM_GUIDE_CM for c in cen)
+        fol = [r.get("sim_following") for r in by[m].values()]
+        p95 = max((x[0] for x in d.values()), default=None)
+        mv = moved_cm(m)
+        return (ran[m] and ran["pass"] and bool(d) and p95 <= SIM_FOLLOW_CM and cen_ok and mv >= SIM_MOVED_MIN_CM
+                and all(x == len(sim) for x in fol),
+                {"by_lock_p95_max_cm": d, "hair_moved_max_cm": round(mv, 3), "centres_off_guide_max_cm":
+                 max((c for c in cen if c is not None), default=None), "following": sorted(set(map(str, fol)))})
+    ok, v = follows("moved")
+    rows.append(("i12_sim_lock_follows_guide", ok, v,
+                 {"p95_cm": SIM_FOLLOW_CM, "hair_moved_min_cm": SIM_MOVED_MIN_CM, "centres_cm": SIM_GUIDE_CM},
+                 "a guide bent by a known swing: each sim-lock strand point past its root zone keeps its place in its "
+                 "guide's frame (against the hook passed through), the frames' centres are the guide's"))
+    ok, v = follows("vellum")
+    rows.append(("i12_vellum_smoke", ok, v, {"p95_cm": SIM_FOLLOW_CM},
+                 "a tiny Vellum hair sim of output 4 (root pinned to the animation), every frame"))
+
+    def roots(m):
+        r = list(by[m].values())
+        hair = max((x["max_cm"] for row in r for x in (row.get("roots") or {}).values()), default=None)
+        guide = max(((row.get("guides") or {}).get("root_max_cm", np.inf) for row in r), default=None)
+        return hair, guide
+    got = {m: roots(m) for m in ("moved", "vellum") if ran[m]}
+    rows.append(("i12_roots_on_scalp", len(got) == 2 and all(h is not None and h <= ROOTS_WORST_CM and g <= SIM_GUIDE_CM
+                                                           for h, g in got.values()),
+                 {m: {"hair_roots_worst_cm": h, "guide_roots_worst_cm": g} for m, (h, g) in got.items()},
+                 {"hair_worst_cm": ROOTS_WORST_CM, "guide_worst_cm": SIM_GUIDE_CM},
+                 "sim locks' roots against their bound scalp face (item 8's measure); output 4's root points"))
+    timed = runs.get("time") or {}
+    cook = timed.get("frame_cook_s") or {}
+    rows.append(("i12_frame_cook", bool(timed.get("done")) and cook.get("median") is not None
+                 and cook["median"] <= FRAME_MAX_S, cook, {"max_s": FRAME_MAX_S},
+                 f"output 1 per frame with the bent guide wired (the median frame), a run alone, every "
+                 f"{SIM_TIME_EVERY}rd frame"))
+    return rows
+
+
 def not_here_rows(steps):
     return [{"item": name, "pass": "not_here", "value": "not_here", "limit": limit, "evidence": "plan section 7",
              "note": f"{wave}: {what}"}
@@ -386,6 +534,7 @@ class Run:
         self._rig = None
         self.anims = _arg(argv, "--anims")                   # holds <shot>/rig_mesh.$F4.bgeo.sc (t136_clean_anim/out)
         self.shot_work = _arg(argv, "--shot-work", self.work)  # holds SHOT_RUNS' scenes
+        self.sim_base = _arg(argv, "--sim-base")              # item 12: a suite without W6 (main's)
         self._shot_runs = None
         os.makedirs(self.out, exist_ok=True)
         sys.path.insert(0, self.suite)
@@ -672,8 +821,39 @@ class Run:
                 if item.split("_")[0] == prefix:
                     self.add(item, ok, value, limit, note, "clean anim of W2's rig mesh", f"shot_{tag}.json")
 
+    def step_i12(self):
+        """Item 12 (W6): accept_v04_sim.py's five modes on SIM_RUN's shot, a process each."""
+        tag, scene = SIM_RUN
+        missing = [p for p in (self.shot_work, self.anims, self.sim_base) if not p or not os.path.isdir(p)]
+        if missing:
+            self.add("i12_inputs", False, missing or "--shot-work / --anims / --sim-base not given", "all there")
+            return
+        def job(name, mode, *extra):
+            out = f"{self.out}/sim_{name}.json"
+            suite = self.sim_base if name in SIM_BASES else self.suite
+            argv = [self.hython, f"{HERE}/accept_v04_sim.py", suite, f"{self.shot_work}/{scene}", f"{self.anims}/{tag}",
+                    out, "--mode", mode, "--shot", tag, *extra]
+            env = dict(os.environ, HOUDINI_USER_PREF_DIR=self.prefs, PYTHONDONTWRITEBYTECODE="1",
+                       PYTHONPATH=os.pathsep.join([suite, suite + "/packages/monofx_pipeline_common/src"]))
+            return f"sim_{name}", argv, env, out
+        jobs = [job(m, "base" if m in SIM_BASES else m) for m in SIM_MODES]
+        with cf.ThreadPoolExecutor(min(self.jobs, len(jobs))) as ex:
+            got = dict(ex.map(self._one, jobs))
+        got.update([self._one(job("time", SIM_TIME_MODE, "--every", str(SIM_TIME_EVERY)))])   # alone: a quiet timing
+        runs = {m: got[f"sim_{m}"] for m in SIM_MODES}
+        runs["time"] = got["sim_time"]
+        npz = {}
+        for m in SIM_MODES:
+            f = f"{self.out}/sim_{m}.npz"
+            if os.path.isfile(f):
+                z = np.load(f)
+                npz[m] = {k: z[k] for k in z.files}
+        for item, ok, value, limit, note in judge_sim(runs, npz):
+            self.add(item, ok, value, limit, note, f"{tag}: clean anim of W2's rig mesh", "sim_*.json")
+
     def run(self):
         steps = {"i1": self.step_i1, "i5": self.step_i5, "i6": self.step_i6, "i15": self.step_i15,
+                 "i12": self.step_i12,
                  **{k: (lambda k=k: self.step_shot(k)) for k in ("i8", "i9", "i10", "i11", "i14")}}
         wanted = self.only or ["i%d" % k for k in range(1, 16)]
         try:

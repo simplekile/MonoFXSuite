@@ -111,6 +111,7 @@ def test_nothing_may_be_measured_or_rigged_on_open(av):
 def test_every_item_of_the_plan_is_named_measured_or_not_here_until_its_wave(av):
     items = av.NOT_HERE
     measured = {v.split("_")[0] for v in av.SHOT_ITEMS.values()}     # W5's shot step (items 8, 9; 10, 11, 14 too)
+    measured |= {v.split("_")[0] for v in av.SIM_ITEMS}             # W6's sim step (item 12)
     assert ({int(k.split("_")[0][1:]) for k in list(items) + list(av.STEP_ROWS)} | {int(k[1:]) for k in measured}
             == set(range(2, 16)))
     assert not set(items) & set(av.STEP_ROWS)                        # a wave's rows leave NOT_HERE when it lands
@@ -148,6 +149,62 @@ def test_the_shot_items_are_measured_by_the_metrics(av):
     assert not rows["i10_follows_its_tube_sh020"] and not rows["i11_match_sh020"]
     assert not rows["i11_shot_frame_sh020"] and not rows["i14_control_still_head_sh020"]
     assert av.shot_rows("sh020", {"errors": ["boom"]})[0][1] is False
+
+
+def _sim_runs(av, moved_off=0.0, other_changed=False, base_sha="x", vellum_errors=(), noise=False, apart_cm=None):
+    """accept_v04_sim.py's JSONs and npz for judge_sim: two frames, sim lock 4, other lock 7. noise: the first base run
+    has lock 7 another way (a base build is not byte-stable from run to run)."""
+    frames = [0, 1]
+
+    def row(f, mode):
+        r = {"frame": f, "output1": base_sha if mode in av.SIM_BASES else "x", "output2": "y", "output3": "z",
+             "per_lock": {"4": f"s{mode}{f}" if mode in ("moved", "vellum") else "s", "7": "o"}}
+        if noise and mode == "base":
+            r["output1"], r["per_lock"]["7"] = "noisy", "o2"
+        if base_sha != "x" and mode in av.SIM_BASES:
+            r["per_lock"]["7"] = "o-old"
+        if mode in ("moved", "vellum") and other_changed:
+            r["per_lock"]["7"] = "changed"
+        if mode != "base":
+            r.update(roots={"4": {"max_cm": 0.0, "p95_cm": 0.0}}, guides={"root_max_cm": 0.0, "prims": 1},
+                     tips={"4": [0.0, 0.0, 5.0 if mode in ("moved", "vellum") else 0.0]})
+            if mode in ("pass", "moved", "vellum"):
+                r.update(sim_following=1, centres_off_guide_cm=0.0)
+        return r
+    runs = {m: {"done": True, "errors": list(vellum_errors) if m == "vellum" else [], "sim_ids": [4],
+                "rows": [row(f, m) for f in frames], "frame_cook_s": {"median": 0.7, "max": 2.0}}
+            for m in av.SIM_MODES + ("time",)}
+    L = np.zeros((2, 5, 3))
+    npz = {m: {"frames": np.array(frames), "L4": L + (moved_off if m == "moved" else 0.0)}
+           for m in ("nosim", "pass", "moved", "vellum")}
+    if apart_cm is not None:                 # lock 7 sampled: nosim apart_cm off every base run
+        for m in av.SIM_BASES:
+            npz[m] = {"frames": np.array(frames), "O7": np.zeros((2, 4, 3))}
+        npz["nosim"]["O7"] = np.zeros((2, 4, 3)) + [apart_cm, 0.0, 0.0]
+    return runs, npz
+
+
+def test_the_sim_step_grades_item_12(av):
+    rows = {r[0]: r for r in av.judge_sim(*_sim_runs(av))}
+    assert set(rows) == set(av.SIM_ITEMS) and all(r[1] for r in rows.values()), [r for r in rows.values() if not r[1]]
+    assert rows["i12_sim_lock_follows_guide"][3]["p95_cm"] == 0.1          # plan section 7 item 12
+    bad = {r[0]: r[1] for r in av.judge_sim(*_sim_runs(av, moved_off=0.2, other_changed=True, base_sha="other",
+                                                         vellum_errors=["boom"]))}
+    assert not bad["i12_sim_lock_follows_guide"] and not bad["i12_other_locks"]
+    assert not bad["i12_no_sim_wired_equals_main"] and not bad["i12_vellum_smoke"]
+    assert not {r[0]: r[1] for r in av.judge_sim({}, {})}["i12_no_sim_wired_equals_main"]
+    noisy = {r[0]: r for r in av.judge_sim(*_sim_runs(av, noise=True))}
+    assert noisy["i12_no_sim_wired_equals_main"][1]                         # lock 7 as one of the base runs
+    assert noisy["i12_no_sim_wired_equals_main"][2]["base_runs_disagree_on_locks"] == ["7"]
+    near = {r[0]: r for r in av.judge_sim(*_sim_runs(av, base_sha="other", apart_cm=0.05))}
+    assert near["i12_no_sim_wired_equals_main"][1]                          # not byte-equal, within the noise
+    assert near["i12_no_sim_wired_equals_main"][2]["not_byte_equal_max_cm"] == {"7": 0.05}
+    far = {r[0]: r[1] for r in av.judge_sim(*_sim_runs(av, base_sha="other", apart_cm=0.3))}
+    assert not far["i12_no_sim_wired_equals_main"]
+    runs, npz = _sim_runs(av)
+    del runs["time"]
+    assert not {r[0]: r[1] for r in av.judge_sim(runs, npz)}["i12_frame_cook"]   # timed only by the run alone
+    assert not any(n.startswith("i12") for n in av.NOT_HERE)
 
 
 def test_what_the_shot_step_cannot_measure_stays_not_here(av):
