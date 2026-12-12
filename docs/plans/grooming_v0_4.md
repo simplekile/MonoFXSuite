@@ -1615,6 +1615,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   Lead's mouse demo again (cap remade at t184's keys): ring 2 up 60 px 18 -> 42 mm, a smooth dome; Shift + drag ring 3
   out at the silhouette 12 -> 12.7 cm (outward, off the scalp); part drawn in the accent over the cap; hint box
   "MONO Grooming Cap" with its keys (`report/cap_mouse_125.png`). All 4 confirmed. D3, D4: ◐ 124.
+  The user (2026-12-12): the shell becomes a LOFT, not tied to the scalp (rings of free points lofted into a surface;
+  a crown click still makes the first loft from the scalp; the scalp only guards and holds roots; cap and sheet one
+  model) with an X-mirror toggle. D3 stopped (124 keeps any D3 branch unmerged). 124 does D4 first, shell-type
+  agnostic (`grooming_shells.mesh()` + one layer function). Spec rewrite + 2-3 mockups: session 126
+  (`126 · DCC · Sửa spec shell theo loft`, local_3203d220). Trạng thái: D3 ○ stopped; D4 ◐ 124; loft spec ◐ 126.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
