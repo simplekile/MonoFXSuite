@@ -17,6 +17,7 @@ from tools.fx.grooming import cap_tool, config
 TOOL_CAP = "cap"
 DELETE_AGAIN = "Click Delete again to delete {name}; {locks} stay where they are, on no shell"
 NO_CAP_TOOL = "The Cap tool is not installed here (Houdini's viewer state): the shell list still works"
+TOOL_SCALP: dict[str, bool] = {}   # node path -> Display > Scalp as the artist had it, while a shell tool shows it
 
 
 class ShellsMixin:
@@ -147,6 +148,68 @@ class ShellsMixin:
         cap_tool.VIEW.picked = int(sid)
         self._cap_tool()
 
+    # ------------------------------------------------------------------ the scalp while a shell tool is on
+    def shell_tool_on(self) -> bool:
+        """Draw lock or a shell-making mode (the Cap tool, the sheet tool to come) is on for this node: they click on
+        the skin. The viewer state says (`shell_tool_on`, for any panel on the node), else this panel's own tool."""
+        if self.node is None:
+            return False
+        if getattr(self, "tool", None) == "draw":
+            return True
+        mod = self.points_state() if hasattr(self, "points_state") else None
+        fn = getattr(mod, "shell_tool_on", None) if mod is not None else None
+        try:
+            return bool(fn(self.node)) if fn is not None else False
+        except Exception:
+            return False
+
+    def sync_tool_scalp(self) -> bool:
+        """Lead 105 (2026-12-12): Display > Scalp shows by itself while a shell tool is on, and goes back to what the
+        artist had when it ends. A toggle meanwhile is the artist's: it holds and is what comes back (`set_overlay`).
+        Scalp X-ray is left alone. View only: the overlays' own drawing, no undo step, no node write. Kept by node
+        path (`TOOL_SCALP`), so two panels on one node hold it once. True when the scalp was drawn again."""
+        if self.node is None:
+            return False
+        try:
+            path = self.node_path()
+        except Exception:
+            return False
+        on = self.shell_tool_on()
+        o = getattr(self, "overlays", None) or {"scalp": False, "source": "off"}
+        if on and path not in TOOL_SCALP:
+            TOOL_SCALP[path] = bool(o.get("scalp"))
+            return False if o.get("scalp") else self._show_scalp(True)
+        if not on and path in TOOL_SCALP:
+            before = TOOL_SCALP.pop(path)
+            return False if bool(o.get("scalp")) == before else self._show_scalp(before)
+        return False
+
+    def tool_scalp_choice(self, value: bool) -> None:
+        """The artist toggled Display > Scalp: while a shell tool shows it, that is what comes back after."""
+        try:
+            path = self.node_path()
+        except Exception:
+            return
+        if path in TOOL_SCALP:
+            TOOL_SCALP[path] = bool(value)
+
+    def tool_scalp_drop(self) -> None:
+        """Another node: what the old one had is not put back on the new one."""
+        try:
+            TOOL_SCALP.pop(self.node_path(), None)
+        except Exception:
+            pass
+
+    def _show_scalp(self, value: bool) -> bool:
+        self.overlays = {**(getattr(self, "overlays", None) or {"scalp": False, "source": "off"}), "scalp": value}
+        if hasattr(self.view, "set_overlays"):
+            self.view.set_overlays(dict(self.overlays))
+        for ui, c in self._siblings():
+            c.overlays = dict(self.overlays)
+            if hasattr(ui, "set_overlays"):
+                ui.set_overlays(dict(self.overlays))
+        return self._draw_overlays()
+
     def _cap_tool(self) -> None:
         state = getattr(self.adapter, "points_state", None)
         if state is None and getattr(self.adapter, "__name__", "") == "apps.houdini.grooming_adapter":
@@ -163,4 +226,5 @@ class ShellsMixin:
             enter(self.node, cap_tool.VIEW.picked)
         except Exception as e:
             self._say(f"Cap tool: {e}", error=True)
+        self.sync_tool_scalp()
         self._shells_changed()

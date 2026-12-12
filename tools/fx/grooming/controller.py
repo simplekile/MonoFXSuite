@@ -283,6 +283,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
         self.paint_off()
         self.tool_reset()   # Edit points / Draw lock belonged to the old node
         self.focus_off()
+        if self.node is not None:
+            self.tool_scalp_drop()
         o = getattr(self, "overlays", None)
         if self.node is not None and o and (o["scalp"] or o["source"] != "off") and not self._siblings():
             self.overlays = {"scalp": False, "source": "off"}   # the old node's overlays go with it (unless shown elsewhere)
@@ -1573,6 +1575,8 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
         if self.node is None:
             return False
         self.overlays = {**getattr(self, "overlays", {"scalp": False, "source": "off"}), name: value}
+        if name == "scalp":
+            self.tool_scalp_choice(value)   # while a shell tool shows the scalp, the artist's pick comes back after
         if hasattr(self.view, "set_overlays"):
             self.view.set_overlays(dict(self.overlays))
         for ui, c in self._siblings():   # the drawables are one set a node: every panel on it says the same
@@ -2319,6 +2323,7 @@ class GroomController(ShellsMixin, ShadeMixin, MenusMixin, CellsMixin, SpineMixi
             return
         self.poll_paint()
         self.poll_spine()
+        self.sync_tool_scalp()          # Draw lock / the Cap tool ended in the viewport: the scalp as it was
         self.poll_overlays()
         if self._drag_origin is not None:
             # a slider is being dragged: its ticks change groom_data, and showing it again would rebuild

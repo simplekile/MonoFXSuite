@@ -3180,3 +3180,11 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Helen from clicks (t187 in the sandbox, a copy of t183's scene, Detect + Measure locks first as t183 did): crown
     click + 5 ring drags reach t184's keys; base p95 31.45 mm (t184 31.19), bangs 10.02 (9.69), within 0.5 mm. Before
     the measured shapes (Detect alone) the same cap read 29.5 / 8.9: compare caps on the spines t184 measured.
+- The scalp while a shell tool is on (lead 105, 2026-12-12; pytest `test_grooming_w1_panel.py`
+  `test_the_scalp_shows_while_a_shell_tool_is_on_and_goes_back_after`): Draw lock and the Cap tool (and any
+  shell-making mode after them) click on the skin, so Display > Scalp shows by itself while one is on
+  (`shells_panel.sync_tool_scalp`, run from the poll, a tool change and the Cap tool's entry; the state says
+  `grooming_points_state.shell_tool_on(node)`). When it ends the scalp goes back to what the artist had; a Scalp toggle
+  meanwhile is the artist's and is what comes back (`tool_scalp_choice`). Kept per node path in
+  `shells_panel.TOOL_SCALP`, so two panels on a node hold it once; a node change drops it. Scalp X-ray is not
+  touched. View only: the overlays' drawing, no undo step, no node write.
