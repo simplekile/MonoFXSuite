@@ -3285,7 +3285,13 @@ if (len(fo) > 0 && find(fo, %(lid)s) < 0) {
 
 
 VEX_SHADE_COLOR = """// Quick shade (t166): one hair colour, darker roots, lighter tips, a random per strand, the lock's (or group's)
-// colour mixed over it by the overlay. A point of a strand (packed prims and see-through ghosts keep their colour)
+// colour mixed over it by the overlay. A point of a strand (packed prims and see-through ghosts keep their colour).
+// t191: a strand with a colour ramp (prim shade_ramp, shade_ramp.to_flat) takes the ramp in place of the darker roots
+// and lighter tips; without one the lines are t166's, so an untouched groom keeps its colours to the bit
+vector _ramp_key(float ra[]; int i; vector hair) {
+    int o = 2 + i * 5;
+    return ra[o + 1] >= 0.5 ? set(ra[o + 2], ra[o + 3], ra[o + 4]) : hair * ra[o + 2];
+}
 int vtx = pointvertex(0, @ptnum);
 int pr = vertexprim(0, vtx);
 int nv = primvertexcount(0, pr);
@@ -3305,8 +3311,25 @@ float rd = prim(0, "shade_root_dark", pr);   if (rd < 0) rd = chf("../shade_root
 float rl = prim(0, "shade_root_len", pr);    if (rl < 0) rl = chf("../shade_root_len");
 float tl = prim(0, "shade_tip_light", pr);   if (tl < 0) tl = chf("../shade_tip_light");
 float rn = prim(0, "shade_random", pr);      if (rn < 0) rn = chf("../shade_random");
-c *= lerp(rd, 1.0, smooth(0.0, max(rl, 1e-3), u));
-c *= lerp(1.0, tl, u);
+float ra[] = prim(0, "shade_ramp", pr);
+if (len(ra) >= 12) {
+    int bl = int(ra[0]), n = int(ra[1]);
+    vector hair = c;
+    if (u <= ra[2]) c = _ramp_key(ra, 0, hair);
+    else if (u >= ra[2 + (n - 1) * 5]) c = _ramp_key(ra, n - 1, hair);
+    else {
+        int i = 0;
+        while (i < n - 2 && u >= ra[2 + (i + 1) * 5]) i++;
+        float pa = ra[2 + i * 5], pb = ra[2 + (i + 1) * 5];
+        float t = (u - pa) / max(pb - pa, 1e-6);
+        if (bl == 0) t = smooth(0.0, 1.0, t);
+        else if (bl == 2) t = 0.0;
+        c = lerp(_ramp_key(ra, i, hair), _ramp_key(ra, i + 1, hair), t);
+    }
+} else {
+    c *= lerp(rd, 1.0, smooth(0.0, max(rl, 1e-3), u));
+    c *= lerp(1.0, tl, u);
+}
 c *= 1.0 + (rand(sid * 13.37 + 0.5) - 0.5) * 2.0 * rn;
 v@Cd = lerp(c, lockc, chf("../shade_overlay"));
 """
@@ -3316,6 +3339,8 @@ VEX_SHADE_MATERIAL = """// Quick shade: one of SHADE_MATERIALS Principled hair m
 if (@primnum == 0) setdetailattrib(0, "gl_shadeopencurves", 1);
 v@shade_cd = {-1, -1, -1};
 f@shade_root_dark = -1; f@shade_root_len = -1; f@shade_tip_light = -1; f@shade_random = -1;
+float none[];
+f[]@shade_ramp = none;   // t191: the strand's colour ramp, [] = none (t166's profile)
 int mset = 0;
 if (primvertexcount(0, @primnum) < 2) return;
 if (hasprimattrib(0, "Alpha")) {
@@ -3336,10 +3361,24 @@ if (sp >= 0) {
         mset = prim(1, "shade_set", sp);
     }
 }
+// t191: the lock's own ramp (lock > group), else the node's (shade_ramp_node, parsed once by the detail wrangle)
+float ramp[];
+if (sp >= 0 && hasprimattrib(1, "shade_ramp")) ramp = prim(1, "shade_ramp", sp);
+if (len(ramp) == 0) ramp = detail(0, "shade_ramp_node");
+f[]@shade_ramp = ramp;
 int sid = prim(0, "id", @primnum);
 int b = min(int(floor(rand(sid * 7.31 + 0.17) * %(n)d)), %(n)d - 1);
 s@shop_materialpath = chs("mat_root") + (mset > 0 ? "s" + itoa(mset) + "_r" : "r") + itoa(b);
 """ % {"n": config.SHADE_MATERIALS}
+
+
+VEX_SHADE_RAMP_NODE = """// t191: the node's colour ramp (parm shade_ramp: the ramp's floats by spaces, shade_ramp.to_text), parsed once
+string t = chs("../%(parm)s");
+float r[];
+if (t != "") foreach (string w; split(t)) append(r, atof(w));
+if (len(r) < 12 || len(r) != 2 + int(r[1]) * 5) resize(r, 0);
+f[]@shade_ramp_node = r;
+""" % {"parm": config.SHADE_RAMP_PARM}
 
 
 def shade_value_expr(key: str, set_n: int = 0) -> str:
@@ -3362,12 +3401,14 @@ def shade_rough_expr(i: int, set_n: int = 0) -> str:
 def _shade_branch(sub, name, src, mats, spines):
     """Quick shade after a hair colouring wrangle: a material and the lock's Viewport color per strand, the colour
     per point, prim Cd off (the point colour is what the viewport draws), on a switch read only while `shade` is on."""
-    mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [src, spines])
+    node_ramp = _wrangle(sub, name + "_ramp_node", VEX_SHADE_RAMP_NODE, DETAIL, [src])   # t191
+    mat = _wrangle(sub, name + "_material", VEX_SHADE_MATERIAL, PRIM, [node_ramp, spines])
     root = hou.StringParmTemplate("mat_root", "Material path root", 1)
     mat.addSpareParmTuple(root)
     mat.parm("mat_root").setExpression('opfullpath("../%s") + "/hair_"' % mats.name(), hou.exprLanguage.Hscript)
     col = _wrangle(sub, name + "_color", VEX_SHADE_COLOR, POINT, [mat])
-    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [col], primdel="Cd shade_cd " + " ".join(config.SHADE_COLOR_KEYS))
+    clean = _node(sub, "attribdelete", name + "_no_prim_cd", [col], dtldel="shade_ramp_node",
+                  primdel="Cd shade_cd " + " ".join(config.SHADE_COLOR_KEYS + (config.SHADE_RAMP_KEY,)))
     sw = _node(sub, "switch", name + "_on", [src, clean])
     sw.parm("input").setExpression('ch("../%s")' % config.SHADE_PARM)
     return sw
@@ -5393,6 +5434,8 @@ PARM_HELP: dict[str, str] = {
                                "(view state).",
     **{k: INTERNAL + "Quick shade look: " + v[0].lower() + " (the panel's Shading tab, All locks)."
        for k, v in config.SHADE_LOOK.items()},
+    config.SHADE_RAMP_PARM: INTERNAL + "Quick shade look: the hair colour ramp from root to tip, as numbers (the "
+                            "panel's Shading tab, All locks; empty: darker roots and lighter tips).",
     **{config.shade_set_parm(k, n): INTERNAL + "Quick shade material set %d: %s of the groups / locks with this "
        "material (-1: the groom's; written with groom_data)." % (n, config.SHADE_LOOK[k][0].lower())
        for n in range(1, config.SHADE_SETS) for k in config.SHADE_MATERIAL_KEYS},
@@ -5697,6 +5740,9 @@ def _parm_templates() -> hou.ParmTemplateGroup:
             t = hou.FloatParmTemplate(pname, label, 1, default_value=(default,), min=lo, max=hi)
         t.hide(True)
         ptg.append(t)
+    ramp = hou.StringParmTemplate(config.SHADE_RAMP_PARM, "Hair color ramp", 1, default_value=("",))   # t191
+    ramp.hide(True)
+    ptg.append(ramp)
     for n in range(1, config.SHADE_SETS):   # t177: the material sets groups / locks take, -1 = the groom's value
         for key in config.SHADE_MATERIAL_KEYS:
             t = hou.FloatParmTemplate(config.shade_set_parm(key, n), "%s (set %d)" % (config.SHADE_LOOK[key][0], n), 1,

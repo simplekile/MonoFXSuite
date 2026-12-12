@@ -2949,6 +2949,37 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   - Thin locks: not this tool's round; 106 fixes them by hand.
   - GUI Houdini (2026-12-09): the HDA's `hair_mats` Principled materials shade the strands in the Vulkan viewport
     as ribbons with a live highlight, the lock colour over them.
+  - Color ramp, root to tip (t191, the user's pick B of three mockups, 2026-12-12; sandbox `tests/shade_ramp/`):
+    dyed, ombré, two-tone hair. View only, like the rest of the look: never in the hair, a key or the publish.
+    - Data (`shade_ramp.py`, pure Python): {"blend": smooth | linear | hard, "keys": 2-8 of {"pos", "mul"} (a
+      follow key: the lock's Hair color x mul, 0-3) or {"pos", "rgb"} (an own colour)}. `shade_ramp.clean` clamps,
+      sorts by pos, drops past 8, gives None under 2 keys. It replaces Root darkness / length + Tip lightness in the
+      panel only: with no ramp the network runs t166's two lines unchanged, so an untouched groom is byte-equal
+      (hython `accept_shade_ramp.py` r1: preview 468,712 and full 4,686,233 points, max diff 0.0). Hair color and Random stay.
+      `natural(rd, rl, tl)` is the classic profile as follow keys (within 0.12 of it), what the panel edits from
+      when a level has no ramp of its own; the parms `shade_root_dark` / `_len` / `shade_tip_light` stay for old scenes.
+    - Levels: lock > group > node, the WHOLE ramp (a lock's ramp replaces its group's, never key by key). A group /
+      lock keeps it in `shade_look["shade_ramp"]` (`config.SHADE_RAMP_KEY`, cleaned by `model.clean_shade_look`;
+      no schema bump, an older tool drops it). The node's is the hidden text parm `shade_ramp`
+      (`config.SHADE_RAMP_PARM`, `shade_ramp.to_text`), set by `adapter.set_shade_look(shade_ramp=)` in the same
+      undo group as the rest of the look; it refuses an unclean ramp before setting anything.
+    - Network: per lock the flat array (`to_flat`: blend, n, then pos, mode, a, b, c a key) as spine prim float array
+      `shade_ramp` ([] = the node's); `hair_shade_ramp_node` (detail wrangle) parses the parm once into
+      `shade_ramp_node`; `hair_shade_material` copies the lock's array or the node's to each strand; `VEX_SHADE_COLOR`
+      evaluates it at u when the strand has one (length >= 12), else t166's lines. Both names are deleted with prim
+      Cd, and are in `_KEY_SKIP_PARMS` / `_KEY_SKIP_ATTRIBS`. `shade_ramp.evaluate` mirrors the VEX (accept r2-r5:
+      within 1e-7 of Python on every point). u is still the vertex index share, as t166's look, not true arc length.
+    - Cost (Helen, hython, `--display 3`, 4.69 M points): shade branch 0.033 s without a ramp, 0.060 s with the
+      node's ramp on every strand; preview (469 k) 0.005 / 0.009 s. No lock regrown by any ramp edit (r7, P byte-equal).
+    - Panel (`ui_shade.RampRow`, in LOOK_GROUPS Hair between Hair color and Random): preset chips (Natural, Ombré,
+      Two-tone, Tips, Roots; the matching one is checked), a painted bar (`_RampBar`: a click adds a key, a handle
+      drags and writes once on release, Del removes, Left / Right nudge 0.01; handles hollow when inherited, the
+      picked one ACCENT, a BG_APP ring under each so it reads on a pale tip), one line a key (swatch menu: Follow Hair
+      color / hair presets / Custom…, place, "Hair color x" mul or "Own color", x remove, disabled at 2), blend
+      Smooth / Linear / Hard, the source ("set here", "from <group>", the classic words) and Reset. Narrow (compact)
+      the name sits above, so bar and keys take the row's width. Every edit is one undo step (`set_shade_ramp` /
+      `reset_shade_ramp`; All locks through `set_shade_look`); the same ramp writes nothing. The picked key is kept
+      on the view (`ui._ramp_picked`) across rebuilds.
 - Viewport color, `groom_data` schema 13 (the lead's OK, 2026-12-09; the v0.4 rig record moves to 14):
   - The override `viewport_color` [r, g, b] (0..1, clamped) is optional on a lock or a group, never on All locks.
   - It is inherited lock > group > none (`GroomData.resolve_viewport_color`). Absent means the groom's Hair color.

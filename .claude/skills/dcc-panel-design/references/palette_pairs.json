@@ -178,6 +178,10 @@
     {"label": "grooming v14 live: ticked box CHECK_FILL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "ui"},
     {"label": "Shells: kind icon ACCENT on SELECTED row", "fg": "#5b8cff", "bg": "#273352", "kind": "ui"},
     {"label": "Shells: lock count TEXT_LABEL on selected + hover", "fg": "#a3a3ae", "bg": "#2c395b", "kind": "text"},
-    {"label": "Shells: + Cap TEXT_PRIMARY on FLAT_HOVER", "fg": "#ededf0", "bg": "#2e2e36", "kind": "text"}
+    {"label": "Shells: + Cap TEXT_PRIMARY on FLAT_HOVER", "fg": "#ededf0", "bg": "#2e2e36", "kind": "text"},
+    {"label": "t191 ramp handle (set here) TEXT_PRIMARY on BG_APP", "fg": "#ededf0", "bg": "#111113", "kind": "ui"},
+    {"label": "t191 ramp handle (inherited) TEXT_META on BG_APP", "fg": "#8e8e98", "bg": "#111113", "kind": "ui"},
+    {"label": "t191 ramp handle (picked) ACCENT on BG_APP", "fg": "#5b8cff", "bg": "#111113", "kind": "ui"},
+    {"label": "t191 ramp key line TEXT_PRIMARY on SELECTED (picked key)", "fg": "#ededf0", "bg": "#273352", "kind": "text"}
   ]
 }

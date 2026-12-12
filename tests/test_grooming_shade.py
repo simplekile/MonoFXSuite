@@ -34,6 +34,7 @@ class ShadeAdapter(LayerAdapter):
         self.shade = False
         self.overlay = config.SHADE_OVERLAY_DEFAULT
         self.look = {k: v[1] for k, v in config.SHADE_LOOK.items()}
+        self.look[config.SHADE_RAMP_KEY] = None          # t191: the node's ramp, none
         self.look_calls: list[dict] = []
 
     def shade_on(self, node):
@@ -323,7 +324,7 @@ def test_reset_look_puts_every_default_back_in_one_call(app, prefs) -> None:
     c.set_shade_look(shade_rough=0.9, shade_color=(1.0, 0.0, 0.0))
     ui._fire("reset_shade_look")
     assert len(adapter.look_calls) == 2
-    assert adapter.look == {k: v[1] for k, v in config.SHADE_LOOK.items()}
+    assert adapter.look == {**{k: v[1] for k, v in config.SHADE_LOOK.items()}, config.SHADE_RAMP_KEY: None}
 
 
 def test_the_color_dropdown_names_a_preset(app, prefs) -> None:
