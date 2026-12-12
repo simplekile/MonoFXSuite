@@ -1,6 +1,7 @@
 """Hair shells, D1 (docs/plans/grooming_hair_shell_draw.md): `model.Shell` + schema 16 and `shells.py`'s geometry."""
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -121,9 +122,48 @@ def test_cap_heights_follow_the_profile():
     crown = P[0]
     cap = shells.CapMesh(crown, [[0, 23], [6, 18], [12, 15]], P, T)
     r = np.linalg.norm(P - crown, axis=1) * 100
-    assert np.allclose(cap.heights_mm(1.0), np.interp(r, [0, 6, 12], [23, 18, 15]))
+    assert np.allclose(cap.heights_mm(1.0), shells.profile_mm([[0, 23], [6, 18], [12, 15]], r))
     assert np.allclose(np.linalg.norm(cap.points(1.0) - P, axis=1) * 1000, cap.heights_mm(1.0))
     assert np.allclose(cap.heights_mm(0.5), cap.heights_mm(1.0) / 2)
+
+
+def test_the_profile_is_smooth_through_its_keys_and_never_overshoots():
+    keys = [[0, 23], [6, 42], [12, 15], [18, 41]]
+    r = np.linspace(-1, 25, 2601)
+    h = shells.profile_mm(keys, r)
+    for k in keys:
+        assert shells.profile_mm(keys, k[0]) == pytest.approx(k[1])
+    assert h.min() >= 15 - 1e-9 and h.max() <= 42 + 1e-9              # no overshoot past the keys
+    assert np.all(h[r <= 0] == 23) and np.all(h[r >= 18] == 41)          # flat before the crown key and past the last
+    slope = np.diff(h) / np.diff(r)
+    assert np.abs(np.diff(slope)).max() < 0.5                           # no kink at a key (linear: a jump of 8 mm/cm)
+
+
+HELEN_SCALP = Path(__file__).parent / "fixtures" / "grooming" / "helen_scalp_t183.npz"   # IN_SCALP of t183's scene
+
+
+def test_a_high_cap_on_helens_scalp_keeps_every_face_facing_out():
+    """The user's angular cap (lead 105, 2026-12-12, key 2 at 42 mm): Helen's scalp has ~1,100 sliver triangles, and
+    the cap pushed along its own vertex normals turned 72 faces over 0.001 cm2 inside out (644 of all)."""
+    f = np.load(HELEN_SCALP)
+    P, T = f["P"].astype(float), f["T"]
+    cap = shells.CapMesh((0.0, 1.722, 0.055), [[0, 23], [6, 42], [12, 15], [18, 41]], P, T, centre=f["centre"])
+    Q, TT = cap.points(1.0), cap.T
+    n0 = np.cross(P[TT[:, 1]] - P[TT[:, 0]], P[TT[:, 2]] - P[TT[:, 0]])
+    n1 = np.cross(Q[TT[:, 1]] - Q[TT[:, 0]], Q[TT[:, 2]] - Q[TT[:, 0]])
+    real = np.linalg.norm(n0, axis=1) / 2 * 1e4 > 0.001
+    assert ((n0 * n1).sum(1)[real] < 0).sum() == 0
+
+
+def test_the_drawn_cap_is_cut_finer_than_the_scalp_and_lies_on_it():
+    P, T = dome(n=8)
+    cap = shells.CapMesh(P[0], [[0, 23], [3, 42], [6, 15]], P, T, centre=(0.0, 1.62, 0.0))
+    Q, TT = cap.draw_mesh(1.0)
+    assert len(TT) > 4 * len(T)
+    e = np.linalg.norm(Q[TT[:, 1]] - Q[TT[:, 0]], axis=1) * 100
+    assert e.max() < 2 * shells.CAP_DRAW_EDGE_CM
+    tri, u, v, layer, off = cap.coords(Q[::7])
+    assert np.allclose(layer, 1.0, atol=1e-3) and not off.any()
 
 
 def test_cap_coordinates_round_trip_within_a_tenth_of_a_mm():

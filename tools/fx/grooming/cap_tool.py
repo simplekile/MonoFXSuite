@@ -29,6 +29,9 @@ HEIGHT_MAX_MM = 150.0
 KEY_GAP_CM = 1.0            # two keys never closer than this
 PX_PER_MM = 2.0             # a ring drag: this many px (x the UI scale) a mm
 RING_PICK_PX = 10.0         # a press within this of a ring (screen px x the UI scale) takes the ring
+RING_SLOPE_CM = 0.5         # a distance drag reads the ring's way on screen over this much of the scalp
+RING_SLOPE_MIN_PX = 2.0     # a ring moving less than this a cm on screen (seen edge on) does not follow the mouse
+RING_STEP_MAX_CM = 2.0      # nor more than this a mouse move
 PART_STEP_CM = 0.5          # a part stroke keeps a point every this much
 PART_WIDTH_CM = 1.5
 PART_DEPTH = shells.PART_DEPTH
@@ -47,9 +50,8 @@ def new_cap_keys(hairline_cm: float) -> list[list[float]]:
 
 
 def profile_at(keys, r_cm: float) -> float:
-    """The profile's height (mm) at a distance from the crown: linear between keys, flat past the last."""
-    ks = sorted(keys)
-    return float(np.interp(r_cm, [k[0] for k in ks], [k[1] for k in ks]))
+    """The profile's height (mm) at a distance from the crown: the cap's own curve (`shells.profile_mm`)."""
+    return float(shells.profile_mm(keys, float(r_cm)))
 
 
 def _sorted(keys) -> list[list[float]]:
@@ -105,50 +107,62 @@ def distance_cm(crown, point, cm_per_unit: float) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ rings
+RING_STEP_CM = 0.4          # a ring crossing a large scalp triangle gets a point every this much (it follows the dome)
+
+
 def ring_lines(cap: "shells.CapMesh", r_cm: float, layer: float = 1.0) -> list[np.ndarray]:
     """The cap's ring at a distance from the crown, at a layer: polylines (each (n, 3)) where the vertex distance field
-    crosses r_cm, traced over the scalp's triangles (marching triangles), on the cap's surface at that layer."""
-    P = cap.points(layer)
+    crosses r_cm, traced over the scalp's triangles (marching triangles) and placed on the cap by `cap.point`, a point
+    every RING_STEP_CM inside a triangle, so the ring bends with the dome (lifted at the scalp's vertices only it
+    kinked on every large triangle)."""
     r = cap.r_cm
     T = cap.T
     d = r[T] - r_cm                                     # (F, 3)
     segs = []
     for f in np.where((d.min(1) < 0) & (d.max(1) >= 0))[0]:
-        pts = []
+        ends = []
         for a, b in ((0, 1), (1, 2), (2, 0)):
             da, db = d[f, a], d[f, b]
             if (da < 0) != (db < 0):
                 w = da / (da - db)
-                pts.append((1 - w) * P[T[f, a]] + w * P[T[f, b]])
-        if len(pts) == 2:
-            segs.append(pts)
+                bary = np.zeros(3)
+                bary[a], bary[b] = 1 - w, w
+                ends.append(bary)
+        if len(ends) != 2:
+            continue
+        base = ends[0] @ cap.V[T[f]], ends[1] @ cap.V[T[f]]
+        n = max(1, int(np.ceil(np.linalg.norm(base[1] - base[0]) * cap.cm / RING_STEP_CM)))
+        s = np.linspace(0.0, 1.0, n + 1)[:, None]
+        B = (1 - s) * ends[0] + s * ends[1]
+        segs.append(cap.point(np.full(len(B), f), B[:, 1], B[:, 2], layer))
     return _chain(segs)
 
 
 def _chain(segs, tol: float = 1e-9) -> list[np.ndarray]:
-    """Join segments sharing ends into polylines."""
-    left = [list(map(np.asarray, s)) for s in segs]
+    """Join polylines sharing ends (each (k, 3), k >= 2) into longer ones."""
+    left = [np.asarray(s, float) for s in segs]
     out = []
     while left:
         line = left.pop()
         grown = True
         while grown:
             grown = False
-            for k, (a, b) in enumerate(left):
+            for k, seg in enumerate(left):
+                a, b = seg[0], seg[-1]
                 if np.linalg.norm(a - line[-1]) < tol:
-                    line.append(b)
+                    line = np.vstack([line, seg[1:]])
                 elif np.linalg.norm(b - line[-1]) < tol:
-                    line.append(a)
-                elif np.linalg.norm(a - line[0]) < tol:
-                    line.insert(0, b)
+                    line = np.vstack([line, seg[::-1][1:]])
                 elif np.linalg.norm(b - line[0]) < tol:
-                    line.insert(0, a)
+                    line = np.vstack([seg[:-1], line])
+                elif np.linalg.norm(a - line[0]) < tol:
+                    line = np.vstack([seg[::-1][:-1], line])
                 else:
                     continue
                 left.pop(k)
                 grown = True
                 break
-        out.append(np.array(line))
+        out.append(line)
     return out
 
 
@@ -159,6 +173,76 @@ def ring_handle(lines: Sequence[np.ndarray], eye) -> np.ndarray | None:
         return None
     P = np.array(pts)
     return P[int(np.argmin(np.linalg.norm(P - np.asarray(eye, float), axis=1)))]
+
+
+def _nearest_on(lines: Sequence[np.ndarray], m) -> tuple[float, np.ndarray] | None:
+    """(distance, point) of the polylines' point nearest m (2D), or None."""
+    best = None
+    for line in lines:
+        L = np.asarray(line, float)
+        if len(L) == 1:
+            L = np.vstack([L, L])
+        if len(L) < 2:
+            continue
+        a, b = L[:-1], L[1:]
+        ab = b - a
+        t = np.clip(((m - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+        q = a + t[:, None] * ab
+        d = np.linalg.norm(q - m, axis=1)
+        k = int(np.argmin(d))
+        if best is None or d[k] < best[0]:
+            best = (float(d[k]), q[k])
+    return best
+
+
+def ring_slope(cap: "shells.CapMesh", r_cm: float, mouse, project) -> tuple[np.ndarray, np.ndarray] | None:
+    """Where the ring at r_cm is on screen near `mouse` and which way it goes there as it grows: (its point in px, px a
+    cm). Read in 3D: the ring's point nearest the mouse on screen, moved along the scalp away from the crown and
+    projected, so it holds where rings crowd on screen (the head's side). `project(X)` -> (screen (n, 2), in front
+    (n,) bool)."""
+    lines = ring_lines(cap, float(r_cm), 1.0)
+    if not lines:
+        return None
+    X = np.concatenate(lines)
+    S, ok = project(X)
+    S, ok = np.asarray(S, float), np.asarray(ok, bool)
+    if not ok.any():
+        return None
+    d = np.where(ok, np.linalg.norm(S - np.asarray(mouse, float), axis=1), np.inf)
+    k = int(np.argmin(d))
+    tri, u, v, _layer, _off = cap.coords(X[k:k + 1])
+    base, N, _prof = cap._surf(tri, u, v)
+    out = base[0] - cap.crown
+    way = out - (out @ N[0]) * N[0]
+    if np.linalg.norm(way) < 1e-12:
+        return None
+    step = RING_SLOPE_CM / cap.cm * way / np.linalg.norm(way)
+    dr = (np.linalg.norm(base[0] + step - cap.crown) - np.linalg.norm(out)) * cap.cm
+    t2, u2, v2, _l, _o = cap.coords((base[0] + step)[None])               # that skin point, up on the cap
+    S2, ok2 = project(cap.point(t2, u2, v2, 1.0))
+    if not np.asarray(ok2, bool)[0] or abs(dr) < 1e-6:
+        return None
+    return S[k], (np.asarray(S2, float)[0] - S[k]) / dr
+
+
+def ring_slide(r_cm: float, last_mouse, mouse, slope) -> float:
+    """A distance drag's next ring distance: the ring moves by what the mouse moved along the ring's own way on screen
+    there (`slope(r, mouse)` -> (point px, px a cm) or None: `ring_slope`), so it stays under the hand wherever the
+    mouse is, off the scalp too. The first version took the skin point under the mouse, which sits below the lifted
+    ring: the ring jumped inward on the first move and stopped off the scalp (lead 105, 2026-12-12: ring 3 dragged 40
+    px out went 12 -> 11.4 cm)."""
+    m0, m = np.asarray(last_mouse, float), np.asarray(mouse, float)
+    if not np.all(np.isfinite(m)) or np.allclose(m, m0):
+        return float(r_cm)
+    got = slope(r_cm, m0)
+    if got is None:
+        return float(r_cm)
+    g = np.asarray(got[1], float)
+    g2 = float(g @ g)
+    if g2 < RING_SLOPE_MIN_PX ** 2:
+        return float(r_cm)
+    dr = float((m - m0) @ g) / g2
+    return float(max(0.0, r_cm + max(-RING_STEP_MAX_CM, min(RING_STEP_MAX_CM, dr))))
 
 
 def ring_under(rings_2d: Sequence[Sequence[np.ndarray]], mouse, px: float) -> int | None:
@@ -200,6 +284,21 @@ def part_from_stroke(points: Iterable, cm_per_unit: float, width_cm: float = PAR
         return None
     return {"points": [[float(c) for c in p] for p in kept], "width_cm": float(width_cm),
             "depth": min(1.0, max(0.0, float(depth))), "fade_layer": max(0.0, float(fade_layer))}
+
+
+PART_LIFT_MM = 2.0          # the part line is drawn this much over the cap (at the skin it was under the cap's fill)
+
+
+def part_line(cap: "shells.CapMesh", points, layer: float = 1.0, lift_mm: float = PART_LIFT_MM) -> np.ndarray:
+    """A part (or a stroke on the skin) as drawn: each point carried up to the cap at `layer` (into its groove when the
+    part is stored) and lift_mm over it, so it shows above the cap's fill (lead 105, 2026-12-12: drawn at the skin it
+    could not be seen)."""
+    X = np.asarray(points, float).reshape(-1, 3)
+    if not len(X):
+        return X
+    tri, u, v, _layer, _off = cap.coords(X)
+    _P, N, _prof = cap._surf(tri, u, v)
+    return cap.point(tri, u, v, layer) + N * (float(lift_mm) / 1000.0 * cap.cm / 100.0)
 
 
 def part_length_cm(part: dict | None, cm_per_unit: float) -> float:
@@ -311,6 +410,67 @@ def cap_properties(sh, cm_per_unit: float, data=None) -> list[tuple[str, str]]:
     return rows
 
 
+HUD_TITLE = "MONO Grooming"
+
+
+def hud_template(has_cap: bool, part_mode: bool = False) -> dict:
+    """The viewport's hint box while the Cap tool is on (it showed Edit points' keys, lead 105, 2026-12-12): what is
+    edited, the gestures, Done. Same row shape as `points_keys.hud_template`."""
+    if not has_cap:
+        return {"title": HUD_TITLE, "desc": "Cap: new cap", "icon": "SOP_sphere", "rows": [
+            {"id": "new", "label": "New cap: click its crown on the scalp", "key": "LMB"},
+            {"type": "divider"},
+            {"id": "esc", "label": "Done", "key": "esc"}]}
+    if part_mode:
+        return {"title": HUD_TITLE, "desc": "Cap: part", "icon": "SOP_sphere", "rows": [
+            {"id": "cap", "label": "Cap", "value": ""},
+            {"id": "part", "label": "Part", "value": ""},
+            {"type": "divider"},
+            {"id": "draw", "label": "Draw the part along the scalp", "key": "LMB drag"},
+            {"type": "divider"},
+            {"id": "off", "label": "Part off", "key": "P"},
+            {"id": "esc", "label": "Part off", "key": "esc"}]}
+    return {"title": HUD_TITLE, "desc": "Cap", "icon": "SOP_sphere", "rows": [
+        {"id": "cap", "label": "Cap", "value": ""},
+        {"id": "key", "label": "Ring", "value": ""},
+        {"id": "part", "label": "Part", "value": ""},
+        {"type": "divider"},
+        {"id": "height", "label": "Height: drag a ring up / down", "key": "LMB drag"},
+        {"id": "dist", "label": "Distance: Shift + drag a ring", "key": "LMB drag"},
+        {"id": "add", "label": "Add a key: click the scalp off the rings", "key": "LMB"},
+        {"id": "crown", "label": "Move the crown: Ctrl + click", "key": "LMB"},
+        {"id": "del", "label": "Remove the ring under the mouse", "key": "Del"},
+        {"id": "p", "label": "Part: the next drag", "key": "P"},
+        {"type": "divider"},
+        {"id": "esc", "label": "Done", "key": "enter / esc"}]}
+
+
+def hud_values(session: "CapSession | None", shell, cm_per_unit: float = 100.0) -> dict:
+    """The hint box's values for `hud_template(shell is not None, session.part_mode)`."""
+    if shell is None:
+        return {}
+    out = {"cap": shell.name,
+           "part": ("drag along the scalp" if session is not None and session.part_mode else
+                    (f"{part_length_cm(shell.part, cm_per_unit):.1f} cm" if shell.part else "none"))}
+    if session is None or not session.part_mode:
+        keys = session.keys_now(shell) if session is not None else sorted(shell.keys)
+        i = None
+        if session is not None:
+            i = session.drag["i"] if session.drag and "i" in session.drag else session.hover
+        out["key"] = key_text(*keys[i]) if i is not None and i < len(keys) else "hover a ring"
+    return out
+
+
+def prompt_text(has_cap: bool, part_mode: bool = False) -> str:
+    """The viewport's prompt line while the Cap tool is on."""
+    if not has_cap:
+        return "MONO Grooming: Cap. Click the crown of the new cap on the scalp; Esc ends"
+    if part_mode:
+        return "MONO Grooming: Cap, part. Drag along the scalp where the hair parts; P or Esc: part off"
+    return ("MONO Grooming: Cap. Drag a ring up or down for its height, Shift + drag for its distance; click the scalp "
+            "for a key, Ctrl + click moves the crown, P: part; Enter or Esc when done")
+
+
 def keys_problem(keys) -> str:
     """Why a set of keys cannot be stored ("" when it can): count, distances apart, finite values."""
     try:
@@ -331,8 +491,9 @@ def keys_problem(keys) -> str:
 __all__ = [
     "KEYS_MIN", "KEYS_MAX", "DEFAULT_HEIGHTS_MM", "HEIGHT_MAX_MM", "KEY_GAP_CM", "PX_PER_MM", "RING_PICK_PX",
     "new_cap_keys", "profile_at", "add_key", "remove_key", "move_key", "set_height", "drag_height", "distance_cm",
-    "ring_lines", "ring_handle", "ring_under", "part_from_stroke", "part_length_cm", "ShellView", "VIEW",
-    "layer_text", "key_text", "lock_count_text", "shell_rows", "cap_properties", "keys_problem",
+    "ring_lines", "ring_handle", "ring_under", "ring_slide", "ring_slope", "part_from_stroke", "part_length_cm", "ShellView", "VIEW",
+    "layer_text", "key_text", "lock_count_text", "shell_rows", "cap_properties", "keys_problem", "part_line",
+    "hud_template", "hud_values", "prompt_text",
 ]
 
 
@@ -344,8 +505,8 @@ class CapSession:
     undo step; a drag writes once, on release, and shows its keys meanwhile (`preview`).
 
       no cap picked:  click on the scalp = a new cap with its crown there;
-      a cap picked:   drag a ring up / down = that key's height; Shift + drag = its distance (where the mouse is on
-                      the scalp); click on the scalp off the rings = a key there; Ctrl + click = the crown moves there;
+      a cap picked:   drag a ring up / down = that key's height; Shift + drag = its distance (the ring follows the
+                      mouse on screen, `ring_slide`); click on the scalp off the rings = a key there; Ctrl + click = the crown moves there;
                       Del (a ring under the mouse) = that key goes; P = the next drag on the scalp is the part;
                       Enter / Esc = done."""
 
@@ -394,7 +555,7 @@ class CapSession:
         keys = sorted([list(k) for k in shell.keys])
         if i is not None:
             self.drag = {"kind": "distance" if shift else "height", "i": i, "y0": float(mouse[1]),
-                         "h0": keys[i][1]}
+                         "h0": keys[i][1], "r": keys[i][0], "m": (float(mouse[0]), float(mouse[1]))}
             self.preview = keys
             return self._act(message=key_text(*keys[i]))
         if skin_hit is None:
@@ -406,7 +567,9 @@ class CapSession:
         return self._act(("set_cap", {"shell_id": shell.id, "keys": new, "step": "keys",
                                       "what": f"key {i + 1} added"}))
 
-    def move(self, shell, mouse, skin_hit) -> dict:
+    def move(self, shell, mouse, skin_hit, slope=None) -> dict:
+        """A mouse move with the button down. `slope(r, mouse)`: where the ring at distance r is on screen near the
+        mouse and its px a cm (`ring_slope`), for a distance drag."""
         d = self.drag
         if d is None or shell is None:
             return self._act()
@@ -421,8 +584,11 @@ class CapSession:
         if d["kind"] == "height":
             up = float(mouse[1]) - d["y0"]                      # Houdini's y goes up: up = higher
             keys = set_height(keys, i, drag_height(d["h0"], -up, self.scale))
-        elif skin_hit is not None:
-            keys = move_key(keys, i, distance_cm(shell.crown, skin_hit, self.cm))
+        elif slope is not None:
+            d["r"] = ring_slide(d["r"], d["m"], mouse, slope)
+            d["m"] = (float(mouse[0]), float(mouse[1]))
+            keys = move_key(keys, i, d["r"])
+            d["r"] = min(max(d["r"], keys[i][0] - 0.05), keys[i][0] + 0.05)   # held at a neighbour: no slack to undo
         self.preview = keys
         return self._act(message=key_text(*keys[i]))
 

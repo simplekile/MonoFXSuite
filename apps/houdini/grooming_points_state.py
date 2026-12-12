@@ -1347,7 +1347,10 @@ class PointsTool(object):
             if self._viewer_state() != STATE:   # another state's HUD (`pk.hud_plan`): `show` puts ours up when back
                 self._hud_sent = None
                 return
-            template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
+            if _cap().on(self.node):
+                template = _cap().hud(self)[0]      # D2: the Cap tool's own rows (lead 105, 2026-12-12)
+            else:
+                template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note)
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
@@ -1369,6 +1372,9 @@ class PointsTool(object):
         if self.node is None or LIVE.get("state") is not self:
             return
         rec = pk.STATE
+        if _cap().on(self.node):
+            self._show_cap(rec)
+            return
         info = self._hud_locks()
         view = STATS.get("view") or {}
         values = pk.hud_values(rec, info, self.picks, view.get("strands") not in (None, "all"))
@@ -1388,7 +1394,20 @@ class PointsTool(object):
         # ending or an undo; Houdini raised KeyError 'locks' on every update: that template goes up first)
         # and only while the viewer runs this tool: its HUD is the current state's (the user's test, 2026-12-09:
         # sopview's HUD got the Edit rows' values, KeyError 'locks' on every show)
-        template, values, self._hud_sent = pk.hud_plan(self._viewer_state(), STATE, self._hud_sent, rec, values)
+        self._hud_send(rec, values)
+        self._show_toolbar(rec, info)
+        self._prompt(pk.status_text(rec, len(rec.lock_ids)))
+
+    def _show_cap(self, rec) -> None:
+        """D2: while the Cap tool is on, the hint box and the prompt line are its own (`grooming_cap_state.hud`); they
+        read Edit points' keys (lead 105, 2026-12-12)."""
+        want, values, prompt = _cap().hud(self)
+        self._hud_send(rec, values, want)
+        self._prompt(prompt)
+
+    def _hud_send(self, rec, values, want=None) -> None:
+        """The one place HUD values go out, by `pk.hud_plan` (the template first; `want`: another tool's rows)."""
+        template, values, self._hud_sent = pk.hud_plan(self._viewer_state(), STATE, self._hud_sent, rec, values, want)
         try:
             if template is not None:
                 self.scene_viewer.hudInfo(template=template)
@@ -1398,8 +1417,6 @@ class PointsTool(object):
             self._hud_sent = None           # not known what is on screen: the template goes up again first
             _note(traceback.format_exc())
         STATS["hud"] = values
-        self._show_toolbar(rec, info)
-        self._prompt(pk.status_text(rec, len(rec.lock_ids)))
 
     def _prompt(self, text: str) -> None:
         """t172 (the user: the status line flickers while Edit points is on): what the tool asks for goes on the line

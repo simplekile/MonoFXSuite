@@ -20,7 +20,7 @@ def test_add_key_takes_the_profile_height_and_refuses_a_fifth_or_a_close_one():
     got = ct.add_key(three, 9.0)
     assert got is not None
     ks, i = got
-    assert i == 2 and ks[2] == [9.0, 16.5]
+    assert i == 2 and ks[2] == [9.0, ct.profile_at(three, 9.0)] and 15.0 < ks[2][1] < 18.0
     assert ct.add_key(KEYS, 9.0) is None
     assert ct.add_key(three, 6.5) is None
 
@@ -153,11 +153,69 @@ def test_session_ring_drag_up_raises_its_key_and_writes_once_on_release():
     assert act["write"][1]["what"] == "key 2 23 mm" and s.preview is None
 
 
-def test_session_shift_drag_moves_the_key_to_where_the_mouse_is_on_the_scalp():
+def flat_rings(r):
+    """Screen rings for the session tests: the ring at r cm is the line y = 100 + 10 r (px)."""
+    return [np.array([[0.0, 100 + 10 * r], [200.0, 100 + 10 * r]])]
+
+
+def flat_slope(r, mouse):
+    """Those rings' slope: at the mouse's x, 10 px a cm up."""
+    return np.array([float(mouse[0]), 100 + 10 * r]), np.array([0.0, 10.0])
+
+
+def test_session_shift_drag_moves_the_key_by_what_the_mouse_moved_along_the_ring():
     s, cap = ct.CapSession(100.0), _cap()
-    s.press(cap, (50, 140), None, RINGS, shift=True)                      # ring 2 (12 cm)
-    s.move(cap, (60, 140), np.array([0.0, 1.7, 0.10]))                    # 10 cm from the crown
+    s.press(cap, (50, 220), None, [flat_rings(r) for r, _h in KEYS], shift=True)   # ring 3 (12 cm)
+    s.move(cap, (51, 219), None, flat_slope)                             # 1 px in: 0.1 cm, no jump
+    assert s.keys_now(cap)[2][0] == pytest.approx(11.9)
+    s.move(cap, (60, 200), np.array([0.0, 1.7, 0.03]), flat_slope)       # the skin under the mouse is not read
     assert s.release(cap)["write"][1]["keys"][2] == [10.0, 15.0]
+
+
+def test_session_shift_drag_is_held_between_the_neighbours_and_off_the_scalp_still_moves():
+    s, cap = ct.CapSession(100.0), _cap()
+    s.press(cap, (50, 220), None, [flat_rings(r) for r, _h in KEYS], shift=True)
+    for y in range(220, 320, 5):                                         # far out, the mouse past the head
+        s.move(cap, (50, y), None, flat_slope)
+    assert s.keys_now(cap)[2][0] == 17.0                                 # a cm short of key 4
+    for y in range(320, 300, -5):
+        s.move(cap, (50, y), None, flat_slope)
+    assert s.keys_now(cap)[2][0] < 17.0                                  # coming back moves it at once
+
+
+def test_a_ring_dragged_on_a_dome_stays_under_the_mouse():
+    """Lead 105's case (2026-12-12): ring 3 dragged OUT 40 px went IN. On a dome seen from the front, the ring's
+    rightmost point is grabbed and dragged out and down the dome's side; the ring ends within 3 px of the mouse, and
+    goes on moving when the mouse leaves the dome."""
+    P, T = dome()
+    keys = [[0, 23], [3, 18], [6, 15], [9, 20]]
+    s = ct.CapSession(100.0)
+    sh = model.GroomData().add_cap(list(P[0]), keys, "Cap")
+
+    def project(X):
+        X = np.atleast_2d(X)
+        return X[:, :2] * 2000.0, np.ones(len(X), bool)                  # front view, 20 px a cm, y up
+
+    def cap_now():
+        return shells.CapMesh(P[0], s.keys_now(sh), P, T, centre=(0.0, 1.62, 0.0))
+
+    def slope(r, m):
+        return ct.ring_slope(cap_now(), r, m, project)
+
+    def ring_2d(r):
+        return [project(line)[0] for line in ct.ring_lines(cap_now(), r, 1.0)]
+
+    grab = max((p for line in ring_2d(6.0) for p in line), key=lambda p: p[0])
+    s.press(sh, tuple(grab), None, [ring_2d(r) for r, _h in keys], shift=True)
+    out = grab + np.array([23.4, -18.9])                                  # 30 px out and down the dome's side
+    for k in range(1, 9):
+        s.move(sh, tuple(grab + (out - grab) * k / 8), None, slope)
+    assert s.keys_now(sh)[2][0] > 6.8
+    assert ct._nearest_on(ring_2d(s.drag["r"]), out)[0] < 3.0
+    r1 = s.drag["r"]
+    for k in range(1, 6):                                                 # on, off the dome's side
+        s.move(sh, tuple(out + np.array([6.0 * k, -4.0 * k])), None, slope)
+    assert s.drag["r"] > r1 + 0.3
 
 
 def test_session_a_drag_that_changes_nothing_writes_nothing():
@@ -206,3 +264,38 @@ def test_session_esc_cancels_a_drag_then_part_mode_then_leaves():
     assert not s.key(cap, "esc")["exit"] and not s.part_mode
     assert s.key(cap, "esc")["exit"]
     assert s.key(cap, "x") is None
+
+
+# ------------------------------------------------------------------------------------------------ lead 105's four
+def test_the_hint_box_is_the_cap_tools_own():
+    """It read "Edit points: pick locks" while the Cap tool was on (lead 105, 2026-12-12)."""
+    s, cap = ct.CapSession(100.0), _cap()
+    t = ct.hud_template(True)
+    labels = " ".join(r.get("label", "") for r in t["rows"])
+    assert t["desc"] == "Cap" and "Shift + drag a ring" in labels and "pick locks" not in labels.lower()
+    v = ct.hud_values(s, cap)
+    assert v["cap"] == "Cap" and v["part"] == "none" and v["key"] == "hover a ring"
+    s.hover_at(cap, RINGS, (50, 141))
+    assert ct.hud_values(s, cap)["key"] == "12 cm from the crown, 15 mm"
+    assert set(v) <= {r["id"] for r in t["rows"] if "id" in r}
+    s.key(cap, "p")
+    tp = ct.hud_template(True, True)
+    assert tp["desc"] == "Cap: part" and set(ct.hud_values(s, cap)) <= {r["id"] for r in tp["rows"] if "id" in r}
+    assert ct.hud_template(False)["desc"] == "Cap: new cap" and ct.hud_values(s, None) == {}
+    assert "crown of the new cap" in ct.prompt_text(False) and "Shift + drag" in ct.prompt_text(True)
+    assert "part" in ct.prompt_text(True, True)
+
+
+def test_the_part_line_is_drawn_over_the_cap_not_at_the_skin():
+    """After P + a drag no part showed (lead 105, 2026-12-12): it was drawn at the skin, under the cap's fill."""
+    P, T = dome()
+    keys = [[0, 23], [3, 18], [6, 15], [9, 20]]
+    stroke = [P[0] + np.array([0.0, 0.0, 0.01 * k]) for k in range(5)]
+    part = ct.part_from_stroke(stroke, 100.0)
+    for p in (None, part):                                   # while drawn (no part yet) and once stored (its groove)
+        cap = shells.CapMesh(P[0], keys, P, T, part=p, centre=(0.0, 1.62, 0.0))
+        L = ct.part_line(cap, stroke)
+        tri, u, v, layer, off = cap.coords(L)
+        _S, _N, prof = cap._surf(tri, u, v)
+        over_mm = (layer - 1.0) * prof
+        assert np.allclose(over_mm, ct.PART_LIFT_MM, atol=0.05) and not off.any()
