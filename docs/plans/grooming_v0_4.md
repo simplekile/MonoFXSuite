@@ -1159,7 +1159,7 @@ lesson: "files do not overlap" was wrong once).
 | **W4b Blender import** | ✅ 69779ec (089) | "Import MONO hair rig" operator (makes the texturing map render-active, S-UV item 2), bpy-free logic, `blender -b` check, re-import keeps keys; the anim cache writes `groom_id` of a MONO rig mesh as one `vertex` primvar named `groom_id` (P5 after S-ORDER), never as `st` | `tools/fx/monofx_pipeline_blender/...` (new `hair_rig_import*.py`, Rig panel row; `anim_usd_cache_exporter.py` / `_mesh_writer.py`) | M (3) | S-SKEL, P3, P4 | W1, W2, W3 |
 | **W5 Shot** | ✅ 15f63ce (#141), item 8 24bead7 (#142); P7 bang zone còn tạm | match, spine + section per ring, roots on the scalp, per-lock report, old-path switch, Cache shot (per S-SHOT pick) and the loader reading it | `build_hda.py` (shot net), `grooming_adapter.py`, `logic.py`; loader only if S-SHOT picks a new layout | L (5) | W2, S-ORDER, S-SHOT, S-ROOT, S-ANIM, P5, P6, P7, P13 | W4b; after W3 merged for `build_hda.py` |
 | **W5b Render-time deform** | ⏹ dừng (the user, 2026-12-13): giữ cache; spike (1) ✅ 8ce12a89; spike ✅ bc04075 (t156) | 1) finish the spike: Maximum Points 8-16 (capture size, match), motion blur, XPU, Goat, edited / drawn locks, render time and memory; 2) Publish writes the per-lock capture, the groom split per hair-mesh prim and the hair mesh rest; 3) MonoFX Loader: `rest` on the anim's hair mesh + Configure Guide Deform, a switch "Deform at render / Cache" (Cache by default until a real shot render is approved), falls back to the cache when the anim's point count changes or a lock cannot follow | sandbox (1); `grooming_adapter.py` (publish), `build_hda.py` (capture), `tools/fx/anim_loader/` + `anim_loader_adapter.py` (3) | S (1) + M (2) + M (2) | (1) none; (2)-(3) the user's go after (1); W5 if the made mesh is the deformer | W1-W4 |
-| **W6 Sim fallback** | ◐ 132 | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
+| **W6 Sim fallback** | ◐ PR #143 (132) | Motion per lock, output 4 / input 5, follow sim guides | `build_hda.py`, `grooming_adapter.py`, A5 Properties | M (2) | W5, P11 | — |
 | **W7 Acceptance** | ◐ khung ✅ 19b6b9e (086, item 1 42/42); lớn dần theo wave | `tests/houdini/grooming/accept_v04.py` (`--eq-base`, KNOWN list), grooming-check shot metrics (`qc_metrics.py`: tube follow, root on scalp, stretch, joint turn), control and fault runs | tests, skill `grooming-check` scripts | M (3), grown wave by wave | each wave's items | all |
 | **W8 Check** | ○ | independent checker on another model; at most 2 fix rounds; GUI real-input pass at UI 1.0 / 1.5 on the secondary monitor (only with the user's yes) | — | check M (2), fixes M (3) | W1-W7 merged | — |
 | **W9 User look, release** | ○ | flipbooks of sh020 / sh025 (transfer anim and Blender anim), the rig in Blender, a short GUI try; `release.ps1` | — | S | W8 | — |
@@ -1803,6 +1803,12 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-13, W5b stopped, the cache stays (the user: "Dừng W5b, giữ cache").** Steps 2-3 are not built; the per-frame
   cache (W5's Cache shot) is the only shot path. The spike doc comes onto this lead branch from 8ce12a89.
 - **2026-12-13, 131 archived (the user).**
+- **2026-12-13, W6 PR #143 (132, 580a8b0e).** Lock Motion (Rig mesh | Houdini sim) in Properties › Settings › SHOT,
+  one undo step; output 4 "Sim guides" (rest + follow of the sim locks), input 4 "Sim guides" read back. pytest 2729;
+  accept_v04 i12 on sh025 7/7: unwired = main on outputs 1-3 over 46 frames, other locks byte-equal, hook pass-through
+  ≤ 0.0091 cm, bent guide p95 0.0047 cm, tiny Vellum p95 0.0046 cm, roots 0.0 cm, frame cook median 0.76 s. Found:
+  main's cold sh025 cook is not byte-stable (lock 40 two ways in 1 of 4 runs), so i12 grades lock by lock against 3 main
+  runs. Grabs t198_w6/grabs/motion (400 / 760 px) shown to the user. Trạng thái: W6 ◐ PR #143.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
