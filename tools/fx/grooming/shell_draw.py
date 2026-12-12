@@ -16,6 +16,7 @@ What a stroke does (`ShellStroke`):
   stroke follows it, and the root ramp rises from the skin to the shell over Rise = max(2 cm, 1.5 x the height there) as a
   smoothstep along the skin's normal; no point is left under the scalp + `GUARD_MM` (the scalp is the guard).
 - `ribbon`: the live lock while dragging (P2), a strip of its width and taper along the fitted curve.
+- `PenLock` (P3's Pen): the lock clicked handle by handle, each click one handle as it is kept (no refit).
 """
 from __future__ import annotations
 
@@ -408,4 +409,182 @@ def status_text(n_handles: int, length_cm: float, shell: str, layer: str, past: 
         parts.append("past the edge")
     if skin_from:
         parts.append(f"skin from {skin_from}")
+    return ", ".join(parts)
+
+
+# ----------------------------------------------------------------------------------------------------- the pen
+PEN_GRAB_PX = 10         # a press within this many px of a placed handle grabs it (move, Ctrl + click removes)
+PEN_DOUBLE_S = 0.35      # two presses within this and PEN_GRAB_PX of each other are a double-click (finish)
+
+
+class PenLock:
+    """Pen (spec P3, the user's pick A of three mockups, 2026-12-12): a lock clicked handle by handle, each click one
+    handle of the lock as it is drawn (no refit: the lock's curve runs through exactly these handles).
+
+    - The first click is the root, by D4's root rule (`ShellStroke.root_at`): where the click's ray meets the scalp
+      seen through the picked shell; a click that misses the shell but meets the scalp roots there.
+    - Each later click lands where its ray meets the picked shell at its layer, else another shown shell, else past
+      the edge on the view plane through the handle before it (`past_step`), as a stroke does.
+    - `set_surfaces` (- / + in Draw): the handles placed so far stay, the next ones land on the new layer.
+    - `move(k, ...)` lands handle k again by the same rule; `remove(k)` / `remove_last()`; the root goes only last.
+    - `handles()`: the handles with the guard (no handle but the root under the scalp + GUARD_MM).
+    """
+
+    def __init__(self, picked: Surface, scalp: Surface, shown=(), cm_per_unit: float = 100.0,
+                 guard_mm: float = GUARD_MM) -> None:
+        self.scalp = scalp
+        self.cm = float(cm_per_unit)
+        self.guard = float(guard_mm) * shells.unit_per_mm(self.cm)
+        self.surfaces: list = []
+        self.set_surfaces(picked, shown)
+        self.P: list = []        # the handles as clicked (node space)
+        self.N: list = []        # the normal where each landed
+        self.where: list = []    # "root", a surface's name, or "past"
+
+    def set_surfaces(self, picked: Surface, shown=()) -> None:
+        self.surfaces = [picked] + [s for s in shown if s is not picked]
+
+    def __len__(self) -> int:
+        return len(self.P)
+
+    # -- where a click lands
+    def land(self, origin, direction, k: int):
+        """(point, normal, where) for handle k from a click's ray, or None (nothing under the click)."""
+        if k == 0:
+            return self._root(origin, direction)
+        for s in self.surfaces:
+            got = s.hit(origin, direction)
+            if got is not None:
+                return np.asarray(got[0], float), np.asarray(got[1], float), s.name
+        if not self.P:
+            return None
+        ref = self.P[min(k, len(self.P)) - 1]
+        q = past_step(ref, origin, direction)
+        if q is None:
+            return None
+        return q, np.asarray(self.N[min(k, len(self.N)) - 1], float), "past"
+
+    def _root(self, origin, direction):
+        s = ShellStroke(self.surfaces[0], self.scalp, (), self.cm)
+        if s.start(origin, direction):
+            under = self.scalp.closest(s.P[0])[0][0]
+            root = s.root_at(under)
+        else:
+            got = self.scalp.hit(origin, direction)
+            if got is None:
+                near = self.scalp.nearest_to_ray(origin, direction)
+                if near is None or near[1] * self.cm > ROOT_RAY_NEAR_CM:
+                    return None
+                got = (near[0], None)
+            root = np.asarray(got[0], float)
+        _foot, n, _inside = self.scalp.closest(root)
+        return np.asarray(root, float), np.asarray(n[0], float), "root"
+
+    # -- the gestures
+    def click(self, origin, direction) -> bool:
+        """The next handle (the first: the root); False when nothing lies under the click or the lock is full."""
+        if len(self.P) >= config.HANDLES_MAX:
+            return False
+        got = self.land(origin, direction, len(self.P))
+        if got is None:
+            return False
+        self.P.append(got[0])
+        self.N.append(got[1])
+        self.where.append(got[2])
+        return True
+
+    def move(self, k: int, origin, direction) -> bool:
+        if not 0 <= k < len(self.P):
+            return False
+        got = self.land(origin, direction, k)
+        if got is None:
+            return False
+        self.P[k], self.N[k], self.where[k] = got
+        return True
+
+    def remove(self, k: int) -> bool:
+        """Handle k goes; the root only when it is the last one left."""
+        if not 0 <= k < len(self.P) or (k == 0 and len(self.P) > 1):
+            return False
+        for a in (self.P, self.N, self.where):
+            del a[k]
+        return True
+
+    def remove_last(self) -> bool:
+        return self.remove(len(self.P) - 1)
+
+    def nearest(self, screen_pts, at, px: float = PEN_GRAB_PX):
+        """The handle whose screen position (`screen_pts`, one (x, y) a handle) lies within `px` of `at`, else None."""
+        best, kbest = px, None
+        for k, (x, y) in enumerate(screen_pts):
+            d = float(np.hypot(x - at[0], y - at[1]))
+            if d <= best:
+                best, kbest = d, k
+        return kbest
+
+    # -- the lock
+    def handles(self, extra=None) -> np.ndarray:
+        """The handles, `extra` (the cursor's landing) after them, every one but the root lifted onto the scalp +
+        GUARD_MM where it lies lower over the scalp (the guard)."""
+        H = [np.asarray(p, float) for p in self.P] + ([np.asarray(extra, float)] if extra is not None else [])
+        if not H:
+            return np.zeros((0, 3))
+        return self._guard(np.array(H))
+
+    def _guard(self, H) -> np.ndarray:
+        H = np.array(H, float)
+        if len(H) > 1:
+            foot, n, inside = self.scalp.closest(H[1:])
+            h = np.einsum("ij,ij->i", H[1:] - foot, n)
+            low = inside & (h < self.guard)
+            H[1:] = np.where(low[:, None], foot + n * self.guard, H[1:])
+        return H
+
+    def normals(self, extra_normal=None) -> np.ndarray:
+        N = [np.asarray(n, float) for n in self.N] + ([np.asarray(extra_normal, float)] if extra_normal is not None
+                                                     else [])
+        return np.array(N) if N else np.zeros((0, 3))
+
+    def length_cm(self, H=None) -> float:
+        H = self.handles() if H is None else np.asarray(H, float)
+        if len(H) < 2:
+            return 0.0
+        C = np.asarray(logic.curve_points(H), float)
+        return float(np.linalg.norm(np.diff(C, axis=0), axis=1).sum() * self.cm)
+
+    def dip_mm(self, H=None) -> float:
+        """How far the curve through the handles dips under the scalp at most, mm (0 = nowhere), over the scalp only
+        (past the hairline nothing is under)."""
+        H = self.handles() if H is None else np.asarray(H, float)
+        if len(H) < 2:
+            return 0.0
+        C = np.asarray(logic.curve_points(H), float)[1:]
+        foot, n, inside = self.scalp.closest(C)
+        h = np.einsum("ij,ij->i", C - foot, n)
+        under = -h[inside]
+        return float(max(under.max(), 0.0) * shells.mm_per_unit(self.cm)) if len(under) else 0.0
+
+    def finish(self) -> dict:
+        """{"handles", "past" (handles past an edge), "length_cm", "dip_mm"}; needs the root and one handle."""
+        if len(self.P) < 2:
+            raise ValueError("a pen lock needs the root and at least one handle")
+        H = self.handles()
+        return {"handles": H, "past": int(sum(w == "past" for w in self.where)), "length_cm": self.length_cm(H),
+                "dip_mm": self.dip_mm(H)}
+
+    def twin(self, H) -> np.ndarray:
+        """The Mirror X twin of handles H: x -> -x, held by the guard. Not put back onto a surface: a Mirror X shell
+        and its twin (`model.mirror_shell`) are exact mirrors, so each mirrored handle already lies on the twin at its
+        own layer (projected onto the layer in hand, handles placed before a - / + moved 5 mm, t195)."""
+        return self._guard(np.asarray(H, float) * np.array([-1.0, 1.0, 1.0]))
+
+
+def pen_text(n_handles: int, length_cm: float, shell: str, layer: str, past: int = 0) -> str:
+    """The status line while placing: "Pen: 5 handles, 18.4 cm, on Cap 1 +1, 5 mm" ("root first" before any)."""
+    if n_handles == 0:
+        return f"Pen on {shell} {layer}: click the root".strip()
+    parts = [f"Pen: {n_handles} handle" + ("s" if n_handles != 1 else ""), f"{length_cm:.1f} cm",
+             f"on {shell} {layer}".strip()]
+    if past:
+        parts.append(f"{past} past the edge")
     return ", ".join(parts)

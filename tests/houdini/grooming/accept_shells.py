@@ -2,9 +2,11 @@
 D2's cap and t184's two back sheets opens as schema 17 lofts, measured against section 12), D2 (`cap`: a seeded cap,
 its keys set as the D2 Cap tool did, each one undo step; built as a loft), L2 (`tool`: the Shell tool's every gesture
 through the viewer state's own handlers, one undo step each) and D4 (`draw`: Draw on the cap after the Shell tool
-stored its points, hair_bang_11 traced on screen; on the crown click's dome since 2026-12-12).
+stored its points, hair_bang_11 traced on screen; on the crown click's dome since 2026-12-12) and P3's Pen (`pen`:
+every gesture through `grooming_shell_draw_state`'s own handlers, one undo step a lock with its Mirror X twin, and
+hair_bang_11 traced by 7 clicks).
 
-    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw]
+    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw,pen]
 
 <scene> is a copy of the Helen grooming scene in the sandbox (t183's `helen_t183.hiplc`). Writes <out_dir>/accept.json
 ({item, pass, value, limit} per check, `passed`). Read the JSON, not the exit code.
@@ -30,7 +32,7 @@ sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
 ONLY = (set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv
-        else {"loft", "cap", "undo", "ops", "tool", "draw"})
+        else {"loft", "cap", "undo", "ops", "tool", "draw", "pen"})
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -897,6 +899,246 @@ if "draw" in ONLY:
                   "scalp, one undo step")
             hou.undos.performUndo()
     ga.draw_lock = real_draw
+    pk.update(tool=pk.TOOL_SELECT)
+
+# ------------------------------------------------------------------------------------------------ pen (P3)
+if "pen" in ONLY:
+    # P3 Pen (the user's pick A, 2026-12-12): a lock clicked handle by handle on the crown click's dome, through the
+    # Draw tool's own handlers (`grooming_shell_draw_state.mouse` / `pen_key` / `pen_finish` / `pen_cancel` / `step`)
+    # with a stand-in for the viewer state: a perspective camera, each mouse ray from the eye through its pixel.
+    from apps.houdini import grooming_points_state as ps, grooming_shell_draw_state as sds
+    from tools.fx.grooming import points_keys as pk, shell_draw as sd
+
+    said = []
+    ps._say = lambda text, important=False: said.append(text)
+    ps._keep_selected = lambda n: ""
+    sds.redraw = lambda state: None
+    P0s, _T0s = gs.scalp_mesh(node)
+    MID = (P0s.min(0) + P0s.max(0)) / 2
+    F = 1500.0
+
+    def camera(rot=(0, 0, 0), dist=0.55, eye=None):
+        R3 = np.array(hou.hmath.buildRotate(hou.Vector3(*rot)).asTupleOfTuples())[:3, :3]
+        if eye is None:
+            eye = MID + np.array([0.0, 0.0, 1.0]) @ R3 * dist
+            fwd, right, up = -(np.array([0, 0, 1.0]) @ R3), np.array([1.0, 0, 0]) @ R3, np.array([0, 1.0, 0]) @ R3
+        else:                                   # from `eye` towards the crown (a view from above)
+            fwd = np.asarray(CROWN, float) - eye
+            fwd /= np.linalg.norm(fwd)
+            right = np.cross(fwd, [0.0, 0.0, -1.0])
+            right /= np.linalg.norm(right)
+            up = np.cross(right, fwd)
+        # node space -> px as `pv.project` reads it (row vectors, x' = (v.right) F, w = v.fwd)
+        M = np.zeros((4, 4))
+        M[:3, 0], M[:3, 1], M[:3, 3] = right * F, up * F, fwd
+        M[3, 0], M[3, 1], M[3, 3] = -(eye @ right) * F, -(eye @ up) * F, -(eye @ fwd)
+        return eye, M
+
+    class PenStub:
+        def __init__(self, rot=(0, 0, 0), eye=None):
+            self.node, self.unit, self.cur, self.shell_live = node, U, None, {}
+            self.eye, self.M = camera(rot, eye=eye)
+            self.pen_lock = None
+
+        def _matrix(self):
+            return self.M, (2000, 2000)
+
+        def _write(self, step, fn, c=None):
+            return fn()
+
+        def redraw(self, stroke=None):
+            pass
+
+        def px(self, X):
+            v = np.asarray(X, float) - self.eye
+            f = self.M[:3, 3]
+            return float((v @ self.M[:3, 0]) / (v @ f)), float((v @ self.M[:3, 1]) / (v @ f))
+
+        def ray(self, xy):
+            right, up, fwd = self.M[:3, 0] / F, self.M[:3, 1] / F, self.M[:3, 3]
+            d = fwd + right * xy[0] / F + up * xy[1] / F
+            return self.eye, d / np.linalg.norm(d)
+
+    def press(st, X, ctrl=False):
+        xy = st.px(X)
+        return sds.mouse(st, True, xy[0], xy[1], *st.ray(xy), ctrl=ctrl)
+
+    def release(st, X):
+        xy = st.px(X)
+        sds.mouse(st, False, xy[0], xy[1], *st.ray(xy))
+
+    def click(st, X, ctrl=False):
+        press(st, X, ctrl)
+        release(st, X)
+        st.pen_press = None                  # the script's clicks come fast: never a double-click unless asked
+
+    def drag(st, A, B, n=6):
+        press(st, A)
+        for t in np.linspace(0, 1, n)[1:]:
+            xy = st.px(A + (B - A) * t)
+            sds.mouse(st, True, xy[0], xy[1], *st.ray(xy))
+        release(st, B)
+        st.pen_press = None
+
+    def heights_mm(P):
+        foot, n, inside = scalp.closest(np.asarray(P, float))
+        return np.einsum("ij,ij->i", np.asarray(P) - foot, n) * U * 10.0, inside
+
+    def new_locks(fn):
+        ids0 = {lk.id for lk in ga.read_data(node).locks}
+        before = labels()
+        out = fn()
+        after = labels()
+        added = after[: len(after) - len(before)]
+        return out, [lk for lk in ga.read_data(node).locks if lk.id not in ids0], added
+
+    sid = ga.add_cap(node, CROWN)["id"]
+    sh = ga.read_data(node).shell(sid)
+    ct.VIEW.picked, ct.VIEW.show, ct.VIEW.hidden, ct.VIEW.layers = sid, True, set(), {sid: 0.0}
+    pk.update(tool=pk.TOOL_DRAW, pen=False)
+    scalp = sds.scalp_surface(node)
+    st = PenStub(eye=np.asarray(CROWN, float) + np.array([0.0, 0.6, 0.05]))     # from above
+    cap0 = sd.layer_surface(gs.mesh(node, sid), 0.0)
+
+    def on_cap(x, z, layer=0.0):
+        """The cap's point straight above (x, z) at a layer (node space, metres)."""
+        surf = sd.layer_surface(gs.mesh(node, sid), layer)
+        got = surf.hit(np.array([x, 3.0, z]), np.array([0.0, -1.0, 0.0]))
+        return got[0]
+
+    # P on, the HUD
+    sds.pen_key(st, "toggle")
+    C.add("pen_p_turns_it_on", pk.STATE.pen and pk.hud_template(pk.TOOL_DRAW, shell=sh.name, pen=True)["desc"]
+          == f"Draw lock: Pen on {sh.name}", {"pen": pk.STATE.pen, "mirror": sh.mirror}, "pen on, the HUD's Pen rows")
+    # a lock on the left side: 5 clicks (root + 4), Ctrl + click removes the third, Backspace the last, a drag moves
+    # the second, + steps the layer before the last two clicks; Enter draws it and its twin in one undo step
+    xs = [(0.035, 0.07), (0.045, 0.05), (0.055, 0.03), (0.062, 0.01), (0.068, -0.01)]
+    root_x = np.array([xs[0][0], 0.0, xs[0][1]])
+    root_skin = scalp.hit(np.array([root_x[0], 3.0, root_x[2]]), np.array([0.0, -1.0, 0.0]))[0]
+    pts = [root_skin] + [on_cap(x, z) for x, z in xs[1:]]
+    for X in pts:
+        click(st, X)
+    n5 = len(st.pen_lock or ())
+    click(st, pts[2], ctrl=True)                                    # Ctrl + click: the third handle goes
+    n4 = len(st.pen_lock)
+    sds.pen_key(st, "back")                                         # Backspace: the last goes
+    n3 = len(st.pen_lock)
+    moved_to = on_cap(0.05, 0.045)
+    drag(st, pts[1], moved_to)                                      # drag the second handle
+    moved = float(np.linalg.norm(np.asarray(st.pen_lock.P[1]) - moved_to) * U)
+    sds.step(st, 1)                                                 # + : the next handles 5 mm up
+    for x, z in ((0.066, -0.004), (0.07, -0.02)):           # away from the handles placed (a press there grabs one)
+        X = on_cap(x, z, 5.0)
+        click(st, X)
+    r_last = [float(np.linalg.norm(np.asarray(p) - cap0.closest(np.asarray(p))[0][0]) * U * 10) for p in st.pen_lock.P]
+    clicked = np.asarray(st.pen_lock.handles(), float)
+    C.add("pen_gestures", (n5, n4, n3, len(st.pen_lock)) == (5, 4, 3, 5) and moved < 0.2 and r_last[-1] > 4.0
+          and r_last[-2] > 4.0 and r_last[1] < 1.0,
+          {"after_clicks": n5, "after_ctrl_click": n4, "after_backspace": n3, "after_two_more": len(st.pen_lock),
+           "moved_off_cm": round(moved, 3),
+           "mm_over_layer_0": [round(r, 2) for r in r_last]},
+          "5 clicks, Ctrl + click 4, Backspace 3, the drag lands on the cap, + puts the last ones 5 mm up")
+    _res, new, added = new_locks(lambda: sds.pen_key(st, "finish"))
+    ok = len(new) == (2 if sh.mirror else 1) and len(added) == 1 and added[0].startswith(config.UNDO_SPINE["pen"])
+    info = {"locks": [lk.name for lk in new], "steps": added, "mirror": sh.mirror}
+    if new:
+        mine = next(lk for lk in new if lk.curve and abs(lk.curve[0][0] - clicked[0][0]) < 0.01)
+        H = np.asarray(ga.lock_handles(node, [mine.id])[mine.id]["points"], float)
+        info["handles"] = len(H)
+        info["handles_off_mm"] = round(float(np.linalg.norm(H[1:] - clicked[1:], axis=1).max() * U * 10), 4)
+        info["root_on_skin_mm"] = round(float(abs(heights_mm(H[:1])[0][0])), 4)
+        ok = ok and len(H) == len(clicked) and info["handles_off_mm"] < 0.01 and info["root_on_skin_mm"] < 0.05
+        if len(new) == 2:
+            tw = next(lk for lk in new if lk.id != mine.id)
+            HT = np.asarray(ga.lock_handles(node, [tw.id])[tw.id]["points"], float)
+            off = np.linalg.norm(HT - H * [-1.0, 1.0, 1.0], axis=1) * U * 10
+            info["twin_off_mirror_mm"] = [round(float(x), 2) for x in off]
+            hT, _i = heights_mm(HT)
+            info["twin_root_on_skin_mm"] = round(float(abs(hT[0])), 4)
+            # the twin's handles are the mirrored ones (each at its own layer); its root is snapped onto the skin,
+            # which is not an exact mirror
+            ok = ok and float(off[1:].max()) < 0.01 and float(off[0]) < 5.0 and info["twin_root_on_skin_mm"] < 0.05
+        allP = [np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"], float) for lk in new]
+        h, ins = heights_mm(np.concatenate(allP))
+        info["spine_under_scalp"] = int(((h < -0.05) & ins).sum())
+        ok = ok and info["spine_under_scalp"] == 0
+    C.add("pen_enter_draws_the_lock_and_its_twin_in_one_step", ok, info,
+          "the clicked handles kept (root on the skin), the Mirror X twin's handles mirrored (its root on the skin), ONE "
+          "undo step \"Pen lock\", 0 under the scalp")
+    hou.undos.performUndo()
+    C.add("pen_one_undo_takes_both", not [lk for lk in ga.read_data(node).locks if lk.id in {x.id for x in new}],
+          [lk.name for lk in new], "both locks gone after one undo")
+    # a double-click finishes (the second press where the first was), the last click kept as the last handle
+    for x, z in ((0.0, 0.06), (0.0, 0.04), (0.0, 0.02)):
+        X = on_cap(x, z) if z < 0.06 else scalp.hit(np.array([x, 3.0, z]), np.array([0.0, -1.0, 0.0]))[0]
+        click(st, X)
+    last = on_cap(0.0, 0.0)
+    press(st, last)
+    release(st, last)
+    _r, new, added = new_locks(lambda: (press(st, last), release(st, last)))
+    C.add("pen_double_click_finishes", len(new) == 1 and len(added) == 1 and st.pen_lock is None
+          and len(ga.lock_handles(node, [new[0].id])[new[0].id]["points"]) == 4, {"locks": [lk.name for lk in new],
+          "steps": added}, "one lock of the 4 clicked handles (on the middle: no twin), one undo step")
+    if new:
+        hou.undos.performUndo()
+    st.pen_press = None
+    # Esc cancels: nothing written
+    for X in (scalp.hit(np.array([0.03, 3.0, 0.06]), np.array([0.0, -1.0, 0.0]))[0], on_cap(0.04, 0.04)):
+        click(st, X)
+    _r, new, added = new_locks(lambda: sds.pen_cancel(st))
+    C.add("pen_esc_cancels", not new and not added and st.pen_lock is None, added, "no lock, no undo step")
+    # P off
+    sds.pen_key(st, "toggle")
+    C.add("pen_p_turns_it_off", not pk.STATE.pen, pk.STATE.pen, "pen off")
+
+    # lead 105's target: hair_bang_11 (lock 31) by 7 clicks on the cap, in the front and a 3/4 view; the layer that
+    # suits it best is reported (the clicks follow the spine's pixels; the handles land on the cap at that layer)
+    sp = spines()
+    T = sp.get(31)
+    if T is not None:
+        pk.update(pen=True)
+        seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(T, axis=0), axis=1))]
+        tlen = float(seg[-1] * U)
+        for view, rot in (("front", (0, 0, 0)), ("three_quarter", (-10, 55, 0))):
+            stv = PenStub(rot)
+            best, tried = None, []
+            for layer in (0.0, 5.0, 10.0, 15.0):
+                for n in (6, 7, 8):
+                    ct.VIEW.layers[sid] = layer
+                    ts = np.linspace(0, seg[-1], n)
+                    picks = np.stack([np.interp(ts, seg, T[:, k]) for k in range(3)], 1)
+                    picks[0] = scalp.closest(picks[:1])[0][0]
+                    for X in picks:
+                        click(stv, X)
+                    _r, new, added = new_locks(lambda: sds.pen_key(stv, "finish"))
+                    mine = [lk for lk in new if lk.curve and np.linalg.norm(np.asarray(lk.curve[0]) - picks[0]) * U < 2]
+                    if not mine:
+                        stv.pen_lock = None
+                        if new or added:
+                            hou.undos.performUndo()
+                        continue
+                    S = np.asarray(ga.lock_spines(node, [mine[0].id])[mine[0].id]["spine"]["P"], float)
+                    d = np.linalg.norm(S[:, None] - T[None], axis=2).min(1) * U
+                    hS, insS = heights_mm(np.concatenate([np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"],
+                                                                     float) for lk in new]))
+                    m = {"layer": layer, "clicks": n, "lock": mine[0].name, "twin": len(new) == 2,
+                         "steps": added, "max_off_cm": round(float(d.max()), 2), "mean_off_cm": round(float(d.mean()), 2),
+                         "length_cm": round(float(np.linalg.norm(np.diff(S, axis=0), axis=1).sum() * U), 2),
+                         "target_cm": round(tlen, 2), "under_scalp": int(((hS < -0.05) & insS).sum()),
+                         "past": int(ps.STATS["draws"][-1].get("past", 0)) if ps.STATS["draws"] else None}
+                    tried.append([layer, n, m["max_off_cm"], m["mean_off_cm"], m["under_scalp"]])
+                    if best is None or m["mean_off_cm"] < best["mean_off_cm"]:
+                        best = m
+                    hou.undos.performUndo()
+            if best is not None:
+                best["tried_layer_clicks_max_mean_under"] = tried
+            C.add(f"pen_bang_11_{view}", best is not None and best["max_off_cm"] < 3.0 and best["under_scalp"] == 0
+                  and len(best["steps"]) == 1, best, "max off the target under 3 cm (D4's limit), 0 under the scalp, one "
+                  "undo step (best of layers 0 / 5 / 10 / 15 mm and 6 / 7 / 8 clicks)")
+        pk.update(pen=False)
+    else:
+        C.add("pen_bang_11_front", False, None, "lock 31 not found")
+    ct.VIEW.layers[sid] = 0.0
     pk.update(tool=pk.TOOL_SELECT)
 
 C.write(done=True)
