@@ -1671,7 +1671,13 @@ counted: the production pilot after the release, and any spike that sends a deci
   cm a unit): fixed in #130 (566115c): one helper pair `shells.mm_per_unit` / `unit_per_mm` on every shell path, 4
   pytests at 1 cm a unit, 1690 pass, Helen's 52 accept checks unchanged to the digit. PR #130 merged ac686f7 (the
   user); L2 (Loft tool, mockup A cage) sent to 126. 127 sent 3 shade-ramp mockups (B recommended), waiting on the
-  user's pick in 127. Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ◐ 127 (mockups).
+  user's pick in 127. The user picked B; 127: PR #131 (64de8a5): preset chips (Natural, Ombré, Two-tone, Tips,
+  Roots), a colour bar (click adds, drag moves, Del removes), a line per key (follows Hair color x n or its own
+  colour), Smooth / Linear / Hard, Reset; one undo step an edit; lock > group > All locks, a ramp inherited whole;
+  view only, no schema bump. pytest 1690 (16 new); hython: no ramp = byte-equal to main at preview and full hair
+  (4.69 M points), ramps right within 1e-7, 0.03 -> 0.06 s at full hair; grabs 400 / 760 / 1100 at 1 / 1.5. Position
+  along a strand = point index share (as before), not arc length. Not in the GUI.
+  Trạng thái: L1 ✅ ac686f7; L2 ◐ 126; shade ramp ◐ PR #131.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
