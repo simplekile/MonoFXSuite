@@ -1620,6 +1620,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   model) with an X-mirror toggle. D3 stopped (124 keeps any D3 branch unmerged). 124 does D4 first, shell-type
   agnostic (`grooming_shells.mesh()` + one layer function). Spec rewrite + 2-3 mockups: session 126
   (`126 · DCC · Sửa spec shell theo loft`, local_3203d220). Trạng thái: D3 ○ stopped; D4 ◐ 124; loft spec ◐ 126.
+  124 had finished D3 before the stop reached it: PR #126 (two Helen back sheets from gestures, back p95 13.72 mm vs
+  t184 13.77; corners relative on the view plane; sheet "out" level away from the head's axis, t184's outer bend
+  sign flips; line snapped to the skin; accept 44/44, pytest 1693). Not merged (loft decision); passed to 126 as
+  reference. Trạng thái: D3 ⏸ PR #126 open, held.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
