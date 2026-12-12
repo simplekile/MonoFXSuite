@@ -1685,7 +1685,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   length); D4 hair_bang_11 on the loft cap 2.19 / 1.42 cm max; grabs 400 / 760 / 1100 at 1 / 1.5; pytest 1705.
   Not built: Ctrl + drag down for a new sheet from a section (Ctrl + drag is the line scale). Not in the GUI.
   PR #132 merged c5ce77b (the user); test Houdini reopened (pid 38620), Detect + Measure 61, no error.
-  Trạng thái: L2 ✅ c5ce77b (not yet tried in the GUI); L3 (Helen from clicks) ○.
+  Trạng thái: L2 ✅ c5ce77b; L3 (Helen from clicks) ○.
+  The user tried the Shell tool (2026-12-12): "cap vẫn theo form đầu à? sao drag ko theo vị trí chuột". Picks:
+  (1) a plain drag follows the cursor on the view plane through the pressed point (Shift + drag = out / in along the
+  normals; the two swapped), (3) the quick cap starts as a smooth dome fitted to the scalp's bounds, not the offset
+  scalp (the scalp only guards and holds roots). Sent to 126 before L3. Trạng thái: drag + dome ◐ 126.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
