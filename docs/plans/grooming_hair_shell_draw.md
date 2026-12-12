@@ -243,6 +243,11 @@ picked mockup draws for the points and lines (section 14).
   - **lock bindings** (`Lock.shell`): none exist in a real file yet (D4 is not merged). A 16 binding is dropped (the lock
     stays where it is, unbound) rather than guessed.
   - A file written with 17 and opened by a build without it is refused, as the schema rule says today.
+  - **As built in L1** (2026-12-12): a migrated sheet is seeded too, `seed: {line, bottom, bend}` (the bend's sign
+    needs the head's centre, which a JSON migrate cannot see), and sampled 6 × 5 when its mesh is built. A cap made by
+    the D2 Cap tool keeps its seed (`{crown, keys}`; the part is the record's `part`, with `fade_mm`) and the Cap tool
+    goes on editing it until L2 replaces that tool; L2's first point gesture stores the points and drops the seed. A
+    seed is never shown to the artist.
 - **Not saved** (view and tool state, never undoable): the picked shell, the picked points, each shell's layer, Show
   shells and the eyes (`cap_tool.VIEW` today, renamed with the tool).
 - **The meshes are never stored.** `shells.LoftMesh` is built from the record (and the rest scalp, for the guard and a

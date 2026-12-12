@@ -88,7 +88,7 @@ def test_eye_and_layer_step_are_view_state():
     c.shell_eye(sid)
     assert not v.shells[0][0]["shown"] and sid in cap_tool.VIEW.hidden
     c.shell_layer_step(sid, 2)
-    assert v.shells[0][0]["layer_text"] == "+2" and not a.writes
+    assert v.shells[0][0]["layer_text"] == "+2, 10 mm" and not a.writes
 
 
 def test_writes_are_one_step_each_and_delete_asks_a_second_click():

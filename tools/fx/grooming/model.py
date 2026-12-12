@@ -17,7 +17,8 @@ from tools.fx.grooming import config
 from tools.fx.grooming import effects as fx
 from tools.fx.grooming import logic
 
-SCHEMA = 16     # 16: hair shells (`shells`, `shell_id_high`, `Lock.shell`; docs/plans/grooming_hair_shell_draw.md);
+SCHEMA = 17     # 17: a shell is one loft (`Shell.sections` / `seed`; schema 16 caps and sheets become seeded lofts,
+                # a 16 lock binding is dropped; docs/plans/grooming_hair_shell_draw.md section 7). 16: hair shells (`shells`, `shell_id_high`, `Lock.shell`; docs/plans/grooming_hair_shell_draw.md);
                 # an older file gets none. 15: the overlap sliders (`overlap_strength` / `_edge` / `_stack`; Exclusive On -> Win). 14 (the
                 # rename round, 2026-12-11): root area names (`root_spread_cm`, `exclusive`); Influence, Max
                 # reach, the old split's bake and Root area layers are gone; whorls are tagged by hand (`whorls`).
@@ -846,29 +847,61 @@ def _clean_whorls(raw, lock_ids: set[int]) -> list[Whorl]:
     return out
 
 
-SHELL_KINDS = ("cap", "sheet")
+SHELL_KINDS = ("loft",)
+SHELL_STARTS = ("cap", "sheet")
 
 
 @dataclass
 class Shell:
-    """A hair shell (docs/plans/grooming_hair_shell_draw.md section 5): a surface strokes land on. Positions in rest
-    scene space. Its mesh is never stored (`shells.build`).
-      cap    `crown` [x, y, z]; `keys` [[r_cm, h_mm], ...] 3-4 profile keys by distance from the crown; `part` None or
-             {points: [[x, y, z], ...], width_cm, depth, fade_layer}
-      sheet  `line` 3 points ON the curve across (left, middle, right), or {"of": <sheet id>} for a sheet made from
-             another's line; `bottom` 3 points ON the curve (left corner, length point, right corner); `bend`
-             [[t, push_cm] or [t, [normal, across, along] cm], ...] handles down the sheet
-      both   `mirror_of` the shell it is the Mirror X twin of (None)"""
+    """A hair shell (docs/plans/grooming_hair_shell_draw.md sections 2 and 7, schema 17): ONE loft, a surface strokes
+    land on. Positions in rest scene space. Its mesh is never stored (`shells.build` makes a `shells.LoftMesh`).
+      sections   [[[x, y, z] x M] x K] its points: K sections of M points (rings when `closed`, rows across when not)
+      closed     rings (a cap) or rows (a sheet); it comes from the quick start, never set by hand
+      apex       [x, y, z] the point a closed loft's first ring closes on (the crown), or None
+      start      "cap" / "sheet": the quick start that made it (the list's icon, the default name); no maths
+      mirror     Mirror X (the loft tool's, L2)
+      part       None or {points: [[x, y, z], ...] on the scalp, width_cm, depth (0..1), fade_mm (0: no fade)}
+      mirror_of  the shell it is the Mirror X twin of (None)
+      seed       a shell whose points come from a quick start's inputs, built over the scalp when its mesh is made
+                 (`shells.build`): a cap {crown, keys [[r_cm, h_mm], ...]} (the D2 Cap tool edits it) or a migrated
+                 D1 sheet {line, bottom, bend}. `sections` is then empty. The loft tool (L2) stores the points on its
+                 first point gesture and drops the seed."""
     id: int
     name: str
-    kind: str
-    crown: list[float] = field(default_factory=list)
-    keys: list[list[float]] = field(default_factory=list)
+    kind: str = "loft"
+    start: str = "cap"
+    closed: bool = True
+    apex: list[float] | None = None
+    sections: list = field(default_factory=list)
+    mirror: bool = False
     part: dict | None = None
-    line: Any = field(default_factory=list)
-    bottom: list[list[float]] = field(default_factory=list)
-    bend: list[list[Any]] = field(default_factory=list)
     mirror_of: int | None = None
+    seed: dict | None = None
+
+    @property
+    def seeded(self) -> bool:
+        return bool(self.seed)
+
+    @property
+    def is_seeded_cap(self) -> bool:
+        """A cap the D2 Cap tool edits (crown, profile keys, part)."""
+        return bool(self.seed) and "crown" in self.seed
+
+    @property
+    def crown(self) -> list[float]:
+        return list((self.seed or {}).get("crown") or [])
+
+    @crown.setter
+    def crown(self, value) -> None:
+        self.seed = dict(self.seed or {}, crown=[float(c) for c in value])
+
+    @property
+    def keys(self) -> list[list[float]]:
+        return [list(k) for k in (self.seed or {}).get("keys") or []]
+
+    @keys.setter
+    def keys(self, value) -> None:
+        self.seed = dict(self.seed or {}, keys=[[float(r), float(h)] for r, h in value])
 
 
 def _vec3(raw) -> list[float] | None:
@@ -909,72 +942,121 @@ def _clean_bend(raw) -> list[list[Any]]:
     return sorted(out, key=lambda r: r[0])
 
 
+def _clean_keys(raw) -> list[list[float]]:
+    keys = []
+    for k in _rows(raw):
+        if isinstance(k, (list, tuple)) and len(k) == 2:
+            try:
+                r, h = float(k[0]), float(k[1])
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(r) and math.isfinite(h) and r >= 0:
+                keys.append([r, max(0.0, h)])
+    return sorted(keys)
+
+
+def clean_part(part) -> dict | None:
+    """A shell's part, or None: a stroke of 2 points or more, width (cm), depth (0..1), fade (mm, 0 = none)."""
+    if not isinstance(part, dict) or not _vecs(part.get("points")) or len(part.get("points")) < 2:
+        return None
+    return {"points": _vecs(part.get("points")),
+            "width_cm": max(0.0, _number(part.get("width_cm"), 1.0)),
+            "depth": min(1.0, max(0.0, _number(part.get("depth"), 0.7))),
+            "fade_mm": max(0.0, _number(part.get("fade_mm"), 0.0))}
+
+
+def _clean_seed(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    if "crown" in raw:
+        crown, keys = _vec3(raw.get("crown")), _clean_keys(raw.get("keys"))
+        return {"crown": crown, "keys": keys} if crown is not None and keys else None
+    line, bottom = _vecs(raw.get("line"), 3), _vecs(raw.get("bottom"), 3)
+    if line is None or bottom is None:
+        return None
+    return {"line": line, "bottom": bottom, "bend": _clean_bend(raw.get("bend"))}
+
+
+def _clean_loft_sections(raw, closed: bool, has_apex: bool) -> list | None:
+    """K sections of M points, every value finite: K >= 2 (the apex counts), M >= 4 on a ring, 3 on a row."""
+    rows = [_vecs(r) for r in _rows(raw)]
+    if not rows or any(r is None for r in rows):
+        return None
+    m = len(rows[0])
+    if any(len(r) != m for r in rows) or m < (4 if closed else 3) or len(rows) + int(has_apex) < 2:
+        return None
+    return rows
+
+
 def _clean_shell(raw) -> Shell | None:
-    """A stored shell, or None when it is not one this build can read (dropped)."""
+    """A stored shell (schema 17), or None when it is not one this build can read (dropped)."""
     if not isinstance(raw, dict):
         return None
     sid = fx._int(raw.get("id"), -1, -1)
-    kind = raw.get("kind")
-    if sid < 0 or kind not in SHELL_KINDS:
+    if sid < 0 or raw.get("kind") not in SHELL_KINDS:
         return None
+    start = raw.get("start") if raw.get("start") in SHELL_STARTS else "cap"
     mirror = raw.get("mirror_of")
-    sh = Shell(id=sid, name=str(raw.get("name") or f"Shell {sid}"), kind=kind,
+    sh = Shell(id=sid, name=str(raw.get("name") or f"Shell {sid}"), start=start,
+               mirror=bool(raw.get("mirror")), part=clean_part(raw.get("part")),
                mirror_of=mirror if isinstance(mirror, int) and not isinstance(mirror, bool) else None)
-    if kind == "cap":
-        crown = _vec3(raw.get("crown"))
-        keys = []
-        for k in _rows(raw.get("keys")):
-            if isinstance(k, (list, tuple)) and len(k) == 2:
-                try:
-                    r, h = float(k[0]), float(k[1])
-                except (TypeError, ValueError):
-                    continue
-                if math.isfinite(r) and math.isfinite(h) and r >= 0:
-                    keys.append([r, max(0.0, h)])
-        if crown is None or not keys:
-            return None
-        sh.crown, sh.keys = crown, sorted(keys)
-        part = raw.get("part")
-        if isinstance(part, dict) and _vecs(part.get("points")):
-            sh.part = {"points": _vecs(part.get("points")),
-                       "width_cm": max(0.0, _number(part.get("width_cm"), 1.0)),
-                       "depth": min(1.0, max(0.0, _number(part.get("depth"), 0.7))),
-                       "fade_layer": max(0.0, _number(part.get("fade_layer"), 0.0))}
+    seed = _clean_seed(raw.get("seed"))
+    if seed is not None:
+        sh.seed = seed
+        sh.closed = "crown" in seed
         return sh
-    line = raw.get("line")
-    if isinstance(line, dict):
-        of = line.get("of")
-        if not isinstance(of, int) or isinstance(of, bool):
-            return None
-        sh.line = {"of": of}
-    else:
-        pts = _vecs(line, 3)
-        if pts is None:
-            return None
-        sh.line = pts
-    bottom = _vecs(raw.get("bottom"), 3)
-    if bottom is None:
+    sh.closed = bool(raw.get("closed"))
+    sh.apex = _vec3(raw.get("apex")) if sh.closed else None
+    secs = _clean_loft_sections(raw.get("sections"), sh.closed, sh.apex is not None)
+    if secs is None:
         return None
-    sh.bottom, sh.bend = bottom, _clean_bend(raw.get("bend"))
+    sh.sections = secs
     return sh
 
 
 def _clean_shells(raw) -> list[Shell]:
-    """Stored shells this build can read, ids unique; a sheet whose line names a missing or non-sheet shell is
-    dropped (its line cannot be built)."""
+    """Stored shells this build can read, ids unique; a twin of a missing shell forgets it."""
     out, seen = [], set()
     for row in _rows(raw):
         sh = _clean_shell(row)
         if sh is not None and sh.id not in seen:
             out.append(sh)
             seen.add(sh.id)
-    sheets = {s.id for s in out if s.kind == "sheet"}
-    keep = [s for s in out if not (isinstance(s.line, dict) and s.line["of"] not in sheets)]
-    ids = {s.id for s in keep}
-    for s in keep:
-        if s.mirror_of is not None and s.mirror_of not in ids:
+    for s in out:
+        if s.mirror_of is not None and s.mirror_of not in seen:
             s.mirror_of = None
-    return keep
+    return out
+
+
+def _shells_16_to_17(raw) -> list:
+    """Schema 16 caps and sheets as schema 17 seeded lofts (section 7): a cap's crown and keys become its seed (built
+    by the quick cap over the scalp when its mesh is made), its part keeps its stroke with no fade; a sheet's line
+    (followed through {"of": id}), bottom and bend become its seed (sampled 6 x 5 when built: the bend's sign needs
+    the head's centre, which a JSON migrate cannot see). Anything else is dropped."""
+    rows = [r for r in _rows(raw) if isinstance(r, dict)]
+    by_id = {r.get("id"): r for r in rows}
+
+    def line_of(r, depth=0):
+        line = r.get("line")
+        if isinstance(line, dict) and depth < 16:
+            other = by_id.get(line.get("of"))
+            return line_of(other, depth + 1) if isinstance(other, dict) else None
+        return line
+
+    out = []
+    for r in rows:
+        base = {"id": r.get("id"), "name": r.get("name"), "kind": "loft", "mirror": False,
+                "mirror_of": r.get("mirror_of")}
+        if r.get("kind") == "cap":
+            part = r.get("part") if isinstance(r.get("part"), dict) else None
+            if part is not None:
+                part = {k: part.get(k) for k in ("points", "width_cm", "depth")} | {"fade_mm": 0.0}
+            out.append(base | {"start": "cap", "closed": True, "part": part,
+                               "seed": {"crown": r.get("crown"), "keys": r.get("keys")}})
+        elif r.get("kind") == "sheet":
+            out.append(base | {"start": "sheet", "closed": False, "part": None,
+                               "seed": {"line": line_of(r), "bottom": r.get("bottom"), "bend": r.get("bend")}})
+    return out
 
 
 def _clean_binding(raw) -> dict | None:
@@ -1728,11 +1810,11 @@ class GroomData:
     def shells_by_id(self) -> dict[int, Shell]:
         return {s.id: s for s in self.shells}
 
-    def _shell_name(self, name: str, kind: str) -> str:
+    def _shell_name(self, name: str, start: str) -> str:
         if name.strip():
             return name.strip()
         taken = {s.name for s in self.shells}
-        base = "Cap" if kind == "cap" else "Sheet"
+        base = "Cap" if start == "cap" else "Sheet"
         n = 1
         while f"{base} {n}" in taken:
             n += 1
@@ -1743,44 +1825,51 @@ class GroomData:
         self.shell_id_high = sid
         return sid
 
-    def add_cap(self, crown, keys, name: str = "", part: dict | None = None) -> Shell:
-        """A new cap (ids never reused). `keys` [[r_cm, h_mm], ...]."""
-        raw = {"id": 0, "kind": "cap", "crown": list(crown), "keys": [list(k) for k in keys], "part": part}
-        sh = _clean_shell(raw)
+    def _add_shell(self, raw: dict, name: str, what: str) -> Shell:
+        sh = _clean_shell(dict(raw, id=0, kind="loft"))
         if sh is None:
-            raise ValueError("a cap needs a crown and at least one profile key")
-        sh.id, sh.name = self._new_shell_id(), self._shell_name(name, "cap")
+            raise ValueError(what)
+        sh.id, sh.name = self._new_shell_id(), self._shell_name(name, sh.start)
         self.shells.append(sh)
         return sh
 
-    def add_sheet(self, line, bottom, bend=(), name: str = "") -> Shell:
-        """A new sheet. `line` 3 points, or the id of a sheet whose line it shares."""
+    def add_cap(self, crown, keys, name: str = "", part: dict | None = None, mirror: bool = False) -> Shell:
+        """A new cap from a crown click (ids never reused): a seeded closed loft, its points made by the quick cap
+        over the scalp (`shells.build`). `keys` [[r_cm, h_mm], ...]."""
+        return self._add_shell({"start": "cap", "closed": True, "mirror": mirror, "part": part,
+                                "seed": {"crown": list(crown), "keys": [list(k) for k in keys]}}, name,
+                               "a cap needs a crown and at least one profile key")
+
+    def add_sheet(self, line, bottom, bend=(), name: str = "", mirror: bool = False) -> Shell:
+        """A new sheet from D1's line (3 points ON the curve, or the id of a seeded sheet whose line it copies),
+        bottom and bend handles: a seeded open loft (6 x 5 points when built)."""
         if isinstance(line, int) and not isinstance(line, bool):
             other = self.shell(line)
-            if other is None or other.kind != "sheet":
+            if other is None or not (other.seed and "line" in other.seed):
                 raise KeyError(line)
-            line = {"of": line}
-        sh = _clean_shell({"id": 0, "kind": "sheet", "line": line, "bottom": bottom, "bend": [list(b) for b in bend]})
-        if sh is None:
-            raise ValueError("a sheet needs 3 line points and 3 bottom points")
-        sh.id, sh.name = self._new_shell_id(), self._shell_name(name, "sheet")
-        self.shells.append(sh)
-        return sh
+            line = other.seed["line"]
+        return self._add_shell({"start": "sheet", "closed": False, "mirror": mirror,
+                                "seed": {"line": line, "bottom": bottom, "bend": [list(b) for b in bend]}}, name,
+                               "a sheet needs 3 line points and 3 bottom points")
+
+    def add_loft(self, sections, closed: bool, apex=None, start: str = "", name: str = "", mirror: bool = False,
+                 part: dict | None = None) -> Shell:
+        """A new loft from its points (sections of M points; `apex` on a closed one)."""
+        start = start or ("cap" if closed else "sheet")
+        return self._add_shell({"start": start, "closed": bool(closed), "apex": apex, "mirror": mirror,
+                                "part": part, "sections": [[list(p) for p in sec] for sec in sections]}, name,
+                               "a loft needs 2 sections (the apex counts) of 4 points on a ring, 3 on a row")
 
     def shell_locks(self, shell_id: int) -> list[int]:
         """The locks bound to a shell."""
         return [lk.id for lk in self.locks if lk.shell and lk.shell.get("id") == shell_id]
 
     def delete_shell(self, shell_id: int) -> list[int]:
-        """Delete a shell: its locks stay where they are, unbound; sheets made from its line take the line's points;
-        a twin forgets it. The locks that were bound."""
+        """Delete a shell: its locks stay where they are, unbound; a twin forgets it. The locks that were bound."""
         sh = self.shell(shell_id)
         if sh is None:
             return []
-        by_id = self.shells_by_id()
         for other in self.shells:
-            if other.kind == "sheet" and isinstance(other.line, dict) and other.line["of"] == shell_id:
-                other.line = [list(p) for p in _resolved_line(sh, by_id)]
             if other.mirror_of == shell_id:
                 other.mirror_of = None
         self.shells = [s for s in self.shells if s.id != shell_id]
@@ -1799,35 +1888,41 @@ class GroomData:
         return sh.name
 
     def mirror_shell(self, shell_id: int, name: str = "") -> Shell:
-        """A Mirror X twin (x -> -x): a sheet's left and right swap so the line still runs left to right, a bend
-        handle's across part flips; a cap keeps its keys."""
+        """A Mirror X twin (x -> -x). Points: every point mirrored and the columns put back in order (a row runs left
+        to right again; on a ring column 0 stays at the back, j <-> (M - j) mod M). A seeded cap mirrors its crown and
+        part and keeps its keys; a seeded sheet's left and right swap, a bend handle's across part flips."""
         sh = self.shell(shell_id)
         if sh is None:
             raise KeyError(shell_id)
         mx = lambda p: [-float(p[0]), float(p[1]), float(p[2])]  # noqa: E731
-        if sh.kind == "cap":
-            part = None
-            if sh.part:
-                part = dict(sh.part, points=[mx(p) for p in sh.part["points"]])
-            twin = self.add_cap(mx(sh.crown), sh.keys, name or f"{sh.name} mirror", part)
+        part = dict(sh.part, points=[mx(p) for p in sh.part["points"]]) if sh.part else None
+        name = name or f"{sh.name} mirror"
+        if sh.is_seeded_cap:
+            twin = self.add_cap(mx(sh.crown), sh.keys, name, part, sh.mirror)
+        elif sh.seed:
+            seed = sh.seed
+            bend = [[t, v if isinstance(v, float) else [v[0], -v[1], v[2]]] for t, v in seed.get("bend") or ()]
+            twin = self.add_sheet([mx(p) for p in reversed(seed["line"])], [mx(p) for p in reversed(seed["bottom"])],
+                                  bend, name, sh.mirror)
         else:
-            line = [mx(p) for p in reversed(_resolved_line(sh, self.shells_by_id()))]
-            bend = [[t, v if isinstance(v, float) else [v[0], -v[1], v[2]]] for t, v in sh.bend]
-            twin = self.add_sheet(line, [mx(p) for p in reversed(sh.bottom)], bend, name or f"{sh.name} mirror")
+            m = len(sh.sections[0])
+            order = [(m - j) % m for j in range(m)] if sh.closed else list(range(m - 1, -1, -1))
+            secs = [[mx(sec[j]) for j in order] for sec in sh.sections]
+            twin = self.add_loft(secs, sh.closed, mx(sh.apex) if sh.apex else None, sh.start, name, sh.mirror, part)
         twin.mirror_of = sh.id
         return twin
 
     def duplicate_shell(self, shell_id: int, name: str = "") -> Shell:
-        """A copy of a shell under a new id ("<name> copy"); a copy of a sheet made from another's line shares that
-        line too."""
+        """A copy of a shell under a new id ("<name> copy")."""
+        import copy
         sh = self.shell(shell_id)
         if sh is None:
             raise KeyError(shell_id)
-        name = name or f"{sh.name} copy"
-        if sh.kind == "cap":
-            return self.add_cap(sh.crown, sh.keys, name, dict(sh.part) if sh.part else None)
-        line = int(sh.line["of"]) if isinstance(sh.line, dict) else sh.line
-        return self.add_sheet(line, sh.bottom, sh.bend, name)
+        twin = copy.deepcopy(sh)
+        twin.id, twin.name, twin.mirror_of = self._new_shell_id(), self._shell_name(name or f"{sh.name} copy",
+                                                                                     sh.start), None
+        self.shells.append(twin)
+        return twin
 
     def bind_lock(self, lock_id: int, shell_id: int | None, coords: list | None = None) -> None:
         """Bind a lock to a shell with its handles' coordinates (`shells.bind`), or unbind it (None: Detach)."""
@@ -1849,6 +1944,10 @@ class GroomData:
         for o in out.get("orphans", []):
             if o.get("root") is None:
                 o.pop("root", None)          # t145: an orphan's root only when known (older data stays as it was)
+        for sh in out.get("shells", []):
+            for key in ("seed", "apex"):
+                if sh.get(key) is None:
+                    sh.pop(key, None)        # schema 17: only on a seeded shell / a loft with an apex
         for lk in out.get("locks", []):
             if not lk.get("mesh_name"):
                 lk.pop("mesh_name", None)    # t147: only on a lock that took another name (older data stays as it was)
@@ -2013,23 +2112,18 @@ def migrate(raw: dict[str, Any], legacy: dict | None = None) -> dict[str, Any]:
                         row["overrides"] = settings(row.get("overrides"))
                 rows.append(row)
             raw[key] = rows
+    if version < 17:
+        if "shells" in raw:
+            raw["shells"] = _shells_16_to_17(raw.get("shells"))
+        if "locks" in raw:          # a 16 binding (D4 drew none in a real file yet) is dropped, never guessed
+            raw["locks"] = [{k: v for k, v in r.items() if k != "shell"} if isinstance(r, dict) else r
+                            for r in _rows(raw.get("locks"))]
     for key in _GONE_KEYS:
         raw.pop(key, None)
     raw["masks"] = [m for m in _rows(raw.get("masks"))
                     if not (isinstance(m, dict) and m.get("kind") in _GONE_MASK_KINDS)]
     raw["schema"] = SCHEMA
     return raw
-
-
-def _resolved_line(sh: Shell, by_id: dict[int, Shell]) -> list[list[float]]:
-    """A sheet's 3 line points, following {"of": id} links (a loop or a missing sheet raises KeyError)."""
-    seen = set()
-    while isinstance(sh.line, dict):
-        if sh.id in seen:
-            raise KeyError(f"line loop at shell {sh.id}")
-        seen.add(sh.id)
-        sh = by_id[int(sh.line["of"])]
-    return sh.line
 
 
 def _renamed(d: Any, names: dict[str, str]) -> Any:
@@ -2050,6 +2144,6 @@ __all__ = [
     "SHADE_LOOK_SETTING", "SHADE_LOOK_KEYS", "clean_shade_look",
     "Measured", "NewerRecord", "clean_measured", "MEASURED_ARRAYS", "rails_ok",
     "measured_digest", "measured_section", "measured_by",
-    "Group", "Lock", "Orphan", "Shell", "SHELL_KINDS", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",
+    "Group", "Lock", "Orphan", "Shell", "SHELL_KINDS", "SHELL_STARTS", "clean_part", "MaskLayer", "Section", "Point", "Whorl", "GroomData", "migrate", "numeric",
     "base_layer",
 ]

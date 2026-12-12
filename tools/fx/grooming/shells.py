@@ -1,20 +1,22 @@
-"""Hair shells (docs/plans/grooming_hair_shell_draw.md, D1): the geometry of a cap and a sheet built from their record
-(`model.Shell`), a point's coordinates on a shell, a ray hit, and a lock's binding. numpy only (no hou, no scipy), so
-the panel, the viewer state and pytest share it. Meshes are never stored: they are built from the record when needed.
+"""Hair shells (docs/plans/grooming_hair_shell_draw.md): the geometry of a shell built from its record (`model.Shell`),
+a point's coordinates on it, a ray hit, its layers and a lock's binding. numpy only (no hou, no scipy), so the panel,
+the viewer states and pytest share it. Meshes are never stored: they are built from the record when needed.
 
 Units: positions in scene units (rest space), `cm_per_unit` scene units to cm (Helen: metres, 100). Record values
-keep the units the artist reads: profile keys [r_cm, h_mm], sheet bend push in cm, a lock's height on a sheet in mm.
+keep the units the artist reads: profile keys [r_cm, h_mm], sheet bend push in cm, heights and layers in mm.
 
-- Cap (t183 / t184): the rest scalp pushed out along its normal by the profile, a height per vertex interpolated
-  linearly by the vertex's straight distance to the crown (cm); a part pinches it toward the skin. Its layer
-  coordinate is the share of the profile: layer 1 = the profile, 0 = the skin.
-- Sheet (t184 SheetV2): the line across (3 points ON the curve) lofted straight to the bottom (left corner, length
-  point, right corner, ON the curve), then pushed by the bend: a natural cubic spline through the handles along the
-  loft parameter t, 0 at the line and at the tip, along the flat sheet's normal (+ away from the head); a handle may
-  also hold [normal, across, along] (Shift + drag in 3D). Its height coordinate is mm along the bent sheet's normal.
+- Loft (L1, schema 17: every shell): `LoftMesh`, K sections of M points lofted into an interpolating surface; the
+  scalp is only its guard (`GUARD_MM`, shared with D4's stroke) and where a quick cap starts (`quick_cap_sections`).
+  Its layer is mm along its normal on every shell. `build` makes one from any record; a seeded record (a D2 cap's
+  crown and keys, a migrated D1 sheet) gets its points from the seed.
+- Cap (D2, t183 / t184): `CapMesh`, the rest scalp pushed out along its normal by the profile. The Cap tool still draws
+  its rings with it (L2 replaces that tool); its layer is the share of the profile.
+- Sheet (D1, t184 SheetV2): `SheetMesh`, a line across lofted straight to the bottom, pushed by the bend handles. Only a
+  migrated sheet's seed is sampled on it now (`sheet_sections`).
 """
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 import numpy as np
@@ -39,6 +41,17 @@ CAP_DRAW_SPLIT_MAX = 8
 
 
 # ----------------------------------------------------------------------------------------------------- curves
+
+def mm_per_unit(cm_per_unit: float) -> float:
+    """Millimetres in one scene unit: 10 x cm_per_unit (Helen, metres: 1000). Every mm <-> scene unit conversion of
+    the shell code goes through this or `unit_per_mm` (before L1 some wrote mm / 1000 x cm / 100, right only at 100)."""
+    return 10.0 * float(cm_per_unit)
+
+
+def unit_per_mm(cm_per_unit: float) -> float:
+    """Scene units in one mm: 1 / (10 x cm_per_unit)."""
+    return 1.0 / mm_per_unit(cm_per_unit)
+
 def profile_mm(keys, r_cm) -> np.ndarray:
     """A cap's profile (mm) at distances from the crown (cm): a monotone cubic through the keys (no overshoot, no kink
     at a key: a linear profile kinked every ring), flat at the first and last key and past them."""
@@ -248,7 +261,7 @@ class SheetMesh:
     def point(self, s, t, h_mm=0.0) -> np.ndarray:
         """Positions at (s across, t down, h mm along the normal); arrays broadcast."""
         s, t = np.atleast_1d(np.asarray(s, float)), np.atleast_1d(np.asarray(t, float))
-        h = np.broadcast_to(np.asarray(h_mm, float), s.shape) / 1000.0 * (self.cm / 100.0)
+        h = np.broadcast_to(np.asarray(h_mm, float), s.shape) * unit_per_mm(self.cm)
         return self._interp(self.G, s, t) + h[:, None] * _unit(self._interp(self.N, s, t))
 
     def coords(self, X) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -259,7 +272,7 @@ class SheetMesh:
         idx = _nearest(X, P)
         s = (idx // self.n) / (self.n - 1)
         t = (idx % self.n) / (self.n - 1)
-        unit_mm = 1000.0 * 100.0 / self.cm
+        unit_mm = mm_per_unit(self.cm)
         h = np.einsum("ij,ij->i", X - self._interp(self.G, s, t), _unit(self._interp(self.N, s, t))) * unit_mm
         eps = 1e-4
         for _ in range(_NEWTON):
@@ -285,7 +298,7 @@ class SheetMesh:
 
     def hit(self, origin, direction, h_mm=0.0):
         """Where a ray meets the sheet pushed h mm along its normal: (position, s, t), or None."""
-        P = self.G.reshape(-1, 3) + self.N.reshape(-1, 3) * (h_mm / 1000.0 * self.cm / 100.0)
+        P = self.G.reshape(-1, 3) + self.N.reshape(-1, 3) * (h_mm * unit_per_mm(self.cm))
         A, B, C = P[self.tris[:, 0]], P[self.tris[:, 1]], P[self.tris[:, 2]]
         r = _ray_tris(origin, direction, A, B, C)
         if r is None:
@@ -343,14 +356,15 @@ class CapMesh:
 
     def heights_mm(self, layer: float) -> np.ndarray:
         """Each scalp vertex's height (mm) at a layer: layer x the profile, less the part's pinch; the pinch fades
-        to 0 at the part's `fade_layer`."""
-        fade = float(self.part.get("fade_layer", 0.0)) if self.part else 0.0
-        k = max(0.0, 1.0 - layer / fade) if fade > 0 else 1.0
-        return layer * self.prof_mm * (1.0 - self.pinch * k)
+        to 0 where that height reaches the part's `fade_mm` (schema 17; 0: no fade)."""
+        fade = float(self.part.get("fade_mm") or 0.0) if self.part else 0.0
+        h = layer * self.prof_mm
+        k = np.clip(1.0 - h / fade, 0.0, 1.0) if fade > 0 else 1.0
+        return h * (1.0 - self.pinch * k)
 
     def points(self, layer: float) -> np.ndarray:
         """The cap's vertices at a layer (same topology as the scalp)."""
-        return self.V + self.Nv * (self.heights_mm(layer) / 1000.0 * self.cm / 100.0)[:, None]
+        return self.V + self.Nv * (self.heights_mm(layer) * unit_per_mm(self.cm))[:, None]
 
     def _surf(self, tri, u, v):
         w = np.stack([1 - u - v, u, v], 1)
@@ -368,7 +382,7 @@ class CapMesh:
         u, v = np.atleast_1d(np.asarray(u, float)), np.atleast_1d(np.asarray(v, float))
         layer = np.broadcast_to(np.asarray(layer, float), tri.shape)
         P, N, prof = self._surf(tri, u, v)
-        return P + N * (layer * prof / 1000.0 * self.cm / 100.0)[:, None]
+        return P + N * (layer * prof * unit_per_mm(self.cm))[:, None]
 
     def _rings(self) -> np.ndarray:
         """Per scalp vertex, the triangles touching it or its neighbours (padded with -1); built once, on first use."""
@@ -399,7 +413,7 @@ class CapMesh:
         and its share of the profile there; `off` past the hairline (no triangle holds it). Vectorised: the
         triangles round the nearest scalp vertex are ranked by a flat projection, the best few refined by Newton."""
         X = np.atleast_2d(np.asarray(X, float))
-        unit_mm = 1000.0 * 100.0 / self.cm
+        unit_mm = mm_per_unit(self.cm)
         cand = self._rings()[self._nearest_vertex(X)]                       # (n, K), -1 padded
         valid = cand >= 0
         c = np.maximum(cand, 0)
@@ -500,6 +514,509 @@ class CapMesh:
         return [round(k * d * 2) / 2 for k in KEY_SHARES]
 
 
+# ----------------------------------------------------------------------------------------------------- loft (L1)
+# The loft shell (docs/plans/grooming_hair_shell_draw.md sections 2, 3, 7): K sections of M points, closed (rings,
+# maybe an apex) or open (rows across), an interpolating surface: Catmull-Rom across each section, a natural cubic
+# along the sections (uniform). The scalp is only the guard (and where a quick cap starts).
+GUARD_MM = 2.0              # no point of a shell or a stroke under the scalp + this (D4 imports it)
+LOFT_STEP_MM = 5.0          # + / - on any shell
+LOFT_RANGE_MM = (-50.0, 50.0)
+LOFT_SHEET_FLOOR_MM = -30.0  # - on a shell that is nowhere over the scalp (nothing to stop at)
+LOFT_GRID_CLOSED = (96, 48)  # around x along: what is drawn and hit (1.2 ms, t188)
+LOFT_GRID_OPEN = (64, 64)    # across x along
+QUICK_CAP_RINGS = 4
+QUICK_CAP_POINTS = 10
+QUICK_SHEET_SECTIONS = 6
+QUICK_SHEET_POINTS = 5
+MIRROR_ON_CM = 1.0          # a quick start within this of x = 0 starts with Mirror X on
+_HAIRLINE_BINS = 72
+
+
+def _phantom(m: int, end: bool) -> np.ndarray:
+    """The weights of an open row's phantom end point: 3 P0 - 3 P1 + P2 (a parabola stays one), 2 P0 - P1 for 2."""
+    w = np.zeros(m)
+    idx = list(range(m - 1, -1, -1)) if end else list(range(m))
+    if m >= 3:
+        w[idx[0]] += 3.0
+        w[idx[1]] -= 3.0
+        w[idx[2]] += 1.0
+    else:
+        w[idx[0]] += 2.0
+        w[idx[-1]] -= 1.0
+    return w
+
+
+def catmull_weights(s, m: int, closed: bool) -> np.ndarray:
+    """Weights (n, m) of a section's m points for the Catmull-Rom curve through them at s in 0..1: periodic on a ring
+    (point j at s = j / m), open from point 0 at s = 0 to point m - 1 at s = 1 with `_phantom` ends."""
+    s = np.atleast_1d(np.asarray(s, float))
+    if closed:
+        x, segs = np.mod(s, 1.0) * m, m
+    else:
+        x, segs = np.clip(s, 0.0, 1.0) * (m - 1), m - 1
+    i = np.clip(np.floor(x).astype(int), 0, segs - 1)
+    u = x - i
+    u2, u3 = u * u, u * u * u
+    b = np.stack([0.5 * (-u + 2 * u2 - u3), 0.5 * (2 - 5 * u2 + 3 * u3), 0.5 * (u + 4 * u2 - 3 * u3),
+                  0.5 * (u3 - u2)], 1)
+    W = np.zeros((len(s), m))
+    rows = np.arange(len(s))
+    for k in range(4):
+        idx = i - 1 + k
+        if closed:
+            np.add.at(W, (rows, idx % m), b[:, k])
+            continue
+        mid = (idx >= 0) & (idx <= m - 1)
+        np.add.at(W, (rows[mid], idx[mid]), b[mid, k])
+        for sel, end in ((idx < 0, False), (idx > m - 1, True)):
+            if sel.any():
+                W[sel] += b[sel, k][:, None] * _phantom(m, end)[None]
+    return W
+
+
+def spline_weights(t, k: int) -> np.ndarray:
+    """Weights (n, k) of k sections for the natural cubic spline through them at t in 0..1 (section i at i / (k-1))."""
+    return natural_spline(np.linspace(0.0, 1.0, k), np.eye(k), np.clip(np.atleast_1d(np.asarray(t, float)), 0, 1))
+
+
+_SCALPS: dict = {}
+
+
+class Scalp:
+    """The rest scalp as a loft reads it: triangles turned outward, normals blurred (`smooth_normals`), its border
+    vertices (the hairline), the nearest vertex of a point and a point's height over it. Kept per scalp (`of`)."""
+
+    def __init__(self, V, T, centre=None, cm_per_unit: float = 100.0):
+        self.cm = float(cm_per_unit)
+        self.V = np.asarray(V, float)
+        self.T = np.asarray(T, int)
+        self.centre = self.V.mean(0) if centre is None else np.asarray(centre, float)
+        A, B, C = self.V[self.T[:, 0]], self.V[self.T[:, 1]], self.V[self.T[:, 2]]
+        if np.einsum("ij,ij->i", np.cross(B - A, C - A), (A + B + C) / 3 - self.centre).sum() < 0:
+            self.T = self.T[:, [0, 2, 1]]
+        self.Nv = smooth_normals(self.V, self.T, self.centre, self.cm)
+        E = np.sort(np.concatenate([self.T[:, [0, 1]], self.T[:, [1, 2]], self.T[:, [2, 0]]]), 1)
+        e, c = np.unique(E, axis=0, return_counts=True)
+        self.border = np.zeros(len(self.V), bool)
+        self.border[e[c == 1].ravel()] = True
+
+    @classmethod
+    def of(cls, V, T, centre=None, cm_per_unit: float = 100.0) -> "Scalp":
+        import hashlib
+        V, T = np.asarray(V, float), np.asarray(T, int)
+        key = hashlib.sha1(V.tobytes() + T.tobytes() + np.asarray(
+            V.mean(0) if centre is None else centre, float).tobytes() + repr(float(cm_per_unit)).encode()).hexdigest()
+        got = _SCALPS.get(key)
+        if got is None:
+            if len(_SCALPS) > 4:
+                _SCALPS.clear()
+            got = _SCALPS[key] = cls(V, T, centre, cm_per_unit)
+        return got
+
+    def nearest(self, X) -> np.ndarray:
+        return _nearest(np.atleast_2d(np.asarray(X, float)), self.V)
+
+    def height_mm(self, X, foot=None) -> np.ndarray:
+        """Signed height (mm) of each point over its nearest scalp vertex, along that vertex's blurred normal."""
+        X = np.atleast_2d(np.asarray(X, float))
+        foot = self.nearest(X) if foot is None else foot
+        return np.einsum("ij,ij->i", X - self.V[foot], self.Nv[foot]) * mm_per_unit(self.cm)
+
+    def samples(self) -> tuple[np.ndarray, np.ndarray]:
+        """Points on the scalp, denser than its vertices (each triangle's centre and edge middles too), with their
+        blurred normals: where a quick start places its points."""
+        if getattr(self, "_samples", None) is None:
+            T, V, N = self.T, self.V, self.Nv
+            w = np.array([[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]])
+            P = [V] + [np.einsum("k,fkj->fj", x, V[T]) for x in w]
+            Q = [N] + [np.einsum("k,fkj->fj", x, N[T]) for x in w]
+            self._samples = (np.concatenate(P), _unit(np.concatenate(Q)))
+        return self._samples
+
+
+def _az(P, crown) -> np.ndarray:
+    """Azimuth round the crown seen from above (y up): 0 in front (+z), +-pi at the back, +pi/2 at +x."""
+    d = np.atleast_2d(P) - np.asarray(crown, float)
+    return np.arctan2(d[:, 0], d[:, 2])
+
+
+def hairline_by_azimuth(scalp: Scalp, crown, bins: int = _HAIRLINE_BINS) -> tuple[np.ndarray, np.ndarray]:
+    """The crown to the hairline (straight, scene units) per azimuth: the median distance of the border vertices
+    within 6 degrees, gaps filled round the circle, smoothed over 5 bins. (azimuths, distances)."""
+    B = scalp.V[scalp.border]
+    az, r = _az(B, crown), np.linalg.norm(B - np.asarray(crown, float), axis=1)
+    th = np.linspace(-np.pi, np.pi, bins, endpoint=False)
+    out = np.full(bins, np.nan)
+    for i, b in enumerate(th):
+        k = np.abs((az - b + np.pi) % (2 * np.pi) - np.pi) < np.radians(6)
+        if k.any():
+            out[i] = np.median(r[k])
+    good = ~np.isnan(out)
+    if not good.any():
+        out[:] = np.linalg.norm(scalp.V - np.asarray(crown, float), axis=1).max()
+    else:
+        out = np.interp(np.arange(bins), np.where(good)[0], out[good], period=bins)
+    out = np.convolve(np.r_[out[-2:], out, out[:2]], np.ones(5) / 5, "valid")
+    return th, out
+
+
+def quick_cap_sections(crown, keys, scalp: Scalp, rings: int = QUICK_CAP_RINGS, points: int = QUICK_CAP_POINTS):
+    """The crown click (section 3): the apex over the crown and `rings` rings of `points` points on the scalp at
+    1/rings .. 1 of each direction's crown-to-hairline distance (the last ring is the hairline), each lifted along the
+    blurred normal by the profile `keys` ([[r_cm, h_mm], ...]) at its distance. Columns start at the back and go
+    evenly round, so column j and column (points - j) mod points mirror each other across x = 0. (apex, (rings,
+    points, 3))."""
+    crown = np.asarray(crown, float)
+    SP, SN = scalp.samples()
+    th, rh = hairline_by_azimuth(scalp, crown)
+    thetas = -np.pi + 2 * np.pi * np.arange(points) / points
+    r_line = np.interp(thetas, th, rh, period=2 * np.pi)
+    az, rr = _az(SP, crown), np.linalg.norm(SP - crown, axis=1)
+    lift = lambda P, N: P + N * (profile_mm(keys, np.linalg.norm(P - crown, axis=1) * scalp.cm)  # noqa: E731
+                                 * unit_per_mm(scalp.cm))[:, None]
+    i0 = int(np.argmin(rr))
+    apex = lift(SP[i0:i0 + 1], SN[i0:i0 + 1])[0]
+    out = []
+    for k in range(1, rings + 1):
+        share = k / rings
+        idx = []
+        for th_j, r_j in zip(thetas, r_line):
+            r = share * r_j
+            da = np.abs((az - th_j + np.pi) % (2 * np.pi) - np.pi)
+            idx.append(int(np.argmin((da * max(r, 0.01 * 100.0 / scalp.cm)) ** 2 + (rr - r) ** 2)))
+        out.append(lift(SP[idx], SN[idx]))
+    return apex, np.array(out)
+
+
+def sheet_sections(line, bottom, bend=(), centre=(0.0, 0.0, 0.0), cm_per_unit: float = 100.0,
+                   sections: int = QUICK_SHEET_SECTIONS, points: int = QUICK_SHEET_POINTS) -> np.ndarray:
+    """A D1 / D3 sheet (line, bottom, bend handles) sampled as an open loft: `sections` rows from the line down to the
+    tip, `points` across each, ON the bent sheet (`SheetMesh`). (sections, points, 3)."""
+    sm = SheetMesh(line, bottom, bend, centre, SHEET_GRID, cm_per_unit)
+    s, t = np.meshgrid(np.linspace(0, 1, points), np.linspace(0, 1, sections))
+    return sm.point(s.ravel(), t.ravel()).reshape(sections, points, 3)
+
+
+def mirror_on(points, cm_per_unit: float) -> bool:
+    """Mirror X starts on for a quick start within MIRROR_ON_CM of x = 0."""
+    return abs(float(np.asarray(points, float).reshape(-1, 3)[:, 0].mean())) * cm_per_unit <= MIRROR_ON_CM
+
+
+def loft_layer_text(layer_mm: float, height_mm: float | None = None) -> str:
+    """The layer readout on any shell: steps and mm ("+2, 10 mm"), "0, on the shell", "at the scalp here" where the
+    guard holds the layer up. No dot joins."""
+    if height_mm is not None and height_mm <= GUARD_MM + 0.5:
+        return "at the scalp here"
+    n = int(round(float(layer_mm) / LOFT_STEP_MM))
+    if n == 0 and abs(float(layer_mm)) < 0.5:
+        return "0, on the shell"
+    return f"{n:+d}, {float(layer_mm):.0f} mm"
+
+
+def step_layer_mm(value: float, steps: int, lo: float = LOFT_RANGE_MM[0], hi: float = LOFT_RANGE_MM[1]) -> float:
+    """+ / - by LOFT_STEP_MM, on the step grid, clamped to [lo, hi]."""
+    v = round((float(value) + int(steps) * LOFT_STEP_MM) / LOFT_STEP_MM) * LOFT_STEP_MM
+    return float(min(hi, max(lo, v)))
+
+
+class LoftMesh:
+    """A loft shell built from its points (section 2). `sections` (K, M, 3) in rest space; `closed` rings or rows;
+    `apex` the point a closed loft's first ring closes on (or None). With the rest scalp (`scalp_P`, `scalp_T`) it
+    keeps the guard (no point under the scalp + GUARD_MM where it lies over the scalp) and the part's pinch.
+
+    Coordinates (s, t, h_mm): s across (0..1, periodic on a ring, column j at j / M; open: j / (M - 1)), t along
+    (section i at i / (K - 1), the apex counting as section 0), h mm along the normal. They are on the loft itself,
+    before the part and the guard (a binding stays put when the part changes). Normals point away from the head's
+    centre on a closed loft, level away from the head's vertical axis on an open one (D3's rule)."""
+
+    def __init__(self, sections, closed: bool = False, apex=None, scalp_P=None, scalp_T=None, centre=None,
+                 part: dict | None = None, cm_per_unit: float = 100.0, grid: tuple[int, int] | None = None):
+        self.cm = float(cm_per_unit)
+        self.closed = bool(closed)
+        S = np.asarray(sections, float)
+        if S.ndim != 3 or S.shape[2] != 3:
+            raise ValueError("a loft is sections of points")
+        self.sections = S.copy()
+        self.apex = np.asarray(apex, float) if (apex is not None and self.closed) else None
+        if self.apex is not None:
+            S = np.concatenate([np.repeat(self.apex[None, None], S.shape[1], 1), S])
+        self.S, (self.K, self.M) = S, S.shape[:2]
+        if self.K < 2 or self.M < (4 if self.closed else 3):
+            raise ValueError("a loft needs 2 sections (the apex counts) of 4 points on a ring, 3 on a row")
+        self.scalp = Scalp.of(scalp_P, scalp_T, centre, self.cm) if scalp_P is not None else None
+        if centre is not None:
+            self.centre = np.asarray(centre, float)
+        elif self.scalp is not None:
+            self.centre = self.scalp.centre
+        else:
+            self.centre = S.reshape(-1, 3).mean(0)
+        nu, nv = grid or (LOFT_GRID_CLOSED if self.closed else LOFT_GRID_OPEN)
+        self.nu, self.nv = int(nu), int(nv)
+        su = np.arange(self.nu) / self.nu if self.closed else np.linspace(0.0, 1.0, self.nu)
+        tv = np.linspace(0.0, 1.0, self.nv)
+        s, t = np.meshgrid(su, tv)                             # (nv, nu)
+        st = np.stack([s.ravel(), t.ravel()], 1)
+        vid = np.arange(self.nv * self.nu).reshape(self.nv, self.nu)
+        if self.apex is not None:                               # the apex row is one point
+            vid = vid - (self.nu - 1)
+            vid[0] = 0
+            st = np.concatenate([[[0.0, 0.0]], st[self.nu:]])
+        self.st = st
+        self._sign = 1.0
+        X, N = self._grid(su, tv)
+        if self.apex is not None:
+            X, N = np.concatenate([X[:1], X[self.nu:]]), np.concatenate([N[:1], N[self.nu:]])
+            N[0] = _unit(N[1:1 + self.nu].mean(0))
+        if self._outward(X, N) < 0:
+            self._sign = -1.0
+            N = -N
+        self.P0, self.N = X, N
+        cols = self.nu if self.closed else self.nu - 1
+        ii, jj = np.meshgrid(np.arange(self.nv - 1), np.arange(cols), indexing="ij")
+        kk = (jj + 1) % self.nu
+        a, b, c, d = vid[ii, jj].ravel(), vid[ii + 1, jj].ravel(), vid[ii, kk].ravel(), vid[ii + 1, kk].ravel()
+        first = a != c                                          # at the apex a quad is one triangle
+        self.T = np.concatenate([np.stack([a, b, c], 1)[first], np.stack([c, b, d], 1)])
+        self.part = part
+        if self.scalp is not None:
+            self.foot = self.scalp.nearest(self.P0)
+            self.height_mm = self.scalp.height_mm(self.P0, self.foot)
+            dist = np.linalg.norm(self.P0 - self.scalp.V[self.foot], axis=1) * mm_per_unit(self.cm)
+            # over the scalp unless its nearest scalp point is on the border and it lies mostly beside it (past the
+            # hairline: bangs over the forehead, sheets down the back)
+            self.guarded = ~(self.scalp.border[self.foot] & (np.abs(self.height_mm) < 0.8 * dist))
+            self.pinch = self._pinch(part)
+        else:
+            self.foot = None
+            self.guarded = np.zeros(len(self.P0), bool)
+            self.height_mm = np.full(len(self.P0), np.nan)
+            self.pinch = np.zeros(len(self.P0))
+        self._layers: dict = {}
+
+    # ---- the surface
+    def _outward(self, X, N) -> float:
+        d = X - self.centre
+        if self.closed:
+            return float(np.einsum("ij,ij->", N, d))
+        d[:, 1] = 0.0
+        n = N.copy()
+        n[:, 1] = 0.0
+        return float(np.einsum("ij,ij->", n, d))
+
+    def _grid(self, su, tv) -> tuple[np.ndarray, np.ndarray]:
+        """Points and raw normals of the whole (nv x nu) grid from separable weights (a drag redraws in ~1 ms)."""
+        e = 1e-4
+        Ws = catmull_weights(su, self.M, self.closed)
+        if self.closed:
+            dWs = (catmull_weights(su + e, self.M, True) - catmull_weights(su - e, self.M, True)) / (2 * e)
+        else:
+            sp, sm = np.minimum(su + e, 1.0), np.maximum(su - e, 0.0)
+            dWs = (catmull_weights(sp, self.M, False) - catmull_weights(sm, self.M, False)) / (sp - sm)[:, None]
+        tp, tm = np.minimum(tv + e, 1.0), np.maximum(tv - e, 0.0)
+        Wt = spline_weights(tv, self.K)
+        dWt = (spline_weights(tp, self.K) - spline_weights(tm, self.K)) / (tp - tm)[:, None]
+        X = np.einsum("vk,uj,kjd->vud", Wt, Ws, self.S).reshape(-1, 3)
+        Xs = np.einsum("vk,uj,kjd->vud", Wt, dWs, self.S).reshape(-1, 3)
+        Xt = np.einsum("vk,uj,kjd->vud", dWt, Ws, self.S).reshape(-1, 3)
+        return X, _unit(np.cross(Xs, Xt))
+
+    def _eval(self, s, t) -> np.ndarray:
+        s, t = np.atleast_1d(np.asarray(s, float)), np.atleast_1d(np.asarray(t, float))
+        return np.einsum("nk,nj,kjd->nd", spline_weights(t, self.K), catmull_weights(s, self.M, self.closed), self.S)
+
+    def _eval_normal(self, s, t) -> tuple[np.ndarray, np.ndarray]:
+        s, t = np.atleast_1d(np.asarray(s, float)), np.clip(np.atleast_1d(np.asarray(t, float)), 0.0, 1.0)
+        if not self.closed:
+            s = np.clip(s, 0.0, 1.0)
+        e = 1e-4
+        X = self._eval(s, t)
+        if self.closed:
+            Xs = (self._eval(s + e, t) - self._eval(s - e, t)) / (2 * e)
+        else:
+            sp, sm = np.minimum(s + e, 1.0), np.maximum(s - e, 0.0)
+            Xs = (self._eval(sp, t) - self._eval(sm, t)) / (sp - sm)[:, None]
+        tp, tm = np.minimum(t + e, 1.0), np.maximum(t - e, 0.0)
+        Xt = (self._eval(s, tp) - self._eval(s, tm)) / (tp - tm)[:, None]
+        C = np.cross(Xs, Xt)
+        bad = np.linalg.norm(C, axis=1) < 1e-12 * max(1.0, float(np.abs(self.S).max())) ** 2
+        if bad.any():                                           # the apex: the normal just below it
+            t2 = np.minimum(t[bad] + 0.02, 1.0 - e)
+            Xs2 = (self._eval(s[bad] + e, t2) - self._eval(s[bad] - e, t2)) / (2 * e)
+            Xt2 = (self._eval(s[bad], t2 + e) - self._eval(s[bad], np.maximum(t2 - e, 0.0))) / (2 * e)
+            C[bad] = np.cross(Xs2, Xt2)
+        return X, self._sign * _unit(C)
+
+    def _unit_mm(self) -> float:
+        """Scene units in a mm."""
+        return unit_per_mm(self.cm)
+
+    def point(self, s, t, h_mm=0.0) -> np.ndarray:
+        """Positions at (s, t, h mm along the normal) on the loft (no part, no guard); arrays broadcast."""
+        s, t = np.atleast_1d(np.asarray(s, float)), np.atleast_1d(np.asarray(t, float))
+        s, t = np.broadcast_arrays(s, t)
+        h = np.broadcast_to(np.asarray(h_mm, float), s.shape)
+        X, N = self._eval_normal(s, t)
+        return X + N * (h * self._unit_mm())[:, None]
+
+    def _pinch(self, part) -> np.ndarray:
+        """Each vertex's share (0..depth) pulled toward the scalp by the part, from its scalp point's distance to the
+        part line: depth on it, 0 past half its width (smoothstep)."""
+        if not part or len(part.get("points") or ()) < 2:
+            return np.zeros(len(self.P0))
+        pts = np.asarray(part["points"], float)
+        half = max(1e-6, float(part.get("width_cm", 1.0)) / 2.0 / self.cm)
+        depth = float(part.get("depth", PART_DEPTH))
+        a, ab = pts[:-1], pts[1:] - pts[:-1]
+        F = self.scalp.V[self.foot]
+        w = F[:, None, :] - a[None]
+        u = np.clip(np.einsum("vkj,kj->vk", w, ab) / np.maximum((ab ** 2).sum(1), 1e-18), 0, 1)
+        dist = np.linalg.norm(w - u[..., None] * ab[None], axis=2).min(1)
+        x = np.clip(dist / half, 0, 1)
+        return depth * (1 - x * x * (3 - 2 * x))
+
+    def layer_points(self, layer_mm: float = 0.0) -> np.ndarray:
+        """The drawn grid at a layer: the loft pushed `layer_mm` along its normal, pinched by the part (gone at the
+        part's `fade_mm`), held at the scalp + GUARD_MM where it lies over the scalp."""
+        key = round(float(layer_mm), 6)
+        got = self._layers.get(key)
+        if got is not None:
+            return got
+        X = self.P0 + self.N * (float(layer_mm) * self._unit_mm())
+        if self.scalp is not None:
+            Nf = self.scalp.Nv[self.foot]
+            h = self.scalp.height_mm(X, self.foot)
+            fade = float((self.part or {}).get("fade_mm") or 0.0)
+            k = min(1.0, max(0.0, 1.0 - float(layer_mm) / fade)) if fade > 0 else 1.0
+            pull = np.maximum(h, 0.0) * self.pinch * k
+            X = X - Nf * (pull * self._unit_mm())[:, None]
+            h = h - pull
+            low = self.guarded & (h < GUARD_MM)
+            X[low] += Nf[low] * ((GUARD_MM - h[low]) * self._unit_mm())[:, None]
+            # pushed (or close) points again against their own nearest scalp vertex: deep layers move a point over
+            # another vertex, whose blurred normal leans otherwise (Helen at -40 mm: 0.55 mm over, not 2)
+            idx = np.where(self.guarded & (h < GUARD_MM + 3.0))[0]
+            for _ in range(3):
+                if not len(idx):
+                    break
+                f2 = self.scalp.nearest(X[idx])
+                h2 = self.scalp.height_mm(X[idx], f2)
+                bad = h2 < GUARD_MM - 1e-3
+                idx, f2, h2 = idx[bad], f2[bad], h2[bad]
+                X[idx] += self.scalp.Nv[f2] * ((GUARD_MM - h2) * self._unit_mm())[:, None]
+        if len(self._layers) > 16:
+            self._layers.clear()
+        self._layers[key] = X
+        return X
+
+    def layer_surface(self, layer_mm: float = 0.0):
+        """D4's contract (section 7): (points, triangles, normals) of the shell at a layer in mm."""
+        return self.layer_points(layer_mm), self.T, self.N
+
+    def layer_floor_mm(self) -> float:
+        """The lowest layer: where the thickest guarded part reaches the guard (a step below), else
+        LOFT_SHEET_FLOOR_MM."""
+        h = self.height_mm[self.guarded]
+        if not len(h):
+            return LOFT_SHEET_FLOOR_MM
+        return max(LOFT_RANGE_MM[0], -math.ceil(max(0.0, float(h.max()) - GUARD_MM) / LOFT_STEP_MM) * LOFT_STEP_MM)
+
+    def step_layer(self, layer_mm: float, steps: int) -> float:
+        return step_layer_mm(layer_mm, steps, self.layer_floor_mm(), LOFT_RANGE_MM[1])
+
+    def layer_text(self, layer_mm: float, height_mm: float | None = None) -> str:
+        return loft_layer_text(layer_mm, height_mm)
+
+    # ---- points -> coordinates
+    def coords(self, X) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """(s, t, h mm, off) of each point: the loft point it lies over and its height along the normal there; `off`
+        where it lies past the last section or an open loft's sides, mostly beside the loft (t184's rule). A Newton
+        solve from the nearest grid point."""
+        X = np.atleast_2d(np.asarray(X, float))
+        i = _nearest(X, self.P0)
+        s, t = self.st[i, 0].copy(), self.st[i, 1].copy()
+        if self.apex is not None:
+            t = np.maximum(t, 0.5 / (self.nv - 1))
+        h = np.einsum("ij,ij->i", X - self.P0[i], self.N[i]) / self._unit_mm()
+        e = 1e-4
+
+        def diff(lo_hi, a, b):
+            return (self.point(*lo_hi[1], h) - self.point(*lo_hi[0], h)) / np.maximum(b - a, 1e-12)[:, None]
+
+        for _ in range(_NEWTON + 4):
+            F = self.point(s, t, h) - X
+            if self.closed:
+                sp, sm = s + e, s - e
+            else:
+                sp, sm = np.minimum(s + e, 1.0), np.maximum(s - e, 0.0)
+            tp, tm = np.minimum(t + e, 1.0), np.maximum(t - e, 0.0)
+            Js = diff(((sm, t), (sp, t)), sm, sp)
+            Jt = diff(((s, tm), (s, tp)), tm, tp)
+            Jh = self.point(s, t, h + 1.0) - self.point(s, t, h)
+            J = np.stack([Js, Jt, Jh], axis=2)
+            bad = np.abs(np.linalg.det(J)) < 1e-30
+            J[bad] = np.eye(3)
+            step = np.linalg.solve(J, -F[:, :, None])[:, :, 0] * (~bad)[:, None]
+            step[:, :2] = np.clip(step[:, :2], -0.1, 0.1)
+            s = np.mod(s + step[:, 0], 1.0) if self.closed else np.clip(s + step[:, 0], 0.0, 1.0)
+            t = np.clip(t + step[:, 1], 0.0, 1.0)
+            h = h + step[:, 2]
+            if np.abs(step[:, :2]).max() < 1e-8 and np.abs(step[:, 2]).max() < 1e-5:
+                break
+        resid = np.linalg.norm(self.point(s, t, h) - X, axis=1) / self._unit_mm()
+        edge = t >= 1.0
+        if not self.closed:
+            edge |= (s <= 0.0) | (s >= 1.0)
+        off = edge & (resid > 0.5) & (resid > OFF_SIDE * np.hypot(resid, h))
+        return s, t, h, off
+
+    def hit(self, origin, direction, layer_mm: float = 0.0):
+        """Where a ray meets the shell at a layer from its outside (faces turned away from the ray are skipped):
+        (position, s, t), or None."""
+        P = self.layer_points(layer_mm)
+        A, B, C = P[self.T[:, 0]], P[self.T[:, 1]], P[self.T[:, 2]]
+        fn = np.cross(B - A, C - A)
+        fn = np.where((np.einsum("ij,ij->i", fn, self.N[self.T].sum(1)) < 0)[:, None], -fn, fn)
+        d = _unit(np.asarray(direction, float))
+        front = fn @ d < 0
+        if not front.any():
+            return None
+        r = _ray_tris(origin, d, A[front], B[front], C[front])
+        if r is None:
+            return None
+        pos = np.asarray(origin, float) + d * r[0]
+        s, t, _h, _off = self.coords(pos[None])
+        return pos, float(s[0]), float(t[0])
+
+    def length_cm(self) -> float:
+        """The loft along its middle column, cm."""
+        mid = self.point(np.full(32, 0.5 if not self.closed else 0.0), np.linspace(0, 1, 32))
+        return float(np.linalg.norm(np.diff(mid, axis=0), axis=1).sum() * self.cm)
+
+
+def _seed_part(part) -> dict | None:
+    return part if part and len(part.get("points") or ()) >= 2 else None
+
+
+def build(shell, scalp_P=None, scalp_T=None, centre=None, cm_per_unit: float = 100.0,
+          grid: tuple[int, int] | None = None) -> LoftMesh:
+    """The `LoftMesh` of a `model.Shell` (schema 17). A seeded shell (`seed`: a cap's crown and profile keys, or a
+    D1 sheet's line, bottom and bend; migrated records and the D2 Cap tool's caps) gets its points from the seed:
+    the quick cap over the scalp, or the sheet sampled at 6 x 5."""
+    seed = getattr(shell, "seed", None)
+    if seed and "crown" in seed:
+        if scalp_P is None or scalp_T is None:
+            raise ValueError("a cap needs the rest scalp")
+        scalp = Scalp.of(scalp_P, scalp_T, centre, cm_per_unit)
+        apex, secs = quick_cap_sections(seed["crown"], seed["keys"], scalp)
+        return LoftMesh(secs, True, apex, scalp_P, scalp_T, scalp.centre, _seed_part(shell.part), cm_per_unit, grid)
+    if seed and "line" in seed:
+        c = centre if centre is not None else (np.asarray(scalp_P, float).mean(0) if scalp_P is not None else (0, 0, 0))
+        secs = sheet_sections(seed["line"], seed["bottom"], seed.get("bend") or (), c, cm_per_unit)
+        return LoftMesh(secs, False, None, scalp_P, scalp_T, centre, _seed_part(shell.part), cm_per_unit, grid)
+    return LoftMesh(shell.sections, shell.closed, shell.apex, scalp_P, scalp_T, centre, _seed_part(shell.part),
+                    cm_per_unit, grid)
+
+
 # ----------------------------------------------------------------------------------------------------- layers
 def step_layer(kind: str, value: float, steps: int) -> float:
     """+ / - on the picked shell: a cap by CAP_LAYER_STEP of the profile, a sheet by SHEET_STEP_MM, clamped."""
@@ -523,9 +1040,9 @@ def rise_cm(height_mm: float) -> float:
 
 # ----------------------------------------------------------------------------------------------------- bindings
 def bind(mesh, points) -> list[list[float]]:
-    """A lock's binding coordinates for its handle positions: [s, t, h_mm] on a sheet, [triangle, u, v, layer]
-    packed as [triangle, [u, v], layer] on a cap (spec: a = prim, b = uv, h = layer)."""
-    if isinstance(mesh, SheetMesh):
+    """A lock's binding coordinates for its handle positions: [s, t, h_mm] on a loft (or a D1 sheet), [triangle, [u, v],
+    layer] on a D2 `CapMesh`."""
+    if isinstance(mesh, (LoftMesh, SheetMesh)):
         s, t, h, _off = mesh.coords(points)
         return [[float(a), float(b), float(c)] for a, b, c in zip(s, t, h)]
     tri, u, v, layer, _off = mesh.coords(points)
@@ -536,7 +1053,7 @@ def rebuild(mesh, coords) -> np.ndarray:
     """Handle positions from a binding on the (possibly edited) shell."""
     if not coords:
         return np.zeros((0, 3))
-    if isinstance(mesh, SheetMesh):
+    if isinstance(mesh, (LoftMesh, SheetMesh)):
         c = np.asarray(coords, float)
         return mesh.point(c[:, 0], c[:, 1], c[:, 2])
     tri = [int(c[0]) for c in coords]
@@ -544,16 +1061,6 @@ def rebuild(mesh, coords) -> np.ndarray:
     v = [float(c[1][1]) for c in coords]
     layer = [float(c[2]) for c in coords]
     return mesh.point(tri, u, v, layer)
-
-
-def build(shell, shells_by_id: dict, scalp_P=None, scalp_T=None, centre=(0.0, 0.0, 0.0), n: int = SHEET_GRID,
-          cm_per_unit: float = 100.0):
-    """The mesh of a `model.Shell` (a sheet whose line is another's takes that line, `resolve_line`)."""
-    if shell.kind == "cap":
-        if scalp_P is None or scalp_T is None:
-            raise ValueError("a cap needs the rest scalp")
-        return CapMesh(shell.crown, shell.keys, scalp_P, scalp_T, shell.part, centre, cm_per_unit)
-    return SheetMesh(resolve_line(shell, shells_by_id), shell.bottom, shell.bend, centre, n, cm_per_unit)
 
 
 def resolve_line(shell, shells_by_id: dict):
@@ -573,7 +1080,12 @@ def mirror_point(p) -> list[float]:
 
 
 __all__ = [
+    "mm_per_unit", "unit_per_mm",
     "SHEET_GRID", "CAP_LAYER_STEP", "CAP_LAYER_RANGE", "SHEET_STEP_MM", "SHEET_RANGE_MM", "BEND_T", "BEND_T_SHORT",
     "natural_spline", "curve_through", "profile_mm", "smooth_normals", "CAP_NORMAL_SIGMA_CM", "bend_values", "default_bend", "SheetMesh", "CapMesh", "step_layer",
     "root_ramp", "rise_cm", "bind", "rebuild", "build", "resolve_line", "mirror_point",
+    "GUARD_MM", "LOFT_STEP_MM", "LOFT_RANGE_MM", "LOFT_GRID_CLOSED", "LOFT_GRID_OPEN", "QUICK_CAP_RINGS", "QUICK_CAP_POINTS",
+    "QUICK_SHEET_SECTIONS", "QUICK_SHEET_POINTS", "MIRROR_ON_CM", "catmull_weights", "spline_weights", "Scalp",
+    "hairline_by_azimuth", "quick_cap_sections", "sheet_sections", "mirror_on", "loft_layer_text", "step_layer_mm",
+    "LoftMesh",
 ]

@@ -35,7 +35,7 @@ RING_STEP_MAX_CM = 2.0      # nor more than this a mouse move
 PART_STEP_CM = 0.5          # a part stroke keeps a point every this much
 PART_WIDTH_CM = 1.5
 PART_DEPTH = shells.PART_DEPTH
-PART_FADE_LAYER = 0.0       # 0: no fade (the groove stays on every layer); the artist sets it in Properties
+PART_FADE_MM = 0.0          # 0: no fade (the groove stays on every layer); else the layer (mm) where it is gone
 PART_POINTS_MIN = 2
 PART_MIN_CM = 1.0          # a shorter stroke is a dab, not a part
 
@@ -266,7 +266,7 @@ def ring_under(rings_2d: Sequence[Sequence[np.ndarray]], mouse, px: float) -> in
 
 # ------------------------------------------------------------------------------------------------ part
 def part_from_stroke(points: Iterable, cm_per_unit: float, width_cm: float = PART_WIDTH_CM, depth: float = PART_DEPTH,
-                     fade_layer: float = PART_FADE_LAYER) -> dict | None:
+                     fade_mm: float = PART_FADE_MM) -> dict | None:
     """A part record from a stroke on the skin (points kept every PART_STEP_CM), or None (too short)."""
     P = [np.asarray(p, float) for p in points if np.all(np.isfinite(np.asarray(p, float)))]
     if not P:
@@ -283,7 +283,7 @@ def part_from_stroke(points: Iterable, cm_per_unit: float, width_cm: float = PAR
     if len(kept) < PART_POINTS_MIN or np.linalg.norm(np.diff(kept, axis=0), axis=1).sum() * cm_per_unit < PART_MIN_CM:
         return None
     return {"points": [[float(c) for c in p] for p in kept], "width_cm": float(width_cm),
-            "depth": min(1.0, max(0.0, float(depth))), "fade_layer": max(0.0, float(fade_layer))}
+            "depth": min(1.0, max(0.0, float(depth))), "fade_mm": max(0.0, float(fade_mm))}
 
 
 PART_LIFT_MM = 2.0          # the part line is drawn this much over the cap (at the skin it was under the cap's fill)
@@ -298,7 +298,7 @@ def part_line(cap: "shells.CapMesh", points, layer: float = 1.0, lift_mm: float 
         return X
     tri, u, v, _layer, _off = cap.coords(X)
     _P, N, _prof = cap._surf(tri, u, v)
-    return cap.point(tri, u, v, layer) + N * (float(lift_mm) / 1000.0 * cap.cm / 100.0)
+    return cap.point(tri, u, v, layer) + N * (float(lift_mm) * shells.unit_per_mm(cap.cm))
 
 
 def part_length_cm(part: dict | None, cm_per_unit: float) -> float:
@@ -320,10 +320,10 @@ class ShellView:
     show: bool = True
 
     def layer(self, sh) -> float:
-        return float(self.layers.get(sh.id, 1.0 if sh.kind == "cap" else 0.0))
+        return float(self.layers.get(sh.id, 0.0))
 
     def step(self, sh, steps: int) -> float:
-        self.layers[sh.id] = shells.step_layer(sh.kind, self.layer(sh), steps)
+        self.layers[sh.id] = shells.step_layer_mm(self.layer(sh), steps)
         return self.layers[sh.id]
 
     def forget(self, live_ids: Iterable[int]) -> None:
@@ -338,17 +338,10 @@ class ShellView:
 VIEW = ShellView()
 
 
-def layer_text(kind: str, layer: float, mm_here: float | None = None) -> str:
-    """The layer readout: steps from the base layer (a cap: layer 1 = 0; a sheet: 0 mm = 0) and, when known, the mm
-    at the mouse ("+2, 18 mm")."""
-    if kind == "cap":
-        n = round((layer - 1.0) / shells.CAP_LAYER_STEP)
-        mm = mm_here
-    else:
-        n = round(layer / shells.SHEET_STEP_MM)
-        mm = (layer or None) if mm_here is None else mm_here   # on the sheet itself: "0", not "0, 0 mm"
-    head = f"{n:+d}" if n else "0"
-    return head if mm is None else f"{head}, {mm:.0f} mm"
+def layer_text(layer: float, mm_here: float | None = None) -> str:
+    """The layer readout of a shell row and the panel (`shells.loft_layer_text`): mm along the shell's normal, the same
+    on every shell (schema 17)."""
+    return shells.loft_layer_text(layer, mm_here)
 
 
 # ------------------------------------------------------------------------------------------------ texts
@@ -362,28 +355,15 @@ def lock_count_text(n: int) -> str:
 
 
 def shell_rows(data, view: ShellView | None = None) -> list[dict]:
-    """The Shells section's rows, in list order, a sheet made from another's line right under it (indent 1):
-    {id, name, kind, indent, locks (count), locks_text, layer_text, shown, picked}."""
+    """The Shells section's rows, in list order: {id, name, kind (the quick start: cap / sheet), indent, locks
+    (count), locks_text, layer_text, shown, picked}."""
     view = view or VIEW
-    by = {s.id: s for s in data.shells}
-    kids: dict = {}
-    for s in data.shells:
-        if s.kind == "sheet" and isinstance(s.line, dict) and s.line.get("of") in by:
-            kids.setdefault(s.line["of"], []).append(s)
     out = []
-
-    def row(s, indent):
-        n = len(data.shell_locks(s.id))
-        out.append({"id": s.id, "name": s.name, "kind": s.kind, "indent": indent, "locks": n,
-                    "locks_text": lock_count_text(n), "layer_text": layer_text(s.kind, view.layer(s)),
-                    "shown": s.id not in view.hidden, "picked": s.id == view.picked})
-
     for s in data.shells:
-        if s.kind == "sheet" and isinstance(s.line, dict) and s.line.get("of") in by:
-            continue
-        row(s, 0)
-        for k in kids.get(s.id, ()):
-            row(k, 1)
+        n = len(data.shell_locks(s.id))
+        out.append({"id": s.id, "name": s.name, "kind": s.start, "indent": 0, "locks": n,
+                    "locks_text": lock_count_text(n), "layer_text": layer_text(view.layer(s)),
+                    "shown": s.id not in view.hidden, "picked": s.id == view.picked})
     return out
 
 
@@ -399,7 +379,7 @@ def cap_properties(sh, cm_per_unit: float, data=None) -> list[tuple[str, str]]:
     if sh.part:
         rows += [("Part", f"{part_length_cm(sh.part, cm_per_unit):.1f} cm long"),
                  ("Part width", f"{sh.part['width_cm']:g} cm"), ("Part depth", f"{sh.part['depth'] * 100:.0f} %"),
-                 ("Fade by layer", "none" if not sh.part.get("fade_layer") else f"{sh.part['fade_layer']:g}")]
+                 ("Fade at", "none" if not sh.part.get("fade_mm") else f"{sh.part['fade_mm']:g} mm")]
     else:
         rows.append(("Part", "none"))
     if sh.mirror_of is not None:
