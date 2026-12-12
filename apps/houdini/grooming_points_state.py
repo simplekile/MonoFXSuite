@@ -1947,6 +1947,9 @@ class PointsTool(object):
                 return False
             if _cap().on(self.node):
                 return bool(dev.isAutoRepeat()) or _cap().key(self, key)
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
+                # D4: - / + step the picked shell's layer in Draw (they did nothing there, t181)
+                return bool(dev.isAutoRepeat()) or _sds().step(self, pk.handle_step(key))
             used = self._key_down(key, bool(dev.isAutoRepeat()))
             if not used and not dev.isAutoRepeat():
                 _defer(lambda k=key: self._sync_handle_mode(k))     # after Houdini's handle took T / R / E / Y
@@ -1964,6 +1967,8 @@ class PointsTool(object):
             STATS["keys"] = (STATS["keys"] + [("key", key, bool(dev.isAutoRepeat()))])[-40:]
             if _cap().on(self.node):
                 return key in ("p", "enter", "esc", "del", "delete", "backspace")   # taken by onKeyTransitEvent
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
+                return True                         # D4: taken by onKeyTransitEvent (the shell's layer)
             if pk.STATE.tool != pk.TOOL_POINTS:
                 return False
             ours = pk.key_action(key, pk.STATE.step) is not None
@@ -3328,6 +3333,11 @@ class PointsTool(object):
     # ---- Draw lock ----
     def _mouse_draw(self, dev, left, mx, my, o, d) -> bool:
         np = _np()
+        if (self.cur is None and _sds().active(self)) or (self.cur or {}).get("kind") == "shell_draw":
+            self.draw_ring.show(False)
+            return _sds().mouse(self, left, mx, my, o, d)       # D4: the stroke lands on the picked shell
+        if self.cur is None:
+            _sds().hide(self)
         hit, nrm = self._skin_hit(o, d)
         if self.cur is None:
             if hit is not None:
@@ -3384,6 +3394,11 @@ class PointsTool(object):
         return True
 
 
+def _sds():
+    from apps.houdini import grooming_shell_draw_state as sds   # D4: Draw on a shell
+    return sds
+
+
 def _qt_ctrl() -> bool:
     try:
         QtCore, _QtGui, QtWidgets = _qt()
@@ -3425,7 +3440,7 @@ def bind_toolbar(t) -> None:
                             default_value=int(defaults[parm]))
         elif kind == "float":
             lo, hi = {"width": (pk.WIDTH_MIN_CM, 10.0), "thickness": (pk.THICK_MIN_CM, 5.0),
-                      "taper": (0.0, 1.0)}[parm]
+                      "taper": (0.0, 1.0), "smooth": (0.0, 1.0)}[parm]
             t.bindParameter(T.Float, name=parm, label=label, help=help_, min_limit=lo, max_limit=hi,
                             default_value=float(defaults[parm]))
         elif kind == "text":
