@@ -1715,6 +1715,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   feet meet it, so rings copy the hairline's wobble (test scene: 11-13 % out of plane, ring 3 radius 8.3-12.3 cm).
   The user's pick (1 of 3): each ring is a tilted plane fitted to its feet cutting the ellipsoid (a round ellipse,
   points evenly round it, mirror kept). Sent to 126. Trạng thái: dome rings ◐ 126.
+- **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
+  lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
+  (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
+  Blender import check on the new publish; one PR. W5's network follows after (same `build_hda.py` / adapter).
+  Trạng thái: W4 ◐ 129.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
