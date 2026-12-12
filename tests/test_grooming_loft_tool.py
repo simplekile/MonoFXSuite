@@ -194,7 +194,7 @@ def test_a_click_picks_a_point_shift_adds_and_empty_space_drops():
     assert ses.picks == []
 
 
-def test_a_drag_moves_out_along_the_normal_relative_to_the_press_one_write():
+def test_shift_drag_moves_out_along_the_normal_relative_to_the_press_one_write():
     m = ring_cap()
     sh = shell_of(m)
     ses = lt.LoftSession(U)
@@ -202,7 +202,7 @@ def test_a_drag_moves_out_along_the_normal_relative_to_the_press_one_write():
     p0 = px(M_FRONT, m.sections[k])
     n = lt.normals_at(m, [k])[0]
     g = px(M_FRONT, m.sections[k] + n * 0.01) - p0                         # 10 mm out on screen
-    r = _drag(ses, sh, m, M_FRONT, p0 + [0, 3.0], p0 + [0, 3.0] + g * 0.8)  # pressed 3 px off the point
+    r = _drag(ses, sh, m, M_FRONT, p0 + [0, 3.0], p0 + [0, 3.0] + g * 0.8, shift=True)   # pressed 3 px off
     assert r["write"][0] == "set_loft" and r["write"][1]["step"] == "move"
     S = np.array(r["write"][1]["sections"])
     d = (S[k] - m.sections[k]) * 1000
@@ -213,7 +213,7 @@ def test_a_drag_moves_out_along_the_normal_relative_to_the_press_one_write():
     assert ses.preview is None and ses.drag is None
 
 
-def test_a_normal_seen_end_on_follows_the_mouse_up():
+def test_a_shift_drag_with_the_normal_seen_end_on_follows_the_mouse_up():
     m = ring_cap()
     sh = shell_of(m)
     ses = lt.LoftSession(U)
@@ -224,23 +224,39 @@ def test_a_normal_seen_end_on_follows_the_mouse_up():
     M = np.zeros((4, 4))                                                    # looking straight down the normal
     M[:3, 0], M[:3, 1], M[:3, 2], M[3] = [1000.0, 0, 0], 1000.0 * u, -n, [500.0, -1000.0, 0, 1.0]
     p0 = px(M, m.sections[k])
-    r = _drag(ses, sh, m, M, p0, p0 + [0, 10 * lt.PX_PER_MM])
+    r = _drag(ses, sh, m, M, p0, p0 + [0, 10 * lt.PX_PER_MM], shift=True)
     S = np.array(r["write"][1]["sections"])
     assert (S[k] - m.sections[k]) @ n * 1000 == pytest.approx(10.0, abs=0.6)
 
 
-def test_shift_drag_moves_on_the_view_plane():
+def test_a_drag_moves_on_the_view_plane():
     m = ring_cap()
     sh = shell_of(m, mirror=False)
     ses = lt.LoftSession(U)
     k = (1, 3)
     p0 = px(M_FRONT, m.sections[k])
-    r = _drag(ses, sh, m, M_FRONT, p0, p0 + [0, -20.0], shift=True)
+    r = _drag(ses, sh, m, M_FRONT, p0, p0 + [0, 20.0])
     S = np.array(r["write"][1]["sections"])
-    assert np.allclose(S[k] - m.sections[k], [0, -0.02, 0], atol=1e-9)
+    assert np.allclose(S[k] - m.sections[k], [0, 0.02, 0], atol=1e-9)
     others = np.delete(S.reshape(-1, 3), k[0] * m.M + k[1], 0)
     assert np.allclose(others, np.delete(m.sections.reshape(-1, 3), k[0] * m.M + k[1], 0))
-    assert r["message"] == "down 2.0 cm"
+    h = m.scalp.height_mm(S[k][None])[0]
+    assert r["message"] == f"{h:.0f} mm off the scalp; up 2.0 cm"
+
+
+def test_a_drag_puts_the_pressed_point_exactly_under_the_cursor():
+    """The user, 2026-12-12: "sao drag ko theo vị trí chuột". Pressed 6 px off the point, the point ends under the
+    cursor, not 6 px from it; its depth along the view stays."""
+    m = ring_cap()
+    sh = shell_of(m, mirror=False)
+    ses = lt.LoftSession(U)
+    k = (2, 3)
+    p0 = px(M_FRONT, m.sections[k])
+    end = p0 + [37.0, -23.0]
+    r = _drag(ses, sh, m, M_FRONT, p0 + [4.0, 4.5], end)
+    S = np.array(r["write"][1]["sections"])
+    assert np.allclose(px(M_FRONT, S[k]), end, atol=1e-6)
+    assert S[k][2] == pytest.approx(m.sections[k][2], abs=1e-12)          # the front view's depth is z
 
 
 def test_a_drag_down_into_the_scalp_is_held_by_the_guard():

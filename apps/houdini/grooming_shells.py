@@ -143,9 +143,9 @@ def _write(node, data: model.GroomData, step: str, what: str = "") -> None:
 # ------------------------------------------------------------------------------------------------ writing
 def add_cap(node, crown, keys=None, name: str = "", seeded: bool = False) -> dict:
     """A new cap with its crown on the scalp (snapped there): the quick cap (section 3), the apex and 4 rings x 10
-    points over the scalp by the profile keys (`cap_tool.new_cap_keys` unless given), stored as points the Shell tool
-    moves. `seeded` keeps the crown and keys instead (the D2 Cap tool's record, `set_cap` edits it). ONE undo step
-    "Add cap". Returns {id, name, keys, message}."""
+    points on a smooth dome over the head (`shells.dome_cap_sections`, the user 2026-12-12: no longer the scalp lifted
+    by profile keys; `keys` are kept for a seeded cap only), stored as points the Shell tool moves. `seeded` keeps the
+    crown and keys instead (the D2 Cap tool's record, `set_cap` edits it). ONE undo step "Add cap". Returns {id, name, keys, message}."""
     crown = _on_skin(node, _point(crown, "the crown"))
     if keys is None:
         keys = cap_tool.new_cap_keys(hairline_cm(node, crown))
@@ -159,12 +159,13 @@ def add_cap(node, crown, keys=None, name: str = "", seeded: bool = False) -> dic
     else:
         P, T = scalp_mesh(node)
         scalp = shells.Scalp.of(P, T, _centre(P), unit_cm(node))
-        apex, secs = shells.quick_cap_sections(crown, keys, scalp)
+        apex, secs = shells.dome_cap_sections(crown, scalp)
         sh = data.add_loft(secs.tolist(), True, apex.tolist(), "cap", name, mirror=mirror)
     _write(node, data, "add_cap", sh.name)
     cap_tool.VIEW.picked = sh.id
     return {"id": sh.id, "name": sh.name, "keys": [list(k) for k in keys],
-            "message": f"{sh.name} added: drag a point or a ring out or in, P for a part, Enter when done"}
+            "message": f"{sh.name} added: drag a point or a ring to move it, Shift + drag out or in, P for"
+                                                     " a part, Enter when done"}
 
 
 def set_cap(node, shell_id: int, crown=None, keys=None, part: Any = KEEP, step: str = "keys", what: str = "") -> dict:

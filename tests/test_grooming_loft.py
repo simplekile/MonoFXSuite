@@ -187,6 +187,41 @@ def test_the_quick_cap_rings_lie_over_the_scalp_by_the_profile_and_pair_across_x
     assert np.abs(last - np.median(edge)).max() * U < 0.6
 
 
+def test_the_dome_fit_of_a_sphere_is_that_sphere():
+    P, T = dome()
+    c, r = shells.dome_fit(shells.Scalp.of(P, T, C, U))
+    assert np.abs(c - C).max() * U < 0.2 and np.abs(r - R).max() * U < 0.2
+
+
+def test_the_crown_click_makes_a_smooth_dome_over_the_scalp_not_the_scalp_lifted():
+    """The user, 2026-12-12: the quick cap starts as a dome. On a lumpy scalp its points lie on one ellipsoid (no lump
+    shows through), most of the scalp is the default height or more under it, and the grid pairs across x."""
+    P, T = dome()
+    lump = np.exp(-np.linalg.norm(P - (C + R * np.array([0.0, 0.7, 0.71])), axis=1) ** 2 / 0.02 ** 2)
+    P = P + (P - C) / np.linalg.norm(P - C, axis=1, keepdims=True) * (0.006 * lump)[:, None]    # a 6 mm lump in front
+    scalp = shells.Scalp.of(P, T, C, U)
+    crown = C + [0, R, 0]
+    apex, secs = shells.dome_cap_sections(crown, scalp)
+    assert secs.shape == (shells.QUICK_CAP_RINGS, shells.QUICK_CAP_POINTS, 3)
+    c, r = shells.dome_fit(scalp)
+    X = np.vstack([apex[None], secs.reshape(-1, 3)]) - c
+    lo, hi = 0.0, 0.1                                        # the growth g that puts the apex on radii r + g
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if np.sqrt(((X[0] / (r + mid)) ** 2).sum()) > 1 else (lo, mid)
+    grown = hi
+    q = np.sqrt(((X / (r + grown)) ** 2).sum(1))
+    assert np.abs(q - 1).max() < 1e-6                         # every point on that one ellipsoid: the lump not shown
+    h = scalp.height_mm(secs.reshape(-1, 3))
+    assert h.min() > shells.GUARD_MM
+    dist = np.linalg.norm(P - c, axis=1)
+    clear = (dist / np.sqrt((((P - c) / (r + grown)) ** 2).sum(1)) - dist) * 1000
+    assert np.quantile(clear, 1 - shells.DOME_COVER) >= shells.DOME_HEIGHT_MM - 0.05
+    M = secs.shape[1]
+    twin = secs[:, [(M - j) % M for j in range(M)]] * [-1, 1, 1]
+    assert np.abs(twin - secs).max() * 1000 < 6.0                         # the test scalp's own grid, not the rule
+
+
 def test_mirror_x_starts_on_for_a_crown_near_x_0():
     assert shells.mirror_on([[0.005, 1.7, 0.0]], U) and not shells.mirror_on([[0.02, 1.7, 0.0]], U)
 

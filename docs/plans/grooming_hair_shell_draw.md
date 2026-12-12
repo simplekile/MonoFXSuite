@@ -18,7 +18,8 @@ The user's decisions, all still in force:
   stay on the scalp (section 2).
 - **Mirror X on / off** per shell: moving a point moves its twin. On by default for a crown-made cap, off for a side
   part or an uneven style (section 5).
-- **Gestures for a 2D mouse**: a point drags along its surface normal; Shift + drag is free in 3D (section 4).
+- **Gestures for a 2D mouse**: a point drags under the cursor on the view plane; Shift + drag pushes it along its
+  surface normal (section 4; swapped by the user, 2026-12-12).
 - **No body input.** Shells are saved per character (per groom node) and listed in the panel. Strokes land on the
   picked shell; roots stay on the scalp. **+ / −** step the layer of the picked shell.
 - **Waves, curls and flicks are lock settings**, not part of the shell.
@@ -54,7 +55,7 @@ The D rows are the first round; their status cells are the lead's. The L rows ar
 | D7 GUI check | Secondary monitor, the user's OK: keys, drags, list, look | report with grabs | ○ |
 | L0 Loft spec + mockups | This rewrite, t188 probe, 3 mockups (t188); the user picked A and every recommendation (section 13) | the user picks a mockup and answers section 13 | ✅ 7832b49 (PR #128) |
 | L1 Loft model | `model.Shell` kind `loft`, schema 17, migrate 16 caps / sheets, `shells.LoftMesh` (loft, guard, coordinates, hit), `mesh()` returns it, pytest | pytest pass; t184's sheets and D2's cap rebuilt as lofts within section 12's numbers | ○ |
-| L2 Loft tool | Quick cap (crown click), quick sheet (line + drag down), point / line drags, Shift 3D, add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
+| L2 Loft tool | Quick cap (crown click; a smooth dome since 2026-12-12), quick sheet (line + drag down), point / line drags (follow the cursor; Shift pushes along the normal, 2026-12-12), add / remove ring / point, Mirror X, part stroke, guard, readouts; panel row + Properties; replaces the Cap tool mode | hython drives every gesture; one undo step each; panel grabs at 400 / 760 / 1100 | ○ |
 | L3 Helen from clicks | Accept: t184's cap + back sheets as lofts from clicks; hair_bang_11 on a cap with its bang pulled (section 12) | back p95 ≤ 14.5 mm, cap within t184 + 0.5 mm, hair_bang_11 0 % past the shell | ○ |
 
 ## 1. The artist's tasks
@@ -108,10 +109,17 @@ loft and after Mirror X, so a side part on a symmetric cap is fine.
 
 **Cap (closed).** Shell tool, then **click the crown** on the scalp. In one undo step ("Add cap"):
 - the apex goes over the crown;
-- 4 rings of 10 points are placed on the scalp at 1/4, 1/2, 3/4 and 4/4 of each direction's crown-to-hairline
+- 4 rings of 10 points, in the directions of the scalp at 1/4, 1/2, 3/4 and 4/4 of each direction's crown-to-hairline
   distance, so the last ring is the hairline;
-- each point is lifted along the scalp's blurred normal by D2's default profile (`cap_tool.DEFAULT_HEIGHTS_MM`, 22 /
-  18 / 15 / 20 mm by distance from the crown);
+- **a smooth dome** (the user, 2026-12-12: "cap vẫn theo form đầu à?"; until then each point was the scalp lifted by
+  D2's default profile, 22 / 18 / 15 / 20 mm): an ellipsoid with its axes along x / y / z fitted to the scalp's points
+  (`shells.dome_fit`, its centre on x = 0 for a scalp about x = 0), every radius grown by the least amount that leaves
+  95 % of the scalp at least 15 mm under it (`DOME_COVER`, `DOME_HEIGHT_MM`); each point is where the ray from the
+  ellipsoid's centre through its spot on the scalp meets the dome (`shells.dome_cap_sections`). The scalp is only the
+  guard and the roots after that. On Helen (t193, t184's crown): every point 3.6-42.6 mm over the scalp (median 22),
+  none at the guard; t184's measure base / bangs p95 34.4 / 10.2 mm against 34.9 / 9.4 for the lifted scalp (base
+  0.5 mm better, bangs 0.8 mm worse); a starting shape, which the user picked knowing it. Seeded D2 caps (migrated)
+  keep their lifted-scalp shape;
 - the columns are spread evenly around the crown, starting at the back, so they pair across x = 0;
 - Mirror X is on when the crown is within 1 cm of x = 0, off otherwise.
 
@@ -155,8 +163,8 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 | Click a point / a line | Picks it (a line picks its points) | none (view state) |
 | Shift + click (no drag) | Adds to / takes from the picked points | none |
 | Click empty space | Drops the pick | none |
-| **Drag** a point, a line or the picked points | Each point moves **along its own surface normal** (up = out): a ring drag makes it fuller or flatter, a column drag the front of every ring. `PX_PER_MM` 2 px a mm × UI scale, as D2's ring drag. Mirror X: twins move too | "Move N points" |
-| **Shift + drag** | Free in the view plane through the press point, **relative to the press** (D2's lesson: never to a surface point under the mouse). All picked points move by the same vector | "Move N points" |
+| **Drag** a point, a line or the picked points | **Follows the cursor** (the user, 2026-12-12: "sao drag ko theo vị trí chuột"; until then this was the normal push): the pressed point goes exactly under the cursor on the view plane through it (a pressed line keeps the spot pressed under the cursor), never to a surface point under the mouse; all picked points move by the same vector. Depth changes by orbiting, as in Blender. Mirror X: twins move too | "Move N points" |
+| **Shift + drag** | Each point moves **along its own surface normal** (up = out), relative to the press: a ring drag makes it fuller or flatter, a column drag the front of every ring. `PX_PER_MM` 2 px a mm × UI scale where the normal is seen end on | "Move N points" |
 | Ctrl + drag a line | Scales that ring or row about its own centre (a narrower bun top, a wider fringe). Open point (e) | "Scale ring" |
 | Ctrl + click on the surface between two sections | Adds a section there, ON the current surface: nothing moves | "Add ring" |
 | Ctrl + click on a section between two points | Adds a column there (a point in every section, on the surface): nothing moves. Mirror X adds its twin column | "Add point" |
@@ -169,8 +177,9 @@ section or a column) within 8 px, else the **surface**. What will be picked is d
 - A drag writes once, on release (the panel rule); the viewport redraws the loft live (≤ 5 ms, section 11).
 - Alt stays Houdini's camera; number keys stay Houdini's.
 - **Readouts** (the HUD, the panel's Properties and the result line):
-  - during a plain drag: "+12 mm, 31 mm off the scalp" (how far it moved, and where it is now);
-  - during a Shift + drag: "down 9.3 cm, forward 0.7 cm" in the head's axes;
+  - during a plain drag: "14 mm off the scalp; down 9.3 cm, forward 0.7 cm" (where it is now, then the move in the
+    head's axes);
+  - during a Shift + drag: "+12 mm, 31 mm off the scalp" (how far it moved, and where it is now);
   - hovering a point: "ring 3, front, 15 mm off the scalp";
   - no "·" joins in the text (the panel's rule, as D4's readouts); the mockups still show "·" and change with L2;
   - "off the scalp" is the distance along the scalp normal from the nearest scalp point, shown within 5 cm of the
@@ -380,7 +389,7 @@ measure).
 scalp). On the quick cap, 47 % of its length is past the cap's last ring, and at 40 / 60 % of its length it is 11 / 6
 mm off the cap (p50 / p95 6.6 / 21.3). By eye, as t184 placed its clicks (no fit):
 1. pick ring 3's front point and one beside it (Mirror X brings the third), drag them out 10 mm;
-2. pick ring 4's front 3 points the same way, Shift + drag them down to the bangs' tips: the middle one down 4.3 cm and
+2. pick ring 4's front 3 points the same way, drag them down to the bangs' tips (a plain drag since 2026-12-12): the middle one down 4.3 cm and
    forward 3.3 cm, the two beside it down 9.3 cm.
 
 Two picks and two drags. After them:
