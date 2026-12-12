@@ -1695,6 +1695,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   base / bangs: dome 34.40 / 10.17, lifted scalp 34.93 / 9.36, t184 31.19 / 9.69. pytest 1724 (one order-dependent
   panel test fails on main too), accept 68/68, D4 hair_bang_11 on the dome 1.69 cm max. PR #133 merged 1882510 (the
   user); test Houdini reopened (pid 39360), Detect + Measure 61. Trạng thái: ✅ 1882510; L3 ○.
+- **2026-12-12, v0.4 resumes (the user: "làm v4 đi").** The v0.4 lead (`claude/grooming-v04-lead` d7edb71a, schema 10)
+  is 327 commits behind main (schema 17) and holds ~10k lines main lacks: W1a, W2, W3, W4b, W5 logic, W7's frame.
+  Step 1, session 128 (`local_45332f09-e7c3-48b4-b5cf-79832ab9978e`): a branch from origin/main with that work,
+  v0.4's model additions as schema 18, HDA rebuilt, accept_v04 + the v0.3.x accepts, one PR to main. Then W4 export
+  (091's branch) and the W5 shot network (094's) continue from main. Shells L3 waits.
+  Trạng thái: v0.4 port ◐ 128.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
