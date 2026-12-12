@@ -1383,11 +1383,27 @@ area overlap" section kept).
   equal, output 1 differs between main's own two runs (hairclump::2.0's known spread) and each port run equals one of
   main's; helen_t193 (no locks stored) empty on both.
 
-**Not tested:** Houdini's GUI (the Bones toggle, strip, Rename bones menu placement in main's layout-A menu: only
+- **The lead's sandbox checks re-run on the port** (lead 105's ask, 2026-12-12; `t194_v04_port/w2w3/`, the lead's
+  scripts and scenes copied unchanged):
+  - Plan 7 item 4, `check4.py` (t137) in two processes side by side, judged by its `compare2.py`: **every row equals
+    the lead's**. The topology hash was the same after all 33 steps, with 0 errors. Two processes gave the same
+    topology and full hash. A drawn lock appended 194 points at the end and its deletion gave back the open state.
+    With a frozen record the slots went 61 -> 60, 62 -> 61, 64 -> 62, then 65 -> 63 after a delete, as on the lead.
+    The same steps moved the rig mesh. Output 3's cook: median 0.034 s, worst 0.062 s. One improvement: output 1 is
+    now equal between the two processes on every step, where the lead differed on 12 (hairclump's multithreaded spread).
+  - W3 two processes (t141 `run2.sh`, `probe.py`): on helen_edited and helen_v01, the skeleton, weights and record
+    hashes are equal between the two processes, and **equal to the lead's**. RIG_MESH 12,028 / 11,834 points,
+    RIG_SKEL 866 / 857, no error.
+  - `check5.py` (t141: freeze, re-place, gone, Rename bones): **every field equals the lead's**. v001: 62 new.
+    Republish: 62 frozen, same names and rest. v002: 60 frozen, 2 gone, names 60 / 60 equal to the first. Joints off
+    the guide: 2.3e-14 cm. Rename bones is one undo step, pending, listed in the record; the copy still equals v001,
+    and undo clears it. Joint Deform at rest: 3.6e-5 cm. Preview 4.2 s (lead 5.5 s).
+
+**Not tested:** Houdini's GUI (the Bones toggle, the strip, and Rename bones' place in main's layout-A menu: only
 pytest's recording stubs); accept_v04 item 1 against v0.3's eq-base `det_base_ffeb23c` (main's v0.3.x changes move
-those grooms by design, so it is held against main's build instead); the lead's sandbox checks `t137_w2/check4.py`
-(item 4 edits), `t141_w3/check5.py` (freeze / rename / gone across publishes) and `run2.sh` (two processes) on the port
-build; a rig on a groom with shells / lofts beyond helen_t193's measured locks; W4 / W5 network / W1 branch work.
+those grooms by design, so it is held against main's build instead); a rig on a groom with shells / lofts beyond
+helen_t193's measured locks; W4 / W5 network / W1 branch work. accept_v04's items 2-14 are still `not_here` rows (no
+wave has turned them into steps), so item 4 runs as check4 above.
 
 ## 7. Acceptance (`accept_v04.py` items; numbers fixed now, never loosened to pass)
 
