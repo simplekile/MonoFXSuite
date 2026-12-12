@@ -1659,6 +1659,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   PR #128 (7832b49). Lead set the spec's status cells on its branch (db886f2): D2 ✅ + fixes, D3 ⏸ #126, D4 ✅ ede1d63 +
   fix e9c6025, L0 ✅. PR #128 merged f87700a (the user); L1 (loft model, schema 17, migrate, LoftMesh +
   guard, D4 still lands) sent to 126. Trạng thái: L0 ✅ f87700a; L1 ◐ 126.
+  The user: Quick shade gets a root-to-tip colour ramp (it had only root darkness / tip lightness), in a new session:
+  127 (`127 · DCC · Thêm ramp màu cho Shading`, local_426417a9): mockups first, ramp per level (node / group / lock),
+  it replaces Root darkness + Tip lightness (their values as the default keys, untouched grooms unchanged), view only.
+  Trạng thái: shade ramp ◐ 127.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
