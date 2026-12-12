@@ -857,7 +857,13 @@ HUD_MODES = ("move", "rotate", "scale", "section")   # the choice graph's cells,
 # rows only once the state does them, so it never lists a key that does nothing; the state does both (075's check).
 HANDLES_IN_PLACE = True
 TOOL_KEYS = {TOOL_DRAW: "L", TOOL_PAINT: "B"}       # P5 (the user, 2026-12-05): free viewport keys, hotkeys of the state
-PEN_KEY = "P"            # P3 Pen: in Draw, P turns the Pen on / off (free in Draw: the Shell tool's P is its own)
+# P3 Pen: in Draw, O turns the Pen on / off. Not P (lead 105's GUI find, 2026-12-12): P is Houdini's floating
+# parameter pane in the Scene Viewer (`h.pane.gview.operation_parameters`) and never reached the state. O is bound in no
+# Scene Viewer context of Houdini 22's defaults (`HotkeyDefaultBindings.json`: h, h.pane, h.pane.gview.*) and by no
+# MONO Grooming state (L Draw, B Paint, U Section, I isolate, F frame), and sits beside P. Enter
+# (`h.pane.gview.accept`) and Backspace (`h.pane.gview.operator_menu`) are Houdini's there too, so the points state's
+# application filter takes all three over the viewer while Draw is on (`pen_viewport_key`), as it takes I / T / R / E.
+PEN_KEY = "O"
 PEN_FINISH_KEYS = ("enter", "return", "keypadenter", "kp_enter")
 PEN_BACK_KEYS = ("backspace",)
 
@@ -871,6 +877,22 @@ def pen_key(key_string: str) -> str | None:
     if k in PEN_FINISH_KEYS:
         return "finish"
     if k in PEN_BACK_KEYS:
+        return "back"
+    return None
+
+
+def pen_viewport_key(letter: str, tool: str, in_progress: bool) -> str | None:
+    """What the application filter does with O / Enter / Backspace over the viewer (`letter`: "o", "enter",
+    "backspace"): "toggle" (O in Draw), "finish" / "back" (Enter / Backspace while a pen lock is in progress), else None
+    (left to Houdini)."""
+    if tool != TOOL_DRAW:
+        return None
+    k = (letter or "").lower()
+    if k == PEN_KEY.lower():
+        return "toggle"
+    if in_progress and k in PEN_FINISH_KEYS:
+        return "finish"
+    if in_progress and k in PEN_BACK_KEYS:
         return "back"
     return None
 
@@ -900,7 +922,7 @@ def _tools_rows() -> list[dict]:
 
 
 def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, rest_note: str = "",
-                 shell: str = "", pen: bool = False) -> dict:
+                 shell: str = "", pen: bool = False, pen_need: str = "") -> dict:
     """The HUD's rows of a tool and, for Edit points, of its step and handle mode (set on entering and when any of
     them changes; `hud_values` fills them). `shell`: Draw lands on this hair shell (D4), its layer a row with - / +. Grouped (note 15, the user's yes on P4, 2026-12-05): what you edit and its
     state, the gestures of this mode, picking, the tools, Esc; one action a row. Keys live here and in tooltips, not on
@@ -917,6 +939,31 @@ def hud_template(tool: str, step: str = STEP_SELECT, mode: str | None = None, re
              {"id": "remove", "label": "Remove a handle: Ctrl + click it", "key": "LMB"},
              {"id": "back", "label": "Remove the last", "key": "Backspace"},
              {"id": "layer", "label": "Layer", "key": "- / +", "value": ""}],
+            [{"id": "finish", "label": "Finish the lock", "key": "Enter / double-click"},
+             {"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
+             {"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Cancel this lock, then Done", "key": "esc"}])}
+    if tool == TOOL_DRAW and pen and pen_need:
+        # the Pen with nothing to draw on (no scalp wired): say so, never draw a plain lock in its place
+        return {"title": "MONO Grooming", "desc": "Draw lock: Pen", "icon": "SOP_curve", "rows": _rows(
+            rest + [{"id": "pen_need", "label": pen_need, "value": ""}],
+            [{"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
+             {"id": "last", "label": "Last", "value": ""}],
+            [{"id": "to_paint", "label": "Paint", "key": TOOL_KEYS[TOOL_PAINT]},
+             {"id": "esc", "label": "Done", "key": "esc"}])}
+    if tool == TOOL_DRAW and pen:
+        # the Pen with no shell (the user, 2026-12-12): the root on the scalp, handles on the view plane
+        return {"title": "MONO Grooming", "desc": "Draw lock: Pen on the view plane", "icon": "SOP_curve",
+                "rows": _rows(
+            rest + [{"id": "width", "label": "Width", "key": "mousewheel", "value": ""},
+                    {"id": "thickness", "label": "Depth", "value": ""},
+                    {"id": "taper", "label": "Tip taper", "value": ""}],
+            [{"id": "place", "label": "Place a handle (1st: the root on the scalp)", "key": "LMB"},
+             {"id": "move", "label": "Move a placed handle (orbit for depth)", "key": "LMB drag"},
+             {"id": "remove", "label": "Remove a handle: Ctrl + click it", "key": "LMB"},
+             {"id": "back", "label": "Remove the last", "key": "Backspace"},
+             {"id": "layer", "label": "Layer: needs a shell", "key": "- / +"}],
             [{"id": "finish", "label": "Finish the lock", "key": "Enter / double-click"},
              {"id": "pen", "label": "Pen off: drag strokes", "key": PEN_KEY},
              {"id": "last", "label": "Last", "value": ""}],
@@ -1222,8 +1269,8 @@ TOOLBAR = (
     ("draw_handles", "int", "Handles",
      "The next lock's handles, 4 to 12; 0 = Auto (the fewest that keep the stroke within 2.5 mm)", {"draw"}),
     ("pen", "toggle", "Pen",
-     "On a shell (P): each click places a handle, the first the root; drag a placed one to move it, Backspace"
-     " removes the last, Enter or a double-click finishes, Esc cancels. Off: a drag draws the lock", {"draw"}),
+     "O; on the picked shell, else on the view plane: each click places a handle, the first the root; drag a placed"
+     " one to move it, Backspace removes the last, Enter or a double-click finishes, Esc cancels. Off: a drag draws the lock", {"draw"}),
 )
 TOOLBAR_PARMS = tuple(e[0] for e in TOOLBAR)
 
@@ -1825,7 +1872,7 @@ __all__ = ["TOOL_SELECT", "TOOL_POINTS", "TOOL_DRAW", "TOOL_PAINT", "TOOLS", "MO
            "menu_layout", "menu_node_ids", "menu_ids", "menu_own_items", "strip_choice", "GESTURE_CANCELLED", "MODE_KEYS", "escape_action", "gesture_over", "mode_key",
            "ALL_KEYS", "ALL_HOTKEY", "ORIENTS", "ORIENT_LABELS", "LOCK_OPS", "solo",
            "SECTION_MODE", "SECTION_HOTKEY", "FALLOFF_LESS_HOTKEY", "FALLOFF_MORE_HOTKEY", "FALLOFF_MAX", "MODE_ROW",
-           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key",
+           "section_drag", "section_tag", "falloff_weights", "falloff_text", "HANDLES_IN_PLACE", "TOOL_KEYS", "PEN_KEY", "pen_key", "pen_viewport_key",
            "HUD_MODES", "TOOL_ITEMS", "TOOLBAR", "TOOLBAR_PARMS", "toolbar_key", "toolbar_visible", "toolbar_values",
            "toolbar_enabled", "toolbar_text", "toolbar_change",
            "HOUDINI_TOOL_KEYS", "ISOLATE_KEY", "VIEWPORT_TAKE", "VIEWPORT_ISOLATE", "viewport_key",

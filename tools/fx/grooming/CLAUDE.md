@@ -3486,8 +3486,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   `accept_w4_table.py` on a real Blender anim cache. Each lock's mesh is named after its chain base (`cook_weights`),
   so only Rename bones renames it. ROP FBX Character Output needs `cliprangemode` off for a rest pose.
 - Pen lock (D8, P3; the user's pick A of three mockups, 2026-12-12; sandbox `t195_pen/`, mockups there): a MODE of
-  Draw on a shell, not a tool of its own: `ToolRecord.pen`, P in Draw (`points_keys.pen_key`, free there: the Shell
-  tool's P is its own) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
+  Draw on a shell, not a tool of its own: `ToolRecord.pen`, O in Draw (`points_keys.pen_key`) or the toolbar's Pen toggle (`TOOLBAR` "pen", Houdini's own bar: no Qt panel changed). The pure
   part is `shell_draw.PenLock`: the first click is the root by D4's rule (`ShellStroke.root_at`; a click missing the
   shell but on the scalp roots there), each next one lands on the picked shell at its layer, then the other shown
   shells, past the edge on the view plane through the handle before it (`past_step`); `move` / `remove` (the root
@@ -3510,3 +3509,29 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   nothing). hair_bang_11 by 6-8 clicks on its spine's pixels, best of layers 0-15 mm: front 1.29 cm max / 0.54 mean
   (worst of the 12 tries 1.97), 3/4 view 1.43 / 0.90 (layers 0-5 under 2.7; at 15 mm up to 3.75), 0 under the
   scalp in every try.
+- Pen keys (lead 105 relaying the user's GUI try, 2026-12-12): P never reached the state: in the Scene Viewer it is
+  Houdini's `h.pane.gview.operation_parameters` (the floating parameter pane). Enter (`h.pane.gview.accept`) and
+  Backspace (`h.pane.gview.operator_menu`) are Houdini's there too. Read what a key does in
+  `$HFS/houdini/config/Hotkeys/HotkeyDefaultBindings.json` (contexts h, h.pane, h.pane.gview and its children; hython has
+  no `hou.hotkeys`); free plain letters there in Houdini 22: B I L M O U Z (B, I, L, U are the tool's). The Pen is O,
+  and O / Enter / Backspace go through the points state's application filter (`VIEWPORT_QT_KEYS`,
+  `points_keys.pen_viewport_key`; Enter / Backspace only while a pen lock is in progress) like I / T / R / E; the
+  state's onKeyTransitEvent keeps them for tests. Not checked in the GUI. The Shell tool's P (part) is likely the same
+  problem: not looked at here.
+- The Pen without a shell (the user, 2026-12-12, "Có, không cần khung"; replaced the "Pen needs a shell" hint the
+  same day): `PenLock(picked=None)` (`free`): the root by the scalp alone (hit, else nearest to the ray within
+  ROOT_RAY_NEAR_CM), each next click on the view plane through the handle before it (`past_step`, `where` "plane", not
+  drawn dashed), never on a shell that is merely shown; `move` of a handle on the view plane through itself; the
+  guard as with a shell. The points state routes Draw's mouse to the Pen whenever `pk.STATE.pen` is on
+  (`_mouse_draw`); Show shells does not matter. `pen_blocker` says only "Pen needs the scalp" (no scalp wired; the
+  HUD's `pen_need` template). - / + say `shell_draw.PEN_NO_LAYER`, the HUD's Layer row reads "needs a shell". Mirror X
+  twin: `has_twin` without a shell = `shells.scalp_symmetric` (the dome's rule, mean x within MIRROR_ON_CM), the
+  handles mirrored; not symmetric and the root off the middle: no twin, the message says so. `scalp_surface` is kept
+  by the arrays `scalp_mesh` keeps (it is read on every hover now).
+- Accept (`--only pen`, t195, perspective stand-in camera): `pen_without_a_shell` (Cap 1 hidden, then none picked):
+  5 clicks on the view plane, Ctrl + click, Backspace, a drag from a side view moves a handle ~3 cm in depth, + says
+  layers need a shell, Enter: one undo step with the twin (Helen's scalp is symmetric), root 0.11 mm off the skin (with
+  a shell 0.003: the scalp's hit, not its closest point), one undo takes both. hair_bang_11 without a shell
+  (`pen_bang_11_no_shell`, front clicks then drags onto the spine's pixels): front then one 3/4 pass 3.42 / 2.41 cm (a
+  3/4 drag moves a handle in its own view plane, so only part of the front view's depth error goes); front, 3/4, front,
+  3/4 0.63 / 0.44; front then side 1.4 / 0.85; 0 under the scalp in all 9 tries. Not checked in the GUI.

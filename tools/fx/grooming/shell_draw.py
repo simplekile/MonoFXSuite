@@ -428,9 +428,12 @@ class PenLock:
     - `set_surfaces` (- / + in Draw): the handles placed so far stay, the next ones land on the new layer.
     - `move(k, ...)` lands handle k again by the same rule; `remove(k)` / `remove_last()`; the root goes only last.
     - `handles()`: the handles with the guard (no handle but the root under the scalp + GUARD_MM).
+    - No shell (`picked` None; the user, 2026-12-12: "Có, không cần khung"): the root on the scalp, each later click on
+      the view plane through the handle before it (`past_step`, as Blender's curve draw: orbit for depth), a moved
+      handle on the view plane through itself; `where` "plane". The guard holds as with a shell.
     """
 
-    def __init__(self, picked: Surface, scalp: Surface, shown=(), cm_per_unit: float = 100.0,
+    def __init__(self, picked: Surface | None, scalp: Surface, shown=(), cm_per_unit: float = 100.0,
                  guard_mm: float = GUARD_MM) -> None:
         self.scalp = scalp
         self.cm = float(cm_per_unit)
@@ -441,8 +444,15 @@ class PenLock:
         self.N: list = []        # the normal where each landed
         self.where: list = []    # "root", a surface's name, or "past"
 
-    def set_surfaces(self, picked: Surface, shown=()) -> None:
-        self.surfaces = [picked] + [s for s in shown if s is not picked]
+    def set_surfaces(self, picked: Surface | None, shown=()) -> None:
+        """The surfaces clicks land on: the picked shell, then the other shown ones; none without a picked shell (the
+        view plane then, never a shell that is merely shown)."""
+        self.surfaces = [] if picked is None else [picked] + [s for s in shown if s is not picked]
+
+    @property
+    def free(self) -> bool:
+        """No shell: handles on the view plane."""
+        return not self.surfaces
 
     def __len__(self) -> int:
         return len(self.P)
@@ -462,11 +472,11 @@ class PenLock:
         q = past_step(ref, origin, direction)
         if q is None:
             return None
-        return q, np.asarray(self.N[min(k, len(self.N)) - 1], float), "past"
+        return q, np.asarray(self.N[min(k, len(self.N)) - 1], float), "plane" if self.free else "past"
 
     def _root(self, origin, direction):
-        s = ShellStroke(self.surfaces[0], self.scalp, (), self.cm)
-        if s.start(origin, direction):
+        s = ShellStroke(self.surfaces[0], self.scalp, (), self.cm) if self.surfaces else None
+        if s is not None and s.start(origin, direction):
             under = self.scalp.closest(s.P[0])[0][0]
             root = s.root_at(under)
         else:
@@ -496,6 +506,12 @@ class PenLock:
     def move(self, k: int, origin, direction) -> bool:
         if not 0 <= k < len(self.P):
             return False
+        if self.free and k > 0:
+            q = past_step(self.P[k], origin, direction)     # no shell: on the view plane through the handle itself
+            if q is None:
+                return False
+            self.P[k] = q
+            return True
         got = self.land(origin, direction, k)
         if got is None:
             return False
@@ -579,12 +595,16 @@ class PenLock:
         return self._guard(np.asarray(H, float) * np.array([-1.0, 1.0, 1.0]))
 
 
+PEN_NEEDS_SCALP = "Pen needs the scalp: wire the scalp into the node's first input"
+PEN_NO_LAYER = "Layers need a shell: without one the Pen places handles on the view plane (orbit for depth)"
+
+
 def pen_text(n_handles: int, length_cm: float, shell: str, layer: str, past: int = 0) -> str:
     """The status line while placing: "Pen: 5 handles, 18.4 cm, on Cap 1 +1, 5 mm" ("root first" before any)."""
+    where = f"on {shell} {layer}".strip() if shell else "on the view plane"
     if n_handles == 0:
-        return f"Pen on {shell} {layer}: click the root".strip()
-    parts = [f"Pen: {n_handles} handle" + ("s" if n_handles != 1 else ""), f"{length_cm:.1f} cm",
-             f"on {shell} {layer}".strip()]
+        return f"Pen {where}: click the root".strip()
+    parts = [f"Pen: {n_handles} handle" + ("s" if n_handles != 1 else ""), f"{length_cm:.1f} cm", where]
     if past:
         parts.append(f"{past} past the edge")
     return ", ".join(parts)

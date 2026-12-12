@@ -309,7 +309,9 @@ def _mode_key_seen(key: str) -> None:
         _note(traceback.format_exc())
 
 
-VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i"}   # Qt.Key_T ... Key_I
+VIEWPORT_QT_KEYS = {0x54: "t", 0x52: "r", 0x45: "e", 0x59: "y", 0x51: "q", 0x49: "i",   # Qt.Key_T ... Key_I
+                    # the Pen (`points_keys.pen_viewport_key`): O, Enter (Return / keypad Enter), Backspace
+                    0x4F: "o", 0x01000004: "enter", 0x01000005: "enter", 0x01000003: "backspace"}
 
 
 def _key_once(letter: str) -> bool:
@@ -342,6 +344,19 @@ def _viewport_key(letter: str, kind, event) -> bool:
     except hou.Error:
         shown = False
     rec = pk.STATE
+    pen = pk.pen_viewport_key(letter, rec.tool, getattr(state, "pen_lock", None) is not None)
+    if pen is not None:
+        # P3 Pen (lead 105's GUI find, 2026-12-12): O / Enter / Backspace are taken here, before Houdini's hotkeys
+        # (Enter = accept, Backspace = the operator menu), as I / T / R / E are
+        if kind == QtCore.QEvent.ShortcutOverride:
+            event.accept()
+            return True
+        if event.isAutoRepeat() or not _key_once(letter):
+            return True
+        STATS["viewport_keys"] = (STATS.get("viewport_keys", []) + [(letter, "pen_" + pen, rec.tool, rec.step,
+                                                                     shown)])[-20:]
+        _defer(lambda: _sds().pen_key(state, pen))
+        return True
     what = pk.viewport_key(letter, rec.tool, rec.step, shown)
     if what is None:
         return False
@@ -1352,7 +1367,8 @@ class PointsTool(object):
                 template = _cap().hud(self)[0]      # the Shell tool's own rows (D2 rule, lead 105, 2026-12-12)
             else:
                 template = pk.hud_template(pk.STATE.tool, pk.STATE.step, pk.STATE.mode, pk.STATE.rest_note,
-                                           shell=_sds().hud_shell(self), pen=pk.STATE.pen)
+                                           shell=_sds().hud_shell(self), pen=pk.STATE.pen,
+                                           pen_need=_sds().pen_blocker(self.node) if pk.STATE.pen else "")
             self.scene_viewer.hudInfo(template=template)
             self._hud_sent = template       # what is on screen: `show` sends its values only to these rows (note 26)
         except Exception:
@@ -1953,11 +1969,13 @@ class PointsTool(object):
                 return False
             if _cap().on(self.node):
                 return bool(dev.isAutoRepeat()) or _cap().key(self, key)
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
-                # D4: - / + step the picked shell's layer in Draw (they did nothing there, t181)
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and (_sds().active(self) or pk.STATE.pen):
+                # D4: - / + step the picked shell's layer in Draw (they did nothing there, t181); the Pen without a
+                # shell: the line says layers need one
                 return bool(dev.isAutoRepeat()) or _sds().step(self, pk.handle_step(key))
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and _sds().active(self):
-                # P3 Pen: P on / off, Enter finishes, Backspace removes the last handle
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and (pk.pen_key(key) == "toggle" or
+                                                                      getattr(self, "pen_lock", None) is not None):
+                # P3 Pen: O on / off, Enter finishes, Backspace removes the last handle (with or without a shell)
                 return bool(dev.isAutoRepeat()) or _sds().pen_key(self, pk.pen_key(key))
             used = self._key_down(key, bool(dev.isAutoRepeat()))
             if not used and not dev.isAutoRepeat():
@@ -1976,9 +1994,10 @@ class PointsTool(object):
             STATS["keys"] = (STATS["keys"] + [("key", key, bool(dev.isAutoRepeat()))])[-40:]
             if _cap().on(self.node):
                 return key in _cap().KEYS                 # taken by onKeyTransitEvent
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and _sds().active(self):
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.handle_step(key) and (_sds().active(self) or pk.STATE.pen):
                 return True                         # D4: taken by onKeyTransitEvent (the shell's layer)
-            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and _sds().active(self):
+            if pk.STATE.tool == pk.TOOL_DRAW and pk.pen_key(key) and (pk.pen_key(key) == "toggle" or
+                                                                      getattr(self, "pen_lock", None) is not None):
                 return True                         # the Pen's keys: taken by onKeyTransitEvent
             if pk.STATE.tool != pk.TOOL_POINTS:
                 return False
@@ -3347,7 +3366,9 @@ class PointsTool(object):
     # ---- Draw lock ----
     def _mouse_draw(self, dev, left, mx, my, o, d) -> bool:
         np = _np()
-        if (self.cur is None and _sds().active(self)) or (self.cur or {}).get("kind") == "shell_draw":
+        if (self.cur is None and (_sds().active(self) or pk.STATE.pen)) or \
+                (self.cur or {}).get("kind") == "shell_draw":
+            # D4 on a shell; the Pen with or without a shell (without: the view plane, the user 2026-12-12)
             self.draw_ring.show(False)
             return _sds().mouse(self, left, mx, my, o, d, bool(dev.isCtrlKey()))   # D4 / the Pen: on the shell
         if self.cur is None:
