@@ -1608,6 +1608,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   The user: 124 fixes these 4 (Shift-drag follows the hand, smooth cap, part visible, Cap hints), then D3 (sheet)
   and D4 (draw on a shell); target lock hair_bang_11 (id 31: 17.6 cm, drop 11.6, forward 4.5, 9/28/30/61 mm off the
   scalp). Sent 2026-12-12. Trạng thái: ◐ 124 (fixes, D3, D4). The spec's D3 / D4 rows get "◐ 124" with its next PR.
+  124: PR #125 the 4 Cap fixes (`ring_slope` / `ring_slide`: Shift-drag follows the hand, off the scalp too; normals
+  blurred 1.5 cm + monotone cubic profile, 72 inside-out faces at 42 mm -> 0; part line 2 mm over the cap, accent,
+  4 px; Cap hints). pytest 1682, accept_shells 34/34, cap fit base p95 30.24 mm / bangs 9.82. Not in the GUI.
+  Trạng thái: ◐ PR #125 open; D3, D4 next.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
