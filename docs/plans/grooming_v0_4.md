@@ -1689,7 +1689,11 @@ counted: the production pilot after the release, and any spike that sends a deci
   The user tried the Shell tool (2026-12-12): "cap vẫn theo form đầu à? sao drag ko theo vị trí chuột". Picks:
   (1) a plain drag follows the cursor on the view plane through the pressed point (Shift + drag = out / in along the
   normals; the two swapped), (3) the quick cap starts as a smooth dome fitted to the scalp's bounds, not the offset
-  scalp (the scalp only guards and holds roots). Sent to 126 before L3. Trạng thái: drag + dome ◐ 126.
+  scalp (the scalp only guards and holds roots). Sent to 126 before L3.
+  126: PR #133: plain drag under the cursor (0.0 px off), Shift = along the normals, readout mm first; dome = ellipsoid
+  fitted to the scalp, grown until 95 % of it is 15 mm under, 4 x 10 grid, 3.6-42.6 mm over Helen's scalp. Fit p95
+  base / bangs: dome 34.40 / 10.17, lifted scalp 34.93 / 9.36, t184 31.19 / 9.69. pytest 1724 (one order-dependent
+  panel test fails on main too), accept 68/68, D4 hair_bang_11 on the dome 1.69 cm max. Trạng thái: ◐ PR #133.
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
