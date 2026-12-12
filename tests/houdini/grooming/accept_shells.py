@@ -6,7 +6,7 @@ stored its points, hair_bang_11 traced on screen; on the crown click's dome sinc
 every gesture through `grooming_shell_draw_state`'s own handlers, one undo step a lock with its Mirror X twin, and
 hair_bang_11 traced by 7 clicks).
 
-    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw,pen]
+    hython accept_shells.py <suite> <scene> <out_dir> [--only loft,cap,undo,ops,tool,draw,pen,l3]
 
 <scene> is a copy of the Helen grooming scene in the sandbox (t183's `helen_t183.hiplc`). Writes <out_dir>/accept.json
 ({item, pass, value, limit} per check, `passed`). Read the JSON, not the exit code.
@@ -32,7 +32,7 @@ sys.path.insert(0, SUITE)
 sys.path.insert(0, HERE)
 os.makedirs(OUT, exist_ok=True)
 ONLY = (set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv
-        else {"loft", "cap", "undo", "ops", "tool", "draw", "pen"})
+        else {"loft", "cap", "undo", "ops", "tool", "draw", "pen", "l3"})
 
 import hou  # noqa: E402
 import numpy as np  # noqa: E402
@@ -55,6 +55,14 @@ INNER = [[-0.345, 1.00, -0.19], [0.0, 1.18, -0.41], [0.345, 1.00, -0.19]]
 OUTER_BEND = [[0.2, -2.0], [0.4, 6.0], [0.6, 11.0], [0.8, 3.5]]
 INNER_BEND = [[0.2, -2.5], [0.4, 1.5], [0.6, 6.5], [0.8, 6.0]]
 BACK_6X5_P95 = 15.1             # section 12: t184's back sampled as 6 x 5 lofts
+# L3: the drags an artist makes on each quick back sheet (sheet, "row" = the row's line picked and its middle dragged,
+# "pt" = one point and its Mirror X twin, "scale" = Ctrl + drag a row's line; row i, column j), each onto where t184
+# put its sheet. t196's numpy probe: rows' middles, sizes or corners alone leave p95 at 25-42 mm, every point 14.3.
+# The quick sheets' root line stays on the skin, 1-3 cm from t184's (inside the guard), so every point on t184's leaves
+# p95 at 17.6 mm; t196's greedy over Shift + drags (a row or a point pair along the normals, 5-40 mm) found these four:
+# 13.8 mm. (sheet, "row" i or "pt" (i, j), mm)
+L3_BACK_PUSHES = [("outer", "row", 3, -10), ("outer", "pt", (2, 0), -20), ("outer", "row", 4, 5), ("inner", "row", 4, 10)]
+L3_BACK_DRAGS = [(n, "pt", i, j) for n in ("outer", "inner") for i in range(6) for j in (0, 1, 2)]
 
 ga, node = lib.open_scene(SUITE, SCENE)
 C = lib.Checks(OUT, meta={"suite": SUITE, "scene": SCENE, "library": node.type().definition().libraryFilePath()})
@@ -335,7 +343,7 @@ if ONLY & {"cap", "undo", "ops"}:
         C.add("redo_puts_them_back", sh is not None, None if sh is None else sh.keys, "the cap again")
 
 # ------------------------------------------------------------------------------------------------ tool (L2)
-if "tool" in ONLY:
+if ONLY & {"tool", "l3"}:
     # L2's Shell tool without a GUI: every gesture through the state's own mouse and key handlers
     # (`grooming_loft_state.mouse` / `key`) with a stand-in for the viewer state: a front view (orthographic, 1000 px a
     # scene unit, y up), each ray straight into the screen, the skin under the mouse from the rest scalp. Each gesture
@@ -422,6 +430,8 @@ if "tool" in ONLY:
         C.add(item, ok and len(added) == 1 and added[0].startswith(config.UNDO_SHELL[step]),
               {"steps": added, **(value or {})}, f"one step: {config.UNDO_SHELL[step]}")
 
+
+if "tool" in ONLY:
     ls.LOFT["node"], ls.LOFT["session"] = node.path(), lt.LoftSession(U, 1.0, "cap")
     ct.VIEW.picked = None
     S = ls.session()
@@ -901,6 +911,289 @@ if "draw" in ONLY:
     ga.draw_lock = real_draw
     pk.update(tool=pk.TOOL_SELECT)
 
+# ------------------------------------------------------------------------------------------------ L3 (Helen from clicks)
+L3_CAP = None
+if "l3" in ONLY:
+    # L3 (section 12, lead 105 2026-12-12): Helen's cap and two back sheets made with the Shell tool's own handlers only
+    # (clicks and drags through `grooming_loft_state.mouse`, orthographic views as an artist turns the camera to front,
+    # side or back), then measured as t184 / t188 measured them. Every gesture is listed with its undo step (a click
+    # that picks has none). The cap: a crown click, two rings pushed out (Shift + drag on the ring's line), ring 4's
+    # front three points picked (click, Shift + click; Mirror X brings the third) and dragged down to the bangs. The
+    # back: per sheet a line across the nape and a drag down, then each point dragged onto where t184 put its sheet
+    # (in a view orbited so the move lies on the screen and the point is seen) and four Shift + drags along the
+    # normals. Targets: base / bangs p95 within t184 + 0.5 mm, back p95 <= 14.5 mm, hair_bang_11 0 % of its length
+    # past the shell.
+    st = Stub()                                        # the draw step's stand-in has the same name
+    upm = shells.unit_per_mm(U)
+    F_ = 1000.0
+    # orthographic views, 1000 px a scene unit, depth a quarter a unit so the rays start well outside the head
+    VIEW_M = {
+        "front": np.array([[F_, 0, 0, 0], [0, F_, 0, 0], [0, 0, -0.25, 0], [500.0, -F_, 0, 1.0]]),
+        # from the character's left (+x), its front to the right of the screen
+        "side": np.array([[0, 0, -0.25, 0], [0, F_, 0, 0], [F_, 0, 0, 0], [500.0, -F_, 0, 1.0]]),
+        # from behind (-z), the character's left on the left of the screen
+        "back": np.array([[-F_, 0, 0, 0], [0, F_, 0, 0], [0, 0, 0.25, 0], [500.0, -F_, 0, 1.0]]),
+        # from above (+y), the face down the screen: the crown click lands on the crown, not on the forehead
+        "top": np.array([[F_, 0, 0, 0], [0, 0, -0.25, 0], [0, -F_, 0, 0], [500.0, 500.0, 0.375, 1.0]]),
+    }
+    GEST = []                                       # (shell, what, view, undo labels added)
+
+    def look(view):
+        global M
+        M = VIEW_M[view]
+        return view
+
+    def gest(shell, what, view, added):
+        GEST.append({"shell": shell, "what": what, "view": view, "steps": list(added)})
+        return added
+
+    def line_px(m, line, tries=(0.5, 0.3, 0.7, 0.15, 0.85)):
+        """A pixel on a section / column line where the tool takes that line (not a point, not another line)."""
+        S_ = ls.session()
+        ts = lt.section_ts(m)
+        M_ = m.sections.shape[1]
+        if line[0] == "section":
+            span = range(M_ if m.closed else M_ - 1)
+            cands = [((j + f) / (M_ if m.closed else M_ - 1), ts[line[1]]) for j in span for f in tries]
+        else:
+            s_ = line[1] / (M_ if m.closed else M_ - 1)
+            cands = [(s_, ts[k] + (ts[k + 1] - ts[k]) * f) for k in range(len(ts) - 1) for f in tries]
+        for s_, t_ in cands:
+            q = px(m._eval([s_], [t_])[0])
+            if S_.target(m, M, q) == ("line", line):
+                return q
+        return None
+
+    def push_line(shell, line, mm, view):
+        """Shift + drag on a line: its points out along their normals by `mm` (the tool's own px-per-mm reading)."""
+        look(view)
+        m = mesh_now()
+        q = line_px(m, line)
+        if q is None:
+            return gest(shell, f"push {line} {mm:+g} mm: line not found on screen", view, [])
+        apex, Sg = lt.grid_of(m)
+        keys = lt.line_keys(apex, Sg, line)
+        a = lt.get(apex, Sg, keys[len(keys) // 2])
+        n = lt.normals_at(m, [keys[len(keys) // 2]])[0]
+        s2, ok = lt.project(M, np.stack([a, a + n * upm]))
+        g = s2[1] - s2[0]
+        dm = g * mm if ok.all() and float(g @ g) >= lt.NORMAL_MIN_PX_MM ** 2 else np.array([0.0, lt.PX_PER_MM * mm])
+        return gest(shell, f"Shift + drag {line[0]} {line[1] + 1} {mm:+g} mm", view, drag(q, q + dm, shift=True))
+
+    def push_point(shell, key, mm, view):
+        """Shift + drag on a point: it (and its Mirror X twin) out along its normal by `mm`."""
+        look(view)
+        m = mesh_now()
+        a = m.sections[key]
+        q = px(a)
+        n = lt.normals_at(m, [key])[0]
+        s2, ok = lt.project(M, np.stack([a, a + n * upm]))
+        g = s2[1] - s2[0]
+        dm = g * mm if ok.all() and float(g @ g) >= lt.NORMAL_MIN_PX_MM ** 2 else np.array([0.0, lt.PX_PER_MM * mm])
+        return gest(shell, f"Shift + drag point {key} {mm:+g} mm", view, drag(q, q + dm, shift=True))
+
+    def pick(shell, keys, view):
+        """Click the first point, Shift + click the rest (no undo step)."""
+        look(view)
+        m = mesh_now()
+        apex, Sg = lt.grid_of(m)
+        for n_, k in enumerate(keys):
+            gest(shell, f"{'Shift + ' if n_ else ''}click point {k}", view, click(px(lt.get(apex, Sg, k)), shift=n_ > 0))
+        return list(ls.session().picks)
+
+    def pick_line(shell, line, view):
+        look(view)
+        q = line_px(mesh_now(), line)
+        if q is None:
+            gest(shell, f"click {line}: line not found on screen", view, [])
+            return []
+        gest(shell, f"click {line[0]} {line[1] + 1}", view, click(q))
+        return list(ls.session().picks)
+
+    def drag_point(shell, key, to, view, what=""):
+        """Press on `key` (one of the picks, or alone) and drag it to the point `to` seen in `view` (on the view plane
+        through it: the move a plain drag makes)."""
+        look(view)
+        m = mesh_now()
+        apex, Sg = lt.grid_of(m)
+        a = px(lt.get(apex, Sg, key))
+        return gest(shell, what or f"drag point {key}", view, drag(a, px(np.asarray(to, float)), n=10))
+
+    def bang_numbers(m):
+        """hair_bang_11 (lock 31) against a shell: the share of its length past the shell's edge (`off`) and how far
+        it lies off the shell at 20 / 40 / 60 % of its length (mm)."""
+        Q = spines().get(31)
+        if Q is None:
+            return None
+        _s, _t, h, off = m.coords(Q)
+        u = arcu(Q)
+        w = np.r_[np.diff(u), 0.0]
+        return {"past_share": round(float(w[off].sum()), 3),
+                "off_mm_at_20_40_60": [round(float(np.interp(f, u, np.abs(h))), 1) for f in (0.2, 0.4, 0.6)],
+                "p50_p95_mm": [round(float(np.percentile(np.abs(h[~off]), q_)), 1) for q_ in (50, 95)] if (~off).any()
+                else None}
+
+    # ---- the cap
+    t0 = time.perf_counter()
+    ls.LOFT["node"], ls.LOFT["session"] = node.path(), lt.LoftSession(U, 1.0, "cap")
+    ct.VIEW.picked = None
+    look("top")
+    gest("cap", "click the crown", "top", click(px(CROWN)))
+    L3_CAP = cid = ct.VIEW.picked
+    crown_off = float(np.linalg.norm(np.subtract(ga.read_data(node).shell(cid).apex, CROWN)) * U) if cid else None
+    groups = {lk.id: lk.group for lk in ga.read_data(node).locks}
+    sp = spines()
+    dome = cap_numbers(mesh_now(), sp, groups)
+    push_line("cap", ("section", 3), 10.0, "front")       # ring 4 out 10 mm
+    push_line("cap", ("section", 2), 10.0, "front")       # ring 3 out 10 mm
+    rings = cap_numbers(mesh_now(), sp, groups)
+    m = mesh_now()
+    jf = front_col(m, 3)
+    picks = pick("cap", [(3, jf), (3, (jf - 1) % m.M)], "front")
+    drag_point("cap", (3, jf), m.sections[3, jf] + np.array([0.0, -8.0 / U, 0.0]), "front",
+               "drag ring 4's front points down 8 cm")
+    m = mesh_now()
+    cap_final = cap_numbers(m, sp, groups)
+    bang = bang_numbers(m)
+    cap_g = [g_ for g_ in GEST if g_["shell"] == "cap"]
+    C.add("l3_cap_gestures", all(len(g_["steps"]) <= 1 for g_ in cap_g) and
+          sum(len(g_["steps"]) for g_ in cap_g) == 4,
+          {"gestures": len(cap_g), "crown_click_apex_off_t184s_crown_cm": crown_off, "undo_steps": sum(len(g_["steps"]) for g_ in cap_g), "list": cap_g,
+           "picks_before_the_bang_drag": [list(k) for k in picks]},
+          "a crown click, 2 ring pushes, 2 picks and 1 drag: 4 undo steps (clicks that pick have none)")
+    for g, want in T184.items():
+        C.add(f"l3_cap_{g}_p95", cap_final[g]["p95"] is not None and cap_final[g]["p95"] <= want + TOL_MM,
+              {"dome": dome[g], "rings_pushed": rings[g], "bang_pulled": cap_final[g]},
+              f"<= {want} + {TOL_MM} mm (t184), on the finished cap (bang pulled)")
+    C.add("l3_bang_11_on_the_shell", bang is not None and bang["past_share"] == 0.0, bang,
+          "0 % of hair_bang_11's length past the shell (section 12: off 1 / 1 / 1 mm at 20 / 40 / 60 % there, reported)")
+    C.add("l3_cap_s", None, round(time.perf_counter() - t0, 2), "report")
+
+    # ---- the back: two sheets from the nape, each a line drag and a drag down, then the drags of L3_BACK_DRAGS
+    t0 = time.perf_counter()
+    P0b, _T0b = gs.scalp_mesh(node)
+    REF = {"outer": shells.sheet_sections(NAPE, OUTER, OUTER_BEND, gs._centre(P0b), U),
+           "inner": shells.sheet_sections(NAPE, INNER, INNER_BEND, gs._centre(P0b), U)}
+    orbits = 0
+
+    def turned(v, key=None, m=None):
+        """An orthographic view turned so the move v lies on the screen (as an artist orbits before a drag): looking
+        as near the back view as v allows, else from the front, above or below, the first from which a press on the
+        point takes the point (from behind the sheet's own surface it takes a line)."""
+        global M
+        vv = np.asarray(v, float) / max(np.linalg.norm(v), 1e-12)
+        for look_ in ([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0], [0.0, 1.0, 0.0]):
+            d = np.array(look_) - vv * (vv @ np.array(look_))
+            if np.linalg.norm(d) < 0.2:                # never from the side: a point and its Mirror X twin would be
+                continue                               # one pixel there
+            d /= np.linalg.norm(d)
+            up = np.array([0.0, 1.0, 0.0]) - d * d[1]
+            up = up / np.linalg.norm(up) if np.linalg.norm(up) > 0.2 else np.array([0.0, 0.0, 1.0])
+            right = np.cross(d, up)
+            Mt = np.zeros((4, 4))
+            Mt[:3, 0], Mt[:3, 1], Mt[:3, 2] = right * F_, up * F_, d * 0.25
+            Mt[3] = [500.0, -F_, 0.0, 1.0]
+            M = Mt
+            if key is None or ls.session().target(m, M, px(m.sections[key])) == ("point", tuple(key)):
+                return "turned"
+        return "turned (the point not seen)"
+
+    def empty_click(shell):
+        """Drop the picks with a click on empty space (the back view, far beside the head)."""
+        if ls.session().picks:
+            look("back")
+            gest(shell, "click empty space", "back", click(np.array([-2500.0, 2500.0])))
+
+    def point_drag(name, m, key, v, what=None, why=""):
+        """One drag of a point (or a picked row from its middle) by v, in a view turned so v lies on the screen."""
+        how = turned(v, None if what else key, m)
+        a = px(m.sections[key])
+        gest(name, f"drag {what or 'point ' + str(key)} onto t184's sheet" + (f" ({why})" if why else ""), how,
+             drag(a, px(m.sections[key] + v), n=10))
+        GEST[-1]["off_cm"] = round(float(np.linalg.norm(mesh_now().sections[key] - (m.sections[key] + v)) * U), 2)
+        return 1
+
+    sheets = {}
+    for name in ("outer", "inner"):
+        ref = REF[name]
+        ls.LOFT["session"] = lt.LoftSession(U, 1.0, "sheet")            # "+ Sheet"
+        ct.VIEW.picked = None
+        look("back")
+        added = drag(px(np.array(NAPE[0])), px(np.array(NAPE[2])), n=24)
+        gest(name, "drag across the nape", "back", added)
+        sheets[name] = ct.VIEW.picked
+        look("side")                                   # the drag down: the bottom row's middle where t184 put it
+        q0 = px(mesh_now().sections[0, 2])
+        gest(name, "drag down to the length", "side", drag(q0, px(ref[-1, 2]), n=12))
+    for name, kind, i, j in L3_BACK_DRAGS:
+        ct.VIEW.picked = sheets[name]
+        m = mesh_now()
+        ref = REF[name]
+        if kind == "scale":                            # Ctrl + drag the row's line: as wide as t184's row
+            empty_click(name)
+            look("back")
+            c_ = m.sections[i].mean(0)
+            f_ = float(np.abs(ref[i] - ref[i].mean(0)).sum() / max(np.abs(m.sections[i] - c_).sum(), 1e-12))
+            f_ = min(lt.SCALE_RANGE[1], max(lt.SCALE_RANGE[0], f_))
+            q = line_px(m, ("section", i))
+            c2 = px(c_)
+            gest(name, f"Ctrl + drag row {i + 1} x {f_:.2f}", "back",
+                 [] if q is None else drag(q, c2 + (q - c2) * f_, n=10, ctrl=True))
+            continue
+        if kind == "row":                              # click the row's line, then drag its middle onto t184's
+            empty_click(name)
+            pick_line(name, ("section", i), "back")
+            v = ref[i, 2] - m.sections[i, 2]
+        else:                                          # a point (Mirror X moves its twin) onto t184's
+            v = ref[i, j] - m.sections[i, j]
+            if np.linalg.norm(v) * U < 0.3:                # there already (the drag down placed the bottom middle)
+                continue
+            empty_click(name)
+        orbits += point_drag(name, m, (i, j), v, "row " + str(i + 1) if kind == "row" else None)
+        tw = (i, 4 - j)
+        if kind == "pt" and i > 0 and tw != (i, j):    # the twin did not follow (it starts under the skin guard, which
+            if np.linalg.norm(ref[tw] - mesh_now().sections[tw]) * U > 0.3:   # holds it): Ctrl + Z, drag the twin
+                hou.undos.performUndo()                # instead (Mirror X moves the first point from outside)
+                gest(name, "Ctrl + Z", "-", [])
+                m = mesh_now()
+                orbits += point_drag(name, m, tw, ref[tw] - m.sections[tw], None, "its twin did not follow")
+    for name, kind, key, mm in L3_BACK_PUSHES:        # then a few Shift + drags along the normals, from the back
+        ct.VIEW.picked = sheets[name]
+        empty_click(name)
+        k_ = (key, 2) if kind == "row" else key
+        view_ = "back"                                 # the normal faces this view: a short push is under the tool's
+        for view_ in ("back", "side"):                 # drag start there, so from the side
+            look(view_)
+            m_ = mesh_now()
+            a_ = m_.sections[k_]
+            s2_, ok_ = lt.project(M, np.stack([a_, a_ + lt.normals_at(m_, [k_])[0] * upm]))
+            if ok_.all() and np.linalg.norm(s2_[1] - s2_[0]) * abs(mm) >= 8.0:
+                break
+        if kind == "row":
+            push_line(name, ("section", key), mm, view_)
+        else:
+            push_point(name, key, mm, view_)
+    meshes = [gs.mesh(node, sheets[n]) for n in ("outer", "inner")]
+    for n_, m_ in zip(("outer", "inner"), meshes):
+        np.save(os.path.join(OUT, f"l3_back_{n_}.npy"), m_.sections)
+    groups = {lk.id: lk.group for lk in ga.read_data(node).locks}
+    back = back_numbers(meshes, spines(), groups)
+    back_g = [g_ for g_ in GEST if g_["shell"] in ("outer", "inner")]
+    off_ref = {n: round(float(np.percentile(np.linalg.norm(gs.mesh(node, sheets[n]).sections - REF[n], axis=2), 95) * U),
+                        2) for n in REF}
+    C.add("l3_back_gestures", all(len(g_["steps"]) <= 1 for g_ in back_g),
+          {"gestures": len(back_g), "undo_steps": sum(len(g_["steps"]) for g_ in back_g), "views_turned": orbits,
+           "points_off_t184s_sheet_p95_cm": off_ref,
+           "list": back_g},
+          "each drag one undo step; clicks that pick none")
+    C.add("l3_back_p95", back["p95"] <= 14.5, back, "<= 14.5 mm (section 12; t184 sheets 5.3 / 13.8 / 18.0)")
+    C.add("l3_back_s", None, round(time.perf_counter() - t0, 2), "report")
+    ls.LOFT["node"], ls.LOFT["session"] = "", None
+    ct.VIEW.picked = None
+    for n_ in sheets:                                  # the Pen steps after this trace on caps alone
+        gs.delete_shell(node, sheets[n_])
+
+
 # ------------------------------------------------------------------------------------------------ pen (P3)
 if "pen" in ONLY:
     # P3 Pen (the user's pick A, 2026-12-12): a lock clicked handle by handle on the crown click's dome, through the
@@ -1196,42 +1489,65 @@ if "pen" in ONLY:
         pk.update(pen=True)
         seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(T, axis=0), axis=1))]
         tlen = float(seg[-1] * U)
-        for view, rot in (("front", (0, 0, 0)), ("three_quarter", (-10, 55, 0))):
-            stv = PenStub(rot)
-            best, tried = None, []
-            for layer in (0.0, 5.0, 10.0, 15.0):
-                for n in (6, 7, 8):
-                    ct.VIEW.layers[sid] = layer
-                    ts = np.linspace(0, seg[-1], n)
-                    picks = np.stack([np.interp(ts, seg, T[:, k]) for k in range(3)], 1)
-                    picks[0] = scalp.closest(picks[:1])[0][0]
-                    for X in picks:
-                        click(stv, X)
-                    _r, new, added = new_locks(lambda: sds.pen_key(stv, "finish"))
-                    mine = [lk for lk in new if lk.curve and np.linalg.norm(np.asarray(lk.curve[0]) - picks[0]) * U < 2]
-                    if not mine:
-                        stv.pen_lock = None
-                        if new or added:
-                            hou.undos.performUndo()
-                        continue
-                    S = np.asarray(ga.lock_spines(node, [mine[0].id])[mine[0].id]["spine"]["P"], float)
-                    d = np.linalg.norm(S[:, None] - T[None], axis=2).min(1) * U
-                    hS, insS = heights_mm(np.concatenate([np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"],
-                                                                     float) for lk in new]))
-                    m = {"layer": layer, "clicks": n, "lock": mine[0].name, "twin": len(new) == 2,
-                         "steps": added, "max_off_cm": round(float(d.max()), 2), "mean_off_cm": round(float(d.mean()), 2),
-                         "length_cm": round(float(np.linalg.norm(np.diff(S, axis=0), axis=1).sum() * U), 2),
-                         "target_cm": round(tlen, 2), "under_scalp": int(((hS < -0.05) & insS).sum()),
-                         "past": int(ps.STATS["draws"][-1].get("past", 0)) if ps.STATS["draws"] else None}
-                    tried.append([layer, n, m["max_off_cm"], m["mean_off_cm"], m["under_scalp"]])
-                    if best is None or m["mean_off_cm"] < best["mean_off_cm"]:
-                        best = m
-                    hou.undos.performUndo()
-            if best is not None:
-                best["tried_layer_clicks_max_mean_under"] = tried
-            C.add(f"pen_bang_11_{view}", best is not None and best["max_off_cm"] < 3.0 and best["under_scalp"] == 0
-                  and len(best["steps"]) == 1, best, "max off the target under 3 cm (D4's limit), 0 under the scalp, one "
-                  "undo step (best of layers 0 / 5 / 10 / 15 mm and 6 / 7 / 8 clicks)")
+        def pen_trace(sid_, tag=""):
+            """hair_bang_11 by 6-8 clicks on the shell sid_ in the front and a 3/4 view (best of the layers)."""
+            out = {}
+            for view, rot in (("front", (0, 0, 0)), ("three_quarter", (-10, 55, 0))):
+                stv = PenStub(rot)
+                best, tried = None, []
+                for layer in (0.0, 5.0, 10.0, 15.0):
+                    for n in (6, 7, 8):
+                        ct.VIEW.picked = sid_
+                        ct.VIEW.layers[sid_] = layer
+                        ts = np.linspace(0, seg[-1], n)
+                        picks = np.stack([np.interp(ts, seg, T[:, k]) for k in range(3)], 1)
+                        picks[0] = scalp.closest(picks[:1])[0][0]
+                        for X in picks:
+                            click(stv, X)
+                        _r, new, added = new_locks(lambda: sds.pen_key(stv, "finish"))
+                        mine = [lk for lk in new if lk.curve and np.linalg.norm(np.asarray(lk.curve[0]) - picks[0]) * U < 2]
+                        if not mine:
+                            stv.pen_lock = None
+                            if new or added:
+                                hou.undos.performUndo()
+                            continue
+                        S = np.asarray(ga.lock_spines(node, [mine[0].id])[mine[0].id]["spine"]["P"], float)
+                        d = np.linalg.norm(S[:, None] - T[None], axis=2).min(1) * U
+                        hS, insS = heights_mm(np.concatenate([np.asarray(ga.lock_spines(node, [lk.id])[lk.id]["spine"]["P"],
+                                                                         float) for lk in new]))
+                        m = {"layer": layer, "clicks": n, "lock": mine[0].name, "twin": len(new) == 2,
+                             "steps": added, "max_off_cm": round(float(d.max()), 2), "mean_off_cm": round(float(d.mean()), 2),
+                             "length_cm": round(float(np.linalg.norm(np.diff(S, axis=0), axis=1).sum() * U), 2),
+                             "target_cm": round(tlen, 2), "under_scalp": int(((hS < -0.05) & insS).sum()),
+                             "past": int(ps.STATS["draws"][-1].get("past", 0)) if ps.STATS["draws"] else None}
+                        tried.append([layer, n, m["max_off_cm"], m["mean_off_cm"], m["under_scalp"]])
+                        if best is None or m["mean_off_cm"] < best["mean_off_cm"]:
+                            best = m
+                        hou.undos.performUndo()
+                if best is not None:
+                    best["tried_layer_clicks_max_mean_under"] = tried
+                out[view] = best
+                if tag:
+                    continue
+                C.add(f"pen_bang_11_{view}", best is not None and best["max_off_cm"] < 3.0 and best["under_scalp"] == 0
+                      and len(best["steps"]) == 1, best, "max off the target under 3 cm (D4's limit), 0 under the scalp, one "
+                      "undo step (best of layers 0 / 5 / 10 / 15 mm and 6 / 7 / 8 clicks)")
+            return out
+
+        l3_cap = L3_CAP if L3_CAP is not None and ga.read_data(node).shell(L3_CAP) is not None else None
+        ct.VIEW.hidden = {l3_cap} - {None}             # one cap at a time: the other lies over the same crown
+        pen_trace(sid)
+        if l3_cap is not None:
+            # L3: the same trace on the finished L3 cap (rings out, ring 4's front pulled down to the bangs)
+            ct.VIEW.hidden = {sid}
+            got = pen_trace(L3_CAP, "_l3_cap")
+            ct.VIEW.picked, ct.VIEW.hidden = sid, {l3_cap}
+            C.add("pen_bang_11_on_the_l3_cap", None,
+                  {v: (None if b is None else {"ok": b["max_off_cm"] < 3.0 and b["under_scalp"] == 0,
+                                                **{k: b[k] for k in ("layer", "clicks", "max_off_cm", "mean_off_cm",
+                                                                     "under_scalp", "steps")}})
+                   for v, b in got.items()},
+                  "report: hair_bang_11 by 6-8 clicks on the finished L3 cap; under 3 cm and 0 under the scalp is the aim")
         # no shell (the user, 2026-12-12): 6-8 clicks on the spine's pixels in the front view (each handle at the
         # depth of the one before), then in the 3/4 view each handle dragged onto the spine's pixel there (on the view
         # plane through itself: depth), as an artist fixes depth by orbiting
