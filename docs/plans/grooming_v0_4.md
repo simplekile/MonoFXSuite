@@ -1594,7 +1594,10 @@ counted: the production pilot after the release, and any spike that sends a deci
   124: PR #124 (`shells_panel.sync_tool_scalp`, `shell_tool_on(node)`, state to restore per node path; pytest 1674;
   not in the GUI). The spec's D1 / D2 rows set ✅ by the lead on the PR's branch (cc37038; 124's own edit of the column
   was refused, as the user's rule says). Trạng thái: ✅ PR #124 merged 3230700 (the user); test Houdini reopened on
-  it (pid 8548), Detect + Measure 61, no error.
+  it (pid 8548), Detect + Measure 61, no error. Lead's Cap demo in it (the user's "chạy thử"): add_cap at t184's crown + enter_cap +
+  4 key writes; panel SHELLS lists Cap 1 with crown / keys, the viewport draws crown dot, 4 rings, faint fill
+  (`t175_user_check/report/cap_demo_head.png`). Seen: the viewport's hint box and footer still read "Edit points: pick
+  locks" in Cap mode; a key write whose radius passes the next key's is refused (keys stay ordered).
   Test Houdini reopened on main 9a48e8a (#115, #116, #118), Detect + Measure 61. The user: a right-click in the
   viewport crashed Houdini (Segmentation fault, crash.helen_fresh.DTA_PC_47612.hiplc; menu template hfs47612-12.tmp,
   submenus 3 deep). Suspect PR #116 (never run in the GUI). Sent to 125. The user: revert #116 -> PR #119 merged
