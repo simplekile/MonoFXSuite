@@ -13,8 +13,9 @@ caps, attributes and `groom_id`). What the run does, as the artist's shot would:
   3. Input 2 = the clean anim, input 4 = the shot's animated scalp (S-ROOT's head -> scalp copies on
      `shot_keep_P_name`, as accept_v02b_deform makes it); every frame of the anim, output 1 read and measured.
 
-Measured per lock and frame (cm; qc_metrics' definitions, vectorised): every root's distance to the animated scalp
-(xyzdist), the first 35 % stretch per strand (max and lock p95), the root-half joint turn (lock p95), folds (s6's
+Measured per lock and frame (cm; qc_metrics' definitions, vectorised): every root's distance to the place of the
+scalp face it is bound to on the animated scalp (the shot's own binding read again from the rest root; the user's
+pick 2026-12-13; the plain nearest-surface distance is kept as `roots_nearest_surface`), the first 35 % stretch per strand (max and lock p95), the root-half joint turn (lock p95), folds (s6's
 rule on the centre line of every 5th strand, as S-ROOT), and per frame pair the lock's largest hair move over its
 tube's (pairs whose tube moves under 0.01 cm left out: the lead's grading in S-ROOT, a ratio of two float noises
 otherwise). Item 10 on every --tube-every'th frame (qc_metrics.judge_tube, every 20th point). Graded by
@@ -37,6 +38,17 @@ sys.path.insert(0, SUITE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SUITE + "/.claude/skills/grooming-check/scripts")
 import hou  # noqa: E402
+
+# item 8's measure: the root of output 1's strand (input 0) against the place of its bound face on the animated
+# scalp (input 1); the face and uv from its rest root (input 3, GROOM_REST, prim for prim) on the rest scalp (input 2)
+ROOTS_VEX = """
+vector r = point(0, "P", primpoint(0, @primnum, 0));
+vector r0 = point(3, "P", primpoint(3, @primnum, 0));
+int sp; vector suv;
+xyzdist(2, r0, sp, suv);
+f@rd = sp >= 0 ? distance(r, primuv(1, "P", sp, suv)) : xyzdist(1, r);
+f@rd_near = xyzdist(1, r);
+"""
 import numpy as np  # noqa: E402
 import accept_lib as lib  # noqa: E402
 import qc_metrics as qc  # noqa: E402
@@ -122,11 +134,23 @@ def main():
     om_g = net.createNode("object_merge", "accept_v04_groom")
     om_g.parm("objpath1").set(gnode.path())
     om_g.parm("xformtype").set(0)
+    # item 8 (the user's pick, 2026-12-13, "measure against the face it rides on"): each root against the scalp face it is bound to,
+    # read the way the shot binds it (VEX_SHOT_BIND: xyzdist of the rest root to the rest scalp IN_SCALP gives the
+    # face and its uv) and found on the animated scalp by primuv; xyzdist to the animated scalp (`rd_near`) is kept
+    # for the record: on a face that bends out of plane it reads a root riding that face up to 0.16 cm off (t197).
+    om_rs = net.createNode("object_merge", "accept_v04_rest_scalp_in")
+    om_rs.parm("objpath1").set(node.node("IN_SCALP").path())
+    om_rs.parm("xformtype").set(0)
+    om_rg = net.createNode("object_merge", "accept_v04_rest_groom")
+    om_rg.parm("objpath1").set(rest_node.path())
+    om_rg.parm("xformtype").set(0)
     roots = net.createNode("attribwrangle", "accept_v04_roots")
     roots.setInput(0, om_g)
     roots.setInput(1, a_scalp)
+    roots.setInput(2, om_rs)
+    roots.setInput(3, om_rg)
     roots.parm("class").set(1)
-    roots.parm("snippet").set('f@rd = xyzdist(1, point(0, "P", primpoint(0, @primnum, 0)));')
+    roots.parm("snippet").set(ROOTS_VEX)
     frames = sorted(int(re.search(r"\.(\d+)\.bgeo", p).group(1)) for p in glob.glob(ANIM + "/rig_mesh.*.bgeo.sc"))
     result["frames"] = [frames[0], frames[-1], len(frames)]
 
@@ -198,6 +222,10 @@ def main():
         TP = floats(fnode.geometry()) * U
         roots.cook(force=True)
         rd = np.asarray(roots.geometry().primFloatAttribValues("rd")) * U
+        rd_near = np.asarray(roots.geometry().primFloatAttribValues("rd_near")) * U
+        near_i = int(rd_near.argmax())
+        result.setdefault("roots_nearest_surface", []).append(
+            {"frame": int(f), "max_cm": float(rd_near[near_i]), "lock": int(s_lock[near_i])})
         seg = np.where(same, np.linalg.norm(np.diff(P, axis=0), axis=1), 0.0)
         st = np.bincount(pt_strand[:-1], weights=np.where(first, seg, 0.0), minlength=NS) / np.maximum(REST35, 1e-12)
         jd = np.where(jmask, joints(P) - J0, -1e9)
