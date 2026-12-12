@@ -1724,6 +1724,9 @@ counted: the production pilot after the release, and any spike that sends a deci
   PR #136 merged 6098509 (the user); test Houdini reopened on it (pid 56532).
   Trạng thái: dome rings ✅ 6098509. Asked "có pen tool để vẽ lock chưa": not built; the spec has it (section 9, P3:
   Pen lock clicks handles one at a time, each on the shell), no task row yet.
+  The user: "Giao 126 làm". 126: 2-3 mockups of the Pen first (the user picks in 126), then build on `shell_draw`
+  (landing, root rule, guard, live ribbon), hython gestures, hair_bang_11 by 6-8 clicks on Cap 1 (under 3 cm), one PR.
+  Trạng thái: Pen tool ◐ 126 (mockups).
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
