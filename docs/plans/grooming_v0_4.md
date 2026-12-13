@@ -2808,3 +2808,10 @@ under section 4 on its own branch and a handoff line in section 10.
   one section crowd toward their roots' side. The user: "Keep fixing it": keep the whole-lock order and spread each
   section to full width; rebase on 925c79b4 before the PR.
   Trạng thái: ◐ 134 sửa xếp gốc.
+- **2026-12-13, root ordering 04555bf7 (rebased on 925c79b4, pushed, no PR).** root_spread computes main's strip
+  places, then hands them out over the whole lock in root order, each strip keeping its two edge strands. Crossings:
+  Helen hair_base_03 45 -> 20 %, hair_back_17 43 -> 26 %, Goat hair_tail_06 42 -> 33 %. Earlier fails fixed (Helen
+  fresh fill_d_high 1.28, Goat fresh fill_w_low 0.818, both = main). Helen measured fill_d_high 1.53 -> 1.46 (now pass),
+  outside 0.247 -> 0.193. New borderline fails vs main 925c79b4: Helen fresh tip_end_wide 1.42 -> 1.504, Goat fresh
+  tip_end_wide 1.47 -> 1.53 (limit 1.5), Goat measured width_mid_off 0.441 -> 0.454 (limit 0.45). pytest 2824; accept
+  not run. Options: accept the 3, add a small tip gather (~1.5 h), or drop.
