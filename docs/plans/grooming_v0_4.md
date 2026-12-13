@@ -1836,6 +1836,12 @@ counted: the production pilot after the release, and any spike that sends a deci
   Trạng thái: ◐ 173ba7b7, 133 kiểm GUI rồi mở PR.
 - **2026-12-13, the user: GUI check, then PR (batch 1).** 133 runs accept_t147_gui f1/f2 and P4's paint in its own
   Houdini on the secondary monitor, then opens the PR; merge stays the user's.
+- **2026-12-13, batch 1 GUI check passed, PR #144 (head 173ba7b7).** Goat, Houdini 22.0.466, Qt events only: f1 pass
+  (clump edit with Properties and tree scrolled to the bottom, no jump, set_value 0.21 s); f2 pass as Qt mouse events
+  (t147's script uses the real mouse, not run as written), clump 0.33 -> 0.548, slider kept. P4 live tree, 35 rows:
+  hover 19 -> 3.2-4.5 ms (36 -> 2 rows painted), full repaint 18-19.5 -> 15.4-16.7 ms, lock-to-lock click unchanged
+  (~110 ms; the tree rebuild is P4's remaining part). Not merged.
+  Trạng thái: ◐ #144 chờ anh merge.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
