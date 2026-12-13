@@ -2763,3 +2763,7 @@ under section 4 on its own branch and a handoff line in section 10.
   profile are stored but not in the panel (profile not wired to the HDA at all). 137 exposes them, wires profile if
   hairclump has a ramp for it, then opens a PR.
   Trạng thái: ◐ 137 đang làm.
+- **2026-12-13, merges (the user: "Merge all three").** #147 merged (e8d58462), #146 merged (69fe8c00). #148 conflicts
+  with #146 (both rebuild the HDA): sent back to 134 to rebase onto 69fe8c00, rebuild the HDA, re-run pytest, accept
+  and the edge-fill numbers; the lead merges it then and reopens the test Houdini on the new main.
+  Trạng thái: ✅ #147 e8d58462, ✅ #146 69fe8c00; ◐ #148 134 rebase.
