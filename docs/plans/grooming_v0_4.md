@@ -1856,7 +1856,15 @@ counted: the production pilot after the release, and any spike that sends a deci
   ~1e-14 as main does between runs. Stopped: PREVIEW Python sum and once-per-split region cook (need an HDA rebuild,
   which is not stable run to run even from main's build_hda.py). pytest reported 2092 passed against 2810 in batch 1:
   asked 133 for the full run. Full run on d246e3d: 2813 passed, 13 skipped, 0 failed (2092 was the `-k grooming` subset).
-  Trạng thái: ◐ #145 chờ anh merge.
+  Trạng thái: ✅ bb46218a (#145).
+- **2026-12-13, #145 merged bb46218a (the user), test Houdini reopened on it (pid 54204, port 8101):** Detect + Measure
+  61 locks, no errors. Lag left: read_data deepcopy (~100 ms an edit, batch 3 candidate), the PREVIEW sum and the
+  once-per-split region cook (need a stable HDA rebuild), P27 / P48 / P61 / P7, the W5 items, OL14 / OL6 / OL22.
+- **2026-12-13, hair stops short of its mesh (the user's report on hair_base_17).** Lead measured: hair spans ~0.67-0.81
+  of the mesh width in the body (depth ~0.87); not the effects (clump / section +0.03 each), not density; grooming-check
+  passes it (fill_w 1.15 reads p5-p95, width_profile 0.83-0.88 over the 0.80 limit). Started by the user as 134
+  (local_eb332db3), branch from origin/main: find the stage, reach ~0.95 of the mesh width, add an edge check.
+  Trạng thái: ◐ 134.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
