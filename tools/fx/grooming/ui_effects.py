@@ -275,11 +275,13 @@ class _Ramp(QWidget):
     """The ramp along the strand (Houdini's Curve Mask): root left, tip right. Click adds a key, drag moves one,
     double-click or Del removes it (two keys at least); one write on release. None = 1 all along."""
 
-    def __init__(self, ui, ramp: dict | None, span_cm: float, commit, height: int = 68) -> None:
+    def __init__(self, ui, ramp: dict | None, span_cm: float, commit, height: int = 68, max_keys: int | None = None,
+                 keys: list | None = None, tip: str = "", name: str = "Ramp along the strand") -> None:
         super().__init__()
         self._ui, self.z, self._commit = ui, ui.z, commit
+        self._max = max_keys or config.EFFECT_RAMP_KEYS[1]
         self.unit = (ramp or {}).get("unit", "share")
-        self.keys = [list(k) for k in (ramp or {}).get("keys", [[0.0, 1.0], [1.0, 1.0]])]
+        self.keys = [list(k) for k in (ramp or {}).get("keys", keys or [[0.0, 1.0], [1.0, 1.0]])]
         self.span = span_cm if self.unit == "cm" else 1.0
         self.picked: int | None = None
         self._moving = False
@@ -287,8 +289,9 @@ class _Ramp(QWidget):
         self.setMinimumWidth(self.z.px(140))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.setToolTip("Weight along the strand: click adds a key, drag moves it, double-click or Del removes it")
-        self.setAccessibleName("Ramp along the strand")
+        self.setToolTip(tip or "Weight along the strand: click adds a key, drag moves it, double-click or Del removes"
+                        " it")
+        self.setAccessibleName(name)
 
     def _inner(self) -> QRectF:
         z = self.z
@@ -317,6 +320,8 @@ class _Ramp(QWidget):
             return
         i = self._hit(e.position())
         if i is None:
+            if len(self.keys) >= self._max:     # a ramp the HDA drives holds so many keys at most
+                return
             new = self._from_px(e.position())
             self.keys.append(new)
             self.keys.sort(key=lambda k: k[0])
@@ -744,6 +749,10 @@ class _ParamRow(QWidget):
         self.field.setAccessibleName(s["label"])
         self.field.editingFinished.connect(self._typed)
         lay.addWidget(self.field)
+        if not s.get("enabled", True):     # greyed while what it depends on is off (Stray amount at Stray share 0)
+            self.slider.setEnabled(False)
+            self.field.setEnabled(False)
+            name.setEnabled(False)
 
     def _text(self, v: float) -> str:
         return f"{int(round(v))}" if self._int else (f"{v:.3g}" if abs(v) < 1000 else f"{v:,.0f}")
@@ -904,6 +913,8 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
             lay.addWidget(_row(ui, s["label"], _combo(ui, s["choices"], s["value"],
                                                       lambda v, k=s["key"]: ui._fire("effects_set_param", eid, k, v),
                                                       s.get("tip", "")), s.get("tip", "")))
+        elif t == "profile":
+            lay.addWidget(_profile_row(ui, eid, s))
         elif t == "toggle":
             b = _toggle(ui, "On" if s["value"] else "Off", bool(s["value"]), s.get("tip", ""),
                         lambda on, k=s["key"]: ui._fire("effects_set_param", eid, k, bool(on)))
@@ -939,6 +950,41 @@ def _params(ui, eid: int, params: list[dict], lay: QVBoxLayout) -> None:
             lay.addWidget(_row(ui, "Cost", box, tip))
             if s.get("text"):
                 lay.addWidget(_line_note(ui, s["text"], warn=bool(s.get("over"))))
+
+
+def _profile_row(ui, eid: int, s: dict) -> QWidget:
+    """A clump level's Profile: the ramp (shares of the strand, at most `max_keys` keys) under a row with Default,
+    which puts Hair Clump's own ramp back. One write on release, as the ramp along the strand."""
+    z = ui.z
+    box = QWidget()
+    bv = QVBoxLayout(box)
+    bv.setContentsMargins(0, 0, 0, 0)
+    bv.setSpacing(z.px(2))
+    top = QWidget()
+    th = QHBoxLayout(top)
+    th.setContentsMargins(0, 0, 0, 0)
+    th.setSpacing(z.px(6))
+    words = _ui()._label("Hair Clump's default" if s["value"] is None else f"{len(s['value']['keys'])} keys", "small")
+    th.addWidget(words, 1)
+    reset = QToolButton()
+    reset.setText("Default")
+    reset.setProperty("toggle", True)
+    reset.setEnabled(s["value"] is not None)
+    reset.setToolTip("Hair Clump's own Clump Profile (smooth, 1 at the root to 0 at the tip)")
+    reset.setAccessibleName("Default profile")
+    reset.setMinimumHeight(max(24, z.px(28)))
+    reset.clicked.connect(lambda: ui._fire("effects_set_param", eid, s["key"], None))
+    th.addWidget(reset)
+    bv.addWidget(_row(ui, s["label"], top, s.get("tip", "")))
+    holder = QWidget()
+    hv = QVBoxLayout(holder)
+    hv.setContentsMargins(z.px(4), z.px(2), z.px(4), z.px(4))
+    hv.addWidget(_Ramp(ui, s["value"], 1.0, lambda r: ui._fire("effects_set_param", eid, s["key"], r), height=56,
+                       max_keys=s.get("max_keys"), keys=s.get("default"),
+                       tip=f"{s.get('tip', '')}. Click adds a key (at most {s.get('max_keys')}), drag moves it,"
+                           " double-click or Del removes it", name=f"{s['label']} ramp"))
+    bv.addWidget(holder)
+    return box
 
 
 def _head(ui, props: dict) -> None:

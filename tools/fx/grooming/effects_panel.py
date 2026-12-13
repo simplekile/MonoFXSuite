@@ -407,16 +407,32 @@ class EffectsMixin:
                                         "Clump radius (Hair Clump › Clump Size)", scale=u))
                 out.append(self._slider(f"levels/{k}/tightness", "Tightness", lv["tightness"], (0.0, 1.0), "",
                                         "How close the strands come to the clump's centre (Hair Clump › Tightness)"))
+                out.append({"type": "profile", "key": f"levels/{k}/profile", "label": "Profile",
+                            "value": lv.get("profile"),
+                            "default": [list(x) for x in config.CLUMP_PROFILE_DEFAULT],
+                            "max_keys": config.CLUMP_PROFILE_KEYS,
+                            "tip": "Hair Clump › Clump Profile: the clump's tightness along its length, root left, tip"
+                                   " right (1: strands stay where they are, 0: drawn to the clump's centre)."
+                                   " Default: Hair Clump's own (smooth)"})
                 if fx.clump_level_warns(lv["size"] * u, density):
                     out.append(self._note(
                         f"Level {k + 1} is under {config.CLUMP_LEVEL_MIN_SPACINGS:g}x the strand spacing"
                         f" ({1 / math.sqrt(density):.2f} cm at {density:.0f} /cm²): about half its clumps are single"
                         " strands.", warn=True))
             out += [self._note(t, warn=True) for t in self.clump_size_warnings(data, e)]
-            out.append(self._slider("stray_amount", "Stray amount", p["stray_amount"], (0.0, 1.0), "",
-                                    "Share of strands left out of their clump"))
+            out.append(self._slider("stray_rate", "Stray share", p["stray_rate"], (0.0, 1.0), "",
+                                    "Hair Clump › Stray Rate: the share of strands allowed to stray from their clump"))
+            stray = self._slider("stray_amount", "Stray amount", p["stray_amount"], (0.0, 1.0), "",
+                                 "Hair Clump › Stray Amount: how far a straying strand leaves its clump (higher, the"
+                                 " clump pulls it less). No strand strays while Stray share is 0")
+            stray["enabled"] = p["stray_rate"] > 0.0
+            out.append(stray)
             out.append(self._slider("crossover", "Crossover", p["crossover"], (0.0, 1.0), "",
                                     "Strands that cross to a neighbouring clump"))
+            out.append({"type": "toggle", "key": "preserve_length", "label": "Preserve length",
+                        "value": bool(p["preserve_length"]),
+                        "tip": "Hair Clump › Preserve Length Differences: a clump's strands keep their own lengths;"
+                               " off, every strand is moved toward the clump and their tips meet"})
             if e.base:
                 out.append(self._note("Blend per lock: the lock's Clump setting (Locks › Settings)."))
             else:
@@ -1027,7 +1043,7 @@ class EffectsMixin:
         if key.startswith("levels/"):
             _l, k, name = key.split("/")
             levels = [dict(lv) for lv in e.params["levels"]]
-            levels[int(k)][name] = float(value)
+            levels[int(k)][name] = fx.clean_profile(value) if name == "profile" else float(value)
             return self.effects_set(effect_id, params={"levels": levels})
         return self.effects_set(effect_id, params={key: value})
 

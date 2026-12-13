@@ -52,7 +52,7 @@ def test_a_new_groom_holds_the_base_stack_with_section_shape_at_the_bottom():
     assert {e.kind: e.params for e in d.effects} == {
         "section": {"value": "setting:section"}, "tilt": {},
         "clump": {"levels": [{"size": 0.006, "tightness": 0.5, "profile": None}], "blend": "setting:clump",
-                  "stray_amount": 0.0, "stray_rate": 0.0, "preserve_length": True, "crossover": 0.0},
+                  "stray_amount": 1.0, "stray_rate": 0.0, "preserve_length": True, "crossover": 0.0},
         "length": {"mode": "multiply", "method": "cut", "value": "setting:length_mult", "random_min": 1.0,
                    "random_max": 1.0, "cull_below_cm": 0.0},
         "frizz": {"amplitude": 0.004, "frequency": 8.0, "random_frequency": 0.0, "tip_bias": 1.0,

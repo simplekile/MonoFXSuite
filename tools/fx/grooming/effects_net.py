@@ -75,6 +75,21 @@ def _ramp(ramp: dict | None, unit_cm: float, out: list[float]) -> tuple[float, f
     return float(off), float(len(ramp["keys"])), 1.0 if cm else 0.0
 
 
+PROFILE_LINEAR, PROFILE_BSPLINE = 1, 5          # hou.rampBasis as Hair Clump's ramp keys take it (interp parm)
+
+
+def _profile(profile: dict | None, out: list[float]) -> tuple[float, float, float]:
+    """(offset, keys, basis) of a clump level's Profile appended to `out` as (u, v) pairs: its keys, linear, or Hair
+    Clump's default ramp (B-spline) when it has none. VEX_FX_CUR pads them to config.CLUMP_PROFILE_KEYS for the
+    ramp's parms (`fx_pf<level>`)."""
+    keys = profile["keys"] if profile else config.CLUMP_PROFILE_DEFAULT
+    off = len(out)
+    for u, v in keys[:config.CLUMP_PROFILE_KEYS]:
+        out.extend((float(u), float(v)))
+    return float(off), float(min(len(keys), config.CLUMP_PROFILE_KEYS)), \
+        float(PROFILE_LINEAR if profile else PROFILE_BSPLINE)
+
+
 def _num(v) -> float:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
@@ -104,6 +119,7 @@ def pack_effect(e: fx.LockEffect, unit_cm: float, ramps: list[float]) -> tuple[l
             p[P0 + 6 + i] = float(lv["tightness"])
             s[i] = repr(float(lv["size"]))           # hscript atof(): the double hairclump got from the parm
             s[3 + i] = repr(float(lv["tightness"]))
+            p[P0 + 9 + i], p[P0 + 12 + i], p[P0 + 15 + i] = _profile(lv.get("profile"), ramps)
     elif k == "length":
         mode = LENGTH_MODES[q["mode"]]
         p[P0] = float(mode)

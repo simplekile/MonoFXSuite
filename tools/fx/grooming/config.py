@@ -519,6 +519,14 @@ EFFECT_MASK_KINDS: tuple[str, ...] = ("effect_paint", "effect_fill")
 EFFECT_RAMP_KEYS = (2, 32)             # keys of a ramp along the strand (or of a param ramp)
 EFFECT_RAMP_UNITS: tuple[str, ...] = ("share", "cm")   # u = arc share of the strand, or cm from the root
 EFFECT_CLUMP_LEVELS = (1, 3)
+# A clump level's Profile is Hair Clump's Clump Profile ramp (u along the clump from root to tip; 1 = the strand stays
+# where it is, 0 = it is drawn all the way to the clump's centre). The HDA drives a fixed number of the ramp's keys
+# (unused ones repeat the last key, which Hair Clump reads the same: measured, 2026-12-13), so a profile holds at most
+# CLUMP_PROFILE_KEYS keys. No profile = Hair Clump's own default ramp (B-spline, CLUMP_PROFILE_DEFAULT): what every
+# Clump gave before the Profile reached the HDA.
+CLUMP_PROFILE_KEYS = 8
+CLUMP_PROFILE_DEFAULT: tuple[tuple[float, float], ...] = (
+    (0.0, 1.0), (0.14254385232925415, 0.48605579137802124), (0.5679824352264404, 0.11952191591262817), (1.0, 0.0))
 EFFECT_SEED_MAX = 2 ** 31 - 1
 # The node's Advanced parms that v0.2b read and the base effects now hold (scene units / cycles over the strand, as
 # the parms were). `migrate(raw, legacy=...)` takes a scene's own values; these are the HDA's defaults.

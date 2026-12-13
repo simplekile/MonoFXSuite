@@ -207,6 +207,36 @@ def test_parameters_spread_and_clump_levels_go_through_one_step(env) -> None:
     assert len(lv) == 2 and lv[1]["tightness"] == 0.9 and abs(lv[1]["size"] - lv[0]["size"] / 2) < 1e-9
 
 
+def test_clump_shows_every_param_it_stores_and_each_edit_is_one_step(env) -> None:
+    """Stray share (Hair Clump's Stray Rate) and Stray amount (greyed while the share is 0), Preserve length, and each
+    level's Profile: every param a Clump stores has a row, and each edit is one undo step."""
+    adapter, view, c = env
+    cl = c.effects_add("clump")
+    c.effects_set_param(cl, "levels", 2)
+    c.select(SEL_EFFECT, (cl,))
+    rows = {r.get("key"): r for r in c.properties()["params"] if r.get("key")}
+    assert {"stray_rate", "stray_amount", "preserve_length", "crossover", "blend", "levels/0/profile",
+            "levels/1/profile"} <= set(rows)
+    assert rows["stray_rate"]["label"] == "Stray share" and "Stray Rate" in rows["stray_rate"]["tip"]
+    assert "Stray Amount" in rows["stray_amount"]["tip"] and rows["stray_amount"]["enabled"] is False
+    assert rows["preserve_length"]["type"] == "toggle" and rows["preserve_length"]["value"] is True
+    prof = rows["levels/1/profile"]
+    assert prof["type"] == "profile" and prof["value"] is None and prof["max_keys"] == config.CLUMP_PROFILE_KEYS
+    n = len(adapter.writes)
+    c.effects_set_param(cl, "stray_rate", 0.3)
+    c.effects_set_param(cl, "preserve_length", False)
+    ramp = {"unit": "share", "keys": [[0.0, 0.0], [1.0, 1.0]]}
+    c.effects_set_param(cl, "levels/1/profile", ramp)
+    assert len(adapter.writes) == n + 3
+    e = c.data().effect(cl)
+    assert e.params["stray_rate"] == 0.3 and e.params["preserve_length"] is False
+    assert e.params["levels"][1]["profile"] == ramp and e.params["levels"][0]["profile"] is None
+    rows = {r.get("key"): r for r in c.properties()["params"] if r.get("key")}
+    assert rows["stray_amount"]["enabled"] is True and rows["levels/1/profile"]["value"] == ramp
+    c.effects_set_param(cl, "levels/1/profile", None)                  # Default: Hair Clump's own ramp
+    assert c.data().effect(cl).params["levels"][1]["profile"] is None and len(adapter.writes) == n + 4
+
+
 def test_dense_curl_warns_on_its_row_and_shows_the_cost_bar(env) -> None:
     adapter, view, c = env
     eid = c.effects_add("curl")
@@ -454,6 +484,40 @@ def test_panel_drop_index_maps_the_visual_slot_to_the_stack(app, prefs) -> None:
         order = [9, 8, 7, 6]   # top first
         assert ST.drop_index(order, 6, 9, True) == 3 and ST.drop_index(order, 9, 6, False) == 0
         assert ST.drop_index(order, 8, 8, True) is None
+    finally:
+        ui.close()
+
+
+def test_panel_draws_the_clump_rows(app, prefs) -> None:
+    """Offscreen: the Clump's Stray amount is greyed at share 0, its Profile ramp and Default button are there and a
+    Profile ramp takes no key past CLUMP_PROFILE_KEYS."""
+    from PySide6.QtWidgets import QSlider, QToolButton
+    from tools.fx.grooming import ui_effects as UE
+    adapter, ui, c = _panel(app)
+    try:
+        cl = c.effects_add("clump")
+        ui._fire("select", SEL_EFFECT, (cl,))
+        app.processEvents()
+        ramps = [w for w in ui.findChildren(UE._Ramp) if w.accessibleName() == "Profile ramp" and w.isVisibleTo(ui)]
+        assert len(ramps) == 1 and ramps[0]._max == config.CLUMP_PROFILE_KEYS
+        assert len(ramps[0].keys) == len(config.CLUMP_PROFILE_DEFAULT)
+        default = [b for b in ui.findChildren(QToolButton) if b.accessibleName() == "Default profile" and b.isVisibleTo(ui)]
+        assert len(default) == 1 and not default[0].isEnabled()
+        stray = [s for s in ui.findChildren(QSlider) if s.accessibleName() == "Stray amount" and s.isVisibleTo(ui)]
+        assert len(stray) == 1 and not stray[0].isEnabled()
+        ramps[0].keys = [[i / 7, 0.5] for i in range(config.CLUMP_PROFILE_KEYS)]
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        before = len(ramps[0].keys)
+        ev = QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(ramps[0].width() / 2 + 3, 12),
+                         QPointF(ramps[0].width() / 2 + 3, 12), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier)
+        ramps[0].mousePressEvent(ev)
+        assert len(ramps[0].keys) == before
+        c.effects_set_param(cl, "stray_rate", 0.5)
+        app.processEvents()
+        stray = [s for s in ui.findChildren(QSlider) if s.accessibleName() == "Stray amount" and s.isVisibleTo(ui)]
+        assert stray and stray[-1].isEnabled()
     finally:
         ui.close()
 
