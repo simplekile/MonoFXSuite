@@ -2855,3 +2855,11 @@ under section 4 on its own branch and a handoff line in section 10.
   (local_6dc4b82b) makes the rig mesh follow the old card pieces with SideFX Point Deform (piece = lock) on sh020 and
   grades the root zones with S-ROOT's grader against T-a and the clean anim. Sandbox only.
   Trạng thái: P7 mái ◐ 140.
+- **2026-12-14, P7 Point Deform spike done (140, d5428611 on `claude/grooming-pd-bang-sh020`, doc
+  `docs/plans/grooming_pd_bang_spike.md`, no PR; sandbox t209_pd_bang_sh020).** SideFX Point Deform (piece = lock_id,
+  Max Points 4 best) of W2's rig mesh on the sh020 cards grades within a few hundredths of T-a: roots and back locks pass
+  every zone, base all but 10 % / 30 % and 3 / 9 cm (2 pairs each), bangs none. 3 / 9 cm stays closest: 57 frame-to-frame
+  pairs (worst 4.14, hair_bang_20 f12), hair_bang_03 20 folds; clean anim 32 (2.02), T-a 54 (3.99). It carries the cards'
+  crumple (hair_bang_20 134.9 deg f13), the bang swing (f46-120) and the cards' bend at frame 1, and does not keep tube
+  length (0.18-1.46 x). P7 unchanged: bangs 3 / 9 cm provisional until a bang anim not made from the cards.
+  Trạng thái: P7 mái ○ chờ anim mái thật; ✅ spike 140 d5428611.
