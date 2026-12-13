@@ -2762,7 +2762,7 @@ under section 4 on its own branch and a handoff line in section 10.
   nothing (hairclump's strayamount is gated on stray_rate, never shown, always 0); preserve_length and the level
   profile are stored but not in the panel (profile not wired to the HDA at all). 137 exposes them, wires profile if
   hairclump has a ramp for it, then opens a PR.
-  Trạng thái: ◐ PR #149: anh "Yes, after #148"; rebase + HDA sau khi #148 vào main, rồi merge.
+  Trạng thái: ✅ #149 925c79b4.
 - **2026-12-13, merges (the user: "Merge all three").** #147 merged (e8d58462), #146 merged (69fe8c00). #148 conflicts
   with #146 (both rebuild the HDA): sent back to 134 to rebase onto 69fe8c00, rebuild the HDA, re-run pytest, accept
   and the edge-fill numbers; the lead merges it then and reopens the test Houdini on the new main.
@@ -2797,3 +2797,8 @@ under section 4 on its own branch and a handoff line in section 10.
   qc was compared with bb46218a, not 69fe8c00. 137 rebases #149 on a1e55dd6; 134 tries root ordering across the lock
   (the user's ask) on a new branch / PR. Test Houdini reopens after #149.
   Trạng thái: ✅ #148 a1e55dd6; ◐ #149 rebase (137); ◐ root ordering (134).
+- **2026-12-13, #149 merged (925c79b4, head 2f94a4ef, rebased on a1e55dd6, HDA rebuilt).** pytest 2823; accept
+  fx,check only main's 2 fails; Helen spot-check: strands off clump centre share 0 / 0.5 / 1 = 38 / 123 / 202, profile
+  flat 0 / 0->1 / flat 1 = 41 / 158 / 227. Test Houdini reopened on 925c79b4 (pid 23440, port 8101), Detect + Measure +
+  Update regions 8.5 s, no errors.
+  Trạng thái: ✅ #149 925c79b4; ◐ root ordering (134); ○ #150 chờ anh.
