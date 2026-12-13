@@ -2851,3 +2851,7 @@ under section 4 on its own branch and a handoff line in section 10.
   Trạng thái: ✅ #152 f3e5e646.
 - **2026-12-14, archived 134, 137, 138, 139 (the user: "Archive all four").** Their PRs (#148, #149, #150, #151, #152)
   are all merged.
+- **2026-12-14, P7 bang zone: Point Deform per lock on sh020 (the user: "thử point deform từng lọn trên sh020").** 140
+  (local_6dc4b82b) makes the rig mesh follow the old card pieces with SideFX Point Deform (piece = lock) on sh020 and
+  grades the root zones with S-ROOT's grader against T-a and the clean anim. Sandbox only.
+  Trạng thái: P7 mái ◐ 140.
