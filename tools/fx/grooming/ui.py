@@ -265,6 +265,7 @@ OTHERS_TIPS: dict[str, str] = {
     "Outline": "Each lock's outline as a thin wire",
     "Nearby": "Only the outlines of locks within %g cm of the ones you edit" % config.NEARBY_CM,
     "Hidden": "Draw only the locks you edit",
+    "As displayed": "Keep their own display (hair, mesh or guide), dimmed at the X-ray level",
 }
 # File > Measure locks by (t165, the user 2026-12-09: "để 2 cách, mặc định đọc theo loop"): what each method reads
 MEASURE_TIPS: dict[str, str] = {

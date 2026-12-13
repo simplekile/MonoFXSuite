@@ -24,7 +24,8 @@ build_hda = _build_hda()
 
 
 def test_the_modes_and_their_default() -> None:
-    assert config.OTHERS_MODES == ("Ghost", "Outline", "Nearby", "Hidden")
+    assert config.OTHERS_MODES == ("Ghost", "Outline", "Nearby", "Hidden", "As displayed")
+    assert config.OTHERS_MODES[-1] == config.OTHERS_AS_DISPLAYED      # last: the four before keep their index
     assert config.OTHERS_DEFAULT == "Ghost"
     assert 0 < config.GHOST_SURFACE_ALPHA <= 0.3
 
@@ -56,3 +57,29 @@ def test_the_view_parms_never_regrow_a_lock() -> None:
     block = text[start:text.index("}", start)]
     assert "config.OTHERS_PARM" in block and "config.EDIT_XRAY_PARM" in block
     ast.parse(text)
+
+
+def test_as_displayed_keeps_each_display_dimmed() -> None:
+    """t203: As displayed embeds no ghost / outline fragment, so the hair loop gives every lock out of focus the
+    see-through copy of its strands, and the mesh / guide / hair wrangles keep their tint and Alpha (the user's "mờ")."""
+    import pathlib
+
+    asis = config.OTHERS_MODES.index(config.OTHERS_AS_DISPLAYED)
+    assert asis >= 3
+    ghost = build_hda._vex_ghost(2, "i@lock_id", "prim")
+    assert 'chi("../others_mode") == %d' % asis in ghost and "1.0 - chf(\"../xray_opacity\")" in ghost
+    assert config.as_displayed_mix(0.15) == 0.85 and config.as_displayed_mix(0.4) == 0.6   # higher level, more shown
+    assert config.as_displayed_mix(0.15) > config.GHOST_MIX                                 # dimmer than the 0.5 mix
+    src = pathlib.Path(build_hda.__file__).read_text(encoding="utf-8")
+    assert 'if(ch("../%s") >= 3, 0, 1)' in src                       # Hidden and As displayed embed nothing
+    adapter = (pathlib.Path(__file__).resolve().parents[1] / "apps" / "houdini" / "grooming_adapter.py")
+    text = adapter.read_text(encoding="utf-8")
+    body = text[text.index("def cook_hair_packed"):text.index("def _outline_store")]
+    assert "focus = set()" not in body and 'others == "Hidden"' in body
+    assert "config.as_displayed_mix(alpha)" in body and "|{gmix}" in body       # the copy is kept per mix
+
+
+def test_every_mode_has_a_tip() -> None:
+    from tools.fx.grooming import ui
+
+    assert set(ui.OTHERS_TIPS) == set(config.OTHERS_MODES)

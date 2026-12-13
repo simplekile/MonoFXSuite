@@ -2166,6 +2166,20 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   display embeds it inside packed prims: a SimpleDrawable or GeometryDrawable drew no alpha or flat (t164).
   "Edited locks in X-ray" = the points state's SimpleDrawable (`_xray_edited`, `setXray`) of the picked locks'
   `made_outline_lines`, white, redrawn on the parm's change. Grabs: sandbox `t164_tip/xray/modes/`.
+  **As displayed** (t203, 2026-12-13, for the user to try; last in `config.OTHERS_MODES` so the four before keep
+  their parm index, Ghost stays the default) = the locks out of focus keep their own display (hair, mesh, guide),
+  dimmed (the user's "mờ đi"): their colour goes towards `GHOST_TINT` by `config.as_displayed_mix` = 1 - the X-ray
+  level (Medium 0.85; a higher level shows more), see-through at that level. Colour does the dimming, not Alpha: a
+  strand's Alpha adds up over a lock's thousands of strands, and Ghost's 0.5 mix read half dim (the user saw no dimming).
+  `outline_in_use` embeds nothing (`>= 3`); `cook_hair_packed` gives each lock's hair its see-through copy at that mix
+  (key `|ghost|alpha|mix`; the first pick ~20 ms, Ghost's ~240-510 ms of made meshes); `_vex_ghost` reads the mode and
+  the level for mesh, guide and loose strands. The picked locks are unpacked (the panel sets `strand_ids` with
+  `focus_ids`, controller show()), clear; the edited locks' X-ray draws on top. The viewport then draws every lock's
+  hair (Helen 3.4 M points out of focus, Ghost 24 k): cooks are equal headless, tumbling is not measured.
+  Headless look check: the OpenGL ROP renders in hython, one render a process (a second `render()` crashes); it
+  ignores strand Alpha (0.06 / 0.15 / 0.6 pixel-identical) and, unlike the viewport, multiplies a packed prim's Cd into
+  its embedded hair, so hair there reads a little darker than in the viewport. Grabs, sheets and the pixel check:
+  sandbox `t203_as_displayed/grab/` (`grab.py`, `grab_all.sh`, `sheet.py`); timings `t203_as_displayed/out/`.
 - L / B from Select (P5, the user 2026-12-06): suite `config/Hotkeys/` default bindings in `h.pane.gview` run the shelf
   tools `monofx_grooming_draw_lock` / `_paint` -> `grooming_workspace.hotkey`. Keys assigned at runtime with
   `hou.hotkeys.addAssignment` to a shelf tool never fire: ship bindings, never assign or save them. Check: GUI

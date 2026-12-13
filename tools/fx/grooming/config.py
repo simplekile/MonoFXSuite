@@ -94,8 +94,19 @@ GHOST_MIX = 0.5               # how far the others' colour goes to GHOST_TINT
 # panel, hidden parm `others_mode`): Ghost = each lock's made mesh, smooth shaded (point normals), no wire, in its own
 # colour, see-through at GHOST_SURFACE_ALPHA (sheet tile 12); Outline = P7 D's coloured wire; Nearby = that wire only
 # for the locks within NEARBY_CM of a lock in focus; Hidden = nothing. The X-ray of the edited lock (`edit_xray`)
-# draws the locks in focus as a wire over everything (the points state's X-ray drawable).
-OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden")
+# draws the locks in focus as a wire over everything (the points state's X-ray drawable). As displayed (t203, the
+# user's "test xem", 2026-12-13, then "mờ đi"): each lock keeps its own display (hair, mesh, guide), dimmed: towards
+# GHOST_TINT and see-through at the X-ray level (`xray_opacity`). Last, so the parm's index of the four before stays.
+OTHERS_MODES: tuple[str, ...] = ("Ghost", "Outline", "Nearby", "Hidden", "As displayed")
+OTHERS_AS_DISPLAYED = "As displayed"
+# As displayed mixes the others' colour this far towards GHOST_TINT: 1 - the X-ray level (Light 0.92, Medium 0.85,
+# Strong 0.75, Solid 0.6), so a higher level shows more of them, as the level means. Strand Alpha alone does not dim
+# hair: it adds up over a lock's thousands of strands (and the OpenGL ROP ignores it), and GHOST_MIX's 0.5 read only
+# half dim (t203 grabs: neighbours' contrast -47 % against Ghost's -94 %).
+
+
+def as_displayed_mix(level: float) -> float:
+    return min(1.0, max(0.0, 1.0 - float(level)))
 OTHERS_DEFAULT = "Ghost"
 OTHERS_PARM = "others_mode"
 EDIT_XRAY_PARM = "edit_xray"

@@ -4502,7 +4502,8 @@ def cook_hair_packed(sop) -> None:
     holds one packed fragment a lock by name, the smooth Ghost (`made_ghost_pack`) or P7 D's outline
     (`made_outline_pack`), embedded as it is; Nearby keeps only the locks input 3 names (`made_near`), Hidden none
     (their packed prims stay, empty, so prim numbers keep their locks); a lock with no fragment keeps the
-    see-through copy of its strands."""
+    see-through copy of its strands. As displayed (t203) embeds no fragment: every lock out of focus keeps its own
+    display, its hair as that copy, its colour mixed further towards the grey (config.as_displayed_mix)."""
     geo = sop.geometry()
     geo.clear()
     lid_attr = geo.addAttrib(hou.attribType.Prim, config.ATTR_LOCK_ID, -1)
@@ -4521,6 +4522,7 @@ def cook_hair_packed(sop) -> None:
     outlines = _outline_fragments(sop) if focus else {}
     others = others_mode(sop.parent()) if focus else "Outline"
     near = _near_locks(sop) if others == "Nearby" else None
+    gmix = round(config.as_displayed_mix(alpha) if others == config.OTHERS_AS_DISPLAYED else config.GHOST_MIX, 4)
     unpacked = []
     for lid, name, g, sp in _cached_hair(sop, with_prim=True):
         # The viewport does not tint embedded geometry with the packed prim's Cd (it drew Helen white):
@@ -4537,7 +4539,7 @@ def cook_hair_packed(sop) -> None:
             coloured = tinted.freeze(read_only=True)
             cache.put_derived(sid, lid, mode, key, coloured)
         prim = geo.createPacked("PackedGeometry")
-        gkey = f"{key}|ghost|{alpha}"
+        gkey = f"{key}|ghost|{alpha}|{gmix}"
         # only the copies of the hair shown now are kept: a copy is made in a few ms from the lock's cached
         # strands, so the copies of earlier states (as large as the hair itself, by the count) would only
         # halve what the undo cache holds
@@ -4554,7 +4556,7 @@ def cook_hair_packed(sop) -> None:
             # out of focus: see-through grey, a copy made once per colour and kept like the coloured one
             ghost = cache.get(sid, lid, mode, gkey)
             if ghost is None:
-                m = config.GHOST_MIX
+                m = gmix
                 gcd = tuple(c * (1 - m) + t * m for c, t in zip(cd, config.GHOST_TINT))
                 tinted = _display_copy(g)
                 tinted.addAttrib(hou.attribType.Prim, "Cd", gcd)

@@ -3273,15 +3273,18 @@ def _vex_ghost(focus_input: int, lock_id: str, cls: str) -> str:
     in focus the geometry carries no Alpha (the viewport draws no transparency pass)."""
     tint = "{%s, %s, %s}" % config.GHOST_TINT
     return """
-// focus: the panel's selection keeps its colour, the other locks are see-through grey
+// focus: the panel's selection keeps its colour, the other locks are see-through grey (As displayed: towards the
+// grey by 1 - the X-ray level, config.as_displayed_mix)
 int fo[] = detail(%(i)d, "focus");
 if (len(fo) > 0 && find(fo, %(lid)s) < 0) {
-    v@Cd = lerp(v@Cd, %(tint)s, %(mix)s);
+    float gmix = chi("../others_mode") == %(asis)d ? clamp(1.0 - chf("../xray_opacity"), 0.0, 1.0) : %(mix)s;
+    v@Cd = lerp(v@Cd, %(tint)s, gmix);
     add%(cls)sattrib(0, "Alpha", 1.0);
     set%(cls)sattrib(0, "Alpha", @%(num)s, chf("../xray_opacity"));
 }
 """ % {"i": focus_input, "lid": lock_id, "tint": tint, "mix": config.GHOST_MIX, "cls": cls,
-       "num": "primnum" if cls == "prim" else "ptnum"}
+       "num": "primnum" if cls == "prim" else "ptnum",
+       "asis": config.OTHERS_MODES.index(config.OTHERS_AS_DISPLAYED)}
 
 
 VEX_SHADE_COLOR = """// Quick shade (t166): one hair colour, darker roots, lighter tips, a random per strand, the lock's (or group's)
@@ -5189,11 +5192,11 @@ def build_network(sub) -> None:
     g_keep.parm("python").set("from apps.houdini import grooming_adapter\n"
                               "grooming_adapter.cook_outline_keep(hou.pwd(), %r, %r, %r, %r)\n"
                               % (names, parms, ghost_vex_tag(), "made_ghost_pack"))
-    # which drawing of the others hair_packed embeds: none with nothing in focus or Hidden; the ghost; the outline
-    # (Outline, Nearby)
+    # which drawing of the others hair_packed embeds: none with nothing in focus, Hidden or As displayed; the ghost;
+    # the outline (Outline, Nearby)
     outline_in = _node(sub, "switch", "outline_in_use", [no_outline, keep, g_keep])
     outline_in.parm("input").setExpression(
-        'if(strlen(chs("../focus_ids")) == 0, 0, if(ch("../%s") == 0, 2, if(ch("../%s") == 3, 0, 1)))'
+        'if(strlen(chs("../focus_ids")) == 0, 0, if(ch("../%s") == 0, 2, if(ch("../%s") >= 3, 0, 1)))'
         % (config.OTHERS_PARM, config.OTHERS_PARM))
     # Nearby: the locks with an outline point within NEARBY_CM of a lock in focus (read only in that mode)
     near_focus = _wrangle(sub, "made_near_focus", VEX_NEAR_FOCUS, POINT, [outline_lines])
@@ -5944,8 +5947,8 @@ PARM_HELP: dict[str, str] = {
     "fx_solo": INTERNAL + "the soloed effects (view state, never published).",
     config.PICKS_PARM: INTERNAL + "Edit points' picks (each pick is an undo step; cooks nothing).",
     "xray_opacity": INTERNAL + "X-ray opacity per strand of locks out of focus.",
-    "others_mode": INTERNAL + "How the locks out of focus are drawn: Ghost, Outline, Nearby, Hidden (the panel's "
-                   "view setting).",
+    "others_mode": INTERNAL + "How the locks out of focus are drawn: Ghost, Outline, Nearby, Hidden, As displayed "
+                   "(the panel's view setting).",
     "edit_xray": INTERNAL + "The locks in focus drawn as a wire over everything while Edit points runs (the panel's "
                  "view setting).",
     config.SHADE_PARM: INTERNAL + "Quick shade on: every lock drawn as strands in the hair look (view state).",

@@ -1537,7 +1537,8 @@ def test_other_locks_menu_saves_the_mode_and_the_edit_xray(app, prefs) -> None:
     adapter.set_edit_xray = lambda node, on: xr.append(on)
     assert ui.others_mode() == ctl.config.OTHERS_DEFAULT == "Ghost" and ui.edit_xray_on() is False
     menu = ui._settings_menus["others"]
-    assert [a.text() for a in menu.actions() if a.text()][:4] == list(ctl.config.OTHERS_MODES)
+    n = len(ctl.config.OTHERS_MODES)
+    assert [a.text() for a in menu.actions() if a.text()][:n] == list(ctl.config.OTHERS_MODES)
     next(a for a in menu.actions() if a.text() == "Nearby").trigger()
     assert modes[-1] == "Nearby" and prefs.load_prefs()["others"] == "Nearby"
     next(a for a in menu.actions() if a.text() == "Edited locks in X-ray").trigger()
