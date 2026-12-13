@@ -229,6 +229,13 @@ LIMITS = {
     "lock_fill_d_low": {"abs": None, "min": 0.50, "ref_x": None, "v006": None,
                         "why": "the same in depth, lowest lock: a flat sheet of hair in a thick mesh (Helen 0.62: thin "
                                "caps whose mesh is thicker than Lock thickness min lets the hair be)"},
+    # t202 (2026-12-13, the user's report: hair_base_17's strands sit inside the made mesh's outline on both sides): the
+    # hair's outer edge against its mesh's, which fill_w (p5-p95 over an even fill) does not see. Helen before the fix:
+    # hair_base_17 0.82 (fill_w 1.15)
+    "lock_edge_reach_low": {"abs": None, "min": 0.90, "ref_x": None, "v006": None,
+                            "why": "hair p1-p99 across the width over the same of an even fill of its mesh section, body "
+                                   "(0.15-0.9), lowest lock: the outer strands stop short of the mesh's edges, the "
+                                   "lock reads narrower than its card (fill_w reads the spread, not the edge)"},
     "lock_fill_d_high": {"abs": None, "max": 1.50, "ref_x": None, "v006": None,
                          "why": "the same in depth, highest lock: hair thicker than its mesh (Helen 1.29, back ribbons "
                                 "whose mesh is thinner than depth_min x width)"},
@@ -1134,6 +1141,8 @@ FILL_MESH_MIN = 40            # fewer mesh samples on a ring: the ring is not ju
 FILL_HAIR_MIN = 16            # fewer strands crossing a ring: the ring is not judged
 FILL_EVEN_N = 6000            # points of the even fill a ring
 FILL_BODY = (0.15, 0.9)       # the body rings (root and tip zones apart, as phase A)
+EDGE_REACH_PCT = (1, 99)      # the hair's edge across the width: these percentiles of its ring crossings, over the same of
+                              # an even fill of the section (a lens is thin at its ends: an even fill reaches ~0.85 of it)
 FILL_FACE_SAMPLES = 60000     # face samples a piece (phase A's density: 4000 left rings under FILL_MESH_MIN)
 
 
@@ -1194,7 +1203,9 @@ def ring_fill(hx, hy, mx, my, grow):
     ew, ed = pc(ex, 95) - pc(ex, 5), pc(ey, 95) - pc(ey, 5)
     return {"inside": float(np.mean(in_hull(H, hx, hy, grow))),
             "fill_w": float((pc(hx, 95) - pc(hx, 5)) / max(ew, 1e-9)),
-            "fill_d": float((pc(hy, 95) - pc(hy, 5)) / max(ed, 1e-9))}
+            "fill_d": float((pc(hy, 95) - pc(hy, 5)) / max(ed, 1e-9)),
+            "reach_w": float((pc(hx, EDGE_REACH_PCT[1]) - pc(hx, EDGE_REACH_PCT[0]))
+                             / max(float(pc(ex, EDGE_REACH_PCT[1]) - pc(ex, EDGE_REACH_PCT[0])), 1e-9))}
 
 
 def plane_crossings(hp, starts_l, counts_l, c, t_, reach):
@@ -1253,6 +1264,7 @@ def lock_fill(hp, starts_l, counts_l, P, A, W, TH, mesh, unit_cm):
     return {"inside": float(np.mean([r["inside"] for r in rows])),
             "fill_w": float(np.mean([r["fill_w"] for r in body])),
             "fill_d": float(np.mean([r["fill_d"] for r in body])),
+            "reach_w": float(np.mean([r["reach_w"] for r in body])),
             "rings": len(rows), "worst_inside": [round(worst["inside"], 3), round(worst["u"], 3)]}
 
 
@@ -2744,12 +2756,14 @@ def main():
         f = fill.get(r["lock_id"])
         if f:
             r.update({"inside": round(f["inside"], 4), "fill_w": round(f["fill_w"], 4),
-                      "fill_d": round(f["fill_d"], 4), "inside_worst_ring": f["worst_inside"]})
+                      "fill_d": round(f["fill_d"], 4), "reach_w": round(f["reach_w"], 4),
+                      "inside_worst_ring": f["worst_inside"]})
     fl = [r for r in locks if "inside" in r]
     s["lock_inside_worst"] = min((r["inside"] for r in fl), default=1.0)
     s["lock_fill_w_low"] = min((r["fill_w"] for r in fl), default=1.0)
     s["lock_fill_w_high"] = max((r["fill_w"] for r in fl), default=1.0)
     s["lock_fill_d_low"] = min((r["fill_d"] for r in fl), default=1.0)
+    s["lock_edge_reach_low"] = min((r["reach_w"] for r in fl), default=1.0)
     s["lock_fill_d_high"] = max((r["fill_d"] for r in fl), default=1.0)
     report["mesh_fill"] = {
         "locks_judged": len(fl), "locks_not_judged": sorted(r["name"] for r in locks
@@ -2759,6 +2773,8 @@ def main():
                           for r in sorted(fl, key=lambda r: r["inside"])[:8]],
         "fill_w_extremes": [{"name": r["name"], "fill_w": r["fill_w"]}
                             for r in sorted(fl, key=lambda r: abs(r["fill_w"] - 1), reverse=True)[:8]],
+        "reach_w_lowest": [{"name": r["name"], "reach_w": r["reach_w"]}
+                           for r in sorted(fl, key=lambda r: r["reach_w"])[:8]],
         "fill_d_extremes": [{"name": r["name"], "fill_d": r["fill_d"]}
                             for r in sorted(fl, key=lambda r: abs(r["fill_d"] - 1), reverse=True)[:8]]}
     log(f"mesh fill: {time.time() - t:.1f}s")

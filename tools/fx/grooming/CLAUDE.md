@@ -2071,7 +2071,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
     kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
     smoothing change on grooming-check's per-lock kink, not on the first joints.
-  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay). Stratified ranks (`(r + rand) / m`,
+  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay; t202 since moves each strip's two outer ranks onto the edge, see "Lock edge fill"). Stratified ranks (`(r + rand) / m`,
     or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
     `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
     drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
@@ -3693,3 +3693,36 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     L3 cap: front 1.86 / 0.52, 3/4 3.63 / 1.05 (over D4's 3 cm: the bang pulled down 8 cm leaves the 3/4 view's
     clicks a layer that is not where the lock is); no shell: front + 3/4 3.42 / 2.41, front, 3/4, front, 3/4 0.63 /
     0.44, front + side 1.4 / 0.85 (max / mean).
+- Lock edge fill (t202, 2026-12-13, the user's report: hair_base_17's strands sit inside the made mesh's outline on both
+  sides; sandbox `tests/t202_edge_fill/`). What cost the width, hair_base_17 measured, hair max-min across the width over
+  lock_width in 4 mm slabs at 0.27-0.71, one hython a configuration (`py/b17.py`; the lock cache lives in the process,
+  so toggling effects in one session read stale strands):
+  - root_spread's ranks `(r + 0.5) / m`: the outer strand of each strip sits 1 / m of the half width inside (137
+    strands, m 12): 0.915 before any effect. Now each strip's two outer ranks move onto the edge, eased in by the strip's
+    size (`config.EDGE_RANK_M` (2, 6), smoothstep of m): every outer strand of a 3-strand strip on the edge read 1.45 x
+    the mesh width by mass on the fringe (hair_bang_15, 10 strands); (3, 8) left hair_bang_01 / 11 (22-24 strands) at
+    edge reach 0.87. The other ranks keep their places, so note 60's shared lines stay.
+  - Clump (hairclump pulls a strand to its clump's centre, inside the lock at its edge): 0.915 -> 0.858 alone. Now
+    `fx_clump_edge` (`VEX_CLUMP_EDGE`, after the clump levels, before `fx_clump_tip`) scales the clumped offsets per
+    stretch (`CLUMP_EDGE_BANDS`) and side (+- width, +- depth) by the hair's farthest offset before Clump over after it,
+    at least 1, at most `CLUMP_EDGE_MAX`, never past the section box (union of `sec_box` drawn / mesh): without the cap
+    hair_base_03's tip read tip_end_wide 1.51 and the fringe bulged. The root fan eases in over fit_blend.
+  - Section shape on a measured lock (polar ranks, rho = sqrt((r + g) / msub), 3-4 strands a sector): with the two above
+    fixed, 1.00 -> 0.87. Now every ring of a sector is scaled so the outer one sits at `config.EDGE_RHO` 0.97 of the
+    shape's radius (same easing). Moving the outer ring alone, onto the edge, failed accept: hair_bang_11's star bare
+    cells 0.022 -> 0.065 (a bare band inside the ring) and the star's hair outside its made mesh 0 -> 0.017 (limits
+    0.05, 0.01); scaled to 0.97 they read 0.044 and 0.009.
+  - Main b9f2d7fa: all 0.812 (Section alone 0.907, Clump alone 0.858, neither 0.915). This branch: all 0.937, slabs
+    0.90-0.97 (Clump off 0.939, Section off 1.002, neither 0.999); depth 0.863 -> 0.942. Frizz, tilt, length: 0. With
+    the outer ring ON the edge it read 0.965, but failed accept (below).
+  - grooming-check `lock_edge_reach_low` (at least 0.90): hair p1-p99 across the width over the same of an even fill of
+    the mesh section, body rings. Over the hull's own width it read a measured lens 0.77 whose hair reaches its edge
+    (a lens is thin at its ends). fill_w (p5-p95) did not see the edge: hair_base_17 read 1.15.
+  - grooming-check before -> after (lowest edge reach; locks >= 0.95): Helen fresh 0.746 -> 0.983 (53 / 53); Helen
+    measured 0.695 -> 0.832 (30 -> 44 of 53; hair_base_17 lowest: its measured lens has few strands at its pointed
+    ends); Goat fresh 0.647 -> 0.704 (45 -> 61 of 68, hair_tail_06); Goat measured 0.490 -> 0.604 (17 -> 32). Other
+    checks: Helen fresh all as before but width_bulge 1.02 -> 1.16 and fill_w_high 1.19 -> 1.26 (pass), uncovered
+    0.105 FAIL -> 0.098 pass. New fails, both in scenes that fail many checks on main: Helen measured
+    lock_outside_worst 0.277 -> 0.305 (limit 0.30); Goat measured width_bulge 1.23 -> 1.43 (hair_top_26, tenth 1 by
+    the root, its body under-filled at 0.55-0.8). accept_v03 --only fx,check: the same two fails as main.
+  - `CACHE_NET_VERSION` root-spread-7 and edge-1.
