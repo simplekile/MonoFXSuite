@@ -52,11 +52,13 @@ WORK, BASE, B2, REF = _arg("--work"), _arg("--base"), _arg("--b2"), _arg("--ref"
 # held to the note 49 merge-ready head's own output (a snapshot of it, `--eq-base`), not v0.2b's; every other check
 # that reads `--base` (v0.2b's cook times) keeps it. Re-taken on 6975190 (072, 2026-12-06): the v0.3 twist fix
 # (spine_smooth weighted by band flatness) moves twisting locks' frames, so the bytes moved, counts did not
-# Re-taken on 69fe8c00 (2026-12-13, sandbox t119_w2b/det_base_69fe8c00): the option cases run on a fresh Helen, which
-# grows 18,378 strands there against det_base_ffeb23c's 99,927 (b23f527 + 6c7a5b27, both on purpose; step_opts)
-# That snapshot is for --only opts. Step eq on 69fe8c00 against det_base_ffeb23c still fails on old scenes as saved
-# (helen_edited / t97_p1 / t98_p1 lock 20 moves 6.8 cm, t98_q1 lock 25; t207): not traced yet, so do not run eq
-# against det_base_69fe8c00 until it is, or that change is taken as the reference unseen
+# Re-taken on 69fe8c00 (2026-12-13): the option cases run on a fresh Helen, which grows 18,378 strands there against
+# det_base_ffeb23c's 99,927 (b23f527 + 6c7a5b27, both on purpose; step_opts). Then on ad87845b for opts (#148 edge fill)
+# Re-taken on fe09afe3 (2026-12-13, sandbox t119_w2b/det_base_fe09afe3, t208), for eq and opts. Every change to old
+# scenes as saved since ffeb23c is traced and on purpose: d15254a0 (t160 root frame from the root segment: an edited
+# lock's root oval no longer turns with a middle or tip handle; helen_edited / t97_p1 / t98_p1 lock 20 moved 6.8 cm,
+# t98_q1 lock 25; with that read switched off d15254a0 gives det_base_ffeb23c's bytes on every lock), a1e55dd6 (#148
+# lock edge fill, every lock) and fe09afe3 (#151 root order and tip gather, every lock). Strand counts unchanged
 EQ_BASE = _arg("--eq-base", BASE)
 # the option cases' lock bytes: against --eq-base when given (note 49 changed every lock's root area), else fe9cc04
 OPTS_REF = EQ_BASE if _arg("--eq-base") else B2
