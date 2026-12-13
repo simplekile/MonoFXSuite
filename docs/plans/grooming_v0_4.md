@@ -2839,3 +2839,10 @@ under section 4 on its own branch and a handoff line in section 10.
   port 8101): Detect + Measure + Update regions 7.6 s, no errors. 139 (local_9344c343, started by the user) traces the
   eq failure on old scenes.
   Trạng thái: ✅ #151 fe09afe3; ◐ 139 tìm lỗi eq.
+- **2026-12-13, eq on old scenes PR #152 (139), not merged.** Cause d15254a0 (t160 speed round, in #89): spine_edit
+  takes the root frame from the root segment only (root_tan / root_axis), so an edited lock's root oval turns a little,
+  splits again and strands land on other roots (lock 20 6.8 cm). Intended (tools/fx/grooming/CLAUDE.md "Speed round
+  t160"); proof: with only that read off, helen_edited equals the ffeb23c reference on all 62 locks. #148 and #151
+  change every lock on purpose, #149 none. New sandbox reference `tests/t119_w2b/det_base_fe09afe3` for eq and opts
+  (det_base_ad87845b no longer matches after #151); accept --only eq,opts 49 checks 0 FAIL 1 KNOWN; pytest 2824.
+  Left: `accept_v04.py` item 1 still names det_base_ffeb23c, probably stale the same way.
