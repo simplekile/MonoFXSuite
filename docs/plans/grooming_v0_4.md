@@ -1868,13 +1868,14 @@ counted: the production pilot after the release, and any spike that sends a deci
 - **2026-12-13, "As displayed" for Other locks while editing (the user: "test xem").** A fifth option beside Ghost /
   Outline / Nearby / Hidden: unpicked locks keep their own display while a lock is in focus; Ghost stays the default.
   To 135 (local_1b3e902d), branch `claude/grooming-others-as-displayed` from bb46218a; cost against Ghost measured
-  headless; then the lead points the test Houdini at it for the user to try. Trạng thái: ◐ 8d655b68, anh đang thử.
+  headless; then the lead points the test Houdini at it for the user to try. Trạng thái: ◐ PR #146 chờ anh merge.
 - **2026-12-13, As displayed pushed 8d655b68 (135), no PR.** Fifth option, appended (saved indices unchanged); the
   switch embeds nothing, hair_packed treats no lock as in focus; HDA rebuilt. pytest 2815 passed, accept_outline_keep
   passes. Headless: release / drag tick within noise of Ghost (Helen 103-135 vs 120-145 ms, Goat 177-191 vs 156-167);
   switching to it 4-8 ms against Ghost's first 390-919 ms. Not measured headless: the viewport draws every lock's hair
   (Helen 3.40 M points against 24 k with Ghost, Goat 574 k against 29 k) when the camera turns. Test Houdini reopened
   on 8d655b68 (pid 29500, port 8101): 61 locks, no errors.
+- **2026-12-13, the user tried As displayed: keep it. PR #146 (8d655b68), not merged.**
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
