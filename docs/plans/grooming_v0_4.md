@@ -1881,7 +1881,16 @@ counted: the production pilot after the release, and any spike that sends a deci
   report the cost if the hair needs per-lock packing to dim. 135 (1b2043b8, doc only): the picked lock is already drawn
   unpacked and clear and the others stay packed at Alpha 0.15 (focus timings As displayed 6-23 ms, Ghost's first 430-543).
   But the user saw no dimming: the tint is skipped and 0.15 over a lock's strands reads opaque; sent back to make it
-  visibly dim, proven by a grab. Trạng thái: ◐ 135.
+  visibly dim, proven by a grab. b1834be4: the others dim by colour towards grey by 1 - the X-ray level (hair, mesh,
+  guide), alpha kept; OpenGL ROP grabs show them dimmed (neighbour saturation 51.5 -> 6.2 on Helen, Ghost 3.5), the
+  picked lock clear; a picked lock behind opaque dimmed hair stays hidden (X-ray of edited locks shows it). pytest 2815,
+  accept_outline_keep pass; timings equal to Ghost, first pick 13-20 ms against 235-364. Test Houdini reopened on
+  b1834be4 (pid 37368) with Update regions after Measure. Trạng thái: ◐ PR #146, anh xem lại.
+- **2026-12-13, 136 pushed 5148af92 (no PR): Measure marks the locks it measured for a local split in its own undo step.**
+  Move 1 after Measure changes only the moved lock (Helen hair_base_10, Goat hair_top_07 on `goat_split4.hiplc`);
+  regions after Measure equal a full Update regions (owners and hair). pytest 2816 (3 new), accept_shells --only
+  loft,cap equal to main. Left: the "regions out of date ... Update regions" line still shows after a local update
+  (main too). Trạng thái: ◐ 5148af92, chờ anh: PR.
 - **2026-12-13, first root move changes every lock (the user's report in the test Houdini).** Lead's repro (hython,
   helen_fresh copy, sandbox `t204_first_move/`): Detect + Measure, then move hair_base_10's root 0.5 cm twice. Move 1:
   all 61 locks' hair changes, 44 lose 10-30 % of their points (hair_back_01 3564 -> 2484); move 2: only hair_base_10.
