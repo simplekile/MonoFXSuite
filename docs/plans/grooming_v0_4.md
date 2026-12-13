@@ -1847,7 +1847,7 @@ counted: the production pilot after the release, and any spike that sends a deci
   (P29 / P32 / P12 / P31), OL14 / OL6 (not identical), OL22; shells on hold. Also left: P7, P8; W8, W9.
 - **2026-12-13, lag fix batch 2 to 133 (the user's pick): P4's tree rebuild + P47 cook floor.** Branch
   `claude/grooming-lag-fix-2` from b9f2d7fa; output identical, headless before / after, pytest, accept --only, GUI check
-  on the Goat, then PR. Trạng thái: ○ chưa gửi được cho 133 (tin nhắn bị chặn), chờ anh.
+  on the Goat (the user: "Send, with GUI"), then PR. Trạng thái: ◐ 133.
 - **2026-12-12, W4 resumes (the user: "Giao W4 luôn").** Session 129 (`local_31a402d7-11ba-48b6-8719-e2992d14f438`)
   lands 091's W4 (`claude/grooming-v04-w4-export-361837`: 663c841c export, 0d4bf8f8 item 15, f9596e48) on main
   (5b01f1d+): rig USD + FBX + `rig_map.json` at Publish through StagedFiles; accept_w4_table / truth, item 15, the
