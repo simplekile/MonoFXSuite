@@ -2815,3 +2815,5 @@ under section 4 on its own branch and a handoff line in section 10.
   outside 0.247 -> 0.193. New borderline fails vs main 925c79b4: Helen fresh tip_end_wide 1.42 -> 1.504, Goat fresh
   tip_end_wide 1.47 -> 1.53 (limit 1.5), Goat measured width_mid_off 0.441 -> 0.454 (limit 0.45). pytest 2824; accept
   not run. Options: accept the 3, add a small tip gather (~1.5 h), or drop.
+  The user: "Add tip gather" (134 already on it, measured scenes running).
+  Trạng thái: ◐ 134 thêm gom ngọn cho xếp gốc.
