@@ -3119,15 +3119,28 @@ vector2 area_map(float R[]; float rho; float th) {
 
 VEX_CLUMP_EDGE = VEX_FX_SECTION_LIB + """// t202 (edge fill): hairclump pulls each strand towards its clump's centre, and a clump at the lock's edge has its
 // centre inside the lock: Helen hair_base_17's hair spanned 0.91 of its mesh before Clump, 0.81 after, inside the made
-// mesh's outline on both sides (the user's report). Per stretch of the lock (@NB@ bands of u) and per side (+- width,
-// +- depth) the hair's farthest offset from the spine before Clump (input 1) over after it (input 0) scales the clumped
-// offsets there, never in (at least 1, at most @RMAX@) and never past the section box, so the lock keeps its outline
-// and its clumps keep their look;
-// nothing moves along the spine, and the root fan (fit_blend) eases in. Input 2 the lock's spine.
+// mesh's outline on both sides (the user's report). Per stretch of the lock (@NB@ bands of u) and per direction about
+// the section box's centre (@NS@ sectors, in box units, so a flat lock's sectors are even) the hair's farthest reach
+// before Clump (input 1) over after it (input 0) scales the clumped offsets there along their own direction: never in
+// (at least 1, at most @RMAX@), never past the section box, so the lock gets back the outline it had before Clump and
+// its clumps keep their look. Scaled per axis (width and depth apart) the corners of a lens filled out to the box's:
+// Helen measured hair_back_04 read 0.305 outside its mesh (limit 0.30). Nothing moves along the spine; the root fan
+// (fit_blend) is left as Clump made it and the scaling eases in over the next @RF@ of the strand (by the root the
+// hair spans its fan, wider than the mesh: Goat measured hair_top_26 read 1.43 its mesh's width there). Towards the
+// tip (u @TF0@ to @TF1@) it eases out again: the lock narrows there and the restored reach put Helen measured hair_back_04
+// outside its mesh at 0.8-0.9. Input 2 the lock's spine.
 int n = nprimitives(0);
 if (n == 0 || nprimitives(1) != n) return;
-int NB = @NB@;
-float ext[]; resize(ext, NB * 8);          // band * 8 + side: 0-3 before (+w, -w, +d, -d), 4-7 after
+int NB = @NB@, NS = @NS@;
+float bx[]; resize(bx, NB * 4);            // band * 4: centre x, half width, centre y, half depth (the box, union)
+for (int j = 0; j < NB; j++) {
+    float uu = (j + 0.5) / NB;
+    float b0[] = sec_box(2, uu, 1), b1[] = sec_box(2, uu, 0);
+    float x0 = min(b0[0], b1[0]), x1 = max(b0[1], b1[1]), y0 = min(b0[2], b1[2]), y1 = max(b0[3], b1[3]);
+    bx[j * 4] = 0.5 * (x0 + x1); bx[j * 4 + 1] = max(0.5 * (x1 - x0), 1e-6);
+    bx[j * 4 + 2] = 0.5 * (y0 + y1); bx[j * 4 + 3] = max(0.5 * (y1 - y0), 1e-6);
+}
+float ext[]; resize(ext, NB * NS * 2);     // (band * NS + sector) * 2: farthest reach before, after (box units)
 for (int pr = 0; pr < n; pr++) {
     int pts[] = primpoints(0, pr), pre[] = primpoints(1, pr);
     int np = len(pts);
@@ -3142,35 +3155,40 @@ for (int pr = 0; pr < n; pr++) {
         vector a = primuv(2, "lock_axis", 0, uv);
         a = normalize(a - t * dot(a, t));
         vector b = cross(t, a);
+        int j = clamp(int(u * NB), 0, NB - 1);
         vector d0 = point(1, "P", pre[i]) - c, d1 = point(0, "P", pts[i]) - c;
-        float x0 = dot(d0, a), y0 = dot(d0, b), x1 = dot(d1, a), y1 = dot(d1, b);
-        int k = clamp(int(u * NB), 0, NB - 1) * 8;
-        int sx0 = k + (x0 >= 0 ? 0 : 1), sy0 = k + (y0 >= 0 ? 2 : 3);
-        int sx1 = k + (x1 >= 0 ? 4 : 5), sy1 = k + (y1 >= 0 ? 6 : 7);
-        ext[sx0] = max(ext[sx0], abs(x0)); ext[sy0] = max(ext[sy0], abs(y0));
-        ext[sx1] = max(ext[sx1], abs(x1)); ext[sy1] = max(ext[sy1], abs(y1));
+        float p0x = (dot(d0, a) - bx[j * 4]) / bx[j * 4 + 1], p0y = (dot(d0, b) - bx[j * 4 + 2]) / bx[j * 4 + 3];
+        float p1x = (dot(d1, a) - bx[j * 4]) / bx[j * 4 + 1], p1y = (dot(d1, b) - bx[j * 4 + 2]) / bx[j * 4 + 3];
+        int s0 = int(floor((atan2(p0y, p0x) + M_PI) / (2 * M_PI) * NS)) % NS;
+        int s1 = int(floor((atan2(p1y, p1x) + M_PI) / (2 * M_PI) * NS)) % NS;
+        int k0 = (j * NS + s0) * 2, k1 = (j * NS + s1) * 2 + 1;
+        ext[k0] = max(ext[k0], sqrt(p0x * p0x + p0y * p0y));
+        ext[k1] = max(ext[k1], sqrt(p1x * p1x + p1y * p1y));
     }
 }
-float r[]; resize(r, NB * 4);
+float r[]; resize(r, NB * NS);
 int any = 0;
-for (int j = 0; j < NB; j++) {
-    // never past the lock's section box (the made mesh's: lock_width or the mesh's own extents, whichever is wider,
-    // either way a measured lock's card centre takes it): a tip wider than its mesh before Clump stays as Clump left it
-    float uu = (j + 0.5) / NB;
-    float b0[] = sec_box(2, uu, 1), b1[] = sec_box(2, uu, 0);
-    float lim[] = array(max(b0[1], b1[1]), -min(b0[0], b1[0]), max(b0[3], b1[3]), -min(b0[2], b1[2]));
-    for (int sd = 0; sd < 4; sd++) {
-        float e0 = min(ext[j * 8 + sd], max(lim[sd], 0.0)), e1 = ext[j * 8 + 4 + sd];
-        r[j * 4 + sd] = e1 > 1e-9 ? clamp(e0 / e1, 1.0, @RMAX@) : 1.0;
-        if (r[j * 4 + sd] > 1.0) any = 1;
+for (int j = 0; j < NB; j++)
+    for (int s = 0; s < NS; s++) {
+        // never past the box (the made mesh's: lock_width or the mesh's own extents, whichever is wider, either way a
+        // measured lock's card centre takes it) at the sector's middle direction: a tip wider than its mesh before
+        // Clump stays as Clump left it
+        float th = -M_PI + (s + 0.5) / NS * 2 * M_PI;
+        float lim = 1.0 / max(abs(cos(th)), abs(sin(th)));
+        float e0 = min(ext[(j * NS + s) * 2], lim), e1 = ext[(j * NS + s) * 2 + 1];
+        r[j * NS + s] = e1 > 1e-9 ? clamp(e0 / e1, 1.0, @RMAX@) : 1.0;
+        if (r[j * NS + s] > 1.0) any = 1;
     }
-}
 if (!any) return;                           // Clump moved no edge in (blend 0): the strands as hairclump left them
-for (int it = 0; it < 2; it++) {            // [1 2 1] along the lock: no step in the outline at a band's edge
+for (int it = 0; it < 2; it++) {            // [1 2 1] along the lock and round it: no step at a band's or sector's edge
     float q[] = r;
     for (int j = 0; j < NB; j++)
-        for (int sd = 0; sd < 4; sd++)
-            q[j * 4 + sd] = (r[max(j - 1, 0) * 4 + sd] + 2 * r[j * 4 + sd] + r[min(j + 1, NB - 1) * 4 + sd]) * 0.25;
+        for (int s = 0; s < NS; s++)
+            q[j * NS + s] = (r[max(j - 1, 0) * NS + s] + 2 * r[j * NS + s] + r[min(j + 1, NB - 1) * NS + s]) * 0.25;
+    r = q;
+    for (int j = 0; j < NB; j++)
+        for (int s = 0; s < NS; s++)
+            q[j * NS + s] = (r[j * NS + (s + NS - 1) % NS] + 2 * r[j * NS + s] + r[j * NS + (s + 1) % NS]) * 0.25;
     r = q;
 }
 for (int pr = 0; pr < n; pr++) {
@@ -3180,34 +3198,41 @@ for (int pr = 0; pr < n; pr++) {
     float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
     for (int i = 1; i < np; i++) {
         float us = float(i) / (np - 1);
-        float wf = ub > 0 ? smooth(0, ub, us) : 1.0;
-        if (wf <= 0) continue;
         float u = lerp(u0, 1.0, us);
+        float wf = smooth(ub, min(ub + @RF@, 1.0), us) * (1 - smooth(@TF0@, @TF1@, u));
+        if (wf <= 0) continue;
         vector uv = set(u, 0, 0);
         vector c = primuv(2, "P", 0, uv), t = normalize(primuv(2, "tangentu", 0, uv));
         vector a = primuv(2, "lock_axis", 0, uv);
         a = normalize(a - t * dot(a, t));
         vector b = cross(t, a);
+        int jb = clamp(int(u * NB), 0, NB - 1);
         vector d = point(0, "P", pts[i]) - c;
-        float x = dot(d, a), y = dot(d, b);
+        float px = (dot(d, a) - bx[jb * 4]) / bx[jb * 4 + 1], py = (dot(d, b) - bx[jb * 4 + 2]) / bx[jb * 4 + 3];
         float g = clamp(u * NB - 0.5, 0, NB - 1);
         int j0 = int(floor(g)), j1 = min(j0 + 1, NB - 1);
         float f = g - j0;
-        int sx = x >= 0 ? 0 : 1, sy = y >= 0 ? 2 : 3;
-        float fx = lerp(1.0, lerp(r[j0 * 4 + sx], r[j1 * 4 + sx], f), wf);
-        float fy = lerp(1.0, lerp(r[j0 * 4 + sy], r[j1 * 4 + sy], f), wf);
-        if (fx == 1.0 && fy == 1.0) continue;
-        setpointattrib(0, "P", pts[i], c + t * dot(d, t) + a * (x * fx) + b * (y * fy));
+        float h = (atan2(py, px) + M_PI) / (2 * M_PI) * NS - 0.5;
+        int s0 = int(floor(h)), s1 = s0 + 1;
+        float fs = h - s0;
+        s0 = (s0 + NS) % NS; s1 = (s1 + NS) % NS;
+        float rr = lerp(lerp(r[j0 * NS + s0], r[j0 * NS + s1], fs), lerp(r[j1 * NS + s0], r[j1 * NS + s1], fs), f);
+        float k = lerp(1.0, rr, wf);
+        if (k == 1.0) continue;
+        float x = bx[jb * 4] + px * k * bx[jb * 4 + 1], y = bx[jb * 4 + 2] + py * k * bx[jb * 4 + 3];
+        setpointattrib(0, "P", pts[i], c + t * dot(d, t) + a * x + b * y);
     }
 }
-""".replace("@NB@", str(config.CLUMP_EDGE_BANDS)).replace("@RMAX@", repr(float(config.CLUMP_EDGE_MAX)))
+""".replace("@NB@", str(config.CLUMP_EDGE_BANDS)).replace("@NS@", str(config.CLUMP_EDGE_SECTORS)) \
+    .replace("@RMAX@", repr(float(config.CLUMP_EDGE_MAX))).replace("@RF@", repr(float(config.CLUMP_EDGE_ROOT_FADE))) \
+    .replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1])))
 
 VEX_FX_SECTION_RANK = VEX_FX_LIB + r"""// Section shape, 1 (S4): each strand's place in the unit disc (sec_rho, sec_th) from its (fit_s, fit_t) by polar
 // ranks inside root_spread's u0 strips (a golden offset per strip): ranked one axis at a time, a footprint's corners
 // stayed bare. Also the strand's weight (fx_sw) and length (fx_len) for the point wrangle after it
 int n = nprimitives(0);
 if (n == 0) return;
-addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0);
+addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0); addprimattrib(0, "sec_rho0", 0.0);
 addprimattrib(0, "fx_sw", 0.0); addprimattrib(0, "fx_len", 0.0);
 float p[] = detail(1, "fx_p");
 // t169: none of this is read where fx_section moves no point of the lock (input 3 its spine, the same tests): a mesh lock
@@ -3250,8 +3275,9 @@ for (int j = 0; j < ns; j++) {
         float sc = 1.0;
         if (msub > 1) sc = max(1.0, lerp(1.0, @ER@ / sqrt((msub - 1 + g2) / msub), edge));
         for (int r = 0; r < msub; r++) {
-            float rho = min(1.0, sqrt((r + (msub > 1 ? g2 : 0.5)) / msub) * sc);
-            setprimattrib(0, "sec_rho", sub[orr[r]], rho);
+            float rho0 = sqrt((r + (msub > 1 ? g2 : 0.5)) / msub);
+            setprimattrib(0, "sec_rho", sub[orr[r]], min(1.0, rho0 * sc));
+            setprimattrib(0, "sec_rho0", sub[orr[r]], rho0);
         }
     }
 }
@@ -3277,7 +3303,7 @@ float w = w0 * fx_ramp(RF, p[5], p[6], p[7], us * L, L);
 if (w <= 0) return;
 float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
 vector root = prim(0, "fit_root", pr);
-float rho = prim(0, "sec_rho", pr), th = prim(0, "sec_th", pr);
+float rho1 = prim(0, "sec_rho", pr), rho0 = prim(0, "sec_rho0", pr), th = prim(0, "sec_th", pr);
 float ul = lerp(u0, 1, us);
 vector targ[];
 float uus[] = array(u0, ul);
@@ -3285,6 +3311,8 @@ foreach (float uu; uus) {
     float bx[] = sec_box(1, uu, drawn_lk);
     float asp;
     float R[] = keys_at(1, 0, "", uu, asp);
+    // t202: the edge push (sec_rho over sec_rho0) eases out towards the tip, as fx_clump_edge's
+    float rho = lerp(rho0, rho1, 1 - smooth(@TF0@, @TF1@, uu));
     vector2 q = area_map(R, rho, th);
     float hx = 0.5 * (bx[1] - bx[0]), hy = 0.5 * (bx[3] - bx[2]);
     if (asp > 0) hy = asp * hx;
@@ -3296,7 +3324,7 @@ foreach (float uu; uus) {
 }
 vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
 @P = lerp(@P, Pt, w);
-"""
+""".replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1])))
 
 
 VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so hairclump's clump numbers restart in
@@ -4533,7 +4561,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
     rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut, begin])
     sec = w("fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
-    sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
+    sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_rho0 sec_th fx_sw fx_len")
     # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
     blend = w("fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])
     c1 = _hairclump(sub, nm("clump"), [blend, skin], 0, cur.name())

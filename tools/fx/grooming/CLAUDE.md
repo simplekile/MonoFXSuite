@@ -3704,25 +3704,31 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     edge reach 0.87. The other ranks keep their places, so note 60's shared lines stay.
   - Clump (hairclump pulls a strand to its clump's centre, inside the lock at its edge): 0.915 -> 0.858 alone. Now
     `fx_clump_edge` (`VEX_CLUMP_EDGE`, after the clump levels, before `fx_clump_tip`) scales the clumped offsets per
-    stretch (`CLUMP_EDGE_BANDS`) and side (+- width, +- depth) by the hair's farthest offset before Clump over after it,
-    at least 1, at most `CLUMP_EDGE_MAX`, never past the section box (union of `sec_box` drawn / mesh): without the cap
-    hair_base_03's tip read tip_end_wide 1.51 and the fringe bulged. The root fan eases in over fit_blend.
+    stretch (`CLUMP_EDGE_BANDS`) and direction about the section box's centre (`CLUMP_EDGE_SECTORS`, box units) along
+    their own direction by the hair's farthest reach before Clump over after it, at least 1, at most `CLUMP_EDGE_MAX`,
+    never past the section box (union of `sec_box` drawn / mesh): without the cap hair_base_03's tip read tip_end_wide
+    1.51 and the fringe bulged. The root fan is left as Clump made it and the scale eases in over the next
+    `CLUMP_EDGE_ROOT_FADE` of the strand: eased in over the fan, Goat measured hair_top_26 read 1.43 its mesh's width
+    at tenth 1 (width_bulge, limit 1.4; 1.34 now). Scaled per side (width, depth apart) instead of per direction it
+    read the same.
+  - Both pushes (Section's ring scale, `sec_rho` over the new `sec_rho0`, and fx_clump_edge) ease out towards the tip
+    over `config.EDGE_TIP_FADE` (0.7, 0.85) of u: the lock narrows there, and Helen measured hair_back_04 read 0.305
+    outside its mesh at 0.8-0.9 (limit 0.30; Section's scale alone 0.298, Clump's alone 0.288, main 0.277; 0.280 now).
+    (0.75, 0.9) gave the edge 0.001 and outside 0.289.
   - Section shape on a measured lock (polar ranks, rho = sqrt((r + g) / msub), 3-4 strands a sector): with the two above
     fixed, 1.00 -> 0.87. Now every ring of a sector is scaled so the outer one sits at `config.EDGE_RHO` 0.97 of the
     shape's radius (same easing). Moving the outer ring alone, onto the edge, failed accept: hair_bang_11's star bare
     cells 0.022 -> 0.065 (a bare band inside the ring) and the star's hair outside its made mesh 0 -> 0.017 (limits
     0.05, 0.01); scaled to 0.97 they read 0.044 and 0.009.
-  - Main b9f2d7fa: all 0.812 (Section alone 0.907, Clump alone 0.858, neither 0.915). This branch: all 0.937, slabs
-    0.90-0.97 (Clump off 0.939, Section off 1.002, neither 0.999); depth 0.863 -> 0.942. Frizz, tilt, length: 0. With
-    the outer ring ON the edge it read 0.965, but failed accept (below).
+  - Main b9f2d7fa: all 0.812 (Section alone 0.907, Clump alone 0.858, neither 0.915). This branch: all 0.932, slabs
+    0.89-0.96 (Clump off 0.939, Section off 1.002, neither 0.999 before the tip fade); depth 0.863 -> 1.01. Frizz,
+    tilt, length: 0. With the outer ring ON the edge it read 0.965, but failed accept (above).
   - grooming-check `lock_edge_reach_low` (at least 0.90): hair p1-p99 across the width over the same of an even fill of
     the mesh section, body rings. Over the hull's own width it read a measured lens 0.77 whose hair reaches its edge
     (a lens is thin at its ends). fill_w (p5-p95) did not see the edge: hair_base_17 read 1.15.
-  - grooming-check before -> after (lowest edge reach; locks >= 0.95): Helen fresh 0.746 -> 0.983 (53 / 53); Helen
-    measured 0.695 -> 0.832 (30 -> 44 of 53; hair_base_17 lowest: its measured lens has few strands at its pointed
-    ends); Goat fresh 0.647 -> 0.704 (45 -> 61 of 68, hair_tail_06); Goat measured 0.490 -> 0.604 (17 -> 32). Other
-    checks: Helen fresh all as before but width_bulge 1.02 -> 1.16 and fill_w_high 1.19 -> 1.26 (pass), uncovered
-    0.105 FAIL -> 0.098 pass. New fails, both in scenes that fail many checks on main: Helen measured
-    lock_outside_worst 0.277 -> 0.305 (limit 0.30); Goat measured width_bulge 1.23 -> 1.43 (hair_top_26, tenth 1 by
-    the root, its body under-filled at 0.55-0.8). accept_v03 --only fx,check: the same two fails as main.
-  - `CACHE_NET_VERSION` root-spread-7 and edge-1.
+  - grooming-check before -> after (lowest edge reach; locks >= 0.95): Helen fresh 0.746 -> 0.976 (35 -> 53 of 53);
+    Helen measured 0.695 -> 0.807 (30 -> 41; its measured lenses have few strands at their pointed ends); Goat fresh
+    0.647 -> 0.738 (45 -> 61 of 68); Goat measured 0.490 -> 0.588 (17 -> 30). Every check that passes on main passes
+    (Helen measured lock_outside_worst 0.277 -> 0.280, Goat measured width_bulge 1.23 -> 1.34); uncovered (Helen fresh)
+    and fill_w_low (Goat fresh) go from fail to pass. accept_v03 --only fx,check: the same two fails as main.
+  - `CACHE_NET_VERSION` root-spread-7 and edge-3.

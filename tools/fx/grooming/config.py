@@ -601,12 +601,15 @@ MEASURED_TIP_SCALE = (0.5, 4.0)       # the last station's recorded width over i
                                        # this (hair_base_03: 2.2)
 # t202 (edge fill, 2026-12-13): Clump keeps the lock's outline. hairclump pulls each strand to its clump's centre, and a
 # clump at the lock's edge has its centre inside it (Helen hair_base_17: hair 0.91 of its mesh before Clump, 0.81 after).
-# After the clump levels, per stretch of the lock (CLUMP_EDGE_BANDS of u) and per side (+- width, +- depth) the clumped
-# offsets from the spine are scaled by the hair's farthest offset before Clump over after it, at most CLUMP_EDGE_MAX.
+# After the clump levels, per stretch of the lock (CLUMP_EDGE_BANDS of u) and per direction about the section box's centre
+# (CLUMP_EDGE_SECTORS, box units) the clumped offsets are scaled along their own direction by the hair's farthest reach
+# before Clump over after it, at most CLUMP_EDGE_MAX (per axis, a lens filled out to its box's corners).
 # Clump's scale never takes the hair past the lock's section box (the made mesh's: lock_width / the mesh's extents), so a
 # tip that was wider than its mesh before Clump stays as Clump left it.
 CLUMP_EDGE_BANDS = 16
 CLUMP_EDGE_MAX = 1.5
+CLUMP_EDGE_SECTORS = 8                 # directions about the section box's centre (t202)
+CLUMP_EDGE_ROOT_FADE = 0.1             # the restore eases in over this share of a strand after its root fan
 # The outer strand of each root_spread strip (and the outer ring of each Section sector) sits on the lock's edge, the
 # others keep their even places: a strip of m strands at (r + 0.5) / m left its outer strand 1 / m of the half width
 # inside (hair_base_17, m 12: 0.917). Eased in by the strip's size, smoothstep(EDGE_RANK_M[0], EDGE_RANK_M[1], m): a
@@ -616,6 +619,9 @@ EDGE_RANK_M = (2.0, 6.0)
 # t202: Section's outer ring on a measured / drawn lock, as a share of the shape's radius (1.0 put a star's hair outside
 # its made mesh)
 EDGE_RHO = 0.97
+# t202: both edge pushes (Section's ring scale, fx_clump_edge) ease out over this stretch of u towards the tip: the lock
+# narrows there, and Helen measured hair_back_04 read 0.305 outside its mesh at 0.8-0.9 (limit 0.30)
+EDGE_TIP_FADE = (0.7, 0.85)
 MEASURED_TIP_UNCLUMP = 0.1             # a measured lock's strands leave Hair Clump over its last share (they
                                        # meet at the card's point; clumped they ended 0.2-1.9 cm round it)
 MEASURED_TIP_WIDTH_MIN = 0.02          # the point's width and depth, a share of the last spine station's
