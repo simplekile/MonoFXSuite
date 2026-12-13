@@ -85,3 +85,15 @@ def test_take_ex_is_in_a_locks_key_only_when_not_empty():
     skip = src[src.index("_KEY_SKIP_ATTRIBS = {"):src.index("_KEY_SKIP_POINT_ATTRIBS")]
     assert '"take_ex"' in skip
     assert 'if take_ex[row]:\n            parts.append(("take_ex", take_ex[row]))' in src
+
+
+def test_root_spread_hands_strip_places_out_in_root_order():
+    """t202 root order: root_spread works out the strips' (s, t) places as before, keeps each strip's two edge
+    strands, and hands the others out over the whole lock in the order of the roots across it."""
+    from tools.fx.grooming import build_hda, config
+    v = build_hda.VEX_ROOT_SPREAD
+    assert config.ROOT_ORDER is True
+    assert "if (1) {" in v and "@ORDER@" not in v
+    assert "if (m > 1 && (r == 0 || r == m - 1)) keep[px] = 1;" in v
+    assert "ps[ids[ox[r]]] = qs[ids[op[r]]]; pt[ids[ox[r]]] = qt[ids[op[r]]];" in v
+    assert 'setprimattrib(0, "fit_s", pr, lerp(clamp(x[pr], -1, 1), ps[pr], spread));' in v
