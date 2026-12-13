@@ -415,8 +415,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
   (`spine_points` 24 in older scenes): revert them to the defaults to get this result.
 - Hairclump runs per lock (inside the loop), `clumpid` = `lock_id` going in, so clumps stay in a lock. The lock's clump
   setting drives hairclump's `blend` (per strand `clumpblend`): its tightness alone never switches
-  clumping off (tightness 0 still left 27 % of Helen's mesh bare). Default clump 0.2. A new stack's base Clump effect is OFF (t202,
-  the user's call 2026-12-13: `config.EFFECT_BASE_OFF`; on hair_base_17 it read no better on); the artist turns it on.
+  clumping off (tightness 0 still left 27 % of Helen's mesh bare). Default clump 0.2.
   The frozen split lives on the node's hidden geometry parm `regions` (not a stash SOP: inner nodes of a
   locked HDA cannot be set); Python SOPs inside the HDA call `grooming_adapter.cook_assign` / `cook_frozen_regions`.
 - hairgen's `skinprim` indexes the per-lock region cut inside the loop, which is also hairclump's skin
@@ -3732,4 +3731,17 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     0.647 -> 0.738 (45 -> 61 of 68); Goat measured 0.490 -> 0.588 (17 -> 30). Every check that passes on main passes
     (Helen measured lock_outside_worst 0.277 -> 0.280, Goat measured width_bulge 1.23 -> 1.34); uncovered (Helen fresh)
     and fill_w_low (Goat fresh) go from fail to pass. accept_v03 --only fx,check: the same two fails as main.
-  - `CACHE_NET_VERSION` root-spread-7 and edge-3.
+  - `CACHE_NET_VERSION` root-spread-7 and edge-3, edge-4 with the blue noise below.
+- Blue noise in Section (t202, the user's ask 2026-12-13 "why is it not even"): with the strip ranks a measured lock's
+  strands sat quasi-randomly in its section (hair_base_17 nearest-gap CV 0.61-0.69; a random fill 0.55-0.59, Lloyd 0.07),
+  and Clump did not cause it (Clump off: 0.62-0.66; Clump never moves a root). Now `fx_section_rank` lays the lock's
+  strands on a sunflower (Vogel) spiral, slot k at rho sqrt((k + 0.5) / n), th k x the golden angle
+  (`config.SECTION_BLUE_NOISE`; off = the strip ranks above): CV 0.16-0.19. Strands keep their order: sorted by their own
+  radius into rings of consecutive slots (sqrt(n) / 2 rings), each ring matched by angle with the rotation that moves
+  them least. Outer slots at `BLUE_EDGE_RHO` 1.0 of the shape all along the lock; a spiral eased to 0.92 by the tip left
+  hair_back_05's outer cells bare (section_bare_over_even 0.12, limit 0.05; now -0.02). By the root it starts at
+  `BLUE_ROOT_RHO` 0.92 and grows over `BLUE_ROOT_FADE` (0.1, 0.2) of u: without it Goat measured hair_top_27 read 1.41
+  its mesh's width at tenth 1 (width_bulge, limit 1.4; 1.36 with it). hair_base_17 edge reach 0.943 (max-min).
+- Clump stays on by default (t202, 2026-12-13): the user asked to try it off. With blue noise, hair_base_17's spacing read
+  gap CV 0.15-0.20 off against 0.30-0.31 on, but off Helen fresh hair_base_03's tip read 1.53 its mesh's width
+  (tip_end_wide, limit 1.5; 1.42 on) and Goat fresh maxseg_p95 2.11 cm (limit 2); the user's call: Clump back on.

@@ -13,14 +13,6 @@ from tools.fx.grooming import config, effects_net as net, model
 from tools.fx.grooming import effects as fx
 
 
-@pytest.fixture(autouse=True)
-def _base_clump_on(monkeypatch):
-    """These cases were written on a stack whose base Clump is on; t202 starts a new stack with it off
-    (config.EFFECT_BASE_OFF, test_a_new_stack_starts_with_clump_off)."""
-    monkeypatch.setattr("tools.fx.grooming.config.EFFECT_BASE_OFF", ())
-
-
-
 def _data():
     d = model.GroomData(asset="t")
     d.groups = [model.Group(id="g", name="G", color=(1.0, 0.0, 0.0))]

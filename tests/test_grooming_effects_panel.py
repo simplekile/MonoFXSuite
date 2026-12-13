@@ -21,14 +21,6 @@ from test_grooming_controller import RecordingView, app, prefs  # noqa: F401  (p
 from test_grooming_spine_panel import SpineAdapter, _keys_hooks, _state_module  # noqa: F401
 
 
-@pytest.fixture(autouse=True)
-def _base_clump_on(monkeypatch):
-    """These cases were written on a stack whose base Clump is on; t202 starts a new stack with it off
-    (config.EFFECT_BASE_OFF, test_a_new_stack_starts_with_clump_off)."""
-    monkeypatch.setattr("tools.fx.grooming.config.EFFECT_BASE_OFF", ())
-
-
-
 class _Parm:
     def __init__(self, get, put):
         self._get, self._put = get, put

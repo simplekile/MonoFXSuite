@@ -509,8 +509,6 @@ EFFECT_BASE_IDS: dict[str, int] = {"tilt": 0, "clump": 1, "length": 2, "frizz": 
 # Color by entry back.
 SHOW_INFLUENCE = False
 EFFECT_BASE_ORDER: tuple[str, ...] = ("section", "clump", "tilt", "length", "frizz")   # a new / migrated stack
-# base effects a new stack starts with off (t202, the user's call 2026-12-13: Clump read no better on hair_base_17)
-EFFECT_BASE_OFF: tuple[str, ...] = ("clump",)
 EFFECT_LABELS: dict[str, str] = {"section": "Section shape", "clump": "Clump", "tilt": "Lock tilt",
                                  "length": "Length", "frizz": "Frizz", "curl": "Curl", "kink": "Kink",
                                  "bend": "Bend"}
