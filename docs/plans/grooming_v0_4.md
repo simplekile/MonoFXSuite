@@ -2846,3 +2846,6 @@ under section 4 on its own branch and a handoff line in section 10.
   change every lock on purpose, #149 none. New sandbox reference `tests/t119_w2b/det_base_fe09afe3` for eq and opts
   (det_base_ad87845b no longer matches after #151); accept --only eq,opts 49 checks 0 FAIL 1 KNOWN; pytest 2824.
   Left: `accept_v04.py` item 1 still names det_base_ffeb23c, probably stale the same way.
+- **2026-12-14, #152 merged (f3e5e646; the user: "Merge #152").** Tests only, HDA unchanged: test Houdini stays on
+  fe09afe3. eq / opts use `tests/t119_w2b/det_base_fe09afe3`. Still open: `accept_v04.py` item 1 reference.
+  Trạng thái: ✅ #152 f3e5e646.
