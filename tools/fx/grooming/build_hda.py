@@ -2066,19 +2066,27 @@ for (int j = 0; j < ns; j++) {
     for (int k = k0; k < k1; k++) { append(ids, ou[k]); append(xs, x[ou[k]]); append(ys, y[ou[k]]); }
     int m = len(ids);
     int ox[] = argsort(xs), oy[] = argsort(ys);
-    // Each strip's m ranks at (r + 0.5) / m: every strip the same m places, so along the lock the strands sit on m
+    // Each strip's m ranks at (r + 0.5) / m (t202: the outer two on the edge): every strip the same m places, so along the lock the strands sit on m
     // shared lines (note 60: lengthwise slices, 0.22-0.91 of the strands on a shared line on Helen's bangs, an even
     // scatter ~0.11). W2B tried ranks at a random place inside each cell (0.12-0.14) and half of it (0.15-0.30): both
     // move the back locks' tips past the 0.30 lock_outside limit for some seeds (0.299-0.323 against 0.294 here) and
     // section_bare_over_even on drawn_01's diamond (to 0.052): not used (plan "W2 phase B part 1", item 2).
+    // t202 (edge fill): the strip's two outer ranks move ON the edge, the others keep (r + 0.5) / m: with m ~ sqrt(n) a
+    // strip, (r + 0.5) / m left the outer strands 1 / m of the half width inside (Helen hair_base_17, 137 strands, m 12:
+    // 0.917), the lock's hair 0.92 of its mesh before any effect. Eased in by m (EDGE_RANK_M): on a strip of 3 the
+    // outer two are two thirds of it, and a fringe lock read 1.45 x its mesh width by mass. Still m shared places a strip.
+    float edge = smooth(@EM0@, @EM1@, float(m));
     for (int r = 0; r < m; r++) {
         int px = ids[ox[r]], py = ids[oy[r]];
-        float rk = (float(r) + 0.5) / m * 2 - 1;
+        float q = (float(r) + 0.5) / m;
+        if (m > 1 && r == 0) q = lerp(q, 0.0, edge);
+        if (m > 1 && r == m - 1) q = lerp(q, 1.0, edge);
+        float rk = q * 2 - 1;
         setprimattrib(0, "fit_s", px, lerp(clamp(x[px], -1, 1), rk, spread));
         setprimattrib(0, "fit_t", py, lerp(clamp(y[py], -1, 1), rk, spread));
     }
 }
-"""
+""".replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1])))
 
 # t165 round 3 (the user, 2026-12-09: "Làm vào HDA"): a Loop-measured lock with rails (prim array `rail_d` on its spine,
 # `model.Measured.rails`, and its count `rail_n`; none on any other spine) grows its strands on the card's rails, not
@@ -3109,12 +3117,122 @@ vector2 area_map(float R[]; float rho; float th) {
 }
 """.replace("@RAYS@", str(config.SECTION_RAYS))
 
+VEX_CLUMP_EDGE = VEX_FX_SECTION_LIB + """// t202 (edge fill): hairclump pulls each strand towards its clump's centre, and a clump at the lock's edge has its
+// centre inside the lock: Helen hair_base_17's hair spanned 0.91 of its mesh before Clump, 0.81 after, inside the made
+// mesh's outline on both sides (the user's report). Per stretch of the lock (@NB@ bands of u) and per direction about
+// the section box's centre (@NS@ sectors, in box units, so a flat lock's sectors are even) the hair's farthest reach
+// before Clump (input 1) over after it (input 0) scales the clumped offsets there along their own direction: never in
+// (at least 1, at most @RMAX@), never past the section box, so the lock gets back the outline it had before Clump and
+// its clumps keep their look. Scaled per axis (width and depth apart) the corners of a lens filled out to the box's:
+// Helen measured hair_back_04 read 0.305 outside its mesh (limit 0.30). Nothing moves along the spine; the root fan
+// (fit_blend) is left as Clump made it and the scaling eases in over the next @RF@ of the strand (by the root the
+// hair spans its fan, wider than the mesh: Goat measured hair_top_26 read 1.43 its mesh's width there). Towards the
+// tip (u @TF0@ to @TF1@) it eases out again: the lock narrows there and the restored reach put Helen measured hair_back_04
+// outside its mesh at 0.8-0.9. Input 2 the lock's spine.
+int n = nprimitives(0);
+if (n == 0 || nprimitives(1) != n) return;
+int NB = @NB@, NS = @NS@;
+float bx[]; resize(bx, NB * 4);            // band * 4: centre x, half width, centre y, half depth (the box, union)
+for (int j = 0; j < NB; j++) {
+    float uu = (j + 0.5) / NB;
+    float b0[] = sec_box(2, uu, 1), b1[] = sec_box(2, uu, 0);
+    float x0 = min(b0[0], b1[0]), x1 = max(b0[1], b1[1]), y0 = min(b0[2], b1[2]), y1 = max(b0[3], b1[3]);
+    bx[j * 4] = 0.5 * (x0 + x1); bx[j * 4 + 1] = max(0.5 * (x1 - x0), 1e-6);
+    bx[j * 4 + 2] = 0.5 * (y0 + y1); bx[j * 4 + 3] = max(0.5 * (y1 - y0), 1e-6);
+}
+float ext[]; resize(ext, NB * NS * 2);     // (band * NS + sector) * 2: farthest reach before, after (box units)
+for (int pr = 0; pr < n; pr++) {
+    int pts[] = primpoints(0, pr), pre[] = primpoints(1, pr);
+    int np = len(pts);
+    if (np < 2 || len(pre) != np) continue;
+    float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
+    for (int i = 1; i < np; i++) {
+        float us = float(i) / (np - 1);
+        if (us < ub) continue;              // the root fan is not the lock's outline
+        float u = lerp(u0, 1.0, us);
+        vector uv = set(u, 0, 0);
+        vector c = primuv(2, "P", 0, uv), t = normalize(primuv(2, "tangentu", 0, uv));
+        vector a = primuv(2, "lock_axis", 0, uv);
+        a = normalize(a - t * dot(a, t));
+        vector b = cross(t, a);
+        int j = clamp(int(u * NB), 0, NB - 1);
+        vector d0 = point(1, "P", pre[i]) - c, d1 = point(0, "P", pts[i]) - c;
+        float p0x = (dot(d0, a) - bx[j * 4]) / bx[j * 4 + 1], p0y = (dot(d0, b) - bx[j * 4 + 2]) / bx[j * 4 + 3];
+        float p1x = (dot(d1, a) - bx[j * 4]) / bx[j * 4 + 1], p1y = (dot(d1, b) - bx[j * 4 + 2]) / bx[j * 4 + 3];
+        int s0 = int(floor((atan2(p0y, p0x) + M_PI) / (2 * M_PI) * NS)) % NS;
+        int s1 = int(floor((atan2(p1y, p1x) + M_PI) / (2 * M_PI) * NS)) % NS;
+        int k0 = (j * NS + s0) * 2, k1 = (j * NS + s1) * 2 + 1;
+        ext[k0] = max(ext[k0], sqrt(p0x * p0x + p0y * p0y));
+        ext[k1] = max(ext[k1], sqrt(p1x * p1x + p1y * p1y));
+    }
+}
+float r[]; resize(r, NB * NS);
+int any = 0;
+for (int j = 0; j < NB; j++)
+    for (int s = 0; s < NS; s++) {
+        // never past the box (the made mesh's: lock_width or the mesh's own extents, whichever is wider, either way a
+        // measured lock's card centre takes it) at the sector's middle direction: a tip wider than its mesh before
+        // Clump stays as Clump left it
+        float th = -M_PI + (s + 0.5) / NS * 2 * M_PI;
+        float lim = 1.0 / max(abs(cos(th)), abs(sin(th)));
+        float e0 = min(ext[(j * NS + s) * 2], lim), e1 = ext[(j * NS + s) * 2 + 1];
+        r[j * NS + s] = e1 > 1e-9 ? clamp(e0 / e1, 1.0, @RMAX@) : 1.0;
+        if (r[j * NS + s] > 1.0) any = 1;
+    }
+if (!any) return;                           // Clump moved no edge in (blend 0): the strands as hairclump left them
+for (int it = 0; it < 2; it++) {            // [1 2 1] along the lock and round it: no step at a band's or sector's edge
+    float q[] = r;
+    for (int j = 0; j < NB; j++)
+        for (int s = 0; s < NS; s++)
+            q[j * NS + s] = (r[max(j - 1, 0) * NS + s] + 2 * r[j * NS + s] + r[min(j + 1, NB - 1) * NS + s]) * 0.25;
+    r = q;
+    for (int j = 0; j < NB; j++)
+        for (int s = 0; s < NS; s++)
+            q[j * NS + s] = (r[j * NS + (s + NS - 1) % NS] + 2 * r[j * NS + s] + r[j * NS + (s + 1) % NS]) * 0.25;
+    r = q;
+}
+for (int pr = 0; pr < n; pr++) {
+    int pts[] = primpoints(0, pr);
+    int np = len(pts);
+    if (np < 2) continue;
+    float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
+    for (int i = 1; i < np; i++) {
+        float us = float(i) / (np - 1);
+        float u = lerp(u0, 1.0, us);
+        float wf = smooth(ub, min(ub + @RF@, 1.0), us) * (1 - smooth(@TF0@, @TF1@, u));
+        if (wf <= 0) continue;
+        vector uv = set(u, 0, 0);
+        vector c = primuv(2, "P", 0, uv), t = normalize(primuv(2, "tangentu", 0, uv));
+        vector a = primuv(2, "lock_axis", 0, uv);
+        a = normalize(a - t * dot(a, t));
+        vector b = cross(t, a);
+        int jb = clamp(int(u * NB), 0, NB - 1);
+        vector d = point(0, "P", pts[i]) - c;
+        float px = (dot(d, a) - bx[jb * 4]) / bx[jb * 4 + 1], py = (dot(d, b) - bx[jb * 4 + 2]) / bx[jb * 4 + 3];
+        float g = clamp(u * NB - 0.5, 0, NB - 1);
+        int j0 = int(floor(g)), j1 = min(j0 + 1, NB - 1);
+        float f = g - j0;
+        float h = (atan2(py, px) + M_PI) / (2 * M_PI) * NS - 0.5;
+        int s0 = int(floor(h)), s1 = s0 + 1;
+        float fs = h - s0;
+        s0 = (s0 + NS) % NS; s1 = (s1 + NS) % NS;
+        float rr = lerp(lerp(r[j0 * NS + s0], r[j0 * NS + s1], fs), lerp(r[j1 * NS + s0], r[j1 * NS + s1], fs), f);
+        float k = lerp(1.0, rr, wf);
+        if (k == 1.0) continue;
+        float x = bx[jb * 4] + px * k * bx[jb * 4 + 1], y = bx[jb * 4 + 2] + py * k * bx[jb * 4 + 3];
+        setpointattrib(0, "P", pts[i], c + t * dot(d, t) + a * x + b * y);
+    }
+}
+""".replace("@NB@", str(config.CLUMP_EDGE_BANDS)).replace("@NS@", str(config.CLUMP_EDGE_SECTORS)) \
+    .replace("@RMAX@", repr(float(config.CLUMP_EDGE_MAX))).replace("@RF@", repr(float(config.CLUMP_EDGE_ROOT_FADE))) \
+    .replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1])))
+
 VEX_FX_SECTION_RANK = VEX_FX_LIB + r"""// Section shape, 1 (S4): each strand's place in the unit disc (sec_rho, sec_th) from its (fit_s, fit_t) by polar
 // ranks inside root_spread's u0 strips (a golden offset per strip): ranked one axis at a time, a footprint's corners
 // stayed bare. Also the strand's weight (fx_sw) and length (fx_len) for the point wrangle after it
 int n = nprimitives(0);
 if (n == 0) return;
-addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0);
+addprimattrib(0, "sec_rho", 0.0); addprimattrib(0, "sec_th", 0.0); addprimattrib(0, "sec_rho0", 0.0);
 addprimattrib(0, "fx_sw", 0.0); addprimattrib(0, "fx_len", 0.0);
 float p[] = detail(1, "fx_p");
 // t169: none of this is read where fx_section moves no point of the lock (input 3 its spine, the same tests): a mesh lock
@@ -3130,6 +3248,48 @@ for (int pr = 0; pr < n; pr++) {
     setprimattrib(0, "fx_sw", pr, fx_strand_w(p, lid, pr, point(0, "P", primpoint(0, pr, 0)), 2, var));
     setprimattrib(0, "fx_len", pr, primarclen(0, pr, 0, 1));
 }
+if (@BLUE@) {
+// t202 (blue noise, the user's ask 2026-12-13): the lock's strands take the places of a sunflower (Vogel) spiral in the
+// unit disc, slot k at rho sqrt((k + 0.5) / n), th k x the golden angle: as even as a blue noise fill (nearest-gap CV
+// 0.07 against 0.6 for the strip ranks below, hair_base_17), its outer slots on the shape's edge. Strands keep their
+// order: by their own radius (fit_s, fit_t) into rings of consecutive slots, round each ring by angle, turned to the
+// slots' angles where they differ least. The rings are scaled so the outermost sits at BLUE_EDGE_RHO all along the lock
+// (sec_rho0 = sec_rho: fx_section's tip fade changes nothing here)
+float rad_all[]; resize(rad_all, n);
+for (int q = 0; q < n; q++) rad_all[q] = sqrt(ss[q] * ss[q] + tt[q] * tt[q]);
+int ordr[] = argsort(rad_all);
+float GA = M_PI * (3.0 - sqrt(5.0));
+float rmax = n > 1 ? sqrt((n - 0.5) / n) : 1.0;
+int NR = max(1, int(rint(sqrt(float(n)) * 0.5)));
+for (int g = 0; g < NR; g++) {
+    int k0 = g * n / NR, k1 = (g + 1) * n / NR, c = k1 - k0;
+    if (c <= 0) continue;
+    int sid[], tk[]; float sa[], ta[];
+    for (int k = k0; k < k1; k++) {
+        int q = ordr[k];
+        append(sid, q); append(sa, atan2(tt[q], ss[q]));
+        float th = k * GA;
+        append(ta, th - 2 * M_PI * floor((th + M_PI) / (2 * M_PI))); append(tk, k);
+    }
+    int os[] = argsort(sa), ot[] = argsort(ta);
+    int best = 0; float bc = 1e30;
+    for (int o = 0; o < c; o++) {
+        float cost = 0;
+        for (int i = 0; i < c; i++) {
+            float d = sa[os[i]] - ta[ot[(i + o) % c]];
+            cost += abs(d - 2 * M_PI * floor((d + M_PI) / (2 * M_PI)));
+        }
+        if (cost < bc) { bc = cost; best = o; }
+    }
+    for (int i = 0; i < c; i++) {
+        int q = sid[os[i]], t = ot[(i + best) % c];
+        float rho = n > 1 ? sqrt((tk[t] + 0.5) / n) / rmax * @BR@ : 0.0;
+        setprimattrib(0, "sec_th", q, ta[t]);
+        setprimattrib(0, "sec_rho", q, min(1.0, rho));
+        setprimattrib(0, "sec_rho0", q, rho);
+    }
+}
+} else {
 int ou[] = argsort(u0s);
 int ns = max(1, int(rint(sqrt(float(n)))));
 for (int j = 0; j < ns; j++) {
@@ -3148,10 +3308,25 @@ for (int j = 0; j < ns; j++) {
         for (int r = a0; r < a1; r++) { append(sub, ids[oa[r]]); append(sr, rad[oa[r]]); }
         int msub = len(sub);
         int orr[] = argsort(sr);
-        for (int r = 0; r < msub; r++) setprimattrib(0, "sec_rho", sub[orr[r]], sqrt((r + (msub > 1 ? g2 : 0.5)) / msub));
+        // t202 (edge fill): sqrt((r + g) / msub) left the outer ring at sqrt((msub - 1 + g) / msub), 3-4 strands a
+        // sector (Helen hair_base_17, measured: hair 0.87 of its mesh after Section). Every ring of the sector is scaled
+        // so the outer one sits at EDGE_RHO (eased in by the strip's size, EDGE_RANK_M): moving the outer ring alone left
+        // a bare band inside it (hair_bang_11 star, bare cells 0.022 -> 0.065) and ON the edge put a star's hair outside
+        // its made mesh. A sector of one stays at sqrt(0.5)
+        float edge = smooth(@EM0@, @EM1@, float(m));
+        float sc = 1.0;
+        if (msub > 1) sc = max(1.0, lerp(1.0, @ER@ / sqrt((msub - 1 + g2) / msub), edge));
+        for (int r = 0; r < msub; r++) {
+            float rho0 = sqrt((r + (msub > 1 ? g2 : 0.5)) / msub);
+            setprimattrib(0, "sec_rho", sub[orr[r]], min(1.0, rho0 * sc));
+            setprimattrib(0, "sec_rho0", sub[orr[r]], rho0);
+        }
     }
 }
-"""
+}
+""".replace("@EM0@", repr(float(config.EDGE_RANK_M[0]))).replace("@EM1@", repr(float(config.EDGE_RANK_M[1]))) \
+    .replace("@ER@", repr(float(config.EDGE_RHO))).replace("@BR@", repr(float(config.BLUE_EDGE_RHO))) \
+    .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0")
 
 VEX_FX_SECTION = VEX_FX_LIB + VEX_FX_SECTION_LIB + r"""// Section shape, 2 (S4): each strand point to the same place in the
 // section key's shape at its u along the lock (the area-keeping map, the lock's section box: Q14), blended by its
@@ -3172,7 +3347,7 @@ float w = w0 * fx_ramp(RF, p[5], p[6], p[7], us * L, L);
 if (w <= 0) return;
 float u0 = prim(0, "fit_u0", pr), ub = prim(0, "fit_blend", pr);
 vector root = prim(0, "fit_root", pr);
-float rho = prim(0, "sec_rho", pr), th = prim(0, "sec_th", pr);
+float rho1 = prim(0, "sec_rho", pr), rho0 = prim(0, "sec_rho0", pr), th = prim(0, "sec_th", pr);
 float ul = lerp(u0, 1, us);
 vector targ[];
 float uus[] = array(u0, ul);
@@ -3180,6 +3355,11 @@ foreach (float uu; uus) {
     float bx[] = sec_box(1, uu, drawn_lk);
     float asp;
     float R[] = keys_at(1, 0, "", uu, asp);
+    // t202: the edge push (sec_rho over sec_rho0) eases out towards the tip, as fx_clump_edge's
+    float rho = lerp(rho0, rho1, 1 - smooth(@TF0@, @TF1@, uu));
+    // t202 blue noise: the spiral starts at BLUE_ROOT_RHO of its size and grows to it over BLUE_ROOT_FADE of u (on the
+    // edge from the root, Goat measured hair_top_27 read 1.41 its mesh's width at tenth 1, width_bulge limit 1.4)
+    if (@BLUE@) rho *= lerp(@BRR@, 1.0, smooth(@RF0@, @RF1@, uu));
     vector2 q = area_map(R, rho, th);
     float hx = 0.5 * (bx[1] - bx[0]), hy = 0.5 * (bx[3] - bx[2]);
     if (asp > 0) hy = asp * hx;
@@ -3191,7 +3371,9 @@ foreach (float uu; uus) {
 }
 vector Pt = targ[1] + (root - targ[0]) * (1 - smooth(0, ub, us));
 @P = lerp(@P, Pt, w);
-"""
+""".replace("@TF0@", repr(float(config.EDGE_TIP_FADE[0]))).replace("@TF1@", repr(float(config.EDGE_TIP_FADE[1]))) \
+    .replace("@BLUE@", "1" if config.SECTION_BLUE_NOISE else "0").replace("@BRR@", repr(float(config.BLUE_ROOT_RHO))) \
+    .replace("@RF0@", repr(float(config.BLUE_ROOT_FADE[0]))).replace("@RF1@", repr(float(config.BLUE_ROOT_FADE[1])))
 
 
 VEX_HAIR_OUT = """// contract attributes on the strands. Clumped per lock, so hairclump's clump numbers restart in
@@ -4428,7 +4610,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     # 1 Section shape (S4): polar ranks and weight per strand, then each point to its place in the shape
     rank = w("fx_section_rank", VEX_FX_SECTION_RANK, DETAIL, [fb, cur, cut, begin])
     sec = w("fx_section", VEX_FX_SECTION, POINT, [rank, begin, cur])
-    sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_th fx_sw fx_len")
+    sec_out = nd("attribdelete", "fx_section_clean", [sec], primdel="sec_rho sec_rho0 sec_th fx_sw fx_len")
     # 2 Clump: per strand blend, then hairclump per level (2 and 3 only when the effect has them)
     blend = w("fx_clump_blend", VEX_FX_CLUMP, PRIM, [fb, cur, cut])
     c1 = _hairclump(sub, nm("clump"), [blend, skin], 0, cur.name())
@@ -4440,6 +4622,7 @@ def _fx_pass(sub, prefix: str, fb, cur, cut, skin, begin):
     made.append(c3)
     l3 = nd("switch", "fx_clump_l3", [l2, c3])
     l3.parm("input").setExpression('if(detail("../%s", "fx_levels", 0) >= 3, 1, 0)' % cur.name())
+    l3 = w("fx_clump_edge", VEX_CLUMP_EDGE, DETAIL, [l3, blend, begin])   # t202: the lock keeps its outline
     l3 = w("fx_clump_tip", VEX_CLUMP_TIP, PRIM, [l3, blend, begin])      # v0.4 W1: a measured lock's ends meet
     # 3 Lock tilt (B6': after hairclump, so the clump curves do not carry the turn): v0.2b's node
     tilt = w("strand_tilt", VEX_STRAND_TILT_APPLY, PRIM, [fb, begin])

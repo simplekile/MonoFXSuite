@@ -2071,7 +2071,7 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     bend, but leaves a corner where the relax fades (0.06-0.19 of the strand) on the floating base caps: grooming-check
     kink p95 hair_base_01 33 -> 72 deg, at any pass count (1x-16x: 70-106). A first-joint-only check missed it: judge a
     smoothing change on grooming-check's per-lock kink, not on the first joints.
-  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay). Stratified ranks (`(r + rand) / m`,
+  - `root_spread` ranks stay `(r + 0.5) / m` (note 60's lengthwise slices stay; t202 since moves each strip's two outer ranks onto the edge, see "Lock edge fill"). Stratified ranks (`(r + rand) / m`,
     or half that jitter) take the slices away (lines share 0.22-0.91 -> 0.12-0.30, fill unchanged) but push
     `lock_outside_worst` past 0.30 on the back locks' tips (0.299-0.323 by seed against the lead's 0.294) and
     drawn_01's diamond `section_bare_over_even` to 0.052: the back locks sit at that limit whatever the root
@@ -3693,3 +3693,55 @@ working only on `apps/houdini/grooming_adapter.py` or the `grooming-check` skill
     L3 cap: front 1.86 / 0.52, 3/4 3.63 / 1.05 (over D4's 3 cm: the bang pulled down 8 cm leaves the 3/4 view's
     clicks a layer that is not where the lock is); no shell: front + 3/4 3.42 / 2.41, front, 3/4, front, 3/4 0.63 /
     0.44, front + side 1.4 / 0.85 (max / mean).
+- Lock edge fill (t202, 2026-12-13, the user's report: hair_base_17's strands sit inside the made mesh's outline on both
+  sides; sandbox `tests/t202_edge_fill/`). What cost the width, hair_base_17 measured, hair max-min across the width over
+  lock_width in 4 mm slabs at 0.27-0.71, one hython a configuration (`py/b17.py`; the lock cache lives in the process,
+  so toggling effects in one session read stale strands):
+  - root_spread's ranks `(r + 0.5) / m`: the outer strand of each strip sits 1 / m of the half width inside (137
+    strands, m 12): 0.915 before any effect. Now each strip's two outer ranks move onto the edge, eased in by the strip's
+    size (`config.EDGE_RANK_M` (2, 6), smoothstep of m): every outer strand of a 3-strand strip on the edge read 1.45 x
+    the mesh width by mass on the fringe (hair_bang_15, 10 strands); (3, 8) left hair_bang_01 / 11 (22-24 strands) at
+    edge reach 0.87. The other ranks keep their places, so note 60's shared lines stay.
+  - Clump (hairclump pulls a strand to its clump's centre, inside the lock at its edge): 0.915 -> 0.858 alone. Now
+    `fx_clump_edge` (`VEX_CLUMP_EDGE`, after the clump levels, before `fx_clump_tip`) scales the clumped offsets per
+    stretch (`CLUMP_EDGE_BANDS`) and direction about the section box's centre (`CLUMP_EDGE_SECTORS`, box units) along
+    their own direction by the hair's farthest reach before Clump over after it, at least 1, at most `CLUMP_EDGE_MAX`,
+    never past the section box (union of `sec_box` drawn / mesh): without the cap hair_base_03's tip read tip_end_wide
+    1.51 and the fringe bulged. The root fan is left as Clump made it and the scale eases in over the next
+    `CLUMP_EDGE_ROOT_FADE` of the strand: eased in over the fan, Goat measured hair_top_26 read 1.43 its mesh's width
+    at tenth 1 (width_bulge, limit 1.4; 1.34 now). Scaled per side (width, depth apart) instead of per direction it
+    read the same.
+  - Both pushes (Section's ring scale, `sec_rho` over the new `sec_rho0`, and fx_clump_edge) ease out towards the tip
+    over `config.EDGE_TIP_FADE` (0.7, 0.85) of u: the lock narrows there, and Helen measured hair_back_04 read 0.305
+    outside its mesh at 0.8-0.9 (limit 0.30; Section's scale alone 0.298, Clump's alone 0.288, main 0.277; 0.280 now).
+    (0.75, 0.9) gave the edge 0.001 and outside 0.289.
+  - Section shape on a measured lock (polar ranks, rho = sqrt((r + g) / msub), 3-4 strands a sector): with the two above
+    fixed, 1.00 -> 0.87. Now every ring of a sector is scaled so the outer one sits at `config.EDGE_RHO` 0.97 of the
+    shape's radius (same easing). Moving the outer ring alone, onto the edge, failed accept: hair_bang_11's star bare
+    cells 0.022 -> 0.065 (a bare band inside the ring) and the star's hair outside its made mesh 0 -> 0.017 (limits
+    0.05, 0.01); scaled to 0.97 they read 0.044 and 0.009.
+  - Main b9f2d7fa: all 0.812 (Section alone 0.907, Clump alone 0.858, neither 0.915). This branch: all 0.932, slabs
+    0.89-0.96 (Clump off 0.939, Section off 1.002, neither 0.999 before the tip fade); depth 0.863 -> 1.01. Frizz,
+    tilt, length: 0. With the outer ring ON the edge it read 0.965, but failed accept (above).
+  - grooming-check `lock_edge_reach_low` (at least 0.90): hair p1-p99 across the width over the same of an even fill of
+    the mesh section, body rings. Over the hull's own width it read a measured lens 0.77 whose hair reaches its edge
+    (a lens is thin at its ends). fill_w (p5-p95) did not see the edge: hair_base_17 read 1.15.
+  - grooming-check before -> after (lowest edge reach; locks >= 0.95): Helen fresh 0.746 -> 0.976 (35 -> 53 of 53);
+    Helen measured 0.695 -> 0.807 (30 -> 41; its measured lenses have few strands at their pointed ends); Goat fresh
+    0.647 -> 0.738 (45 -> 61 of 68); Goat measured 0.490 -> 0.588 (17 -> 30). Every check that passes on main passes
+    (Helen measured lock_outside_worst 0.277 -> 0.280, Goat measured width_bulge 1.23 -> 1.34); uncovered (Helen fresh)
+    and fill_w_low (Goat fresh) go from fail to pass. accept_v03 --only fx,check: the same two fails as main.
+  - `CACHE_NET_VERSION` root-spread-7 and edge-3, edge-4 with the blue noise below.
+- Blue noise in Section (t202, the user's ask 2026-12-13 "why is it not even"): with the strip ranks a measured lock's
+  strands sat quasi-randomly in its section (hair_base_17 nearest-gap CV 0.61-0.69; a random fill 0.55-0.59, Lloyd 0.07),
+  and Clump did not cause it (Clump off: 0.62-0.66; Clump never moves a root). Now `fx_section_rank` lays the lock's
+  strands on a sunflower (Vogel) spiral, slot k at rho sqrt((k + 0.5) / n), th k x the golden angle
+  (`config.SECTION_BLUE_NOISE`; off = the strip ranks above): CV 0.16-0.19. Strands keep their order: sorted by their own
+  radius into rings of consecutive slots (sqrt(n) / 2 rings), each ring matched by angle with the rotation that moves
+  them least. Outer slots at `BLUE_EDGE_RHO` 1.0 of the shape all along the lock; a spiral eased to 0.92 by the tip left
+  hair_back_05's outer cells bare (section_bare_over_even 0.12, limit 0.05; now -0.02). By the root it starts at
+  `BLUE_ROOT_RHO` 0.92 and grows over `BLUE_ROOT_FADE` (0.1, 0.2) of u: without it Goat measured hair_top_27 read 1.41
+  its mesh's width at tenth 1 (width_bulge, limit 1.4; 1.36 with it). hair_base_17 edge reach 0.943 (max-min).
+- Clump stays on by default (t202, 2026-12-13): the user asked to try it off. With blue noise, hair_base_17's spacing read
+  gap CV 0.15-0.20 off against 0.30-0.31 on, but off Helen fresh hair_base_03's tip read 1.53 its mesh's width
+  (tip_end_wide, limit 1.5; 1.42 on) and Goat fresh maxseg_p95 2.11 cm (limit 2); the user's call: Clump back on.
