@@ -2757,3 +2757,9 @@ read in W5.
 The spikes started the same day, in four sessions grouped by shared inputs (S-UV with S-ORDER: one test rig mesh and
 one Blender flow; S-ANIM with S-ROOT: S-ROOT runs on S-ANIM's transfer anim; S-SHOT; S-SKEL). Each writes its block
 under section 4 on its own branch and a handoff line in section 10.
+- **2026-12-13, Clump params (137, local_330ab374).** The user asked about Clump having one parm ("Yes, fix it"): the
+  lock's Clump is the blend; the Clump effect holds levels / size / tightness / stray / crossover. Stray amount does
+  nothing (hairclump's strayamount is gated on stray_rate, never shown, always 0); preserve_length and the level
+  profile are stored but not in the panel (profile not wired to the HDA at all). 137 exposes them, wires profile if
+  hairclump has a ramp for it, then opens a PR.
+  Trạng thái: ◐ 137 đang làm.
