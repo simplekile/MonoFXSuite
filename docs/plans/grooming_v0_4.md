@@ -1864,7 +1864,15 @@ counted: the production pilot after the release, and any spike that sends a deci
   of the mesh width in the body (depth ~0.87); not the effects (clump / section +0.03 each), not density; grooming-check
   passes it (fill_w 1.15 reads p5-p95, width_profile 0.83-0.88 over the 0.80 limit). Started by the user as 134
   (local_eb332db3), branch from origin/main: find the stage, reach ~0.95 of the mesh width, add an edge check.
-  Trạng thái: ◐ 134 gỡ 2 fail mới (anh: "Clear fails, then PR"), rebase lên bb46218a rồi mở PR.
+  Trạng thái: ◐ PR #148 chờ anh merge.
+- **2026-12-13, edge fill PR #148 (134; rebased on bb46218a, 95ab6592 + d57621f7), not merged.** Both new fails cleared
+  with no limit changed: Goat measured width_bulge 1.34 (fx_clump_edge leaves the root fan, eases in over 0.1, scales
+  each strand radially), Helen measured lock_outside_worst 0.280 (Section ring scale and fx_clump_edge ease out over u
+  0.7-0.85). hair_base_17 0.932 (main 0.812; slices 0.95 / 0.94 / 0.94). Edge reach lowest, main -> branch: Helen fresh
+  0.746 -> 0.976 pass (53/53 >= 0.95), Helen measured 0.695 -> 0.807, Goat fresh 0.647 -> 0.738 (lock_fill_w_low now
+  passes), Goat measured 0.490 -> 0.588; every check passing on main still passes; lock_fill_d_low on Goat measured
+  (already failing) 0.481 -> 0.437. pytest 2814 / 13 skipped; accept_v03 --only fx,check: only main's 2 fails.
+  #146 and #148 both rebuild `otls/mono_grooming.hdalc`: the second to merge needs a rebase and an HDA rebuild.
 - **2026-12-13, 134 pushed af3db45b on `claude/grooming-lock-edge-fill` (base b9f2d7fa), no PR.** Three stages narrowed
   hair_base_17 (measured): root_spread alone 0.915, + Clump 0.858, + Section 0.907, all 0.812. Fix: the two outer strands
   of each root strip go to the edge (`EDGE_RANK_M`); new `fx_clump_edge` pulls clumped hair back to its pre-clump width
